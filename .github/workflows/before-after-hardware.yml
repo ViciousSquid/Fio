@@ -1,0 +1,184 @@
+name: Before / after on real hardware
+
+# Compares a branch with the commit it left the default branch at, on the
+# runner's own hardware:
+#
+# * macOS: the hosted runner's GPU (Apple's OpenGL 4.1 over Metal) -- the one
+#   hosted runner with a GPU. Windows and Linux hosted runners have none, so
+#   Linux runs here on Mesa's software rasteriser as the cross-check.
+#
+# Each job draws the stock maps from both checkouts and requires Classic's
+# frames to be pixel-identical (tools/hd_golden.py --base), requires the
+# simulation and the published tables to be bit-identical over 600 ticks of
+# Play in eight maps (tools/trace_play.py), compares HD_High's frames where
+# they repeat (tools/frames_dump.py), runs the physics, AI and renderer
+# tests, and reports the benchmark of both (tools/bench_entity_rows.py).
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit or branch to compare with (default - where this branch left the default branch)
+        required: false
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "engine/**"
+      - "editor/**"
+      - "plugins/**"
+      - "tools/**"
+      - "tests/helpers/**"
+      - ".github/workflows/before-after-hardware.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: before-after-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: ${{ matrix.platform.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - { name: "macOS (GPU)", os: macos-latest, id: macos }
+          - { name: "Linux (software rasteriser)", os: ubuntu-24.04, id: linux }
+    runs-on: ${{ matrix.platform.os }}
+    timeout-minutes: 75
+    env:
+      SDL_AUDIODRIVER: dummy
+      PYTHONUNBUFFERED: '1'
+      PYTHONHASHSEED: '0'
+      PYOPENGL_ERROR_CHECKING: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+      - name: Install Fio's desktop dependencies
+        run: python -m pip install -r requirements.txt pytest
+      - name: Linux - Mesa and a virtual display
+        if: matrix.platform.id == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1 libglx0 libopengl0 \
+            libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+
+      - name: Check out the commit to compare with
+        run: |
+          base="${{ github.event.inputs.base }}"
+          if [ -z "$base" ]; then
+            base=$(git merge-base "origin/${{ github.event.repository.default_branch }}" HEAD)
+          fi
+          git worktree add "$RUNNER_TEMP/base" "$base"
+          echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/out"
+          {
+            echo "## ${{ matrix.platform.name }}"
+            echo "Before: \`$(git -C "$RUNNER_TEMP/base" rev-parse --short HEAD)\`  After: \`$(git rev-parse --short HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "${{ matrix.platform.id }}" in
+            macos) echo "RUN=" >> "$GITHUB_ENV"
+                   echo "QT_QPA_PLATFORM=cocoa" >> "$GITHUB_ENV"
+                   echo "PYOPENGL_PLATFORM=darwin" >> "$GITHUB_ENV" ;;
+            linux) echo "RUN=xvfb-run -a" >> "$GITHUB_ENV"
+                   echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV" ;;
+          esac
+
+      - name: What draws here
+        run: |
+          $RUN python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import os, sys
+          sys.path.insert(0, os.getcwd())
+          from PyQt5.QtWidgets import QApplication
+          app = QApplication([])
+          from tests.helpers import gl as glh
+          import OpenGL.GL as gl
+          with glh.GLTestContext(64, 64):
+              text = lambda name: (gl.glGetString(name) or b'').decode('latin-1')
+              print("OpenGL renderer: `%s`  " % text(gl.GL_RENDERER))
+              print("OpenGL version: `%s`  " % text(gl.GL_VERSION))
+              print("Vendor: `%s`" % text(gl.GL_VENDOR))
+          sys.stdout.flush()
+          os._exit(0)
+          PY
+
+      - name: Classic draws the same pictures (pixel-identical)
+        run: |
+          set -o pipefail
+          $RUN python tools/hd_golden.py --base "$BASE" 2>&1 | tail -n 40 | tee "$OUT/classic.txt"
+          echo "**Classic frames:** $(tail -n 1 "$OUT/classic.txt")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The simulation and the published tables are bit-identical
+        run: |
+          $RUN python tools/trace_play.py --tree "$BASE" --json "$OUT/trace_before.json"
+          $RUN python tools/trace_play.py --tree . --json "$OUT/trace_after.json"
+          set -o pipefail
+          python tools/trace_play.py --compare "$OUT/trace_before.json" "$OUT/trace_after.json" \
+            | tee "$OUT/trace.txt"
+          {
+            echo "**Simulation digests (600 ticks of Play a map):**"
+            echo '```'
+            cat "$OUT/trace.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: HD_High draws the same pictures where it repeats
+        run: |
+          $RUN python tools/frames_dump.py --tree "$BASE" --out "$OUT/hd_before.npz"
+          $RUN python tools/frames_dump.py --tree "$BASE" --out "$OUT/hd_before2.npz"
+          $RUN python tools/frames_dump.py --tree . --out "$OUT/hd_after.npz"
+          set -o pipefail
+          python tools/frames_dump.py --compare "$OUT/hd_before.npz" "$OUT/hd_after.npz" \
+            --again "$OUT/hd_before2.npz" | tee "$OUT/hd.txt"
+          echo "**HD_High frames:** $(tail -n 1 "$OUT/hd.txt")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Physics, AI, movers and the tables (this hardware's CPU)
+        run: |
+          $RUN python -m pytest tests/physics tests/monster_ai tests/brush_model \
+            tests/logic tests/renderer tests/e2e -q -p no:cacheprovider \
+            -o faulthandler_timeout=600
+
+      - name: The renderer tests on this GPU
+        # The stored Classic frames were drawn by Mesa's llvmpipe: another
+        # rasteriser rounds differently, so that one comparison is left to
+        # the Tests workflow. Everything else must pass here.
+        env:
+          FIO_REQUIRE_GL: '1'
+        run: |
+          $RUN python -m pytest -m gl -q -p no:cacheprovider \
+            -o faulthandler_timeout=600 \
+            --deselect tests/visual/test_classic_golden.py
+
+      - name: Benchmark, before and after
+        if: always()
+        run: |
+          for i in 1 2; do
+            $RUN python tools/bench_entity_rows.py --tree "$BASE" --json "$OUT/bench_before$i.json" > /dev/null
+            $RUN python tools/bench_entity_rows.py --tree . --json "$OUT/bench_after$i.json" > /dev/null
+          done
+          {
+            echo "**Benchmark (second of two interleaved runs):**"
+            echo '```'
+            python tools/bench_entity_rows.py --compare "$OUT/bench_before2.json" "$OUT/bench_after2.json"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: before-after-${{ matrix.platform.id }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn

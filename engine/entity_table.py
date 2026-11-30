@@ -75,13 +75,14 @@ import math
 import functools
 import os
 import time
-from itertools import chain
+from itertools import chain, compress, repeat
 
 import glm
 import numpy as np
 
 from . import change_detection
-from .change_journal import JOURNAL, OVERFLOW, STATE, VISIBILITY, is_tracked
+from .change_journal import (
+    FACING, JOURNAL, MOVED, OVERFLOW, STATE, VISIBILITY, is_tracked)
 from .light_cookies import cookie_of, cookie_shadow_floor
 from .portal_transform import basis_from_rotation
 from .render_table import _can_adopt
@@ -636,6 +637,19 @@ _EFFECT_ORB_LIGHT_COLOUR = np.asarray(
 #:            128    60.0 us   22.3 us
 EXPLOSION_LIGHT_VECTOR_FROM = 40
 
+#: Journalled changes from which a frame's changes are sorted as arrays
+#: (EntityTable._sort_changes_table) rather than in a loop
+#: (_sort_changes_loop). Measured on CPython 3.13, every change a move with
+#: its position::
+#:
+#:     changes    loop       table
+#:           1     0.7 us    12.5 us
+#:          32     5.7 us    16.5 us
+#:         128    21.2 us    28.7 us
+#:         512    84.3 us    78.6 us
+#:        2000   317.5 us   246.4 us
+CHANGES_VECTOR_FROM = 448
+
 def _effect_fire_variant(props):
     value = str(
         props.get("fire_texture", _EFFECT_FIRE_TEXTURES[0])
@@ -1167,29 +1181,16 @@ class EntityTable:
         Thing object at all. Older/manual journal writers still fall back to
         the object read when no payload was supplied.
         """
-        slot_of = self._slot_of_obj
-        moved = []
-        moved_slots = []
-        moved_values = []
-        state = []
-        shown = []
         positions = positions or {}
-        for oid, flags in changes.items():
-            slot = slot_of.get(oid)
-            if slot is None:
-                continue
-            if flags & STATE:
-                state.append(slot)
-                continue
-            if flags & VISIBILITY:
-                shown.append(slot)
-            if flags & ~VISIBILITY:
-                moved.append(slot)
-                payload = positions.get(oid)
-                if payload is not None:
-                    moved_slots.append(slot)
-                    moved_values.append(payload)
-        if moved_slots:
+        if len(changes) >= CHANGES_VECTOR_FROM:
+            moved_slots, moved_values, fallback, state, shown, facing = (
+                self._sort_changes_table(changes, positions))
+        else:
+            moved_slots, moved_values, fallback, state, shown, facing = (
+                self._sort_changes_loop(changes, positions))
+        if facing:
+            state = state + self._apply_facing(things, facing)
+        if len(moved_slots):
             self.rows_read += len(moved_slots)
             self.draw_version += 1
             moved_slots_array = np.asarray(moved_slots, dtype=np.intp)
@@ -1209,8 +1210,6 @@ class EntityTable:
                         effect_store.pos[store_indices[valid]] = self.pos[
                             effect_slots[valid]
                         ]
-        fast = set(moved_slots)
-        fallback = [slot for slot in moved if slot not in fast]
         if fallback:
             self._read_positions(things, fallback)
         if shown:
@@ -1226,6 +1225,91 @@ class EntityTable:
             if (len(self.portal_slots)
                     and (self.class_bits[state] & ENT_PORTAL).any()):
                 self._resolve_portal_links(things)
+
+    def _sort_changes_loop(self, changes, positions):
+        """The journalled *changes* by what each asks of its row:
+        ``(moved slots, their positions, moved slots with no position
+        payload, re-resolved slots, slots whose hidden flag alone changed,
+        slots whose heading alone changed)``.
+        A loop: what a handful of changes costs least."""
+        slot_of = self._slot_of_obj
+        moved_slots = []
+        moved_values = []
+        fallback = []
+        state = []
+        shown = []
+        facing = []
+        for oid, flags in changes.items():
+            slot = slot_of.get(oid)
+            if slot is None:
+                continue
+            if flags & STATE:
+                state.append(slot)
+                continue
+            if flags & VISIBILITY:
+                shown.append(slot)
+            if flags & FACING:
+                facing.append(slot)
+            if flags & MOVED:
+                payload = positions.get(oid)
+                if payload is not None:
+                    moved_slots.append(slot)
+                    moved_values.append(payload)
+                else:
+                    fallback.append(slot)
+        return moved_slots, moved_values, fallback, state, shown, facing
+
+    def _sort_changes_table(self, changes, positions):
+        """:meth:`_sort_changes_loop` for many changes -- a battle journals
+        every monster each tick: the slots and flags as two arrays, sorted by
+        masks; no Python runs per change. The same slots, in the same order."""
+        count = len(changes)
+        slots = np.fromiter(map(self._slot_of_obj.get, changes, repeat(-1)),
+                            dtype=np.intp, count=count)
+        flags = np.fromiter(changes.values(), dtype=np.int64, count=count)
+        known = slots >= 0
+        re_resolved = known & ((flags & STATE) != 0)
+        rest = known & ~re_resolved
+        state = slots[re_resolved].tolist()
+        shown = slots[rest & ((flags & VISIBILITY) != 0)].tolist()
+        facing = slots[rest & ((flags & FACING) != 0)].tolist()
+        moved_mask = rest & ((flags & MOVED) != 0)
+        moved = slots[moved_mask]
+        if not len(moved):
+            return moved, [], [], state, shown, facing
+        if moved_mask.all():
+            payloads = list(map(positions.get, changes))
+        else:
+            payloads = list(map(positions.get, compress(changes, moved_mask.tolist())))
+        if None not in payloads:
+            return moved, payloads, [], state, shown, facing
+        # Some writer journalled a move without its position: those rows are
+        # read from their entities (rare, so sorted out one by one).
+        carried = np.fromiter((p is not None for p in payloads), dtype=bool,
+                              count=len(payloads))
+        return (moved[carried], [p for p in payloads if p is not None],
+                moved[~carried].tolist(), state, shown, facing)
+
+    def _apply_facing(self, things, slots):
+        """Entities whose heading alone changed: re-read ``angle`` for the
+        rows that resolve nothing else from it (monsters); return the rows
+        that do -- a Portal's basis, an editor model's matrix -- to be
+        re-resolved whole."""
+        bits = self.class_bits[slots]
+        simple = ((bits & ENT_MONSTER) != 0) & (
+            (bits & (ENT_PORTAL | ENT_EDITOR_MODEL)) == 0)
+        if simple.all():
+            turned, whole = slots, []
+        else:
+            turned = [s for s, ok in zip(slots, simple.tolist()) if ok]
+            whole = [s for s, ok in zip(slots, simple.tolist()) if not ok]
+        if turned:
+            self.rows_read += len(turned)
+            self.draw_version += 1
+            self.monster_angle[turned] = [
+                _float_property(_props_of(things[s]).get('angle', 0.0))
+                for s in turned]
+        return whole
 
     def _read_positions(self, things, slots):
         self.rows_read += len(slots)

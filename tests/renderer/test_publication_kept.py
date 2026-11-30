@@ -304,3 +304,136 @@ def test_two_tables_taking_turns_do_not_gather_the_lights_every_frame():
         lit.append(stream.select(table, table.light_slots, (0.0, 0.0, 0.0)).tolist())
     assert stream.gathers == 2, "once per table"
     assert all(rows == lit[0] for rows in lit)
+
+
+# -- the change journal -----------------------------------------------------------------
+
+def test_a_batch_is_recorded_as_each_of_its_objects_would_be():
+    """``record_many`` merges a batch natively where none of it is pending;
+    what a subscriber drains is what one ``record`` per object gives."""
+    from engine.change_journal import MOVED, STATE, ChangeJournal
+
+    class Subscriber:
+        pass
+
+    things = [object() for _ in range(6)]
+    places = [(float(i), 0.0, 1.0) for i in range(6)]
+    for already in ((), things[2:4]):
+        one, many = ChangeJournal(), ChangeJournal()
+        a, b = Subscriber(), Subscriber()
+        one.subscribe(a)
+        many.subscribe(b)
+        for thing in already:
+            one.record(thing, STATE)
+            many.record(thing, STATE)
+        for thing, place in zip(things, places):
+            one.record(thing, MOVED, place)
+        many.record_many(things, MOVED, places)
+        drained_one, drained_many = one.drain(a), many.drain(b)
+        assert drained_one == drained_many
+        assert list(drained_one) == list(drained_many), "the same order"
+        assert one.drain_positions(a) == many.drain_positions(b)
+
+
+def test_entities_moving_ask_nothing_of_the_brush_tables(monkeypatch):
+    """The journal names every object that changed. A table none of whose
+    rows is named looks at none of them."""
+    brushes = RowList([box_brush('wall', (0, 0, 0), (64, 64, 64))])
+    table = rt.RenderTable()
+    table.begin_frame(brushes, 1)
+    monsters = [make_thing(Monster, "m%d" % i, (i, 0, 0)) for i in range(50)]
+    refreshed = []
+    monkeypatch.setattr(rt.RenderTable, 'refresh_transforms',
+                        lambda self, rows, slots: refreshed.append(list(slots)))
+    for monster in monsters:
+        monster.pos = [1.0, 2.0, 3.0]
+    table.begin_frame(brushes, 1)
+    assert refreshed == []
+
+    from engine.change_journal import moved
+    monsters[0].pos = [4.0, 2.0, 3.0]
+    moved(brushes[0])
+    table.begin_frame(brushes, 1)
+    assert refreshed == [[0]], "a brush named among entities is still heard"
+
+
+# -- a monster turning ------------------------------------------------------------------
+
+def test_a_turn_re_reads_the_heading_and_re_resolves_nothing(monkeypatch):
+    from engine.monster_facing import face_direction
+    monster = make_thing(Monster, "grunt", (0, 0, 0))
+    table, rows = _synced([monster, make_thing(Light, "lamp", (0, 100, 0))])
+    draw, classes = table.draw_version, table.class_version
+    resolved = []
+    real = EntityTable._resolve_row
+    monkeypatch.setattr(EntityTable, '_resolve_row',
+                        lambda self, slot, thing, **kw: (resolved.append(slot),
+                                                         real(self, slot, thing, **kw))[1])
+    face_direction(monster, (1.0, 0.0, 0.0))
+    table.begin_frame(rows, 1)
+    assert table.monster_angle[0] == pytest.approx(90.0)
+    assert resolved == [], "the row was re-resolved for a turn"
+    assert table.draw_version > draw and table.class_version == classes
+
+
+def test_a_turn_with_another_change_re_resolves_the_row():
+    from engine.change_journal import touch
+    from engine.monster_facing import face_direction
+    monster = make_thing(Monster, "grunt", (0, 0, 0))
+    table, rows = _synced([monster])
+    classes = table.class_version
+    face_direction(monster, (1.0, 0.0, 0.0))
+    monster.properties['dead'] = True
+    touch(monster)
+    table.begin_frame(rows, 1)
+    assert table.monster_angle[0] == pytest.approx(90.0)
+    assert table.class_version > classes
+
+
+def test_a_heading_that_a_row_resolves_more_from_re_resolves_it():
+    """A Portal's basis comes from its angle: its row is resolved whole."""
+    from editor.things import Portal
+    from engine.change_journal import FACING, touch
+    portal = make_thing(Portal, "gate", (0, 0, 0))
+    portal.properties.pop('rotation', None)     # its basis then comes from 'angle'
+    table, rows = _synced([portal])
+    before = table.portal_basis[0].copy()
+    portal.properties['angle'] = 90.0
+    touch(portal, FACING)
+    table.begin_frame(rows, 1)
+    assert not np.array_equal(table.portal_basis[0], before)
+
+
+def test_many_changes_are_sorted_as_a_handful_are():
+    """The table path and the loop give the same slots in the same order,
+    with every kind of change and with moves that carry no position."""
+    from engine.change_journal import FACING, MOVED, STATE, VISIBILITY
+    things = [make_thing(Monster, "m%d" % i, (i, 0, 0)) for i in range(40)]
+    table, _rows = _synced(things)
+    kinds = (MOVED, STATE, VISIBILITY, FACING, MOVED | VISIBILITY, MOVED | FACING,
+             MOVED | STATE, FACING | VISIBILITY)
+    changes = {id(thing): kinds[i % len(kinds)] for i, thing in enumerate(things)}
+    changes[id(object())] = MOVED                       # no row
+    for carried in (things, things[::3], ()):
+        positions = {id(thing): (1.0, 2.0, float(i)) for i, thing in enumerate(carried)}
+        loop = table._sort_changes_loop(changes, positions)
+        dense = table._sort_changes_table(changes, positions)
+        assert [list(part) for part in loop] == [list(part) for part in dense]
+
+
+# -- emissive brushes and movers --------------------------------------------------------
+
+def test_a_mover_that_is_not_neon_leaves_the_brush_lights_alone():
+    neon = _glow('neon', (10, 20, 30))
+    lift = box_brush('lift', (200, 0, 0), (64, 64, 64))
+    table = rt.RenderTable()
+    table.sync([neon, lift], epoch=1)
+    lights = table.brush_lights()
+
+    table.write_transforms(np.array([1]), centre=np.array([[200.0, 50.0, 0.0]]))
+    assert table.brush_lights() is lights, "a brush that is no light moved"
+
+    table.write_transforms(np.array([0]), centre=np.array([[10.0, 90.0, 30.0]]))
+    moved = table.brush_lights()
+    assert moved is not lights
+    np.testing.assert_allclose(moved[0][0], (10.0, 90.0, 30.0))

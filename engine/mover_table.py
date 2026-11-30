@@ -2138,7 +2138,12 @@ class MoverTable:
         if not changes:
             return
         parked = False
+        named = changes.keys()
         for group in groups:
+            if group.row_of_obj.keys().isdisjoint(named):
+                # None of this group's brushes: the journal names every
+                # object that changed, and most ticks they are all entities.
+                continue
             rows = []
             woken = []
             for oid, flags in changes.items():

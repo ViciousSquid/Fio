@@ -1121,7 +1121,10 @@ class RenderTable:
             pass            # every row was just read from its brush
         elif changes is OVERFLOW:
             self.refresh_rows(brushes, range(n))
-        elif changes:
+        elif changes and not self._slot_of_obj.keys().isdisjoint(changes.keys()):
+            # The journal names every object that changed, entities included:
+            # a battle moving thousands of monsters names no brush, and is
+            # told so by one pass over the shorter of the two key sets.
             slot_of = self._slot_of_obj
             state = []
             moved = []
@@ -1188,12 +1191,20 @@ class RenderTable:
         if not len(slots):
             return None
         self.shown()                                # brings shown_version up to date
-        state = (self.generation, self.transform_version, self.material_version,
+        state = (self.generation, self.material_version,
                  self.extent_version, self.shown_version)
         kept = self._brush_lights_kept
         if (kept is not None and kept[0] == state and kept[1] is slots
                 and kept[2] is self._emit_colour):
-            return kept[3]
+            if kept[4] == self.transform_version:
+                return kept[3]
+            # Transforms were written since: the lights stand unless one of
+            # the written rows is an emissive brush (a mover that is not
+            # neon moves every tick, and moves no light).
+            rows = self.transforms_since(kept[4])
+            if rows is not None and not np.isin(rows, slots).any():
+                self._brush_lights_kept = kept[:4] + (self.transform_version,)
+                return kept[3]
         positions = self.center[slots]              # a copy: fancy-indexed
         half = self.half[slots]
         water = (self.class_bits[slots] & CLASS_WATER) != 0
@@ -1203,7 +1214,8 @@ class RenderTable:
         lights = (positions, self._emit_colour,
                   self._emit_params, ~self.hidden[slots],
                   half.max(axis=1).astype(np.float32))
-        self._brush_lights_kept = (state, slots, self._emit_colour, lights)
+        self._brush_lights_kept = (state, slots, self._emit_colour, lights,
+                                   self.transform_version)
         return lights
 
     def shown(self):

@@ -31,6 +31,8 @@ So the objects say when they change. There are two kinds of change:
   from. Whoever writes such a value calls :func:`touch`.
 * :data:`VISIBILITY` -- only the live ``hidden`` flag, written by a streaming
   layer that parks the object; ``touch(obj, VISIBILITY)``.
+* :data:`FACING` -- only the entity's heading (``properties['angle']``);
+  ``touch(obj, FACING)``.
 
 Editor transactions still go through
 :meth:`editor.editor_state.EditorState.mark_world_changed`; this journal is
@@ -62,6 +64,13 @@ STATE = 2
 #: row's textures, class and materials again cost ~180 ms per 10 000 rows, per
 #: render buffer.
 VISIBILITY = 4
+#: Only the entity's heading (``properties['angle']``) changed: a monster
+#: turning to face where it walks or shoots, which most do most ticks. A
+#: table re-reads that one value instead of re-resolving the row -- which
+#: rebuilt the monster's sprite recipes, nine strings each, for a turn that
+#: changes none of them -- and the physics engine, which resolves nothing
+#: from a heading, is not told at all.
+FACING = 8
 
 #: Pending entries a subscriber may accumulate before it is told to refresh
 #: every row instead. This only bounds the memory of a subscriber that stopped
@@ -200,6 +209,11 @@ class ChangeJournal:
                 )
             if len(position_values) != len(oids):
                 raise ValueError("positions must align with objs")
+        carries = position_values is not None and flags & MOVED
+        # The batch as a mapping, made once for every subscriber: where none
+        # of its objects is pending yet -- the usual case, a subscriber
+        # having drained since -- it is merged in one native pass.
+        fresh = dict.fromkeys(oids, flags)
         with self._lock:
             for sink in self._live:
                 if not sink.alive:
@@ -210,11 +224,14 @@ class ChangeJournal:
                 pending = sink.pending
                 if pending is OVERFLOW:
                     continue
-                get = pending.get
-                for i, oid in enumerate(oids):
-                    pending[oid] = get(oid, 0) | flags
-                    if position_values is not None and flags & MOVED:
-                        sink.pending_positions[oid] = position_values[i]
+                if not pending or pending.keys().isdisjoint(fresh.keys()):
+                    pending.update(fresh)
+                else:
+                    get = pending.get
+                    for oid in oids:
+                        pending[oid] = get(oid, 0) | flags
+                if carries:
+                    sink.pending_positions.update(zip(oids, position_values))
                 if len(pending) > PENDING_LIMIT:
                     sink.pending = OVERFLOW
 
