@@ -498,6 +498,7 @@ class RenderTable:
         '_row_changes', 'row_change_serial', '_row_change_base', 'turning',
         'material_version', 'extent_version', 'transform_version',
         '_transform_log', '_writing', 'shown_version', '_row_list',
+        '_brush_lights_kept',
         '_row_list_version', '__weakref__'))
 
     @property
@@ -531,6 +532,9 @@ class RenderTable:
         #: Moves whenever :meth:`shown` recomputes (a ``hidden`` value or the
         #: row set changed).
         self.shown_version = 0
+        #: ``(state, lights)``: what :meth:`brush_lights` last gave, and what
+        #: it was made from.
+        self._brush_lights_kept = None
         self.count = 0
         #: slot -> the brush's stable UUID.  A plain list: never indexed in the
         #: frame loop, only when a cache boundary has to be crossed.
@@ -1174,19 +1178,33 @@ class RenderTable:
         is half the brush's longest side: the light comes from the length of
         the tube, not from a point at its middle, so it fades in over that
         distance instead of making a bright spot on whatever is nearest.
+
+        The same tuple is handed back while the rows, their transforms,
+        extents, materials and ``hidden`` stand: whoever takes it knows an
+        unchanged set of lights by identity, and nothing is gathered for a
+        frame in which no brush changed.
         """
         slots = self.emissive_slots
         if not len(slots):
             return None
+        self.shown()                                # brings shown_version up to date
+        state = (self.generation, self.transform_version, self.material_version,
+                 self.extent_version, self.shown_version)
+        kept = self._brush_lights_kept
+        if (kept is not None and kept[0] == state and kept[1] is slots
+                and kept[2] is self._emit_colour):
+            return kept[3]
         positions = self.center[slots]              # a copy: fancy-indexed
         half = self.half[slots]
         water = (self.class_bits[slots] & CLASS_WATER) != 0
         if water.any():
             # Water glows from its surface, not from the middle of its depth.
             positions[water, 1] += half[water, 1]
-        return (positions, self._emit_colour,
-                self._emit_params, ~self.hidden[slots],
-                half.max(axis=1).astype(np.float32))
+        lights = (positions, self._emit_colour,
+                  self._emit_params, ~self.hidden[slots],
+                  half.max(axis=1).astype(np.float32))
+        self._brush_lights_kept = (state, slots, self._emit_colour, lights)
+        return lights
 
     def shown(self):
         """``(mask, slots)`` of the rows not hidden, over the live rows.

@@ -1530,10 +1530,12 @@ class EnvironmentMixin:
             'sun', table, static, *where)
         moving_slots, moving_keys = self._kept_casters_in_reach(
             'sun moving', table, moving, *where)
-        model_slots = self._dense_shadow_model_slots(
+        # Kept while the entity table's versions stand (core/entity_rows.py):
+        # the signature is then the same object, compared by identity below.
+        model_slots = self._kept_shadow_models(
             entity_table, config.get('thing_hidden'))
-        in_models, model_keys = self._collect_dense_shadow_models(
-            entity_table, model_slots, where[0], where[1], where[2], where[3])
+        in_models, model_keys = self._kept_shadow_models_in_reach(
+            'sun', entity_table, model_slots, where[0], where[1], where[2], where[3])
         if not len(static_slots) and not len(moving_slots) and not len(in_models):
             return
         self._env_sun_matrix = matrix

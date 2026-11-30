@@ -8,7 +8,7 @@ the contract in `api.py`.
 |---|---|
 | `api.py` | The renderer contract: the `Renderer` protocol, `RendererOptions` (what a renderer may offer beyond it), `FRAME_INPUT` (every key a frame hands a renderer) and `contract_violations`, the check of an object against all of it. |
 | `registry.py` | Registers renderers by name (`r_renderer` switches between them). `create_renderer` refuses, and cleans up, whatever does not satisfy the contract. |
-| `core/` | Shared, renderer-independent pieces: GPU geometry and resources, culling and visibility, terrain, overlays. |
+| `core/` | Shared, renderer-independent pieces: GPU geometry and resources, culling and visibility, terrain, overlays. `core/entity_rows.py` keeps what a view draws of the EntityTable (which pass draws each row, which rows the camera sees, the shadow-casting models) while the table's `class_version` / `draw_version` stand, as the pass memos do for brushes. |
 | `forward/` | **Classic**: Fio's original renderer, `ForwardRenderer` (registered as `"Forward"`; `"Classic"` is an alias). The default. |
 | `hd_high/` | **HD_High**: a separate, physically based renderer, `HDHighRenderer` (registered as `"HD_High"`). |
 

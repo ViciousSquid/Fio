@@ -694,8 +694,9 @@ class LightingMixin:
                 "Fio 2.5.6 shadow rendering requires EntityTable state")
 
         caster_slots = self._kept_shadow_casters(table, caster_slots)
-        dense_model_slots = self._dense_shadow_model_slots(
-            entity_table, entity_hidden)
+        # The models that may cast, and below each light's own, kept while
+        # the entity table's versions stand (core/entity_rows.py).
+        dense_model_slots = self._kept_shadow_models(entity_table, entity_hidden)
 
         if len(lights) > self.MAX_SHADOW_LIGHTS:
             if camera_pos is not None:
@@ -767,8 +768,8 @@ class LightingMixin:
 
             in_slots, brush_keys = self._kept_casters_in_reach(
                 shadow_slot, table, caster_slots, lx, ly, lz, radius)
-            in_models, model_keys = self._collect_dense_shadow_models(
-                entity_table, dense_model_slots, lx, ly, lz, radius)
+            in_models, model_keys = self._kept_shadow_models_in_reach(
+                shadow_slot, entity_table, dense_model_slots, lx, ly, lz, radius)
 
             sig = (
                 round(lx, 3), round(ly, 3), round(lz, 3),

@@ -824,10 +824,31 @@ class EntityTable:
         '_epoch', '_slot_of_obj', '_poll_slots', '_row_tuple', '_row_list',
         '_row_list_version', 'rows_read', '_light_offsets', '_aux_lights',
         '_effect_published', '_effect_static',
+        'draw_version', 'class_version', '_aux_given',
+        'light_version', '_explosions_lit',
         '__weakref__'))
 
     def __init__(self):
         self.generation = 0
+        #: Moves when a column an entity pass draws from is written for any
+        #: row -- a position, a model matrix, a sprite, an opacity, ``hidden``
+        #: -- or the row set changes. The Effect clock and the light columns
+        #: do not move it: they belong to passes that run on a clock anyway.
+        #: A renderer keeps what it derived from the rows while this stands
+        #: (see ``engine/renderer/core/entity_rows.py``).
+        self.draw_version = 0
+        #: Moves when any row's ``class_bits`` or ``hidden`` may have changed,
+        #: or the row set did: what decides which pass draws a row.
+        self.class_version = 0
+        #: Moves when a light column is written without a row being
+        #: re-resolved: a fire's flicker, an explosion's flash, the Effect
+        #: rows republished. With ``generation`` and ``draw_version`` (a
+        #: light moved, switched or edited; the light list changed) it says
+        #: whether the lights are what they were.
+        self.light_version = 0
+        #: Whether an explosion's light was playing at the last tick: the
+        #: tick after the last one ends still writes its lights (off).
+        self._explosions_lit = True
         self.count = 0
         #: slot -> the entity's stable UUID.  Never indexed in the frame loop.
         self.ids: list = []
@@ -856,6 +877,9 @@ class EntityTable:
         #: How many rows past ``count`` are lights that are not entities
         #: (:meth:`set_aux_lights`): emissive brushes.
         self._aux_lights = 0
+        #: ``(lights, generation, count)`` when :meth:`set_aux_lights` last
+        #: ran: the same lights over the same rows are already in place.
+        self._aux_given = None
         self.portal_slots = np.empty(0, dtype=np.int32)
         self.path_node_slots = np.empty(0, dtype=np.int32)
         self.monster_slots = np.empty(0, dtype=np.int32)
@@ -967,6 +991,13 @@ class EntityTable:
         rather than growing a second copy.
         """
         return self.pos
+
+    def slots_of_objects(self, object_ids):
+        """The slots of the rows whose entity's ``id()`` is in *object_ids*
+        (those that have a row), in no particular order. A lookup per id:
+        no entity is read."""
+        slot_of = self._slot_of_obj
+        return [slot_of[oid] for oid in object_ids if oid in slot_of]
 
     # -- capacity ----------------------------------------------------------
 
@@ -1096,7 +1127,13 @@ class EntityTable:
         self._row_list = None               # compared once, next frame
         self._slot_of_obj = dict(peer._slot_of_obj)
         self._effect_published = None
+        self._explosions_lit = True
         self.generation += 1
+        self.draw_version += 1
+        self.class_version += 1
+        for name in ('all_slots', 'light_slots', 'portal_slots', 'monster_slots',
+                     'path_node_slots', 'effect_slots'):
+            getattr(self, name).flags.writeable = False
 
     def _refresh_in_place(self, things, epoch, dirty_objects, effect_store=None):
         """An editor transaction on an unchanged row set: re-resolve its rows.
@@ -1154,6 +1191,7 @@ class EntityTable:
                     moved_values.append(payload)
         if moved_slots:
             self.rows_read += len(moved_slots)
+            self.draw_version += 1
             moved_slots_array = np.asarray(moved_slots, dtype=np.intp)
             self.pos[moved_slots_array] = np.asarray(
                 moved_values, dtype=np.float64)
@@ -1178,6 +1216,8 @@ class EntityTable:
         if shown:
             # A park or unpark: the live flag alone, nothing authored.
             self.rows_read += len(shown)
+            self.draw_version += 1
+            self.class_version += 1
             self.hidden[shown] = [
                 bool(_props_of(things[s]).get('hidden', False)) for s in shown]
         if state:
@@ -1190,18 +1230,29 @@ class EntityTable:
     def _read_positions(self, things, slots):
         self.rows_read += len(slots)
         slots = np.asarray(slots, dtype=np.intp)
-        self.pos[slots] = np.fromiter(
+        fresh = np.fromiter(
             chain.from_iterable(_pos_of(things[s]) for s in slots.tolist()),
             dtype=np.float64, count=len(slots) * 3).reshape(-1, 3)
         if self._light_offsets:
-            self.pos[slots] += self.light_offset[slots]
+            fresh += self.light_offset[slots]
+        # Written, and the version moved, only when a value differs: the rows
+        # that cannot journal are read every frame, and most frames find
+        # them where they were.
+        if not np.array_equal(self.pos[slots], fresh):
+            self.pos[slots] = fresh
+            self.draw_version += 1
 
     def _poll(self, things):
         """Rows whose objects cannot journal: read what may have changed."""
         slots = self._poll_slots
         self._read_positions(things, slots)
-        self.hidden[slots] = [
-            bool(_props_of(things[s]).get('hidden', False)) for s in slots.tolist()]
+        hidden = np.fromiter(
+            (bool(_props_of(things[s]).get('hidden', False)) for s in slots.tolist()),
+            dtype=bool, count=len(slots))
+        if not np.array_equal(self.hidden[slots], hidden):
+            self.hidden[slots] = hidden
+            self.draw_version += 1
+            self.class_version += 1
 
     def _publish_effect_rows(self, effect_store):
         """Copy the store's execution columns into the Effect rows, if stale.
@@ -1271,6 +1322,8 @@ class EntityTable:
         self.light_params[effect_ls, 1] = self.effect_params[effect_ls, 3]
         fire_slots = effect_ls[fire]
         explosion_slots = effect_ls[explosion]
+        if len(effect_ls):
+            self.light_version += 1
         self._effect_static = (
             explosion,
             fire,
@@ -1338,6 +1391,14 @@ class EntityTable:
                     preview_explosion = preview_explosion & ~playing
                     if not explosion_active.any():
                         explosion_active = None     # played out: as if idle
+
+        # The light columns move with the clock only while a fire flickers or
+        # an explosion's flash plays (and for the one tick that puts it out).
+        playing_now = bool(any_explosion and explosion_active is not None
+                           and explosion_active.any())
+        if any_fire or playing_now or self._explosions_lit:
+            self.light_version += 1
+        self._explosions_lit = playing_now
 
         if any_explosion:
             if explosion_active is not None:
@@ -1429,6 +1490,12 @@ class EntityTable:
         k = 0 if lights is None else len(lights[0])
         if not k and not self._aux_lights:
             return
+        given = self._aux_given
+        if (given is not None and given[0] is lights
+                and given[1] == self.generation and given[2] == self.count):
+            # The tuple RenderTable.brush_lights hands out while no brush
+            # changed, over rows that have not changed either.
+            return
         n = self.count
         slots = self.light_slots
         if self._aux_lights or (len(slots) and int(slots[-1]) >= n):
@@ -1464,6 +1531,7 @@ class EntityTable:
         self._aux_lights = k
         if changed:
             self.generation += 1
+        self._aux_given = (lights, self.generation, self.count)
 
     def sync(self, things, epoch=None, dirty_objects=None) -> bool:
         """Reconcile without the frame's journal step.  Returns whether it did.
@@ -1551,6 +1619,13 @@ class EntityTable:
             dtype=np.intp)
         self._resolve_portal_links(things)
         self.generation += 1
+        self.draw_version += 1
+        self.class_version += 1
+        # Published as they are: the same objects until the rows change, and
+        # never written in place, so a consumer knows them by identity.
+        for slots in (self.all_slots, self.effect_slots, self.light_slots,
+                      self.portal_slots, self.monster_slots, self.path_node_slots):
+            slots.flags.writeable = False
         return not survivors
 
     def _resolve_portal_links(self, things):
@@ -1880,6 +1955,9 @@ class EntityTable:
         """Re-resolve every column of *slots* from their entities."""
         slots = list(slots)
         self.rows_read += len(slots)
+        if slots:
+            self.draw_version += 1
+            self.class_version += 1
         lights_changed = False
         for slot in slots:
             slot = int(slot)

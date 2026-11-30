@@ -170,12 +170,22 @@ class BrushStream:
             self.consts = None
 
 
+def _entity_versions(table):
+    """``(generation, draw_version)`` of an EntityTable -- what says a drawn
+    column of any of its rows changed -- or None for a table without them."""
+    version = getattr(table, 'draw_version', None)
+    if version is None:
+        return None
+    return (table.generation, version)
+
+
 class ModelInstanceStream:
     """One draw_models_instanced call's instance buffer: its GL buffer, the
     staging rows, a copy of what was last uploaded, and counts of uploads
     made and skipped (for the tests)."""
 
-    __slots__ = ('vbo', 'data', 'held', 'uploads', 'skipped', 'plan', 'run_vaos')
+    __slots__ = ('vbo', 'data', 'held', 'uploads', 'skipped', 'plan', 'run_vaos',
+                 'filled')
 
     def __init__(self):
         self.vbo = None
@@ -183,6 +193,10 @@ class ModelInstanceStream:
         self.held = None
         self.uploads = 0
         self.skipped = 0
+        #: id(table) -> (weakref(table), its versions, the rows): the tables
+        #: whose rows, at those versions, are what the buffer holds. A frame
+        #: that finds its table here gathers and compares nothing.
+        self.filled = {}
         #: The :class:`ModelPlan` last built for this stream, while every
         #: model it draws was loaded (PassesMixin._model_plan).
         self.plan = None
@@ -200,6 +214,7 @@ class ModelInstanceStream:
             capacity *= 2
         self.data = np.empty((capacity, floats), dtype=np.float32)
         self.held = None
+        self.filled.clear()
 
 
 class ModelPlan:
@@ -207,7 +222,7 @@ class ModelPlan:
     run's vertex array and draws. See ``PassesMixin._model_plan``."""
 
     __slots__ = ('slots', 'slot_bytes', 'recipe_bytes', 'solid', 'programs', 'vbo',
-                 'runs', 'sources', 'triangles')
+                 'runs', 'sources', 'triangles', 'known')
 
     def __init__(self, slots, slot_bytes, recipe_bytes, solid, programs, vbo):
         #: The pass's rows, sorted into runs: what the instance buffer holds.
@@ -226,6 +241,10 @@ class ModelPlan:
         #: run: what each run's draws were resolved from.
         self.sources = []
         self.triangles = 0
+        #: id(table) -> (weakref(table), its versions, the rows it was handed):
+        #: the tables for which the plan is known to describe exactly those
+        #: rows, told by identity. Otherwise the rows' bytes are compared.
+        self.known = {}
 
 
 class InstancingMixin:
@@ -575,6 +594,7 @@ class InstancingMixin:
             return
         capacity = max(count, 256, self._sprite_instance_capacity * 2)
         self._sprite_instance_capacity = capacity
+        self._sprite_buffer_holds = None        # new storage: nothing in it
         self._sprite_instance_data = np.empty(
             (capacity, self.SPRITE_INSTANCE_FLOATS), dtype=np.float32)
         gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._sprite_instance_vbo)
@@ -593,6 +613,9 @@ class InstancingMixin:
         still reading the last (an implicit sync, worst on tiled mobile GPUs).
         Orphaning it first (glBufferData with no data) gives the driver new
         storage to write while those draws keep the old."""
+        #: The kept sprite batch whose rows the buffer holds, if any: set by
+        #: the sprite pass after its upload, void after anyone else's.
+        self._sprite_buffer_holds = None
         gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._sprite_instance_vbo)
         buffer_orphan(gl.GL_ARRAY_BUFFER, self._sprite_instance_data.nbytes,
                       gl.GL_DYNAMIC_DRAW)
@@ -763,11 +786,26 @@ class InstancingMixin:
         so no draw still reading the old rows waits) -- unless they are what
         the buffer already holds.
 
-        The entity table keeps no version for its transform columns, so
-        "unchanged" is told by comparing the gathered rows with the last
+        "Unchanged" is told by the table's versions (``draw_version``): a
+        table whose rows, at those versions, the buffer is known to hold is
+        neither gathered nor compared. A table that has no versions, or one
+        the buffer has not matched yet (the other of the two double-buffered
+        tables, the first time), is gathered and compared with the last
         upload: a memcmp over 116 bytes a model, against a buffer upload."""
         count = len(slots)
         stream.ensure(count, self.MODEL_INSTANCE_FLOATS)
+        versions = _entity_versions(table)
+        filled = stream.filled
+        entry = filled.get(id(table))
+        known = (versions is not None and entry is not None
+                 and entry[0]() is table and entry[1] == versions
+                 and entry[2] is slots and stream.held is not None
+                 and len(stream.held) == count)
+        if known and not change_detection.ORACLE:
+            gl.glBindBuffer(gl.GL_ARRAY_BUFFER, stream.vbo)    # as a fill leaves it
+            stream.skipped += 1
+            return
+        started = change_detection.now()
         out = stream.data[:count]
         np.take(table.model_base_matrix, slots, axis=0, out=out[:, :16])
         np.take(table.model_normal_matrix, slots, axis=0, out=out[:, 16:28])
@@ -784,13 +822,30 @@ class InstancingMixin:
             stream.vbo = gl.glGenBuffers(1)
         gl.glBindBuffer(gl.GL_ARRAY_BUFFER, stream.vbo)
         held = stream.held
-        if held is not None and held.shape == out.shape and np.array_equal(held, out):
+        same = held is not None and held.shape == out.shape and np.array_equal(held, out)
+        if known:                           # oracle: the versions said unchanged
+            if not same:
+                change_detection.missed(
+                    "model instance rows changed without the entity table's "
+                    "draw_version moving")
+        else:
+            change_detection.DETECT.add('model_stream.rows', count,
+                                        change_detection.now() - started)
+        if same:
+            if versions is not None:
+                if len(filled) >= 4:
+                    for key in [k for k, e in filled.items() if e[0]() is None]:
+                        del filled[key]
+                filled[id(table)] = (weakref.ref(table), versions, slots)
             stream.skipped += 1
             return
         buffer_orphan(gl.GL_ARRAY_BUFFER, stream.data.nbytes, gl.GL_DYNAMIC_DRAW)
         buffer_sub_data(gl.GL_ARRAY_BUFFER, 0, out)
         stream.held = out.copy()
         stream.uploads += 1
+        filled.clear()
+        if versions is not None:
+            filled[id(table)] = (weakref.ref(table), versions, slots)
 
     #: The most vertex arrays one model stream keeps for its runs; past it
     #: the set starts again.

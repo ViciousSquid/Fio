@@ -18,12 +18,9 @@ from engine.renderer.core import gl_state
 
 from engine.renderer.api import RENDERER_CONTRACT_VERSION
 
-from engine import entity_table as entity_projection
 from engine import shaders
 from engine.constants import (
-    PLAYER_HULL_SIZE,
     RENDER_MODE_LIT, RENDER_MODE_UNLIT, RENDER_MODE_WIREFRAME, RENDER_MODE_VERTEX)
-from engine.entity_models import editor_models_around
 from ..core.raw_calls import uniform_matrix4
 
 # Camera render-distance cull. The pure per-object geometry lives in
@@ -204,6 +201,8 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         self._sprite_instance_vbo = None
         self._sprite_instance_vao = None
         self._sprite_instance_capacity = 0
+        #: The kept sprite batch whose rows the shared buffer holds, if any.
+        self._sprite_buffer_holds = None
         self._sprite_instance_base = 0
         self._sprite_instance_data = np.empty(
             (0, self.SPRITE_INSTANCE_FLOATS), dtype=np.float32)
@@ -570,6 +569,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
                 gl_state.glDeleteTextures([texture])
         self._probe_textures = {}
         self._probe_frame = None
+        self.__dict__.pop('_probe_frames', None)
 
     def _probe_slots(self, table):
         """The table's ReflectionProbe rows, found once per table generation."""
@@ -587,11 +587,23 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         the first time it is seen and again only when it moves or its radius
         changes. ``_probe_frame`` is what this frame's water may use."""
         table = config.get('entity_table')
+        # Nothing to look at while the table's rows stand: the probes are
+        # where they were, with the snapshots they had.
+        frames = self.__dict__.setdefault('_probe_frames', {})
+        versions = None
+        if table is not None and getattr(table, 'draw_version', None) is not None:
+            versions = (table.generation, table.draw_version, table.count)
+            held = frames.get(id(table))
+            if held is not None and held[0]() is table and held[1] == versions:
+                self._probe_frame = held[2]
+                return
         slots = self._probe_slots(table) if table is not None else ()
         if not len(slots):
             self._probe_frame = None
             if self._probe_textures:
                 self.invalidate_reflection_probes()
+            if versions is not None:
+                self._keep_probe_frame(table, versions)
             return
         positions = np.array(table.pos[slots], dtype=np.float64)
         radii = np.array(table.probe_radius[slots], dtype=np.float64)
@@ -610,6 +622,19 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         textures = np.array([self._probe_textures[key] for key in keys],
                             dtype=np.int64)
         self._probe_frame = (positions, radii, textures)
+        if versions is not None:
+            self._keep_probe_frame(table, versions)
+
+    def _keep_probe_frame(self, table, versions):
+        """Remember this frame's probes for *table* at *versions* (the two
+        render buffers' tables each have an entry)."""
+        frames = self.__dict__.setdefault('_probe_frames', {})
+        if len(frames) >= 4:
+            for key in [k for k, held in frames.items() if held[0]() is None]:
+                del frames[key]
+            if len(frames) >= 4:
+                frames.clear()
+        frames[id(table)] = (weakref.ref(table), versions, self._probe_frame)
 
     def _capture_reflection_probe(self, position, config):
         """The 360-degree snapshot from *position*: six 90-degree views of
@@ -990,46 +1015,36 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
 
         # Entities: classification, distance cull and submission all consume
         # EntityTable columns. No entity_refs -> Thing materialisation exists.
-        tslots = thing_slots
-        if (config.get('camera_distance_cull', config.get('play_mode', False))
-                and cx is not None):
-            tslots = self._distance_cull_thing_slots(
-                etable, tslots, cx, cz, self.view_distance.distance_sq)
-        numeric_model_slots, sprite_slots = entity_projection.classify_slots(
-            etable, tslots, thing_hidden,
+        # Which pass draws each row, and which rows this camera draws, are
+        # kept while the table's versions and the camera stand
+        # (core/entity_rows.py): a frame in which neither changed derives
+        # nothing here, and hands the passes the arrays it handed them last.
+        # Every entity pass draws only rows this view publishes as visible
+        # (the editor's filters leave rows out); lights still light. Effects
+        # own a dedicated dense slot vector: a newly authored Effect is drawn
+        # as soon as its EntityTable row exists.
+        entity_classes = self._entity_classes(
+            etable, thing_slots, thing_hidden,
             config.get('play_mode', False),
             config.get('show_sprites_in_play_mode', False))
         self._warm_sprite_layers(etable, thing_slots, config.get('play_mode', False),
                                  config.get('show_sprites_in_play_mode', False))
-        # Frustum, against this view's own camera. The logic thread publishes
-        # every entity row, because lights, portals and effects need them all;
-        # the sprite and model passes only need what this camera can see, and
-        # every row they skip is a quad or a mesh instance never packed,
-        # uploaded or rasterised.
+        # Frustum, against this view's own camera: the sprite and model
+        # passes only need what this camera can see, and every row they skip
+        # is a quad or a mesh instance never packed, uploaded or rasterised.
         entity_planes = self._frustum_planes(projection * view)
-        candidates = len(sprite_slots) + len(numeric_model_slots)
-        sprite_slots = self._cull_entity_rows(etable, sprite_slots, entity_planes)
-        numeric_model_slots = self._cull_entity_rows(
-            etable, numeric_model_slots, entity_planes, models=True)
+        distance_culled = (
+            config.get('camera_distance_cull', config.get('play_mode', False))
+            and cx is not None)
+        (numeric_model_slots, sprite_slots, effect_slots, opaque_model_slots,
+         editor_model_slots, fading_model_slots, candidates,
+         culled_entities) = self._entity_visible(
+            etable, entity_classes,
+            None if camera_pos is None else self._camera_xyz(camera_pos),
+            self.view_distance.distance_sq if distance_culled else None,
+            entity_planes, fade=not look)
         self.render_stats.entity_candidates = candidates
-        self.render_stats.culled_entities = candidates - (
-            len(sprite_slots) + len(numeric_model_slots))
-        # Effects own a dedicated dense slot vector. Do not derive this
-        # transient render pass from the generic Thing classification; a newly
-        # authored Effect must become visible as soon as the EntityTable row exists.
-        # Every entity pass draws only rows this view publishes as visible
-        # (the editor's filters leave rows out); lights still light.
-        drawn = np.zeros(etable.count, dtype=bool)
-        drawn[thing_slots] = True
-
-        def drawn_rows(slots):
-            return slots[drawn[slots]]
-
-        effect_slots = drawn_rows(etable.effect_slots)
-        if (config.get('camera_distance_cull', config.get('play_mode', False))
-                and cx is not None and len(effect_slots)):
-            effect_slots = self._distance_cull_thing_slots(
-                etable, effect_slots, cx, cz, self.view_distance.distance_sq)
+        self.render_stats.culled_entities = culled_entities
 
         _tbl = table
         lights = self._get_active_lights(config)
@@ -1131,31 +1146,15 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
             # Before the models: their clear materials blend over it without
             # writing depth (_model_material).
             self._draw_background_image(projection, view, behind=True)
-        fading_model_slots = np.empty(0, dtype=np.int32)
         if len(numeric_model_slots):
             if not (self.shaders.get('lit_instanced')
                     or self.shaders.get('textured_instanced')):
                 raise RuntimeError(
                     "Fio 2.5 requires instanced model shaders for dense entity rendering")
-            fading_model_mask = etable.render_alpha[numeric_model_slots] < 1.0
-            if look:
-                fading_model_mask[:] = False     # distance colour has no alpha
-            opaque_model_slots = numeric_model_slots[~fading_model_mask]
-            fading_model_slots = numeric_model_slots[fading_model_mask]
-            # The private spawn sign has clear acrylic. Draw it after other
-            # opaque models so they are visible through its panel.
-            editor_mask = (etable.class_bits[opaque_model_slots]
-                           & entity_projection.ENT_EDITOR_MODEL) != 0
-            editor_model_slots = opaque_model_slots[editor_mask]
-            opaque_model_slots = opaque_model_slots[~editor_mask]
-            if len(editor_model_slots):
-                # Not from inside: the camera loads at the spawn, and the
-                # sign's panels would cover the whole view.
-                inside = editor_models_around(
-                    etable.pos[editor_model_slots],
-                    (camera_pos[0], camera_pos[1], camera_pos[2]),
-                    [size / 2.0 for size in PLAYER_HULL_SIZE])
-                editor_model_slots = editor_model_slots[~inside]
+            # Opaque, the editor's own (the private spawn sign has clear
+            # acrylic: drawn after the other opaque models, and not from
+            # inside it) and fading: split with the visible rows
+            # (_entity_visible), not here every frame.
             if len(opaque_model_slots):
                 if look == 'Wireframe':
                     gl_state.glPolygonMode(gl.GL_FRONT_AND_BACK, gl.GL_LINE)
@@ -1181,11 +1180,10 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
                 self.draw_grid(projection, view, self.grid_indices_count,
                                config.get('play_mode', False), config.get('grid_visible', True))
         if not config.get('play_mode', False):
-            self.draw_path_node_cubes(projection, view, etable,
-                                      drawn_rows(etable.path_node_slots))
+            self.draw_path_node_cubes(projection, view, etable, entity_classes[3])
         if etable is not None:
             self.draw_portal_wireframes(
-                projection, view, etable, drawn_rows(etable.portal_slots),
+                projection, view, etable, entity_classes[4],
                 config.get('play_mode', False))
         gl_state.glEnable(gl.GL_BLEND)
         gl_state.glDepthMask(gl.GL_FALSE)
@@ -1325,6 +1323,10 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         self._release_brush_streams()
         self._slot_transform_caches.clear()
         self._pass_memos.clear()
+        self.__dict__.pop('_entity_kept_values', None)
+        self.__dict__.pop('_sprite_batches', None)
+        self._sprite_buffer_holds = None
+        self.__dict__.pop('_entity_known_rows', None)
         self._selected_payloads.clear()
         self._distance_culls.clear()
         self.__dict__.pop('_occlusion_kept', None)

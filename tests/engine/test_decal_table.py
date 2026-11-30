@@ -46,8 +46,10 @@ def test_the_ring_overwrites_the_oldest_and_a_frame_is_a_copy():
     models, params, _inverses = table.frame(6.0, 90.0, 20.0)
     assert params[:, 0].tolist() == [2.0, 3.0, 4.0, 5.0]      # oldest first
     assert params[:, 2].tolist() == [float(WALL)] * 4
-    models[:] = 0.0
-    assert table.model.any()
+    # Published as a version: its own arrays, never written (the table goes
+    # on being written; whoever holds the frame knows it by identity).
+    assert not models.flags.writeable
+    assert not np.shares_memory(models, table.model)
     table.clear()
     assert table.frame(6.0, 90.0, 20.0) is None and table.count == 6
 
