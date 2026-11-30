@@ -640,7 +640,9 @@ EXPLOSION_LIGHT_VECTOR_FROM = 40
 #: Journalled changes from which a frame's changes are sorted as arrays
 #: (EntityTable._sort_changes_table) rather than in a loop
 #: (_sort_changes_loop). Measured on CPython 3.13, every change a move with
-#: its position::
+#: its position (re-measure with ``pytest
+#: tests/performance/test_small_n_invariant.py -k benchmark -s
+#: --run-benchmarks``)::
 #:
 #:     changes    loop       table
 #:           1     0.7 us    12.5 us
