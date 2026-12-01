@@ -272,6 +272,10 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         #: Whether ``_light_ubo`` is bound to ``LIGHT_UBO_BINDING``; see
         #: :meth:`_ensure_light_ubo`.
         self._light_ubo_bound = False
+        #: The bytes the light buffer holds, and the shadow rows each
+        #: program was last sent: neither is sent again unchanged.
+        self._light_ubo_sent = None
+        self._shadow_filter_sent = {}
         self._light_ubo_dtype = self.LIGHT_UBO_DTYPE
         self._light_ubo_data = np.zeros(self.MAX_LIGHTS, dtype=self._light_ubo_dtype)
         #: The shared light-cookie texture array (engine.light_cookies),
@@ -526,7 +530,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         program = self._sky_cube_program
         previous_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
         previous_viewport = [int(v) for v in gl.glGetIntegerv(gl.GL_VIEWPORT)]
-        enabled = {cap: bool(gl.glIsEnabled(cap)) for cap in (
+        enabled = {cap: gl_state.is_enabled(cap) for cap in (
             gl.GL_DEPTH_TEST, gl.GL_BLEND, gl.GL_CULL_FACE, gl.GL_SCISSOR_TEST,
             gl.GL_STENCIL_TEST)}
         cube = int(gl.glGenTextures(1))
@@ -754,7 +758,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, width, height, 0,
                         gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
-        enabled = {cap: bool(gl.glIsEnabled(cap)) for cap in (
+        enabled = {cap: gl_state.is_enabled(cap) for cap in (
             gl.GL_DEPTH_TEST, gl.GL_BLEND, gl.GL_CULL_FACE, gl.GL_SCISSOR_TEST,
             gl.GL_STENCIL_TEST)}
         vao = int(gl.glGenVertexArrays(1))
@@ -908,10 +912,17 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
             # The view's viewport and read framebuffer, asked once: the
             # passes read these instead of asking again. A portal view
             # shares its main view's.
-            self._frame_viewport = tuple(
-                int(v) for v in gl.glGetIntegerv(gl.GL_VIEWPORT))
-            self._frame_read_fbo = int(
-                gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING))
+            if environment:
+                # An HD frame was just sent to its own target (_postfx_begin
+                # set this viewport and bound this framebuffer): known, not
+                # asked.
+                self._frame_viewport = (0, 0) + tuple(self._postfx_size)
+                self._frame_read_fbo = self._postfx_fbos['scene']
+            else:
+                self._frame_viewport = tuple(
+                    int(v) for v in gl.glGetIntegerv(gl.GL_VIEWPORT))
+                self._frame_read_fbo = int(
+                    gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING))
         current_mode = config.get('render_mode', RENDER_MODE_LIT)
         # 'Wireframe': geometry drawn as lines for depth, then coloured by
         # distance in one pass over the frame (draw_distance_pass).
@@ -1457,6 +1468,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
             self._light_ubo_key = None
             self._light_ubo_lights = None
             self._light_ubo_bound = False
+            self._light_ubo_sent = None
         if self._light_cookies is not None:
             self._light_cookies.close()
             self._light_cookies = None

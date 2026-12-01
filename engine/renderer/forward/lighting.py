@@ -694,9 +694,9 @@ class LightingMixin:
 
         prev_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
         prev_vp = gl.glGetIntegerv(gl.GL_VIEWPORT)
-        scissor_was = bool(gl.glIsEnabled(gl.GL_SCISSOR_TEST))
-        cull_was = bool(gl.glIsEnabled(gl.GL_CULL_FACE))
-        blend_was = bool(gl.glIsEnabled(gl.GL_BLEND))
+        scissor_was = gl_state.is_enabled(gl.GL_SCISSOR_TEST)
+        cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
+        blend_was = gl_state.is_enabled(gl.GL_BLEND)
         prev_program = int(gl.glGetIntegerv(gl.GL_CURRENT_PROGRAM))
         prev_shader = self._current_shader
         shader = self.shaders['depth_cube']

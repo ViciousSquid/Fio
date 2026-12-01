@@ -15,7 +15,7 @@ from engine import shaders
 from engine.render_keys import KeyLayout
 from ..core.diagnostics import timed_pass
 from ..core.uniform_rows import uniform_rows
-from ..core.raw_calls import uniform_matrix4
+from ..core.raw_calls import buffer_data, uniform_matrix4
 
 
 #: Light-array capacity of each lighting shader, so the renderer can never set
@@ -140,6 +140,10 @@ class LightingMixin:
     # that shader declared room for.  Per-shader caps below cover the ones that
     # are deliberately smaller (water, terrain, the ARM variants).
     MAX_LIGHTS = shaders.MAX_LIGHTS
+    #: The bytes the light buffer holds (None: nothing known of it): what was
+    #: packed is uploaded only when it differs. The renderer resets it with
+    #: the buffer; a class default so anything built on this mixin alone has it.
+    _light_ubo_sent = None
 
     # CPU mirror of the std140 GLSL `struct Light` (shaders.py): four 16-byte
     # fields per light, 64 bytes total. One upload feeds every lit shader.
@@ -259,6 +263,7 @@ class LightingMixin:
         if self._light_ubo is None:
             self._light_ubo = gl.glGenBuffers(1)
             self._light_ubo_bound = False
+            self._light_ubo_sent = None
         if capacity > self._light_ubo_capacity:
             self._light_ubo_capacity = max(self.MAX_LIGHTS, capacity)
             self._light_ubo_data = np.zeros(self._light_ubo_capacity,
@@ -270,6 +275,7 @@ class LightingMixin:
                 None,
                 gl.GL_DYNAMIC_DRAW,
             )
+            self._light_ubo_sent = None         # a new, empty store
         if not getattr(self, '_light_ubo_bound', False):
             gl.glBindBufferBase(
                 gl.GL_UNIFORM_BUFFER,
@@ -345,17 +351,20 @@ class LightingMixin:
             # w: how bright a cookie light's image stays in its own shadow.
             active['params'][:, 3] = table.light_cookie_floor[active_lights]
 
-        # Respecify the whole store rather than sub-updating it: earlier draws
-        # still queued against the old contents would otherwise make the
-        # driver wait for them before the write. A fresh store (orphaning)
-        # lets them finish on the old one.
-        gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, self._light_ubo)
-        gl.glBufferData(
-            gl.GL_UNIFORM_BUFFER,
-            self._light_ubo_data.nbytes,
-            self._light_ubo_data,
-            gl.GL_DYNAMIC_DRAW,
-        )
+        # The key is dropped every frame (the shadow slots it does not hold
+        # are rebuilt), so the block is packed every frame; it is uploaded
+        # only when what was packed differs from what the buffer holds. On a
+        # still view that is never: 8 KiB a frame that went to the driver
+        # unchanged.
+        packed = self._light_ubo_data.tobytes()
+        if packed != self._light_ubo_sent:
+            # Respecify the whole store rather than sub-updating it: earlier
+            # draws still queued against the old contents would otherwise
+            # make the driver wait for them before the write. A fresh store
+            # (orphaning) lets them finish on the old one.
+            gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, self._light_ubo)
+            buffer_data(gl.GL_UNIFORM_BUFFER, self._light_ubo_data, gl.GL_DYNAMIC_DRAW)
+            self._light_ubo_sent = packed
         self._light_ubo_key = key
         self._light_ubo_lights, self._light_ubo_count = lights, count
 
@@ -573,6 +582,21 @@ class LightingMixin:
             faces[slot] = (float(face), float(face) / layer)
         return grown
 
+    def _send_shadow_rows(self, uniforms, location, kind, rows):
+        """A per-slot shadow uniform array (*kind*: the filter, the face
+        sizes) for the bound program. Program state, like the sampler units:
+        sent when it differs from what this program was last given, not on
+        every lit pass."""
+        record = getattr(self, '_shadow_filter_sent', None)
+        if record is None:
+            record = self._shadow_filter_sent = {}
+        key = (id(uniforms), kind)
+        sent = record.get(key)
+        current = rows.tobytes()
+        if sent is None or sent[0] is not uniforms or sent[1] != current:
+            gl_state.glUniform2fv(location, self.MAX_SHADOW_LIGHTS, rows)
+            record[key] = (uniforms, current)
+
     def _bind_shadow_maps(self, uniforms):
         """Give the bound lit program the point shadow array and each
         slot's filter.
@@ -591,10 +615,10 @@ class LightingMixin:
             uniforms.shadow_slots = (0,) if loc != -1 else ()
         loc = uniforms['uShadowFilter[0]']
         if loc != -1:
-            gl_state.glUniform2fv(loc, self.MAX_SHADOW_LIGHTS, self._shadow_filter_array())
+            self._send_shadow_rows(uniforms, loc, 'filter', self._shadow_filter_array())
         loc = uniforms['uShadowFace[0]']
         if loc != -1:
-            gl_state.glUniform2fv(loc, self.MAX_SHADOW_LIGHTS, self._shadow_face_array())
+            self._send_shadow_rows(uniforms, loc, 'face', self._shadow_face_array())
         if not uniforms.shadow_slots:
             return
         texture = self._shadow_cubemaps[0] if self._shadow_cubemaps else 0
@@ -791,9 +815,9 @@ class LightingMixin:
 
         prev_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
         prev_vp = gl.glGetIntegerv(gl.GL_VIEWPORT)
-        scissor_was = bool(gl.glIsEnabled(gl.GL_SCISSOR_TEST))
-        cull_was = bool(gl.glIsEnabled(gl.GL_CULL_FACE))
-        blend_was = bool(gl.glIsEnabled(gl.GL_BLEND))
+        scissor_was = gl_state.is_enabled(gl.GL_SCISSOR_TEST)
+        cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
+        blend_was = gl_state.is_enabled(gl.GL_BLEND)
         prev_program = int(gl.glGetIntegerv(gl.GL_CURRENT_PROGRAM))
         prev_shader = self._current_shader
         shader = self.shaders['depth_cube']
@@ -853,9 +877,11 @@ class LightingMixin:
 
             recipes = entity_table.model_recipes()
             resolved_models = []
-            for slot_value in in_models:
-                slot_value = int(slot_value)
-                recipe_id = int(entity_table.model_recipe_id[slot_value])
+            # The rows' recipes in one column read, not one element at a time.
+            model_rows = np.asarray(in_models, dtype=np.intp)
+            for slot_value, recipe_id in zip(
+                    model_rows.tolist(),
+                    entity_table.model_recipe_id[model_rows].tolist()):
                 if recipe_id < 0 or recipe_id >= len(recipes):
                     continue
                 model_path = recipes[recipe_id][0]
@@ -908,9 +934,9 @@ class LightingMixin:
                     geo_models, _geo_normals = self._frame_transforms(
                         table, geo_slots)
                     upload_model = uniform_rows('mat4', geo_models)
-                    for geo_i, slot_value in enumerate(geo_slots):
-                        mesh = geo_meshes.get(
-                            int(table.geometry_id[int(slot_value)]))
+                    for geo_i, geometry in enumerate(
+                            table.geometry_id[geo_slots].tolist()):
+                        mesh = geo_meshes.get(geometry)
                         if mesh is None:
                             continue
                         upload_model(model_loc, geo_i)

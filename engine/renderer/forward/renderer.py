@@ -508,7 +508,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         program = self._sky_cube_program
         previous_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
         previous_viewport = [int(v) for v in gl.glGetIntegerv(gl.GL_VIEWPORT)]
-        enabled = {cap: bool(gl.glIsEnabled(cap)) for cap in (
+        enabled = {cap: gl_state.is_enabled(cap) for cap in (
             gl.GL_DEPTH_TEST, gl.GL_BLEND, gl.GL_CULL_FACE, gl.GL_SCISSOR_TEST,
             gl.GL_STENCIL_TEST)}
         cube = int(gl.glGenTextures(1))
@@ -736,7 +736,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, width, height, 0,
                         gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
-        enabled = {cap: bool(gl.glIsEnabled(cap)) for cap in (
+        enabled = {cap: gl_state.is_enabled(cap) for cap in (
             gl.GL_DEPTH_TEST, gl.GL_BLEND, gl.GL_CULL_FACE, gl.GL_SCISSOR_TEST,
             gl.GL_STENCIL_TEST)}
         vao = int(gl.glGenVertexArrays(1))

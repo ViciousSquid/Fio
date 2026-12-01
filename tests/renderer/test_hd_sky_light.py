@@ -166,3 +166,73 @@ def test_the_texture_holds_light_and_openness_in_gl_order():
     assert texels.shape == (2, 3, 4, 2) and texels.dtype == np.uint16
     assert tuple(texels[0, 2, 1]) == (0, 0)
     assert tuple(texels[1, 0, 3]) == (32768, 65535)
+
+
+# -- the spread, against the one it replaced ---------------------------------
+
+def _random_solid(rng, shape, kind):
+    """A bool grid ``[x, y, z]``: scattered cells, slabs and boxed rooms."""
+    solid = np.zeros(shape, dtype=bool)
+    if kind == "noise":
+        solid = rng.random(shape) < rng.choice([0.02, 0.2, 0.6])
+    elif kind == "rooms":
+        for _ in range(int(rng.integers(1, 6))):
+            lo = [int(rng.integers(0, max(1, n - 3))) for n in shape]
+            hi = [min(n, l + int(rng.integers(3, max(4, n)))) for n, l in zip(shape, lo)]
+            box = solid[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]
+            box[...] = True
+            if all(h - l > 2 for h, l in zip(hi, lo)):
+                box[1:-1, 1:-1, 1:-1] = False               # hollow
+                if rng.random() < 0.7:                      # a window or a door
+                    box[0, 1:-1, box.shape[2] // 2] = False
+    elif kind == "roofs":
+        for _ in range(int(rng.integers(1, 5))):
+            y = int(rng.integers(0, shape[1]))
+            x0, z0 = int(rng.integers(0, shape[0])), int(rng.integers(0, shape[2]))
+            solid[x0:x0 + int(rng.integers(1, shape[0] + 1)), y,
+                  z0:z0 + int(rng.integers(1, shape[2] + 1))] = True
+    return solid
+
+
+@pytest.mark.parametrize("seed", range(36))
+def test_the_spread_gives_the_reference_spread_bit_for_bit(seed):
+    """``spread`` sweeps only the box of cells whose light is not decided
+    before it starts, multiplies once a slice and sweeps z on a turned copy;
+    ``spread_reference`` is the spread it replaced. Same bits, every cell."""
+    from engine.renderer.hd_high import skylight
+    rng = np.random.default_rng(seed)
+    shape = tuple(int(v) for v in rng.integers(1, 28, 3))
+    solid = _random_solid(rng, shape, ("noise", "rooms", "roofs")[seed % 3])
+    cell = float(rng.choice(skylight.CELL_SIZES))
+    reach = float(rng.choice([skylight.SPREAD, 40.0, 5000.0, 1e12]))
+    fast = skylight.spread(solid, cell, reach)
+    reference = skylight.spread_reference(solid, cell, reach)
+    assert fast.dtype == reference.dtype and fast.shape == reference.shape
+    assert fast.tobytes() == reference.tobytes()
+
+
+@pytest.mark.parametrize("solid", [
+    np.zeros((5, 4, 6), dtype=bool),                # nothing: all sky-lit
+    np.ones((5, 4, 6), dtype=bool),                 # all solid
+    np.zeros((1, 1, 1), dtype=bool),
+])
+def test_a_grid_with_nothing_to_spread_gives_the_reference_spread(solid):
+    from engine.renderer.hd_high import skylight
+    assert (skylight.spread(solid, 16.0).tobytes()
+            == skylight.spread_reference(solid, 16.0).tobytes())
+
+
+@pytest.mark.parametrize("thickness,window", [(16.0, True), (4.0, True), (64.0, False)])
+def test_a_rooms_volume_is_the_reference_spreads(thickness, window):
+    from engine.render_table import RenderTable
+    from engine.renderer.hd_high import skylight
+    brushes = _room(thickness, window)
+    table = RenderTable()
+    table.begin_frame(brushes, epoch=1)
+    slots = np.arange(len(brushes))
+    low = (table.center[slots] - table.half[slots]).min(axis=0)
+    high = (table.center[slots] + table.half[slots]).max(axis=0)
+    grid = skylight.grid_for(np.floor(low), np.ceil(high))
+    solid = skylight.voxelise(table, slots, grid)
+    assert (skylight.spread(solid, grid.cell).tobytes()
+            == skylight.spread_reference(solid, grid.cell).tobytes())

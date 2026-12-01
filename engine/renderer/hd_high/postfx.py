@@ -619,7 +619,7 @@ class PostFXMixin:
         if width < 8 or height < 8:
             return False
         target = int(gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING))
-        scissor = bool(gl.glIsEnabled(gl.GL_SCISSOR_TEST))
+        scissor = gl_state.is_enabled(gl.GL_SCISSOR_TEST)
         if self._postfx_size != (width, height):
             self._postfx_allocate(width, height)
         self._postfx_target = (target, viewport, scissor)
@@ -687,8 +687,8 @@ class PostFXMixin:
         tex, fbo = self._postfx_textures, self._postfx_fbos
         width, height = self._postfx_size
         half_w, half_h = max(1, width // 2), max(1, height // 2)
-        cull = bool(gl.glIsEnabled(gl.GL_CULL_FACE))
-        stencil = bool(gl.glIsEnabled(gl.GL_STENCIL_TEST))
+        cull = gl_state.is_enabled(gl.GL_CULL_FACE)
+        stencil = gl_state.is_enabled(gl.GL_STENCIL_TEST)
         self._postfx_pass_state()
         if occlude:
             gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, fbo['ao'])

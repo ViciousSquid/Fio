@@ -218,7 +218,122 @@ def voxelise(table, slots, grid):
     return solid
 
 
-def _sweep(light, is_open, scratch, axis, keep):
+def _sweep(light, handed, scratch, axis):
+    """One pass along *axis*, both ways: each slice takes what its
+    neighbour hands on. *handed* is what a cell keeps of what reaches it:
+    the spread's share in an open cell, nothing in a solid one."""
+    count = light.shape[axis]
+    index = [slice(None)] * 3
+
+    def at(i):
+        index[axis] = i
+        return tuple(index)
+
+    view = scratch[at(0)]
+    for order, step in ((range(1, count), 1), (range(count - 2, -1, -1), -1)):
+        for i in order:
+            here = light[at(i)]
+            np.multiply(light[at(i - step)], handed[at(i)], out=view)
+            np.maximum(here, view, out=here)
+
+
+def _undecided_box(is_open_cells, direct):
+    """The slices of the box around the cells whose light the spread has to
+    work out -- open, with something overhead -- grown by a cell each way
+    (so each of them has its neighbours in it), or None when there are none.
+
+    Every other cell is decided before the spread starts and never changes:
+    a cell under the open sky has all of the sky's light, a solid one none."""
+    undecided = is_open_cells & ~direct
+    box = []
+    for axis in range(3):
+        along = np.flatnonzero(undecided.any(axis=tuple(a for a in range(3) if a != axis)))
+        if not len(along):
+            return None
+        box.append(slice(max(int(along[0]) - 1, 0),
+                         min(int(along[-1]) + 2, undecided.shape[axis])))
+    return tuple(box)
+
+
+def spread(solid, cell, reach=SPREAD):
+    """Sky light in every cell of *solid* (``[x, y, z]``, y up), 0..1.
+
+    A cell with nothing above it has the sky's whole light. From there the
+    light goes from cell to neighbouring open cell, keeping ``exp(-cell /
+    reach)`` of itself each time; a cell holds the most that reaches it.
+
+    The values are :func:`spread_reference`'s, bit for bit, for less work:
+
+    * only the box around the cells that are neither solid nor under the
+      open sky is swept and rounded off. Outside it nothing can change: a
+      sky-lit cell already holds 1, more than any neighbour hands it, and a
+      solid cell holds 0;
+    * the sweep along z runs on a copy laid out with z first, so that its
+      slices are contiguous memory;
+    * a sweep multiplies once a slice, not twice: what a neighbour hands on
+      is multiplied by the share kept *and* by whether the cell is open in
+      one step (``keep`` or 0, both exact), instead of zeroing the solid
+      cells after -- they hold 0 throughout."""
+    open_cells = ~solid
+    is_open = open_cells.astype(np.float32)
+    # Lit from straight above: open, and so is everything over it.
+    direct = np.logical_and.accumulate(open_cells[:, ::-1, :], axis=1)[:, ::-1, :]
+    light = direct.astype(np.float32)
+    keep = np.float32(math.exp(-float(cell) / max(float(reach), 1e-3)))
+    box = _undecided_box(open_cells, direct)
+    if box is None:
+        # Sky-lit or solid, every cell: there is nothing to spread.
+        return light
+    swept = light[box]
+    handed = is_open[box] * keep
+    scratch = np.empty_like(swept)
+    # Along z a slice is one cell from each row of the array -- every cell a
+    # cache line of its own. That sweep is made on a copy turned so that z
+    # comes first (the same cells, the same arithmetic, read in order) and
+    # copied back: two passes over the box instead of several times that.
+    turned = np.empty((swept.shape[2], swept.shape[0], swept.shape[1]), dtype=np.float32)
+    turned_handed = np.ascontiguousarray(handed.transpose(2, 0, 1))
+    turned_scratch = np.empty_like(turned)
+    before = None
+    for _ in range(MAX_PASSES):
+        for axis in (0, 2, 1):
+            if axis == 2:
+                turned[...] = swept.transpose(2, 0, 1)
+                _sweep(turned, turned_handed, turned_scratch, 0)
+                swept[...] = turned.transpose(1, 2, 0)
+            else:
+                _sweep(swept, handed, scratch, axis)
+        # Over the whole grid, as the reference adds it up: the order of a
+        # float sum is part of its value, and this one decides when to stop.
+        total = float(light.sum(dtype=np.float64))
+        if before is not None and total - before <= 1e-3 * max(before, 1.0):
+            break
+        before = total
+    # Rounded off: the spread goes cell by cell along the axes, which alone
+    # would draw its falloff as diamonds. Each open cell is averaged with its
+    # open neighbours (solid ones are left out, so nothing crosses a wall).
+    # The box's outer layer lacks neighbours here, and does not need them:
+    # it is sky-lit or solid, and is given exactly that below.
+    is_open = is_open[box]
+    total = swept * 2.0
+    weight = is_open * 2.0
+    for axis in range(3):
+        for a, b in ((slice(1, None), slice(None, -1)), (slice(None, -1), slice(1, None))):
+            to = [slice(None)] * 3
+            frm = [slice(None)] * 3
+            to[axis], frm[axis] = a, b
+            total[tuple(to)] += swept[tuple(frm)]
+            weight[tuple(to)] += is_open[tuple(frm)]
+    np.divide(total, weight, out=total, where=weight > 0.0)
+    total *= is_open
+    # What stands under the open sky keeps all of it.
+    np.maximum(total, direct[box], out=total)
+    out = direct.astype(np.float32)
+    out[box] = total
+    return out
+
+
+def _sweep_reference(light, is_open, scratch, axis, keep):
     """One pass along *axis*, both ways: each slice takes what its
     neighbour hands on."""
     count = light.shape[axis]
@@ -237,8 +352,12 @@ def _sweep(light, is_open, scratch, axis, keep):
             np.multiply(here, is_open[at(i)], out=here)
 
 
-def spread(solid, cell, reach=SPREAD):
-    """Sky light in every cell of *solid* (``[x, y, z]``, y up), 0..1.
+def spread_reference(solid, cell, reach=SPREAD):
+    """:func:`spread` as it was first written: every sweep and the rounding
+    off over the whole grid. Kept as what :func:`spread` is held to, cell
+    for cell and bit for bit (tests/renderer/test_hd_sky_light.py).
+
+    Sky light in every cell of *solid* (``[x, y, z]``, y up), 0..1.
 
     A cell with nothing above it has the sky's whole light. From there the
     light goes from cell to neighbouring open cell, keeping ``exp(-cell /
@@ -252,7 +371,7 @@ def spread(solid, cell, reach=SPREAD):
     before = None
     for _ in range(MAX_PASSES):
         for axis in (0, 2, 1):
-            _sweep(light, is_open, scratch, axis, keep)
+            _sweep_reference(light, is_open, scratch, axis, keep)
         total = float(light.sum(dtype=np.float64))
         if before is not None and total - before <= 1e-3 * max(before, 1.0):
             break

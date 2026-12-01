@@ -120,7 +120,7 @@ class _ModelSends:
         state = self._blend_state
         if state is None:
             state = self._blend_state = (
-                gl.glIsEnabled(gl.GL_BLEND),
+                gl_state.is_enabled(gl.GL_BLEND),
                 bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK)),
                 [int(gl.glGetIntegerv(key)) for key in (
                     gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
@@ -430,7 +430,7 @@ class PassesMixin:
         # Brush passes are free to leave face culling enabled for their own
         # geometry, but OBJ winding is authored per asset and must not make a
         # valid model vanish in the entity pass.
-        cull_was_enabled = gl.glIsEnabled(gl.GL_CULL_FACE)
+        cull_was_enabled = gl_state.is_enabled(gl.GL_CULL_FACE)
         gl_state.glDisable(gl.GL_CULL_FACE)
 
         count = len(slots)
@@ -504,7 +504,7 @@ class PassesMixin:
                     # once a pass -- every clear group restores the same.
                     if blend_state is None:
                         blend_state = (
-                            gl.glIsEnabled(gl.GL_BLEND),
+                            gl_state.is_enabled(gl.GL_BLEND),
                             bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK)),
                             [int(gl.glGetIntegerv(key)) for key in (
                                 gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
@@ -1308,9 +1308,9 @@ class PassesMixin:
             gl_state.glBindTexture(gl.GL_TEXTURE_2D, self.effect_explosion_texture)
         gl_state.glUniform1i(uniforms['explosion_texture'], 0)
 
-        blend_was = bool(gl.glIsEnabled(gl.GL_BLEND))
-        cull_was = bool(gl.glIsEnabled(gl.GL_CULL_FACE))
-        depth_test_was = bool(gl.glIsEnabled(gl.GL_DEPTH_TEST))
+        blend_was = gl_state.is_enabled(gl.GL_BLEND)
+        cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
+        depth_test_was = gl_state.is_enabled(gl.GL_DEPTH_TEST)
         depth_mask_was = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
         blend_func = tuple(int(gl.glGetIntegerv(name)) for name in (
             gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
@@ -1495,9 +1495,9 @@ class PassesMixin:
 
         # Blended premultiplied, tested against depth but writing none,
         # both faces; every piece of state is put back as it was.
-        blend_was = bool(gl.glIsEnabled(gl.GL_BLEND))
-        cull_was = bool(gl.glIsEnabled(gl.GL_CULL_FACE))
-        depth_test_was = bool(gl.glIsEnabled(gl.GL_DEPTH_TEST))
+        blend_was = gl_state.is_enabled(gl.GL_BLEND)
+        cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
+        depth_test_was = gl_state.is_enabled(gl.GL_DEPTH_TEST)
         depth_mask_was = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
         blend_func = tuple(int(gl.glGetIntegerv(name)) for name in (
             gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
