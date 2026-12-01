@@ -5464,13 +5464,7 @@ class MainWindow(QMainWindow):
         selected = self.with_group_mates(self.selected_objects_list())
         if not selected:
             return None
-        lo = np.array([float('inf')] * 3)
-        hi = np.array([float('-inf')] * 3)
-        for obj in selected:
-            o_lo, o_hi = component_edit.object_bounds(obj)
-            lo = np.minimum(lo, o_lo)
-            hi = np.maximum(hi, o_hi)
-        return ((lo + hi) * 0.5).tolist()
+        return component_edit.bounds_centre(selected)
 
     def selected_objects_list(self):
         """The authoritative current selection as a plain list."""

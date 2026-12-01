@@ -841,6 +841,64 @@ def object_bounds(obj):
     return p.copy(), p.copy()
 
 
+#: From this many objects :func:`bounds_centre` gathers the positions and
+#: sizes into two arrays and folds them once, instead of folding each
+#: object's bounds in turn. Measured (CPython 3.13, NumPy 2.5.3; re-measure
+#: with tests/editor/test_bounds_centre.py --run-benchmarks -s): the loop costs
+#: about 3.5 us an object and the arrays about 0.8 us an object plus 9 us
+#: (1 / 4 / 8 / 64 objects: 6 / 15 / 31 / 225 us looped, 10 / 12 / 16 / 56 us
+#: gathered), so they cross near 3 objects; 8 leaves the loop a clear margin. The 3D view
+#: asks for the selection's centre on every paint, so Select All on a
+#: 3,600-brush map spent 15 ms a frame in the loop.
+BOUNDS_CENTRE_VECTOR_FROM = 8
+
+
+def bounds_centre_loop(objects):
+    """Centre of the combined bounds of *objects* (brushes and entities), as
+    a list of three floats: each object's bounds folded in, one at a time."""
+    lo = np.array([float('inf')] * 3)
+    hi = np.array([float('-inf')] * 3)
+    for obj in objects:
+        o_lo, o_hi = object_bounds(obj)
+        lo = np.minimum(lo, o_lo)
+        hi = np.maximum(hi, o_hi)
+    return ((lo + hi) * 0.5).tolist()
+
+
+def bounds_centre_vector(objects):
+    """:func:`bounds_centre_loop` with the positions and sizes gathered into
+    arrays: the same float64 subtraction and addition for every object, and
+    the same fold in the same order (``minimum.reduce`` down the rows), so
+    the same bits -- signed zeros and NaNs included."""
+    count = len(objects)
+    is_brush = np.fromiter((isinstance(obj, dict) for obj in objects),
+                           dtype=bool, count=count)
+    pos = np.array([obj.get('pos', [0, 0, 0]) if isinstance(obj, dict) else obj.pos
+                    for obj in objects], dtype=np.float64).reshape(count, 3)
+    size = np.array([obj.get('size', [0, 0, 0]) if isinstance(obj, dict) else (0, 0, 0)
+                     for obj in objects], dtype=np.float64).reshape(count, 3)
+    half = size * 0.5
+    # An entity's bounds are its position itself, not position -+ 0 (which
+    # would turn a -0.0 into +0.0).
+    brush = is_brush[:, None]
+    lo = np.minimum.reduce(np.where(brush, pos - half, pos), axis=0, initial=np.inf)
+    hi = np.maximum.reduce(np.where(brush, pos + half, pos), axis=0, initial=-np.inf)
+    return ((lo + hi) * 0.5).tolist()
+
+
+def bounds_centre(objects):
+    """Centre of the combined bounds of *objects*: the loop for a few, the
+    arrays from :data:`BOUNDS_CENTRE_VECTOR_FROM` (same value either way)."""
+    if len(objects) < BOUNDS_CENTRE_VECTOR_FROM:
+        return bounds_centre_loop(objects)
+    try:
+        return bounds_centre_vector(objects)
+    except (TypeError, ValueError):
+        # A position or size NumPy cannot stack with the others (not three
+        # numbers): the loop reports it as it always did.
+        return bounds_centre_loop(objects)
+
+
 def _candidates(objects, exclude, skip_locked):
     for obj in objects:
         if obj is exclude:

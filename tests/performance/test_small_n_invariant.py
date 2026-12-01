@@ -84,6 +84,9 @@ CROSSOVERS = {
     ("engine/entity_table.py", "CHANGES_VECTOR_FROM"):
         "tests/renderer/test_publication_kept.py"
         "::test_many_changes_are_sorted_as_a_handful_are",
+    ("editor/component_edit.py", "BOUNDS_CENTRE_VECTOR_FROM"):
+        "tests/editor/test_bounds_centre.py"
+        "::test_the_loop_and_the_arrays_give_the_same_centre",
     ("engine/logic_interaction.py", "LEVELCHANGER_VECTOR_FROM"):
         "tests/performance/test_levelchanger_crossover_benchmark.py"
         "::test_the_loop_and_numpy_find_the_same_level_changer",

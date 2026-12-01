@@ -82,6 +82,18 @@ def rotate_step_for_grid(grid):
     return ROTATE_STEP_FOR_GRID[nearest]
 
 
+#: The fixed looks a brush is drawn in (View2D.draw_brushes): pen colour and
+#: fill colour, as QColor arguments.
+_BRUSH_STYLE_COLOURS = {
+    'flash': ((255, 105, 180), (255, 105, 180, 60)),        # hot pink
+    'locked': ((255, 105, 97), (74, 4, 4, 20)),
+    'trigger': ((0, 255, 255, 150), (0, 255, 255, 30)),
+    'subtract': ((255, 0, 0), (255, 0, 0, 30)),
+    'mover': ((0, 120, 255), (0, 120, 255, 50)),
+    'plain': ((211, 211, 211), (200, 200, 200, 30)),
+}
+
+
 class View2D(QWidget):
     def __init__(self, editor, main_window, view_type):
         # Only pass 'editor' (which acts as the parent widget) to super().__init__
@@ -2269,6 +2281,7 @@ class View2D(QWidget):
                      self.pan_offset.x(), self.pan_offset.y(), self.zoom_factor,
                      self.view_type in ('front', 'side'))
 
+        styles = {}             # (look) -> (QPen, QBrush) made this repaint
         for brush in self._brushes_in_view(visible_bounds, axis1_idx, axis2_idx):
             # CULL brush if not visible
             if not self.is_brush_visible(brush, visible_bounds, axis1_idx, axis2_idx):
@@ -2283,44 +2296,58 @@ class View2D(QWidget):
             is_mover = brush.get('is_mover', False)
             is_door = brush.get('is_door', False)
             
-            # Check for flash effect (takes precedence over other colors)
+            # Check for flash effect (takes precedence over other colors).
+            # The clock is read only for a brush that has been flashed: a
+            # brush that never was has no time to compare it with.
             is_flashing = False
             flash_until = brush.get('_flash_until', 0)
-            if flash_until > time.time():
+            if flash_until and flash_until > time.time():
                 is_flashing = True
-            
+
             # Apply colors based on state (flash overrides everything)
             if is_flashing:
-                pen_color = QColor(255, 105, 180)  # Hot pink
-                fill_color = QColor(255, 105, 180, 60)
+                style = 'flash'
             elif is_locked:
-                pen_color = QColor(255, 105, 97) 
-                fill_color = QColor(74,4,4, 20)
+                style = 'locked'
             elif is_trigger:
-                pen_color = QColor(0, 255, 255, 150)
-                fill_color = QColor(0, 255, 255, 30)
+                style = 'trigger'
             elif is_subtractive:
-                pen_color = QColor(255, 0, 0)
-                fill_color = QColor(255, 0, 0, 30)
+                style = 'subtract'
             elif is_fog:
+                style = None
+            elif is_mover:
+                style = 'mover'
+            else:
+                style = 'plain'
+            highlighted = is_selected and not is_flashing   # flash is not overridden
+            dashed = (is_trigger or is_fog) and not is_selected and not is_flashing
+            if style is None:
+                # Fog is drawn in its own colour: a pen and a fill of its own.
                 fog_color_rgb = brush.get('fog_color', [0.5, 0.6, 0.7])
                 pen_color = QColor.fromRgbF(fog_color_rgb[0], fog_color_rgb[1], fog_color_rgb[2])
-                fill_color = QColor.fromRgbF(fog_color_rgb[0], fog_color_rgb[1], fog_color_rgb[2], 0.3)
-            elif is_mover:
-                pen_color = QColor(0, 120, 255)
-                fill_color = QColor(0, 120, 255, 50)
+                fill = QBrush(QColor.fromRgbF(
+                    fog_color_rgb[0], fog_color_rgb[1], fog_color_rgb[2], 0.3))
+                if highlighted:
+                    pen_color = QColor(255, 255, 0)
+                pen = QPen(pen_color, 2 if is_selected else 1)
+                if dashed:
+                    pen.setStyle(Qt.DashLine)
             else:
-                pen_color = QColor(211, 211, 211)
-                fill_color = QColor(200, 200, 200, 30)
-
-            if is_selected and not is_flashing:  # Don't override flash with selection
-                pen_color = QColor(255, 255, 0)
-            
-            pen = QPen(pen_color, 2 if is_selected else 1)
-            if (is_trigger or is_fog) and not is_selected and not is_flashing: 
-                pen.setStyle(Qt.DashLine)
+                # One of a few fixed looks: its pen and fill are made the
+                # first time a brush of this repaint has it, not for every
+                # brush (two QColors, a QPen and a QBrush each).
+                look = (style, is_selected, highlighted, dashed)
+                made = styles.get(look)
+                if made is None:
+                    pen_rgba, fill_rgba = _BRUSH_STYLE_COLOURS[style]
+                    pen_color = QColor(255, 255, 0) if highlighted else QColor(*pen_rgba)
+                    pen = QPen(pen_color, 2 if is_selected else 1)
+                    if dashed:
+                        pen.setStyle(Qt.DashLine)
+                    made = styles[look] = (pen, QBrush(QColor(*fill_rgba)))
+                pen, fill = made
             painter.setPen(pen)
-            painter.setBrush(QBrush(fill_color))
+            painter.setBrush(fill)
 
             pos = brush['pos']
             size = brush['size']
