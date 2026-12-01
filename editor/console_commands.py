@@ -47,6 +47,7 @@ class ConsoleCommandHandler:
             'bind': self.cmd_bind,
             'help': self.cmd_help,
             'play': self.cmd_play,
+            'toolbarzoom': self.cmd_toolbar_zoom,
             'stop': self.cmd_stop,
             'list': self.cmd_list_entities,
             'entities': self.cmd_list_entities,
@@ -217,7 +218,7 @@ class ConsoleCommandHandler:
     #: overwrites), so a map on a timer could fill the disk.
     USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_engine', 'vsync', 'r_vsync', 'quit', 'botdebug',
                                     'monsterdebug', 'condump', 'r_nativekiosk',
-                                    'play', 'stop'})
+                                    'play', 'stop', 'toolbarzoom'})
 
     def cmd_botdebug(self, args):
         if args.strip().lower() not in ('', 'on', 'off'):
@@ -985,6 +986,24 @@ class ConsoleCommandHandler:
         entering or leaving Play rebuilds the view the console is drawn in."""
         QTimer.singleShot(0, self.main_window.enter_play_mode)
 
+    def cmd_toolbar_zoom(self, args):
+        """``ToolbarZoom [on|off]``: the toolbar as a Dock (its icons
+        swell under the cursor), or as the plain strip; no argument switches
+        it over. Kept as ``[Display] ToolbarZoom``."""
+        from editor.toolbar_zoom import wanted
+        word = args.strip().lower()
+        if word in ('on', 'true', '1'):
+            enabled = True
+        elif word in ('off', 'false', '0'):
+            enabled = False
+        elif not word:
+            enabled = not wanted(self.main_window.config)
+        else:
+            debug_log("Warning", "Usage: ToolbarZoom [on|off]")
+            return
+        self.main_window.set_toolbar_zoom(enabled)
+        debug_log("Info", "ToolbarZoom %s" % ('ON' if enabled else 'OFF'))
+
     def cmd_play(self, args):
         """``play``: start Play, as the Play button does."""
         if self._playing():
@@ -1026,6 +1045,9 @@ class ConsoleCommandHandler:
         (None, None, [
             (('clear',), '— Clear console'),
             (('help',), '— Show this help'),
+            (('toolbarzoom',), '[on|off] — ToolbarZoom: the toolbar\'s icons swell '
+                                     'under the cursor, as the macOS Dock\'s do; no argument '
+                                     'switches it over'),
             (('play',), '— Start Play, as the Play button does'),
             (('stop',), '— Stop the Play that is running and return to the editor'),
             (('condump',), '[N] — Write the console history (or only its last N messages) '

@@ -2680,6 +2680,10 @@ class MainWindow(QMainWindow):
 
             self.apply_renderer_setting()
                 
+            from editor.toolbar_zoom import wanted as zoom_wanted
+            if getattr(self, 'toolbar_zoom', None) is not None:
+                self.toolbar_zoom.set_enabled(zoom_wanted(self.config))
+
             new_big_toolbar_buttons = self.config.getboolean('Display', 'big_toolbar_buttons', fallback=False)
             if old_big_toolbar_buttons != new_big_toolbar_buttons:
                 self.apply_toolbar_button_size()
@@ -5435,6 +5439,21 @@ class MainWindow(QMainWindow):
                             "Shift+Enter to split in two  (X to exit)")
         else:
             self.show_toast("Clip tool OFF")
+
+    def set_toolbar_zoom(self, enabled, save=True):
+        """Switch the toolbar's Dock behaviour (its icons swell under the
+        cursor; editor/toolbar_zoom.py) on or off, and remember it as
+        ``[Display] ToolbarZoom``."""
+        enabled = bool(enabled)
+        if not self.config.has_section('Display'):
+            self.config.add_section('Display')
+        self.config.set('Display', 'ToolbarZoom', str(enabled))
+        if save:
+            self.save_config()
+        dock = getattr(self, 'toolbar_zoom', None)
+        if dock is not None:
+            dock.set_enabled(enabled)
+        return enabled
 
     def toggle_rotate_mode(self, checked):
         """Enter or leave the free-rotate tool (Shift+R toggles it)."""
