@@ -13,6 +13,7 @@ from editor.things import (Thing, Light, PlayerStart, Speaker, ReflectionProbe, 
                           LightVolume)
 from engine import brush_geometry as bg  # convex/angled-brush geometry
 from engine import brush_placement
+from engine import change_detection
 from engine.constants import brush_aabb_bounds, PLAYER_HULL_SIZE
 from engine.entity_models import (model_path as entity_model_path,
                                   model_rotation, model_scale)
@@ -2182,27 +2183,105 @@ class View2D(QWidget):
         cull = self._brush_cull
         if cull is not None and cull[0] == key:
             return cull
-        bounds = np.empty((len(brushes), 6), dtype=np.float64)
-        always, groups, rows = [], {}, {}
-        world_bounds = brush_placement.world_bounds
-        for i, brush in enumerate(brushes):
-            rows[id(brush)] = i
-            name = brush_groups.group_of(brush)
-            if name:
-                groups.setdefault(name, []).append(i)
-            if brush_placement.is_dynamic(brush):
-                always.append(i)
-                bounds[i] = self._NO_BOUNDS
-                continue
-            try:
-                bounds[i] = world_bounds(brush)
-            except Exception:
-                # Left to is_brush_visible, as every brush was.
-                always.append(i)
-                bounds[i] = self._NO_BOUNDS
-        cull = (key, bounds, always, groups, rows)
+        if cull is not None and cull[0][1:] == key[1:]:
+            # The same list of the same rows at a later epoch: an edit. The
+            # editor's journal names the objects it touched, and only their
+            # rows (and their groups') are worked out again -- every edit of
+            # one brush used to walk the whole map for each 2D view.
+            patched = self._patch_brush_cull(cull, key, brushes)
+            if patched is not None:
+                if change_detection.ORACLE:
+                    self._check_brush_cull(patched, brushes)
+                self._brush_cull = patched
+                return patched
+        cull = self._build_brush_cull(key, brushes)
         self._brush_cull = cull
         return cull
+
+    def _cull_row(self, brush):
+        """``(bounds row, tested every repaint, group name)`` of one brush."""
+        name = brush_groups.group_of(brush)
+        if brush_placement.is_dynamic(brush):
+            return self._NO_BOUNDS, True, name
+        try:
+            return brush_placement.world_bounds(brush), False, name
+        except Exception:
+            # Left to is_brush_visible, as every brush was.
+            return self._NO_BOUNDS, True, name
+
+    def _build_brush_cull(self, key, brushes):
+        """The cull index of *brushes*, from every one of them."""
+        bounds = np.empty((len(brushes), 6), dtype=np.float64)
+        always, groups, rows = [], {}, {}
+        for i, brush in enumerate(brushes):
+            rows[id(brush)] = i
+            row, every, name = self._cull_row(brush)
+            bounds[i] = row
+            if name:
+                groups.setdefault(name, []).append(i)
+            if every:
+                always.append(i)
+        return (key, bounds, always, groups, rows)
+
+    def _patch_brush_cull(self, cull, key, brushes):
+        """*cull* brought up to *key*'s epoch from the editor's journal of
+        the objects touched since: their rows, and every row of a group one
+        of them is or was in (a group's members move together, and only the
+        ones selected are named). None when the journal cannot say -- it
+        reaches back too short a way, or names everything -- and the index
+        is built whole."""
+        state = self.editor.state
+        since = getattr(state, 'render_dirty_since', None)
+        if since is None or cull[0][0] is None:
+            return None
+        _limit, dirty = since(cull[0][0])
+        if dirty is None:
+            return None
+        _old_key, bounds, always, groups, rows = cull
+        touched = set()
+        for obj_id in dirty:
+            i = rows.get(obj_id)
+            if i is not None:
+                touched.add(i)
+        if len(touched) * 4 > len(brushes):
+            return None                 # most of the map: build it whole
+        # A touched brush's group, as the index has it and as it is now.
+        names = set()
+        for name, members in groups.items():
+            if not touched.isdisjoint(members):
+                names.add(name)
+        for i in tuple(touched):
+            name = brush_groups.group_of(brushes[i])
+            if name:
+                names.add(name)
+        for name in names:
+            touched.update(groups.get(name, ()))
+        if not touched:
+            return (key, bounds, always, groups, rows)
+        every = set(always)
+        regroup = False
+        for i in touched:
+            row, each, name = self._cull_row(brushes[i])
+            bounds[i] = row
+            (every.add if each else every.discard)(i)
+            if not regroup:
+                was = next((n for n in names if i in groups.get(n, ())), '')
+                regroup = was != (name or '')
+        if regroup:
+            groups = {}
+            for i, brush in enumerate(brushes):
+                name = brush_groups.group_of(brush)
+                if name:
+                    groups.setdefault(name, []).append(i)
+        return (key, bounds, sorted(every), groups, rows)
+
+    def _check_brush_cull(self, patched, brushes):
+        """Oracle: a patched index is the index built whole."""
+        fresh = self._build_brush_cull(patched[0], brushes)
+        if not (np.array_equal(patched[1], fresh[1], equal_nan=True)
+                and patched[2] == fresh[2] and patched[3] == fresh[3]
+                and patched[4] == fresh[4]):
+            change_detection.missed("the patched 2D cull index differs from one built whole")
 
     def _edited_rows(self, brushes, groups, rows):
         """The rows of the brushes a tool may be writing in place now."""
