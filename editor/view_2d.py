@@ -2241,8 +2241,20 @@ class View2D(QWidget):
         touched = set()
         for obj_id in dirty:
             i = rows.get(obj_id)
-            if i is not None:
-                touched.add(i)
+            if i is None:
+                # Something the index has never seen was touched: a brush
+                # that came into the list since (a streamed cell arriving
+                # swaps brushes in without changing how many there are), or
+                # an entity. An entity is no row of this index; a new brush
+                # means the rows are no longer the list's.
+                continue
+            if id(brushes[i]) != obj_id:
+                return None             # that row is another brush now
+            touched.add(i)
+        # The rows must still be the list's rows, each one: a brush swapped
+        # in keeps the count and may not be named by the journal at all.
+        if not self._rows_are(rows, brushes):
+            return None
         if len(touched) * 4 > len(brushes):
             return None                 # most of the map: build it whole
         # A touched brush's group, as the index has it and as it is now.
@@ -2274,6 +2286,18 @@ class View2D(QWidget):
                 if name:
                     groups.setdefault(name, []).append(i)
         return (key, bounds, sorted(every), groups, rows)
+
+    @staticmethod
+    def _rows_are(rows, brushes):
+        """Whether *rows* (``id(brush) -> row``) is exactly *brushes*, in
+        order: one identity read a brush, no bounds worked out."""
+        if len(rows) != len(brushes):
+            return False
+        get = rows.get
+        for i, brush in enumerate(brushes):
+            if get(id(brush)) != i:
+                return False
+        return True
 
     def _check_brush_cull(self, patched, brushes):
         """Oracle: a patched index is the index built whole."""

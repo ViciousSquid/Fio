@@ -59,7 +59,9 @@ def test_an_edit_of_one_brush_patches_its_row(editor, monkeypatch):   # noqa: F8
     brush['pos'] = [brush['pos'][0] + 250.0, 0.0, brush['pos'][2] - 40.0]
     host.state.mark_world_changed((brush,))
     index = view._brush_cull_index(brushes)
-    assert builds == [] and len(rows_walked) == 1
+    from engine import change_detection
+    if not change_detection.ORACLE:         # the oracle builds one to compare
+        assert builds == [] and len(rows_walked) == 1
     monkeypatch.undo()
     _same(view, brushes)
     assert index[1][5][0] == pytest.approx(brush['pos'][0] - 32.0)
@@ -155,4 +157,32 @@ def test_many_edits_in_a_row_stay_right(editor):   # noqa: F811
         if step % 7 == 0:                       # some views repaint less often
             continue
         _same(view, brushes)
+    _same(view, brushes)
+
+
+def test_a_brush_swapped_into_the_list_builds_it_whole(editor, monkeypatch):   # noqa: F811
+    """A streamed cell arriving replaces brushes without changing how many
+    there are, and the journal may name none of them."""
+    host, view = editor
+    brushes = _scene(host)
+    view._brush_cull_index(brushes)
+    builds = _counted(view, monkeypatch)
+    brushes[4] = make_box(pos=(-900, 0, -900))
+    host.state.mark_world_changed((brushes[9],))        # something else is named
+    view._brush_cull_index(brushes)
+    assert builds and builds[0] == 1
+    monkeypatch.undo()
+    _same(view, brushes)
+
+
+def test_a_new_brush_named_by_the_journal_builds_it_whole(editor, monkeypatch):   # noqa: F811
+    host, view = editor
+    brushes = _scene(host)
+    view._brush_cull_index(brushes)
+    builds = _counted(view, monkeypatch)
+    brushes[4] = make_box(pos=(-900, 0, -900))
+    host.state.mark_world_changed((brushes[4],))
+    view._brush_cull_index(brushes)
+    assert builds and builds[0] == 1
+    monkeypatch.undo()
     _same(view, brushes)
