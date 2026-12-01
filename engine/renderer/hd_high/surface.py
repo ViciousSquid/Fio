@@ -46,7 +46,7 @@ SKY_LIGHT_UNIT = 22
 #: ``lit.frag`` / ``textured.frag``).
 SURFACE_PROGRAMS = ('lit', 'textured', 'lit_instanced', 'textured_instanced',
                     'brush_instanced', 'lit_brush_instanced', 'geo_textured',
-                    'geo_batched')
+                    'geo_batched', 'lit_geo_batched')
 
 #: Sampler uniform -> unit, set once per program (a sampler2DShadow left on
 #: unit 0 beside the diffuse sampler2D is an invalid program state).

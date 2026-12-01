@@ -295,3 +295,26 @@ def test_reapplying_the_font_size_clears_theme_fonts_restored_by_a_stylesheet(qt
     finally:
         qt_app.setFont(editor_font)
         set_editor_font_size(qt_app, 11)
+
+
+def test_the_menus_go_in_the_system_menu_bar_on_macos_only():
+    from editor.desktop_style import uses_native_menu_bar
+
+    assert uses_native_menu_bar('darwin') is True
+    assert uses_native_menu_bar('darwin', wanted=False) is False     # settings.ini
+    assert uses_native_menu_bar('win32') is False
+    assert uses_native_menu_bar('linux') is False
+    assert uses_native_menu_bar('linux', wanted=True) is False
+
+
+def test_prepare_qt_keeps_the_menu_bar_in_the_window_off_macos():
+    result = subprocess.run([sys.executable, '-c', '''
+import sys
+from editor.desktop_style import prepare_qt, uses_native_menu_bar
+prepare_qt()
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import QApplication
+in_window = QApplication.testAttribute(Qt.AA_DontUseNativeMenuBar)
+assert in_window is (not uses_native_menu_bar()), in_window
+'''], cwd=str(Path(__file__).resolve().parents[2]), capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

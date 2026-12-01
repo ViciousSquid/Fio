@@ -211,6 +211,13 @@ class SettingsWindow(QDialog):
 
         self.big_toolbar_buttons_checkbox = QCheckBox("Large Toolbar Buttons")
         layout.addWidget(self.big_toolbar_buttons_checkbox)
+
+        self.toolbar_zoom_checkbox = QCheckBox("Toolbar Zoom")
+        self.toolbar_zoom_checkbox.setToolTip(
+            "The toolbar's icons swell under the cursor, as the macOS Dock's do\n"
+            "(and the Play button's label). [Display] ToolbarZoom;\n"
+            "the console's ToolbarZoom switches it too.")
+        layout.addWidget(self.toolbar_zoom_checkbox)
         
         conn_group = QGroupBox("Connection Visualization")
         conn_layout = QVBoxLayout()
@@ -253,6 +260,12 @@ class SettingsWindow(QDialog):
             "Low-power Mode always uses Classic.")
         renderer_row.addWidget(self.renderer_combo, 1)
         renderer_layout.addLayout(renderer_row)
+        # Choosing HD_High also asks for the game's own window in kiosk mode
+        # ([Kiosk] native_surface), and choosing another renderer gives it
+        # up. The box can still be changed afterwards; loading the settings
+        # sets it from what was saved.
+        self.renderer_combo.currentIndexChanged.connect(
+            self._native_surface_follows_renderer)
 
         self.shadows_enabled_checkbox = QCheckBox("Enable Dynamic Shadows")
         self.shadows_enabled_checkbox.setToolTip(
@@ -654,6 +667,8 @@ class SettingsWindow(QDialog):
         self.vsync_checkbox.setChecked(self.config.getboolean('Display', 'vsync', fallback=False))
         self.dpi_scaling_checkbox.setChecked(self.config.getboolean('Display', 'high_dpi_scaling', fallback=False))
         self.big_toolbar_buttons_checkbox.setChecked(self.config.getboolean('Display', 'big_toolbar_buttons', fallback=False))
+        self.toolbar_zoom_checkbox.setChecked(
+            self.config.getboolean('Display', 'ToolbarZoom', fallback=False))
         self.animate_connections_checkbox.setChecked(self.config.getboolean('Display', 'animate_connections', fallback=False))
         
         is_low_power, _ = self._detect_lowpower_platform()
@@ -773,6 +788,8 @@ class SettingsWindow(QDialog):
         self.config.set('Display', 'vsync', str(self.vsync_checkbox.isChecked()))
         self.config.set('Display', 'high_dpi_scaling', str(self.dpi_scaling_checkbox.isChecked()))
         self.config.set('Display', 'big_toolbar_buttons', str(self.big_toolbar_buttons_checkbox.isChecked()))
+        self.config.set('Display', 'ToolbarZoom',
+                        str(self.toolbar_zoom_checkbox.isChecked()))
         self.config.set('Display', 'animate_connections', str(self.animate_connections_checkbox.isChecked()))
         
         if not self.config.has_section('Editor'):
@@ -830,6 +847,13 @@ class SettingsWindow(QDialog):
 
         self.config.set('Display', 'place_camera_at_player_start',
                 str(self.place_camera_at_player_start_checkbox.isChecked()))
+
+    def _native_surface_follows_renderer(self, _index=None):
+        box = getattr(self, 'native_surface_checkbox', None)
+        if box is None:
+            return                  # the Kiosk tab is not built yet
+        from engine import hd_graphics
+        box.setChecked(self.renderer_combo.currentData() == hd_graphics.HD_HIGH_NAME)
 
     def _restart_application(self):
         """Close the editor through its normal shutdown, then start it again.

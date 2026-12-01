@@ -935,6 +935,9 @@ def register_default_io():
             IODef('ToggleVisibility', 'Toggle visibility'),
             IODef('SetTint', 'Set tint colour (R G B, 0-255)', 'color'),
             IODef('ClearTint', 'Remove tint override'),
+            IODef('GlowOn', 'Start glowing (a brush with the Glow shader)'),
+            IODef('GlowOff', 'Stop glowing: drawn as an ordinary brush, giving no light'),
+            IODef('ToggleGlow', 'Switch between glowing and not glowing'),
         ],
         outputs=[
             IODef('OnOpen', 'Fired when door starts opening'),
@@ -965,6 +968,9 @@ def register_default_io():
             IODef('ToggleVisibility', 'Toggle visibility'),
             IODef('SetTint', 'Set tint colour (R G B, 0-255)', 'color'),
             IODef('ClearTint', 'Remove tint override'),
+            IODef('GlowOn', 'Start glowing (a brush with the Glow shader)'),
+            IODef('GlowOff', 'Stop glowing: drawn as an ordinary brush, giving no light'),
+            IODef('ToggleGlow', 'Switch between glowing and not glowing'),
         ],
         outputs=[
             IODef('OnFullyOpen', 'Fired when reaching end position'),
@@ -1147,6 +1153,9 @@ def register_default_io():
             IODef('ToggleVisibility', 'Toggle visibility'),
             IODef('SetTint', 'Set tint colour (R G B, 0-255)', 'color'),
             IODef('ClearTint', 'Remove tint override'),
+            IODef('GlowOn', 'Start glowing (a brush with the Glow shader)'),
+            IODef('GlowOff', 'Stop glowing: drawn as an ordinary brush, giving no light'),
+            IODef('ToggleGlow', 'Switch between glowing and not glowing'),
         ],
         outputs=[]
     )

@@ -15,7 +15,7 @@ from engine import shaders
 from engine.render_keys import KeyLayout
 from ..core.diagnostics import timed_pass
 from ..core.uniform_rows import uniform_rows
-from ..core.raw_calls import uniform_matrix4
+from ..core.raw_calls import buffer_data, uniform_matrix4
 
 
 #: Light-array capacity of each lighting shader, so the renderer can never set
@@ -140,6 +140,10 @@ class LightingMixin:
     # that shader declared room for.  Per-shader caps below cover the ones that
     # are deliberately smaller (water, terrain, the ARM variants).
     MAX_LIGHTS = shaders.MAX_LIGHTS
+    #: The bytes the light buffer holds (None: nothing known of it): what was
+    #: packed is uploaded only when it differs. The renderer resets it with
+    #: the buffer; a class default so anything built on this mixin alone has it.
+    _light_ubo_sent = None
 
     # CPU mirror of the std140 GLSL `struct Light` (shaders.py): four 16-byte
     # fields per light, 64 bytes total. One upload feeds every lit shader.
@@ -180,7 +184,7 @@ class LightingMixin:
         if self.lowpower_mode and shader_name in ('lit', 'textured', 'lit_instanced',
                                                   'textured_instanced', 'brush_instanced',
                                                   'lit_brush_instanced', 'geo_textured',
-                                                  'geo_batched'):
+                                                  'geo_batched', 'lit_geo_batched'):
             cap = min(cap, shaders.MAX_LIGHTS_ARM)
         return cap
 
@@ -240,7 +244,7 @@ class LightingMixin:
     def _configure_light_ubo_programs(self):
         for name in ('lit', 'textured', 'lit_instanced', 'textured_instanced',
                      'brush_instanced', 'lit_brush_instanced', 'geo_textured',
-                     'geo_batched', 'water', 'terrain'):
+                     'geo_batched', 'lit_geo_batched', 'water', 'terrain'):
             self._configure_light_ubo_program(name)
         self._ensure_light_ubo(self.MAX_LIGHTS)
 
@@ -259,6 +263,7 @@ class LightingMixin:
         if self._light_ubo is None:
             self._light_ubo = gl.glGenBuffers(1)
             self._light_ubo_bound = False
+            self._light_ubo_sent = None
         if capacity > self._light_ubo_capacity:
             self._light_ubo_capacity = max(self.MAX_LIGHTS, capacity)
             self._light_ubo_data = np.zeros(self._light_ubo_capacity,
@@ -270,7 +275,8 @@ class LightingMixin:
                 None,
                 gl.GL_DYNAMIC_DRAW,
             )
-        if not getattr(self, '_light_ubo_bound', False):
+            self._light_ubo_sent = None         # a new, empty store
+        if not self._light_ubo_bound:
             gl.glBindBufferBase(
                 gl.GL_UNIFORM_BUFFER,
                 shaders.LIGHT_UBO_BINDING,
@@ -286,7 +292,8 @@ class LightingMixin:
             self._light_ubo_key = ()
             return
 
-        if not (isinstance(lights, tuple) and len(lights) == 2
+        if (lights is None or lights is not self._light_ubo_lights) and not (
+                isinstance(lights, tuple) and len(lights) == 2
                 and hasattr(lights[0], 'light_color')):
             raise TypeError("light upload requires (LightTable, slots)")
         # Every lit pass of a frame hands over the same (table, slots) pair:
@@ -294,7 +301,7 @@ class LightingMixin:
         # once instead of rebuilding the key (tuple conversions, a weights
         # pass, the cookie lookup) four to seven times a frame. The pair is
         # held, so its id cannot be reused; render_scene drops it each frame.
-        if (lights is getattr(self, '_light_ubo_lights', None)
+        if (lights is self._light_ubo_lights
                 and count == self._light_ubo_count
                 and self._light_ubo_key is not None):
             return
@@ -345,17 +352,20 @@ class LightingMixin:
             # w: how bright a cookie light's image stays in its own shadow.
             active['params'][:, 3] = table.light_cookie_floor[active_lights]
 
-        # Respecify the whole store rather than sub-updating it: earlier draws
-        # still queued against the old contents would otherwise make the
-        # driver wait for them before the write. A fresh store (orphaning)
-        # lets them finish on the old one.
-        gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, self._light_ubo)
-        gl.glBufferData(
-            gl.GL_UNIFORM_BUFFER,
-            self._light_ubo_data.nbytes,
-            self._light_ubo_data,
-            gl.GL_DYNAMIC_DRAW,
-        )
+        # The key is dropped every frame (the shadow slots it does not hold
+        # are rebuilt), so the block is packed every frame; it is uploaded
+        # only when what was packed differs from what the buffer holds. On a
+        # still view that is never: 8 KiB a frame that went to the driver
+        # unchanged.
+        packed = self._light_ubo_data.tobytes()
+        if packed != self._light_ubo_sent:
+            # Respecify the whole store rather than sub-updating it: earlier
+            # draws still queued against the old contents would otherwise
+            # make the driver wait for them before the write. A fresh store
+            # (orphaning) lets them finish on the old one.
+            gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, self._light_ubo)
+            buffer_data(gl.GL_UNIFORM_BUFFER, self._light_ubo_data, gl.GL_DYNAMIC_DRAW)
+            self._light_ubo_sent = packed
         self._light_ubo_key = key
         self._light_ubo_lights, self._light_ubo_count = lights, count
 
@@ -425,7 +435,10 @@ class LightingMixin:
         # Fog/ambient remain regular uniforms because they are not shared light
         # state.
         self._upload_env_uniforms(shader_name)
-        if not (isinstance(lights, tuple) and len(lights) == 2
+        # The pair the light buffer was last filled from has been through
+        # this test: every lit pass of a frame hands over the same one.
+        if (lights is None or lights is not self._light_ubo_lights) and not (
+                isinstance(lights, tuple) and len(lights) == 2
                 and hasattr(lights[0], 'light_color')):
             raise TypeError("light upload requires (LightTable, slots)")
         table, slots = lights
@@ -450,7 +463,7 @@ class LightingMixin:
         if shader_name in ('lit', 'textured', 'lit_instanced',
                            'textured_instanced', 'brush_instanced',
                            'lit_brush_instanced', 'geo_textured', 'geo_batched',
-                           'terrain'):
+                           'lit_geo_batched', 'terrain'):
             self._bind_shadow_maps(self.uniforms[shader_name])
             self._bind_light_cookies(self.uniforms[shader_name])
             if self.hd:
@@ -573,6 +586,21 @@ class LightingMixin:
             faces[slot] = (float(face), float(face) / layer)
         return grown
 
+    def _send_shadow_rows(self, uniforms, location, kind, rows):
+        """A per-slot shadow uniform array (*kind*: the filter, the face
+        sizes) for the bound program. Program state, like the sampler units:
+        sent when it differs from what this program was last given, not on
+        every lit pass."""
+        record = getattr(self, '_shadow_filter_sent', None)
+        if record is None:
+            record = self._shadow_filter_sent = {}
+        key = (id(uniforms), kind)
+        sent = record.get(key)
+        current = rows.tobytes()
+        if sent is None or sent[0] is not uniforms or sent[1] != current:
+            gl_state.glUniform2fv(location, self.MAX_SHADOW_LIGHTS, rows)
+            record[key] = (uniforms, current)
+
     def _bind_shadow_maps(self, uniforms):
         """Give the bound lit program the point shadow array and each
         slot's filter.
@@ -591,10 +619,10 @@ class LightingMixin:
             uniforms.shadow_slots = (0,) if loc != -1 else ()
         loc = uniforms['uShadowFilter[0]']
         if loc != -1:
-            gl_state.glUniform2fv(loc, self.MAX_SHADOW_LIGHTS, self._shadow_filter_array())
+            self._send_shadow_rows(uniforms, loc, 'filter', self._shadow_filter_array())
         loc = uniforms['uShadowFace[0]']
         if loc != -1:
-            gl_state.glUniform2fv(loc, self.MAX_SHADOW_LIGHTS, self._shadow_face_array())
+            self._send_shadow_rows(uniforms, loc, 'face', self._shadow_face_array())
         if not uniforms.shadow_slots:
             return
         texture = self._shadow_cubemaps[0] if self._shadow_cubemaps else 0
@@ -654,6 +682,77 @@ class LightingMixin:
 
         return cube_slots, geo_slots, stream
 
+    #: Set False to draw every angled caster with a draw of its own (the
+    #: path the batched one is compared with).
+    batch_geo_casters = True
+
+    def _geo_caster_batches(self, table, geo_slots):
+        """The angled casters *geo_slots* as whole-mesh draws out of the
+        shared geometry store: ``(batches, rest)``.
+
+        ``batches`` is ``[(page vertex array, first, count)]`` -- per page,
+        the meshes' vertex ranges for one ``glMultiDrawArrays``, ranges that
+        touch joined -- with every batched mesh's transform already written
+        to its slot (uploaded only where it changed). ``rest`` is the rows of
+        *geo_slots* (positions in it) that must still be drawn one at a time:
+        a mesh two casters share, since one slot holds one transform, and
+        anything not in a page.
+
+        A depth map keeps the nearest of what is drawn, whatever the order,
+        so grouping the casters by page gives the map the row-by-row loop
+        gave.
+        """
+        count = len(geo_slots)
+        every = np.arange(count, dtype=np.intp)
+        if not count or not self.batch_geo_casters:
+            return [], every
+        geo = self._geo_handles(table)
+        handles = table.geometry_id[geo_slots]
+        usable = handles >= 0
+        usable[usable] = geo.vao[handles[usable]] != 0
+        usable[usable] = geo.page[handles[usable]] >= 0
+        if usable.any():
+            # One transform a slot: a mesh drawn by two of these rows keeps
+            # the per-mesh draws.
+            slots = geo.slot[handles[usable]]
+            values, uses = np.unique(slots, return_counts=True)
+            if (uses > 1).any():
+                usable[usable] = ~np.isin(slots, values[uses > 1])
+        rows = every[usable]
+        if not len(rows):
+            return [], every
+        picked = handles[rows]
+        models, normals = self._frame_transforms(table, geo_slots)
+        store = self._geo_store()
+        store.write_transforms(geo.slot[picked], models[rows], normals[rows])
+        page = geo.page[picked]
+        first = geo.start[picked]
+        length = geo.count[picked]
+        order = np.lexsort((first, page))
+        page, first, length = page[order], first[order], length[order]
+        joins = np.zeros(len(first), dtype=bool)
+        joins[1:] = (page[1:] == page[:-1]) & (first[1:] == first[:-1] + length[:-1])
+        starts = np.flatnonzero(~joins)
+        first = first[starts].astype(np.int32)
+        length = np.add.reduceat(length, starts).astype(np.int32)
+        page = page[starts]
+        bounds = np.flatnonzero(np.r_[True, page[1:] != page[:-1], True])
+        batches = [(store.page_vao(int(page[a])), first[a:b], length[a:b])
+                   for a, b in zip(bounds[:-1].tolist(), bounds[1:].tolist())]
+        return batches, every[~usable]
+
+    def _draw_geo_caster_batches(self, batches, transforms_location):
+        """Issue :meth:`_geo_caster_batches`' draws with the bound batched
+        depth program (its ``uTransforms`` at *transforms_location*)."""
+        store = self._geo_store()
+        gl_state.glActiveTexture(gl.GL_TEXTURE0 + self.GEO_TRANSFORM_UNIT)
+        gl_state.glBindTexture(gl.GL_TEXTURE_BUFFER, store.transform_texture)
+        gl_state.glUniform1i(transforms_location, self.GEO_TRANSFORM_UNIT)
+        gl_state.glActiveTexture(gl.GL_TEXTURE0)
+        for vao, first, length in batches:
+            gl_state.glBindVertexArray(vao)
+            gl.glMultiDrawArrays(gl.GL_TRIANGLES, first, length, len(first))
+
     @timed_pass('shadow maps')
     def render_shadow_maps(self, shadow_lights, config, camera_pos=None):
         """Refresh depth cube-maps from dense RenderTable/EntityTable state.
@@ -694,8 +793,9 @@ class LightingMixin:
                 "Fio 2.5.6 shadow rendering requires EntityTable state")
 
         caster_slots = self._kept_shadow_casters(table, caster_slots)
-        dense_model_slots = self._dense_shadow_model_slots(
-            entity_table, entity_hidden)
+        # The models that may cast, and below each light's own, kept while
+        # the entity table's versions stand (core/entity_rows.py).
+        dense_model_slots = self._kept_shadow_models(entity_table, entity_hidden)
 
         if len(lights) > self.MAX_SHADOW_LIGHTS:
             if camera_pos is not None:
@@ -767,8 +867,8 @@ class LightingMixin:
 
             in_slots, brush_keys = self._kept_casters_in_reach(
                 shadow_slot, table, caster_slots, lx, ly, lz, radius)
-            in_models, model_keys = self._collect_dense_shadow_models(
-                entity_table, dense_model_slots, lx, ly, lz, radius)
+            in_models, model_keys = self._kept_shadow_models_in_reach(
+                shadow_slot, entity_table, dense_model_slots, lx, ly, lz, radius)
 
             sig = (
                 round(lx, 3), round(ly, 3), round(lz, 3),
@@ -790,9 +890,9 @@ class LightingMixin:
 
         prev_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
         prev_vp = gl.glGetIntegerv(gl.GL_VIEWPORT)
-        scissor_was = bool(gl.glIsEnabled(gl.GL_SCISSOR_TEST))
-        cull_was = bool(gl.glIsEnabled(gl.GL_CULL_FACE))
-        blend_was = bool(gl.glIsEnabled(gl.GL_BLEND))
+        scissor_was = gl_state.is_enabled(gl.GL_SCISSOR_TEST)
+        cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
+        blend_was = gl_state.is_enabled(gl.GL_BLEND)
         prev_program = int(gl.glGetIntegerv(gl.GL_CURRENT_PROGRAM))
         prev_shader = self._current_shader
         shader = self.shaders['depth_cube']
@@ -814,6 +914,7 @@ class LightingMixin:
         model_loc = u['model']
         lsm_loc = u['lightSpaceMatrix']
         depth_instanced = self.shaders.get('depth_cube_instanced')
+        depth_batched = self.shaders.get('depth_cube_batched')
         inst_lsm_loc = inst_lightpos_loc = inst_far_loc = -1
         if depth_instanced is not None and self._cube_vbo is not None:
             iu = self.uniforms['depth_cube_instanced']
@@ -852,9 +953,11 @@ class LightingMixin:
 
             recipes = entity_table.model_recipes()
             resolved_models = []
-            for slot_value in in_models:
-                slot_value = int(slot_value)
-                recipe_id = int(entity_table.model_recipe_id[slot_value])
+            # The rows' recipes in one column read, not one element at a time.
+            model_rows = np.asarray(in_models, dtype=np.intp)
+            for slot_value, recipe_id in zip(
+                    model_rows.tolist(),
+                    entity_table.model_recipe_id[model_rows].tolist()):
                 if recipe_id < 0 or recipe_id >= len(recipes):
                     continue
                 model_path = recipes[recipe_id][0]
@@ -871,6 +974,20 @@ class LightingMixin:
             cube_slots, geo_slots, stream = self._prepare_shadow_instances(
                 table, in_brushes, depth_instanced is not None,
                 key=('shadow', slot))
+
+            # The model casters' instance rows, filled once for the six faces.
+            model_runs = None
+            if (resolved_models and depth_instanced is not None
+                    and self._cube_vbo is not None
+                    and self._models_instance(resolved_models)):
+                model_runs = self._model_caster_runs(
+                    entity_table, resolved_models, ('shadow', slot, 'models'))
+            # The angled casters, by page (once a light, not once a face).
+            if depth_batched is not None and len(geo_slots):
+                geo_batches, geo_rest = self._geo_caster_batches(table, geo_slots)
+            else:
+                geo_batches = []
+                geo_rest = np.arange(len(geo_slots), dtype=np.intp)
 
             for face in range(6):
                 gl.glFramebufferTextureLayer(
@@ -902,14 +1019,28 @@ class LightingMixin:
                         self.render_stats.shadow_draw_calls += 1
 
                 gl_state.glBindVertexArray(cube_vao)
-                if len(geo_slots):
+                if geo_batches:
+                    # Every angled caster of a page in one draw, its
+                    # transform read from the shared store.
+                    batched = self.uniforms['depth_cube_batched']
+                    gl_state.glUseProgram(depth_batched)
+                    uniform_matrix4(batched['lightSpaceMatrix'], glm.value_ptr(lsm))
+                    gl_state.glUniform3f(batched['lightPos'], lx, ly, lz)
+                    gl_state.glUniform1f(batched['far_plane'], far_plane)
+                    self._draw_geo_caster_batches(geo_batches, batched['uTransforms'])
+                    self.render_stats.shadow_draw_calls += len(geo_batches)
+                    gl_state.glUseProgram(shader)
+                    uniform_matrix4(lsm_loc, glm.value_ptr(lsm))
+                    gl_state.glBindVertexArray(cube_vao)
+                if len(geo_rest):
                     geo_meshes = self._prepare_geo_meshes(table, geo_slots)
                     geo_models, _geo_normals = self._frame_transforms(
                         table, geo_slots)
                     upload_model = uniform_rows('mat4', geo_models)
-                    for geo_i, slot_value in enumerate(geo_slots):
-                        mesh = geo_meshes.get(
-                            int(table.geometry_id[int(slot_value)]))
+                    geo_ids = table.geometry_id[geo_slots].tolist()
+                    for geo_i in geo_rest.tolist():
+                        geometry = geo_ids[geo_i]
+                        mesh = geo_meshes.get(geometry)
                         if mesh is None:
                             continue
                         upload_model(model_loc, geo_i)
@@ -919,6 +1050,16 @@ class LightingMixin:
                         self.render_stats.shadow_draw_calls += 1
                         gl_state.glBindVertexArray(cube_vao)
 
+                if model_runs is not None:
+                    # One draw a mesh, its casters' matrices as instance rows.
+                    gl_state.glUseProgram(depth_instanced)
+                    uniform_matrix4(inst_lsm_loc, glm.value_ptr(lsm))
+                    gl_state.glUniform3f(inst_lightpos_loc, lx, ly, lz)
+                    gl_state.glUniform1f(inst_far_loc, far_plane)
+                    self._draw_model_caster_runs(*model_runs)
+                    self.render_stats.shadow_draw_calls += len(model_runs[1])
+                    gl_state.glUseProgram(shader)
+                    continue
                 for index, (slot_value, obj) in enumerate(resolved_models):
                     upload_base(model_loc, index)
                     gl_state.glBindVertexArray(obj.vao)

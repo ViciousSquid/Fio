@@ -655,31 +655,33 @@ class DebugConsole(QWidget):
 
     #: The toolbar's buttons (-, +, Clear, the filter menu) share one width.
     TOOLBAR_BUTTON_WIDTH = 52
-    #: The filter-menu button: Fio orange, as the selected tab is.
+    #: The filter-menu button: Fio green, as the Play button and the Asset
+    #: Browser's menu button are.
     FILTER_BUTTON_STYLE = """
         QPushButton {
-            background-color: #F08000;
+            background-color: #2E7D32;
             color: white;
-            border: 1px solid #F08000;
+            border: 1px solid #1B5E20;
             border-radius: 3px;
             padding: 3px 6px;
             font-weight: bold;
         }
-        QPushButton:hover { background-color: #FF9A2E; border-color: #FF9A2E; }
-        QPushButton:pressed { background-color: #C06600; }
+        QPushButton:hover { background-color: #388E3C; border-color: #388E3C; }
+        QPushButton:pressed { background-color: #1B5E20; }
     """
-    #: ...and while the filter column is open: pressed in, a darker orange.
+    #: ...and while the filter column is open: brighter, with a white rim,
+    #: as the Asset Browser's is while its folder panel is open.
     FILTER_BUTTON_OPEN_STYLE = """
         QPushButton {
-            background-color: #C06600;
+            background-color: #43A047;
             color: white;
-            border: 1px solid #FFB060;
+            border: 1px solid white;
             border-radius: 3px;
             padding: 3px 6px;
             font-weight: bold;
         }
-        QPushButton:hover { background-color: #D87200; }
-        QPushButton:pressed { background-color: #A05500; }
+        QPushButton:hover { background-color: #4CAF50; }
+        QPushButton:pressed { background-color: #2E7D32; }
     """
 
     # Pre-compiled regex patterns (avoids re.compile on every _append_message call)

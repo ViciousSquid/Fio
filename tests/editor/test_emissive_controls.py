@@ -125,9 +125,9 @@ def test_a_wet_decal_is_told_from_a_painted_one_in_the_asset_browser():
     assert WET_DECAL_ACCENT.lower() != '#f08000'
 
 
-def test_face_mode_wears_fio_s_orange_not_purple():
+def test_face_mode_wears_fio_green_not_purple():
     from editor.surface_inspector import FACE_BUTTON_STYLE
 
-    assert '#F08000' in FACE_BUTTON_STYLE
+    assert '#2E7D32' in FACE_BUTTON_STYLE and '#F08000' not in FACE_BUTTON_STYLE
     for purple in ('#7B1FA2', '#8E24AA', '#4A148C', '#D500F9'):
         assert purple not in FACE_BUTTON_STYLE

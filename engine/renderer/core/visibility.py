@@ -23,6 +23,7 @@ from engine.portal_transform import (
     mirror_point as _portal_mirror_point,
 )
 from .light_stream import ACTIVE_LIGHT_RANGE, LightStream   # noqa: F401  (re-exported)
+from .entity_rows import EntityRowsMixin
 
 
 @dataclass(frozen=True)
@@ -41,8 +42,9 @@ class RenderView:
     recursion_depth: int = 0
 
 
-class VisibilityMixin:
-    """Culling, classification, light selection and portal maths."""
+class VisibilityMixin(EntityRowsMixin):
+    """Culling, classification, light selection and portal maths; with
+    :class:`EntityRowsMixin`, the entity rows a view draws, kept by change."""
 
     PORTAL_RENDER_DISTANCE = 2048.0
 
@@ -281,9 +283,19 @@ class VisibilityMixin:
         if self is not None:
             self._light_fade = None
         slots = table.light_slots
-        if len(slots):
-            slots = slots[usable(slots)]
-        return (table, slots)
+        if not len(slots):
+            return (table, slots)
+        light_version = getattr(table, 'light_version', None)
+        if self is None or light_version is None:
+            return (table, slots[usable(slots)])
+        # Editing: every light in the map is a candidate, so which of them
+        # light is worked out when a light changes, not every frame.
+        state = (table.generation, table.draw_version, light_version,
+                 hidden is None)
+        objects = (slots, self._entity_hidden_known(table, hidden))
+        return (table, self._entity_kept(
+            'lights', table, state, objects,
+            lambda: (slots[usable(slots)],), per_view=False)[0])
 
     def env_uniform_values(self):
         """The fog/ambient block as a ``{uniform_name: value}`` dict.

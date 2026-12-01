@@ -2241,6 +2241,10 @@ class MainWindow(QMainWindow):
         action = getattr(self, 'show_whole_world_action', None)
         if action is not None:
             action.setEnabled(not self.view_3d.play_mode)
+        # The Debug menu's PLAY is STOP while a Play runs, as the button is.
+        play_action = getattr(self, 'play_action', None)
+        if play_action is not None:
+            play_action.setText('STOP' if self.view_3d.play_mode else 'PLAY')
         if hasattr(self, 'play_button'):
             if self.view_3d.play_mode:
                 # Red for play mode
@@ -2676,6 +2680,10 @@ class MainWindow(QMainWindow):
 
             self.apply_renderer_setting()
                 
+            from editor.toolbar_zoom import wanted as zoom_wanted
+            if getattr(self, 'toolbar_zoom', None) is not None:
+                self.toolbar_zoom.set_enabled(zoom_wanted(self.config))
+
             new_big_toolbar_buttons = self.config.getboolean('Display', 'big_toolbar_buttons', fallback=False)
             if old_big_toolbar_buttons != new_big_toolbar_buttons:
                 self.apply_toolbar_button_size()
@@ -2865,11 +2873,16 @@ class MainWindow(QMainWindow):
 
         self.view_3d.face_mode_active = active
 
-        # Sync the FACE button if Face Mode was toggled some other way (Esc,
-        # a shortcut).  It lives on the Surface Inspector, which is created
-        # lazily — nothing to sync until the panel has been opened once.
+        # The FACE button (the Asset Browser's, beside INSPECT) follows a
+        # Face Mode toggled some other way (Esc, a shortcut).
+        textures = getattr(getattr(self, 'asset_browser', None), 'tab_textures', None)
+        if textures is not None and hasattr(textures, 'sync_face_button'):
+            textures.sync_face_button(active)
+        # The Surface Inspector leaves Face Mode when it is closed, so it is
+        # told too.  It is created lazily — nothing to tell until the panel
+        # has been opened once.
         if self.surface_inspector is not None:
-            self.surface_inspector.sync_face_button(active)
+            self.surface_inspector.sync_face_mode(active)
         
         if active:
             self.show_toast("FACE MODE: Select a face to texture (Orange) — Shift+arrows or Page Up/Down rotate it", duration=3000)
@@ -2882,8 +2895,8 @@ class MainWindow(QMainWindow):
             self.view_3d.hovered_face_info = None # Clear highlight
             self.view_3d._face_hover_key = None
             self.view_3d.setCursor(Qt.ArrowCursor)
-            # The panel stays open: it owns the FACE toggle now, and hiding it
-            # here would take the button away the moment it was switched off.
+            # The panel stays open: leaving Face Mode does not put away the
+            # face being edited.
 
         self.view_3d.update()
 
@@ -3004,6 +3017,8 @@ class MainWindow(QMainWindow):
         if self.surface_inspector is None:
             from editor.surface_inspector import SurfaceInspector
             self.surface_inspector = SurfaceInspector(self, self)
+            # Face Mode may be on already (the Asset Browser's FACE button).
+            self.surface_inspector.sync_face_mode(self.view_3d.face_mode_active)
         self.surface_inspector.set_target(brush, face_name,
                                           raise_window=raise_window)
 
@@ -5425,8 +5440,23 @@ class MainWindow(QMainWindow):
         else:
             self.show_toast("Clip tool OFF")
 
+    def set_toolbar_zoom(self, enabled, save=True):
+        """Switch the toolbar's Dock behaviour (its icons swell under the
+        cursor; editor/toolbar_zoom.py) on or off, and remember it as
+        ``[Display] ToolbarZoom``."""
+        enabled = bool(enabled)
+        if not self.config.has_section('Display'):
+            self.config.add_section('Display')
+        self.config.set('Display', 'ToolbarZoom', str(enabled))
+        if save:
+            self.save_config()
+        dock = getattr(self, 'toolbar_zoom', None)
+        if dock is not None:
+            dock.set_enabled(enabled)
+        return enabled
+
     def toggle_rotate_mode(self, checked):
-        """Toolbar handler: enter or leave the free-rotate tool."""
+        """Enter or leave the free-rotate tool (Shift+R toggles it)."""
         self.set_rotate_mode(bool(checked))
 
     def set_rotate_mode(self, active):
@@ -5440,11 +5470,6 @@ class MainWindow(QMainWindow):
         if active and self.clip_mode:
             self.set_clip_mode(False)  # the two drag tools are exclusive
         self.rotate_mode = active
-        btn = getattr(self, 'rotate_btn', None)
-        if btn is not None and btn.isChecked() != active:
-            btn.blockSignals(True)
-            btn.setChecked(active)
-            btn.blockSignals(False)
         for view in (self.view_top, self.view_side, self.view_front):
             view.cancel_rotate()
             view.setCursor(Qt.OpenHandCursor if active else Qt.ArrowCursor)
@@ -5464,13 +5489,7 @@ class MainWindow(QMainWindow):
         selected = self.with_group_mates(self.selected_objects_list())
         if not selected:
             return None
-        lo = np.array([float('inf')] * 3)
-        hi = np.array([float('-inf')] * 3)
-        for obj in selected:
-            o_lo, o_hi = component_edit.object_bounds(obj)
-            lo = np.minimum(lo, o_lo)
-            hi = np.maximum(hi, o_hi)
-        return ((lo + hi) * 0.5).tolist()
+        return component_edit.bounds_centre(selected)
 
     def selected_objects_list(self):
         """The authoritative current selection as a plain list."""
@@ -6134,8 +6153,15 @@ class MainWindow(QMainWindow):
                     self.addToolBar(Qt.TopToolBarArea, toolbar)
                     toolbar.setOrientation(Qt.Horizontal)
 
-        for dock in self.findChildren(QDockWidget):
-            dock.setAllowedAreas(Qt.AllDockWidgetAreas)
+        # Every dock may go in any area; a floating one docks only while
+        # Shift is held (editor/dock_floating.py), so it stays where it is
+        # put.
+        guard = getattr(self, '_floating_dock_guard', None)
+        if guard is None:
+            from editor.dock_floating import FloatingDockGuard
+            guard = self._floating_dock_guard = FloatingDockGuard(self)
+        else:
+            guard.adopt()
         hierarchy = getattr(self, 'scene_hierarchy_dock', None)
         if hierarchy is not None and hierarchy.collapsed:
             hierarchy.dock_left()

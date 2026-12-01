@@ -110,7 +110,7 @@ class LoadingOverlay(QWidget):
         self._value = 0
         self._started = 0.0
         #: The window as it looked when the panel was raised, blurred.
-        self.backdrop = None
+        self._backdrop = None
         #: Injected by tests: the clock the throbber is placed by.
         self.clock = time.perf_counter
         parent.installEventFilter(self)
@@ -147,6 +147,24 @@ class LoadingOverlay(QWidget):
         if self._depth == 0:
             self.hide()
             self.backdrop = None
+
+    @property
+    def backdrop(self):
+        """The blurred picture of the window drawn behind the panel, or None
+        (the panel then floats over the live window)."""
+        return self._backdrop
+
+    @backdrop.setter
+    def backdrop(self, pixmap):
+        self._backdrop = pixmap
+        # With its backdrop the overlay paints every pixel it covers, and
+        # says so: each step repaints it at once, and Qt otherwise first
+        # painted every widget of the window underneath -- the 2D views, the
+        # 3D view, the asset browser, about 144 buttons -- only for the
+        # backdrop to be drawn over all of it (134 ms of a 354 ms map load).
+        # Without one (the picture could not be taken) it is see-through.
+        self.setAttribute(Qt.WA_OpaquePaintEvent,
+                          pixmap is not None and not pixmap.hasAlphaChannel())
 
     @contextlib.contextmanager
     def busy(self, title: str, stage: str = "", percent: int = None):

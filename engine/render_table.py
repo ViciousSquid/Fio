@@ -266,7 +266,10 @@ def _brush_class_bits(brush) -> int:
         bits |= CLASS_FOG
     elif shader == 'Glass':
         bits |= CLASS_GLASS
-    elif shader == 'Glow':
+    elif shader == 'Glow' and not brush.get('glow_off'):
+        # Switched off (the Glowing box, or the GlowOff input), a Glow brush
+        # is an ordinary brush in its own colour: it does not glow, gives no
+        # light, and casts a shadow like any solid.
         bits |= CLASS_GLOW
     elif brush.get('is_trigger'):
         bits |= CLASS_TRIGGER
@@ -490,7 +493,7 @@ class RenderTable:
 
     __slots__ = (tuple(name for name, *_ in _COLUMNS) + (
         'generation', 'count', 'ids', 'slot_of_id', 'brushes',
-        'dynamic_slots', 'emissive_slots', '_emissive_of', '_emit_colour', '_emit_params', 'geometry_records', 'geometry_serial',
+        'dynamic_slots', 'emissive_slots', '_emissive_mask', '_emissive_of', '_emit_colour', '_emit_params', 'geometry_records', 'geometry_serial',
         'geometry_version',
         '_tex_ids', '_tex_names',
         '_epoch', '_row_tuple', '_slot_of_obj', 'rows_read', 'refs',
@@ -498,6 +501,7 @@ class RenderTable:
         '_row_changes', 'row_change_serial', '_row_change_base', 'turning',
         'material_version', 'extent_version', 'transform_version',
         '_transform_log', '_writing', 'shown_version', '_row_list',
+        '_brush_lights_kept',
         '_row_list_version', '__weakref__'))
 
     @property
@@ -531,6 +535,9 @@ class RenderTable:
         #: Moves whenever :meth:`shown` recomputes (a ``hidden`` value or the
         #: row set changed).
         self.shown_version = 0
+        #: ``(state, lights)``: what :meth:`brush_lights` last gave, and what
+        #: it was made from.
+        self._brush_lights_kept = None
         self.count = 0
         #: slot -> the brush's stable UUID.  A plain list: never indexed in the
         #: frame loop, only when a cache boundary has to be crossed.
@@ -552,6 +559,7 @@ class RenderTable:
         #: the three arrays are that, by slot, rebuilt when rows change. All
         #: empty in a map with none, and then nothing looks at them again.
         self._emissive_of = {}
+        self._emissive_mask = None
         self.emissive_slots = np.empty(0, dtype=np.int32)
         self._emit_colour = np.empty((0, 3), dtype=np.float32)
         self._emit_params = np.empty((0, 2), dtype=np.float32)
@@ -1117,7 +1125,10 @@ class RenderTable:
             pass            # every row was just read from its brush
         elif changes is OVERFLOW:
             self.refresh_rows(brushes, range(n))
-        elif changes:
+        elif changes and not self._slot_of_obj.keys().isdisjoint(changes.keys()):
+            # The journal names every object that changed, entities included:
+            # a battle moving thousands of monsters names no brush, and is
+            # told so by one pass over the shorter of the two key sets.
             slot_of = self._slot_of_obj
             state = []
             moved = []
@@ -1158,11 +1169,41 @@ class RenderTable:
         self._emissive_of = live            # brushes that have gone are dropped
         self.emissive_slots = np.asarray(slots, dtype=np.int32)
         self._emit_colour = np.asarray(colours, dtype=np.float32).reshape(-1, 3)
+        # The same rows as a mask over the table, for "is any of these rows
+        # emissive?" without a set search (brush_lights).
+        mask = np.zeros(len(self.center), dtype=bool)
+        mask[self.emissive_slots] = True
+        self._emissive_mask = (self.emissive_slots, mask)
         self._emit_params = np.asarray(params, dtype=np.float32).reshape(-1, 2)
 
     def is_emissive(self, slots):
         """Which of *slots* are emissive brushes (a boolean per slot)."""
-        return np.isin(slots, self.emissive_slots)
+        held = self._emissive_mask
+        # The kept mask (see _any_emissive) answers by one gather; the set
+        # search ran twice a frame on a table that had not changed.
+        if (held is None or held[0] is not self.emissive_slots
+                or len(held[1]) < len(self.center)):
+            return np.isin(slots, self.emissive_slots)
+        found = held[1][slots]
+        if change_detection.ORACLE and not np.array_equal(
+                found, np.isin(slots, self.emissive_slots)):
+            change_detection.missed("the emissive mask disagrees with the emissive slots")
+        return found
+
+    def _any_emissive(self, rows, slots):
+        """Whether any of *rows* is one of the emissive *slots*
+        (``np.isin(rows, slots).any()``), read off the kept mask: a mover
+        that is not neon writes its row every tick, and the set search cost
+        more than everything else a still light costs."""
+        held = self._emissive_mask
+        # The mask is of one slots array (told by identity) at one capacity.
+        if held is None or held[0] is not slots or len(held[1]) < len(self.center):
+            return bool(np.isin(rows, slots).any())
+        mask = held[1]
+        found = bool(mask[rows].any())
+        if change_detection.ORACLE and found != bool(np.isin(rows, slots).any()):
+            change_detection.missed("the emissive mask disagrees with the emissive slots")
+        return found
 
     def brush_lights(self):
         """The lights the emissive Glow brushes are, or None when there are
@@ -1174,19 +1215,42 @@ class RenderTable:
         is half the brush's longest side: the light comes from the length of
         the tube, not from a point at its middle, so it fades in over that
         distance instead of making a bright spot on whatever is nearest.
+
+        The same tuple is handed back while the rows, their transforms,
+        extents, materials and ``hidden`` stand: whoever takes it knows an
+        unchanged set of lights by identity, and nothing is gathered for a
+        frame in which no brush changed.
         """
         slots = self.emissive_slots
         if not len(slots):
             return None
+        self.shown()                                # brings shown_version up to date
+        state = (self.generation, self.material_version,
+                 self.extent_version, self.shown_version)
+        kept = self._brush_lights_kept
+        if (kept is not None and kept[0] == state and kept[1] is slots
+                and kept[2] is self._emit_colour):
+            if kept[4] == self.transform_version:
+                return kept[3]
+            # Transforms were written since: the lights stand unless one of
+            # the written rows is an emissive brush (a mover that is not
+            # neon moves every tick, and moves no light).
+            rows = self.transforms_since(kept[4])
+            if rows is not None and not self._any_emissive(rows, slots):
+                self._brush_lights_kept = kept[:4] + (self.transform_version,)
+                return kept[3]
         positions = self.center[slots]              # a copy: fancy-indexed
         half = self.half[slots]
         water = (self.class_bits[slots] & CLASS_WATER) != 0
         if water.any():
             # Water glows from its surface, not from the middle of its depth.
             positions[water, 1] += half[water, 1]
-        return (positions, self._emit_colour,
-                self._emit_params, ~self.hidden[slots],
-                half.max(axis=1).astype(np.float32))
+        lights = (positions, self._emit_colour,
+                  self._emit_params, ~self.hidden[slots],
+                  half.max(axis=1).astype(np.float32))
+        self._brush_lights_kept = (state, slots, self._emit_colour, lights,
+                                   self.transform_version)
+        return lights
 
     def shown(self):
         """``(mask, slots)`` of the rows not hidden, over the live rows.

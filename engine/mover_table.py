@@ -1187,6 +1187,11 @@ class LinearMovers(_Group):
         ready = self.has_state[rest] & self.dir_valid[rest]
         special = rest[~ready]
         simple = rest[ready]
+        if not len(simple):
+            # No row to step (every mover parked, at rest or stepped one at
+            # a time): the plan is its sequence points alone. _commit reads
+            # the stepped columns only for rows the plan holds.
+            return {'seq': _sequence_points([path_rows, special]), 'rows': simple}
         step = self._step(simple, delta)
         seq = [path_rows, special]
         if io:
@@ -1587,6 +1592,11 @@ class Doors(_Group):
         live = rows[self.has_state[start:] & ~idle]
         special = live[~self.dir_valid[live]]
         simple = live[self.dir_valid[live]]
+        if not len(simple):
+            # No door to step -- every one closed and at rest, the common
+            # tick -- so the plan is its sequence points alone. _commit reads
+            # the stepped columns only for rows the plan holds.
+            return {'seq': _sequence_points([special]), 'rows': simple}
         step = self._step(simple, delta)
         seq = [special]
         if io:
@@ -2138,7 +2148,12 @@ class MoverTable:
         if not changes:
             return
         parked = False
+        named = changes.keys()
         for group in groups:
+            if group.row_of_obj.keys().isdisjoint(named):
+                # None of this group's brushes: the journal names every
+                # object that changed, and most ticks they are all entities.
+                continue
             rows = []
             woken = []
             for oid, flags in changes.items():
@@ -2248,6 +2263,16 @@ class MoverTable:
                       tuple(table.transform_index(m[1]) for m in maps)]
             self._slot_cache[table] = cached
         started = change_detection.now()
+        if (not fresh and cached[2] == self._pose_version
+                and movers.marked_count() == 0 and doors.marked_count() == 0):
+            # Nothing moved since this table was written: nothing to pick
+            # out, log or write. What follows would work that out the long
+            # way and arrive here -- no row written, the same record made.
+            change_detection.DETECT.add('mover.publish', 0,
+                                        change_detection.now() - started)
+            if change_detection.ORACLE:
+                self._check_published(table, cached[1])
+            return
         (all_m, slots_m, slot_of_m), (all_d, slots_d, slot_of_d) = cached[1]
         # What was published since the last publication -- the tick's own
         # record of the rows it moved (M4) -- logged for both render tables.

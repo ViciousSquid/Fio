@@ -105,7 +105,9 @@ def test_cull_is_opt_in_and_defaults_to_play_mode():
     guard = "config.get('camera_distance_cull', config.get('play_mode', False))"
     assert body.count(guard) >= 2
     assert "slots = brush_slots" in body
-    assert "tslots = thing_slots" in body
+    # The entity half: the kept visible rows take the limit only under the guard.
+    assert "self._entity_visible(" in body
+    assert "self.view_distance.distance_sq if distance_culled else None" in body
     assert "cull_brushes = brushes" not in body
     assert "cull_things = things" not in body
 
@@ -188,7 +190,8 @@ def test_legacy_per_object_sprite_renderer_is_gone():
     assert "def draw_sprites(" not in renderer
     assert ".draw_sprites(" not in renderer
     assert "self.draw_sprites_instanced(" in _render_scene_source()
-    assert "entity_projection.classify_slots(" in _render_scene_source()
+    # Classified from the EntityTable's columns, kept by change (core/entity_rows.py).
+    assert "self._entity_classes(" in _render_scene_source()
 
 
 def test_entity_projection_is_the_sprite_renderer_input():
@@ -196,7 +199,7 @@ def test_entity_projection_is_the_sprite_renderer_input():
     body = _render_scene_source()
     assert "self.draw_sprites_instanced(" in body
     assert "self.draw_sprites(" not in body
-    assert "entity_projection.classify_slots(" in body
+    assert "self._entity_classes(" in body
 
 
 # ---------------------------------------------------------------------------

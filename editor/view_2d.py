@@ -13,6 +13,7 @@ from editor.things import (Thing, Light, PlayerStart, Speaker, ReflectionProbe, 
                           LightVolume)
 from engine import brush_geometry as bg  # convex/angled-brush geometry
 from engine import brush_placement
+from engine import change_detection
 from engine.constants import brush_aabb_bounds, PLAYER_HULL_SIZE
 from engine.entity_models import (model_path as entity_model_path,
                                   model_rotation, model_scale)
@@ -80,6 +81,18 @@ def rotate_step_for_grid(grid):
         return ROTATE_STEP_FOR_GRID[grid]
     nearest = min(ROTATE_STEP_FOR_GRID, key=lambda size: abs(size - grid))
     return ROTATE_STEP_FOR_GRID[nearest]
+
+
+#: The fixed looks a brush is drawn in (View2D.draw_brushes): pen colour and
+#: fill colour, as QColor arguments.
+_BRUSH_STYLE_COLOURS = {
+    'flash': ((255, 105, 180), (255, 105, 180, 60)),        # hot pink
+    'locked': ((255, 105, 97), (74, 4, 4, 20)),
+    'trigger': ((0, 255, 255, 150), (0, 255, 255, 30)),
+    'subtract': ((255, 0, 0), (255, 0, 0, 30)),
+    'mover': ((0, 120, 255), (0, 120, 255, 50)),
+    'plain': ((211, 211, 211), (200, 200, 200, 30)),
+}
 
 
 class View2D(QWidget):
@@ -1308,6 +1321,13 @@ class View2D(QWidget):
 
                     for obj in group:
                         self._translate_object_2d(obj, d1, d2, a1_idx, a2_idx)
+                    # Every nudge of a burst is journalled, not only the one
+                    # that took the undo checkpoint: what keeps an index of
+                    # the brushes' bounds (each 2D view's cull index) brings
+                    # only the journalled rows up to date, and a brush left
+                    # at its first nudge's bounds would stop being drawn and
+                    # picked where it ended up once it was deselected.
+                    self.editor.state.mark_world_changed(group)
 
                     # Update views
                     self.update()
@@ -2170,27 +2190,137 @@ class View2D(QWidget):
         cull = self._brush_cull
         if cull is not None and cull[0] == key:
             return cull
-        bounds = np.empty((len(brushes), 6), dtype=np.float64)
-        always, groups, rows = [], {}, {}
-        world_bounds = brush_placement.world_bounds
-        for i, brush in enumerate(brushes):
-            rows[id(brush)] = i
-            name = brush_groups.group_of(brush)
-            if name:
-                groups.setdefault(name, []).append(i)
-            if brush_placement.is_dynamic(brush):
-                always.append(i)
-                bounds[i] = self._NO_BOUNDS
-                continue
-            try:
-                bounds[i] = world_bounds(brush)
-            except Exception:
-                # Left to is_brush_visible, as every brush was.
-                always.append(i)
-                bounds[i] = self._NO_BOUNDS
-        cull = (key, bounds, always, groups, rows)
+        if cull is not None and cull[0][1:] == key[1:]:
+            # The same list of the same rows at a later epoch: an edit. The
+            # editor's journal names the objects it touched, and only their
+            # rows (and their groups') are worked out again -- every edit of
+            # one brush used to walk the whole map for each 2D view.
+            patched = self._patch_brush_cull(cull, key, brushes)
+            if patched is not None:
+                if change_detection.ORACLE:
+                    self._check_brush_cull(patched, brushes)
+                self._brush_cull = patched
+                return patched
+        cull = self._build_brush_cull(key, brushes)
         self._brush_cull = cull
         return cull
+
+    def _cull_row(self, brush):
+        """``(bounds row, tested every repaint, group name)`` of one brush."""
+        name = brush_groups.group_of(brush)
+        if brush_placement.is_dynamic(brush):
+            return self._NO_BOUNDS, True, name
+        try:
+            return brush_placement.world_bounds(brush), False, name
+        except Exception:
+            # Left to is_brush_visible, as every brush was.
+            return self._NO_BOUNDS, True, name
+
+    def _build_brush_cull(self, key, brushes):
+        """The cull index of *brushes*, from every one of them."""
+        bounds = np.empty((len(brushes), 6), dtype=np.float64)
+        always, groups, rows = [], {}, {}
+        for i, brush in enumerate(brushes):
+            rows[id(brush)] = i
+            row, every, name = self._cull_row(brush)
+            bounds[i] = row
+            if name:
+                groups.setdefault(name, []).append(i)
+            if every:
+                always.append(i)
+        return (key, bounds, always, groups, rows)
+
+    def _patch_brush_cull(self, cull, key, brushes):
+        """*cull* brought up to *key*'s epoch from the editor's journal of
+        the objects touched since: their rows, and every row of a group one
+        of them is or was in (a group's members move together, and only the
+        ones selected are named). None when the journal cannot say -- it
+        reaches back too short a way, or names everything -- and the index
+        is built whole."""
+        state = self.editor.state
+        since = getattr(state, 'render_dirty_since', None)
+        if since is None or cull[0][0] is None:
+            return None
+        _limit, dirty = since(cull[0][0])
+        if dirty is None:
+            return None
+        _old_key, bounds, always, groups, rows = cull
+        touched = set()
+        for obj_id in dirty:
+            i = rows.get(obj_id)
+            if i is None:
+                # Something the index has never seen was touched: a brush
+                # that came into the list since (a streamed cell arriving
+                # swaps brushes in without changing how many there are), or
+                # an entity. An entity is no row of this index; a new brush
+                # means the rows are no longer the list's.
+                continue
+            if id(brushes[i]) != obj_id:
+                return None             # that row is another brush now
+            touched.add(i)
+        # The rows must still be the list's rows, each one: a brush swapped
+        # in keeps the count and may not be named by the journal at all.
+        if not self._rows_are(rows, brushes):
+            return None
+        if len(touched) * 4 > len(brushes):
+            return None                 # most of the map: build it whole
+        # A touched brush's group, as the index has it and as it is now.
+        names = set()
+        for name, members in groups.items():
+            if not touched.isdisjoint(members):
+                names.add(name)
+        for i in tuple(touched):
+            name = brush_groups.group_of(brushes[i])
+            if name:
+                names.add(name)
+        # Each touched row's group as the index has it: one pass over the
+        # named groups' members, not a search of every group for every row.
+        was_in = {}
+        for name in names:
+            members = groups.get(name, ())
+            touched.update(members)
+            for i in members:
+                was_in[i] = name
+        if not touched:
+            return (key, bounds, always, groups, rows)
+        if len(touched) * 4 > len(brushes):
+            # A touched brush's group is most of the map: build it whole.
+            return None
+        every = set(always)
+        regroup = False
+        for i in touched:
+            row, each, name = self._cull_row(brushes[i])
+            bounds[i] = row
+            (every.add if each else every.discard)(i)
+            if not regroup:
+                regroup = was_in.get(i, '') != (name or '')
+        if regroup:
+            groups = {}
+            for i, brush in enumerate(brushes):
+                name = brush_groups.group_of(brush)
+                if name:
+                    groups.setdefault(name, []).append(i)
+        return (key, bounds, sorted(every), groups, rows)
+
+    @staticmethod
+    def _rows_are(rows, brushes):
+        """Whether *rows* (``id(brush) -> row``) is exactly *brushes*, in
+        order: one identity read a brush, no bounds worked out."""
+        if len(rows) != len(brushes):
+            return False
+        get = rows.get
+        for i, brush in enumerate(brushes):
+            if get(id(brush)) != i:
+                return False
+        return True
+
+    def _check_brush_cull(self, patched, brushes):
+        """Oracle: a patched index is the index built whole."""
+        fresh = self._build_brush_cull(patched[0], brushes)
+        if not (np.array_equal(patched[1], fresh[1], equal_nan=True)
+                and patched[2] == fresh[2] and patched[3] == fresh[3]
+                and patched[4] == fresh[4]):
+            change_detection.missed("the patched 2D cull index differs from one built whole")
 
     def _edited_rows(self, brushes, groups, rows):
         """The rows of the brushes a tool may be writing in place now."""
@@ -2269,6 +2399,7 @@ class View2D(QWidget):
                      self.pan_offset.x(), self.pan_offset.y(), self.zoom_factor,
                      self.view_type in ('front', 'side'))
 
+        styles = {}             # (look) -> (QPen, QBrush) made this repaint
         for brush in self._brushes_in_view(visible_bounds, axis1_idx, axis2_idx):
             # CULL brush if not visible
             if not self.is_brush_visible(brush, visible_bounds, axis1_idx, axis2_idx):
@@ -2283,44 +2414,58 @@ class View2D(QWidget):
             is_mover = brush.get('is_mover', False)
             is_door = brush.get('is_door', False)
             
-            # Check for flash effect (takes precedence over other colors)
+            # Check for flash effect (takes precedence over other colors).
+            # The clock is read only for a brush that has been flashed: a
+            # brush that never was has no time to compare it with.
             is_flashing = False
             flash_until = brush.get('_flash_until', 0)
-            if flash_until > time.time():
+            if flash_until and flash_until > time.time():
                 is_flashing = True
-            
+
             # Apply colors based on state (flash overrides everything)
             if is_flashing:
-                pen_color = QColor(255, 105, 180)  # Hot pink
-                fill_color = QColor(255, 105, 180, 60)
+                style = 'flash'
             elif is_locked:
-                pen_color = QColor(255, 105, 97) 
-                fill_color = QColor(74,4,4, 20)
+                style = 'locked'
             elif is_trigger:
-                pen_color = QColor(0, 255, 255, 150)
-                fill_color = QColor(0, 255, 255, 30)
+                style = 'trigger'
             elif is_subtractive:
-                pen_color = QColor(255, 0, 0)
-                fill_color = QColor(255, 0, 0, 30)
+                style = 'subtract'
             elif is_fog:
+                style = None
+            elif is_mover:
+                style = 'mover'
+            else:
+                style = 'plain'
+            highlighted = is_selected and not is_flashing   # flash is not overridden
+            dashed = (is_trigger or is_fog) and not is_selected and not is_flashing
+            if style is None:
+                # Fog is drawn in its own colour: a pen and a fill of its own.
                 fog_color_rgb = brush.get('fog_color', [0.5, 0.6, 0.7])
                 pen_color = QColor.fromRgbF(fog_color_rgb[0], fog_color_rgb[1], fog_color_rgb[2])
-                fill_color = QColor.fromRgbF(fog_color_rgb[0], fog_color_rgb[1], fog_color_rgb[2], 0.3)
-            elif is_mover:
-                pen_color = QColor(0, 120, 255)
-                fill_color = QColor(0, 120, 255, 50)
+                fill = QBrush(QColor.fromRgbF(
+                    fog_color_rgb[0], fog_color_rgb[1], fog_color_rgb[2], 0.3))
+                if highlighted:
+                    pen_color = QColor(255, 255, 0)
+                pen = QPen(pen_color, 2 if is_selected else 1)
+                if dashed:
+                    pen.setStyle(Qt.DashLine)
             else:
-                pen_color = QColor(211, 211, 211)
-                fill_color = QColor(200, 200, 200, 30)
-
-            if is_selected and not is_flashing:  # Don't override flash with selection
-                pen_color = QColor(255, 255, 0)
-            
-            pen = QPen(pen_color, 2 if is_selected else 1)
-            if (is_trigger or is_fog) and not is_selected and not is_flashing: 
-                pen.setStyle(Qt.DashLine)
+                # One of a few fixed looks: its pen and fill are made the
+                # first time a brush of this repaint has it, not for every
+                # brush (two QColors, a QPen and a QBrush each).
+                look = (style, is_selected, highlighted, dashed)
+                made = styles.get(look)
+                if made is None:
+                    pen_rgba, fill_rgba = _BRUSH_STYLE_COLOURS[style]
+                    pen_color = QColor(255, 255, 0) if highlighted else QColor(*pen_rgba)
+                    pen = QPen(pen_color, 2 if is_selected else 1)
+                    if dashed:
+                        pen.setStyle(Qt.DashLine)
+                    made = styles[look] = (pen, QBrush(QColor(*fill_rgba)))
+                pen, fill = made
             painter.setPen(pen)
-            painter.setBrush(QBrush(fill_color))
+            painter.setBrush(fill)
 
             pos = brush['pos']
             size = brush['size']
@@ -4413,7 +4558,13 @@ class View2D(QWidget):
             self._end_light_volume_drag()
             self.update()
             return
-        action_taken = self.is_dragging_object or self.is_resizing_brush
+        # A drag or a resize is an edit once it has changed something -- when
+        # it took its undo checkpoint. A press and release on an object with
+        # no movement is a click: it used to count as an edit all the same,
+        # marking the map modified and re-deriving everything keyed on the
+        # world for a selection.
+        action_taken = ((self.is_dragging_object and self._object_drag_undo_saved)
+                        or (self.is_resizing_brush and self._brush_resize_undo_saved))
 
         # A component drag commits on button-up — one drag, one undo step.
         if event.button() == Qt.LeftButton and self._components().drag is not None:

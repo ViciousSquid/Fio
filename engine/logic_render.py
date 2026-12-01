@@ -42,6 +42,10 @@ class LogicRender:
         self.view_distance = ViewDistance()
         self.culling_enabled = True
         self._last_edited = {}
+        #: Per table: the editor's Filter menu applied to its rows, and the
+        #: entity rows a view draws (filtered, or without collected Props).
+        self._filtered_brushes = {}
+        self._drawn_things = {}
 
         # Health HUD fade is render-owned state. LogicThread supplies the
         # authoritative health value; this runtime owns the projection timing
@@ -140,6 +144,15 @@ class LogicRender:
         return self.aabb_in_frustum_bounds(
             planes, np.concatenate((c, h), axis=1)
         )
+
+    @staticmethod
+    def _frustum_operands(planes):
+        """``(weights, limits)`` of *planes* for the positive-vertex test:
+        a box is inside where ``weights @ bounds.T >= limits`` on every
+        plane."""
+        p = np.asarray(planes, dtype=np.float64)
+        normals = p[:, :3]
+        return np.concatenate((normals, np.abs(normals)), axis=1), -p[:, 3:]
 
     @staticmethod
     def aabb_in_frustum_bounds(planes, bounds):
@@ -300,7 +313,14 @@ class LogicRender:
                     bounds = table.bounds[rows]
                     if table.turning:
                         bounds = brush_placement.turned_bounds(bounds, table.rot[rows])
-                    inside = keep[rows] & self.aabb_in_frustum_bounds(frustum_planes, bounds)
+                    # The planes as the test's two operands, worked out
+                    # once for this entry's frustum: for a row or two they
+                    # were most of the test (aabb_in_frustum_bounds).
+                    operands = entry[8]
+                    if operands is None:
+                        operands = entry[8] = self._frustum_operands(frustum_planes)
+                    inside = keep[rows] & (
+                        operands[0] @ bounds.T >= operands[1]).all(axis=0)
                     if (inside != entry[5][rows]).any():
                         mask = entry[5].copy()
                         mask[rows] = inside
@@ -319,8 +339,108 @@ class LogicRender:
                 del cache[key]
         cache[id(table)] = [table.generation, count, frustum_planes, keep,
                             table.transform_version, mask, slots,
-                            weakref.ref(table)]
+                            weakref.ref(table), None]
         return slots
+
+    # -- the rows a view draws, kept by change ----------------------------------
+    #
+    # Each of these hands back the same read-only array while what it was
+    # made from stands, so a frame in which nothing changed reads no row --
+    # and whatever consumes the array (the cull, the renderer's passes) knows
+    # an unchanged set by identity.
+
+    @staticmethod
+    def _kept_for(kept, table):
+        """*kept*'s entry for *table*, or None; the dead are dropped."""
+        entry = kept.get(id(table))
+        if entry is not None and entry[0]() is not table:
+            entry = None                    # another table at that address
+        if entry is None and len(kept) > 4:
+            for key in [k for k, e in kept.items() if e[0]() is None]:
+                del kept[key]
+        return entry
+
+    def filtered_brush_rows(self, table, keep, view_filters):
+        """``(mask, slots)`` of *table*'s rows in *keep* (``shown()``'s
+        mask) that the editor's Filter menu leaves in view.
+
+        Worked out when the filters, the rows, their classes or -- under a
+        cordon -- their boxes change; a visgroup's ids are then read from
+        the brushes once, not every frame."""
+        cordon = view_filters.cordon
+        state = (view_filters.version, table.generation, table.material_version,
+                 table.count)
+        if cordon.enabled:
+            state += (table.transform_version, table.extent_version,
+                      tuple(cordon.lo), tuple(cordon.hi))
+        kept = self._filtered_brushes
+        entry = self._kept_for(kept, table)
+        if entry is not None and entry[1] == state and entry[2] is keep:
+            if change_detection.ORACLE and not np.array_equal(
+                    entry[3], keep & ~view_filters.hidden_brush_rows(
+                        table.class_bits[:table.count], table)):
+                change_detection.missed("kept filtered brush rows are stale")
+            return entry[3], entry[4]
+        mask = keep & ~view_filters.hidden_brush_rows(
+            table.class_bits[:table.count], table)
+        if entry is not None and change_detection.same_rows(entry[3], mask):
+            mask, slots = entry[3], entry[4]    # equal: the arrays it had
+        else:
+            mask = _sealed(mask)
+            slots = _sealed(np.flatnonzero(mask))
+        kept[id(table)] = (weakref.ref(table), state, keep, mask, slots)
+        return mask, slots
+
+    def _keep_things(self, etable, state, held, build):
+        """*build()*'s slot array for *etable*, kept while *state* is equal
+        and *held* is the same object; an equal result keeps the last
+        array."""
+        kept = self._drawn_things
+        entry = self._kept_for(kept, etable)
+        if entry is not None and entry[1] == state and entry[2] is held:
+            if change_detection.ORACLE and not np.array_equal(entry[3], build()):
+                change_detection.missed("kept drawn entity rows are stale")
+            return entry[3]
+        slots = build()
+        if entry is not None and change_detection.same_rows(entry[3], slots):
+            slots = entry[3]
+        elif slots.flags.writeable:
+            slots = _sealed(slots)
+        kept[id(etable)] = (weakref.ref(etable), state, held, slots)
+        return slots
+
+    def filtered_thing_rows(self, etable, view_filters):
+        """*etable*'s rows the editor's Filter menu leaves in view."""
+        cordon = view_filters.cordon
+        state = ('filter', view_filters.version, etable.generation, etable.count)
+        if cordon.enabled:
+            # Entities move without a new generation.
+            state += (etable.draw_version, tuple(cordon.lo), tuple(cordon.hi))
+        rows = etable.all_slots
+
+        def build():
+            return rows[~view_filters.hidden_entity_rows(etable)[rows]]
+        return self._keep_things(etable, state, rows, build)
+
+    def things_without_collected(self, etable, collected):
+        """*etable*'s rows without the collected Props (*collected*: the
+        ``id()`` of each). Their rows are looked up by id when the set or the
+        rows change; no Prop is read."""
+        version = getattr(collected, 'version', None)
+        if version is None:                 # a plain set: told by its contents
+            version = frozenset(collected)
+        state = ('collected', version, etable.generation, etable.class_version,
+                 etable.count)
+
+        def build():
+            dropped = np.asarray(etable.slots_of_objects(collected), dtype=np.intp)
+            dropped = dropped[(etable.class_bits[dropped] & ENT_PROP) != 0]
+            if not len(dropped):
+                return etable.all_slots
+            keep = np.ones(etable.count, dtype=bool)
+            keep[dropped] = False
+            return np.flatnonzero(keep)
+        return self._keep_things(etable, state, collected, build)
 
     def _shared_visible(self, slots):
         """*slots*, sealed -- or the visible set made last (for either
@@ -647,9 +767,7 @@ class LogicRender:
         view_filters = logic.editor_state.view_filters
         filtering = view_filters.active and not logic.session_runtime.play_mode
         if filtering and total_count:
-            keep = keep & ~view_filters.hidden_brush_rows(
-                table.class_bits[:total_count], table)
-            all_slots = np.flatnonzero(keep)
+            keep, all_slots = self.filtered_brush_rows(table, keep, view_filters)
         if self.culling_enabled and total_count:
             visible_slots = self.cull_brushes(table, frustum_planes, keep)
         else:
@@ -685,32 +803,18 @@ class LogicRender:
         # Emissive Glow brushes (neon) are lights that are not entities.
         etable.set_aux_lights(table.brush_lights())
         erefs = etable.refs
-        entity_things = etable.things
         thing_count = etable.count
 
         logic.editor_state.clear_render_dirty(render_dirty_snapshot)
 
         visible_thing_slots = etable.all_slots
-        if filtering and thing_count:
+        collected = logic.prop_runtime.collected_ids
+        if logic.session_runtime.play_mode and collected and thing_count:
+            visible_thing_slots = self.things_without_collected(etable, collected)
+        elif filtering and thing_count:
             # Filtered entities are left out of the rows this view draws;
             # a filtered light still lights the editor, as in Radiant.
-            filtered = view_filters.hidden_entity_rows(etable)
-            visible_thing_slots = visible_thing_slots[
-                ~filtered[visible_thing_slots]]
-        collected = logic.prop_runtime.collected_ids
-        if logic.session_runtime.play_mode and collected:
-            prop_slots = np.flatnonzero(
-                (etable.class_bits[:thing_count] & ENT_PROP) != 0
-            )
-            dropped = [
-                int(i)
-                for i in prop_slots
-                if id(entity_things[int(i)]) in collected
-            ]
-            if dropped:
-                keep_things = np.ones(thing_count, dtype=bool)
-                keep_things[dropped] = False
-                visible_thing_slots = np.flatnonzero(keep_things)
+            visible_thing_slots = self.filtered_thing_rows(etable, view_filters)
 
         write_state.has_portals = bool(len(etable.portal_slots))
         write_state.entity_table = etable

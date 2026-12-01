@@ -81,6 +81,15 @@ CROSSOVERS = {
         "tests/engine/test_explosion.py::test_explosion_row_paths_agree",
     ("engine/entity_table.py", "EXPLOSION_LIGHT_VECTOR_FROM"):
         "tests/engine/test_explosion.py::test_explosion_light_paths_agree",
+    ("engine/entity_table.py", "CHANGES_VECTOR_FROM"):
+        "tests/renderer/test_publication_kept.py"
+        "::test_many_changes_are_sorted_as_a_handful_are",
+    ("engine/monster_ai.py", "MonsterAI.CHASE_ROWS_BELOW"):
+        "tests/monster_ai/test_chase_crossover.py"
+        "::test_a_lone_hunter_is_the_same_tick_either_way",
+    ("editor/component_edit.py", "BOUNDS_CENTRE_VECTOR_FROM"):
+        "tests/editor/test_bounds_centre.py"
+        "::test_the_loop_and_the_arrays_give_the_same_centre",
     ("engine/logic_interaction.py", "LEVELCHANGER_VECTOR_FROM"):
         "tests/performance/test_levelchanger_crossover_benchmark.py"
         "::test_the_loop_and_numpy_find_the_same_level_changer",
@@ -313,3 +322,47 @@ def test_explosion_threshold_benchmark():
         light_loop = best(lambda: table._explosion_lights_loop(slots, e, life, on, on, power))
         light_vec = best(lambda: table._explosion_lights_table(slots, e, life, on, on, power))
         print(f" {n:6d}  {loop:9.1f} us {vec:6.1f} us  {light_loop:9.1f} us {light_vec:6.1f} us")
+
+
+# ---------------------------------------------------------------------------
+# The entity table's journalled changes (engine/entity_table.py): sorted in a
+# loop, or as arrays. Both are held to the same answer in
+# tests/renderer/test_publication_kept.py.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.benchmark
+@pytest.mark.slow
+def test_entity_changes_threshold_benchmark():
+    """The table CHANGES_VECTOR_FROM's comment quotes. Nothing asserted."""
+    pytest.importorskip("PyQt5")
+    from editor.things import Monster
+    from engine.change_journal import MOVED
+    from engine.entity_table import EntityTable
+    from tests.helpers.worlds import make_thing
+
+    things = [make_thing(Monster, "m%d" % i, (i * 10.0, 0, 0)) for i in range(2000)]
+    table = EntityTable()
+    table.sync(things, epoch=1)
+
+    def best(functions, changes, positions, number):
+        """Each function's best of five samples, the functions taking turns
+        within a sample and swapping who goes first between samples, so
+        neither is always measured on a warmer cache or a later clock."""
+        times = {fn: [] for fn in functions}
+        for sample in range(5):
+            order = functions if sample % 2 == 0 else functions[::-1]
+            for fn in order:
+                t0 = time.perf_counter()
+                for _ in range(number):
+                    fn(changes, positions)
+                times[fn].append((time.perf_counter() - t0) / number * 1e6)
+        return [min(times[fn]) for fn in functions]
+
+    print("\n changes     loop      table")
+    for n in (1, 32, 128, 512, 2000):
+        changes = {id(thing): MOVED for thing in things[:n]}
+        positions = {id(thing): (1.0, 2.0, 3.0) for thing in things[:n]}
+        number = max(100, 20000 // n)
+        loop, dense = best((table._sort_changes_loop, table._sort_changes_table),
+                           changes, positions, number)
+        print(f" {n:6d} {loop:8.1f} us {dense:8.1f} us")

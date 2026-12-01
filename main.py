@@ -275,7 +275,8 @@ if __name__ == "__main__":
             self.close()
 
     from editor.desktop_style import prepare_qt, install_editor_style, set_editor_font_size
-    prepare_qt(config.getboolean('Display', 'high_dpi_scaling', fallback=True))
+    prepare_qt(config.getboolean('Display', 'high_dpi_scaling', fallback=True),
+               config.getboolean('Display', 'macos_native_menu_bar', fallback=True))
     # Create app
     app = QApplication(sys.argv)
     # One Windows-based style, bundled fonts and icons on every platform, so

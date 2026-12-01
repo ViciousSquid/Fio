@@ -171,6 +171,19 @@ def glDisable(capability):
     gl.glDisable(capability)
 
 
+def is_enabled(capability):
+    """``glIsEnabled``: what this frame set through :func:`glEnable` /
+    :func:`glDisable` is answered without asking GL; anything else is asked
+    once and then known for the rest of the frame."""
+    if _live:
+        known = _caps.get(capability)
+        if known is not None:
+            return known
+        known = _caps[capability] = bool(gl.glIsEnabled(capability))
+        return known
+    return bool(gl.glIsEnabled(capability))
+
+
 def glDepthMask(flag):
     if _live:
         flag = bool(flag)

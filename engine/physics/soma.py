@@ -16,6 +16,7 @@ import math
 import numpy as np
 import glm
 
+from .. import change_detection
 from ..change_journal import JOURNAL, OVERFLOW, STATE, VISIBILITY, touch
 from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_NEAR, cells_of_points
 from ..spatial_grid import SpatialGrid
@@ -505,6 +506,7 @@ class Soma:
         self._authored = {}
         # Baseline for entities_that_changed_cell(): one (N, 2) cell array.
         self._reported_cell = None
+        self._reported_at = None
 
         # Console-adjustable world controls.
         self.gravity = float(self.GRAVITY)
@@ -547,6 +549,7 @@ class Soma:
         self._clear_rolling()
         self._clear_body_index()
         self._reported_cell = None
+        self._reported_at = None
         self._dirty = False
         self._removed = set()
         self._authored = {}
@@ -1184,11 +1187,26 @@ class Soma:
         self._pack()
         if not self._entities:
             self._reported_cell = None
+            self._reported_at = None
             return ()
+
+        # Bodies at rest are where they were: the same position bytes are
+        # the same cells, and nothing crossed. Told by one compare of the
+        # array's bytes -- every write to a position changes them, however
+        # it was made -- before any cell is worked out.
+        stamp = self._position.tobytes()
+        previous = self._reported_cell
+        if (previous is not None and stamp == self._reported_at
+                and len(previous) == len(self._position)):
+            if change_detection.ORACLE:
+                cx, cz = cells_of_points(self._position[:, 0], self._position[:, 2])
+                if not np.array_equal(np.stack((cx, cz), axis=1), previous):
+                    change_detection.missed("bodies at the same positions are in other cells")
+            return ()
+        self._reported_at = stamp
 
         cx, cz = cells_of_points(self._position[:, 0], self._position[:, 2])
         current = np.stack((cx, cz), axis=1)
-        previous = self._reported_cell
 
         if previous is None or previous.shape != current.shape:
             # First call, or the body set changed size and the rows no longer

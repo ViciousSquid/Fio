@@ -413,7 +413,7 @@ class PortalsMixin:
         gl.glStencilFunc(gl.GL_EQUAL, stencil_level, 0xFF)
         gl.glStencilOp(gl.GL_KEEP, gl.GL_KEEP, gl.GL_KEEP)
         gl.glStencilMask(0x00)
-        depth_test = gl.glIsEnabled(gl.GL_DEPTH_TEST)
+        depth_test = gl_state.is_enabled(gl.GL_DEPTH_TEST)
         gl_state.glDisable(gl.GL_DEPTH_TEST)
         gl_state.glDepthMask(gl.GL_FALSE)
         gl_state.glEnable(gl.GL_BLEND)

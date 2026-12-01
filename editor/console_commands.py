@@ -46,6 +46,9 @@ class ConsoleCommandHandler:
         self.commands = {
             'bind': self.cmd_bind,
             'help': self.cmd_help,
+            'play': self.cmd_play,
+            'toolbarzoom': self.cmd_toolbar_zoom,
+            'stop': self.cmd_stop,
             'list': self.cmd_list_entities,
             'entities': self.cmd_list_entities,
             'ents': self.cmd_list_entities,
@@ -214,7 +217,8 @@ class ConsoleCommandHandler:
     #: ``condump`` writes a new file under logs/ every time it runs (it never
     #: overwrites), so a map on a timer could fill the disk.
     USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_engine', 'vsync', 'r_vsync', 'quit', 'botdebug',
-                                    'monsterdebug', 'condump', 'r_nativekiosk'})
+                                    'monsterdebug', 'condump', 'r_nativekiosk',
+                                    'play', 'stop', 'toolbarzoom'})
 
     def cmd_botdebug(self, args):
         if args.strip().lower() not in ('', 'on', 'off'):
@@ -974,6 +978,64 @@ class ConsoleCommandHandler:
 
         show_message(text[:50])
 
+    def _playing(self):
+        return bool(getattr(self.main_window.view_3d, 'play_mode', False))
+
+    def _request_play(self, playing):
+        """Have Play be on (*playing*) or off once this command has returned:
+        entering or leaving Play rebuilds the view the console is drawn in.
+
+        The request is checked again when it runs, not only when the command
+        was typed: two ``play`` commands queued before the first has taken
+        effect would otherwise both press the button, and the second press
+        would stop the Play the first had started.
+        """
+        window = self.main_window
+
+        def apply():
+            if self._playing() == playing:
+                return
+            if not playing and getattr(window, 'is_kiosk_mode', False):
+                # Kiosk mode hides the editor's docks and menus for the
+                # Play: leaving Play has to bring them back, as Esc does.
+                window.exit_kiosk_mode(keep_play_mode=False, confirm=False)
+                return
+            window.enter_play_mode()
+
+        QTimer.singleShot(0, apply)
+
+    def cmd_toolbar_zoom(self, args):
+        """``ToolbarZoom [on|off]``: the toolbar as a Dock (its icons
+        swell under the cursor), or as the plain strip; no argument switches
+        it over. Kept as ``[Display] ToolbarZoom``."""
+        from editor.toolbar_zoom import wanted
+        word = args.strip().lower()
+        if word in ('on', 'true', '1'):
+            enabled = True
+        elif word in ('off', 'false', '0'):
+            enabled = False
+        elif not word:
+            enabled = not wanted(self.main_window.config)
+        else:
+            debug_log("Warning", "Usage: ToolbarZoom [on|off]")
+            return
+        self.main_window.set_toolbar_zoom(enabled)
+        debug_log("Info", "ToolbarZoom %s" % ('ON' if enabled else 'OFF'))
+
+    def cmd_play(self, args):
+        """``play``: start Play, as the Play button does."""
+        if self._playing():
+            debug_log("Info", "Already playing ('stop' returns to the editor)")
+            return
+        self._request_play(True)
+
+    def cmd_stop(self, args):
+        """``stop``: leave Play for the editor, as the Stop button does."""
+        if not self._playing():
+            debug_log("Info", "Not playing ('play' starts a Play)")
+            return
+        self._request_play(False)
+
     def cmd_message(self, args):
         """Draw a transient message on the first play-view message line."""
         self._cmd_view_message(args, "")
@@ -1001,6 +1063,11 @@ class ConsoleCommandHandler:
         (None, None, [
             (('clear',), '— Clear console'),
             (('help',), '— Show this help'),
+            (('toolbarzoom',), '[on|off] — ToolbarZoom: the toolbar\'s icons swell '
+                                     'under the cursor, as the macOS Dock\'s do; no argument '
+                                     'switches it over'),
+            (('play',), '— Start Play, as the Play button does'),
+            (('stop',), '— Stop the Play that is running and return to the editor'),
             (('condump',), '[N] — Write the console history (or only its last N messages) '
                            'to logs/console.txt; an existing file is never overwritten'),
             (('fps',), '— Toggle FPS display'),
@@ -1302,8 +1369,17 @@ class ConsoleCommandHandler:
         if match is None:
             debug_log("Warning", f"No renderer '{wanted}'. Registered: {', '.join(names)}")
             return
+        was = view.renderer_mode
         if view.switch_renderer(match):
             debug_log("Info", f"Renderer: {view.renderer_mode}")
+            if view.renderer_mode != was:
+                # HD_High presents kiosk mode on the game's own window;
+                # leaving it goes back to the 3D view ([Kiosk] native_surface).
+                from engine import hd_graphics
+                hd = view.renderer_mode == hd_graphics.REGISTRY_NAME[
+                    hd_graphics.HD_HIGH_NAME]
+                self.main_window.set_kiosk_native_surface(hd)
+                debug_log("Info", "[Kiosk] native_surface = %s" % hd)
         else:
             debug_log("Error", f"Renderer '{match}' failed to start; still using "
                                f"{view.renderer_mode}.")

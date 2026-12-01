@@ -211,7 +211,7 @@ class DecalTable:
     __slots__ = ('model', 'inverse', 'variant', 'kind', 'flip', 'born', '_next',
                  'count', 'version', 'placed_model', 'placed_inverse',
                  'placed_params', '_entries', '_stamp', '_layout', '_missing',
-                 'rows_made', '__weakref__')
+                 'rows_made', '_frame_kept', '__weakref__')
 
     def __init__(self, capacity: int = CAPACITY):
         self.model = np.zeros((capacity, 16), dtype=np.float32)
@@ -241,6 +241,9 @@ class DecalTable:
         #: Placed rows made (not reused) since the table was built: what
         #: tests and the benchmark read to see only changed rows remade.
         self.rows_made = 0
+        #: ``(version, lifetime, fade, good until, frame)``: what
+        #: :meth:`frame` last gave, and the time at which it stops being true.
+        self._frame_kept = None
         JOURNAL.subscribe(self)
 
     @property
@@ -475,20 +478,40 @@ class DecalTable:
         last *fade* seconds of *lifetime*. ``inverses`` are the boxes'
         (:func:`box_inverse`), a placed decal's ``tint - 1`` in the bottom
         row (:data:`TINT_SLOTS`).
-        Copies: the logic thread goes on writing the table."""
+        Copies: the logic thread goes on writing the table.
+
+        The same read-only arrays are handed back while they are still what
+        this would give: no row added, placed or removed (:attr:`version`),
+        and the clock short of the moment the oldest live row starts to
+        fade. Until then nothing here is looked at, and a renderer knows an
+        unchanged set of decals by identity."""
+        kept = self._frame_kept
+        if (kept is not None and kept[0] == self.version and kept[1] == lifetime
+                and kept[2] == fade and now < kept[3]):
+            return kept[4]
         rows = self.live(now, lifetime)
         placed = len(self.placed_model)
+        # The frame stands until a live row starts fading (its opacity then
+        # moves every frame, and it leaves when that reaches 0).
+        good_until = (float(self.born[rows].min()) + lifetime - fade
+                      if len(rows) else np.inf)
         if not len(rows) and not placed:
-            return None
-        params = np.zeros((len(rows), 4), dtype=np.float32)
-        params[:, 0] = self.variant[rows]
-        age = now - self.born[rows]
-        params[:, 1] = np.clip((lifetime - age) / max(fade, 1e-6), 0.0, 1.0)
-        params[:, 2] = self.kind[rows]
-        params[:, 3] = self.flip[rows]
-        if not placed:
-            return self.model[rows].copy(), params, self.inverse[rows].copy()
-        # Placed decals first: blood lands on top of them.
-        return (np.concatenate((self.placed_model, self.model[rows])),
-                np.concatenate((self.placed_params, params)),
-                np.concatenate((self.placed_inverse, self.inverse[rows])))
+            frame = None
+        else:
+            params = np.zeros((len(rows), 4), dtype=np.float32)
+            params[:, 0] = self.variant[rows]
+            age = now - self.born[rows]
+            params[:, 1] = np.clip((lifetime - age) / max(fade, 1e-6), 0.0, 1.0)
+            params[:, 2] = self.kind[rows]
+            params[:, 3] = self.flip[rows]
+            if not placed:
+                frame = (self.model[rows].copy(), params, self.inverse[rows].copy())
+            else:
+                # Placed decals first: blood lands on top of them.
+                frame = (np.concatenate((self.placed_model, self.model[rows])),
+                         np.concatenate((self.placed_params, params)),
+                         np.concatenate((self.placed_inverse, self.inverse[rows])))
+            for array in frame:
+                array.flags.writeable = False
+        self._frame_kept = (self.version, lifetime, fade, good_until, frame)
+        return frame

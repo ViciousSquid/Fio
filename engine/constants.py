@@ -88,6 +88,30 @@ WATERJUMP_EDGE_ABOVE_SURFACE = 48.0  # Ledge top may be at most this far above t
 WATERJUMP_MAX_BOOST = 360.0     # Cap on the vertical launch speed of a waterjump
 
 
+#: texture name -> whether it names water (``'water' in name.lower()``). The
+#: collision passes ask this of every face of every brush near the player
+#: and each monster, every tick: the answer is a property of the name, so it
+#: is worked out once per name and looked up after (a string caches its own
+#: hash). A level uses a few dozen names; the bound is for a map that makes
+#: them up.
+_WATER_NAMES = {}
+_WATER_NAMES_LIMIT = 4096
+
+
+def _names_water(tex):
+    try:
+        return _WATER_NAMES[tex]
+    except KeyError:
+        pass
+    except TypeError:               # an unhashable authored value
+        return 'water' in tex.lower()
+    answer = 'water' in tex.lower()
+    if len(_WATER_NAMES) >= _WATER_NAMES_LIMIT:
+        _WATER_NAMES.clear()
+    _WATER_NAMES[tex] = answer
+    return answer
+
+
 def is_water_brush(brush):
     """Single source of truth for "is this brush water?".
 
@@ -104,16 +128,26 @@ def is_water_brush(brush):
     # an angled brush's planes, a box's per-tag dict.
     geometry = brush.get('geometry')
     if isinstance(geometry, dict) and geometry.get('planes'):
+        known = _WATER_NAMES.get
         for plane in geometry['planes']:
             tex = plane.get('texture')
-            if tex and 'water' in tex.lower():
-                return True
+            if tex:
+                answer = known(tex)
+                if answer is None:
+                    answer = _names_water(tex)
+                if answer:
+                    return True
         return False
     textures = brush.get('textures')
     if textures:
+        known = _WATER_NAMES.get
         for tex in textures.values():
-            if tex and 'water' in tex.lower():
-                return True
+            if tex:
+                answer = known(tex)
+                if answer is None:
+                    answer = _names_water(tex)
+                if answer:
+                    return True
     return False
 
 

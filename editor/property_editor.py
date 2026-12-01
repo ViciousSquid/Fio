@@ -2041,6 +2041,17 @@ class PropertyEditor(QWidget):
         form.addRow("Intensity:", _hbox(slider, label, stretch=False))
         self._widgets['glow_intensity_slider'] = slider
 
+        glowing_cb = _make_checkbox(
+            "Glowing", not brush.get('glow_off', False),
+            lambda checked: self.update_object_prop('glow_off', not checked),
+            _Style.CHECKBOX)
+        glowing_cb.setToolTip(
+            "Whether the brush glows when the map starts. Off, it is drawn as an\n"
+            "ordinary brush in its colour and gives no light, until a GlowOn or\n"
+            "ToggleGlow input switches it on (GlowOff switches it off again).")
+        form.addRow("", glowing_cb)
+        self._widgets['glow_glowing_cb'] = glowing_cb
+
         self._add_emissive_rows(
             form, brush, 'glow',
             "The brush lights its surroundings in the colour it glows: its tint,\n"
@@ -7217,7 +7228,8 @@ class PropertyEditor(QWidget):
             if str(key).startswith('is_'):
                 return []
             for obj in selected:
-                if obj is not primary and isinstance(obj, dict) and key in obj:
+                if obj is not primary and isinstance(obj, dict) and (
+                        key in obj or self._defaulted_on(obj, key)):
                     targets.append(obj)
         elif isinstance(primary, Thing):
             for obj in selected:
@@ -7225,6 +7237,14 @@ class PropertyEditor(QWidget):
                         and key in obj.properties:
                     targets.append(obj)
         return targets
+
+    @staticmethod
+    def _defaulted_on(brush, key):
+        """Whether *brush* has property *key* without storing it: a Glow
+        brush glows until ``glow_off`` is written, so the key is absent from
+        every one that has never been switched -- and the Glowing box must
+        still reach them all."""
+        return key == 'glow_off' and brush.get('shader') == 'Glow'
 
     @staticmethod
     def _set_prop(obj, key, value):

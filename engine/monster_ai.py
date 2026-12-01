@@ -295,6 +295,19 @@ class MonsterAI:
     #: reference the dense pass is tested against).
     DENSE_UPDATE = True
 
+    #: Below this many chasing rows the dense pass hands the row to
+    #: :meth:`_update_monster` instead of batching it -- only when no other
+    #: row is irregular this tick. 1 means never: the batch always runs.
+    #: Measured (CPython 3.13, NumPy 2.5.3; tests/performance/
+    #: test_monster_chase_crossover_benchmark.py): one chasing monster costs
+    #: about 0.52 ms batched and 0.10 ms stepped on its own, and at 2 the
+    #: monster ends each tick in the same place and state
+    #: (tests/monster_ai/test_chase_crossover.py). It is held at 1 because
+    #: the per-monster step does not write the row's MonsterTable columns
+    #: (dist_sq, ground_y, in_sight, target, target_pos, shoot_timer, pos),
+    #: so Debug Tables would show last tick's values for that monster.
+    CHASE_ROWS_BELOW = 1
+
     def _view_rect(self):
         """Return the overhead simulation rectangle ``(hx, hz)`` or ``None``.
 
@@ -495,6 +508,11 @@ all accumulated time when it runs, so simulation time is not lost.
                     aggro_row[row] = target_row
         chase = awake & ~scalar
         rows = np.flatnonzero(chase)
+        if 0 < len(rows) < self.CHASE_ROWS_BELOW and not scalar.any():
+            # One monster to step, and no irregular row to order it against:
+            # its tick is the per-monster one (see CHASE_ROWS_BELOW).
+            scalar[rows] = True
+            rows = rows[:0]
         mode[scalar] = monster_table.MODE_SCALAR
 
         phase['classify'] = clock()
@@ -1093,7 +1111,7 @@ all accumulated time when it runs, so simulation time is not lost.
                         slide_x = glm.vec3(thing_pos.x + step.x, thing_pos.y, thing_pos.z)
                         slide_z = glm.vec3(thing_pos.x, thing_pos.y, thing_pos.z + step.z)
                         if not self._monster_overlaps_wall(slide_x.x, slide_x.y, slide_x.z, MONSTER_WALL_MARGIN):
-                            thing.pos = [slide_x.x, slide_x.y, slide_z.z]
+                            thing.pos = [slide_x.x, slide_x.y, slide_x.z]
                         elif not self._monster_overlaps_wall(slide_z.x, slide_z.y, slide_z.z, MONSTER_WALL_MARGIN):
                             thing.pos = [slide_z.x, slide_z.y, slide_z.z]
                         # else: blocked on both axes – no movement
@@ -1736,7 +1754,7 @@ the scalar fallback for callers that do not have the dense table.
                 slide_x = glm.vec3(thing_pos.x + step.x, thing_pos.y, thing_pos.z)
                 slide_z = glm.vec3(thing_pos.x, thing_pos.y, thing_pos.z + step.z)
                 if not self._monster_overlaps_wall(slide_x.x, slide_x.y, slide_x.z, MONSTER_WALL_MARGIN):
-                    monster.pos = [slide_x.x, slide_x.y, slide_z.z]
+                    monster.pos = [slide_x.x, slide_x.y, slide_x.z]
                 elif not self._monster_overlaps_wall(slide_z.x, slide_z.y, slide_z.z, MONSTER_WALL_MARGIN):
                     monster.pos = [slide_z.x, slide_z.y, slide_z.z]
 
@@ -1960,7 +1978,7 @@ the scalar fallback for callers that do not have the dense table.
             slide_x = glm.vec3(m_pos.x + step.x, m_pos.y, m_pos.z)
             slide_z = glm.vec3(m_pos.x, m_pos.y, m_pos.z + step.z)
             if not self._monster_overlaps_wall(slide_x.x, slide_x.y, slide_x.z, MONSTER_WALL_MARGIN):
-                monster.pos = [slide_x.x, slide_x.y, slide_z.z]
+                monster.pos = [slide_x.x, slide_x.y, slide_x.z]
                 state['patrol_blocked_count'] = 0
             elif not self._monster_overlaps_wall(slide_z.x, slide_z.y, slide_z.z, MONSTER_WALL_MARGIN):
                 monster.pos = [slide_z.x, slide_z.y, slide_z.z]

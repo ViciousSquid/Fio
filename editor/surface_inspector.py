@@ -20,32 +20,31 @@ coalescing the 2D views use for arrow-key nudges.
 import os
 
 from PyQt5.QtWidgets import (
-    QComboBox, QDialog, QGridLayout, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QDoubleSpinBox, QFrame, QSizePolicy, QRadioButton,
+    QAbstractSpinBox, QComboBox, QDialog, QGridLayout, QVBoxLayout, QHBoxLayout,
+    QLabel, QPushButton, QDoubleSpinBox, QFrame, QSizePolicy, QRadioButton,
     QButtonGroup,
 )
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtGui import QImageReader
 
 from editor import face_texture as ft
 
 
-# The Face Mode toggle's look, shared with the Asset Browser's INSPECTOR
-# button: Fio's accent orange (it was purple, the one thing in the editor
-# that was), brighter with a white rim while Face Mode is on.
+# The look of the Asset Browser's FACE and INSPECT buttons: Fio green (the
+# Play button's), brighter with a white rim while checked (Face Mode on).
 FACE_BUTTON_STYLE = """
     QPushButton {
-        background-color: #F08000;
+        background-color: #2E7D32;
         color: white;
         font: 9pt;
         font-weight: bold;
         padding: 6px 12px;
-        border: 1px solid #B35F00;
+        border: 1px solid #1B5E20;
         border-radius: 5px;
     }
-    QPushButton:hover { background-color: #FF8C00; }
-    QPushButton:pressed { background-color: #B35F00; }
-    QPushButton:checked { background-color: #FFA726; border: 1px solid white; }
+    QPushButton:hover { background-color: #388E3C; }
+    QPushButton:pressed { background-color: #1B5E20; }
+    QPushButton:checked { background-color: #43A047; border: 1px solid white; }
     QPushButton:disabled { background-color: #444; color: #888; border: 1px solid #555; }
 """
 
@@ -96,6 +95,8 @@ class SurfaceInspector(QDialog):
         super().__init__(parent)
         self.editor = editor
         self.target = None          # (brush, face_key) currently being edited
+        #: Whether Face Mode is on (the editor says: sync_face_mode).
+        self.face_mode_on = False
         self._loading = False       # suppress apply while populating fields
         self._undo_open = False
 
@@ -114,6 +115,40 @@ class SurfaceInspector(QDialog):
                             Qt.WindowCloseButtonHint)
         self.setMinimumWidth(360)
         self._build_ui()
+        self._guard_controls()
+
+    # ------------------------------------------------------------------ #
+    # Controls that must not act unasked                                  #
+    # ------------------------------------------------------------------ #
+    def _guard_controls(self):
+        """Nothing in this panel changes a face unless it was asked to.
+
+        * A dialog's first button is its default: Return anywhere in the
+          panel pressed **Apply**, which put the Asset Browser's texture on
+          whatever face the panel was bound to -- the face textured last --
+          while the user was about to click another. No button here is a
+          default button.
+        * Qt gives a combo box or a spin box the mouse wheel whenever the
+          cursor is over it. Scrolling past the Face picker bound the panel
+          to another face of the brush, and past a number field changed that
+          face's shift, scale or rotation, with nothing clicked. They take
+          the wheel only once clicked into (when they have the focus).
+        """
+        for button in self.findChildren(QPushButton):
+            button.setAutoDefault(False)
+            button.setDefault(False)
+        for control in (*self.findChildren(QComboBox),
+                        *self.findChildren(QAbstractSpinBox)):
+            control.setFocusPolicy(Qt.StrongFocus)      # not by the wheel
+            control.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if (event.type() == QEvent.Wheel
+                and isinstance(watched, (QComboBox, QAbstractSpinBox))
+                and not watched.hasFocus()):
+            event.ignore()
+            return True
+        return super().eventFilter(watched, event)
 
     # ------------------------------------------------------------------ #
     # UI construction                                                     #
@@ -122,20 +157,8 @@ class SurfaceInspector(QDialog):
         outer = QVBoxLayout(self)
         outer.setSpacing(8)
 
-        # --- Face Mode toggle (moved here from the Asset Browser: picking a
-        #     face to texture belongs with the panel that textures it) ---
-        self.face_btn = QPushButton("FACE")
-        self.face_btn.setCheckable(True)
-        self.face_btn.setStyleSheet(FACE_BUTTON_STYLE)
-        self.face_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
-        self.face_btn.setToolTip(
-            "Toggle Face Selection Mode\n"
-            "Click a face in the 3D view to texture it; drag it to move its "
-            "plane\n"
-            "Shift+arrows (or Page Up / Page Down) rotate the selected face's texture;\n"
-            "arrows nudge it; Shift+5 fits it")
-        self.face_btn.clicked.connect(self._on_face_mode_clicked)
-        outer.addWidget(self.face_btn)
+        # (Face Mode is switched on and off by the Asset Browser's FACE
+        # button, beside INSPECT.)
 
         # --- What is being edited ---
         head = QGridLayout()
@@ -489,18 +512,10 @@ class SurfaceInspector(QDialog):
                        self.flip_h_btn, self.flip_v_btn):
             widget.setEnabled(editable)
 
-    def _on_face_mode_clicked(self):
-        """Hand the toggle straight to the editor's Face Mode."""
-        toggle = self.editor.toggle_face_mode
-        if toggle is not None:
-            toggle(self.face_btn.isChecked())
-
-    def sync_face_button(self, active):
-        """Reflect Face Mode being switched on or off from somewhere else."""
-        if self.face_btn.isChecked() != active:
-            self.face_btn.blockSignals(True)
-            self.face_btn.setChecked(active)
-            self.face_btn.blockSignals(False)
+    def sync_face_mode(self, active):
+        """Face Mode was switched on or off (the Asset Browser's FACE button,
+        Esc, a shortcut): remembered, so that closing the panel can leave it."""
+        self.face_mode_on = bool(active)
 
     def keyPressEvent(self, event):
         """Escape backs out of a mode; it never closes the panel.
@@ -560,15 +575,13 @@ class SurfaceInspector(QDialog):
     def hideEvent(self, event):
         """Closing the panel leaves Face Mode behind with it.
 
-        This panel holds the only FACE toggle, so a Face Mode left running
-        after the window goes away has no visible way back out — the cursor
-        stays a crosshair and clicks keep texturing faces.  Covers closing and
-        hiding alike, since ``hide()`` never raises a close event.
+        Face Mode picks the face this panel edits: with the panel gone the
+        cursor would stay a crosshair and clicks keep texturing faces with
+        nothing showing why.  Covers closing and hiding alike, since
+        ``hide()`` never raises a close event.
         """
-        if self.face_btn.isChecked():
-            self.face_btn.blockSignals(True)
-            self.face_btn.setChecked(False)
-            self.face_btn.blockSignals(False)
+        if self.face_mode_on:
+            self.face_mode_on = False
             toggle = self.editor.toggle_face_mode
             if toggle is not None:
                 toggle(False)

@@ -28,9 +28,9 @@ def face_direction(thing, direction):
     previous = float(thing.properties.get('angle', 0.0))
     # Ignore round-off in repeated float32 movement vectors.
     if abs((angle - previous + 180.0) % 360.0 - 180.0) > 1e-4:
-        from .change_journal import touch
+        from .change_journal import FACING, touch
         thing.properties['angle'] = angle
-        touch(thing)
+        touch(thing, FACING)
 
 
 def view_rotations(positions, angles, camera_pos):

@@ -8,6 +8,7 @@ brush passes use. Each display mode's own brush drawing is in its subfolder:
 
 import ctypes
 import time
+import weakref
 from contextlib import contextmanager
 
 import glm
@@ -15,7 +16,7 @@ import numpy as np
 import OpenGL.GL as gl
 from engine.renderer.core import gl_state
 
-from engine import render_table
+from engine import change_detection, render_table
 from engine import shaders
 from engine.effect_table import FAMILY_EXPLOSION, FAMILY_PARTICLES
 from engine.entity_table import _CLOCK_ORIGIN
@@ -26,7 +27,7 @@ from ..core.terrain_gl import TerrainGL
 from ..core.diagnostics import timed_pass
 from ..core.uniform_rows import uniform_rows
 from .explosion_rows import as_float32, explosion_rows, same_rows
-from .instancing import ModelPlan
+from .instancing import ModelPlan, _entity_versions
 from ..core.raw_calls import (
     buffer_sub_data, draw_elements, draw_elements_instanced, uniform_matrix4)
 
@@ -119,7 +120,7 @@ class _ModelSends:
         state = self._blend_state
         if state is None:
             state = self._blend_state = (
-                gl.glIsEnabled(gl.GL_BLEND),
+                gl_state.is_enabled(gl.GL_BLEND),
                 bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK)),
                 [int(gl.glGetIntegerv(key)) for key in (
                     gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
@@ -136,6 +137,23 @@ class _ModelSends:
             if not blend:
                 gl_state.glDisable(gl.GL_BLEND)
 
+
+
+class _SpriteBatch:
+    """One sprite pass's packed instance rows (per view and use), and what
+    they were packed from. See ``PassesMixin._sprite_batch``."""
+
+    __slots__ = ('known', 'count', 'layered', 'data', 'textures')
+
+    def __init__(self):
+        #: id(table) -> (weakref(table), its versions, the rows it was
+        #: handed, its texture ids, the view's state): the tables for which
+        #: these rows are known to be what packing would give.
+        self.known = {}
+        self.count = 0
+        self.layered = False
+        self.data = None
+        self.textures = None
 
 
 class PassesMixin:
@@ -412,7 +430,7 @@ class PassesMixin:
         # Brush passes are free to leave face culling enabled for their own
         # geometry, but OBJ winding is authored per asset and must not make a
         # valid model vanish in the entity pass.
-        cull_was_enabled = gl.glIsEnabled(gl.GL_CULL_FACE)
+        cull_was_enabled = gl_state.is_enabled(gl.GL_CULL_FACE)
         gl_state.glDisable(gl.GL_CULL_FACE)
 
         count = len(slots)
@@ -486,7 +504,7 @@ class PassesMixin:
                     # once a pass -- every clear group restores the same.
                     if blend_state is None:
                         blend_state = (
-                            gl.glIsEnabled(gl.GL_BLEND),
+                            gl_state.is_enabled(gl.GL_BLEND),
                             bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK)),
                             [int(gl.glGetIntegerv(key)) for key in (
                                 gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
@@ -531,16 +549,44 @@ class PassesMixin:
         plan's.
         """
         slots = np.asarray(slots)
-        recipe_ids = np.take(table.model_recipe_id, slots)
         recipes = table.model_recipes()
         solid = bool(getattr(self, '_solid_look', False))    # 'Solid Lit'
         programs = (self.shaders.get('lit_instanced'),
                     self.shaders.get('textured_instanced'))
         held = stream.plan
+        # The same rows of the same table at the same versions (an array the
+        # kept entity rows hand out, told by identity): nothing is read from
+        # them. Otherwise their bytes say whether the plan still fits.
+        versions = _entity_versions(table)
+        recipe_ids = None
+        rows_same = False
+        if held is not None and versions is not None and not slots.flags.writeable:
+            known = held.known.get(id(table))
+            rows_same = (known is not None and known[0]() is table
+                         and known[1] == versions and known[2] is slots)
+        if not rows_same or change_detection.ORACLE:
+            started = change_detection.now()
+            recipe_ids = np.take(table.model_recipe_id, slots)
+            same_bytes = (held is not None
+                          and held.slot_bytes == slots.tobytes()
+                          and held.recipe_bytes == recipe_ids.tobytes())
+            if rows_same:
+                if not same_bytes:
+                    change_detection.missed(
+                        "model rows changed without the entity table's "
+                        "draw_version moving")
+            else:
+                change_detection.DETECT.add('model_plan.rows', len(slots),
+                                            change_detection.now() - started)
+                rows_same = same_bytes
+                if rows_same and versions is not None and not slots.flags.writeable:
+                    known = held.known
+                    if len(known) >= 4:
+                        for key in [k for k, e in known.items() if e[0]() is None]:
+                            del known[key]
+                    known[id(table)] = (weakref.ref(table), versions, slots)
         if (held is not None and held.solid == solid and held.programs == programs
-                and held.vbo == stream.vbo
-                and held.slot_bytes == slots.tobytes()
-                and held.recipe_bytes == recipe_ids.tobytes()):
+                and held.vbo == stream.vbo and rows_same):
             models = self.loaded_models
             groups_of = self._model_draw_groups
             for recipe_id, recipe, obj, groups, manual in held.sources:
@@ -551,10 +597,14 @@ class PassesMixin:
             else:
                 return held
 
+        if recipe_ids is None:
+            recipe_ids = np.take(table.model_recipe_id, slots)
         order, starts = sort_into_runs(recipe_ids)
         sorted_slots = np.take(slots, order)
         plan = ModelPlan(sorted_slots, slots.tobytes(), recipe_ids.tobytes(),
                          solid, programs, stream.vbo)
+        if versions is not None and not slots.flags.writeable:
+            plan.known[id(table)] = (weakref.ref(table), versions, slots)
         complete = True
         lit = 'lit_instanced' if programs[0] else None
         tex = 'textured_instanced' if programs[1] else None
@@ -815,34 +865,108 @@ class PassesMixin:
         if len(textures) and layers.count + len(textures) <= layers._layer_limit():
             layers.layers_for(textures)
 
-    @timed_pass('sprites')
-    def draw_sprites_instanced(self, projection, view, table, slots,
-                               gl_ids=None, camera_pos=None):
-        """The sprite pass over dense columns: one draw, back to front.
+    def _sprite_state(self, gl_ids, eye):
+        """What a packed sprite batch depends on beside the table's rows: the
+        eye (the order, and a monster's facing), the textures' resolution and
+        the layer array."""
+        layers = self.__dict__.get('_sprite_layers')
+        return (eye, len(gl_ids), self._sprite_gl_resolved,
+                'sprite_layered' in self.shaders,
+                None if layers is None
+                else (layers.texture, layers.count, layers.disabled))
 
-        *slots* are rows of an :class:`engine.entity_table.EntityTable`, already
-        classified into the sprite pass.  Everything this needs is a column
-        read: the centre from ``pos``, the size from ``sprite_size``, the
-        texture from ``sprite_key_id`` through :meth:`_sprite_gl_ids`.  No
-        entity is touched.
+    def _sprite_batch(self, table, slots, gl_ids, camera_pos):
+        """The sprite pass's packed rows for this view and use, in the
+        instance buffer.
 
-        Rows whose texture resolves to 0 are dropped, which is what the object
-        path's ``if tex_id:`` did.  The rest are ordered back to front by XZ
-        distance when a camera is supplied -- the pass is blended with depth
-        writes off, so that order is part of the picture -- and each sprite's
-        image is a layer of one texture array (:mod:`engine.sprite_layers`), so
-        the ordered set is a single ``glDrawArraysInstanced``.  Grouping by
-        texture instead would draw a far sprite over a near one wherever two
-        different images overlap.
+        Kept while they are still what packing would give: the same rows (an
+        array the kept entity rows hand out, told by identity) of a table at
+        the same versions, seen from the same eye, with the same textures
+        and layers. A frame in which none of that changed gathers nothing,
+        sorts nothing and -- unless another pass has used the shared buffer
+        since -- uploads nothing. The two render buffers' tables take turns:
+        each is packed once, and found to hold the same rows, both are
+        known."""
+        key = self._stream_key('sprites')
+        batches = self.__dict__.setdefault('_sprite_batches', {})
+        batch = batches.get(key)
+        versions = _entity_versions(table)
+        eye = None if camera_pos is None else self._camera_xyz(camera_pos)
+        trusted = (versions is not None and isinstance(slots, np.ndarray)
+                   and not slots.flags.writeable)
+        if batch is not None and trusted:
+            known = batch.known.get(id(table))
+            if (known is not None and known[0]() is table and known[1] == versions
+                    and known[2] is slots and known[3] is gl_ids
+                    and known[4] == self._sprite_state(gl_ids, eye)):
+                if change_detection.ORACLE:
+                    self._check_sprite_batch(batch, table, slots, gl_ids, camera_pos)
+                if self._sprite_buffer_holds is not batch and batch.count:
+                    # Another pass has used the shared buffer: the kept rows
+                    # go back as they are.
+                    self._ensure_sprite_instance_buffer(batch.count)
+                    data = self._sprite_instance_data[:batch.count]
+                    data[:] = batch.data
+                    self._upload_sprite_instances(data)
+                    self._sprite_buffer_holds = batch
+                return batch
+        started = change_detection.now()
+        packed = self._pack_sprite_rows(table, slots, gl_ids, camera_pos)
+        state = self._sprite_state(gl_ids, eye)     # after any layer import
+        if packed is None:
+            data = textures = None
+            count, layered = 0, False
+        else:
+            data, textures, layers = packed
+            count, layered = len(data), layers is not None
+        if (batch is not None and batch.count == count and batch.layered == layered
+                and (not count or (np.array_equal(batch.data, data)
+                                   and np.array_equal(batch.textures, textures)))):
+            # The same rows as it holds (the other table's, or a camera that
+            # came back): nothing new to keep.
+            if count and self._sprite_buffer_holds is not batch:
+                self._upload_sprite_instances(data)
+                self._sprite_buffer_holds = batch
+        else:
+            batch = batches[key] = _SpriteBatch()
+            batch.count = count
+            batch.layered = layered
+            if count:
+                batch.data = data.copy()
+                batch.textures = np.array(textures, copy=True)
+                self._upload_sprite_instances(data)
+                self._sprite_buffer_holds = batch
+        if not trusted:
+            change_detection.DETECT.add('sprite_batch.rows', len(slots),
+                                        change_detection.now() - started)
+        else:
+            known = batch.known
+            if len(known) >= 4:
+                for dead in [k for k, e in known.items() if e[0]() is None]:
+                    del known[dead]
+            known[id(table)] = (weakref.ref(table), versions, slots, gl_ids, state)
+        return batch
 
-        Returns the number of sprites submitted, so a caller can tell an empty
-        pass from a skipped one.
-        """
-        if 'sprite_instanced' not in self.shaders or not len(slots):
-            return 0
-        if gl_ids is None:
-            gl_ids = self._sprite_gl_ids(table)
+    def _check_sprite_batch(self, batch, table, slots, gl_ids, camera_pos):
+        """Oracle: a kept sprite batch is what packing afresh gives."""
+        packed = self._pack_sprite_rows(table, slots, gl_ids, camera_pos)
+        self._sprite_buffer_holds = None        # the staging rows were rewritten
+        if packed is None:
+            same = batch.count == 0
+        else:
+            same = (batch.count == len(packed[0])
+                    and np.array_equal(batch.data, packed[0])
+                    and np.array_equal(batch.textures, packed[1]))
+        if not same:
+            change_detection.missed(
+                "sprite rows changed without the entity table's draw_version "
+                "moving")
 
+    def _pack_sprite_rows(self, table, slots, gl_ids, camera_pos):
+        """The sprite pass's instance rows for *slots*, packed into the
+        staging array in draw order: ``(rows, ordered textures, layers)``,
+        or None when no row has a texture. *layers* is None when the images
+        are not all layers of one array."""
         slot_count = len(slots)
         if len(self._sprite_key_scratch) < slot_count:
             grown = max(64, len(self._sprite_key_scratch) * 2, slot_count)
@@ -870,7 +994,7 @@ class PassesMixin:
 
         valid_count = int(np.count_nonzero(drawn))
         if valid_count == 0:
-            return 0
+            return None
         if valid_count != slot_count:
             slots = slots[drawn]
             textures = textures[drawn]
@@ -921,9 +1045,45 @@ class PassesMixin:
             data[:, 7] = layers
         else:
             data[:, 7] = 0.0
-        self._upload_sprite_instances(data)
+        return data, ordered_textures, layers
 
-        program = 'sprite_layered' if layers is not None else 'sprite_instanced'
+    @timed_pass('sprites')
+    def draw_sprites_instanced(self, projection, view, table, slots,
+                               gl_ids=None, camera_pos=None):
+        """The sprite pass over dense columns: one draw, back to front.
+
+        *slots* are rows of an :class:`engine.entity_table.EntityTable`, already
+        classified into the sprite pass.  Everything this needs is a column
+        read: the centre from ``pos``, the size from ``sprite_size``, the
+        texture from ``sprite_key_id`` through :meth:`_sprite_gl_ids`.  No
+        entity is touched.
+
+        Rows whose texture resolves to 0 are dropped, which is what the object
+        path's ``if tex_id:`` did.  The rest are ordered back to front by XZ
+        distance when a camera is supplied -- the pass is blended with depth
+        writes off, so that order is part of the picture -- and each sprite's
+        image is a layer of one texture array (:mod:`engine.sprite_layers`), so
+        the ordered set is a single ``glDrawArraysInstanced``.  Grouping by
+        texture instead would draw a far sprite over a near one wherever two
+        different images overlap.
+
+        Returns the number of sprites submitted, so a caller can tell an empty
+        pass from a skipped one.
+        """
+        if 'sprite_instanced' not in self.shaders or not len(slots):
+            return 0
+        if gl_ids is None:
+            gl_ids = self._sprite_gl_ids(table)
+
+
+        batch = self._sprite_batch(table, slots, gl_ids, camera_pos)
+        count = batch.count
+        if not count:
+            return 0
+        layered = batch.layered
+        ordered_textures = batch.textures
+
+        program = 'sprite_layered' if layered else 'sprite_instanced'
         shader, uniforms = self.shaders[program], self.uniforms[program]
         gl_state.glUseProgram(shader)
         self._current_shader = shader
@@ -935,8 +1095,11 @@ class PassesMixin:
         gl_state.glActiveTexture(gl.GL_TEXTURE0)
         gl_state.glUniform1i(uniforms['use_fixed_facing'], 1)
         gl_state.glBindVertexArray(self._ensure_sprite_instance_vao())
+        # The instance attributes are aimed at the bound buffer: a kept
+        # batch uploaded nothing this frame, so nothing has bound it.
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._sprite_instance_vbo)
 
-        if layers is not None:
+        if layered:
             gl_state.glUniform1i(uniforms['sprite_layers'], 0)
             gl_state.glBindTexture(gl.GL_TEXTURE_2D_ARRAY, self._sprite_layers.texture)
             self._point_sprite_instances_at(0)
@@ -1145,9 +1308,9 @@ class PassesMixin:
             gl_state.glBindTexture(gl.GL_TEXTURE_2D, self.effect_explosion_texture)
         gl_state.glUniform1i(uniforms['explosion_texture'], 0)
 
-        blend_was = bool(gl.glIsEnabled(gl.GL_BLEND))
-        cull_was = bool(gl.glIsEnabled(gl.GL_CULL_FACE))
-        depth_test_was = bool(gl.glIsEnabled(gl.GL_DEPTH_TEST))
+        blend_was = gl_state.is_enabled(gl.GL_BLEND)
+        cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
+        depth_test_was = gl_state.is_enabled(gl.GL_DEPTH_TEST)
         depth_mask_was = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
         blend_func = tuple(int(gl.glGetIntegerv(name)) for name in (
             gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
@@ -1332,9 +1495,9 @@ class PassesMixin:
 
         # Blended premultiplied, tested against depth but writing none,
         # both faces; every piece of state is put back as it was.
-        blend_was = bool(gl.glIsEnabled(gl.GL_BLEND))
-        cull_was = bool(gl.glIsEnabled(gl.GL_CULL_FACE))
-        depth_test_was = bool(gl.glIsEnabled(gl.GL_DEPTH_TEST))
+        blend_was = gl_state.is_enabled(gl.GL_BLEND)
+        cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
+        depth_test_was = gl_state.is_enabled(gl.GL_DEPTH_TEST)
         depth_mask_was = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
         blend_func = tuple(int(gl.glGetIntegerv(name)) for name in (
             gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,

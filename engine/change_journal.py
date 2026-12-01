@@ -31,6 +31,8 @@ So the objects say when they change. There are two kinds of change:
   from. Whoever writes such a value calls :func:`touch`.
 * :data:`VISIBILITY` -- only the live ``hidden`` flag, written by a streaming
   layer that parks the object; ``touch(obj, VISIBILITY)``.
+* :data:`FACING` -- only the entity's heading (``properties['angle']``);
+  ``touch(obj, FACING)``.
 
 Editor transactions still go through
 :meth:`editor.editor_state.EditorState.mark_world_changed`; this journal is
@@ -62,6 +64,13 @@ STATE = 2
 #: row's textures, class and materials again cost ~180 ms per 10 000 rows, per
 #: render buffer.
 VISIBILITY = 4
+#: Only the entity's heading (``properties['angle']``) changed: a monster
+#: turning to face where it walks or shoots, which most do most ticks. A
+#: table re-reads that one value instead of re-resolving the row -- which
+#: rebuilt the monster's sprite recipes, nine strings each, for a turn that
+#: changes none of them -- and the physics engine, which resolves nothing
+#: from a heading, is not told at all.
+FACING = 8
 
 #: Pending entries a subscriber may accumulate before it is told to refresh
 #: every row instead. This only bounds the memory of a subscriber that stopped
@@ -99,7 +108,7 @@ class _Sink:
     """
 
     __slots__ = ('pending', 'pending_positions', 'drained_positions',
-                 'watch_flags', 'alive', '__weakref__')
+                 'watch_flags', 'alive', 'journal', '__weakref__')
 
     def __init__(self, watch_flags=None):
         self.pending = {}
@@ -109,12 +118,19 @@ class _Sink:
         # existing table semantics unchanged.
         self.watch_flags = watch_flags
         self.alive = True
+        #: The journal to tell when this sink dies (set when it is added).
+        self.journal = None
 
     def _die(self):
         # Runs from the garbage collector, possibly inside ``record`` on this
         # very thread, so it must not take the journal lock: one attribute
         # store, and the sink is skipped from then on.
         self.alive = False
+        # One more attribute store (still no lock): the journal walks its
+        # sinks for dead ones only after one has died, not on every drain.
+        journal = self.journal
+        if journal is not None:
+            journal._sink_died = True
         # A collected subscriber cannot consume these again. The walk list is
         # pruned on a later drain/subscribe, which may never happen after Stop;
         # do not retain its pending ids or dense position views until then.
@@ -138,10 +154,16 @@ class ChangeJournal:
         self._sinks = weakref.WeakKeyDictionary()
         # The live sinks, for record() to walk.
         self._live = ()
+        #: Set by a sink as it dies (:meth:`_Sink._die`); :meth:`_prune`
+        #: looks for dead sinks only then.
+        self._sink_died = False
 
     def _prune(self):
         """Drop dead sinks from the walk list (caller holds the lock)."""
-        if not all(sink.alive for sink in self._live):
+        if self._sink_died:
+            # Cleared first: a sink that dies while the list is rebuilt sets
+            # it again and is dropped by the next prune.
+            self._sink_died = False
             self._live = tuple(sink for sink in self._live if sink.alive)
 
     def subscribe(self, subscriber, flags=None) -> None:
@@ -157,6 +179,7 @@ class ChangeJournal:
 
     def _add(self, subscriber, flags=None):
         sink = _Sink(flags)
+        sink.journal = self
         self._sinks[subscriber] = sink
         weakref.finalize(subscriber, sink._die)
         self._prune()
@@ -200,6 +223,11 @@ class ChangeJournal:
                 )
             if len(position_values) != len(oids):
                 raise ValueError("positions must align with objs")
+        carries = position_values is not None and flags & MOVED
+        # The batch as a mapping, made once for every subscriber: where none
+        # of its objects is pending yet -- the usual case, a subscriber
+        # having drained since -- it is merged in one native pass.
+        fresh = dict.fromkeys(oids, flags)
         with self._lock:
             for sink in self._live:
                 if not sink.alive:
@@ -210,11 +238,14 @@ class ChangeJournal:
                 pending = sink.pending
                 if pending is OVERFLOW:
                     continue
-                get = pending.get
-                for i, oid in enumerate(oids):
-                    pending[oid] = get(oid, 0) | flags
-                    if position_values is not None and flags & MOVED:
-                        sink.pending_positions[oid] = position_values[i]
+                if not pending or pending.keys().isdisjoint(fresh.keys()):
+                    pending.update(fresh)
+                else:
+                    get = pending.get
+                    for oid in oids:
+                        pending[oid] = get(oid, 0) | flags
+                if carries:
+                    sink.pending_positions.update(zip(oids, position_values))
                 if len(pending) > PENDING_LIMIT:
                     sink.pending = OVERFLOW
 

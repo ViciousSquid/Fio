@@ -197,7 +197,7 @@ class GeoHandles:
     """
     COLUMNS = (('vao', np.int64), ('face_vao', np.int64), ('page', np.intp),
                ('start', np.intp), ('slot', np.intp), ('run_base', np.intp),
-               ('run_len', np.intp))
+               ('run_len', np.intp), ('count', np.intp))
     __slots__ = ('table', 'version', 'serials', 'meshes', 'used') + tuple(
         name for name, _ in COLUMNS)
 
@@ -382,6 +382,7 @@ class GeometryMixin:
                 columns['slot'][handle] = mesh.slot
                 columns['run_base'][handle] = mesh.run_base
                 columns['run_len'][handle] = mesh.run_len
+                columns['count'][handle] = mesh.count
         for name, column in columns.items():
             setattr(entry, name, column)
         entry.serials = serials.copy()

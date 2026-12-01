@@ -41,6 +41,7 @@ import ctypes
 import numpy as np
 import OpenGL.GL as gl
 from . import gl_state
+from engine import change_detection
 
 #: Largest page, in vertices: page-local indices then fit 16 bits.
 PAGE_VERTICES = 1 << 16
@@ -284,6 +285,9 @@ class GeoStore:
         fresh = np.zeros((len(slots), TEXELS_PER_SLOT, 4), dtype=np.float32)
         fresh[:, 0:4, :] = models.reshape(-1, 4, 4)
         fresh[:, 4:7, 0:3] = normals.reshape(-1, 3, 3)
+        # The normal texels' fourth components are the slot's colour
+        # (write_colours): a transform write leaves them as they are.
+        fresh[:, 4:7, 3] = self.mirror[slots, 4:7, 3]
         changed = np.any((self.mirror[slots] != fresh).reshape(len(slots), -1),
                          axis=1)
         if not changed.any():
@@ -292,6 +296,33 @@ class GeoStore:
         self.mirror[slots[changed]] = fresh[changed]
         # One upload per run of changed slots: two movers far apart in the
         # buffer must not upload everything between them.
+        breaks = np.flatnonzero(np.diff(moved) > TRANSFORM_GAP) + 1
+        bounds = zip(np.r_[0, breaks].tolist(), np.r_[breaks, len(moved)].tolist())
+        sent = 0
+        gl.glBindBuffer(gl.GL_TEXTURE_BUFFER, self.transform_buffer)
+        for a, b in bounds:
+            lo, hi = int(moved[a]), int(moved[b - 1]) + 1
+            span = self.mirror[lo:hi]
+            gl.glBufferSubData(gl.GL_TEXTURE_BUFFER, lo * TEXELS_PER_SLOT * 16,
+                               span.nbytes, span)
+            sent += span.nbytes
+        gl.glBindBuffer(gl.GL_TEXTURE_BUFFER, 0)
+        self.uploads['transforms'] += sent
+        return sent
+
+    def write_colours(self, slots, colours):
+        """Set *slots*' colours ``(n, 3)`` -- the fourth components of the
+        three normal texels, which the transforms leave unused -- for a pass
+        that draws many meshes in one call and so cannot send each its
+        colour as a uniform. Uploads only what changed; returns the bytes."""
+        if not len(slots):
+            return 0
+        colours = np.asarray(colours, dtype=np.float32).reshape(-1, 3)
+        changed = np.any(self.mirror[slots, 4:7, 3] != colours, axis=1)
+        if not changed.any():
+            return 0
+        moved = np.sort(slots[changed])
+        self.mirror[slots[changed], 4:7, 3] = colours[changed]
         breaks = np.flatnonzero(np.diff(moved) > TRANSFORM_GAP) + 1
         bounds = zip(np.r_[0, breaks].tolist(), np.r_[breaks, len(moved)].tolist())
         sent = 0
@@ -336,9 +367,20 @@ class GeoStore:
         variant.
         """
         variants = self._index_lists.setdefault(key, [])
+        # The ranges are told apart by their bytes: both are int32 arrays the
+        # batched pass builds, so equal bytes is equal ranges, and one bytes
+        # compare costs a fraction of np.array_equal on forty small groups a
+        # frame.
+        if first.dtype != np.int32 or count.dtype != np.int32:
+            first = first.astype(np.int32)
+            count = count.astype(np.int32)
+        held = (first.tobytes(), count.tobytes())
         for entry in variants:
-            if (len(entry[1]) == len(first) and np.array_equal(entry[1], first)
-                    and np.array_equal(entry[2], count)):
+            if entry[4] == held:
+                if change_detection.ORACLE and not (
+                        np.array_equal(entry[1], first)
+                        and np.array_equal(entry[2], count)):
+                    change_detection.missed("an index list's bytes matched ranges that differ")
                 entry[3] = self._clock
                 return entry[0]
         total = int(count.sum())
@@ -347,11 +389,12 @@ class GeoStore:
                              count)
         indices = indices.astype(np.uint16)
         if len(variants) < INDEX_VARIANTS:
-            entry = [gl.glGenBuffers(1), None, None, 0]
+            entry = [gl.glGenBuffers(1), None, None, 0, None]
             variants.append(entry)
         else:
             entry = min(variants, key=lambda e: e[3])
         entry[1], entry[2], entry[3] = first.copy(), count.copy(), self._clock
+        entry[4] = held
         gl.glBindBuffer(gl.GL_ELEMENT_ARRAY_BUFFER, entry[0])
         gl.glBufferData(gl.GL_ELEMENT_ARRAY_BUFFER, indices.nbytes, indices,
                         gl.GL_STREAM_DRAW)

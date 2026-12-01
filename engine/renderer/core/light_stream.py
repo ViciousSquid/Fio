@@ -22,8 +22,13 @@ the per-frame work on that alone:
 
 Intensity eases to zero over the last 256 units inside the activation
 boundary. This finishes before either the distance filter or Big World can
-park the light, including when alternating render snapshots reset hysteresis.
-Selection, light budgets and authored intensities are unchanged.
+park the light, including when a render snapshot's rows are renumbered and
+its hysteresis starts again. Selection, light budgets and authored
+intensities are unchanged.
+
+The two render buffers' tables take turns frame by frame, so the candidates,
+the focus cell and the lit set are kept **per table**: one set of them for
+all tables was thrown away on every frame, and the whole map measured again.
 
 The candidate radius reaches past the deactivation range by more than a
 light can travel between refreshes, so a lit light is never lost from the
@@ -31,6 +36,7 @@ candidates while it should still be lit.
 """
 
 import time
+import weakref
 
 import numpy as np
 
@@ -56,13 +62,15 @@ def _cell(focus):
 class LightStream:
     """The lit lights near a moving focus (see the module docstring)."""
 
+    #: Tables whose candidates are kept: the two render buffers', the
+    #: editor's own, and one being replaced.
+    TABLES = 4
+
     def __init__(self, clock=time.monotonic):
         self._clock = clock
-        self._key = None              # (table id, table generation)
-        self._cell = None             # the focus cell the candidates were gathered in
-        self._gathered_at = -1e18
-        self._candidates = np.empty(0, dtype=np.int32)
-        self._lit = np.empty(0, dtype=np.int32)
+        #: id(table) -> [weakref(table), generation, focus cell the
+        #: candidates were gathered in, when, candidates, lit].
+        self._tables = {}
         #: Render-only intensity factors, in the order returned by select().
         self.weights = np.empty(0, dtype=np.float32)
         #: How many times the candidates were gathered over the whole map
@@ -70,10 +78,30 @@ class LightStream:
         self.gathers = 0
 
     def reset(self):
-        self._key = None
-        self._candidates = np.empty(0, dtype=np.int32)
-        self._lit = np.empty(0, dtype=np.int32)
+        self._tables.clear()
         self.weights = np.empty(0, dtype=np.float32)
+
+    def _state(self, table):
+        """*table*'s kept state, started afresh when its rows were
+        renumbered (or it is a table not seen before)."""
+        tables = self._tables
+        generation = getattr(table, 'generation', None)
+        state = tables.get(id(table))
+        if state is not None and state[0]() is table and state[1] == generation:
+            return state
+        if state is None and len(tables) >= self.TABLES:
+            for key in [k for k, s in tables.items() if s[0]() is None]:
+                del tables[key]
+            while len(tables) >= self.TABLES:
+                del tables[next(iter(tables))]
+        try:
+            ref = weakref.ref(table)
+        except TypeError:                   # a stand-in that cannot be referred to
+            ref = (lambda held=table: held)
+        state = tables[id(table)] = [ref, generation, None, -1e18,
+                                     np.empty(0, dtype=np.int32),
+                                     np.empty(0, dtype=np.int32)]
+        return state
 
     @staticmethod
     def _dist_sq(table, slots, focus):
@@ -86,9 +114,8 @@ class LightStream:
         self.gathers += 1
         if len(light_slots):
             d2 = self._dist_sq(table, light_slots, focus)
-            self._candidates = light_slots[d2 <= CANDIDATE_RADIUS * CANDIDATE_RADIUS]
-        else:
-            self._candidates = np.empty(0, dtype=np.int32)
+            return light_slots[d2 <= CANDIDATE_RADIUS * CANDIDATE_RADIUS]
+        return np.empty(0, dtype=np.int32)
 
     def select(self, table, light_slots, focus, usable=None, reach=None, fade_reach=None):
         """The slots of the lights to light this frame, nearest first.
@@ -101,37 +128,33 @@ class LightStream:
         """
         focus = np.asarray(focus, dtype=np.float64)[:3]
         now = self._clock()
-        key = (id(table), getattr(table, 'generation', None))
+        state = self._state(table)
         cell = _cell(focus)
-        if key != self._key:
-            self._key = key
-            self._lit = np.empty(0, dtype=np.int32)    # rows renumbered
-            self._cell = None
-        if cell != self._cell or now - self._gathered_at >= REFRESH_SECONDS:
-            self._cell = cell
-            self._gathered_at = now
-            self._gather(table, light_slots, focus)
-        cand = self._candidates
+        if cell != state[2] or now - state[3] >= REFRESH_SECONDS:
+            state[2] = cell
+            state[3] = now
+            state[4] = self._gather(table, light_slots, focus)
+        cand = state[4]
         if len(cand) and usable is not None:
             cand = cand[usable(cand)]
         if not len(cand):
-            self._lit = cand
+            state[5] = cand
             self.weights = np.empty(0, dtype=np.float32)
             return cand
         on = ACTIVE_LIGHT_RANGE if reach is None else float(reach)
         off = on + (DEACTIVATION_RANGE - ACTIVE_LIGHT_RANGE)
         d2 = self._dist_sq(table, cand, focus)
         lit = d2 <= on * on
-        if len(self._lit):
+        if len(state[5]):
             # Hysteresis: a light lit last frame holds on until it is past
             # the deactivation range.
-            lit |= np.isin(cand, self._lit, assume_unique=True) & (d2 <= off * off)
+            lit |= np.isin(cand, state[5], assume_unique=True) & (d2 <= off * off)
         cand, d2 = cand[lit], d2[lit]
         order = np.argsort(d2, kind='stable')
-        self._lit = cand[order]
+        state[5] = cand[order]
         # Smoothstep has zero slope at both ends, avoiding a brightness kink.
-        # Use the inner boundary: render snapshots can change table identity,
-        # and a previously lit row can then disappear at `on` rather than `off`.
+        # Use the inner boundary: a snapshot's rows can be renumbered, and a
+        # previously lit row can then disappear at `on` rather than `off`.
         end = on if fade_reach is None else min(on, max(float(fade_reach), 0.0))
         width = min(FADE_DISTANCE, max(end, 0.0))
         if width > 0.0:
@@ -139,4 +162,4 @@ class LightStream:
             self.weights = (t * t * (3.0 - 2.0 * t)).astype(np.float32)
         else:
             self.weights = np.zeros(len(order), dtype=np.float32)
-        return self._lit
+        return state[5]

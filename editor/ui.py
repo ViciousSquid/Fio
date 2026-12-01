@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import (
     QLabel, QSpinBox, QComboBox, QAction, QMessageBox, QFrame,
     QDockWidget, QTabWidget, QPushButton, QActionGroup,
     QApplication, QSizePolicy, QInputDialog, QMenu,
-    QStyle, QStyleOptionButton
+    QStyle, QStyleOptionButton, QShortcut
 )
 from PyQt5.QtCore import Qt, QSize, QByteArray, QRect
 from PyQt5.QtGui import QIcon, QKeySequence, QPainter
@@ -78,6 +78,16 @@ class RotatablePlayButton(QPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._vertical = False
+        #: How much larger than itself the label (icon and text) is drawn:
+        #: 1 normally; more under the cursor when the toolbar behaves like
+        #: the macOS Dock (editor/toolbar_zoom.py). The button keeps its size.
+        self._label_scale = 1.0
+
+    def set_label_scale(self, scale):
+        scale = float(scale)
+        if scale != self._label_scale:
+            self._label_scale = scale
+            self.update()
 
     def set_vertical(self, vertical):
         vertical = bool(vertical)
@@ -87,22 +97,32 @@ class RotatablePlayButton(QPushButton):
             self.update()
 
     def paintEvent(self, event):
-        if not self._vertical:
+        if not self._vertical and self._label_scale == 1.0:
             super().paintEvent(event)
             return
 
-        # Draw the normal QPushButton in a transposed coordinate system.
-        # This rotates both icon and label instead of forcing a 250px-wide
-        # horizontal button into a narrow right-hand toolbar.
         painter = QPainter(self)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        painter.translate(self.width(), 0)
-        painter.rotate(90)
-
+        painter.setRenderHint(QPainter.TextAntialiasing, True)
         option = QStyleOptionButton()
         self.initStyleOption(option)
-        option.rect = QRect(0, 0, self.height(), self.width())
-        self.style().drawControl(QStyle.CE_PushButton, option, painter, self)
+        if self._vertical:
+            # Draw the normal QPushButton in a transposed coordinate system.
+            # This rotates both icon and label instead of forcing a 250px-wide
+            # horizontal button into a narrow right-hand toolbar.
+            painter.translate(self.width(), 0)
+            painter.rotate(90)
+            option.rect = QRect(0, 0, self.height(), self.width())
+        if self._label_scale == 1.0:
+            self.style().drawControl(QStyle.CE_PushButton, option, painter, self)
+        else:
+            # The button as it is, and its label larger about its middle.
+            self.style().drawControl(QStyle.CE_PushButtonBevel, option, painter, self)
+            centre = option.rect.center()
+            painter.translate(centre)
+            painter.scale(self._label_scale, self._label_scale)
+            painter.translate(-centre)
+            self.style().drawControl(QStyle.CE_PushButtonLabel, option, painter, self)
         painter.end()
 
 
@@ -772,6 +792,17 @@ class Ui_MainWindow(object):
 
         # --- Debug Menu Actions ---
 
+        # PLAY, first in the menu: what the toolbar's Play / Stop button
+        # does, and named STOP while a Play is running
+        # (MainWindow.update_play_button_color). F5 stays the button's.
+        MainWindow.play_action = QAction('PLAY', MainWindow)
+        MainWindow.play_action.setToolTip(
+            "Drop in and play, or stop the Play that is running (F5)")
+        MainWindow.play_action.triggered.connect(
+            lambda _checked=False: MainWindow.enter_play_mode())
+        MainWindow.debug_menu.addAction(MainWindow.play_action)
+        MainWindow.debug_menu.addSeparator()
+
         MainWindow.system_monitor_action = QAction(
             'Sysmon (F3)', MainWindow, checkable=True)
         MainWindow.system_monitor_action.setShortcut('F3')
@@ -1098,14 +1129,15 @@ class Ui_MainWindow(object):
         make_btn("assets/clone.png", "Clone",
                  on_click=MainWindow.clone_selected_object, bottom_color=group_2_color)
 
-        MainWindow.rotate_btn = make_btn(
-            "assets/rotate.png",
-            "Rotate tool (Shift+R)\n"
-            "Hold and drag in a 2D view to spin the selection\n"
-            "Grid snap on = 15° steps, off = free",
-            on_click=MainWindow.toggle_rotate_mode,
-            checkable=True, shortcut="Shift+R",
-            bottom_color=group_2_color)
+        # The Rotate tool has no toolbar button; Shift+R still switches it
+        # on and off (hold and drag in a 2D view to spin the selection), and
+        # a toast says which.
+        MainWindow.rotate_shortcut = QShortcut(QKeySequence("Shift+R"), MainWindow)
+        # Named, so Help > Keys lists it (shortcuts._from_qshortcuts): with
+        # the toolbar button gone this key is the only way into rotate mode.
+        MainWindow.rotate_shortcut.setObjectName("Rotate mode on / off")
+        MainWindow.rotate_shortcut.activated.connect(
+            lambda: MainWindow.set_rotate_mode(not MainWindow.rotate_mode))
 
         make_btn("assets/subtract.png", "Subtract",
                  on_click=MainWindow.perform_subtraction, bottom_color=group_2_color)
@@ -1180,6 +1212,16 @@ class Ui_MainWindow(object):
         # Capture this exact arrangement once.  View > Reset Layout restores
         # this Qt state instead of trying to reconstruct a nested dock tree
         # after the user has moved/floated panels around.
+        # The tool strip as a Dock, when [Display] ToolbarZoom asks.
+        from editor.toolbar_zoom import ToolbarZoom, wanted as zoom_wanted
+        MainWindow.toolbar_zoom = ToolbarZoom(
+            MainWindow, MainWindow.tool_toolbar, MainWindow.play_button)
+        MainWindow.toolbar_zoom.set_enabled(zoom_wanted(MainWindow.config))
+
+        # A floating panel docks only while Shift is held, so it stays where
+        # it is put (editor/dock_floating.py).
+        from editor.dock_floating import FloatingDockGuard
+        MainWindow._floating_dock_guard = FloatingDockGuard(MainWindow)
         MainWindow._default_layout_state = QByteArray(
             MainWindow.saveState(LAYOUT_VERSION))
 

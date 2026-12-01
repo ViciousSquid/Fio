@@ -20,8 +20,8 @@ from PyQt5.QtGui import (QPixmap, QColor, QPainter, QFont, QFontMetrics, QPen, Q
                          QStandardItemModel)
 from engine.glb_loader import render_glb_thumbnail
 from engine.prop_entity import is_preset_only_model
-# The Surface Inspector's FACE toggle sets this colour; the INSPECTOR button
-# that opens that panel borrows it so the two read as a pair.
+# Fio green, as the Surface Inspector defines it: the FACE and INSPECT
+# buttons wear it (FACE brighter, with a white rim, while it is on).
 from editor.surface_inspector import FACE_BUTTON_STYLE as INSPECTOR_BUTTON_STYLE
 from engine.speaker_audio import (AUDIO_EXTENSIONS, SPEAKER_AUDIO_FOLDERS,
                                   list_speaker_audio, speaker_sound_path)
@@ -1152,15 +1152,15 @@ class AssetBrowserTab(QWidget):
         self.tree_toggle_btn.setToolTip("Toggle Folder Panel")
         self.tree_toggle_btn.setStyleSheet("""
             QPushButton {
-                background-color: #333;
+                background-color: #2E7D32;
                 color: white;
-                border: 1px solid #555;
+                border: 1px solid #1B5E20;
                 border-radius: 4px;
                 font-weight: bold;
                 font-size: 14px;
             }
-            QPushButton:hover { background-color: #444; }
-            QPushButton:checked { background-color: #F08000; border: 1px solid #F08000; }
+            QPushButton:hover { background-color: #388E3C; }
+            QPushButton:checked { background-color: #43A047; border: 1px solid white; }
         """)
         self.tree_toggle_btn.setCheckable(True)
         self.tree_toggle_btn.setChecked(False)  # collapsed by default
@@ -1185,6 +1185,7 @@ class AssetBrowserTab(QWidget):
         """
         self.add_btn = None
         self.inspector_btn = None
+        self.face_btn = None
         self.tint_btn = None
         self.decal_btn = None
         #: The folder shown before the Decal tool switched to textures/decals.
@@ -1226,6 +1227,22 @@ class AssetBrowserTab(QWidget):
             button_layout.addWidget(self.add_btn)
         else:
             button_layout.addStretch()
+
+            # Face Mode's toggle, beside the button that opens the panel a
+            # picked face is edited in.
+            self.face_btn = QPushButton("FACE")
+            self.face_btn.setCheckable(True)
+            self.face_btn.setStyleSheet(INSPECTOR_BUTTON_STYLE)
+            self.face_btn.setFixedHeight(32)
+            self.face_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            self.face_btn.setToolTip(
+                "Toggle Face Selection Mode\n"
+                "Click a face in the 3D view to texture it; drag it to move its "
+                "plane\n"
+                "Shift+arrows (or Page Up / Page Down) rotate the selected face's texture;\n"
+                "arrows nudge it; Shift+5 fits it")
+            self.face_btn.clicked.connect(self.on_face_clicked)
+            button_layout.addWidget(self.face_btn)
 
             self.inspector_btn = QPushButton("INSPECT")
             self.inspector_btn.setStyleSheet(INSPECTOR_BUTTON_STYLE)
@@ -1722,6 +1739,21 @@ class AssetBrowserTab(QWidget):
     def on_inspector_clicked(self):
         """Open (or close) the Surface Inspector."""
         self.editor.toggle_surface_inspector()
+
+    def on_face_clicked(self, checked):
+        """The FACE button: hand the toggle to the editor's Face Mode."""
+        toggle = getattr(self.editor, 'toggle_face_mode', None)
+        if toggle is not None:
+            toggle(bool(checked))
+
+    def sync_face_button(self, active):
+        """Reflect Face Mode being switched on or off from somewhere else
+        (Esc, a shortcut, the Surface Inspector closing)."""
+        button = self.face_btn
+        if button is not None and button.isChecked() != bool(active):
+            button.blockSignals(True)
+            button.setChecked(bool(active))
+            button.blockSignals(False)
 
     # -- the Tint / DECAL button size ------------------------------------------
 
