@@ -34,7 +34,7 @@ the orchestration layer; it walks rows one at a time only where listed under
 | Angled brushes, lit | One multi-draw per stretch of rows sharing a page and alpha, in row order; colour stored per slot (`lit_geo_batched`) | table |
 | Glow brushes | Boxes instanced and angled ones batched, in row order; neon stretches drawn unlit | table |
 | Models | Instanced, one draw per mesh | table |
-| Sprites and billboards | Instanced runs, a kept vertex array per run start | table |
+| Sprites and billboards | Instanced runs, a kept vertex array per run start; drawn after water (neither writes depth, so the later one covers the other) and before glass and fog | table |
 | Decals, explosions, fire, particles | Instanced | table |
 | Terrain | Its own chunk tables | table |
 | Sun shadow | Boxes instanced; angled casters one draw per page; models instanced per mesh | table |
@@ -92,7 +92,9 @@ LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python tools/verify_identical.py --one-at-a-
 
 - Against the checkout before this work: identical for Classic, HD_High and
   HD_High with the procedural sky (30 shots, 1,728,000 pixels and 3,828 table
-  arrays each).
+  arrays each), with one intended exception. Sprites are now drawn after
+  water, so `MonsterTest/play02` (a sprite over water) differs in both
+  renderers; the other 29 shots and every table array are unchanged.
 - `--one-at-a-time` compares the checkout with itself drawing one object a
   draw: identical in Textured, Solid Lit and Wireframe on four maps with
   angled brushes.

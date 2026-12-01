@@ -67,7 +67,12 @@ def _settle_hd(renderer, session, clock, real_sleep):
         return
     renderer.depth_prepass = "on"
     # Material maps arrive from worker threads: draw until they are all in.
-    textured = os.environ.get("FIO_VERIFY_DISPLAY_MODE", "Textured") == "Textured"
+    # Play draws Textured whatever the display mode, bar Wireframe and
+    # Overlay (QtGameView._draw_frame): the wait follows what is drawn.
+    mode = os.environ.get("FIO_VERIFY_DISPLAY_MODE", "Textured")
+    if getattr(session.view, "play_mode", False) and mode not in ("Wireframe", "Overlay"):
+        mode = "Textured"
+    textured = mode == "Textured"
     for _ in range(2000 if textured else 40):
         session.paint()
         if (not getattr(renderer, "_material_loading", None)
@@ -77,7 +82,7 @@ def _settle_hd(renderer, session, clock, real_sleep):
     else:
         # A display mode that binds no texture never asks for the maps of
         # the ones still queued, and does not draw with them either.
-        if os.environ.get("FIO_VERIFY_DISPLAY_MODE", "Textured") == "Textured":
+        if textured:
             raise RuntimeError("HD_High material maps did not finish loading")
     # However many paints that took, the frame's own clocks start here.
     renderer._env_started = clock[0]
@@ -175,6 +180,17 @@ def capture(tree, renderer_name, names, out, sky=None):
                 for switch in ONE_AT_A_TIME_SWITCHES:
                     if hasattr(type(renderer), switch):
                         setattr(type(renderer), switch, False)
+                # A shadow map drawn before the switches changed (the view
+                # may paint while it is being built) would be kept: its
+                # signature does not hold the switches. Drawn again, by the
+                # one-at-a-time paths.
+                if isinstance(getattr(renderer, "_shadow_slot_sig", None), dict):
+                    renderer._shadow_slot_sig.clear()
+                elif getattr(renderer, "_shadow_slot_sig", None) is not None:
+                    renderer._shadow_slot_sig = [None] * len(renderer._shadow_slot_sig)
+                for name in ("_env_shadow_static_sig", "_env_shadow_dynamic_sig"):
+                    if hasattr(renderer, name):
+                        setattr(renderer, name, None)
             if index["driver"] is None:
                 view.makeCurrent()
                 index["driver"] = golden.driver_name()
