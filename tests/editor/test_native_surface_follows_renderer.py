@@ -33,10 +33,13 @@ def test_the_settings_box_follows_the_renderer_choice(main_window):
 def test_the_console_switch_sets_it(main_window, monkeypatch, target, expected):
     view = main_window.view_3d
     other = next(name for name in hd_graphics.REGISTRY_NAME.values() if name != target)
-    monkeypatch.setattr(view, 'renderer_mode', other, raising=False)
+    # renderer_mode is a read-only property of the view: stand in for it.
+    mode_now = [other]
+    monkeypatch.setattr(type(view), 'renderer_mode',
+                        property(lambda self: mode_now[0]))
 
     def switch(mode):
-        view.renderer_mode = mode
+        mode_now[0] = mode
         return True
 
     monkeypatch.setattr(view, 'switch_renderer', switch)
