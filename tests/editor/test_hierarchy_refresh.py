@@ -221,15 +221,12 @@ def test_a_selection_change_reselects_rows_as_a_rebuild_would(hierarchy, monkeyp
 
 
 @pytest.mark.parametrize('edit', [
-    lambda s: s.brushes[0].__setitem__('name', 'renamed'),
     lambda s: s.brushes[1].__setitem__('hidden', True),
     lambda s: s.brushes[0].__setitem__('lock', True),
     lambda s: s.brushes[1].__setitem__('color', 'blue'),
     lambda s: s.brushes[0].__setitem__('brush_group', 'G'),
     lambda s: s.brushes.append({'name': 'new'}),
     lambda s: s.things[0].properties.__setitem__('hidden', True),
-    lambda s: setattr(s.things[0], 'name', 'renamed'),
-    lambda s: setattr(s, 'brushes', [dict(b) for b in s.brushes][::-1]),
 ])
 def test_any_displayed_change_still_rebuilds(hierarchy, monkeypatch, edit):
     state = hierarchy.main_window.state
@@ -240,3 +237,26 @@ def test_any_displayed_change_still_rebuilds(hierarchy, monkeypatch, edit):
     edit(state)
     hierarchy.refresh_list()
     assert calls == [True]
+
+
+@pytest.mark.parametrize('edit', [
+    lambda s: s.brushes[0].__setitem__('name', 'renamed'),
+    lambda s: setattr(s.things[0], 'name', 'renamed'),
+    # Other dicts with the names swapped: to the tree, two renames.
+    lambda s: setattr(s, 'brushes', [dict(b) for b in s.brushes][::-1]),
+])
+def test_a_change_of_names_alone_is_shown_without_a_rebuild(hierarchy, monkeypatch, edit):
+    """Only the text differs (tests/editor/test_hierarchy_rename.py): the
+    rows are given it in place, and are the rows a rebuild would make."""
+    state = hierarchy.main_window.state
+    state.brushes = [{'name': 'a'}, {'name': 'b'}]
+    state.things = [HierarchyThing('prop')]
+    hierarchy.refresh_list()
+    calls = _rebuilds(hierarchy, monkeypatch)
+    edit(state)
+    hierarchy.refresh_list()
+    assert calls == []
+    in_place = hierarchy_rows(hierarchy)
+    reference_refresh_list(hierarchy)           # from scratch
+    hierarchy.refresh_list()
+    assert in_place == hierarchy_rows(hierarchy)

@@ -790,7 +790,8 @@ class SceneHierarchy(QWidget):
         was_blocked = self.tree.blockSignals(True)
         try:
             key = self._structure_key(selection_only)
-            if not self._reselect_rows(key):
+            if not (self._reselect_rows(key)
+                    or (self._retext_rows(key) and self._reselect_rows(key))):
                 self._rebuild_items(key)
                 # Lay the new rows out now, so the scroll range is the rebuilt
                 # tree's (rebuilding row by row clamped the position as it went).
@@ -971,6 +972,58 @@ class SceneHierarchy(QWidget):
             elif type(obj).__eq__ is not object.__eq__:
                 exact = False
         return by_obj, duplicates, exact
+
+    def _retext_rows(self, key):
+        """A refresh in which the only thing that changed is what some
+        objects are called: the rows stay, in the order they are in, and the
+        renamed ones are given their new text. Returns False, touching
+        nothing, when anything else differs or the new names would sort the
+        rows differently -- the rebuild then does it.
+
+        Renaming one object rebuilt every row: 28 ms at 3,600 objects, for
+        one row's text."""
+        rows, old = getattr(self, '_rows', None), self._rows_key
+        if rows is None or old is None or key is None or key[:3] != old[:3]:
+            return False
+        (old_brushes, old_things), (new_brushes, new_things) = old[3], key[3]
+        if len(old_brushes) != len(new_brushes) or len(old_things) != len(new_things):
+            return False
+        renamed = set()
+        # A brush's name is its tuple's first value; an entity's, its second.
+        for kind, was, now, at in (('brush', old_brushes, new_brushes, 0),
+                                   ('thing', old_things, new_things, 1)):
+            for index, (before, after) in enumerate(zip(was, now)):
+                if before is after or before == after:
+                    continue
+                if before[:at] != after[:at] or before[at + 1:] != after[at + 1:]:
+                    return False            # more than a name changed
+                renamed.add((kind, index))
+        if not renamed:
+            return False
+        headers, items, _terrain_item = rows
+        try:
+            if (self.tree.topLevelItemCount() != len(headers)
+                    or any(self.tree.indexOfTopLevelItem(h) != i
+                           for i, h in enumerate(headers))):
+                return False
+        except RuntimeError:          # the rows were deleted (tree.clear())
+            return False
+        sorted_brushes = self._get_sorted_brushes()
+        sorted_things = self._get_sorted_things()
+        order = ([('brush', i) for i, _brush in sorted_brushes]
+                 + [('thing', i) for i, _thing in sorted_things])
+        if order != [(kind, index) for _item, kind, index in items]:
+            return False                    # the new name sorts elsewhere
+        state = self.main_window.state
+        for item, kind, index in items:
+            if (kind, index) in renamed:
+                if kind == 'brush':
+                    text = self._get_brush_display_name(state.brushes[index], index)
+                else:
+                    text = self._get_thing_display_name(state.things[index], index)
+                item.setText(0, text)
+        self._rows_key = key
+        return True
 
     def _reselect_rows(self, key):
         """Bring the existing rows' selection up to date without rebuilding,
