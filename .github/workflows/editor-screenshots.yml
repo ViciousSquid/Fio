@@ -16,7 +16,9 @@ name: Native editor screenshots
 # size, 1600x900. The Layout parity job fails unless Windows, macOS, Linux
 # X11 and Linux Wayland match (tools/compare_editor_layout.py): docks and
 # every control's text and font exactly, control rectangles to within the
-# 1px each OS's font engine rounds text differently.
+# 1px each OS's font engine rounds text differently. The layout record is
+# taken with the menu bar inside the window on every platform: macOS's
+# screenshot shows its system menu bar, its layout record does not.
 
 on:
   workflow_dispatch:
@@ -164,6 +166,11 @@ jobs:
                       QTimer.singleShot(250, wait_for_layout_request)
                       return
                   report_lights(self)
+                  # macOS puts Fio's menus in the system menu bar (the
+                  # screenshot shows that); the layout record is compared
+                  # with the other platforms, whose bar is in the window, so
+                  # measure macOS with its bar in the window too.
+                  self.menuBar().setNativeMenuBar(False)
                   if os.environ.get('LAYOUT_RESIZE', '1') == '1':
                       self.showNormal()
                       self.resize(*LAYOUT_SIZE)

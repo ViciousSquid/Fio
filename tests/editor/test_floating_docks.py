@@ -7,7 +7,8 @@ Qt docks nothing on a synthetic drag, guard or no guard.
 """
 
 import pytest
-from PyQt5.QtCore import QPoint, Qt
+from PyQt5.QtCore import QEvent, QPoint, Qt
+from PyQt5.QtGui import QMouseEvent
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QDockWidget
 
@@ -93,7 +94,15 @@ def test_a_double_click_on_the_title_bar_puts_it_back_at_once(main_window):
     dock.move(main_window.mapToGlobal(QPoint(220, 180)))
     _settle()
     assert dock.allowedAreas() == Qt.NoDockWidgetArea       # it has just moved
-    QTest.mouseDClick(dock, Qt.LeftButton, Qt.NoModifier, QPoint(40, 8))
+    if dock.windowFlags() & Qt.FramelessWindowHint:
+        # Qt draws the floating panel's title bar (X11): click on it.
+        QTest.mouseDClick(dock, Qt.LeftButton, Qt.NoModifier, QPoint(40, 8))
+    else:
+        # The window manager's title bar (Windows, the offscreen platform):
+        # the double click reaches the panel as a non-client event.
+        QApplication.sendEvent(dock, QMouseEvent(
+            QEvent.NonClientAreaMouseButtonDblClick, QPoint(40, -8),
+            Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
     _settle()
     assert not dock.isFloating()
 

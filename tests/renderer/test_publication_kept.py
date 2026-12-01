@@ -247,10 +247,12 @@ def test_filtered_rows_are_worked_out_when_the_filters_or_rows_change(logic, mon
     made = len(calls)
     assert made >= 1
     third = _publish(thread)
+    # Taken now as well: the next swap recycles (resets) *third*'s buffer.
+    third_brushes, third_things = third.all_brush_slots, third.visible_thing_slots
     _publish(thread)
     assert len(calls) == made, "a still frame applied the filters again"
-    assert third.all_brush_slots is first_brushes
-    assert third.visible_thing_slots is first_things
+    assert third_brushes is first_brushes
+    assert third_things is first_things
     assert len(first_brushes) < 2
 
     assert filters.set_shown('world', True)
