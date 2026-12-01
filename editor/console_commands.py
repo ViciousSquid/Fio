@@ -29,7 +29,7 @@ except ImportError:
     # debug_log("Warning", "I/O system not fully loaded in console")
 
 # For spawn command
-from editor.things import Prop, Light, LevelChanger, Portal
+from editor.things import Prop, Light, LevelChanger, Portal, PlayerStart
 
 
 class ConsoleCommandHandler:
@@ -1094,7 +1094,7 @@ class ConsoleCommandHandler:
         ('Entity / I/O Commands', None, [
             (('list', 'ents', 'ls', 'entities'), '— List all entities'),
             (('ent', 'info'), '&lt;name&gt; — Show entity details'),
-            (('spawn',), '&lt;type&gt; — Spawn a new entity (thing)'),
+            (('spawn',), '&lt;type&gt; — Spawn a new entity: prop, light, levelchanger or playerstart'),
             (('delete', 'kill'), '&lt;name&gt; — Remove an entity from the scene; '
                                  '<b style="color:orange;">delete all</b> &lt;type&gt; — '
                                  'Remove all entities of a type (with confirmation)'),
@@ -2089,7 +2089,7 @@ class ConsoleCommandHandler:
 
     def cmd_spawn(self, args):
         if not args:
-            debug_log("Error", "Usage: spawn prop health 25   or   spawn light")
+            debug_log("Error", "Usage: spawn prop health 25   or   spawn light   or   spawn playerstart [name]")
             return
         parts = args.split()
         spawn_type = parts[0].lower()
@@ -2144,8 +2144,43 @@ class ConsoleCommandHandler:
             debug_log("Info", f"Spawned LevelChanger at [0, 40, 0] named '{new_changer.properties['name']}'")
             self.main_window.update_all_ui()
 
+        elif spawn_type in ("playerstart", "player_start", "start"):
+            self._spawn_player_start(parts[1] if len(parts) > 1 else None)
+
         else:
-            debug_log("Error", f"Unknown spawn type '{spawn_type}'. Try: prop, light, or levelchanger")
+            debug_log("Error", f"Unknown spawn type '{spawn_type}'. "
+                               "Try: prop, light, levelchanger or playerstart")
+
+    def _spawn_player_start(self, name=None):
+        """``spawn playerstart [name]``: a PlayerStart on the floor just ahead
+        of the editor camera, as other added objects go, and never in the
+        ground (editor/placement.py standing_feet). The editor makes the first
+        start in a map its primary one."""
+        from engine.constants import PLAYER_HULL_SIZE
+        from editor.placement import standing_feet
+        window = self.main_window
+        view = getattr(window, 'view_3d', None)
+        if getattr(view, 'play_mode', False):
+            debug_log("Error", "A PlayerStart is placed in the editor: stop Play first")
+            return
+        try:
+            x, floor_y, z = window.placement_position()
+        except Exception:
+            x, floor_y, z = 0.0, 0.0, 0.0
+        height = PLAYER_HULL_SIZE[1]
+        feet = standing_feet(x, z, floor_y, height, self.editor_state.brushes,
+                             terrain=getattr(window, 'terrain', None))
+        start = PlayerStart(pos=[float(x), feet + height / 2.0, float(z)])
+        if name:
+            start.properties['name'] = name
+        window.save_state()
+        self.editor_state.things.append(start)
+        if hasattr(window, 'set_selected_objects'):
+            window.set_selected_objects([start])
+        pos = [round(v, 1) for v in start.pos]
+        debug_log("Info", f"Spawned PlayerStart '{start.properties.get('name', '')}' at {pos} "
+                          f"(feet at {round(feet, 1)})")
+        window.update_all_ui()
 
     @staticmethod
     def _normalise_delete_type(value):

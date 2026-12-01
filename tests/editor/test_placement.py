@@ -2,7 +2,8 @@
 
 import pytest
 
-from editor.placement import PLACE_AHEAD, WALL_MARGIN, floor_below, placement_ahead
+from editor.placement import (PLACE_AHEAD, WALL_MARGIN, floor_below, placement_ahead,
+                              standing_feet)
 
 
 def box(pos, size, **extra):
@@ -65,3 +66,69 @@ def test_terrain_is_a_floor():
             return 12.5
     assert floor_below(0.0, 0.0, 100.0, [], Terrain()) == pytest.approx(12.5)
     assert floor_below(0.0, 0.0, 10.0, [], Terrain()) is None
+
+
+# -- standing_feet: a new PlayerStart is never in the ground ---------------------------
+
+HULL = 100.0
+ROOM_FLOOR = box((0, 8, 0), (1024, 16, 1024))          # y 0..16: a Room's bottom wall
+
+
+def test_feet_inside_a_floor_are_raised_onto_it():
+    assert standing_feet(0.0, 0.0, 0.0, HULL, [ROOM_FLOOR]) == pytest.approx(16.0)
+    assert standing_feet(0.0, 0.0, 9.0, HULL, [ROOM_FLOOR]) == pytest.approx(16.0)
+
+
+def test_feet_on_or_above_the_floor_stay_where_they_are():
+    assert standing_feet(0.0, 0.0, 16.0, HULL, [ROOM_FLOOR]) == pytest.approx(16.0)   # touching
+    assert standing_feet(0.0, 0.0, 40.0, HULL, [ROOM_FLOOR]) == pytest.approx(40.0)
+    assert standing_feet(0.0, 0.0, 0.0, HULL, []) == pytest.approx(0.0)
+
+
+def test_a_body_whose_head_is_in_a_brush_above_is_lifted_past_it():
+    # Feet just under a low slab: standing there, the body would be inside it.
+    slab = box((0, 60, 0), (128, 20, 128))              # y 50..70
+    assert standing_feet(0.0, 0.0, 0.0, HULL, [slab]) == pytest.approx(70.0)
+
+
+def test_a_stack_of_brushes_is_climbed_to_the_first_clear_space():
+    lower = box((0, 8, 0), (512, 16, 512))              # 0..16
+    crate = box((0, 48, 0), (64, 64, 64))               # 16..80 -- in the way once on the floor
+    assert standing_feet(0.0, 0.0, 0.0, HULL, [crate, lower]) == pytest.approx(80.0)
+
+
+def test_a_wall_beside_the_start_does_not_lift_it():
+    wall = box((40, 128, 0), (16, 256, 512))            # x 32..48: beside x = 0, not under it
+    assert standing_feet(0.0, 0.0, 16.0, HULL, [ROOM_FLOOR, wall]) == pytest.approx(16.0)
+
+
+def test_never_lowered_and_not_lifted_onto_a_ceiling_far_above():
+    ceiling = box((0, 248, 0), (1024, 16, 1024))        # 240..256
+    assert standing_feet(0.0, 0.0, 0.0, HULL, [ROOM_FLOOR, ceiling]) == pytest.approx(16.0)
+
+
+def test_triggers_water_and_hidden_brushes_are_not_ground():
+    for extra in ({'is_trigger': True}, {'is_water': True}, {'hidden': True}):
+        brush = box((0, 50, 0), (256, 100, 256), **extra)
+        assert standing_feet(0.0, 0.0, 0.0, HULL, [brush]) == pytest.approx(0.0), extra
+
+
+def test_terrain_above_the_feet_raises_them():
+    class Terrain:
+        def get_height_at_safe(self, x, z):
+            return 30.0
+    assert standing_feet(0.0, 0.0, 0.0, HULL, [], Terrain()) == pytest.approx(30.0)
+    assert standing_feet(0.0, 0.0, 50.0, HULL, [], Terrain()) == pytest.approx(50.0)
+    rock = box((0, 40, 0), (64, 40, 64))                # 20..60, half sunk in the ground
+    assert standing_feet(0.0, 0.0, 0.0, HULL, [rock], Terrain()) == pytest.approx(60.0)
+
+
+def test_terrain_that_fails_or_has_no_height_there_is_ignored():
+    class Broken:
+        def get_height_at_safe(self, x, z):
+            raise RuntimeError("no terrain here")
+    class Off:
+        def get_height_at_safe(self, x, z):
+            return None
+    assert standing_feet(0.0, 0.0, 5.0, HULL, [], Broken()) == pytest.approx(5.0)
+    assert standing_feet(0.0, 0.0, 5.0, HULL, [], Off()) == pytest.approx(5.0)

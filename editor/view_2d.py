@@ -4847,6 +4847,13 @@ class View2D(QWidget):
             # The clicked height is the feet. Spawn.pos remains the runtime's
             # hull centre; top view places the feet on the Y=0 reference plane.
             feet_y = 0.0 if self.view_type == 'top' else pos_3d[1]
+            # Never created in the ground: raised onto the floor (or terrain)
+            # it would otherwise stand inside (editor/placement.py).
+            from editor.placement import standing_feet
+            feet_y = standing_feet(
+                pos_3d[0], pos_3d[2], feet_y, PLAYER_HULL_SIZE[1],
+                self.main_window.state.brushes,
+                terrain=getattr(self.main_window, 'terrain', None))
             pos_3d[1] = feet_y + PLAYER_HULL_SIZE[1] / 2.0
             new_thing = PlayerStart(pos=pos_3d)
         elif action == add_prop_action:
