@@ -174,6 +174,16 @@ jobs:
                   if os.environ.get('LAYOUT_RESIZE', '1') == '1':
                       self.showNormal()
                       self.resize(*LAYOUT_SIZE)
+                  # Qt shares the docks' height out in proportion to what
+                  # they had, so the window's history (maximized, the menu
+                  # bar coming back on macOS) moved the split by a pixel.
+                  # Give every platform the editor's own starting split
+                  # (editor/ui.py) once the size has settled.
+                  def split_docks():
+                      from PyQt5.QtCore import Qt
+                      self.resizeDocks([self.right_dock, self.properties_dock], [600, 300], Qt.Vertical)
+                      self.resizeDocks([self.view_3d_dock, self.asset_browser_dock], [600, 300], Qt.Vertical)
+                  QTimer.singleShot(2000, split_docks)
                   # Software OpenGL draws a frame every second or so on macOS:
                   # give debounced relayouts (the asset grid) time to run.
                   QTimer.singleShot(15000, lambda: record_layout(self))
