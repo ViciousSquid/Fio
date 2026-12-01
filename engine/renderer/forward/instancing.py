@@ -678,10 +678,33 @@ class InstancingMixin:
         vao = kept.get(base)
         if vao is None:
             if len(kept) >= self.SPRITE_RUN_VAOS_KEPT:
-                self._release_sprite_run_vaos()
-                kept = self._sprite_run_vaos = {}
+                # More run starts than are kept: this one is reached through
+                # one spare array re-aimed for it. Dropping the kept ones
+                # instead had a frame with more runs than the cap rebuild
+                # every array every frame.
+                self._aim_spare_sprite_vao(base)
+                return
             vao = kept[base] = self._sprite_vao_at(base)
         gl_state.glBindVertexArray(vao)
+
+    def _aim_spare_sprite_vao(self, base):
+        """Bind the spare sprite vertex array with its instance attributes
+        at instance *base*: five pointer calls, for a run start beyond the
+        kept ones."""
+        spare = self.__dict__.get('_sprite_spare_vao')
+        if spare is None:
+            spare = self._sprite_spare_vao = self._sprite_vao_at(base)
+            gl_state.glBindVertexArray(spare)
+            return
+        gl_state.glBindVertexArray(spare)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._sprite_instance_vbo)
+        stride = self.SPRITE_INSTANCE_FLOATS * 4
+        origin = int(base) * stride
+        for location, size, offset in (
+            (1, 3, 0), (2, 2, 12), (3, 1, 20), (4, 1, 24), (5, 1, 28)
+        ):
+            vertex_attrib_pointer(location, size, gl.GL_FLOAT, gl.GL_FALSE,
+                                  stride, origin + offset)
 
     def _sprite_vao_at(self, base):
         """A vertex array over the billboard quad and the sprite instance
@@ -709,6 +732,9 @@ class InstancingMixin:
         kept = self.__dict__.pop('_sprite_run_vaos', None)
         if kept:
             gl_state.glDeleteVertexArrays(len(kept), list(kept.values()))
+        spare = self.__dict__.pop('_sprite_spare_vao', None)
+        if spare:
+            gl_state.glDeleteVertexArrays(1, [spare])
 
     def _ensure_effect_instance_buffer(self, count):
         if self._effect_instance_vbo is None:

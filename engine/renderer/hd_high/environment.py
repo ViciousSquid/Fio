@@ -278,7 +278,7 @@ class Environment:
         # one (``env.wind[0] = 5``): while any field holds a list the key is
         # worked out every time, as it always was.
         fields['_key_kept'] = None
-        if type(value) is list:
+        if isinstance(value, list):
             fields['_key_lists'] = True
 
     def key(self):
@@ -294,7 +294,7 @@ class Environment:
             for name, v in sorted(fields.items()) if name not in state)
         if fields.get('_key_lists'):
             # Still holding a list? If not, the key can be kept from now on.
-            if any(type(v) is list for v in fields.values()):
+            if any(isinstance(v, list) for v in fields.values()):
                 return key
             del fields['_key_lists']
         fields['_key_kept'] = key
@@ -599,23 +599,31 @@ class EnvironmentMixin:
         state = (active, self._env_base_exposure)
         if state == self._hdr_state:
             return
-        self._hdr_state = state
         held = self._hdr_ubos.get(active)
         if held is None or held[1] != state[1]:
             exposure = max(float(self._env_base_exposure), 1e-6)
             data = np.array([1.0 if active else 0.0, 1.0 / exposure, exposure, 0.0],
                             dtype=np.float32)
+            # What a buffer holds is recorded once it has been written: a
+            # write that raised leaves no entry (or the old exposure), so the
+            # next call writes it again instead of binding stale contents.
             if held is None:
-                held = self._hdr_ubos[active] = [int(gl.glGenBuffers(1)), state[1]]
-                gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, held[0])
-                buffer_data(gl.GL_UNIFORM_BUFFER, data, gl.GL_DYNAMIC_DRAW)
+                name = int(gl.glGenBuffers(1))
+                try:
+                    gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, name)
+                    buffer_data(gl.GL_UNIFORM_BUFFER, data, gl.GL_DYNAMIC_DRAW)
+                except Exception:
+                    gl.glDeleteBuffers(1, [name])
+                    raise
+                held = self._hdr_ubos[active] = [name, state[1]]
             else:
-                held[1] = state[1]
                 gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, held[0])
                 buffer_sub_data(gl.GL_UNIFORM_BUFFER, 0, data)
+                held[1] = state[1]
             gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, 0)
-        self._hdr_ubo = held[0]
         gl.glBindBufferBase(gl.GL_UNIFORM_BUFFER, hdr.HDR_BLOCK_BINDING, held[0])
+        self._hdr_ubo = held[0]
+        self._hdr_state = state
 
     # ------------------------------------------------------------------
     # The map's sky and the quality tier
@@ -640,8 +648,8 @@ class EnvironmentMixin:
         if applied != self._hd_applied:
             self._hd_applied = applied
             hd_graphics.apply(self.environment, self._hd_sky, self.hd_preset)
-        if any(type(v) is list for v in self.hd_preset.values()) or any(
-                type(v) is list for v in self._hd_sky.values()):
+        if any(isinstance(v, list) for v in self.hd_preset.values()) or any(
+                isinstance(v, list) for v in self._hd_sky.values()):
             self._hd_seen = None
         else:
             self._hd_seen = (dict(self.hd_preset), dict(self._hd_sky))

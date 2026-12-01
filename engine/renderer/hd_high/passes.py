@@ -897,7 +897,6 @@ class PassesMixin:
         if len(textures) and layers.count + len(textures) <= layers._layer_limit():
             layers.layers_for(textures)
 
-    @timed_pass('sprites')
     def _sprite_state(self, gl_ids, eye):
         """What a packed sprite batch depends on beside the table's rows: the
         eye (the order, and a monster's facing), the textures' resolution and
@@ -1080,6 +1079,7 @@ class PassesMixin:
             data[:, 7] = 0.0
         return data, ordered_textures, layers
 
+    @timed_pass('sprites')
     def draw_sprites_instanced(self, projection, view, table, slots,
                                gl_ids=None, camera_pos=None):
         """The sprite pass over dense columns: one draw, back to front.

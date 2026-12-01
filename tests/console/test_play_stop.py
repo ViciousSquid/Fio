@@ -71,3 +71,55 @@ def test_help_lists_them(console):
     listed = {name for _title, _intro, entries in commands.HELP_SECTIONS
               for names, _text in entries for name in names}
     assert {'play', 'stop'} <= listed
+
+
+@pytest.fixture
+def toggling(main_window, monkeypatch):
+    """The Play button as it behaves: each press flips Play."""
+    presses = []
+    view = main_window.view_3d
+
+    def press():
+        presses.append('pressed')
+        view.play_mode = not view.play_mode
+
+    monkeypatch.setattr(main_window, 'enter_play_mode', press)
+    yield main_window, ConsoleCommandHandler(main_window), presses
+    view.play_mode = False
+
+
+def test_two_play_commands_queued_together_start_play_once(toggling):
+    window, commands, presses = toggling
+    # Both dispatched before either takes effect (a busy UI thread, a key
+    # bound to it pressed twice): the second must not stop the first's Play.
+    commands.handle_command("play")
+    commands.handle_command("play")
+    for _ in range(3):
+        QApplication.processEvents()
+    assert presses == ['pressed']
+    assert window.view_3d.play_mode is True
+
+
+def test_two_stop_commands_queued_together_stop_play_once(toggling):
+    window, commands, presses = toggling
+    window.view_3d.play_mode = True
+    commands.handle_command("stop")
+    commands.handle_command("stop")
+    for _ in range(3):
+        QApplication.processEvents()
+    assert presses == ['pressed']
+    assert window.view_3d.play_mode is False
+
+
+def test_stop_in_kiosk_mode_brings_the_editor_back(toggling, monkeypatch):
+    window, commands, presses = toggling
+    left = []
+    monkeypatch.setattr(window, 'exit_kiosk_mode',
+                        lambda **kwargs: left.append(kwargs))
+    monkeypatch.setattr(window, 'is_kiosk_mode', True, raising=False)
+    window.view_3d.play_mode = True
+    _run(commands, "stop")
+    # Kiosk mode hid the docks and menus for the Play: leaving it is what
+    # restores them, not the bare Play button.
+    assert left == [{'keep_play_mode': False, 'confirm': False}]
+    assert presses == []

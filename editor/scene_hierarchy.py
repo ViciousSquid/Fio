@@ -1022,6 +1022,11 @@ class SceneHierarchy(QWidget):
                 else:
                     text = self._get_thing_display_name(state.things[index], index)
                 item.setText(0, text)
+        if self._search_matches:
+            # The tint follows the object, not the row: two objects that
+            # swapped places read as two renames, and the highlight would
+            # stay on the row the match has left.
+            self._apply_search_styling()
         self._rows_key = key
         return True
 

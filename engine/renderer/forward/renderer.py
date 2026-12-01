@@ -610,7 +610,14 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         keys = [(tuple(np.round(p, 2).tolist()), round(float(r), 2))
                 for p, r in zip(positions, radii)]
         wanted = set(keys)
-        for key in [k for k in self._probe_textures if k not in wanted]:
+        stale = [k for k in self._probe_textures if k not in wanted]
+        if stale:
+            # A frame kept for another table may name a texture deleted
+            # here (the two render buffers' tables can hold different
+            # probes): every kept frame goes, and is made again from the
+            # textures that remain.
+            frames.clear()
+        for key in stale:
             texture = self._probe_textures.pop(key)
             if texture:
                 gl_state.glDeleteTextures([texture])

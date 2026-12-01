@@ -134,6 +134,10 @@ class ViewComponents:
         what it means in a 2D view.  This viewport contributes only what it
         alone knows: the screen-to-world mapping for the drag.
         """
+        # The face a Face Mode drag came from belongs to that drag alone:
+        # one left by a drag that was cancelled must not be textured by the
+        # release of this one (the Face Mode start assigns it afterwards).
+        self.view._face_mode_drag_face = None
         controller = self._components()
         if controller is None:
             return False
@@ -224,6 +228,7 @@ class ViewComponents:
             return False
         controller.cancel_drag()
         self.view.editor.state.discard_last_checkpoint()
+        self.view._face_mode_drag_face = None
         self.view.component_drag_origin = None
         self.view.component_drag_axes = None
         self.view.component_drag_anchor = None

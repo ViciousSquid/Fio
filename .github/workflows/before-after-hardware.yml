@@ -60,6 +60,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # The job installs dependencies and runs both checkouts' code:
+          # none of it needs the token left in the git config.
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
@@ -76,10 +79,15 @@ jobs:
             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
 
       - name: Check out the commit to compare with
+        env:
+          # Read as data: written into the script, a dispatch input would be
+          # shell source and its $(...) would run.
+          BASE_INPUT: ${{ github.event.inputs.base }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          base="${{ github.event.inputs.base }}"
+          base="$BASE_INPUT"
           if [ -z "$base" ]; then
-            base=$(git merge-base "origin/${{ github.event.repository.default_branch }}" HEAD)
+            base=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)
           fi
           git worktree add "$RUNNER_TEMP/base" "$base"
           echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"

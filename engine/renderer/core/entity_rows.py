@@ -235,8 +235,20 @@ class EntityRowsMixin:
         if len(classes[0]):
             # A model whose mesh is not loaded yet is never culled; when it
             # loads, its radius is known and the answer may change.
-            radii = self._model_recipe_radii(table)
-            radii = (id(radii), len(radii), self._model_radius_pending)
+            # Resolving a radius loads the mesh, so while any is unresolved
+            # the distance cull is asked first: a map whose models are all
+            # out of range must not load them to learn radii nothing uses.
+            recipes = table.model_recipes()
+            unresolved = (recipes is not self._model_radius_recipes_seen
+                          or bool(self._model_radius_pending)
+                          or len(self._model_radius_by_recipe) < len(recipes))
+            if (unresolved and limit_sq is not None and camera is not None
+                    and not len(self._distance_cull_thing_slots(
+                        table, classes[0], camera[0], camera[2], limit_sq))):
+                radii = ('none in range',)
+            else:
+                radii = self._model_recipe_radii(table)
+                radii = (id(radii), len(radii), self._model_radius_pending)
         state = (table.generation, version, camera, limit_sq, planes,
                  bool(fade), radii)
         return self._entity_kept('visible', table, state, (classes,), build)

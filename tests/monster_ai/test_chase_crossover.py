@@ -46,6 +46,11 @@ def _world(mode, monsters, walls=()):
     ai.DENSE_UPDATE = mode != PER_MONSTER
     if mode == BATCH:
         ai.CHASE_ROWS_BELOW = 0
+    elif mode == CROSSOVER:
+        # The diversion itself, whatever the shipped threshold: at the
+        # shipped 1 no row is ever below it, and these tests would compare
+        # the batch with itself.
+        ai.CHASE_ROWS_BELOW = 2
     logic.monster_ai = ai
     grid = SpatialGrid()
     grid.populate(state.brushes)
@@ -140,3 +145,31 @@ def test_two_hunters_are_still_batched():
     ai.update(TICK)
     from engine import monster_table
     assert (ai.table.mode[:2] != monster_table.MODE_SCALAR).all()
+
+
+def test_the_shipped_threshold_keeps_a_lone_hunters_table_columns_current():
+    """Why the crossover ships switched off (``CHASE_ROWS_BELOW = 1``): the
+    per-monster step moves the monster but does not write its MonsterTable
+    row, so with the diversion on Debug Tables shows last tick's values.
+    The shipped tick must leave every column as the batch leaves it."""
+    from engine import monster_table
+
+    def world(threshold):
+        ai, logic = _world(BATCH, _one()())
+        ai.CHASE_ROWS_BELOW = threshold
+        return ai, logic
+
+    assert MonsterAI.CHASE_ROWS_BELOW == 1
+    shipped, batch, diverted = (world(MonsterAI.CHASE_ROWS_BELOW), world(0), world(2))
+    stale = set()
+    for _ in range(120):
+        for ai, _logic in (shipped, batch, diverted):
+            ai.update(TICK)
+        for name, *_ in monster_table._COLUMNS:
+            want = getattr(batch[0].table, name)[:1]
+            assert (getattr(shipped[0].table, name)[:1] == want).all(), name
+            if not (getattr(diverted[0].table, name)[:1] == want).all():
+                stale.add(name)
+    # The diversion is what goes stale; if it ever stops doing so the
+    # threshold can be raised again.
+    assert stale, "the diverted row's columns now match: reconsider the threshold"

@@ -208,6 +208,17 @@ def capture(tree, renderer_name, names, out, sky=None):
                 try:
                     session.start_play()
                 except AssertionError:
+                    if name in golden.MAPS:
+                        # A map whose Play shots were asked for by name: two
+                        # checkouts that both fail to start it would
+                        # otherwise compare equal on the editor shot alone.
+                        raise RuntimeError(
+                            "Play did not start on %s: its Play shots cannot "
+                            "be compared" % name)
+                    # A map outside the golden set, given the usual ticks:
+                    # it may simply have no PlayerStart. Said, not hidden.
+                    print("note: Play did not start on %s (%s): editor shot only"
+                          % (name, renderer_name), file=sys.stderr)
                     ticks = ()
             if ticks:
                 _settle_hd(view.renderer, session, clock, real_sleep)
@@ -354,6 +365,10 @@ def main(argv=None):
         parser.error("--base is required")
     if args.display_mode:
         os.environ["FIO_VERIFY_DISPLAY_MODE"] = args.display_mode
+    if args.out:
+        # Each checkout is captured from its own directory: a relative
+        # --out would put the base's shots under the base checkout.
+        args.out = os.path.abspath(args.out)
 
     import tempfile
     failed = False

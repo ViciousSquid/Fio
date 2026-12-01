@@ -49,16 +49,21 @@ def _digest(session, digest):
                                       bool(props.get('dead')), bool(props.get('awake')),
                                       bool(props.get('is_shooting')),
                                       bool(props.get('hidden'))))
-    state = session.game_state.get_write_state()
-    table, etable = state.render_table, state.entity_table
-    if table is not None and table.count:
-        digest.update(np.ascontiguousarray(table.bounds[:table.count]).tobytes())
-        digest.update(np.ascontiguousarray(table.rot[:table.count]).tobytes())
-        digest.update(np.ascontiguousarray(table.hidden[:table.count]).tobytes())
-    if etable is not None and etable.count:
-        for name in COLUMNS:
-            digest.update(np.ascontiguousarray(getattr(etable, name)[:etable.count]).tobytes())
-        digest.update(np.ascontiguousarray(state.visible_thing_slots).astype('<i8').tobytes())
+    # The frame the tick published, borrowed as the renderer borrows it. The
+    # write buffer is the one publication just handed back: last tick's
+    # tables, its visible slots reset.
+    with session.render_state() as state:
+        table, etable = state.render_table, state.entity_table
+        if table is not None and table.count:
+            digest.update(np.ascontiguousarray(table.bounds[:table.count]).tobytes())
+            digest.update(np.ascontiguousarray(table.rot[:table.count]).tobytes())
+            digest.update(np.ascontiguousarray(table.hidden[:table.count]).tobytes())
+        if etable is not None and etable.count:
+            for name in COLUMNS:
+                digest.update(
+                    np.ascontiguousarray(getattr(etable, name)[:etable.count]).tobytes())
+            digest.update(
+                np.ascontiguousarray(state.visible_thing_slots).astype('<i8').tobytes())
 
 
 def _trace(app, level, ticks):
@@ -126,8 +131,18 @@ def main():
                 first = next((i for i, (a, b) in enumerate(pairs) if a != b), None)
                 where = ('  (first differs by tick %d)' % ((first + 1) * 100)
                          if first is not None else '  (differs after the last mark)')
-            print("%-10s %s%s" % ('identical' if same else 'DIFFERENT', level, where))
-        return 1 if different else 0
+            verdict = 'identical' if same else 'DIFFERENT'
+            if not was.get('play') or (now is not None and not now.get('play')):
+                # Play did not start in a checkout: only the map as loaded
+                # was digested, and no tick was compared.
+                verdict = 'NO PLAY'
+                where = '  (Play did not start: no tick compared)'
+                different += same           # not a pass either way
+            print("%-10s %s%s" % (verdict, level, where))
+        added = sorted(set(after) - set(before))
+        for level in added:
+            print("%-10s %s  (only in AFTER)" % ('DIFFERENT', level))
+        return 1 if different or added else 0
     tree = os.path.abspath(args.tree or os.path.join(os.path.dirname(__file__), '..'))
     os.chdir(tree)
     sys.path.insert(0, tree)

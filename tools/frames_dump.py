@@ -56,6 +56,12 @@ def main():
                 step = np.abs(a.astype(np.int16) - b.astype(np.int16))
                 print("DIFFERENT  %s: %d pixels differ (largest step %d)"
                       % (name, int((step.max(axis=2) > 0).sum()), int(step.max())))
+        # A frame only AFTER drew (a map or camera the checkout adds) has
+        # nothing to be compared with: said, and not a pass.
+        added = [name for name in after.files if name not in before.files]
+        for name in added:
+            print("ADDED      %s (only in the second set)" % name)
+        different += len(added)
         print("%d frames, %d unrepeatable, the rest %s" % (
             len(before.files), unrepeatable,
             "identical" if not different else "%d different" % different))

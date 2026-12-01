@@ -33,18 +33,24 @@ def _monsters(count):
 def test_monster_chase_crossover_benchmark():
     print()
     for count in (1, 2, 4, 8, 16, 64):
-        timings = []
-        for mode in (BATCH, CROSSOVER, PER_MONSTER):
-            ai, _logic = _world(mode, _monsters(count))
+        modes = (BATCH, CROSSOVER, PER_MONSTER)
+        # The worlds first, each warmed up; then the modes take turns within
+        # a sample and the order rotates between samples, so no mode is
+        # always the one measured first or last. Every world has run the
+        # same number of ticks when corresponding samples are taken.
+        worlds = {mode: _world(mode, _monsters(count))[0] for mode in modes}
+        for ai in worlds.values():
             for _ in range(20):
                 ai.update(TICK)
-            best = float("inf")
-            for _ in range(7):
+        best = {mode: float("inf") for mode in modes}
+        for sample in range(7):
+            turn = sample % len(modes)
+            for mode in modes[turn:] + modes[:turn]:
+                ai = worlds[mode]
                 started = time.perf_counter()
                 for _ in range(40):
                     ai.update(TICK)
-                best = min(best, (time.perf_counter() - started) / 40)
-            timings.append(best * 1e6)
+                best[mode] = min(best[mode], (time.perf_counter() - started) / 40)
         print("%3d chasing: batch %8.1f us   crossover %8.1f us   per-monster %8.1f us"
-              % (count, *timings))
+              % (count, *(best[mode] * 1e6 for mode in modes)))
     assert MonsterAI.CHASE_ROWS_BELOW >= 1

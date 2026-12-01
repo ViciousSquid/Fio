@@ -981,10 +981,28 @@ class ConsoleCommandHandler:
     def _playing(self):
         return bool(getattr(self.main_window.view_3d, 'play_mode', False))
 
-    def _press_play_button(self):
-        """What the Play / Stop button does, once this command has returned:
-        entering or leaving Play rebuilds the view the console is drawn in."""
-        QTimer.singleShot(0, self.main_window.enter_play_mode)
+    def _request_play(self, playing):
+        """Have Play be on (*playing*) or off once this command has returned:
+        entering or leaving Play rebuilds the view the console is drawn in.
+
+        The request is checked again when it runs, not only when the command
+        was typed: two ``play`` commands queued before the first has taken
+        effect would otherwise both press the button, and the second press
+        would stop the Play the first had started.
+        """
+        window = self.main_window
+
+        def apply():
+            if self._playing() == playing:
+                return
+            if not playing and getattr(window, 'is_kiosk_mode', False):
+                # Kiosk mode hides the editor's docks and menus for the
+                # Play: leaving Play has to bring them back, as Esc does.
+                window.exit_kiosk_mode(keep_play_mode=False, confirm=False)
+                return
+            window.enter_play_mode()
+
+        QTimer.singleShot(0, apply)
 
     def cmd_toolbar_zoom(self, args):
         """``ToolbarZoom [on|off]``: the toolbar as a Dock (its icons
@@ -1009,14 +1027,14 @@ class ConsoleCommandHandler:
         if self._playing():
             debug_log("Info", "Already playing ('stop' returns to the editor)")
             return
-        self._press_play_button()
+        self._request_play(True)
 
     def cmd_stop(self, args):
         """``stop``: leave Play for the editor, as the Stop button does."""
         if not self._playing():
             debug_log("Info", "Not playing ('play' starts a Play)")
             return
-        self._press_play_button()
+        self._request_play(False)
 
     def cmd_message(self, args):
         """Draw a transient message on the first play-view message line."""

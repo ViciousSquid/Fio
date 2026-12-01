@@ -344,20 +344,25 @@ def test_entity_changes_threshold_benchmark():
     table = EntityTable()
     table.sync(things, epoch=1)
 
-    def best(fn, changes, positions, number):
-        times = []
-        for _ in range(5):
-            t0 = time.perf_counter()
-            for _ in range(number):
-                fn(changes, positions)
-            times.append((time.perf_counter() - t0) / number * 1e6)
-        return min(times)
+    def best(functions, changes, positions, number):
+        """Each function's best of five samples, the functions taking turns
+        within a sample and swapping who goes first between samples, so
+        neither is always measured on a warmer cache or a later clock."""
+        times = {fn: [] for fn in functions}
+        for sample in range(5):
+            order = functions if sample % 2 == 0 else functions[::-1]
+            for fn in order:
+                t0 = time.perf_counter()
+                for _ in range(number):
+                    fn(changes, positions)
+                times[fn].append((time.perf_counter() - t0) / number * 1e6)
+        return [min(times[fn]) for fn in functions]
 
     print("\n changes     loop      table")
     for n in (1, 32, 128, 512, 2000):
         changes = {id(thing): MOVED for thing in things[:n]}
         positions = {id(thing): (1.0, 2.0, 3.0) for thing in things[:n]}
         number = max(100, 20000 // n)
-        loop = best(table._sort_changes_loop, changes, positions, number)
-        dense = best(table._sort_changes_table, changes, positions, number)
+        loop, dense = best((table._sort_changes_loop, table._sort_changes_table),
+                           changes, positions, number)
         print(f" {n:6d} {loop:8.1f} us {dense:8.1f} us")

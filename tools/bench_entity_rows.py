@@ -210,13 +210,21 @@ def _time_draw_calls():
     from engine.renderer.core import raw_calls
     spent = [0.0]
 
+    depth = [0]
+
     def timed(real):
         def call(*args, **kwargs):
+            # Only the outermost wrapper counts: a raw helper that falls back
+            # to the PyOpenGL entry point is inside one interval, not two.
+            if depth[0]:
+                return real(*args, **kwargs)
+            depth[0] += 1
             started = time.perf_counter()
             try:
                 return real(*args, **kwargs)
             finally:
                 spent[0] += time.perf_counter() - started
+                depth[0] -= 1
         return call
 
     wrapped = {}

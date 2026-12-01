@@ -7228,7 +7228,8 @@ class PropertyEditor(QWidget):
             if str(key).startswith('is_'):
                 return []
             for obj in selected:
-                if obj is not primary and isinstance(obj, dict) and key in obj:
+                if obj is not primary and isinstance(obj, dict) and (
+                        key in obj or self._defaulted_on(obj, key)):
                     targets.append(obj)
         elif isinstance(primary, Thing):
             for obj in selected:
@@ -7236,6 +7237,14 @@ class PropertyEditor(QWidget):
                         and key in obj.properties:
                     targets.append(obj)
         return targets
+
+    @staticmethod
+    def _defaulted_on(brush, key):
+        """Whether *brush* has property *key* without storing it: a Glow
+        brush glows until ``glow_off`` is written, so the key is absent from
+        every one that has never been switched -- and the Glowing box must
+        still reach them all."""
+        return key == 'glow_off' and brush.get('shader') == 'Glow'
 
     @staticmethod
     def _set_prop(obj, key, value):

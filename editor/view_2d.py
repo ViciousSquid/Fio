@@ -1321,6 +1321,13 @@ class View2D(QWidget):
 
                     for obj in group:
                         self._translate_object_2d(obj, d1, d2, a1_idx, a2_idx)
+                    # Every nudge of a burst is journalled, not only the one
+                    # that took the undo checkpoint: what keeps an index of
+                    # the brushes' bounds (each 2D view's cull index) brings
+                    # only the journalled rows up to date, and a brush left
+                    # at its first nudge's bounds would stop being drawn and
+                    # picked where it ended up once it was deselected.
+                    self.editor.state.mark_world_changed(group)
 
                     # Update views
                     self.update()
@@ -2266,10 +2273,19 @@ class View2D(QWidget):
             name = brush_groups.group_of(brushes[i])
             if name:
                 names.add(name)
+        # Each touched row's group as the index has it: one pass over the
+        # named groups' members, not a search of every group for every row.
+        was_in = {}
         for name in names:
-            touched.update(groups.get(name, ()))
+            members = groups.get(name, ())
+            touched.update(members)
+            for i in members:
+                was_in[i] = name
         if not touched:
             return (key, bounds, always, groups, rows)
+        if len(touched) * 4 > len(brushes):
+            # A touched brush's group is most of the map: build it whole.
+            return None
         every = set(always)
         regroup = False
         for i in touched:
@@ -2277,8 +2293,7 @@ class View2D(QWidget):
             bounds[i] = row
             (every.add if each else every.discard)(i)
             if not regroup:
-                was = next((n for n in names if i in groups.get(n, ())), '')
-                regroup = was != (name or '')
+                regroup = was_in.get(i, '') != (name or '')
         if regroup:
             groups = {}
             for i, brush in enumerate(brushes):

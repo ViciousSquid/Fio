@@ -1133,6 +1133,9 @@ class Ui_MainWindow(object):
         # on and off (hold and drag in a 2D view to spin the selection), and
         # a toast says which.
         MainWindow.rotate_shortcut = QShortcut(QKeySequence("Shift+R"), MainWindow)
+        # Named, so Help > Keys lists it (shortcuts._from_qshortcuts): with
+        # the toolbar button gone this key is the only way into rotate mode.
+        MainWindow.rotate_shortcut.setObjectName("Rotate mode on / off")
         MainWindow.rotate_shortcut.activated.connect(
             lambda: MainWindow.set_rotate_mode(not MainWindow.rotate_mode))
 

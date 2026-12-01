@@ -177,12 +177,17 @@ def test_collected_props_are_left_out_by_lookup_and_kept(logic):
     try:
         thread.prop_runtime.collected_ids.add(id(taken))
         first = _publish(thread)
+        # The arrays themselves, taken now: *first* is a render buffer, and
+        # the third publication writes into that same buffer again, so
+        # reading them back through it later would compare a field with
+        # itself.
+        first_table, first_slots = first.entity_table, first.visible_thing_slots
         _publish(thread)                    # the other buffer's table
         third = _publish(thread)
-        assert third.entity_table is first.entity_table
-        assert first.visible_thing_slots.tolist() == [0]
-        assert third.visible_thing_slots is first.visible_thing_slots
-        assert not first.visible_thing_slots.flags.writeable
+        assert third.entity_table is first_table
+        assert first_slots.tolist() == [0]
+        assert third.visible_thing_slots is first_slots
+        assert not first_slots.flags.writeable
 
         thread.prop_runtime.collected_ids.discard(id(taken))
         back = _publish(thread)
@@ -236,15 +241,17 @@ def test_filtered_rows_are_worked_out_when_the_filters_or_rows_change(logic, mon
     monkeypatch.setattr(type(filters), 'hidden_brush_rows', counted)
 
     first = _publish(thread)
+    # Taken now: the third publication reuses *first*'s buffer.
+    first_brushes, first_things = first.all_brush_slots, first.visible_thing_slots
     _publish(thread)
     made = len(calls)
     assert made >= 1
     third = _publish(thread)
     _publish(thread)
     assert len(calls) == made, "a still frame applied the filters again"
-    assert third.all_brush_slots is first.all_brush_slots
-    assert third.visible_thing_slots is first.visible_thing_slots
-    assert len(first.all_brush_slots) < 2
+    assert third.all_brush_slots is first_brushes
+    assert third.visible_thing_slots is first_things
+    assert len(first_brushes) < 2
 
     assert filters.set_shown('world', True)
     shown = _publish(thread)

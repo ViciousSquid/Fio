@@ -171,7 +171,10 @@ def test_the_console_command_alone_switches_it_over(main_window, monkeypatch):
 def test_settings_has_the_checkbox(main_window):
     from editor.SettingsWindow import SettingsWindow
     main_window.set_toolbar_zoom(True, save=False)
-    window = next((w for w in QApplication.topLevelWidgets()
-                   if isinstance(w, SettingsWindow)), None)
-    assert window is None or window.toolbar_zoom_checkbox is not None
-    assert hasattr(SettingsWindow, '_create_display_tab')
+    window = SettingsWindow(main_window.config, main_window)
+    try:
+        assert window.toolbar_zoom_checkbox is not None
+        assert window.toolbar_zoom_checkbox.isChecked() is True
+    finally:
+        window.close()
+        window.deleteLater()
