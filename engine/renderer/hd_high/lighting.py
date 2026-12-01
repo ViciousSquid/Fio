@@ -682,6 +682,77 @@ class LightingMixin:
 
         return cube_slots, geo_slots, stream
 
+    #: Set False to draw every angled caster with a draw of its own (the
+    #: path the batched one is compared with).
+    batch_geo_casters = True
+
+    def _geo_caster_batches(self, table, geo_slots):
+        """The angled casters *geo_slots* as whole-mesh draws out of the
+        shared geometry store: ``(batches, rest)``.
+
+        ``batches`` is ``[(page vertex array, first, count)]`` -- per page,
+        the meshes' vertex ranges for one ``glMultiDrawArrays``, ranges that
+        touch joined -- with every batched mesh's transform already written
+        to its slot (uploaded only where it changed). ``rest`` is the rows of
+        *geo_slots* (positions in it) that must still be drawn one at a time:
+        a mesh two casters share, since one slot holds one transform, and
+        anything not in a page.
+
+        A depth map keeps the nearest of what is drawn, whatever the order,
+        so grouping the casters by page gives the map the row-by-row loop
+        gave.
+        """
+        count = len(geo_slots)
+        every = np.arange(count, dtype=np.intp)
+        if not count or not self.batch_geo_casters:
+            return [], every
+        geo = self._geo_handles(table)
+        handles = table.geometry_id[geo_slots]
+        usable = handles >= 0
+        usable[usable] = geo.vao[handles[usable]] != 0
+        usable[usable] = geo.page[handles[usable]] >= 0
+        if usable.any():
+            # One transform a slot: a mesh drawn by two of these rows keeps
+            # the per-mesh draws.
+            slots = geo.slot[handles[usable]]
+            values, uses = np.unique(slots, return_counts=True)
+            if (uses > 1).any():
+                usable[usable] = ~np.isin(slots, values[uses > 1])
+        rows = every[usable]
+        if not len(rows):
+            return [], every
+        picked = handles[rows]
+        models, normals = self._frame_transforms(table, geo_slots)
+        store = self._geo_store()
+        store.write_transforms(geo.slot[picked], models[rows], normals[rows])
+        page = geo.page[picked]
+        first = geo.start[picked]
+        length = geo.count[picked]
+        order = np.lexsort((first, page))
+        page, first, length = page[order], first[order], length[order]
+        joins = np.zeros(len(first), dtype=bool)
+        joins[1:] = (page[1:] == page[:-1]) & (first[1:] == first[:-1] + length[:-1])
+        starts = np.flatnonzero(~joins)
+        first = first[starts].astype(np.int32)
+        length = np.add.reduceat(length, starts).astype(np.int32)
+        page = page[starts]
+        bounds = np.flatnonzero(np.r_[True, page[1:] != page[:-1], True])
+        batches = [(store.page_vao(int(page[a])), first[a:b], length[a:b])
+                   for a, b in zip(bounds[:-1].tolist(), bounds[1:].tolist())]
+        return batches, every[~usable]
+
+    def _draw_geo_caster_batches(self, batches, transforms_location):
+        """Issue :meth:`_geo_caster_batches`' draws with the bound batched
+        depth program (its ``uTransforms`` at *transforms_location*)."""
+        store = self._geo_store()
+        gl_state.glActiveTexture(gl.GL_TEXTURE0 + self.GEO_TRANSFORM_UNIT)
+        gl_state.glBindTexture(gl.GL_TEXTURE_BUFFER, store.transform_texture)
+        gl_state.glUniform1i(transforms_location, self.GEO_TRANSFORM_UNIT)
+        gl_state.glActiveTexture(gl.GL_TEXTURE0)
+        for vao, first, length in batches:
+            gl_state.glBindVertexArray(vao)
+            gl.glMultiDrawArrays(gl.GL_TRIANGLES, first, length, len(first))
+
     @timed_pass('shadow maps')
     def render_shadow_maps(self, shadow_lights, config, camera_pos=None):
         """Refresh depth cube-maps from dense RenderTable/EntityTable state.
@@ -843,6 +914,7 @@ class LightingMixin:
         model_loc = u['model']
         lsm_loc = u['lightSpaceMatrix']
         depth_instanced = self.shaders.get('depth_cube_instanced')
+        depth_batched = self.shaders.get('depth_cube_batched')
         inst_lsm_loc = inst_lightpos_loc = inst_far_loc = -1
         if depth_instanced is not None and self._cube_vbo is not None:
             iu = self.uniforms['depth_cube_instanced']
@@ -903,6 +975,20 @@ class LightingMixin:
                 table, in_brushes, depth_instanced is not None,
                 key=('shadow', slot))
 
+            # The model casters' instance rows, filled once for the six faces.
+            model_runs = None
+            if (resolved_models and depth_instanced is not None
+                    and self._cube_vbo is not None
+                    and self._models_instance(resolved_models)):
+                model_runs = self._model_caster_runs(
+                    entity_table, resolved_models, ('shadow', slot, 'models'))
+            # The angled casters, by page (once a light, not once a face).
+            if depth_batched is not None and len(geo_slots):
+                geo_batches, geo_rest = self._geo_caster_batches(table, geo_slots)
+            else:
+                geo_batches = []
+                geo_rest = np.arange(len(geo_slots), dtype=np.intp)
+
             for face in range(6):
                 gl.glFramebufferTextureLayer(
                     gl.GL_FRAMEBUFFER, gl.GL_DEPTH_ATTACHMENT,
@@ -933,13 +1019,27 @@ class LightingMixin:
                         self.render_stats.shadow_draw_calls += 1
 
                 gl_state.glBindVertexArray(cube_vao)
-                if len(geo_slots):
+                if geo_batches:
+                    # Every angled caster of a page in one draw, its
+                    # transform read from the shared store.
+                    batched = self.uniforms['depth_cube_batched']
+                    gl_state.glUseProgram(depth_batched)
+                    uniform_matrix4(batched['lightSpaceMatrix'], glm.value_ptr(lsm))
+                    gl_state.glUniform3f(batched['lightPos'], lx, ly, lz)
+                    gl_state.glUniform1f(batched['far_plane'], far_plane)
+                    self._draw_geo_caster_batches(geo_batches, batched['uTransforms'])
+                    self.render_stats.shadow_draw_calls += len(geo_batches)
+                    gl_state.glUseProgram(shader)
+                    uniform_matrix4(lsm_loc, glm.value_ptr(lsm))
+                    gl_state.glBindVertexArray(cube_vao)
+                if len(geo_rest):
                     geo_meshes = self._prepare_geo_meshes(table, geo_slots)
                     geo_models, _geo_normals = self._frame_transforms(
                         table, geo_slots)
                     upload_model = uniform_rows('mat4', geo_models)
-                    for geo_i, geometry in enumerate(
-                            table.geometry_id[geo_slots].tolist()):
+                    geo_ids = table.geometry_id[geo_slots].tolist()
+                    for geo_i in geo_rest.tolist():
+                        geometry = geo_ids[geo_i]
                         mesh = geo_meshes.get(geometry)
                         if mesh is None:
                             continue
@@ -950,6 +1050,16 @@ class LightingMixin:
                         self.render_stats.shadow_draw_calls += 1
                         gl_state.glBindVertexArray(cube_vao)
 
+                if model_runs is not None:
+                    # One draw a mesh, its casters' matrices as instance rows.
+                    gl_state.glUseProgram(depth_instanced)
+                    uniform_matrix4(inst_lsm_loc, glm.value_ptr(lsm))
+                    gl_state.glUniform3f(inst_lightpos_loc, lx, ly, lz)
+                    gl_state.glUniform1f(inst_far_loc, far_plane)
+                    self._draw_model_caster_runs(*model_runs)
+                    self.render_stats.shadow_draw_calls += len(model_runs[1])
+                    gl_state.glUseProgram(shader)
+                    continue
                 for index, (slot_value, obj) in enumerate(resolved_models):
                     upload_base(model_loc, index)
                     gl_state.glBindVertexArray(obj.vao)

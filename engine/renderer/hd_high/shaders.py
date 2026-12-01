@@ -146,6 +146,7 @@ class ShadersMixin:
         self._compile_geo_face_shader(tex_vert, tex_frag)
         self._compile_instanced_lit_brush_shader(lit_vert, lit_frag)
         self._compile_instanced_depth_shader()
+        self._compile_batched_depth_shader()
         self._compile_instanced_sprite_shader()
         self._compile_instanced_effect_shader()
 
@@ -176,6 +177,7 @@ class ShadersMixin:
         self._compile_geo_face_shader(tex_vert, tex_frag)
         self._compile_instanced_lit_brush_shader(lit_vert, lit_frag)
         self._compile_instanced_depth_shader()
+        self._compile_batched_depth_shader()
         self._compile_instanced_sprite_shader()
         self._compile_instanced_effect_shader()
 
@@ -269,6 +271,57 @@ layout (location = 10) in vec4 iPayload;
         if extra_uniforms:
             self.uniforms[name].preload(list(extra_uniforms))
         return True
+
+    #: The batched depth variant's fetch: the model matrix alone.
+    GEO_DEPTH_FETCH = (
+        '    int transform = aSlot * 7;\n'
+        '    mat4 model = mat4(texelFetch(uTransforms, transform),\n'
+        '                      texelFetch(uTransforms, transform + 1),\n'
+        '                      texelFetch(uTransforms, transform + 2),\n'
+        '                      texelFetch(uTransforms, transform + 3));\n')
+
+    def _geo_depth_vertex_source(self, vert):
+        """The depth vertex shader with its model matrix fetched from the
+        shared geometry store at the vertex's transform slot, as
+        ``geo_batched`` does for the textured pass: the same float32 matrix
+        through the same expression, so every angled caster in a page is one
+        draw. None when the source is not shaped as expected."""
+        lines = vert.splitlines()
+        kept = [line for line in lines
+                if not line.strip().startswith('uniform mat4 model;')]
+        if len(kept) != len(lines) - 1:
+            return None
+        source = '\n'.join(kept)
+        if 'out vec3 FragPos;' not in source or 'void main() {\n' not in source:
+            return None
+        source = source.replace(
+            'out vec3 FragPos;', self.GEO_BATCH_INPUTS + 'out vec3 FragPos;', 1)
+        return source.replace('void main() {\n',
+                              'void main() {\n' + self.GEO_DEPTH_FETCH, 1)
+
+    def _compile_batched_depth_shader(self):
+        """The point-light depth program for angled brushes drawn from the
+        shared store (absent if the driver rejects it: the per-mesh draws
+        remain)."""
+        vert = self._shader_source('depth_cube.vert')
+        frag = self._shader_source('depth_cube.frag')
+        if not vert or not frag:
+            return
+        vertex = self._geo_depth_vertex_source(vert)
+        if vertex is None:
+            return
+        try:
+            program = self.shader_loader.compile_from_source(vertex, frag)
+        except Exception as exc:
+            print(f'[Renderer] batched shadow depth disabled: {exc}')
+            return
+        replaced = self.shaders.get('depth_cube_batched')
+        if replaced:
+            gl_state.glDeleteProgram(replaced)
+        self.shaders['depth_cube_batched'] = program
+        self.uniforms['depth_cube_batched'] = UniformCache(program)
+        self.uniforms['depth_cube_batched'].preload(
+            ['lightSpaceMatrix', 'lightPos', 'far_plane', 'uTransforms'])
 
     def _compile_instanced_depth_shader(self):
         """Compile the shadow depth shader with an instanced model matrix.

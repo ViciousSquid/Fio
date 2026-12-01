@@ -1750,6 +1750,15 @@ class EnvironmentMixin:
             programs['sun_depth_instanced'] = (
                 _Program(instanced, SUN_DEPTH_FRAG)
                 if instanced and self._cube_vbo is not None else None)
+            # Angled casters drawn from the shared geometry store (absent on
+            # a driver that rejects it: the per-mesh draws remain).
+            batched = self._geo_depth_vertex_source(vertex)
+            try:
+                programs['sun_depth_batched'] = (
+                    _Program(batched, SUN_DEPTH_FRAG) if batched else None)
+            except Exception as exc:
+                print(f"[Environment] batched sun depth disabled: {exc}")
+                programs['sun_depth_batched'] = None
         return programs['sun_depth'], programs['sun_depth_instanced']
 
     def _env_draw_shadow_map(self, table, static, moving, entity_table, in_models,
@@ -1858,6 +1867,14 @@ class EnvironmentMixin:
         reach of the map again, each time a door moved. Depth is the nearest
         of what is drawn whatever the order, so drawing them mesh by mesh
         gives the map the model-by-model loop gave."""
+        self._draw_model_caster_runs(
+            *self._model_caster_runs(entity_table, resolved, key))
+
+    def _model_caster_runs(self, entity_table, resolved, key):
+        """``(stream, runs)`` for :meth:`_draw_model_caster_runs`: the
+        casters' instance rows uploaded to the stream *key*, grouped by mesh
+        (``runs``: ``[(model, first instance, instances)]``). Split from the
+        drawing so a point light fills its stream once for its six faces."""
         groups = {}
         for row, model in resolved:
             groups.setdefault(id(model), (model, []))[1].append(row)
@@ -1865,15 +1882,22 @@ class EnvironmentMixin:
                            dtype=np.intp)
         stream = self._model_instance_stream(key)
         self._fill_model_instance_stream(stream, entity_table, ordered)
+        runs = []
         base = 0
         for model, rows in groups.values():
+            runs.append((model, base, len(rows)))
+            base += len(rows)
+        return stream, runs
+
+    def _draw_model_caster_runs(self, stream, runs):
+        """One instanced draw a mesh, with the bound instanced depth program."""
+        for model, base, instances in runs:
             gl_state.glBindVertexArray(self._model_run_vao(stream, model, base))
             if getattr(model, 'ebo', None) is not None and getattr(model, 'index_count', 0):
                 draw_elements_instanced(gl.GL_TRIANGLES, model.index_count,
-                                        gl.GL_UNSIGNED_INT, 0, len(rows))
+                                        gl.GL_UNSIGNED_INT, 0, instances)
             else:
-                gl.glDrawArraysInstanced(gl.GL_TRIANGLES, 0, model.vertex_count, len(rows))
-            base += len(rows)
+                gl.glDrawArraysInstanced(gl.GL_TRIANGLES, 0, model.vertex_count, instances)
 
     def _env_draw_brush_casters(self, table, in_brushes, plain, instanced, matrix_ptr, key):
         """Brush casters into the bound depth map."""
@@ -1906,10 +1930,25 @@ class EnvironmentMixin:
                 gl.glDrawArrays(gl.GL_TRIANGLES, 0, 36)
         if len(geo_slots):
             gl_state.glCullFace(gl.GL_FRONT)
+            batched = self._env_programs.get('sun_depth_batched')
+            rest = np.arange(len(geo_slots), dtype=np.intp)
+            if batched is not None:
+                # Every angled caster of a page in one draw, its transform
+                # read from the shared store.
+                batches, rest = self._geo_caster_batches(table, geo_slots)
+                if batches:
+                    gl_state.glUseProgram(batched.id)
+                    uniform_matrix4(batched['lightSpaceMatrix'], matrix_ptr)
+                    self._draw_geo_caster_batches(batches, batched['uTransforms'])
+                    gl_state.glUseProgram(plain.id)
+            if not len(rest):
+                return
             meshes = self._prepare_geo_meshes(table, geo_slots)
             geo_models, _ = self._frame_transforms(table, geo_slots)
             upload = uniform_rows('mat4', geo_models)
-            for index, geometry in enumerate(table.geometry_id[geo_slots].tolist()):
+            geo_ids = table.geometry_id[geo_slots].tolist()
+            for index in rest.tolist():
+                geometry = geo_ids[index]
                 mesh = meshes.get(geometry)
                 if mesh is None:
                     continue

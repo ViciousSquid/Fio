@@ -4,7 +4,7 @@
  "engine/renderer/core/diagnostics.py": "dd063078bbf4ab852e3b1d0f28677caed3128ccdf575d8a23960b77cdb421032",
  "engine/renderer/core/entity_rows.py": "0ecc6ef4038457150f8fdac77b9717f25cc6f080f04f3f263b7344d0d186ee2b",
  "engine/renderer/core/geo_store.py": "86c885d8e5a3fa7c3cc9d0bd728c55e275ed94ca7bf5571bfb107e05b677e9f0",
- "engine/renderer/core/geometry.py": "17df2a0d2f3d3ba671d9e6c7f71924a1a5e8defe8dc216552d8ace9c365e2768",
+ "engine/renderer/core/geometry.py": "83efc457d9cf519361fca67e6311d3d563627afc2219ffed78e3a5e659129254",
  "engine/renderer/core/gl_state.py": "5f11fc693cba48362d9d0cf39e047e8fb40d60f38db08b4c590d5d9d5fbe9a47",
  "engine/renderer/core/lens_water_gl.py": "691d1d9e41a2d253aeb18f1e1e8d8251cb9a3e77add9c0fa3be762018655c381",
  "engine/renderer/core/light_stream.py": "5556784426a654577bacf5f36e7a41f51fe545bfae5c95bdfadefa172a836f33",
