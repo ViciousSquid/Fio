@@ -95,8 +95,27 @@ jobs:
           shown = main_window.MainWindow.showMaximized
           LAYOUT_SIZE = (1600, 900)
 
+          def split_docks(self):
+              # Each OS's Qt rounds a proportional split of the docks' height
+              # its own way (macOS gave 550/276 where Windows gave 551/275).
+              # Give every platform the editor's own starting split (2:1,
+              # editor/ui.py) in exact pixels, at the size being recorded.
+              from PyQt5.QtCore import QEventLoop, Qt
+              pairs = ((self.right_dock, self.properties_dock),
+                       (self.view_3d_dock, self.asset_browser_dock))
+              for top, bottom in pairs:
+                  total = top.height() + bottom.height()
+                  upper = (2 * total + 1) // 3
+                  self.resizeDocks([top, bottom], [upper, total - upper], Qt.Vertical)
+              for _ in range(10):
+                  QApplication.processEvents(QEventLoop.AllEvents, 50)
+              print('LAYOUT_SPLIT', [(d.objectName(), d.height(), d.minimumSizeHint().height(), d.minimumHeight())
+                                     for pair in pairs for d in pair], flush=True)
+
           def record_layout(self):
               # One client size on every platform, so every control can be compared.
+              if os.environ.get('LAYOUT_RESIZE', '1') == '1':
+                  split_docks(self)
               sys.path.insert(0, os.path.join(root, 'tools'))
               from editor_ui_audit import Audit
               audit = Audit(QApplication.instance(), shots, {})
@@ -174,19 +193,6 @@ jobs:
                   if os.environ.get('LAYOUT_RESIZE', '1') == '1':
                       self.showNormal()
                       self.resize(*LAYOUT_SIZE)
-                  # Each OS's Qt rounds a proportional split of the docks'
-                  # height its own way (macOS gave 550/276 where Windows
-                  # gave 551/275). Give every platform the editor's own
-                  # starting split (2:1, editor/ui.py) in exact pixels once
-                  # the size has settled, so no platform rounds.
-                  def split_docks():
-                      from PyQt5.QtCore import Qt
-                      for top, bottom in ((self.right_dock, self.properties_dock),
-                                          (self.view_3d_dock, self.asset_browser_dock)):
-                          total = top.height() + bottom.height()
-                          upper = (2 * total + 1) // 3
-                          self.resizeDocks([top, bottom], [upper, total - upper], Qt.Vertical)
-                  QTimer.singleShot(2000, split_docks)
                   # Software OpenGL draws a frame every second or so on macOS:
                   # give debounced relayouts (the asset grid) time to run.
                   QTimer.singleShot(15000, lambda: record_layout(self))
@@ -276,7 +282,7 @@ jobs:
           record_layout() {
             touch "$shots/layout.go"
             for i in $(seq 1 120); do grep -q LAYOUT_RECORDED "$log" && break; sleep 1; done
-            grep LAYOUT_RECORDED "$log" || { echo "::error::No layout record"; cat "$log"; exit 1; }
+            grep -E "LAYOUT_(SPLIT|RECORDED)" "$log" && grep -q LAYOUT_RECORDED "$log" || { echo "::error::No layout record"; cat "$log"; exit 1; }
           }
           case "${{ matrix.platform.id }}" in
             windows)
