@@ -444,6 +444,8 @@ class EnvironmentMixin:
         self._env_clear_colour = None
         self._env_drift = (0.0, 0.0)
         self._hdr_ubo = 0
+        #: The block's two buffers, by answer: ``{active: [name, exposure]}``.
+        self._hdr_ubos = {}
         self._hdr_state = None
         self._hd_programs = []
         self._env_portal_phase = []
@@ -484,6 +486,9 @@ class EnvironmentMixin:
         self._env_frame = 0
         self._env_surface_state = {}
         self._env_material_bound = {}
+        #: Per diffuse texture: ``(maps, texture count, parallax, emissive
+        #: gain, uMaterial)`` -- see _bind_material_maps.
+        self._material_rows = {}
         #: Programs whose uSurfaceDefault holds a model's own values.
         self._env_surface_default = {}
         self._env_sun_matrix = glm.mat4(1.0)
@@ -584,23 +589,33 @@ class EnvironmentMixin:
 
     def _hdr_set(self, active):
         """Tell every classic program whether what it draws is an HD frame
-        (one buffer update; nothing when it already knows)."""
-        state = (bool(active), self._env_base_exposure)
+        (nothing when it already knows).
+
+        A frame says yes at its start and no at its end, so the block is kept
+        as two buffers -- one per answer -- and the flip is the indexed
+        binding alone; a buffer is written when it is made and when the
+        exposure it holds is no longer the frame's."""
+        active = bool(active)
+        state = (active, self._env_base_exposure)
         if state == self._hdr_state:
             return
         self._hdr_state = state
-        exposure = max(float(self._env_base_exposure), 1e-6)
-        data = np.array([1.0 if active else 0.0, 1.0 / exposure, exposure, 0.0],
-                        dtype=np.float32)
-        if not self._hdr_ubo:
-            self._hdr_ubo = int(gl.glGenBuffers(1))
-            gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, self._hdr_ubo)
-            buffer_data(gl.GL_UNIFORM_BUFFER, data, gl.GL_DYNAMIC_DRAW)
-        else:
-            gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, self._hdr_ubo)
-            buffer_sub_data(gl.GL_UNIFORM_BUFFER, 0, data)
-        gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, 0)
-        gl.glBindBufferBase(gl.GL_UNIFORM_BUFFER, hdr.HDR_BLOCK_BINDING, self._hdr_ubo)
+        held = self._hdr_ubos.get(active)
+        if held is None or held[1] != state[1]:
+            exposure = max(float(self._env_base_exposure), 1e-6)
+            data = np.array([1.0 if active else 0.0, 1.0 / exposure, exposure, 0.0],
+                            dtype=np.float32)
+            if held is None:
+                held = self._hdr_ubos[active] = [int(gl.glGenBuffers(1)), state[1]]
+                gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, held[0])
+                buffer_data(gl.GL_UNIFORM_BUFFER, data, gl.GL_DYNAMIC_DRAW)
+            else:
+                held[1] = state[1]
+                gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, held[0])
+                buffer_sub_data(gl.GL_UNIFORM_BUFFER, 0, data)
+            gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, 0)
+        self._hdr_ubo = held[0]
+        gl.glBindBufferBase(gl.GL_UNIFORM_BUFFER, hdr.HDR_BLOCK_BINDING, held[0])
 
     # ------------------------------------------------------------------
     # The map's sky and the quality tier
@@ -2413,29 +2428,40 @@ class EnvironmentMixin:
             gl_state.glBindTexture(gl.GL_TEXTURE_2D, maps[1])
             gl_state.glActiveTexture(gl.GL_TEXTURE0)
             self._env_units_material = maps
-        # w: the diffuse has no alpha channel, so the depth prepass need not
-        # sample it (surface._TEXTURED_MAIN).
+        # The texture's material vector is kept with what it was made from
+        # (its maps, the texture count the opacity table is good for, the
+        # environment's two gains): a still frame rebinds forty-odd textures
+        # and none of that has changed.
+        env = self.environment
         count = len(self.texture_manager)
-        if count != self._texture_opaque_count:
-            # Textures were loaded or freed: a GL name may now be another
-            # picture's.
-            self._texture_opaque.clear()
-            self._texture_opaque_count = count
-        opaque = self._texture_opaque.get(texture)
-        if opaque is None:
-            # Once a texture, while it is bound on unit 0 (the pass just bound it).
-            try:
-                opaque = int(gl.glGetTexLevelParameteriv(
-                    gl.GL_TEXTURE_2D, 0, gl.GL_TEXTURE_ALPHA_SIZE)) == 0
-            except Exception:
-                opaque = False
-            self._texture_opaque[texture] = opaque
-        if maps is None:
-            value = (0.0, 0.0, 0.0, 1.0 if opaque else 0.0)
+        row = self._material_rows.get(texture)
+        if (row is None or row[0] is not maps or row[1] != count
+                or row[2] != env.parallax or row[3] != env.emissive_gain):
+            # w: the diffuse has no alpha channel, so the depth prepass need not
+            # sample it (surface._TEXTURED_MAIN).
+            if count != self._texture_opaque_count:
+                # Textures were loaded or freed: a GL name may now be another
+                # picture's.
+                self._texture_opaque.clear()
+                self._texture_opaque_count = count
+            opaque = self._texture_opaque.get(texture)
+            if opaque is None:
+                # Once a texture, while it is bound on unit 0 (the pass just bound it).
+                try:
+                    opaque = int(gl.glGetTexLevelParameteriv(
+                        gl.GL_TEXTURE_2D, 0, gl.GL_TEXTURE_ALPHA_SIZE)) == 0
+                except Exception:
+                    opaque = False
+                self._texture_opaque[texture] = opaque
+            if maps is None:
+                value = (0.0, 0.0, 0.0, 1.0 if opaque else 0.0)
+            else:
+                value = (1.0, env.parallax * maps[2], env.emissive_gain * maps[3],
+                         1.0 if opaque else 0.0)
+            self._material_rows[texture] = (maps, count, env.parallax,
+                                            env.emissive_gain, value)
         else:
-            env = self.environment
-            value = (1.0, env.parallax * maps[2], env.emissive_gain * maps[3],
-                     1.0 if opaque else 0.0)
+            value = row[4]
         # By value: most textures' maps give the same vector, and a run of
         # them then sends it once.
         if self._env_material_bound.get(shader_name) == value:
@@ -2459,6 +2485,7 @@ class EnvironmentMixin:
         self.__dict__.pop('_material_pending', None)
         self._material_loading = {}
         self._texture_opaque = {}
+        self._material_rows = {}
         self._cleanup_postfx()
         textures = [t for t in (self._env_shadow_tex, self._env_shadow_static_tex,
                                 self._env_noise_tex, self._env_map,
@@ -2479,8 +2506,10 @@ class EnvironmentMixin:
         self._env_skylight_tex = self._env_skylight_blank = 0
         self._env_skylight_sig = None
         self._env_skylight_grid = None
-        if self._hdr_ubo:
-            gl.glDeleteBuffers(1, [self._hdr_ubo])
+        if self._hdr_ubos:
+            gl.glDeleteBuffers(len(self._hdr_ubos),
+                               [held[0] for held in self._hdr_ubos.values()])
+            self._hdr_ubos = {}
             self._hdr_ubo = 0
             self._hdr_state = None
         if framebuffers:

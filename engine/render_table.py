@@ -1175,7 +1175,17 @@ class RenderTable:
 
     def is_emissive(self, slots):
         """Which of *slots* are emissive brushes (a boolean per slot)."""
-        return np.isin(slots, self.emissive_slots)
+        held = self._emissive_mask
+        # The kept mask (see _any_emissive) answers by one gather; the set
+        # search ran twice a frame on a table that had not changed.
+        if (held is None or held[0] is not self.emissive_slots
+                or len(held[1]) < len(self.center)):
+            return np.isin(slots, self.emissive_slots)
+        found = held[1][slots]
+        if change_detection.ORACLE and not np.array_equal(
+                found, np.isin(slots, self.emissive_slots)):
+            change_detection.missed("the emissive mask disagrees with the emissive slots")
+        return found
 
     def _any_emissive(self, rows, slots):
         """Whether any of *rows* is one of the emissive *slots*

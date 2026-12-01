@@ -41,6 +41,7 @@ import ctypes
 import numpy as np
 import OpenGL.GL as gl
 from . import gl_state
+from engine import change_detection
 
 #: Largest page, in vertices: page-local indices then fit 16 bits.
 PAGE_VERTICES = 1 << 16
@@ -336,9 +337,20 @@ class GeoStore:
         variant.
         """
         variants = self._index_lists.setdefault(key, [])
+        # The ranges are told apart by their bytes: both are int32 arrays the
+        # batched pass builds, so equal bytes is equal ranges, and one bytes
+        # compare costs a fraction of np.array_equal on forty small groups a
+        # frame.
+        if first.dtype != np.int32 or count.dtype != np.int32:
+            first = first.astype(np.int32)
+            count = count.astype(np.int32)
+        held = (first.tobytes(), count.tobytes())
         for entry in variants:
-            if (len(entry[1]) == len(first) and np.array_equal(entry[1], first)
-                    and np.array_equal(entry[2], count)):
+            if entry[4] == held:
+                if change_detection.ORACLE and not (
+                        np.array_equal(entry[1], first)
+                        and np.array_equal(entry[2], count)):
+                    change_detection.missed("an index list's bytes matched ranges that differ")
                 entry[3] = self._clock
                 return entry[0]
         total = int(count.sum())
@@ -347,11 +359,12 @@ class GeoStore:
                              count)
         indices = indices.astype(np.uint16)
         if len(variants) < INDEX_VARIANTS:
-            entry = [gl.glGenBuffers(1), None, None, 0]
+            entry = [gl.glGenBuffers(1), None, None, 0, None]
             variants.append(entry)
         else:
             entry = min(variants, key=lambda e: e[3])
         entry[1], entry[2], entry[3] = first.copy(), count.copy(), self._clock
+        entry[4] = held
         gl.glBindBuffer(gl.GL_ELEMENT_ARRAY_BUFFER, entry[0])
         gl.glBufferData(gl.GL_ELEMENT_ARRAY_BUFFER, indices.nbytes, indices,
                         gl.GL_STREAM_DRAW)

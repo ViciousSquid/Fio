@@ -276,7 +276,7 @@ class LightingMixin:
                 gl.GL_DYNAMIC_DRAW,
             )
             self._light_ubo_sent = None         # a new, empty store
-        if not getattr(self, '_light_ubo_bound', False):
+        if not self._light_ubo_bound:
             gl.glBindBufferBase(
                 gl.GL_UNIFORM_BUFFER,
                 shaders.LIGHT_UBO_BINDING,
@@ -292,7 +292,8 @@ class LightingMixin:
             self._light_ubo_key = ()
             return
 
-        if not (isinstance(lights, tuple) and len(lights) == 2
+        if (lights is None or lights is not self._light_ubo_lights) and not (
+                isinstance(lights, tuple) and len(lights) == 2
                 and hasattr(lights[0], 'light_color')):
             raise TypeError("light upload requires (LightTable, slots)")
         # Every lit pass of a frame hands over the same (table, slots) pair:
@@ -300,7 +301,7 @@ class LightingMixin:
         # once instead of rebuilding the key (tuple conversions, a weights
         # pass, the cookie lookup) four to seven times a frame. The pair is
         # held, so its id cannot be reused; render_scene drops it each frame.
-        if (lights is getattr(self, '_light_ubo_lights', None)
+        if (lights is self._light_ubo_lights
                 and count == self._light_ubo_count
                 and self._light_ubo_key is not None):
             return
@@ -434,7 +435,10 @@ class LightingMixin:
         # Fog/ambient remain regular uniforms because they are not shared light
         # state.
         self._upload_env_uniforms(shader_name)
-        if not (isinstance(lights, tuple) and len(lights) == 2
+        # The pair the light buffer was last filled from has been through
+        # this test: every lit pass of a frame hands over the same one.
+        if (lights is None or lights is not self._light_ubo_lights) and not (
+                isinstance(lights, tuple) and len(lights) == 2
                 and hasattr(lights[0], 'light_color')):
             raise TypeError("light upload requires (LightTable, slots)")
         table, slots = lights

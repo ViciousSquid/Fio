@@ -650,26 +650,65 @@ class InstancingMixin:
         self._sprite_instance_vao = vao
         return vao
 
+    #: Kept vertex arrays over the sprite buffer, one per run start, are
+    #: dropped together past this many: run starts move as sprites come and
+    #: go, and a vertex array is a few hundred bytes of driver state.
+    SPRITE_RUN_VAOS_KEPT = 256
+
     def _point_sprite_instances_at(self, base):
-        """Re-aim the sprite instance attributes at instance *base*.
+        """Aim the sprite draw at instance *base* of the instance buffer.
 
         OpenGL 3.3 has no ``glDrawArraysInstancedBaseInstance``, so a run that
-        starts part way through the buffer is reached by moving the pointers --
-        the same two calls per run the brush pass makes eight of.
+        starts part way through the buffer reads it through a vertex array
+        whose instance attributes begin there -- kept per run start, as the
+        brush pass keeps its own (_brush_run_vao), so a run is one bind where
+        it was five pointer calls. Instance 0 is the sprite pass's own array.
+        Leaves that array bound.
         """
-        stride = self.SPRITE_INSTANCE_FLOATS * 4
         base = int(base)
-        #: Which instance the attributes currently point at. Read by the
+        #: Which instance the bound array's attributes point at. Read by the
         #: submission tests to recover what a run actually drew.
         self._sprite_instance_base = base
-        origin = base * stride
-        # The raw entry point, as for brush runs: an integer offset into the
-        # bound buffer needs none of the wrapper's array handling.
+        if not base:
+            gl_state.glBindVertexArray(self._ensure_sprite_instance_vao())
+            return
+        kept = self.__dict__.get('_sprite_run_vaos')
+        if kept is None:
+            kept = self._sprite_run_vaos = {}
+        vao = kept.get(base)
+        if vao is None:
+            if len(kept) >= self.SPRITE_RUN_VAOS_KEPT:
+                self._release_sprite_run_vaos()
+                kept = self._sprite_run_vaos = {}
+            vao = kept[base] = self._sprite_vao_at(base)
+        gl_state.glBindVertexArray(vao)
+
+    def _sprite_vao_at(self, base):
+        """A vertex array over the billboard quad and the sprite instance
+        buffer from instance *base* on. It names the buffers, not their
+        stores, so it outlives the buffer growing or being orphaned."""
+        vao = gl.glGenVertexArrays(1)
+        gl_state.glBindVertexArray(vao)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._sprite_vbo)
+        gl.glVertexAttribPointer(0, 2, gl.GL_FLOAT, gl.GL_FALSE, 0, None)
+        gl.glEnableVertexAttribArray(0)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._sprite_instance_vbo)
+        stride = self.SPRITE_INSTANCE_FLOATS * 4
+        origin = int(base) * stride
         for location, size, offset in (
             (1, 3, 0), (2, 2, 12), (3, 1, 20), (4, 1, 24), (5, 1, 28)
         ):
-            vertex_attrib_pointer(location, size, gl.GL_FLOAT, gl.GL_FALSE,
-                                  stride, origin + offset)
+            gl.glVertexAttribPointer(location, size, gl.GL_FLOAT, gl.GL_FALSE,
+                                     stride, ctypes.c_void_p(origin + offset))
+            gl.glEnableVertexAttribArray(location)
+            gl.glVertexAttribDivisor(location, 1)
+        return vao
+
+    def _release_sprite_run_vaos(self):
+        """Delete the kept per-run sprite vertex arrays."""
+        kept = self.__dict__.pop('_sprite_run_vaos', None)
+        if kept:
+            gl_state.glDeleteVertexArrays(len(kept), list(kept.values()))
 
     def _ensure_effect_instance_buffer(self, count):
         if self._effect_instance_vbo is None:

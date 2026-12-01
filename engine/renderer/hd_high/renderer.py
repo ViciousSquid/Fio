@@ -1488,6 +1488,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         self._distance_culls.clear()
         self.__dict__.pop('_occlusion_kept', None)
         self.__dict__.pop('_portal_culls', None)
+        self._release_sprite_run_vaos()
         for vao in (self._sprite_instance_vao, self._effect_instance_vao,
                     self._particle_instance_vao):
             if vao:
