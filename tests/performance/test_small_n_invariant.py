@@ -84,6 +84,9 @@ CROSSOVERS = {
     ("engine/entity_table.py", "CHANGES_VECTOR_FROM"):
         "tests/renderer/test_publication_kept.py"
         "::test_many_changes_are_sorted_as_a_handful_are",
+    ("engine/monster_ai.py", "MonsterAI.CHASE_ROWS_BELOW"):
+        "tests/monster_ai/test_chase_crossover.py"
+        "::test_a_lone_hunter_is_the_same_tick_either_way",
     ("editor/component_edit.py", "BOUNDS_CENTRE_VECTOR_FROM"):
         "tests/editor/test_bounds_centre.py"
         "::test_the_loop_and_the_arrays_give_the_same_centre",
