@@ -1369,8 +1369,17 @@ class ConsoleCommandHandler:
         if match is None:
             debug_log("Warning", f"No renderer '{wanted}'. Registered: {', '.join(names)}")
             return
+        was = view.renderer_mode
         if view.switch_renderer(match):
             debug_log("Info", f"Renderer: {view.renderer_mode}")
+            if view.renderer_mode != was:
+                # HD_High presents kiosk mode on the game's own window;
+                # leaving it goes back to the 3D view ([Kiosk] native_surface).
+                from engine import hd_graphics
+                hd = view.renderer_mode == hd_graphics.REGISTRY_NAME[
+                    hd_graphics.HD_HIGH_NAME]
+                self.main_window.set_kiosk_native_surface(hd)
+                debug_log("Info", "[Kiosk] native_surface = %s" % hd)
         else:
             debug_log("Error", f"Renderer '{match}' failed to start; still using "
                                f"{view.renderer_mode}.")

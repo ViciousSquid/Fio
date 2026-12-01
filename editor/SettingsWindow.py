@@ -260,6 +260,12 @@ class SettingsWindow(QDialog):
             "Low-power Mode always uses Classic.")
         renderer_row.addWidget(self.renderer_combo, 1)
         renderer_layout.addLayout(renderer_row)
+        # Choosing HD_High also asks for the game's own window in kiosk mode
+        # ([Kiosk] native_surface), and choosing another renderer gives it
+        # up. The box can still be changed afterwards; loading the settings
+        # sets it from what was saved.
+        self.renderer_combo.currentIndexChanged.connect(
+            self._native_surface_follows_renderer)
 
         self.shadows_enabled_checkbox = QCheckBox("Enable Dynamic Shadows")
         self.shadows_enabled_checkbox.setToolTip(
@@ -841,6 +847,13 @@ class SettingsWindow(QDialog):
 
         self.config.set('Display', 'place_camera_at_player_start',
                 str(self.place_camera_at_player_start_checkbox.isChecked()))
+
+    def _native_surface_follows_renderer(self, _index=None):
+        box = getattr(self, 'native_surface_checkbox', None)
+        if box is None:
+            return                  # the Kiosk tab is not built yet
+        from engine import hd_graphics
+        box.setChecked(self.renderer_combo.currentData() == hd_graphics.HD_HIGH_NAME)
 
     def _restart_application(self):
         """Close the editor through its normal shutdown, then start it again.
