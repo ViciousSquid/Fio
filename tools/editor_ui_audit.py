@@ -471,7 +471,8 @@ def main():
 
     from PyQt5 import QtCore, QtWidgets
     from editor.desktop_style import prepare_qt, install_editor_style, set_editor_font_size
-    prepare_qt(config.getboolean('Display', 'high_dpi_scaling', fallback=True))
+    prepare_qt(config.getboolean('Display', 'high_dpi_scaling', fallback=True),
+               config.getboolean('Display', 'macos_native_menu_bar', fallback=True))
     app = QtWidgets.QApplication([])
     install_editor_style(app)
     from main import dark_stylesheet

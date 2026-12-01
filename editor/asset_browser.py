@@ -20,8 +20,8 @@ from PyQt5.QtGui import (QPixmap, QColor, QPainter, QFont, QFontMetrics, QPen, Q
                          QStandardItemModel)
 from engine.glb_loader import render_glb_thumbnail
 from engine.prop_entity import is_preset_only_model
-# Fio's accent orange, as the Surface Inspector defines it: the FACE and
-# INSPECT buttons wear it (FACE brighter, with a white rim, while it is on).
+# Fio green, as the Surface Inspector defines it: the FACE and INSPECT
+# buttons wear it (FACE brighter, with a white rim, while it is on).
 from editor.surface_inspector import FACE_BUTTON_STYLE as INSPECTOR_BUTTON_STYLE
 from engine.speaker_audio import (AUDIO_EXTENSIONS, SPEAKER_AUDIO_FOLDERS,
                                   list_speaker_audio, speaker_sound_path)
@@ -1152,15 +1152,15 @@ class AssetBrowserTab(QWidget):
         self.tree_toggle_btn.setToolTip("Toggle Folder Panel")
         self.tree_toggle_btn.setStyleSheet("""
             QPushButton {
-                background-color: #333;
+                background-color: #2E7D32;
                 color: white;
-                border: 1px solid #555;
+                border: 1px solid #1B5E20;
                 border-radius: 4px;
                 font-weight: bold;
                 font-size: 14px;
             }
-            QPushButton:hover { background-color: #444; }
-            QPushButton:checked { background-color: #F08000; border: 1px solid #F08000; }
+            QPushButton:hover { background-color: #388E3C; }
+            QPushButton:checked { background-color: #43A047; border: 1px solid white; }
         """)
         self.tree_toggle_btn.setCheckable(True)
         self.tree_toggle_btn.setChecked(False)  # collapsed by default

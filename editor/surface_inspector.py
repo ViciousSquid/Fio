@@ -30,21 +30,21 @@ from PyQt5.QtGui import QImageReader
 from editor import face_texture as ft
 
 
-# The look of the Asset Browser's FACE and INSPECT buttons: Fio's accent
-# orange, brighter with a white rim while checked (Face Mode on).
+# The look of the Asset Browser's FACE and INSPECT buttons: Fio green (the
+# Play button's), brighter with a white rim while checked (Face Mode on).
 FACE_BUTTON_STYLE = """
     QPushButton {
-        background-color: #F08000;
+        background-color: #2E7D32;
         color: white;
         font: 9pt;
         font-weight: bold;
         padding: 6px 12px;
-        border: 1px solid #B35F00;
+        border: 1px solid #1B5E20;
         border-radius: 5px;
     }
-    QPushButton:hover { background-color: #FF8C00; }
-    QPushButton:pressed { background-color: #B35F00; }
-    QPushButton:checked { background-color: #FFA726; border: 1px solid white; }
+    QPushButton:hover { background-color: #388E3C; }
+    QPushButton:pressed { background-color: #1B5E20; }
+    QPushButton:checked { background-color: #43A047; border: 1px solid white; }
     QPushButton:disabled { background-color: #444; color: #888; border: 1px solid #555; }
 """
 

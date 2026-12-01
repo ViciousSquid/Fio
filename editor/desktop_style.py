@@ -18,8 +18,23 @@ MONO_FONT = "Fio Mono"
 ICON_DIRECTORY = Path(__file__).resolve().parents[1] / 'assets' / 'ui' / 'controls'
 
 
-def prepare_qt(high_dpi=True):
-    """Call before QApplication: points and menus use the Windows convention.
+def uses_native_menu_bar(platform=None, wanted=True):
+    """Whether Fio's menus go in the system's menu bar instead of a bar of
+    their own inside the window: on macOS, unless switched off.
+
+    The system menu bar is the strip along the top of the screen -- on a
+    MacBook with a camera housing, the strip the notch sits in. With the
+    menus there (File, Edit, ... to the left of the notch, as every Mac
+    application has them) the window gives the row its own bar took back to
+    the editor. ``[Display] macos_native_menu_bar = False`` in settings.ini
+    keeps the bar inside the window, as on Windows and Linux."""
+    return (platform or sys.platform) == 'darwin' and bool(wanted)
+
+
+def prepare_qt(high_dpi=True, native_menu_bar=True):
+    """Call before QApplication: points and menus use the Windows convention
+    (but the menu bar itself is the system's on macOS: *native_menu_bar*,
+    :func:`uses_native_menu_bar`).
 
     Keep device-pixel-ratio scaling enabled. Only point-to-logical-pixel text
     conversion is fixed at 96 DPI; Retina still renders at its native density.
@@ -34,7 +49,8 @@ def prepare_qt(high_dpi=True):
         QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, high_dpi and sys.platform != 'darwin')
         QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
         QApplication.setAttribute(Qt.AA_Use96Dpi, True)
-        QApplication.setAttribute(Qt.AA_DontUseNativeMenuBar, True)
+        QApplication.setAttribute(Qt.AA_DontUseNativeMenuBar,
+                                  not uses_native_menu_bar(wanted=native_menu_bar))
         QApplication.setAttribute(Qt.AA_DontUseNativeDialogs, True)
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
 
