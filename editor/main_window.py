@@ -6134,8 +6134,15 @@ class MainWindow(QMainWindow):
                     self.addToolBar(Qt.TopToolBarArea, toolbar)
                     toolbar.setOrientation(Qt.Horizontal)
 
-        for dock in self.findChildren(QDockWidget):
-            dock.setAllowedAreas(Qt.AllDockWidgetAreas)
+        # Every dock may go in any area; a floating one docks only while
+        # Shift is held (editor/dock_floating.py), so it stays where it is
+        # put.
+        guard = getattr(self, '_floating_dock_guard', None)
+        if guard is None:
+            from editor.dock_floating import FloatingDockGuard
+            guard = self._floating_dock_guard = FloatingDockGuard(self)
+        else:
+            guard.adopt()
         hierarchy = getattr(self, 'scene_hierarchy_dock', None)
         if hierarchy is not None and hierarchy.collapsed:
             hierarchy.dock_left()

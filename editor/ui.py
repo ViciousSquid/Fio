@@ -1189,6 +1189,10 @@ class Ui_MainWindow(object):
         # Capture this exact arrangement once.  View > Reset Layout restores
         # this Qt state instead of trying to reconstruct a nested dock tree
         # after the user has moved/floated panels around.
+        # A floating panel docks only while Shift is held, so it stays where
+        # it is put (editor/dock_floating.py).
+        from editor.dock_floating import FloatingDockGuard
+        MainWindow._floating_dock_guard = FloatingDockGuard(MainWindow)
         MainWindow._default_layout_state = QByteArray(
             MainWindow.saveState(LAYOUT_VERSION))
 

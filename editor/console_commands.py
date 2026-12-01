@@ -46,6 +46,8 @@ class ConsoleCommandHandler:
         self.commands = {
             'bind': self.cmd_bind,
             'help': self.cmd_help,
+            'play': self.cmd_play,
+            'stop': self.cmd_stop,
             'list': self.cmd_list_entities,
             'entities': self.cmd_list_entities,
             'ents': self.cmd_list_entities,
@@ -214,7 +216,8 @@ class ConsoleCommandHandler:
     #: ``condump`` writes a new file under logs/ every time it runs (it never
     #: overwrites), so a map on a timer could fill the disk.
     USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_engine', 'vsync', 'r_vsync', 'quit', 'botdebug',
-                                    'monsterdebug', 'condump', 'r_nativekiosk'})
+                                    'monsterdebug', 'condump', 'r_nativekiosk',
+                                    'play', 'stop'})
 
     def cmd_botdebug(self, args):
         if args.strip().lower() not in ('', 'on', 'off'):
@@ -974,6 +977,28 @@ class ConsoleCommandHandler:
 
         show_message(text[:50])
 
+    def _playing(self):
+        return bool(getattr(self.main_window.view_3d, 'play_mode', False))
+
+    def _press_play_button(self):
+        """What the Play / Stop button does, once this command has returned:
+        entering or leaving Play rebuilds the view the console is drawn in."""
+        QTimer.singleShot(0, self.main_window.enter_play_mode)
+
+    def cmd_play(self, args):
+        """``play``: start Play, as the Play button does."""
+        if self._playing():
+            debug_log("Info", "Already playing ('stop' returns to the editor)")
+            return
+        self._press_play_button()
+
+    def cmd_stop(self, args):
+        """``stop``: leave Play for the editor, as the Stop button does."""
+        if not self._playing():
+            debug_log("Info", "Not playing ('play' starts a Play)")
+            return
+        self._press_play_button()
+
     def cmd_message(self, args):
         """Draw a transient message on the first play-view message line."""
         self._cmd_view_message(args, "")
@@ -1001,6 +1026,8 @@ class ConsoleCommandHandler:
         (None, None, [
             (('clear',), '— Clear console'),
             (('help',), '— Show this help'),
+            (('play',), '— Start Play, as the Play button does'),
+            (('stop',), '— Stop the Play that is running and return to the editor'),
             (('condump',), '[N] — Write the console history (or only its last N messages) '
                            'to logs/console.txt; an existing file is never overwritten'),
             (('fps',), '— Toggle FPS display'),
