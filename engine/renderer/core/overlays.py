@@ -43,6 +43,12 @@ class OverlaysMixin:
                 low, high = float(values[0]), float(values[1])
                 if not (high >= low > 0.0):
                     low = high = 1.0
+                # A forward-compatible context (macOS, Mesa's core profile)
+                # refuses any width above 1.0 with GL_INVALID_VALUE, whatever
+                # range it reports: wide lines are deprecated there.
+                flags = gl.glGetIntegerv(gl.GL_CONTEXT_FLAGS)
+                if int(np.asarray(flags).ravel()[0]) & gl.GL_CONTEXT_FLAG_FORWARD_COMPATIBLE_BIT:
+                    low = high = 1.0
             except Exception:
                 low = high = 1.0
             self._line_width_range = (low, high)

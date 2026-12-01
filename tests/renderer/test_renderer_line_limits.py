@@ -5,6 +5,7 @@ actual reported limits. Fault-path cases patch one OpenGL call after a real
 context exists, but the renderer, context, and GL state machinery remain real.
 """
 
+import numpy as np
 import pytest
 
 from tests.helpers import gl as glh
@@ -27,7 +28,14 @@ def _driver_range(enum):
 
     values = (gl.GLfloat * 2)()
     gl.glGetFloatv(enum, values)
-    return float(values[0]), float(values[1])
+    low, high = float(values[0]), float(values[1])
+    if enum == gl.GL_ALIASED_LINE_WIDTH_RANGE:
+        # A forward-compatible context refuses any width above 1.0, whatever
+        # range it reports.
+        flags = int(np.asarray(gl.glGetIntegerv(gl.GL_CONTEXT_FLAGS)).ravel()[0])
+        if flags & gl.GL_CONTEXT_FLAG_FORWARD_COMPATIBLE_BIT:
+            low = high = 1.0
+    return low, high
 
 
 def test_width_above_the_real_driver_limit_is_clamped(renderer, monkeypatch):
