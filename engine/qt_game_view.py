@@ -212,6 +212,8 @@ class QtGameView(QOpenGLWidget):
         # Face Mode (texturing) also lets a face be dragged: a press arms this,
         # a drag moves the face's plane, a release without movement textures it.
         self._face_mode_press = None
+        #: The face a Face Mode drag was started from, until it is released.
+        self._face_mode_drag_face = None
 
         self.mouselook_active = False
         #: Z latches editor mouse look; the held right button also drives it.
@@ -2307,6 +2309,11 @@ class QtGameView(QOpenGLWidget):
                     return
 
         if self.face_mode_active and event.button() == Qt.LeftButton:
+            # A press whose release never came (a popup took it, the window
+            # lost the mouse) must not be finished by this one's release, on
+            # the face that one was over.
+            self._face_mode_press = None
+            self._face_mode_drag_face = None
             # Picked here, at the press: the hover is only as fresh as the
             # last mouse move, and the camera may have moved since.
             if self.face_under_cursor(event.pos()):
@@ -2592,10 +2599,16 @@ class QtGameView(QOpenGLWidget):
         if self._face_mode_press is not None:
             if not (event.buttons() & Qt.LeftButton):
                 self._face_mode_press = None
-            elif (event.pos() - self._face_mode_press['pos']).manhattanLength() > 4:
+            elif (not self._face_mode_press.get('click_only')
+                  and (event.pos() - self._face_mode_press['pos']).manhattanLength() > 4):
                 if self.components._begin_face_mode_drag(event.pos()):
                     return
-                self._face_mode_press = None
+                # The face cannot be dragged: the press is the click it
+                # would have been (it used to be dropped, and the release
+                # then did nothing -- the face was not textured and the
+                # Surface Inspector stayed on the face before).
+                if self._face_mode_press is not None:
+                    self._face_mode_press['click_only'] = True
         if (self._stamp_drag is not None and self.terrain_sculpt_active
                 and not self.play_mode and event.buttons() & Qt.LeftButton):
             self._terrain_brush_mouse_pos = event.pos()
@@ -2683,6 +2696,10 @@ class QtGameView(QOpenGLWidget):
                 pos.x(), pos.y())
         return self.hovered_face_info
 
+    #: A Face Mode press released within this many pixels of where it went
+    #: down, with the face unmoved, is a click (a drag starts at 4).
+    FACE_CLICK_SLOP = 12
+
     def mouseReleaseEvent(self, event):
         if self.play_mode and self.pause_menu is not None:
             if self._pause_window is not None:
@@ -2700,12 +2717,36 @@ class QtGameView(QOpenGLWidget):
         controller = self.components._components()
         if (event.button() == Qt.LeftButton and controller is not None and
                 controller.drag is not None):
-            self.components._end_component_drag()
+            dragged = self._face_mode_drag_face
+            self._face_mode_drag_face = None
+            origin = self.component_drag_origin
+            moved = self.components._end_component_drag()
+            if dragged is not None and self.face_mode_active:
+                brush, face = dragged
+                near = (origin is not None and (event.pos() - origin).manhattanLength()
+                        <= self.FACE_CLICK_SLOP)
+                if not moved and near:
+                    # The face did not move and the cursor hardly did: a
+                    # click with an unsteady hand, not a drag. It textures
+                    # the face, as a click does -- it used to do nothing and
+                    # leave the Surface Inspector on the face before, where
+                    # the next edit then landed.
+                    self.editor.apply_texture_to_specific_face(brush, face)
+                    self.editor.show_surface_inspector(brush, face)
+                else:
+                    # A drag: the Inspector, if it is open, follows to the
+                    # face that was dragged.
+                    inspector = getattr(self.editor, 'surface_inspector', None)
+                    if inspector is not None and inspector.isVisible():
+                        inspector.set_target(brush, face, raise_window=False,
+                                             reveal=False)
             return
         if event.button() == Qt.LeftButton and self._face_mode_press is not None:
             # Released without dragging: this was a texture click after all.
             brush, face = self._face_mode_press['face']
             self._face_mode_press = None
+            if not self.face_mode_active:
+                return          # Face Mode was left while the button was down
             self.editor.apply_texture_to_specific_face(brush, face)
             self.editor.show_surface_inspector(brush, face)
             return

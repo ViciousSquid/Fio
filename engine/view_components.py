@@ -258,5 +258,14 @@ class ViewComponents:
             brush, component_edit.MODE_FACE, ring, plane=plane_index,
             position=points[ring].mean(axis=0))
         self.view._face_mode_press = None
-        return self._begin_component_drag(ref, armed['pos'],
-                                          shear=armed['shear'])
+        started = self._begin_component_drag(ref, armed['pos'],
+                                             shear=armed['shear'])
+        if started:
+            # The face this drag came from: a drag that moves nothing was a
+            # click with an unsteady hand, and is finished as one
+            # (QtGameView.mouseReleaseEvent).
+            self.view._face_mode_drag_face = (brush, face_key)
+        else:
+            # No drag: the press stands, and its release is still a click.
+            self.view._face_mode_press = armed
+        return started

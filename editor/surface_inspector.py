@@ -20,11 +20,11 @@ coalescing the 2D views use for arrow-key nudges.
 import os
 
 from PyQt5.QtWidgets import (
-    QComboBox, QDialog, QGridLayout, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QDoubleSpinBox, QFrame, QSizePolicy, QRadioButton,
+    QAbstractSpinBox, QComboBox, QDialog, QGridLayout, QVBoxLayout, QHBoxLayout,
+    QLabel, QPushButton, QDoubleSpinBox, QFrame, QSizePolicy, QRadioButton,
     QButtonGroup,
 )
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtGui import QImageReader
 
 from editor import face_texture as ft
@@ -115,6 +115,40 @@ class SurfaceInspector(QDialog):
                             Qt.WindowCloseButtonHint)
         self.setMinimumWidth(360)
         self._build_ui()
+        self._guard_controls()
+
+    # ------------------------------------------------------------------ #
+    # Controls that must not act unasked                                  #
+    # ------------------------------------------------------------------ #
+    def _guard_controls(self):
+        """Nothing in this panel changes a face unless it was asked to.
+
+        * A dialog's first button is its default: Return anywhere in the
+          panel pressed **Apply**, which put the Asset Browser's texture on
+          whatever face the panel was bound to -- the face textured last --
+          while the user was about to click another. No button here is a
+          default button.
+        * Qt gives a combo box or a spin box the mouse wheel whenever the
+          cursor is over it. Scrolling past the Face picker bound the panel
+          to another face of the brush, and past a number field changed that
+          face's shift, scale or rotation, with nothing clicked. They take
+          the wheel only once clicked into (when they have the focus).
+        """
+        for button in self.findChildren(QPushButton):
+            button.setAutoDefault(False)
+            button.setDefault(False)
+        for control in (*self.findChildren(QComboBox),
+                        *self.findChildren(QAbstractSpinBox)):
+            control.setFocusPolicy(Qt.StrongFocus)      # not by the wheel
+            control.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if (event.type() == QEvent.Wheel
+                and isinstance(watched, (QComboBox, QAbstractSpinBox))
+                and not watched.hasFocus()):
+            event.ignore()
+            return True
+        return super().eventFilter(watched, event)
 
     # ------------------------------------------------------------------ #
     # UI construction                                                     #
