@@ -2263,6 +2263,16 @@ class MoverTable:
                       tuple(table.transform_index(m[1]) for m in maps)]
             self._slot_cache[table] = cached
         started = change_detection.now()
+        if (not fresh and cached[2] == self._pose_version
+                and movers.marked_count() == 0 and doors.marked_count() == 0):
+            # Nothing moved since this table was written: nothing to pick
+            # out, log or write. What follows would work that out the long
+            # way and arrive here -- no row written, the same record made.
+            change_detection.DETECT.add('mover.publish', 0,
+                                        change_detection.now() - started)
+            if change_detection.ORACLE:
+                self._check_published(table, cached[1])
+            return
         (all_m, slots_m, slot_of_m), (all_d, slots_d, slot_of_d) = cached[1]
         # What was published since the last publication -- the tick's own
         # record of the rows it moved (M4) -- logged for both render tables.
