@@ -26,7 +26,7 @@
  "engine/renderer/forward/overlay/triangles.py": "bd8866f61f73d4aa48e7578b5a531e15b26ecbde696547d4e6e3c43f8483de5f",
  "engine/renderer/forward/passes.py": "d2295a10b4f3d858cdc061eb3937294abac31da70b526a1468f2b5fb6d790e27",
  "engine/renderer/forward/portals.py": "c1cbe3bdc55b01cba3de6c898d99bfc568682f62ce9128ca9f9fd8da78bdfb2c",
- "engine/renderer/forward/renderer.py": "f966bd5e699cedb196101082b575b44925ab79e0e220c7774e31936ba06d13ca",
+ "engine/renderer/forward/renderer.py": "b5735b5abe9d5b543472f47be18d8f5e48180d4ee0124935ed984dc7ce437006",
  "engine/renderer/forward/shaders.py": "1ace6e7234c60515414762880715129bcb12f886856558899d1c11e9f8efc648",
  "engine/renderer/forward/solid_lit/__init__.py": "d2687e1aafad3a131c793a9e8fbb9496da21567955d11d4e4bb70177f332db6d",
  "engine/renderer/forward/solid_lit/brushes.py": "6f83c3f7acb8aa37deaf8a5434608c8c00cc2aa96c03a54df71a72ca524d6011",

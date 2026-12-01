@@ -1274,9 +1274,22 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
                 editor_time=config.get('time', 0.0),
                 camera_pos=camera_pos)
 
-        if len(sprite_slots):
-            self.draw_sprites_instanced(
-                projection, view, etable, sprite_slots, camera_pos=camera_pos)
+        sprites_drawn = []
+
+        def draw_sprites():
+            # Sprites go after water. Water is blended and writes no depth,
+            # and sprites write none either, so whichever is drawn second
+            # covers the other whatever their distances: drawn first, a
+            # monster standing over a pool lost its legs to the water behind
+            # it, and high-quality water refracted the sprite it had copied
+            # with the scene. Glass and fog still come after the sprites, so
+            # a sprite behind a window is seen through it and one in a fog
+            # volume is fogged.
+            if not sprites_drawn and len(sprite_slots):
+                self.draw_sprites_instanced(
+                    projection, view, etable, sprite_slots, camera_pos=camera_pos)
+            sprites_drawn.append(True)
+
         if current_mode == RENDER_MODE_UNLIT:
             self.draw_textured_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, _tbl)
         elif current_mode == RENDER_MODE_LIT:
@@ -1289,10 +1302,12 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
             self.draw_water_brushes(
                 projection, view, camera_pos, water_brushes, lights, config,
                 table=_tbl)
+            draw_sprites()
             self.draw_glass_brushes(projection, view, camera_pos, glass_brushes, lights, config,
                                      table=_tbl)
             self.draw_fog_volumes(projection, view, camera_pos, fog_volumes, lights, config,
                                   table=_tbl)
+        draw_sprites()          # a frame with no water pass (other modes)
         # The frame's opaque depth is finished: poll the chained occlusion
         # probes and issue this frame's, against exactly the geometry the
         # brushes were hidden behind (renderer/forward/occlusion.py).
