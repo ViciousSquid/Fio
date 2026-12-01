@@ -41,6 +41,9 @@ def prepare_runtime(source, output, font_size):
     config.read(source / "settings.ini")
     config.set("Display", "font_size", str(font_size))
     config.set("Display", "always_show_io_debug", "False")
+    # Compared with Windows control by control: keep the menu bar inside the
+    # window on macOS too, instead of in the system menu bar.
+    config.set("Display", "macos_native_menu_bar", "False")
     config.set("Editor", "autosave_enabled", "False")
     with (runtime / "settings.ini").open("w") as stream:
         config.write(stream)

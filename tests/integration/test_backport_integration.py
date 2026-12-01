@@ -187,7 +187,10 @@ def test_legacy_per_object_sprite_renderer_is_gone():
     """Sprite rendering has one execution boundary: EntityTable -> instancing."""
     renderer = "".join(
         p.read_text(encoding="utf-8") for p in sorted((ROOT / "engine" / "renderer").rglob("*.py")))
-    assert "def draw_sprites(" not in renderer
+    # The frame's local ``draw_sprites()`` closure (sprites after water) only
+    # calls draw_sprites_instanced; the legacy per-object *method* is what
+    # must not come back.
+    assert "def draw_sprites(self" not in renderer
     assert ".draw_sprites(" not in renderer
     assert "self.draw_sprites_instanced(" in _render_scene_source()
     # Classified from the EntityTable's columns, kept by change (core/entity_rows.py).

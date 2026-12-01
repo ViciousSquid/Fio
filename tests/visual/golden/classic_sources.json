@@ -8,7 +8,7 @@
  "engine/renderer/core/gl_state.py": "5f11fc693cba48362d9d0cf39e047e8fb40d60f38db08b4c590d5d9d5fbe9a47",
  "engine/renderer/core/lens_water_gl.py": "691d1d9e41a2d253aeb18f1e1e8d8251cb9a3e77add9c0fa3be762018655c381",
  "engine/renderer/core/light_stream.py": "5556784426a654577bacf5f36e7a41f51fe545bfae5c95bdfadefa172a836f33",
- "engine/renderer/core/overlays.py": "2a405351849a4c86df7450f49125d4401b3ae360b36b511657614a613f90c029",
+ "engine/renderer/core/overlays.py": "eb1fc66580bf56bca88e9cff4e528985b88a19deb8adb0ae4ff2b7aa0f75b264",
  "engine/renderer/core/raw_calls.py": "1694123497aa218839bea697a53d864ba3180c100e02558095320bbf2327e0a4",
  "engine/renderer/core/resources.py": "6d636c328539f7b834372be0a328a255d568f705bdcc47c74333c565644e3041",
  "engine/renderer/core/slot_transforms.py": "0f807e83d7e42bc269655b7800398a752a5fc4e2f63a5602eff82e440e747213",

@@ -16,7 +16,9 @@ name: Native editor screenshots
 # size, 1600x900. The Layout parity job fails unless Windows, macOS, Linux
 # X11 and Linux Wayland match (tools/compare_editor_layout.py): docks and
 # every control's text and font exactly, control rectangles to within the
-# 1px each OS's font engine rounds text differently.
+# 1px each OS's font engine rounds text differently. The layout record is
+# taken with the menu bar inside the window on every platform: macOS's
+# screenshot shows its system menu bar, its layout record does not.
 
 on:
   workflow_dispatch:
@@ -93,8 +95,27 @@ jobs:
           shown = main_window.MainWindow.showMaximized
           LAYOUT_SIZE = (1600, 900)
 
+          def split_docks(self):
+              # Each OS's Qt rounds a proportional split of the docks' height
+              # its own way (macOS gave 550/276 where Windows gave 551/275).
+              # Give every platform the editor's own starting split (2:1,
+              # editor/ui.py) in exact pixels, at the size being recorded.
+              # Runs a few seconds before record_layout, from the event
+              # loop: no nested processEvents (on macOS's software OpenGL
+              # each pass can paint the 3D view for seconds).
+              from PyQt5.QtCore import Qt
+              pairs = ((self.right_dock, self.properties_dock),
+                       (self.view_3d_dock, self.asset_browser_dock))
+              for top, bottom in pairs:
+                  total = top.height() + bottom.height()
+                  upper = (2 * total + 1) // 3
+                  self.resizeDocks([top, bottom], [upper, total - upper], Qt.Vertical)
+
           def record_layout(self):
               # One client size on every platform, so every control can be compared.
+              print('LAYOUT_SPLIT', [(d.objectName(), d.height(), d.minimumSizeHint().height())
+                                     for d in (self.right_dock, self.properties_dock,
+                                               self.view_3d_dock, self.asset_browser_dock)], flush=True)
               sys.path.insert(0, os.path.join(root, 'tools'))
               from editor_ui_audit import Audit
               audit = Audit(QApplication.instance(), shots, {})
@@ -164,11 +185,18 @@ jobs:
                       QTimer.singleShot(250, wait_for_layout_request)
                       return
                   report_lights(self)
+                  # macOS puts Fio's menus in the system menu bar (the
+                  # screenshot shows that); the layout record is compared
+                  # with the other platforms, whose bar is in the window, so
+                  # measure macOS with its bar in the window too.
+                  self.menuBar().setNativeMenuBar(False)
                   if os.environ.get('LAYOUT_RESIZE', '1') == '1':
                       self.showNormal()
                       self.resize(*LAYOUT_SIZE)
                   # Software OpenGL draws a frame every second or so on macOS:
                   # give debounced relayouts (the asset grid) time to run.
+                  if os.environ.get('LAYOUT_RESIZE', '1') == '1':
+                      QTimer.singleShot(11000, lambda: split_docks(self))
                   QTimer.singleShot(15000, lambda: record_layout(self))
               QTimer.singleShot(3000, load)
               QTimer.singleShot(3000, wait_for_layout_request)
@@ -256,7 +284,7 @@ jobs:
           record_layout() {
             touch "$shots/layout.go"
             for i in $(seq 1 120); do grep -q LAYOUT_RECORDED "$log" && break; sleep 1; done
-            grep LAYOUT_RECORDED "$log" || { echo "::error::No layout record"; cat "$log"; exit 1; }
+            grep -E "LAYOUT_(SPLIT|RECORDED)" "$log" && grep -q LAYOUT_RECORDED "$log" || { echo "::error::No layout record"; cat "$log"; exit 1; }
           }
           case "${{ matrix.platform.id }}" in
             windows)

@@ -15,6 +15,8 @@ import pytest
 from engine.renderer.forward import renderer as classic
 from engine.renderer.hd_high import renderer as hd_high
 
+pytestmark = pytest.mark.qt     # the renderer modules import PyOpenGL
+
 
 @pytest.mark.parametrize('module', [classic, hd_high], ids=['Classic', 'HD_High'])
 def test_the_frame_draws_water_then_sprites_then_glass_and_fog(module):
