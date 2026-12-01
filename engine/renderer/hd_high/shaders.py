@@ -592,6 +592,45 @@ vec3 woundedColour(vec3 colour, vec2 uv, vec2 wound) {
         if self._register_instanced_shader('lit_brush_instanced', vertex,
                                            fragment):
             print(f'{_RENDERER_PREFIX} Lit brush instancing shader compiled successfully.')
+        # The same fragment stage for angled brushes drawn from the shared
+        # geometry store: transform and colour fetched at the vertex's slot,
+        # the alpha a uniform of the batch (absent if the source is not
+        # shaped as expected or the driver rejects it: the per-mesh draws
+        # remain).
+        lines = lit_vert.splitlines()
+        drop = ('uniform mat4 model;', 'uniform mat3 normalMatrix;')
+        kept = [line for line in lines if not line.strip().startswith(drop)]
+        batched = '\n'.join(kept)
+        if (len(kept) != len(lines) - len(drop)
+                or 'out vec3 FragPos;' not in batched
+                or 'void main() {\n' not in batched):
+            return
+        batched = batched.replace(
+            'out vec3 FragPos;',
+            self.GEO_BATCH_INPUTS + 'uniform float uBatchAlpha;\n'
+            'out vec4 vInstanceColor;\nout vec3 FragPos;', 1)
+        batched = batched.replace('void main() {\n',
+                                  'void main() {\n' + self.GEO_LIT_FETCH, 1)
+        if self._register_instanced_shader(
+                'lit_geo_batched', batched, fragment,
+                extra_uniforms=['uTransforms', 'uBatchAlpha']):
+            print(f'{_RENDERER_PREFIX} Batched lit angled-brush shader compiled successfully.')
+
+    #: The batched lit variant's fetch: the transform, and the slot's colour
+    #: from the normal texels' fourth components (GeoStore.write_colours).
+    GEO_LIT_FETCH = (
+        '    int transform = aSlot * 7;\n'
+        '    mat4 model = mat4(texelFetch(uTransforms, transform),\n'
+        '                      texelFetch(uTransforms, transform + 1),\n'
+        '                      texelFetch(uTransforms, transform + 2),\n'
+        '                      texelFetch(uTransforms, transform + 3));\n'
+        '    vec4 slotNormal0 = texelFetch(uTransforms, transform + 4);\n'
+        '    vec4 slotNormal1 = texelFetch(uTransforms, transform + 5);\n'
+        '    vec4 slotNormal2 = texelFetch(uTransforms, transform + 6);\n'
+        '    mat3 normalMatrix = mat3(slotNormal0.xyz, slotNormal1.xyz,\n'
+        '                             slotNormal2.xyz);\n'
+        '    vInstanceColor = vec4(slotNormal0.w, slotNormal1.w, slotNormal2.w,\n'
+        '                          uBatchAlpha);\n')
 
     def _compile_instanced_brush_shader(self, tex_vert, tex_frag):
         """Compile the textured-brush shader with per-face instanced attributes.

@@ -310,6 +310,18 @@ class PassesMixin:
             else:
                 emissive = None
 
+        if (self.batch_lit_geometry and 'lit_geo_batched' in self.shaders
+                and 'lit_brush_instanced' in self.shaders
+                and self._cube_vbo is not None
+                and self._draw_glow_batched(
+                    projection, view, lights, table, brushes, colours, geometry,
+                    emissive if emissive is not None and lights_loc != -1 else None)):
+            # Drawn as table runs; the pass ends as the loop below leaves it.
+            gl_state.glUseProgram(shader)
+            self._current_shader = shader
+            gl_state.glBindVertexArray(0)
+            return
+
         upload_model = uniform_rows('mat4', models)
         upload_normal = uniform_rows('mat3', normals)
         upload_colour = uniform_rows('vec3', colours)

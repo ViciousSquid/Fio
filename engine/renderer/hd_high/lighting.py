@@ -184,7 +184,7 @@ class LightingMixin:
         if self.lowpower_mode and shader_name in ('lit', 'textured', 'lit_instanced',
                                                   'textured_instanced', 'brush_instanced',
                                                   'lit_brush_instanced', 'geo_textured',
-                                                  'geo_batched'):
+                                                  'geo_batched', 'lit_geo_batched'):
             cap = min(cap, shaders.MAX_LIGHTS_ARM)
         return cap
 
@@ -244,7 +244,7 @@ class LightingMixin:
     def _configure_light_ubo_programs(self):
         for name in ('lit', 'textured', 'lit_instanced', 'textured_instanced',
                      'brush_instanced', 'lit_brush_instanced', 'geo_textured',
-                     'geo_batched', 'water', 'terrain'):
+                     'geo_batched', 'lit_geo_batched', 'water', 'terrain'):
             self._configure_light_ubo_program(name)
         self._ensure_light_ubo(self.MAX_LIGHTS)
 
@@ -463,7 +463,7 @@ class LightingMixin:
         if shader_name in ('lit', 'textured', 'lit_instanced',
                            'textured_instanced', 'brush_instanced',
                            'lit_brush_instanced', 'geo_textured', 'geo_batched',
-                           'terrain'):
+                           'lit_geo_batched', 'terrain'):
             self._bind_shadow_maps(self.uniforms[shader_name])
             self._bind_light_cookies(self.uniforms[shader_name])
             if self.hd:

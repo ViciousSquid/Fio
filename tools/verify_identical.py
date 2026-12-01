@@ -56,20 +56,29 @@ WORK_FIELDS = ("render_draw_calls", "batched_draws", "shadow_draw_calls",
 WALL_CLOCK_ARRAYS = ("EntityTable/effect_spawn_time",)
 
 
+#: Renderer switches that turn a table draw back into one draw an object.
+ONE_AT_A_TIME_SWITCHES = ("batch_lit_geometry", "batch_geo_casters",
+                          "instance_model_casters")
+
+
 def _settle_hd(renderer, session, clock, real_sleep):
     """Hold still what makes an HD_High frame depend on timing."""
     if not getattr(renderer, "hd", False):
         return
     renderer.depth_prepass = "on"
     # Material maps arrive from worker threads: draw until they are all in.
-    for _ in range(2000):
+    textured = os.environ.get("FIO_VERIFY_DISPLAY_MODE", "Textured") == "Textured"
+    for _ in range(2000 if textured else 40):
         session.paint()
         if (not getattr(renderer, "_material_loading", None)
                 and not renderer.__dict__.get("_material_pending")):
             break
         real_sleep(0.005)
     else:
-        raise RuntimeError("HD_High material maps did not finish loading")
+        # A display mode that binds no texture never asks for the maps of
+        # the ones still queued, and does not draw with them either.
+        if os.environ.get("FIO_VERIFY_DISPLAY_MODE", "Textured") == "Textured":
+            raise RuntimeError("HD_High material maps did not finish loading")
     # However many paints that took, the frame's own clocks start here.
     renderer._env_started = clock[0]
     renderer._env_openness = None
@@ -126,7 +135,8 @@ def capture(tree, renderer_name, names, out, sky=None):
         index["shots"].append(label)
 
     for name in names:
-        camera, ticks = golden.MAPS[name]
+        # A map outside the golden set: its own camera, the usual two ticks.
+        camera, ticks = golden.MAPS.get(name, (None, (2, 24)))
         random.seed(1234)
         np.random.seed(1234)
         import configparser
@@ -156,6 +166,15 @@ def capture(tree, renderer_name, names, out, sky=None):
             view.sysmon.set_active(False)
             renderer = view.renderer
             renderer.occlusion_culling = False
+            mode = os.environ.get("FIO_VERIFY_DISPLAY_MODE")
+            if mode:
+                view.brush_display_mode = mode
+            if os.environ.get("FIO_VERIFY_ONE_AT_A_TIME"):
+                # The paths the table draws are compared with: one draw an
+                # object (--one-at-a-time).
+                for switch in ONE_AT_A_TIME_SWITCHES:
+                    if hasattr(type(renderer), switch):
+                        setattr(type(renderer), switch, False)
             if index["driver"] is None:
                 view.makeCurrent()
                 index["driver"] = golden.driver_name()
@@ -302,6 +321,13 @@ def main(argv=None):
                         help="give every map this HD sky (procedural: the sun, its "
                              "shadow map, clouds and the sky light volume, which no "
                              "stock map switches on)")
+    parser.add_argument("--display-mode",
+                        help="the 3D view's brush display mode for every shot "
+                             "(Textured, Solid Lit, Wireframe)")
+    parser.add_argument("--one-at-a-time", action="store_true",
+                        help="compare this checkout with itself drawing one "
+                             "object a draw where it has a table draw (%s), "
+                             "instead of with --base" % ", ".join(ONE_AT_A_TIME_SWITCHES))
     parser.add_argument("--dump", help=argparse.SUPPRESS)       # internal
     parser.add_argument("--tree", default=ROOT, help=argparse.SUPPRESS)
     parser.add_argument("--renderer", help=argparse.SUPPRESS)
@@ -322,8 +348,12 @@ def main(argv=None):
                 {"hd_sky": args.hd_sky} if args.hd_sky else None)
         sys.stdout.flush()
         os._exit(0)
+    if args.one_at_a_time:
+        args.base = ROOT
     if not args.base:
         parser.error("--base is required")
+    if args.display_mode:
+        os.environ["FIO_VERIFY_DISPLAY_MODE"] = args.display_mode
 
     import tempfile
     failed = False
@@ -338,7 +368,11 @@ def main(argv=None):
                     command += ["--maps", args.maps]
                 if args.hd_sky:
                     command += ["--hd-sky", args.hd_sky]
-                status = subprocess.call(command, cwd=tree, stdout=subprocess.DEVNULL
+                environment = dict(os.environ)
+                if args.one_at_a_time and label == "base":
+                    environment["FIO_VERIFY_ONE_AT_A_TIME"] = "1"
+                status = subprocess.call(command, cwd=tree, env=environment,
+                                         stdout=subprocess.DEVNULL
                                          if not os.environ.get("FIO_VERIFY_VERBOSE") else None)
                 if status:
                     print("%s: capture of %s failed (%d)" % (renderer, label, status))
