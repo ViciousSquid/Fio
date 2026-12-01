@@ -2865,11 +2865,16 @@ class MainWindow(QMainWindow):
 
         self.view_3d.face_mode_active = active
 
-        # Sync the FACE button if Face Mode was toggled some other way (Esc,
-        # a shortcut).  It lives on the Surface Inspector, which is created
-        # lazily — nothing to sync until the panel has been opened once.
+        # The FACE button (the Asset Browser's, beside INSPECT) follows a
+        # Face Mode toggled some other way (Esc, a shortcut).
+        textures = getattr(getattr(self, 'asset_browser', None), 'tab_textures', None)
+        if textures is not None and hasattr(textures, 'sync_face_button'):
+            textures.sync_face_button(active)
+        # The Surface Inspector leaves Face Mode when it is closed, so it is
+        # told too.  It is created lazily — nothing to tell until the panel
+        # has been opened once.
         if self.surface_inspector is not None:
-            self.surface_inspector.sync_face_button(active)
+            self.surface_inspector.sync_face_mode(active)
         
         if active:
             self.show_toast("FACE MODE: Select a face to texture (Orange) — Shift+arrows or Page Up/Down rotate it", duration=3000)
@@ -2882,8 +2887,8 @@ class MainWindow(QMainWindow):
             self.view_3d.hovered_face_info = None # Clear highlight
             self.view_3d._face_hover_key = None
             self.view_3d.setCursor(Qt.ArrowCursor)
-            # The panel stays open: it owns the FACE toggle now, and hiding it
-            # here would take the button away the moment it was switched off.
+            # The panel stays open: leaving Face Mode does not put away the
+            # face being edited.
 
         self.view_3d.update()
 
@@ -3004,6 +3009,8 @@ class MainWindow(QMainWindow):
         if self.surface_inspector is None:
             from editor.surface_inspector import SurfaceInspector
             self.surface_inspector = SurfaceInspector(self, self)
+            # Face Mode may be on already (the Asset Browser's FACE button).
+            self.surface_inspector.sync_face_mode(self.view_3d.face_mode_active)
         self.surface_inspector.set_target(brush, face_name,
                                           raise_window=raise_window)
 
@@ -5426,7 +5433,7 @@ class MainWindow(QMainWindow):
             self.show_toast("Clip tool OFF")
 
     def toggle_rotate_mode(self, checked):
-        """Toolbar handler: enter or leave the free-rotate tool."""
+        """Enter or leave the free-rotate tool (Shift+R toggles it)."""
         self.set_rotate_mode(bool(checked))
 
     def set_rotate_mode(self, active):
@@ -5440,11 +5447,6 @@ class MainWindow(QMainWindow):
         if active and self.clip_mode:
             self.set_clip_mode(False)  # the two drag tools are exclusive
         self.rotate_mode = active
-        btn = getattr(self, 'rotate_btn', None)
-        if btn is not None and btn.isChecked() != active:
-            btn.blockSignals(True)
-            btn.setChecked(active)
-            btn.blockSignals(False)
         for view in (self.view_top, self.view_side, self.view_front):
             view.cancel_rotate()
             view.setCursor(Qt.OpenHandCursor if active else Qt.ArrowCursor)

@@ -262,32 +262,28 @@ def test_fit_switches_natural_off(inspector):
 
 
 # ---------------------------------------------------------------------------
-# Face Mode toggle (moved here from the Asset Browser)
+# Face Mode (its toggle is the Asset Browser's FACE button, beside INSPECT)
 # ---------------------------------------------------------------------------
 
-def test_the_face_button_drives_face_mode(inspector):
-    host, panel, _ = inspector
-    calls = []
-    host.toggle_face_mode = calls.append
-    panel.face_btn.setChecked(True)
-    panel._on_face_mode_clicked()
-    assert calls == [True]
-
-
-def test_the_face_button_follows_face_mode_toggled_elsewhere(inspector):
+def test_the_panel_has_no_face_button(inspector):
     _, panel, _ = inspector
-    panel.sync_face_button(True)
-    assert panel.face_btn.isChecked()
-    panel.sync_face_button(False)
-    assert not panel.face_btn.isChecked()
+    assert not hasattr(panel, 'face_btn')
 
 
-def test_syncing_the_face_button_does_not_re_enter_face_mode(inspector):
+def test_the_panel_follows_face_mode_toggled_elsewhere(inspector):
+    host, panel, _ = inspector
+    host.toggle_face_mode(True)
+    assert panel.face_mode_on
+    host.toggle_face_mode(False)
+    assert not panel.face_mode_on
+
+
+def test_being_told_of_face_mode_does_not_re_enter_face_mode(inspector):
     host, panel, _ = inspector
     calls = []
     host.toggle_face_mode = calls.append
-    panel.sync_face_button(True)
-    assert calls == []          # the signal was blocked
+    panel.sync_face_mode(True)
+    assert calls == []          # told, not asked to toggle
 
 
 def test_axial_button_clears_a_locked_basis(inspector):
@@ -441,11 +437,53 @@ def test_the_inspector_button_shares_the_face_toggle_colour(qt_app):
     assert INSPECTOR_BUTTON_STYLE is FACE_BUTTON_STYLE
 
 
-def test_the_asset_browser_no_longer_owns_a_face_toggle(qt_app, tmp_path):
+def test_the_asset_browser_owns_the_face_toggle(main_window):
+    host = main_window
+    tab = host.asset_browser.tab_textures
+    assert tab.face_btn.isCheckable() and not tab.face_btn.isChecked()
+
+    tab.face_btn.click()
+    assert host.view_3d.face_mode_active and tab.face_btn.isChecked()
+    tab.face_btn.click()
+    assert not host.view_3d.face_mode_active and not tab.face_btn.isChecked()
+
+
+def test_the_face_button_follows_face_mode_toggled_elsewhere(main_window):
+    host = main_window
+    tab = host.asset_browser.tab_textures
+    host.toggle_face_mode(True)
+    assert tab.face_btn.isChecked()
+    host.toggle_face_mode(False)
+    assert not tab.face_btn.isChecked()
+
+
+def test_closing_the_inspector_unchecks_the_face_button(main_window):
+    host = main_window
+    tab = host.asset_browser.tab_textures
+    host.show_surface_inspector()
+    tab.face_btn.click()
+    assert host.view_3d.face_mode_active
+    host.surface_inspector.close()
+    assert not host.view_3d.face_mode_active and not tab.face_btn.isChecked()
+
+
+def test_syncing_the_face_button_does_not_re_enter_face_mode(qt_app, tmp_path):
+    from types import SimpleNamespace
+
     from editor.asset_browser import AssetBrowserTab
 
-    tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=None)
-    assert not hasattr(tab, 'face_btn')
+    calls = []
+    tab = AssetBrowserTab(str(tmp_path), ['.png'],
+                          editor=SimpleNamespace(toggle_face_mode=calls.append))
+    tab.sync_face_button(True)
+    assert tab.face_btn.isChecked() and calls == []     # the signal was blocked
+
+
+def test_only_the_textures_tab_has_a_face_button(main_window):
+    browser = main_window.asset_browser
+    assert browser.tab_textures.face_btn is not None
+    assert browser.tab_models.face_btn is None
+    assert browser.tab_audio.face_btn is None
 
 
 def test_the_asset_browser_owns_no_texture_controls(qt_app, tmp_path):
@@ -460,14 +498,14 @@ def test_the_asset_browser_owns_no_texture_controls(qt_app, tmp_path):
 
     tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=None)
 
-    for gone in ('fit_btn', 'tile_btn', 'face_btn',
+    for gone in ('fit_btn', 'tile_btn',
                  'perform_main_action', 'apply_texture'):
         assert not hasattr(tab, gone), "%s should have moved to the Inspector" % gone
 
 
 def test_the_asset_browser_action_bar_keeps_only_the_expected_buttons(qt_app, tmp_path):
-    """The hamburger folder toggle, INSPECTOR, and the Tint and Decal icon
-    buttons are the action bar."""
+    """The hamburger folder toggle, FACE, INSPECT, and the Tint and Decal
+    icon buttons are the action bar."""
     from PyQt5.QtWidgets import QPushButton
 
     from editor.asset_browser import AssetBrowserTab
@@ -476,7 +514,7 @@ def test_the_asset_browser_action_bar_keeps_only_the_expected_buttons(qt_app, tm
     buttons = tab.action_bar.findChildren(QPushButton)
     labels = [b.text() for b in buttons]
 
-    assert sorted(labels) == sorted(['\u2630', 'INSPECT', '', ''])
+    assert sorted(labels) == sorted(['\u2630', 'FACE', 'INSPECT', '', ''])
     assert {b for b in buttons if not b.text()} == {tab.tint_btn, tab.decal_btn}
 
 
@@ -495,10 +533,14 @@ def test_inspect_sits_at_the_right_with_tint_and_decal(qt_app, tmp_path):
     def right(button):
         return button.mapTo(bar, button.rect().topRight()).x()
 
-    assert left(tab.inspector_btn) < left(tab.tint_btn) < left(tab.decal_btn)
+    assert (left(tab.face_btn) < left(tab.inspector_btn)
+            < left(tab.tint_btn) < left(tab.decal_btn))
+    # FACE is right beside INSPECT, and as tall.
+    assert 0 <= left(tab.inspector_btn) - right(tab.face_btn) < 30
+    assert tab.face_btn.height() == tab.inspector_btn.height()
     # Together at the right edge: the slack is before INSPECT, not after it.
     assert left(tab.tint_btn) - right(tab.inspector_btn) < 30
-    assert left(tab.inspector_btn) > bar.width() / 2
+    assert left(tab.face_btn) > bar.width() / 2
     assert bar.width() - right(tab.decal_btn) < 30
     tab.close()
 
@@ -531,19 +573,17 @@ def test_the_editor_no_longer_carries_the_duplicate_apply_paths(qt_app):
 
 
 def test_closing_the_panel_leaves_face_mode(inspector):
-    """The panel owns the only FACE toggle, so it must not strand the mode."""
+    """Face Mode picks the face the panel edits: it goes when the panel does."""
     host, panel, _ = inspector
     calls = []
     host.toggle_face_mode = calls.append
 
     panel.show()
-    panel.face_btn.setChecked(True)
-    panel._on_face_mode_clicked()
-    assert calls == [True]
+    panel.sync_face_mode(True)
 
     panel.close()
-    assert calls == [True, False]
-    assert not panel.face_btn.isChecked()
+    assert calls == [False]
+    assert not panel.face_mode_on
 
 
 def test_hiding_the_panel_also_leaves_face_mode(inspector):
@@ -552,8 +592,7 @@ def test_hiding_the_panel_also_leaves_face_mode(inspector):
     host.toggle_face_mode = calls.append
 
     panel.show()
-    panel.face_btn.setChecked(True)
-    panel._on_face_mode_clicked()
+    panel.sync_face_mode(True)
     panel.hide()
 
     assert calls[-1] is False
@@ -1004,7 +1043,8 @@ def test_face_mode_stays_available_with_no_target(main_window):
 
     panel.set_target(None, None)
 
-    assert panel.face_btn.isEnabled()
+    # The way to go and pick one is the Asset Browser's FACE button.
+    assert host.asset_browser.tab_textures.face_btn.isEnabled()
 
 
 def test_an_untargeted_panel_shows_no_stale_values(inspector):

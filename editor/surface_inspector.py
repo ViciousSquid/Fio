@@ -30,9 +30,8 @@ from PyQt5.QtGui import QImageReader
 from editor import face_texture as ft
 
 
-# The Face Mode toggle's look, shared with the Asset Browser's INSPECTOR
-# button: Fio's accent orange (it was purple, the one thing in the editor
-# that was), brighter with a white rim while Face Mode is on.
+# The look of the Asset Browser's FACE and INSPECT buttons: Fio's accent
+# orange, brighter with a white rim while checked (Face Mode on).
 FACE_BUTTON_STYLE = """
     QPushButton {
         background-color: #F08000;
@@ -96,6 +95,8 @@ class SurfaceInspector(QDialog):
         super().__init__(parent)
         self.editor = editor
         self.target = None          # (brush, face_key) currently being edited
+        #: Whether Face Mode is on (the editor says: sync_face_mode).
+        self.face_mode_on = False
         self._loading = False       # suppress apply while populating fields
         self._undo_open = False
 
@@ -122,20 +123,8 @@ class SurfaceInspector(QDialog):
         outer = QVBoxLayout(self)
         outer.setSpacing(8)
 
-        # --- Face Mode toggle (moved here from the Asset Browser: picking a
-        #     face to texture belongs with the panel that textures it) ---
-        self.face_btn = QPushButton("FACE")
-        self.face_btn.setCheckable(True)
-        self.face_btn.setStyleSheet(FACE_BUTTON_STYLE)
-        self.face_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
-        self.face_btn.setToolTip(
-            "Toggle Face Selection Mode\n"
-            "Click a face in the 3D view to texture it; drag it to move its "
-            "plane\n"
-            "Shift+arrows (or Page Up / Page Down) rotate the selected face's texture;\n"
-            "arrows nudge it; Shift+5 fits it")
-        self.face_btn.clicked.connect(self._on_face_mode_clicked)
-        outer.addWidget(self.face_btn)
+        # (Face Mode is switched on and off by the Asset Browser's FACE
+        # button, beside INSPECT.)
 
         # --- What is being edited ---
         head = QGridLayout()
@@ -489,18 +478,10 @@ class SurfaceInspector(QDialog):
                        self.flip_h_btn, self.flip_v_btn):
             widget.setEnabled(editable)
 
-    def _on_face_mode_clicked(self):
-        """Hand the toggle straight to the editor's Face Mode."""
-        toggle = self.editor.toggle_face_mode
-        if toggle is not None:
-            toggle(self.face_btn.isChecked())
-
-    def sync_face_button(self, active):
-        """Reflect Face Mode being switched on or off from somewhere else."""
-        if self.face_btn.isChecked() != active:
-            self.face_btn.blockSignals(True)
-            self.face_btn.setChecked(active)
-            self.face_btn.blockSignals(False)
+    def sync_face_mode(self, active):
+        """Face Mode was switched on or off (the Asset Browser's FACE button,
+        Esc, a shortcut): remembered, so that closing the panel can leave it."""
+        self.face_mode_on = bool(active)
 
     def keyPressEvent(self, event):
         """Escape backs out of a mode; it never closes the panel.
@@ -560,15 +541,13 @@ class SurfaceInspector(QDialog):
     def hideEvent(self, event):
         """Closing the panel leaves Face Mode behind with it.
 
-        This panel holds the only FACE toggle, so a Face Mode left running
-        after the window goes away has no visible way back out — the cursor
-        stays a crosshair and clicks keep texturing faces.  Covers closing and
-        hiding alike, since ``hide()`` never raises a close event.
+        Face Mode picks the face this panel edits: with the panel gone the
+        cursor would stay a crosshair and clicks keep texturing faces with
+        nothing showing why.  Covers closing and hiding alike, since
+        ``hide()`` never raises a close event.
         """
-        if self.face_btn.isChecked():
-            self.face_btn.blockSignals(True)
-            self.face_btn.setChecked(False)
-            self.face_btn.blockSignals(False)
+        if self.face_mode_on:
+            self.face_mode_on = False
             toggle = self.editor.toggle_face_mode
             if toggle is not None:
                 toggle(False)

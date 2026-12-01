@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import (
     QLabel, QSpinBox, QComboBox, QAction, QMessageBox, QFrame,
     QDockWidget, QTabWidget, QPushButton, QActionGroup,
     QApplication, QSizePolicy, QInputDialog, QMenu,
-    QStyle, QStyleOptionButton
+    QStyle, QStyleOptionButton, QShortcut
 )
 from PyQt5.QtCore import Qt, QSize, QByteArray, QRect
 from PyQt5.QtGui import QIcon, QKeySequence, QPainter
@@ -1098,14 +1098,12 @@ class Ui_MainWindow(object):
         make_btn("assets/clone.png", "Clone",
                  on_click=MainWindow.clone_selected_object, bottom_color=group_2_color)
 
-        MainWindow.rotate_btn = make_btn(
-            "assets/rotate.png",
-            "Rotate tool (Shift+R)\n"
-            "Hold and drag in a 2D view to spin the selection\n"
-            "Grid snap on = 15° steps, off = free",
-            on_click=MainWindow.toggle_rotate_mode,
-            checkable=True, shortcut="Shift+R",
-            bottom_color=group_2_color)
+        # The Rotate tool has no toolbar button; Shift+R still switches it
+        # on and off (hold and drag in a 2D view to spin the selection), and
+        # a toast says which.
+        MainWindow.rotate_shortcut = QShortcut(QKeySequence("Shift+R"), MainWindow)
+        MainWindow.rotate_shortcut.activated.connect(
+            lambda: MainWindow.set_rotate_mode(not MainWindow.rotate_mode))
 
         make_btn("assets/subtract.png", "Subtract",
                  on_click=MainWindow.perform_subtraction, bottom_color=group_2_color)
