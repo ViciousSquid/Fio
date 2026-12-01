@@ -772,6 +772,17 @@ class Ui_MainWindow(object):
 
         # --- Debug Menu Actions ---
 
+        # PLAY, first in the menu: what the toolbar's Play / Stop button
+        # does, and named STOP while a Play is running
+        # (MainWindow.update_play_button_color). F5 stays the button's.
+        MainWindow.play_action = QAction('PLAY', MainWindow)
+        MainWindow.play_action.setToolTip(
+            "Drop in and play, or stop the Play that is running (F5)")
+        MainWindow.play_action.triggered.connect(
+            lambda _checked=False: MainWindow.enter_play_mode())
+        MainWindow.debug_menu.addAction(MainWindow.play_action)
+        MainWindow.debug_menu.addSeparator()
+
         MainWindow.system_monitor_action = QAction(
             'Sysmon (F3)', MainWindow, checkable=True)
         MainWindow.system_monitor_action.setShortcut('F3')

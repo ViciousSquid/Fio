@@ -2241,6 +2241,10 @@ class MainWindow(QMainWindow):
         action = getattr(self, 'show_whole_world_action', None)
         if action is not None:
             action.setEnabled(not self.view_3d.play_mode)
+        # The Debug menu's PLAY is STOP while a Play runs, as the button is.
+        play_action = getattr(self, 'play_action', None)
+        if play_action is not None:
+            play_action.setText('STOP' if self.view_3d.play_mode else 'PLAY')
         if hasattr(self, 'play_button'):
             if self.view_3d.play_mode:
                 # Red for play mode
