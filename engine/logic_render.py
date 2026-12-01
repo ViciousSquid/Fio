@@ -146,6 +146,15 @@ class LogicRender:
         )
 
     @staticmethod
+    def _frustum_operands(planes):
+        """``(weights, limits)`` of *planes* for the positive-vertex test:
+        a box is inside where ``weights @ bounds.T >= limits`` on every
+        plane."""
+        p = np.asarray(planes, dtype=np.float64)
+        normals = p[:, :3]
+        return np.concatenate((normals, np.abs(normals)), axis=1), -p[:, 3:]
+
+    @staticmethod
     def aabb_in_frustum_bounds(planes, bounds):
         """Evaluate positive-vertex AABB/frustum tests as one NumPy product."""
         p = np.asarray(planes, dtype=np.float64)
@@ -304,7 +313,14 @@ class LogicRender:
                     bounds = table.bounds[rows]
                     if table.turning:
                         bounds = brush_placement.turned_bounds(bounds, table.rot[rows])
-                    inside = keep[rows] & self.aabb_in_frustum_bounds(frustum_planes, bounds)
+                    # The planes as the test's two operands, worked out
+                    # once for this entry's frustum: for a row or two they
+                    # were most of the test (aabb_in_frustum_bounds).
+                    operands = entry[8]
+                    if operands is None:
+                        operands = entry[8] = self._frustum_operands(frustum_planes)
+                    inside = keep[rows] & (
+                        operands[0] @ bounds.T >= operands[1]).all(axis=0)
                     if (inside != entry[5][rows]).any():
                         mask = entry[5].copy()
                         mask[rows] = inside
@@ -323,7 +339,7 @@ class LogicRender:
                 del cache[key]
         cache[id(table)] = [table.generation, count, frustum_planes, keep,
                             table.transform_version, mask, slots,
-                            weakref.ref(table)]
+                            weakref.ref(table), None]
         return slots
 
     # -- the rows a view draws, kept by change ----------------------------------

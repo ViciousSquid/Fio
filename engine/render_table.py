@@ -490,7 +490,7 @@ class RenderTable:
 
     __slots__ = (tuple(name for name, *_ in _COLUMNS) + (
         'generation', 'count', 'ids', 'slot_of_id', 'brushes',
-        'dynamic_slots', 'emissive_slots', '_emissive_of', '_emit_colour', '_emit_params', 'geometry_records', 'geometry_serial',
+        'dynamic_slots', 'emissive_slots', '_emissive_mask', '_emissive_of', '_emit_colour', '_emit_params', 'geometry_records', 'geometry_serial',
         'geometry_version',
         '_tex_ids', '_tex_names',
         '_epoch', '_row_tuple', '_slot_of_obj', 'rows_read', 'refs',
@@ -556,6 +556,7 @@ class RenderTable:
         #: the three arrays are that, by slot, rebuilt when rows change. All
         #: empty in a map with none, and then nothing looks at them again.
         self._emissive_of = {}
+        self._emissive_mask = None
         self.emissive_slots = np.empty(0, dtype=np.int32)
         self._emit_colour = np.empty((0, 3), dtype=np.float32)
         self._emit_params = np.empty((0, 2), dtype=np.float32)
@@ -1165,11 +1166,31 @@ class RenderTable:
         self._emissive_of = live            # brushes that have gone are dropped
         self.emissive_slots = np.asarray(slots, dtype=np.int32)
         self._emit_colour = np.asarray(colours, dtype=np.float32).reshape(-1, 3)
+        # The same rows as a mask over the table, for "is any of these rows
+        # emissive?" without a set search (brush_lights).
+        mask = np.zeros(len(self.center), dtype=bool)
+        mask[self.emissive_slots] = True
+        self._emissive_mask = (self.emissive_slots, mask)
         self._emit_params = np.asarray(params, dtype=np.float32).reshape(-1, 2)
 
     def is_emissive(self, slots):
         """Which of *slots* are emissive brushes (a boolean per slot)."""
         return np.isin(slots, self.emissive_slots)
+
+    def _any_emissive(self, rows, slots):
+        """Whether any of *rows* is one of the emissive *slots*
+        (``np.isin(rows, slots).any()``), read off the kept mask: a mover
+        that is not neon writes its row every tick, and the set search cost
+        more than everything else a still light costs."""
+        held = self._emissive_mask
+        # The mask is of one slots array (told by identity) at one capacity.
+        if held is None or held[0] is not slots or len(held[1]) < len(self.center):
+            return bool(np.isin(rows, slots).any())
+        mask = held[1]
+        found = bool(mask[rows].any())
+        if change_detection.ORACLE and found != bool(np.isin(rows, slots).any()):
+            change_detection.missed("the emissive mask disagrees with the emissive slots")
+        return found
 
     def brush_lights(self):
         """The lights the emissive Glow brushes are, or None when there are
@@ -1202,7 +1223,7 @@ class RenderTable:
             # the written rows is an emissive brush (a mover that is not
             # neon moves every tick, and moves no light).
             rows = self.transforms_since(kept[4])
-            if rows is not None and not np.isin(rows, slots).any():
+            if rows is not None and not self._any_emissive(rows, slots):
                 self._brush_lights_kept = kept[:4] + (self.transform_version,)
                 return kept[3]
         positions = self.center[slots]              # a copy: fancy-indexed

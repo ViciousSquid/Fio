@@ -1187,6 +1187,11 @@ class LinearMovers(_Group):
         ready = self.has_state[rest] & self.dir_valid[rest]
         special = rest[~ready]
         simple = rest[ready]
+        if not len(simple):
+            # No row to step (every mover parked, at rest or stepped one at
+            # a time): the plan is its sequence points alone. _commit reads
+            # the stepped columns only for rows the plan holds.
+            return {'seq': _sequence_points([path_rows, special]), 'rows': simple}
         step = self._step(simple, delta)
         seq = [path_rows, special]
         if io:
@@ -1587,6 +1592,11 @@ class Doors(_Group):
         live = rows[self.has_state[start:] & ~idle]
         special = live[~self.dir_valid[live]]
         simple = live[self.dir_valid[live]]
+        if not len(simple):
+            # No door to step -- every one closed and at rest, the common
+            # tick -- so the plan is its sequence points alone. _commit reads
+            # the stepped columns only for rows the plan holds.
+            return {'seq': _sequence_points([special]), 'rows': simple}
         step = self._step(simple, delta)
         seq = [special]
         if io:

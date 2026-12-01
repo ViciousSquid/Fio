@@ -108,7 +108,7 @@ class _Sink:
     """
 
     __slots__ = ('pending', 'pending_positions', 'drained_positions',
-                 'watch_flags', 'alive', '__weakref__')
+                 'watch_flags', 'alive', 'journal', '__weakref__')
 
     def __init__(self, watch_flags=None):
         self.pending = {}
@@ -118,12 +118,19 @@ class _Sink:
         # existing table semantics unchanged.
         self.watch_flags = watch_flags
         self.alive = True
+        #: The journal to tell when this sink dies (set when it is added).
+        self.journal = None
 
     def _die(self):
         # Runs from the garbage collector, possibly inside ``record`` on this
         # very thread, so it must not take the journal lock: one attribute
         # store, and the sink is skipped from then on.
         self.alive = False
+        # One more attribute store (still no lock): the journal walks its
+        # sinks for dead ones only after one has died, not on every drain.
+        journal = self.journal
+        if journal is not None:
+            journal._sink_died = True
         # A collected subscriber cannot consume these again. The walk list is
         # pruned on a later drain/subscribe, which may never happen after Stop;
         # do not retain its pending ids or dense position views until then.
@@ -147,10 +154,16 @@ class ChangeJournal:
         self._sinks = weakref.WeakKeyDictionary()
         # The live sinks, for record() to walk.
         self._live = ()
+        #: Set by a sink as it dies (:meth:`_Sink._die`); :meth:`_prune`
+        #: looks for dead sinks only then.
+        self._sink_died = False
 
     def _prune(self):
         """Drop dead sinks from the walk list (caller holds the lock)."""
-        if not all(sink.alive for sink in self._live):
+        if self._sink_died:
+            # Cleared first: a sink that dies while the list is rebuilt sets
+            # it again and is dropped by the next prune.
+            self._sink_died = False
             self._live = tuple(sink for sink in self._live if sink.alive)
 
     def subscribe(self, subscriber, flags=None) -> None:
@@ -166,6 +179,7 @@ class ChangeJournal:
 
     def _add(self, subscriber, flags=None):
         sink = _Sink(flags)
+        sink.journal = self
         self._sinks[subscriber] = sink
         weakref.finalize(subscriber, sink._die)
         self._prune()
