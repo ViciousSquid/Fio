@@ -266,7 +266,10 @@ def _brush_class_bits(brush) -> int:
         bits |= CLASS_FOG
     elif shader == 'Glass':
         bits |= CLASS_GLASS
-    elif shader == 'Glow':
+    elif shader == 'Glow' and not brush.get('glow_off'):
+        # Switched off (the Glowing box, or the GlowOff input), a Glow brush
+        # is an ordinary brush in its own colour: it does not glow, gives no
+        # light, and casts a shadow like any solid.
         bits |= CLASS_GLOW
     elif brush.get('is_trigger'):
         bits |= CLASS_TRIGGER

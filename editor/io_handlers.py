@@ -1147,6 +1147,31 @@ def register_all_input_handlers(io_manager: IOManager):
         name = entity.get('name', 'unnamed')
         debug_log('IO', f"Brush '{name}' tint cleared")
 
+    def _set_glow(entity, glowing):
+        """A Glow brush's on/off state: ``glow_off`` is absent while it glows
+        (the authored default), so a map that never switches one is unchanged."""
+        if glowing:
+            entity.pop('glow_off', None)
+        else:
+            entity['glow_off'] = True
+        name = entity.get('name', 'unnamed')
+        if entity.get('shader') != 'Glow':
+            debug_log('IO', f"Brush '{name}' has no Glow shader: the glow input shows nothing")
+        else:
+            debug_log('IO', f"Brush '{name}' glow {'on' if glowing else 'off'}")
+
+    def brush_glow_on(entity, param, logic):
+        """Start a Glow brush glowing."""
+        _set_glow(entity, True)
+
+    def brush_glow_off(entity, param, logic):
+        """Stop a Glow brush glowing."""
+        _set_glow(entity, False)
+
+    def brush_toggle_glow(entity, param, logic):
+        """Switch a Glow brush between glowing and not."""
+        _set_glow(entity, bool(entity.get('glow_off')))
+
     def brush_toggle_solid(entity, param, logic):
         """Toggle a generic brush's solidity (Enable/Disable ↔ 'disabled')."""
         set_authored_flag(entity, 'disabled', not authored_flag(entity, 'disabled'))
@@ -1155,6 +1180,12 @@ def register_all_input_handlers(io_manager: IOManager):
         debug_log('IO', f"Brush '{name}' toggled → {state}")
 
     # Register for every brush-based type
+    # A Glow brush may also be a door or a mover.
+    for btype in ('brush', 'door', 'mover'):
+        io_manager.register_input_handler(btype, 'glowon', brush_glow_on)
+        io_manager.register_input_handler(btype, 'glowoff', brush_glow_off)
+        io_manager.register_input_handler(btype, 'toggleglow', brush_toggle_glow)
+
     for btype in ('brush', 'door', 'mover', 'trigger'):
         io_manager.register_input_handler(btype, 'hide', brush_hide)
         io_manager.register_input_handler(btype, 'show', brush_show)

@@ -2041,6 +2041,17 @@ class PropertyEditor(QWidget):
         form.addRow("Intensity:", _hbox(slider, label, stretch=False))
         self._widgets['glow_intensity_slider'] = slider
 
+        glowing_cb = _make_checkbox(
+            "Glowing", not brush.get('glow_off', False),
+            lambda checked: self.update_object_prop('glow_off', not checked),
+            _Style.CHECKBOX)
+        glowing_cb.setToolTip(
+            "Whether the brush glows when the map starts. Off, it is drawn as an\n"
+            "ordinary brush in its colour and gives no light, until a GlowOn or\n"
+            "ToggleGlow input switches it on (GlowOff switches it off again).")
+        form.addRow("", glowing_cb)
+        self._widgets['glow_glowing_cb'] = glowing_cb
+
         self._add_emissive_rows(
             form, brush, 'glow',
             "The brush lights its surroundings in the colour it glows: its tint,\n"
