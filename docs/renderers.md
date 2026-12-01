@@ -174,7 +174,19 @@ tiers: Fio has two renderers.
 
 ### Cost
 
-See [`hd_high_performance.md`](hd_high_performance.md) and `tools/bench_hd.py`.
+`tools/bench_hd.py` measures it beside Classic, pass by pass.
+
+### Checking a change
+
+`tools/verify_identical.py --base OTHER_CHECKOUT` draws every golden map with
+both renderers from this checkout and from another, in the editor and in
+Play, and compares every pixel and every column of Debug Tables' export (the
+RenderTable, EntityTable, MonsterTable and TerrainTable the frames were drawn
+from). HD_High's frames are held still for it: its clock, its material-map
+loading and its depth prepass do not depend on timing there. Run it with
+`FIO_RENDER_ORACLE=1` to have every kept result checked against a fresh one
+as it is used. `tools/trace_play.py` compares what Play computes, tick by
+tick, without drawing.
 
 ### Known limits
 
