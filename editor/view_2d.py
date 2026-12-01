@@ -4440,7 +4440,13 @@ class View2D(QWidget):
             self._end_light_volume_drag()
             self.update()
             return
-        action_taken = self.is_dragging_object or self.is_resizing_brush
+        # A drag or a resize is an edit once it has changed something -- when
+        # it took its undo checkpoint. A press and release on an object with
+        # no movement is a click: it used to count as an edit all the same,
+        # marking the map modified and re-deriving everything keyed on the
+        # world for a selection.
+        action_taken = ((self.is_dragging_object and self._object_drag_undo_saved)
+                        or (self.is_resizing_brush and self._brush_resize_undo_saved))
 
         # A component drag commits on button-up — one drag, one undo step.
         if event.button() == Qt.LeftButton and self._components().drag is not None:
