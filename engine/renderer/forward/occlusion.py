@@ -425,14 +425,27 @@ class OcclusionMixin:
         # Cache-hit frames reuse these immutable tuples; no per-frame
         # Python walk over every brush to calculate bounding boxes.
         book = self.occlusion_book
-        current_boxes = {
-            (int(c[0]), int(c[1])): signature
-            for c, signature in zip(group_cells, signatures)
-        }
+        # The cells as int tuples, their set, their index and their
+        # signatures by cell, kept while the index hands out the same cells
+        # and signatures (it does until a group changes or the active set
+        # does; one entry per render buffer's table): a frame then walks no
+        # cell.
+        kept = self.__dict__.setdefault('_occlusion_cells_kept', {})
+        held = kept.get(id(group_cells))
+        if held is None or held[0] is not group_cells or held[1] is not signatures:
+            coords = cell_cull.cell_coords(group_cells)
+            if len(kept) >= 4:
+                kept.clear()
+            held = kept[id(group_cells)] = (
+                group_cells, signatures, coords,
+                dict(zip(coords, range(len(coords)))),
+                dict(zip(coords, signatures)), frozenset(coords))
+        coords, index_of, current_boxes = held[2], held[3], held[4]
         previous_boxes = self._occlusion_box_by_cell
-        for coord, signature in current_boxes.items():
-            if previous_boxes.get(coord) != signature:
-                book.forget(coord)
+        if current_boxes is not previous_boxes and current_boxes != previous_boxes:
+            for coord, signature in current_boxes.items():
+                if previous_boxes.get(coord) != signature:
+                    book.forget(coord)
         self._occlusion_box_by_cell = current_boxes
         self._occlusion_groups = groups
         self._occlusion_group_counts = counts
@@ -463,12 +476,10 @@ class OcclusionMixin:
             return given
 
         frame = self._occlusion_frame
-        culled_groups = np.zeros(len(group_bounds), dtype=bool)
-        for i in range(len(group_bounds)):
-            if near_sq[i] < self.NEAR_EXEMPT_SQ:
-                continue
-            if book.culled(group_cells[i], frame):
-                culled_groups[i] = True
+        # The book names the cells it would skip (those with a streak);
+        # each is looked up among the groups (cell_cull.culled_group_mask).
+        culled_groups = cell_cull.culled_group_mask(
+            book, coords, near_sq, self.NEAR_EXEMPT_SQ, frame, index_of)
         if not culled_groups.any():
             self._occlusion_drawn = len(slots)
             return given
@@ -545,7 +556,13 @@ class OcclusionMixin:
         groups = self._occlusion_groups
         candidates = set()
         if groups is not None:
-            candidates = {(int(c[0]), int(c[1])) for c in groups[2]}
+            # The set the filter made of this frame's cells, when it made
+            # one for these very groups.
+            held = self.__dict__.get('_occlusion_cells_kept', {}).get(id(groups[2]))
+            if held is not None and held[0] is groups[2]:
+                candidates = held[5]
+            else:
+                candidates = {(int(c[0]), int(c[1])) for c in groups[2]}
 
         # Poll the outstanding probes. An answer for a cell that has since
         # left the candidate set is discarded unread -- it describes a view

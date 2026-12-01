@@ -166,6 +166,9 @@ class CellGroupIndex:
                                for i in range(len(self.cells))]
         self.rebuilds = getattr(self, 'rebuilds', 0) + 1
         self.changed_groups = 0
+        #: (active groups, their cells, their signatures) last handed out by
+        #: :meth:`visible`; dropped whenever a group is rebuilt or changed.
+        self._visible_kept = None
 
     def _signature(self, table, group):
         """Stable across publication buffers for identical rows in a cell.
@@ -247,6 +250,8 @@ class CellGroupIndex:
             self.boxes[group] = np.r_[center, half + pad]
             self.signatures[group] = self._signature(table, group)
         self.changed_groups += len(touched)
+        if touched:
+            self._visible_kept = None
 
     def visible(self, slots):
         """Cheap dense gather + bincount instead of per-frame cell grouping."""
@@ -262,11 +267,58 @@ class CellGroupIndex:
             return None
         reverse = np.empty(len(self.cells), dtype=np.int32)
         reverse[active] = np.arange(len(active), dtype=np.int32)
+        # The cells and signatures of the active groups are a Python walk
+        # over every group: kept while the same groups are active and none
+        # was rebuilt or changed, and handed out as the same two objects, so
+        # a caller that keeps what it derives from them knows them by
+        # identity.
+        state = active.tobytes()
+        kept = self._visible_kept
+        if kept is None or kept[0] != state:
+            cells = np.asarray([self.cells[i] for i in active], dtype=np.int64)
+            cells.flags.writeable = False
+            kept = self._visible_kept = (
+                state, cells, [self.signatures[i] for i in active])
         return (eligible, self.boxes[active],
-                reverse[group], np.asarray([self.cells[i] for i in active],
-                                           dtype=np.int64),
+                reverse[group], kept[1],
                 np.asarray(counts[active], dtype=np.intp),
-                [self.signatures[i] for i in active])
+                kept[2])
+
+
+def cell_coords(group_cells):
+    """The ``(x, z)`` int tuples of an ``(n, 2)`` cell array, in order."""
+    return list(map(tuple, np.asarray(group_cells).tolist()))
+
+
+def culled_group_mask_reference(book, coords, near_sq, near_exempt_sq, frame):
+    """Which of the groups (cells *coords*, squared distances *near_sq*) the
+    *book* lets a frame skip: every group asked in turn. What
+    :func:`culled_group_mask` is held to."""
+    culled = np.zeros(len(coords), dtype=bool)
+    for i in range(len(coords)):
+        if near_sq[i] < near_exempt_sq:
+            continue
+        if book.culled(coords[i], frame):
+            culled[i] = True
+    return culled
+
+
+def culled_group_mask(book, coords, near_sq, near_exempt_sq, frame, index_of=None):
+    """:func:`culled_group_mask_reference` asked the other way round: the
+    book names its culled cells (those with a streak, a handful) and each is
+    looked up among the groups, instead of every group being asked of the
+    book. *index_of* is ``{coord: group}``, made here when not given."""
+    culled = np.zeros(len(coords), dtype=bool)
+    hidden = book.culled_cells(frame)
+    if not hidden:
+        return culled
+    if index_of is None:
+        index_of = dict(zip(coords, range(len(coords))))
+    for coord in hidden:
+        i = index_of.get(coord)
+        if i is not None and not near_sq[i] < near_exempt_sq:
+            culled[i] = True
+    return culled
 
 
 def select_probe_groups(group_of_row, near_sq, budget, *, near_exempt_sq,
@@ -355,6 +407,16 @@ class OcclusionProbeBook:
             return False
         return frame - self._last_result.get(coord, -1) <= self.max_result_age
 
+    def culled_cells(self, frame):
+        """Every cell :meth:`culled` is true of at *frame*, as a list.
+
+        Only a cell with a streak can be culled, and few have one: asking
+        this once costs the cells with a streak, where asking :meth:`culled`
+        of each visible cell costs the view."""
+        after, age, last = self.occlude_after, self.max_result_age, self._last_result
+        return [coord for coord, streak in self._streak.items()
+                if streak >= after and frame - last.get(coord, -1) <= age]
+
     def forget(self, coord):
         """Drop any visibility decision for a cell whose contents changed."""
         coord = (int(coord[0]), int(coord[1]))
@@ -368,7 +430,11 @@ class OcclusionProbeBook:
         so the book describes the view, not the map: leaving play, an empty
         scene or a disabled feature simply retires everything.
         """
-        keep = {(int(c[0]), int(c[1])) for c in coords}
+        # A set is taken as it is (its members are compared by value, so
+        # NumPy integers serve as well as ints): the renderer hands over
+        # the one it already made of this frame's cells.
+        keep = (coords if isinstance(coords, (set, frozenset))
+                else {(int(c[0]), int(c[1])) for c in coords})
         for coord in list(self._streak):
             if coord not in keep:
                 del self._streak[coord]
