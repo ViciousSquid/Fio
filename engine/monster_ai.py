@@ -297,17 +297,16 @@ class MonsterAI:
 
     #: Below this many chasing rows the dense pass hands the row to
     #: :meth:`_update_monster` instead of batching it -- only when no other
-    #: row is irregular this tick, so there is no second monster whose step
-    #: or shot it could be ordered against, and the tick is the one the batch
-    #: computes (tests/monster_ai/test_chase_crossover.py holds the two to
-    #: the same positions and state, tick for tick). The batch is about a
-    #: hundred NumPy calls whatever the number of rows. Measured (CPython
-    #: 3.13, NumPy 2.5.3; tests/performance/
+    #: row is irregular this tick. 1 means never: the batch always runs.
+    #: Measured (CPython 3.13, NumPy 2.5.3; tests/performance/
     #: test_monster_chase_crossover_benchmark.py): one chasing monster costs
-    #: about 0.52 ms batched and 0.10 ms stepped on its own (gather included). With two or more
-    #: the batch stays: monsters that can shoot each other are stepped
-    #: before any of them fires, which the per-monster order does not do.
-    CHASE_ROWS_BELOW = 2
+    #: about 0.52 ms batched and 0.10 ms stepped on its own, and at 2 the
+    #: monster ends each tick in the same place and state
+    #: (tests/monster_ai/test_chase_crossover.py). It is held at 1 because
+    #: the per-monster step does not write the row's MonsterTable columns
+    #: (dist_sq, ground_y, in_sight, target, target_pos, shoot_timer, pos),
+    #: so Debug Tables would show last tick's values for that monster.
+    CHASE_ROWS_BELOW = 1
 
     def _view_rect(self):
         """Return the overhead simulation rectangle ``(hx, hz)`` or ``None``.

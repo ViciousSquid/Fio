@@ -38,7 +38,8 @@ from engine.renderer.hd_high import hdr, skylight, surface
 from engine.renderer.hd_high.openness import (
     OPENNESS_RAYS, sky_share, sky_share_reference)
 from engine.renderer.hd_high.lighting import point_shadow_source
-from ..core.raw_calls import buffer_data, buffer_sub_data, uniform_matrix4
+from ..core.raw_calls import (
+    buffer_data, buffer_sub_data, draw_elements_instanced, uniform_matrix4)
 
 ENV_MAP_SIZE = (512, 256)
 #: Frames between redraws of a procedural sky's environment map while its
@@ -1787,7 +1788,13 @@ class EnvironmentMixin:
                     model = self.load_model(recipes[recipe][0])
                     if model and model.is_loaded:
                         resolved.append((slot, model))
-            if resolved:
+            if resolved and instanced is not None and self._models_instance(resolved):
+                # One draw a mesh, its casters' matrices as instance rows: the
+                # same vertices through the same transform as one draw each.
+                gl_state.glUseProgram(instanced.id)
+                uniform_matrix4(instanced['lightSpaceMatrix'], matrix_ptr)
+                self._draw_model_casters_instanced(entity_table, resolved, ('shadow', 'sun'))
+            elif resolved:
                 slots = np.array([s for s, _ in resolved], dtype=np.intp)
                 bases = entity_table.model_base_matrix[slots]
                 bases[:, 12:15] = entity_table.pos[slots]
@@ -1814,6 +1821,44 @@ class EnvironmentMixin:
             gl.glViewport(*previous_viewport)
             if scissor:
                 gl_state.glEnable(gl.GL_SCISSOR_TEST)
+
+    #: Set False to draw every shadow-casting model with a draw of its own
+    #: (the path the instanced one is compared with).
+    instance_model_casters = True
+
+    def _models_instance(self, resolved):
+        """Whether the shadow-casting models *resolved* (``[(row, model)]``)
+        can be drawn instanced: every one has the vertex buffer and layout
+        the instance vertex arrays are made over."""
+        return self.instance_model_casters and all(
+            getattr(model, 'vbo', None) is not None for _row, model in resolved)
+
+    def _draw_model_casters_instanced(self, entity_table, resolved, key):
+        """Draw the shadow-casting models *resolved* with the bound instanced
+        depth program: the rows gathered by mesh into one instance buffer
+        (the model pass's own: model matrix with the live position), one
+        instanced draw a mesh.
+
+        They were one matrix upload and one draw a model -- every prop in
+        reach of the map again, each time a door moved. Depth is the nearest
+        of what is drawn whatever the order, so drawing them mesh by mesh
+        gives the map the model-by-model loop gave."""
+        groups = {}
+        for row, model in resolved:
+            groups.setdefault(id(model), (model, []))[1].append(row)
+        ordered = np.array([row for _model, rows in groups.values() for row in rows],
+                           dtype=np.intp)
+        stream = self._model_instance_stream(key)
+        self._fill_model_instance_stream(stream, entity_table, ordered)
+        base = 0
+        for model, rows in groups.values():
+            gl_state.glBindVertexArray(self._model_run_vao(stream, model, base))
+            if getattr(model, 'ebo', None) is not None and getattr(model, 'index_count', 0):
+                draw_elements_instanced(gl.GL_TRIANGLES, model.index_count,
+                                        gl.GL_UNSIGNED_INT, 0, len(rows))
+            else:
+                gl.glDrawArraysInstanced(gl.GL_TRIANGLES, 0, model.vertex_count, len(rows))
+            base += len(rows)
 
     def _env_draw_brush_casters(self, table, in_brushes, plain, instanced, matrix_ptr, key):
         """Brush casters into the bound depth map."""
