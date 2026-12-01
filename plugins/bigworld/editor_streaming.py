@@ -42,7 +42,12 @@ def record_id(record, kind):
 
 
 class EditorCellStream:
-    def __init__(self, level, position):
+    def __init__(self, level, position, owned=False):
+        """*owned*: *level*'s records are the caller's to give away (it has
+        just parsed them and keeps no other use for them), so they become
+        the stream's records as they are instead of being copied one by one
+        -- undo, redo and leaving Play each parsed the whole world and then
+        deep-copied all of it again."""
         self.position = list(position)
         self.records = {'brushes': {}, 'things': {}}
         self.resident = {'brushes': set(), 'things': set()}
@@ -52,7 +57,7 @@ class EditorCellStream:
         seen = set()
         for kind in self.records:
             for original in level.get(kind, []):
-                record = copy_record(original)
+                record = original if owned else copy_record(original)
                 props = record if kind == 'brushes' else record.setdefault('properties', {})
                 if kind == 'things':
                     props.setdefault('type', record.get('type', ''))
@@ -74,7 +79,7 @@ class EditorCellStream:
         self.reindex()
 
     @classmethod
-    def for_level(cls, level, position=None):
+    def for_level(cls, level, position=None, owned=False):
         settings = next((r for r in level.get('things', [])
                          if str(r.get('type', r.get('properties', {}).get('type', '')))
                          .replace('_', '').lower() == 'bigworldsettings'), None)
@@ -87,7 +92,7 @@ class EditorCellStream:
             from engine.player_starts import resolve_start_record
             start = resolve_start_record(level)
             position = start.get('pos', [0, 150, 400]) if start else [0, 150, 400]
-        return cls(level, position)
+        return cls(level, position, owned=owned)
 
     def reindex(self):
         self.order = {kind: {identity: i for i, identity in enumerate(records)}

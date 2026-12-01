@@ -1357,7 +1357,10 @@ class EditorState:
         stream = None
         if 'editor_camera' in state:
             from plugins.bigworld.editor_streaming import EditorCellStream
-            stream = EditorCellStream.for_level(state, state['editor_camera'])
+            # The records were parsed a moment ago for this restore alone:
+            # the stream takes them as they are.
+            stream = EditorCellStream.for_level(state, state['editor_camera'],
+                                                owned=True)
             if stream is not None:
                 pinned = [entry[2] for entry in state.get('selection', [])
                           if isinstance(entry, (list, tuple)) and len(entry) > 2]
