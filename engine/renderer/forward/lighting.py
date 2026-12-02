@@ -213,9 +213,18 @@ class LightingMixin:
             weights = tuple(float(fade[1].get(slot, 1.0)) for slot in active_lights)
         # indices.z: the light's cookie layer + 1, or 0 (no image is sampled).
         cookie_layers = self._cookie_layers(table, active_lights)
+        # Water caustics (light_caustic): their lights animate, so the block
+        # is packed again each frame while one is in it.
+        caustic_column = getattr(table, 'light_caustic', None)
+        caustics = None
+        if caustic_column is not None and len(active_lights):
+            rows = caustic_column[active_lights]
+            if rows[:, 0].any():
+                caustics = rows
         key = ('dense', id(table), table.generation, count,
                tuple(active_lights.tolist()), weights,
-               None if cookie_layers is None else tuple(cookie_layers.tolist()))
+               None if cookie_layers is None else tuple(cookie_layers.tolist()),
+               None if caustics is None else getattr(self, '_caustic_time', 0.0))
         if self._light_ubo_key == key:
             self._light_ubo_lights, self._light_ubo_count = lights, count
             return
@@ -250,6 +259,16 @@ class LightingMixin:
             active['indices'][:, 2] = cookie_layers
             # w: how bright a cookie light's image stays in its own shadow.
             active['params'][:, 3] = table.light_cookie_floor[active_lights]
+        if caustics is not None:
+            # A caustic light (engine.water_caustics): position.w and color.w
+            # its water's half widths (x, z), indices.y its half depth,
+            # indices.w its mode, params.w the water's clock (seconds).
+            mark = caustics[:, 0] > 0.0
+            active['position'][mark, 3] = caustics[mark, 1]
+            active['color'][mark, 3] = caustics[mark, 2]
+            active['indices'][mark, 1] = np.rint(caustics[mark, 3]).astype(np.int32)
+            active['indices'][mark, 3] = caustics[mark, 0].astype(np.int32)
+            active['params'][mark, 3] = getattr(self, '_caustic_time', 0.0) % 3600.0
 
         # The key is dropped every frame (the shadow slots it does not hold
         # are rebuilt), so the block is packed every frame; it is uploaded

@@ -20,13 +20,13 @@
  "engine/renderer/forward/decals.py": "a4b4302522c0ed98e8a9c87b360d24724d526baac75ca0807651f72c1d979cfc",
  "engine/renderer/forward/explosion_rows.py": "41a5c04dfc43a9ad81b9c3f138363b4e0dd49bf546c53206f4c050f5d4842df4",
  "engine/renderer/forward/instancing.py": "9a554fbcffd27fb2f04939f161e5e437fb8bdc5ebcc07d55fe10d60c50b36b46",
- "engine/renderer/forward/lighting.py": "1fd9fcce31a1aee3eedad6b4e1f3cbf96b04c72e0b0dc1b5165f2c83ceed2f9d",
+ "engine/renderer/forward/lighting.py": "84b8fa973a272c9522e41c0a885efb8f7a7530f4ad0fe3f4566a01859d6c3f4f",
  "engine/renderer/forward/occlusion.py": "ce39e502fef45f74d1ab8b9ce0aa28c5532ca319483fc5047c36064825cd29e8",
  "engine/renderer/forward/overlay/__init__.py": "e774b250bade8abcac26aedfb5bc5d087e252e081cc329a2b277ab8bccf50069",
  "engine/renderer/forward/overlay/triangles.py": "bd8866f61f73d4aa48e7578b5a531e15b26ecbde696547d4e6e3c43f8483de5f",
  "engine/renderer/forward/passes.py": "69cf6abe03f53b1cd3353881a6da842a3666f58abaabf1bfce154756fc3322f4",
  "engine/renderer/forward/portals.py": "c1cbe3bdc55b01cba3de6c898d99bfc568682f62ce9128ca9f9fd8da78bdfb2c",
- "engine/renderer/forward/renderer.py": "17594f92165c9234ef5fdb9f55caff167f8f06cb61dd7d391133beee52998e72",
+ "engine/renderer/forward/renderer.py": "9f6363cfd9ea3eb07a209f8e7b56502a98e0b6afde6271fe9f9c57f3f0ef2b5a",
  "engine/renderer/forward/shaders.py": "1ace6e7234c60515414762880715129bcb12f886856558899d1c11e9f8efc648",
  "engine/renderer/forward/solid_lit/__init__.py": "d2687e1aafad3a131c793a9e8fbb9496da21567955d11d4e4bb70177f332db6d",
  "engine/renderer/forward/solid_lit/brushes.py": "6f83c3f7acb8aa37deaf8a5434608c8c00cc2aa96c03a54df71a72ca524d6011",
@@ -35,5 +35,5 @@
  "engine/renderer/forward/wireframe/__init__.py": "44bfbd6cde98822c7f4d90ab3a4cb6a27e9bd1e643b6d666cde394219773ea65",
  "engine/renderer/forward/wireframe/distance.py": "48168be0da11635f26f48ae219ab014b8f77e04ce597d254705fcaf94d65b893",
  "engine/renderer/forward/wireframe/edges.py": "4387efb01df56ef0ba5fce76ecc583f1f55f029925ef4b01977f367af880fa1f",
- "engine/shaders.py": "6b49ee499601e8ea546df08e1362277e6080a8897644e4bd43d9665fd7673ba3"
+ "engine/shaders.py": "1ddf905ff55caf5443e003c467d45c395589de1227e72e6d36d3fcb2c7c8fac5"
 }

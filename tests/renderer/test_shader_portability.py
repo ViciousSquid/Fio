@@ -30,6 +30,25 @@ from engine import shaders
 SOURCES = {name: src for name, src in shaders.DEFAULT_SHADERS.items()
            if name.endswith(('.vert', '.frag'))}
 
+def _generated(src):
+    """The shared-light rewrites of *src*, as the desktop shaders (with water
+    caustics) and the Android player (without) compile them."""
+    out = {}
+    for caustics in (True, False):
+        ubo = shaders.light_ubo_source(src, caustics=caustics)
+        if ubo != src:
+            out['light-ubo' + ('' if caustics else ', no caustics')] = ubo
+    return out
+
+
+#: Every source the name checks read: the embedded shaders and their
+#: light-block rewrites (where the cookie and caustic code is spliced in).
+#: (assets/shaders is a copy written from these, not a source: .gitignore.)
+CHECKED = dict(SOURCES)
+for _name, _src in list(CHECKED.items()):
+    for _variant, _out in _generated(_src).items():
+        CHECKED[f'{_name} [{_variant}]'] = _out
+
 #: GLSL built-in functions a user shader could plausibly redefine by accident.
 #: Redefining one with a different return type is a hard error on strict
 #: compilers (and redefining one at all is an error in GLSL ES).
@@ -78,21 +97,39 @@ def _strip_comments(src):
     return re.sub(r'//[^\n]*', '', src)
 
 
-@pytest.mark.parametrize("name", sorted(SOURCES))
+@pytest.mark.parametrize("name", sorted(CHECKED))
 def test_no_shader_redefines_a_builtin_function(name):
-    defined = set(FUNCTION_DEF.findall(_strip_comments(SOURCES[name])))
+    defined = set(FUNCTION_DEF.findall(_strip_comments(CHECKED[name])))
     clashes = sorted(defined & BUILTIN_FUNCTIONS)
     assert not clashes, (
         f"{name} defines {clashes}, which are GLSL built-ins; strict drivers "
         f"(Intel) reject the redefinition - rename the function")
 
 
-@pytest.mark.parametrize("name", sorted(SOURCES))
+@pytest.mark.parametrize("name", sorted(CHECKED))
 def test_no_shader_uses_a_reserved_identifier(name):
-    declared = set(DECLARATION.findall(_strip_comments(SOURCES[name])))
+    declared = set(DECLARATION.findall(_strip_comments(CHECKED[name])))
     bad = sorted(declared & RESERVED_IDENTIFIERS)
     assert not bad, (
         f"{name} declares {bad}, reserved in later GLSL / GLSL ES - rename")
+
+
+@pytest.mark.parametrize("name", sorted(CHECKED))
+def test_no_variable_is_named_after_a_builtin_function(name):
+    # A variable called ``distance`` or ``cross`` hides the built-in for the
+    # rest of its scope: a later distance() there no longer compiles, and
+    # strict GLSL ES compilers are less forgiving still.
+    declared = set(DECLARATION.findall(_strip_comments(CHECKED[name])))
+    bad = sorted(declared & BUILTIN_FUNCTIONS)
+    assert not bad, (
+        f"{name} declares {bad}, the names of GLSL built-in functions - rename")
+
+
+@pytest.mark.parametrize("name", sorted(CHECKED))
+def test_no_name_uses_the_reserved_prefix_or_a_double_underscore(name):
+    declared = set(DECLARATION.findall(_strip_comments(CHECKED[name])))
+    bad = sorted(n for n in declared if n.startswith('gl_') or '__' in n)
+    assert not bad, f"{name} declares {bad}: gl_ and __ are reserved - rename"
 
 
 def test_the_checks_catch_the_intel_failure():
@@ -106,6 +143,10 @@ void main() {}
 """
     assert 'noise2' in set(FUNCTION_DEF.findall(old_glass)) & BUILTIN_FUNCTIONS
     assert 'patch' in set(DECLARATION.findall("void f() { float patch = 1.0; }"))
+    assert 'distance' in set(DECLARATION.findall(
+        "void f() { highp float distance = 1.0; }")) & BUILTIN_FUNCTIONS
+    assert 'shared' in set(DECLARATION.findall(
+        "void f() { highp vec4 shared = vec4(0.0); }")) & RESERVED_IDENTIFIERS
 
 
 # ---------------------------------------------------------------------------

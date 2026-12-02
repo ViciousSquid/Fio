@@ -65,7 +65,9 @@ for _old, _new in (('FragPos','worldPos'), ('Normal','worldNormal'),
 # default-uniform limit. Four vec4 slots per light fail there at 64 lights.
 # Pack radius/intensity into the unused position/colour components instead:
 # 192 slots retain every desktop value and fit even the ES minimum of 224.
-_fragment = light_ubo_source(_fragment)
+# No caustics: the player packs other values into the components a caustic
+# light uses, and builds no caustic lights.
+_fragment = light_ubo_source(_fragment, caustics=False)
 _fragment = _fragment.replace('highp vec4 position;', 'highp vec4 position_radius;')
 _fragment = _fragment.replace('vec4 color;', 'vec4 color_intensity;')
 # The params member goes (whatever its comment says): its values ride in the

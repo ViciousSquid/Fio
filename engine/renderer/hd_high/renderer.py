@@ -979,6 +979,9 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         self._frame_lights_uploaded.clear()
         self._light_ubo_key = None
         self._light_ubo_lights = None
+        # The water's clock: caustic lights animate with the waves they come
+        # from (engine.water_caustics, LIGHT_COOKIE_GLSL fioCaustic).
+        self._caustic_time = float(config.get('time', 0.0) or 0.0)
         # Texture units are not assumed bound from the last frame.
         self.shadow_units_changed()
         self._light_ubo_bound = False

@@ -234,6 +234,12 @@ vec2 fioOctahedral(highp vec3 d) {
     return p * 0.5 + 0.5;
 }
 vec3 fioLightColor(int i, highp vec3 fragPos) {
+#ifdef FIO_CAUSTICS
+    // A water caustic (engine.water_caustics): its colour is the light the
+    // water casts here, a moving network, instead of a plain colour.
+    if (lights[i].indices.w > 0 && lights[i].indices.z <= 0)
+        return lights[i].color.xyz * fioCaustic(i, fragPos);
+#endif
     int layer = lights[i].indices.z;
     if (layer <= 0) return lights[i].color.xyz;
     highp vec3 fromLight = fragPos - lights[i].position.xyz;
@@ -252,6 +258,81 @@ vec3 fioLightColor(int i, highp vec3 fragPos) {
 float fioCookieShadow(int i, float shadow) {
     if (lights[i].indices.z <= 0) return shadow;
     return min(shadow, 1.0 - clamp(lights[i].params.w, 0.0, 1.0));
+}
+"""
+
+#: Water caustics (engine.water_caustics): the light water casts on what is
+#: around it. A caustic light -- ``indices.w`` its mode (1 up, 2 sideways,
+#: 3 both) -- stands in the water; ``position.w`` / ``color.w`` are the
+#: water's half widths (x, z), ``indices.y`` its half depth, ``params.w`` the
+#: water's clock and ``params.y`` its radius (the water's half diagonal plus
+#: how far its caustics reach). Its colour at a fragment is a moving network
+#: of light projected from the water: up, over the water's footprint (what is
+#: above it, and its bed), spreading and fading with height; sideways, beside
+#: its sides, in the plane of the wall it falls on. Elsewhere it is black, so
+#: the light adds nothing there. Desktop shaders only (light_ubo_source).
+CAUSTIC_GLSL = """
+#define FIO_CAUSTICS 1
+// A network of bright lines that drift and change: an iterated warp over one
+// tile (uv in tiles), as its coordinates were made for -- within the tile,
+// offset far from the origin, where the terms stay finite.
+float fioCausticTile(highp vec2 uv, highp float t) {
+    highp vec2 p = mod(uv * 6.2831853, 6.2831853) - 250.0;
+    highp vec2 i = p;
+    highp float c = 1.0;
+    const highp float inten = 0.005;
+    for (int n = 0; n < 4; n++) {
+        highp float tt = t * (1.0 - (3.5 / float(n + 1)));
+        i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+        c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / inten), p.y / (cos(i.y + tt) / inten)));
+    }
+    c /= 4.0;
+    c = 1.17 - pow(c, 1.4);
+    return clamp(pow(abs(c), 8.0), 0.0, 1.0);
+}
+// Two tiles of different sizes, one turned, so neither repeats visibly;
+// *scale* grows with distance from the water (a broader, softer pattern).
+float fioCausticNet(highp vec2 p, highp float scale, highp float t) {
+    highp vec2 q = vec2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866);
+    return max(fioCausticTile(p / (260.0 * scale), t),
+               0.8 * fioCausticTile(q / (410.0 * scale), t * 0.83 + 7.0));
+}
+vec3 fioCaustic(int i, highp vec3 fragPos) {
+    int mode = lights[i].indices.w;
+    highp vec3 lp = lights[i].position.xyz;
+    highp vec2 halfXZ = vec2(lights[i].position.w, lights[i].color.w);
+    highp float halfY = max(float(lights[i].indices.y), 1.0);
+    // An upward caustic's light stands just under the surface, a sideways
+    // one half way down (engine.water_caustics UP_DEPTH): the top from it.
+    highp float top = lp.y + ((mode & 2) != 0 ? halfY : min(8.0, halfY));
+    highp float bottom = top - 2.0 * halfY;
+    highp float reach = max(lights[i].params.y - length(halfXZ), 16.0);
+    highp float t = lights[i].params.w * 0.6;
+    highp vec2 outside = max(abs(fragPos.xz - lp.xz) - halfXZ, vec2(0.0));
+    highp float off = length(outside);          // how far beside the water
+    float light = 0.0;
+    if ((mode & 1) != 0) {
+        // Up: over the footprint -- above the surface, and on the bed.
+        highp float h = abs(fragPos.y - top);
+        float mask = (1.0 - smoothstep(0.0, 24.0 + h * 0.35, off))
+                   * (1.0 - smoothstep(reach * 0.5, reach, h));
+        if (mask > 0.0) {
+            light = max(light, mask * fioCausticNet(fragPos.xz, 1.0 + h * 0.0015, t));
+        }
+    }
+    if ((mode & 2) != 0 && off > 0.0) {
+        // Sideways: beside the sides, about the water's own height.
+        highp float vertical = fragPos.y > top ? fragPos.y - top
+                             : (fragPos.y < bottom ? bottom - fragPos.y : 0.0);
+        float mask = (1.0 - smoothstep(reach * 0.5, reach, off))
+                   * (1.0 - smoothstep(0.0, 24.0 + off * 0.35, vertical));
+        if (mask > 0.0) {
+            // In the plane of the wall it falls on: along it, and up it.
+            highp vec2 wall = outside.x > outside.y ? fragPos.zy : fragPos.xy;
+            light = max(light, mask * fioCausticNet(wall, 1.0 + off * 0.0015, t));
+        }
+    }
+    return vec3(light * 2.5);
 }
 """
 
@@ -286,8 +367,12 @@ def _floor_cookie_shadows(source):
     return "".join(out)
 
 
-def light_ubo_source(source):
+def light_ubo_source(source, caustics=True):
     """Rewrite a legacy Light[] fragment shader to the shared std140 UBO.
+
+    *caustics*: whether a caustic light is drawn as one (CAUSTIC_GLSL); the
+    Android player, which packs other values into those components and has
+    no caustic lights, passes False.
 
     The original shader interface is intentionally accepted here so the source
     files remain readable and the same transform applies to loose shaders,
@@ -350,7 +435,10 @@ def light_ubo_source(source):
         r"int(lights[\1].indices.x)",
         result,
     )
-    return result.replace(_COOKIE_MARKER, LIGHT_COOKIE_GLSL if main is not None else "")
+    lighting = ""
+    if main is not None:
+        lighting = (CAUSTIC_GLSL if caustics else "") + LIGHT_COOKIE_GLSL
+    return result.replace(_COOKIE_MARKER, lighting)
 
 SHADOW_GLSL = """
 #define MAX_SHADOW_LIGHTS """ + str(MAX_SHADOW_LIGHTS) + """
@@ -1213,11 +1301,16 @@ vec3 skyColor(vec3 dir) {
 
 void main()
 {
-    // A wall between two water brushes is not there: they are one body.
+    // A wall between two water brushes is not there: they are one body. It
+    // is written fully transparent rather than discarded, as the covered
+    // walls are below: a shader that can discard loses early depth testing.
     if (dot(FaceSide, joinedSides) > 0.5) {
         highp vec4 along = vec4(LocalPos.z, LocalPos.z, LocalPos.x, LocalPos.x);
-        highp vec4 shared = joinedSides * step(joinLo - 1.0e-3, along) * step(along, joinHi + 1.0e-3);
-        if (dot(FaceSide, shared) > 0.5) discard;
+        highp vec4 joinedHere = joinedSides * step(joinLo - 1.0e-3, along) * step(along, joinHi + 1.0e-3);
+        if (dot(FaceSide, joinedHere) > 0.5) {
+            FragColor = vec4(0.0);
+            return;
+        }
     }
 
     if (skipCoveredSides == 1) {
@@ -2248,11 +2341,11 @@ void main() {
 
     for (int i = 0; i < active_lights && i < """ + str(MAX_LIGHTS_TERRAIN) + """; i++) {
         highp vec3  toLight  = lights[i].position - FragPos;
-        highp float distance = length(toLight);
-        if (distance < lights[i].radius) {
-            vec3  lightDir    = toLight / distance;
+        highp float lightDist = length(toLight);
+        if (lightDist < lights[i].radius) {
+            vec3  lightDir    = toLight / lightDist;
             float diff        = max(dot(norm, lightDir), 0.0);
-            float attenuation = 1.0 - smoothstep(0.0, lights[i].radius, distance);
+            float attenuation = 1.0 - smoothstep(0.0, lights[i].radius, lightDist);
             attenuation       = attenuation * attenuation;
             float shadow      = calcPointShadow(lights[i].shadowIndex, toLight, lights[i].radius, diff);
             result += (1.0 - shadow) * diff * lights[i].color * lights[i].intensity * attenuation * texColor;
@@ -3311,8 +3404,8 @@ _SKIRT_STRATA_MAIN = """
     if (kind == 0 || kind == 5) {
         // Sandstone: grain and slanted cross-bedding.
         float dir = hash11(id * 3.1) < 0.5 ? 1.0 : -1.0;
-        float cross = fract((g + dir * s * 0.45) / (bedPx * 0.16));
-        rock *= 1.0 - 0.10 * lineAA(cross - 0.5, 0.06, uaa * 6.0) * detail;
+        float bedLine = fract((g + dir * s * 0.45) / (bedPx * 0.16));
+        rock *= 1.0 - 0.10 * lineAA(bedLine - 0.5, 0.06, uaa * 6.0) * detail;
         rock *= 1.0 + 0.16 * grain * detail;
     } else if (kind == 1 || kind == 6) {
         // Limestone: blocks with mortar-like joints, two courses a bed.

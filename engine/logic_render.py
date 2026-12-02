@@ -801,7 +801,9 @@ class LogicRender:
             ),
         )
         # Emissive Glow brushes (neon) are lights that are not entities.
-        etable.set_aux_lights(table.brush_lights())
+        # The emissive brushes' lights and the water caustics' (RenderTable.
+        # aux_lights): lights that are not entities.
+        etable.set_aux_lights(table.aux_lights())
         erefs = etable.refs
         thing_count = etable.count
 
