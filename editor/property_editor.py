@@ -2893,7 +2893,9 @@ class PropertyEditor(QWidget):
             _Style.CHECKBOX,
         )
         physics_cb.setToolTip(
-            "Enable dynamic simulation (gravity and pushing). This is independent of Solid."
+            "Simulate this prop (gravity, pushing, stacking, carrying): ticked, "
+            "it is a PROP_Physics; unticked, a Prop -- scenery, which may be "
+            "Solid but never moves. Independent of Solid."
         )
 
         solid_cb = _make_checkbox(
@@ -7423,6 +7425,13 @@ class PropertyEditor(QWidget):
 
         # The rest of a multi-selection gets the same value -- each its own
         # copy, so no two objects ever share one list or dict.
+        if key == 'physics_enabled':
+            # A Prop with physics is a PROP_Physics, and one without is a
+            # Prop: the same object, its class following (prop_entity).
+            from engine.prop_entity import set_physics
+            set_physics(self.current_object, bool(value))
+            for obj in shared:
+                set_physics(obj, bool(value))
         for obj in shared:
             if component is not None:
                 own = obj.get(key) if isinstance(obj, dict) else obj.properties.get(key)

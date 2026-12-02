@@ -21,6 +21,7 @@ import math
 import time
 
 from .effect_entity import EFFECT_EXPLOSION
+from .prop_entity import PROP_TYPES
 
 #: The sound every explosion makes, from where it is, at its volume.
 EXPLOSION_SOUND = 'assets/sounds/explode.mp3'
@@ -312,7 +313,7 @@ def _number(props, key):
 
 def is_explosive(thing) -> bool:
     props = getattr(thing, 'properties', None)
-    return (isinstance(props, dict) and props.get('type') == 'prop'
+    return (isinstance(props, dict) and props.get('type') in PROP_TYPES
             and _flag(props.get('explosive', False), False))
 
 

@@ -491,7 +491,7 @@ class EditorState:
         changed = []
         for thing in self.things:
             props = getattr(thing, 'properties', None)
-            if (not isinstance(props, dict) or props.get('type') != 'prop'
+            if (not isinstance(props, dict) or props.get('type') not in ('prop', 'prop_physics')
                     or not props.get('collect_enabled')
                     or props.get('collect_type') != 'item'):
                 continue

@@ -6607,14 +6607,14 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -2104,
                 -48,
                 32
             ],
             "properties": {
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Prop_1",
                 "id": "e5bb4ffb-5797-4131-bac9-dfbf6fd7b24e",
@@ -6686,14 +6686,14 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -1704,
                 -48,
                 176
             ],
             "properties": {
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Prop_1 (copy)",
                 "id": "28e24ffd-fa27-4cfd-af11-ce5dcc75ab9c",
@@ -6765,14 +6765,14 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -2144,
                 -48,
                 -16
             ],
             "properties": {
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Prop_1 (copy 2)",
                 "id": "000eeb97-b892-4216-862c-7c16f070d306",
@@ -7597,14 +7597,14 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -272.0,
                 176.0,
                 400.0
             ],
             "properties": {
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Ball",
                 "id": "05ea04fb-15a4-40c4-9d8a-18c4f9baf891",
@@ -8060,7 +8060,7 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -856.0,
                 240.0,
@@ -8074,7 +8074,7 @@
                     0
                 ],
                 "model_path": "assets/models/Retro_Dining_Chair_Cream.obj",
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Retro_Dining_Chair_Cream (copy)",
                 "id": "b3219807-6bb3-4c67-8290-7d8a0cd9fb20",
@@ -8138,7 +8138,7 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -856.0,
                 240.0,
@@ -8152,7 +8152,7 @@
                     0
                 ],
                 "model_path": "assets/models/Retro_Dining_Chair_Cream.obj",
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Retro_Dining_Chair_Cream (copy) (copy)",
                 "id": "01d8d99e-0909-4dbf-99b3-7c249cb3ad5d",
@@ -8216,7 +8216,7 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -888.0,
                 240.0,
@@ -8230,7 +8230,7 @@
                     0
                 ],
                 "model_path": "assets/models/Retro_Dining_Chair_Orange.obj",
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Retro_Dining_Chair_Orange",
                 "id": "ae39d118-4d8d-4f22-8786-057773c68641",
@@ -8294,7 +8294,7 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -864.0,
                 240.0,
@@ -8308,7 +8308,7 @@
                     0
                 ],
                 "model_path": "assets/models/Retro_Dining_Chair_Cream.obj",
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Retro_Dining_Chair_Cream (copy) (copy 2)",
                 "id": "86b3b17c-4ed4-4a8e-8ebc-5131523eb0f3",
@@ -8372,7 +8372,7 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -1184.0,
                 240.0,
@@ -8386,7 +8386,7 @@
                     0
                 ],
                 "model_path": "assets/models/Retro_Rubber_Plant.obj",
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Retro_Rubber_Plant",
                 "id": "95ff5ea2-49a9-40b6-a07a-37f5ac4a014a",

@@ -122,6 +122,19 @@ class IODef:
 # tests assert on, and what a plugin author can call to check their own entity.
 IO_REGISTRY: Dict[str, Dict[str, List[IODef]]] = {}
 
+#: Entity types that share another type's I/O, as ``type -> the type whose
+#: I/O it is``. A PROP_Physics is a Prop (engine.prop_entity): the same
+#: inputs, the same outputs, the same handlers, the same validation -- so a
+#: map's logic works the same whichever of the two a Prop is saved as.
+IO_TYPE_ALIASES: Dict[str, str] = {'prop_physics': 'prop'}
+
+
+def io_type(entity_type) -> str:
+    """The type whose I/O *entity_type* has: itself, or the type it is an
+    alias of (:data:`IO_TYPE_ALIASES`)."""
+    entity_type = str(entity_type or '')
+    return IO_TYPE_ALIASES.get(entity_type.lower(), entity_type)
+
 #: Lowercased declared output names per type, for the emission check in
 #: :meth:`IOManager.fire_output`. Memoised because that check runs per event;
 #: invalidated by :func:`register_io`, the only thing that changes the answer.
@@ -129,7 +142,9 @@ _declared_outputs_cache: Dict[str, Set[str]] = {}
 
 
 def register_io(entity_type: str, inputs: List[IODef], outputs: List[IODef]):
-    """Register I/O definitions for an entity type."""
+    """Register I/O definitions for an entity type (an alias's are its
+    type's: :data:`IO_TYPE_ALIASES`)."""
+    entity_type = io_type(entity_type)
     IO_REGISTRY[entity_type] = {
         'inputs': inputs,
         'outputs': outputs
@@ -160,11 +175,12 @@ def is_registered_type(entity_type: str) -> bool:
     map).  Those are opposites — the first means "any input here is wrong", the
     second means "no opinion" — and validation needs to tell them apart.
     """
-    return entity_type in IO_REGISTRY
+    return io_type(entity_type) in IO_REGISTRY
 
 
 def get_inputs(entity_type: str) -> List[IODef]:
     """Get available inputs for an entity type."""
+    entity_type = io_type(entity_type)
     if entity_type in IO_REGISTRY:
         return IO_REGISTRY[entity_type]['inputs']
     return []
@@ -172,6 +188,7 @@ def get_inputs(entity_type: str) -> List[IODef]:
 
 def get_outputs(entity_type: str) -> List[IODef]:
     """Get available outputs for an entity type."""
+    entity_type = io_type(entity_type)
     if entity_type in IO_REGISTRY:
         return IO_REGISTRY[entity_type]['outputs']
     return []
@@ -413,7 +430,7 @@ class IOManager:
         
         handler(entity, parameter: str, logic_thread) -> None
         """
-        key = (entity_type.lower(), input_name.lower())
+        key = (io_type(entity_type).lower(), input_name.lower())
         self._input_handlers[key] = handler
     
     def reset(self):
@@ -844,7 +861,7 @@ class IOManager:
                 return 'fog'
             return 'brush'
         elif hasattr(entity, 'properties'):
-            return entity.properties.get('type', 'thing')
+            return io_type(entity.properties.get('type', 'thing'))
         return 'unknown'
 
 
@@ -1704,6 +1721,7 @@ def validate_connection(conn, entity, target, source_type=None):
 
 def declared_outputs(entity_type: str) -> Set[str]:
     """Lowercased declared output names for a type, memoised."""
+    entity_type = io_type(entity_type)
     cached = _declared_outputs_cache.get(entity_type)
     if cached is None:
         cached = {io.name.lower() for io in get_outputs(entity_type)}
@@ -2064,7 +2082,7 @@ def get_entity_type_for_io(entity) -> str:
         etype = entity.properties.get('type', 'thing')
         if etype == 'portal':
             return 'portal'
-        return etype
+        return io_type(etype)
     return 'unknown'
 
 
