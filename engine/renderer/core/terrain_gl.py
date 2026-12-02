@@ -81,6 +81,10 @@ class TerrainGL:
         self._skirt_vao = 0
         #: Chunk sides drawn as strata walls the last frame (tests, SysMon).
         self.skirt_sides = 0
+        #: Whether the programs compiled here carry water caustics: the
+        #: renderer's choice (ResourcesMixin._match_caustic_shaders), off
+        #: until a map has caustic water.
+        self.caustics = False
         #: Programs compiled here (a renderer may hand in its own instead).
         self._own_programs = set()
         self._failed_programs = set()
@@ -132,9 +136,8 @@ class TerrainGL:
             # keeps the smooth-input fragment shader (engine/shaders.py).
             fragment_name = ('terrain_flat.frag' if vertex_name == 'terrain_indexed.vert'
                              else 'terrain.frag')
-            # Without water caustics: these programs are compiled once.
             fragment_code = shaders.light_ubo_source(
-                shaders.DEFAULT_SHADERS[fragment_name], caustics=False)
+                shaders.DEFAULT_SHADERS[fragment_name], caustics=self.caustics)
             vertex_shader = compileShader(vertex_code, gl.GL_VERTEX_SHADER)
             fragment_shader = compileShader(fragment_code, gl.GL_FRAGMENT_SHADER)
             program = compileProgram(vertex_shader, fragment_shader, validate=False)
@@ -233,6 +236,30 @@ class TerrainGL:
             new = np.zeros(cap, dtype=np.int64)
             new[:len(old)] = old
             setattr(self, name, new)
+
+    def set_caustics(self, on):
+        """Draw with water caustics (*on*) or without: the programs compiled
+        here are freed, to be compiled again the other way when next drawn,
+        and the heightfield program -- the renderer's -- is set up again
+        from the renderer's own (compiled again the same way). Nothing when
+        it already draws that way."""
+        on = on if on in (True, False, 'low') else bool(on)
+        if on == self.caustics:
+            return
+        self.caustics = on
+        for name in ('shader_program', 'block_program'):
+            program = int(getattr(self, name, 0) or 0)
+            if program and program in self._own_programs:
+                self._own_programs.discard(program)
+                try:
+                    gl_state.glDeleteProgram(program)
+                except Exception:
+                    pass
+            setattr(self, name, 0)
+        self.uniforms = {}
+        self.block_uniforms = {}
+        self._failed_programs.discard('terrain_indexed.vert')
+        self._failed_programs.discard('terrain_mesh.vert')
 
     def _ensure_block_program(self) -> int:
         if not self.block_program:

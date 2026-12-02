@@ -31,13 +31,15 @@ SOURCES = {name: src for name, src in shaders.DEFAULT_SHADERS.items()
            if name.endswith(('.vert', '.frag'))}
 
 def _generated(src):
-    """The shared-light rewrites of *src*, as the desktop shaders (with water
-    caustics) and the Android player (without) compile them."""
+    """The shared-light rewrites of *src*, as the desktop shaders compile
+    them with water caustics (and the low-power GPUs' cheaper ones) and
+    without (a map without caustic water, and the Android player)."""
     out = {}
-    for caustics in (True, False):
+    for caustics, label in ((True, ''), ('low', ', low-power caustics'),
+                            (False, ', no caustics')):
         ubo = shaders.light_ubo_source(src, caustics=caustics)
         if ubo != src:
-            out['light-ubo' + ('' if caustics else ', no caustics')] = ubo
+            out['light-ubo' + label] = ubo
     return out
 
 

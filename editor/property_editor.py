@@ -2237,10 +2237,11 @@ class PropertyEditor(QWidget):
         """"Caustics": Off, Top, Side or Both -- the moving light the water
         casts on what is above it (Top), beside it (Side, for water behind
         glass) or both, in its Water Tint -- and its Reach (16 to 4096 world
-        units), shown while caustics are on. Off takes both settings off
-        the brush: water without caustics costs nothing for them."""
-        from engine.water_caustics import (CHOICES, DEFAULT_REACH, REACH_MAX,
-                                           REACH_MIN, SIDES, UP, mode_of, reach_of)
+        units) and Strength (0 to 8), shown while caustics are on. Off takes
+        those settings off the brush: water without caustics costs nothing for them."""
+        from engine.water_caustics import (CHOICES, DEFAULT_REACH, DEFAULT_STRENGTH,
+                                           REACH_MAX, REACH_MIN, SIDES, STRENGTH_MAX,
+                                           UP, mode_of, reach_of, strength_of)
         names = [choice.capitalize() for choice in CHOICES]
         mode = mode_of(brush)
         current = {0: 'Off', UP: 'Top', SIDES: 'Side', UP | SIDES: 'Both'}.get(mode, 'Off')
@@ -2259,9 +2260,21 @@ class PropertyEditor(QWidget):
                     "its sides for Side. Full strength to half this, gone at it.")
         reach_label = QLabel("Caustic Reach:")
         form.addRow(reach_label, _hbox(slider, value_label, stretch=False))
+        # Strength: 0 to STRENGTH_MAX in hundredths (a slider holds integers).
+        strength_slider = QSlider(Qt.Horizontal)
+        strength_slider.setRange(0, int(STRENGTH_MAX * 100))
+        strength_slider.setValue(int(round(strength_of(brush) * 100)))
+        strength_slider.setToolTip(
+            "How bright the caustics are: 1 is as they come, 0 none, "
+            f"up to {STRENGTH_MAX:.0f} for bright water in a dark room.")
+        strength_value = QLabel(f"{strength_of(brush):.2f}")
+        strength_label = QLabel("Caustic Strength:")
+        form.addRow(strength_label, _hbox(strength_slider, strength_value, stretch=False))
         self._widgets['water_caustics_combo'] = combo
         self._widgets['water_caustic_reach_slider'] = slider
-        reach_rows = (reach_label, slider, value_label)
+        self._widgets['water_caustic_strength_slider'] = strength_slider
+        reach_rows = (reach_label, slider, value_label,
+                      strength_label, strength_slider, strength_value)
 
         def show_reach(on):
             for widget in reach_rows:
@@ -2272,11 +2285,14 @@ class PropertyEditor(QWidget):
             on = value != 'off'
             show_reach(on)
             if not on:
-                self._remove_object_props(('water_caustics', 'caustic_reach'))
+                self._remove_object_props(('water_caustics', 'caustic_reach',
+                                           'caustic_strength'))
                 return
             self.update_object_prop('water_caustics', value)
             if float(slider.value()) != DEFAULT_REACH:
                 self.update_object_prop('caustic_reach', float(slider.value()))
+            if strength_slider.value() / 100.0 != DEFAULT_STRENGTH:
+                self.update_object_prop('caustic_strength', strength_slider.value() / 100.0)
 
         def reach_chosen(value):
             if combo.currentText() != 'Off':
@@ -2285,6 +2301,13 @@ class PropertyEditor(QWidget):
         show_reach(mode != 0)
         combo.currentTextChanged.connect(chosen)
         slider.valueChanged.connect(reach_chosen)
+
+        def strength_chosen(value):
+            strength_value.setText(f"{value / 100.0:.2f}")
+            if combo.currentText() != 'Off':
+                self.update_object_prop('caustic_strength', value / 100.0)
+
+        strength_slider.valueChanged.connect(strength_chosen)
 
     def _add_water_flow_rows(self, brush, form):
         """"Direction": ticked, the water flows -- N, S, E or W, at its Flow

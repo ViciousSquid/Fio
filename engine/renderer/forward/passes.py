@@ -407,6 +407,8 @@ class PassesMixin:
             if held is not None:
                 held[1].cleanup()
             held = self._terrain_gl_state = (key, TerrainGL())
+            # With caustics if the renderer's programs carry them.
+            held[1].caustics = getattr(self.shader_loader, 'caustics', False)
         return held[1]
 
     # --------------------------------------------------------------------------

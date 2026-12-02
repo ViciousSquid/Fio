@@ -156,3 +156,35 @@ def test_a_beams_side_turned_from_the_waters_middle_catches_caustics(context, na
     assert side.sum() > 500, "the beam is not in view"
     gain = (lit - plain).clip(0).max(axis=2)
     assert gain[side].mean() > 4.0
+
+
+@pytest.mark.parametrize("name,pattern", [("Forward", 'low'), ("HD_High", True)])
+def test_classic_draws_the_simpler_pattern_and_hd_high_the_full_one(context, name, pattern):
+    renderer = glh.make_renderer(name=name)
+    try:
+        _frame(context, renderer, _world(True))
+        assert renderer.shader_loader.caustics == pattern
+        sources = _fragment_sources(renderer.shaders['textured'])
+        assert any('#define FIO_CAUSTICS_LOW' in s for s in sources) == (pattern == 'low')
+    finally:
+        renderer.cleanup()
+
+
+def test_low_power_gpus_draw_the_cheaper_caustics(context):
+    import configparser
+    config = configparser.ConfigParser()
+    config['Renderer'] = {'lowpower_mode': 'true'}
+    renderer = glh.make_renderer(config)
+    try:
+        assert renderer.lowpower_mode
+        plain = _frame(context, renderer, _world(False))
+        lit = _frame(context, renderer, _world(True))
+        assert renderer.shader_loader.caustics == 'low'
+        sources = _fragment_sources(renderer.shaders['textured'])
+        assert any('#define FIO_CAUSTICS_LOW' in s for s in sources)
+        # Still caustics: the ceiling over the water lit in a pattern.
+        assert (np.abs(lit - plain).max(axis=2) > 24).sum() > 300
+        _frame(context, renderer, _world(False))
+        assert renderer.shader_loader.caustics is False
+    finally:
+        renderer.cleanup()

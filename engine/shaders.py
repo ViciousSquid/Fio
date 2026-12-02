@@ -273,6 +273,12 @@ float fioCookieShadow(int i, float shadow) {
 #: the light adds nothing there. Desktop shaders only (light_ubo_source).
 CAUSTIC_GLSL = """
 #define FIO_CAUSTICS 1
+// How many warps make a tile of the network: fewer on low-power GPUs
+// (CAUSTIC_LOW_GLSL), where one tile is used instead of two.
+#ifndef FIO_CAUSTIC_STEPS
+#define FIO_CAUSTIC_STEPS 4
+#define FIO_CAUSTIC_DIVIDE 4.0
+#endif
 // A network of bright lines that drift and change: an iterated warp over one
 // tile (uv in tiles), as its coordinates were made for -- within the tile,
 // offset far from the origin, where the terms stay finite.
@@ -281,18 +287,21 @@ float fioCausticTile(highp vec2 uv, highp float t) {
     highp vec2 i = p;
     highp float c = 1.0;
     const highp float inten = 0.005;
-    for (int n = 0; n < 4; n++) {
+    for (int n = 0; n < FIO_CAUSTIC_STEPS; n++) {
         highp float tt = t * (1.0 - (3.5 / float(n + 1)));
         i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
         c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / inten), p.y / (cos(i.y + tt) / inten)));
     }
-    c /= 4.0;
+    c /= FIO_CAUSTIC_DIVIDE;
     c = 1.17 - pow(c, 1.4);
     return clamp(pow(abs(c), 8.0), 0.0, 1.0);
 }
 // Two tiles of different sizes, one turned, so neither repeats visibly;
 // *scale* grows with distance from the water (a broader, softer pattern).
 float fioCausticNet(highp vec2 p, highp float scale, highp float t) {
+#ifdef FIO_CAUSTICS_LOW
+    return fioCausticTile(p / (300.0 * scale), t);
+#endif
     highp vec2 q = vec2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866);
     return max(fioCausticTile(p / (260.0 * scale), t),
                0.8 * fioCausticTile(q / (410.0 * scale), t * 0.83 + 7.0));
@@ -383,6 +392,14 @@ vec3 fioCaustic(int i, highp vec3 fragPos) {
 }
 """
 
+#: Classic's caustics (and so those of low-power GPUs): one tile of the
+#: network, of two warps, instead of HD_High's two tiles of four -- a simpler
+#: pattern, for about a quarter of the work.
+#: Fewer warps make thinner, darker lines: divided by 3 rather than 2, two
+#: warps light as much of the surface, as brightly, as the full network.
+CAUSTIC_LOW_GLSL = ("\n#define FIO_CAUSTICS_LOW 1\n#define FIO_CAUSTIC_STEPS 2\n"
+                    "#define FIO_CAUSTIC_DIVIDE 3.0\n")
+
 _COOKIE_MARKER = "\n// <fio light cookies>\n"
 _MAIN_RE = re.compile(r"void\s+main\s*\(\s*(?:void)?\s*\)\s*\{")
 
@@ -417,9 +434,10 @@ def _floor_cookie_shadows(source):
 def light_ubo_source(source, caustics=True):
     """Rewrite a legacy Light[] fragment shader to the shared std140 UBO.
 
-    *caustics*: whether a caustic light is drawn as one (CAUSTIC_GLSL); the
-    Android player, which packs other values into those components and has
-    no caustic lights, passes False.
+    *caustics*: whether a caustic light is drawn as one (CAUSTIC_GLSL), and
+    ``'low'`` for the cheaper pattern of low-power GPUs (CAUSTIC_LOW_GLSL);
+    the Android player, which packs other values into those components and
+    has no caustic lights, passes False.
 
     The original shader interface is intentionally accepted here so the source
     files remain readable and the same transform applies to loose shaders,
@@ -494,7 +512,10 @@ def light_ubo_source(source, caustics=True):
     )
     lighting = ""
     if main is not None:
-        lighting = (CAUSTIC_GLSL if caustics else "") + LIGHT_COOKIE_GLSL
+        caustic = ""
+        if caustics:
+            caustic = (CAUSTIC_LOW_GLSL if caustics == 'low' else "") + CAUSTIC_GLSL
+        lighting = caustic + LIGHT_COOKIE_GLSL
     return result.replace(_COOKIE_MARKER, lighting)
 
 SHADOW_GLSL = """

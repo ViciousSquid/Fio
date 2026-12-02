@@ -432,6 +432,8 @@ class PassesMixin:
                 held[1].cleanup()
             held = self._terrain_gl_state = (
                 key, HDTerrainGL(self._hd_fragment_source, self._hd_program_ready))
+            # With caustics if the renderer's programs carry them.
+            held[1].caustics = getattr(self.shader_loader, 'caustics', False)
         return held[1]
 
     # --------------------------------------------------------------------------

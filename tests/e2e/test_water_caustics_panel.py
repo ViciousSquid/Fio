@@ -100,3 +100,27 @@ def test_the_reach_reads_back_and_out_of_range_is_held_in_it(fio_session):
     brush.update(water_caustics='both', caustic_reach=900.0)
     slider = _reach(session, brush)
     assert slider.value() == 900 and not slider.isHidden()
+
+
+def test_the_strength_slider_runs_0_to_8_and_shows_only_with_caustics_on(fio_session):
+    from engine.water_caustics import strength_of
+    assert strength_of({'caustic_strength': 20}) == 8.0
+    assert strength_of({'caustic_strength': -1}) == 0.0
+    assert strength_of({}) == 1.0
+    session = fio_session(MAP, size=(200, 160))
+    brush = _water(session)
+    combo = _combo(session, brush)
+    strength = session.window.property_editor._widgets['water_caustic_strength_slider']
+    assert (strength.minimum(), strength.maximum()) == (0, 800)
+    assert strength.value() == 100 and strength.isHidden()
+    combo.setCurrentText('Both')
+    assert not strength.isHidden() and 'caustic_strength' not in brush
+    strength.setValue(250)
+    assert brush['caustic_strength'] == 2.5
+    session.publish()
+    session.publish()
+    with session.render_state() as frame:
+        params = frame.render_table.caustic_lights()[2]
+    assert 2.5 in [round(float(v), 2) for v in params[:, 0]]
+    combo.setCurrentText('Off')
+    assert strength.isHidden() and 'caustic_strength' not in brush

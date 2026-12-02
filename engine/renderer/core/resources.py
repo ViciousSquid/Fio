@@ -199,10 +199,17 @@ class ResourcesMixin:
                 or getattr(self, '_shader_init_failed', False)):
             return False
         before = {program for program in self.shaders.values() if program}
-        loader.caustics = wanted
+        # Classic -- and so every low-power GPU, which draws Classic -- draws
+        # the simpler pattern (shaders.CAUSTIC_LOW_GLSL); HD_High the full one.
+        full = bool(getattr(self, 'hd', False)) and not getattr(self, 'lowpower_mode', False)
+        loader.caustics = (True if full else 'low') if wanted else False
         self._compile_common_shaders()
         if getattr(self, '_shader_init_failed', False):
             return True
+        # The terrain draws the same way (its block meshes compile their own).
+        held = getattr(self, '_terrain_gl_state', None)
+        if held is not None and hasattr(held[1], 'set_caustics'):
+            held[1].set_caustics(loader.caustics)
         # HD: the surface programs' samplers get their own units again.
         if getattr(self, 'hd', False) and hasattr(self, '_configure_surface_programs'):
             self._configure_surface_programs()
