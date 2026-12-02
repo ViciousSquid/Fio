@@ -154,11 +154,14 @@ def test_appearance_survives_save_and_load(terrain):
 
 
 def test_old_maps_load_with_the_original_look(terrain):
+    """A map saved before appearance options existed loads with the original
+    look -- lit as it was then, by the terrain's fixed sun and sky (Fixed
+    Lighting on), not as brushes are lit."""
     data = terrain.to_dict()
     data.pop('appearance')
     terrain.apply_appearance_preset('voxel_blocks')
     terrain.from_dict(data)
-    assert terrain.appearance == ts.TerrainAppearance()
+    assert terrain.appearance == ts.TerrainAppearance(fixed_lighting=True)
 
 
 # ---------------------------------------------------------------------------

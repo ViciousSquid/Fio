@@ -147,10 +147,15 @@ class TestTerrainPrograms(unittest.TestCase):
                                    lambda v, f, validate=False: compiled.append((v, f)) or 0), \
                  mock.patch.object(engine_gl, "_no_current_gl_context", lambda: False), \
                  mock.patch("builtins.print"):
-                engine_gl.TerrainGL()._compile_program(vertex)
+                terrain = engine_gl.TerrainGL()
+                terrain._compile_program(vertex)
+            # Caustics and light volumes are compiled in only once a world
+            # has them (TerrainGL.caustics / .volumes, off at first).
             self.assertEqual(compiled, [(
                 shaders.DEFAULT_SHADERS[vertex],
-                shaders.light_ubo_source(shaders.DEFAULT_SHADERS[fragment_for(vertex)]))])
+                shaders.light_ubo_source(shaders.DEFAULT_SHADERS[fragment_for(vertex)],
+                                         caustics=terrain.caustics,
+                                         volumes=terrain.volumes))])
 
     def test_programs_come_from_the_hosts_compiler(self):
         from engine import shaders
