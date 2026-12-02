@@ -884,8 +884,13 @@ def body(self, entity) -> Optional[Body]
 @property
 def spatial_grid(self)
 ```
-Soma is Fio's physics engine: it simulates bodies — the Props whose
-`physics_enabled` is set. It is a subsystem of the engine, not a plugin; this
+Soma is Fio's physics engine: it simulates bodies — the `PROP_Physics`
+entities (a Prop never has physics; a `PROP_Physics` always has). It runs in
+one of two modes, chosen by *Settings > Play Modes > Physics* (or the
+console's `phys_mode`): **Soma Basic**, light, for low-power hardware, and
+**Soma Advanced**, for better hardware — a contact solver that keeps bodies
+out of each other, recovery of bodies placed overlapping, and a fixed 30 Hz
+step drawn smoothly between steps. See `engine/physics/README.md`. It is a subsystem of the engine, not a plugin; this
 is how a plugin communicates with it. `physics` is the play session's physics
 engine — Soma, unless another was [registered](#register_physics-api-200) and
 selected; fetch it when you use it, since each play session has its own.
@@ -893,7 +898,7 @@ selected; fetch it when you use it, since each play session has its own.
 rather than the contract's.
 
 **With physics switched off, nothing fails.** When there is no physics engine
-— *Enable physics* is off in the settings, or play is not running —
+— *Physics* is *Off* in the settings, or play is not running —
 `physics` is not `None` but a stand-in (`NO_PHYSICS`) on which every member
 does nothing, quietly: a query finds no bodies, a push pushes nothing, a
 control is accepted and forgotten. A plugin need not ask first. It is falsy,
@@ -938,7 +943,10 @@ a body, and loses it when despawned; the bodies already moving carry on.
 
 **Soma's own.** `api.soma` is the same object when the engine is Soma, with
 `topple(entity, direction)` and `stand(entity)` for Props that fall over
-(barrels), and `Body.toppled`. See the wiki's *Soma* page.
+(barrels), and `Body.toppled`. `modes` / `mode` (`'basic'`, `'advanced'`)
+and `render_position(entity)` are the contract's optional members
+(`OPTIONAL_MEMBERS`): a physics may have them and none must. See
+`engine/physics/README.md`.
 
 ```python
 def connect(self, host):

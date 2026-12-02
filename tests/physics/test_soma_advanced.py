@@ -608,3 +608,23 @@ def test_a_teleported_body_is_drawn_where_it_was_put_not_on_its_way():
     entities, blended = world.render_positions()
     if entities:
         assert blended[0].tolist() == pytest.approx([500.0, 300.0, 0.0])
+
+
+def test_bodies_wedged_far_from_the_origin_still_go_to_sleep():
+    """A correction too small for float32 to show, far from the origin,
+    is no correction: it must not wake the bodies it nudges, step after
+    step, so a world at rest stays at rest (and costs nothing)."""
+    wall_a = {'pos': [5000.0 - 45.0, 50.0, 5000.0], 'size': [40.0, 100.0, 400.0], 'is_trigger': False}
+    wall_b = {'pos': [5000.0 + 45.0, 50.0, 5000.0], 'size': [40.0, 100.0, 400.0], 'is_trigger': False}
+    floor = _floor((5000.0, -50.0, 5000.0))
+    # Two bodies in a gap too narrow for both: they can never be parted.
+    first = _prop((5000.0, 0.0, 5000.0))
+    second = _prop((5000.0, 0.0, 5000.0))
+    world = _build(first, second, statics=[floor, wall_a, wall_b])
+    _run(world, 60 * 6)
+    assert not world._awake.any()
+    calls = []
+    original = world._contact_pairs
+    world._contact_pairs = lambda rows: calls.append(1) or original(rows)
+    _run(world, 60)
+    assert calls == []

@@ -399,6 +399,9 @@ class Soma:
     SOLVER_ITERATIONS = 4
     #: Advanced: overlap left alone (units): resting contact, rounding.
     PENETRATION_SLOP = 0.05
+    #: Advanced: the least correction the solver makes (units); a body would
+    #: otherwise be woken, every step, by nudges too small to move it.
+    MIN_CORRECTION = 0.01
     #: Advanced: how fast an overlap a body was *placed* in is undone, units
     #: a second.
     RECOVERY_SPEED = 240.0
@@ -3417,11 +3420,13 @@ class Soma:
         self.last_contact_pairs = 0
         if not self._entities:
             return
-        movable = (self._physics_enabled & self._solid & ~self._kinematic
-                   & ~self._inactive & (self._tier < TIER_DISTANT))
         awake = self._awake
         if stepped is not None and len(stepped) == len(awake):
             awake = awake | stepped
+        if not self._separate and not awake.any() and not self._kinematic.any():
+            return                  # a world at rest: nothing to look at
+        movable = (self._physics_enabled & self._solid & ~self._kinematic
+                   & ~self._inactive & (self._tier < TIER_DISTANT))
         rows = np.flatnonzero(movable & awake)
         pending = None
         if self._separate:
@@ -3537,6 +3542,12 @@ class Soma:
         half = self._half[involved].astype(np.float64)
         offset = self._offset[involved].astype(np.float64)
         slop = self.PENETRATION_SLOP
+        # The world boxes near enough to be pushed into, asked of the grid
+        # once: no pass moves a body further than the deepest overlap, so
+        # the passes together no further than that times their number.
+        deepest = float(np.clip(overlap[pick, axis], 0.0, None).max()) if a.size else 0.0
+        reach = np.minimum(budget, deepest * self.SOLVER_ITERATIONS + self.CONTACT_SKIN)
+        walls = self._walls_near(start, half, offset, reach)
         for _ in range(self.SOLVER_ITERATIONS):
             centre = start + shift + offset
             gap = half[ia] + half[ib] - np.abs(centre[ib] - centre[ia])
@@ -3567,16 +3578,21 @@ class Soma:
             over = length > room
             if over.any():
                 push[over] *= (room[over] / length[over])[:, None]
-            blocked = self._into_walls(involved, start + shift, push, half, offset)
+            blocked = self._into_walls(involved, start + shift, push, half, offset, walls)
             if blocked is not None:
                 push[blocked] = 0.0
                 pinned |= blocked
             shift += push
 
-        moved_mask = np.abs(shift).max(axis=1) > 1e-6
+        # A correction too small to see is none: it would only wake the body
+        # it nudges, step after step, without moving it (float32 positions
+        # far from the origin round a hundredth of a unit away).
+        shift[np.abs(shift).max(axis=1) < self.MIN_CORRECTION] = 0.0
+        target = (start + shift).astype(np.float32)
+        moved_mask = (target != self._position[involved]).any(axis=1)
         if moved_mask.any():
             moved = involved[moved_mask]
-            self._position[moved] = (start[moved_mask] + shift[moved_mask]).astype(np.float32)
+            self._position[moved] = target[moved_mask]
         else:
             moved = involved[:0]
 
@@ -3652,32 +3668,44 @@ class Soma:
             woken = changed >= float(self.REST_SPEED)
         return woken
 
-    def _into_walls(self, involved, where, push, half, offset):
-        """Which involved bodies *push* would carry into a world brush their
-        box was not already in; None when none would."""
-        moving = np.abs(push).max(axis=1) > 0.0
-        if not moving.any():
-            return None
-        which = np.flatnonzero(moving)
-        skin = self.CONTACT_SKIN
-        centre = where[which] + offset[which]
-        size = half[which] - skin
-        old_lo, old_hi = centre - size, centre + size
-        new_lo, new_hi = old_lo + push[which], old_hi + push[which]
-        lo = np.minimum(old_lo, new_lo)
-        hi = np.maximum(old_hi, new_hi)
-        query, row, rows = self.spatial_grid.box_pairs(lo, hi)
+    def _walls_near(self, where, half, offset, reach):
+        """``(body, lo, hi)``: the world's solid boxes (not angled brushes,
+        whose boxes are not where they are) within *reach* of each body's
+        box -- each body by its index among *where* -- for
+        :meth:`_into_walls` to test the solver's passes against."""
+        centre = where + offset
+        grow = half + np.asarray(reach, dtype=np.float64).reshape(-1, 1)
+        query, row, rows = self.spatial_grid.box_pairs(centre - grow, centre + grow)
         if not len(query):
-            return None
-        box_lo, box_hi = rows.lo[row], rows.hi[row]
+            empty = np.empty(0, dtype=np.int64)
+            return empty, np.empty((0, 3)), np.empty((0, 3))
         solid = ~rows.shaped[row]
-        now = np.all((box_hi > new_lo[query]) & (box_lo < new_hi[query]), axis=1)
-        before = np.all((box_hi > old_lo[query]) & (box_lo < old_hi[query]), axis=1)
-        into = solid & now & ~before
+        return query[solid], rows.lo[row][solid], rows.hi[row][solid]
+
+    def _into_walls(self, involved, where, push, half, offset, walls):
+        """Which involved bodies *push* would carry into a world box their
+        box was not already in (of *walls*, :meth:`_walls_near`); None when
+        none would."""
+        moving = np.abs(push).max(axis=1) > 0.0
+        body, box_lo, box_hi = walls
+        if not moving.any() or not len(body):
+            return None
+        near = moving[body]
+        if not near.any():
+            return None
+        body, box_lo, box_hi = body[near], box_lo[near], box_hi[near]
+        skin = self.CONTACT_SKIN
+        centre = where[body] + offset[body]
+        size = half[body] - skin
+        old_lo, old_hi = centre - size, centre + size
+        new_lo, new_hi = old_lo + push[body], old_hi + push[body]
+        now = np.all((box_hi > new_lo) & (box_lo < new_hi), axis=1)
+        before = np.all((box_hi > old_lo) & (box_lo < old_hi), axis=1)
+        into = now & ~before
         if not into.any():
             return None
         blocked = np.zeros(involved.size, dtype=np.bool_)
-        blocked[which[query[into]]] = True
+        blocked[body[into]] = True
         return blocked
 
 
