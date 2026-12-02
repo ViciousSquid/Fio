@@ -405,3 +405,56 @@ def test_out_of_range_blast_settings_are_clamped(fio_session, clock):
     assert fireball.properties["explosion_force"] == BLAST_MAXIMUMS["explosion_force"]
     _step(session, int(ExplosionRuntime.CHAIN_DELAY / TICK) + 2)
     assert _exploded(session, _named(session, "b2"))
+
+
+# -- the screen shakes ------------------------------------------------------------
+
+def test_an_explosion_near_the_player_shakes_the_screen_and_a_far_one_does_not(
+        fio_session, clock):
+    """The player starts at (500, 40, 500). Every explosion shakes the view
+    (engine.shake, purely visual): hardest at the blast, fading with the
+    player's distance, to nothing well outside it."""
+    session = _play(fio_session, clock, [
+        _barrel("near", 450.0, 450.0),
+        _barrel("far", -5000.0, -5000.0, explosion_radius=100.0)])
+    shaker = session.logic.shake_runtime
+    session.logic.explosion_runtime.explode_prop(_named(session, "far"))
+    assert shaker.shakes == []                      # out of reach
+    session.logic.explosion_runtime.explode_prop(_named(session, "near"))
+    assert len(shaker.shakes) == 1
+    _start, duration, intensity = shaker.shakes[0]
+    assert 0.4 < intensity <= 0.6                   # the default, a little off
+    assert 0.35 < duration <= 0.9
+    # It shakes the view, and nothing else: the player is where it was.
+    player = session.logic.player_runtime.player
+    where = glm.vec3(player.pos)
+    view = glm.lookAt(glm.vec3(0.0, 0.0, 0.0), glm.vec3(0.0, 0.0, -1.0), glm.vec3(0.0, 1.0, 0.0))
+    assert shaker.apply(view) != view
+    assert glm.vec3(player.pos) == where
+
+
+def test_a_barrel_set_not_to_shake_does_not():
+    from engine.explosions import (EXPLOSION_SHAKE, barrel_effect, explosion_shake,
+                                   shake_for_explosion)
+    from engine.shake import ShakeRuntime
+    quiet = make_thing(Prop, "quiet", (0.0, 0.0, 0.0), explosive=True, explosion_shake=0.0)
+    assert barrel_effect(quiet, (0.0, 0.0, 0.0)).properties['explosion_shake'] == 0.0
+    loud = make_thing(Prop, "loud", (0.0, 0.0, 0.0), explosive=True)
+    assert barrel_effect(loud, (0.0, 0.0, 0.0)).properties['explosion_shake'] == EXPLOSION_SHAKE
+    assert explosion_shake({'explosion_shake': 'nonsense'}) == EXPLOSION_SHAKE
+    assert explosion_shake({'explosion_shake': 7}) == 1.0
+
+    logic = SimpleNamespace(
+        shake_runtime=ShakeRuntime(),
+        player_runtime=SimpleNamespace(player=SimpleNamespace(pos=glm.vec3(0.0, 40.0, 0.0))))
+    assert shake_for_explosion(logic, (0.0, 40.0, 0.0), 200.0, 0.0) == 0.0
+    assert logic.shake_runtime.shakes == []
+    full = shake_for_explosion(logic, (0.0, 40.0, 0.0), 200.0, 1.0, now=0.0)
+    assert full == pytest.approx(1.0)
+    # Fading with distance: half way out, a quarter as hard (squared).
+    logic.shake_runtime.stop()
+    half = shake_for_explosion(logic, (400.0, 40.0, 0.0), 200.0, 1.0, now=0.0)
+    assert half == pytest.approx(0.25)
+    # No player (a cutscene with none, the editor): nothing to shake.
+    logic.player_runtime.player = None
+    assert shake_for_explosion(logic, (0.0, 0.0, 0.0), 200.0, 1.0) == 0.0

@@ -3368,6 +3368,8 @@ class PropertyEditor(QWidget):
 
         volume_widget, _volume_slider = self._explosion_volume_row(thing)
         form.addRow("Volume:", volume_widget)
+        shake_widget, _shake_slider = self._explosion_shake_row(thing)
+        form.addRow("Shake:", shake_widget)
         from engine.explosions import BLAST_DEFAULTS
         form.addRow(self._section("Blast"))
         self._blast_rows(form, thing, BLAST_DEFAULTS, "the middle of its fireball")
@@ -3936,6 +3938,33 @@ class PropertyEditor(QWidget):
         row.addWidget(label)
         return widget, slider
 
+    def _explosion_shake_row(self, thing):
+        """A 0..100 % slider for how hard *thing*'s explosion shakes the
+        screen at its centre (engine.explosions.explosion_shake). Returns
+        ``(widget, slider)``."""
+        from engine.explosions import explosion_shake
+        widget = QWidget()
+        row = QHBoxLayout(widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        slider = QSlider(Qt.Horizontal)
+        slider.setRange(0, 100)
+        slider.setValue(int(round(explosion_shake(thing.properties) * 100)))
+        slider.setToolTip(
+            "How hard its explosion shakes the screen, felt in full at the "
+            "explosion and fading with the player's distance from it; 0 % "
+            "does not shake. Purely visual: aim and the world are unmoved.")
+        label = QLabel("%d %%" % slider.value())
+        label.setMinimumWidth(44)
+
+        def changed(value):
+            label.setText("%d %%" % value)
+            self.update_object_prop('explosion_shake', value / 100.0)
+
+        slider.valueChanged.connect(changed)
+        row.addWidget(slider, 1)
+        row.addWidget(label)
+        return widget, slider
+
     def _leaves_flames_rows(self, form, thing, what):
         """The "Leaves flames behind" checkbox and, while it is ticked, the
         rows it brings: "Select fire spawner" and "Fires:". Ticked means a
@@ -4147,11 +4176,14 @@ class PropertyEditor(QWidget):
             form, thing, EXPLOSIVE_DEFAULTS, "the prop's centre")
         volume_widget, volume_slider = self._explosion_volume_row(thing)
         form.addRow("Volume:", volume_widget)
+        shake_widget, shake_slider = self._explosion_shake_row(thing)
+        form.addRow("Shake:", shake_widget)
 
         flames = self._leaves_flames_rows(form, thing, "this prop")
 
         rows = (health_spin, damage_spin, radius_spin, radius_btn, force_spin,
-                volume_slider, flames.check, flames.select_button, flames.combo)
+                volume_slider, shake_slider, flames.check, flames.select_button,
+                flames.combo)
 
         def refresh():
             on = bool(thing.properties.get('explosive', False))
@@ -4164,7 +4196,7 @@ class PropertyEditor(QWidget):
                 # Write the settings out, so the map says what it does.
                 for key in ('explosive_health', 'explosion_damage',
                             'explosion_radius', 'explosion_force',
-                            'explosion_volume'):
+                            'explosion_volume', 'explosion_shake'):
                     thing.properties.setdefault(key, EXPLOSIVE_DEFAULTS[key])
             refresh()
             self._repaint_viewport()
