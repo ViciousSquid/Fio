@@ -42,6 +42,9 @@ MODES = {'off': 0, 'top': UP, 'side': SIDES, 'both': UP | SIDES,
 #: Defaults of a water brush's caustic settings.
 DEFAULT_STRENGTH = 1.0
 DEFAULT_REACH = 384.0
+#: The range of ``caustic_reach`` (world units).
+REACH_MIN = 16.0
+REACH_MAX = 4096.0
 #: How far under the surface an upward caustic's light stands (world units);
 #: a sideways one stands half way down (shaders: the same rule finds the top).
 UP_DEPTH = 8.0
@@ -65,6 +68,12 @@ def _number(value, default, low, high):
     if not math.isfinite(v):
         return default
     return min(max(v, low), high)
+
+
+def reach_of(brush) -> float:
+    """A water brush's caustic reach, world units (REACH_MIN..REACH_MAX)."""
+    value = brush.get('caustic_reach') if isinstance(brush, dict) else None
+    return _number(value, DEFAULT_REACH, REACH_MIN, REACH_MAX)
 
 
 def caustic_colour(tint):
@@ -120,8 +129,7 @@ def caustic_lights(table):
             mode |= mode_of(brush)
             strength = max(strength, _number(brush.get('caustic_strength'),
                                              DEFAULT_STRENGTH, 0.0, 8.0))
-            reach = max(reach, _number(brush.get('caustic_reach'),
-                                       DEFAULT_REACH, 16.0, 4096.0))
+            reach = max(reach, reach_of(brush))
             tint += normalize_color(brush.get('water_tint', [0.05, 0.35, 0.45]))
         tint /= len(slots)
         top = hi[1]

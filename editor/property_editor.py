@@ -2236,29 +2236,55 @@ class PropertyEditor(QWidget):
     def _add_water_caustics_row(self, brush, form):
         """"Caustics": Off, Top, Side or Both -- the moving light the water
         casts on what is above it (Top), beside it (Side, for water behind
-        glass) or both, in its Water Tint. Off takes the setting off the
-        brush: water without caustics costs nothing for them."""
-        from engine.water_caustics import CHOICES, mode_of, UP, SIDES
+        glass) or both, in its Water Tint -- and its Reach (16 to 4096 world
+        units), shown while caustics are on. Off takes both settings off
+        the brush: water without caustics costs nothing for them."""
+        from engine.water_caustics import (CHOICES, DEFAULT_REACH, REACH_MAX,
+                                           REACH_MIN, SIDES, UP, mode_of, reach_of)
         names = [choice.capitalize() for choice in CHOICES]
         mode = mode_of(brush)
         current = {0: 'Off', UP: 'Top', SIDES: 'Side', UP | SIDES: 'Both'}.get(mode, 'Off')
-
-        def chosen(text):
-            value = text.strip().lower()
-            if value == 'off':
-                self._remove_object_props(('water_caustics',))
-            else:
-                self.update_object_prop('water_caustics', value)
-
         combo = _make_combo(
-            names, current, chosen,
+            names, current,
             tooltip="Moving light the water casts, in its Water Tint.\n"
                     "Top: on what is above it (a ceiling, a bridge).\n"
                     "Side: out through its sides (water behind glass).\n"
                     "Both: above and beside it.\n"
                     "Off: none, at no cost.")
         form.addRow("Caustics:", combo)
+        slider, value_label = _make_slider(
+            self, reach_of(brush), int(REACH_MIN), int(REACH_MAX), fmt="{:.0f}",
+            tooltip="How far the caustics reach from the water, in world units "
+                    "(a player is about 64 tall): above it for Top, out from "
+                    "its sides for Side. Full strength to half this, gone at it.")
+        reach_label = QLabel("Caustic Reach:")
+        form.addRow(reach_label, _hbox(slider, value_label, stretch=False))
         self._widgets['water_caustics_combo'] = combo
+        self._widgets['water_caustic_reach_slider'] = slider
+        reach_rows = (reach_label, slider, value_label)
+
+        def show_reach(on):
+            for widget in reach_rows:
+                widget.setVisible(on)
+
+        def chosen(text):
+            value = text.strip().lower()
+            on = value != 'off'
+            show_reach(on)
+            if not on:
+                self._remove_object_props(('water_caustics', 'caustic_reach'))
+                return
+            self.update_object_prop('water_caustics', value)
+            if float(slider.value()) != DEFAULT_REACH:
+                self.update_object_prop('caustic_reach', float(slider.value()))
+
+        def reach_chosen(value):
+            if combo.currentText() != 'Off':
+                self.update_object_prop('caustic_reach', float(value))
+
+        show_reach(mode != 0)
+        combo.currentTextChanged.connect(chosen)
+        slider.valueChanged.connect(reach_chosen)
 
     def _add_water_flow_rows(self, brush, form):
         """"Direction": ticked, the water flows -- N, S, E or W, at its Flow
