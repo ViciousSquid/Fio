@@ -13,8 +13,20 @@ pytestmark = [pytest.mark.qt, pytest.mark.gl, pytest.mark.integration]
 MAP = "maps/_SHOWCASE.json"
 
 
-def _water(session):
-    return next(b for b in session.state.brushes if b.get('shader') == 'Water')
+CAUSTIC_KEYS = ('water_caustics', 'caustic_reach', 'caustic_strength')
+
+
+def _water(session, authored=False):
+    """The showcase's water brush.
+
+    The shipped map has caustics on (Top). Unless ``authored`` is asked
+    for, the caustic keys are cleared first so a test starts from Off.
+    """
+    brush = next(b for b in session.state.brushes if b.get('shader') == 'Water')
+    if not authored:
+        for key in CAUSTIC_KEYS:
+            brush.pop(key, None)
+    return brush
 
 
 def _combo(session, brush):
@@ -53,6 +65,19 @@ def test_the_choices_and_off_restores_the_brush(fio_session):
     assert 'water_caustics' not in brush
     assert brush == before
     assert _modes(session) == []
+
+
+def test_the_panel_shows_the_shipped_showcase_caustics(fio_session):
+    session = fio_session(MAP, size=(200, 160))
+    brush = _water(session, authored=True)
+    assert brush['water_caustics'] == 'top'
+    assert _combo(session, brush).currentText() == 'Top'
+    widgets = session.window.property_editor._widgets
+    reach = widgets['water_caustic_reach_slider']
+    strength = widgets['water_caustic_strength_slider']
+    assert reach.value() == round(brush['caustic_reach']) and not reach.isHidden()
+    assert strength.value() == round(brush['caustic_strength'] * 100)
+    assert not strength.isHidden()
 
 
 def test_the_panel_shows_the_brushes_choice(fio_session):
