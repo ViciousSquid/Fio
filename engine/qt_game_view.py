@@ -1921,8 +1921,15 @@ class QtGameView(QOpenGLWidget):
         if self.renderer:
             self.renderer.set_sprite_textures(self.sprite_textures)
 
-    def toggle_play_mode(self, player_start=None, physics_enabled=True):
-        """Enter Play with the player at *player_start* (a PlayerStart), or leave it."""
+    def toggle_play_mode(self, player_start=None, physics_enabled=True, physics_mode=None):
+        """Enter Play with the player at *player_start* (a PlayerStart), or leave it.
+
+        *physics_mode* is the Physics setting ('off', 'basic', 'advanced');
+        without one, *physics_enabled* says on (the default engine) or off."""
+        if physics_mode is not None:
+            from engine.physics import normalise_physics_mode
+            physics_mode = normalise_physics_mode(physics_mode)
+            physics_enabled = physics_mode != 'off'
         if not self.play_mode:
             self.stop_editor_mouselook()
             self.decal_tool.set_active(False)
@@ -1973,8 +1980,11 @@ class QtGameView(QOpenGLWidget):
             if self.logic_thread:
                 self.logic_thread.player_runtime.player = self.player
                 self.logic_thread.render_runtime.set_hud_fade_enabled(self._hud_fade_enabled)
-                # Enable physics, off: no physics engine for this session.
-                self.logic_thread.session_runtime.physics_enabled = bool(physics_enabled)
+                # Physics Off: no physics engine for this session.
+                session = self.logic_thread.session_runtime
+                session.physics_enabled = bool(physics_enabled)
+                if physics_mode is not None:
+                    session.physics_mode = physics_mode
                 self.logic_thread.session_runtime.apply_play_mode(
                     True, spawn_start=player_start)
 

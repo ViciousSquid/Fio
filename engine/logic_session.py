@@ -46,10 +46,12 @@ class LogicSession:
         self.play_mode = False
         self._world_pause_owners = frozenset()
         self.physics_world = None
-        #: The global physics switch (Settings > Play Modes > Enable physics):
-        #: off, a session has no physics engine at all -- none is created,
-        #: and Soma is not loaded -- and a physics Prop is ordinary scenery.
-        self.physics_enabled = True
+        #: The Physics setting (Settings > Play Modes > Physics): 'off',
+        #: 'basic' (Soma Basic) or 'advanced' (Soma Advanced). Off, a session
+        #: has no physics engine at all -- none is created, and Soma is not
+        #: loaded -- and a physics Prop is ordinary scenery.
+        from .physics import DEFAULT_PHYSICS_MODE
+        self.physics_mode = DEFAULT_PHYSICS_MODE
         self.spatial_grid = None
         self._world_pause_lock = threading.Lock()
         self.monster_lock = threading.RLock()
@@ -88,8 +90,26 @@ class LogicSession:
         with self._world_pause_lock:
             return self._world_pause_owners
 
+    @property
+    def physics_enabled(self):
+        """Whether this session has physics at all (the setting is not Off)."""
+        return self.physics_mode != 'off'
+
+    @physics_enabled.setter
+    def physics_enabled(self, value):
+        # The old on/off switch: off is Off; on keeps the engine chosen, or
+        # is the default one when the setting was Off.
+        from .physics import DEFAULT_PHYSICS_MODE
+        if not value:
+            self.physics_mode = 'off'
+        elif self.physics_mode == 'off':
+            self.physics_mode = DEFAULT_PHYSICS_MODE
+
     def _create_physics(self):
         """The selected physics over the session's grid, or Soma.
+
+        The Physics setting's mode -- Basic or Advanced -- is handed to it
+        through the contract (:func:`engine.physics.apply_physics_mode`).
 
         Play always starts. A selected physics that is gone (KeyError),
         refused by the contract checks (PhysicsContractError), or that fails
@@ -298,6 +318,8 @@ class LogicSession:
                 # Whichever physics is selected (engine.physics.registry):
                 # the engine drives it through the contract and nothing else.
                 self.physics_world = self._create_physics()
+                from .physics import apply_physics_mode
+                apply_physics_mode(self.physics_world, self.physics_mode)
                 self.physics_world.rebuild(logic.collision_runtime._physics_body_brushes)
             else:
                 # Switched off: no engine, and nothing of one kept loaded.

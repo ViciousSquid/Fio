@@ -431,7 +431,7 @@ has the smallest conforming implementation. See
 [the physics engine](#soma-api-200) for the contract's members and rules.
 
 The physics contract has a version of its own, `PHYSICS_CONTRACT_VERSION`
-(`"0.9.0"`; importable from `plugins.api` and `engine.physics`), apart from
+(`"0.9.1"`; importable from `plugins.api` and `engine.physics`), apart from
 `API_VERSION`. A physics says which it was written against:
 
 ```python
