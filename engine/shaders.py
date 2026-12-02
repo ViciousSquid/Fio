@@ -360,8 +360,12 @@ vec3 fioCaustic(int i, highp vec3 fragPos) {
         float mask = (1.0 - smoothstep(reach * 0.5, reach, off))
                    * (1.0 - smoothstep(0.0, 24.0 + off * 0.35, vertical));
         if (mask > 0.0) {
-            // In the plane of the wall it falls on: along it, and up it.
-            highp vec2 wall = outside.x > outside.y ? fragPos.zy : fragPos.xy;
+            // In the plane of the surface it falls on: along a wall and up
+            // it, or across a floor or ceiling (which a wall's plane would
+            // stretch into streaks).
+            highp float faceLength = max(length(fioFace), 1.0e-6);
+            highp vec2 wall = abs(fioFace.y) / faceLength > 0.7 ? fragPos.xz
+                            : (outside.x > outside.y ? fragPos.zy : fragPos.xy);
             light = max(light, mask * fioCausticNet(wall, 1.0 + off * 0.0015, t));
         }
     }
