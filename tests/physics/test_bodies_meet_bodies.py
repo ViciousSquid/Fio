@@ -1,4 +1,5 @@
-"""Bodies meeting bodies (Soma).
+"""Bodies meeting bodies (Soma, in its Basic mode; see test_soma_advanced.py
+for Advanced).
 
 To an awake body another body is one more box in its way: something to stop
 at, to rest on. Unlike a wall it can be moved -- knocked on by the momentum
@@ -171,8 +172,11 @@ def test_a_body_stays_awake_while_what_it_rests_on_is_moving():
 
 
 def test_bodies_placed_overlapping_stay_free_of_each_other():
-    """A map that stood two physics props in the same place is not blown
-    apart: a body inside another has no face of it to stop at."""
+    """Soma Basic: a body inside another has no face of it to stop at, so two
+    placed overlapping pass through each other rather than being parted --
+    what Basic, light for low-power hardware, has always done. Soma Advanced
+    parts them, without launching either (test_soma_advanced.py:
+    test_parting_bodies_placed_overlapping_launches_neither)."""
     mover = _prop(**SLIDES)
     other = _prop((10.0, 0.0, 0.0))
     world = _build(mover, other)
