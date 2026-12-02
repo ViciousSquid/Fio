@@ -291,7 +291,8 @@ class LightingMixin:
             )
             self._light_ubo_sent = packed
         # The light volumes' boxes, in the same order (only with them on).
-        self._upload_volume_ubo(table, active_lights)
+        if getattr(getattr(self, 'shader_loader', None), 'volumes', False):
+            self._upload_volume_ubo(table, active_lights)
         self._light_ubo_key = key
         self._light_ubo_lights, self._light_ubo_count = lights, count
 
