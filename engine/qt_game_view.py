@@ -367,6 +367,10 @@ class QtGameView(QOpenGLWidget):
         #: cursor while one is armed.
         self._actor_pick = None
         self.actor_pick_hover = None
+        #: What the console's ``pick`` has selected, shown at the top of the
+        #: view while the world waits frozen for the console to close: a
+        #: ``(name, uuid, commands)`` triple, or None.
+        self.console_pick_label = None
         # The camera's draw distance and the fog that hides its far plane, in
         # one object shared with the renderer and the logic thread so the
         # editor spinbox and the r_* console commands take effect on the next
@@ -1994,6 +1998,7 @@ class QtGameView(QOpenGLWidget):
             self.audio.stop_all_sounds()
             self._actor_pick = None
             self.actor_pick_hover = None
+            self.console_pick_label = None
             if self.console_overlay_active:
                 self._console_input.hide()
                 self.console_overlay_active = False
@@ -2872,6 +2877,14 @@ class QtGameView(QOpenGLWidget):
         self.console_overlay_active = False
         self._console_input.hide()
         self._console_input.clearFocus()
+        # The console's pick applies what was typed now, as the world resumes.
+        handler = getattr(self.editor, 'console_handler', None)
+        closed = getattr(handler, 'play_console_closed', None)
+        if closed is not None:
+            try:
+                closed()
+            except Exception as exc:
+                debug_log("Error", f"pick: applying the console's commands failed: {exc}")
         if self._native_surface is not None:
             self._native_surface.requestActivate()
         else:
@@ -2942,6 +2955,13 @@ class QtGameView(QOpenGLWidget):
         if (event.key() == Qt.Key_Escape and self.play_mode
                 and self._actor_pick is not None):
             self.picking.cancel_actor_pick()
+            return
+        # So does the console's pick once it has selected something: Escape
+        # resumes the world (applying anything typed), not the pause menu.
+        handler = getattr(self.editor, 'console_handler', None)
+        if (event.key() == Qt.Key_Escape and self.play_mode
+                and getattr(handler, 'pick_selected', None) is not None):
+            handler.end_pick()
             return
         # The Decal tool owns Escape and Delete while it is on.
         if self.decal_tool.active and not self.play_mode:

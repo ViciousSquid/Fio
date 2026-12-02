@@ -3061,17 +3061,18 @@ class MainWindow(QMainWindow):
         panel.show()
         return panel
 
-    def begin_actor_pick(self, on_pick=None):
+    def begin_actor_pick(self, on_pick=None, **options):
         """Arm the Play Mode click-to-pick of an actor (see
         ``QtGameView.begin_actor_pick``): the world pauses and the next click
         on an actor calls ``on_pick(entity)``, by default opening the Entity
         Inspector on it. Returns False when there is no play session to pick
-        in. Plugins arm it from their own commands.
+        in. Plugins arm it from their own commands. *options* (``brushes``,
+        ``verb``, ``on_cancel``) go to the view's pick unchanged.
         """
         view = self.view_3d
         if view is None:
             return False
-        return bool(view.begin_actor_pick(on_pick))
+        return bool(view.begin_actor_pick(on_pick, **options))
 
     def sync_surface_inspector(self):
         """Point an open Surface Inspector at something worth editing.
