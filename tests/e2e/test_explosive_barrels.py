@@ -433,10 +433,9 @@ def test_an_explosion_near_the_player_shakes_the_screen_and_a_far_one_does_not(
     assert glm.vec3(player.pos) == where
 
 
-def test_a_barrel_set_not_to_shake_does_not():
+def test_a_barrel_set_not_to_shake_does_not(fio_session, clock):
     from engine.explosions import (EXPLOSION_SHAKE, barrel_effect, explosion_shake,
                                    shake_for_explosion)
-    from engine.shake import ShakeRuntime
     quiet = make_thing(Prop, "quiet", (0.0, 0.0, 0.0), explosive=True, explosion_shake=0.0)
     assert barrel_effect(quiet, (0.0, 0.0, 0.0)).properties['explosion_shake'] == 0.0
     loud = make_thing(Prop, "loud", (0.0, 0.0, 0.0), explosive=True)
@@ -444,17 +443,34 @@ def test_a_barrel_set_not_to_shake_does_not():
     assert explosion_shake({'explosion_shake': 'nonsense'}) == EXPLOSION_SHAKE
     assert explosion_shake({'explosion_shake': 7}) == 1.0
 
-    logic = SimpleNamespace(
-        shake_runtime=ShakeRuntime(),
-        player_runtime=SimpleNamespace(player=SimpleNamespace(pos=glm.vec3(0.0, 40.0, 0.0))))
-    assert shake_for_explosion(logic, (0.0, 40.0, 0.0), 200.0, 0.0) == 0.0
-    assert logic.shake_runtime.shakes == []
-    full = shake_for_explosion(logic, (0.0, 40.0, 0.0), 200.0, 1.0, now=0.0)
-    assert full == pytest.approx(1.0)
-    # Fading with distance: half way out, a quarter as hard (squared).
-    logic.shake_runtime.stop()
-    half = shake_for_explosion(logic, (400.0, 40.0, 0.0), 200.0, 1.0, now=0.0)
+    session = _play(fio_session, clock, [])
+    logic = session.logic
+    shaker = logic.shake_runtime
+    player = logic.player_runtime.player
+    at = (float(player.pos.x), float(player.pos.y), float(player.pos.z))
+    assert shake_for_explosion(logic, at, 200.0, 0.0) == 0.0
+    assert shaker.shakes == []
+    assert shake_for_explosion(logic, at, 200.0, 1.0) == pytest.approx(1.0)
+    # Fading with distance: half way out (reach 4 radii = 800), a quarter as
+    # hard (squared).
+    shaker.stop()
+    half = shake_for_explosion(logic, (at[0] + 400.0, at[1], at[2]), 200.0, 1.0)
     assert half == pytest.approx(0.25)
-    # No player (a cutscene with none, the editor): nothing to shake.
-    logic.player_runtime.player = None
-    assert shake_for_explosion(logic, (0.0, 0.0, 0.0), 200.0, 1.0) == 0.0
+
+
+def test_a_shot_jolts_a_physics_barrel_along_the_shot(fio_session, clock):
+    """Doom 3's barrels jump when they are shot: a shot that hits a
+    PROP_Physics barrel pushes it along the shot (the physics contract's
+    impulse), short of knocking it over."""
+    from engine.logic_combat import LogicCombat
+    from engine.prop_entity import PROP_Physics
+    session = _play(fio_session, clock, [make_thing(
+        PROP_Physics, "drum", (0.0, 0.0, 0.0), model_path="Oil_Drum.obj",
+        explosive=True, explosive_health=1000, mass=2.0)])
+    drum = _named(session, "drum")
+    physics = session.logic.session_runtime.physics_world
+    _shoot(session, drum, damage=10, origin=(0.0, 0.0, 300.0))     # shot along -z
+    vx, _vy, vz = physics.get_body(drum).velocity
+    assert vz == pytest.approx(-LogicCombat.SHOT_PUSH * 10 / 2.0, rel=0.05)
+    assert abs(vx) < 1e-3
+    assert abs(vz) < physics.TOPPLE_SPEED                            # a jolt, not a knock

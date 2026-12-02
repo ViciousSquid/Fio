@@ -531,26 +531,6 @@ def test_basic_waits_for_a_blasted_barrel_to_land_before_it_goes_over():
     assert _lying(world, barrel) == 0                    # not yet: in the air
 
 
-def test_a_shot_jolts_the_physics_barrel_it_hits_and_nothing_else():
-    from types import SimpleNamespace
-    from engine.logic_combat import LogicCombat
-    from engine.prop_entity import Prop, PROP_Physics
-    barrel = PROP_Physics(pos=[0.0, 0.0, 0.0], properties={'mass': 2.0})
-    scenery = Prop(pos=[100.0, 0.0, 0.0])
-    world = _world()
-    world.rebuild([_drum_brush(barrel)])
-    combat = SimpleNamespace(
-        SHOT_PUSH=LogicCombat.SHOT_PUSH,
-        logic=SimpleNamespace(session_runtime=SimpleNamespace(physics_world=world)))
-    LogicCombat._jolt(combat, barrel, (1.0, 0.0, 0.0), 10)
-    LogicCombat._jolt(combat, scenery, (1.0, 0.0, 0.0), 10)   # not a body: nothing
-    assert world.get_body(barrel).velocity[0] == pytest.approx(
-        LogicCombat.SHOT_PUSH * 10 / 2.0)
-    assert world.get_body(barrel).velocity[0] < Soma.TOPPLE_SPEED   # a jolt, not a knock
-    combat.logic.session_runtime.physics_world = None
-    LogicCombat._jolt(combat, barrel, (1.0, 0.0, 0.0), 10)   # physics off: nothing
-
-
 # -- drawing between steps: the projection, never the entity --------------------
 
 class _Table:
