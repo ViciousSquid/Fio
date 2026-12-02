@@ -96,11 +96,11 @@ try:
     from editor.things import (Thing, PathNode, Portal, Prop, Monster,
                                LogicGate, LogicRelay, LogicTimer, LevelChanger,
                                Light, LogicSpawner, LogicCamera, Effect,
-                               ReflectionProbe)
+                               ReflectionProbe, LightVolume)
 except ImportError:                                   # pragma: no cover
     Thing = PathNode = Portal = Prop = Monster = Effect = None
     LogicGate = LogicRelay = LogicTimer = LevelChanger = Light = None
-    LogicSpawner = LogicCamera = ReflectionProbe = None
+    LogicSpawner = LogicCamera = ReflectionProbe = LightVolume = None
 from .effect_entity import (
     EMITTER_SCALE_RANGE, EXPLOSION_FLASH_DECAY, EXPLOSION_FLASH_GAIN,
     EXPLOSION_LIGHT_FADE_FROM, EXPLOSION_PREVIEW_T, emitter_id,
@@ -407,6 +407,10 @@ def _entity_class_bits(thing) -> int:
     if Prop is not None and isinstance(thing, Prop):
         bits |= ENT_PROP
     if Light is not None and isinstance(thing, Light):
+        bits |= ENT_LIGHT
+    elif LightVolume is not None and isinstance(thing, LightVolume):
+        # A light that lights its box only (engine.light_volumes): a row of
+        # the light list, lit from its source.
         bits |= ENT_LIGHT
     elif _is_emissive_decal(props):
         # A decal that glows is a row of the light list, like an Effect's
@@ -745,6 +749,11 @@ _COLUMNS = (
     #: 1 up, 2 sideways; zeros for every other light. Only the lights that
     #: are not entities have it.
     ('light_caustic', (4,), np.float32, 0.0),
+    #: A light volume's box (engine.light_volumes): its half sizes (x, y, z)
+    #: and its falloff (1 round, 2 flat); zeros for every other light. The
+    #: box's centre is the row's position less its ``light_offset`` (the
+    #: row's position is the light's source).
+    ('light_volume', (4,), np.float32, 0.0),
     #: Portal topology/render columns. Target links are resolved to integer
     #: entity slots at reconcile.
     ('portal_target_slot', (), np.int32, -1),
@@ -1573,6 +1582,12 @@ class EntityTable:
         self.light_enabled[slots] = light_on & (scale > 0.0)
         self.light_params[slots, 0] = intensity * scale
 
+    def has_light_volumes(self) -> bool:
+        """Whether a light volume is in the light list: the renderers build
+        their lit shaders with light volumes only while one is."""
+        slots = self.light_slots
+        return bool(len(slots)) and bool(self.light_volume[slots, 0].any())
+
     def set_aux_lights(self, lights):
         """Put the lights that are not entities into the frame's light list.
 
@@ -1981,7 +1996,24 @@ class EntityTable:
             self.model_normal_matrix[slot, 10] = 1.0
 
         offset = None
-        if ((self.class_bits[slot] & (ENT_LIGHT | ENT_EFFECT)) == ENT_LIGHT
+        is_volume = (LightVolume is not None and isinstance(thing, LightVolume)
+                     and (self.class_bits[slot] & ENT_LIGHT))
+        if is_volume:
+            from engine.light_volumes import volume_light
+            colour, params, offset, shape = volume_light(thing)
+            self.light_color[slot] = colour
+            self.light_params[slot] = params
+            self.light_enabled[slot] = _light_bool(thing, 'state', True)
+            self.light_casts_shadows[slot] = _light_bool(thing, 'casts_shadows', False)
+            self.light_shadow[slot] = _light_shadow_filter(thing)
+            self.light_cookie[slot] = 0
+            self.light_cookie_floor[slot] = 0.0
+            self.light_volume[slot] = shape
+        else:
+            self.light_volume[slot] = 0.0
+        if is_volume:
+            pass
+        elif ((self.class_bits[slot] & (ENT_LIGHT | ENT_EFFECT)) == ENT_LIGHT
                 and _is_emissive_decal(props)):
             colour, params, offset = _decal_light(thing)
             self.light_color[slot] = colour

@@ -146,6 +146,7 @@ class LightingMixin:
                      'brush_instanced', 'lit_brush_instanced', 'geo_textured',
                      'geo_batched', 'water', 'terrain'):
             self._configure_light_ubo_program(name)
+        self._configure_volume_blocks()
         self._ensure_light_ubo(self.MAX_LIGHTS)
 
     def _ensure_light_ubo(self, capacity):
@@ -289,6 +290,8 @@ class LightingMixin:
                 gl.GL_DYNAMIC_DRAW,
             )
             self._light_ubo_sent = packed
+        # The light volumes' boxes, in the same order (only with them on).
+        self._upload_volume_ubo(table, active_lights)
         self._light_ubo_key = key
         self._light_ubo_lights, self._light_ubo_count = lights, count
 

@@ -409,6 +409,7 @@ class PassesMixin:
             held = self._terrain_gl_state = (key, TerrainGL())
             # With caustics if the renderer's programs carry them.
             held[1].caustics = getattr(self.shader_loader, 'caustics', False)
+            held[1].volumes = bool(getattr(self.shader_loader, 'volumes', False))
         return held[1]
 
     # --------------------------------------------------------------------------

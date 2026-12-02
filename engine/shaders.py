@@ -173,6 +173,10 @@ MAX_TERRAIN_STAMP_TEXTURES = 16
 # explicit binding qualifier, keeping this portable to the engine's GL 3.3
 # target.
 LIGHT_UBO_BINDING = 2
+#: The light volumes' boxes (LIGHT_VOLUME_GLSL FioVolumeBlock), beside it.
+LIGHT_VOLUME_UBO_BINDING = 4
+#: How far past its faces a light volume's light softens out, world units.
+VOLUME_EDGE = 16.0
 
 _LIGHT_DECL_RE = re.compile(
     r"struct\s+Light\s*\{.*?\};\s*uniform\s+Light\s+lights\s*\[\s*(\d+)\s*\]\s*;",
@@ -234,6 +238,12 @@ vec2 fioOctahedral(highp vec3 d) {
     return p * 0.5 + 0.5;
 }
 vec3 fioLightColor(int i, highp vec3 fragPos) {
+#ifdef FIO_LIGHT_VOLUMES
+    // A light volume (engine.light_volumes): its colour, as bright as the
+    // fragment's place in its box makes it; black outside the box.
+    if (fioVolumeShape[i].w > 0.0)
+        return lights[i].color.xyz * fioVolumeFalloff(i, fragPos);
+#endif
 #ifdef FIO_CAUSTICS
     // A water caustic (engine.water_caustics): its colour is the light the
     // water casts here, a moving network, instead of a plain colour.
@@ -306,39 +316,10 @@ float fioCausticNet(highp vec2 p, highp float scale, highp float t) {
     return max(fioCausticTile(p / (260.0 * scale), t),
                0.8 * fioCausticTile(q / (410.0 * scale), t * 0.83 + 7.0));
 }
-// Where a surface sees a caustic light from: the nearest point of the water
-// (its surface, for what is above it; its box, for what is beside it), a
-// little inside, rather than one point under its middle -- caustics come
-// from the whole of the water, so a beam's side turned away from the
-// water's middle still catches them. Every other light: its position.
-highp vec3 fioFace;     // the fragment's face, towards the eye (main())
-highp vec3 fioToLight(int i, highp vec3 fragPos) {
-    highp vec3 lp = lights[i].position.xyz;
-    int mode = lights[i].indices.w;
-    if (mode <= 0 || lights[i].indices.z > 0) return lp - fragPos;
-    highp vec2 halfXZ = vec2(lights[i].position.w, lights[i].color.w);
-    highp float halfY = max(float(lights[i].indices.y), 1.0);
-    highp float top = lp.y + ((mode & 2) != 0 ? halfY : min(8.0, halfY));
-    highp vec2 inset = max(halfXZ - vec2(8.0), vec2(0.0));
-    if ((mode & 1) != 0 && fragPos.y >= top) {
-        // Out over the water the way the face looks, as far as it is above
-        // the water: a ceiling sees the water under it, a beam's side the
-        // water in front of it (none, when the water is behind it).
-        highp float faceLength = length(fioFace);
-        highp vec3 face = faceLength > 0.0 ? fioFace / faceLength : vec3(0.0, -1.0, 0.0);
-        highp vec2 aim = fragPos.xz + face.xz * (fragPos.y - top);
-        highp vec2 near = clamp(aim, lp.xz - inset, lp.xz + inset);
-        return vec3(near.x, top - min(16.0, halfY), near.y) - fragPos;
-    }
-    if ((mode & 2) != 0) {
-        highp float insetY = max(halfY - 8.0, 0.0);
-        highp float middle = top - halfY;
-        highp vec3 near = clamp(fragPos, vec3(lp.x - inset.x, middle - insetY, lp.z - inset.y),
-                                vec3(lp.x + inset.x, middle + insetY, lp.z + inset.y));
-        return near - fragPos;
-    }
-    return lp - fragPos;
-}
+"""
+
+#: The rest of the caustics: their colour at a fragment (fioLightColor).
+CAUSTIC_SHADE_GLSL = """
 vec3 fioCaustic(int i, highp vec3 fragPos) {
     int mode = lights[i].indices.w;
     highp vec3 lp = lights[i].position.xyz;
@@ -392,6 +373,100 @@ vec3 fioCaustic(int i, highp vec3 fragPos) {
 }
 """
 
+#: Where a surface sees a light from (fioToLight) and where its shadow is
+#: looked up from (fioShadowVector): spliced in with caustics or light
+#: volumes, either of which lights from somewhere other than one point.
+TO_LIGHT_GLSL = """
+// Where a surface sees a light from. A caustic light: the nearest point of
+// the water (its surface, for what is above it; its box, for what is beside
+// it), a little inside, rather than one point under its middle -- caustics
+// come from the whole of the water, so a beam's side turned away from the
+// water's middle still catches them. A light volume: its source, without
+// fall-off. Every other light: its position.
+highp vec3 fioFace;     // the fragment's face, towards the eye (main())
+highp vec3 fioToLight(int i, highp vec3 fragPos) {
+    highp vec3 lp = lights[i].position.xyz;
+#ifdef FIO_LIGHT_VOLUMES
+    // A light volume (LIGHT_VOLUME_GLSL): the light comes from its source,
+    // but how bright it is depends only on where in its box the fragment
+    // is, so the loop's fall-off with distance must not apply. A vector
+    // pointing at the source, too short for any fall-off to show.
+    if (fioVolumeShape[i].w > 0.0) {
+        highp vec3 toSource = lp - fragPos;
+        highp float sourceDistance = length(toSource);
+        return sourceDistance > 0.0 ? toSource * (0.001 / sourceDistance)
+                                    : vec3(0.0, 0.001, 0.0);
+    }
+#endif
+#ifdef FIO_CAUSTICS
+    int mode = lights[i].indices.w;
+    if (mode <= 0 || lights[i].indices.z > 0) return lp - fragPos;
+    highp vec2 halfXZ = vec2(lights[i].position.w, lights[i].color.w);
+    highp float halfY = max(float(lights[i].indices.y), 1.0);
+    highp float top = lp.y + ((mode & 2) != 0 ? halfY : min(8.0, halfY));
+    highp vec2 inset = max(halfXZ - vec2(8.0), vec2(0.0));
+    if ((mode & 1) != 0 && fragPos.y >= top) {
+        // Out over the water the way the face looks, as far as it is above
+        // the water: a ceiling sees the water under it, a beam's side the
+        // water in front of it (none, when the water is behind it).
+        highp float faceLength = length(fioFace);
+        highp vec3 face = faceLength > 0.0 ? fioFace / faceLength : vec3(0.0, -1.0, 0.0);
+        highp vec2 aim = fragPos.xz + face.xz * (fragPos.y - top);
+        highp vec2 near = clamp(aim, lp.xz - inset, lp.xz + inset);
+        return vec3(near.x, top - min(16.0, halfY), near.y) - fragPos;
+    }
+    if ((mode & 2) != 0) {
+        highp float insetY = max(halfY - 8.0, 0.0);
+        highp float middle = top - halfY;
+        highp vec3 near = clamp(fragPos, vec3(lp.x - inset.x, middle - insetY, lp.z - inset.y),
+                                vec3(lp.x + inset.x, middle + insetY, lp.z + inset.y));
+        return near - fragPos;
+    }
+#endif
+    return lp - fragPos;
+}
+// A light's shadow map is drawn from its position, at its true distance:
+// whatever fioToLight gave the shading, its shadow is looked up from there.
+highp vec3 fioShadowVector(int i, highp vec3 fragPos, highp vec3 toLight) {
+#ifdef FIO_LIGHT_VOLUMES
+    if (fioVolumeShape[i].w > 0.0) return lights[i].position.xyz - fragPos;
+#endif
+    return toLight;
+}
+"""
+
+#: Light volumes (engine.light_volumes): a light that lights its box only,
+#: from its source. The box of light *i* is in a block of its own, beside
+#: the light block and indexed alike -- ``fioVolumeCentre[i].xyz`` its
+#: centre, ``fioVolumeShape[i].xyz`` its half sizes and ``.w`` its falloff
+#: (1 round, 2 flat; 0 for a light that is not a volume). Its size is fixed
+#: (MAX_LIGHTS), whatever the shader's own light count, so that every
+#: program reads the one buffer at the same offsets. Desktop shaders only.
+LIGHT_VOLUME_GLSL = """
+#define FIO_LIGHT_VOLUMES 1
+layout(std140) uniform FioVolumeBlock {
+    highp vec4 fioVolumeCentre[""" + str(MAX_LIGHTS) + """];
+    highp vec4 fioVolumeShape[""" + str(MAX_LIGHTS) + """];
+};
+// How bright light volume *i* is at *fragPos*: 1 at its brightest, 0
+// outside its box. The box is lit to its faces -- a floor the box rests on is
+// inside it -- and softens over a few units past them (VOLUME_EDGE). Within
+// it, flat: even throughout; round: brightest at the centre, fading towards
+// the corners (an ellipsoid through them), so the middle of each face keeps
+// about half.
+float fioVolumeFalloff(int i, highp vec3 fragPos) {
+    highp vec3 offset = fragPos - fioVolumeCentre[i].xyz;
+    highp vec3 halfSize = max(fioVolumeShape[i].xyz, vec3(1.0));
+    vec3 past = clamp((abs(offset) - halfSize) / """ + repr(VOLUME_EDGE) + """, 0.0, 1.0);
+    vec3 inside = 1.0 - past * past * (3.0 - 2.0 * past);
+    float box = inside.x * inside.y * inside.z;
+    if (fioVolumeShape[i].w > 1.5 || box <= 0.0) return box;
+    highp vec3 p = min(abs(offset) / halfSize, vec3(1.0));
+    float left = clamp(1.0 - dot(p, p) / 3.0, 0.0, 1.0);
+    return box * left * left;
+}
+"""
+
 #: Classic's caustics (and so those of low-power GPUs): one tile of the
 #: network, of two warps, instead of the HD renderer's two tiles of four -- a simpler
 #: pattern, for about a quarter of the work.
@@ -431,13 +506,14 @@ def _floor_cookie_shadows(source):
     return "".join(out)
 
 
-def light_ubo_source(source, caustics=True):
+def light_ubo_source(source, caustics=True, volumes=False):
     """Rewrite a legacy Light[] fragment shader to the shared std140 UBO.
 
     *caustics*: whether a caustic light is drawn as one (CAUSTIC_GLSL), and
     ``'low'`` for the cheaper pattern of low-power GPUs (CAUSTIC_LOW_GLSL);
     the Android player, which packs other values into those components and
-    has no caustic lights, passes False.
+    has no caustic lights, passes False. *volumes*: whether a light volume
+    is drawn as one (LIGHT_VOLUME_GLSL), lighting its box only.
 
     The original shader interface is intentionally accepted here so the source
     files remain readable and the same transform applies to loose shaders,
@@ -472,9 +548,17 @@ def light_ubo_source(source, caustics=True):
     result = _LIGHT_DECL_RE.sub(lambda _m: block, source, count=1)
 
     result = re.sub(r"lights\[([^]]+)\]\.position\b", r"lights[\1].position.xyz", result)
-    if caustics:
+    if volumes:
+        # A light volume's shadow is looked up at its source's true
+        # distance, whatever fioToLight gives its shading.
+        result = re.sub(
+            r"calcPointShadow\(\s*lights\[([^]]+)\]\.shadowIndex\s*,\s*([A-Za-z_]\w*)\s*,",
+            r"calcPointShadow(lights[\1].shadowIndex, fioShadowVector(\1, "
+            + fragment_position + r", \2),", result)
+    if caustics or volumes:
         # A caustic light is seen from the part of its water a surface
-        # faces (CAUSTIC_GLSL fioToLight). It casts no shadows.
+        # faces, a light volume from its source without fall-off
+        # (TO_LIGHT_GLSL fioToLight).
         result = re.sub(
             r"lights\[([^]]+)\]\.position\.xyz\s*-\s*" + re.escape(fragment_position) + r"\b",
             r"fioToLight(\1, " + fragment_position + ")", result)
@@ -512,10 +596,14 @@ def light_ubo_source(source, caustics=True):
     )
     lighting = ""
     if main is not None:
-        caustic = ""
+        lighting = LIGHT_VOLUME_GLSL if volumes else ""
         if caustics:
-            caustic = (CAUSTIC_LOW_GLSL if caustics == 'low' else "") + CAUSTIC_GLSL
-        lighting = caustic + LIGHT_COOKIE_GLSL
+            lighting += (CAUSTIC_LOW_GLSL if caustics == 'low' else "") + CAUSTIC_GLSL
+        if caustics or volumes:
+            lighting += TO_LIGHT_GLSL
+        if caustics:
+            lighting += CAUSTIC_SHADE_GLSL
+        lighting += LIGHT_COOKIE_GLSL
     return result.replace(_COOKIE_MARKER, lighting)
 
 SHADOW_GLSL = """

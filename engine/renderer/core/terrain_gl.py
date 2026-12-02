@@ -85,6 +85,8 @@ class TerrainGL:
         #: renderer's choice (ResourcesMixin._match_caustic_shaders), off
         #: until a map has caustic water.
         self.caustics = False
+        #: And light volumes, likewise.
+        self.volumes = False
         #: Programs compiled here (a renderer may hand in its own instead).
         self._own_programs = set()
         self._failed_programs = set()
@@ -137,7 +139,8 @@ class TerrainGL:
             fragment_name = ('terrain_flat.frag' if vertex_name == 'terrain_indexed.vert'
                              else 'terrain.frag')
             fragment_code = shaders.light_ubo_source(
-                shaders.DEFAULT_SHADERS[fragment_name], caustics=self.caustics)
+                shaders.DEFAULT_SHADERS[fragment_name], caustics=self.caustics,
+                volumes=self.volumes)
             vertex_shader = compileShader(vertex_code, gl.GL_VERTEX_SHADER)
             fragment_shader = compileShader(fragment_code, gl.GL_FRAGMENT_SHADER)
             program = compileProgram(vertex_shader, fragment_shader, validate=False)
@@ -156,10 +159,12 @@ class TerrainGL:
             print(f"ERROR: Exception during terrain shader compilation: {e}")
             self._failed_programs.add(vertex_name)
             return 0
-        block_index = gl.glGetUniformBlockIndex(program, 'FioLightBlock')
         invalid = getattr(gl, 'GL_INVALID_INDEX', 0xFFFFFFFF)
-        if block_index != invalid:
-            gl.glUniformBlockBinding(program, block_index, shaders.LIGHT_UBO_BINDING)
+        for block, binding in (('FioLightBlock', shaders.LIGHT_UBO_BINDING),
+                               ('FioVolumeBlock', shaders.LIGHT_VOLUME_UBO_BINDING)):
+            block_index = gl.glGetUniformBlockIndex(program, block)
+            if block_index != invalid:
+                gl.glUniformBlockBinding(program, block_index, binding)
         return program
 
     def _init_shader(self):
@@ -236,6 +241,15 @@ class TerrainGL:
             new = np.zeros(cap, dtype=np.int64)
             new[:len(old)] = old
             setattr(self, name, new)
+
+    def set_lighting(self, caustics, volumes):
+        """Draw with water caustics and light volumes as the renderer's
+        programs are (:meth:`set_caustics`, for both)."""
+        volumes = bool(volumes)
+        if volumes != self.volumes:
+            self.volumes = volumes
+            self.caustics = None            # compiled again whatever the caustics
+        self.set_caustics(caustics)
 
     def set_caustics(self, on):
         """Draw with water caustics (*on*) or without: the programs compiled

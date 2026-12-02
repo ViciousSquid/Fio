@@ -32,12 +32,14 @@ SOURCES = {name: src for name, src in shaders.DEFAULT_SHADERS.items()
 
 def _generated(src):
     """The shared-light rewrites of *src*, as the desktop shaders compile
-    them with water caustics (and the low-power GPUs' cheaper ones) and
-    without (a map without caustic water, and the Android player)."""
+    them with water caustics (and Classic's simpler ones), light volumes,
+    both, and neither (a map without them, and the Android player)."""
     out = {}
-    for caustics, label in ((True, ''), ('low', ', low-power caustics'),
-                            (False, ', no caustics')):
-        ubo = shaders.light_ubo_source(src, caustics=caustics)
+    for caustics, volumes, label in ((True, False, ''), ('low', False, ', low-power caustics'),
+                                     (False, False, ', no caustics'),
+                                     (False, True, ', light volumes'),
+                                     (True, True, ', caustics and light volumes')):
+        ubo = shaders.light_ubo_source(src, caustics=caustics, volumes=volumes)
         if ubo != src:
             out['light-ubo' + label] = ubo
     return out
@@ -168,9 +170,10 @@ needs_glslang = pytest.mark.skipif(
 def _variants(name, src):
     """The source as each backend compiles it."""
     out = {'desktop': src}
-    ubo = shaders.light_ubo_source(src)
-    if ubo != src:
-        out['desktop+light-ubo'] = ubo
+    # Every light-block rewrite: with caustics (and Classic's simpler ones),
+    # light volumes, both and neither.
+    for label, ubo in _generated(src).items():
+        out['desktop+' + label] = ubo
     try:
         from player import gles_shaders
     except Exception:           # the player package is optional here

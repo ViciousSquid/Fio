@@ -982,11 +982,14 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         # The water's clock: caustic lights animate with the waves they come
         # from (engine.water_caustics, LIGHT_COOKIE_GLSL fioCaustic).
         self._caustic_time = float(config.get('time', 0.0) or 0.0)
-        # Lit programs with caustics only while the map has caustic water.
+        # Lit programs with caustics and light volumes only while the map
+        # has caustic water and light volumes.
         # A view drawn without the frame's entity table leaves them as they are.
         caustic_table = config.get('entity_table')
         if caustic_table is not None and not getattr(self, '_portal_scene_pass', False):
-            self._match_caustic_shaders(getattr(caustic_table, 'has_caustics', False))
+            volumes = getattr(caustic_table, 'has_light_volumes', None)
+            self._match_light_shaders(getattr(caustic_table, 'has_caustics', False),
+                                      volumes() if callable(volumes) else False)
         # Texture units are not assumed bound from the last frame.
         self.shadow_units_changed()
         self._light_ubo_bound = False
@@ -1491,6 +1494,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         if self._water_surface_ebo:
             gl.glDeleteBuffers(1, [self._water_surface_ebo])
         self._release_model_instance_streams()
+        self._release_volume_ubo()
         if self._light_ubo:
             gl.glDeleteBuffers(1, [self._light_ubo])
             self._light_ubo = None

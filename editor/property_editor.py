@@ -5166,6 +5166,23 @@ class PropertyEditor(QWidget):
                 form.addRow(QLabel("Volume Size:" if key == 'volume_size' else "Light Source:"), row)
                 continue
 
+            # A light volume's falloff: Round or Flat (engine.light_volumes).
+            if isinstance(thing, LightVolume) and key == 'falloff':
+                from engine.light_volumes import FALLOFF_CHOICES, FALLOFFS, falloff_of
+                names = [c.capitalize() for c in FALLOFF_CHOICES]
+                code = falloff_of(thing.properties)
+                current = next(n for n in names if FALLOFFS[n.lower()] == code)
+                combo = _make_combo(
+                    names, current,
+                    lambda text: self.update_object_prop('falloff', text.strip().lower()),
+                    tooltip="How the light spreads through the box.\n"
+                            "Round: brightest at the centre, fading towards the corners.\n"
+                            "Flat: even throughout the box.\n"
+                            "Either way nothing outside the box is lit.")
+                form.addRow(QLabel("Falloff:"), combo)
+                self._widgets['light_volume_falloff_combo'] = combo
+                continue
+
             # Speaker sound file.
             if isinstance(thing, Speaker) and key == 'sound_file':
                 self.add_sound_file_widget(

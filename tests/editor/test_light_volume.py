@@ -2,8 +2,9 @@
 
 Made from a brush in a 2D view, saved and loaded, edited with handles in 2D,
 drawn and picked in 3D (no icon anywhere), edited in the property editor and
-with the transform gizmo. Phase 1 adds no lighting: a map's point lights are
-untouched and a light volume does not take a light slot.
+with the transform gizmo. Phase 2 lights with them (engine.light_volumes): a
+light volume is a row of the light list, lit from its source; how it looks is
+in tests/visual/test_light_volume_gl.py.
 """
 
 import copy
@@ -219,10 +220,65 @@ def test_the_scale_gizmo_resizes_the_volume_on_the_grid(main_window):
     assert main_window.state.things[0].get_volume_size() == [128.0, 128.0, 128.0]
 
 
-def test_a_light_volume_takes_no_light_slot():
-    """Phase 1 lights nothing: the renderer's lights are the map's Lights."""
+def test_a_light_volume_is_a_light_lit_from_its_source():
+    """Phase 2 (engine.light_volumes): a light volume is a row of the light
+    list, standing at its source, reaching its box's farthest corner, with
+    its box in ``light_volume``."""
+    import math
     from engine.entity_table import EntityTable
-    v = _volume(casts_shadows=True)
+    v = _volume(casts_shadows=True, source_offset=[0.0, 100.0, 0.0], falloff='flat',
+                intensity=2.0, colour=[255, 128, 0])
     table = EntityTable()
     table.begin_frame([v], epoch=1)
-    assert not table.light_enabled[:table.count].any()
+    slot = 0
+    assert slot in table.light_slots.tolist()
+    assert table.light_enabled[slot] and table.light_casts_shadows[slot]
+    assert table.pos[slot].tolist() == pytest.approx([0.0, 164.0, 0.0])   # the source
+    assert table.light_color[slot].tolist() == pytest.approx([1.0, 128 / 255, 0.0], abs=1e-6)
+    # Half sizes 64, 64, 32; the source 100 above the centre: its farthest
+    # corner is 64 across, 164 down, 32 deep.
+    assert table.light_params[slot, 0] == pytest.approx(2.0)
+    assert table.light_params[slot, 1] == pytest.approx(math.sqrt(64**2 + 164**2 + 32**2) + 1.0)
+    assert table.light_volume[slot].tolist() == pytest.approx([64.0, 64.0, 32.0, 2.0])
+    assert table.has_light_volumes()
+
+
+def test_a_light_volume_switched_off_or_a_map_without_one():
+    from engine.entity_table import EntityTable
+    from editor.things import Light
+    from tests.helpers.worlds import make_thing
+    table = EntityTable()
+    table.begin_frame([_volume(state=False)], epoch=1)
+    assert not table.light_enabled[0]
+    lamp = make_thing(Light, 'lamp', (0.0, 100.0, 0.0))
+    table = EntityTable()
+    table.begin_frame([lamp], epoch=1)
+    assert not table.has_light_volumes()
+    assert table.light_volume[0].tolist() == [0.0, 0.0, 0.0, 0.0]
+
+def test_the_player_leaves_light_volumes_out():
+    """The Android player's shaders cannot light a box only: a light volume
+    drawn there as a point light would light all round its source, so the
+    player's light list leaves it out (player.render.projection.lights)."""
+    from engine.entity_table import EntityTable
+    from editor.things import Light
+    from player.render import projection
+    from tests.helpers.worlds import make_thing
+    lamp = make_thing(Light, 'lamp', (0.0, 50.0, 0.0))
+    table = EntityTable()
+    table.begin_frame([_volume(), lamp], epoch=1)
+    lights = projection.lights(table, (0.0, 0.0, 0.0))
+    assert len(lights) == 1 and list(lights[0]['pos']) == [0.0, 50.0, 0.0]
+
+
+def test_the_panel_offers_round_and_flat(main_window):
+    volume = _volume()
+    main_window.state.things[:] = [volume]
+    main_window.set_selected_objects([volume])
+    from PyQt5.QtWidgets import QApplication
+    QApplication.processEvents()
+    combo = main_window.property_editor._widgets['light_volume_falloff_combo']
+    assert [combo.itemText(i) for i in range(combo.count())] == ['Round', 'Flat']
+    assert combo.currentText() == 'Round'
+    combo.setCurrentText('Flat')
+    assert volume.properties['falloff'] == 'flat'
