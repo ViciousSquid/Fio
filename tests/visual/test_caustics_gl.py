@@ -6,6 +6,9 @@
   water's tint.
 * The side of a beam over the water catches the caustics, though it is
   turned away from the middle of the water.
+* Sideways caustics fall on the floor in front of a tank standing in it:
+  the nearest point of the water is level with that floor, but the light
+  comes down onto it from the water's side.
 """
 
 import numpy as np
@@ -156,6 +159,40 @@ def test_a_beams_side_turned_from_the_waters_middle_catches_caustics(context, na
     assert side.sum() > 500, "the beam is not in view"
     gain = (lit - plain).clip(0).max(axis=2)
     assert gain[side].mean() > 4.0
+
+
+def _tank_world(mode):
+    from editor.things import Light
+    from tests.helpers.worlds import box_brush, make_thing
+    # A tank sunk a little into the floor at its far edge (the DevTest map's).
+    tank = box_brush('tank', (0, 96, -360), (768, 320, 208))
+    tank.update(shader='Water', is_water=True, water_tint=[0.0, 0.4, 0.6], water_opacity=0.5,
+                water_wave_enabled=False)
+    if mode:
+        tank.update(water_caustics=mode)
+    floor = box_brush('floor', (-80, -152, -16), (1184, 272, 896))
+    lamp = make_thing(Light, 'lamp', (0.0, 300.0, 300.0), color=[255, 255, 255],
+                      intensity=0.05, radius=2000.0, state='on', casts_shadows=False)
+    return [floor, tank], [lamp]
+
+
+#: Over the floor in front of the tank, looking down at it.
+FLOOR_VIEW = dict(eye=(0.0, 200.0, 300.0), target=(0.0, -16.0, -100.0))
+
+
+@pytest.mark.parametrize("name", ["Forward", "HD_High"])
+@pytest.mark.parametrize("mode", ["side", "both"])
+def test_sideways_caustics_fall_on_the_floor_in_front_of_a_tank(context, name, mode):
+    renderer = glh.make_renderer(name=name)
+    try:
+        plain = _frame(context, renderer, _tank_world(None), **FLOOR_VIEW)
+        lit = _frame(context, renderer, _tank_world(mode), **FLOOR_VIEW)
+    finally:
+        renderer.cleanup()
+    # The lower half of the frame: the floor in front of the tank.
+    gain = (lit - plain).clip(0).max(axis=2)[H // 2:]
+    assert (gain > 8).sum() > 1000
+    assert gain.mean() > 3.0
 
 
 @pytest.mark.parametrize("name,pattern", [("Forward", 'low'), ("HD_High", True)])
