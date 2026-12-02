@@ -599,8 +599,9 @@ class DecalsMixin:
         uniform_matrix4(u['invViewProjection'], glm.value_ptr(inverse))
         gl_state.glUniform4f(u['viewport'], float(viewport[0]), float(viewport[1]),
                        float(max(int(viewport[2]), 1)), float(max(int(viewport[3]), 1)))
-        gl_state.glUniform3f(u['viewPos'], float(camera_pos.x), float(camera_pos.y),
-                       float(camera_pos.z))
+        # A wet decal shines as seen from the eye, not the player.
+        eye = self._view_eye(view, camera_pos)
+        gl_state.glUniform3f(u['viewPos'], float(eye.x), float(eye.y), float(eye.z))
         gl_state.glUniform1i(u['sceneDepth'], self._water_depth_texture_unit)
         gl_state.glUniform1i(u['sceneColor'], self._glass_scene_texture_unit)
         inverse_projection = glm.inverse(projection)

@@ -1862,8 +1862,15 @@ class PassesMixin:
         self._upload_lights_once('water', lights)
         uniform_matrix4(uniforms['projection'], glm.value_ptr(projection))
         uniform_matrix4(uniforms['view'], glm.value_ptr(view))
+        # The water is shaded as seen from the eye, not from *camera_pos* (in
+        # Play the middle of the player's hull, 40 below a first-person eye
+        # and far below an overhead one). Above or below the surface is
+        # decided against it: wading waist-deep, the hull's middle was under
+        # the water while the eye was over it, and the surface was drawn as
+        # if seen from beneath -- its reflections lost.
+        eye_pos = self._view_eye(view, camera_pos)
         gl_state.glUniform3fv(
-            uniforms['viewPos'], 1, glm.value_ptr(camera_pos))
+            uniforms['viewPos'], 1, glm.value_ptr(eye_pos))
         gl_state.glUniform1f(uniforms['time'], config.get('time', 0.0))
 
         # Water uses the same scene capture as Glass, but captures before any
@@ -1963,7 +1970,7 @@ class PassesMixin:
         local_eye_loc = uniforms['localEye']
         margin_loc = uniforms['sideSkipMargin']
         gl_state.glUniform1i(skip_loc, 0)
-        eye = np.array((*self._camera_xyz(camera_pos), 1.0))
+        eye = np.array((*self._camera_xyz(eye_pos), 1.0))
 
         opacity_loc = uniforms['waterOpacity']
         reflectivity_loc = uniforms['waterReflectivity']
@@ -2260,7 +2267,9 @@ class PassesMixin:
         self._upload_env_uniforms('glass')
         uniform_matrix4(uniforms['projection'], glm.value_ptr(projection))
         uniform_matrix4(uniforms['view'], glm.value_ptr(view))
-        gl_state.glUniform3fv(uniforms['viewPos'], 1, glm.value_ptr(camera_pos))
+        # Seen from the eye (VisibilityMixin._view_eye), not the player.
+        gl_state.glUniform3fv(uniforms['viewPos'], 1,
+                              glm.value_ptr(self._view_eye(view, camera_pos)))
 
         # Capture once, before any glass surface is drawn.
         scene_size = self._capture_glass_scene()
@@ -2333,7 +2342,9 @@ class PassesMixin:
         self._upload_lights_once('fog', lights)
         uniform_matrix4(uniforms['projection'], glm.value_ptr(projection))
         uniform_matrix4(uniforms['view'], glm.value_ptr(view))
-        gl_state.glUniform3fv(uniforms['viewPos'], 1, glm.value_ptr(camera_pos))
+        # Seen from the eye (VisibilityMixin._view_eye), not the player.
+        gl_state.glUniform3fv(uniforms['viewPos'], 1,
+                              glm.value_ptr(self._view_eye(view, camera_pos)))
         gl_state.glUniform1f(uniforms['time'], config.get('time', 0.0))
         gl_state.glActiveTexture(gl.GL_TEXTURE1)
         gl_state.glBindTexture(gl.GL_TEXTURE_3D, self.noise_texture_id)

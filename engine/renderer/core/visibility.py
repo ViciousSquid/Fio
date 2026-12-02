@@ -164,6 +164,29 @@ class VisibilityMixin(EntityRowsMixin):
             return (float(camera_pos.x), float(camera_pos.y), float(camera_pos.z))
         return (float(camera_pos[0]), float(camera_pos[1]), float(camera_pos[2]))
 
+    @classmethod
+    def _view_eye(cls, view, camera_pos=None):
+        """Where *view* actually looks from, as a ``glm.vec3``.
+
+        The *camera_pos* a frame is drawn with is the point it is centred on.
+        In Play that is the player's position (``player.pos``, the middle of
+        the hull: logic_render), which the distance fog, the terrain's detail
+        and the culling follow. The eye is elsewhere: 40 units higher in first
+        person, and far above and behind in the overhead camera. Shading that
+        depends on where a surface is seen from -- whether the eye is above
+        or below the water, its Fresnel and depth to the bed, the glass's
+        Fresnel, a fog volume's ray, a wet decal's shine -- needs the eye
+        itself, which the view matrix holds. Falls back to *camera_pos*
+        without a usable *view*."""
+        try:
+            column = glm.inverse(view)[3]
+            eye = (float(column[0]), float(column[1]), float(column[2]))
+        except Exception:
+            eye = None
+        if eye is None or not all(math.isfinite(v) for v in eye):
+            eye = cls._camera_xyz(camera_pos)
+        return glm.vec3(*eye)
+
     def _entity_radii(self, table, slots, models):
         """Conservative world bounding-sphere radius of each entity row.
 
