@@ -68,9 +68,11 @@ from typing import (Any, Callable, Iterable, Mapping, Optional, Protocol,
 #: version (contract_compatible). 0.9 is the contract with the world as
 #: shapes (solid_shapes, shape_pose, world_version, prepare_mesh,
 #: mesh_columns), the mesh keys of BODY_BRUSH, PUSH_SCALE, restitution,
-#: GAME_RULES / physics_rules and engine.physics.bookkeeping; 1.0 is to
-#: follow with fuller support for an adapter over a general solver (Bullet).
-PHYSICS_CONTRACT_VERSION = "0.9.0"
+#: GAME_RULES / physics_rules and engine.physics.bookkeeping; 0.9.1 adds the
+#: optional members (OPTIONAL_MEMBERS: modes / mode, render_position) a
+#: physics may have and none must; 1.0 is to follow with fuller support for
+#: an adapter over a general solver (Bullet).
+PHYSICS_CONTRACT_VERSION = "0.9.1"
 
 
 def _version_info(value) -> Tuple[int, ...]:
@@ -188,6 +190,40 @@ WORLD_QUERIES = {
                                        'point, moved by *shift* since it was '
                                        'prepared; NaN where the point misses it',
 }
+
+
+#: Members a physics *may* have, and the engine uses where it does; none is
+#: required, and :func:`missing_members` never asks for them.
+OPTIONAL_MEMBERS = {
+    'modes': 'tuple of the modes it can run in, a subset of '
+             "('basic', 'advanced'): Basic asks least of the machine, for "
+             'low-power hardware; Advanced is for better. Soma has both',
+    'mode': "assignable: the mode it runs in, one of ``modes``. The engine "
+            'sets it from the Physics setting (apply_physics_mode) after '
+            'creating the physics, before rebuild; it may change in play',
+    'render_position(entity)': "where *entity*'s body is to be drawn, which "
+                               'may be between two simulation steps; never '
+                               "written to the entity, whose ``pos`` stays the "
+                               "simulation's own. None for no body",
+    'render_positions()': '(entities, positions): render_position for every '
+                          'body drawn somewhere other than its pos now (the '
+                          'engine asks once a frame); ((), None) for none',
+}
+
+
+def apply_physics_mode(physics, mode):
+    """Hand the Physics setting's *mode* (``'basic'`` or ``'advanced'``) to
+    *physics* where it has modes (:data:`OPTIONAL_MEMBERS`) and that one
+    among them. Returns whether it was set; a physics without modes runs as
+    it is."""
+    modes = getattr(physics, 'modes', None) or ()
+    if callable(modes) or mode not in modes:
+        return False
+    try:
+        physics.mode = mode
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return True
 
 
 #: The game's rules a physics honours, by name. A physics lists the ones it
@@ -421,6 +457,7 @@ class NoPhysics:
 
     gravity = -SV_GRAVITY
     rules = frozenset()
+    modes = ()
     time_scale = 1.0
     friction_scale = 1.0
     damping_scale = 1.0

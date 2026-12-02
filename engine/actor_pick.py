@@ -39,17 +39,11 @@ def _as_vec(value):
                       dtype=np.float64)
 
 
-def nearest_wall(ray_o, ray_d, render_table, limit=np.inf) -> float:
-    """Distance along the ray to the first visible solid brush, or *limit*."""
-    if render_table is None or not getattr(render_table, 'count', 0):
-        return float(limit)
-    from engine.render_table import CLASS_SHADOW_CASTER, rotation_matrices
-    n = render_table.count
-    solid = ((render_table.class_bits[:n] & CLASS_SHADOW_CASTER) != 0) \
-        & ~render_table.hidden[:n]
-    rows = np.flatnonzero(solid)
-    if not len(rows):
-        return float(limit)
+def _box_entries(ray_o, ray_d, render_table, rows):
+    """Distance along the ray to where it enters each of *rows*' boxes, or
+    ``inf`` for a box it misses or that the eye is inside (one does not
+    occlude, or get picked by, a click from within)."""
+    from engine.render_table import rotation_matrices
     bounds = render_table.bounds[rows]
     half = bounds[:, 3:6]
     # Every ray in the box's own frame, where the box is centred at the origin
@@ -77,14 +71,43 @@ def nearest_wall(ray_o, ray_d, render_table, limit=np.inf) -> float:
         t_far[flat] = np.where(inside[flat], np.inf, -np.inf)
     enter = np.max(t_near, axis=1)
     leave = np.min(t_far, axis=1)
-    hit = (enter <= leave) & (leave > 0.0)
-    if not hit.any():
+    hit = (enter <= leave) & (leave > 0.0) & (enter > 0.0)
+    return np.where(hit, enter, np.inf)
+
+
+def nearest_wall(ray_o, ray_d, render_table, limit=np.inf) -> float:
+    """Distance along the ray to the first visible solid brush, or *limit*."""
+    if render_table is None or not getattr(render_table, 'count', 0):
         return float(limit)
-    # A box the eye is inside does not occlude what is in front of the eye.
-    hit &= enter > 0.0
-    if not hit.any():
+    from engine.render_table import CLASS_SHADOW_CASTER
+    n = render_table.count
+    solid = ((render_table.class_bits[:n] & CLASS_SHADOW_CASTER) != 0) \
+        & ~render_table.hidden[:n]
+    rows = np.flatnonzero(solid)
+    if not len(rows):
         return float(limit)
-    return float(min(limit, enter[hit].min()))
+    entries = _box_entries(ray_o, ray_d, render_table, rows)
+    return float(min(limit, entries.min()))
+
+
+def pick_moving_brush(ray_o, ray_d, render_table):
+    """``(row, distance)`` of the door or mover the ray hits first, in front of
+    every other wall, or ``(NO_SLOT, inf)``. *ray_d* must be unit length."""
+    if render_table is None or not getattr(render_table, 'count', 0):
+        return NO_SLOT, np.inf
+    from engine.render_table import CLASS_DYNAMIC
+    n = render_table.count
+    rows = np.flatnonzero(((render_table.class_bits[:n] & CLASS_DYNAMIC) != 0)
+                          & ~render_table.hidden[:n])
+    if not len(rows):
+        return NO_SLOT, np.inf
+    entries = _box_entries(ray_o, ray_d, render_table, rows)
+    best = int(np.argmin(entries))
+    t = float(entries[best])
+    # A door is solid itself, so it is its own nearest wall: a hair of slack.
+    if not np.isfinite(t) or t > nearest_wall(ray_o, ray_d, render_table) + 1e-6:
+        return NO_SLOT, np.inf
+    return int(rows[best]), t
 
 
 def pick_actor(ray_o, ray_d, entity_table, render_table=None,
@@ -94,14 +117,36 @@ def pick_actor(ray_o, ray_d, entity_table, render_table=None,
     *ray_d* must be unit length. Brushes in *render_table* occlude; pass None
     to ignore walls.
     """
+    return pick_actor_hit(ray_o, ray_d, entity_table, render_table, min_radius)[0]
+
+
+def pick_target(ray_o, ray_d, entity_table, render_table=None,
+                min_radius: float = MIN_PICK_RADIUS):
+    """What a click picks when doors and movers count too: ``('actor',
+    slot)``, ``('brush', row)`` (a door or mover of *render_table*) or None,
+    whichever the ray reaches first."""
+    slot, t_actor = pick_actor_hit(ray_o, ray_d, entity_table, render_table, min_radius)
+    row, t_brush = pick_moving_brush(ray_o, ray_d, render_table)
+    if slot == NO_SLOT and row == NO_SLOT:
+        return None
+    if row != NO_SLOT and (slot == NO_SLOT or t_brush < t_actor):
+        return ('brush', row)
+    return ('actor', slot)
+
+
+def pick_actor_hit(ray_o, ray_d, entity_table, render_table=None,
+                   min_radius: float = MIN_PICK_RADIUS):
+    """``(slot, distance)`` of the actor the ray hits first, or
+    ``(NO_SLOT, inf)``; see :func:`pick_actor`."""
+    miss = (NO_SLOT, np.inf)
     if entity_table is None:
-        return NO_SLOT
+        return miss
     slots = np.asarray(getattr(entity_table, 'monster_slots', ()), dtype=np.intp)
     if not len(slots):
-        return NO_SLOT
+        return miss
     slots = slots[~entity_table.hidden[slots]]
     if not len(slots):
-        return NO_SLOT
+        return miss
     o, d = _as_vec(ray_o), _as_vec(ray_d)
     # The fancy index is already a fresh array; asarray only guards the dtype
     # (the column is float64, so it costs nothing).
@@ -114,17 +159,18 @@ def pick_actor(ray_o, ray_d, entity_table, render_table=None,
     disc = b * b - c
     hit = disc >= 0.0
     if not hit.any():
-        return NO_SLOT
+        return miss
     root = np.sqrt(np.where(hit, disc, 0.0))
     t = -b - root
     # The eye inside a sphere: the far crossing is the one in front of it.
     t = np.where(t > 0.0, t, -b + root)
     hit &= t > 0.0
     if not hit.any():
-        return NO_SLOT
+        return miss
     wall = nearest_wall(o, d, render_table)
     hit &= t < wall
     if not hit.any():
-        return NO_SLOT
+        return miss
     candidates = np.flatnonzero(hit)
-    return int(slots[candidates[np.argmin(t[candidates])]])
+    best = candidates[np.argmin(t[candidates])]
+    return int(slots[best]), float(t[best])

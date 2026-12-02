@@ -33,7 +33,8 @@ from typing import List, Optional
 
 from engine.items import ItemDefinitions
 from engine.prop_runtime import PropSession
-from engine.prop_entity import Prop as CoreProp, legacy_model_properties
+from engine.prop_entity import (Prop as CoreProp, PROP_Physics as CorePropPhysics,
+                                legacy_model_properties)
 from engine.logic_interaction import LogicInteraction
 from engine.logic_player import LogicPlayer
 from engine.logic_session import LogicSession
@@ -199,6 +200,8 @@ class PlayerPluginHost:
                 norm = "prop"
             if norm == "prop":
                 cls = CoreProp
+            elif norm == "propphysics":
+                cls = CorePropPhysics
             else:
                 cls = self.manager.entity_class_for_type(typ)
             if cls is None:

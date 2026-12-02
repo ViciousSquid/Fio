@@ -398,8 +398,10 @@ class LogicCollision:
             if exploded and id(thing) in exploded:
                 continue            # blown up this session: nothing there
             # With physics switched off for the session nothing is a body: a
-            # physics Prop collides as the scenery it otherwise is.
-            physics_enabled = physics_on and bool(props.get('physics_enabled', False))
+            # PROP_Physics collides as the scenery it otherwise is. Only a
+            # PROP_Physics is ever a body: a Prop never has physics.
+            physics_enabled = (physics_on and props.get('type') == 'prop_physics'
+                               and bool(props.get('physics_enabled', True)))
             if not model_collision_enabled and not physics_enabled:
                 continue
             if props.get('no_collision', False) and not physics_enabled:

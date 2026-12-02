@@ -223,7 +223,7 @@ class TidyPlugin(FioPlugin):
             norm = str(raw_type or "").replace("_", "").lower()
             if norm in ("tidyreceptacle", "tidygoal"):
                 return True
-            if norm == "prop":
+            if norm in ("prop", "propphysics"):
                 props = thing.get("properties", {})
                 if isinstance(props, dict) and str(props.get("tidy_category", "")).strip():
                     return True

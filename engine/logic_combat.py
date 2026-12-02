@@ -267,6 +267,7 @@ class LogicCombat:
                     continue
                 if barrel is not None:
                     explosions.damage_prop(barrel[0], weapon.damage)
+                    self._jolt(barrel[0], direction, weapon.damage)
                     results.append(False)
                     continue
                 # A melee strike leaves no mark on the wall it meets.
@@ -280,6 +281,29 @@ class LogicCombat:
             # After the monsters' lock is released: only brushes are traced.
             self._spawn_blood(weapon, rows, bleeding)
         return results
+
+    #: Units a second of push a shot gives a PROP_Physics it hits, per point
+    #: of the weapon's damage, over the Prop's mass: a barrel jolts when it
+    #: is shot, as Doom 3's does, well short of what knocks one over.
+    SHOT_PUSH = 6.0
+
+    def _jolt(self, prop, direction, damage):
+        """A shot's push on the physics Prop it hit, along the shot (the
+        physics contract's impulse: the same push moves a heavy body less).
+        Nothing without a physics engine, or for a Prop without physics."""
+        physics = self.logic.session_runtime.physics_world
+        if physics is None:
+            return
+        props = getattr(prop, 'properties', None)
+        if not isinstance(props, dict) or props.get('type') != 'prop_physics':
+            return
+        try:
+            push = self.SHOT_PUSH * max(0.0, float(damage))
+            dx, dy, dz = (float(v) for v in direction)
+        except (TypeError, ValueError):
+            return
+        if push > 0.0:
+            physics.impulse(prop, (dx * push, dy * push, dz * push))
 
     # -- blood -------------------------------------------------------------
 

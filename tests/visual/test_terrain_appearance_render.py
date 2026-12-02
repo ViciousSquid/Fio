@@ -106,7 +106,9 @@ def test_textured_terrain_blends_height_layers(context):
     t.sand_tex = solid((255, 255, 0))
     t.snow_tex = solid((255, 255, 255))
     t.use_textures = True
-    t.set_appearance(layer_heights=(0.25, 0.5, 0.75), slope_rock=0.0)
+    # Drawn with no lights: the terrain's fixed sun shows the layers (lit as
+    # brushes are, by the ambient alone, they would be too dark to tell).
+    t.set_appearance(layer_heights=(0.25, 0.5, 0.75), slope_rock=0.0, fixed_lighting=True)
     image = _render(context, t)
     ground = image[_ground(image)]
     r, g, b = ground[:, 0], ground[:, 1], ground[:, 2]

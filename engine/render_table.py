@@ -501,7 +501,7 @@ class RenderTable:
         '_row_changes', 'row_change_serial', '_row_change_base', 'turning',
         'material_version', 'extent_version', 'transform_version',
         '_transform_log', '_writing', 'shown_version', '_row_list',
-        '_brush_lights_kept',
+        '_brush_lights_kept', '_caustics_kept', '_aux_kept',
         '_row_list_version', '__weakref__'))
 
     @property
@@ -538,6 +538,8 @@ class RenderTable:
         #: ``(state, lights)``: what :meth:`brush_lights` last gave, and what
         #: it was made from.
         self._brush_lights_kept = None
+        self._caustics_kept = None
+        self._aux_kept = None
         self.count = 0
         #: slot -> the brush's stable UUID.  A plain list: never indexed in the
         #: frame loop, only when a cache boundary has to be crossed.
@@ -1251,6 +1253,49 @@ class RenderTable:
         self._brush_lights_kept = (state, slots, self._emit_colour, lights,
                                    self.transform_version)
         return lights
+
+    def caustic_lights(self):
+        """The water caustics' lights (engine.water_caustics), or None: the
+        same tuple while the rows, their extents, materials, transforms and
+        ``hidden`` stand and the caustic settings read the same."""
+        from engine import water_caustics
+        n = self.count
+        if not n or not (self.class_bits[:n] & CLASS_WATER).any():
+            self._caustics_kept = None
+            return None
+        self.shown()
+        state = (self.generation, self.material_version, self.extent_version,
+                 self.shown_version, self.transform_version)
+        kept = self._caustics_kept
+        if kept is not None and kept[0] == state:
+            return kept[1]
+        lights = water_caustics.caustic_lights(self)
+        if kept is not None and water_caustics.same_lights(kept[1], lights):
+            lights = kept[1]                # the same lights: the same tuple
+        self._caustics_kept = (state, lights)
+        return lights
+
+    def aux_lights(self):
+        """The frame's lights that are not entities, for EntityTable.
+        set_aux_lights: the emissive brushes' (:meth:`brush_lights`) and the
+        water caustics' (:meth:`caustic_lights`), or None. Without caustics it
+        is :meth:`brush_lights` itself; with them the two joined, with a sixth
+        array marking the caustics -- the same tuple while both stand."""
+        brush = self.brush_lights()
+        caustic = self.caustic_lights()
+        if caustic is None:
+            return brush
+        kept = self._aux_kept
+        if kept is not None and kept[0] is brush and kept[1] is caustic:
+            return kept[2]
+        if brush is None:
+            joined = caustic
+        else:
+            k = len(brush[0])
+            joined = tuple(np.concatenate((a, b)) for a, b in zip(brush, caustic[:5])) + (
+                np.concatenate((np.zeros((k, 4), dtype=np.float32), caustic[5])),)
+        self._aux_kept = (brush, caustic, joined)
+        return joined
 
     def shown(self):
         """``(mask, slots)`` of the rows not hidden, over the live rows.

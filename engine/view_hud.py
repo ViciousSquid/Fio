@@ -99,6 +99,26 @@ class ViewHud:
     #: Laid-out strings kept at most; the HUD's counts and prompts are few.
     STATIC_TEXT_LIMIT = 512
 
+    def _draw_console_pick_label(self, painter, viewport_width):
+        """What the console's ``pick`` selected, at the top of the view while
+        the world waits frozen: its name, its UUID, and the commands it takes."""
+        name, uuid, commands = self.view.console_pick_label
+        title = QFont("Fio UI", 22)              # the HUD's own face, Fio UI
+        title.setBold(True)
+        lines = ((title, str(name), 52),
+                 (self.view._hud_msg_font, f"UUID {uuid or '(none)'}", 82),
+                 (self.view._hud_msg_font,
+                  f"Selected - type {commands} in the console; "
+                  "it happens when the console closes (Esc resumes)", 108))
+        for font, text, y in lines:
+            width = QFontMetrics(font).horizontalAdvance(text)
+            x = viewport_width // 2 - width // 2
+            painter.setFont(font)
+            painter.setPen(self.view._hud_shadow_pen)
+            painter.drawText(x + 2, y + 2, text)
+            painter.setPen(self.view._hud_grey_pen)
+            painter.drawText(x, y, text)
+
     def _text(self, painter, x, baseline, text):
         """``painter.drawText(x, baseline, text)``, from text laid out once.
 
@@ -732,6 +752,8 @@ class ViewHud:
             self._text(painter, cx - tw // 2, cy, hint)
         if self.view._actor_pick is not None:
             self.view.picking._draw_actor_pick_hint(painter, viewport_width)
+        elif getattr(self.view, 'console_pick_label', None):
+            self._draw_console_pick_label(painter, viewport_width)
         # Overhead: held weapon shown as a bottom-right collectible icon (like keys).
         # It takes the rightmost slot; keys shift left so both fit side by side.
         # The bottom-right corner holds the item icon (overhead: the weapon in

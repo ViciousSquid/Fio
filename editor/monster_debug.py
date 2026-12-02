@@ -241,6 +241,9 @@ class MonsterDebugWindow(QDialog):
             self.tabs.addTab(table, name)
 
         self._rows = ()
+        #: The UUID of the monster the window was opened on (the console's
+        #: pick ``debug``): its row is kept selected in every tab.
+        self._focus_id = None
         self._timer = QTimer(self)
         self._timer.setInterval(self.REFRESH_MS)
         self._timer.timeout.connect(self.refresh)
@@ -316,15 +319,42 @@ class MonsterDebugWindow(QDialog):
                         item = QTableWidgetItem()
                         table.setItem(r, c, item)
                     item.setText(_format(row[key]))
+        self._select_focus()
+
+    def focus_monster(self, entity):
+        """Keep *entity*'s row selected in every tab, and show it now."""
+        props = getattr(entity, 'properties', {}) or {}
+        self._focus_id = str(props.get('id', id(entity)))
+        self.refresh()
+        name = getattr(entity, 'name', '') or props.get('name', '')
+        if name:
+            self.setWindowTitle(f'Monster Debug - {name}')
+
+    def _select_focus(self):
+        if self._focus_id is None:
+            return
+        index = next((r for r, row in enumerate(self._rows)
+                      if row.get('id') == self._focus_id), None)
+        if index is None:
+            return
+        for table in self.tables.values():
+            if table.currentRow() != index:
+                table.selectRow(index)
+                item = table.item(index, 0)
+                if item is not None:
+                    table.scrollToItem(item)
 
 
-def show_monster_debug(owner, sight_lines=True):
-    """Open (or raise) the Monster Debug window; in play, with sight lines on."""
+def show_monster_debug(owner, sight_lines=True, focus=None):
+    """Open (or raise) the Monster Debug window; in play, with sight lines on.
+    *focus*: a monster whose row is selected in every tab."""
     window = getattr(owner, '_monster_debug_window', None)
     if window is None:
         window = owner._monster_debug_window = MonsterDebugWindow(owner)
     window.show()
     window.raise_()
+    if focus is not None:
+        window.focus_monster(focus)
     if sight_lines:
         window.sight_lines.setChecked(True)
         window._set_sight_lines(True)

@@ -640,17 +640,23 @@ class LightVolume(Thing):
     volume_size     The box: width, height and depth (x, y, z), world units,
                     centred on the entity's position.
     source_offset   The light source, relative to the box's centre.
+    falloff         How the light spreads through the box: 'round' (the
+                    default; brightest at the centre, fading towards the
+                    corners) or 'flat' (even throughout). See
+                    engine.light_volumes.
     colour, intensity, state
                     As a Light's.
     casts_shadows, shadow_map_size, shadow_softness, shadow_bias
                     As a Light's, cast from the light source.
 
-    It has no icon: the views show its box and its light source.
+    It has no icon: the views show its box and its light source. It lights
+    in both renderers (engine.light_volumes).
     """
     pixmap_path = None
     EDITOR_PRIMARY_PROPERTIES = (
         'volume_size',
         'source_offset',
+        'falloff',
         'intensity',
         'state',
         'casts_shadows',
@@ -670,6 +676,7 @@ class LightVolume(Thing):
         self.properties.setdefault('state', 'on')
         self.properties.setdefault('volume_size', [256.0, 256.0, 256.0])
         self.properties.setdefault('source_offset', [0.0, 0.0, 0.0])
+        self.properties.setdefault('falloff', 'round')
         self.properties.setdefault('casts_shadows', False)
         self.properties.setdefault('shadow_map_size', 0)
         self.properties.setdefault('shadow_softness', SHADOW_SOFTNESS_DEFAULT)
@@ -2475,7 +2482,7 @@ if _effect_class is not None:
 
 # Categories for editor UI
 ENTITY_CATEGORIES = {
-    'Gameplay': ['PlayerStart', 'Monster', 'Prop', 'LevelChanger'],
+    'Gameplay': ['PlayerStart', 'Monster', 'Prop', 'PROP_Physics', 'LevelChanger'],
     'Environment': ['Light', 'LightVolume', 'Effect', 'Speaker', 'ReflectionProbe', 'Portal', 'Decal', 'Shake'],
     'Logic': ['LogicRelay', 'LogicGate', 'LogicTimer', 'LogicCommand', 'LogicCamera', 'LogicSpawner', 'LogicState'],
     'AI': ['PathNode'],
@@ -2495,6 +2502,7 @@ ENTITY_CATEGORIES = {
 
 _CORE_ENTITY_MODULES = {
     'Prop': 'engine.prop_entity',
+    'PROP_Physics': 'engine.prop_entity',
     'Effect': 'engine.effect_entity',
 }
 

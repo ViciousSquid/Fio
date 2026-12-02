@@ -21,6 +21,7 @@ import math
 import time
 
 from .effect_entity import EFFECT_EXPLOSION
+from .prop_entity import PROP_TYPES
 
 #: The sound every explosion makes, from where it is, at its volume.
 EXPLOSION_SOUND = 'assets/sounds/explode.mp3'
@@ -93,6 +94,62 @@ def explosion_volume(props) -> float:
     if volume != volume:                    # NaN
         return 1.0
     return max(0.0, min(1.0, volume))
+
+
+#: How hard an explosion shakes the screen at its centre, 0..1
+#: (``explosion_shake``; :mod:`engine.shake`), unless it says otherwise.
+EXPLOSION_SHAKE = 0.6
+#: The shake fades to nothing this many blast radii from the explosion...
+SHAKE_REACH_RADII = 4.0
+#: ...and never closer than this (units): a harmless fireball still rattles
+#: the view of someone standing beside it.
+SHAKE_MIN_REACH = 768.0
+#: Seconds a shake lasts: a faint one the first, a full one the second.
+SHAKE_DURATION = (0.35, 0.9)
+
+
+def explosion_shake(props) -> float:
+    """How hard an explosion shakes the screen at its centre, 0..1
+    (``explosion_shake``; default :data:`EXPLOSION_SHAKE`; 0 never shakes)."""
+    raw = props.get('explosion_shake')
+    if raw is None:
+        return EXPLOSION_SHAKE
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return EXPLOSION_SHAKE
+    if value != value:                      # NaN
+        return EXPLOSION_SHAKE
+    return max(0.0, min(1.0, value))
+
+
+def shake_for_explosion(logic, centre, radius, strength, now=None):
+    """Shake the screen for an explosion at *centre*: *strength* at the
+    blast, fading with the player's distance from it to nothing at
+    :data:`SHAKE_REACH_RADII` times its *radius* (at least
+    :data:`SHAKE_MIN_REACH`), and lasting longer the harder it is. Purely
+    visual (engine.shake). Returns the intensity started (0: none)."""
+    shaker = getattr(logic, 'shake_runtime', None)
+    runtime = getattr(logic, 'player_runtime', None)
+    player = getattr(runtime, 'player', None) if runtime is not None else None
+    if shaker is None or player is None or strength <= 0.0:
+        return 0.0
+    try:
+        px, py, pz = float(player.pos.x), float(player.pos.y), float(player.pos.z)
+        cx, cy, cz = (float(v) for v in centre)
+    except (TypeError, ValueError, AttributeError):
+        return 0.0
+    reach = max(float(radius) * SHAKE_REACH_RADII, SHAKE_MIN_REACH)
+    d = ((px - cx) ** 2 + (py - cy) ** 2 + (pz - cz) ** 2) ** 0.5
+    if not d < reach:
+        return 0.0
+    near = 1.0 - d / reach
+    intensity = min(1.0, float(strength) * near * near)
+    if intensity <= 0.0:
+        return 0.0
+    lo, hi = SHAKE_DURATION
+    shaker.start(intensity, lo + (hi - lo) * intensity, now)
+    return intensity
 
 
 def queue_explosion_sound(game_state, effect):
@@ -199,6 +256,8 @@ def explode_effect(effect, logic, now=None):
     logic.session_runtime.effect_store.trigger_explosion(
         effect, now, return_to=return_to)
     queue_explosion_sound(logic.game_state, effect)
+    shake_for_explosion(logic, blast_centre(effect), blast_settings(props)[1],
+                        explosion_shake(props), now)
     io = logic.io_manager
     if io is not None:
         io.fire_output(effect, 'OnExplode')
@@ -257,6 +316,7 @@ EXPLOSIVE_DEFAULTS = {
     'explosion_radius': 192.0,
     'explosion_force': 400.0,
     'explosion_volume': 1.0,
+    'explosion_shake': EXPLOSION_SHAKE,
 }
 
 #: How the Effect a barrel spawns looks: a burst of sparks and a flash of
@@ -299,6 +359,7 @@ def barrel_effect(prop, base, model_size=(0.0, 0.0)):
         'explosion_force': _number(props, 'explosion_force'),
         'explosion_volume': explosion_volume(
             {'explosion_volume': props.get('explosion_volume', 1.0)}),
+        'explosion_shake': explosion_shake(props),
     })
     return Effect(pos=[float(v) for v in base], properties=settings)
 
@@ -312,7 +373,7 @@ def _number(props, key):
 
 def is_explosive(thing) -> bool:
     props = getattr(thing, 'properties', None)
-    return (isinstance(props, dict) and props.get('type') == 'prop'
+    return (isinstance(props, dict) and props.get('type') in PROP_TYPES
             and _flag(props.get('explosive', False), False))
 
 

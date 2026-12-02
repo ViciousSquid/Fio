@@ -94,7 +94,9 @@ class ShadersMixin:
             try:
                 terrain_vs = compileShader(DEFAULT_SHADERS['terrain_indexed.vert'], gl.GL_VERTEX_SHADER)
                 terrain_fs = compileShader(
-                    shaders.light_ubo_source(DEFAULT_SHADERS['terrain_flat.frag']),
+                    shaders.light_ubo_source(DEFAULT_SHADERS['terrain_flat.frag'],
+                                             caustics=self.shader_loader.caustics,
+                                             volumes=self.shader_loader.volumes),
                     gl.GL_FRAGMENT_SHADER,
                 )
                 terrain_program = compileProgram(terrain_vs, terrain_fs, validate=False)

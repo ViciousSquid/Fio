@@ -1,8 +1,10 @@
-"""The global physics switch (Settings > Play Modes > Enable physics).
+"""The Physics setting (Settings > Play Modes > Physics): Off, Soma Basic or
+Soma Advanced.
 
 Off, a play session has no physics engine at all: none is created, Soma is
-not loaded -- and is unloaded if an earlier session had it -- and a physics
-Prop is the scenery it otherwise is. The engine runs without one.
+not loaded -- and is unloaded if an earlier session had it -- and a
+PROP_Physics is the scenery it otherwise is. The engine runs without one.
+Soma Basic and Soma Advanced are one engine, Soma, in its two modes.
 """
 import pathlib
 import subprocess
@@ -111,3 +113,130 @@ def test_unloading_leaves_no_soma_name_on_the_physics_package():
     out = subprocess.run([sys.executable, '-c', code], cwd=ROOT,
                          capture_output=True, text=True)
     assert out.returncode == 0 and out.stdout.strip() == 'ok', out.stderr[-2000:]
+
+
+# -- the Physics setting: Off, Soma Basic, Soma Advanced -----------------------
+
+MODES = '''
+import sys
+from editor.editor_state import EditorState
+from engine.logic_thread import LogicThread
+from engine.prop_entity import Prop
+from engine.threaded_game_state import ThreadedGameState
+
+state = EditorState()
+state.brushes = [{'pos': [0.0, -50.0, 0.0], 'size': [2000.0, 100.0, 2000.0]}]
+state.things = [Prop(pos=[0.0, 200.0, 0.0], properties={
+    'physics_enabled': True, 'no_collision': False,
+    'model_path': 'assets/models/Oil_Drum.obj', 'collision_shape': 'aabb'})]
+logic = LogicThread(ThreadedGameState(), state)
+session = logic.session_runtime
+out = []
+for mode in %(sequence)r:
+    session.physics_mode = mode
+    session.apply_play_mode(True)
+    world = session.physics_world
+    out.append((type(world).__name__ if world is not None else None,
+                getattr(world, 'mode', None),
+                'engine.physics.soma' in sys.modules,
+                len(logic.collision_runtime._physics_body_brushes)))
+    session.apply_play_mode(False)
+logic.stop()
+print(out)
+'''
+
+
+def _modes(*sequence):
+    pytest.importorskip("PyQt5", reason="a play session needs the real LogicThread")
+    out = subprocess.run([sys.executable, '-c', MODES % {'sequence': sequence}],
+                         cwd=ROOT, capture_output=True, text=True,
+                         env={**__import__('os').environ, 'QT_QPA_PLATFORM': 'offscreen'})
+    assert out.returncode == 0, out.stderr[-2000:]
+    return eval(out.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.qt
+def test_the_physics_setting_runs_soma_in_its_mode_or_no_physics_at_all():
+    """Soma Basic and Soma Advanced are one engine, Soma, in two modes."""
+    basic, advanced, off, advanced_again = _modes('basic', 'advanced', 'off', 'advanced')
+    assert basic == ('Soma', 'basic', True, 1)
+    assert advanced == ('Soma', 'advanced', True, 1)
+    assert off == (None, None, False, 0)        # nothing loaded, nothing simulated
+    assert advanced_again == ('Soma', 'advanced', True, 1)
+
+
+def _config(**settings):
+    import configparser
+    config = configparser.ConfigParser()
+    config['Settings'] = {k: str(v) for k, v in settings.items()}
+    return config
+
+
+def test_the_physics_setting_is_read_from_the_dropdown_or_the_old_switch():
+    from engine.physics import DEFAULT_PHYSICS_MODE, physics_mode_from
+    assert physics_mode_from(_config(physics_mode='basic')) == 'basic'
+    assert physics_mode_from(_config(physics_mode='Soma Advanced')) == 'advanced'
+    assert physics_mode_from(_config(physics_mode='off', physics=True)) == 'off'
+    # The old switch turned off by something that knows only it: off.
+    assert physics_mode_from(_config(physics_mode='advanced', physics=False)) == 'off'
+    # A settings file from before the dropdown: on is Soma Advanced.
+    assert physics_mode_from(_config(physics=True)) == 'advanced'
+    assert physics_mode_from(_config(physics=False)) == 'off'
+    assert physics_mode_from(_config()) == DEFAULT_PHYSICS_MODE == 'advanced'
+    assert physics_mode_from(_config(physics_mode='nonsense')) == 'advanced'
+
+
+def test_low_power_hardware_defaults_to_soma_basic():
+    from engine.physics import physics_mode_from
+    assert physics_mode_from(_config(), low_power=True) == 'basic'
+    assert physics_mode_from(_config(physics=True), low_power=True) == 'basic'
+    # What the user chose stands.
+    assert physics_mode_from(_config(physics_mode='advanced'), low_power=True) == 'advanced'
+
+
+def test_the_mode_crosses_the_contract_only_where_a_physics_has_modes():
+    from engine.physics import NO_PHYSICS, apply_physics_mode
+    from engine.physics.soma import Soma
+    from engine.spatial_grid import SpatialGrid
+    soma = Soma(SpatialGrid())
+    assert soma.mode == 'basic'
+    assert apply_physics_mode(soma, 'advanced') and soma.mode == 'advanced'
+    assert apply_physics_mode(soma, 'basic') and soma.mode == 'basic'
+
+    class Plain:                                # a physics without modes
+        pass
+    plain = Plain()
+    assert apply_physics_mode(plain, 'advanced') is False
+    assert not hasattr(plain, 'mode')
+    assert apply_physics_mode(NO_PHYSICS, 'advanced') is False
+
+
+def test_the_old_switch_on_a_session_keeps_the_engine_chosen():
+    pytest.importorskip("PyQt5")
+    from engine.logic_session import LogicSession
+    session = LogicSession(logic=None)
+    assert session.physics_mode == 'advanced' and session.physics_enabled
+    session.physics_mode = 'basic'
+    session.physics_enabled = True                  # still Soma Basic
+    assert session.physics_mode == 'basic'
+    session.physics_enabled = False
+    assert session.physics_mode == 'off' and not session.physics_enabled
+    session.physics_enabled = True                  # back on: the default
+    assert session.physics_mode == 'advanced'
+
+
+@pytest.mark.qt
+def test_the_settings_window_offers_off_soma_basic_and_soma_advanced(qt_app):
+    import configparser
+    from editor.SettingsWindow import SettingsWindow
+    config = configparser.ConfigParser()
+    config.read_string('[Settings]\nphysics = False\n')
+    window = SettingsWindow(config)
+    combo = window.physics_combo
+    assert [combo.itemText(i) for i in range(combo.count())] == [
+        'Off', 'Soma Basic', 'Soma Advanced']
+    assert combo.currentData() == 'off'             # the old switch, read
+    combo.setCurrentIndex(combo.findData('basic'))
+    window._save_settings()
+    assert config.get('Settings', 'physics_mode') == 'basic'
+    assert config.getboolean('Settings', 'physics') is True

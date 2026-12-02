@@ -147,17 +147,18 @@ from engine.constants import SHADOW_BIAS_DEFAULT, SHADOW_SOFTNESS_DEFAULT  # noq
 # well, so a mismatch can never be more than lights quietly not contributing.
 MAX_LIGHTS = 128
 
-# The Android/GLES player keeps the previous 64. Its shared light block packs
-# each light into three vec4s, and some Android GLES translators count block
-# members against the default-uniform budget, whose ES 3.0 minimum is 224
-# vectors: 64 lights (192 vectors) fit, 128 (384) would not link there.
-MAX_LIGHTS_PLAYER = 64
+# The Android/GLES player keeps 32. Its shared light block packs each light
+# into three vec4s, and some Android GLES translators count block members
+# against the default-uniform budget, whose ES 3.0 minimum is 224 vectors: 32
+# lights (96 vectors) fit with room to spare, 128 (384) would not link there;
+# and a phone's fragment loop is the cost that matters most.
+MAX_LIGHTS_PLAYER = 32
 
-# The ARM/low-power variants keep a smaller array deliberately. Uniform storage
-# is the scarce resource on those GPUs, and the per-fragment loop runs
-# `active_lights` times either way, so a lower cap costs a dense scene some of
-# its lights and costs an ordinary one nothing at all.
-MAX_LIGHTS_ARM = 16
+# The ARM/low-power variants keep a smaller array than the desktop's, sized
+# for their uniform storage and fragment cost: the per-fragment loop runs
+# `active_lights` times, so a lower cap costs a dense scene some of its lights
+# and an ordinary one nothing at all.
+MAX_LIGHTS_ARM = 48
 
 # Water and terrain light themselves from a handful of the nearest lights rather
 # than the whole set; their shaders are sized for that on purpose and the
@@ -172,6 +173,10 @@ MAX_TERRAIN_STAMP_TEXTURES = 16
 # explicit binding qualifier, keeping this portable to the engine's GL 3.3
 # target.
 LIGHT_UBO_BINDING = 2
+#: The light volumes' boxes (LIGHT_VOLUME_GLSL FioVolumeBlock), beside it.
+LIGHT_VOLUME_UBO_BINDING = 4
+#: How far past its faces a light volume's light softens out, world units.
+VOLUME_EDGE = 16.0
 
 _LIGHT_DECL_RE = re.compile(
     r"struct\s+Light\s*\{.*?\};\s*uniform\s+Light\s+lights\s*\[\s*(\d+)\s*\]\s*;",
@@ -233,6 +238,18 @@ vec2 fioOctahedral(highp vec3 d) {
     return p * 0.5 + 0.5;
 }
 vec3 fioLightColor(int i, highp vec3 fragPos) {
+#ifdef FIO_LIGHT_VOLUMES
+    // A light volume (engine.light_volumes): its colour, as bright as the
+    // fragment's place in its box makes it; black outside the box.
+    if (fioVolumeShape[i].w > 0.0)
+        return lights[i].color.xyz * fioVolumeFalloff(i, fragPos);
+#endif
+#ifdef FIO_CAUSTICS
+    // A water caustic (engine.water_caustics): its colour is the light the
+    // water casts here, a moving network, instead of a plain colour.
+    if (lights[i].indices.w > 0 && lights[i].indices.z <= 0)
+        return lights[i].color.xyz * fioCaustic(i, fragPos);
+#endif
     int layer = lights[i].indices.z;
     if (layer <= 0) return lights[i].color.xyz;
     highp vec3 fromLight = fragPos - lights[i].position.xyz;
@@ -253,6 +270,210 @@ float fioCookieShadow(int i, float shadow) {
     return min(shadow, 1.0 - clamp(lights[i].params.w, 0.0, 1.0));
 }
 """
+
+#: Water caustics (engine.water_caustics): the light water casts on what is
+#: around it. A caustic light -- ``indices.w`` its mode (1 up, 2 sideways,
+#: 3 both) -- stands in the water; ``position.w`` / ``color.w`` are the
+#: water's half widths (x, z), ``indices.y`` its half depth, ``params.w`` the
+#: water's clock and ``params.y`` its radius (the water's half diagonal plus
+#: how far its caustics reach). Its colour at a fragment is a moving network
+#: of light projected from the water: up, over the water's footprint (what is
+#: above it, and its bed), spreading and fading with height; sideways, beside
+#: its sides, in the plane of the wall it falls on. Elsewhere it is black, so
+#: the light adds nothing there. Desktop shaders only (light_ubo_source).
+CAUSTIC_GLSL = """
+#define FIO_CAUSTICS 1
+// How many warps make a tile of the network: fewer on low-power GPUs
+// (CAUSTIC_LOW_GLSL), where one tile is used instead of two.
+#ifndef FIO_CAUSTIC_STEPS
+#define FIO_CAUSTIC_STEPS 4
+#define FIO_CAUSTIC_DIVIDE 4.0
+#endif
+// A network of bright lines that drift and change: an iterated warp over one
+// tile (uv in tiles), as its coordinates were made for -- within the tile,
+// offset far from the origin, where the terms stay finite.
+float fioCausticTile(highp vec2 uv, highp float t) {
+    highp vec2 p = mod(uv * 6.2831853, 6.2831853) - 250.0;
+    highp vec2 i = p;
+    highp float c = 1.0;
+    const highp float inten = 0.005;
+    for (int n = 0; n < FIO_CAUSTIC_STEPS; n++) {
+        highp float tt = t * (1.0 - (3.5 / float(n + 1)));
+        i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+        c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / inten), p.y / (cos(i.y + tt) / inten)));
+    }
+    c /= FIO_CAUSTIC_DIVIDE;
+    c = 1.17 - pow(c, 1.4);
+    return clamp(pow(abs(c), 8.0), 0.0, 1.0);
+}
+// Two tiles of different sizes, one turned, so neither repeats visibly;
+// *scale* grows with distance from the water (a broader, softer pattern).
+float fioCausticNet(highp vec2 p, highp float scale, highp float t) {
+#ifdef FIO_CAUSTICS_LOW
+    return fioCausticTile(p / (300.0 * scale), t);
+#endif
+    highp vec2 q = vec2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866);
+    return max(fioCausticTile(p / (260.0 * scale), t),
+               0.8 * fioCausticTile(q / (410.0 * scale), t * 0.83 + 7.0));
+}
+"""
+
+#: The rest of the caustics: their colour at a fragment (fioLightColor).
+CAUSTIC_SHADE_GLSL = """
+vec3 fioCaustic(int i, highp vec3 fragPos) {
+    int mode = lights[i].indices.w;
+    highp vec3 lp = lights[i].position.xyz;
+    highp vec2 halfXZ = vec2(lights[i].position.w, lights[i].color.w);
+    highp float halfY = max(float(lights[i].indices.y), 1.0);
+    // An upward caustic's light stands just under the surface, a sideways
+    // one half way down (engine.water_caustics UP_DEPTH): the top from it.
+    highp float top = lp.y + ((mode & 2) != 0 ? halfY : min(8.0, halfY));
+    highp float bottom = top - 2.0 * halfY;
+    highp float reach = max(lights[i].params.y - length(halfXZ), 16.0);
+    highp float t = lights[i].params.w * 0.6;
+    highp vec2 outside = max(abs(fragPos.xz - lp.xz) - halfXZ, vec2(0.0));
+    highp float off = length(outside);          // how far beside the water
+    float light = 0.0;
+    if ((mode & 1) != 0) {
+        // Up: over the footprint -- above the surface, and on the bed.
+        highp float h = abs(fragPos.y - top);
+        float mask = (1.0 - smoothstep(0.0, 24.0 + h * 0.35, off))
+                   * (1.0 - smoothstep(reach * 0.5, reach, h));
+        if (mask > 0.0) {
+            light = max(light, mask * fioCausticNet(fragPos.xz, 1.0 + h * 0.0015, t));
+        }
+    }
+    if ((mode & 2) != 0 && off > 0.0) {
+        // Sideways: beside the sides, about the water's own height.
+        highp float vertical = fragPos.y > top ? fragPos.y - top
+                             : (fragPos.y < bottom ? bottom - fragPos.y : 0.0);
+        float mask = (1.0 - smoothstep(reach * 0.5, reach, off))
+                   * (1.0 - smoothstep(0.0, 24.0 + off * 0.35, vertical));
+        if (mask > 0.0) {
+            // In the plane of the surface it falls on: along a wall and up
+            // it, or across a floor or ceiling (which a wall's plane would
+            // stretch into streaks).
+            highp float faceLength = max(length(fioFace), 1.0e-6);
+            highp vec2 wall = abs(fioFace.y) / faceLength > 0.7 ? fragPos.xz
+                            : (outside.x > outside.y ? fragPos.zy : fragPos.xy);
+            light = max(light, mask * fioCausticNet(wall, 1.0 + off * 0.0015, t));
+        }
+    }
+    // A side face takes the light of all the water in front of it, not of
+    // one point: it is lit at least about as well as 0.6 of a face that
+    // looks straight at the water, however slanting fioToLight's point.
+    highp vec3 toLight = fioToLight(i, fragPos);
+    highp float faceLength = length(fioFace);
+    highp float toLength = length(toLight);
+    if (light > 0.0 && faceLength > 0.0 && toLength > 0.0) {
+        float facing = dot(fioFace / faceLength, toLight / toLength);
+        if (facing > 0.05) light *= clamp(0.6 / facing, 1.0, 3.0);
+    }
+    return vec3(light * 2.5);
+}
+"""
+
+#: Where a surface sees a light from (fioToLight) and where its shadow is
+#: looked up from (fioShadowVector): spliced in with caustics or light
+#: volumes, either of which lights from somewhere other than one point.
+TO_LIGHT_GLSL = """
+// Where a surface sees a light from. A caustic light: the nearest point of
+// the water (its surface, for what is above it; its box, for what is beside
+// it), a little inside, rather than one point under its middle -- caustics
+// come from the whole of the water, so a beam's side turned away from the
+// water's middle still catches them. A light volume: its source, without
+// fall-off. Every other light: its position.
+highp vec3 fioFace;     // the fragment's face, towards the eye (main())
+highp vec3 fioToLight(int i, highp vec3 fragPos) {
+    highp vec3 lp = lights[i].position.xyz;
+#ifdef FIO_LIGHT_VOLUMES
+    // A light volume (LIGHT_VOLUME_GLSL): the light comes from its source,
+    // but how bright it is depends only on where in its box the fragment
+    // is, so the loop's fall-off with distance must not apply. A vector
+    // pointing at the source, too short for any fall-off to show.
+    if (fioVolumeShape[i].w > 0.0) {
+        highp vec3 toSource = lp - fragPos;
+        highp float sourceDistance = length(toSource);
+        return sourceDistance > 0.0 ? toSource * (0.001 / sourceDistance)
+                                    : vec3(0.0, 0.001, 0.0);
+    }
+#endif
+#ifdef FIO_CAUSTICS
+    int mode = lights[i].indices.w;
+    if (mode <= 0 || lights[i].indices.z > 0) return lp - fragPos;
+    highp vec2 halfXZ = vec2(lights[i].position.w, lights[i].color.w);
+    highp float halfY = max(float(lights[i].indices.y), 1.0);
+    highp float top = lp.y + ((mode & 2) != 0 ? halfY : min(8.0, halfY));
+    highp vec2 inset = max(halfXZ - vec2(8.0), vec2(0.0));
+    if ((mode & 1) != 0 && fragPos.y >= top) {
+        // Out over the water the way the face looks, as far as it is above
+        // the water: a ceiling sees the water under it, a beam's side the
+        // water in front of it (none, when the water is behind it).
+        highp float faceLength = length(fioFace);
+        highp vec3 face = faceLength > 0.0 ? fioFace / faceLength : vec3(0.0, -1.0, 0.0);
+        highp vec2 aim = fragPos.xz + face.xz * (fragPos.y - top);
+        highp vec2 near = clamp(aim, lp.xz - inset, lp.xz + inset);
+        return vec3(near.x, top - min(16.0, halfY), near.y) - fragPos;
+    }
+    if ((mode & 2) != 0) {
+        highp float insetY = max(halfY - 8.0, 0.0);
+        highp float middle = top - halfY;
+        highp vec3 near = clamp(fragPos, vec3(lp.x - inset.x, middle - insetY, lp.z - inset.y),
+                                vec3(lp.x + inset.x, middle + insetY, lp.z + inset.y));
+        return near - fragPos;
+    }
+#endif
+    return lp - fragPos;
+}
+// A light's shadow map is drawn from its position, at its true distance:
+// whatever fioToLight gave the shading, its shadow is looked up from there.
+highp vec3 fioShadowVector(int i, highp vec3 fragPos, highp vec3 toLight) {
+#ifdef FIO_LIGHT_VOLUMES
+    if (fioVolumeShape[i].w > 0.0) return lights[i].position.xyz - fragPos;
+#endif
+    return toLight;
+}
+"""
+
+#: Light volumes (engine.light_volumes): a light that lights its box only,
+#: from its source. The box of light *i* is in a block of its own, beside
+#: the light block and indexed alike -- ``fioVolumeCentre[i].xyz`` its
+#: centre, ``fioVolumeShape[i].xyz`` its half sizes and ``.w`` its falloff
+#: (1 round, 2 flat; 0 for a light that is not a volume). Its size is fixed
+#: (MAX_LIGHTS), whatever the shader's own light count, so that every
+#: program reads the one buffer at the same offsets. Desktop shaders only.
+LIGHT_VOLUME_GLSL = """
+#define FIO_LIGHT_VOLUMES 1
+layout(std140) uniform FioVolumeBlock {
+    highp vec4 fioVolumeCentre[""" + str(MAX_LIGHTS) + """];
+    highp vec4 fioVolumeShape[""" + str(MAX_LIGHTS) + """];
+};
+// How bright light volume *i* is at *fragPos*: 1 at its brightest, 0
+// outside its box. The box is lit to its faces -- a floor the box rests on is
+// inside it -- and softens over a few units past them (VOLUME_EDGE). Within
+// it, flat: even throughout; round: brightest at the centre, fading towards
+// the corners (an ellipsoid through them), so the middle of each face keeps
+// about half.
+float fioVolumeFalloff(int i, highp vec3 fragPos) {
+    highp vec3 offset = fragPos - fioVolumeCentre[i].xyz;
+    highp vec3 halfSize = max(fioVolumeShape[i].xyz, vec3(1.0));
+    vec3 past = clamp((abs(offset) - halfSize) / """ + repr(VOLUME_EDGE) + """, 0.0, 1.0);
+    vec3 inside = 1.0 - past * past * (3.0 - 2.0 * past);
+    float box = inside.x * inside.y * inside.z;
+    if (fioVolumeShape[i].w > 1.5 || box <= 0.0) return box;
+    highp vec3 p = min(abs(offset) / halfSize, vec3(1.0));
+    float left = clamp(1.0 - dot(p, p) / 3.0, 0.0, 1.0);
+    return box * left * left;
+}
+"""
+
+#: Classic's caustics (and so those of low-power GPUs): one tile of the
+#: network, of two warps, instead of the HD renderer's two tiles of four -- a simpler
+#: pattern, for about a quarter of the work.
+#: Fewer warps make thinner, darker lines: divided by 3 rather than 2, two
+#: warps light as much of the surface, as brightly, as the full network.
+CAUSTIC_LOW_GLSL = ("\n#define FIO_CAUSTICS_LOW 1\n#define FIO_CAUSTIC_STEPS 2\n"
+                    "#define FIO_CAUSTIC_DIVIDE 3.0\n")
 
 _COOKIE_MARKER = "\n// <fio light cookies>\n"
 _MAIN_RE = re.compile(r"void\s+main\s*\(\s*(?:void)?\s*\)\s*\{")
@@ -285,8 +506,14 @@ def _floor_cookie_shadows(source):
     return "".join(out)
 
 
-def light_ubo_source(source):
+def light_ubo_source(source, caustics=True, volumes=False):
     """Rewrite a legacy Light[] fragment shader to the shared std140 UBO.
+
+    *caustics*: whether a caustic light is drawn as one (CAUSTIC_GLSL), and
+    ``'low'`` for the cheaper pattern of low-power GPUs (CAUSTIC_LOW_GLSL);
+    the Android player, which packs other values into those components and
+    has no caustic lights, passes False. *volumes*: whether a light volume
+    is drawn as one (LIGHT_VOLUME_GLSL), lighting its box only.
 
     The original shader interface is intentionally accepted here so the source
     files remain readable and the same transform applies to loose shaders,
@@ -321,6 +548,20 @@ def light_ubo_source(source):
     result = _LIGHT_DECL_RE.sub(lambda _m: block, source, count=1)
 
     result = re.sub(r"lights\[([^]]+)\]\.position\b", r"lights[\1].position.xyz", result)
+    if volumes:
+        # A light volume's shadow is looked up at its source's true
+        # distance, whatever fioToLight gives its shading.
+        result = re.sub(
+            r"calcPointShadow\(\s*lights\[([^]]+)\]\.shadowIndex\s*,\s*([A-Za-z_]\w*)\s*,",
+            r"calcPointShadow(lights[\1].shadowIndex, fioShadowVector(\1, "
+            + fragment_position + r", \2),", result)
+    if caustics or volumes:
+        # A caustic light is seen from the part of its water a surface
+        # faces, a light volume from its source without fall-off
+        # (TO_LIGHT_GLSL fioToLight).
+        result = re.sub(
+            r"lights\[([^]]+)\]\.position\.xyz\s*-\s*" + re.escape(fragment_position) + r"\b",
+            r"fioToLight(\1, " + fragment_position + ")", result)
     # A light's colour comes through its cookie (identity without one). The
     # helper is spliced in after these rewrites, so its own reads stay as
     # written; it needs the pixel footprint from the top of main().
@@ -329,9 +570,13 @@ def light_ubo_source(source):
         result = _floor_cookie_shadows(result)
         result = re.sub(r"lights\[([^]]+)\]\.color\b",
                         r"fioLightColor(\1, " + fragment_position + ")", result)
+        face = ""
+        if caustics:
+            face = ("\n    fioFace = cross(dFdx(" + fragment_position + "), dFdy("
+                    + fragment_position + "));")
         result = (result[:main.end()]
                   + "\n    fioCookiePixel = max(length(dFdx(" + fragment_position + ")), "
-                  "length(dFdy(" + fragment_position + ")));"
+                  "length(dFdy(" + fragment_position + ")));" + face
                   + result[main.end():])
     else:
         result = re.sub(r"lights\[([^]]+)\]\.color\b", r"lights[\1].color.xyz", result)
@@ -349,7 +594,17 @@ def light_ubo_source(source):
         r"int(lights[\1].indices.x)",
         result,
     )
-    return result.replace(_COOKIE_MARKER, LIGHT_COOKIE_GLSL if main is not None else "")
+    lighting = ""
+    if main is not None:
+        lighting = LIGHT_VOLUME_GLSL if volumes else ""
+        if caustics:
+            lighting += (CAUSTIC_LOW_GLSL if caustics == 'low' else "") + CAUSTIC_GLSL
+        if caustics or volumes:
+            lighting += TO_LIGHT_GLSL
+        if caustics:
+            lighting += CAUSTIC_SHADE_GLSL
+        lighting += LIGHT_COOKIE_GLSL
+    return result.replace(_COOKIE_MARKER, lighting)
 
 SHADOW_GLSL = """
 #define MAX_SHADOW_LIGHTS """ + str(MAX_SHADOW_LIGHTS) + """
@@ -872,6 +1127,13 @@ out mediump float ShoreDist;
 out highp float RestY;       // height of the still surface under this vertex
 out highp vec3 LocalPos;     // the vertex in the brush's unit box (box water)
 out highp vec2 SkyUV;        // the sky panorama texel this vertex reflects
+// The wave spacing and flow this vertex used: its brush's own, blended toward
+// a neighbour's near a side they share (see Joins below; also water.frag).
+out highp float SpreadV;
+out highp vec2 FlowV;
+// Which side wall this vertex belongs to (one-hot -X, +X, -Z, +Z; zero on the
+// top and the bottom): water.frag leaves out a wall shared with another brush.
+out highp vec4 FaceSide;
 
 uniform mat4 model;
 uniform mat4 view;
@@ -887,6 +1149,20 @@ uniform float waveSpread; // "Wave Spacing": 0 tight and choppy, 1 broad
 // is sampled that far upstream. Zero -- still water -- leaves every
 // position exactly as it is (also water.frag).
 uniform highp vec2 flowOffset;
+// Joins (engine/water_joins.py): where a side of this box meets another water
+// brush at the same height, over the stretch [joinLo, joinHi] along that side
+// (unit box), the waves are not pinned there; instead the wave height,
+// spacing and flow blend to the values both brushes reach at the shared edge
+// (seam*: the mean of the two), so the two surfaces meet without a seam.
+// Sides in order: -X, +X, -Z, +Z. All zero (no joins) leaves the water as it
+// always was -- and is what a renderer that sets none of them gets.
+uniform highp vec4 joinedSides;
+uniform highp vec4 joinLo;
+uniform highp vec4 joinHi;
+uniform highp vec4 seamAmp;
+uniform highp vec4 seamSpread;
+uniform highp vec4 seamFlowX;
+uniform highp vec4 seamFlowZ;
 
 """ + PANORAMA_GLSL + """
 // One Gerstner wave: displaces the vertex and accumulates normal derivatives.
@@ -910,16 +1186,47 @@ void main()
     vec3 worldPos = vec3(model * vec4(aPos, 1.0));
     RestY = worldPos.y;
 
-    // World-space distance from this vertex to the nearest lateral brush edge.
+    // World-space distance from this vertex to each lateral side (-X, +X,
+    // -Z, +Z), and where along that side it is (unit box).
+    highp vec4 sideDist = vec4((aPos.x + 0.5) * brushSize.x, (0.5 - aPos.x) * brushSize.x,
+                               (aPos.z + 0.5) * brushSize.z, (0.5 - aPos.z) * brushSize.z);
+    highp vec4 along = vec4(aPos.z, aPos.z, aPos.x, aPos.x);
+    // 1 where this vertex faces a stretch of side shared with other water.
+    highp vec4 joined = joinedSides * step(joinLo - 1.0e-4, along) * step(along, joinHi + 1.0e-4);
     // Waves are pinned to zero at the edges so the surface always meets the
-    // side faces / pool walls exactly (keeps the volume watertight).
-    vec2 edgeLocal = vec2(0.5) - abs(aPos.xz);
-    float edgeWorld = min(edgeLocal.x * brushSize.x, edgeLocal.y * brushSize.z);
+    // side faces / pool walls exactly (keeps the volume watertight) -- but not
+    // at a shared stretch, where the water runs on into the next brush.
+    highp vec4 openDist = mix(sideDist, vec4(1.0e6), joined);
+    float edgeWorld = min(min(openDist.x, openDist.y), min(openDist.z, openDist.w));
     float fadeW = clamp(min(brushSize.x, brushSize.z) * 0.25, 4.0, 48.0);
     float edgeFade = smoothstep(0.0, fadeW, edgeWorld);
 
+    // Toward a shared edge the wave height, spacing and flow blend to the
+    // values both brushes reach there, over up to half the brush.
+    highp vec4 blendW = vec4(clamp(brushSize.x * 0.5, 8.0, 160.0), clamp(brushSize.x * 0.5, 8.0, 160.0),
+                             clamp(brushSize.z * 0.5, 8.0, 160.0), clamp(brushSize.z * 0.5, 8.0, 160.0));
+    highp vec4 toSeam = joined * (vec4(1.0) - smoothstep(vec4(0.0), blendW, sideDist));
+    float ampHere = waveAmp;
+    highp float spreadHere = waveSpread;
+    highp vec2 flowHere = flowOffset;
+    for (int side = 0; side < 4; ++side) {
+        ampHere = mix(ampHere, seamAmp[side], toSeam[side]);
+        spreadHere = mix(spreadHere, seamSpread[side], toSeam[side]);
+        flowHere = mix(flowHere, vec2(seamFlowX[side], seamFlowZ[side]), toSeam[side]);
+    }
+    SpreadV = spreadHere;
+    FlowV = flowHere;
+    // The swell's sideways sway must not open the join: across a shared X
+    // side no sway in x, across a shared Z side none in z (along it both
+    // brushes sway alike).
+    highp vec2 swayKeep = vec2(
+        mix(1.0, smoothstep(0.0, blendW.x, sideDist.x), joined.x)
+            * mix(1.0, smoothstep(0.0, blendW.y, sideDist.y), joined.y),
+        mix(1.0, smoothstep(0.0, blendW.z, sideDist.z), joined.z)
+            * mix(1.0, smoothstep(0.0, blendW.w, sideDist.w), joined.w));
+
     float topVert = step(0.49, aPos.y);   // only the top surface deforms
-    float amp = waveAmp * edgeFade * topVert;
+    float amp = ampHere * edgeFade * topVert;
 
     float dy = 0.0;
     vec2 dxz = vec2(0.0);
@@ -930,15 +1237,15 @@ void main()
         // strides apart: tight, choppy water. Fully right (the default)
         // each is 2.2x longer, and slower by sqrt(2.2), as longer waves on
         // real water are: a broad, calm swell.
-        float longer = mix(1.0, 2.2, clamp(waveSpread, 0.0, 1.0));
+        float longer = mix(1.0, 2.2, clamp(spreadHere, 0.0, 1.0));
         float slower = inversesqrt(longer);
-        highp vec2 wavePos = worldPos.xz - flowOffset;
+        highp vec2 wavePos = worldPos.xz - flowHere;
         addWave(vec2( 0.788,  0.616), 190.0 * longer, amp * 0.42, 1.05 * slower, wavePos, dy, dxz, n);
         addWave(vec2(-0.552,  0.834), 118.0 * longer, amp * 0.28, 1.45 * slower, wavePos, dy, dxz, n);
         addWave(vec2( 0.943, -0.333),  74.0 * longer, amp * 0.19, 1.95 * slower, wavePos, dy, dxz, n);
         addWave(vec2(-0.673, -0.740),  38.0 * longer, amp * 0.11, 2.70 * slower, wavePos, dy, dxz, n);
         worldPos.y  += dy;
-        worldPos.xz += dxz * 0.75 * edgeFade;
+        worldPos.xz += dxz * 0.75 * edgeFade * swayKeep;
     }
 
     vec3 baseNormal = normalize(normalMatrix * aNormal);
@@ -948,9 +1255,11 @@ void main()
     Normal    = normalize(mix(baseNormal, normalize(n), topFaceVert));
     FragPos   = worldPos;
     TexCoords = aTexCoords;
-    WaveCrest = clamp(dy / max(waveAmp * 0.85, 0.001) * 0.5 + 0.5, 0.0, 1.0);
-    ShoreDist = edgeWorld;
+    WaveCrest = clamp(dy / max(ampHere * 0.85, 0.001) * 0.5 + 0.5, 0.0, 1.0);
+    ShoreDist = edgeWorld;          // no shore foam along a shared stretch
     LocalPos  = aPos;
+    FaceSide  = vec4(step(aNormal.x, -0.5), step(0.5, aNormal.x),
+                     step(aNormal.z, -0.5), step(0.5, aNormal.z));
     SkyUV     = vec2(0.0);
     if (reflectSky == 1) {
         // Where in the panorama this vertex's reflection points, by the sky
@@ -984,6 +1293,9 @@ in float ShoreDist;
 in highp float RestY;
 in highp vec3 LocalPos;
 in highp vec2 SkyUV;
+in highp float SpreadV;     // the wave spacing and flow water.vert used here
+in highp vec2 FlowV;
+in highp vec4 FaceSide;     // which side wall this is (water.vert)
 
 struct Light {
     highp vec3 position;
@@ -1016,8 +1328,13 @@ uniform highp vec3 localEye;
 uniform float sideSkipMargin;
 uniform highp vec3 brushSize;   // world size of the brush (shared with water.vert)
 
-uniform highp float waveSpread;   // "Wave Spacing": 0 tight and choppy, 1 broad
-uniform highp vec2 flowOffset;    // "Direction": how far it has flowed (water.vert)
+// The brush's own "Wave Spacing" and "Direction" reach this stage blended
+// with a neighbour's near a shared side, as SpreadV and FlowV (water.vert).
+// The sides shared with another water brush (water.vert Joins): their walls
+// are not drawn, so two brushes side by side are one body of water.
+uniform highp vec4 joinedSides;
+uniform highp vec4 joinLo;
+uniform highp vec4 joinHi;
 uniform float waterOpacity;
 uniform float waterReflectivity;
 uniform float distortionStrength;
@@ -1150,6 +1467,18 @@ vec3 skyColor(vec3 dir) {
 
 void main()
 {
+    // A wall between two water brushes is not there: they are one body. It
+    // is written fully transparent rather than discarded, as the covered
+    // walls are below: a shader that can discard loses early depth testing.
+    if (dot(FaceSide, joinedSides) > 0.5) {
+        highp vec4 along = vec4(LocalPos.z, LocalPos.z, LocalPos.x, LocalPos.x);
+        highp vec4 joinedHere = joinedSides * step(joinLo - 1.0e-3, along) * step(along, joinHi + 1.0e-3);
+        if (dot(FaceSide, joinedHere) > 0.5) {
+            FragColor = vec4(0.0);
+            return;
+        }
+    }
+
     if (skipCoveredSides == 1) {
         // A high-quality top surface is opaque and drawn after the walls: a
         // wall fragment the view ray reaches through the top is overwritten
@@ -1206,9 +1535,9 @@ void main()
 
     // World-space animated normal-map detail.  This is also the normal used
     // by Snell/Fresnel, so the optical effects follow the visible ripples.
-    // Flowing water ("Direction") samples it all upstream, by flowOffset:
+    // Flowing water ("Direction") samples it all upstream, by its flow:
     // ripples, foam and the broad variation drift with the waves.
-    highp vec2 flowPos = FragPos.xz - flowOffset;
+    highp vec2 flowPos = FragPos.xz - FlowV;
     highp vec2 wuv;
     if (topFace > 0.5) {
         wuv = flowPos;
@@ -1219,7 +1548,7 @@ void main()
     }
     // The ripple detail is spread with the waves ("Wave Spacing"): the same
     // pattern, up to 1.7x broader.
-    highp vec2 ruv = wuv * mix(1.0, 0.59, clamp(waveSpread, 0.0, 1.0));
+    highp vec2 ruv = wuv * mix(1.0, 0.59, clamp(SpreadV, 0.0, 1.0));
     vec2 r1 = texture(normalMap, ruv * 0.0110 + time * vec2( 0.021,  0.014)).xy - 0.5;
     vec2 r2 = texture(normalMap, ruv * 0.0047 + time * vec2(-0.011,  0.008)).xy - 0.5;
     vec2 r3 = texture(normalMap, ruv * 0.0310 + time * vec2( 0.016, -0.029)).xy - 0.5;
@@ -1401,7 +1730,7 @@ void main()
     // inside).
     if (haveDepth) {
         if (topFace > 0.5) {
-            highp vec2 cuv = (bedWorld.xz - flowOffset) * 0.03;
+            highp vec2 cuv = (bedWorld.xz - FlowV) * 0.03;
             float c1 = texture(normalMap, cuv + time * vec2(0.031, 0.022)).x;
             float c2 = texture(normalMap, cuv * 1.37 - time * vec2(0.024, 0.037)).y;
             if (bedVisible) {
@@ -1968,6 +2297,9 @@ uniform float uPatch;
 uniform int uSmoothShading;
 uniform int uLightSteps;
 uniform int uDither;
+// 1: the terrain's own fixed sun and sky (TerrainAppearance.fixed_lighting);
+// 0: lit as brushes are, by the map's ambient and lights.
+uniform int uFixedLight;
 
 struct Light {
     highp vec3 position;
@@ -2156,41 +2488,58 @@ void main() {
     }
 
     // ---- Lighting -----------------------------------------------------
-    vec3 skyColor    = vec3(0.6, 0.75, 0.9);
-    vec3 groundColor = vec3(0.3, 0.25, 0.2);
-    float skyFactor  = (norm.y + 1.0) * 0.5;
-    vec3 ambient     = (mix(groundColor, skyColor, skyFactor) * 0.3 + uAmbient) * texColor;
-
-    vec3 result  = ambient;
-    vec3 sunDir  = normalize(vec3(0.4, 0.7, 0.3));
-    vec3 sunColor = vec3(1.0, 0.95, 0.85);
-    float sunDiff    = max(dot(norm, sunDir), 0.0);
-    float wrappedDiff = (sunDiff + 0.3) / 1.3;
-    if (uLightSteps > 0) {
-        float steps = float(uLightSteps);
-        wrappedDiff = floor(wrappedDiff * steps + 0.5) / steps;
+    // Lit as a brush is (textured.frag): the map's ambient and its lights,
+    // falling off alike, so the same lamp looks the same on the ground as on
+    // a floor. Light Bands steps each light's level. With Fixed Lighting
+    // (uFixedLight, the terrain's look before) its own light instead: a sky
+    // over it and a sun and a fill from fixed directions, whatever lights the
+    // map has, its lamps falling off more softly, and a touch more colour.
+    vec3 result;
+    bool fixedLight = uFixedLight > 0;
+    vec3 skyColor = vec3(0.6, 0.75, 0.9);
+    if (fixedLight) {
+        vec3 groundColor = vec3(0.3, 0.25, 0.2);
+        float skyFactor  = (norm.y + 1.0) * 0.5;
+        result = (mix(groundColor, skyColor, skyFactor) * 0.3 + uAmbient) * texColor;
+        vec3 sunDir  = normalize(vec3(0.4, 0.7, 0.3));
+        vec3 sunColor = vec3(1.0, 0.95, 0.85);
+        float sunDiff    = max(dot(norm, sunDir), 0.0);
+        float wrappedDiff = (sunDiff + 0.3) / 1.3;
+        if (uLightSteps > 0) {
+            float steps = float(uLightSteps);
+            wrappedDiff = floor(wrappedDiff * steps + 0.5) / steps;
+        }
+        result += wrappedDiff * sunColor * 0.7 * texColor;
+        vec3 fillDir  = normalize(vec3(-0.3, 0.2, -0.4));
+        float fillDiff = max(dot(norm, fillDir), 0.0) * 0.2;
+        result += fillDiff * skyColor * texColor;
+    } else {
+        result = (vec3(0.1) + uAmbient) * texColor;
     }
-    result += wrappedDiff * sunColor * 0.7 * texColor;
-
-    vec3 fillDir  = normalize(vec3(-0.3, 0.2, -0.4));
-    float fillDiff = max(dot(norm, fillDir), 0.0) * 0.2;
-    result += fillDiff * skyColor * texColor;
 
     for (int i = 0; i < active_lights && i < """ + str(MAX_LIGHTS_TERRAIN) + """; i++) {
         highp vec3  toLight  = lights[i].position - FragPos;
-        highp float distance = length(toLight);
-        if (distance < lights[i].radius) {
-            vec3  lightDir    = toLight / distance;
+        highp float lightDist = length(toLight);
+        if (lightDist < lights[i].radius) {
+            vec3  lightDir    = toLight / lightDist;
             float diff        = max(dot(norm, lightDir), 0.0);
-            float attenuation = 1.0 - smoothstep(0.0, lights[i].radius, distance);
+            float attenuation = fixedLight ? 1.0 - smoothstep(0.0, lights[i].radius, lightDist)
+                                           : 1.0 - lightDist / lights[i].radius;
             attenuation       = attenuation * attenuation;
             float shadow      = calcPointShadow(lights[i].shadowIndex, toLight, lights[i].radius, diff);
-            result += (1.0 - shadow) * diff * lights[i].color * lights[i].intensity * attenuation * texColor;
+            float level       = diff * attenuation;
+            if (!fixedLight && uLightSteps > 0) {
+                float steps = float(uLightSteps);
+                level = floor(level * steps + 0.5) / steps;
+            }
+            result += (1.0 - shadow) * level * lights[i].color * lights[i].intensity * texColor;
         }
     }
 
-    float gray = dot(result, vec3(0.299, 0.587, 0.114));
-    result = mix(vec3(gray), result, 1.15);
+    if (fixedLight) {
+        float gray = dot(result, vec3(0.299, 0.587, 0.114));
+        result = mix(vec3(gray), result, 1.15);
+    }
 
     result = applyFog(result, FragPos);
     if (uDither > 0) {
@@ -2402,6 +2751,12 @@ uniform vec3 grassTipColor;    // tip colour, when one was chosen
 uniform int uMatchGround;      // 1: blades take the colour of their ground
 uniform int uTipAuto;          // 1: tips are a sun-bleached shade of the blade
 uniform vec3 cameraPos;
+// 1: the terrain's fixed sun and sky (TerrainAppearance.fixed_lighting);
+// 0: lit as the ground is then, by the map's ambient and lights.
+uniform int uFixedLight;
+struct Light { highp vec3 position; vec3 color; float intensity; highp float radius; int shadowIndex; };
+uniform Light lights[""" + str(MAX_LIGHTS_TERRAIN) + """];
+uniform int active_lights;
 """ + FOG_GLSL + """
 void main() {
     // Shaded roots rising through the blade colour to the tip colour.
@@ -2431,12 +2786,29 @@ void main() {
     float specular = pow(max(dot(reflect(-sunDir, n), viewDir), 0.0), 24.0) * 0.12 * g;
     float occlusion = mix(0.55, 1.0, g);
 
-    vec3 ambient = mix(groundColor, skyColor, (nLight.y + 1.0) * 0.5) * 0.3 + uAmbient;
-    vec3 color = albedo * (ambient * occlusion + sunColor * (diffuse * 0.7 + translucency))
-               + sunColor * specular;
-
-    float gray = dot(color, vec3(0.299, 0.587, 0.114));
-    color = mix(vec3(gray), color, 1.15);
+    vec3 color;
+    if (uFixedLight > 0) {
+        vec3 ambient = mix(groundColor, skyColor, (nLight.y + 1.0) * 0.5) * 0.3 + uAmbient;
+        color = albedo * (ambient * occlusion + sunColor * (diffuse * 0.7 + translucency))
+              + sunColor * specular;
+        float gray = dot(color, vec3(0.299, 0.587, 0.114));
+        color = mix(vec3(gray), color, 1.15);
+    } else {
+        // As the ground under it is lit (terrain.frag): the map's ambient
+        // and its lights, falling off as on a brush. (No shadows on blades.)
+        color = albedo * (vec3(0.1) + uAmbient) * occlusion;
+        for (int i = 0; i < active_lights && i < """ + str(MAX_LIGHTS_TERRAIN) + """; i++) {
+            highp vec3 toLight = lights[i].position - FragPos;
+            highp float lightDist = length(toLight);
+            if (lightDist < lights[i].radius) {
+                vec3 lightDir = toLight / lightDist;
+                float attenuation = 1.0 - lightDist / lights[i].radius;
+                attenuation = attenuation * attenuation;
+                float level = max(dot(nLight, lightDir), 0.0) * attenuation;
+                color += albedo * level * lights[i].color * lights[i].intensity;
+            }
+        }
+    }
     FragColor = vec4(applyFog(color, FragPos), 1.0);
 }
 """,
@@ -3241,8 +3613,8 @@ _SKIRT_STRATA_MAIN = """
     if (kind == 0 || kind == 5) {
         // Sandstone: grain and slanted cross-bedding.
         float dir = hash11(id * 3.1) < 0.5 ? 1.0 : -1.0;
-        float cross = fract((g + dir * s * 0.45) / (bedPx * 0.16));
-        rock *= 1.0 - 0.10 * lineAA(cross - 0.5, 0.06, uaa * 6.0) * detail;
+        float bedLine = fract((g + dir * s * 0.45) / (bedPx * 0.16));
+        rock *= 1.0 - 0.10 * lineAA(bedLine - 0.5, 0.06, uaa * 6.0) * detail;
         rock *= 1.0 + 0.16 * grain * detail;
     } else if (kind == 1 || kind == 6) {
         // Limestone: blocks with mortar-like joints, two courses a bed.
@@ -3391,22 +3763,50 @@ _SKIRT_STRATA_MAIN = """
     // screen too; below it the light turns to the face.
     float seam = 1.0 - smoothstep(topsoil, topsoil + 0.6 * (subsoil - topsoil), depth);
     vec3 norm = normalize(mix(normalize(WallNormal), vec3(0.0, 1.0, 0.0), seam));
+    // Lit as the ground is (terrain.frag's lighting): as brushes are, by the
+    // map's ambient and lights, or by the terrain's fixed sun and sky.
+    vec3 result;
+    bool fixedLight = uFixedLight > 0;
     vec3 skyColor = vec3(0.6, 0.75, 0.9);
-    vec3 groundColor = vec3(0.3, 0.25, 0.2);
-    float skyFactor = (norm.y + 1.0) * 0.5;
-    vec3 result = (mix(groundColor, skyColor, skyFactor) * 0.3 + uAmbient) * col;
-    vec3 sunDir = normalize(vec3(0.4, 0.7, 0.3));
-    float sunDiff = max(dot(norm, sunDir), 0.0);
-    float wrappedDiff = (sunDiff + 0.3) / 1.3;
-    if (uLightSteps > 0) {
-        float steps = float(uLightSteps);
-        wrappedDiff = floor(wrappedDiff * steps + 0.5) / steps;
+    if (fixedLight) {
+        vec3 groundColor = vec3(0.3, 0.25, 0.2);
+        float skyFactor = (norm.y + 1.0) * 0.5;
+        result = (mix(groundColor, skyColor, skyFactor) * 0.3 + uAmbient) * col;
+        vec3 sunDir = normalize(vec3(0.4, 0.7, 0.3));
+        float sunDiff = max(dot(norm, sunDir), 0.0);
+        float wrappedDiff = (sunDiff + 0.3) / 1.3;
+        if (uLightSteps > 0) {
+            float steps = float(uLightSteps);
+            wrappedDiff = floor(wrappedDiff * steps + 0.5) / steps;
+        }
+        result += wrappedDiff * vec3(1.0, 0.95, 0.85) * 0.7 * col;
+        vec3 fillDir = normalize(vec3(-0.3, 0.2, -0.4));
+        result += max(dot(norm, fillDir), 0.0) * 0.2 * skyColor * col;
+    } else {
+        result = (vec3(0.1) + uAmbient) * col;
     }
-    result += wrappedDiff * vec3(1.0, 0.95, 0.85) * 0.7 * col;
-    vec3 fillDir = normalize(vec3(-0.3, 0.2, -0.4));
-    result += max(dot(norm, fillDir), 0.0) * 0.2 * skyColor * col;
-    float gray = dot(result, vec3(0.299, 0.587, 0.114));
-    result = mix(vec3(gray), result, 1.15);
+    for (int i = 0; i < active_lights && i < """ + str(MAX_LIGHTS_TERRAIN) + """; i++) {
+        highp vec3  toLight  = lights[i].position - WallPos;
+        highp float lightDist = length(toLight);
+        if (lightDist < lights[i].radius) {
+            vec3  lightDir    = toLight / lightDist;
+            float diff        = max(dot(norm, lightDir), 0.0);
+            float attenuation = fixedLight ? 1.0 - smoothstep(0.0, lights[i].radius, lightDist)
+                                           : 1.0 - lightDist / lights[i].radius;
+            attenuation       = attenuation * attenuation;
+            float shadow      = calcPointShadow(lights[i].shadowIndex, toLight, lights[i].radius, diff);
+            float level       = diff * attenuation;
+            if (!fixedLight && uLightSteps > 0) {
+                float steps = float(uLightSteps);
+                level = floor(level * steps + 0.5) / steps;
+            }
+            result += (1.0 - shadow) * level * lights[i].color * lights[i].intensity * col;
+        }
+    }
+    if (fixedLight) {
+        float gray = dot(result, vec3(0.299, 0.587, 0.114));
+        result = mix(vec3(gray), result, 1.15);
+    }
     result = applyFog(result, WallPos);
     if (uDither > 0) {
         float levels = float(uDither);

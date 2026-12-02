@@ -94,6 +94,14 @@ class UniformCache(dict):
 class ShaderLoader:
     def __init__(self, shader_dir='assets/shaders'):
         self.shader_dir = shader_dir
+        #: Whether lit programs carry water caustics (shaders.CAUSTIC_GLSL).
+        #: Off until a map has caustic water: a map without pays nothing for
+        #: them, not even the code compiled in (ResourcesMixin.
+        #: _match_caustic_shaders).
+        self.caustics = False
+        #: Whether they carry light volumes (shaders.LIGHT_VOLUME_GLSL): off
+        #: until a map has a light volume, likewise.
+        self.volumes = False
         if not os.path.exists(self.shader_dir):
             try:
                 os.makedirs(self.shader_dir)
@@ -128,7 +136,9 @@ class ShaderLoader:
     def compile_shader_program(self, vertex_file, fragment_file, geometry_file=None):
         try:
             vertex_src = self._read_source(vertex_file)
-            fragment_src = shaders.light_ubo_source(self._read_source(fragment_file))
+            fragment_src = shaders.light_ubo_source(self._read_source(fragment_file),
+                                                   caustics=self.caustics,
+                                                   volumes=self.volumes)
             vs = compileShader(vertex_src, gl.GL_VERTEX_SHADER)
             fs = compileShader(fragment_src, gl.GL_FRAGMENT_SHADER)
             if geometry_file:
@@ -148,7 +158,8 @@ class ShaderLoader:
         if not fragment_src:
             raise ValueError("empty fragment shader source")
         try:
-            fragment_src = shaders.light_ubo_source(fragment_src)
+            fragment_src = shaders.light_ubo_source(fragment_src, caustics=self.caustics,
+                                                    volumes=self.volumes)
             vs = compileShader(vertex_src, gl.GL_VERTEX_SHADER)
             fs = compileShader(fragment_src, gl.GL_FRAGMENT_SHADER)
             return compileProgram(vs, fs, validate=False)
@@ -179,6 +190,119 @@ class ModelDrawGroup:
 
 class ResourcesMixin:
     """Textures, models, effect frames and shader helpers."""
+
+    def _upload_volume_ubo(self, table, active_lights):
+        """The light volumes' boxes for the lights the light block holds, in
+        its order (shaders.LIGHT_VOLUME_GLSL), bound to their slot: only
+        while the lit programs carry light volumes. Sent when what is packed
+        differs from what the buffer holds."""
+        loader = getattr(self, 'shader_loader', None)
+        if not getattr(loader, 'volumes', False):
+            return
+        size = shaders.MAX_LIGHTS
+        data = self.__dict__.get('_volume_ubo_data')
+        if data is None:
+            data = self._volume_ubo_data = np.zeros((2 * size, 4), dtype=np.float32)
+        data.fill(0.0)
+        column = getattr(table, 'light_volume', None)
+        k = min(len(active_lights), size)
+        if column is not None and k:
+            slots = np.asarray(active_lights[:k])
+            shapes = column[slots]
+            rows = np.flatnonzero(shapes[:, 0] > 0.0)
+            if len(rows):
+                # The row's position is the source; the box's centre is
+                # that less the source's offset from it.
+                centres = np.asarray(table.pos[slots[rows]], dtype=np.float64)
+                offsets = getattr(table, 'light_offset', None)
+                if offsets is not None:
+                    centres = centres - offsets[slots[rows]]
+                data[rows, :3] = centres
+                data[rows, 3] = 1.0
+                data[size + rows] = shapes[rows]
+        buffer = self.__dict__.get('_volume_ubo')
+        if buffer is None:
+            buffer = self._volume_ubo = gl.glGenBuffers(1)
+            self._volume_ubo_sent = None
+        packed = data.tobytes()
+        if packed != self.__dict__.get('_volume_ubo_sent'):
+            gl.glBindBuffer(gl.GL_UNIFORM_BUFFER, buffer)
+            gl.glBufferData(gl.GL_UNIFORM_BUFFER, data.nbytes, data, gl.GL_DYNAMIC_DRAW)
+            self._volume_ubo_sent = packed
+        gl.glBindBufferBase(gl.GL_UNIFORM_BUFFER, shaders.LIGHT_VOLUME_UBO_BINDING, buffer)
+
+    def _release_volume_ubo(self):
+        buffer = self.__dict__.pop('_volume_ubo', None)
+        self.__dict__.pop('_volume_ubo_sent', None)
+        if buffer:
+            try:
+                gl.glDeleteBuffers(1, [buffer])
+            except Exception:
+                pass
+
+    def _configure_volume_blocks(self):
+        """Point every program's light-volume block, where it has one, at
+        its slot."""
+        invalid = getattr(gl, 'GL_INVALID_INDEX', 0xFFFFFFFF)
+        for program in set(p for p in self.shaders.values() if p):
+            index = gl.glGetUniformBlockIndex(int(program), 'FioVolumeBlock')
+            if index != invalid:
+                gl.glUniformBlockBinding(int(program), index,
+                                         shaders.LIGHT_VOLUME_UBO_BINDING)
+
+    def _match_caustic_shaders(self, wanted):
+        """:meth:`_match_light_shaders` for caustics alone (light volumes as
+        they are)."""
+        loader = getattr(self, 'shader_loader', None)
+        return self._match_light_shaders(
+            wanted, bool(getattr(loader, 'volumes', False)))
+
+    def _match_light_shaders(self, caustics, volumes):
+        """Have the lit programs carry water caustics while *caustics* (a
+        caustic light is in the frame's list: EntityTable.has_caustics) and
+        light volumes while *volumes* (EntityTable.has_light_volumes), and
+        neither otherwise, so a map without them draws with the shaders it
+        had before they existed. Changing over compiles the shaders again
+        (once, when the first appears or the last goes); the programs
+        replaced are freed. Returns whether it changed over."""
+        loader = getattr(self, 'shader_loader', None)
+        caustics, volumes = bool(caustics), bool(volumes)
+        if (loader is None or getattr(self, '_shader_init_failed', False)
+                or (bool(getattr(loader, 'caustics', False)) == caustics
+                    and bool(getattr(loader, 'volumes', False)) == volumes)):
+            return False
+        wanted = caustics
+        before = {program for program in self.shaders.values() if program}
+        # Classic -- and so every low-power GPU, which draws Classic -- draws
+        # the simpler pattern (shaders.CAUSTIC_LOW_GLSL); the HD renderer the full one.
+        full = bool(getattr(self, 'hd', False)) and not getattr(self, 'lowpower_mode', False)
+        loader.caustics = (True if full else 'low') if wanted else False
+        loader.volumes = volumes
+        self._compile_common_shaders()
+        if getattr(self, '_shader_init_failed', False):
+            return True
+        # The terrain draws the same way (its block meshes compile their own).
+        held = getattr(self, '_terrain_gl_state', None)
+        if held is not None and hasattr(held[1], 'set_lighting'):
+            held[1].set_lighting(loader.caustics, loader.volumes)
+        # HD: the surface programs' samplers get their own units again.
+        if getattr(self, 'hd', False) and hasattr(self, '_configure_surface_programs'):
+            self._configure_surface_programs()
+        kept = {program for program in self.shaders.values() if program}
+        gone = before - kept
+        gl_state.glUseProgram(0)
+        for program in gone:
+            try:
+                gl_state.glDeleteProgram(program)
+            except Exception:
+                pass
+        if hasattr(self, '_hd_programs'):
+            self._hd_programs[:] = [p for p in self._hd_programs if p not in gone]
+        self._current_shader = None
+        self._light_ubo_key = None
+        if hasattr(self, 'shadow_units_changed'):
+            self.shadow_units_changed()
+        return True
 
     # --------------------------------------------------------------------------
     # Shader compilation helpers

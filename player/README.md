@@ -153,7 +153,7 @@ OBJ/GLB models, point lights and terrain.
   Terrain receives the same environment
   values; HUD and touch controls remain clear.
 - World lighting reuses desktop ambient, diffuse falloff and radial shadow depth.
-  A uniform buffer retains **64 lights**, with up to **eight shadow lights**.
+  A uniform buffer retains **32 lights**, with up to **eight shadow lights**.
   Android uses the mobile quality preset described below. Reference quality
   retains 20-sample filtering, 384-pixel cube faces and 16 fog steps; smaller
   GPUs can reduce the shadow face size. Both presets use the shared fog noise.

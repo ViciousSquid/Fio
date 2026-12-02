@@ -432,6 +432,9 @@ class PassesMixin:
                 held[1].cleanup()
             held = self._terrain_gl_state = (
                 key, HDTerrainGL(self._hd_fragment_source, self._hd_program_ready))
+            # With caustics if the renderer's programs carry them.
+            held[1].caustics = getattr(self.shader_loader, 'caustics', False)
+            held[1].volumes = bool(getattr(self.shader_loader, 'volumes', False))
         return held[1]
 
     # --------------------------------------------------------------------------
@@ -839,8 +842,9 @@ class PassesMixin:
     # --------------------------------------------------------------------------
     def _water_probe_textures(self, table, brushes):
         """Per water brush, the snapshot of the nearest reflection probe whose
-        radius holds the brush's centre (0: none, the sky as usual), or None
-        when no water is near a probe -- the common case, which changes
+        radius holds the brush's centre (0: none, the sky as usual) -- for
+        touching brushes, the one probe their body of water reflects -- or
+        None when no water is near a probe, the common case, which changes
         nothing about the pass."""
         frame = self._probe_frame
         if frame is None or self._probe_capture_pass or not len(brushes):
@@ -849,10 +853,23 @@ class PassesMixin:
         centres = np.asarray(table.bounds[brushes, 0:3], dtype=np.float64)
         d2 = ((centres[:, None, :] - positions[None, :, :]) ** 2).sum(axis=2)
         inside = (d2 <= (radii * radii)[None, :]) & (textures > 0)[None, :]
-        if not inside.any():
-            return None
         nearest = np.where(inside, d2, np.inf).argmin(axis=1)
-        return np.where(inside.any(axis=1), textures[nearest], 0)
+        chosen = np.where(inside.any(axis=1), textures[nearest], 0)
+        # Touching water is one body (engine.water_joins): it reflects one
+        # probe, chosen for the whole body, so the brushes it is made of do
+        # not change snapshot at their joins.
+        from engine.water_joins import body_probes, water_bodies
+        body, lows, highs = water_bodies(table)
+        if body:
+            picks = body_probes(lows, highs, positions, radii, textures > 0)
+            for i, slot in enumerate(brushes):
+                index = body.get(int(slot))
+                if index is not None:
+                    pick = int(picks[index])
+                    chosen[i] = textures[pick] if pick >= 0 else 0
+        if not chosen.any():
+            return None
+        return chosen
 
     def _warm_sprite_layers(self, table, slots, play_mode, show_sprites):
         """Put every image the sprite pass may draw for *slots* into the layer
@@ -1894,8 +1911,15 @@ class PassesMixin:
         self._upload_lights_once('water', lights)
         uniform_matrix4(uniforms['projection'], glm.value_ptr(projection))
         uniform_matrix4(uniforms['view'], glm.value_ptr(view))
+        # The water is shaded as seen from the eye, not from *camera_pos* (in
+        # Play the middle of the player's hull, 40 below a first-person eye
+        # and far below an overhead one). Above or below the surface is
+        # decided against it: wading waist-deep, the hull's middle was under
+        # the water while the eye was over it, and the surface was drawn as
+        # if seen from beneath -- its reflections lost.
+        eye_pos = self._view_eye(view, camera_pos)
         gl_state.glUniform3fv(
-            uniforms['viewPos'], 1, glm.value_ptr(camera_pos))
+            uniforms['viewPos'], 1, glm.value_ptr(eye_pos))
         gl_state.glUniform1f(uniforms['time'], config.get('time', 0.0))
 
         # Water uses the same scene capture as Glass, but captures before any
@@ -1995,7 +2019,7 @@ class PassesMixin:
         local_eye_loc = uniforms['localEye']
         margin_loc = uniforms['sideSkipMargin']
         gl_state.glUniform1i(skip_loc, 0)
-        eye = np.array((*self._camera_xyz(camera_pos), 1.0))
+        eye = np.array((*self._camera_xyz(eye_pos), 1.0))
 
         opacity_loc = uniforms['waterOpacity']
         reflectivity_loc = uniforms['waterReflectivity']
@@ -2050,6 +2074,16 @@ class PassesMixin:
         upload_model = uniform_rows('mat4', models)
         upload_normal = uniform_rows('mat3', normals)
         upload_tint = uniform_rows('vec3', tints)
+        # Touching water brushes (engine.water_joins): the sides they share,
+        # where the waves run on across instead of stopping. Every other
+        # brush is drawn with none, as water always was.
+        from engine.water_joins import JOIN_UNIFORMS, frame_joins
+        joins = frame_joins(table, config.get('time', 0.0))
+        join_locs = [uniforms[name] for name in JOIN_UNIFORMS]
+        no_join = (0.0, 0.0, 0.0, 0.0)
+        for loc in join_locs:
+            gl_state.glUniform4f(loc, *no_join)
+        joins_on = False
         for i, slot_value in enumerate(brushes):
             slot = int(slot_value)
             upload_model(model_loc, i)
@@ -2107,6 +2141,15 @@ class PassesMixin:
             amp = h * 30.0 if params[i, 3] != 0.0 else 1.2
             amp = min(amp, float(sizes[i, 1]) * 0.45, 30.0)
             gl_state.glUniform1f(wave_amp_loc, amp)
+            joined = joins.get(slot)
+            if joined is not None:
+                for loc, values in zip(join_locs, joined):
+                    gl_state.glUniform4f(loc, *values)
+                joins_on = True
+            elif joins_on:
+                for loc in join_locs:
+                    gl_state.glUniform4f(loc, *no_join)
+                joins_on = False
 
             mesh = (
                 geo_meshes.get(int(table.geometry_id[slot]))
@@ -2292,7 +2335,9 @@ class PassesMixin:
         self._upload_env_uniforms('glass')
         uniform_matrix4(uniforms['projection'], glm.value_ptr(projection))
         uniform_matrix4(uniforms['view'], glm.value_ptr(view))
-        gl_state.glUniform3fv(uniforms['viewPos'], 1, glm.value_ptr(camera_pos))
+        # Seen from the eye (VisibilityMixin._view_eye), not the player.
+        gl_state.glUniform3fv(uniforms['viewPos'], 1,
+                              glm.value_ptr(self._view_eye(view, camera_pos)))
 
         # Capture once, before any glass surface is drawn.
         scene_size = self._capture_glass_scene()
@@ -2365,7 +2410,9 @@ class PassesMixin:
         self._upload_lights_once('fog', lights)
         uniform_matrix4(uniforms['projection'], glm.value_ptr(projection))
         uniform_matrix4(uniforms['view'], glm.value_ptr(view))
-        gl_state.glUniform3fv(uniforms['viewPos'], 1, glm.value_ptr(camera_pos))
+        # Seen from the eye (VisibilityMixin._view_eye), not the player.
+        gl_state.glUniform3fv(uniforms['viewPos'], 1,
+                              glm.value_ptr(self._view_eye(view, camera_pos)))
         gl_state.glUniform1f(uniforms['time'], config.get('time', 0.0))
         gl_state.glActiveTexture(gl.GL_TEXTURE1)
         gl_state.glBindTexture(gl.GL_TEXTURE_3D, self.noise_texture_id)

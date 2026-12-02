@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 
 from .physics import HEAVY_MASS, world_gravity
+from .prop_entity import PROP_TYPES
 from .change_journal import touch
 from .spatial import CellIndex, cell_of_point
 
@@ -116,7 +117,7 @@ class PropSession:
 
     @staticmethod
     def is_prop(thing):
-        return getattr(thing, "properties", {}).get("type") == "prop"
+        return getattr(thing, "properties", {}).get("type") in PROP_TYPES
 
     @property
     def physics(self):

@@ -81,6 +81,12 @@ class TerrainGL:
         self._skirt_vao = 0
         #: Chunk sides drawn as strata walls the last frame (tests, SysMon).
         self.skirt_sides = 0
+        #: Whether the programs compiled here carry water caustics: the
+        #: renderer's choice (ResourcesMixin._match_caustic_shaders), off
+        #: until a map has caustic water.
+        self.caustics = False
+        #: And light volumes, likewise.
+        self.volumes = False
         #: Programs compiled here (a renderer may hand in its own instead).
         self._own_programs = set()
         self._failed_programs = set()
@@ -133,7 +139,8 @@ class TerrainGL:
             fragment_name = ('terrain_flat.frag' if vertex_name == 'terrain_indexed.vert'
                              else 'terrain.frag')
             fragment_code = shaders.light_ubo_source(
-                shaders.DEFAULT_SHADERS[fragment_name])
+                shaders.DEFAULT_SHADERS[fragment_name], caustics=self.caustics,
+                volumes=self.volumes)
             vertex_shader = compileShader(vertex_code, gl.GL_VERTEX_SHADER)
             fragment_shader = compileShader(fragment_code, gl.GL_FRAGMENT_SHADER)
             program = compileProgram(vertex_shader, fragment_shader, validate=False)
@@ -152,10 +159,12 @@ class TerrainGL:
             print(f"ERROR: Exception during terrain shader compilation: {e}")
             self._failed_programs.add(vertex_name)
             return 0
-        block_index = gl.glGetUniformBlockIndex(program, 'FioLightBlock')
         invalid = getattr(gl, 'GL_INVALID_INDEX', 0xFFFFFFFF)
-        if block_index != invalid:
-            gl.glUniformBlockBinding(program, block_index, shaders.LIGHT_UBO_BINDING)
+        for block, binding in (('FioLightBlock', shaders.LIGHT_UBO_BINDING),
+                               ('FioVolumeBlock', shaders.LIGHT_VOLUME_UBO_BINDING)):
+            block_index = gl.glGetUniformBlockIndex(program, block)
+            if block_index != invalid:
+                gl.glUniformBlockBinding(program, block_index, binding)
         return program
 
     def _init_shader(self):
@@ -169,7 +178,7 @@ class TerrainGL:
     def _init_grass_shader(self):
         try:
             vertex_code = shaders.DEFAULT_SHADERS['grass.vert']
-            fragment_code = shaders.DEFAULT_SHADERS['grass.frag']
+            fragment_code = self._lit_source(shaders.DEFAULT_SHADERS['grass.frag'])
             vertex_shader = compileShader(vertex_code, gl.GL_VERTEX_SHADER)
             fragment_shader = compileShader(fragment_code, gl.GL_FRAGMENT_SHADER)
             self.grass_shader_program = compileProgram(
@@ -199,13 +208,21 @@ class TerrainGL:
             'uFogCamPos': gl.glGetUniformLocation(self.grass_shader_program, 'uFogCamPos'),
             'uAmbient': gl.glGetUniformLocation(self.grass_shader_program, 'uAmbient'),
         }
+        self._bind_light_blocks(self.grass_shader_program)
         for name in ('grassTipColor', 'uMatchGround', 'uTipAuto', 'uSegments', 'uLodStart', 'uLodEnd',
-                     'uFadeStart', 'uFadeEnd', 'uBladeHeight', 'uBladeWidth'):
+                     'uFadeStart', 'uFadeEnd', 'uBladeHeight', 'uBladeWidth', 'uFixedLight'):
             self.grass_uniforms[name] = gl.glGetUniformLocation(
                 self.grass_shader_program, name)
 
+    def _fixed_light(self):
+        """1 to light the terrain by its fixed sun and sky, 0 as brushes
+        are (TerrainAppearance.fixed_lighting)."""
+        return int(self.frame.appearance.get('uFixedLight', 0))
+
     def _upload_appearance_uniforms(self, u):
         for name, value in self.frame.appearance.items():
+            if name == 'uFixedLight':
+                value = self._fixed_light()
             loc = u.get(name, -1)
             if loc is None or loc == -1:
                 continue
@@ -232,6 +249,41 @@ class TerrainGL:
             new = np.zeros(cap, dtype=np.int64)
             new[:len(old)] = old
             setattr(self, name, new)
+
+    def set_lighting(self, caustics, volumes):
+        """Draw with water caustics and light volumes as the renderer's
+        programs are (:meth:`set_caustics`, for both)."""
+        volumes = bool(volumes)
+        if volumes != self.volumes:
+            self.volumes = volumes
+            self.caustics = None            # compiled again whatever the caustics
+        self.set_caustics(caustics)
+
+    def set_caustics(self, on):
+        """Draw with water caustics (*on*) or without: the programs compiled
+        here are freed, to be compiled again the other way when next drawn,
+        and the heightfield program -- the renderer's -- is set up again
+        from the renderer's own (compiled again the same way). Nothing when
+        it already draws that way."""
+        on = on if on in (True, False, 'low') else bool(on)
+        if on == self.caustics:
+            return
+        self.caustics = on
+        for name in ('shader_program', 'block_program', 'skirt_program'):
+            program = int(getattr(self, name, 0) or 0)
+            if program and program in self._own_programs:
+                self._own_programs.discard(program)
+                try:
+                    gl_state.glDeleteProgram(program)
+                except Exception:
+                    pass
+            setattr(self, name, 0)
+        self.uniforms = {}
+        self.block_uniforms = {}
+        self.skirt_uniforms = {}
+        self._failed_programs.discard('skirt')
+        self._failed_programs.discard('terrain_indexed.vert')
+        self._failed_programs.discard('terrain_mesh.vert')
 
     def _ensure_block_program(self) -> int:
         if not self.block_program:
@@ -455,7 +507,8 @@ class TerrainGL:
             vertex_shader = compileShader(
                 shaders.DEFAULT_SHADERS['terrain_skirt.vert'], gl.GL_VERTEX_SHADER)
             fragment_shader = compileShader(
-                shaders.DEFAULT_SHADERS['terrain_skirt.frag'], gl.GL_FRAGMENT_SHADER)
+                self._lit_source(shaders.DEFAULT_SHADERS['terrain_skirt.frag']),
+                gl.GL_FRAGMENT_SHADER)
             program = compileProgram(vertex_shader, fragment_shader, validate=False)
         except Exception as e:
             msg = str(e)
@@ -468,7 +521,52 @@ class TerrainGL:
         self.skirt_program = int(program)
         self._own_programs.add(self.skirt_program)
         self.skirt_uniforms = {}
+        self._bind_light_blocks(self.skirt_program)
         return self.skirt_program
+
+    def _lit_source(self, source):
+        """*source* with the shared light block, as the renderer's lit
+        programs have it (and caustics and light volumes while they do)."""
+        return shaders.light_ubo_source(source, caustics=self.caustics,
+                                        volumes=self.volumes)
+
+    @staticmethod
+    def _bind_light_blocks(program):
+        """Point *program*'s light blocks, where it has them, at their slots."""
+        if gl is None or not program:
+            return
+        invalid = getattr(gl, 'GL_INVALID_INDEX', 0xFFFFFFFF)
+        for block, binding in (('FioLightBlock', shaders.LIGHT_UBO_BINDING),
+                               ('FioVolumeBlock', shaders.LIGHT_VOLUME_UBO_BINDING)):
+            index = gl.glGetUniformBlockIndex(int(program), block)
+            if index != invalid:
+                gl.glUniformBlockBinding(int(program), index, binding)
+
+    def _set_light_uniforms(self, u, prog):
+        """The light count, shadow-map and cookie samplers and shadow
+        filters this frame's lit draw set (:meth:`_render`), on another of
+        the terrain's programs: the strata walls light as the ground does."""
+        state = getattr(self, '_frame_lights', None)
+        if state is None:
+            return
+        count, unit_base, shadow_filter = state
+        names = ('active_lights', 'fioCookies', 'uShadowFilter[0]') + tuple(
+            f'shadowMaps[{i}]' for i in range(shaders.MAX_SHADOW_LIGHTS))
+        for name in names:
+            if name not in u:
+                u[name] = gl.glGetUniformLocation(prog, name)
+        if u['active_lights'] != -1:
+            gl_state.glUniform1i(u['active_lights'], count)
+        for i in range(shaders.MAX_SHADOW_LIGHTS):
+            if u[f'shadowMaps[{i}]'] != -1:
+                gl_state.glUniform1i(u[f'shadowMaps[{i}]'], unit_base + i)
+        if u['uShadowFilter[0]'] != -1:
+            values = (shadow_filter if shadow_filter is not None
+                      else np.zeros((shaders.MAX_SHADOW_LIGHTS, 2), dtype=np.float32))
+            gl_state.glUniform2fv(u['uShadowFilter[0]'], shaders.MAX_SHADOW_LIGHTS,
+                                  np.ascontiguousarray(values, dtype=np.float32))
+        if u['fioCookies'] != -1:
+            gl_state.glUniform1i(u['fioCookies'], shaders.COOKIE_TEXTURE_UNIT)
 
     @staticmethod
     def edge_sides(world, size, bounds):
@@ -615,6 +713,7 @@ class TerrainGL:
             gl_state.glUniform1i(u['use_textures'], use_textures)
         self._upload_appearance_uniforms(u)
         self.set_heightfield_frame_uniforms(u, unit)
+        self._set_light_uniforms(u, prog)
         if paint_unit is not None:
             if u.get('terrainPaintMap', -1) != -1:
                 gl_state.glUniform1i(u['terrainPaintMap'], paint_unit)
@@ -722,6 +821,10 @@ class TerrainGL:
         gl_state.glUniform1f(u['uFadeEnd'], self.frame.grass_max_distance)
         gl_state.glUniform1f(u['uBladeHeight'], self.frame.grass_height)
         gl_state.glUniform1f(u['uBladeWidth'], self.frame.grass_blade_width)
+        # Lit as the ground is: by its fixed sun and sky, or by the map's lights.
+        if u.get('uFixedLight', -1) != -1:
+            gl_state.glUniform1i(u['uFixedLight'], self._fixed_light())
+        self._set_light_uniforms(u, self.grass_shader_program)
 
         if env_uniforms:
             for name, value in env_uniforms.items():
@@ -1139,6 +1242,8 @@ class TerrainGL:
         # The renderer has already selected the terrain light subset and
         # packed it into the shared std140 light UBO.
         gl_state.glUniform1i(u['active_lights'], active_lights_count)
+        # Kept for the strata walls, drawn after (_set_light_uniforms).
+        self._frame_lights = (active_lights_count, shadow_unit_base, shadow_filter)
 
         # Every ``samplerCube shadowMaps[i]`` must point at its own reserved
         # unit, with a *complete* cube map bound there -- the real depth map,

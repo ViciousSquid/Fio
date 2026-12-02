@@ -2157,6 +2157,7 @@ class PropertyEditor(QWidget):
             "The water glows in its Water Tint and lights its surroundings\n"
             "in that colour, from its surface: lava, toxic waste, a lit pool.\n"
             "Off, the water is not a light and costs nothing extra.")
+        self._add_water_caustics_row(brush, form)
         layout.addLayout(form)
 
         dist_group = QGroupBox("Distortion Effects")
@@ -2231,6 +2232,82 @@ class PropertyEditor(QWidget):
         layout.addWidget(wave_group)
 
         return group
+
+    def _add_water_caustics_row(self, brush, form):
+        """"Caustics": Off, Top, Side or Both -- the moving light the water
+        casts on what is above it (Top), beside it (Side, for water behind
+        glass) or both, in its Water Tint -- and its Reach (16 to 4096 world
+        units) and Strength (0 to 8), shown while caustics are on. Off takes
+        those settings off the brush: water without caustics costs nothing for them."""
+        from engine.water_caustics import (CHOICES, DEFAULT_REACH, DEFAULT_STRENGTH,
+                                           REACH_MAX, REACH_MIN, SIDES, STRENGTH_MAX,
+                                           UP, mode_of, reach_of, strength_of)
+        names = [choice.capitalize() for choice in CHOICES]
+        mode = mode_of(brush)
+        current = {0: 'Off', UP: 'Top', SIDES: 'Side', UP | SIDES: 'Both'}.get(mode, 'Off')
+        combo = _make_combo(
+            names, current,
+            tooltip="Moving light the water casts, in its Water Tint.\n"
+                    "Top: on what is above it (a ceiling, a bridge).\n"
+                    "Side: out through its sides (water behind glass).\n"
+                    "Both: above and beside it.\n"
+                    "Off: none, at no cost.")
+        form.addRow("Caustics:", combo)
+        slider, value_label = _make_slider(
+            self, reach_of(brush), int(REACH_MIN), int(REACH_MAX), fmt="{:.0f}",
+            tooltip="How far the caustics reach from the water, in world units "
+                    "(a player is about 64 tall): above it for Top, out from "
+                    "its sides for Side. Full strength to half this, gone at it.")
+        reach_label = QLabel("Caustic Reach:")
+        form.addRow(reach_label, _hbox(slider, value_label, stretch=False))
+        # Strength: 0 to STRENGTH_MAX in hundredths (a slider holds integers).
+        strength_slider = QSlider(Qt.Horizontal)
+        strength_slider.setRange(0, int(STRENGTH_MAX * 100))
+        strength_slider.setValue(int(round(strength_of(brush) * 100)))
+        strength_slider.setToolTip(
+            "How bright the caustics are: 1 is as they come, 0 none, "
+            f"up to {STRENGTH_MAX:.0f} for bright water in a dark room.")
+        strength_value = QLabel(f"{strength_of(brush):.2f}")
+        strength_label = QLabel("Caustic Strength:")
+        form.addRow(strength_label, _hbox(strength_slider, strength_value, stretch=False))
+        self._widgets['water_caustics_combo'] = combo
+        self._widgets['water_caustic_reach_slider'] = slider
+        self._widgets['water_caustic_strength_slider'] = strength_slider
+        reach_rows = (reach_label, slider, value_label,
+                      strength_label, strength_slider, strength_value)
+
+        def show_reach(on):
+            for widget in reach_rows:
+                widget.setVisible(on)
+
+        def chosen(text):
+            value = text.strip().lower()
+            on = value != 'off'
+            show_reach(on)
+            if not on:
+                self._remove_object_props(('water_caustics', 'caustic_reach',
+                                           'caustic_strength'))
+                return
+            self.update_object_prop('water_caustics', value)
+            if float(slider.value()) != DEFAULT_REACH:
+                self.update_object_prop('caustic_reach', float(slider.value()))
+            if strength_slider.value() / 100.0 != DEFAULT_STRENGTH:
+                self.update_object_prop('caustic_strength', strength_slider.value() / 100.0)
+
+        def reach_chosen(value):
+            if combo.currentText() != 'Off':
+                self.update_object_prop('caustic_reach', float(value))
+
+        show_reach(mode != 0)
+        combo.currentTextChanged.connect(chosen)
+        slider.valueChanged.connect(reach_chosen)
+
+        def strength_chosen(value):
+            strength_value.setText(f"{value / 100.0:.2f}")
+            if combo.currentText() != 'Off':
+                self.update_object_prop('caustic_strength', value / 100.0)
+
+        strength_slider.valueChanged.connect(strength_chosen)
 
     def _add_water_flow_rows(self, brush, form):
         """"Direction": ticked, the water flows -- N, S, E or W, at its Flow
@@ -2816,7 +2893,9 @@ class PropertyEditor(QWidget):
             _Style.CHECKBOX,
         )
         physics_cb.setToolTip(
-            "Enable dynamic simulation (gravity and pushing). This is independent of Solid."
+            "Simulate this prop (gravity, pushing, stacking, carrying): ticked, "
+            "it is a PROP_Physics; unticked, a Prop -- scenery, which may be "
+            "Solid but never moves. Independent of Solid."
         )
 
         solid_cb = _make_checkbox(
@@ -3289,6 +3368,8 @@ class PropertyEditor(QWidget):
 
         volume_widget, _volume_slider = self._explosion_volume_row(thing)
         form.addRow("Volume:", volume_widget)
+        shake_widget, _shake_slider = self._explosion_shake_row(thing)
+        form.addRow("Shake:", shake_widget)
         from engine.explosions import BLAST_DEFAULTS
         form.addRow(self._section("Blast"))
         self._blast_rows(form, thing, BLAST_DEFAULTS, "the middle of its fireball")
@@ -3857,6 +3938,33 @@ class PropertyEditor(QWidget):
         row.addWidget(label)
         return widget, slider
 
+    def _explosion_shake_row(self, thing):
+        """A 0..100 % slider for how hard *thing*'s explosion shakes the
+        screen at its centre (engine.explosions.explosion_shake). Returns
+        ``(widget, slider)``."""
+        from engine.explosions import explosion_shake
+        widget = QWidget()
+        row = QHBoxLayout(widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        slider = QSlider(Qt.Horizontal)
+        slider.setRange(0, 100)
+        slider.setValue(int(round(explosion_shake(thing.properties) * 100)))
+        slider.setToolTip(
+            "How hard its explosion shakes the screen, felt in full at the "
+            "explosion and fading with the player's distance from it; 0 % "
+            "does not shake. Purely visual: aim and the world are unmoved.")
+        label = QLabel("%d %%" % slider.value())
+        label.setMinimumWidth(44)
+
+        def changed(value):
+            label.setText("%d %%" % value)
+            self.update_object_prop('explosion_shake', value / 100.0)
+
+        slider.valueChanged.connect(changed)
+        row.addWidget(slider, 1)
+        row.addWidget(label)
+        return widget, slider
+
     def _leaves_flames_rows(self, form, thing, what):
         """The "Leaves flames behind" checkbox and, while it is ticked, the
         rows it brings: "Select fire spawner" and "Fires:". Ticked means a
@@ -4068,11 +4176,14 @@ class PropertyEditor(QWidget):
             form, thing, EXPLOSIVE_DEFAULTS, "the prop's centre")
         volume_widget, volume_slider = self._explosion_volume_row(thing)
         form.addRow("Volume:", volume_widget)
+        shake_widget, shake_slider = self._explosion_shake_row(thing)
+        form.addRow("Shake:", shake_widget)
 
         flames = self._leaves_flames_rows(form, thing, "this prop")
 
         rows = (health_spin, damage_spin, radius_spin, radius_btn, force_spin,
-                volume_slider, flames.check, flames.select_button, flames.combo)
+                volume_slider, shake_slider, flames.check, flames.select_button,
+                flames.combo)
 
         def refresh():
             on = bool(thing.properties.get('explosive', False))
@@ -4085,7 +4196,7 @@ class PropertyEditor(QWidget):
                 # Write the settings out, so the map says what it does.
                 for key in ('explosive_health', 'explosion_damage',
                             'explosion_radius', 'explosion_force',
-                            'explosion_volume'):
+                            'explosion_volume', 'explosion_shake'):
                     thing.properties.setdefault(key, EXPLOSIVE_DEFAULTS[key])
             refresh()
             self._repaint_viewport()
@@ -5087,6 +5198,23 @@ class PropertyEditor(QWidget):
                     "Where the light (and its shadows) come from, relative to the\n"
                     "box's centre. It may be outside the box.")
                 form.addRow(QLabel("Volume Size:" if key == 'volume_size' else "Light Source:"), row)
+                continue
+
+            # A light volume's falloff: Round or Flat (engine.light_volumes).
+            if isinstance(thing, LightVolume) and key == 'falloff':
+                from engine.light_volumes import FALLOFF_CHOICES, FALLOFFS, falloff_of
+                names = [c.capitalize() for c in FALLOFF_CHOICES]
+                code = falloff_of(thing.properties)
+                current = next(n for n in names if FALLOFFS[n.lower()] == code)
+                combo = _make_combo(
+                    names, current,
+                    lambda text: self.update_object_prop('falloff', text.strip().lower()),
+                    tooltip="How the light spreads through the box.\n"
+                            "Round: brightest at the centre, fading towards the corners.\n"
+                            "Flat: even throughout the box.\n"
+                            "Either way nothing outside the box is lit.")
+                form.addRow(QLabel("Falloff:"), combo)
+                self._widgets['light_volume_falloff_combo'] = combo
                 continue
 
             # Speaker sound file.
@@ -6428,7 +6556,8 @@ class PropertyEditor(QWidget):
                            'water_tint', 'water_opacity', 'water_reflectivity', 'water_wave_enabled',
                            'water_wave_height', 'water_wave_spread', 'water_plane', 'water_high_quality', 'water_reflections',
                            'water_distortion', 'water_refraction', 'water_roughness', 'water_fresnel',
-                           'water_flow', 'water_flow_speed',
+                           'water_flow', 'water_flow_speed', 'water_caustics',
+                           'caustic_strength', 'caustic_reach',
                            'fog_color', 'fog_density')
             for key in shader_keys:
                 self.current_object.pop(key, None)
@@ -7328,6 +7457,13 @@ class PropertyEditor(QWidget):
 
         # The rest of a multi-selection gets the same value -- each its own
         # copy, so no two objects ever share one list or dict.
+        if key == 'physics_enabled':
+            # A Prop with physics is a PROP_Physics, and one without is a
+            # Prop: the same object, its class following (prop_entity).
+            from engine.prop_entity import set_physics
+            set_physics(self.current_object, bool(value))
+            for obj in shared:
+                set_physics(obj, bool(value))
         for obj in shared:
             if component is not None:
                 own = obj.get(key) if isinstance(obj, dict) else obj.properties.get(key)

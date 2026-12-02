@@ -738,6 +738,15 @@ class PluginManager:
         """Match editor.things.from_dict: lowercased, underscores stripped."""
         return str(type_name).replace("_", "").lower()
 
+    #: Core types that are another core type to a plugin (normalised): a
+    #: PROP_Physics is a Prop, so fields a plugin adds to Props are on both.
+    _FIELD_TYPE_ALIASES = {"propphysics": "prop"}
+
+    @classmethod
+    def _field_type(cls, type_name: str) -> str:
+        key = cls._normalise_type(type_name)
+        return cls._FIELD_TYPE_ALIASES.get(key, key)
+
     def _record_entity_owner(self, cls: type, plugin: FioPlugin):
         # Stored under the same normalisation every lookup applies, so a class
         # name containing an underscore is still found by its map type.
@@ -954,7 +963,7 @@ class PluginManager:
         """
         if not specs:
             return
-        key = self._normalise_type(entity_type)
+        key = self._field_type(entity_type)
         self._extra_fields.setdefault(key, []).extend((plugin, spec) for spec in specs)
 
     def _contributes(self, plugin) -> bool:
@@ -966,7 +975,7 @@ class PluginManager:
         """Extra field specs registered for *entity_type* (possibly empty).
         Fields of a disabled plugin are left out."""
         return [spec for plugin, spec
-                in self._extra_fields.get(self._normalise_type(entity_type), ())
+                in self._extra_fields.get(self._field_type(entity_type), ())
                 if self._contributes(plugin)]
 
     def register_property_tab(self, label: str, factory, entity_type=None,

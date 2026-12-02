@@ -39,8 +39,8 @@ def registered():
 
 
 def test_the_contract_has_its_own_version():
-    assert physics.PHYSICS_CONTRACT_VERSION == "0.9.0"
-    assert physics.PHYSICS_CONTRACT_VERSION_INFO == (0, 9, 0)
+    assert physics.PHYSICS_CONTRACT_VERSION == "0.9.1"
+    assert physics.PHYSICS_CONTRACT_VERSION_INFO == (0, 9, 1)
     from plugins.api import API_VERSION
     assert API_VERSION == "2.0.0", "the plugin API's version is its own"
     assert Soma.contract_version == physics.PHYSICS_CONTRACT_VERSION
@@ -84,7 +84,8 @@ def test_a_complete_object_is_created(registered):
 
 @pytest.mark.parametrize("declared, runs", [
     (None, True),                       # does not say: this contract
-    ("0.9.0", True),
+    ("0.9.1", True),
+    ("0.9.0", True),                    # an earlier patch: still this contract
     ("0.9", True),
     ("0.9.5", False),                   # newer than this Fio's
     ("0.8.0", False),                   # 0.x: another minor may differ
@@ -172,7 +173,7 @@ def test_contract_refusals_are_contract_errors_and_type_errors(registered):
 
 def test_the_contract_version_is_in_the_plugin_api():
     from plugins import api as plugin_api
-    assert plugin_api.PHYSICS_CONTRACT_VERSION == physics.PHYSICS_CONTRACT_VERSION == "0.9.0"
+    assert plugin_api.PHYSICS_CONTRACT_VERSION == physics.PHYSICS_CONTRACT_VERSION == "0.9.1"
 
 
 INIT_FAILURE_SESSION = FALLBACK_SESSION.replace(

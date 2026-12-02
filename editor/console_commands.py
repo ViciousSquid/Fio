@@ -29,7 +29,7 @@ except ImportError:
     # debug_log("Warning", "I/O system not fully loaded in console")
 
 # For spawn command
-from editor.things import Prop, Light, LevelChanger, Portal
+from editor.things import Prop, Light, LevelChanger, Portal, PlayerStart
 
 
 class ConsoleCommandHandler:
@@ -81,6 +81,7 @@ class ConsoleCommandHandler:
             'disconnect': self.cmd_disconnect_io,
 
             'spawn': self.cmd_spawn,
+            'pick': self.cmd_pick,
             'delete': self.cmd_delete,
             'kill': self.cmd_delete,
             'list_connections': self.cmd_list_connections,
@@ -96,6 +97,7 @@ class ConsoleCommandHandler:
             'phys_info': self.cmd_phys_info,
             'phys_reset': self.cmd_phys_reset,
             'phys_engine': self.cmd_phys_engine,
+            'phys_mode': self.cmd_phys_mode,
             'phys': self.cmd_phys_info,
             'setpos': self.cmd_setpos,
             'pos': self.cmd_pos,
@@ -216,9 +218,9 @@ class ConsoleCommandHandler:
     #: without asking, so a map could throw away the user's unsaved work.
     #: ``condump`` writes a new file under logs/ every time it runs (it never
     #: overwrites), so a map on a timer could fill the disk.
-    USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_engine', 'vsync', 'r_vsync', 'quit', 'botdebug',
+    USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_engine', 'phys_mode', 'vsync', 'r_vsync', 'quit', 'botdebug',
                                     'monsterdebug', 'condump', 'r_nativekiosk',
-                                    'play', 'stop', 'toolbarzoom'})
+                                    'play', 'stop', 'toolbarzoom', 'pick'})
 
     def cmd_botdebug(self, args):
         if args.strip().lower() not in ('', 'on', 'off'):
@@ -259,6 +261,12 @@ class ConsoleCommandHandler:
 
         if from_map and cmd in self.USER_ONLY_COMMANDS:
             debug_log("Error", f"'{cmd}' cannot be run by map logic.")
+            return
+
+        # While `pick` has something selected, its words act on that (and
+        # `kill` no longer means delete); typed by the user only.
+        if not from_map and not args and cmd in self.PICK_VERBS and self._pick_state() is not None:
+            self._queue_pick(cmd)
             return
 
         handler = self.commands.get(cmd)
@@ -386,26 +394,25 @@ class ConsoleCommandHandler:
             debug_log("Error", f"Entity '{name}' is not a Monster (type: {type(entity).__name__})")
             return
 
-        # Kill the monster, and fire its OnDeath, between ticks: the logic
-        # tick (and its I/O) work on this entity, as with every other I/O
-        # command here.
+        self._kill_monster(entity)
+        debug_log("Info", f"Monster '{name}' killed (health set to 0, dead=True)")
+        self.main_window.update_all_ui()
+
+    def _kill_monster(self, entity):
+        """Kill *entity* (health 0, dead) and fire its OnDeath, between ticks:
+        the logic tick (and its I/O) work on this entity, as with every other
+        I/O command here."""
         with self._io_dispatch_lock():
             entity.properties['health'] = 0
             entity.properties['dead'] = True
             touch(entity)
-
-            # Fire I/O output if available
             try:
-                # Since we don't have IOManager reference here, we can use the logic_thread's io_manager if in play mode
-                if self.main_window.view_3d.logic_thread:
-                    io_manager = self.main_window.view_3d.logic_thread.io_manager
-                    if io_manager:
-                        io_manager.fire_output(entity, 'OnDeath')
+                logic = self.main_window.view_3d.logic_thread
+                io_manager = logic.io_manager if logic else None
+                if io_manager:
+                    io_manager.fire_output(entity, 'OnDeath')
             except Exception as e:
                 debug_log("Warning", f"Could not fire OnDeath: {e}")
-
-        debug_log("Info", f"Monster '{name}' killed (health set to 0, dead=True)")
-        self.main_window.update_all_ui()
 
     def cmd_monster_revive(self, args):
         """
@@ -1094,7 +1101,7 @@ class ConsoleCommandHandler:
         ('Entity / I/O Commands', None, [
             (('list', 'ents', 'ls', 'entities'), '— List all entities'),
             (('ent', 'info'), '&lt;name&gt; — Show entity details'),
-            (('spawn',), '&lt;type&gt; — Spawn a new entity (thing)'),
+            (('spawn',), '&lt;type&gt; — Spawn a new entity: prop, light, levelchanger or playerstart'),
             (('delete', 'kill'), '&lt;name&gt; — Remove an entity from the scene; '
                                  '<b style="color:orange;">delete all</b> &lt;type&gt; — '
                                  'Remove all entities of a type (with confirmation)'),
@@ -1119,6 +1126,9 @@ class ConsoleCommandHandler:
             (('monster_kill', 'kill_monster'), '&lt;name&gt; — Instantly kill a named monster'),
             (('monster_revive',), '&lt;name&gt; — Restore a named monster to full health'),
             (('monster_revive_all',), '— Restore every monster in the level'),
+            (('pick',), '— Play: freeze and click a monster, door or mover; then kill, unkill, '
+                        'clone, debug (monsters), open, close (doors) or fire (movers). They '
+                        'happen when the console closes; pick again or Esc resumes'),
         ]),
         ('Visibility &amp; Tint', None, [
             (('hide',), '&lt;name&gt; — Hide a brush or entity'),
@@ -1171,6 +1181,7 @@ class ConsoleCommandHandler:
             (('phys_info', 'phys'), '— Show global physics controls'),
             (('phys_reset',), '— Restore physics defaults'),
             (('phys_engine',), '[name] — List the registered physics, or choose the one the next Play uses'),
+            (('phys_mode',), '[off|basic|advanced] — The Physics setting (saved): Off, Soma Basic or Soma Advanced'),
             (('setpos', 'teleport'), 'x y z'),
             (('cam', 'camera'), "[overhead|fp] [seconds] — Tween between overhead &amp; first person "
                                 "(e.g. 'cam 2')"),
@@ -2087,9 +2098,197 @@ class ConsoleCommandHandler:
 
         debug_log("Info", f"Removed {removed} connection(s) from '{src}'")
 
+    # ===================================================================
+    # PICK: freeze, click something in the world, act on it
+    # ===================================================================
+
+    #: The world-pause owner `pick` holds from the moment it starts until the
+    #: console closes (or Esc, or `pick` again): no pause message is shown.
+    PICK_PAUSE = "console_pick"
+    #: What each kind of picked object takes.
+    PICK_COMMANDS = {
+        'monster': ('kill', 'unkill', 'clone', 'debug'),
+        'door': ('open', 'close'),
+        'mover': ('fire',),
+        'thing': ('clone',),
+    }
+    PICK_VERBS = frozenset(v for verbs in PICK_COMMANDS.values() for v in verbs)
+    #: How far from the original a `clone` is put, in world units.
+    PICK_CLONE_OFFSET = 32.0
+
+    def _pick_state(self):
+        """The running pick (``{'target', 'queue'}``), or None; a pick left
+        behind by a Play that ended is dropped here."""
+        pick = getattr(self, '_pick', None)
+        if pick is not None and not self._in_play_mode():
+            self.reset_pick()
+            return None
+        return pick
+
+    @property
+    def pick_selected(self):
+        """What `pick` has selected and is waiting to act on, or None."""
+        pick = self._pick_state()
+        return pick['target'] if pick is not None else None
+
+    @staticmethod
+    def pick_kind(target):
+        """'monster', 'door', 'mover' or 'thing'."""
+        if isinstance(target, dict):
+            return 'door' if target.get('is_door') else 'mover'
+        from editor.things import Monster
+        return 'monster' if isinstance(target, Monster) else 'thing'
+
+    @staticmethod
+    def _pick_uuid(target):
+        if isinstance(target, dict):
+            return str(target.get('id') or '')
+        return str((getattr(target, 'properties', {}) or {}).get('id') or '')
+
+    def cmd_pick(self, args):
+        """pick — freeze the world and click a monster, door or mover; type
+        what to do to it; it happens when the console closes."""
+        if not self._in_play_mode():
+            debug_log("Error", "pick works in Play: start Play first")
+            return
+        if self._pick_state() is not None:
+            self.end_pick()             # `pick` again: resume
+            return
+        view = self.main_window.view_3d
+        logic = view.logic_thread
+        self._pick = {'target': None, 'queue': []}
+        # Our own pause, held through the click and the typing: no pause menu.
+        if logic is not None:
+            logic.session_runtime.set_world_paused(self.PICK_PAUSE, True)
+        armed = self.main_window.begin_actor_pick(
+            on_pick=self._picked, brushes=True, verb="Pick",
+            on_cancel=self.reset_pick)
+        if not armed:
+            self.reset_pick()
+            debug_log("Error", "pick: nothing to pick from")
+            return
+        debug_log("Info", "pick: click a monster, door or mover (Esc cancels)")
+
+    def _picked(self, target):
+        pick = self._pick_state()
+        if pick is None:
+            return
+        pick['target'] = target
+        kind = self.pick_kind(target)
+        from engine.view_picking import pick_label
+        name, uuid = pick_label(target), self._pick_uuid(target)
+        commands = self.PICK_COMMANDS[kind]
+        words = ", ".join(commands[:-1]) + (" or " if len(commands) > 1 else "") + commands[-1]
+        view = self.main_window.view_3d
+        view.console_pick_label = (name, uuid, words)
+        try:
+            self.main_window.set_selected_objects([target])
+        except Exception:
+            pass
+        view.update()
+        debug_log("Info", f"pick: selected {kind} '{name}' (UUID {uuid or 'none'}): "
+                          f"type {words}; it happens when the console closes")
+
+    def _queue_pick(self, verb):
+        pick = self._pick_state()
+        target = pick['target']
+        if target is None:
+            debug_log("Error", f"pick: click something first, then type '{verb}'")
+            return
+        kind = self.pick_kind(target)
+        if verb not in self.PICK_COMMANDS[kind]:
+            debug_log("Error", f"pick: a {kind} takes {', '.join(self.PICK_COMMANDS[kind])}, "
+                               f"not '{verb}'")
+            return
+        pick['queue'].append(verb)
+        from engine.view_picking import pick_label
+        debug_log("Info", f"pick: '{verb}' {pick_label(target)} when the console closes")
+
+    def play_console_closed(self):
+        """The in-game console closed: once something is selected, that ends
+        the pick -- the world resumes and what was typed happens."""
+        pick = self._pick_state()
+        if pick is not None and pick['target'] is not None:
+            self.end_pick()
+
+    def end_pick(self):
+        """Resume the world and carry out what was typed, in order."""
+        pick = self._pick_state()
+        if pick is None:
+            return
+        self.reset_pick()
+        for verb in pick['queue']:
+            try:
+                self._do_pick(verb, pick['target'])
+            except Exception as exc:
+                debug_log("Error", f"pick: '{verb}' failed: {exc}")
+        if pick['queue']:
+            self.main_window.update_all_ui()
+
+    def reset_pick(self):
+        """Drop the pick without doing anything: the label goes, the world's
+        pause is released and an armed click is disarmed."""
+        if getattr(self, '_pick', None) is None:
+            return
+        self._pick = None
+        view = getattr(self.main_window, 'view_3d', None)
+        if view is None:
+            return
+        view.console_pick_label = None
+        logic = view.logic_thread
+        if logic is not None:
+            logic.session_runtime.set_world_paused(self.PICK_PAUSE, False)
+        if getattr(view, '_actor_pick', None) is not None:
+            view.picking.cancel_actor_pick()        # its on_cancel finds no pick
+        elif view.play_mode and not view.console_overlay_active:
+            view._capture_play_cursor()
+        view.update()
+
+    def _do_pick(self, verb, target):
+        from engine.view_picking import pick_label
+        name = pick_label(target)
+        if verb == 'kill':
+            self._kill_monster(target)
+        elif verb == 'unkill':
+            self._revive_monster(target)
+            self._reset_monster_ai_states([target])
+        elif verb == 'clone':
+            self._clone_picked(target)
+            return
+        elif verb == 'debug':
+            from editor.monster_debug import show_monster_debug
+            show_monster_debug(self.main_window, focus=target)
+        elif verb in ('open', 'close', 'fire'):
+            # A mover starts on its Open input (start_on, forward).
+            io_input = 'open' if verb == 'fire' else verb
+            io = self._get_io_manager()
+            if io is None:
+                debug_log("Error", f"pick: no I/O system to {verb} '{name}'")
+                return
+            with self._io_dispatch_lock():
+                io._deliver_input(target, name, io_input, "", None, "", "")
+        debug_log("Info", f"pick: {verb} '{name}'")
+
+    def _clone_picked(self, target):
+        """A copy of *target* PICK_CLONE_OFFSET units away, with its own UUID
+        and name, in the running world for this Play session."""
+        taken = set(self.editor_state.get_all_entity_names())
+        clone = target.duplicate(existing_names=taken)
+        clone.pos = [float(target.pos[0]) + self.PICK_CLONE_OFFSET,
+                     float(target.pos[1]), float(target.pos[2])]
+        logic = self.main_window.view_3d.logic_thread
+        with self._io_dispatch_lock():
+            if logic is not None:
+                logic.session_runtime.add_session_thing(clone)
+            else:
+                self.editor_state.things.append(clone)
+        props = clone.properties
+        debug_log("Info", f"pick: cloned '{target.name}' as '{props.get('name')}' "
+                          f"(UUID {props.get('id')})")
+
     def cmd_spawn(self, args):
         if not args:
-            debug_log("Error", "Usage: spawn prop health 25   or   spawn light")
+            debug_log("Error", "Usage: spawn prop health 25   or   spawn light   or   spawn playerstart [name]")
             return
         parts = args.split()
         spawn_type = parts[0].lower()
@@ -2144,8 +2343,43 @@ class ConsoleCommandHandler:
             debug_log("Info", f"Spawned LevelChanger at [0, 40, 0] named '{new_changer.properties['name']}'")
             self.main_window.update_all_ui()
 
+        elif spawn_type in ("playerstart", "player_start", "start"):
+            self._spawn_player_start(parts[1] if len(parts) > 1 else None)
+
         else:
-            debug_log("Error", f"Unknown spawn type '{spawn_type}'. Try: prop, light, or levelchanger")
+            debug_log("Error", f"Unknown spawn type '{spawn_type}'. "
+                               "Try: prop, light, levelchanger or playerstart")
+
+    def _spawn_player_start(self, name=None):
+        """``spawn playerstart [name]``: a PlayerStart on the floor just ahead
+        of the editor camera, as other added objects go, and never in the
+        ground (editor/placement.py standing_feet). The editor makes the first
+        start in a map its primary one."""
+        from engine.constants import PLAYER_HULL_SIZE
+        from editor.placement import standing_feet
+        window = self.main_window
+        view = getattr(window, 'view_3d', None)
+        if getattr(view, 'play_mode', False):
+            debug_log("Error", "A PlayerStart is placed in the editor: stop Play first")
+            return
+        try:
+            x, floor_y, z = window.placement_position()
+        except Exception:
+            x, floor_y, z = 0.0, 0.0, 0.0
+        height = PLAYER_HULL_SIZE[1]
+        feet = standing_feet(x, z, floor_y, height, self.editor_state.brushes,
+                             terrain=getattr(window, 'terrain', None))
+        start = PlayerStart(pos=[float(x), feet + height / 2.0, float(z)])
+        if name:
+            start.properties['name'] = name
+        window.save_state()
+        self.editor_state.things.append(start)
+        if hasattr(window, 'set_selected_objects'):
+            window.set_selected_objects([start])
+        pos = [round(v, 1) for v in start.pos]
+        debug_log("Info", f"Spawned PlayerStart '{start.properties.get('name', '')}' at {pos} "
+                          f"(feet at {round(feet, 1)})")
+        window.update_all_ui()
 
     @staticmethod
     def _normalise_delete_type(value):
@@ -2623,6 +2857,44 @@ class ConsoleCommandHandler:
             return
         select_physics(match)
         debug_log("Info", f"Physics: {match} (from the next Play)")
+
+    def cmd_phys_mode(self, args):
+        """The Physics setting: ``phys_mode [off|basic|advanced]``.
+
+        Saved, as the Settings dropdown saves it. Basic and Advanced are
+        Soma's two modes: a running Soma changes mode at once. Off is no
+        physics at all -- nothing loaded, nothing costs -- from the next
+        Play, as is turning physics back on from Off.
+        """
+        from engine.physics import (PHYSICS_MODE_LABELS, apply_physics_mode,
+                                    normalise_physics_mode, physics_mode_from)
+        config = self.main_window.config
+        wanted = args.split()[0].lower() if args.split() else ""
+        current = physics_mode_from(config)
+        if not wanted:
+            debug_log("Info", f"Physics: <b>{PHYSICS_MODE_LABELS[current]}</b> "
+                              "(phys_mode off | basic | advanced)")
+            return
+        if wanted not in PHYSICS_MODE_LABELS and wanted not in (
+                label.lower() for label in PHYSICS_MODE_LABELS.values()):
+            debug_log("Warning", f"No physics mode '{wanted}': off, basic or advanced")
+            return
+        mode = normalise_physics_mode(wanted)
+        if not config.has_section('Settings'):
+            config.add_section('Settings')
+        config.set('Settings', 'physics_mode', mode)
+        config.set('Settings', 'physics', str(mode != 'off'))
+        self.main_window.save_config()
+        note = "from the next Play"
+        try:
+            session = self.main_window.view_3d.logic_thread.session_runtime
+        except Exception:
+            session = None
+        world = getattr(session, 'physics_world', None) if session is not None else None
+        if world is not None and mode != 'off' and apply_physics_mode(world, mode):
+            session.physics_mode = mode
+            note = "now"
+        debug_log("Info", f"Physics: {PHYSICS_MODE_LABELS[mode]} ({note})")
 
     def cmd_pos(self, args):
         """pos — Open the live camera-position floating window."""

@@ -152,3 +152,67 @@ def test_model_bottom_matches_actual_player_feet_on_entering_play(main_window, f
         assert model_bottom == floor_y
     finally:
         main_window.enter_play_mode()
+
+
+def _right_click_spawn(main_window, monkeypatch, view, point):
+    from PyQt5.QtGui import QContextMenuEvent
+    from PyQt5.QtWidgets import QMenu
+
+    def choose_spawn(menu, *args):
+        return next(action for action in menu.actions() if action.text() == 'PlayerStart')
+
+    monkeypatch.setattr(QMenu, 'exec_', choose_spawn)
+    view.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, point))
+    return [t for t in main_window.state.things if isinstance(t, PlayerStart)][-1]
+
+
+@pytest.mark.parametrize('view_name', ['view_top', 'view_front', 'view_side'])
+def test_a_playerstart_is_never_created_in_the_ground(main_window, monkeypatch, view_name):
+    """Put inside a Room's 16-unit floor (or below it), a new start stands on it."""
+    from PyQt5.QtCore import QPoint
+    from tests.helpers.worlds import box_brush
+    main_window.state.clear_scene()
+    view = getattr(main_window, view_name)
+    point = QPoint(80, 80)
+    clicked = view.snap_to_grid(view.screen_to_world(point))
+    ax1, ax2 = view.get_axes()
+    at = {'x': 0.0, 'y': 0.0, 'z': 0.0}
+    at[ax1], at[ax2] = clicked.x(), clicked.y()
+    # The floor's top is 16 above whatever height the click gives the feet,
+    # so the start would be inside it without the lift.
+    feet_y = 0.0 if view_name == 'view_top' else at['y']
+    floor = box_brush('floor', (at['x'], feet_y + 8.0, at['z']), (1024, 16, 1024))
+    main_window.state.brushes.append(floor)
+    start = _right_click_spawn(main_window, monkeypatch, view, point)
+    assert start.pos[1] - 50.0 == pytest.approx(feet_y + 16.0)
+    assert start.pos[0] == pytest.approx(at['x']) and start.pos[2] == pytest.approx(at['z'])
+
+
+def test_console_spawn_playerstart_stands_on_the_floor_ahead(main_window):
+    from editor.placement import standing_feet
+    from tests.helpers.worlds import box_brush
+    main_window.state.clear_scene()
+    camera = main_window.view_3d.camera
+    import glm
+    camera.pos = glm.vec3(0.0, 120.0, 0.0)
+    camera.yaw = 0.0                                    # looking along +x
+    main_window.state.brushes.append(box_brush('floor', (0, -8, 0), (4096, 16, 4096)))   # top y = 0
+    crate = box_brush('crate', (160, 32, 0), (128, 64, 128))                            # 0..64 ahead
+    main_window.state.brushes.append(crate)
+    main_window.console_handler.handle_command('spawn playerstart Entrance')
+    start, = [t for t in main_window.state.things if isinstance(t, PlayerStart)]
+    assert start.properties['name'] == 'Entrance'
+    feet = start.pos[1] - 50.0
+    # Set down on the crate's top (the highest floor ahead), never inside it.
+    assert feet == pytest.approx(64.0)
+    assert standing_feet(start.pos[0], start.pos[2], feet, 100.0,
+                         main_window.state.brushes) == pytest.approx(feet)
+    assert main_window.primary_selection() is start
+    assert start.primary                                # the map's first start
+
+
+def test_console_spawn_playerstart_is_refused_in_play(main_window, monkeypatch):
+    main_window.state.clear_scene()
+    monkeypatch.setattr(main_window.view_3d, 'play_mode', True, raising=False)
+    main_window.console_handler.handle_command('spawn playerstart')
+    assert not [t for t in main_window.state.things if isinstance(t, PlayerStart)]

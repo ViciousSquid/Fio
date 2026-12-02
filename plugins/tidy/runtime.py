@@ -76,7 +76,7 @@ class TidySession:
         props = getattr(thing, "properties", None)
         return (
             isinstance(props, dict)
-            and props.get("type") == "prop"
+            and props.get("type") in ("prop", "prop_physics")
             and bool(cls._category(thing))
         )
 

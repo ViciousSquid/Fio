@@ -97,6 +97,18 @@ def _box_face(o, d, t, box):
     return 'north' if local[2] > 0 else 'south'
 
 
+
+def pick_label(target):
+    """The name a pick shows for *target*: a Thing or a brush dict."""
+    if isinstance(target, dict):
+        name = target.get('name')
+        if name:
+            return str(name)
+        return "door" if target.get('is_door') else ("mover" if target.get('is_mover') else "brush")
+    props = getattr(target, 'properties', {}) or {}
+    return str(props.get('name') or props.get('type') or "")
+
+
 class ViewPicking:
     #: The world-pause owner key an armed pick holds.
     ACTOR_PICK_PAUSE = "actor_pick"
@@ -375,18 +387,24 @@ class ViewPicking:
     def actor_pick_active(self) -> bool:
         return self.view._actor_pick is not None
 
-    def begin_actor_pick(self, on_pick=None) -> bool:
+    def begin_actor_pick(self, on_pick=None, brushes=False, verb="Inspect",
+                         on_cancel=None) -> bool:
         """Arm a one-shot click-to-pick of an actor in Play Mode.
 
         The world pauses (``LogicThread.session_runtime.set_world_paused``) so the actor holds
         still, and the cursor is freed. The next left-click on an actor ends
         the pick and calls ``on_pick(entity)``; by default that opens the
         Entity Inspector on it. A click on nothing keeps the pick armed; Esc
-        or a right-click cancels it. Returns False outside Play Mode.
+        or a right-click cancels it, calling ``on_cancel()`` when given.
+        Returns False outside Play Mode.
+
+        *brushes* lets doors and movers be picked too (``on_pick`` then gets
+        the live brush dict); *verb* is the word the on-screen hint uses.
         """
         if not self.view.play_mode:
             return False
-        self.view._actor_pick = {'on_pick': on_pick}
+        self.view._actor_pick = {'on_pick': on_pick, 'brushes': bool(brushes),
+                                 'verb': str(verb), 'on_cancel': on_cancel}
         self.view.actor_pick_hover = None
         logic = self.view.logic_thread
         if logic is not None:
@@ -398,7 +416,14 @@ class ViewPicking:
 
     def cancel_actor_pick(self):
         """Disarm a pick without choosing anything."""
+        pick = self.view._actor_pick
         self._end_actor_pick()
+        on_cancel = pick.get('on_cancel') if pick else None
+        if on_cancel is not None:
+            try:
+                on_cancel()
+            except Exception as exc:
+                debug_log("Error", f"actor pick cancel handler failed: {exc}")
 
     def _end_actor_pick(self):
         if self.view._actor_pick is None:
@@ -442,15 +467,30 @@ class ViewPicking:
         ray = self._pick_ray(mx, my)
         if ray is None:
             return None
-        from engine.actor_pick import NO_SLOT, pick_actor
+        from engine.actor_pick import NO_SLOT, pick_actor, pick_target
+        pick = self.view._actor_pick
+        with_brushes = bool(pick and pick.get('brushes'))
         render_state = self.view.game_state.get_render_state() if self.view.logic_thread else None
         try:
-            table = render_state.entity_table
-            if table is None:
+            if render_state is None:
                 return None
-            slot = pick_actor(ray[0], ray[1], table,
-                              render_state.render_table)
-            if slot == NO_SLOT or slot >= len(table.things):
+            table = render_state.entity_table
+            walls = render_state.render_table
+            if with_brushes:
+                # Doors and movers too: the nearest of an actor or one of them.
+                hit = pick_target(ray[0], ray[1], table, walls)
+                if hit is None:
+                    return None
+                kind, index = hit
+                if kind == 'brush':
+                    rows = getattr(walls, 'brushes', None) or ()
+                    return rows[index] if index < len(rows) else None
+                slot = index
+            else:
+                if table is None:
+                    return None
+                slot = pick_actor(ray[0], ray[1], table, walls)
+            if table is None or slot == NO_SLOT or slot >= len(table.things):
                 return None
             return table.things[slot]
         finally:
@@ -481,12 +521,16 @@ class ViewPicking:
 
     def _draw_actor_pick_hint(self, painter, viewport_width):
         hovered = self.view.actor_pick_hover
-        name = ""
-        if hovered is not None:
-            props = getattr(hovered, 'properties', {}) or {}
-            name = str(props.get('name') or props.get('type') or "")
-        text = (f"Inspect: {name} - click to open (Esc to cancel)" if name
-                else "Inspect (paused): click an actor (Esc to cancel)")
+        pick = self.view._actor_pick or {}
+        verb = pick.get('verb') or "Inspect"
+        name = pick_label(hovered) if hovered is not None else ""
+        if verb == "Inspect":
+            text = (f"Inspect: {name} - click to open (Esc to cancel)" if name
+                    else "Inspect (paused): click an actor (Esc to cancel)")
+        else:
+            what = "a monster, door or mover" if pick.get('brushes') else "an actor"
+            text = (f"{verb}: {name} - click to select (Esc to cancel)" if name
+                    else f"{verb} (paused): click {what} (Esc to cancel)")
         metrics = QFontMetrics(self.view._hud_msg_font)
         tw = metrics.horizontalAdvance(text)
         x, y = viewport_width // 2 - tw // 2, 40

@@ -36,6 +36,61 @@ _BUILT_IN = {
 
 _factories = dict(_BUILT_IN)
 
+#: The Physics setting (Settings > Play Modes > Physics), as saved: no
+#: physics at all, or the physics in its Basic or Advanced mode (a physics
+#: that has modes says which with ``modes``: Soma has both). Basic asks
+#: least of the machine, for low-power hardware; Advanced is for better.
+PHYSICS_MODES = ('off', 'basic', 'advanced')
+#: What the setting's dropdown shows for each.
+PHYSICS_MODE_LABELS = {'off': 'Off', 'basic': 'Soma Basic', 'advanced': 'Soma Advanced'}
+#: A fresh install's setting, on hardware that is not low-power
+#: (:func:`default_physics_mode`).
+DEFAULT_PHYSICS_MODE = 'advanced'
+
+
+def default_physics_mode(low_power=False):
+    """The setting a fresh install has: Basic on low-power hardware (the
+    same machines the renderer's low-power default is for), else Advanced."""
+    return 'basic' if low_power else DEFAULT_PHYSICS_MODE
+
+
+def normalise_physics_mode(value, low_power=False):
+    """*value* as one of :data:`PHYSICS_MODES`: a mode, a dropdown label, or
+    the old on/off switch's boolean (on is the default mode); anything else
+    is the default (:func:`default_physics_mode`)."""
+    default = default_physics_mode(low_power)
+    if isinstance(value, bool):
+        return default if value else 'off'
+    text = str(value or '').strip().lower()
+    for mode, label in PHYSICS_MODE_LABELS.items():
+        if text in (mode, label.lower()):
+            return mode
+    if text in ('false', 'no', '0', 'none'):
+        return 'off'
+    return default
+
+
+def physics_mode_from(config, low_power=False):
+    """The Physics setting from a ``configparser`` *config*: ``physics_mode``
+    in ``[Settings]``, or -- in a settings file written before the dropdown --
+    the old ``physics`` switch (on: the default mode, off: Off). The old
+    switch set off is Off whatever the mode says. With neither, the default
+    for the hardware (:func:`default_physics_mode`)."""
+    try:
+        legacy = (normalise_physics_mode(config.get('Settings', 'physics'), low_power)
+                  if config.has_option('Settings', 'physics') else None)
+        if legacy == 'off':
+            # The old switch, off, is off: the dropdown writes it off only
+            # with Off, so anything else that turns it off means it.
+            return 'off'
+        if config.has_option('Settings', 'physics_mode'):
+            return normalise_physics_mode(config.get('Settings', 'physics_mode'), low_power)
+        if legacy is not None:
+            return legacy
+    except Exception:
+        pass
+    return default_physics_mode(low_power)
+
 _selected = DEFAULT_PHYSICS
 
 

@@ -96,7 +96,9 @@ class ShadersMixin:
                 # The HD path first, then the light block (it rewrites the
                 # light loops the HD path adds).
                 terrain_source = shaders.light_ubo_source(
-                    self._hd_fragment_source(DEFAULT_SHADERS['terrain_flat.frag']))
+                    self._hd_fragment_source(DEFAULT_SHADERS['terrain_flat.frag']),
+                    caustics=self.shader_loader.caustics,
+                    volumes=self.shader_loader.volumes)
                 terrain_fs = compileShader(terrain_source, gl.GL_FRAGMENT_SHADER)
                 terrain_program = compileProgram(terrain_vs, terrain_fs, validate=False)
                 if self.hd:

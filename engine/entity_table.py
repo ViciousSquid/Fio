@@ -96,11 +96,11 @@ try:
     from editor.things import (Thing, PathNode, Portal, Prop, Monster,
                                LogicGate, LogicRelay, LogicTimer, LevelChanger,
                                Light, LogicSpawner, LogicCamera, Effect,
-                               ReflectionProbe)
+                               ReflectionProbe, LightVolume)
 except ImportError:                                   # pragma: no cover
     Thing = PathNode = Portal = Prop = Monster = Effect = None
     LogicGate = LogicRelay = LogicTimer = LevelChanger = Light = None
-    LogicSpawner = LogicCamera = ReflectionProbe = None
+    LogicSpawner = LogicCamera = ReflectionProbe = LightVolume = None
 from .effect_entity import (
     EMITTER_SCALE_RANGE, EXPLOSION_FLASH_DECAY, EXPLOSION_FLASH_GAIN,
     EXPLOSION_LIGHT_FADE_FROM, EXPLOSION_PREVIEW_T, emitter_id,
@@ -407,6 +407,10 @@ def _entity_class_bits(thing) -> int:
     if Prop is not None and isinstance(thing, Prop):
         bits |= ENT_PROP
     if Light is not None and isinstance(thing, Light):
+        bits |= ENT_LIGHT
+    elif LightVolume is not None and isinstance(thing, LightVolume):
+        # A light that lights its box only (engine.light_volumes): a row of
+        # the light list, lit from its source.
         bits |= ENT_LIGHT
     elif _is_emissive_decal(props):
         # A decal that glows is a row of the light list, like an Effect's
@@ -740,6 +744,16 @@ _COLUMNS = (
     #: A cookie light's visibility in its own shadow never drops below this
     #: (``cookie_shadow_floor``, 0..1); unused without a cookie.
     ('light_cookie_floor', (), np.float32, 0.0),
+    #: A water caustic's light (engine.water_caustics): (mode, half width x,
+    #: half width z, half depth) of the water it projects from -- mode bits
+    #: 1 up, 2 sideways; zeros for every other light. Only the lights that
+    #: are not entities have it.
+    ('light_caustic', (4,), np.float32, 0.0),
+    #: A light volume's box (engine.light_volumes): its half sizes (x, y, z)
+    #: and its falloff (1 round, 2 flat); zeros for every other light. The
+    #: box's centre is the row's position less its ``light_offset`` (the
+    #: row's position is the light's source).
+    ('light_volume', (4,), np.float32, 0.0),
     #: Portal topology/render columns. Target links are resolved to integer
     #: entity slots at reconcile.
     ('portal_target_slot', (), np.int32, -1),
@@ -831,7 +845,7 @@ class EntityTable:
     """
 
     __slots__ = (tuple(name for name, *_ in _COLUMNS) + (
-        'generation', 'count', 'ids', 'slot_of_id', 'things',
+        'generation', 'count', 'ids', 'slot_of_id', 'things', '_aux_base', 'has_caustics',
         'refs', 'all_slots', 'light_slots', 'portal_slots', 'monster_slots',
         'path_node_slots',
         'effect_slots',
@@ -893,6 +907,12 @@ class EntityTable:
         #: How many rows past ``count`` are lights that are not entities
         #: (:meth:`set_aux_lights`): emissive brushes.
         self._aux_lights = 0
+        #: The first of those rows (``count`` then): where they are cleared
+        #: from before rows are written again, entities' or lights'.
+        self._aux_base = 0
+        #: Whether a water caustic light is in the list (set_aux_lights): the
+        #: renderers build their lit shaders with caustics only while one is.
+        self.has_caustics = False
         #: ``(lights, generation, count)`` when :meth:`set_aux_lights` last
         #: ran: the same lights over the same rows are already in place.
         self._aux_given = None
@@ -1125,6 +1145,8 @@ class EntityTable:
         self.count = peer.count
         self._light_offsets = peer._light_offsets
         self._aux_lights = peer._aux_lights
+        self._aux_base = peer._aux_base
+        self.has_caustics = peer.has_caustics
         self.ids = list(peer.ids)
         self.slot_of_id = dict(peer.slot_of_id)
         self.things = list(peer.things)
@@ -1560,12 +1582,20 @@ class EntityTable:
         self.light_enabled[slots] = light_on & (scale > 0.0)
         self.light_params[slots, 0] = intensity * scale
 
+    def has_light_volumes(self) -> bool:
+        """Whether a light volume is in the light list: the renderers build
+        their lit shaders with light volumes only while one is."""
+        slots = self.light_slots
+        return bool(len(slots)) and bool(self.light_volume[slots, 0].any())
+
     def set_aux_lights(self, lights):
         """Put the lights that are not entities into the frame's light list.
 
         *lights* is ``(positions, colours, (intensity, radius), on, sizes)`` -- what
         ``RenderTable.brush_lights`` gives for the emissive Glow brushes --
-        or None for none. They are written as rows past ``count``: no entity
+        or None for none. A sixth array, ``(k, 4)``, marks water caustic
+        lights (``light_caustic``: the mode and the water's half sizes, zeros
+        for the rest; ``RenderTable.aux_lights``). They are written as rows past ``count``: no entity
         owns them, nothing draws them, and every reader of the light list
         (which reads these columns by slot) lights from them unchanged. They
         cast no shadows.
@@ -1586,10 +1616,17 @@ class EntityTable:
         slots = self.light_slots
         if self._aux_lights or (len(slots) and int(slots[-1]) >= n):
             slots = slots[slots < n]
+        # The rows the last lights were written to may be an entity's now: a
+        # caustic mark must not outlive them.
+        old = slice(self._aux_base, self._aux_base + self._aux_lights)
+        if self._aux_lights and old.start < len(self.light_caustic):
+            self.light_caustic[old] = 0.0
+        self._aux_base = n
         if k:
             self._resize(n + k)
             rows = slice(n, n + k)
-            positions, colours, params, on, sizes = lights
+            positions, colours, params, on, sizes = lights[:5]
+            caustic = lights[5] if len(lights) > 5 else None
             # The renderer uploads the light list again when the table's
             # generation moves: a neon that moved, or changed colour, has to
             # move it. One that did not must not.
@@ -1598,7 +1635,9 @@ class EntityTable:
                        or not np.array_equal(self.light_color[rows], colours)
                        or not np.array_equal(self.light_params[rows], params)
                        or not np.array_equal(self.light_enabled[rows], on)
-                       or not np.array_equal(self.light_size[rows], sizes))
+                       or not np.array_equal(self.light_size[rows], sizes)
+                       or (caustic is not None
+                           and not np.array_equal(self.light_caustic[rows], caustic)))
             self.pos[rows] = positions
             self.light_color[rows] = colours
             self.light_params[rows] = params
@@ -1607,6 +1646,7 @@ class EntityTable:
             self.light_casts_shadows[rows] = False
             self.light_shadow[rows] = 0.0
             self.light_cookie[rows] = 0
+            self.light_caustic[rows] = 0.0 if caustic is None else caustic
             self.hidden[rows] = False
             self.class_bits[rows] = 0
             slots = np.concatenate(
@@ -1615,6 +1655,7 @@ class EntityTable:
             changed = True
         self.light_slots = slots
         self._aux_lights = k
+        self.has_caustics = bool(k) and bool(self.light_caustic[n:n + k, 0].any())
         if changed:
             self.generation += 1
         self._aux_given = (lights, self.generation, self.count)
@@ -1955,7 +1996,24 @@ class EntityTable:
             self.model_normal_matrix[slot, 10] = 1.0
 
         offset = None
-        if ((self.class_bits[slot] & (ENT_LIGHT | ENT_EFFECT)) == ENT_LIGHT
+        is_volume = (LightVolume is not None and isinstance(thing, LightVolume)
+                     and (self.class_bits[slot] & ENT_LIGHT))
+        if is_volume:
+            from engine.light_volumes import volume_light
+            colour, params, offset, shape = volume_light(thing)
+            self.light_color[slot] = colour
+            self.light_params[slot] = params
+            self.light_enabled[slot] = _light_bool(thing, 'state', True)
+            self.light_casts_shadows[slot] = _light_bool(thing, 'casts_shadows', False)
+            self.light_shadow[slot] = _light_shadow_filter(thing)
+            self.light_cookie[slot] = 0
+            self.light_cookie_floor[slot] = 0.0
+            self.light_volume[slot] = shape
+        else:
+            self.light_volume[slot] = 0.0
+        if is_volume:
+            pass
+        elif ((self.class_bits[slot] & (ENT_LIGHT | ENT_EFFECT)) == ENT_LIGHT
                 and _is_emissive_decal(props)):
             colour, params, offset = _decal_light(thing)
             self.light_color[slot] = colour

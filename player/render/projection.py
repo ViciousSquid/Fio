@@ -42,8 +42,13 @@ def lights(table, eye, limit=MAX_LIGHTS, *, player_position=None, cutscene=False
             # beyond opaque fog (or the camera's visible clip volume).
             radius = max(radius, visible_horizon + float(table.light_params[row, 1]))
         return sum((float(table.pos[row, a])-float(center[a]))**2 for a in range(3)) <= radius**2
+    # A light volume (engine.light_volumes) lights its box only, which the
+    # player's shaders cannot draw yet: drawn as a point light it would light
+    # all around its source, well past its box, so it is left out here.
+    volumes = getattr(table, 'light_volume', None)
     candidates = [int(i) for i in table.light_slots
                   if not table.hidden[i] and table.light_enabled[i] and table.light_params[i, 0] > 0
+                  and (volumes is None or volumes[i, 0] <= 0.0)
                   and in_range(i)]
     if len(candidates) > limit:
         candidates.sort(key=lambda i: sum((table.pos[i, a]-eye[a])**2 for a in range(3)) /

@@ -3061,17 +3061,18 @@ class MainWindow(QMainWindow):
         panel.show()
         return panel
 
-    def begin_actor_pick(self, on_pick=None):
+    def begin_actor_pick(self, on_pick=None, **options):
         """Arm the Play Mode click-to-pick of an actor (see
         ``QtGameView.begin_actor_pick``): the world pauses and the next click
         on an actor calls ``on_pick(entity)``, by default opening the Entity
         Inspector on it. Returns False when there is no play session to pick
-        in. Plugins arm it from their own commands.
+        in. Plugins arm it from their own commands. *options* (``brushes``,
+        ``verb``, ``on_cancel``) go to the view's pick unchanged.
         """
         view = self.view_3d
         if view is None:
             return False
-        return bool(view.begin_actor_pick(on_pick))
+        return bool(view.begin_actor_pick(on_pick, **options))
 
     def sync_surface_inspector(self):
         """Point an open Surface Inspector at something worth editing.
@@ -3391,8 +3392,10 @@ class MainWindow(QMainWindow):
             if logic is not None:
                 # A played package's cutscenes are read from the package.
                 logic.package = self._package
-            physics_enabled = self.config.getboolean('Settings', 'physics', fallback=True)
-            self.view_3d.toggle_play_mode(player_start, physics_enabled)
+            from engine.physics import physics_mode_from
+            physics_mode = physics_mode_from(self.config, low_power=_low_power_machine())
+            self.view_3d.toggle_play_mode(player_start, physics_mode != 'off',
+                                          physics_mode=physics_mode)
             self.apply_gore_setting()
             # The play world is built: settle the collector while the
             # loading bar is still up (engine/gc_policy.py).
@@ -7135,3 +7138,13 @@ class ColoursDialog(QDialog):
                     self.config.remove_option(self.WINDOW_SECTION, key)
         self.parent_window.save_config()
         super().accept()
+
+
+def _low_power_machine():
+    """Whether this is the low-power hardware Soma Basic is the default for
+    (the renderer's own rule: engine.shaders.detect_low_power_arm)."""
+    try:
+        from engine.shaders import detect_low_power_arm
+        return bool(detect_low_power_arm()[0])
+    except Exception:
+        return False

@@ -1,10 +1,16 @@
-"""The one and only Prop entity class.
+"""The Prop entity classes: Prop, and PROP_Physics.
 
-A Prop is the sole generic world-object primitive. It exists identically in the
+A Prop is the generic world-object primitive. It exists identically in the
 editor, editor play mode and the standalone player / Android build.
 
-A Prop may independently carry, collect, use physics, and render as either a
-billboard or a model. Collection is an optional gameplay behaviour on the Prop;
+A Prop may independently carry, collect, collide, and render as either a
+billboard or a model -- but it never moves by physics: a Prop is where it is
+put. **PROP_Physics** is the Prop that does: the one thing in a Fio world the
+physics simulates (Soma, Basic or Advanced). It is a Prop in every other way
+-- ``isinstance(thing, Prop)`` holds -- saved as ``prop_physics``. A map
+saved before PROP_Physics existed, with ``physics_enabled`` on a Prop, loads
+it as a PROP_Physics (:meth:`Prop.__new__`); a Prop that is only carried
+stays a Prop. Collection is an optional gameplay behaviour on the Prop;
 it is not a separate entity type -- and neither is a model. Every 3D model in a
 Fio world is a Prop with ``render_mode='model'``; the old ``Model`` entity type
 is read from maps as one (see :data:`LEGACY_MODEL_DEFAULTS`).
@@ -279,6 +285,56 @@ def is_preset_only_model(model_path):
     return oil_barrel_variant(model_path) is not None
 
 
+#: The type tokens of the Prop classes, as maps save them.
+PROP_TYPE = 'prop'
+PROP_PHYSICS_TYPE = 'prop_physics'
+PROP_TYPES = frozenset((PROP_TYPE, PROP_PHYSICS_TYPE))
+
+#: What a newly placed PROP_Physics starts as, beneath what it is given:
+#: after Doom 3's idMoveable -- a solid body the world's gravity pulls,
+#: colliding as its box (a cheap clip model, never the rendered triangles),
+#: and something the player can pick up. Mass, friction and bounciness are
+#: Fio's (PROP_DEFAULTS).
+PROP_PHYSICS_DEFAULTS = {
+    'no_collision': False,
+    'gravity': True,
+    'collision_shape': 'aabb',
+    'carry_enabled': True,
+}
+
+
+def is_prop_type(token):
+    """Whether a type token (a saved record's ``type``) is a Prop's: a Prop
+    or a PROP_Physics."""
+    return str(token or '').strip().lower() in PROP_TYPES
+
+
+def is_physics_prop(thing):
+    """Whether *thing* is a PROP_Physics: the one thing physics simulates."""
+    props = getattr(thing, 'properties', None)
+    return isinstance(props, dict) and props.get('type') == PROP_PHYSICS_TYPE
+
+
+def set_physics(prop, enabled):
+    """Make *prop* a PROP_Physics (*enabled*) or a plain Prop, in place: the
+    same object -- what holds it, selects it or connects to it is unchanged --
+    with its class, ``type`` and ``physics_enabled`` saying which. Returns
+    whether it changed. Not a Prop: nothing happens."""
+    if not isinstance(prop, Prop):
+        return False
+    enabled = bool(enabled)
+    props = prop.properties
+    target = PROP_Physics if enabled else Prop
+    changed = type(prop) is not target
+    if changed:
+        prop.__class__ = target
+    props['physics_enabled'] = enabled
+    props['type'] = PROP_PHYSICS_TYPE if enabled else PROP_TYPE
+    # Solid and the rest stay as authored: dynamics and collision are
+    # separate choices (a Prop made solid is not thereby made to fall).
+    return changed
+
+
 def legacy_model_properties(properties):
     """A pre-Prop ``Model`` record's properties, read as a Prop's.
 
@@ -291,7 +347,17 @@ def legacy_model_properties(properties):
 
 
 class Prop(_ThingBase):
-    """A generic world object with optional carry and collect behaviour."""
+    """A generic world object with optional carry, collect and collision
+    behaviour. Never simulated: that is :class:`PROP_Physics`."""
+
+    def __new__(cls, pos=None, properties=None):
+        # A Prop asked to have physics is a PROP_Physics: a map saved before
+        # there was one, a plugin, a preset (the Ball). Prop only.
+        if (cls is Prop and isinstance(properties, dict)
+                and properties.get('physics_enabled')
+                and str(properties.get('type') or PROP_TYPE).lower() in PROP_TYPES):
+            cls = PROP_Physics
+        return super().__new__(cls)
 
     DEFAULT_MODEL_PATH = DEFAULT_MODEL_PATH
     KEY_SPRITES = KEY_SPRITES
@@ -369,6 +435,10 @@ class Prop(_ThingBase):
         if (self.properties.get('collect_enabled', False)
                 and not authored_sprite_path):
             self.properties['sprite_path'] = self.get_collect_sprite_path()
+
+        # A Prop never has physics; a PROP_Physics always has (its __init__).
+        if type(self) is Prop:
+            self.properties['physics_enabled'] = False
 
         # Collected Props are not useful as carry targets. What the author set
         # is kept, so resetting the collection restores it rather than forcing
@@ -467,3 +537,43 @@ class Prop(_ThingBase):
         cache = getattr(cls, '_pixmap_cache', None)
         if isinstance(cache, dict):
             cache.clear()
+
+
+class PROP_Physics(Prop):
+    """A Prop the physics simulates: the definitive thing with physics.
+
+    Mass, gravity, friction, damping, bounciness, rolling and toppling are its
+    material (engine.physics.BODY_PROPERTIES), simulated by Soma in whichever
+    mode the Physics setting chose. ``physics_enabled`` is always on: a
+    PROP_Physics without physics would be a Prop (:func:`set_physics` turns
+    one into the other, in place).
+    """
+
+    #: The type token a map saves it as, underscores dropped as the loaders
+    #: compare it (editor.things.Thing.from_dict).
+    map_type = 'propphysics'
+    pixmap_path = "assets/sprites/pickup.png"
+
+    def __init__(self, pos=None, properties=None):
+        props = dict(properties or {})
+        if not props.get('physics_enabled'):
+            # Placed as one: Doom 3's moveable defaults. A Prop record that
+            # had physics (an older map, a preset) keeps what it says.
+            for key, value in PROP_PHYSICS_DEFAULTS.items():
+                props.setdefault(key, list(value) if isinstance(value, list) else value)
+            if ('render_mode' not in props and not props.get('sprite_path')
+                    and not props.get('model_path')):
+                props['render_mode'] = 'model'  # a body is a model
+        props['physics_enabled'] = True
+        super().__init__(pos, props)
+        self.properties['type'] = PROP_PHYSICS_TYPE
+        self.properties['physics_enabled'] = True
+
+
+if EDITOR_TIER:
+    # editor.things registers its core entity types as they are first asked
+    # for; PROP_Physics is in the registry from the moment it exists, so a
+    # spawner or a plugin asking ENTITY_TYPES for it finds it.
+    from editor import things as _editor_things
+    _editor_things.ENTITY_TYPES.setdefault('Prop', Prop)
+    _editor_things.ENTITY_TYPES.setdefault('PROP_Physics', PROP_Physics)

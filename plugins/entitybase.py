@@ -88,8 +88,10 @@ class Thing:
                 yield sub
                 yield from _walk(sub)
 
+        if target == "propphysics":
+            import engine.prop_entity  # noqa: F401  (defines PROP_Physics)
         for sub in _walk(Thing):
-            if sub.__name__.lower() == target:
+            if getattr(sub, "map_type", sub.__name__.lower()) == target:
                 return sub(pos=data.get("pos"), properties=properties)
         return None
 
@@ -101,8 +103,9 @@ def __getattr__(name):
     (on this module's Thing when the editor tier is absent). Resolved lazily
     because that module imports this one.
     """
-    if name == 'Prop':
-        from engine.prop_entity import Prop
-        globals()['Prop'] = Prop
-        return Prop
+    if name in ('Prop', 'PROP_Physics'):
+        import engine.prop_entity as prop_entity
+        value = getattr(prop_entity, name)
+        globals()[name] = value
+        return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

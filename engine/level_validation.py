@@ -363,7 +363,7 @@ def _validate_record(item, kind, label, partial):
                     or not all(finite_number(v) for v in value[:3])):
                 raise ValueError(f"{label}['{field}'] must be an RGB list")
         record_type = str(item.get('type', '')).lower()
-        if record_type in ('prop', 'model'):
+        if record_type in ('prop', 'prop_physics', 'model'):
             # What a model's collision is built from at Play start, where a
             # wrong type raised half-way into the session and a huge size filled
             # the spatial grid's cells until memory ran out.
