@@ -32,6 +32,7 @@ DEFAULT_PHYSICS = "Soma"
 #: The physics Fio ships, by where each lives.
 _BUILT_IN = {
     "Soma": "engine.physics.soma:Soma",
+    "Soma Advanced": "engine.physics.soma_advanced:SomaAdvanced",
 }
 
 _factories = dict(_BUILT_IN)

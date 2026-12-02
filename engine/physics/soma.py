@@ -2603,6 +2603,12 @@ class Soma:
         indices, previous = self._floor_rows(previous_bottom)
         return self._spread(indices, self._floors_scalar(indices, previous))
 
+    def _damp(self, velocity, rows, dt):
+        """Take each awake row's ``linear_damping`` off *velocity* for *dt*:
+        ``1 - damping * dt`` of it kept, the step Soma has always taken."""
+        damping = self._damping[rows] * np.float32(max(0.0, float(self.damping_scale)))
+        velocity *= np.maximum(0.0, 1.0 - damping * dt)[:, None]
+
     def _limit_speed(self, velocity):
         """No row of *velocity* faster than :data:`MAX_SPEED`: one that is
         keeps its direction at that speed, and one that is not a number (or
@@ -2741,8 +2747,7 @@ class Soma:
             if weight.any():
                 velocity[:, 1] += weight * np.float32(self.gravity) * dt
 
-            damping = self._damping[rows] * np.float32(max(0.0, float(self.damping_scale)))
-            velocity *= np.maximum(0.0, 1.0 - damping * dt)[:, None]
+            self._damp(velocity, rows, dt)
             self._limit_speed(velocity)
 
             old = position.copy()
