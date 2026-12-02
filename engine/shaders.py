@@ -420,7 +420,21 @@ highp vec3 fioToLight(int i, highp vec3 fragPos) {
         highp float middle = top - halfY;
         highp vec3 near = clamp(fragPos, vec3(lp.x - inset.x, middle - insetY, lp.z - inset.y),
                                 vec3(lp.x + inset.x, middle + insetY, lp.z + inset.y));
-        return near - fragPos;
+        highp vec3 toNear = near - fragPos;
+        // A floor (or ceiling) beside the water, level with some of it: the
+        // nearest point of the water is level with it too, and would only
+        // graze it -- no light at all. The light leaves the water's side
+        // above it (below it, for a ceiling) and falls across it at a
+        // slant: seen from there, as far away as the nearest point (the
+        // same fall-off: brightest at the water's side).
+        highp float faceLength = length(fioFace);
+        if (faceLength > 0.0 && abs(fioFace.y) > 0.7 * faceLength) {
+            highp float edge = fioFace.y > 0.0 ? middle + insetY : middle - insetY;
+            highp vec3 slant = vec3(near.x, edge, near.z) - fragPos;
+            if (slant.y * fioFace.y > 0.0)
+                return normalize(slant) * max(length(toNear), 1.0);
+        }
+        return toNear;
     }
 #endif
     return lp - fragPos;
