@@ -2157,6 +2157,7 @@ class PropertyEditor(QWidget):
             "The water glows in its Water Tint and lights its surroundings\n"
             "in that colour, from its surface: lava, toxic waste, a lit pool.\n"
             "Off, the water is not a light and costs nothing extra.")
+        self._add_water_caustics_row(brush, form)
         layout.addLayout(form)
 
         dist_group = QGroupBox("Distortion Effects")
@@ -2231,6 +2232,33 @@ class PropertyEditor(QWidget):
         layout.addWidget(wave_group)
 
         return group
+
+    def _add_water_caustics_row(self, brush, form):
+        """"Caustics": Off, Top, Side or Both -- the moving light the water
+        casts on what is above it (Top), beside it (Side, for water behind
+        glass) or both, in its Water Tint. Off takes the setting off the
+        brush: water without caustics costs nothing for them."""
+        from engine.water_caustics import CHOICES, mode_of, UP, SIDES
+        names = [choice.capitalize() for choice in CHOICES]
+        mode = mode_of(brush)
+        current = {0: 'Off', UP: 'Top', SIDES: 'Side', UP | SIDES: 'Both'}.get(mode, 'Off')
+
+        def chosen(text):
+            value = text.strip().lower()
+            if value == 'off':
+                self._remove_object_props(('water_caustics',))
+            else:
+                self.update_object_prop('water_caustics', value)
+
+        combo = _make_combo(
+            names, current, chosen,
+            tooltip="Moving light the water casts, in its Water Tint.\n"
+                    "Top: on what is above it (a ceiling, a bridge).\n"
+                    "Side: out through its sides (water behind glass).\n"
+                    "Both: above and beside it.\n"
+                    "Off: none, at no cost.")
+        form.addRow("Caustics:", combo)
+        self._widgets['water_caustics_combo'] = combo
 
     def _add_water_flow_rows(self, brush, form):
         """"Direction": ticked, the water flows -- N, S, E or W, at its Flow
@@ -6428,7 +6456,8 @@ class PropertyEditor(QWidget):
                            'water_tint', 'water_opacity', 'water_reflectivity', 'water_wave_enabled',
                            'water_wave_height', 'water_wave_spread', 'water_plane', 'water_high_quality', 'water_reflections',
                            'water_distortion', 'water_refraction', 'water_roughness', 'water_fresnel',
-                           'water_flow', 'water_flow_speed',
+                           'water_flow', 'water_flow_speed', 'water_caustics',
+                           'caustic_strength', 'caustic_reach',
                            'fog_color', 'fog_density')
             for key in shader_keys:
                 self.current_object.pop(key, None)

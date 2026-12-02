@@ -22,9 +22,13 @@ def _table(*waters):
 
 
 def test_modes():
+    assert water_caustics.CHOICES == ('off', 'top', 'side', 'both')
     assert mode_of({}) == 0
+    assert mode_of({'water_caustics': 'top'}) == water_caustics.UP
+    assert mode_of({'water_caustics': 'Side'}) == water_caustics.SIDES
+    # The earlier names still read.
     assert mode_of({'water_caustics': 'up'}) == water_caustics.UP
-    assert mode_of({'water_caustics': 'Sides'}) == water_caustics.SIDES
+    assert mode_of({'water_caustics': 'sides'}) == water_caustics.SIDES
     assert mode_of({'water_caustics': 'both'}) == water_caustics.UP | water_caustics.SIDES
     assert mode_of({'water_caustics': 'off'}) == 0
     assert mode_of({'water_caustics': 3}) == 0
@@ -45,7 +49,7 @@ def test_the_light_is_the_tint_at_full_brightness():
 
 def test_caustic_lights_follow_the_water_tint():
     table = _table(((0, -50, 0), (400, 100, 300),
-                    {'water_caustics': 'up', 'water_tint': [0.1, 0.7, 0.2]}))
+                    {'water_caustics': 'top', 'water_tint': [0.1, 0.7, 0.2]}))
     positions, colours, params, on, sizes, caustic = caustic_lights(table)
     assert colours[0].tolist() == pytest.approx(caustic_colour([0.1, 0.7, 0.2]).tolist())
     assert caustic[0].tolist() == pytest.approx([water_caustics.UP, 200, 150, 50])
@@ -57,16 +61,16 @@ def test_no_caustic_water_no_lights():
     assert caustic_lights(_table(((0, -50, 0), (400, 100, 300), {}))) is None
 
 
-def test_shadows_set_the_mode_bit_and_make_the_light_cast_shadows():
+def test_caustic_lights_cast_no_shadows():
     from engine.entity_table import EntityTable
     table = _table(((0, -50, 0), (400, 100, 300),
                     {'water_caustics': 'both', 'caustic_shadows': True}))
     lights = caustic_lights(table)
-    assert int(lights[5][0, 0]) & water_caustics.SHADOWS
+    assert int(lights[5][0, 0]) == water_caustics.UP | water_caustics.SIDES
     etable = EntityTable()
     etable.begin_frame([], epoch=1)
     etable.set_aux_lights(lights)
-    assert etable.light_casts_shadows[etable._aux_base]
+    assert not etable.light_casts_shadows[etable._aux_base]
 
 
 def test_the_entity_table_says_whether_it_holds_a_caustic_light():
@@ -75,7 +79,7 @@ def test_the_entity_table_says_whether_it_holds_a_caustic_light():
     etable.begin_frame([], epoch=1)
     assert not etable.has_caustics
     etable.set_aux_lights(caustic_lights(_table(
-        ((0, -50, 0), (400, 100, 300), {'water_caustics': 'up'}))))
+        ((0, -50, 0), (400, 100, 300), {'water_caustics': 'top'}))))
     assert etable.has_caustics
     # An emissive brush's light is not a caustic.
     plain = (np.zeros((1, 3)), np.ones((1, 3), np.float32), np.array([[1.0, 300.0]], np.float32),

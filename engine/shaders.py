@@ -330,13 +330,6 @@ highp vec3 fioToLight(int i, highp vec3 fragPos) {
     }
     return lp - fragPos;
 }
-// A light's shadow map is drawn from its position: its shadow is looked up
-// from there, whatever fioToLight gave the shading.
-highp vec3 fioShadowVector(int i, highp vec3 fragPos, highp vec3 toLight) {
-    if (lights[i].indices.w > 0 && lights[i].indices.z <= 0)
-        return lights[i].position.xyz - fragPos;
-    return toLight;
-}
 vec3 fioCaustic(int i, highp vec3 fragPos) {
     int mode = lights[i].indices.w;
     highp vec3 lp = lights[i].position.xyz;
@@ -458,12 +451,8 @@ def light_ubo_source(source, caustics=True):
 
     result = re.sub(r"lights\[([^]]+)\]\.position\b", r"lights[\1].position.xyz", result)
     if caustics:
-        # A caustic light is seen from the nearest point of its water
-        # (CAUSTIC_GLSL fioToLight); its shadow still from its position.
-        result = re.sub(
-            r"calcPointShadow\(\s*lights\[([^]]+)\]\.shadowIndex\s*,\s*([A-Za-z_]\w*)\s*,",
-            r"calcPointShadow(lights[\1].shadowIndex, fioShadowVector(\1, "
-            + fragment_position + r", \2),", result)
+        # A caustic light is seen from the part of its water a surface
+        # faces (CAUSTIC_GLSL fioToLight). It casts no shadows.
         result = re.sub(
             r"lights\[([^]]+)\]\.position\.xyz\s*-\s*" + re.escape(fragment_position) + r"\b",
             r"fioToLight(\1, " + fragment_position + ")", result)

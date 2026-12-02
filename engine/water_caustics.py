@@ -2,23 +2,23 @@
 
 A water brush with ``water_caustics`` set casts an animated network of light:
 
-* ``up``    -- on what is above it (a ceiling, a bridge's underside) and on
-              its own bed;
-* ``sides`` -- out through its sides, on the walls beside it (water behind
-              glass: an aquarium lighting the room);
-* ``both``.
+* ``top``  -- on what is above it (a ceiling, a bridge's underside) and on
+             its own bed;
+* ``side`` -- out through its sides, on the walls beside it (water behind
+             glass: an aquarium lighting the room);
+* ``both``;
+* ``off``  (the default): none, and no cost (the lit shaders are compiled
+             without caustics while no water casts them).
 
 Each body of water (touching brushes are one: engine.water_joins) that casts
 caustics is one light, standing in the water -- just under its surface for
-``up``, half way down for ``sides`` -- so every lit shader lights the
+``top``, half way down for ``side`` -- so every lit shader lights the
 surfaces that face it as it lights anything, and in both renderers. What
 makes it a caustic is its colour: ``fioLightColor`` (shaders.
 LIGHT_COOKIE_GLSL) gives such a light, at each fragment, the pattern
 projected from the water instead of a plain colour, kept to the water's
 footprint (up) or beside its sides (sideways), spreading and fading over
-``caustic_reach``. With ``caustic_shadows`` it casts shadows like a
-shadow-casting Light (one of the frame's few), so solid brushes between the
-water and a surface keep the caustics off it; without, it casts none.
+``caustic_reach``. It casts no shadows.
 
 The light is a row of the frame's light list past the entities (EntityTable.
 set_aux_lights), marked by ``light_caustic`` (mode, half sizes). Numpy only.
@@ -33,11 +33,11 @@ import numpy as np
 #: ``light_caustic`` modes (bits).
 UP = 1
 SIDES = 2
-#: The light casts shadows (``caustic_shadows``): solid brushes between the
-#: water and a surface keep the caustics off it, as walls keep a lamp's light.
-#: One of the frame's shadow-casting lights (shaders.MAX_SHADOW_LIGHTS).
-SHADOWS = 4
-MODES = {'off': 0, 'up': UP, 'sides': SIDES, 'both': UP | SIDES}
+#: The choices of ``water_caustics``, as the editor offers them.
+CHOICES = ('off', 'top', 'side', 'both')
+MODES = {'off': 0, 'top': UP, 'side': SIDES, 'both': UP | SIDES,
+         # Earlier names.
+         'up': UP, 'sides': SIDES}
 
 #: Defaults of a water brush's caustic settings.
 DEFAULT_STRENGTH = 1.0
@@ -118,8 +118,6 @@ def caustic_lights(table):
         for slot in slots:
             brush = brushes[slot]
             mode |= mode_of(brush)
-            if brush.get('caustic_shadows', False) is True:
-                mode |= SHADOWS
             strength = max(strength, _number(brush.get('caustic_strength'),
                                              DEFAULT_STRENGTH, 0.0, 8.0))
             reach = max(reach, _number(brush.get('caustic_reach'),

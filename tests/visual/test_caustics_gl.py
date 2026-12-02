@@ -45,7 +45,7 @@ def _world(caustics, tint=(0.1, 0.7, 0.2)):
     pool.update(shader='Water', is_water=True, water_tint=list(tint), water_opacity=0.8,
                 water_wave_enabled=False)
     if caustics:
-        pool.update(water_caustics='up', caustic_strength=2.0, caustic_reach=600.0)
+        pool.update(water_caustics='top', caustic_strength=2.0, caustic_reach=600.0)
     brushes = [box_brush('floor', (0, -96, 0), (2000, 32, 2000)),
                box_brush('ceiling', (0, 416, 0), (2000, 32, 2000)),
                # A beam over the water's +z half: its +z side looks away from

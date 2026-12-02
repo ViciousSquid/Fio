@@ -742,8 +742,8 @@ _COLUMNS = (
     ('light_cookie_floor', (), np.float32, 0.0),
     #: A water caustic's light (engine.water_caustics): (mode, half width x,
     #: half width z, half depth) of the water it projects from -- mode bits
-    #: 1 up, 2 sideways, 4 casts shadows; zeros for every other light. Only
-    #: the lights that are not entities have it.
+    #: 1 up, 2 sideways; zeros for every other light. Only the lights that
+    #: are not entities have it.
     ('light_caustic', (4,), np.float32, 0.0),
     #: Portal topology/render columns. Target links are resolved to integer
     #: entity slots at reconcile.
@@ -1628,11 +1628,7 @@ class EntityTable:
             self.light_params[rows] = params
             self.light_enabled[rows] = on
             self.light_size[rows] = sizes
-            # A water caustic with caustic_shadows casts shadows (mode bit 4,
-            # engine.water_caustics.SHADOWS); every other such light none.
-            self.light_casts_shadows[rows] = (
-                False if caustic is None
-                else (caustic[:, 0].astype(np.int32) & 4) != 0)
+            self.light_casts_shadows[rows] = False
             self.light_shadow[rows] = 0.0
             self.light_cookie[rows] = 0
             self.light_caustic[rows] = 0.0 if caustic is None else caustic
