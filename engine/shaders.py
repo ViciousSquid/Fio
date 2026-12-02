@@ -147,17 +147,18 @@ from engine.constants import SHADOW_BIAS_DEFAULT, SHADOW_SOFTNESS_DEFAULT  # noq
 # well, so a mismatch can never be more than lights quietly not contributing.
 MAX_LIGHTS = 128
 
-# The Android/GLES player keeps the previous 64. Its shared light block packs
-# each light into three vec4s, and some Android GLES translators count block
-# members against the default-uniform budget, whose ES 3.0 minimum is 224
-# vectors: 64 lights (192 vectors) fit, 128 (384) would not link there.
-MAX_LIGHTS_PLAYER = 64
+# The Android/GLES player keeps 32. Its shared light block packs each light
+# into three vec4s, and some Android GLES translators count block members
+# against the default-uniform budget, whose ES 3.0 minimum is 224 vectors: 32
+# lights (96 vectors) fit with room to spare, 128 (384) would not link there;
+# and a phone's fragment loop is the cost that matters most.
+MAX_LIGHTS_PLAYER = 32
 
-# The ARM/low-power variants keep a smaller array deliberately. Uniform storage
-# is the scarce resource on those GPUs, and the per-fragment loop runs
-# `active_lights` times either way, so a lower cap costs a dense scene some of
-# its lights and costs an ordinary one nothing at all.
-MAX_LIGHTS_ARM = 16
+# The ARM/low-power variants keep a smaller array than the desktop's, sized
+# for their uniform storage and fragment cost: the per-fragment loop runs
+# `active_lights` times, so a lower cap costs a dense scene some of its lights
+# and an ordinary one nothing at all.
+MAX_LIGHTS_ARM = 48
 
 # Water and terrain light themselves from a handful of the nearest lights rather
 # than the whole set; their shaders are sized for that on purpose and the
