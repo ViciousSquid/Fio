@@ -4,7 +4,7 @@ import math
 import time
 import os
 from PyQt5.QtWidgets import QWidget, QMenu, QFileDialog, QApplication
-from PyQt5.QtGui import QPainter, QPen, QBrush, QColor, QFont, QFontMetrics, QPolygonF, QPixmap
+from PyQt5.QtGui import QPainter, QPainterPath, QPen, QBrush, QColor, QFont, QFontMetrics, QPolygonF, QPixmap
 from PyQt5.QtCore import Qt, QRectF, QPointF, QPoint, QTimer
 from editor import model_wireframe
 from editor.things import (Thing, Light, PlayerStart, Speaker, ReflectionProbe, Prop, Monster,
@@ -94,27 +94,6 @@ _BRUSH_STYLE_COLOURS = {
     'door': ((228, 196, 164), (240, 128, 0, 22)),           # a very subtle Fio orange
     'plain': ((211, 211, 211), (200, 200, 200, 30)),
 }
-
-
-#: Width of each stripe of a mover door's fill, in pixels.
-MOVER_DOOR_STRIPE = 80
-
-
-def mover_door_brush():
-    """The fill of a brush that is both a mover and a door: diagonal stripes
-    alternating the mover's blue and the door's orange (their own fills)."""
-    from PyQt5.QtGui import QImage
-    band = MOVER_DOOR_STRIPE
-    tile = 4 * band                     # two of each, so the stripes tile seamlessly
-    image = QImage(tile, tile, QImage.Format_ARGB32_Premultiplied)
-    image.fill(Qt.transparent)
-    blue = QColor(*_BRUSH_STYLE_COLOURS['mover'][1])
-    orange = QColor(*_BRUSH_STYLE_COLOURS['door'][1])
-    orange.setAlpha(blue.alpha())       # as strong as the blue, so both show
-    for y in range(tile):
-        for x in range(tile):
-            image.setPixelColor(x, y, blue if ((x + y) // band) % 2 == 0 else orange)
-    return QBrush(image)
 
 
 class View2D(QWidget):
@@ -2456,7 +2435,7 @@ class View2D(QWidget):
             elif is_fog:
                 style = None
             elif is_mover and is_door:
-                style = 'mover_door'        # both fills, alternating; the mover's outline
+                style = 'mover_door'        # half mover blue, half door orange
             elif is_mover:
                 style = 'mover'
             elif is_door:
@@ -2489,7 +2468,8 @@ class View2D(QWidget):
                     pen = QPen(pen_color, 2 if is_selected else 1)
                     if dashed:
                         pen.setStyle(Qt.DashLine)
-                    fill_brush = (mover_door_brush() if style == 'mover_door'
+                    # A mover door's two halves are painted separately after.
+                    fill_brush = (QBrush(Qt.NoBrush) if style == 'mover_door'
                                   else QBrush(QColor(*fill_rgba)))
                     made = styles[look] = (pen, fill_brush)
                 pen, fill = made
@@ -2527,6 +2507,11 @@ class View2D(QWidget):
                 painter.drawPolygon(poly)
             else:
                 painter.drawRect(screen_rect)
+            if style == 'mover_door':
+                outline = (list(poly) if hull else
+                           [screen_rect.topLeft(), screen_rect.topRight(),
+                            screen_rect.bottomRight(), screen_rect.bottomLeft()])
+                self._draw_mover_door_half(painter, outline, pen)
 
             # The type label (TRIGGER / MOVER / DOOR) runs along the brush's
             # long side and turns with it, kept the right way up.
@@ -2541,7 +2526,10 @@ class View2D(QWidget):
                 outline = (list(poly) if hull else
                            [screen_rect.topLeft(), screen_rect.topRight(),
                             screen_rect.bottomRight(), screen_rect.bottomLeft()])
-                self._draw_brush_type_label(painter, " / ".join(type_labels), outline)
+                motion = (self.motion_on_screen(brush)
+                          if (is_mover or is_door) else None)
+                self._draw_brush_type_label(painter, " / ".join(type_labels), outline,
+                                            motion)
 
             # Show the exact runtime trigger AABB when requested.
             if is_selected and is_trigger and brush.get('show_aabb_bounds', False):
@@ -2590,38 +2578,158 @@ class View2D(QWidget):
             angle += 180.0
         return angle
 
-    def _draw_brush_type_label(self, painter, text, outline):
-        """*text* centred in the brush *outline* (screen points), turned to
-        run along its long side and shrunk to fit inside it."""
-        if len(outline) < 3:
-            return
-        angle = self.type_label_angle(outline)
+    @classmethod
+    def brush_frame(cls, outline):
+        """``(cx, cy, angle, length, thickness)`` of a brush *outline*
+        (screen points): its centre, the upright angle of its long side, and
+        its extent along and across that side."""
+        angle = cls.type_label_angle(outline)
         cx = sum(p.x() for p in outline) / len(outline)
         cy = sum(p.y() for p in outline) / len(outline)
-        # The brush's extent along the label and across it.
         rad = math.radians(angle)
         ux, uy = math.cos(rad), math.sin(rad)
         along = [(p.x() - cx) * ux + (p.y() - cy) * uy for p in outline]
         across = [-(p.x() - cx) * uy + (p.y() - cy) * ux for p in outline]
-        length, thickness = max(along) - min(along), max(across) - min(across)
+        return cx, cy, angle, max(along) - min(along), max(across) - min(across)
+
+    def _draw_mover_door_half(self, painter, outline, pen):
+        """A mover door is half mover blue and half door orange, split by a 45-degree diagonal through the brush's centre
+        in its own frame (so it turns with the brush). A line through the
+        centre halves the brush whatever its shape is."""
+        if len(outline) < 3:
+            return
+        cx, cy, angle, length, thickness = self.brush_frame(outline)
+        if length <= 0 or thickness <= 0:
+            return
+        reach = (length + thickness) * 2.0
+        # The separator runs through the centre at 45 degrees to the long side
+        # (rising left to right); the orange half is below and to its right.
+        dx, dy = 1.0, -1.0
+        norm = math.hypot(dx, dy)
+        nx, ny = -dy / norm, dx / norm
+        blue = QColor(*_BRUSH_STYLE_COLOURS['mover'][1])
+        orange = QColor(*_BRUSH_STYLE_COLOURS['door'][1])
+        orange.setAlpha(blue.alpha())           # as strong as the blue
+        ux, uy = dx / norm * reach, dy / norm * reach
+        far = QPolygonF([QPointF(-ux, -uy), QPointF(ux, uy),
+                         QPointF(ux + nx * reach, uy + ny * reach),
+                         QPointF(-ux + nx * reach, -uy + ny * reach)])
+        near = QPolygonF([QPointF(-ux, -uy), QPointF(ux, uy),
+                          QPointF(ux - nx * reach, uy - ny * reach),
+                          QPointF(-ux - nx * reach, -uy - ny * reach)])
+        painter.save()
+        clip = QPainterPath()
+        clip.addPolygon(QPolygonF(list(outline)))
+        clip.closeSubpath()
+        painter.setClipPath(clip)
+        painter.translate(cx, cy)
+        painter.rotate(angle)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(blue))
+        painter.drawPolygon(near)
+        painter.setBrush(QBrush(orange))
+        painter.drawPolygon(far)
+        painter.restore()
+        # The outline over both halves, as drawn for any mover.
+        painter.save()
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPolygon(QPolygonF(list(outline)))
+        painter.restore()
+
+    #: Screen size of the movement arrow beside a mover's or door's label,
+    #: and the gap between them, in pixels.
+    MOTION_ARROW = 9
+    MOTION_GAP = 6
+
+    def motion_on_screen(self, brush):
+        """Which way a mover or door travels, as this view shows it:
+        ``('arrow', degrees)`` (screen angle, clockwise from the right), or
+        None -- also when it moves along the view's depth, which another view
+        shows. A mover door moves as its mover does."""
+        from engine.logic_movers import DOOR_DIRECTION_MAP
+        if brush.get('is_mover'):
+            raw = brush.get('direction', [0, 1, 0])
+        else:
+            raw = DOOR_DIRECTION_MAP.get(brush.get('door_direction', ''), [0, 1, 0])
+        try:
+            d = [float(raw[0]), float(raw[1]), float(raw[2])]
+        except (TypeError, ValueError, IndexError):
+            return None
+        norm = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+        if not norm or not math.isfinite(norm):
+            return None
+        d = [v / norm for v in d]
+        names = self.get_axes()
+        if names[0] is None:
+            return None
+        index = {'x': 0, 'y': 1, 'z': 2}
+        a1, a2 = index[names[0]], index[names[1]]
+        flip = -1.0 if self.view_type in ('front', 'side') else 1.0
+        sx, sy = d[a1], flip * d[a2]           # screen right, screen down
+        if math.hypot(sx, sy) > 0.35:
+            return ('arrow', math.degrees(math.atan2(sy, sx)))
+        return None                             # along this view's depth
+
+    @classmethod
+    def _draw_motion_mark(cls, painter, x, y, motion):
+        """The tiny arrow centred on (x, y), pointing *motion*'s way."""
+        _kind, degrees = motion
+        size = cls.MOTION_ARROW
+        colour = QColor(255, 255, 255, 200)
+        painter.save()
+        painter.translate(x, y)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.rotate(degrees)
+        painter.setPen(QPen(colour, 1.5))
+        painter.drawLine(QPointF(-size / 2.0, 0.0), QPointF(size / 2.0 - 2.0, 0.0))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(colour)
+        painter.drawPolygon(QPolygonF([QPointF(size / 2.0, 0.0),
+                                       QPointF(size / 2.0 - 4.0, -3.0),
+                                       QPointF(size / 2.0 - 4.0, 3.0)]))
+        painter.restore()
+
+    def _draw_brush_type_label(self, painter, text, outline, motion=None):
+        """*text* centred in the brush *outline* (screen points), turned to
+        run along its long side and shrunk to fit inside it; with *motion*
+        (:meth:`motion_on_screen`) a tiny arrow just past its end shows which
+        way the brush travels. The arrow is the first thing left off when the
+        brush is too small for both."""
+        if len(outline) < 3:
+            return
+        cx, cy, angle, length, thickness = self.brush_frame(outline)
         font = QFont(painter.font())
         largest, smallest = self.TYPE_LABEL_POINTS
-        for points in range(largest, smallest - 1, -1):
-            font.setPointSize(points)
-            metrics = QFontMetrics(font)
-            if (metrics.horizontalAdvance(text) <= length - 6
-                    and metrics.height() <= thickness):
+        mark = self.MOTION_ARROW + self.MOTION_GAP if motion is not None else 0
+        fitted = None
+        for room in ((mark, 0) if mark else (0,)):
+            for points in range(largest, smallest - 1, -1):
+                font.setPointSize(points)
+                metrics = QFontMetrics(font)
+                if (metrics.horizontalAdvance(text) + room <= length - 6
+                        and metrics.height() <= thickness):
+                    fitted = room
+                    break
+            if fitted is not None:
                 break
-        else:
+        if fitted is None:
             return                      # too small to read: leave it off
+        text_width = QFontMetrics(font).horizontalAdvance(text)
+        shift = -fitted / 2.0           # text and arrow centred as one
         painter.save()
         painter.setFont(font)
         painter.setPen(QColor(255, 255, 255, 180))
         painter.translate(cx, cy)
         painter.rotate(angle)
-        box = QRectF(-length / 2.0, -thickness / 2.0, length, thickness)
+        box = QRectF(-length / 2.0 + shift, -thickness / 2.0, length, thickness)
         painter.drawText(box, Qt.AlignCenter, text)
         painter.restore()
+        if fitted:
+            along = shift + text_width / 2.0 + self.MOTION_GAP + self.MOTION_ARROW / 2.0
+            rad = math.radians(angle)
+            self._draw_motion_mark(painter, cx + math.cos(rad) * along,
+                                   cy + math.sin(rad) * along, motion)
 
     @staticmethod
     def _brush_screen_rect(pos, size, axis1, axis2, transform):
