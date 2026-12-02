@@ -3748,6 +3748,13 @@ class Terrain:
         # Maps saved before appearance options existed load with the
         # original look.
         self.appearance = terrain_style.TerrainAppearance.from_dict(data.get('appearance'))
+        # Maps saved before the terrain was lit as brushes are keep its fixed
+        # sun and sky, so they look as they did: a saved look that does not
+        # say otherwise turns Fixed Lighting on. (A terrain made since saves
+        # the setting, whichever it is.)
+        saved_look = data.get('appearance')
+        if not isinstance(saved_look, dict) or 'fixed_lighting' not in saved_look:
+            self.appearance.fixed_lighting = True
         if isinstance(data.get('custom_biome'), dict):
             self.biome = BiomeConfig.from_dict(data['custom_biome'])
             self.biome.name = biome_display_name(self.biome.name)

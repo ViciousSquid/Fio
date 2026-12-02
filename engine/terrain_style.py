@@ -376,12 +376,14 @@ EDGE_OPTIONS = ('strata', 'strata_layers')
 
 
 def apply_preset(appearance: TerrainAppearance, name: str) -> TerrainAppearance:
-    """Reset every look option to ``name``'s values. Texture layers and the
-    strata walls are kept."""
+    """Reset every look option to ``name``'s values. Texture layers, the
+    strata walls and Fixed Lighting (how the terrain is lit, not a look) are
+    kept."""
     if name not in PRESETS:
         raise KeyError(name)
     keep = {k: getattr(appearance, k)
-            for k in ('layer_heights', 'layer_blend', 'slope_rock') + EDGE_OPTIONS}
+            for k in ('layer_heights', 'layer_blend', 'slope_rock', 'fixed_lighting')
+            + EDGE_OPTIONS}
     fresh = TerrainAppearance()
     for key, value in PRESETS[name].items():
         setattr(fresh, key, value)

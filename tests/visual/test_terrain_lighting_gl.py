@@ -137,3 +137,29 @@ def test_the_strata_walls_take_the_lamps_too(context):
     gain = (frames[1] - frames[0]).max(axis=2)
     # The wall fills the lower half of the frame, under the ground's rim.
     assert (gain[H // 2:] > 20).sum() > 500
+
+
+def test_maps_saved_before_keep_their_fixed_lighting():
+    """A map saved before the terrain was lit as brushes are loads with
+    Fixed Lighting on, so it looks as it did; a terrain made since saves its
+    setting, and a preset keeps it."""
+    from engine import terrain_style
+    from engine.terrain import Terrain
+    old = Terrain(seed=7).to_dict()
+    old['appearance'].pop('fixed_lighting')            # as an older map saved it
+    loaded = Terrain(seed=7)
+    loaded.from_dict(old)
+    assert loaded.appearance.fixed_lighting is True
+    older = dict(old)
+    older.pop('appearance')                            # from before appearance options
+    loaded = Terrain(seed=7)
+    loaded.from_dict(older)
+    assert loaded.appearance.fixed_lighting is True
+    fresh = Terrain(seed=7)
+    assert fresh.appearance.fixed_lighting is False
+    again = Terrain(seed=7)
+    again.from_dict(fresh.to_dict())
+    assert again.appearance.fixed_lighting is False
+    preset = next(iter(terrain_style.PRESETS))
+    terrain_style.apply_preset(loaded.appearance, preset)
+    assert loaded.appearance.fixed_lighting is True
