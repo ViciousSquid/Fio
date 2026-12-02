@@ -2297,6 +2297,9 @@ uniform float uPatch;
 uniform int uSmoothShading;
 uniform int uLightSteps;
 uniform int uDither;
+// 1: the terrain's own fixed sun and sky (TerrainAppearance.fixed_lighting);
+// 0: lit as brushes are, by the map's ambient and lights.
+uniform int uFixedLight;
 
 struct Light {
     highp vec3 position;
@@ -2485,25 +2488,34 @@ void main() {
     }
 
     // ---- Lighting -----------------------------------------------------
-    vec3 skyColor    = vec3(0.6, 0.75, 0.9);
-    vec3 groundColor = vec3(0.3, 0.25, 0.2);
-    float skyFactor  = (norm.y + 1.0) * 0.5;
-    vec3 ambient     = (mix(groundColor, skyColor, skyFactor) * 0.3 + uAmbient) * texColor;
-
-    vec3 result  = ambient;
-    vec3 sunDir  = normalize(vec3(0.4, 0.7, 0.3));
-    vec3 sunColor = vec3(1.0, 0.95, 0.85);
-    float sunDiff    = max(dot(norm, sunDir), 0.0);
-    float wrappedDiff = (sunDiff + 0.3) / 1.3;
-    if (uLightSteps > 0) {
-        float steps = float(uLightSteps);
-        wrappedDiff = floor(wrappedDiff * steps + 0.5) / steps;
+    // Lit as a brush is (textured.frag): the map's ambient and its lights,
+    // falling off alike, so the same lamp looks the same on the ground as on
+    // a floor. Light Bands steps each light's level. With Fixed Lighting
+    // (uFixedLight, the terrain's look before) its own light instead: a sky
+    // over it and a sun and a fill from fixed directions, whatever lights the
+    // map has, its lamps falling off more softly, and a touch more colour.
+    vec3 result;
+    bool fixedLight = uFixedLight > 0;
+    vec3 skyColor = vec3(0.6, 0.75, 0.9);
+    if (fixedLight) {
+        vec3 groundColor = vec3(0.3, 0.25, 0.2);
+        float skyFactor  = (norm.y + 1.0) * 0.5;
+        result = (mix(groundColor, skyColor, skyFactor) * 0.3 + uAmbient) * texColor;
+        vec3 sunDir  = normalize(vec3(0.4, 0.7, 0.3));
+        vec3 sunColor = vec3(1.0, 0.95, 0.85);
+        float sunDiff    = max(dot(norm, sunDir), 0.0);
+        float wrappedDiff = (sunDiff + 0.3) / 1.3;
+        if (uLightSteps > 0) {
+            float steps = float(uLightSteps);
+            wrappedDiff = floor(wrappedDiff * steps + 0.5) / steps;
+        }
+        result += wrappedDiff * sunColor * 0.7 * texColor;
+        vec3 fillDir  = normalize(vec3(-0.3, 0.2, -0.4));
+        float fillDiff = max(dot(norm, fillDir), 0.0) * 0.2;
+        result += fillDiff * skyColor * texColor;
+    } else {
+        result = (vec3(0.1) + uAmbient) * texColor;
     }
-    result += wrappedDiff * sunColor * 0.7 * texColor;
-
-    vec3 fillDir  = normalize(vec3(-0.3, 0.2, -0.4));
-    float fillDiff = max(dot(norm, fillDir), 0.0) * 0.2;
-    result += fillDiff * skyColor * texColor;
 
     for (int i = 0; i < active_lights && i < """ + str(MAX_LIGHTS_TERRAIN) + """; i++) {
         highp vec3  toLight  = lights[i].position - FragPos;
@@ -2511,15 +2523,23 @@ void main() {
         if (lightDist < lights[i].radius) {
             vec3  lightDir    = toLight / lightDist;
             float diff        = max(dot(norm, lightDir), 0.0);
-            float attenuation = 1.0 - smoothstep(0.0, lights[i].radius, lightDist);
+            float attenuation = fixedLight ? 1.0 - smoothstep(0.0, lights[i].radius, lightDist)
+                                           : 1.0 - lightDist / lights[i].radius;
             attenuation       = attenuation * attenuation;
             float shadow      = calcPointShadow(lights[i].shadowIndex, toLight, lights[i].radius, diff);
-            result += (1.0 - shadow) * diff * lights[i].color * lights[i].intensity * attenuation * texColor;
+            float level       = diff * attenuation;
+            if (!fixedLight && uLightSteps > 0) {
+                float steps = float(uLightSteps);
+                level = floor(level * steps + 0.5) / steps;
+            }
+            result += (1.0 - shadow) * level * lights[i].color * lights[i].intensity * texColor;
         }
     }
 
-    float gray = dot(result, vec3(0.299, 0.587, 0.114));
-    result = mix(vec3(gray), result, 1.15);
+    if (fixedLight) {
+        float gray = dot(result, vec3(0.299, 0.587, 0.114));
+        result = mix(vec3(gray), result, 1.15);
+    }
 
     result = applyFog(result, FragPos);
     if (uDither > 0) {
@@ -2731,6 +2751,12 @@ uniform vec3 grassTipColor;    // tip colour, when one was chosen
 uniform int uMatchGround;      // 1: blades take the colour of their ground
 uniform int uTipAuto;          // 1: tips are a sun-bleached shade of the blade
 uniform vec3 cameraPos;
+// 1: the terrain's fixed sun and sky (TerrainAppearance.fixed_lighting);
+// 0: lit as the ground is then, by the map's ambient and lights.
+uniform int uFixedLight;
+struct Light { highp vec3 position; vec3 color; float intensity; highp float radius; int shadowIndex; };
+uniform Light lights[""" + str(MAX_LIGHTS_TERRAIN) + """];
+uniform int active_lights;
 """ + FOG_GLSL + """
 void main() {
     // Shaded roots rising through the blade colour to the tip colour.
@@ -2760,12 +2786,29 @@ void main() {
     float specular = pow(max(dot(reflect(-sunDir, n), viewDir), 0.0), 24.0) * 0.12 * g;
     float occlusion = mix(0.55, 1.0, g);
 
-    vec3 ambient = mix(groundColor, skyColor, (nLight.y + 1.0) * 0.5) * 0.3 + uAmbient;
-    vec3 color = albedo * (ambient * occlusion + sunColor * (diffuse * 0.7 + translucency))
-               + sunColor * specular;
-
-    float gray = dot(color, vec3(0.299, 0.587, 0.114));
-    color = mix(vec3(gray), color, 1.15);
+    vec3 color;
+    if (uFixedLight > 0) {
+        vec3 ambient = mix(groundColor, skyColor, (nLight.y + 1.0) * 0.5) * 0.3 + uAmbient;
+        color = albedo * (ambient * occlusion + sunColor * (diffuse * 0.7 + translucency))
+              + sunColor * specular;
+        float gray = dot(color, vec3(0.299, 0.587, 0.114));
+        color = mix(vec3(gray), color, 1.15);
+    } else {
+        // As the ground under it is lit (terrain.frag): the map's ambient
+        // and its lights, falling off as on a brush. (No shadows on blades.)
+        color = albedo * (vec3(0.1) + uAmbient) * occlusion;
+        for (int i = 0; i < active_lights && i < """ + str(MAX_LIGHTS_TERRAIN) + """; i++) {
+            highp vec3 toLight = lights[i].position - FragPos;
+            highp float lightDist = length(toLight);
+            if (lightDist < lights[i].radius) {
+                vec3 lightDir = toLight / lightDist;
+                float attenuation = 1.0 - lightDist / lights[i].radius;
+                attenuation = attenuation * attenuation;
+                float level = max(dot(nLight, lightDir), 0.0) * attenuation;
+                color += albedo * level * lights[i].color * lights[i].intensity;
+            }
+        }
+    }
     FragColor = vec4(applyFog(color, FragPos), 1.0);
 }
 """,
@@ -3720,22 +3763,50 @@ _SKIRT_STRATA_MAIN = """
     // screen too; below it the light turns to the face.
     float seam = 1.0 - smoothstep(topsoil, topsoil + 0.6 * (subsoil - topsoil), depth);
     vec3 norm = normalize(mix(normalize(WallNormal), vec3(0.0, 1.0, 0.0), seam));
+    // Lit as the ground is (terrain.frag's lighting): as brushes are, by the
+    // map's ambient and lights, or by the terrain's fixed sun and sky.
+    vec3 result;
+    bool fixedLight = uFixedLight > 0;
     vec3 skyColor = vec3(0.6, 0.75, 0.9);
-    vec3 groundColor = vec3(0.3, 0.25, 0.2);
-    float skyFactor = (norm.y + 1.0) * 0.5;
-    vec3 result = (mix(groundColor, skyColor, skyFactor) * 0.3 + uAmbient) * col;
-    vec3 sunDir = normalize(vec3(0.4, 0.7, 0.3));
-    float sunDiff = max(dot(norm, sunDir), 0.0);
-    float wrappedDiff = (sunDiff + 0.3) / 1.3;
-    if (uLightSteps > 0) {
-        float steps = float(uLightSteps);
-        wrappedDiff = floor(wrappedDiff * steps + 0.5) / steps;
+    if (fixedLight) {
+        vec3 groundColor = vec3(0.3, 0.25, 0.2);
+        float skyFactor = (norm.y + 1.0) * 0.5;
+        result = (mix(groundColor, skyColor, skyFactor) * 0.3 + uAmbient) * col;
+        vec3 sunDir = normalize(vec3(0.4, 0.7, 0.3));
+        float sunDiff = max(dot(norm, sunDir), 0.0);
+        float wrappedDiff = (sunDiff + 0.3) / 1.3;
+        if (uLightSteps > 0) {
+            float steps = float(uLightSteps);
+            wrappedDiff = floor(wrappedDiff * steps + 0.5) / steps;
+        }
+        result += wrappedDiff * vec3(1.0, 0.95, 0.85) * 0.7 * col;
+        vec3 fillDir = normalize(vec3(-0.3, 0.2, -0.4));
+        result += max(dot(norm, fillDir), 0.0) * 0.2 * skyColor * col;
+    } else {
+        result = (vec3(0.1) + uAmbient) * col;
     }
-    result += wrappedDiff * vec3(1.0, 0.95, 0.85) * 0.7 * col;
-    vec3 fillDir = normalize(vec3(-0.3, 0.2, -0.4));
-    result += max(dot(norm, fillDir), 0.0) * 0.2 * skyColor * col;
-    float gray = dot(result, vec3(0.299, 0.587, 0.114));
-    result = mix(vec3(gray), result, 1.15);
+    for (int i = 0; i < active_lights && i < """ + str(MAX_LIGHTS_TERRAIN) + """; i++) {
+        highp vec3  toLight  = lights[i].position - WallPos;
+        highp float lightDist = length(toLight);
+        if (lightDist < lights[i].radius) {
+            vec3  lightDir    = toLight / lightDist;
+            float diff        = max(dot(norm, lightDir), 0.0);
+            float attenuation = fixedLight ? 1.0 - smoothstep(0.0, lights[i].radius, lightDist)
+                                           : 1.0 - lightDist / lights[i].radius;
+            attenuation       = attenuation * attenuation;
+            float shadow      = calcPointShadow(lights[i].shadowIndex, toLight, lights[i].radius, diff);
+            float level       = diff * attenuation;
+            if (!fixedLight && uLightSteps > 0) {
+                float steps = float(uLightSteps);
+                level = floor(level * steps + 0.5) / steps;
+            }
+            result += (1.0 - shadow) * level * lights[i].color * lights[i].intensity * col;
+        }
+    }
+    if (fixedLight) {
+        float gray = dot(result, vec3(0.299, 0.587, 0.114));
+        result = mix(vec3(gray), result, 1.15);
+    }
     result = applyFog(result, WallPos);
     if (uDither > 0) {
         float levels = float(uDither);

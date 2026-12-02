@@ -13,14 +13,14 @@
  "engine/renderer/core/resources.py": "78d236d437abff5c85547628d05b0988a8dcab00a6d497a15913a9991eae88ea",
  "engine/renderer/core/slot_transforms.py": "0f807e83d7e42bc269655b7800398a752a5fc4e2f63a5602eff82e440e747213",
  "engine/renderer/core/tables.py": "2c1a1d6896d7bff1cdb1fa58beaaa170b244c089b90dfae2b33e0c473529ec4f",
- "engine/renderer/core/terrain_gl.py": "0b039c861409ffe28d327c6ce72b269b0d2218b00704f39f05901d84cc18ccf1",
+ "engine/renderer/core/terrain_gl.py": "c569ee15fb06e66b5087af9e3141b17a61ed352a38be0453306c3feeac292afa",
  "engine/renderer/core/uniform_rows.py": "d5831d6327f9244f15a24c2138f58e95269d8f4b65e3c13be1fdbddac9858a0a",
  "engine/renderer/core/visibility.py": "10d723fd0ea18d31eb4b8b4118f5ff9349ad3ea21bb5b94eb163fe30836cd691",
  "engine/renderer/forward/__init__.py": "c56770c47259567b4f0dc93313ea3fa328650cac101a634c9fcffb2b751bab01",
  "engine/renderer/forward/decals.py": "a4b4302522c0ed98e8a9c87b360d24724d526baac75ca0807651f72c1d979cfc",
  "engine/renderer/forward/explosion_rows.py": "41a5c04dfc43a9ad81b9c3f138363b4e0dd49bf546c53206f4c050f5d4842df4",
  "engine/renderer/forward/instancing.py": "9a554fbcffd27fb2f04939f161e5e437fb8bdc5ebcc07d55fe10d60c50b36b46",
- "engine/renderer/forward/lighting.py": "80ed11d110cfd6f35d1b15a4ab22d5325b1eb30a262451bf2e688ed6007baacd",
+ "engine/renderer/forward/lighting.py": "3b6a5a3c432821ef85af634d78526f471fcab651b2e6617908bcfdcd7b780b7a",
  "engine/renderer/forward/occlusion.py": "ce39e502fef45f74d1ab8b9ce0aa28c5532ca319483fc5047c36064825cd29e8",
  "engine/renderer/forward/overlay/__init__.py": "e774b250bade8abcac26aedfb5bc5d087e252e081cc329a2b277ab8bccf50069",
  "engine/renderer/forward/overlay/triangles.py": "bd8866f61f73d4aa48e7578b5a531e15b26ecbde696547d4e6e3c43f8483de5f",
@@ -35,5 +35,5 @@
  "engine/renderer/forward/wireframe/__init__.py": "44bfbd6cde98822c7f4d90ab3a4cb6a27e9bd1e643b6d666cde394219773ea65",
  "engine/renderer/forward/wireframe/distance.py": "48168be0da11635f26f48ae219ab014b8f77e04ce597d254705fcaf94d65b893",
  "engine/renderer/forward/wireframe/edges.py": "4387efb01df56ef0ba5fce76ecc583f1f55f029925ef4b01977f367af880fa1f",
- "engine/shaders.py": "96e75ea885b5a0c6fb76144fad491f37ee0442b610967a0bbec7949968fedf17"
+ "engine/shaders.py": "c85a47b83a9fb2cbfc0ffa7be17bb663885f37ca2ca533d319a1689040a0b553"
 }

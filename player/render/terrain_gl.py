@@ -74,6 +74,17 @@ class PlayerTerrainGL(TerrainGL):
         finally:
             module.compileShader, module.compileProgram = saved
 
+    def _fixed_light(self):
+        # The player draws the terrain without the map's lights (it fills no
+        # light block for it), so it keeps the terrain's own fixed sun and
+        # sky: lit as brushes are, with no lights, it would be dark.
+        return 1
+
+    def _lit_source(self, source):
+        # The player's own compiler takes the source as written: it fills
+        # no shared light block.
+        return source
+
     def _compile_or_raise(self, vertex, fragment):
         program = self._compiler(vertex, fragment)
         if not program:

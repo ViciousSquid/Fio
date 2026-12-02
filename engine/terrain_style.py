@@ -185,6 +185,10 @@ class TerrainAppearance:
     smooth_shading: bool = False
     light_steps: int = 0            # 0 = continuous lighting
     dither_levels: int = 0          # 0 = off, else colour levels per channel
+    #: The terrain's own fixed sun, fill and sky light (its look before it
+    #: was lit as brushes are); off: lit by the map's ambient and lights,
+    #: exactly as a brush is.
+    fixed_lighting: bool = False
 
     def copy(self) -> 'TerrainAppearance':
         return TerrainAppearance.from_dict(self.to_dict())
@@ -257,6 +261,7 @@ class TerrainAppearance:
         self.smooth_shading = bool(self.smooth_shading)
         self.light_steps = int(np.clip(_num(self.light_steps, 0), 0, 8))
         self.dither_levels = int(np.clip(_num(self.dither_levels, 0), 0, 32))
+        self.fixed_lighting = bool(self.fixed_lighting)
         return self
 
     def shape_key(self) -> tuple:
@@ -617,7 +622,7 @@ UNIFORM_NAMES = (
     'uContour', 'uContourWidth', 'uGrid', 'uGridSize', 'uCellVariation',
     'uWallColor', 'uWall', 'uWallStripes',
     'uSpeckleColor', 'uSpeckle', 'uPatchColor', 'uPatch',
-    'uSmoothShading', 'uLightSteps', 'uDither', 'uGridOrigin',
+    'uSmoothShading', 'uLightSteps', 'uDither', 'uGridOrigin', 'uFixedLight',
 )
 
 
@@ -675,6 +680,7 @@ def shader_uniforms(appearance: TerrainAppearance,
         'uSmoothShading': 1 if a.smooth_shading else 0,
         'uLightSteps': int(a.light_steps),
         'uDither': int(a.dither_levels),
+        'uFixedLight': 1 if a.fixed_lighting else 0,
         'uGridOrigin': (float(grid_origin[0]), float(grid_origin[1])),
     }
 

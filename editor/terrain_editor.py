@@ -1399,6 +1399,11 @@ class TerrainEditorPanel(QWidget):
         # -- Shading -------------------------------------------------------
         form = group("Shading")
         form.addRow(check('smooth_shading', "Smooth shading"))
+        fixed = check('fixed_lighting', "Fixed sun && sky lighting")
+        fixed.setToolTip("On: the terrain's own sun, fill and sky light, whatever lights\n"
+                         "the map has (its look before). Off: lit as brushes are, by the\n"
+                         "map's ambient and its lights.")
+        form.addRow(fixed)
         form.addRow("Light Bands:", spin('light_steps', 0, 8, 1, integer=True,
                                          tip="0 = continuous lighting"))
         form.addRow("Colour Depth:", spin('dither_levels', 0, 32, 1, integer=True,
