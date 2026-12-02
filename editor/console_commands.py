@@ -97,6 +97,7 @@ class ConsoleCommandHandler:
             'phys_info': self.cmd_phys_info,
             'phys_reset': self.cmd_phys_reset,
             'phys_engine': self.cmd_phys_engine,
+            'phys_mode': self.cmd_phys_mode,
             'phys': self.cmd_phys_info,
             'setpos': self.cmd_setpos,
             'pos': self.cmd_pos,
@@ -217,7 +218,7 @@ class ConsoleCommandHandler:
     #: without asking, so a map could throw away the user's unsaved work.
     #: ``condump`` writes a new file under logs/ every time it runs (it never
     #: overwrites), so a map on a timer could fill the disk.
-    USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_engine', 'vsync', 'r_vsync', 'quit', 'botdebug',
+    USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_engine', 'phys_mode', 'vsync', 'r_vsync', 'quit', 'botdebug',
                                     'monsterdebug', 'condump', 'r_nativekiosk',
                                     'play', 'stop', 'toolbarzoom', 'pick'})
 
@@ -1180,6 +1181,7 @@ class ConsoleCommandHandler:
             (('phys_info', 'phys'), '— Show global physics controls'),
             (('phys_reset',), '— Restore physics defaults'),
             (('phys_engine',), '[name] — List the registered physics, or choose the one the next Play uses'),
+            (('phys_mode',), '[off|basic|advanced] — The Physics setting (saved): Off, Soma Basic or Soma Advanced'),
             (('setpos', 'teleport'), 'x y z'),
             (('cam', 'camera'), "[overhead|fp] [seconds] — Tween between overhead &amp; first person "
                                 "(e.g. 'cam 2')"),
@@ -2855,6 +2857,44 @@ class ConsoleCommandHandler:
             return
         select_physics(match)
         debug_log("Info", f"Physics: {match} (from the next Play)")
+
+    def cmd_phys_mode(self, args):
+        """The Physics setting: ``phys_mode [off|basic|advanced]``.
+
+        Saved, as the Settings dropdown saves it. Basic and Advanced are
+        Soma's two modes: a running Soma changes mode at once. Off is no
+        physics at all -- nothing loaded, nothing costs -- from the next
+        Play, as is turning physics back on from Off.
+        """
+        from engine.physics import (PHYSICS_MODE_LABELS, apply_physics_mode,
+                                    normalise_physics_mode, physics_mode_from)
+        config = self.main_window.config
+        wanted = args.split()[0].lower() if args.split() else ""
+        current = physics_mode_from(config)
+        if not wanted:
+            debug_log("Info", f"Physics: <b>{PHYSICS_MODE_LABELS[current]}</b> "
+                              "(phys_mode off | basic | advanced)")
+            return
+        if wanted not in PHYSICS_MODE_LABELS and wanted not in (
+                label.lower() for label in PHYSICS_MODE_LABELS.values()):
+            debug_log("Warning", f"No physics mode '{wanted}': off, basic or advanced")
+            return
+        mode = normalise_physics_mode(wanted)
+        if not config.has_section('Settings'):
+            config.add_section('Settings')
+        config.set('Settings', 'physics_mode', mode)
+        config.set('Settings', 'physics', str(mode != 'off'))
+        self.main_window.save_config()
+        note = "from the next Play"
+        try:
+            session = self.main_window.view_3d.logic_thread.session_runtime
+        except Exception:
+            session = None
+        world = getattr(session, 'physics_world', None) if session is not None else None
+        if world is not None and mode != 'off' and apply_physics_mode(world, mode):
+            session.physics_mode = mode
+            note = "now"
+        debug_log("Info", f"Physics: {PHYSICS_MODE_LABELS[mode]} ({note})")
 
     def cmd_pos(self, args):
         """pos — Open the live camera-position floating window."""
