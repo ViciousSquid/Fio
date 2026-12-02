@@ -169,3 +169,75 @@ def frame_joins(table, time):
                              tuple(seam_amp[k]), tuple(seam_spread[k]),
                              tuple(seam_flow[k, :, 0]), tuple(seam_flow[k, :, 1]))
     return out
+
+
+def water_bodies(table):
+    """The bodies of water touching brushes make: ``(body, lo, hi)`` where
+    ``body`` maps the slot of every water row that shares a side with
+    another to its body's index, and ``lo`` / ``hi`` (``(bodies, 3)``) are
+    each body's combined box. A brush that touches no other water is in no
+    body. Every shown water row counts, drawn this frame or not."""
+    from engine import render_table
+    empty = ({}, np.zeros((0, 3)), np.zeros((0, 3)))
+    n = int(getattr(table, 'count', 0) or 0)
+    if n < 2:
+        return empty
+    bits = table.class_bits[:n]
+    rows = np.flatnonzero(((bits & render_table.CLASS_WATER) != 0) & ~table.hidden[:n])
+    if len(rows) < 2:
+        return empty
+    bounds = np.asarray(table.bounds[rows], dtype=np.float64)
+    turned = np.asarray(table.rot[rows], dtype=np.float64)
+    boxy = (((bits[rows] & render_table.CLASS_HAS_GEOMETRY) == 0)
+            & ~np.any(np.abs(turned) > 1.0e-6, axis=1))
+    joins = find_joins(bounds[:, 0:3], bounds[:, 3:6], boxy)
+    if not joins.joined.any():
+        return empty
+    # Connected brushes, by union-find over the joins.
+    parent = list(range(len(rows)))
+
+    def root(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    for k, partners in enumerate(joins.partner):
+        for other in partners:
+            if other >= 0:
+                a, b = root(k), root(int(other))
+                if a != b:
+                    parent[b] = a
+    members = {}
+    for k in np.flatnonzero(joins.joined.any(axis=1)):
+        members.setdefault(root(int(k)), []).append(int(k))
+    body, lows, highs = {}, [], []
+    for index, ks in enumerate(members.values()):
+        lows.append((bounds[ks, 0:3] - bounds[ks, 3:6]).min(axis=0))
+        highs.append((bounds[ks, 0:3] + bounds[ks, 3:6]).max(axis=0))
+        for k in ks:
+            body[int(rows[k])] = index
+    return body, np.asarray(lows), np.asarray(highs)
+
+
+def body_probes(lo, hi, positions, radii, usable):
+    """For each body of water (its box *lo* / *hi*), the index of the probe
+    it reflects, or -1: of the *usable* probes whose radius reaches the box,
+    the one nearest to it, then nearest its centre (several probes may stand
+    over the water). One probe for the whole body, so touching brushes
+    reflect the same snapshot."""
+    lo = np.asarray(lo, dtype=np.float64).reshape(-1, 3)
+    hi = np.asarray(hi, dtype=np.float64).reshape(-1, 3)
+    positions = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+    radii = np.asarray(radii, dtype=np.float64).reshape(-1)
+    usable = np.asarray(usable, dtype=bool).reshape(-1)
+    if not len(lo) or not len(positions):
+        return np.full(len(lo), -1, dtype=np.int64)
+    nearest = np.clip(positions[None, :, :], lo[:, None, :], hi[:, None, :])
+    to_box = np.sqrt(((nearest - positions[None, :, :]) ** 2).sum(axis=2))
+    centre = (lo + hi) * 0.5
+    to_centre = np.sqrt(((centre[:, None, :] - positions[None, :, :]) ** 2).sum(axis=2))
+    reaches = (to_box <= radii[None, :]) & usable[None, :]
+    rank = np.where(reaches, to_box * 1.0e6 + to_centre, np.inf)
+    chosen = rank.argmin(axis=1)
+    return np.where(reaches.any(axis=1), chosen, -1)

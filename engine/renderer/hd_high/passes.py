@@ -839,8 +839,9 @@ class PassesMixin:
     # --------------------------------------------------------------------------
     def _water_probe_textures(self, table, brushes):
         """Per water brush, the snapshot of the nearest reflection probe whose
-        radius holds the brush's centre (0: none, the sky as usual), or None
-        when no water is near a probe -- the common case, which changes
+        radius holds the brush's centre (0: none, the sky as usual) -- for
+        touching brushes, the one probe their body of water reflects -- or
+        None when no water is near a probe, the common case, which changes
         nothing about the pass."""
         frame = self._probe_frame
         if frame is None or self._probe_capture_pass or not len(brushes):
@@ -849,10 +850,23 @@ class PassesMixin:
         centres = np.asarray(table.bounds[brushes, 0:3], dtype=np.float64)
         d2 = ((centres[:, None, :] - positions[None, :, :]) ** 2).sum(axis=2)
         inside = (d2 <= (radii * radii)[None, :]) & (textures > 0)[None, :]
-        if not inside.any():
-            return None
         nearest = np.where(inside, d2, np.inf).argmin(axis=1)
-        return np.where(inside.any(axis=1), textures[nearest], 0)
+        chosen = np.where(inside.any(axis=1), textures[nearest], 0)
+        # Touching water is one body (engine.water_joins): it reflects one
+        # probe, chosen for the whole body, so the brushes it is made of do
+        # not change snapshot at their joins.
+        from engine.water_joins import body_probes, water_bodies
+        body, lows, highs = water_bodies(table)
+        if body:
+            picks = body_probes(lows, highs, positions, radii, textures > 0)
+            for i, slot in enumerate(brushes):
+                index = body.get(int(slot))
+                if index is not None:
+                    pick = int(picks[index])
+                    chosen[i] = textures[pick] if pick >= 0 else 0
+        if not chosen.any():
+            return None
+        return chosen
 
     def _warm_sprite_layers(self, table, slots, play_mode, show_sprites):
         """Put every image the sprite pass may draw for *slots* into the layer
