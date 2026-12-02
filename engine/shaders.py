@@ -297,6 +297,46 @@ float fioCausticNet(highp vec2 p, highp float scale, highp float t) {
     return max(fioCausticTile(p / (260.0 * scale), t),
                0.8 * fioCausticTile(q / (410.0 * scale), t * 0.83 + 7.0));
 }
+// Where a surface sees a caustic light from: the nearest point of the water
+// (its surface, for what is above it; its box, for what is beside it), a
+// little inside, rather than one point under its middle -- caustics come
+// from the whole of the water, so a beam's side turned away from the
+// water's middle still catches them. Every other light: its position.
+highp vec3 fioFace;     // the fragment's face, towards the eye (main())
+highp vec3 fioToLight(int i, highp vec3 fragPos) {
+    highp vec3 lp = lights[i].position.xyz;
+    int mode = lights[i].indices.w;
+    if (mode <= 0 || lights[i].indices.z > 0) return lp - fragPos;
+    highp vec2 halfXZ = vec2(lights[i].position.w, lights[i].color.w);
+    highp float halfY = max(float(lights[i].indices.y), 1.0);
+    highp float top = lp.y + ((mode & 2) != 0 ? halfY : min(8.0, halfY));
+    highp vec2 inset = max(halfXZ - vec2(8.0), vec2(0.0));
+    if ((mode & 1) != 0 && fragPos.y >= top) {
+        // Out over the water the way the face looks, as far as it is above
+        // the water: a ceiling sees the water under it, a beam's side the
+        // water in front of it (none, when the water is behind it).
+        highp float faceLength = length(fioFace);
+        highp vec3 face = faceLength > 0.0 ? fioFace / faceLength : vec3(0.0, -1.0, 0.0);
+        highp vec2 aim = fragPos.xz + face.xz * (fragPos.y - top);
+        highp vec2 near = clamp(aim, lp.xz - inset, lp.xz + inset);
+        return vec3(near.x, top - min(16.0, halfY), near.y) - fragPos;
+    }
+    if ((mode & 2) != 0) {
+        highp float insetY = max(halfY - 8.0, 0.0);
+        highp float middle = top - halfY;
+        highp vec3 near = clamp(fragPos, vec3(lp.x - inset.x, middle - insetY, lp.z - inset.y),
+                                vec3(lp.x + inset.x, middle + insetY, lp.z + inset.y));
+        return near - fragPos;
+    }
+    return lp - fragPos;
+}
+// A light's shadow map is drawn from its position: its shadow is looked up
+// from there, whatever fioToLight gave the shading.
+highp vec3 fioShadowVector(int i, highp vec3 fragPos, highp vec3 toLight) {
+    if (lights[i].indices.w > 0 && lights[i].indices.z <= 0)
+        return lights[i].position.xyz - fragPos;
+    return toLight;
+}
 vec3 fioCaustic(int i, highp vec3 fragPos) {
     int mode = lights[i].indices.w;
     highp vec3 lp = lights[i].position.xyz;
@@ -331,6 +371,16 @@ vec3 fioCaustic(int i, highp vec3 fragPos) {
             highp vec2 wall = outside.x > outside.y ? fragPos.zy : fragPos.xy;
             light = max(light, mask * fioCausticNet(wall, 1.0 + off * 0.0015, t));
         }
+    }
+    // A side face takes the light of all the water in front of it, not of
+    // one point: it is lit at least about as well as 0.6 of a face that
+    // looks straight at the water, however slanting fioToLight's point.
+    highp vec3 toLight = fioToLight(i, fragPos);
+    highp float faceLength = length(fioFace);
+    highp float toLength = length(toLight);
+    if (light > 0.0 && faceLength > 0.0 && toLength > 0.0) {
+        float facing = dot(fioFace / faceLength, toLight / toLength);
+        if (facing > 0.05) light *= clamp(0.6 / facing, 1.0, 3.0);
     }
     return vec3(light * 2.5);
 }
@@ -407,6 +457,16 @@ def light_ubo_source(source, caustics=True):
     result = _LIGHT_DECL_RE.sub(lambda _m: block, source, count=1)
 
     result = re.sub(r"lights\[([^]]+)\]\.position\b", r"lights[\1].position.xyz", result)
+    if caustics:
+        # A caustic light is seen from the nearest point of its water
+        # (CAUSTIC_GLSL fioToLight); its shadow still from its position.
+        result = re.sub(
+            r"calcPointShadow\(\s*lights\[([^]]+)\]\.shadowIndex\s*,\s*([A-Za-z_]\w*)\s*,",
+            r"calcPointShadow(lights[\1].shadowIndex, fioShadowVector(\1, "
+            + fragment_position + r", \2),", result)
+        result = re.sub(
+            r"lights\[([^]]+)\]\.position\.xyz\s*-\s*" + re.escape(fragment_position) + r"\b",
+            r"fioToLight(\1, " + fragment_position + ")", result)
     # A light's colour comes through its cookie (identity without one). The
     # helper is spliced in after these rewrites, so its own reads stay as
     # written; it needs the pixel footprint from the top of main().
@@ -415,9 +475,13 @@ def light_ubo_source(source, caustics=True):
         result = _floor_cookie_shadows(result)
         result = re.sub(r"lights\[([^]]+)\]\.color\b",
                         r"fioLightColor(\1, " + fragment_position + ")", result)
+        face = ""
+        if caustics:
+            face = ("\n    fioFace = cross(dFdx(" + fragment_position + "), dFdy("
+                    + fragment_position + "));")
         result = (result[:main.end()]
                   + "\n    fioCookiePixel = max(length(dFdx(" + fragment_position + ")), "
-                  "length(dFdy(" + fragment_position + ")));"
+                  "length(dFdy(" + fragment_position + ")));" + face
                   + result[main.end():])
     else:
         result = re.sub(r"lights\[([^]]+)\]\.color\b", r"lights[\1].color.xyz", result)

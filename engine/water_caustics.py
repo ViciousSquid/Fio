@@ -16,8 +16,9 @@ makes it a caustic is its colour: ``fioLightColor`` (shaders.
 LIGHT_COOKIE_GLSL) gives such a light, at each fragment, the pattern
 projected from the water instead of a plain colour, kept to the water's
 footprint (up) or beside its sides (sideways), spreading and fading over
-``caustic_reach``. Like the other lights that are not entities it casts no
-shadow.
+``caustic_reach``. With ``caustic_shadows`` it casts shadows like a
+shadow-casting Light (one of the frame's few), so solid brushes between the
+water and a surface keep the caustics off it; without, it casts none.
 
 The light is a row of the frame's light list past the entities (EntityTable.
 set_aux_lights), marked by ``light_caustic`` (mode, half sizes). Numpy only.
@@ -32,6 +33,10 @@ import numpy as np
 #: ``light_caustic`` modes (bits).
 UP = 1
 SIDES = 2
+#: The light casts shadows (``caustic_shadows``): solid brushes between the
+#: water and a surface keep the caustics off it, as walls keep a lamp's light.
+#: One of the frame's shadow-casting lights (shaders.MAX_SHADOW_LIGHTS).
+SHADOWS = 4
 MODES = {'off': 0, 'up': UP, 'sides': SIDES, 'both': UP | SIDES}
 
 #: Defaults of a water brush's caustic settings.
@@ -60,6 +65,16 @@ def _number(value, default, low, high):
     if not math.isfinite(v):
         return default
     return min(max(v, low), high)
+
+
+def caustic_colour(tint):
+    """The colour of the light water of *tint* (RGB 0..1) casts: the tint's
+    own hue at full brightness -- blue water casts blue light, green water
+    green -- with a little white so a deep tint is still seen."""
+    tint = np.clip(np.asarray(tint, dtype=np.float64).reshape(3), 0.0, 1.0)
+    peak = float(tint.max())
+    hue = tint / peak if peak > 1.0e-3 else np.ones(3)
+    return np.clip(0.15 + 0.85 * hue, 0.0, 1.0).astype(np.float32)
 
 
 def caustic_lights(table):
@@ -103,6 +118,8 @@ def caustic_lights(table):
         for slot in slots:
             brush = brushes[slot]
             mode |= mode_of(brush)
+            if brush.get('caustic_shadows', False) is True:
+                mode |= SHADOWS
             strength = max(strength, _number(brush.get('caustic_strength'),
                                              DEFAULT_STRENGTH, 0.0, 8.0))
             reach = max(reach, _number(brush.get('caustic_reach'),
@@ -112,8 +129,7 @@ def caustic_lights(table):
         top = hi[1]
         depth = UP_DEPTH if not (mode & SIDES) else half[1]
         positions[row] = (centre[0], top - min(depth, max(half[1], 1.0)), centre[2])
-        # Sunlight through the water: mostly white, a touch of its tint.
-        colours[row] = np.clip(tint * 0.35 + 0.75, 0.0, 1.0)
+        colours[row] = caustic_colour(tint)
         params[row] = (strength, math.hypot(half[0], half[2]) + reach)
         caustic[row] = (mode, half[0], half[2], half[1])
     return positions, colours, params, on, sizes, caustic

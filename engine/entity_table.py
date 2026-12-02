@@ -741,9 +741,9 @@ _COLUMNS = (
     #: (``cookie_shadow_floor``, 0..1); unused without a cookie.
     ('light_cookie_floor', (), np.float32, 0.0),
     #: A water caustic's light (engine.water_caustics): (mode, half width x,
-    #: half width z, half depth) of the water it projects from -- mode 1 up,
-    #: 2 sideways, 3 both; zeros for every other light. Only the lights that
-    #: are not entities have it.
+    #: half width z, half depth) of the water it projects from -- mode bits
+    #: 1 up, 2 sideways, 4 casts shadows; zeros for every other light. Only
+    #: the lights that are not entities have it.
     ('light_caustic', (4,), np.float32, 0.0),
     #: Portal topology/render columns. Target links are resolved to integer
     #: entity slots at reconcile.
@@ -836,7 +836,7 @@ class EntityTable:
     """
 
     __slots__ = (tuple(name for name, *_ in _COLUMNS) + (
-        'generation', 'count', 'ids', 'slot_of_id', 'things', '_aux_base',
+        'generation', 'count', 'ids', 'slot_of_id', 'things', '_aux_base', 'has_caustics',
         'refs', 'all_slots', 'light_slots', 'portal_slots', 'monster_slots',
         'path_node_slots',
         'effect_slots',
@@ -901,6 +901,9 @@ class EntityTable:
         #: The first of those rows (``count`` then): where they are cleared
         #: from before rows are written again, entities' or lights'.
         self._aux_base = 0
+        #: Whether a water caustic light is in the list (set_aux_lights): the
+        #: renderers build their lit shaders with caustics only while one is.
+        self.has_caustics = False
         #: ``(lights, generation, count)`` when :meth:`set_aux_lights` last
         #: ran: the same lights over the same rows are already in place.
         self._aux_given = None
@@ -1134,6 +1137,7 @@ class EntityTable:
         self._light_offsets = peer._light_offsets
         self._aux_lights = peer._aux_lights
         self._aux_base = peer._aux_base
+        self.has_caustics = peer.has_caustics
         self.ids = list(peer.ids)
         self.slot_of_id = dict(peer.slot_of_id)
         self.things = list(peer.things)
@@ -1624,7 +1628,11 @@ class EntityTable:
             self.light_params[rows] = params
             self.light_enabled[rows] = on
             self.light_size[rows] = sizes
-            self.light_casts_shadows[rows] = False
+            # A water caustic with caustic_shadows casts shadows (mode bit 4,
+            # engine.water_caustics.SHADOWS); every other such light none.
+            self.light_casts_shadows[rows] = (
+                False if caustic is None
+                else (caustic[:, 0].astype(np.int32) & 4) != 0)
             self.light_shadow[rows] = 0.0
             self.light_cookie[rows] = 0
             self.light_caustic[rows] = 0.0 if caustic is None else caustic
@@ -1636,6 +1644,7 @@ class EntityTable:
             changed = True
         self.light_slots = slots
         self._aux_lights = k
+        self.has_caustics = bool(k) and bool(self.light_caustic[n:n + k, 0].any())
         if changed:
             self.generation += 1
         self._aux_given = (lights, self.generation, self.count)

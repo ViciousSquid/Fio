@@ -939,6 +939,11 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         # The water's clock: caustic lights animate with the waves they come
         # from (engine.water_caustics, LIGHT_COOKIE_GLSL fioCaustic).
         self._caustic_time = float(config.get('time', 0.0) or 0.0)
+        # Lit programs with caustics only while the map has caustic water.
+        # A view drawn without the frame's entity table leaves them as they are.
+        caustic_table = config.get('entity_table')
+        if caustic_table is not None and not getattr(self, '_portal_scene_pass', False):
+            self._match_caustic_shaders(getattr(caustic_table, 'has_caustics', False))
         # Texture units are not assumed bound from the last frame.
         self.shadow_units_changed()
         self._light_ubo_bound = False

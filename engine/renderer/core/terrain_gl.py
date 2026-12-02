@@ -132,8 +132,9 @@ class TerrainGL:
             # keeps the smooth-input fragment shader (engine/shaders.py).
             fragment_name = ('terrain_flat.frag' if vertex_name == 'terrain_indexed.vert'
                              else 'terrain.frag')
+            # Without water caustics: these programs are compiled once.
             fragment_code = shaders.light_ubo_source(
-                shaders.DEFAULT_SHADERS[fragment_name])
+                shaders.DEFAULT_SHADERS[fragment_name], caustics=False)
             vertex_shader = compileShader(vertex_code, gl.GL_VERTEX_SHADER)
             fragment_shader = compileShader(fragment_code, gl.GL_FRAGMENT_SHADER)
             program = compileProgram(vertex_shader, fragment_shader, validate=False)

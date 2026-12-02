@@ -94,6 +94,11 @@ class UniformCache(dict):
 class ShaderLoader:
     def __init__(self, shader_dir='assets/shaders'):
         self.shader_dir = shader_dir
+        #: Whether lit programs carry water caustics (shaders.CAUSTIC_GLSL).
+        #: Off until a map has caustic water: a map without pays nothing for
+        #: them, not even the code compiled in (ResourcesMixin.
+        #: _match_caustic_shaders).
+        self.caustics = False
         if not os.path.exists(self.shader_dir):
             try:
                 os.makedirs(self.shader_dir)
@@ -128,7 +133,8 @@ class ShaderLoader:
     def compile_shader_program(self, vertex_file, fragment_file, geometry_file=None):
         try:
             vertex_src = self._read_source(vertex_file)
-            fragment_src = shaders.light_ubo_source(self._read_source(fragment_file))
+            fragment_src = shaders.light_ubo_source(self._read_source(fragment_file),
+                                                   caustics=self.caustics)
             vs = compileShader(vertex_src, gl.GL_VERTEX_SHADER)
             fs = compileShader(fragment_src, gl.GL_FRAGMENT_SHADER)
             if geometry_file:
@@ -148,7 +154,7 @@ class ShaderLoader:
         if not fragment_src:
             raise ValueError("empty fragment shader source")
         try:
-            fragment_src = shaders.light_ubo_source(fragment_src)
+            fragment_src = shaders.light_ubo_source(fragment_src, caustics=self.caustics)
             vs = compileShader(vertex_src, gl.GL_VERTEX_SHADER)
             fs = compileShader(fragment_src, gl.GL_FRAGMENT_SHADER)
             return compileProgram(vs, fs, validate=False)
@@ -179,6 +185,42 @@ class ModelDrawGroup:
 
 class ResourcesMixin:
     """Textures, models, effect frames and shader helpers."""
+
+    def _match_caustic_shaders(self, wanted):
+        """Have the lit programs carry water caustics while *wanted* (a
+        caustic light is in the frame's list: EntityTable.has_caustics) and
+        not otherwise, so a map without caustic water draws with the shaders
+        it had before caustics existed. Changing over compiles the shaders
+        again (once, when the first caustic water appears or the last goes);
+        the programs replaced are freed. Returns whether it changed over."""
+        loader = getattr(self, 'shader_loader', None)
+        wanted = bool(wanted)
+        if (loader is None or bool(getattr(loader, 'caustics', False)) == wanted
+                or getattr(self, '_shader_init_failed', False)):
+            return False
+        before = {program for program in self.shaders.values() if program}
+        loader.caustics = wanted
+        self._compile_common_shaders()
+        if getattr(self, '_shader_init_failed', False):
+            return True
+        # HD: the surface programs' samplers get their own units again.
+        if getattr(self, 'hd', False) and hasattr(self, '_configure_surface_programs'):
+            self._configure_surface_programs()
+        kept = {program for program in self.shaders.values() if program}
+        gone = before - kept
+        gl_state.glUseProgram(0)
+        for program in gone:
+            try:
+                gl_state.glDeleteProgram(program)
+            except Exception:
+                pass
+        if hasattr(self, '_hd_programs'):
+            self._hd_programs[:] = [p for p in self._hd_programs if p not in gone]
+        self._current_shader = None
+        self._light_ubo_key = None
+        if hasattr(self, 'shadow_units_changed'):
+            self.shadow_units_changed()
+        return True
 
     # --------------------------------------------------------------------------
     # Shader compilation helpers
