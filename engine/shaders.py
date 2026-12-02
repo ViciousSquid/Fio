@@ -393,7 +393,7 @@ vec3 fioCaustic(int i, highp vec3 fragPos) {
 """
 
 #: Classic's caustics (and so those of low-power GPUs): one tile of the
-#: network, of two warps, instead of HD_High's two tiles of four -- a simpler
+#: network, of two warps, instead of the HD renderer's two tiles of four -- a simpler
 #: pattern, for about a quarter of the work.
 #: Fewer warps make thinner, darker lines: divided by 3 rather than 2, two
 #: warps light as much of the surface, as brightly, as the full network.

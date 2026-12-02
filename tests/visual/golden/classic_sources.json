@@ -10,7 +10,7 @@
  "engine/renderer/core/light_stream.py": "5556784426a654577bacf5f36e7a41f51fe545bfae5c95bdfadefa172a836f33",
  "engine/renderer/core/overlays.py": "eb1fc66580bf56bca88e9cff4e528985b88a19deb8adb0ae4ff2b7aa0f75b264",
  "engine/renderer/core/raw_calls.py": "1694123497aa218839bea697a53d864ba3180c100e02558095320bbf2327e0a4",
- "engine/renderer/core/resources.py": "25f19b8bd0b5bf3f63ef2047ff743523a964928428b545a0f0b9988141ed78fc",
+ "engine/renderer/core/resources.py": "3033aa1f165064a4bc9d20a25020b7ec5f8e8fd1b9c2b15f168079e672ba479c",
  "engine/renderer/core/slot_transforms.py": "0f807e83d7e42bc269655b7800398a752a5fc4e2f63a5602eff82e440e747213",
  "engine/renderer/core/tables.py": "2c1a1d6896d7bff1cdb1fa58beaaa170b244c089b90dfae2b33e0c473529ec4f",
  "engine/renderer/core/terrain_gl.py": "114f2f9676f2dc2693340d74379db0ec6a2480cd6d45d023dfbc75ba988ad4f4",
@@ -35,5 +35,5 @@
  "engine/renderer/forward/wireframe/__init__.py": "44bfbd6cde98822c7f4d90ab3a4cb6a27e9bd1e643b6d666cde394219773ea65",
  "engine/renderer/forward/wireframe/distance.py": "48168be0da11635f26f48ae219ab014b8f77e04ce597d254705fcaf94d65b893",
  "engine/renderer/forward/wireframe/edges.py": "4387efb01df56ef0ba5fce76ecc583f1f55f029925ef4b01977f367af880fa1f",
- "engine/shaders.py": "d1f50bb7e07dfb64fc0fed5729872f397ee95a08ca3ebaf067c95771abea8940"
+ "engine/shaders.py": "97412b03eff433898beb133252eddb960192f302a475fd2e3f24cfa3812bf36f"
 }

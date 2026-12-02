@@ -200,7 +200,7 @@ class ResourcesMixin:
             return False
         before = {program for program in self.shaders.values() if program}
         # Classic -- and so every low-power GPU, which draws Classic -- draws
-        # the simpler pattern (shaders.CAUSTIC_LOW_GLSL); HD_High the full one.
+        # the simpler pattern (shaders.CAUSTIC_LOW_GLSL); the HD renderer the full one.
         full = bool(getattr(self, 'hd', False)) and not getattr(self, 'lowpower_mode', False)
         loader.caustics = (True if full else 'low') if wanted else False
         self._compile_common_shaders()
