@@ -1478,11 +1478,23 @@ def _brush_epoch(brush):
     return epoch
 
 
-# Runtime-only keys written onto brush dicts by this module.  editor_state must
-# strip these before serialisation / undo / deepcopy-for-JSON.
+# Runtime-only keys written onto brush dicts by this module and by the
+# collision layers that read brushes (the spatial grid's mesh columns, the
+# placement resolver's turned and arrayed meshes, the carried-model planes).
+# editor_state must strip these before serialisation / undo /
+# deepcopy-for-JSON: they hold NumPy arrays and other runtime objects, and a
+# brush carrying one would stop the undo checkpoint and the save
+# (tests/engine/test_brush_runtime_keys.py keeps this list complete).
 GEO_RUNTIME_KEYS = frozenset({
     '_geo_cache', '_geo_cache_sig', '_geo_epoch', '_world_cache',
     '_collision_mode', '_mesh_triangles', '_mesh_bounds', '_mesh_planes',
+    # engine.spatial_grid.SpatialGrid.columns: a Mesh model's prepared
+    # columns, and those of its turned triangles.
+    '_mesh_columns', '_mesh_columns_turned',
+    # engine.brush_placement: arrayed, bounded and turned mesh triangles.
+    '_mesh_arrays', '_triangle_bounds', '_turned_mesh',
+    # engine.logic_groups.CarriedModels: a carried model's world planes.
+    '_world_planes',
 })
 
 
