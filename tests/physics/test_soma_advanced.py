@@ -15,8 +15,7 @@ import glm
 import numpy as np
 import pytest
 
-from engine.physics.soma import Soma, quat_from_rotation
-from engine.spatial import set_authored_flag
+from engine.physics.soma import Soma
 from engine.spatial_grid import SpatialGrid
 from tests.physics.test_dynamic_bodies import (
     DRUM_SIZE, _drum_brush, _floor, _player, _prop)
