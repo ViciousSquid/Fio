@@ -66,8 +66,9 @@ def test_the_recorded_inventory_is_the_known_one():
       drawn: 0.25 on four faces of one brush, 10 x 8 on six faces of the
       other. (Two more carry a per-tag scale of 1.0, which draws as their
       planes' missing scale did: no change.)
-    * Runtime keys: seven maps saved a mover's ``original_pos``, one also
-      its ``rotation_yaw``.
+    * Runtime keys: four maps saved a mover's ``original_pos``, one also
+      its ``rotation_yaw``. ``MonsterTest`` and ``Simple_Map_Test_Extended``
+      were re-saved as version 5 for 3.6.0.0 and no longer carry it.
     """
     kinds = {}
     for name, entry in RECORDED.items():
@@ -76,8 +77,7 @@ def test_the_recorded_inventory_is_the_known_one():
                 kinds.setdefault(kind, set()).add(name)
     assert kinds == {
         'bound_drift': {'Angled_Brush_Test.json', 'Topdown_example.json'},
-        'runtime_keys': {'Key_Test.json', 'MonsterTest.json',
-                         'Simple_Map_Test_Extended.json', 'button_test.json',
+        'runtime_keys': {'Key_Test.json', 'button_test.json',
                          'dLight2_Test.json', 'dLight_Test.json'},
     }
     assert RECORDED['_SHOWCASE.json']['inconsistencies'] == {}

@@ -81,19 +81,56 @@ def test_the_player_tier_reads_a_legacy_model_as_the_same_prop():
         "False True model False False"
 
 
-@pytest.mark.parametrize("name", ["DevTest.json"])
+# The legacy ``model`` record DevTest.json shipped with before it was re-saved
+# for 3.6.0.0. Kept verbatim so the migration it went through stays pinned.
+DEVTEST_LEGACY_TREE = {
+    "type": "model", "pos": [-64.0, -16.0, -64.0],
+    "properties": {"type": "model", "name": "LowPoly_Tree_v1",
+                   "model_path": "assets/models/LowPoly_Tree_v1.obj",
+                   "rotation": [0.0, 0, 0], "scale": [1, 1, 1],
+                   "id": "58eae7f7-9a62-413b-b422-b30f802b282f",
+                   "io_enabled": True, "collision_shape": "auto",
+                   "no_collision": True},
+    "io_connections": [],
+}
+
+
+def _shipped_maps():
+    folder = os.path.join(ROOT, "maps")
+    return sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+
+
+@pytest.mark.parametrize("name", _shipped_maps())
 def test_shipped_maps_load_their_models_as_props(name):
+    """Any legacy model record still in a shipped map loads as a Prop."""
     with open(os.path.join(ROOT, "maps", name), encoding="utf-8") as handle:
         data = json.load(handle)
     legacy = [t for t in data.get("things", [])
               if str(t.get("type", "")).lower() == "model"]
-    assert legacy, "the map no longer has legacy model records to check"
     for record in legacy:
         thing = Thing.from_dict(record)
         assert type(thing) is Prop
         assert thing.properties["render_mode"] == "model"
         assert thing.properties["model_path"] == \
             record["properties"].get("model_path")
+
+
+def test_devtest_legacy_model_migrated_to_the_prop_it_now_ships_as():
+    """DevTest's old tree loads as the Prop the re-saved map now stores."""
+    with open(os.path.join(ROOT, "maps", "DevTest.json"),
+              encoding="utf-8") as handle:
+        data = json.load(handle)
+    tree_id = DEVTEST_LEGACY_TREE["properties"]["id"]
+    shipped = next(t for t in data["things"]
+                   if t.get("properties", {}).get("id") == tree_id)
+    assert shipped["type"] == "prop"
+
+    thing = Thing.from_dict(DEVTEST_LEGACY_TREE)
+    assert type(thing) is Prop
+    assert thing.pos == shipped["pos"]
+    for key in ("type", "render_mode", "model_path", "name",
+                "no_collision", "carry_enabled"):
+        assert thing.properties[key] == shipped["properties"][key], key
 
 
 def test_the_asset_browser_places_a_model_as_a_prop(main_window):

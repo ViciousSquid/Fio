@@ -72,13 +72,7 @@
   "encodings": {
    "box": 81
   },
-  "inconsistencies": {
-   "5a576a18-6a9c-46ab-ac80-db58f3eeeea0": {
-    "runtime_keys": [
-     "original_pos"
-    ]
-   }
-  }
+  "inconsistencies": {}
  },
  "Office_Corridor.json": {
   "brushes": 27,
@@ -118,13 +112,7 @@
   "encodings": {
    "box": 82
   },
-  "inconsistencies": {
-   "5a576a18-6a9c-46ab-ac80-db58f3eeeea0": {
-    "runtime_keys": [
-     "original_pos"
-    ]
-   }
-  }
+  "inconsistencies": {}
  },
  "Spawner_Test.json": {
   "brushes": 9,
