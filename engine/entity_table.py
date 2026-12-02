@@ -740,10 +740,11 @@ _COLUMNS = (
     #: A cookie light's visibility in its own shadow never drops below this
     #: (``cookie_shadow_floor``, 0..1); unused without a cookie.
     ('light_cookie_floor', (), np.float32, 0.0),
-    #: A water caustic's light (engine.render_table caustic lights): (1, half
-    #: width x, half width z) of the water it projects up from; zeros for
-    #: every other light. Only the lights that are not entities have it.
-    ('light_caustic', (3,), np.float32, 0.0),
+    #: A water caustic's light (engine.water_caustics): (mode, half width x,
+    #: half width z, half depth) of the water it projects from -- mode 1 up,
+    #: 2 sideways, 3 both; zeros for every other light. Only the lights that
+    #: are not entities have it.
+    ('light_caustic', (4,), np.float32, 0.0),
     #: Portal topology/render columns. Target links are resolved to integer
     #: entity slots at reconcile.
     ('portal_target_slot', (), np.int32, -1),
@@ -1573,9 +1574,9 @@ class EntityTable:
 
         *lights* is ``(positions, colours, (intensity, radius), on, sizes)`` -- what
         ``RenderTable.brush_lights`` gives for the emissive Glow brushes --
-        or None for none. A sixth array, ``(k, 3)``, marks water caustic
-        lights (``light_caustic``: 1 and the water's half widths, zeros for
-        the rest; ``RenderTable.aux_lights``). They are written as rows past ``count``: no entity
+        or None for none. A sixth array, ``(k, 4)``, marks water caustic
+        lights (``light_caustic``: the mode and the water's half sizes, zeros
+        for the rest; ``RenderTable.aux_lights``). They are written as rows past ``count``: no entity
         owns them, nothing draws them, and every reader of the light list
         (which reads these columns by slot) lights from them unchanged. They
         cast no shadows.
