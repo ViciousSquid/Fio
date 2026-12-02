@@ -4,7 +4,7 @@ import math
 import time
 import os
 from PyQt5.QtWidgets import QWidget, QMenu, QFileDialog, QApplication
-from PyQt5.QtGui import QPainter, QPen, QBrush, QColor, QFont, QPolygonF, QPixmap
+from PyQt5.QtGui import QPainter, QPen, QBrush, QColor, QFont, QFontMetrics, QPolygonF, QPixmap
 from PyQt5.QtCore import Qt, QRectF, QPointF, QPoint, QTimer
 from editor import model_wireframe
 from editor.things import (Thing, Light, PlayerStart, Speaker, ReflectionProbe, Prop, Monster,
@@ -91,8 +91,30 @@ _BRUSH_STYLE_COLOURS = {
     'trigger': ((0, 255, 255, 150), (0, 255, 255, 30)),
     'subtract': ((255, 0, 0), (255, 0, 0, 30)),
     'mover': ((0, 120, 255), (0, 120, 255, 50)),
+    'door': ((228, 196, 164), (240, 128, 0, 22)),           # a very subtle Fio orange
     'plain': ((211, 211, 211), (200, 200, 200, 30)),
 }
+
+
+#: Width of each stripe of a mover door's fill, in pixels.
+MOVER_DOOR_STRIPE = 80
+
+
+def mover_door_brush():
+    """The fill of a brush that is both a mover and a door: diagonal stripes
+    alternating the mover's blue and the door's orange (their own fills)."""
+    from PyQt5.QtGui import QImage
+    band = MOVER_DOOR_STRIPE
+    tile = 4 * band                     # two of each, so the stripes tile seamlessly
+    image = QImage(tile, tile, QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    blue = QColor(*_BRUSH_STYLE_COLOURS['mover'][1])
+    orange = QColor(*_BRUSH_STYLE_COLOURS['door'][1])
+    orange.setAlpha(blue.alpha())       # as strong as the blue, so both show
+    for y in range(tile):
+        for x in range(tile):
+            image.setPixelColor(x, y, blue if ((x + y) // band) % 2 == 0 else orange)
+    return QBrush(image)
 
 
 class View2D(QWidget):
@@ -2433,8 +2455,12 @@ class View2D(QWidget):
                 style = 'subtract'
             elif is_fog:
                 style = None
+            elif is_mover and is_door:
+                style = 'mover_door'        # both fills, alternating; the mover's outline
             elif is_mover:
                 style = 'mover'
+            elif is_door:
+                style = 'door'
             else:
                 style = 'plain'
             highlighted = is_selected and not is_flashing   # flash is not overridden
@@ -2457,12 +2483,15 @@ class View2D(QWidget):
                 look = (style, is_selected, highlighted, dashed)
                 made = styles.get(look)
                 if made is None:
-                    pen_rgba, fill_rgba = _BRUSH_STYLE_COLOURS[style]
+                    pen_rgba, fill_rgba = _BRUSH_STYLE_COLOURS[
+                        'mover' if style == 'mover_door' else style]
                     pen_color = QColor(255, 255, 0) if highlighted else QColor(*pen_rgba)
                     pen = QPen(pen_color, 2 if is_selected else 1)
                     if dashed:
                         pen.setStyle(Qt.DashLine)
-                    made = styles[look] = (pen, QBrush(QColor(*fill_rgba)))
+                    fill_brush = (mover_door_brush() if style == 'mover_door'
+                                  else QBrush(QColor(*fill_rgba)))
+                    made = styles[look] = (pen, fill_brush)
                 pen, fill = made
             painter.setPen(pen)
             painter.setBrush(fill)
@@ -2499,7 +2528,8 @@ class View2D(QWidget):
             else:
                 painter.drawRect(screen_rect)
 
-                        # Build combined type label for trigger/mover/door
+            # The type label (TRIGGER / MOVER / DOOR) runs along the brush's
+            # long side and turns with it, kept the right way up.
             type_labels = []
             if is_trigger:
                 type_labels.append("TRIGGER")
@@ -2507,14 +2537,11 @@ class View2D(QWidget):
                 type_labels.append("MOVER")
             if is_door:
                 type_labels.append("DOOR")
-            
             if type_labels:
-                painter.setPen(QColor(255, 255, 255, 180))
-                font = painter.font()
-                font.setPointSize(10)
-                painter.setFont(font)
-                label_text = " / ".join(type_labels)
-                painter.drawText(screen_rect, Qt.AlignCenter, label_text)
+                outline = (list(poly) if hull else
+                           [screen_rect.topLeft(), screen_rect.topRight(),
+                            screen_rect.bottomRight(), screen_rect.bottomLeft()])
+                self._draw_brush_type_label(painter, " / ".join(type_labels), outline)
 
             # Show the exact runtime trigger AABB when requested.
             if is_selected and is_trigger and brush.get('show_aabb_bounds', False):
@@ -2534,29 +2561,67 @@ class View2D(QWidget):
                 painter.drawRect(aabb_rect)
                 painter.restore()
 
-            # Add mover label
-            if is_mover:
-                painter.setPen(QColor(255, 255, 255, 180))
-                font = painter.font()
-                font.setPointSize(10)
-                painter.setFont(font)
-                painter.drawText(screen_rect.adjusted(0, 0, -5, -5), Qt.AlignRight | Qt.AlignBottom, "MOVER")
-            
-            # Add door label
-            if is_door:
-                painter.setPen(QColor(255, 255, 255, 180))
-                font = painter.font()
-                font.setPointSize(10)
-                painter.setFont(font)
-                painter.drawText(screen_rect.adjusted(0, 0, -5, -5), Qt.AlignRight | Qt.AlignBottom, "DOOR")
-            
-            
+
             # A lone selected brush keeps its own resize handles; when several
             # objects are selected the unified group box owns the handles instead.
             if is_selected and not is_locked and not group_active:
                 self.draw_resize_handles(painter, screen_rect)
 
             self.draw_brush_color_tag(painter, brush, screen_rect)
+
+    #: The type label's largest and smallest point sizes; below the smallest
+    #: (a brush seen edge-on, or far out) it is left off.
+    TYPE_LABEL_POINTS = (10, 6)
+
+    @staticmethod
+    def type_label_angle(outline):
+        """Degrees to turn a label so it runs along the longest edge of
+        *outline* (screen points), kept upright: in [-90, 90)."""
+        best, angle = -1.0, 0.0
+        for i, a in enumerate(outline):
+            b = outline[(i + 1) % len(outline)]
+            dx, dy = b.x() - a.x(), b.y() - a.y()
+            length = dx * dx + dy * dy
+            if length > best + 1e-6:
+                best, angle = length, math.degrees(math.atan2(dy, dx))
+        while angle >= 90.0:
+            angle -= 180.0
+        while angle < -90.0:
+            angle += 180.0
+        return angle
+
+    def _draw_brush_type_label(self, painter, text, outline):
+        """*text* centred in the brush *outline* (screen points), turned to
+        run along its long side and shrunk to fit inside it."""
+        if len(outline) < 3:
+            return
+        angle = self.type_label_angle(outline)
+        cx = sum(p.x() for p in outline) / len(outline)
+        cy = sum(p.y() for p in outline) / len(outline)
+        # The brush's extent along the label and across it.
+        rad = math.radians(angle)
+        ux, uy = math.cos(rad), math.sin(rad)
+        along = [(p.x() - cx) * ux + (p.y() - cy) * uy for p in outline]
+        across = [-(p.x() - cx) * uy + (p.y() - cy) * ux for p in outline]
+        length, thickness = max(along) - min(along), max(across) - min(across)
+        font = QFont(painter.font())
+        largest, smallest = self.TYPE_LABEL_POINTS
+        for points in range(largest, smallest - 1, -1):
+            font.setPointSize(points)
+            metrics = QFontMetrics(font)
+            if (metrics.horizontalAdvance(text) <= length - 6
+                    and metrics.height() <= thickness):
+                break
+        else:
+            return                      # too small to read: leave it off
+        painter.save()
+        painter.setFont(font)
+        painter.setPen(QColor(255, 255, 255, 180))
+        painter.translate(cx, cy)
+        painter.rotate(angle)
+        box = QRectF(-length / 2.0, -thickness / 2.0, length, thickness)
+        painter.drawText(box, Qt.AlignCenter, text)
+        painter.restore()
 
     @staticmethod
     def _brush_screen_rect(pos, size, axis1, axis2, transform):
