@@ -3329,7 +3329,10 @@
             "water_distortion": 0.5,
             "water_refraction": 1.333,
             "water_roughness": 0.0,
-            "water_fresnel": 0.5
+            "water_fresnel": 0.5,
+            "water_caustics": "top",
+            "caustic_reach": 557.0,
+            "caustic_strength": 0.18
         },
         {
             "pos": [
