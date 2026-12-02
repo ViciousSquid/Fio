@@ -740,6 +740,10 @@ _COLUMNS = (
     #: A cookie light's visibility in its own shadow never drops below this
     #: (``cookie_shadow_floor``, 0..1); unused without a cookie.
     ('light_cookie_floor', (), np.float32, 0.0),
+    #: A water caustic's light (engine.render_table caustic lights): (1, half
+    #: width x, half width z) of the water it projects up from; zeros for
+    #: every other light. Only the lights that are not entities have it.
+    ('light_caustic', (3,), np.float32, 0.0),
     #: Portal topology/render columns. Target links are resolved to integer
     #: entity slots at reconcile.
     ('portal_target_slot', (), np.int32, -1),
@@ -831,7 +835,7 @@ class EntityTable:
     """
 
     __slots__ = (tuple(name for name, *_ in _COLUMNS) + (
-        'generation', 'count', 'ids', 'slot_of_id', 'things',
+        'generation', 'count', 'ids', 'slot_of_id', 'things', '_aux_base',
         'refs', 'all_slots', 'light_slots', 'portal_slots', 'monster_slots',
         'path_node_slots',
         'effect_slots',
@@ -893,6 +897,9 @@ class EntityTable:
         #: How many rows past ``count`` are lights that are not entities
         #: (:meth:`set_aux_lights`): emissive brushes.
         self._aux_lights = 0
+        #: The first of those rows (``count`` then): where they are cleared
+        #: from before rows are written again, entities' or lights'.
+        self._aux_base = 0
         #: ``(lights, generation, count)`` when :meth:`set_aux_lights` last
         #: ran: the same lights over the same rows are already in place.
         self._aux_given = None
@@ -1125,6 +1132,7 @@ class EntityTable:
         self.count = peer.count
         self._light_offsets = peer._light_offsets
         self._aux_lights = peer._aux_lights
+        self._aux_base = peer._aux_base
         self.ids = list(peer.ids)
         self.slot_of_id = dict(peer.slot_of_id)
         self.things = list(peer.things)
@@ -1565,7 +1573,9 @@ class EntityTable:
 
         *lights* is ``(positions, colours, (intensity, radius), on, sizes)`` -- what
         ``RenderTable.brush_lights`` gives for the emissive Glow brushes --
-        or None for none. They are written as rows past ``count``: no entity
+        or None for none. A sixth array, ``(k, 3)``, marks water caustic
+        lights (``light_caustic``: 1 and the water's half widths, zeros for
+        the rest; ``RenderTable.aux_lights``). They are written as rows past ``count``: no entity
         owns them, nothing draws them, and every reader of the light list
         (which reads these columns by slot) lights from them unchanged. They
         cast no shadows.
@@ -1586,10 +1596,17 @@ class EntityTable:
         slots = self.light_slots
         if self._aux_lights or (len(slots) and int(slots[-1]) >= n):
             slots = slots[slots < n]
+        # The rows the last lights were written to may be an entity's now: a
+        # caustic mark must not outlive them.
+        old = slice(self._aux_base, self._aux_base + self._aux_lights)
+        if self._aux_lights and old.start < len(self.light_caustic):
+            self.light_caustic[old] = 0.0
+        self._aux_base = n
         if k:
             self._resize(n + k)
             rows = slice(n, n + k)
-            positions, colours, params, on, sizes = lights
+            positions, colours, params, on, sizes = lights[:5]
+            caustic = lights[5] if len(lights) > 5 else None
             # The renderer uploads the light list again when the table's
             # generation moves: a neon that moved, or changed colour, has to
             # move it. One that did not must not.
@@ -1598,7 +1615,9 @@ class EntityTable:
                        or not np.array_equal(self.light_color[rows], colours)
                        or not np.array_equal(self.light_params[rows], params)
                        or not np.array_equal(self.light_enabled[rows], on)
-                       or not np.array_equal(self.light_size[rows], sizes))
+                       or not np.array_equal(self.light_size[rows], sizes)
+                       or (caustic is not None
+                           and not np.array_equal(self.light_caustic[rows], caustic)))
             self.pos[rows] = positions
             self.light_color[rows] = colours
             self.light_params[rows] = params
@@ -1607,6 +1626,7 @@ class EntityTable:
             self.light_casts_shadows[rows] = False
             self.light_shadow[rows] = 0.0
             self.light_cookie[rows] = 0
+            self.light_caustic[rows] = 0.0 if caustic is None else caustic
             self.hidden[rows] = False
             self.class_bits[rows] = 0
             slots = np.concatenate(
