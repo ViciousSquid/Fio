@@ -110,6 +110,7 @@ def test_a_body_reflects_the_probe_nearest_it_that_reaches_it():
 @pytest.mark.parametrize("renderer", ["forward", "hd_high"])
 def test_touching_brushes_share_the_probe_only_one_centre_was_near(renderer):
     import importlib
+    pytest.importorskip("OpenGL", reason="the renderers need PyOpenGL")
     passes = importlib.import_module(f"engine.renderer.{renderer}.passes")
     table = _water_table(((0, -50, 0), (400, 100, 200)),        # centre at x 0
                          ((400, -50, 0), (400, 100, 200)),      # centre at x 400
@@ -126,6 +127,7 @@ def test_touching_brushes_share_the_probe_only_one_centre_was_near(renderer):
 
 
 def test_lone_brushes_choose_their_probe_as_before():
+    pytest.importorskip("OpenGL", reason="the renderers need PyOpenGL")
     from engine.renderer.forward.passes import PassesMixin
     table = _water_table(((0, -50, 0), (400, 100, 200)), ((3000, -50, 0), (400, 100, 200)))
 

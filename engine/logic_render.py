@@ -31,6 +31,64 @@ def _sealed(array):
 
 
 
+def overlay_body_positions(etable, physics, records, peer=None):
+    """Draw the physics bodies between their simulation steps.
+
+    Soma in Advanced mode steps at 30 Hz under a 60 Hz logic tick; between
+    two steps it says where each moving body is to be *drawn*
+    (``physics.render_positions()``: the contract's optional
+    ``render_position``, for all of them at once). Those positions go into
+    *etable*'s ``pos`` column -- the render projection, never read back --
+    and nowhere else: an entity's ``pos`` and the change journal stay the
+    simulation's own, so nothing that reads them (collision, I/O, saving,
+    the next step) ever sees a blended position.
+
+    The projection re-reads a row only when the journal names it, so a row
+    drawn blended keeps that position until it is overwritten: each frame
+    the rows blended last time and not this time -- a body that stopped,
+    or a row adopted from *peer*, the other buffer's table -- are put back
+    where their entities are. *records* holds, per table, the rows blended
+    last time; the caller keeps it. Returns how many rows were written.
+    """
+    key = id(etable)
+    generation, before = records.get(key, (None, {}))
+    if generation != etable.generation:
+        # Rebuilt or adopted: the rows may hold the peer's blending too.
+        if peer is not None:
+            before = dict(before)
+            before.update(records.get(id(peer), (None, {}))[1])
+    entities, blended = (), None
+    produce = getattr(physics, 'render_positions', None) if physics is not None else None
+    if callable(produce):
+        entities, blended = produce()
+    slot_of = etable._slot_of_obj
+    now = {}
+    written = 0
+    pos = etable.pos
+    for k, entity in enumerate(entities):
+        slot = slot_of.get(id(entity))
+        if slot is None:
+            continue
+        pos[slot] = blended[k]
+        now[id(entity)] = entity
+        written += 1
+    for oid, entity in before.items():
+        if oid in now:
+            continue
+        slot = slot_of.get(oid)
+        if slot is None:
+            continue
+        try:
+            pos[slot] = [float(v) for v in entity.pos[:3]]
+        except (TypeError, ValueError, IndexError):
+            continue
+        written += 1
+    if written:
+        etable.draw_version += 1
+    records[key] = (etable.generation, now)
+    return written
+
+
 class LogicRender:
     """Render-facing projection and culling for LogicThread."""
 
@@ -42,6 +100,9 @@ class LogicRender:
         self.view_distance = ViewDistance()
         self.culling_enabled = True
         self._last_edited = {}
+        #: Per entity table: the physics bodies drawn between steps last
+        #: frame (overlay_body_positions).
+        self._body_overlays = {}
         #: Per table: the editor's Filter menu applied to its rows, and the
         #: entity rows a view draws (filtered, or without collected Props).
         self._filtered_brushes = {}
@@ -804,6 +865,16 @@ class LogicRender:
         # The emissive brushes' lights and the water caustics' (RenderTable.
         # aux_lights): lights that are not entities.
         etable.set_aux_lights(table.aux_lights())
+        if logic.session_runtime.play_mode or self._body_overlays:
+            # Physics bodies drawn between their steps (Soma Advanced):
+            # the projection only, never an entity's own pos.
+            overlay_body_positions(
+                etable,
+                logic.session_runtime.physics_world
+                if logic.session_runtime.play_mode else None,
+                self._body_overlays, peer=peer_etable)
+            if not logic.session_runtime.play_mode:
+                self._body_overlays.clear()
         erefs = etable.refs
         thing_count = etable.count
 

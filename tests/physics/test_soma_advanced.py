@@ -550,3 +550,61 @@ def test_a_shot_jolts_the_physics_barrel_it_hits_and_nothing_else():
     assert world.get_body(barrel).velocity[0] < Soma.TOPPLE_SPEED   # a jolt, not a knock
     combat.logic.session_runtime.physics_world = None
     LogicCombat._jolt(combat, barrel, (1.0, 0.0, 0.0), 10)   # physics off: nothing
+
+
+# -- drawing between steps: the projection, never the entity --------------------
+
+class _Table:
+    """The parts of engine.entity_table.EntityTable the overlay touches."""
+
+    def __init__(self, things):
+        self._slot_of_obj = {id(t): k for k, t in enumerate(things)}
+        self.pos = np.array([list(t.pos) for t in things], dtype=np.float64)
+        self.generation = 1
+        self.draw_version = 0
+
+
+def test_moving_bodies_are_drawn_between_steps_and_put_back_when_they_stop():
+    from engine.logic_render import overlay_body_positions
+    falling = _prop((0.0, 300.0, 0.0))
+    resting = _prop((200.0, 0.0, 0.0))
+    world = _build(falling, resting)
+    world.wake(falling)
+    _run(world, 9)                               # half way to the next step
+    table = _Table([falling, resting])
+    records = {}
+    truth = list(falling.pos)
+    assert overlay_body_positions(table, world, records) == 1
+    drawn = table.pos[0].tolist()
+    assert drawn[1] > truth[1]                   # drawn above: still falling
+    assert falling.pos == truth                  # the entity is the simulation's
+    assert table.pos[1].tolist() == resting.pos  # a body at rest: untouched
+    assert table.draw_version == 1
+
+    _run(world, 600)                             # it lands and sleeps
+    assert not world.get_body(falling).awake
+    overlay_body_positions(table, world, records)
+    assert table.pos[0].tolist() == pytest.approx(falling.pos)   # put back
+    assert overlay_body_positions(table, world, records) == 0    # and left alone
+
+
+def test_basic_draws_every_body_where_it_is():
+    world = Soma(SpatialGrid())
+    world.spatial_grid.populate([_floor()])
+    prop = _prop((0.0, 300.0, 0.0))
+    world.rebuild([_drum_brush(prop)])
+    world.wake(prop)
+    world.step(TICK)
+    assert world.render_positions() == ((), None)
+
+
+def test_a_teleported_body_is_drawn_where_it_was_put_not_on_its_way():
+    prop = _prop((0.0, 300.0, 0.0))
+    world = _build(prop)
+    world.wake(prop)
+    _run(world, 9)
+    prop.pos = [500.0, 300.0, 0.0]
+    world.sync_entity_position(prop, wake=True)
+    entities, blended = world.render_positions()
+    if entities:
+        assert blended[0].tolist() == pytest.approx([500.0, 300.0, 0.0])

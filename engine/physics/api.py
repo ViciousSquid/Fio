@@ -205,6 +205,9 @@ OPTIONAL_MEMBERS = {
                                'may be between two simulation steps; never '
                                "written to the entity, whose ``pos`` stays the "
                                "simulation's own. None for no body",
+    'render_positions()': '(entities, positions): render_position for every '
+                          'body drawn somewhere other than its pos now (the '
+                          'engine asks once a frame); ((), None) for none',
 }
 
 

@@ -46,8 +46,8 @@ def test_ducked_the_eye_is_where_the_view_is():
 @pytest.mark.parametrize("orientation, tilt", [("north", 0.0), ("north", 35.0),
                                                ("player", 50.0)])
 def test_overhead_the_eye_is_the_overhead_camera_far_above_the_player(orientation, tilt):
-    from editor.editor_state import EditorState
     pytest.importorskip("PyQt5")
+    from editor.editor_state import EditorState
     from engine.logic_thread import LogicThread
     from engine.threaded_game_state import ThreadedGameState
     logic = LogicThread(ThreadedGameState(), EditorState())

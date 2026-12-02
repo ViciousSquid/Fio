@@ -3179,9 +3179,34 @@ class Soma:
 
     def _placed(self, entity):
         """Advanced: *entity*'s body was put somewhere; separate it from
-        whatever it was put inside."""
+        whatever it was put inside -- and draw it there, not on its way."""
         if self._mode == 'advanced':
             self._separate[id(entity)] = 0
+            prev = self._prev_position
+            index = self._indices.get(id(entity))
+            if (prev is not None and index is not None
+                    and len(prev) == len(self._position)):
+                prev[index] = self._position[index]
+
+    def render_positions(self):
+        """``(entities, positions)``: where each body that moved in the last
+        step is to be drawn now, between that step and the next, by
+        :attr:`interpolation_alpha` -- the contract's optional
+        ``render_position`` for all of them at once. Advanced only (Basic
+        steps every tick: there is nothing between); ``((), None)`` when
+        nothing is moving. Never written to an entity."""
+        prev = self._prev_position
+        if (self._mode != 'advanced' or prev is None
+                or len(prev) != len(self._position) or not self._entities):
+            return (), None
+        moving = self._awake & np.any(prev != self._position, axis=1)
+        rows = np.flatnonzero(moving)
+        if not rows.size:
+            return (), None
+        alpha = np.float32(self.interpolation_alpha)
+        blended = prev[rows] + (self._position[rows] - prev[rows]) * alpha
+        entities = self._entities
+        return [entities[i] for i in rows.tolist()], blended.astype(np.float64)
 
     def _rolling_velocity(self, rows, velocity, dt):
         """The velocity rows *rows* turn by as they roll this step: their
