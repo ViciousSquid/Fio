@@ -1020,6 +1020,8 @@ class Soma:
             return False
         self._velocity[index] += push / self._mass[index]
         self._wake_index(index)
+        if self._mode == 'advanced' and self._any_topples:
+            self._knock_over(np.array([index]), (push / self._mass[index])[None, :])
         return True
 
     def impulse_radial(self, centre, radius, strength):
@@ -1047,11 +1049,14 @@ class Soma:
                              away / np.maximum(distance[:, None], 1e-6),
                              np.array([0.0, 1.0, 0.0], dtype=np.float32))
         push = float(strength) * (1.0 - distance / radius)
-        self._velocity[rows] += (direction * (push / self._mass[rows])[:, None]).astype(np.float32)
+        change = (direction * (push / self._mass[rows])[:, None]).astype(np.float32)
+        self._velocity[rows] += change
         asleep = rows[~self._awake[rows]]
         self._awake[rows] = True
         if asleep.size:
             self._wake_dependents(asleep)
+        if self._mode == 'advanced' and self._any_topples:
+            self._knock_over(rows, change)
         return [self._entities[i] for i in rows.tolist()]
 
     def topple(self, entity, direction=(1.0, 0.0, 0.0)):
@@ -3152,6 +3157,25 @@ class Soma:
             # Every body is looked at once: whatever Basic left overlapping.
             self._separate = {id(entity): 0 for entity in self._entities
                               if id(entity) in self.bodies}
+
+    def _knock_over(self, rows, change):
+        """Advanced: upright bodies that topple, pushed this hard along the
+        ground (*change*: each row's change of velocity), go over at once,
+        the way they were pushed -- in the air too, as a blast throws a
+        Doom 3 barrel -- rather than only once they land. The rest of
+        toppling (the room to lie, the quarter turn, rolling) is Basic's."""
+        rows = np.asarray(rows, dtype=np.int64)
+        change = np.asarray(change, dtype=np.float64).reshape(-1, 3)
+        across = np.hypot(change[:, 0], change[:, 2])
+        hard = (self._topples[rows] & (self._lying[rows] == 0)
+                & ~self._kinematic[rows] & (across >= self.TOPPLE_SPEED))
+        if not hard.any():
+            return
+        rows, change = rows[hard], change[hard]
+        along_x = np.abs(change[:, 0]) >= np.abs(change[:, 2])
+        way = np.where(along_x, change[:, 0], change[:, 2])
+        self._topple(rows, np.where(along_x, 0, 2),
+                     np.where(way >= 0.0, 1.0, -1.0))
 
     def _placed(self, entity):
         """Advanced: *entity*'s body was put somewhere; separate it from

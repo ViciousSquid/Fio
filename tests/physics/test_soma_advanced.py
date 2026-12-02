@@ -499,3 +499,54 @@ def test_basic_is_unchanged_one_step_a_tick():
     world.step(TICK)
     assert prop.pos[1] < 300.0                   # one tick, one step
     assert world.physics_steps == 0              # Advanced's clock never ran
+
+
+# -- the Doom 3 feel -------------------------------------------------------------
+
+def test_a_blast_knocks_an_upright_barrel_over_at_once_in_advanced():
+    barrel = _barrel()
+    world = _build(barrel)
+    pushed = world.impulse_radial([-60.0, 10.0, 0.0], 400.0, 900.0)
+    assert pushed == [barrel]
+    assert _lying(world, barrel) == 1                    # over, the way it was blown
+    assert world._tip_sign[world._indices[id(barrel)]] == 1.0
+    _run(world, 600)
+    assert _lying(world, barrel) == 1 and not world.get_body(barrel).awake
+
+
+def test_a_gentle_push_does_not_knock_a_barrel_over():
+    barrel = _barrel()
+    world = _build(barrel)
+    world.impulse(barrel, [100.0, 0.0, 0.0])
+    assert _lying(world, barrel) == 0
+
+
+def test_basic_waits_for_a_blasted_barrel_to_land_before_it_goes_over():
+    barrel = _barrel()
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate([_floor()])
+    world = Soma(grid)                                   # Basic
+    world.rebuild([_drum_brush(barrel)])
+    world.step(TICK)
+    world.impulse(barrel, [900.0, 400.0, 0.0])
+    assert _lying(world, barrel) == 0                    # not yet: in the air
+
+
+def test_a_shot_jolts_the_physics_barrel_it_hits_and_nothing_else():
+    from types import SimpleNamespace
+    from engine.logic_combat import LogicCombat
+    from engine.prop_entity import Prop, PROP_Physics
+    barrel = PROP_Physics(pos=[0.0, 0.0, 0.0], properties={'mass': 2.0})
+    scenery = Prop(pos=[100.0, 0.0, 0.0])
+    world = _world()
+    world.rebuild([_drum_brush(barrel)])
+    combat = SimpleNamespace(
+        SHOT_PUSH=LogicCombat.SHOT_PUSH,
+        logic=SimpleNamespace(session_runtime=SimpleNamespace(physics_world=world)))
+    LogicCombat._jolt(combat, barrel, (1.0, 0.0, 0.0), 10)
+    LogicCombat._jolt(combat, scenery, (1.0, 0.0, 0.0), 10)   # not a body: nothing
+    assert world.get_body(barrel).velocity[0] == pytest.approx(
+        LogicCombat.SHOT_PUSH * 10 / 2.0)
+    assert world.get_body(barrel).velocity[0] < Soma.TOPPLE_SPEED   # a jolt, not a knock
+    combat.logic.session_runtime.physics_world = None
+    LogicCombat._jolt(combat, barrel, (1.0, 0.0, 0.0), 10)   # physics off: nothing
