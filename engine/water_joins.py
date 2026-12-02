@@ -116,3 +116,56 @@ def seam_values(values, joins: Joins, *, absent=0.0):
     if v.ndim > 1:
         mask = mask[..., None]
     return np.where(mask, mean, absent)
+
+
+def wave_amplitudes(params, sizes):
+    """Each water row's wave amplitude, world units, as the water pass works
+    it out (its ``waveAmp``): from ``water_params`` (height, waves on) and the
+    brush's world size."""
+    params = np.asarray(params, dtype=np.float64).reshape(-1, 7)
+    sizes = np.asarray(sizes, dtype=np.float64).reshape(-1, 3)
+    h = params[:, 2].copy()
+    h = np.where(h > 2.0, h / 100.0, h)
+    amp = np.where(params[:, 3] != 0.0, h * 30.0, 1.2)
+    return np.minimum(np.minimum(amp, sizes[:, 1] * 0.45), 30.0)
+
+
+#: The uniforms a joined brush is drawn with, in order (water.vert Joins).
+JOIN_UNIFORMS = ('joinedSides', 'joinLo', 'joinHi', 'seamAmp', 'seamSpread',
+                 'seamFlowX', 'seamFlowZ')
+
+
+def frame_joins(table, time):
+    """``{slot: (joinedSides, joinLo, joinHi, seamAmp, seamSpread, seamFlowX,
+    seamFlowZ)}`` -- four floats each -- for the water rows of render
+    *table* that share a side with another, at frame *time* (seconds; the
+    flow has run that long). Every shown water row counts as a neighbour,
+    drawn this frame or not, so a join at the screen's edge still holds."""
+    from engine import render_table
+    n = int(getattr(table, 'count', 0) or 0)
+    if n < 2:
+        return {}
+    bits = table.class_bits[:n]
+    rows = np.flatnonzero(((bits & render_table.CLASS_WATER) != 0) & ~table.hidden[:n])
+    if len(rows) < 2:
+        return {}
+    bounds = np.asarray(table.bounds[rows], dtype=np.float64)
+    turned = np.asarray(table.rot[rows], dtype=np.float64)
+    boxy = (((bits[rows] & render_table.CLASS_HAS_GEOMETRY) == 0)
+            & ~np.any(np.abs(turned) > 1.0e-6, axis=1))
+    joins = find_joins(bounds[:, 0:3], bounds[:, 3:6], boxy)
+    if not joins.joined.any():
+        return {}
+    amp = wave_amplitudes(table.water_params[rows], bounds[:, 3:6] * 2.0)
+    spread = np.clip(np.asarray(table.water_wave_spread[rows], dtype=np.float64), 0.0, 1.0)
+    flow = np.asarray(table.water_flow[rows], dtype=np.float64) * float(time)
+    seam_amp = seam_values(amp, joins)
+    seam_spread = seam_values(spread, joins)
+    seam_flow = seam_values(flow, joins)
+    joined = joins.joined.astype(np.float64)
+    out = {}
+    for k in np.flatnonzero(joins.joined.any(axis=1)):
+        out[int(rows[k])] = (tuple(joined[k]), tuple(joins.lo[k]), tuple(joins.hi[k]),
+                             tuple(seam_amp[k]), tuple(seam_spread[k]),
+                             tuple(seam_flow[k, :, 0]), tuple(seam_flow[k, :, 1]))
+    return out

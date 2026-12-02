@@ -872,6 +872,13 @@ out mediump float ShoreDist;
 out highp float RestY;       // height of the still surface under this vertex
 out highp vec3 LocalPos;     // the vertex in the brush's unit box (box water)
 out highp vec2 SkyUV;        // the sky panorama texel this vertex reflects
+// The wave spacing and flow this vertex used: its brush's own, blended toward
+// a neighbour's near a side they share (see Joins below; also water.frag).
+out highp float SpreadV;
+out highp vec2 FlowV;
+// Which side wall this vertex belongs to (one-hot -X, +X, -Z, +Z; zero on the
+// top and the bottom): water.frag leaves out a wall shared with another brush.
+out highp vec4 FaceSide;
 
 uniform mat4 model;
 uniform mat4 view;
@@ -887,6 +894,20 @@ uniform float waveSpread; // "Wave Spacing": 0 tight and choppy, 1 broad
 // is sampled that far upstream. Zero -- still water -- leaves every
 // position exactly as it is (also water.frag).
 uniform highp vec2 flowOffset;
+// Joins (engine/water_joins.py): where a side of this box meets another water
+// brush at the same height, over the stretch [joinLo, joinHi] along that side
+// (unit box), the waves are not pinned there; instead the wave height,
+// spacing and flow blend to the values both brushes reach at the shared edge
+// (seam*: the mean of the two), so the two surfaces meet without a seam.
+// Sides in order: -X, +X, -Z, +Z. All zero (no joins) leaves the water as it
+// always was -- and is what a renderer that sets none of them gets.
+uniform highp vec4 joinedSides;
+uniform highp vec4 joinLo;
+uniform highp vec4 joinHi;
+uniform highp vec4 seamAmp;
+uniform highp vec4 seamSpread;
+uniform highp vec4 seamFlowX;
+uniform highp vec4 seamFlowZ;
 
 """ + PANORAMA_GLSL + """
 // One Gerstner wave: displaces the vertex and accumulates normal derivatives.
@@ -910,16 +931,47 @@ void main()
     vec3 worldPos = vec3(model * vec4(aPos, 1.0));
     RestY = worldPos.y;
 
-    // World-space distance from this vertex to the nearest lateral brush edge.
+    // World-space distance from this vertex to each lateral side (-X, +X,
+    // -Z, +Z), and where along that side it is (unit box).
+    highp vec4 sideDist = vec4((aPos.x + 0.5) * brushSize.x, (0.5 - aPos.x) * brushSize.x,
+                               (aPos.z + 0.5) * brushSize.z, (0.5 - aPos.z) * brushSize.z);
+    highp vec4 along = vec4(aPos.z, aPos.z, aPos.x, aPos.x);
+    // 1 where this vertex faces a stretch of side shared with other water.
+    highp vec4 joined = joinedSides * step(joinLo - 1.0e-4, along) * step(along, joinHi + 1.0e-4);
     // Waves are pinned to zero at the edges so the surface always meets the
-    // side faces / pool walls exactly (keeps the volume watertight).
-    vec2 edgeLocal = vec2(0.5) - abs(aPos.xz);
-    float edgeWorld = min(edgeLocal.x * brushSize.x, edgeLocal.y * brushSize.z);
+    // side faces / pool walls exactly (keeps the volume watertight) -- but not
+    // at a shared stretch, where the water runs on into the next brush.
+    highp vec4 openDist = mix(sideDist, vec4(1.0e6), joined);
+    float edgeWorld = min(min(openDist.x, openDist.y), min(openDist.z, openDist.w));
     float fadeW = clamp(min(brushSize.x, brushSize.z) * 0.25, 4.0, 48.0);
     float edgeFade = smoothstep(0.0, fadeW, edgeWorld);
 
+    // Toward a shared edge the wave height, spacing and flow blend to the
+    // values both brushes reach there, over up to half the brush.
+    highp vec4 blendW = vec4(clamp(brushSize.x * 0.5, 8.0, 160.0), clamp(brushSize.x * 0.5, 8.0, 160.0),
+                             clamp(brushSize.z * 0.5, 8.0, 160.0), clamp(brushSize.z * 0.5, 8.0, 160.0));
+    highp vec4 toSeam = joined * (vec4(1.0) - smoothstep(vec4(0.0), blendW, sideDist));
+    float ampHere = waveAmp;
+    highp float spreadHere = waveSpread;
+    highp vec2 flowHere = flowOffset;
+    for (int side = 0; side < 4; ++side) {
+        ampHere = mix(ampHere, seamAmp[side], toSeam[side]);
+        spreadHere = mix(spreadHere, seamSpread[side], toSeam[side]);
+        flowHere = mix(flowHere, vec2(seamFlowX[side], seamFlowZ[side]), toSeam[side]);
+    }
+    SpreadV = spreadHere;
+    FlowV = flowHere;
+    // The swell's sideways sway must not open the join: across a shared X
+    // side no sway in x, across a shared Z side none in z (along it both
+    // brushes sway alike).
+    highp vec2 swayKeep = vec2(
+        mix(1.0, smoothstep(0.0, blendW.x, sideDist.x), joined.x)
+            * mix(1.0, smoothstep(0.0, blendW.y, sideDist.y), joined.y),
+        mix(1.0, smoothstep(0.0, blendW.z, sideDist.z), joined.z)
+            * mix(1.0, smoothstep(0.0, blendW.w, sideDist.w), joined.w));
+
     float topVert = step(0.49, aPos.y);   // only the top surface deforms
-    float amp = waveAmp * edgeFade * topVert;
+    float amp = ampHere * edgeFade * topVert;
 
     float dy = 0.0;
     vec2 dxz = vec2(0.0);
@@ -930,15 +982,15 @@ void main()
         // strides apart: tight, choppy water. Fully right (the default)
         // each is 2.2x longer, and slower by sqrt(2.2), as longer waves on
         // real water are: a broad, calm swell.
-        float longer = mix(1.0, 2.2, clamp(waveSpread, 0.0, 1.0));
+        float longer = mix(1.0, 2.2, clamp(spreadHere, 0.0, 1.0));
         float slower = inversesqrt(longer);
-        highp vec2 wavePos = worldPos.xz - flowOffset;
+        highp vec2 wavePos = worldPos.xz - flowHere;
         addWave(vec2( 0.788,  0.616), 190.0 * longer, amp * 0.42, 1.05 * slower, wavePos, dy, dxz, n);
         addWave(vec2(-0.552,  0.834), 118.0 * longer, amp * 0.28, 1.45 * slower, wavePos, dy, dxz, n);
         addWave(vec2( 0.943, -0.333),  74.0 * longer, amp * 0.19, 1.95 * slower, wavePos, dy, dxz, n);
         addWave(vec2(-0.673, -0.740),  38.0 * longer, amp * 0.11, 2.70 * slower, wavePos, dy, dxz, n);
         worldPos.y  += dy;
-        worldPos.xz += dxz * 0.75 * edgeFade;
+        worldPos.xz += dxz * 0.75 * edgeFade * swayKeep;
     }
 
     vec3 baseNormal = normalize(normalMatrix * aNormal);
@@ -948,9 +1000,11 @@ void main()
     Normal    = normalize(mix(baseNormal, normalize(n), topFaceVert));
     FragPos   = worldPos;
     TexCoords = aTexCoords;
-    WaveCrest = clamp(dy / max(waveAmp * 0.85, 0.001) * 0.5 + 0.5, 0.0, 1.0);
-    ShoreDist = edgeWorld;
+    WaveCrest = clamp(dy / max(ampHere * 0.85, 0.001) * 0.5 + 0.5, 0.0, 1.0);
+    ShoreDist = edgeWorld;          // no shore foam along a shared stretch
     LocalPos  = aPos;
+    FaceSide  = vec4(step(aNormal.x, -0.5), step(0.5, aNormal.x),
+                     step(aNormal.z, -0.5), step(0.5, aNormal.z));
     SkyUV     = vec2(0.0);
     if (reflectSky == 1) {
         // Where in the panorama this vertex's reflection points, by the sky
@@ -984,6 +1038,9 @@ in float ShoreDist;
 in highp float RestY;
 in highp vec3 LocalPos;
 in highp vec2 SkyUV;
+in highp float SpreadV;     // the wave spacing and flow water.vert used here
+in highp vec2 FlowV;
+in highp vec4 FaceSide;     // which side wall this is (water.vert)
 
 struct Light {
     highp vec3 position;
@@ -1016,8 +1073,13 @@ uniform highp vec3 localEye;
 uniform float sideSkipMargin;
 uniform highp vec3 brushSize;   // world size of the brush (shared with water.vert)
 
-uniform highp float waveSpread;   // "Wave Spacing": 0 tight and choppy, 1 broad
-uniform highp vec2 flowOffset;    // "Direction": how far it has flowed (water.vert)
+// The brush's own "Wave Spacing" and "Direction" reach this stage blended
+// with a neighbour's near a shared side, as SpreadV and FlowV (water.vert).
+// The sides shared with another water brush (water.vert Joins): their walls
+// are not drawn, so two brushes side by side are one body of water.
+uniform highp vec4 joinedSides;
+uniform highp vec4 joinLo;
+uniform highp vec4 joinHi;
 uniform float waterOpacity;
 uniform float waterReflectivity;
 uniform float distortionStrength;
@@ -1150,6 +1212,13 @@ vec3 skyColor(vec3 dir) {
 
 void main()
 {
+    // A wall between two water brushes is not there: they are one body.
+    if (dot(FaceSide, joinedSides) > 0.5) {
+        highp vec4 along = vec4(LocalPos.z, LocalPos.z, LocalPos.x, LocalPos.x);
+        highp vec4 shared = joinedSides * step(joinLo - 1.0e-3, along) * step(along, joinHi + 1.0e-3);
+        if (dot(FaceSide, shared) > 0.5) discard;
+    }
+
     if (skipCoveredSides == 1) {
         // A high-quality top surface is opaque and drawn after the walls: a
         // wall fragment the view ray reaches through the top is overwritten
@@ -1206,9 +1275,9 @@ void main()
 
     // World-space animated normal-map detail.  This is also the normal used
     // by Snell/Fresnel, so the optical effects follow the visible ripples.
-    // Flowing water ("Direction") samples it all upstream, by flowOffset:
+    // Flowing water ("Direction") samples it all upstream, by its flow:
     // ripples, foam and the broad variation drift with the waves.
-    highp vec2 flowPos = FragPos.xz - flowOffset;
+    highp vec2 flowPos = FragPos.xz - FlowV;
     highp vec2 wuv;
     if (topFace > 0.5) {
         wuv = flowPos;
@@ -1219,7 +1288,7 @@ void main()
     }
     // The ripple detail is spread with the waves ("Wave Spacing"): the same
     // pattern, up to 1.7x broader.
-    highp vec2 ruv = wuv * mix(1.0, 0.59, clamp(waveSpread, 0.0, 1.0));
+    highp vec2 ruv = wuv * mix(1.0, 0.59, clamp(SpreadV, 0.0, 1.0));
     vec2 r1 = texture(normalMap, ruv * 0.0110 + time * vec2( 0.021,  0.014)).xy - 0.5;
     vec2 r2 = texture(normalMap, ruv * 0.0047 + time * vec2(-0.011,  0.008)).xy - 0.5;
     vec2 r3 = texture(normalMap, ruv * 0.0310 + time * vec2( 0.016, -0.029)).xy - 0.5;
@@ -1401,7 +1470,7 @@ void main()
     // inside).
     if (haveDepth) {
         if (topFace > 0.5) {
-            highp vec2 cuv = (bedWorld.xz - flowOffset) * 0.03;
+            highp vec2 cuv = (bedWorld.xz - FlowV) * 0.03;
             float c1 = texture(normalMap, cuv + time * vec2(0.031, 0.022)).x;
             float c2 = texture(normalMap, cuv * 1.37 - time * vec2(0.024, 0.037)).y;
             if (bedVisible) {

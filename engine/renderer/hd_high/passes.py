@@ -2057,6 +2057,16 @@ class PassesMixin:
         upload_model = uniform_rows('mat4', models)
         upload_normal = uniform_rows('mat3', normals)
         upload_tint = uniform_rows('vec3', tints)
+        # Touching water brushes (engine.water_joins): the sides they share,
+        # where the waves run on across instead of stopping. Every other
+        # brush is drawn with none, as water always was.
+        from engine.water_joins import JOIN_UNIFORMS, frame_joins
+        joins = frame_joins(table, config.get('time', 0.0))
+        join_locs = [uniforms[name] for name in JOIN_UNIFORMS]
+        no_join = (0.0, 0.0, 0.0, 0.0)
+        for loc in join_locs:
+            gl_state.glUniform4f(loc, *no_join)
+        joins_on = False
         for i, slot_value in enumerate(brushes):
             slot = int(slot_value)
             upload_model(model_loc, i)
@@ -2114,6 +2124,15 @@ class PassesMixin:
             amp = h * 30.0 if params[i, 3] != 0.0 else 1.2
             amp = min(amp, float(sizes[i, 1]) * 0.45, 30.0)
             gl_state.glUniform1f(wave_amp_loc, amp)
+            joined = joins.get(slot)
+            if joined is not None:
+                for loc, values in zip(join_locs, joined):
+                    gl_state.glUniform4f(loc, *values)
+                joins_on = True
+            elif joins_on:
+                for loc in join_locs:
+                    gl_state.glUniform4f(loc, *no_join)
+                joins_on = False
 
             mesh = (
                 geo_meshes.get(int(table.geometry_id[slot]))
