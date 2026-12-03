@@ -247,6 +247,9 @@ def test_the_migration_rewrites_only_what_makes_a_prop_physics(tmp_path):
         expected['things'][2]['properties']['gravity'] = False
         expected['things'][2]['properties']['physics_enabled'] = True
         expected['things'][4]['properties']['spawn_type'] = 'prop_physics'
+        # And so does the pickup the spawner makes.
+        expected['things'][4]['properties']['spawn_properties'].update(
+            gravity=False, physics_enabled=True)
         assert text == json.dumps(expected, **layout)       # same layout
         assert tool.migrate_file(str(path)) == 0             # and only once
 
@@ -376,3 +379,25 @@ def test_plugin_fields_for_props_are_on_prop_physics_too():
     assert PluginManager._field_type('prop_physics') == 'prop'
     assert PluginManager._field_type('prop_physics') == 'prop'
     assert PluginManager._field_type('monster') == 'monster'
+
+
+def test_a_migrated_spawner_spawns_what_it_spawned_before():
+    """A spawner of a Prop that carries, collects or explodes made a Prop the
+    loader read as a prop_physics; migrated, it makes a prop_physics, so its
+    spawn_properties are written down first: the pickup that kept still and
+    collided with nothing still does, and a solid one still falls."""
+    tool = _migration_tool()
+    for extra in ({'collect_enabled': True},
+                  {'collect_enabled': True, 'no_collision': True},
+                  {'carry_enabled': True, 'no_collision': False},
+                  {'explosive': True, 'physics_enabled': True, 'gravity': True}):
+        before = Prop(pos=[0, 0, 0], properties=dict(extra))
+        record = {'type': 'LogicSpawner', 'pos': [0, 0, 0], 'properties': {
+            'spawn_type': 'Prop', 'spawn_properties': dict(extra)}}
+        assert tool.migrate_record(record), extra
+        assert record['properties']['spawn_type'] == 'prop_physics'
+        after = prop_physics(pos=[0, 0, 0],
+                             properties=dict(record['properties']['spawn_properties']))
+        for key in ('no_collision', 'gravity', 'physics_enabled', 'collision_shape'):
+            assert after.properties[key] == before.properties[key], (extra, key)
+        assert not tool.migrate_record(record)                  # only once

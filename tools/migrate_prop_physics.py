@@ -76,12 +76,7 @@ def migrate_record(record):
         if str(record.get('type') or '').strip().lower() == 'model':
             for key, value in LEGACY_MODEL_DEFAULTS.items():
                 props.setdefault(key, value)
-        if not _flag(props.get('physics_enabled')):
-            # Was never simulated: it stays where it was put unless it is
-            # solid.
-            if _flag(props.get('no_collision', True)):
-                props['gravity'] = False
-            props['physics_enabled'] = True
+        _as_physics_prop(props)
         record['type'] = 'prop_physics'
         props['type'] = 'prop_physics'
         return True
@@ -89,9 +84,25 @@ def migrate_record(record):
     if isinstance(props, dict) and str(props.get('spawn_type', '')).lower() == 'prop':
         extra = props.get('spawn_properties')
         if _wants_physics(extra):
+            # The spawner made a Prop, which the loader read as a
+            # prop_physics; it now makes a prop_physics, read with a
+            # prop_physics's defaults -- so what it spawns is written down
+            # first, as for a record.
+            _as_physics_prop(extra)
             props['spawn_type'] = 'prop_physics'
             return True
     return False
+
+
+def _as_physics_prop(props):
+    """What the loaders make of a Prop's properties that carry, collect or
+    explode (engine.prop_entity.physics_prop_properties), written down: a
+    Prop that was never simulated stays where it was put unless it is solid
+    (a Prop collides with nothing unless it says otherwise)."""
+    if not _flag(props.get('physics_enabled')):
+        if _flag(props.get('no_collision', True)):
+            props['gravity'] = False
+        props['physics_enabled'] = True
 
 
 def migrate_map(data):

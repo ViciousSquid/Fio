@@ -26,9 +26,13 @@ if [ -f "$dir/$name.zip.ok" ] || [ -f "$zip" ]; then
   exit 0
 fi
 mkdir -p "$dir"
+# A stalled transfer is given up (under 10 KB/s for a minute, or ten minutes
+# in all -- the 220 MB distribution takes seconds on a runner) and retried;
+# the retries stop after half an hour.
 fetch() {
   curl --fail --location --silent --show-error \
-       --retry 8 --retry-all-errors --retry-delay 20 --connect-timeout 30 \
+       --retry 8 --retry-all-errors --retry-delay 20 --retry-max-time 1800 \
+       --connect-timeout 30 --speed-limit 10240 --speed-time 60 --max-time 600 \
        --output "$2" "$1"
 }
 fetch "$url.sha256" "$dir/expected.sha256"
