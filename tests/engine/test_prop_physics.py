@@ -286,6 +286,14 @@ def test_a_migrated_model_record_keeps_what_it_was_read_as():
     assert type(after) is prop_physics
     for key in ('no_collision', 'collision_shape', 'render_mode', 'carry_enabled'):
         assert after.properties[key] == before.properties[key], key
+    # A record that names its type only in its properties is read the same.
+    nested = {'pos': [0, 0, 0], 'properties': {
+        'type': 'model', 'model_path': 'Oil_Drum.obj', 'carry_enabled': True}}
+    assert tool.migrate_record(nested)
+    assert nested['type'] == 'prop_physics'
+    assert nested['properties']['no_collision'] is False
+    assert nested['properties']['collision_shape'] == 'aabb'
+    assert nested['properties'].get('gravity', True) is True
     # A model that said it collides with nothing keeps still, as before.
     loose = {'type': 'model', 'pos': [0, 0, 0],
              'properties': {'collect_enabled': True, 'no_collision': True}}

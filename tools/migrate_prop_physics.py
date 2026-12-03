@@ -58,14 +58,20 @@ def _wants_physics(props):
     return isinstance(props, dict) and any(_flag(props.get(k)) for k in PHYSICS_ONLY_FLAGS)
 
 
+def _record_type(record):
+    """A thing record's type token, as the loaders read it: the record's
+    ``type``, else its properties' (player/plugin_host.py)."""
+    props = record.get('properties')
+    props = props if isinstance(props, dict) else {}
+    return str(record.get('type') or props.get('type') or '').strip().lower()
+
+
 def _needs_physics_type(record):
     if not isinstance(record, dict):
         return False
-    props = record.get('properties')
-    if not _wants_physics(props):
+    if not _wants_physics(record.get('properties')):
         return False
-    token = str(record.get('type') or props.get('type') or '').strip().lower()
-    return token in PROP_TYPES
+    return _record_type(record) in PROP_TYPES
 
 
 def migrate_record(record):
@@ -73,7 +79,7 @@ def migrate_record(record):
     scenery, or a spawner of one. Returns whether it changed."""
     if _needs_physics_type(record):
         props = record['properties']
-        if str(record.get('type') or '').strip().lower() == 'model':
+        if _record_type(record) == 'model':
             for key, value in LEGACY_MODEL_DEFAULTS.items():
                 props.setdefault(key, value)
         _as_physics_prop(props)
