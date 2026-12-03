@@ -28,7 +28,8 @@ def test_item_prop_serializes_explicit_collection_data():
     })
     data = prop.to_dict()
 
-    assert data["type"] == "prop"
+    # Collecting is a prop_physics's: a collectible Prop is one.
+    assert data["type"] == "prop_physics"
     assert data["properties"]["collect_type"] == "item"
     assert data["properties"]["collect_item"] == "custom1"
     assert "collect_weapon" not in data["properties"]

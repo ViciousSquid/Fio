@@ -8,7 +8,7 @@ from engine.obj_loader import OBJLoader
 from engine.physics.soma import Soma, quat_from_rotation, rotation_from_quat
 from engine.spatial_grid import SpatialGrid
 from engine.player import Player
-from engine.prop_entity import BALL_MODEL_PATH, BALL_NUMBERS_MODEL_PATH, Prop
+from engine.prop_entity import BALL_MODEL_PATH, BALL_NUMBERS_MODEL_PATH, Prop, prop_physics
 from engine.shaders import DEFAULT_SHADERS
 
 FRAME = 1.0 / 60.0
@@ -28,7 +28,7 @@ def _ball_world(pos=(0.0, 25.0, 0.0), statics=None, **props):
     grid = SpatialGrid(cell_size=512.0)
     grid.populate(statics or [_floor()])
     world = Soma(grid)
-    ball = Prop.for_model(BALL_MODEL_PATH, pos=list(pos), properties=props)
+    ball = prop_physics.for_model(BALL_MODEL_PATH, pos=list(pos), properties=props)
     world.rebuild([{
         'pos': list(pos), 'size': [50.0, 50.0, 50.0],
         '_physics_body': True, '_physics_entity': ball,
@@ -82,7 +82,7 @@ def test_the_numbered_ball_is_the_same_ball_with_a_cell_per_face():
 
 
 def test_a_ball_model_brings_the_ball_settings():
-    ball = Prop.for_model(BALL_MODEL_PATH, pos=[1, 2, 3])
+    ball = prop_physics.for_model(BALL_MODEL_PATH, pos=[1, 2, 3])
     p = ball.properties
     assert p['render_mode'] == 'model' and p['model_path'] == BALL_MODEL_PATH
     assert p['physics_enabled'] and not p['no_collision']
@@ -306,7 +306,7 @@ def test_a_bouncing_ball_does_not_rise_into_a_ceiling():
 
 
 def test_the_numbered_ball_is_a_ball_at_twice_the_size():
-    ball = Prop.for_model(BALL_NUMBERS_MODEL_PATH)
+    ball = prop_physics.for_model(BALL_NUMBERS_MODEL_PATH)
     p = ball.properties
     assert p['rolls'] and p['physics_enabled'] and not p['no_collision']
     assert p['scale'] == [2.0, 2.0, 2.0]
@@ -324,7 +324,7 @@ def test_sunk_bodies_settle_the_same_scalar_or_grouped(monkeypatch, count):
     monkeypatch.setattr(grid, 'raycast_down',
                         lambda *a, **k: calls.append(a) or real(*a, **k))
     world = Soma(grid)
-    balls = [Prop.for_model(BALL_MODEL_PATH, pos=[-900.0 + 1800.0 * k / count, 0.0, 0.0])
+    balls = [prop_physics.for_model(BALL_MODEL_PATH, pos=[-900.0 + 1800.0 * k / count, 0.0, 0.0])
              for k in range(count)]
     world.rebuild([{'pos': list(b.pos), 'size': [50.0] * 3, '_physics_body': True,
                     '_physics_entity': b, '_collision_mode': 'aabb'} for b in balls])

@@ -49,14 +49,18 @@ def test_headless_player_gets_the_same_contract_without_pyqt():
         "        if name.split('.')[0] in ('PyQt5', 'OpenGL'):\n"
         "            raise ModuleNotFoundError(name)\n"
         "sys.meta_path.insert(0, Block())\n"
-        "from engine.prop_entity import Prop, PROP_DEFAULTS, EDITOR_TIER\n"
+        "from engine.prop_entity import (Prop, PROP_DEFAULTS, EDITOR_TIER,\n"
+        "                                PROP_COLLISION_DEFAULTS)\n"
         "import plugins.entitybase as eb\n"
         "p = Prop(pos=[0, 0, 0])\n"
         # render_mode is derived from the authored assets rather than taken
         # literally from PROP_DEFAULTS, so it is checked separately below --
         # the point of this test is that the headless tier derives it exactly
         # as the editor tier does.
+        # A plain Prop's own collision (solid, Mesh) stands over the shared
+        # defaults on both tiers alike.
         "fixed = {k: v for k, v in PROP_DEFAULTS.items() if k != 'render_mode'}\n"
+        "fixed.update(PROP_COLLISION_DEFAULTS)\n"
         "ok = all(p.properties[k] == v for k, v in fixed.items())\n"
         "print(EDITOR_TIER, eb.Prop is Prop, issubclass(Prop, eb.Thing), ok,"
         " p.properties['render_mode'], 'PyQt5' in sys.modules)"

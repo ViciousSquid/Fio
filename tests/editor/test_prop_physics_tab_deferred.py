@@ -1,4 +1,4 @@
-"""A Prop page's Physics tab is built the first time it is shown.
+"""A prop_physics page's Physics tab is built the first time it is shown.
 
 It is never the tab on screen when a page appears, and building it with
 every Prop page (a placed model is a Prop: the commonest selection) cost a
@@ -16,8 +16,8 @@ def _physics_index(tabs):
 
 
 def test_the_physics_tab_is_built_when_first_shown_from_live_values(main_window):
-    from editor.things import Prop
-    prop = Prop.for_model("assets/models/chair.obj", pos=[0, 0, 0])
+    from engine.prop_entity import prop_physics
+    prop = prop_physics.for_model("assets/models/chair.obj", pos=[0, 0, 0])
     main_window.state.things.append(prop)
     main_window.set_selected_objects([prop])
     panel = main_window.property_editor
@@ -37,4 +37,20 @@ def test_the_physics_tab_is_built_when_first_shown_from_live_values(main_window)
     tabs.setCurrentIndex(0)
     tabs.setCurrentIndex(index)
     assert panel._widgets['prop_mass_spin'] is spin
+    main_window.unsaved_changes = False
+
+
+def test_a_plain_prop_has_no_physics_tab_its_collision_tab_is_deferred(main_window):
+    from editor.things import Prop
+    prop = Prop.for_model("assets/models/chair.obj", pos=[0, 0, 0])
+    main_window.state.things.append(prop)
+    main_window.set_selected_objects([prop])
+    panel = main_window.property_editor
+    tabs = panel.tab_widget
+    titles = [tabs.tabText(i) for i in range(tabs.count())]
+    assert "Physics" not in titles
+    index = titles.index("Collision")
+    assert 'prop_collision_combo' not in panel._widgets, "built before it was shown"
+    tabs.setCurrentIndex(index)
+    assert panel._widgets['prop_collision_combo'].currentText() == 'Mesh'
     main_window.unsaved_changes = False

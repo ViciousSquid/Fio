@@ -124,8 +124,16 @@ def test_leaves_flames_behind_wires_a_spawner_and_unticking_removes_it(editor):
     assert not any(isinstance(t, LogicSpawner) for t in editor.state.things)
 
 
+def test_a_plain_prop_has_no_explosive_section(editor):
+    """Exploding is a prop_physics's: a Prop is scenery."""
+    panel = _show(editor, Prop(properties={"name": "rock"}))
+    assert not [b for b in panel.findChildren(QCheckBox)
+                if b.text() == "Explodes when damaged"]
+
+
 def test_the_explosive_section_switches_its_settings_on(editor):
-    barrel = Prop(properties={"name": "barrel"})
+    from engine.prop_entity import prop_physics
+    barrel = prop_physics(properties={"name": "barrel"})
     panel = _show(editor, barrel)
     explosive = _check(panel, "Explodes when damaged")
     spins = [s for s in panel.findChildren(QSpinBox) if s.toolTip().startswith(
