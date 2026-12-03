@@ -116,6 +116,35 @@ def test_a_shot_hits_a_barrel_its_own_collision_rounds_in_front_of(
     assert session.logic.explosion_runtime.damage_taken.get(id(barrel)) == 12
 
 
+def test_the_slack_a_barrel_is_given_does_not_carry_a_shot_past_the_wall(
+        fio_session, clock, monkeypatch):
+    """A barrel hit within BARREL_WALL_SLACK behind the wall stops the shot
+    at the wall, not at the barrel: a monster in between is not hit."""
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
+    barrel = _named(session, "b1")
+    combat = session.logic.combat_runtime
+    trace_brushes = combat._trace_brushes
+    walls_seen = []
+
+    def wall_short_of_the_barrel(rows, origin, direction, reach):
+        dist, point = trace_brushes(rows, origin, direction, reach)
+        walls_seen.append(dist - 0.005)
+        return dist - 0.005, point
+
+    cutoffs = []
+    trace_monsters = combat._trace_monsters
+
+    def record_cutoffs(origin, directions, reach, walls, *rest):
+        cutoffs.extend(walls)
+        return trace_monsters(origin, directions, reach, walls, *rest)
+
+    monkeypatch.setattr(combat, "_trace_brushes", wall_short_of_the_barrel)
+    monkeypatch.setattr(combat, "_trace_monsters", record_cutoffs)
+    _shoot(session, barrel)
+    assert session.logic.explosion_runtime.damage_taken.get(id(barrel)) == 12
+    assert cutoffs == walls_seen
+
+
 def test_a_barrel_behind_a_wall_is_not_hit(fio_session, clock):
     """The slack a barrel is given is for rounding, not for walls: a barrel
     just behind a thin wall is shielded by it."""

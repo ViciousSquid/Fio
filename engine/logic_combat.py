@@ -251,7 +251,9 @@ class LogicCombat:
                                        min(dist + self.BARREL_WALL_SLACK, reach))
                 if hit is not None:
                     barrels[k] = hit
-                    walls[k] = (hit[1], None)
+                    # Never past the wall: a monster in the slack behind it
+                    # is not hit through it.
+                    walls[k] = (min(dist, hit[1]), None)
         results = []
         with logic.session_runtime.monster_lock:
             monsters, centres, radii = self._hitscan_monster_snapshot()
