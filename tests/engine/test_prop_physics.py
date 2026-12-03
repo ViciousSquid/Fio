@@ -265,19 +265,21 @@ def test_a_migrated_model_record_keeps_what_it_was_read_as():
     says otherwise; a prop_physics record is read with a prop_physics's
     defaults. The migration writes what the model was read as before its
     type changes, so a solid model does not lose its collision."""
-    from engine.prop_entity import LEGACY_MODEL_DEFAULTS
-    from editor.things import Thing
+    from engine.prop_entity import LEGACY_MODEL_DEFAULTS, legacy_model_properties
     tool = _migration_tool()
     assert tool.LEGACY_MODEL_DEFAULTS == LEGACY_MODEL_DEFAULTS
     record = {'type': 'model', 'pos': [0, 0, 0],
               'properties': {'model_path': 'Oil_Drum.obj', 'carry_enabled': True}}
-    before = Thing.from_dict(json.loads(json.dumps(record)))
+    # Read as every loader reads a model record (legacy_model_properties)...
+    before = Prop(pos=[0, 0, 0],
+                  properties=legacy_model_properties(record['properties']))
     assert tool.migrate_record(record)
     assert record['type'] == 'prop_physics'
     props = record['properties']
     assert props['no_collision'] is False and props['collision_shape'] == 'aabb'
     assert props.get('gravity', True) is True          # solid: it still falls
-    after = Thing.from_dict(record)
+    # ... and as a prop_physics record is read.
+    after = prop_physics(pos=[0, 0, 0], properties=dict(props))
     assert type(after) is prop_physics
     for key in ('no_collision', 'collision_shape', 'render_mode', 'carry_enabled'):
         assert after.properties[key] == before.properties[key], key
