@@ -437,8 +437,12 @@ def test_a_fallen_barrel_rolls_by_the_distance_it_travels_then_rests():
     travelled = barrel.pos[0] - start
     assert travelled > 10.0
     assert turned == pytest.approx(travelled / RADIUS, rel=0.02)    # angle = distance / r
-    _run(world, 1800)                            # it rolls on a while, then rests
+    # Rolling resistance: it slows as it rolls, and rests within seconds,
+    # not when the spin damping at last takes it.
+    rolled_from = barrel.pos[0]
+    _run(world, 240)
     assert not world.get_body(barrel).awake
+    assert 0.0 < barrel.pos[0] - rolled_from < 150.0
 
 
 def test_a_fallen_barrel_picked_up_stands_upright_again():

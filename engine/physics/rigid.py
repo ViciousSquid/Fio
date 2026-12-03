@@ -88,6 +88,12 @@ SHARE_POWER = 0.75
 RIM_POINTS = 8
 #: Most substeps a step is cut into for fast bodies.
 MAX_SUBSTEPS = 4
+#: Rolling resistance: a round body (a barrel on its side, a ball) rolling
+#: on what holds it up slows by this fraction of gravity -- about 64 units
+#: a second each second -- so a roll ends in seconds, not when the spin
+#: damping finally takes it. A body skidding (not yet rolling) is left to
+#: its friction.
+ROLLING_RESISTANCE = 0.08
 
 _SPHERE_DIRS = np.array(
     [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
@@ -636,9 +642,36 @@ def step(bodies, grid, dt, gravity, sleep=True):
     contacts = None
     for _ in range(substeps):
         contacts = _substep(bodies, grid, rows, h)
+    _roll_resist(bodies, contacts, abs(gravity) * ROLLING_RESISTANCE * dt)
     if sleep:
         _rest(bodies, rows, contacts, dt, grid)
     return contacts
+
+
+def _roll_resist(bodies, contacts, slowing):
+    """Slow each round body rolling on something under it by *slowing*
+    (units a second): its speed and its spin together, so it goes on
+    rolling, not skidding, until it stops."""
+    if contacts is None or not contacts.body.size or not slowing > 0.0:
+        return
+    body, normal = contacts.body, contacts.normal
+    under = (normal[:, 1] > 0.7) & (bodies.kind[body] != BOX)
+    if not under.any():
+        return
+    body, point = body[under], contacts.point[under]
+    x, v, w = bodies.position, bodies.velocity, bodies.spin
+    # Rolling: the point it stands on hardly moves, against its centre's speed.
+    at_point = v[body] + _cross(w[body], point - x[body])
+    flat = np.hypot(v[body, 0], v[body, 2])
+    rolling = np.hypot(at_point[:, 0], at_point[:, 2]) < 0.3 * np.maximum(flat, 1e-9)
+    rows = np.unique(body[rolling & (flat > 0.0)])
+    if not rows.size:
+        return
+    speed = np.hypot(v[rows, 0], v[rows, 2])
+    keep = np.maximum(speed - slowing, 0.0) / np.maximum(speed, 1e-12)
+    v[rows, 0] *= keep
+    v[rows, 2] *= keep
+    w[rows] *= keep[:, None]
 
 
 def _substep(bodies, grid, rows, h):

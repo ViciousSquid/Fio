@@ -107,10 +107,16 @@ def test_a_barrel_on_its_side_rolls_on_a_circle():
 
 def test_a_ball_rolls():
     b = _bodies(dict(kind=SPHERE, half=(25, 25, 25), pos=(0, 25, 0), v=(200, 0, 0)))
-    _run(b, _floor_grid(), 2.0)
-    assert b.position[0, 0] > 150.0
+    grid = _floor_grid()
+    _run(b, grid, 1.0)
+    assert b.position[0, 0] > 100.0
     assert b.position[0, 1] == pytest.approx(25.0, abs=1.0)
     assert b.spin[0, 2] < 0.0                             # rolling, toward +x
+    # Rolling resistance brings it to a stop within a few seconds, a few
+    # hundred units on: it does not roll until the spin damping takes it.
+    _run(b, grid, 3.0)
+    assert b.position[0, 0] < 400.0
+    assert not b.awake[0]
 
 
 def test_a_stack_holds_and_sleeps():

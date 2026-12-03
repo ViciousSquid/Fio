@@ -155,3 +155,31 @@ def test_a_held_body_swung_into_a_light_one_shoves_it():
     _held(world, held, [0.0, 0.0, 0.0], 10)
     _held(world, held, [200.0, 0.0, 0.0], 30)
     assert other.pos[0] > 130.0
+
+
+def test_a_heavier_body_is_thrown_less_far():
+    """Fire throws with the same effort whatever is held: the throw's speed
+    falls with the square root of the mass, so the distance falls with it."""
+    import glm
+    from types import SimpleNamespace
+    from engine.prop_runtime import PropSession
+
+    def distance(mass):
+        prop = _prop((0.0, 0.0, 0.0), mass=mass, carry_enabled=True)
+        world = _setup(prop)
+        _held(world, prop, HANDS, 30)
+        player = SimpleNamespace(angle=np.pi / 2, pitch=0.3, velocity=glm.vec3(0.0))
+        logic = SimpleNamespace(player_runtime=SimpleNamespace(player=player),
+                                session_runtime=SimpleNamespace(physics_world=world))
+        session = PropSession.__new__(PropSession)
+        session.logic, session.held, session._held_stuck = logic, prop, 0.0
+        session._fire = lambda *args: None
+        assert session.throw()
+        assert session.held is None and not world.is_held(prop)
+        for _ in range(240):
+            world.step(TICK)
+        return prop.pos[0]
+
+    light, middle, heavy = distance(1.0), distance(3.0), distance(9.0)
+    assert light > middle > heavy > 0.0
+    assert light > 2.5 * heavy
