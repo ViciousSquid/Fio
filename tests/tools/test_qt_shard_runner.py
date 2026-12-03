@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import tools.run_qt_suite_shard as runner
+from tools.qt_shard_heartbeat import failures_path
 from tools.run_qt_suite_shard import (HEARTBEAT_PLUGIN, MODULE_TIMEOUT_SECONDS,
                                       TEST_HANG_SECONDS, TEST_STACK_DUMP_SECONDS,
                                       collect_modules, message_boxes_need_native_platform,
@@ -84,12 +85,17 @@ def test_stacks_are_dumped_before_a_hung_test_is_stopped():
 
 def _run_shard(monkeypatch, outcomes):
     """main() on one module of 2 tests, whose runs end as *outcomes* says, in
-    order: "pass", "fail" or "hang". Returns (exit code, runs made)."""
+    order: "pass", "fail", "hang" or "fail, then hang". Returns (exit code,
+    runs made)."""
     runs = []
 
     def fake_run_module(command, cwd, env=None, heartbeat=None, **kwargs):
         outcome = outcomes[len(runs)]
         runs.append(outcome)
+        if outcome == "fail, then hang":
+            with open(failures_path(heartbeat), "w") as out:
+                out.write("tests/test_m.py::test_a\n")
+            outcome = "hang"
         if outcome == "hang":
             return None, "had a test that made no progress for 6 min"
         report = Path(command[command.index("--junitxml") + 1])
@@ -113,6 +119,25 @@ def test_a_module_that_hung_once_is_run_again_and_can_pass(monkeypatch, capsys):
 def test_a_module_that_hangs_every_time_fails_the_shard(monkeypatch):
     assert _run_shard(monkeypatch, ["hang"] * (runner.HANG_RETRIES + 1)) \
         == (1, ["hang"] * (runner.HANG_RETRIES + 1))
+
+
+def test_a_module_that_failed_and_then_hung_is_not_run_again(monkeypatch, capsys):
+    """A retry would run the failed test again, and could pass."""
+    assert _run_shard(monkeypatch, ["fail, then hang", "pass"]) == (1, ["fail, then hang"])
+    assert "tests/test_m.py::test_a" in capsys.readouterr().out
+
+
+def test_the_heartbeat_plugin_lists_the_tests_that_fail(tmp_path):
+    (tmp_path / "test_mixed.py").write_text(
+        "def test_ok(): pass\ndef test_bad(): assert False\n")
+    beat = tmp_path / "beat"
+    env = dict(os.environ, FIO_SHARD_HEARTBEAT=str(beat),
+               PYTHONPATH=os.pathsep.join([str(ROOT), os.environ.get("PYTHONPATH", "")]))
+    subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", HEARTBEAT_PLUGIN,
+         "-p", "no:cacheprovider", "test_mixed.py"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    assert runner.recorded_failures(beat) == ["test_mixed.py::test_bad"]
 
 
 def test_a_failing_module_is_not_run_again(monkeypatch):

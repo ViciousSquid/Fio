@@ -12,7 +12,8 @@ same as a test that fails -- is stopped and run once more in a fresh process
 (HANG_RETRIES). On the Windows ARM64 runners the main thread now and then
 stops inside Qt's native ``processEvents`` in a window fixture, in a
 different module each time and never on x64; a second run of the module
-passes. A failing test is never run again: it fails the shard.
+passes. A failing test is never run again: it fails the shard, and so does a
+module that hangs after one of its tests has failed.
 """
 
 from __future__ import annotations
@@ -120,6 +121,16 @@ def run_module(command, cwd, timeout=MODULE_TIMEOUT_SECONDS, env=None,
             process.kill()
             process.wait()
             return None, stopped
+
+
+def recorded_failures(heartbeat) -> list[str]:
+    """The tests the heartbeat plugin saw fail in the run with *heartbeat*."""
+    from tools.qt_shard_heartbeat import failures_path
+    try:
+        with open(failures_path(heartbeat), encoding="utf-8") as listed:
+            return [line.strip() for line in listed if line.strip()]
+    except OSError:
+        return []
 
 
 class _CollectedModules:
@@ -265,6 +276,16 @@ def main() -> int:
                     f"dump above shows where it was.",
                     flush=True,
                 )
+                failed_first = recorded_failures(heartbeat)
+                if failed_first:
+                    print(
+                        f"Not running {module} again: before it hung, "
+                        f"{len(failed_first)} test(s) failed:",
+                        flush=True,
+                    )
+                    for nodeid in failed_first:
+                        print(f"  {nodeid}", flush=True)
+                    break
                 if attempt < HANG_RETRIES:
                     if module not in hung_modules:
                         hung_modules.append(module)
