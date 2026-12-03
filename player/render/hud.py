@@ -2,6 +2,26 @@
 from PIL import Image, ImageDraw, ImageFont
 
 
+def paint_cutscene_images(canvas, entries):
+    """A cutscene's images (``World.cutscene_images``), placed and faded as
+    the game view places them (``engine.cutscene_images.image_rect``)."""
+    if not entries:
+        return
+    from engine.cutscene_images import image_rect
+    width, height = canvas.size
+    for _name, image, placement, size, opacity in entries:
+        alpha = max(0., min(1., float(opacity)))
+        if alpha <= 0.:
+            continue
+        if placement == 'fullscreen':
+            canvas.alpha_composite(Image.new('RGBA', (width, height), (0, 0, 0, round(255*alpha))))
+        x, y, w, h = image_rect(placement, size, image.width, image.height, width, height)
+        layer = image.resize((w, h), Image.Resampling.LANCZOS)
+        if alpha < 1.:
+            layer.putalpha(layer.getchannel('A').point(lambda a: round(a*alpha)))
+        canvas.alpha_composite(layer, (x, y))
+
+
 def paint(canvas, state, images):
     hud = state.get('game_hud')
     if not hud or hud['cinematic']:

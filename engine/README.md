@@ -12,7 +12,9 @@
 | `camera.py` | Camera state and view/projection matrices. |
 | `change_journal.py` | Records entity changes so the dense tables refresh only changed rows. |
 | `constants.py` | Shared engine constants: sizes, render modes, physics and movement tuning. |
-| `cutscene_runtime.py` | Cutscene playback: camera and actor tracks, timed events, world restore. |
+| `cutscene_image_overlay.py` | Draws a cutscene's images in the game view (`QPainter`), opening each through the assets rule. |
+| `cutscene_images.py` | Cutscene image events and the one rule for their files: inside the project's `assets/` folder only (see `docs/cutscenes.md`). |
+| `cutscene_runtime.py` | Cutscene playback: camera and actor tracks, timed events (messages, I/O, fights, images), world restore. |
 | `effect_entity.py` | The Effect entity (FIRE, ORB, EXPLOSION, CUSTOM). |
 | `effect_table.py` | Dense runtime state for Effects. |
 | `entity_table.py` | Dense table of entities for rendering. |
