@@ -103,6 +103,15 @@ def _float(value, default):
         return default
 
 
+def _round(props):
+    """Whether a Prop that topples is round, a barrel: one showing a barrel
+    model, or no model at all. Anything else that topples (a chair) is its
+    box, and goes over as a box does."""
+    from ..prop_entity import TOPPLING_MODELS, _model_key
+    path = props.get('model_path')
+    return not path or _model_key(path) in TOPPLING_MODELS
+
+
 def _upright(q):
     """*q* with only its turn about the vertical kept: stood up."""
     yaw = math.radians(float(rotation_from_quat(q)[0][1]))
@@ -220,9 +229,10 @@ class PhysicsBody:
     @property
     def toppled(self):
         """Whether it is lying over: its own up is more than 45 degrees from
-        the world's."""
+        the world's. A ball never is: any way up is the same ball."""
         i = self._index
-        return bool(i is not None and self.world._tipped(np.array([i]))[0])
+        return bool(i is not None and self.world._rows.kind[i] != SPHERE
+                    and self.world._tipped(np.array([i]))[0])
 
     @property
     def half_extents(self):
@@ -385,6 +395,16 @@ class Soma:
     MAX_SPEED = 6000.0
     #: The fastest a body spins, radians a second.
     MAX_SPIN = 60.0
+    #: Overlap between bodies, or a body and the world, left alone (units):
+    #: resting contact and rounding. Anything deeper is pushed apart.
+    PENETRATION_SLOP = rigid.SLOP
+    #: How far clear of the player a body it walks into is put: a hair, so
+    #: the two never round into each other.
+    CONTACT_SKIN = 0.03125
+    #: How fast bodies *placed* inside each other (spawned, teleported, put
+    #: down, loaded so) are parted, units a second: moved apart, never
+    #: thrown, and never into a wall (:meth:`_recover`).
+    RECOVERY_SPEED = 240.0
     #: Steps between looks at the awake bodies for a ``hidden``/``disabled``
     #: or tier change the change journal never heard of (:meth:`_audit_flags`):
     #: about every four seconds. 0 never looks.
@@ -403,8 +423,8 @@ class Soma:
     CRUSH_SPEED = 5.0
     #: How far past the player's box a body is still being walked into.
     PUSH_REACH = 4.0
-    #: Where the player's push meets a body: low at a walk, so it slides;
-    #: near its top from a run on, so a barrel goes over. Speeds in units a
+    #: A push slides a body; from a run on (blended between these speeds,
+    #: units a second) it also knocks a barrel over the way it is pushed. Speeds in units a
     #: second, between which the height is blended.
     PUSH_LOW_SPEED = 200.0
     PUSH_HIGH_SPEED = 300.0
@@ -484,6 +504,9 @@ class Soma:
         #: Where every body was before the last step, for interpolation.
         self._stepped = np.empty(0, dtype=np.int64)
         self._settle_due = False
+        #: Rows that may have been placed (or come to rest) inside another
+        #: (_recover): a set of rows, or None for every row.
+        self._recover_rows = set()
         self._prev_position = None
         self._prev_orientation = None
         #: How far into the next step the time not yet simulated is (0..1).
@@ -548,10 +571,11 @@ class Soma:
         half = np.maximum(half, 0.5)
         if props.get('rolls'):
             kind, half = SPHERE, np.full(3, half.max())
-        elif props.get('topples'):
+        elif props.get('topples') and _round(props):
             radius = 0.5 * (half[0] + half[2])
             kind, half = CYLINDER, np.array([radius, half[1], radius])
         else:
+            # A box: one that topples (a chair) goes over as a box does.
             kind = BOX
         return kind, half, centre, q
 
@@ -607,7 +631,7 @@ class Soma:
             '_damping': max(0.0, _float(props.get('linear_damping', 0.08), 0.08)),
             '_solid': not bool(props.get('no_collision', True)),
             '_physics_enabled': bool(props.get('physics_enabled', False)),
-            '_topples': kind == CYLINDER,
+            '_topples': bool(props.get('topples')),
         }
         self._dirty = True
         return body
@@ -670,6 +694,10 @@ class Soma:
             if proxy is not None:
                 self._proxy_row[id(proxy)] = i
         self._settle_due = bool(self._pending_settle.any())
+        if self._recover_rows is None or self._recover_rows:
+            self._recover_rows = None                 # renumbered: look at all
+        elif not kept.all():
+            self._recover_rows = set(np.flatnonzero(~kept).tolist())
         self._dirty = False
 
     def _set_mass(self, i, value):
@@ -759,7 +787,7 @@ class Soma:
         if value:
             if not self._kinematic[index]:
                 rows.velocity[index] = 0.0
-                if rows.kind[index] == CYLINDER and self._tipped(np.array([index]))[0]:
+                if self._topples[index] and self._tipped(np.array([index]))[0]:
                     q = _upright(rows.orientation[index])
                     props = getattr(entity, 'properties', None)
                     if isinstance(props, dict):
@@ -801,6 +829,8 @@ class Soma:
         self._origin[index] = origin
         rows.position[index] = origin + rigid.qmat(q[None])[0] @ self._offset[index]
         self._placed(index)
+        if self._recover_rows is not None:
+            self._recover_rows.add(int(index))
 
     def _placed(self, index):
         """Drawn where it is now, not on its way there."""
@@ -945,7 +975,8 @@ class Soma:
         """Push every body within *radius* of *centre* away from it: an
         explosion. *strength* is the impulse at the centre, falling to
         nothing at the radius. Each is pushed where it is nearest the blast,
-        so a barrel beside one is thrown and turned over. Returns the
+        so a body off to one side is turned as well, and a standing barrel
+        thrown faster than a run goes over, away from it. Returns the
         entities pushed."""
         self._pack()
         centre = np.asarray(centre, dtype=np.float64).reshape(3)
@@ -968,8 +999,16 @@ class Soma:
                              np.array([0.0, 1.0, 0.0]))
         push = float(strength) * (1.0 - distance / radius)
         lo, hi = self._world_boxes()
+        # Where it is nearest the blast, at its centre's height: thrown,
+        # and turned by a blast off to one side.
         nearest = np.clip(centre, lo[found], hi[found])
+        nearest[:, 1] = rows.position[found, 1]
         self._apply(found, direction * push[:, None], nearest)
+        # Thrown faster than a run, a standing barrel goes over, away.
+        fast = push * rows.inv_mass[found] >= self.PUSH_HIGH_SPEED
+        for i, d in zip(found[fast].tolist(), direction[fast]):
+            if self._topples[i]:
+                self._topple_index(i, d)
         return [self._entities[i] for i in found.tolist()]
 
     def topple(self, entity, direction=(1.0, 0.0, 0.0)):
@@ -977,7 +1016,9 @@ class Soma:
         falls over (a barrel) and is standing. Returns whether it was
         knocked."""
         self._pack()
-        index = self._indices.get(id(entity))
+        return self._topple_index(self._indices.get(id(entity)), direction)
+
+    def _topple_index(self, index, direction):
         if (not self._pushable(index) or not self._topples[index]
                 or self._tipped(np.array([index]))[0]):
             return False
@@ -1089,6 +1130,19 @@ class Soma:
         away = self._rows.position[rows] - point
         near = np.einsum('ij,ij->i', away, away) <= radius * radius
         return [self._entities[i] for i in rows[near].tolist()]
+
+    def overlap(self, entity, other):
+        """How far *entity*'s and *other*'s bodies are inside each other, as
+        they are turned (zero or less: apart). None if either has no body."""
+        self._pack()
+        i, j = self._indices.get(id(entity)), self._indices.get(id(other))
+        if i is None or j is None or i == j:
+            return None
+        rows = self._rows
+        rotation = rigid.qmat(rows.orientation)
+        _normal, depth = rigid._pair_axis(rows.kind, rows.half, rows.position, rotation,
+                                          np.array([i]), np.array([j]))
+        return float(depth[0])
 
     def raycast(self, origin, direction, reach):
         """The first body a ray meets: ``(entity, distance)`` or None. Each
@@ -1402,6 +1456,9 @@ class Soma:
         self._pack()
         if player is not None and self._entities:
             self._player_push(player)
+            # Every tick, not only on a step: the player moves at 60 Hz, and
+            # never into a body it walks into between two steps.
+            self._player_clear(player)
         dt = self.FIXED_DT
         self._accumulator += delta
         steps = 0
@@ -1419,9 +1476,10 @@ class Soma:
     def _fixed_step(self, player):
         self._pack()
         self.physics_steps += 1
-        if not self._entities:
+        # With every body parked there is nothing to step, but the flags must
+        # still be read: they are what brings a parked body back.
+        if not self._entities and not self._stowed:
             return
-        rows = self._rows
         self._refresh_flags()
         self._pack()
         if not self._entities:
@@ -1442,6 +1500,8 @@ class Soma:
             self._prev_orientation[self._stepped] = rows.orientation[self._stepped]
             self._stepped = np.empty(0, dtype=np.int64)
         self._refresh_carried()
+        if self._recover_rows is None or self._recover_rows:
+            self._recover()
         if not rows.awake.any() and not self._settle_due:
             # All asleep: nothing here is the size of the world.
             self.last_contact_pairs = 0
@@ -1483,9 +1543,81 @@ class Soma:
             self._quiet[woken] = False
             self._wake_dependents(woken)
         self._stepped = np.union1d(moving, woken)
+        slept = moving[was_awake[moving] & ~rows.awake[moving]]
+        if slept.size and self._recover_rows is not None:
+            self._recover_rows.update(slept.tolist())
         self._after_step(moving, contacts, was_awake)
         if player is not None:
             self._player_after(player)
+
+    def _recover(self):
+        """Part sleeping bodies placed inside each other: each pair along
+        the direction it overlaps least (the lower row to the minus side when
+        two share a centre), by inverse mass, at most :attr:`RECOVERY_SPEED`
+        a step, position only. A body that would be moved into the world is
+        held where it is and the other takes the whole move; two that can
+        go nowhere stay as they are. Awake bodies are the solver's."""
+        rows = self._rows
+        wanted, self._recover_rows = self._recover_rows, set()
+        candidates = (self._physics_enabled & self._solid & ~self._inactive
+                      & ~rows.awake & np.isfinite(rows.position).all(axis=1))
+        if candidates.sum() < 2:
+            return
+        if wanted is None:
+            interest = candidates
+        else:
+            interest = np.zeros_like(candidates)
+            interest[[i for i in wanted if i < len(interest)]] = True
+            interest &= candidates
+        lo, hi = self._world_boxes()
+        a, b = rigid.body_pairs(lo, hi, interest, candidates)
+        if not len(a):
+            return
+        rotation = rigid.qmat(rows.orientation)
+        normal, depth = rigid._pair_axis(rows.kind, rows.half, rows.position, rotation, a, b)
+        deep = depth > rigid.SLOP
+        if not deep.any():
+            return
+        a, b, normal, depth = a[deep], b[deep], normal[deep], depth[deep]
+        n = len(rows.position)
+        movable = ~self._kinematic & (self._tier < TIER_DISTANT)
+        inv = np.where(movable, rows.inv_mass, 0.0)
+        limit = self.RECOVERY_SPEED * self.FIXED_DT
+        held = np.zeros(n, dtype=np.bool_)
+        for _attempt in range(3):
+            ia = np.where(held[a], 0.0, inv[a])
+            ib = np.where(held[b], 0.0, inv[b])
+            total = ia + ib
+            share = np.where(total > 0.0, 1.0 / np.maximum(total, 1e-12), 0.0)
+            shift = np.zeros((n, 3))
+            np.add.at(shift, a, normal * (depth * ia * share)[:, None])
+            np.add.at(shift, b, -normal * (depth * ib * share)[:, None])
+            length = np.linalg.norm(shift, axis=1)
+            shift *= np.minimum(1.0, limit / np.maximum(length, 1e-12))[:, None]
+            moved = np.flatnonzero(length > 1e-9)
+            if not moved.size:
+                break
+            owner, local = rigid._points(rows.kind, rows.half, rotation, moved)
+            before = rows.position[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
+            after = before + shift[owner]
+            was, _n = rigid.world_contacts(self.spatial_grid, before, before)
+            now, _n = rigid.world_contacts(self.spatial_grid, after, before)
+            walled = np.unique(owner[now > was + rigid.EDGE])
+            if not walled.size or held[walled].all():
+                break
+            held[walled] = True
+        moved = moved[~held[moved]] if moved.size else moved
+        if not moved.size:
+            return
+        # Moved: looked at again next step, until they are apart.
+        self._recover_rows = set(moved.tolist())
+        rows.position[moved] += shift[moved]
+        self._boxes = None
+        self._sync(moved)
+        self._placed_rows(moved)
+        self._publish(moved)
+        self._wake_dependents(moved)
+        self._wake_floating_near_bodies(moved)
 
     def _stop_lost(self, moving):
         """*moving* without bodies whose state is not a number: those stop
@@ -1847,8 +1979,10 @@ class Soma:
                              np.tile([0.0, 1.0, 0.0], (k, 1)))
         lift = min(1.0, max(0.0, (speed - self.PUSH_LOW_SPEED)
                             / (self.PUSH_HIGH_SPEED - self.PUSH_LOW_SPEED)))
+        # At its centre's height: pushed, it slides; a barrel run into is
+        # then knocked over (below), by just enough to go.
         point = com - dirs * across[:, None]
-        point[:, 1] = com[:, 1] + (lift * 0.8 - (1.0 - lift) * 0.4) * tall
+        point[:, 1] = com[:, 1]
         arm = point - com
         target = self.PUSH_SCALE * speed / self._mass[found]
         spin_v = rigid._cross(rows.spin[found], arm)
@@ -1862,6 +1996,10 @@ class Soma:
         k_eff = rows.inv_mass[found] + np.einsum('ij,ij->i', rigid._cross(turn, arm), dirs)
         j = need / np.maximum(k_eff, 1e-12)
         self._apply(found, dirs * j[:, None], com[go] + arm)
+        if lift >= 1.0:
+            # Run into, a barrel goes over the way the player was going.
+            for i in found[self._topples[found]].tolist():
+                self._topple_index(i, d)
 
     def _player_after(self, player):
         """After a step: the player rides the body it stands on, and a body
@@ -1880,8 +2018,12 @@ class Soma:
                 carried = rows.position[i] + after @ local - feet
                 if np.isfinite(carried).all() and np.abs(carried).max() > 1e-6:
                     self._move_player(player, carried)
+        self._player_clear(player)
         centre, extent = self._player_box(player)
         found = self._rows_in_box(centre - extent, centre + extent)
+        if not found.size:
+            return
+        found = found[self._heavy_to_player(found)]
         if not found.size:
             return
         rotation = rigid.qmat(rows.orientation[found])
@@ -1893,16 +2035,6 @@ class Soma:
         shove = np.zeros(3)
         for i, n, d in zip(found[deep].tolist(), normal[deep], depth[deep]):
             if ground is not None and self._proxy_row.get(id(ground)) == i:
-                continue
-            heavy = self._mass[i] >= self.HEAVY_MASS or self._kinematic[i] or self._tier[i] >= TIER_DISTANT
-            if not heavy:
-                # Stopped by the player: out of it, and no longer closing.
-                rows.position[i] -= n * d
-                closing = float(rows.velocity[i] @ n)
-                if closing > 0.0:
-                    rows.velocity[i] -= n * closing
-                self._sync(np.array([i]))
-                self._publish(np.array([i]))
                 continue
             flat = np.array([n[0], 0.0, n[2]])
             length = np.linalg.norm(flat)
@@ -1930,6 +2062,88 @@ class Soma:
                 if self._player_in_wall(centre, extent):
                     self.player_crushed = True
         self._crush_check = False
+
+    def _heavy_to_player(self, found):
+        """Which of the rows *found* the player cannot move: heavy, carried
+        or held far away."""
+        return ((self._mass[found] >= self.HEAVY_MASS) | self._kinematic[found]
+                | (self._tier[found] >= TIER_DISTANT))
+
+    def _player_clear(self, player):
+        """Light bodies the player's box is in are moved out of it, and stop
+        closing on it: the player walks into a body and stops it; it never
+        stands inside one. One under the player's feet (or over its head)
+        is left to the player's own collision unless it is well in."""
+        rows = self._rows
+        centre, extent = self._player_box(player)
+        found = self._rows_in_box(centre - extent, centre + extent)
+        if not found.size:
+            return
+        found = found[~self._heavy_to_player(found)]
+        ground = getattr(player, 'ground_object', None)
+        if found.size and isinstance(ground, dict) and id(ground) in self._proxy_row:
+            found = found[found != self._proxy_row[id(ground)]]
+        if not found.size:
+            return
+        rotation = rigid.qmat(rows.orientation[found])
+        normal, depth = rigid.overlap_box(rows.kind[found], rows.half[found],
+                                          rows.position[found], rotation, centre, extent)
+        inside = (depth > 0.0) & ((np.abs(normal[:, 1]) < 0.5) | (depth > 0.25))
+        if not inside.any():
+            return
+        moved = found[inside]
+        normal, depth = normal[inside], depth[inside]
+        # The normal points from the body toward the player: out is against it.
+        rows.position[moved] -= normal * (depth + self.CONTACT_SKIN)[:, None]
+        closing = np.einsum('ij,ij->i', rows.velocity[moved], normal)
+        rows.velocity[moved] -= normal * np.maximum(closing, 0.0)[:, None]
+        moved = self._pass_along(moved)
+        asleep = moved[~rows.awake[moved]]
+        if asleep.size:
+            rows.awake[asleep] = True
+            rows.still[asleep] = 0.0
+            self._wake_dependents(asleep)
+        self._boxes = None
+        self._sync(moved)
+        self._publish(moved)
+
+    def _pass_along(self, moved):
+        """Light bodies the bodies *moved* were put into are put out of
+        them, along the ground, and so on along a row: a pushed row stays a
+        row. Returns every body moved."""
+        rows = self._rows
+        everyone = set(moved.tolist())
+        frontier = moved
+        light = (self._physics_enabled & self._solid & ~self._inactive
+                 & ~self._heavy_to_player(np.arange(len(rows.position))))
+        for _ in range(8):
+            self._boxes = None
+            lo, hi = self._world_boxes()
+            mine = np.zeros(len(rows.position), dtype=np.bool_)
+            mine[frontier] = True
+            a, b = rigid.body_pairs(lo, hi, mine, light)
+            if not len(a):
+                break
+            rotation = rigid.qmat(rows.orientation)
+            normal, depth = rigid._pair_axis(rows.kind, rows.half, rows.position,
+                                             rotation, a, b)
+            # Beside each other, and one of them just moved into the other.
+            keep = (depth > 0.0) & (np.abs(normal[:, 1]) < 0.5) & (mine[a] != mine[b])
+            if not keep.any():
+                break
+            a, b, normal, depth = a[keep], b[keep], normal[keep], depth[keep]
+            # The one that was not just moved goes; normal points into a.
+            other = np.where(mine[a], b, a)
+            sign = np.where(mine[a], -1.0, 1.0)
+            shift = np.zeros((len(rows.position), 3))
+            push = normal * (sign * (depth + self.CONTACT_SKIN))[:, None]
+            push[:, 1] = 0.0
+            np.add.at(shift, other, push)
+            nxt = np.unique(other)
+            rows.position[nxt] += shift[nxt]
+            everyone.update(nxt.tolist())
+            frontier = nxt
+        return np.array(sorted(everyone), dtype=np.int64)
 
     @staticmethod
     def _move_player(player, delta):

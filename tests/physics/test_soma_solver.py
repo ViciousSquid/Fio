@@ -58,6 +58,25 @@ def _speed(world, prop, axis=0):
     return world.get_body(prop).velocity[axis]
 
 
+def _any_awake(world, props):
+    return any(world.get_body(prop).awake for prop in props)
+
+
+def _count_steps(world, monkeypatch):
+    """A list that grows by one each time the world asks the rigid-body
+    step to move anything."""
+    from engine.physics import rigid
+    calls = []
+    original = rigid.step
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(rigid, 'step', counted)
+    return calls
+
+
 # -- dynamic collision ---------------------------------------------------------
 
 def test_two_crates_driven_at_each_other_stop_at_contact():
@@ -149,8 +168,10 @@ def test_bodies_dropped_together_settle_with_none_inside_another():
         world.wake(prop)
     _run(world, 1500)
 
-    assert not world._awake.any()                                   # all at rest
-    assert _worst_overlap(props) <= Soma.PENETRATION_SLOP * 2.0
+    assert not _any_awake(world, props)                             # all at rest
+    # Tumbled over each other: their real shapes, as they are turned.
+    worst = max(world.overlap(a, b) for a, b in itertools.combinations(props, 2))
+    assert worst <= Soma.PENETRATION_SLOP * 2.0
     assert min(prop.pos[1] for prop in props) == pytest.approx(0.0, abs=1e-3)
 
 
@@ -251,7 +272,7 @@ def test_a_fast_body_does_not_tunnel_through_a_thin_wall_at_30_hz():
     prop = _prop(**SLIDES)
     world = _build(prop, statics=[_floor(), wall])
     world.wake(prop, [6000.0, 0.0, 0.0])        # 200 units a 30 Hz step
-    _run(world, 30)
+    _run(world, 60)                              # stopped, and come to rest
 
     assert prop.pos[0] + RADIUS <= 199.0 + 1e-3
 
@@ -267,16 +288,15 @@ def test_a_fast_falling_body_does_not_pass_through_the_floor():
 
 # -- object states -------------------------------------------------------------
 
-def test_a_world_at_rest_has_no_contacts_to_solve():
+def test_a_world_at_rest_has_no_contacts_to_solve(monkeypatch):
     props = [_prop((float(90 * k - 900), 0.0, 0.0)) for k in range(20)]
     world = _build(*props)
     _run(world, 60)
-    assert not world._awake.any()
-    asked = []
-    original = world._contact_pairs
-    world._contact_pairs = lambda rows: asked.append(len(rows)) or original(rows)
+    assert not _any_awake(world, props)
+    asked = _count_steps(world, monkeypatch)
     _run(world, 60)
     assert asked == []                                              # nothing to ask
+    assert world.last_contact_pairs == 0
 
 
 def test_a_sleeping_body_struck_by_another_wakes_and_moves():
@@ -355,56 +375,81 @@ def _barrel(pos=(0.0, 0.0, 0.0), **props):
     return _prop(pos, topples=True, **props)
 
 
+def _up(world, prop):
+    """The barrel's own up, in the world."""
+    w, x, y, z = world.get_body(prop).orientation
+    return (2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x))
+
+
 def _lying(world, prop):
-    return int(world._lying[world._indices[id(prop)]])
+    """0 standing; lying over, 1 along x or 2 along z: the way it leans."""
+    if not world.get_body(prop).toppled:
+        return 0
+    up = _up(world, prop)
+    return 1 if abs(up[0]) >= abs(up[2]) else 2
+
+
+def _tip_sign(world, prop):
+    """Which way along its axis a lying barrel leans: +1 or -1."""
+    up = _up(world, prop)
+    return 1.0 if up[0 if _lying(world, prop) == 1 else 2] >= 0.0 else -1.0
+
+
+def _knock(world, barrel, velocity):
+    """Hit *barrel* at its top hard enough to give it *velocity* there."""
+    top = [barrel.pos[0], barrel.pos[1] + HEIGHT, barrel.pos[2]]
+    mass = world.get_body(barrel).mass
+    world.impulse(barrel, [v * mass for v in velocity], point=top)
 
 
 def test_an_upright_barrel_slides_and_a_hard_knock_topples_it_the_way_it_went():
     slid = _barrel()
     world = _build(slid)
-    world.wake(slid, [150.0, 0.0, 0.0])
+    world.wake(slid, [150.0, 0.0, 0.0])          # set sliding: it slides
     _run(world, 120)
     assert _lying(world, slid) == 0 and slid.pos[0] > 10.0
 
     knocked = _barrel()
     world = _build(knocked)
-    world.wake(knocked, [0.0, 0.0, -400.0])
+    _knock(world, knocked, [0.0, 0.0, -300.0])   # hit at the top: it goes over
     _run(world, 120)
     assert _lying(world, knocked) == 2
-    assert world._tip_sign[world._indices[id(knocked)]] == -1.0
+    assert _tip_sign(world, knocked) == -1.0
+    assert knocked.pos[2] < 0.0
 
 
 def test_a_fallen_barrel_rolls_by_the_distance_it_travels_then_rests():
     barrel = _barrel(friction=0.3)
     world = _build(barrel)
-    world.wake(barrel, [0.0, 0.0, 400.0])        # over along z, then rolls along x
-    _run(world, 120)
+    _knock(world, barrel, [0.0, 0.0, 300.0])     # over along z, then rolls along x
+    _run(world, 300)
     assert _lying(world, barrel) == 2
-    index = world._indices[id(barrel)]
-    start = barrel.pos[0]
+    assert not world.get_body(barrel).awake
     world.wake(barrel, [200.0, 0.0, 0.0])
+    _run(world, 30)                              # set sliding, friction has it rolling
+    start = barrel.pos[0]
     turned = 0.0
     for _ in range(30):
-        was = world._orientation[index].copy()
+        was = world.get_body(barrel).orientation
         world.step(TICK)
-        w = abs(float(np.dot(was, world._orientation[index])))
+        w = abs(float(np.dot(was, world.get_body(barrel).orientation)))
         turned += 2.0 * np.arccos(min(1.0, w))      # a tick's turn: well under pi
     travelled = barrel.pos[0] - start
     assert travelled > 10.0
     assert turned == pytest.approx(travelled / RADIUS, rel=0.02)    # angle = distance / r
-    _run(world, 600)
+    _run(world, 1800)                            # it rolls on a while, then rests
     assert not world.get_body(barrel).awake
 
 
 def test_a_fallen_barrel_picked_up_stands_upright_again():
     barrel = _barrel()
     world = _build(barrel)
-    world.wake(barrel, [400.0, 0.0, 0.0])
-    _run(world, 120)
+    _knock(world, barrel, [300.0, 0.0, 0.0])
+    _run(world, 300)
     assert _lying(world, barrel) == 1
     world.set_kinematic(barrel, True)
     assert _lying(world, barrel) == 0
-    assert barrel.properties['rotation'] == [0.0, 0.0, 0.0]
+    assert barrel.properties['rotation'] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
 
 
 def test_an_explosion_pushes_nearby_bodies_away():
@@ -464,26 +509,27 @@ def test_drawing_between_steps_never_moves_the_body():
     prop = _prop((0.0, 300.0, 0.0))
     world = _build(prop)
     world.wake(prop)
-    _run(world, 9)                               # odd: half way to a step
+    _run(world, 7)
+    previous = list(prop.pos)                    # before the last step
+    _run(world, 2)                               # odd: half way to a step
     assert world.interpolation_alpha == pytest.approx(0.5)
-    index = world._indices[id(prop)]
-    previous = world._prev_position[index].tolist()
     now = list(prop.pos)
     drawn = world.render_position(prop)
-    assert prop.pos == now and world._position[index].tolist() == now
+    assert prop.pos == now and world.get_body(prop).position == now
     assert drawn == pytest.approx([(p + n) * 0.5 for p, n in zip(previous, now)])
     assert drawn[1] > now[1]                     # still falling: drawn above
 
 
 # -- the Doom 3 feel -------------------------------------------------------------
 
-def test_a_blast_knocks_an_upright_barrel_over_at_once():
+def test_a_blast_knocks_an_upright_barrel_over_away_from_it():
     barrel = _barrel()
-    world = _build(barrel)
+    world = _build(barrel, statics=[_floor(size=(40000.0, 100.0, 40000.0))])  # it is thrown far
     pushed = world.impulse_radial([-60.0, 10.0, 0.0], 400.0, 900.0)
     assert pushed == [barrel]
+    _run(world, 30)
     assert _lying(world, barrel) == 1                    # over, the way it was blown
-    assert world._tip_sign[world._indices[id(barrel)]] == 1.0
+    assert _tip_sign(world, barrel) == 1.0
     _run(world, 600)
     assert _lying(world, barrel) == 1 and not world.get_body(barrel).awake
 
@@ -543,7 +589,7 @@ def test_a_teleported_body_is_drawn_where_it_was_put_not_on_its_way():
         assert blended[0].tolist() == pytest.approx([500.0, 300.0, 0.0])
 
 
-def test_bodies_wedged_far_from_the_origin_still_go_to_sleep():
+def test_bodies_wedged_far_from_the_origin_still_go_to_sleep(monkeypatch):
     """A correction too small for float32 to show, far from the origin,
     is no correction: it must not wake the bodies it nudges, step after
     step, so a world at rest stays at rest (and costs nothing)."""
@@ -555,9 +601,7 @@ def test_bodies_wedged_far_from_the_origin_still_go_to_sleep():
     second = _prop((5000.0, 0.0, 5000.0))
     world = _build(first, second, statics=[floor, wall_a, wall_b])
     _run(world, 60 * 6)
-    assert not world._awake.any()
-    calls = []
-    original = world._contact_pairs
-    world._contact_pairs = lambda rows: calls.append(1) or original(rows)
+    assert not _any_awake(world, (first, second))
+    calls = _count_steps(world, monkeypatch)
     _run(world, 60)
     assert calls == []

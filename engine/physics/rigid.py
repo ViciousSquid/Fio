@@ -53,6 +53,11 @@ SEAM = 4.0
 #: A point this close to a face, inside or out, is on it: equal boxes
 #: stacked exactly have every corner on the other's edge.
 EDGE = 0.05
+#: A point this far under a world box (in the floor it stands on) that came
+#: in through one of the box's sides still meets that side: a body resting
+#: a little into the floor would otherwise slide its lower corners under a
+#: wall standing on it.
+UNDER = 2.0
 #: Closing speed below which a contact does not bounce (units a second).
 BOUNCE_MIN = 60.0
 #: Slow enough to rest: speed (units a second) and spin (radians a second)...
@@ -166,21 +171,17 @@ def _points(kind, half, rotation, rows):
     cyls = rows[k == CYLINDER]
     if cyls.size:
         h = half[cyls]
-        owners.append(np.repeat(cyls, 2 * RIM_POINTS))
-        locals_.append((h[:, None, :] * _RIM[None]).reshape(-1, 3))
-        # The lowest point of each rim, where world "down" falls in the
-        # body's frame: a barrel on its side rests on a true circle.
+        # Each rim's points turned so one of them is its lowest point, where
+        # world "down" falls in the body's frame: a barrel on its side rests
+        # and rolls on a true circle, not a polygon, on one point a rim.
         down = np.einsum('nji,j->ni', rotation[cyls], -_UP)
-        flat = np.hypot(down[:, 0], down[:, 2])
-        tilted = flat > 1e-3
-        if tilted.any():
-            c = cyls[tilted]
-            u = down[tilted][:, (0, 2)] / flat[tilted][:, None]
-            r = half[c][:, 0]
-            for sign in (-1.0, 1.0):
-                pts = np.stack((u[:, 0] * r, sign * half[c][:, 1], u[:, 1] * r), 1)
-                owners.append(c)
-                locals_.append(pts)
+        phase = np.where(np.hypot(down[:, 0], down[:, 2]) > 1e-3,
+                         np.arctan2(down[:, 2], down[:, 0]), 0.0)
+        angles = phase[:, None] + _ANGLES[None]                     # (n, RIM_POINTS)
+        ring = np.stack((np.cos(angles), np.zeros_like(angles), np.sin(angles)), axis=2)
+        rims = np.concatenate((ring + [0.0, -1.0, 0.0], ring + [0.0, 1.0, 0.0]), axis=1)
+        owners.append(np.repeat(cyls, 2 * RIM_POINTS))
+        locals_.append((h[:, None, :] * rims).reshape(-1, 3))
     spheres = rows[k == SPHERE]
     if spheres.size:
         radius = half[spheres].max(axis=1)
@@ -193,14 +194,22 @@ def _points(kind, half, rotation, rows):
     return np.concatenate(owners), np.concatenate(locals_)
 
 
-def _face(gap, gap_before):
+def _face(gap, gap_before, gap_centre=None):
     """Which face of a world box a point is against, by its gaps to the six
-    faces (inside is positive) now and at the start of the step: the face it
-    came in through, or, already in, the nearest. ``(inside, depth, face)``."""
+    faces (inside is positive) now and at the start of the step, and its
+    body's centre's: the face it came in through; already in, the face its
+    body is on the outside of (a corner worked into a thin wall is pushed
+    back out of the side it went in, not out of the far side once past the
+    middle); else the face it was nearest at the start.
+    ``(inside, depth, face)``."""
     entered = gap_before < -EDGE
+    fallback = np.argmin(gap_before, axis=1)
+    if gap_centre is not None:
+        outside = gap_centre < 0.0
+        fallback = np.where(outside.any(axis=1), np.argmin(gap_centre, axis=1), fallback)
     face = np.where(entered.any(axis=1),
                     np.argmin(np.where(entered, gap, np.inf), axis=1),
-                    np.argmin(gap, axis=1))
+                    fallback)
     depth = gap[np.arange(len(gap)), face]
     return np.all(gap > -EDGE, axis=1) & (depth > 0.0), depth, face
 
@@ -214,22 +223,32 @@ def _slope_normal(top, top_x, top_z, step):
     return n / np.linalg.norm(n, axis=1, keepdims=True)
 
 
-def world_contacts(grid, points, before):
+def world_contacts(grid, points, before, sides=False, centres=None):
     """``(depth, normal)`` for each of *points* ``(m, 3)`` against the
     world, zero depth where it is clear. *before* is where each point was
     at the start of the step, which says which face of a box it came in
-    through."""
+    through; *centres*, its body's centre, which side of a box it is on.
+
+    With *sides*, also ``(index, depth, normal)``: a second contact for each
+    point whose first is a floor under it and which is also in a box's side
+    (a lower corner at the foot of a wall)."""
     m = len(points)
     depth = np.zeros(m)
     normal = np.zeros((m, 3))
+    side_depth = np.zeros(m) if sides else None
+    side_normal = np.zeros((m, 3)) if sides else None
     if not m or grid is None:
+        if sides:
+            return depth, normal, _seconds(depth, normal, side_depth, side_normal)
         return depth, normal
     eps = 1e-3
-    query, row, rows = grid.box_pairs(points - eps, points + eps)
+    query, row, rows = grid.box_pairs(points - eps, points + eps + np.array([0.0, UNDER, 0.0]))
     if len(query):
         lo, hi = rows.lo[row], rows.hi[row]
         p, pb = points[query], before[query]
-        inside = np.all((p > lo - EDGE) & (p < hi + EDGE), axis=1)
+        reach = np.zeros_like(lo)
+        reach[:, 1] = UNDER
+        inside = np.all((p > lo - EDGE - reach) & (p < hi + EDGE), axis=1)
         shaped = rows.shaped[row]
 
         box = inside & ~shaped
@@ -237,7 +256,23 @@ def world_contacts(grid, points, before):
             q, lo_b, hi_b, pp, pbb = query[box], lo[box], hi[box], p[box], pb[box]
             gaps = np.concatenate((pp - lo_b, hi_b - pp), axis=1)       # -x -y -z +x +y +z
             gaps_b = np.concatenate((pbb - lo_b, hi_b - pbb), axis=1)
-            ins, d, face = _face(gaps, gaps_b)
+            gaps_c = None
+            if centres is not None:
+                cc = centres[q]
+                gaps_c = np.concatenate((cc - lo_b, hi_b - cc), axis=1)
+            # Under the box: only its sides, and only if it came in through
+            # one or its body is beside the box.
+            under = gaps[:, 1] <= -EDGE
+            if under.any():
+                side = np.any(gaps_b[:, (0, 2, 3, 5)] < -EDGE, axis=1)
+                if gaps_c is not None:
+                    side |= np.any(gaps_c[:, (0, 2, 3, 5)] < 0.0, axis=1)
+                    gaps_c[under, 1] = np.inf
+                gaps[under, 1] = np.where(side[under], np.inf, -np.inf)
+            # Started just under it: that is not coming in through its bottom.
+            band = (gaps_b[:, 1] <= -EDGE) & (gaps_b[:, 1] > -UNDER - EDGE)
+            gaps_b[band, 1] = np.inf
+            ins, d, face = _face(gaps, gaps_b, gaps_c)
             idx = np.arange(len(q))
             seam = (gaps[:, 4] <= SEAM) & (gaps[:, 4] > 0.0)
             face = np.where(seam, 4, face)
@@ -246,6 +281,9 @@ def world_contacts(grid, points, before):
             nrm = np.zeros((len(q), 3))
             nrm[idx, face % 3] = np.where(face >= 3, 1.0, -1.0)
             _keep_deepest(depth, normal, q[ins], d[ins], nrm[ins])
+            if sides:
+                wall = ins & (face % 3 != 1)
+                _keep_deepest(side_depth, side_normal, q[wall], d[wall], nrm[wall])
 
         shp = inside & shaped
         if shp.any():
@@ -281,12 +319,22 @@ def world_contacts(grid, points, before):
             hz = np.asarray(grid.terrain_heights(points[q, 0], points[q, 2] + step), np.float64)
             n = _slope_normal(heights[q], hx, hz, step)
             _keep_deepest(depth, normal, q, (heights[q] - points[q, 1]) * n[:, 1], n)
+    if sides:
+        return depth, normal, _seconds(depth, normal, side_depth, side_normal)
     return depth, normal
 
 
+def _seconds(depth, normal, side_depth, side_normal):
+    """The side contacts of points whose deepest contact is a floor."""
+    second = (side_depth > 0.0) & (normal[:, 1] > 0.5) & (depth > 0.0)
+    index = np.flatnonzero(second)
+    return index, side_depth[index], side_normal[index]
+
+
 #: A point that moved further than this in a substep is also swept
-#: (:func:`sweep`).
-SWEEP = 4.0
+#: (:func:`sweep`): under the thinnest wall, so a body creeping into one
+#: cannot step from one side of it to the other.
+SWEEP = 1.0
 
 
 def sweep(grid, points, before):
@@ -313,6 +361,18 @@ def sweep(grid, points, before):
     lo, hi = rows.lo[row], rows.hi[row]
     q = fast[query]
     start, move = before[q], travel[q]
+    _crossing(times, q, start, move, lo, hi, sides_only=False)
+    # And through a side within UNDER below the box (world_contacts).
+    low = lo.copy()
+    low[:, 1] -= UNDER
+    _crossing(times, q, start, move, low, hi, sides_only=True)
+    return times
+
+
+def _crossing(times, q, start, move, lo, hi, sides_only):
+    """Slab test of moves *start* + t *move* against boxes ``lo..hi``; the
+    share at which each that came in from outside is just inside, written
+    into *times* (the least per point *q*)."""
     still = move == 0.0
     with np.errstate(divide='ignore', invalid='ignore'):
         inv = 1.0 / np.where(still, 1.0, move)
@@ -323,14 +383,29 @@ def sweep(grid, points, before):
     enter, leave = near.max(axis=1), far.min(axis=1)
     # Came in from outside during this move, and was not inside before.
     crossed = ~outside & (enter > 0.0) & (enter <= 1.0) & (enter < leave)
+    axis = near.argmax(axis=1)
+    if sides_only:
+        crossed &= axis != 1
+    else:
+        # Already in, and out through the side opposite the one it was
+        # nearest (right through a thin wall): held where it was, where its
+        # contact stops it.
+        gaps = np.concatenate((start - lo, hi - start), axis=1)
+        was_in = np.all(gaps > 0.0, axis=1) & (leave <= 1.0)
+        if was_in.any():
+            out_axis = far.argmin(axis=1)
+            out_face = out_axis + np.where(move[np.arange(len(q)), out_axis] > 0.0, 3, 0)
+            nearest = gaps.argmin(axis=1)
+            through = was_in & (out_face == (nearest + 3) % 6)
+            if through.any():
+                np.minimum.at(times, q[through], 0.0)
     if not crossed.any():
-        return times
-    q, enter, near, move = q[crossed], enter[crossed], near[crossed], move[crossed]
-    across = np.abs(move[np.arange(len(q)), near.argmax(axis=1)])
+        return
+    q, enter, axis, move = q[crossed], enter[crossed], axis[crossed], move[crossed]
+    across = np.abs(move[np.arange(len(q)), axis])
     # A little past the face, so the point is found inside it.
     t = np.minimum(enter + 2.0 * EDGE / np.maximum(across, 1e-9), 1.0)
     np.minimum.at(times, q, t)
-    return times
 
 
 def _keep_deepest(depth, normal, index, d, n):
@@ -402,7 +477,8 @@ def _pair_axis(kind, half, position, rotation, a, b):
     best = np.argmin(depth, axis=1)
     rows = np.arange(len(a))
     normal = axes[rows, best]
-    normal *= np.where(np.einsum('pj,pj->p', normal, between) >= 0.0, 1.0, -1.0)[:, None]
+    # Two at one centre: the first of the pair (the lower row) to the minus side.
+    normal *= np.where(np.einsum('pj,pj->p', normal, between) > 0.0, 1.0, -1.0)[:, None]
     return normal, depth[rows, best]
 
 
@@ -561,7 +637,7 @@ def step(bodies, grid, dt, gravity, sleep=True):
     for _ in range(substeps):
         contacts = _substep(bodies, grid, rows, h)
     if sleep:
-        _rest(bodies, rows, contacts, dt)
+        _rest(bodies, rows, contacts, dt, grid)
     return contacts
 
 
@@ -588,13 +664,14 @@ def _substep(bodies, grid, rows, h):
         back = np.flatnonzero(when < 1.0)
         x[back] = all_before_x[back] + (x[back] - all_before_x[back]) * when[back, None]
         world = x[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
-    depth, normal = world_contacts(grid, world, before)
+    depth, normal, (second, s_depth, s_normal) = world_contacts(
+        grid, world, before, sides=True, centres=x[owner])
     hit = depth > 0.0
-    c_body = [owner[hit]]
-    c_other = [np.full(int(hit.sum()), -1)]
-    c_point = [world[hit]]
-    c_normal = [normal[hit]]
-    c_depth = [depth[hit]]
+    c_body = [owner[hit], owner[second]]
+    c_other = [np.full(int(hit.sum()) + len(second), -1)]
+    c_point = [world[hit], world[second]]
+    c_normal = [normal[hit], s_normal]
+    c_depth = [depth[hit], s_depth]
 
     # Bodies against bodies: any solid one near a moving one.
     radius = np.linalg.norm(half, axis=1)
@@ -811,7 +888,7 @@ def _level(bodies, rotation, body, point, normal, depth, mask):
         bodies.orientation[turned] = turn(bodies.orientation[turned], angle[turned], 1.0)
 
 
-def _rest(bodies, rows, contacts, dt):
+def _rest(bodies, rows, contacts, dt, grid=None):
     """Put bodies that are slow, spinning slowly and held up to sleep."""
     v, w = bodies.velocity[rows], bodies.spin[rows]
     slow = ((np.linalg.norm(v, axis=1) < REST_SPEED)
@@ -832,36 +909,117 @@ def _rest(bodies, rows, contacts, dt):
         bodies.awake[sleep] = False
         bodies.velocity[sleep] = 0.0
         bodies.spin[sleep] = 0.0
-        _lift(bodies, sleep, contacts)
+        settle(bodies, grid, sleep)
 
 
-def _lift(bodies, sleep, contacts):
-    """Bodies going to sleep are lifted out of what holds them up by the
-    depth separation left (:data:`SLOP`): at rest a body stands on its floor,
-    not in it. A body on another is lifted with it."""
-    if contacts is None or not contacts.body.size:
+#: A body going to sleep within this of level (radians) on level ground is
+#: squared up exactly (:func:`settle`).
+SQUARE = np.radians(2.0)
+
+
+def _square(bodies, rows, grid):
+    """Turn each of *rows* whose own axis nearest the world's up is within
+    :data:`SQUARE` of it exactly onto it, where everything under it is
+    level. Spheres are left: any turn of one is level."""
+    rows = rows[bodies.kind[rows] != SPHERE]
+    if not rows.size:
         return
-    n_bodies = len(bodies.position)
-    asleep = np.zeros(n_bodies, dtype=bool)
-    asleep[sleep] = True
-    # A contact between bodies may name the upper one either way round.
-    flip = (contacts.normal[:, 1] < -0.5) & (contacts.other >= 0)
-    upper = np.where(flip, contacts.other, contacts.body)
-    lower = np.where(flip, contacts.body, contacts.other)
-    lean = np.abs(contacts.normal[:, 1])
-    up = (lean > 0.5) & asleep[upper] & ((contacts.normal[:, 1] > 0.5) | flip)
-    if not up.any():
+    q = bodies.orientation[rows]
+    rotation = qmat(q)
+    ups = rotation[:, 1, :]                       # world-y of each own axis
+    k = np.argmax(np.abs(ups), axis=1)
+    lean = np.abs(ups[np.arange(len(rows)), k])
+    near = lean > np.cos(SQUARE)
+    if not near.any():
         return
-    body, other = upper[up], lower[up]
-    depth = np.minimum(contacts.depth[up] * lean[up], 2.0 * SLOP)
-    rise = np.zeros(n_bodies)
-    np.maximum.at(rise, body, depth)
-    support = np.full(n_bodies, -1)
-    support[body] = other
-    # Lowest first, each on top of what its support rose by.
-    order = sleep[np.argsort(bodies.position[sleep, 1], kind='stable')]
-    for i in order.tolist():
-        below = support[i]
-        if below >= 0 and asleep[below]:
-            rise[i] += rise[below]
-    bodies.position[sleep, 1] += rise[sleep]
+    rows, rotation, k, q = rows[near], rotation[near], k[near], q[near]
+    # Only on level ground: the world under each body's lowest points.
+    owner, local = _points(bodies.kind, bodies.half, qmat(bodies.orientation), rows)
+    world = bodies.position[owner] + np.einsum('nij,nj->ni', qmat(bodies.orientation)[owner], local)
+    probe = world - np.array([0.0, 1.0, 0.0])
+    depth, normal = world_contacts(grid, probe, probe)
+    tilted = np.zeros(len(bodies.position), dtype=bool)
+    tilted[owner[(depth > 0.0) & (normal[:, 1] < 0.999)]] = True
+    level = ~tilted[rows]
+    if not level.any():
+        return
+    rows, rotation, k, q = rows[level], rotation[level], k[level], q[level]
+    axis = rotation[np.arange(len(rows)), :, k]
+    axis *= np.where(axis[:, 1] >= 0.0, 1.0, -1.0)[:, None]
+    turn_ = _cross(axis, np.tile(_UP, (len(rows), 1)))
+    s_ = np.linalg.norm(turn_, axis=1)
+    angle = np.arcsin(np.clip(s_, 0.0, 1.0))
+    moving = s_ > 1e-12
+    if not moving.any():
+        return
+    unit = turn_[moving] / s_[moving, None]
+    half = angle[moving] * 0.5
+    dq = np.concatenate((np.cos(half)[:, None], unit * np.sin(half)[:, None]), axis=1)
+    out = qmul(dq, q[moving])
+    bodies.orientation[rows[moving]] = out / np.linalg.norm(out, axis=1, keepdims=True)
+
+
+def settle(bodies, grid, rows):
+    """Bodies *rows*, going to sleep, are squared up on level ground
+    (:func:`_square`) and moved out of what they still overlap by exactly
+    what separation left (:data:`SLOP`): at rest a body stands on its floor
+    and against its wall, not in them, and a body resting on another or
+    beside one touches it. Position only. A body coming to rest on or
+    beside one still moving is left to the step."""
+    rows = np.asarray(rows, dtype=np.int64)
+    if not rows.size:
+        return
+    _square(bodies, rows, grid)
+    x = bodies.position
+    n_bodies = len(x)
+    # Lowest first: what rests on another is moved after it.
+    rows = rows[np.argsort(x[rows, 1], kind='stable')]
+    for _pass in range(2):
+        rotation = qmat(bodies.orientation)
+        owner, local = _points(bodies.kind, bodies.half, rotation, rows)
+        if owner.size:
+            world = x[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
+            depth, normal, (second, s_depth, s_normal) = world_contacts(
+                grid, world, world, sides=True, centres=x[owner])
+            hit = depth > 0.0
+            body = np.concatenate((owner[hit], owner[second]))
+            push = np.concatenate((normal[hit] * depth[hit, None], s_normal * s_depth[:, None]))
+            if body.size:
+                most = np.zeros((n_bodies, 3))
+                least = np.zeros((n_bodies, 3))
+                np.maximum.at(most, body, push)
+                np.minimum.at(least, body, push)
+                # Pushed both ways along an axis: wedged; left as it is.
+                shift = np.where((most > 0.0) & (least < 0.0), 0.0, most + least)
+                x[rows] += shift[rows]
+        # Against the bodies it touches that are not moving.
+        resting = ~bodies.awake | bodies.fixed
+        solid = bodies.solid & resting
+        if solid.sum() < 2:
+            continue
+        mine = np.zeros(n_bodies, dtype=bool)
+        mine[rows] = True
+        radius = np.linalg.norm(bodies.half, axis=1)
+        a, b = body_pairs(x - radius[:, None], x + radius[:, None], mine & solid, solid)
+        if not len(a):
+            continue
+        normal, depth = _pair_axis(bodies.kind, bodies.half, x, rotation, a, b)
+        touching = (depth > 0.0) & (depth <= 2.0 * SLOP + EDGE)
+        a, b, normal, depth = a[touching], b[touching], normal[touching], depth[touching]
+        for k in np.argsort(np.minimum(x[a, 1], x[b, 1]), kind='stable').tolist():
+            i, j, nrm, d = a[k], b[k], normal[k], depth[k]
+            # The upper of two stacked, or both halves beside each other.
+            move_i = mine[i] and not bodies.fixed[i]
+            move_j = mine[j] and not bodies.fixed[j]
+            if abs(nrm[1]) > 0.5 and move_i and move_j:
+                if nrm[1] > 0.0:
+                    move_j = False
+                else:
+                    move_i = False
+            if move_i and move_j:
+                x[i] += nrm * d * 0.5
+                x[j] -= nrm * d * 0.5
+            elif move_i:
+                x[i] += nrm * d
+            elif move_j:
+                x[j] -= nrm * d
