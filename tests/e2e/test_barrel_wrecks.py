@@ -420,3 +420,58 @@ def test_the_fire_stays_on_the_top_while_the_barrel_is_pushed(fio_session, clock
     assert id(barrel) in explosions.burning
     assert float(barrel.pos[0]) > 10.0
     assert abs(float(fire.pos[0]) - (lo[0] + hi[0]) * 0.5) < 3.0
+
+
+# -- the flame burns what touches it -------------------------------------------
+
+def test_a_burning_barrel_s_flame_burns_the_player_touching_it(fio_session, clock):
+    import glm
+    from engine.explosions import BURN_DAMAGE, BURN_PULSE
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=30.0,
+                                                 impact_damage=False)])
+    logic = session.logic
+    explosions = logic.explosion_runtime
+    explosions.damage_prop(_named(session, "b1"), 16)
+    fire = _named(session, "b1_fire")
+    player = logic.player_runtime.player
+    health = logic.player_runtime.player_health
+    _step(session)
+    # Standing on the barrel, in its flame.
+    player.pos = glm.vec3(float(fire.pos[0]), _fire_foot(fire) + player.height * 0.5,
+                          float(fire.pos[2]))
+    player.velocity = glm.vec3(0.0, 0.0, 0.0)
+    _step(session, int(BURN_PULSE * 2 / TICK) + 2)
+    assert logic.player_runtime.player_health <= health - BURN_DAMAGE
+
+
+def test_the_flame_does_not_burn_the_player_away_from_it(fio_session, clock):
+    import glm
+    from engine.explosions import BURN_PULSE
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=30.0,
+                                                 impact_damage=False)])
+    logic = session.logic
+    logic.explosion_runtime.damage_prop(_named(session, "b1"), 16)
+    player = logic.player_runtime.player
+    player.pos = glm.vec3(200.0, player.pos.y, 0.0)
+    health = logic.player_runtime.player_health
+    _step(session, int(BURN_PULSE * 4 / TICK))
+    assert logic.player_runtime.player_health == health
+
+
+def test_the_flame_burns_a_monster_in_it_and_blames_who_lit_it(fio_session, clock):
+    from editor.things import Monster
+    from engine.explosions import BURN_PULSE
+    lighter = make_thing(Monster, "lighter", (-500.0, 64.0, 0.0), health=500)
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=30.0,
+                                                 impact_damage=False), lighter])
+    logic = session.logic
+    lighter = _named(session, "lighter")
+    logic.explosion_runtime.damage_prop(_named(session, "b1"), 16, source=lighter)
+    fire = _named(session, "b1_fire")
+    victim = make_thing(Monster, "victim", (float(fire.pos[0]), 0.0, float(fire.pos[2])),
+                        health=500)
+    victim.pos = [float(fire.pos[0]), float(fire.pos[1]), float(fire.pos[2])]
+    logic.world_runtime.monster_things.append(victim)
+    _step(session, int(BURN_PULSE * 2 / TICK) + 2)
+    assert victim.properties["health"] < 500
+    assert victim.properties["_aggro_target"] == id(lighter)

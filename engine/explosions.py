@@ -375,6 +375,12 @@ BURN_FIRE_LOOK = {
 }
 #: How far the flame's foot sinks into the barrel it burns on.
 BURN_FIRE_SINK = 10.0
+#: The flame burns what touches it -- the player or a monster in it (its
+#: drawn width less its ragged edges, BURN_REACH of it, its whole height):
+#: BURN_DAMAGE every BURN_PULSE seconds, blamed on whoever lit the barrel.
+BURN_DAMAGE = 5
+BURN_PULSE = 0.5
+BURN_REACH = 0.3
 FIRE_LOOP_SOUND = 'assets/sounds/fireloop.mp3'
 #: The husk: how dark it is drawn, and how it is thrown (units a second up,
 #: radians a second of tumble), less for a heavier barrel.
@@ -539,6 +545,7 @@ class ExplosionRuntime:
         self.tinted = {}                # id(prop) -> (prop, tint before): put back at stop
         self.debris = []                # [[piece, when it goes]]
         self.blame = {}                 # id(prop) -> who set it off (see BLAME_PLAYER)
+        self._scald_due = None          # when burning barrels' flames next burn
         self._clock = None              # when update() last ran
         self._heard = None              # what impact damage listens on
         self._serial = 0                # the debris' fixed sequence
@@ -558,6 +565,7 @@ class ExplosionRuntime:
         self.tinted.clear()
         self.debris.clear()
         self.blame.clear()
+        self._scald_due = None
         self._clock = None
         self._heard = None
         self._serial = 0
@@ -932,6 +940,10 @@ class ExplosionRuntime:
             self._listen_for_impacts(physics)
         if self.burning:
             self._burn(now, 0.0 if last is None else max(now - last, 0.0))
+        if self.burning:
+            self._scald(now)
+        else:
+            self._scald_due = None
         if self.husks or self.debris:
             self._clear_wrecks(now)
         if not self.pending:
@@ -960,6 +972,47 @@ class ExplosionRuntime:
             spot = self._fire_spot(prop)
             if any(abs(a - b) > 0.5 for a, b in zip(spot, fire.pos)):
                 fire.pos = list(spot)
+
+    def _scald(self, now):
+        """Every :data:`BURN_PULSE` seconds each flame burns the player and
+        the monsters touching it: :data:`BURN_DAMAGE`, blamed on whoever
+        lit its barrel. The first pulse comes one pulse after it catches."""
+        if self._scald_due is None:
+            self._scald_due = now + BURN_PULSE
+            return
+        if now < self._scald_due:
+            return
+        self._scald_due = now + BURN_PULSE
+        from .spatial import TIER_DISTANT, tier_of
+        logic = self.logic
+        runtime = logic.player_runtime
+        player = runtime.player
+        for key, (prop, _when, fire) in tuple(self.burning.items()):
+            if tier_of(prop) >= TIER_DISTANT:
+                continue
+            fx, fy, fz = (float(v) for v in fire.pos)
+            height = float(fire.properties.get('height', BURN_FIRE_LOOK['height']))
+            reach = float(fire.properties.get('width', BURN_FIRE_LOOK['width'])) * BURN_REACH
+            foot, crown = fy - height * 0.5, fy + height * 0.5
+            source = self.blame.get(key)
+            if player is not None and not runtime.player_dead:
+                px, py, pz = float(player.pos.x), float(player.pos.y), float(player.pos.z)
+                half = float(getattr(player, 'height', 0.0)) * 0.5
+                side = float(getattr(player, 'width', 32.0)) * 0.5
+                if (abs(px - fx) <= reach + side and abs(pz - fz) <= reach + side
+                        and py - half <= crown and py + half >= foot):
+                    runtime.damage_source = (fx, fy, fz)
+                    logic.trigger_runtime._apply_player_damage(BURN_DAMAGE)
+            hit_sphere = logic.combat_runtime.hit_sphere
+            with logic.session_runtime.monster_lock:
+                for monster in list(logic.world_runtime.monster_things):
+                    mp = monster.properties
+                    if mp.get('dead') or mp.get('hidden') or mp.get('disabled'):
+                        continue
+                    (mx, my, mz), r = hit_sphere(monster.pos, mp)
+                    if (math.hypot(mx - fx, mz - fz) <= reach + r
+                            and my - r <= crown and my + r >= foot):
+                        self._hurt_monster(monster, BURN_DAMAGE, source)
 
     def _clear_wrecks(self, now):
         """Husks and debris whose time is up go."""
