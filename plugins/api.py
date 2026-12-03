@@ -1305,9 +1305,6 @@ class NoPhysics:
     def bodies_in_box(self, lo, hi): return []
     def bodies_near(self, point, radius): return []
     def raycast(self, origin, direction, reach): return None
-    def render_poses(self): return None
-    def render_positions(self): return None
-    def player_colliders(self, player, pad=64.0): return []
 
     def __repr__(self) -> str:
         return '<NoPhysics>'

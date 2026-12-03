@@ -235,7 +235,7 @@ def blast_centre(effect):
     return (x, y, z)
 
 
-def explode_effect(effect, logic, now=None):
+def explode_effect(effect, logic, now=None, source=None):
     """Set *effect* off in a running game: play its explosion and sound,
     fire ``OnExplode`` (and ``OnChanged`` if it became an EXPLOSION for
     good), and apply its blast (:data:`BLAST_DEFAULTS`) -- the one way
@@ -267,7 +267,7 @@ def explode_effect(effect, logic, now=None):
     if radius > 0.0 and (damage > 0.0 or force > 0.0):
         runtime = getattr(logic, 'explosion_runtime', None)
         if runtime is not None:
-            runtime.blast(blast_centre(effect), radius, damage, force, now)
+            runtime.blast(blast_centre(effect), radius, damage, force, now, source=source)
     return return_to
 
 
@@ -317,8 +317,8 @@ EXPLOSIVE_DEFAULTS = {
     'explosion_force': 400.0,
     'explosion_volume': 1.0,
     'explosion_shake': EXPLOSION_SHAKE,
-    'burn_time': 0.0,
-    'fuse': 'fixed',
+    'burn_time': 4.0,
+    'fuse': 'damage',
     'wreck': 'pieces',
     'husk_launch': 420.0,
     'husk_time': 10.0,
@@ -333,12 +333,16 @@ EXPLOSIVE_DEFAULTS = {
 #: * ``burn_time`` -- seconds it burns first, a fire on top and the fire's
 #:   loop playing, before it explodes (``OnBurn`` as it catches); 0
 #:   explodes at once.
-#: * ``fuse`` -- how the burn goes (needs a ``burn_time``). ``'fixed'``: it
-#:   catches once its health is gone and burns the whole ``burn_time``;
-#:   more damage does not hurry it. ``'damage'``: it catches at
-#:   :data:`IGNITE_SHARE` of its health, each further hit shortens the
-#:   burn by the share of the health left it takes, and one hit of its
-#:   whole health sets it off at once.
+#: * ``fuse`` -- how the burn goes (needs a ``burn_time``). ``'damage'``
+#:   (the default): it catches fire when it is nearly out of health
+#:   (:data:`IGNITE_SHARE` of it gone), each further hit shortens the burn
+#:   by the share of the health left it takes, and one hit of its whole
+#:   health sets it off at once. ``'fixed'``: it catches once its health
+#:   is gone and burns the whole ``burn_time``; more damage does not hurry
+#:   it. Either way the fire burns straight up from the barrel's highest
+#:   point as it is now (its top standing, its side lying down) and goes
+#:   with it, and nothing puts it out: a barrel on fire always explodes
+#:   when its time is up.
 #: * ``wreck`` -- what is left. ``'pieces'`` (the default): the model goes
 #:   and only the debris is left. ``'husk'``: the barrel stays, scorched,
 #:   knocked over with :data:`HUSK_KNOCK` -- a skid, a small hop at most.
@@ -362,13 +366,15 @@ EXPLOSIVE_DEFAULTS = {
 #: blast -- is the EXPLOSION Effect's, as before.
 BURN_FIRE_LOOK = {
     'effect_type': 'FIRE',
-    'width': 40.0,
-    'height': 56.0,
+    'width': 52.0,
+    'height': 80.0,
     'light_enabled': True,
     'light_radius': 192.0,
     'light_intensity': 2.0,
     'emitter': 'SMOKE',
 }
+#: How far the flame's foot sinks into the barrel it burns on.
+BURN_FIRE_SINK = 10.0
 FIRE_LOOP_SOUND = 'assets/sounds/fireloop.mp3'
 #: The husk: how dark it is drawn, and how it is thrown (units a second up,
 #: radians a second of tumble), less for a heavier barrel.
@@ -382,8 +388,13 @@ HUSK_KNOCK_TUMBLE = 2.5
 #: room above it that lets it fly up (a fraction of the way with less).
 HUSK_WALL_REACH = 24.0
 HUSK_HEADROOM = 160.0
-#: The fuse that damage hurries: it catches with this share of its health gone.
-IGNITE_SHARE = 0.5
+#: Blame for a barrel the player set off (a monster to blame is the monster
+#: itself). Its blast counts as the player's: monsters it hurts turn on the
+#: player, and barrels it sets off are the player's too.
+BLAME_PLAYER = 'player'
+#: The fuse that damage hurries: it catches with this share of its health
+#: gone -- nearly out of it.
+IGNITE_SHARE = 0.75
 WRECKS = ('pieces', 'husk', 'launched')
 FUSES = ('fixed', 'damage')
 #: The debris: its model, how long each piece lies, and how hard it is thrown.
@@ -527,6 +538,7 @@ class ExplosionRuntime:
         self.husks = {}                 # id(prop) -> [prop, when it goes, tint before]
         self.tinted = {}                # id(prop) -> (prop, tint before): put back at stop
         self.debris = []                # [[piece, when it goes]]
+        self.blame = {}                 # id(prop) -> who set it off (see BLAME_PLAYER)
         self._clock = None              # when update() last ran
         self._heard = None              # what impact damage listens on
         self._serial = 0                # the debris' fixed sequence
@@ -545,6 +557,7 @@ class ExplosionRuntime:
         self.husks.clear()
         self.tinted.clear()
         self.debris.clear()
+        self.blame.clear()
         self._clock = None
         self._heard = None
         self._serial = 0
@@ -767,10 +780,15 @@ class ExplosionRuntime:
 
     # -- damage -----------------------------------------------------------
 
-    def damage_prop(self, prop, amount, delay=0.0, now=None):
+    def damage_prop(self, prop, amount, delay=0.0, now=None, source=None):
         """Add *amount* of damage to an explosive Prop; once it has taken its
         ``explosive_health`` it explodes, *delay* seconds from now. Cheap
-        and lock-free: the explosion itself runs in :meth:`update`."""
+        and lock-free: the explosion itself runs in :meth:`update`.
+
+        *source* is who did it: :data:`BLAME_PLAYER`, a monster, or None.
+        The hit that sets it going takes the blame for its blast (a fixed
+        fuse, once lit, keeps who lit it; a hurried one, whoever hurries it
+        last)."""
         key = id(prop)
         if key in self.exploded or not is_explosive(prop):
             return False
@@ -778,6 +796,8 @@ class ExplosionRuntime:
         hurried = fuse_of(props) == 'damage'
         if key in self.burning and not hurried:
             return True                 # already going: it goes when it goes
+        if source is not None:
+            self.blame[key] = source
         amount = max(_finite(amount, 0.0), 0.0)
         taken = self.damage_taken.get(key, 0.0) + amount
         self.damage_taken[key] = taken
@@ -835,8 +855,13 @@ class ExplosionRuntime:
             logic.io_manager.fire_output(prop, 'OnBurn')
 
     def _fire_spot(self, prop):
+        """Where its fire stands: its foot on the barrel's highest point as
+        it is now, over its middle -- the top of a standing barrel, the side
+        of one lying down. A FIRE Effect is centred on its position and
+        always burns straight up."""
         lo, hi = self.box(prop)
-        return ((lo[0] + hi[0]) * 0.5, hi[1] - 6.0, (lo[2] + hi[2]) * 0.5)
+        rise = float(BURN_FIRE_LOOK['height']) * 0.5 - BURN_FIRE_SINK
+        return ((lo[0] + hi[0]) * 0.5, hi[1] + rise, (lo[2] + hi[2]) * 0.5)
 
     def _put_out(self, key):
         """Stop *key*'s fire: its Effect and its sound."""
@@ -920,9 +945,9 @@ class ExplosionRuntime:
                 self.explode_prop(prop, now)
 
     def _burn(self, now, elapsed):
-        """Each burning barrel: its fire follows it; one Big World holds
-        (DISTANT or further) holds its time too; one whose time is up
-        explodes."""
+        """Each burning barrel: its fire follows its highest point; one Big World
+        holds (DISTANT or further) holds its time too; one whose time is up
+        explodes. Nothing puts a fire out: a burning barrel always goes."""
         from .spatial import TIER_DISTANT, tier_of
         for key, entry in tuple(self.burning.items()):
             prop, when, fire = entry
@@ -1167,7 +1192,7 @@ class ExplosionRuntime:
             self._explosives = ((id(things), len(things)), cached[1])
         if logic.io_manager is not None:
             logic.io_manager.fire_output(prop, 'OnExplode')
-        explode_effect(effect, logic, now)
+        explode_effect(effect, logic, now, source=self.blame.pop(id(prop), None))
         # After the blast: the debris is thrown by the barrel, not by its own
         # explosion's push as well.
         self._throw_debris(prop, centre, int(_setting(props, 'debris')), physics, now)
@@ -1176,9 +1201,24 @@ class ExplosionRuntime:
                          _number(props, 'explosion_radius'), now)
         return effect
 
-    def blast(self, centre, radius, damage, force, now=None):
+    def _hurt_monster(self, monster, damage, source):
+        """*damage* to *monster* from a blast *source* set off: it turns on
+        the monster to blame, or on the player; a monster is not angry
+        with itself."""
+        monster_ai = self.logic.monster_ai
+        attacker = source if source is not None and source is not BLAME_PLAYER else None
+        if attacker is monster:
+            attacker = None
+        monster_ai._apply_monster_damage(monster, damage, attacker=attacker)
+        if source is BLAME_PLAYER and not monster.properties.get('dead'):
+            monster.properties.pop('_aggro_target', None)
+            monster.properties['awake'] = True
+
+    def blast(self, centre, radius, damage, force, now=None, source=None):
         """Damage and push everything within *radius* of *centre* that the
-        blast can see (walls stop it)."""
+        blast can see (walls stop it). *source* (:meth:`damage_prop`) takes
+        the blame: a monster it hurts turns on whoever that was, and a
+        barrel it sets off passes the blame on."""
         logic = self.logic
         cx, cy, cz = centre
         grid = logic.session_runtime.spatial_grid
@@ -1228,7 +1268,7 @@ class ExplosionRuntime:
                 if d > radius or not seen(mx, my, mz):
                     continue
                 if damage > 0.0:
-                    monster_ai._apply_monster_damage(monster, int(round(damage)))
+                    self._hurt_monster(monster, int(round(damage)), source)
                 push = force * self.ACTOR_PUSH * falloff(d)
                 if push > 0.0:
                     monster_ai.knock_back(monster, mx - cx, mz - cz, push)
@@ -1254,7 +1294,7 @@ class ExplosionRuntime:
                 self.sight_tests += 1
                 if not seen(tx, ty, tz):
                     continue
-            self.damage_prop(other, damage, delay=self.CHAIN_DELAY, now=now)
+            self.damage_prop(other, damage, delay=self.CHAIN_DELAY, now=now, source=source)
 
         # Physics Props are shoved -- solid or not (the physics engine's own
         # radial push reaches only the solid ones). Only those: a Prop with

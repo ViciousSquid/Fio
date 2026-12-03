@@ -4322,16 +4322,18 @@ class PropertyEditor(QWidget):
         form.addRow("Debris:", debris_spin)
         burn_spin = _make_spin(number('burn_time'), 0.0, 60.0, suffix=" s", decimals=1,
                                step=0.5, tooltip=(
-                                   "How long it burns -- a fire on top, crackling -- "
-                                   "before it explodes. OnBurn fires as it catches. "
-                                   "0: no burn, it explodes at once."))
+                                   "How long it burns -- a fire on its top -- before it "
+                                   "explodes. OnBurn fires as it catches. Once on fire it "
+                                   "always explodes. 0: no burn, it explodes as soon as "
+                                   "its health is gone."))
         form.addRow("Burn time:", burn_spin)
         fuse_combo = _make_combo(list(fuse_names.values()), fuse_names[fuse_of(props)],
                                  tooltip=(
-            "How the burn goes.\n"
+            "When it catches fire.\n"
+            "Damage speeds it up: it catches when nearly out of health (a quarter "
+            "left); every further hit shortens the burn, and one hit bigger than "
+            "its health explodes it at once.\n"
             "Fixed: it catches when its health is gone and burns the full Burn time.\n"
-            "Damage speeds it up: it catches at half health, every further hit "
-            "shortens the burn, and one hit bigger than its health explodes it at once.\n"
             "Needs a Burn time above 0."))
         form.addRow("Fuse:", fuse_combo)
         scorch_cb = _make_checkbox("Scorches the floor", flag('scorch'), None, _Style.CHECKBOX)

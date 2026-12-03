@@ -14,8 +14,9 @@ import pytest
 pytest.importorskip("PyQt5")
 
 from editor.things import PlayerStart                                # noqa: E402
-from engine.explosions import (DEBRIS_MODEL_PATH, EXPLOSIVE_DEFAULTS,  # noqa: E402
-                               HUSK_TINT, IMPACT_FULL_SPEED, wreck_of)
+from engine.explosions import (BURN_FIRE_SINK, DEBRIS_MODEL_PATH,      # noqa: E402
+                               EXPLOSIVE_DEFAULTS, HUSK_TINT, IMPACT_FULL_SPEED,
+                               wreck_of)
 from engine.prop_entity import Prop                                  # noqa: E402
 from engine.spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_NEAR      # noqa: E402
 from tests.helpers.worlds import (box_brush, level_data, make_thing,  # noqa: E402
@@ -79,7 +80,7 @@ def _outputs(session):
 
 
 def test_a_barrel_with_a_burn_time_burns_and_then_explodes(fio_session, clock):
-    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=2.0)])
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=2.0, fuse="fixed")])
     fired = _outputs(session)
     barrel = _named(session, "b1")
     explosions = session.logic.explosion_runtime
@@ -98,7 +99,7 @@ def test_a_barrel_with_a_burn_time_burns_and_then_explodes(fio_session, clock):
 
 
 def test_a_burning_barrel_held_by_big_world_holds_its_time(fio_session, clock):
-    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=1.0)])
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=1.0, fuse="fixed")])
     barrel = _named(session, "b1")
     explosions = session.logic.explosion_runtime
     explosions.damage_prop(barrel, 25)
@@ -267,7 +268,7 @@ def test_a_hard_knock_sets_a_barrel_off_and_a_soft_one_does_not(fio_session, clo
 
 
 def test_a_saved_game_keeps_a_burning_barrel_burning(fio_session, clock):
-    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=2.0)])
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=2.0, fuse="fixed")])
     barrel = _named(session, "b1")
     explosions = session.logic.explosion_runtime
     explosions.damage_prop(barrel, 25)
@@ -282,7 +283,7 @@ def test_a_saved_game_keeps_a_burning_barrel_burning(fio_session, clock):
 
 
 def test_a_fixed_fuse_is_not_hurried_by_more_damage(fio_session, clock):
-    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=2.0)])
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=2.0, fuse="fixed")])
     barrel = _named(session, "b1")
     explosions = session.logic.explosion_runtime
     assert not explosions.damage_prop(barrel, 15)        # not yet: health 20
@@ -293,20 +294,21 @@ def test_a_fixed_fuse_is_not_hurried_by_more_damage(fio_session, clock):
     assert explosions.burning[id(barrel)][1] == when
 
 
-def test_a_hurried_fuse_catches_at_half_health_and_hits_shorten_it(fio_session, clock):
+def test_a_hurried_fuse_catches_when_nearly_out_of_health_and_hits_shorten_it(
+        fio_session, clock):
     session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=4.0,
                                                  fuse="damage")])
     barrel = _named(session, "b1")
     explosions = session.logic.explosion_runtime
-    explosions.damage_prop(barrel, 9)
+    explosions.damage_prop(barrel, 14)
     assert id(barrel) not in explosions.burning
-    explosions.damage_prop(barrel, 1)                    # half its health: it catches
+    explosions.damage_prop(barrel, 1)                    # a quarter left: it catches
     assert id(barrel) in explosions.burning
     left = explosions.burning[id(barrel)][1] - clock[0]
     assert left == pytest.approx(4.0)
-    explosions.damage_prop(barrel, 5)                    # half of what is left
+    explosions.damage_prop(barrel, 2.5)                  # half of what is left
     assert explosions.burning[id(barrel)][1] - clock[0] == pytest.approx(2.0)
-    explosions.damage_prop(barrel, 5)                    # the rest: it goes now
+    explosions.damage_prop(barrel, 2.5)                  # the rest: it goes now
     _step(session, 2)
     assert id(barrel) in explosions.exploded
 
@@ -327,8 +329,94 @@ def test_a_hurried_fuse_that_is_burning_goes_at_once_on_a_big_hit(fio_session, c
                                                  fuse="damage")])
     barrel = _named(session, "b1")
     explosions = session.logic.explosion_runtime
-    explosions.damage_prop(barrel, 12)
+    explosions.damage_prop(barrel, 16)
     assert id(barrel) in explosions.burning
     explosions.damage_prop(barrel, 30)
     _step(session, 2)
     assert id(barrel) in explosions.exploded
+
+
+# -- the default barrel: fire on its top when nearly out of health ------------
+
+def _fire_foot(fire):
+    """The foot of a FIRE Effect (it is centred on its position)."""
+    return float(fire.pos[1]) - float(fire.properties["height"]) * 0.5
+
+
+def _knock_over(session, barrel):
+    """Shove *barrel*'s top sideways, hard enough to knock it over, and let
+    it settle."""
+    physics = session.logic.session_runtime.physics_world
+    body = physics.get_body(barrel)
+    cx, cy, cz = body.centre
+    physics.impulse(barrel, [200.0 * body.mass, 0.0, 0.0],
+                    point=[cx, cy + body.half_extents[1], cz])
+    for _ in range(240):
+        _step(session)
+        if body.toppled and not body.awake:
+            break
+    assert body.toppled
+
+
+def test_by_default_a_barrel_nearly_out_of_health_catches_fire_on_its_top(
+        fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
+    barrel = _named(session, "b1")
+    explosions = session.logic.explosion_runtime
+    assert EXPLOSIVE_DEFAULTS["fuse"] == "damage" and EXPLOSIVE_DEFAULTS["burn_time"] > 0
+    explosions.damage_prop(barrel, 14)
+    assert id(barrel) not in explosions.burning
+    explosions.damage_prop(barrel, 2)                    # nearly out: it catches
+    assert id(barrel) in explosions.burning
+    fire = _named(session, "b1_fire")
+    lo, hi = explosions.box(barrel)
+    assert _fire_foot(fire) == pytest.approx(hi[1] - BURN_FIRE_SINK)   # on its top...
+    assert abs(float(fire.pos[0]) - (lo[0] + hi[0]) * 0.5) < 2.0
+    _step(session, int(EXPLOSIVE_DEFAULTS["burn_time"] / TICK) + 5)
+    assert id(barrel) in explosions.exploded             # ...and then it goes
+
+
+def test_a_burning_barrel_knocked_over_keeps_burning_from_its_side_and_explodes(
+        fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=8.0,
+                                                 impact_damage=False)])
+    barrel = _named(session, "b1")
+    explosions = session.logic.explosion_runtime
+    explosions.damage_prop(barrel, 16)
+    when = explosions.burning[id(barrel)][1]
+    standing_top = explosions.box(barrel)[1][1]
+    _knock_over(session, barrel)
+    assert id(barrel) in explosions.burning              # still burning...
+    assert explosions.burning[id(barrel)][1] == when     # ...on the same fuse
+    fire = _named(session, "b1_fire")
+    lo, hi = explosions.box(barrel)
+    assert hi[1] < standing_top - 15.0                    # lying: lower than it stood
+    assert _fire_foot(fire) == pytest.approx(hi[1] - BURN_FIRE_SINK, abs=0.6)  # highest point,
+    assert abs(float(fire.pos[0]) - (lo[0] + hi[0]) * 0.5) < 2.0   # over its middle
+    _step(session, int(max(when - clock[0], 0.0) / TICK) + 5)
+    assert id(barrel) in explosions.exploded
+
+
+def test_a_barrel_lying_down_catches_fire_too(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, impact_damage=False)])
+    barrel = _named(session, "b1")
+    explosions = session.logic.explosion_runtime
+    _knock_over(session, barrel)
+    explosions.damage_prop(barrel, 16)
+    assert id(barrel) in explosions.burning
+
+
+def test_the_fire_stays_on_the_top_while_the_barrel_is_pushed(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=30.0,
+                                                 impact_damage=False)])
+    barrel = _named(session, "b1")
+    explosions = session.logic.explosion_runtime
+    explosions.damage_prop(barrel, 16)
+    physics = session.logic.session_runtime.physics_world
+    physics.wake(barrel, [200.0, 0.0, 0.0])               # slid, not tipped
+    _step(session, 30)
+    fire = _named(session, "b1_fire")
+    lo, hi = explosions.box(barrel)
+    assert id(barrel) in explosions.burning
+    assert float(barrel.pos[0]) > 10.0
+    assert abs(float(fire.pos[0]) - (lo[0] + hi[0]) * 0.5) < 3.0

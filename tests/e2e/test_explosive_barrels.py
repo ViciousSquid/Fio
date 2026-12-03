@@ -37,7 +37,7 @@ def _barrel(name, x, z, **props):
                 "explosive_health": 20, "explosion_damage": 40,
                 "explosion_radius": 200.0, "explosion_force": 400.0,
                 "wreck": "pieces", "debris": 0, "scorch": False,
-                "impact_damage": False}
+                "impact_damage": False, "burn_time": 0.0}
     settings.update(props)
     return make_thing(Prop, name, (x, 0.0, z), **settings)
 
@@ -549,3 +549,95 @@ def test_a_shot_jolts_a_physics_barrel_along_the_shot(fio_session, clock):
     assert vz == pytest.approx(-LogicCombat.SHOT_PUSH * 10 / 2.0, rel=0.05)
     assert abs(vx) < 1e-3
     assert abs(vz) < 200.0                                           # a jolt, not a knock
+
+
+# -- blame --------------------------------------------------------------------
+
+def _grunt(name, x, z):
+    return make_thing(Monster, name, (x, 64.0, z), health=500, awake=False)
+
+
+def test_a_barrel_the_player_set_off_turns_the_monsters_it_hurts_on_the_player(
+        fio_session, clock):
+    from engine.explosions import BLAME_PLAYER
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0), _grunt("near", 0.0, 120.0)])
+    near = _named(session, "near")
+    near.properties["_aggro_target"] = 12345                  # busy with someone else
+    session.logic.explosion_runtime.damage_prop(_named(session, "b1"), 20,
+                                                source=BLAME_PLAYER)
+    _step(session)
+    assert near.properties["health"] < 500
+    assert "_aggro_target" not in near.properties and near.properties["awake"] is True
+
+
+def test_a_barrel_a_monster_set_off_turns_the_others_on_that_monster(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0),
+                                         _grunt("shooter", 600.0, 0.0),
+                                         _grunt("near", 0.0, 120.0)])
+    shooter, near = _named(session, "shooter"), _named(session, "near")
+    session.logic.explosion_runtime.damage_prop(_named(session, "b1"), 20, source=shooter)
+    _step(session)
+    assert near.properties["health"] < 500
+    assert near.properties["_aggro_target"] == id(shooter)
+
+
+def test_the_blame_passes_down_a_chain_of_barrels(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0), _barrel("b2", 150.0, 0.0),
+                                         _grunt("shooter", -600.0, 0.0),
+                                         _grunt("far", 300.0, 0.0)])     # b2's blast only
+    shooter, far = _named(session, "shooter"), _named(session, "far")
+    session.logic.explosion_runtime.damage_prop(_named(session, "b1"), 20, source=shooter)
+    _step(session, int(ExplosionRuntime.CHAIN_DELAY / TICK) + 3)
+    assert _exploded(session, _named(session, "b2"))
+    assert far.properties["_aggro_target"] == id(shooter)
+
+
+def test_a_monster_caught_in_its_own_barrel_is_not_angry_with_itself(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0), _grunt("fool", 0.0, 120.0)])
+    fool = _named(session, "fool")
+    session.logic.explosion_runtime.damage_prop(_named(session, "b1"), 20, source=fool)
+    _step(session)
+    assert fool.properties["health"] < 500
+    assert fool.properties.get("_aggro_target") != id(fool)
+
+
+def test_a_lit_fixed_fuse_keeps_who_lit_it(fio_session, clock):
+    from engine.explosions import BLAME_PLAYER
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=1.0, fuse="fixed"),
+                                         _grunt("late", 600.0, 0.0)])
+    runtime = session.logic.explosion_runtime
+    barrel = _named(session, "b1")
+    runtime.damage_prop(barrel, 20, source=BLAME_PLAYER)
+    runtime.damage_prop(barrel, 20, source=_named(session, "late"))
+    assert runtime.blame[id(barrel)] is BLAME_PLAYER
+
+
+def test_a_monster_s_shot_hits_a_barrel_in_its_line_of_fire(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0), _grunt("shooter", -400.0, 0.0)])
+    logic = session.logic
+    shooter, barrel = _named(session, "shooter"), _named(session, "b1")
+    health = logic.player_runtime.player_health
+    eye, target = glm.vec3(-400.0, 30.0, 0.0), glm.vec3(400.0, 30.0, 0.0)
+    logic.monster_ai._monster_attack(shooter, "human", target, None, 800.0 ** 2, eye, target)
+    assert logic.explosion_runtime.damage_taken[id(barrel)] > 0
+    assert logic.explosion_runtime.blame[id(barrel)] is shooter
+    assert logic.player_runtime.player_health == health          # the barrel took it
+
+
+def test_a_projectile_is_blamed_on_who_fired_it(fio_session, clock):
+    from engine.explosions import BLAME_PLAYER
+    from engine.logic_combat import PLAYER_PROJECTILE_OWNER
+    session = _play(fio_session, clock, [_grunt("imp", 300.0, 0.0)])
+    combat = session.logic.combat_runtime
+    imp = _named(session, "imp")
+    assert combat._blame(PLAYER_PROJECTILE_OWNER) is BLAME_PLAYER
+    assert combat._blame(id(imp)) is imp
+    assert combat._blame(987654321) is None
+
+
+def test_a_barrel_the_player_shoots_is_blamed_on_the_player(fio_session, clock):
+    from engine.explosions import BLAME_PLAYER
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
+    barrel = _named(session, "b1")
+    _shoot(session, barrel)
+    assert session.logic.explosion_runtime.blame[id(barrel)] is BLAME_PLAYER

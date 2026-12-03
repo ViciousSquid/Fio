@@ -18,6 +18,7 @@ from .change_journal import touch
 from .items import DEFAULT_REGISTRY, ITEM_IDS
 from .projectile_table import ProjectileStore
 from .decal_table import FLOOR, WALL, DecalTable
+from .explosions import BLAME_PLAYER
 from .monster_constants import MONSTER_PROJECTILE_MAX_DIST
 
 try:
@@ -283,7 +284,7 @@ class LogicCombat:
                     results.append(True)
                     continue
                 if barrel is not None:
-                    explosions.damage_prop(barrel[0], weapon.damage)
+                    explosions.damage_prop(barrel[0], weapon.damage, source=BLAME_PLAYER)
                     self._jolt(barrel[0], direction, weapon.damage)
                     results.append(False)
                     continue
@@ -914,6 +915,13 @@ class LogicCombat:
             else:
                 self._update_monster_projectiles_dense(projectiles, delta)
 
+    def _blame(self, owner_id):
+        """Who a projectile's hit is blamed on: the player, the monster that
+        fired it, or None when that monster is gone."""
+        if owner_id == PLAYER_PROJECTILE_OWNER:
+            return BLAME_PLAYER
+        return self.logic.world_runtime.monster_by_id.get(owner_id)
+
     def _projectile_damage(self, victim, damage, owner_id, at=None):
         previous = self.projectile_damage_owner
         self.projectile_damage_owner = int(owner_id)
@@ -1052,7 +1060,8 @@ class LogicCombat:
 
             barrel = explosions.point_hit(px, py, pz) if any_explosives else None
             if barrel is not None:
-                explosions.damage_prop(barrel, float(projectiles.damage[i]))
+                explosions.damage_prop(barrel, float(projectiles.damage[i]),
+                                       source=self._blame(int(projectiles.owner_id[i])))
                 continue
 
             hit_wall = False
@@ -1226,7 +1235,8 @@ class LogicCombat:
                 bx, by, bz = (float(v) for v in pos32[i])
                 barrel = explosions.point_hit(bx, by, bz)
                 if barrel is not None:
-                    explosions.damage_prop(barrel, float(projectiles.damage[i]))
+                    explosions.damage_prop(barrel, float(projectiles.damage[i]),
+                                           source=self._blame(int(projectiles.owner_id[i])))
                     keep[i] = False
                     continue
 

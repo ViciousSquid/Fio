@@ -1206,7 +1206,9 @@ all accumulated time when it runs, so simulation time is not lost.
                 debug_log("MonsterAI", f"{name} fired projectile")
         else:
             # ---- Human monsters: instant hitscan damage ----
-            if aggro_monster is not None:
+            if self._shot_hits_barrel(thing, monster_eye, target_eye, damage):
+                pass                        # a barrel in the way took it
+            elif aggro_monster is not None:
                 # ---- Infighting: damage the aggro target monster ----
                 self._apply_monster_damage(aggro_monster, damage, attacker=thing)
             else:
@@ -1243,6 +1245,23 @@ all accumulated time when it runs, so simulation time is not lost.
             name = thing.properties.get('name', '?')
             tgt = aggro_monster.properties.get('name', '?') if aggro_monster else 'player'
             debug_log("MonsterAI", f"{name} attacks {tgt} for {damage} damage (LOS clear)")
+
+    def _shot_hits_barrel(self, thing, start, end, damage):
+        """An explosive barrel standing in the line of fire takes the shot,
+        and the shooter takes the blame for its blast. True if one did."""
+        explosions = getattr(self.lt, 'explosion_runtime', None)
+        if explosions is None or not explosions.explosives():
+            return False
+        sx, sy, sz = (float(v) for v in start)
+        dx, dy, dz = float(end[0]) - sx, float(end[1]) - sy, float(end[2]) - sz
+        reach = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if reach < 1e-6:
+            return False
+        hit = explosions.trace((sx, sy, sz), (dx / reach, dy / reach, dz / reach), reach)
+        if hit is None:
+            return False
+        explosions.damage_prop(hit[0], damage, source=thing)
+        return True
 
     def _search(self, thing, state, mtype, delta, player_pos):
         """Target out of range: investigate a noise, else patrol."""
