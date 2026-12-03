@@ -14,6 +14,7 @@ on:
       - 'main.py'
       - 'python_runtime.py'
       - '.github/workflows/android-build.yml'
+      - '.github/gradle/**'
   pull_request:
     paths:
       - 'player/**'
@@ -26,6 +27,7 @@ on:
       - 'main.py'
       - 'python_runtime.py'
       - '.github/workflows/android-build.yml'
+      - '.github/gradle/**'
 
 permissions:
   contents: read
@@ -136,6 +138,10 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: fio-android-debug-keystore-v1
+      # Maven Central rate-limits the runners' shared addresses (HTTP 429)
+      # and Gradle does not retry a 429: resolve it from Google's mirror.
+      - name: Resolve Maven Central from Google's mirror of it
+        run: install -D -m 644 .github/gradle/maven-central-mirror.gradle ~/.gradle/init.d/maven-central-mirror.gradle
       - name: Build debug APK
         working-directory: player
         run: buildozer -v android debug
@@ -257,6 +263,10 @@ jobs:
           key: android-gradle-x86_64-${{ runner.os }}-${{ hashFiles('player/buildozer.spec', 'player/p4a-recipes/**') }}
           restore-keys: |
             android-gradle-x86_64-${{ runner.os }}-
+      # Maven Central rate-limits the runners' shared addresses (HTTP 429)
+      # and Gradle does not retry a 429: resolve it from Google's mirror.
+      - name: Resolve Maven Central from Google's mirror of it
+        run: install -D -m 644 .github/gradle/maven-central-mirror.gradle ~/.gradle/init.d/maven-central-mirror.gradle
       - name: Build emulator debug APK
         working-directory: player
         run: buildozer -v android debug
