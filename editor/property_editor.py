@@ -25,7 +25,9 @@ from engine.prop_entity import (MODEL_PRESETS, OIL_BARREL_VARIANTS, oil_barrel_v
                                  model_preset_name, model_settings,
                                  normalise_collect_type,
                                  PHYSICS_ONLY_FLAGS as _PHYSICS_ONLY_FLAGS,
-                                 is_physics_prop as _is_physics_prop)
+                                 is_physics_prop as _is_physics_prop,
+                                 is_physics_setting as _is_physics_setting,
+                                 rescale_mass)
 from editor.things import (Thing, Light, Effect, Prop, Monster, Speaker,
                            LogicGate, PathNode, LogicCamera, LogicSpawner, Portal,
                            LogicState, PlayerStart, LevelChanger, Decal, Shake,
@@ -7656,15 +7658,14 @@ class PropertyEditor(QWidget):
             return
         if isinstance(self.current_object, Prop):
             if key == 'physics_enabled' or (
-                    key in _PHYSICS_ONLY_FLAGS and not _is_physics_prop(self.current_object)):
+                    _is_physics_setting(key) and not _is_physics_prop(self.current_object)):
                 # Whether a Prop has physics is what it is, not a setting: a
                 # Prop never has, a prop_physics always has. A plain Prop is
                 # scenery and is never carried, collected or blown up either,
                 # so a preset bringing any of that (the Ball) leaves it be.
                 return
         shared = self._shared_edit_targets(key)
-        if (key in _PHYSICS_ONLY_FLAGS or key.startswith('collect_')
-                or self._collection_edits):
+        if _is_physics_setting(key) or self._collection_edits:
             # Selected with a prop_physics, a plain Prop stays scenery: it
             # takes no physics flag and no collection setting -- nor the
             # sprite a collection choice shows.
@@ -7677,6 +7678,12 @@ class PropertyEditor(QWidget):
             # nothing or took the edit back together with whatever came
             # before it.
             self._checkpoint_shared_edit(key, [self.current_object] + shared)
+        # A prop_physics' mass goes with its volume: what each was scaled
+        # from, to rescale its mass once the new scale is in.
+        scaled_from = ([(obj, copy.deepcopy(obj.properties.get('scale')))
+                        for obj in [self.current_object] + shared
+                        if isinstance(obj, Thing) and _is_physics_prop(obj)]
+                       if key == 'scale' else [])
         if isinstance(self.current_object, dict):
             self.current_object[key] = value
         elif isinstance(self.current_object, Thing):
@@ -7703,6 +7710,16 @@ class PropertyEditor(QWidget):
                 continue
             self._set_prop(obj, key, copy.deepcopy(value)
                            if isinstance(value, (list, dict)) else value)
+
+        for obj, old_scale in scaled_from:
+            if rescale_mass(obj, old_scale) and obj is self.current_object:
+                spin = self._widgets.get('prop_mass_spin')
+                if spin is not None:
+                    blocked = spin.blockSignals(True)
+                    try:
+                        spin.setValue(float(obj.properties['mass']))
+                    finally:
+                        spin.blockSignals(blocked)
 
         # Property edits are live scene mutations, not merely UI state.  The
         # dense render/entity projections cache their cold columns behind the

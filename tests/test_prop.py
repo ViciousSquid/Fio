@@ -7,24 +7,33 @@ pytestmark = pytest.mark.qt
 from editor.things import Thing, Prop
 
 
-def test_prop_has_serializable_carry_and_physics_defaults():
+def test_prop_has_serializable_collision_and_no_physics_defaults():
     prop = Prop(pos=[1, 2, 3])
     assert prop.properties['type'] == 'prop'
     # Scenery: never carryable, and solid as its model's shape by default.
-    assert prop.properties['carry_enabled'] is False
+    assert 'carry_enabled' not in prop.properties
     # A bare Prop has no model_path, so its representation follows the one
     # asset it does have. See test_a_bare_prop_is_drawable.
     assert prop.properties['render_mode'] == 'billboard'
-    assert prop.properties['physics_enabled'] is False
+    assert 'physics_enabled' not in prop.properties
     assert prop.properties['no_collision'] is False
     assert prop.properties['collision_shape'] == 'mesh'
-    assert prop.properties['carry_offset'] == [0.0, -6.0, 0.0]
-    assert prop.properties['drop_angular_velocity'] == [0.0, 0.0, 0.0]
+    for key in ('carry_offset', 'drop_angular_velocity', 'mass'):
+        assert key not in prop.properties, key
 
     restored = Thing.from_dict(prop.to_dict())
-    assert isinstance(restored, Prop)
+    assert type(restored) is Prop
     assert restored.pos == [1, 2, 3]
-    assert restored.properties['mass'] == 1.0
+    assert restored.properties['collision_shape'] == 'mesh'
+    assert 'mass' not in restored.properties
+
+    # A prop_physics has them all, and keeps them through a save.
+    from engine.prop_entity import prop_physics
+    body = Thing.from_dict(prop_physics(pos=[1, 2, 3]).to_dict())
+    assert type(body) is prop_physics
+    assert body.properties['carry_offset'] == [0.0, -6.0, 0.0]
+    assert body.properties['drop_angular_velocity'] == [0.0, 0.0, 0.0]
+    assert body.properties['mass'] == 1.0
 
 
 def test_prop_can_be_a_billboard_without_a_model():
@@ -137,8 +146,8 @@ def test_a_new_prop_is_solid_scenery_with_mesh_collision():
     """A plain Prop is scenery: never carryable or collectible, and it
     collides as its model's actual shape unless told otherwise."""
     prop = Prop()
-    assert prop.properties['carry_enabled'] is False
-    assert prop.properties['collect_enabled'] is False
+    assert 'carry_enabled' not in prop.properties
+    assert 'collect_enabled' not in prop.properties
     assert prop.properties['no_collision'] is False
     assert prop.properties['collision_shape'] == 'mesh'
 
@@ -151,9 +160,8 @@ def test_a_placed_model_is_solid_scenery(path):
     not carryable -- it stays where it is put and blocks the player."""
     props = Prop.for_model(path).properties
     assert props['no_collision'] is False
-    assert props['physics_enabled'] is False
-    assert props['gravity'] is False
-    assert props['carry_enabled'] is False
+    for key in ('physics_enabled', 'gravity', 'carry_enabled', 'mass'):
+        assert key not in props, key
 
 
 def test_a_ball_from_the_asset_browser_is_a_plain_prop():
@@ -162,8 +170,8 @@ def test_a_ball_from_the_asset_browser_is_a_plain_prop():
     from engine.prop_entity import BALL_MODEL_PATH
     prop = Prop.for_model(BALL_MODEL_PATH)
     assert type(prop) is Prop
-    assert prop.properties['physics_enabled'] is False
-    assert prop.properties['carry_enabled'] is False
+    assert 'physics_enabled' not in prop.properties
+    assert 'carry_enabled' not in prop.properties
     assert prop.properties['no_collision'] is False
 
 

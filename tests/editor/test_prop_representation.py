@@ -143,7 +143,8 @@ def test_the_ball_preset_on_a_plain_prop_brings_its_look_not_its_physics(panel):
     p = prop.properties
     assert type(prop) is Prop
     assert p['model_path'] == 'assets/models/ball.obj'
-    assert p['physics_enabled'] is False and p['carry_enabled'] is False
+    for key in ('physics_enabled', 'carry_enabled', 'rolls', 'bounciness'):
+        assert key not in p, key
 
 
 def test_choosing_the_oil_barrel_takes_back_the_ball_settings(panel):
@@ -152,7 +153,7 @@ def test_choosing_the_oil_barrel_takes_back_the_ball_settings(panel):
 
     p = prop.properties
     assert p['model_path'] == Prop.DEFAULT_MODEL_PATH
-    assert not p['rolls'] and p['bounciness'] == 0.0
+    assert not p.get('rolls') and not p.get('bounciness')
     assert p['scale'] == [1.0, 1.0, 1.0]
 
 
@@ -380,7 +381,7 @@ def test_a_plain_prop_has_a_collision_tab_and_no_physics(panel):
     assert prop.properties['collision_shape'] == 'aabb'
     combo.setCurrentText('Mesh')
     assert prop.properties['collision_shape'] == 'mesh'
-    assert type(prop) is Prop and prop.properties['physics_enabled'] is False
+    assert type(prop) is Prop and 'physics_enabled' not in prop.properties
 
 
 def test_a_plain_prop_cannot_be_made_carryable_or_collectible(panel):
@@ -388,7 +389,7 @@ def test_a_plain_prop_cannot_be_made_carryable_or_collectible(panel):
     representation_combo(panel, prop)
     for key in ('carry_enabled', 'collect_enabled', 'explosive', 'physics_enabled'):
         panel.update_object_prop(key, True)
-        assert prop.properties[key] is False, key
+        assert key not in prop.properties, key
     assert type(prop) is Prop
 
 

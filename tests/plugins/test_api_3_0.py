@@ -478,9 +478,10 @@ def test_3_0_removed_the_physics_contract_and_nothing_else():
 
 def test_the_api_surface_is_locked_at_3_0():
     """API 3.0 is this surface, exactly. A name that disappears breaks
-    plugins; a name that appears is a new API and needs a new version:
-    either way this fails until ``API_VERSION`` moves and the recorded
-    surface (``fixtures/api_3_0_surface.json``) moves with it."""
+    plugins, and needs a new version. A name that appears is added to 3.0
+    -- new methods are fine without a new version -- and this fails until
+    it is recorded in the surface (``fixtures/api_3_0_surface.json``), so
+    nothing joins the API unnoticed."""
     locked = json.loads(
         (ROOT / 'tests/plugins/fixtures/api_3_0_surface.json').read_text(encoding='utf-8'))
     now = _surface()
@@ -491,7 +492,8 @@ def test_the_api_surface_is_locked_at_3_0():
         removed += [f'{cls}.{m}' for m in sorted(was - is_)]
         added += [f'{cls}.{m}' for m in sorted(is_ - was)]
     assert not removed, f"removed from API {API_VERSION}: {removed}"
-    assert not added, (f"added to API {API_VERSION} without a new version: {added}")
+    assert not added, (f"added to API {API_VERSION} but not recorded in "
+                       f"fixtures/api_3_0_surface.json: {added}")
     assert API_VERSION == "3.0.0"
 
 

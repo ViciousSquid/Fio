@@ -88,12 +88,16 @@ SHARE_POWER = 0.75
 RIM_POINTS = 8
 #: Most substeps a step is cut into for fast bodies.
 MAX_SUBSTEPS = 4
-#: Rolling resistance: a round body (a barrel on its side, a ball) rolling
-#: on what holds it up slows by this fraction of gravity -- about 64 units
-#: a second each second -- so a roll ends in seconds, not when the spin
-#: damping finally takes it. A body skidding (not yet rolling) is left to
-#: its friction.
+#: Rolling resistance: a round body (a barrel on its side, a ball) of mass
+#: 1 rolling on what holds it up slows by this fraction of gravity -- about
+#: 64 units a second each second -- so a roll ends in seconds, not when the
+#: spin damping finally takes it. A heavier body slows less, by the square
+#: root of its mass (one of 9 a third as much), a lighter one more, up to
+#: ROLLING_LIGHTEST's. A body skidding (not yet rolling) is left to its
+#: friction.
 ROLLING_RESISTANCE = 0.08
+#: The mass under which a body slows no faster as it rolls.
+ROLLING_LIGHTEST = 0.25
 
 _SPHERE_DIRS = np.array(
     [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
@@ -650,8 +654,9 @@ def step(bodies, grid, dt, gravity, sleep=True):
 
 def _roll_resist(bodies, contacts, slowing):
     """Slow each round body rolling on something under it by *slowing*
-    (units a second): its speed and its spin together, so it goes on
-    rolling, not skidding, until it stops."""
+    (units a second, for a mass of 1; over the square root of its mass):
+    its speed and its spin together, so it goes on rolling, not skidding,
+    until it stops."""
     if contacts is None or not contacts.body.size or not slowing > 0.0:
         return
     body, normal = contacts.body, contacts.normal
@@ -668,6 +673,7 @@ def _roll_resist(bodies, contacts, slowing):
     if not rows.size:
         return
     speed = np.hypot(v[rows, 0], v[rows, 2])
+    slowing = slowing * np.sqrt(np.minimum(bodies.inv_mass[rows], 1.0 / ROLLING_LIGHTEST))
     keep = np.maximum(speed - slowing, 0.0) / np.maximum(speed, 1e-12)
     v[rows, 0] *= keep
     v[rows, 2] *= keep

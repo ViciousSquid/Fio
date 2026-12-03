@@ -1,4 +1,5 @@
-"""Rewrite maps so every Prop that is not scenery is saved as a prop_physics.
+"""Rewrite maps so every Prop that is not scenery is saved as a prop_physics,
+and every one that is holds no physics settings.
 
     python tools/migrate_prop_physics.py [PATH ...] [--check]
 
@@ -13,8 +14,13 @@ on. This rewrites each such record as ``prop_physics`` -- the record's
 ``prop_physics``. A record that had no physics gets ``physics_enabled``, and
 one of those that collides with nothing also ``gravity`` off, so it keeps
 still where it was put (walls and floors are for solid bodies) -- exactly what
-the loaders make of it (engine.prop_entity.physics_prop_properties). Nothing
-else in the file changes: it is written back in the layout it was read in
+the loaders make of it (engine.prop_entity.physics_prop_properties).
+
+A Prop that stays scenery keeps its look and its collision and loses every
+physics setting -- mass, gravity, friction, damping, carrying, collecting,
+exploding (engine.prop_entity.is_physics_setting) -- as the loaders drop
+them; so does what a spawner spawns as a ``Prop``. Nothing else in the file
+changes: it is written back in the layout it was read in
 (compact, or indented), so the diff is those keys alone.
 
 PATH is a map file or a folder searched for ``*.json`` maps; with none, the
@@ -48,6 +54,31 @@ LEGACY_MODEL_DEFAULTS = {
 }
 
 
+#: The settings only a prop_physics has (engine.prop_entity.is_physics_setting:
+#: these, and any ``carry_``, ``collect_`` or ``drop_`` one).
+PHYSICS_SETTINGS = frozenset((
+    'carry_enabled', 'carry_reach', 'carry_distance', 'carry_offset',
+    'drop_velocity', 'drop_angular_velocity', 'mass', 'gravity', 'friction',
+    'linear_damping', 'angular_damping', 'physics_enabled', 'bounciness',
+    'rolls', 'topples', 'explosive', 'explosive_health', 'explosion_damage',
+    'explosion_radius', 'explosion_force', 'explosion_volume',
+    'explosion_shake', 'burn_time', 'fuse', 'wreck', 'husk_launch',
+    'husk_time', 'debris', 'scorch', 'impact_damage', 'heat_haze'))
+
+
+def is_physics_setting(key):
+    return key in PHYSICS_SETTINGS or key.startswith(('carry_', 'collect_', 'drop_'))
+
+
+def _strip(props):
+    """Take the physics settings out of a scenery Prop's *props*; whether
+    there were any."""
+    found = [key for key in props if is_physics_setting(key)]
+    for key in found:
+        del props[key]
+    return bool(found)
+
+
 def _flag(value):
     if isinstance(value, str):
         return value.strip().lower() in ('1', 'true', 'yes', 'on')
@@ -76,7 +107,9 @@ def _needs_physics_type(record):
 
 def migrate_record(record):
     """Make one thing record a prop_physics where it is a Prop that is not
-    scenery, or a spawner of one. Returns whether it changed."""
+    scenery, or a spawner of one; take the physics settings out of one that
+    is scenery, or out of what a spawner spawns as one. Returns whether it
+    changed."""
     if _needs_physics_type(record):
         props = record['properties']
         if _record_type(record) == 'model':
@@ -97,6 +130,12 @@ def migrate_record(record):
             _as_physics_prop(extra)
             props['spawn_type'] = 'prop_physics'
             return True
+        if isinstance(extra, dict):
+            # It spawns scenery: with no physics settings.
+            return _strip(extra)
+    if (isinstance(props, dict) and _record_type(record) in PROP_TYPES
+            and str(props.get('type') or 'prop').strip().lower() in PROP_TYPES):
+        return _strip(props)
     return False
 
 
@@ -186,11 +225,12 @@ def main(argv=None):
         if changed:
             total += changed
             verb = 'needs' if args.check else 'migrated'
-            print(f"{os.path.relpath(path, ROOT)}: {verb} {changed} prop_physics")
+            print(f"{os.path.relpath(path, ROOT)}: {verb} {changed} Props")
     if args.check and total:
         return 1
     if not total:
-        print("Every map already saves its non-scenery Props as prop_physics.")
+        print("Every map already saves its non-scenery Props as prop_physics, "
+              "and its scenery without physics settings.")
     return 0
 
 

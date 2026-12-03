@@ -287,11 +287,12 @@ def test_prop_has_a_default_billboard_and_2d_menu_entry():
     assert 'new_thing = Prop(pos=pos_3d)' in source
 
 
-def test_prop_exposes_mass_and_collision_shape_defaults():
+def test_prop_exposes_collision_shape_defaults_and_no_physics():
+    """A plain Prop is not simulated: it has collision, not mass or physics."""
     prop = Prop()
-    assert prop.properties['mass'] == 1.0
+    assert 'mass' not in prop.properties
     assert prop.properties['no_collision'] is False
-    assert prop.properties['physics_enabled'] is False
+    assert 'physics_enabled' not in prop.properties
     assert prop.properties['collision_shape'] == 'mesh'     # a plain Prop's default
 
 
@@ -523,3 +524,39 @@ def test_a_scaled_up_carried_body_never_fills_the_view(real_logic):
     assert session.held is prop
     near_side = glm.length(glm.vec3(*prop.pos) - _eye(logic)) - 75.0
     assert near_side >= PropSession.MIN_CARRY_GAP - 7.0   # carry_offset is 6 down
+
+
+@pytest.mark.parametrize('heavier', [3.0, 9.0])
+def test_fire_throws_a_held_body_and_a_heavier_one_goes_less_far(real_logic, heavier):
+    """Fire throws what is held with the same effort whatever its mass: the
+    throw's speed falls with the square root of the mass, and so does how
+    far it goes."""
+    def thrown(mass):
+        prop = Prop(pos=[0.0, 40.0, 60.0], properties={
+            'carry_enabled': True, 'physics_enabled': True, 'no_collision': False,
+            'mass': mass})
+        logic, session, events = _carry_world(real_logic, prop, 32.0)
+        physics = logic.session_runtime.physics_world
+        session.tick(1 / 60, use_pressed=True)
+        _hold_for(logic, session, 0.5)
+        assert physics.is_held(prop)
+        logic.player_runtime.player.pitch = 0.3          # up a little
+        start = prop.pos[2]
+        assert session.throw()
+        assert session.held is None and not physics.is_held(prop)
+        assert 'OnDropped' in _event_names(events)
+        for _ in range(240):
+            physics.step(1 / 60)
+        return prop.pos[2] - start
+
+    light, heavy = thrown(1.0), thrown(heavier)
+    assert light > heavy > 0.0
+    # Speed over the square root of the mass: distance near its inverse.
+    assert light / heavy > 0.6 * heavier
+
+
+def test_fire_shoots_when_nothing_is_held_as_a_body(real_logic):
+    prop = Prop(pos=[0.0, 40.0, 60.0], properties={
+        'carry_enabled': True, 'physics_enabled': True, 'no_collision': False})
+    logic, session, _ = _carry_world(real_logic, prop, 32.0)
+    assert not session.throw()

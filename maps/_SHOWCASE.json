@@ -6906,7 +6906,6 @@
             "properties": {
                 "render_mode": "model",
                 "no_collision": true,
-                "carry_enabled": false,
                 "type": "prop",
                 "io_enabled": true,
                 "name": "LowPoly_Tree_v1 (copy)",
@@ -6930,41 +6929,11 @@
                     32.0,
                     32.0
                 ],
-                "carry_reach": 110.0,
-                "carry_distance": 55.0,
-                "carry_offset": [
-                    0.0,
-                    -6.0,
-                    0.0
-                ],
-                "drop_velocity": 0.0,
-                "drop_angular_velocity": [
-                    0.0,
-                    0.0,
-                    0.0
-                ],
-                "collect_enabled": false,
-                "collect_type": "health",
-                "collect_value": 25,
-                "collect_activation": "walk_over",
-                "collect_collected": false,
-                "collect_respawns": false,
-                "collect_respawn_time": 20.0,
-                "collect_key_name": "blue_key",
-                "collect_item": "gun1",
-                "collect_custom_sprite": "",
-                "mass": 1.0,
                 "collision_size": [
                     0.0,
                     0.0,
                     0.0
                 ],
-                "physics_enabled": false,
-                "gravity": true,
-                "friction": 0.55,
-                "linear_damping": 0.08,
-                "angular_damping": 0.12,
-                "topples": false,
                 "rotate_enabled": false,
                 "rotate_mode": "continuous",
                 "rotate_axis": "auto",
@@ -6985,7 +6954,6 @@
             "properties": {
                 "render_mode": "model",
                 "no_collision": true,
-                "carry_enabled": false,
                 "type": "prop",
                 "io_enabled": true,
                 "name": "LowPoly_Tree_v1 (copy) (copy)",
@@ -7009,41 +6977,11 @@
                     32.0,
                     32.0
                 ],
-                "carry_reach": 110.0,
-                "carry_distance": 55.0,
-                "carry_offset": [
-                    0.0,
-                    -6.0,
-                    0.0
-                ],
-                "drop_velocity": 0.0,
-                "drop_angular_velocity": [
-                    0.0,
-                    0.0,
-                    0.0
-                ],
-                "collect_enabled": false,
-                "collect_type": "health",
-                "collect_value": 25,
-                "collect_activation": "walk_over",
-                "collect_collected": false,
-                "collect_respawns": false,
-                "collect_respawn_time": 20.0,
-                "collect_key_name": "blue_key",
-                "collect_item": "gun1",
-                "collect_custom_sprite": "",
-                "mass": 1.0,
                 "collision_size": [
                     0.0,
                     0.0,
                     0.0
                 ],
-                "physics_enabled": false,
-                "gravity": true,
-                "friction": 0.55,
-                "linear_damping": 0.08,
-                "angular_damping": 0.12,
-                "topples": false,
                 "rotate_enabled": false,
                 "rotate_mode": "continuous",
                 "rotate_axis": "auto",
@@ -7993,7 +7931,6 @@
             "properties": {
                 "render_mode": "model",
                 "no_collision": true,
-                "carry_enabled": false,
                 "type": "prop",
                 "io_enabled": true,
                 "name": "LowPoly_Tree_v1 (copy) (copy) (copy)",
@@ -8017,41 +7954,11 @@
                     32.0,
                     32.0
                 ],
-                "carry_reach": 110.0,
-                "carry_distance": 55.0,
-                "carry_offset": [
-                    0.0,
-                    -6.0,
-                    0.0
-                ],
-                "drop_velocity": 0.0,
-                "drop_angular_velocity": [
-                    0.0,
-                    0.0,
-                    0.0
-                ],
-                "collect_enabled": false,
-                "collect_type": "health",
-                "collect_value": 25,
-                "collect_activation": "walk_over",
-                "collect_collected": false,
-                "collect_respawns": false,
-                "collect_respawn_time": 20.0,
-                "collect_key_name": "blue_key",
-                "collect_item": "gun1",
-                "collect_custom_sprite": "",
-                "mass": 1.0,
                 "collision_size": [
                     0.0,
                     0.0,
                     0.0
                 ],
-                "physics_enabled": false,
-                "gravity": true,
-                "friction": 0.55,
-                "linear_damping": 0.08,
-                "angular_damping": 0.12,
-                "topples": false,
                 "rotate_enabled": false,
                 "rotate_mode": "continuous",
                 "rotate_axis": "auto",

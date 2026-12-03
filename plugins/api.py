@@ -1290,7 +1290,7 @@ class NoPhysics:
     def wake(self, entity, velocity=None) -> None: pass
     def wake_all(self) -> None: pass
     def set_kinematic(self, entity, value) -> None: pass
-    def hold(self, entity, origin, turn=0.0): pass
+    def hold(self, entity, origin, turn=0.0): return None
     def let_go(self, entity, velocity=None) -> None: pass
     def is_held(self, entity) -> bool: return False
     def hold_gap(self, entity): return None

@@ -28,7 +28,7 @@ def test_a_prop_never_has_physics():
     prop = Prop(pos=[0, 0, 0], properties={'physics_enabled': False})
     assert type(prop) is Prop
     assert prop.properties['type'] == PROP_TYPE
-    assert prop.properties['physics_enabled'] is False
+    assert 'physics_enabled' not in prop.properties      # scenery: no physics at all
     assert not is_physics_prop(prop)
 
 
@@ -54,7 +54,7 @@ def test_a_new_prop_is_scenery_with_mesh_collision():
     p = prop.properties
     assert type(prop) is Prop
     assert p['no_collision'] is False and p['collision_shape'] == 'mesh'
-    assert not any(p[key] for key in PHYSICS_ONLY_FLAGS)
+    assert not any(key in p for key in PHYSICS_ONLY_FLAGS)
 
 
 @pytest.mark.parametrize('flag', ['carry_enabled', 'collect_enabled', 'explosive'])
@@ -92,8 +92,8 @@ def test_set_physics_turns_one_into_the_other_in_place():
     prop.properties['carry_enabled'] = True
     assert set_physics(prop, False)
     assert type(prop) is Prop and prop.properties['type'] == PROP_TYPE
-    assert prop.properties['physics_enabled'] is False
-    assert prop.properties['carry_enabled'] is False     # scenery again
+    assert 'physics_enabled' not in prop.properties
+    assert 'carry_enabled' not in prop.properties        # scenery again
     assert not set_physics(prop, False)                  # already a Prop
     assert not set_physics(object(), True)               # not a Prop at all
 
@@ -156,7 +156,7 @@ def test_a_prop_made_scenery_does_not_get_its_carrying_back_on_a_collection_rese
     set_physics(body, False)
     body.properties['collect_collected'] = True
     body.reset_collection()
-    assert type(body) is Prop and body.properties['carry_enabled'] is False
+    assert type(body) is Prop and 'carry_enabled' not in body.properties
 
 
 def test_a_collected_prop_physics_still_gets_its_carrying_back_on_a_reset():
@@ -229,8 +229,8 @@ def test_the_migration_rewrites_only_what_makes_a_prop_physics(tmp_path):
     for layout in ({'separators': (',', ':')}, {'indent': 4}):
         path = tmp_path / 'map.json'
         path.write_text(json.dumps(data, **layout))
-        assert tool.migrate_file(str(path), check=True) == 4
-        assert tool.migrate_file(str(path)) == 4
+        assert tool.migrate_file(str(path), check=True) == 5
+        assert tool.migrate_file(str(path)) == 5
         text = path.read_text()
         migrated = json.loads(text)
         assert [t['type'] for t in migrated['things']] == [
@@ -250,8 +250,40 @@ def test_the_migration_rewrites_only_what_makes_a_prop_physics(tmp_path):
         # And so does the pickup the spawner makes.
         expected['things'][4]['properties']['spawn_properties'].update(
             gravity=False, physics_enabled=True)
+        # The scenery keeps no physics setting, not even one switched off.
+        del expected['things'][3]['properties']['carry_enabled']
         assert text == json.dumps(expected, **layout)       # same layout
         assert tool.migrate_file(str(path)) == 0             # and only once
+
+
+def test_the_migration_strips_what_the_engine_calls_physics_from_scenery(tmp_path):
+    """A plain Prop record loses every physics setting -- the same ones the
+    engine drops when it loads one -- and keeps the rest; so does what a
+    spawner spawns as a Prop. A prop_physics keeps them all."""
+    from engine.explosions import EXPLOSIVE_DEFAULTS
+    from engine.prop_entity import PHYSICS_SETTING_DEFAULTS, is_physics_setting
+    tool = _migration_tool()
+    for key in list(PHYSICS_SETTING_DEFAULTS) + list(EXPLOSIVE_DEFAULTS) + [
+            'physics_enabled', 'bounciness', 'rolls', 'topples']:
+        assert tool.is_physics_setting(key) and is_physics_setting(key), key
+    for key in ('no_collision', 'collision_shape', 'collision_size', 'model_path',
+                'scale', 'rotation', 'name', 'render_mode'):
+        assert not tool.is_physics_setting(key) and not is_physics_setting(key), key
+    scenery = {'type': 'prop', 'pos': [0, 0, 0], 'properties': {
+        'type': 'prop', 'model_path': 'chair.obj', 'no_collision': False,
+        'mass': 2.0, 'gravity': False, 'carry_enabled': False, 'physics_enabled': False,
+        'collect_type': 'item', 'drop_velocity': 0.0, 'topples': False}}
+    assert tool.migrate_record(scenery)
+    assert scenery['type'] == 'prop' and scenery['properties'] == {
+        'type': 'prop', 'model_path': 'chair.obj', 'no_collision': False}
+    assert not tool.migrate_record(scenery)                  # only once
+    spawner = {'type': 'logic_spawner', 'pos': [0, 0, 0], 'properties': {
+        'spawn_type': 'Prop', 'spawn_properties': {'mass': 3.0, 'model_path': 'x.obj'}}}
+    assert tool.migrate_record(spawner)
+    assert spawner['properties']['spawn_properties'] == {'model_path': 'x.obj'}
+    body = {'type': 'prop_physics', 'pos': [0, 0, 0], 'properties': {
+        'type': 'prop_physics', 'physics_enabled': True, 'mass': 2.0}}
+    assert not tool.migrate_record(body) and body['properties']['mass'] == 2.0
 
 
 def _migration_tool():
@@ -409,3 +441,37 @@ def test_a_migrated_spawner_spawns_what_it_spawned_before():
         for key in ('no_collision', 'gravity', 'physics_enabled', 'collision_shape'):
             assert after.properties[key] == before.properties[key], (extra, key)
         assert not tool.migrate_record(record)                  # only once
+
+
+def test_scaling_a_prop_physics_scales_its_mass_with_its_volume():
+    from engine.prop_entity import rescale_mass, scaled_mass
+    body = prop_physics(pos=[0, 0, 0], properties={'mass': 2.0, 'scale': [1.0, 1.0, 1.0]})
+    body.properties['scale'] = [2.0, 2.0, 2.0]
+    assert rescale_mass(body, [1.0, 1.0, 1.0])
+    assert body.properties['mass'] == pytest.approx(16.0)        # twice the size, 8x
+    body.properties['scale'] = [2.0, 1.0, 2.0]                   # one axis halved
+    assert rescale_mass(body, [2.0, 2.0, 2.0])
+    assert body.properties['mass'] == pytest.approx(8.0)
+    assert scaled_mass(3.0, 1.0, [0.5, 0.5, 0.5]) == pytest.approx(0.375)
+    assert scaled_mass(3.0, [1, 1, 1], None) == 3.0              # not a scale: as it was
+
+
+def test_scaling_a_plain_prop_leaves_its_mass_alone():
+    from engine.prop_entity import rescale_mass
+    scenery = Prop(pos=[0, 0, 0], properties={'mass': 2.0, 'scale': [2.0, 2.0, 2.0]})
+    assert not rescale_mass(scenery, [1.0, 1.0, 1.0])
+    assert 'mass' not in scenery.properties              # scenery has none
+
+
+def test_only_a_prop_physics_has_a_mass():
+    """A plain Prop has collision and no physics, so no mass: one loaded from
+    a map saved with a mass loses it, and turning physics off drops it."""
+    assert prop_physics(pos=[0, 0, 0]).properties['mass'] == 1.0
+    assert 'mass' not in Prop(pos=[0, 0, 0]).properties
+    old = Prop(pos=[0, 0, 0], properties={'type': 'prop', 'mass': 3.0})
+    assert type(old) is Prop and 'mass' not in old.properties
+    body = prop_physics(pos=[0, 0, 0], properties={'mass': 4.0})
+    set_physics(body, False)
+    assert 'mass' not in body.properties
+    set_physics(body, True)
+    assert body.properties['mass'] == 1.0

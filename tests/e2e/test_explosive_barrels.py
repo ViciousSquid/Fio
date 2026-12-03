@@ -308,7 +308,7 @@ def test_a_prop_with_physics_off_is_never_moved(fio_session, clock):
     session.logic.explosion_runtime.explode_prop(_named(session, "b1"))
     _step(session, 20)
     assert list(statue.pos) == [90.0, 0.0, 0.0]
-    assert statue.properties["physics_enabled"] is False
+    assert type(statue) is Prop and "physics_enabled" not in statue.properties
 
 
 def test_with_physics_off_in_settings_nothing_is_pushed(fio_session, clock):
@@ -549,6 +549,32 @@ def test_a_shot_jolts_a_physics_barrel_along_the_shot(fio_session, clock):
     assert vz == pytest.approx(-LogicCombat.SHOT_PUSH * 10 / 2.0, rel=0.05)
     assert abs(vx) < 1e-3
     assert abs(vz) < 200.0                                           # a jolt, not a knock
+
+
+@pytest.mark.parametrize("mass", [1.0, 5.0])
+def test_a_shotgun_blast_nudges_a_barrel_a_little_and_a_heavier_one_less(
+        fio_session, clock, mass):
+    """The shotgun's blast moves a barrel it does not set off a very small
+    way, by its mass: a few units at mass 1, a fifth of the push at 5."""
+    from engine.items import DEFAULT_DEFINITIONS
+    from engine.prop_entity import prop_physics
+    damage = DEFAULT_DEFINITIONS["gun2"]["weapon"]["damage"]
+    session = _play(fio_session, clock, [make_thing(
+        prop_physics, "drum", (0.0, 0.0, 0.0), model_path="Oil_Drum.obj",
+        explosive=True, explosive_health=1000, mass=mass)])
+    drum = _named(session, "drum")
+    physics = session.logic.session_runtime.physics_world
+    before = list(drum.pos)
+    _shoot(session, drum, damage=damage, origin=(0.0, 0.0, 300.0))
+    speed = -physics.get_body(drum).velocity[2]
+    assert speed == pytest.approx(0.6 * damage / mass, rel=0.05)
+    _step(session, 90)
+    moved = before[2] - drum.pos[2]
+    assert not physics.get_body(drum).toppled
+    if mass == 1.0:
+        assert 0.5 < moved < 8.0          # a nudge along the shot
+    else:
+        assert 0.0 <= moved < 1.5         # barely
 
 
 # -- blame --------------------------------------------------------------------

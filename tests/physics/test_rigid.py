@@ -176,3 +176,17 @@ def test_overlap_box():
         np.array([0.0, 0.0, 0.0]), np.array([10.0, 10.0, 10.0]))
     assert depth[0] == pytest.approx(5.0)
     assert abs(normal[0, 0]) == pytest.approx(1.0)
+
+
+def test_a_heavier_ball_rolls_further_from_the_same_speed():
+    """Rolling resistance slows a ball by the square root of its mass: from
+    the same roll, a heavy ball goes further than a light one."""
+    def roll(mass):
+        b = _bodies(dict(kind=SPHERE, half=(25, 25, 25), pos=(0, 25, 0), v=(200, 0, 0),
+                         mass=mass))
+        _run(b, _floor_grid(), 12.0)
+        assert not b.awake[0]
+        return b.position[0, 0]
+    light, middle, heavy = roll(0.5), roll(2.0), roll(8.0)
+    assert light < middle < heavy
+    assert heavy > 2.0 * light

@@ -24,7 +24,9 @@ and keeps no copy. Second, **a moved body is handed back by assigning
 
 A **Prop** is scenery: a model or billboard in the world that collides --
 Off, AABB or Mesh (the default) -- and does nothing else. It **never moves by
-physics**, and is never carried, collected or blown up. A **`prop_physics`**
+physics**, and is never carried, collected or blown up, so it has no physics
+settings at all: no mass, gravity, friction, carrying, collecting or exploding
+(`is_physics_setting`), and no Physics tab in the editor. A **`prop_physics`**
 is everything else: the Prop that is simulated, and the only one that can be
 carried, collected or explode. It is a Prop in every other way
 (`isinstance(x, Prop)`) and maps save it as `prop_physics`. Both classes live
@@ -37,7 +39,7 @@ properties:
 
 | Property | Default | |
 |---|---|---|
-| `mass` | 1.0 | Scales pushes and bounce. At `HEAVY_MASS` (10) or more, the player cannot push it and it pushes the player. |
+| `mass` | 1.0 | Scales pushes and bounce. At `HEAVY_MASS` (10) or more, the player cannot push it and it pushes the player. Scaling the body in the editor scales its mass with its volume (twice the size, eight times the mass). |
 | `gravity` | on | Falls by the world's gravity. |
 | `friction` | 0.55 | Surface friction while grounded. |
 | `linear_damping` | 0.08 | Velocity lost per second. |
@@ -51,8 +53,9 @@ Old maps that saved such Props as `prop` records -- with physics, or
 carryable, collectible or explosive -- were migrated with
 `tools/migrate_prop_physics.py`. That tool rewrites the type tokens, gives a
 record that had no physics `physics_enabled` (and, if it collides with
-nothing, `gravity` off, so it keeps still where it was put), and keeps the
-file's layout; run it with `--check` in CI. A `prop` record that has not been
+nothing, `gravity` off, so it keeps still where it was put), takes every
+physics setting off the records that stay scenery, and keeps the file's
+layout; run it with `--check` in CI. A `prop` record that has not been
 migrated still loads as a `prop_physics`, converted the same way.
 
 **The I/O system treats the two alike.** `editor.io_system.IO_TYPE_ALIASES`
@@ -190,8 +193,10 @@ takes effect from the next Play.
   and spin alike, so it comes out the same however the time is cut.
 - **The Doom 3 barrel feel.** It comes from the dynamics, not from scripts:
   a blast's push lands at the point nearest the blast, so a barrel near the
-  floor of an explosion is kicked over and spun; a shot jolts the body it
-  hits at the point it hits. Explosions, damage, line of sight and chain
+  floor of an explosion is kicked over and spun; a shot nudges the body it
+  hits along the shot, by `SHOT_PUSH` (`engine/logic_combat.py`) per point of
+  damage over its mass: a shotgun blast moves a barrel of mass 1 a few units,
+  one of mass 5 barely. Explosions, damage, line of sight and chain
   reactions are Fio's explosion system (`engine/explosions.py`).
 
 ## Performance

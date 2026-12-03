@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import QApplication
 from editor import transform_gizmo as tg
 from engine import brush_geometry, brush_placement
 from engine.change_journal import touch
+from engine.prop_entity import is_physics_prop, scaled_mass
 
 #: Blender's active-tool blue, for the mode chips.
 CHIP_ACTIVE = (71, 114, 179)
@@ -480,8 +481,12 @@ class ViewGizmo:
                     lo, hi = np.minimum(lo, pos), np.maximum(hi, pos)
         sizes = {id(obj): list(obj.get_volume_size())
                  for obj, _, _ in things if hasattr(obj, 'get_volume_size')}
+        # A prop_physics' mass goes with its volume: from the mass it had
+        # when the drag began, so a drag's steps do not compound.
+        masses = {id(obj): obj.properties.get('mass', 1.0)
+                  for obj, _, _ in things if is_physics_prop(obj)}
         return {'brushes': brushes, 'things': things, 'extent': hi - lo,
-                'volume_sizes': sizes}
+                'volume_sizes': sizes, 'masses': masses}
 
     def _drag_scale(self, drag, x, y):
         cx, cy = drag['centre0_px']
@@ -547,6 +552,9 @@ class ViewGizmo:
                     base = ([float(scale0)] * 3 if isinstance(scale0, (int, float))
                             else [float(v) for v in scale0])
                     props['scale'] = [base[j] * local[j] for j in range(3)]
+                masses = snapshot.get('masses') or {}
+                if id(obj) in masses:
+                    props['mass'] = scaled_mass(masses[id(obj)], scale0, props['scale'])
                 touch(obj)
 
     # -- drawing ----------------------------------------------------------

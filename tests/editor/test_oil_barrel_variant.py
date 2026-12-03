@@ -67,7 +67,8 @@ def test_switching_to_model_picks_the_oil_barrel(editor):
     panel = _show(editor, prop)
     _combo(panel, ["Model", "Sprite"]).setCurrentText("Model")
     assert prop.properties["model_path"] == OIL_BARREL_SETTINGS["model_path"]
-    assert prop.properties["topples"] == OIL_BARREL_SETTINGS["topples"]
+    # A plain Prop takes the Oil Barrel's look, not its physics (toppling).
+    assert "topples" not in prop.properties
     assert panel._widgets["prop_model_preset_combo"].currentText() == "Oil Barrel"
     variant = _combo(panel, list(OIL_BARREL_VARIANTS))
     assert variant.isVisibleTo(panel) and variant.currentText() == "None"
