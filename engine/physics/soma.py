@@ -112,6 +112,13 @@ def _round(props):
     return not path or _model_key(path) in TOPPLING_MODELS
 
 
+def _capped(v, limit):
+    """The vectors *v* (n, 3), each no longer than *limit* (scalar or (n,))."""
+    length = np.linalg.norm(v, axis=1)
+    scale = np.minimum(1.0, np.asarray(limit) / np.maximum(length, 1e-12))
+    return v * scale[:, None]
+
+
 def _upright(q):
     """*q* with only its turn about the vertical kept: stood up."""
     yaw = math.radians(float(rotation_from_quat(q)[0][1]))
@@ -367,6 +374,11 @@ _COLUMNS = {
     '_quiet': ((), np.bool_, False),
     '_pending_settle': ((), np.bool_, False),
     '_was_tipped': ((), np.bool_, False),
+    '_held': ((), np.bool_, False),
+    '_hold_at': ((3,), np.float64, 0.0),
+    '_hold_was': ((3,), np.float64, np.nan),
+    '_hold_turn': ((4,), np.float64, 0.0),
+    '_hold_q': ((4,), np.float64, 0.0),
 }
 #: The columns a body's registration sets, from its descriptor.
 _AUTHORED = ('_rows.position', '_rows.orientation', '_rows.kind', '_rows.half',
@@ -409,6 +421,21 @@ class Soma:
     #: or tier change the change journal never heard of (:meth:`_audit_flags`):
     #: about every four seconds. 0 never looks.
     AUDIT_FLAGS_EVERY = 120
+    #: A held body (:meth:`hold`) stays a body: each step its velocity is
+    #: made what follows the hands and closes the gap to them in HOLD_TIME
+    #: seconds, no faster than HOLD_SPEED and changing by at most HOLD_ACCEL
+    #: a second, so it lags a swing, is stopped by a wall and shoves what
+    #: is light. Both limits fall with the square root of its mass: a heavy
+    #: body follows the hands slower than a light one.
+    HOLD_TIME = 0.1
+    HOLD_SPEED = 1000.0
+    HOLD_ACCEL = 12000.0
+    #: Its turn is brought to the hands' the same way, in HOLD_TURN_TIME
+    #: seconds, spinning no faster than HOLD_SPIN radians a second.
+    HOLD_TURN_TIME = 0.1
+    HOLD_SPIN = 16.0
+    #: Let go without a throw, it keeps no more speed than this.
+    DROP_SPEED = 150.0
 
     #: The game's (:data:`engine.physics.HEAVY_MASS`): a heavy body does not
     #: bounce, and the player cannot push it -- it pushes the player instead,
@@ -784,6 +811,7 @@ class Soma:
         self._pack()
         rows = self._rows
         entity = self._entities[index]
+        self._held[index] = False
         if value:
             if not self._kinematic[index]:
                 rows.velocity[index] = 0.0
@@ -810,6 +838,115 @@ class Soma:
     def set_kinematic(self, entity, value):
         self._pack()
         self._set_kinematic_index(self._indices.get(id(entity)), bool(value))
+
+    def hold(self, entity, origin, turn=0.0):
+        """Hold *entity*'s body in the hands: steered each step toward having
+        its origin at *origin*, turned *turn* degrees about the vertical from
+        how it was when taken (stood up first, if it toppled). It stays a
+        body all the while -- walls stop it, it shoves light bodies, and the
+        player neither collides with it nor stands on it. Call every tick
+        while it is held; :meth:`let_go` ends it.
+
+        Returns True when this call took hold (it was not held before), False
+        when it went on holding, None when *entity* has no body."""
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is None:
+            return None
+        origin = np.asarray(origin, dtype=np.float64).reshape(3)
+        if not np.isfinite(origin).all():
+            return False
+        rows = self._rows
+        taken = not self._held[index]
+        if taken:
+            if self._kinematic[index]:
+                self._kinematic[index] = False
+                self._boxes = None
+            q = rows.orientation[index]
+            if self._topples[index] and self._tipped(np.array([index]))[0]:
+                q = _upright(q)
+            self._hold_turn[index] = q
+            self._hold_was[index] = np.nan
+            self._held[index] = True
+            self._support[index] = -1
+            self._wake_dependents(np.array([index]))
+        try:
+            turn = float(turn)
+        except (TypeError, ValueError):
+            turn = 0.0
+        q = rigid.qmul(quat_from_rotation([0.0, turn, 0.0])[0:1],
+                       self._hold_turn[index][None])[0]
+        self._hold_q[index] = q
+        self._hold_at[index] = origin + rigid.qmat(q[None])[0] @ self._offset[index]
+        if not rows.awake[index]:
+            rows.awake[index] = True
+            rows.still[index] = 0.0
+        return taken
+
+    def let_go(self, entity, velocity=None):
+        """Stop holding *entity*'s body. With *velocity* (a throw) it leaves
+        at that; without, it keeps how it was moving, but no faster than
+        :attr:`DROP_SPEED`."""
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is None or not self._held[index]:
+            return
+        self._held[index] = False
+        rows = self._rows
+        if velocity is not None:
+            v = np.asarray(velocity, dtype=np.float64).reshape(3)
+            if np.isfinite(v).all():
+                rows.velocity[index] = v
+        else:
+            speed = float(np.linalg.norm(rows.velocity[index]))
+            if speed > self.DROP_SPEED:
+                rows.velocity[index] *= self.DROP_SPEED / speed
+            # Put down, it turns as its Prop says a dropped one does.
+            rows.spin[index] = self._drop_spin[index]
+        rows.awake[index] = True
+        rows.still[index] = 0.0
+
+    def is_held(self, entity):
+        self._pack()
+        index = self._indices.get(id(entity))
+        return bool(index is not None and self._held[index])
+
+    def hold_gap(self, entity):
+        """How far a held body is from where the hands have it, or None."""
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is None or not self._held[index]:
+            return None
+        return float(np.linalg.norm(self._rows.position[index] - self._hold_at[index]))
+
+    def _steer_held(self):
+        """Set each held body's velocity and spin to follow the hands."""
+        held = np.flatnonzero(self._held & self._physics_enabled & ~self._inactive
+                              & ~self._kinematic)
+        if not held.size:
+            return
+        dt = self.FIXED_DT * max(0.0, float(self.time_scale))
+        if not dt > 0.0:
+            return
+        rows = self._rows
+        weight = 1.0 / np.sqrt(np.maximum(self._mass[held], 1.0))
+        at, was = self._hold_at[held], self._hold_was[held]
+        follow = np.where(np.isfinite(was), (at - np.where(np.isfinite(was), was, at)) / dt, 0.0)
+        self._hold_was[held] = at
+        want = follow + (at - rows.position[held]) / self.HOLD_TIME
+        want = _capped(want, self.HOLD_SPEED * weight)
+        change = _capped(want - rows.velocity[held], self.HOLD_ACCEL * weight * dt)
+        rows.velocity[held] += change
+        q, target = rows.orientation[held], self._hold_q[held]
+        error = rigid.qmul(target, q * np.array([1.0, -1.0, -1.0, -1.0]))
+        error *= np.where(error[:, 0] < 0.0, -1.0, 1.0)[:, None]
+        half = np.arccos(np.clip(error[:, 0], -1.0, 1.0))
+        s = np.sin(half)
+        axis = np.where(s[:, None] > 1e-9, error[:, 1:] / np.maximum(s, 1e-9)[:, None], 0.0)
+        rows.spin[held] = _capped(axis * (2.0 * half / self.HOLD_TURN_TIME)[:, None],
+                                  self.HOLD_SPIN * weight)
+        rows.awake[held] = True
+        rows.still[held] = 0.0
 
     def _take_placement(self, index):
         """Read where the engine put *index*'s entity: its origin and turn."""
@@ -1500,6 +1637,7 @@ class Soma:
             self._prev_orientation[self._stepped] = rows.orientation[self._stepped]
             self._stepped = np.empty(0, dtype=np.int64)
         self._refresh_carried()
+        self._steer_held()
         if self._recover_rows is None or self._recover_rows:
             self._recover()
         if not rows.awake.any() and not self._settle_due:
@@ -1534,8 +1672,15 @@ class Soma:
                 self._audit_in = self.AUDIT_FLAGS_EVERY
                 self._audit_flags(moving)
         was_awake = rows.awake.copy()
-        contacts = rigid.step(rows, self.spatial_grid, dt, float(self.gravity),
-                              sleep=bool(self.sleep_enabled))
+        falls = rows.falls
+        if self._held.any():
+            # Held in the hands: what holds it holds it up.
+            rows.falls = falls & ~self._held
+        try:
+            contacts = rigid.step(rows, self.spatial_grid, dt, float(self.gravity),
+                                  sleep=bool(self.sleep_enabled))
+        finally:
+            rows.falls = falls
         self.last_contact_pairs = 0 if contacts is None else len(contacts.body)
         self._boxes = None
         woken = np.flatnonzero(rows.awake & ~was_awake)
@@ -1905,7 +2050,7 @@ class Soma:
         except (TypeError, ValueError, IndexError):
             reach = extent + pad
         found = self._rows_in_box(centre - reach, centre + reach)
-        found = found[~self._kinematic[found]]
+        found = found[~self._kinematic[found] & ~self._held[found]]
         if not found.size:
             return []
         rows = self._rows
@@ -1958,7 +2103,8 @@ class Soma:
         found = self._rows_in_box(centre - reach, centre + reach)
         if not found.size:
             return
-        found = found[~self._kinematic[found] & (self._mass[found] < self.HEAVY_MASS)
+        found = found[~self._kinematic[found] & ~self._held[found]
+                      & (self._mass[found] < self.HEAVY_MASS)
                       & (self._tier[found] < TIER_DISTANT)]
         if not found.size:
             return
@@ -2023,7 +2169,7 @@ class Soma:
         found = self._rows_in_box(centre - extent, centre + extent)
         if not found.size:
             return
-        found = found[self._heavy_to_player(found)]
+        found = found[self._heavy_to_player(found) & ~self._held[found]]
         if not found.size:
             return
         rotation = rigid.qmat(rows.orientation[found])
@@ -2079,7 +2225,7 @@ class Soma:
         found = self._rows_in_box(centre - extent, centre + extent)
         if not found.size:
             return
-        found = found[~self._heavy_to_player(found)]
+        found = found[~self._heavy_to_player(found) & ~self._held[found]]
         ground = getattr(player, 'ground_object', None)
         if found.size and isinstance(ground, dict) and id(ground) in self._proxy_row:
             found = found[found != self._proxy_row[id(ground)]]

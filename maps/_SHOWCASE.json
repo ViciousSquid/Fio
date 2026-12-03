@@ -8086,7 +8086,7 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
+                "carry_enabled": true,
                 "carry_reach": 110.0,
                 "carry_distance": 55.0,
                 "carry_offset": [
@@ -8164,7 +8164,7 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
+                "carry_enabled": true,
                 "carry_reach": 110.0,
                 "carry_distance": 55.0,
                 "carry_offset": [
@@ -8242,7 +8242,7 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
+                "carry_enabled": true,
                 "carry_reach": 110.0,
                 "carry_distance": 55.0,
                 "carry_offset": [
@@ -8320,7 +8320,7 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
+                "carry_enabled": true,
                 "carry_reach": 110.0,
                 "carry_distance": 55.0,
                 "carry_offset": [
@@ -8398,7 +8398,7 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
+                "carry_enabled": true,
                 "carry_reach": 110.0,
                 "carry_distance": 55.0,
                 "carry_offset": [

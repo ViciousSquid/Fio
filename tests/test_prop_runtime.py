@@ -94,21 +94,21 @@ def test_core_prop_carry_drop_rest_without_plugins(real_logic):
     # Carry: the prop is directly ahead at eye height.
     session.tick(1 / 60, use_pressed=True)
     assert session.held is prop
-    assert physics.get_body(prop).kinematic
     assert _event_names(events)[-1] == 'OnCarried'
 
-    # Carry: the prop follows the view; physics must not move it.
-    session.tick(1 / 60, use_pressed=False)
-    physics.step(1 / 60)
+    # Carry: held as a body, it is brought out to the hands and kept there.
+    _hold_for(logic, session, 1.0)
+    assert physics.is_held(prop)
+    assert physics.hold_gap(prop) < 1.0
     carried = list(prop.pos)
     assert carried[2] > 30.0
-    assert logic.interaction_runtime.current_hud_message == '[E] Carry / Drop'
+    assert logic.interaction_runtime.current_hud_message == '[E] Drop  [Fire] Throw'
 
     # Drop: physics takes over from the carried position, not the home one.
     session.tick(1 / 60, use_pressed=True)
     assert session.held is None
     body = physics.get_body(prop)
-    assert not body.kinematic and body.awake
+    assert not physics.is_held(prop) and body.awake
     assert 'OnDropped' in _event_names(events)
 
     steps = physics.physics_steps
@@ -119,7 +119,7 @@ def test_core_prop_carry_drop_rest_without_plugins(real_logic):
     # From where it was let go; turning about its centre moves its origin a little.
     assert abs(prop.pos[2] - carried[2]) < 2.0
 
-    for _ in range(60):
+    for _ in range(90):
         physics.step(1 / 60)
     # On the floor and level, within a hundredth of a unit and a degree.
     assert abs(prop.pos[1]) < 0.05, (prop.pos, prop.properties["rotation"])
@@ -385,13 +385,23 @@ def test_play_start_builds_the_prop_registry_once(real_logic, monkeypatch):
 # What can be carried, and how far out
 # ---------------------------------------------------------------------------
 
-def _carry_world(real_logic, prop, size):
-    grid = _floor_grid()
+def _carry_world(real_logic, prop, size, floor_y=0.0):
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate([{'pos': [0.0, floor_y - 50.0, 0.0], 'size': [2000.0, 100.0, 2000.0]}])
     physics = Soma(grid)
     physics.rebuild([{'pos': list(prop.pos), 'size': [size] * 3,
                       '_physics_body': True, '_physics_entity': prop,
                       '_collision_mode': 'aabb'}])
     return real_logic([prop], grid=grid, physics=physics)
+
+
+def _hold_for(logic, session, seconds):
+    """Carry for *seconds*: the prop logic and the bodies ticked together,
+    as a game does."""
+    physics = logic.session_runtime.physics_world
+    for _ in range(int(round(seconds * 60))):
+        session.tick(1 / 60, use_pressed=False)
+        physics.step(1 / 60)
 
 
 def _eye(logic):
@@ -444,8 +454,9 @@ def test_repeatable_on_rest_show_keeps_a_sleeping_prop_asleep(real_logic):
     assert not body.awake
 
 
-def test_on_carried_show_preserves_a_kinematic_props_carry(real_logic):
-    """Show must not hand a carried body's transform back to physics."""
+def test_on_carried_show_keeps_the_body_in_the_hands(real_logic):
+    """Show must not end a carried body's hold, nor put it back where it
+    was picked up."""
     prop = Prop(pos=[0.0, 40.0, 60.0], properties={
         "name": "carried_prop",
         "carry_enabled": True,
@@ -462,20 +473,14 @@ def test_on_carried_show_preserves_a_kinematic_props_carry(real_logic):
 
     # Picking up fires OnCarried, which dispatches Show back to this Prop.
     session.tick(1 / 60, use_pressed=True)
-    body = logic.session_runtime.physics_world.get_body(prop)
+    physics = logic.session_runtime.physics_world
     assert session.held is prop
     assert prop.properties["hidden"] is False
-    assert body.kinematic
 
-    # PropSession remains the transform owner; physics must not restore the
-    # body's stale pre-carry position on the next step.
-    session.tick(1 / 60, use_pressed=False)
-    carried_position = list(prop.pos)
-    assert carried_position != [0.0, 40.0, 60.0]
-
-    logic.session_runtime.physics_world.step(1 / 60)
-    assert body.kinematic
-    assert prop.pos == pytest.approx(carried_position)
+    _hold_for(logic, session, 1.0)
+    assert session.held is prop and physics.is_held(prop)
+    assert physics.hold_gap(prop) < 1.0
+    assert list(prop.pos) != pytest.approx([0.0, 40.0, 60.0])
 
 
 @pytest.mark.parametrize('mass', [Soma.HEAVY_MASS, 1000.0])
@@ -496,9 +501,10 @@ def test_a_carried_ball_keeps_the_same_gap_at_any_scale(real_logic, scale):
     from engine.prop_entity import BALL_NUMBERS_MODEL_PATH, prop_physics
     ball = prop_physics.for_model(BALL_NUMBERS_MODEL_PATH, pos=[0.0, 40.0, 70.0],
                                   properties={'scale': [scale] * 3})
-    logic, session, _ = _carry_world(real_logic, ball, 50.0 * scale)
+    # The floor well down: a big ball held at the eye is clear of it.
+    logic, session, _ = _carry_world(real_logic, ball, 50.0 * scale, floor_y=-400.0)
     session.tick(1 / 60, use_pressed=True)
-    session.tick(1 / 60, use_pressed=False)
+    _hold_for(logic, session, 1.0)
     assert session.held is ball
     to_centre = glm.length(glm.vec3(*ball.pos) - _eye(logic))
     # The near side is carry_distance out (the 6-unit drop of carry_offset
@@ -511,9 +517,9 @@ def test_a_scaled_up_carried_body_never_fills_the_view(real_logic):
     prop = Prop(pos=[0.0, 40.0, 60.0], properties={
         'carry_enabled': True, 'physics_enabled': True, 'no_collision': False,
         'carry_distance': 10.0})
-    logic, session, _ = _carry_world(real_logic, prop, 150.0)
+    logic, session, _ = _carry_world(real_logic, prop, 150.0, floor_y=-400.0)
     session.tick(1 / 60, use_pressed=True)
-    session.tick(1 / 60, use_pressed=False)
+    _hold_for(logic, session, 1.0)
     assert session.held is prop
     near_side = glm.length(glm.vec3(*prop.pos) - _eye(logic)) - 75.0
     assert near_side >= PropSession.MIN_CARRY_GAP - 7.0   # carry_offset is 6 down

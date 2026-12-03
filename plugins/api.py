@@ -1290,6 +1290,10 @@ class NoPhysics:
     def wake(self, entity, velocity=None) -> None: pass
     def wake_all(self) -> None: pass
     def set_kinematic(self, entity, value) -> None: pass
+    def hold(self, entity, origin, turn=0.0): pass
+    def let_go(self, entity, velocity=None) -> None: pass
+    def is_held(self, entity) -> bool: return False
+    def hold_gap(self, entity): return None
     def sync_entity_position(self, entity, wake=False) -> None: pass
     def set_rest_callback(self, entity, callback) -> None: pass
     def entities_that_changed_cell(self): return ()

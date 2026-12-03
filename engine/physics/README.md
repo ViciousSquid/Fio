@@ -148,6 +148,20 @@ takes effect from the next Play.
   - **Heavy bodies** (`HEAVY_MASS` or more), carried bodies and DISTANT ones
     are not pushed: they push the player. One moving into the player while
     the player is against a wall crushes (`CRUSH_DAMAGE`).
+- **Holding.** A body the player picks up (`hold`) stays a body in the
+  hands, never put there.
+  - **Steered:** each step its velocity becomes what follows the hands and
+    closes the gap in `HOLD_TIME`, no faster than `HOLD_SPEED` and changing
+    by at most `HOLD_ACCEL` a second, both falling with the square root of
+    its mass. Its turn follows the player's (stood up first, if it toppled)
+    the same way. Gravity does not pull it.
+  - **Still a body:** it lags a fast swing and catches up, a wall stops it,
+    and it shoves light bodies. The player does not bump into it or stand
+    on it.
+  - **Slips:** kept `HOLD_BREAK` from the hands for `HOLD_BREAK_TIME`
+    (`engine/prop_runtime.py`), it drops.
+  - **Let go** (`let_go`), it keeps no more than `DROP_SPEED`. Fire throws
+    it along the view at `THROW_SPEED` over the square root of its mass.
 - **A fixed 30 Hz step.** `step()` is called once per 60 Hz logic tick.
   - **Fixed step:** it accumulates the time and simulates in whole `FIXED_DT`
     (1/30 s) steps, keeping the remainder.
@@ -217,6 +231,7 @@ python tools/bench_physics.py
 | File | What it pins |
 |---|---|
 | `tests/physics/test_soma_solver.py` | Soma as play sees it: <ul><li>collisions stop at contact, momentum is shared, heavy and carried bodies hold, bounce, stacking, piles</li><li>recovery: one origin, never launched, spawn, teleport and put-down, never into a wall</li><li>no tunnelling at 30 Hz; sleeping, dormant and carried states; the player between steps</li><li>barrels slide, topple, roll by distance and stand up</li><li>the clock: delivery-independent, bounded catch-up; drawing between steps; the Doom 3 feel</li></ul> |
+| `tests/physics/test_held_bodies.py` | Holding: brought to the hands and kept there, lag and catch-up, heavier follows slower, a wall stops it, drop speed, the throw, turning with the hands, a barrel stood up, the player ignores it, it shoves. |
 | `tests/physics/test_bodies_meet_bodies.py`, `test_dynamic_bodies.py`, `test_barrels.py` and the rest | The sweep, support, sleep, toppling and rolling. |
 | `tests/physics/test_physics_switch.py` | The setting: Off loads nothing; Soma is Soma; old settings files. |
 | `tests/engine/test_prop_physics.py` | Prop and `prop_physics` (scenery and everything else), the loaders, the migrated maps, and the I/O audit. |

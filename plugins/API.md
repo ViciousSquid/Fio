@@ -880,6 +880,8 @@ their true surfaces, the terrain, movers and doors where they are now, water)
 | `get_body(entity)` → `PhysicsBody` | `velocity`, `angular_velocity` (read / write), `mass`, `half_extents`, `awake`, `kinematic` |
 | `wake(entity, velocity=None)`, `wake_all()` | simulate a body again, optionally at a velocity |
 | `set_kinematic(entity, value)` | take a body out of the simulation (you move it) or hand it back |
+| `hold(entity, origin, turn=0.0)`, `let_go(entity, velocity=None)` | hold a body in the hands, steered each step toward *origin* (call every tick); let it go, or throw it at *velocity* |
+| `is_held(entity)`, `hold_gap(entity)` | whether a body is held, and how far it is from where it is held |
 | `sync_entity_position(entity, wake=False)` | you moved an entity: take its `pos` as the body's |
 | `impulse(entity, vector, point=None)` | push a body: its velocity changes by `impulse / mass`; given a world `point`, it is pushed there and turns too |
 | `impulse_radial(centre, radius, strength)` | push everything near away from a point: an explosion |

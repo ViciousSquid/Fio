@@ -861,7 +861,9 @@ class LogicThread(threading.Thread):
         for slot in self.game_state.consume_weapon_slots():
             self.combat_runtime.select_slot(slot)
         if self.game_state.consume_shot():
-            self.combat_runtime._handle_shooting()
+            # Holding a body, the fire button throws it.
+            if not self.prop_runtime.throw():
+                self.combat_runtime._handle_shooting()
             
         combat_runtime = self.combat_runtime
         combat_runtime._update_bullet_marks()
