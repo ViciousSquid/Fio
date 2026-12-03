@@ -522,7 +522,6 @@ class Soma:
         self._audit_reported = set()
         self._reported_cell = None
         self._reported_at = None
-        self._any_heavy = False
         #: Bodies whose Collision Shape is Mesh, by row (:meth:`_standing_meshes`).
         self._meshed = np.zeros(0, dtype=np.bool_)
         self._any_mesh = False
@@ -725,8 +724,6 @@ class Soma:
         self._meshed = np.fromiter((bodies[i]._mesh is not None for i in ids),
                                    dtype=np.bool_, count=n)
         self._any_mesh = bool(self._meshed.any())
-        self._any_heavy = bool(np.any(self._physics_enabled & self._solid
-                                      & (self._mass >= self.HEAVY_MASS)))
         self._prev_position = None
         self._prev_orientation = None
         self._stepped = np.empty(0, dtype=np.int64)
@@ -750,8 +747,6 @@ class Soma:
         rows.inv_mass[i] = 1.0 / mass
         rows.inv_moments[i] = 1.0 / rigid.inertia(rows.kind[i:i + 1], rows.half[i:i + 1],
                                                   np.array([mass]))[0]
-        self._any_heavy = bool(np.any(self._physics_enabled & self._solid
-                                      & (self._mass >= self.HEAVY_MASS)))
 
     def get_body(self, entity):
         self._pack()
@@ -2282,10 +2277,17 @@ class Soma:
             return
         moved = found[inside]
         normal, depth = normal[inside], depth[inside]
-        # The normal points from the body toward the player: out is against it.
-        rows.position[moved] -= normal * (depth + self.CONTACT_SKIN)[:, None]
         closing = np.einsum('ij,ij->i', rows.velocity[moved], normal)
         rows.velocity[moved] -= normal * np.maximum(closing, 0.0)[:, None]
+        # The normal points from the body toward the player: out is against it.
+        # Not into a wall: one held there stays, and the player is stopped
+        # at it by its own collision instead.
+        shift = -normal * (depth + self.CONTACT_SKIN)[:, None]
+        free = ~self._into_world(moved, shift)
+        moved, shift = moved[free], shift[free]
+        if not moved.size:
+            return
+        rows.position[moved] += shift
         moved = self._pass_along(moved)
         asleep = moved[~rows.awake[moved]]
         if asleep.size:
@@ -2295,6 +2297,21 @@ class Soma:
         self._boxes = None
         self._sync(moved)
         self._publish(moved)
+
+    def _into_world(self, moved, shift):
+        """Per body of *moved*: whether moving it by *shift* would put any of
+        its points deeper into the world than they are."""
+        rows = self._rows
+        rotation = rigid.qmat(rows.orientation[moved])
+        owner, local = rigid._points(rows.kind[moved], rows.half[moved], rotation,
+                                     np.arange(len(moved)))
+        before = rows.position[moved][owner] + np.einsum('nij,nj->ni', rotation[owner], local)
+        after = before + shift[owner]
+        was, _n = rigid.world_contacts(self.spatial_grid, before, before)
+        now, _n = rigid.world_contacts(self.spatial_grid, after, before)
+        walled = np.zeros(len(moved), dtype=np.bool_)
+        walled[owner[now > was + rigid.EDGE]] = True
+        return walled
 
     def _pass_along(self, moved):
         """Light bodies the bodies *moved* were put into are put out of

@@ -63,10 +63,6 @@ CROSSOVERS = {
         "tests/performance/test_hitscan_threshold_benchmark.py",
     ("engine/monster_table.py", "MonsterTable.CROSSFIRE_NUMPY_MIN"):
         "tests/performance/test_crossfire_crossover_benchmark.py",
-    ("engine/physics/soma.py", "Soma.FLOOR_BATCH_MIN_BODIES"):
-        "tests/physics/test_dynamic_bodies.py",
-    ("engine/physics/soma.py", "Soma.FLOOR_BATCH_MIN_POINTS"):
-        "tests/physics/test_rolling_ball.py",
     ("engine/mover_table.py", "LinearMovers.SETTLE_ROWS_BELOW"):
         "tests/performance/test_mover_threshold_benchmark.py",
     ("engine/mover_table.py", "LinearMovers.WALK_ROWS_BELOW"):

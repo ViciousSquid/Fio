@@ -249,7 +249,10 @@ def test_a_prop_of_either_shape_goes_down_a_slope(shape, rolls):
 
     assert prop.pos[0] < landed - 100.0, (
         "the %s prop stayed on the slope: x %.1f -> %.1f" % (shape, landed, prop.pos[0]))
-    assert prop.pos[1] < 30.0, ("it should have reached the bottom", prop.pos)
+    # Its centre (a rolling body's origin, off its centre here, turns round it).
+    body = world.get_body(prop)
+    assert body.centre[1] < max(body.half_extents) + 30.0, (
+        "it should have reached the bottom", body.centre)
 
 
 @pytest.mark.parametrize("shape", ["aabb", "mesh"])

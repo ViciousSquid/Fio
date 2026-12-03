@@ -89,29 +89,39 @@ def test_a_box_wider_than_the_walk_limit_is_not_walked(cell_lookups):
 
 
 def test_a_vast_body_does_not_make_every_body_walk_its_reach(monkeypatch):
-    props = [_prop((float(i % 10) * 80, 200.0, float(i // 10) * 80)) for i in range(50)]
-    world = _world(_floor(size=(40000.0, 100.0, 40000.0)))
-    vast = _prop((-15000.0, 0.0, -15000.0))
-    brush = _drum_brush(vast)
-    brush['size'] = [10000.0, 50.0, 10000.0]             # its reach is every body's
-    world.rebuild([_drum_brush(p) for p in props] + [brush])
-    world.step(STEP)
-    for prop in props:
-        world.wake(prop, [30.0, 0.0, 0.0])
+    """Each body is paired by its own box: a vast one far off adds no
+    candidate pair among the others, as it would if every body's search
+    grew by the largest body's reach."""
+    from engine.physics import rigid
 
-    scanned = []
-    real = world._bodies_spanned
+    def pairs_tried(with_vast):
+        props = [_prop((float(i % 10) * 80, 200.0, float(i // 10) * 80)) for i in range(50)]
+        world = _world(_floor(size=(40000.0, 100.0, 40000.0)))
+        brushes = [_drum_brush(p) for p in props]
+        if with_vast:
+            vast = _prop((-15000.0, 0.0, -15000.0))
+            brush = _drum_brush(vast)
+            brush['size'] = [10000.0, 50.0, 10000.0]
+            brushes.append(brush)
+        world.rebuild(brushes)
+        world.step(STEP)
+        for prop in props:
+            world.wake(prop, [30.0, 0.0, 0.0])
+        tried = []
+        real = rigid.body_pairs
 
-    def counted(wide, *args):
-        scanned.append(len(wide))
-        return real(wide, *args)
+        def counted(lo, hi, candidates, others):
+            a, b = real(lo, hi, candidates, others)
+            tried.append(len(a))
+            return a, b
 
-    monkeypatch.setattr(world, '_bodies_spanned', counted)
-    world.step(STEP)
-    # Each awake body's box, grown by the vast one's reach, is about twenty
-    # columns square: tested against the bodies, not walked cell by cell.
-    # (The contact solver asks too, for the bodies it is separating.)
-    assert scanned and max(scanned) >= len(props)
+        monkeypatch.setattr(rigid, 'body_pairs', counted)
+        world.step(STEP)
+        monkeypatch.setattr(rigid, 'body_pairs', real)
+        return tried
+
+    without, with_vast = pairs_tried(False), pairs_tried(True)
+    assert without and with_vast == without
 
 
 def test_removing_many_bodies_repacks_once(monkeypatch):

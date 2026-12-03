@@ -398,19 +398,32 @@ def world_contacts(grid, points, before, sides=False, centres=None):
         shp = inside & shaped
         if shp.any():
             q, r = query[shp], row[shp]
+            lo_s, hi_s = lo[shp], hi[shp]
             x, y, z = points[q, 0], points[q, 1], points[q, 2]
             step = 2.0
             bottom, top = (a[:, 0] for a in grid.columns(rows, r, x[:, None], z[:, None]))
             _b, top_x = grid.columns(rows, r, (x + step)[:, None], z[:, None])
             _b, top_z = grid.columns(rows, r, x[:, None], (z + step)[:, None])
-            hit = (bottom < y) & (y < top)
+            under = bottom < y
+            if centres is not None:
+                # A body's lower points just under its foot (a slope standing
+                # on the floor the body sits a little into) are at its foot;
+                # its upper points under it are passing beneath.
+                under |= (y > bottom - SEAM) & (y < centres[q, 1])
+            hit = under & (y < top)
             if hit.any():
                 q, y, top = q[hit], y[hit], top[hit]
                 n = _slope_normal(top, top_x[hit, 0], top_z[hit, 0], step)
                 up = top - y
-                # On its top: near it, come from above it, or (a lift risen
-                # under it) the body's centre is above it.
-                floor = (up <= SEAM) | (before[q, 1] >= top - SEAM)
+                # Through its box's sides, how far in.
+                pq = points[q][:, (0, 2)]
+                side = np.minimum(pq - lo_s[hit][:, (0, 2)], hi_s[hit][:, (0, 2)] - pq).min(axis=1)
+                # On its top: nearer it than a side (a slope is a plane, met
+                # along its normal, however fast it is come at), come from
+                # above it, or (a lift risen under it) the body's centre is
+                # above it.
+                floor = ((up <= SEAM) | (up * n[:, 1] <= side)
+                         | (before[q, 1] >= top - SEAM))
                 if centres is not None:
                     floor |= centres[q, 1] >= top
                 back = before[q] - points[q]
@@ -937,12 +950,15 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED):
         world = x[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
     depth, normal, (second, s_depth, s_normal) = world_contacts(
         grid, world, before, sides=True, centres=x[owner])
-    hit = depth > 0.0
+    hit = np.flatnonzero(depth > 0.0)
+    h_point, h_depth, h_keep = _tangent(kind, half, x, rotation, owner[hit], local[hit],
+                                        world[hit], normal[hit], depth[hit])
+    hit = hit[h_keep]
     c_body = [owner[hit], owner[second]]
-    c_other = [np.full(int(hit.sum()) + len(second), -1)]
-    c_point = [world[hit], world[second]]
+    c_other = [np.full(len(hit) + len(second), -1)]
+    c_point = [h_point[h_keep], world[second]]
     c_normal = [normal[hit], s_normal]
-    c_depth = [depth[hit], s_depth]
+    c_depth = [h_depth[h_keep], s_depth]
     ledge = _world_ledges(grid, kind, x, owner, world, before, depth, normal)
     if ledge is not None:
         c_body.append(ledge[0])
@@ -1019,6 +1035,55 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED):
     speed = _solve(bodies, rotation, body, other, point, nrm)
     dep = _separate(bodies, rotation, body, other, point, nrm, dep)
     return Contacts(body, other, point, nrm, speed, dep)
+
+
+def _tangent(kind, half, x, rotation, owner, local, point, normal, depth):
+    """``(point, depth, keep)``: a round shape's points against the world,
+    met where the surface touches it. Its points are a polygon (a rim's,
+    turned so one is straight down; a ball's, a few directions); on a slope
+    the circle touches it off that point, and a contact left on the polygon
+    would hold the shape as a face does, not roll it. So each is moved to
+    the shape's furthest point against the surface's normal, as deep as that
+    is (the surface taken flat there), and one is kept per rim (or ball) and
+    surface."""
+    k = kind[owner]
+    round_ = (k == SPHERE) | (k == CYLINDER)
+    keep = np.ones(len(owner), dtype=bool)
+    if not round_.any():
+        return point, depth, keep
+    point, depth = point.copy(), depth.copy()
+    r = np.flatnonzero(round_)
+    o, n = owner[r], normal[r]
+    R = rotation[o]
+    n_local = np.einsum('nji,nj->ni', R, -n)                   # into the surface
+    ball = kind[o] == SPHERE
+    radius = np.where(ball, half[o].max(axis=1), half[o, 0])
+    # A cylinder: on the rim the point is on, out across it toward the surface.
+    across = n_local.copy()
+    across[:, 1] = np.where(ball, across[:, 1], 0.0)
+    width = np.linalg.norm(across, axis=1)
+    side = (width > 1e-3) & (ball | (np.abs(n_local[:, 1]) < 0.999))
+    best = np.zeros_like(n_local)
+    best[side] = across[side] / width[side, None] * radius[side, None]
+    best[:, 1] += np.where(ball, 0.0, np.sign(local[r, 1]) * half[o, 1])
+    moved = side
+    if not moved.any():
+        return point, depth, keep
+    to = x[o] + np.einsum('nij,nj->ni', R, best)
+    gain = np.einsum('nj,nj->n', point[r] - to, n)
+    deeper = moved & (gain > -EDGE)
+    i = r[deeper]
+    point[i] = to[deeper]
+    depth[i] = depth[i] + np.maximum(gain[deeper], 0.0)
+    # One a rim (or ball) and surface: the deepest.
+    rim = np.where(ball, 0, np.sign(local[r, 1]))[deeper]
+    face = np.round(normal[i] * 64.0)
+    key = np.concatenate((owner[i][:, None], rim[:, None], face), axis=1)
+    order = np.lexsort((-depth[i],) + tuple(key.T[::-1]))
+    sorted_key = key[order]
+    first = np.r_[True, np.any(sorted_key[1:] != sorted_key[:-1], axis=1)]
+    keep[i[order[~first]]] = False
+    return point, depth, keep
 
 
 def _world_ledges(grid, kind, x, owner, world, before, depth, normal):
@@ -1348,11 +1413,18 @@ def _rest(bodies, rows, contacts, dt, grid=None):
         support += np.bincount(contacts.other[above & (contacts.normal[:, 1] < -0.5)],
                                minlength=n_bodies)
         need = REST_CONTACTS[bodies.kind[rows]]
-        held = support[rows] >= need
+        # Balanced: its centre over what holds it up (not tipped on a rim).
+        down = above & (contacts.normal[:, 1] < -0.5)
+        held = (support[rows] >= need) & _balanced(
+            bodies, np.concatenate((contacts.body[under], contacts.other[down])),
+            np.concatenate((contacts.point[under], contacts.point[down])))[rows]
         # Or leaning: on something, and against something else (a wall).
+        side = np.abs(contacts.normal[:, 1]) <= 0.5
+        sides = (np.bincount(contacts.body[side], minlength=n_bodies)
+                 + np.bincount(contacts.other[above & side], minlength=n_bodies))
         touching = (np.bincount(contacts.body, minlength=n_bodies)
                     + np.bincount(contacts.other[above], minlength=n_bodies))
-        held |= (support[rows] >= 1) & (touching[rows] >= need)
+        held |= (support[rows] >= 1) & (sides[rows] >= 1) & (touching[rows] >= need)
     # One that does not fall needs nothing under it to rest.
     held |= ~bodies.falls[rows]
     still = np.where(slow & held, bodies.still[rows] + dt, 0.0)
@@ -1365,6 +1437,24 @@ def _rest(bodies, rows, contacts, dt, grid=None):
         bodies.velocity[sleep] = 0.0
         bodies.spin[sleep] = 0.0
         settle(bodies, grid, sleep)
+
+
+#: Directions across the ground in which a body's centre is looked for
+#: over its supports (:func:`_balanced`), and how far past them it may be.
+_AROUND = np.stack((np.cos(np.arange(16) * np.pi / 8.0), np.sin(np.arange(16) * np.pi / 8.0)),
+                   axis=1)
+BALANCE = 1.0
+
+
+def _balanced(bodies, body, point):
+    """Per body: whether its centre is over the ground its supports
+    (*point*, each of *body*) span, seen from above."""
+    n_bodies = len(bodies.position)
+    far = np.full((n_bodies, len(_AROUND)), -np.inf)
+    if body.size:
+        rel = point[:, (0, 2)] - bodies.position[body][:, (0, 2)]
+        np.maximum.at(far, body, rel @ _AROUND.T)
+    return np.all(far >= -BALANCE, axis=1)
 
 
 def _on_still(bodies, contacts, sleep):
