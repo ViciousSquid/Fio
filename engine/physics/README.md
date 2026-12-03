@@ -148,6 +148,10 @@ takes effect from the next Play.
   - **Heavy bodies** (`HEAVY_MASS` or more), carried bodies and DISTANT ones
     are not pushed: they push the player. One moving into the player while
     the player is against a wall crushes (`CRUSH_DAMAGE`).
+- **Rolling resistance.** A round body rolling on what holds it up slows by
+  `ROLLING_RESISTANCE` of gravity (speed and spin together, so it keeps
+  rolling until it stops): a barrel rolling at 100 units a second stops in
+  under two seconds. One still skidding is left to its friction.
 - **Holding.** A body the player picks up (`hold`) stays a body in the
   hands, never put there.
   - **Steered:** each step its velocity becomes what follows the hands and
@@ -161,7 +165,10 @@ takes effect from the next Play.
   - **Slips:** kept `HOLD_BREAK` from the hands for `HOLD_BREAK_TIME`
     (`engine/prop_runtime.py`), it drops.
   - **Let go** (`let_go`), it keeps no more than `DROP_SPEED`. Fire throws
-    it along the view at `THROW_SPEED` over the square root of its mass.
+    it along the view with the same energy whatever its mass: at
+    `THROW_SPEED` over the square root of its mass, so a heavier body goes
+    less far (thrown up from level ground, mass 1 about 760 units, 4 about
+    220, 9 about 115).
 - **A fixed 30 Hz step.** `step()` is called once per 60 Hz logic tick.
   - **Fixed step:** it accumulates the time and simulates in whole `FIXED_DT`
     (1/30 s) steps, keeping the remainder.
