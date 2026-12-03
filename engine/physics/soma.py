@@ -385,32 +385,26 @@ class Soma:
     #: its length, where it rolls. Along its length it slides, by all of it.
     LYING_ROLL_FRICTION = 0.12
 
-    #: Soma's modes (see the Advanced mode section): Basic, light, for
-    #: low-power hardware; Advanced, for better hardware.
-    MODES = ('basic', 'advanced')
-    #: The contract's optional ``modes`` (engine.physics.OPTIONAL_MEMBERS).
-    modes = MODES
-    #: Advanced: the simulation's step, in seconds.
+    #: The simulation's step, in seconds (see the fixed step section).
     FIXED_DT = 1.0 / 30.0
-    #: Advanced: most steps one call of step() runs; time past them is
-    #: dropped, so a long stall slows the bodies rather than freezing the game.
+    #: Most steps one call of step() runs; time past them is dropped, so a
+    #: long stall slows the bodies rather than freezing the game.
     MAX_CATCHUP_STEPS = 2
-    #: Advanced: passes of the position solver over a step's contacts.
+    #: Passes of the position solver over a step's contacts.
     SOLVER_ITERATIONS = 4
-    #: Advanced: overlap left alone (units): resting contact, rounding.
+    #: Overlap left alone (units): resting contact, rounding.
     PENETRATION_SLOP = 0.05
-    #: Advanced: the least correction the solver makes (units); a body would
-    #: otherwise be woken, every step, by nudges too small to move it.
+    #: The least correction the solver makes (units); a body would otherwise
+    #: be woken, every step, by nudges too small to move it.
     MIN_CORRECTION = 0.01
-    #: Advanced: how fast an overlap a body was *placed* in is undone, units
-    #: a second.
+    #: How fast an overlap a body was *placed* in is undone, units a second.
     RECOVERY_SPEED = 240.0
-    #: Advanced: steps an overlap is tried before it is given up.
+    #: Steps an overlap is tried before it is given up.
     RECOVERY_STEPS = 90
 
     #: Steps between looks at the awake bodies for a ``hidden``/``disabled``
     #: or tier change the change journal never heard of
-    #: (:meth:`_audit_flags`): about every two seconds. 0 never looks.
+    #: (:meth:`_audit_flags`): about every four seconds. 0 never looks.
     AUDIT_FLAGS_EVERY = 120
 
     #: The steepest ground a body moves up: rise over run. 1 is 45 degrees,
@@ -537,9 +531,7 @@ class Soma:
         self.friction_scale = float(self.DEFAULT_FRICTION_SCALE)
         self.damping_scale = float(self.DEFAULT_DAMPING_SCALE)
         self.sleep_enabled = bool(self.DEFAULT_SLEEP_ENABLED)
-        #: 'basic' or 'advanced' (the mode property).
-        self._mode = 'basic'
-        self._reset_advanced()
+        self._reset_stepping()
         # Physics consumes authored visibility/enable transitions without
         # polling every sleeping entity on every simulation tick.
         JOURNAL.subscribe(self, flags=STATE | VISIBILITY)
@@ -579,7 +571,7 @@ class Soma:
         self._dirty = False
         self._removed = set()
         self._authored = {}
-        self._reset_advanced()
+        self._reset_stepping()
 
     def _clear_body_index(self):
         """Where the bodies are, for bodies meeting bodies (see
@@ -1023,7 +1015,7 @@ class Soma:
             return False
         self._velocity[index] += push / self._mass[index]
         self._wake_index(index)
-        if self._mode == 'advanced' and self._any_topples:
+        if self._any_topples:
             self._knock_over(np.array([index]), (push / self._mass[index])[None, :])
         return True
 
@@ -1058,7 +1050,7 @@ class Soma:
         self._awake[rows] = True
         if asleep.size:
             self._wake_dependents(asleep)
-        if self._mode == 'advanced' and self._any_topples:
+        if self._any_topples:
             self._knock_over(rows, change)
         return [self._entities[i] for i in rows.tolist()]
 
@@ -2643,13 +2635,11 @@ class Soma:
 
     def _damp(self, velocity, rows, dt):
         """Take each awake row's ``linear_damping`` off *velocity* for *dt*:
-        ``1 - damping * dt`` of it kept, the step Soma has always taken.
-        Advanced damps exactly (:meth:`_damp_exact`)."""
-        if self._mode == 'advanced':
-            self._damp_exact(velocity, rows, dt)
-            return
-        damping = self._damping[rows] * np.float32(max(0.0, float(self.damping_scale)))
-        velocity *= np.maximum(0.0, 1.0 - damping * dt)[:, None]
+        ``exp(-damping * dt)`` of it kept: the same speed lost over a second
+        however the second is cut into steps."""
+        damping = (self._damping[rows].astype(np.float64)
+                   * max(0.0, float(self.damping_scale)))
+        velocity *= np.exp(-damping * float(dt)).astype(np.float32)[:, None]
 
     def _limit_speed(self, velocity):
         """No row of *velocity* faster than :data:`MAX_SPEED`: one that is
@@ -2681,13 +2671,33 @@ class Soma:
         return rows[~lost]
 
     def step(self, delta, player=None):
-        """Advance the bodies by *delta* seconds of logic time: in Basic one
-        step of *delta*; in Advanced whole :data:`FIXED_DT` steps of the time
-        accumulated (see the Advanced mode section)."""
-        if self._mode == 'advanced':
-            self._step_advanced(delta, player)
-        else:
-            self._simulate(delta, player)
+        """Advance the bodies by *delta* seconds of logic time: the time is
+        accumulated and simulated in whole :data:`FIXED_DT` steps (see the
+        fixed step section)."""
+        try:
+            delta = float(delta)
+        except (TypeError, ValueError):
+            delta = 0.0
+        if not delta > 0.0:                     # zero, negative or NaN
+            delta = 0.0
+        dt = self.FIXED_DT
+        self._accumulator += delta
+        steps = 0
+        while self._accumulator >= dt - 1e-9:
+            if steps >= self.MAX_CATCHUP_STEPS:
+                # Too far behind: drop the rest, keeping less than a step.
+                self._accumulator %= dt
+                break
+            self._fixed_step(player)
+            self._accumulator -= dt
+            steps += 1
+        if self._accumulator < 0.0:
+            self._accumulator = 0.0
+        self.interpolation_alpha = min(1.0, self._accumulator / dt)
+        if not steps and player is not None:
+            # A logic tick between steps: the player still meets the bodies
+            # now, not a step from now.
+            self._player_contact(player)
 
     def _simulate(self, delta, player=None):
         """One step of every awake body by *delta* seconds."""
@@ -3077,21 +3087,13 @@ class Soma:
 
 
     # ------------------------------------------------------------------
-    # Advanced mode
+    # Contacts, recovery and the fixed step
     #
-    # Soma has two modes. Basic -- everything above -- is what Soma has
-    # always been: each awake body sweeps its move against the world and
-    # the other bodies, stops at the first face it meets and shares momentum
-    # with a body it runs into, every logic tick. It asks least of the
-    # machine, for low-power hardware. What it does not do is take two
-    # bodies *out* of each other: a body inside another has no face of it to
-    # stop at, so a pair that ends a step overlapping -- two awake bodies
-    # that each stopped at where the other was, a Prop spawned or teleported
-    # onto another, two placed at one origin -- stays overlapping, and
-    # passes through.
-    #
-    # Advanced is the same Soma -- the same rows, broad phase, sweep, sleep
-    # and toppling -- with, for better hardware:
+    # Each awake body sweeps its move against the world and the other
+    # bodies, stops at the first face it meets and shares momentum with a
+    # body it runs into (everything above). A sweep cannot take two bodies
+    # *out* of each other -- a body inside another has no face of it to stop
+    # at -- so on top of it Soma has:
     #
     # * A contact solver. After each step the bodies that were awake (or were
     #   just placed) are paired, through the body index, with the solid
@@ -3114,10 +3116,10 @@ class Soma:
     #   exactly one origin part along a fixed direction: the lower row toward
     #   minus, the higher toward plus, along the axis they overlap least.
     #
-    # * A fixed 30 Hz step. step() is still called once per 60 Hz logic tick;
-    #   it accumulates the time and simulates in whole FIXED_DT steps,
-    #   keeping the remainder, catching up at most MAX_CATCHUP_STEPS in one
-    #   call. On a tick between steps the player still meets the bodies.
+    # * A fixed 30 Hz step. step() is called once per 60 Hz logic tick; it
+    #   accumulates the time and simulates in whole FIXED_DT steps, keeping
+    #   the remainder, catching up at most MAX_CATCHUP_STEPS in one call. On
+    #   a tick between steps the player still meets the bodies.
     #   interpolation_alpha is how far the remainder is into the next step,
     #   for a renderer that blends (render_position); the entities' pos are
     #   always the simulation's own. The sweep that stops a fast body at a
@@ -3127,8 +3129,8 @@ class Soma:
     #   travelled: the same however the time is cut into steps.
     # ------------------------------------------------------------------
 
-    def _reset_advanced(self):
-        """Advanced mode's own state, as a world starts (or changes mode)."""
+    def _reset_stepping(self):
+        """The fixed step's and the solver's own state, as a world starts."""
         #: Seconds of logic time not yet simulated.
         self._accumulator = 0.0
         #: Bodies placed and not yet found clear: entity id -> steps tried.
@@ -3137,36 +3139,17 @@ class Soma:
         self._prev_position = None
         #: How far into the next step the time not yet simulated is (0..1).
         self.interpolation_alpha = 0.0
-        #: Steps simulated since the world was built (Advanced).
+        #: Steps simulated since the world was built.
         self.physics_steps = 0
         #: Pairs the last step's solver resolved (diagnostics, tests).
         self.last_contact_pairs = 0
 
-    @property
-    def mode(self):
-        """``'basic'`` or ``'advanced'`` (see the Advanced mode section)."""
-        return self._mode
-
-    @mode.setter
-    def mode(self, value):
-        value = str(value or 'basic').strip().lower()
-        if value not in self.MODES:
-            raise ValueError("Soma's mode is 'basic' or 'advanced', not %r" % (value,))
-        if value == self._mode:
-            return
-        self._mode = value
-        self._reset_advanced()
-        if value == 'advanced':
-            # Every body is looked at once: whatever Basic left overlapping.
-            self._separate = {id(entity): 0 for entity in self._entities
-                              if id(entity) in self.bodies}
-
     def _knock_over(self, rows, change):
-        """Advanced: upright bodies that topple, pushed this hard along the
-        ground (*change*: each row's change of velocity), go over at once,
-        the way they were pushed -- in the air too, as a blast throws a
-        Doom 3 barrel -- rather than only once they land. The rest of
-        toppling (the room to lie, the quarter turn, rolling) is Basic's."""
+        """Upright bodies that topple, pushed this hard along the ground
+        (*change*: each row's change of velocity), go over at once, the way
+        they were pushed -- in the air too, as a blast throws a Doom 3 barrel
+        -- rather than only once they land. The rest of toppling (the room to
+        lie, the quarter turn, rolling) is :meth:`_topple`'s."""
         rows = np.asarray(rows, dtype=np.int64)
         change = np.asarray(change, dtype=np.float64).reshape(-1, 3)
         across = np.hypot(change[:, 0], change[:, 2])
@@ -3181,26 +3164,24 @@ class Soma:
                      np.where(way >= 0.0, 1.0, -1.0))
 
     def _placed(self, entity):
-        """Advanced: *entity*'s body was put somewhere; separate it from
-        whatever it was put inside -- and draw it there, not on its way."""
-        if self._mode == 'advanced':
-            self._separate[id(entity)] = 0
-            prev = self._prev_position
-            index = self._indices.get(id(entity))
-            if (prev is not None and index is not None
-                    and len(prev) == len(self._position)):
-                prev[index] = self._position[index]
+        """*entity*'s body was put somewhere; separate it from whatever it
+        was put inside -- and draw it there, not on its way."""
+        self._separate[id(entity)] = 0
+        prev = self._prev_position
+        index = self._indices.get(id(entity))
+        if (prev is not None and index is not None
+                and len(prev) == len(self._position)):
+            prev[index] = self._position[index]
 
     def render_positions(self):
         """``(entities, positions)``: where each body that moved in the last
         step is to be drawn now, between that step and the next, by
         :attr:`interpolation_alpha` -- the contract's optional
-        ``render_position`` for all of them at once. Advanced only (Basic
-        steps every tick: there is nothing between); ``((), None)`` when
+        ``render_position`` for all of them at once. ``((), None)`` when
         nothing is moving. Never written to an entity."""
         prev = self._prev_position
-        if (self._mode != 'advanced' or prev is None
-                or len(prev) != len(self._position) or not self._entities):
+        if (prev is None or len(prev) != len(self._position)
+                or not self._entities):
             return (), None
         moving = self._awake & np.any(prev != self._position, axis=1)
         rows = np.flatnonzero(moving)
@@ -3212,42 +3193,12 @@ class Soma:
         return [entities[i] for i in rows.tolist()], blended.astype(np.float64)
 
     def _rolling_velocity(self, rows, velocity, dt):
-        """The velocity rows *rows* turn by as they roll this step: their
-        own in Basic; in Advanced how far each actually went (see
-        :meth:`_travelled`)."""
-        if self._mode != 'advanced':
-            return velocity
+        """The velocity rows *rows* turn by as they roll this step: how far
+        each actually went (see :meth:`_travelled`)."""
         return self._travelled(rows, velocity, dt)
 
-    def _step_advanced(self, delta, player):
-        """Advanced: accumulate *delta* and simulate in whole
-        :data:`FIXED_DT` steps."""
-        try:
-            delta = float(delta)
-        except (TypeError, ValueError):
-            delta = 0.0
-        if not delta > 0.0:                     # zero, negative or NaN
-            delta = 0.0
-        dt = self.FIXED_DT
-        self._accumulator += delta
-        steps = 0
-        while self._accumulator >= dt - 1e-9:
-            if steps >= self.MAX_CATCHUP_STEPS:
-                # Too far behind: drop the rest, keeping less than a step.
-                self._accumulator %= dt
-                break
-            self._advanced_step(player)
-            self._accumulator -= dt
-            steps += 1
-        if self._accumulator < 0.0:
-            self._accumulator = 0.0
-        self.interpolation_alpha = min(1.0, self._accumulator / dt)
-        if not steps and player is not None:
-            # A logic tick between steps: the player still meets the bodies
-            # now, not a step from now.
-            self._player_contact(player)
-
-    def _advanced_step(self, player):
+    def _fixed_step(self, player):
+        """One :data:`FIXED_DT` step: simulate, then solve the contacts."""
         self._pack()
         stepped = None
         if self._entities:
@@ -3259,15 +3210,6 @@ class Soma:
         self._simulate(self.FIXED_DT, player)
         self._solve_contacts(stepped)
         self.physics_steps += 1
-
-    def _damp_exact(self, velocity, rows, dt):
-        """Damping by ``exp(-damping * dt)``: the same speed lost over a second
-        however the second is cut into steps, where Soma's ``1 - damping *
-        dt`` loses more in one long step than in two short ones."""
-        damping = (self._damping[rows].astype(np.float64)
-                   * max(0.0, float(self.damping_scale)))
-        velocity *= np.exp(-damping * float(dt)).astype(np.float32)[:, None]
-
 
     def render_position(self, entity):
         """Where *entity*'s body is drawn: between where the last step found

@@ -46,8 +46,8 @@ class LogicSession:
         self.play_mode = False
         self._world_pause_owners = frozenset()
         self.physics_world = None
-        #: The Physics setting (Settings > Play Modes > Physics): 'off',
-        #: 'basic' (Soma Basic) or 'advanced' (Soma Advanced). Off, a session
+        #: The Physics setting (Settings > Play Modes > Physics): 'off' or
+        #: 'soma'. Off, a session
         #: has no physics engine at all -- none is created, and Soma is not
         #: loaded -- and a physics Prop is ordinary scenery.
         from .physics import DEFAULT_PHYSICS_MODE
@@ -107,9 +107,6 @@ class LogicSession:
 
     def _create_physics(self):
         """The selected physics over the session's grid, or Soma.
-
-        The Physics setting's mode -- Basic or Advanced -- is handed to it
-        through the contract (:func:`engine.physics.apply_physics_mode`).
 
         Play always starts. A selected physics that is gone (KeyError),
         refused by the contract checks (PhysicsContractError), or that fails
@@ -318,8 +315,6 @@ class LogicSession:
                 # Whichever physics is selected (engine.physics.registry):
                 # the engine drives it through the contract and nothing else.
                 self.physics_world = self._create_physics()
-                from .physics import apply_physics_mode
-                apply_physics_mode(self.physics_world, self.physics_mode)
                 self.physics_world.rebuild(logic.collision_runtime._physics_body_brushes)
             else:
                 # Switched off: no engine, and nothing of one kept loaded.

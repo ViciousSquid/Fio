@@ -1924,7 +1924,7 @@ class QtGameView(QOpenGLWidget):
     def toggle_play_mode(self, player_start=None, physics_enabled=True, physics_mode=None):
         """Enter Play with the player at *player_start* (a PlayerStart), or leave it.
 
-        *physics_mode* is the Physics setting ('off', 'basic', 'advanced');
+        *physics_mode* is the Physics setting ('off' or 'soma');
         without one, *physics_enabled* says on (the default engine) or off."""
         if physics_mode is not None:
             from engine.physics import normalise_physics_mode

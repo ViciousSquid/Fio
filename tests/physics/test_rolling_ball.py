@@ -156,8 +156,10 @@ def _bounce_peaks(mass):
     world.wake(ball)
     heights = []
     for _ in range(400):
+        steps = world.physics_steps
         world.step(FRAME)
-        heights.append(ball.pos[1])
+        if world.physics_steps != steps:        # a tick that ran a step
+            heights.append(ball.pos[1])
     peaks = [heights[i] for i in range(1, len(heights) - 1)
              if heights[i - 1] < heights[i] >= heights[i + 1]]
     return peaks, heights[-1], world.get_body(ball).awake

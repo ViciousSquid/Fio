@@ -431,7 +431,7 @@ has the smallest conforming implementation. See
 [the physics engine](#soma-api-200) for the contract's members and rules.
 
 The physics contract has a version of its own, `PHYSICS_CONTRACT_VERSION`
-(`"0.9.1"`; importable from `plugins.api` and `engine.physics`), apart from
+(`"0.9.2"`; importable from `plugins.api` and `engine.physics`), apart from
 `API_VERSION`. A physics says which it was written against:
 
 ```python
@@ -886,12 +886,11 @@ def spatial_grid(self)
 ```
 Soma is Fio's physics engine: it simulates bodies — the `prop_physics`
 entities (a Prop is scenery and never has physics; a `prop_physics`
-always has, and is the only Prop that is carried, collected or explodes). It runs in
-one of two modes, chosen by *Settings > Play Modes > Physics* (or the
-console's `phys_mode`): **Soma Basic**, light, for low-power hardware, and
-**Soma Advanced**, for better hardware — a contact solver that keeps bodies
-out of each other, recovery of bodies placed overlapping, and a fixed 30 Hz
-step drawn smoothly between steps. See `engine/physics/README.md`. It is a subsystem of the engine, not a plugin; this
+always has, and is the only Prop that is carried, collected or explodes).
+*Settings > Play Modes > Physics* (or the console's `phys_mode`) turns it on
+or off. It has a contact solver that keeps bodies out of each other, recovery
+of bodies placed overlapping, and a fixed 30 Hz step drawn smoothly between
+steps. See `engine/physics/README.md`. It is a subsystem of the engine, not a plugin; this
 is how a plugin communicates with it. `physics` is the play session's physics
 engine — Soma, unless another was [registered](#register_physics-api-200) and
 selected; fetch it when you use it, since each play session has its own.
@@ -944,8 +943,8 @@ a body, and loses it when despawned; the bodies already moving carry on.
 
 **Soma's own.** `api.soma` is the same object when the engine is Soma, with
 `topple(entity, direction)` and `stand(entity)` for Props that fall over
-(barrels), and `Body.toppled`. `modes` / `mode` (`'basic'`, `'advanced'`)
-and `render_position(entity)` are the contract's optional members
+(barrels), and `Body.toppled`. `render_position(entity)` and
+`render_positions()` are the contract's optional members
 (`OPTIONAL_MEMBERS`): a physics may have them and none must. See
 `engine/physics/README.md`.
 

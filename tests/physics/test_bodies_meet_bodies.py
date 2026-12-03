@@ -1,5 +1,5 @@
-"""Bodies meeting bodies (Soma, in its Basic mode; see test_soma_advanced.py
-for Advanced).
+"""Bodies meeting bodies (Soma; see test_soma_solver.py for its contact
+solver).
 
 To an awake body another body is one more box in its way: something to stop
 at, to rest on. Unlike a wall it can be moved -- knocked on by the momentum
@@ -171,22 +171,6 @@ def test_a_body_stays_awake_while_what_it_rests_on_is_moving():
     assert above.pos[1] == pytest.approx(0.0, abs=1e-3)
 
 
-def test_bodies_placed_overlapping_stay_free_of_each_other():
-    """Soma Basic: a body inside another has no face of it to stop at, so two
-    placed overlapping pass through each other rather than being parted --
-    what Basic, light for low-power hardware, has always done. Soma Advanced
-    parts them, without launching either (test_soma_advanced.py:
-    test_parting_bodies_placed_overlapping_launches_neither)."""
-    mover = _prop(**SLIDES)
-    other = _prop((10.0, 0.0, 0.0))
-    world = _build(mover, other)
-    world.wake(mover, [120.0, 0.0, 0.0])
-    _run(world, 60)
-
-    assert mover.pos[0] == pytest.approx(120.0, abs=0.5)
-    assert other.pos[0] == 10.0
-
-
 @pytest.mark.parametrize('flag', ['hidden', 'disabled'])
 def test_a_dormant_body_is_in_nobodys_way(flag):
     mover = _prop(**SLIDES)
@@ -197,17 +181,6 @@ def test_a_dormant_body_is_in_nobodys_way(flag):
 
     assert mover.pos[0] == pytest.approx(300.0, abs=0.5)
     assert other.pos[0] == 200.0
-
-
-def test_a_carried_body_is_in_nobodys_way():
-    mover = _prop(**SLIDES)
-    carried = _prop((200.0, 0.0, 0.0))
-    world = _build(mover, carried)
-    world.set_kinematic(carried, True)
-    world.wake(mover, [300.0, 0.0, 0.0])
-    _run(world, 60)
-
-    assert mover.pos[0] == pytest.approx(300.0, abs=0.5)
 
 
 def test_a_ghost_body_is_in_nobodys_way():

@@ -1,12 +1,11 @@
-"""Soma in Advanced mode: bodies that never stay inside each other.
+"""Soma's contact solver: bodies that never stay inside each other.
 
-Basic Soma stops a moving body at the first face it meets and shares the
-momentum of a body it runs into -- but a body already inside another has no
-face of it to stop at, so overlapping bodies stay overlapping (see
-test_bodies_meet_bodies.py, which describes Basic). Advanced adds a contact
-solver that takes them out of each other, recovers bodies placed overlapping,
-and simulates at a fixed 30 Hz from the 60 Hz logic ticks. These are its
-behaviours, as play sees them.
+Soma stops a moving body at the first face it meets and shares the momentum
+of a body it runs into (see test_bodies_meet_bodies.py) -- but a body already
+inside another has no face of it to stop at. The contact solver takes them
+out of each other, recovers bodies placed overlapping, and Soma simulates at
+a fixed 30 Hz from the 60 Hz logic ticks. These are its behaviours, as play
+sees them.
 """
 import itertools
 import random
@@ -30,9 +29,7 @@ SLIDES = {'friction': 0.0, 'linear_damping': 0.0}
 def _world(*statics):
     grid = SpatialGrid(cell_size=512.0)
     grid.populate(list(statics) or [_floor()])
-    world = Soma(grid)
-    world.mode = 'advanced'
-    return world
+    return Soma(grid)
 
 
 def _build(*props, statics=()):
@@ -59,17 +56,6 @@ def _worst_overlap(props):
 
 def _speed(world, prop, axis=0):
     return world.get_body(prop).velocity[axis]
-
-
-# -- the mode ------------------------------------------------------------------
-
-def test_soma_starts_basic_and_advanced_is_a_mode_of_the_same_engine():
-    world = Soma(SpatialGrid())
-    assert world.mode == 'basic' and world.modes == ('basic', 'advanced')
-    world.mode = 'advanced'
-    assert type(world) is Soma and world.mode == 'advanced'
-    with pytest.raises(ValueError):
-        world.mode = 'turbo'
 
 
 # -- dynamic collision ---------------------------------------------------------
@@ -432,7 +418,7 @@ def test_an_explosion_pushes_nearby_bodies_away():
 
 # -- timing --------------------------------------------------------------------
 
-def test_soma_advanced_steps_at_30_hz_from_60_hz_ticks():
+def test_soma_steps_at_30_hz_from_60_hz_ticks():
     world = _build(_prop((0.0, 300.0, 0.0)))
     before = world.physics_steps
     _run(world, 60)
@@ -489,20 +475,9 @@ def test_drawing_between_steps_never_moves_the_body():
     assert drawn[1] > now[1]                     # still falling: drawn above
 
 
-def test_basic_is_unchanged_one_step_a_tick():
-    world = Soma(SpatialGrid())
-    world.spatial_grid.populate([_floor()])
-    prop = _prop((0.0, 300.0, 0.0))
-    world.rebuild([_drum_brush(prop)])
-    world.wake(prop)
-    world.step(TICK)
-    assert prop.pos[1] < 300.0                   # one tick, one step
-    assert world.physics_steps == 0              # Advanced's clock never ran
-
-
 # -- the Doom 3 feel -------------------------------------------------------------
 
-def test_a_blast_knocks_an_upright_barrel_over_at_once_in_advanced():
+def test_a_blast_knocks_an_upright_barrel_over_at_once():
     barrel = _barrel()
     world = _build(barrel)
     pushed = world.impulse_radial([-60.0, 10.0, 0.0], 400.0, 900.0)
@@ -518,17 +493,6 @@ def test_a_gentle_push_does_not_knock_a_barrel_over():
     world = _build(barrel)
     world.impulse(barrel, [100.0, 0.0, 0.0])
     assert _lying(world, barrel) == 0
-
-
-def test_basic_waits_for_a_blasted_barrel_to_land_before_it_goes_over():
-    barrel = _barrel()
-    grid = SpatialGrid(cell_size=512.0)
-    grid.populate([_floor()])
-    world = Soma(grid)                                   # Basic
-    world.rebuild([_drum_brush(barrel)])
-    world.step(TICK)
-    world.impulse(barrel, [900.0, 400.0, 0.0])
-    assert _lying(world, barrel) == 0                    # not yet: in the air
 
 
 # -- drawing between steps: the projection, never the entity --------------------
@@ -565,16 +529,6 @@ def test_moving_bodies_are_drawn_between_steps_and_put_back_when_they_stop():
     overlay_body_positions(table, world, records)
     assert table.pos[0].tolist() == pytest.approx(falling.pos)   # put back
     assert overlay_body_positions(table, world, records) == 0    # and left alone
-
-
-def test_basic_draws_every_body_where_it_is():
-    world = Soma(SpatialGrid())
-    world.spatial_grid.populate([_floor()])
-    prop = _prop((0.0, 300.0, 0.0))
-    world.rebuild([_drum_brush(prop)])
-    world.wake(prop)
-    world.step(TICK)
-    assert world.render_positions() == ((), None)
 
 
 def test_a_teleported_body_is_drawn_where_it_was_put_not_on_its_way():

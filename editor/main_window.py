@@ -3393,7 +3393,7 @@ class MainWindow(QMainWindow):
                 # A played package's cutscenes are read from the package.
                 logic.package = self._package
             from engine.physics import physics_mode_from
-            physics_mode = physics_mode_from(self.config, low_power=_low_power_machine())
+            physics_mode = physics_mode_from(self.config)
             self.view_3d.toggle_play_mode(player_start, physics_mode != 'off',
                                           physics_mode=physics_mode)
             self.apply_gore_setting()
@@ -7138,13 +7138,3 @@ class ColoursDialog(QDialog):
                     self.config.remove_option(self.WINDOW_SECTION, key)
         self.parent_window.save_config()
         super().accept()
-
-
-def _low_power_machine():
-    """Whether this is the low-power hardware Soma Basic is the default for
-    (the renderer's own rule: engine.shaders.detect_low_power_arm)."""
-    try:
-        from engine.shaders import detect_low_power_arm
-        return bool(detect_low_power_arm()[0])
-    except Exception:
-        return False

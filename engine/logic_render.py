@@ -34,7 +34,7 @@ def _sealed(array):
 def overlay_body_positions(etable, physics, records, peer=None):
     """Draw the physics bodies between their simulation steps.
 
-    Soma in Advanced mode steps at 30 Hz under a 60 Hz logic tick; between
+    Soma steps at 30 Hz under a 60 Hz logic tick; between
     two steps it says where each moving body is to be *drawn*
     (``physics.render_positions()``: the contract's optional
     ``render_position``, for all of them at once). Those positions go into
@@ -866,7 +866,7 @@ class LogicRender:
         # aux_lights): lights that are not entities.
         etable.set_aux_lights(table.aux_lights())
         if logic.session_runtime.play_mode or self._body_overlays:
-            # Physics bodies drawn between their steps (Soma Advanced):
+            # Physics bodies drawn between their steps (Soma):
             # the projection only, never an entity's own pos.
             overlay_body_positions(
                 etable,

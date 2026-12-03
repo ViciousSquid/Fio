@@ -163,7 +163,7 @@ def test_no_collision_body_still_falls():
     world.rebuild([_drum_brush(prop)])
     world.wake(prop)
 
-    world.step(1.0 / 60.0)
+    world.step(Soma.FIXED_DT)                   # one simulation step
 
     assert prop.pos[1] < 40.0
 
@@ -476,12 +476,12 @@ def test_a_sleeping_hidden_body_is_settled_after_a_platform_moves_under_it():
     world = _world(platform)
     prop = _prop((0.0, 390.0, 0.0))
     world.rebuild([_drum_brush(prop)])
-    world.step(1.0 / 60.0)
+    world.step(Soma.FIXED_DT)
     body = world.get_body(prop)
     assert body.awake is False
 
     set_authored_flag(prop, 'hidden', True)
-    world.step(1.0 / 60.0)
+    world.step(Soma.FIXED_DT)
     assert body.awake is False
     assert prop.pos[1] == pytest.approx(390.0)
 
@@ -490,7 +490,7 @@ def test_a_sleeping_hidden_body_is_settled_after_a_platform_moves_under_it():
     world.spatial_grid.populate([raised_platform])
     set_authored_flag(prop, 'hidden', False)
     world.wake(prop)  # same wake performed by the Show I/O handler
-    world.step(1.0 / 60.0)
+    world.step(Soma.FIXED_DT)
 
     assert prop.pos[1] == pytest.approx(420.0, abs=1e-4)
 

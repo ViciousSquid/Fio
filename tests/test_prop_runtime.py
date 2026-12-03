@@ -111,8 +111,10 @@ def test_core_prop_carry_drop_rest_without_plugins(real_logic):
     assert not body.kinematic and body.awake
     assert 'OnDropped' in _event_names(events)
 
-    physics.step(1 / 60)
-    assert abs(prop.properties['rotation'][0] - spin / 60) < 1e-3
+    steps = physics.physics_steps
+    physics.step(physics.FIXED_DT)
+    assert physics.physics_steps == steps + 1   # one simulation step
+    assert abs(prop.properties['rotation'][0] - spin * physics.FIXED_DT) < 1e-3
     assert abs(prop.pos[2] - carried[2]) < 1e-3
 
     for _ in range(60):

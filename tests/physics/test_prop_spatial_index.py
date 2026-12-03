@@ -232,7 +232,7 @@ def test_physics_cell_transitions_are_taken_as_a_batch():
     assert physics.entities_that_changed_cell() == ()
     body = physics.bodies[id(prop)]
     body.wake([12000.0, 0.0, 0.0])
-    physics.step(0.05)
+    physics.step(2 * physics.FIXED_DT)          # two simulation steps
 
     session.sync_physics_positions()
 

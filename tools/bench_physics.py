@@ -1,6 +1,6 @@
 """What dynamic bodies (physics Props) cost a tick.
 
-    python tools/bench_physics.py [TREE] [--mode basic|advanced] [--json OUT.json]
+    python tools/bench_physics.py [TREE] [--json OUT.json]
 
 A floor with 1500 pillars scattered over it and N physics bodies sliding
 among them, never allowed to sleep, so every one pays the whole step: the
@@ -10,17 +10,15 @@ world at rest costs), the same with the player in it (what a session pays
 every tick: the player is tested against the bodies), and one body awake
 among 4096 asleep (what touching one costs in a full world).
 
-Two more measure what Soma's Advanced mode adds: a pile (bodies dropped
-together into one small square, stacking and pressing on one another) and
-overlap recovery (bodies registered in fours at one origin, parted by the
-contact solver).
+Two more measure Soma's contact solver: a pile (bodies dropped together
+into one small square, stacking and pressing on one another) and overlap
+recovery (bodies registered in fours at one origin, parted by the solver).
 
 Reports the median step in microseconds, microseconds a body, and the cost
-of a second of play: Soma Basic steps every 60 Hz tick, Soma Advanced every
-other one (30 Hz), so a step of Advanced costs half as often. ``--mode``
-picks Soma's mode (a tree without modes runs as it is). Run the trees to
-compare interleaved (``taskset -c 3``): the numbers move with the machine,
-the ratio between two trees much less.
+of a second of play: Soma steps at its FIXED_DT (30 Hz), every other 60 Hz
+tick; a tree without one steps every tick. Run the trees to compare
+interleaved (``taskset -c 3``): the numbers move with the machine, the ratio
+between two trees much less.
 """
 import argparse
 import gc
@@ -32,21 +30,12 @@ import time
 
 DT = 1.0 / 60.0
 COUNTS = (1, 4, 10, 16, 64, 100, 256, 1024, 4096)
-#: The mode Soma runs in (--mode); set by main().
-MODE = 'basic'
-
-
-def _mode(world):
-    """Put *world* in MODE where it has modes (a tree before them has none)."""
-    if MODE in getattr(world, 'modes', ()):
-        world.mode = MODE
-    return world
 
 
 def _step_dt(world):
-    """One simulation step's delta: Advanced accumulates ticks into 1/30 s
+    """One simulation step's delta: Soma accumulates ticks into FIXED_DT
     steps, so it is handed a whole step at a time."""
-    return getattr(world, 'FIXED_DT', DT) if getattr(world, 'mode', 'basic') == 'advanced' else DT
+    return getattr(world, 'FIXED_DT', DT)
 
 
 def steps_per_second(world):
@@ -75,7 +64,7 @@ def build(count, rng, statics):
 
     grid = SpatialGrid(cell_size=512.0)
     grid.populate(statics)
-    world = _mode(Soma(grid))
+    world = Soma(grid)
     bodies = []
     for _ in range(count):
         prop = Prop(pos=[rng.uniform(-5000, 5000), 0.0, rng.uniform(-5000, 5000)],
@@ -135,7 +124,7 @@ def run():
 
     rng = random.Random(7)
     world, props = build(4096, rng, level(rng))
-    world.step(DT)
+    world.step(_step_dt(world))
     micros = _median_step(world, 400, 10)
     rows.append({'scenario': 'asleep', 'bodies': 4096, 'awake': 0,
                  'step_us': micros, 'body_us': micros / 4096})
@@ -173,7 +162,7 @@ def _flat_world():
     from engine.spatial_grid import SpatialGrid
     grid = SpatialGrid(cell_size=512.0)
     grid.populate([_box((0, -50, 0), (4000, 100, 4000))])
-    return _mode(Soma(grid))
+    return Soma(grid)
 
 
 def _pile(count):
@@ -192,7 +181,7 @@ def _pile(count):
 
 def _recovery(count):
     """*count* boxes registered in fours at one origin each: the median step
-    of the first half second, while they are parted (Basic leaves them)."""
+    of the first half second, while the contact solver parts them."""
     world = _flat_world()
     places = []
     for k in range(count // 4):
@@ -209,12 +198,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('tree', nargs='?', default=os.path.join(
         os.path.dirname(os.path.abspath(__file__)), os.pardir))
-    parser.add_argument('--mode', choices=('basic', 'advanced'), default='basic')
     parser.add_argument('--json')
     args = parser.parse_args()
     sys.path.insert(0, os.path.abspath(args.tree))
-    global MODE
-    MODE = args.mode
 
     rows = run()
     print('%-14s %7s %7s %12s %10s %14s' % ('scenario', 'bodies', 'awake',

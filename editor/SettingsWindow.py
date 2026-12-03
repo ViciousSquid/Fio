@@ -349,10 +349,8 @@ class SettingsWindow(QDialog):
             "Physics for Play. Takes effect the next time Play starts.\n\n"
             "Off: the player is not held by gravity or walls, and no physics "
             "engine is loaded at all; physics Props are ordinary scenery.\n"
-            "Soma Basic: Soma, Fio's physics, in its light mode, for low-power "
-            "hardware (the default there).\n"
-            "Soma Advanced: Soma's mode for better hardware: reliable "
-            "body-on-body collision, momentum and settling, at 30 Hz.")
+            "Soma: Fio's physics: reliable body-on-body collision, momentum "
+            "and settling, at 30 Hz.")
         physics_row.addWidget(self.physics_combo)
         physics_row.addStretch(1)
         gameplay_layout.addLayout(physics_row)
@@ -694,7 +692,7 @@ class SettingsWindow(QDialog):
 
         from engine.physics import physics_mode_from
         self.physics_combo.setCurrentIndex(max(0, self.physics_combo.findData(
-            physics_mode_from(self.config, low_power=is_low_power))))
+            physics_mode_from(self.config))))
         from editor.main_window import gore_level_from
         self.gore_combo.setCurrentIndex(gore_level_from(self.config))
         self.restore_world_checkbox.setChecked(
@@ -829,7 +827,8 @@ class SettingsWindow(QDialog):
         
         if not self.config.has_section('Settings'):
             self.config.add_section('Settings')
-        physics_mode = self.physics_combo.currentData() or 'advanced'
+        from engine.physics import DEFAULT_PHYSICS_MODE
+        physics_mode = self.physics_combo.currentData() or DEFAULT_PHYSICS_MODE
         self.config.set('Settings', 'physics_mode', str(physics_mode))
         # The old switch too, for a Fio that reads only that.
         self.config.set('Settings', 'physics', str(physics_mode != 'off'))

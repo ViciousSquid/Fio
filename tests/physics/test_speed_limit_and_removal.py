@@ -20,7 +20,7 @@ from tests.physics.test_dynamic_bodies import (
 
 HEIGHT = DRUM_SIZE[1]
 SLIDES = {'friction': 0.0, 'linear_damping': 0.0}
-STEP = 1.0 / 60.0
+STEP = Soma.FIXED_DT                        # one simulation step
 
 
 def _build(*props, floor=None):
