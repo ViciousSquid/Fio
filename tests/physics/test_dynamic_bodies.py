@@ -171,7 +171,7 @@ def test_no_collision_body_still_falls():
 def _mesh_body_brush(prop, lo, hi):
     """A Collision Shape: Mesh body brush whose triangles' bounds are
     *lo*..*hi*, carrying the stale ``size`` the collision runtime gives one:
-    the bounds are its box (BODY_BRUSH ``_mesh_bounds``)."""
+    the bounds are its box (``_mesh_bounds``)."""
     return {
         'pos': list(prop.pos),
         'size': [1.0, 1.0, 1.0],
@@ -767,3 +767,29 @@ def test_rotation_survives_a_malformed_authored_value():
 
     assert good.properties['rotation'][0] == pytest.approx(0.1)
     assert bad.properties['rotation'][0] == pytest.approx(0.1)  # restarted at 0
+
+
+def test_a_held_body_is_never_moved_by_another():
+    """A DISTANT body is solid and immovable; a hidden or disabled one is out
+    of play and passed through. Neither is moved by the body that meets it."""
+    from engine.change_journal import touch
+    from engine.spatial import SIM_TIER_KEY, TIER_DISTANT
+    ends = {}
+    for how in ('distant', 'hidden', 'disabled'):
+        world = _world()
+        mover, held = _prop((0.0, 0.0, 0.0)), _prop((80.0, 0.0, 0.0))
+        world.rebuild([_drum_brush(mover), _drum_brush(held)])
+        for _ in range(10):
+            world.step(1.0 / 60.0)
+        if how == 'distant':
+            held.properties[SIM_TIER_KEY] = TIER_DISTANT
+            touch(held)
+        else:
+            set_live_flag(held, how, True)
+        world.wake(mover, [600.0, 0.0, 0.0])
+        for _ in range(60):
+            world.step(1.0 / 60.0)
+        assert list(held.pos) == [80.0, 0.0, 0.0], how
+        ends[how] = float(mover.pos[0])
+    assert ends['distant'] < 80.0                   # stopped against it
+    assert ends['hidden'] > 80.0 and ends['disabled'] > 80.0  # through it

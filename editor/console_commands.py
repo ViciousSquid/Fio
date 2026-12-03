@@ -14,7 +14,6 @@ from engine.change_journal import touch
 from engine.items import ITEM_IDS
 from engine.spatial import set_authored_flag
 from engine.renderer import WATER_QUALITIES, available_renderers
-from engine.physics import available_physics, select_physics, selected_physics
 
 # Try to import I/O system (available in both editor and play mode)
 try:
@@ -96,7 +95,6 @@ class ConsoleCommandHandler:
             'phys_sleep': self.cmd_phys_sleep,
             'phys_info': self.cmd_phys_info,
             'phys_reset': self.cmd_phys_reset,
-            'phys_engine': self.cmd_phys_engine,
             'phys_mode': self.cmd_phys_mode,
             'phys': self.cmd_phys_info,
             'setpos': self.cmd_setpos,
@@ -218,7 +216,7 @@ class ConsoleCommandHandler:
     #: without asking, so a map could throw away the user's unsaved work.
     #: ``condump`` writes a new file under logs/ every time it runs (it never
     #: overwrites), so a map on a timer could fill the disk.
-    USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_engine', 'phys_mode', 'vsync', 'r_vsync', 'quit', 'botdebug',
+    USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_mode', 'vsync', 'r_vsync', 'quit', 'botdebug',
                                     'monsterdebug', 'condump', 'r_nativekiosk',
                                     'play', 'stop', 'toolbarzoom', 'pick'})
 
@@ -1180,7 +1178,6 @@ class ConsoleCommandHandler:
             (('phys_sleep',), 'on/off/toggle — Automatic body sleeping'),
             (('phys_info', 'phys'), '— Show global physics controls'),
             (('phys_reset',), '— Restore physics defaults'),
-            (('phys_engine',), '[name] — List the registered physics, or choose the one the next Play uses'),
             (('phys_mode',), '[off|soma] — The Physics setting (saved): Off or Soma, from the next Play'),
             (('setpos', 'teleport'), 'x y z'),
             (('cam', 'camera'), "[overhead|fp] [seconds] — Tween between overhead &amp; first person "
@@ -2839,27 +2836,6 @@ class ConsoleCommandHandler:
             f"damping_scale={world.damping_scale:g}, "
             f"sleep={'ON' if world.sleep_enabled else 'OFF'})"
         )
-
-    def cmd_phys_engine(self, args):
-        """List the registered physics, or choose one: ``phys_engine [name]``.
-
-        Names match case-insensitively. The choice is the next play session's:
-        a running one keeps the physics it was created with.
-        """
-        names = available_physics()
-        wanted = args.split()[0] if args.split() else ""
-        if not wanted:
-            listing = ", ".join(
-                f"<b>{name}</b> (selected)" if name == selected_physics() else name
-                for name in names)
-            debug_log("Info", f"Physics: {listing}")
-            return
-        match = next((name for name in names if name.lower() == wanted.lower()), None)
-        if match is None:
-            debug_log("Warning", f"No physics '{wanted}'. Registered: {', '.join(names)}")
-            return
-        select_physics(match)
-        debug_log("Info", f"Physics: {match} (from the next Play)")
 
     def cmd_phys_mode(self, args):
         """The Physics setting: ``phys_mode [off|soma]``.

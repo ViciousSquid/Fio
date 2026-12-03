@@ -245,6 +245,22 @@ The four tiers are:
 
 The exact consumer of a tier remains an existing Fio system or game/plugin responsibility. Big World supplies the spatial classification; it does not create a parallel entity/AI/physics framework.
 
+## Physics bodies (Soma)
+
+Soma, Fio's physics engine, reads the tier stamp through the change journal:
+
+| Tier | What Soma does with a body |
+|---|---|
+| **NEAR**, **ACTIVE** | Simulates it. |
+| **DISTANT** | Holds it where it is, velocity kept; a body that runs into it meets something immovable. |
+| **DORMANT** (parked) | Holds it the same way. A parked body is also `hidden` and `disabled`, so it is out of play: nothing collides with it. |
+
+A held body carries on from exactly where it was -- falling, rolling, sliding -- when its cell comes back.
+
+Parked brushes stay solid for Soma: the spatial grid collides with a brush's *authored* `hidden` flag, so a body never falls through a floor that Big World has parked.
+
+A body also travels on its own, while the player stands still, and Big World otherwise re-files entities only on the player's own cell crossings. So the engine reports the bodies that crossed a cell boundary on each step (the `physics.crossed_cell` event), and Big World re-files exactly those (`BigWorldSession.refile_things`): a body that rolls out of the live region is parked at the edge of it, and one that rolls into another resident cell takes that cell's tier. It costs what crossed, which is usually nothing.
+
 ## NEAR
 
 `sim_near_radius` defines the region receiving the highest simulation fidelity.
@@ -390,7 +406,7 @@ Big World deliberately reuses Fio's existing systems.
 | System | Big World integration |
 |---|---|
 | **Rendering** | Distant brushes use Fio's existing `hidden` mechanism. |
-| **Physics** | Fio's existing spatial-grid collision queries continue to determine nearby potential colliders. |
+| **Physics** | Fio's existing spatial-grid collision queries continue to determine nearby potential colliders. Soma holds DISTANT and parked bodies, and the bodies it moves across a cell boundary are re-filed as they cross ([Physics bodies](#physics-bodies-soma)). |
 | **Entities** | Distant entities use the existing `disabled`/`hidden` mechanisms. |
 | **Lights** | Distant lights are hidden rather than introducing a second lighting system. |
 | **Simulation** | Big World exposes cell simulation tiers to existing/game systems. |

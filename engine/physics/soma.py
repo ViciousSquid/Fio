@@ -1,27 +1,21 @@
-"""Soma (Greek: "body") simulates bodies.
+"""Soma (Greek: "body"), Fio's physics engine, simulates bodies.
 
-That is the whole of what it does. The world is not Soma's: walls, floors,
-slopes and the terrain are asked of the
-:class:`engine.spatial_grid.SpatialGrid` it is created with, and it keeps no
-copy. The game's rules are not Soma's either: what is heavy and what
-crushing costs are the contract's. Soma holds the bodies -- their state as
-NumPy rows -- and moves the awake ones.
-
-Fio's physics engine: a subsystem of the engine, registered as ``"Soma"``
-(:mod:`engine.physics.registry`) and reached by the rest of the engine only
-through the contract (:class:`engine.physics.Physics`).
+Walls, floors, slopes and the terrain are asked of the
+:class:`engine.spatial_grid.SpatialGrid` it is created with, live, and it
+keeps no copy of them. What is heavy and what crushing costs are the game's
+rules (:mod:`engine.physics.rules`), shared with the player and monsters.
+Soma holds the bodies -- their state as NumPy rows -- and moves the awake
+ones. A play session creates one and drives it directly.
 """
 import math
 
 import numpy as np
-import glm
 
-from .. import change_detection
+from .. import change_detection, mesh_columns
 from ..change_journal import JOURNAL, OVERFLOW, STATE, VISIBILITY, touch
 from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_NEAR, cells_of_points
-from ..spatial_grid import SpatialGrid
-from . import api
-from .api import SV_GRAVITY
+from . import rules
+from .rules import SV_GRAVITY
 
 
 def _quat_multiply(a, b):
@@ -147,7 +141,7 @@ class PhysicsBody:
         #: descriptor is taken as it is, not carried over.
         self._fresh = True
         #: A body whose Collision Shape is Mesh: its model's triangles as the
-        #: world's prepare_mesh made them ready (WORLD_QUERIES), and where the
+        #: engine.mesh_columns made them ready, and where the
         #: body was when they were taken. None for a box (AABB), which is every other body.
         self._mesh = None
         self._mesh_origin = (0.0, 0.0, 0.0)
@@ -431,33 +425,29 @@ class Soma:
     #: The share of its ``friction`` a body that ``rolls`` loses to the ground:
     #: rolling loses far less speed than sliding.
     ROLLING_FRICTION_SCALE = 0.05
-    #: The contract's (:data:`engine.physics.HEAVY_MASS`): a heavy body does
+    #: The game's (:data:`engine.physics.HEAVY_MASS`): a heavy body does
     #: not bounce, and the player cannot push it -- it pushes the player
     #: instead, and crushes a player it drives into a wall. A body of mass 1
     #: or less bounces by its full ``bounciness``; between the two the bounce
     #: fades linearly.
-    HEAVY_MASS = api.HEAVY_MASS
-    #: The contract's (:data:`engine.physics.PUSH_SCALE`).
-    PUSH_SCALE = api.PUSH_SCALE
-    #: Every one of the contract's game rules (:data:`engine.physics.GAME_RULES`).
-    rules = frozenset(api.GAME_RULES)
-    #: The physics contract Soma is written against.
-    contract_version = api.PHYSICS_CONTRACT_VERSION
+    HEAVY_MASS = rules.HEAVY_MASS
+    #: The game's (:data:`engine.physics.PUSH_SCALE`).
+    PUSH_SCALE = rules.PUSH_SCALE
     #: A rebound slower than this (units per second) is not a bounce: the
     #: body settles instead of chattering on the floor.
     MIN_BOUNCE_SPEED = 60.0
     #: A heavy body moving into the player faster than this (units per
     #: second) crushes them if it pins them against a wall.
     CRUSH_SPEED = 5.0
-    #: The contract's (:data:`engine.physics.CRUSH_DAMAGE`).
-    CRUSH_DAMAGE = api.CRUSH_DAMAGE
+    #: The game's (:data:`engine.physics.CRUSH_DAMAGE`).
+    CRUSH_DAMAGE = rules.CRUSH_DAMAGE
 
     @classmethod
     def restitution(cls, bounciness, mass):
         """The share of impact speed a body keeps when it bounces.
 
         *bounciness* (0..1) is what the author asked for; *mass* takes it away,
-        to nothing at :data:`HEAVY_MASS`. Scalars or arrays: the contract's
+        to nothing at :data:`HEAVY_MASS`. Scalars or arrays: the game's
         :func:`engine.physics.restitution`, vectorised.
         """
         bounciness = np.clip(np.asarray(bounciness, dtype=np.float32), 0.0, 1.0)
@@ -649,7 +639,7 @@ class Soma:
 
     @staticmethod
     def _shape_from_brush(entity, brush):
-        # The body is its box, from the body brush alone (BODY_BRUSH): a
+        # The body is its box, from the body brush alone: a
         # mesh's triangles' bounds, otherwise pos and size. Still a box: a
         # true-shape body is Stage 2e.
         bounds = brush.get('_mesh_bounds') if brush.get('_collision_mode') == 'mesh' else None
@@ -687,7 +677,7 @@ class Soma:
         if brush.get('_collision_mode') == 'mesh':
             # Collision Shape: Mesh. Other bodies meet this one's actual
             # surface (see _pair_columns), not the box around it.
-            body._mesh = self.spatial_grid.prepare_mesh(brush.get('_mesh_triangles'))
+            body._mesh = mesh_columns.prepare(brush.get('_mesh_triangles'))
             origin = getattr(entity, 'pos', (0.0, 0.0, 0.0))
             body._mesh_origin = (float(origin[0]), float(origin[1]), float(origin[2]))
 
@@ -1427,7 +1417,11 @@ class Soma:
                 if (body_speed * direction > self.CRUSH_SPEED
                         and self._player_in_wall(ppos, player_half)):
                     self.player_crushed = True
-        player.pos = glm.vec3(float(ppos[0]), float(ppos[1]), float(ppos[2]))
+        # The player's own vector type (a glm.vec3 in play): a new one,
+        # assigned, as every other move of the player is.
+        kind = type(player.pos)
+        moved = (float(ppos[0]), float(ppos[1]), float(ppos[2]))
+        player.pos = kind(moved) if kind in (list, tuple) else kind(*moved)
 
     def _player_in_wall(self, ppos, player_half):
         """Whether the player's box, short of its feet and head, is in a wall."""
@@ -2113,7 +2107,7 @@ class Soma:
             origin = body._mesh_origin
             shift = (float(now[0]) - origin[0], float(now[1]) - origin[1],
                      float(now[2]) - origin[2])
-            b, t = self.spatial_grid.mesh_columns(body._mesh, x[at], z[at], shift)
+            b, t = mesh_columns.column(body._mesh, x[at], z[at], shift)
             bottom[at], top[at] = b, t
         return bottom, top
 
@@ -2397,6 +2391,9 @@ class Soma:
         """Whether the grid's batched floor query answers as its
         ``raycast_down`` does: true of a stock grid, not of one that traces
         its own way."""
+        # Imported here: the grid pulls in PyGLM, and the plugin API, which
+        # exports Soma, must import without it (the standalone player).
+        from ..spatial_grid import SpatialGrid
         grid = self.spatial_grid
         return (isinstance(grid, SpatialGrid)
                 and type(grid).raycast_down is SpatialGrid.raycast_down
@@ -3176,8 +3173,8 @@ class Soma:
     def render_positions(self):
         """``(entities, positions)``: where each body that moved in the last
         step is to be drawn now, between that step and the next, by
-        :attr:`interpolation_alpha` -- the contract's optional
-        ``render_position`` for all of them at once. ``((), None)`` when
+        :attr:`interpolation_alpha` -- :meth:`render_position` for all
+        of them at once. ``((), None)`` when
         nothing is moving. Never written to an entity."""
         prev = self._prev_position
         if (prev is None or len(prev) != len(self._position)

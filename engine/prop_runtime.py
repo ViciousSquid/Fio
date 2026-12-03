@@ -1,6 +1,6 @@
 """Runtime interaction domain for the unified Prop primitive.
 
-Physics simulation lives behind engine.physics (the contract). PropSession owns all Prop
+Physics simulation is Soma's (engine.physics). PropSession owns all Prop
 interaction state: carrying, collecting, dropping, collection respawns,
 and the Prop spatial index.
 """
@@ -241,15 +241,15 @@ class PropSession:
             self.moved(prop)
 
     def sync_physics_positions(self):
+        """Re-file the bodies that crossed a cell boundary on the step just
+        taken, and return them (empty when none did, or with no physics)."""
         physics = self.physics
         if physics is None:
-            return
-        changed = getattr(physics, "entities_that_changed_cell", None)
-        if changed is None:
-            return
-        moved = changed()
+            return ()
+        moved = physics.entities_that_changed_cell()
         if moved:
             self.refile(moved)
+        return moved
 
     def props_within(self, x, z, radius):
         cells = self._cells

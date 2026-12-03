@@ -2,7 +2,7 @@
 
 Impulses, bodies that come and go while the world runs, listeners for rest,
 events for whoever subscribes, queries over the bodies, and control of a
-body's state -- the contract's members (``engine/physics/api.py``).
+body's state.
 """
 import numpy as np
 import pytest

@@ -25,7 +25,7 @@ from .logic_collision import LogicCollision
 from .logic_world import LogicWorld
 from .logic_render import LogicRender
 from .logic_session import LogicSession
-from .physics import CRUSH_DAMAGE, PHYSICS_EVENTS
+from .physics import CROSSED_CELL_EVENT, CRUSH_DAMAGE, PHYSICS_EVENTS
 from .logic_interaction import LogicInteraction
 from .logic_editor import LogicEditor
 from .prop_runtime import PropSession
@@ -827,8 +827,11 @@ class LogicThread(threading.Thread):
                 for kind, entity, data in physics_world.drain_events():
                     self._plugin_emit('physics.' + kind, entity=entity, **data)
             # Physics owned those positions for the duration of the step; the
-            # Prop domain takes its index back into line now that it is over.
-            self.prop_runtime.sync_physics_positions()
+            # Prop domain takes its index back into line now that it is over,
+            # and a cell-streaming layer re-files the same bodies.
+            crossed = self.prop_runtime.sync_physics_positions()
+            if crossed:
+                self._plugin_emit(CROSSED_CELL_EVENT, entities=crossed)
 
         self.trigger_runtime._handle_triggers(use_key, delta)
 

@@ -608,8 +608,7 @@ class prop_physics(Prop):
     """A Prop the physics simulates: the definitive thing with physics.
 
     Mass, gravity, friction, damping, bounciness, rolling and toppling are its
-    material (engine.physics.BODY_PROPERTIES), simulated by Soma in whichever
-    mode the Physics setting chose. ``physics_enabled`` is always on: a
+    material, simulated by Soma. ``physics_enabled`` is always on: a
     prop_physics without physics would be a Prop (:func:`set_physics` turns
     one into the other, in place).
     """

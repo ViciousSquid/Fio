@@ -21,8 +21,8 @@ Object / helper             Purpose
 :class:`RuntimeAPI`         Per-session: I/O handlers, scene queries, spawn, raycast,
                             the physics engine (Soma) and the player.
 :class:`PlayerState`        The player: position, motion, view, health and armour.
-:class:`Physics`            The physics contract Soma answers to (:class:`Body`:
-                            one simulated body).
+:class:`Soma`               Fio's physics engine (:class:`PhysicsBody`: one
+                            simulated body).
 :class:`TickContext`        Per-tick: read input, drive the HUD.
 :class:`PropertySpec`       Declare a typed, self-documenting entity property.
 :class:`GlobalStore`        Cross-level key/value storage (shared with map KV stores).
@@ -60,11 +60,10 @@ import time as _time
 from dataclasses import dataclass, field
 from typing import Any, Callable, List, Optional, Tuple
 
-# The physics contract (API 2.0). ``engine.physics`` is the boundary package:
-# stdlib-only, so this pulls in neither NumPy, PyGLM nor Qt.
+# Soma, Fio's physics engine, and the game's physics rules (API 3.0).
 from engine.physics import (  # noqa: F401 -- re-exported for plugins
-    CRUSH_DAMAGE, HEAVY_MASS, NO_PHYSICS, PHYSICS_CONTRACT_VERSION, PHYSICS_EVENTS,
-    SV_GRAVITY, Body, Physics, world_gravity)
+    CRUSH_DAMAGE, HEAVY_MASS, PHYSICS_EVENTS, SV_GRAVITY, PhysicsBody, Soma,
+    world_gravity)
 from engine.spatial import clear_live_flag as _clear_live_flag
 from engine.spatial import set_live_flag as _set_live_flag
 
@@ -100,9 +99,9 @@ from engine.spatial import set_live_flag as _set_live_flag
 #:   implementations are affected; every other plugin loads unchanged.
 #: * 2.0.0 — **1.9 extended to expose Soma, the player and LogicState.**
 #:   Nothing in 1.9 is changed or removed: every plugin written for 1.x loads
-#:   and behaves as it did. The surface is locked at this version
-#:   (``tests/plugins/test_api_2_0.py`` pins both the whole of 1.9 and the
-#:   whole of 2.0). Soma is Fio's physics engine -- a subsystem of the
+#:   and behaves as it did. The surface was locked at this version
+#:   (``tests/plugins/test_api_3_0.py`` pins the whole of 1.9, what 3.0
+#:   removed from 2.0, and the whole of 3.0). Soma is Fio's physics engine -- a subsystem of the
 #:   engine, as the Forward renderer is, not a plugin -- and what is added is
 #:   how a plugin communicates with it, with the player and with map state:
 #:
@@ -121,16 +120,21 @@ from engine.spatial import set_live_flag as _set_live_flag
 #:     and the ``state_changed`` event;
 #:   - flags: :func:`set_flag` / :func:`clear_flag`, the only way to change
 #:     an entity's ``hidden`` or ``disabled`` (they are journalled);
-#:   - the physics contract, importable from here: :class:`Physics`,
-#:     :class:`Body`, :data:`HEAVY_MASS`, :data:`CRUSH_DAMAGE`,
-#:     :data:`SV_GRAVITY`, :func:`world_gravity`;
-#:   - :meth:`EditorAPI.register_physics` / :meth:`EditorAPI.select_physics`:
-#:     the physics engine can be swapped out the way the renderer can.
+#:   - the physics rules, importable from here: :data:`HEAVY_MASS`,
+#:     :data:`CRUSH_DAMAGE`, :data:`SV_GRAVITY`, :func:`world_gravity`.
 #:
-#:   ``SpatialGrid`` lives in ``engine.spatial_grid`` and Soma's classes in
-#:   ``engine.physics.soma``; ``engine.physics`` exports the boundary only.
-API_VERSION = "2.0.0"
-API_VERSION_INFO = (2, 0, 0)
+#:   ``SpatialGrid`` lives in ``engine.spatial_grid``.
+#: * 3.0.0 — **Soma is core engine functionality.** There is no physics
+#:   contract and no physics registry: :attr:`RuntimeAPI.physics` is the
+#:   session's :class:`Soma` itself (:attr:`RuntimeAPI.soma` is the same
+#:   object), and its bodies are :class:`PhysicsBody`. Removed:
+#:   ``EditorAPI.register_physics``, ``EditorAPI.select_physics``, and the
+#:   contract's ``Physics``, ``Body`` and ``PHYSICS_CONTRACT_VERSION``. A
+#:   plugin written for 2.x that used none of them loads and behaves as it
+#:   did; with physics off :attr:`RuntimeAPI.physics` is still
+#:   :data:`NO_PHYSICS`.
+API_VERSION = "3.0.0"
+API_VERSION_INFO = (3, 0, 0)
 
 
 def version_tuple(value: str) -> tuple:
@@ -877,50 +881,6 @@ class EditorAPI:
         from engine.renderer import register_renderer
         return register_renderer(name, cls)
 
-    def register_physics(self, name: str, cls) -> bool:
-        """Register a physics engine under *name* in Fio's physics registry
-        (API 2.0), so it can be swapped in the way a renderer can
-        (:meth:`register_renderer`).
-
-        Soma is the physics engine Fio ships: a subsystem of the engine, as
-        the Forward renderer is, and what every map runs on unless another
-        is selected. Both sit behind a contract so that either can be
-        replaced without the rest of the engine knowing.
-
-        *cls* is a factory called as ``cls(spatial_grid)`` once per play
-        session -- usually the physics class itself. What it returns must
-        satisfy :class:`Physics` (``engine/physics/api.py`` is the whole
-        contract): the world controls, the lifecycle (``rebuild`` over the
-        collision runtime's body brushes, ``clear``), the tick (``step``) and
-        the per-body operations the engine's Prop, trigger and cutscene code
-        call. How it simulates is entirely its own. It may start from Soma
-        (``from engine.physics.soma import Soma``, its full tier, and
-        subclass it) or share nothing with it.
-
-        Two rules come with the contract. The world is the ``SpatialGrid``
-        the factory is given, asked live -- a physics keeps no copy of it.
-        And a moved body is handed back by assigning ``entity.pos``, which is
-        what the renderer and every index hear.
-
-        Registering makes it available; :meth:`select_physics` (the console's
-        ``phys_engine``) makes it the one the next play session uses. Works
-        in the editor and the standalone player alike. Returns True.
-        """
-        from engine.physics import register_physics
-        return register_physics(name, cls)
-
-    def select_physics(self, name: str) -> bool:
-        """Make the physics engine registered as *name* the one the next play
-        session is created with (API 2.0); ``"Soma"`` is the built-in one. A
-        running session keeps its own. Returns False for a name nothing is
-        registered under."""
-        from engine.physics import select_physics
-        try:
-            select_physics(name)
-        except KeyError:
-            return False
-        return True
-
     def register_tools_action(self, label: str, callback: Callable, tooltip: str = "") -> None:
         """Register a Tools-menu action for an editor/developer plugin."""
         self._manager._record_tools_action(self._plugin, label, callback, tooltip)
@@ -1283,6 +1243,81 @@ class PlayerState:
                 f"armor={self.armor}>")
 
 
+
+class NoPhysics:
+    """The physics engine a plugin is given when there is none: physics
+    switched off, or no play session (:attr:`RuntimeAPI.physics`).
+
+    Every member of :class:`Soma` a plugin uses is here and does nothing,
+    quietly: a query finds no bodies, a push pushes nothing, a control is
+    accepted and forgotten. So a plugin does not have to ask first whether
+    there is one, and cannot fail for want of asking. It is falsy, for code
+    that does want to know::
+
+        if api.physics:            # Soma is running
+            ...
+
+    Anything else asked of it answers with a function that does nothing and
+    returns None.
+    """
+
+    __slots__ = ()
+
+    gravity = -SV_GRAVITY
+    time_scale = 1.0
+    friction_scale = 1.0
+    damping_scale = 1.0
+    sleep_enabled = True
+    player_crushed = False
+    events_wanted = False
+
+    def __bool__(self) -> bool:
+        return False
+
+    def __setattr__(self, name, value) -> None:
+        pass                                    # accepted and forgotten
+
+    def __getattr__(self, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        return _nothing
+
+    def rebuild(self, brushes) -> None: pass
+    def clear(self) -> None: pass
+    def reset_controls(self) -> None: pass
+    def step(self, delta, player=None) -> None: pass
+    def get_body(self, entity): return None
+    def wake(self, entity, velocity=None) -> None: pass
+    def wake_all(self) -> None: pass
+    def set_kinematic(self, entity, value) -> None: pass
+    def sync_entity_position(self, entity, wake=False) -> None: pass
+    def set_rest_callback(self, entity, callback) -> None: pass
+    def entities_that_changed_cell(self): return ()
+    def add_body(self, brush): return None
+    def remove_body(self, entity) -> bool: return False
+    def impulse(self, entity, impulse) -> bool: return False
+    def impulse_radial(self, centre, radius, strength): return []
+    def topple(self, entity, direction=(1.0, 0.0, 0.0)) -> bool: return False
+    def stand(self, entity) -> bool: return False
+    def on_rest(self, entity, callback) -> None: pass
+    def off_rest(self, entity, callback) -> None: pass
+    def drain_events(self): return []
+    def bodies_in_box(self, lo, hi): return []
+    def bodies_near(self, point, radius): return []
+    def raycast(self, origin, direction, reach): return None
+
+    def __repr__(self) -> str:
+        return '<NoPhysics>'
+
+
+def _nothing(*args, **kwargs):
+    return None
+
+
+#: The one :class:`NoPhysics`.
+NO_PHYSICS = NoPhysics()
+
+
 class RuntimeAPI:
     """Handed to :meth:`FioPlugin.register_runtime` when a logic thread starts.
 
@@ -1452,22 +1487,20 @@ class RuntimeAPI:
         """The names of every LogicState store that holds anything."""
         return sorted(StateStore._registry().keys())
 
-    # -- the physics engine (API 2.0) -----------------------------------------
+    # -- the physics engine (API 2.0; Soma itself since 3.0) --------------------
     @property
-    def physics(self) -> Physics:
-        """The physics engine of this play session -- Soma, unless another
-        was registered and selected.
+    def physics(self) -> Soma:
+        """This play session's :class:`Soma`, Fio's physics engine.
 
         This is how a plugin communicates with it. Read or set the world
         controls (``gravity``, ``time_scale``, ``friction_scale``,
         ``damping_scale``, ``sleep_enabled``); ``wake`` a body at a velocity;
         take one out of the simulation with ``set_kinematic`` and hand it
         back; tell it you moved one with ``sync_entity_position``; ask to be
-        told when one comes to rest. Its members are the :class:`Physics`
-        contract, whichever engine it is.
+        told when one comes to rest; ``topple`` and ``stand`` a body.
 
-        **It is never None.** With physics switched off (Settings > Enable
-        physics), or outside play, this is :data:`NO_PHYSICS`: every member
+        **It is never None.** With physics switched off (Settings > Play
+        Modes > Physics: Off), or outside play, this is :data:`NO_PHYSICS`: every member
         is there and does nothing, quietly -- a query finds no bodies, a push
         pushes nothing, a control is accepted and forgotten -- so a plugin
         need not ask first, and cannot fail for want of asking. It is falsy
@@ -1486,15 +1519,10 @@ class RuntimeAPI:
         return getattr(self.logic.session_runtime, 'physics_world', None) is not None
 
     @property
-    def soma(self) -> Physics:
-        """:attr:`physics` when the session's physics engine is Soma, for
-        what is Soma's own rather than the contract's (``topple``,
-        ``stand``); otherwise :data:`NO_PHYSICS`, on which those too do
-        nothing."""
-        physics = self.physics
-        if physics and type(physics).__module__.startswith('engine.physics.soma'):
-            return physics
-        return NO_PHYSICS
+    def soma(self) -> Soma:
+        """The same object as :attr:`physics` (kept from API 2.0, when the
+        physics engine could be another than Soma)."""
+        return self.physics
 
     def impulse(self, entity, impulse) -> bool:
         """Push a physics Prop: its velocity changes by ``impulse / mass``,
@@ -1524,8 +1552,8 @@ class RuntimeAPI:
         :attr:`spatial_grid`."""
         return self.physics.raycast(origin, direction, reach)
 
-    def body(self, entity) -> Optional[Body]:
-        """The simulated :class:`Body` of *entity* (a physics Prop), or None
+    def body(self, entity) -> Optional[PhysicsBody]:
+        """The simulated :class:`PhysicsBody` of *entity* (a physics Prop), or None
         if it has none or play is not running. A live handle: ``velocity``,
         ``mass``, ``half_extents``, ``awake``, ``kinematic``."""
         return self.physics.get_body(entity)

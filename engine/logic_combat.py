@@ -306,7 +306,7 @@ class LogicCombat:
 
     def _jolt(self, prop, direction, damage):
         """A shot's push on the physics Prop it hit, along the shot (the
-        physics contract's impulse: the same push moves a heavy body less).
+        Soma's impulse: the same push moves a heavy body less).
         Nothing without a physics engine, or for a Prop without physics."""
         physics = self.logic.session_runtime.physics_world
         if physics is None:

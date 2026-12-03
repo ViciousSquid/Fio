@@ -56,9 +56,9 @@ def test_the_only_modules_staging_adds_are_the_desktops_own_relocated(staged):
                 == _digest(ROOT / f'editor/{old}.py')), old
 
 
-def test_android_runs_soma_through_the_same_registry(staged):
+def test_android_runs_the_same_soma(staged):
     destination, _receipt = staged
-    for name in ('__init__.py', 'api.py', 'registry.py', 'soma.py'):
+    for name in ('__init__.py', 'rules.py', 'setting.py', 'soma.py'):
         assert (destination / 'engine' / 'physics' / name).is_file()
     assert (destination / 'engine' / 'spatial_grid.py').is_file()
 

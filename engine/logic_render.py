@@ -36,8 +36,8 @@ def overlay_body_positions(etable, physics, records, peer=None):
 
     Soma steps at 30 Hz under a 60 Hz logic tick; between
     two steps it says where each moving body is to be *drawn*
-    (``physics.render_positions()``: the contract's optional
-    ``render_position``, for all of them at once). Those positions go into
+    (``Soma.render_positions()``: ``render_position`` for all of them
+    at once). Those positions go into
     *etable*'s ``pos`` column -- the render projection, never read back --
     and nowhere else: an entity's ``pos`` and the change journal stay the
     simulation's own, so nothing that reads them (collision, I/O, saving,

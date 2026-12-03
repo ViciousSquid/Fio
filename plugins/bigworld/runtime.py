@@ -580,6 +580,7 @@ class BigWorldSession:
         if not crossed:
             self.tiers.update(self.manager, px, pz)
             self._tier_pos = (px, pz)
+            self._place_refiled(moved)
             return bool(radius_delta and radius_delta.changed) or bool(moved and moved.changed)
 
         delta = self.manager.update(pos)
@@ -598,7 +599,49 @@ class BigWorldSession:
         # on a crossing that changed no cell's residency, it is all that runs.
         self.tiers.update(self.manager, *_xz(pos))
         self._tier_pos = (px, pz)
+        self._place_refiled(moved)
         return delta.changed or bool(moved and moved.changed)
+
+    def _place_refiled(self, moved) -> None:
+        """Give each entity a move re-filed into a resident cell that cell's
+        tier: :meth:`TierClassifier.update` restamps only the cells whose tier
+        changed, so a body that rolled from a NEAR cell into an ACTIVE one
+        would otherwise keep reading NEAR."""
+        if moved is not None and moved.things_refiled:
+            self.tiers.place(self.manager, [
+                thing for thing in moved.things_refiled
+                if self.manager.is_thing_active(thing)])
+
+    def refile_things(self, things) -> bool:
+        """Re-file entities that have just crossed a cell boundary on their own.
+
+        The engine reports the physics bodies that crossed one on each step
+        (the ``physics.crossed_cell`` event), and this is where they go. A body
+        thrown, rolling or sliding travels while the player stands still, and
+        :meth:`tick` re-files only on the player's own crossings -- so a barrel
+        kicked down a long road would roll on out of the live region, fully
+        simulated and drawn over cells that are parked, for as long as the
+        player stayed put. Re-filed as it crosses, it is parked when it leaves
+        the live region (Soma holds it, velocity and all, until its cell comes
+        back) and takes the tier of whichever resident cell it rolled into.
+
+        Costs what crossed, which is normally nothing. Returns whether any
+        filing changed.
+        """
+        if not self.streaming or not self._started or not things:
+            return False
+        pos = self._player_pos()
+        if pos is None:
+            return False
+        moved = self.manager.refile_things(things, pos)
+        if not moved.changed:
+            return False
+        self._apply_delta(moved)
+        if moved.entering_cells:
+            # An empty cell in range was activated for it: tier the new cell.
+            self.tiers.update(self.manager, *_xz(pos))
+        self._place_refiled(moved)
+        return True
 
     def sync_world(self):
         """Register what the game added to the scene; unregister what it removed.

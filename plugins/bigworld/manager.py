@@ -97,7 +97,7 @@ class ActivationDelta:
     __slots__ = ("changed", "entering_cells", "leaving_cells",
                  "brushes_entering", "brushes_leaving",
                  "things_entering", "things_leaving",
-                 "lights_entering", "lights_leaving")
+                 "lights_entering", "lights_leaving", "things_refiled")
 
     def __init__(self):
         self.changed = False
@@ -109,6 +109,8 @@ class ActivationDelta:
         self.things_leaving: List = []
         self.lights_entering: List = []
         self.lights_leaving: List = []
+        #: Entities a move re-filed into another cell (still resident or not).
+        self.things_refiled: List = []
 
     def __repr__(self) -> str:  # pragma: no cover - cosmetic
         if not self.changed:
@@ -540,47 +542,8 @@ class BigWorldManager:
 
         for uuid in list(self._active_thing_ids):
             thing = self._thing_by_id.get(uuid)
-            if thing is None:
-                continue
-            pos = getattr(thing, "pos", None)
-            if pos is None:
-                continue
-            new_coord = cell_of_point(float(pos[0]), float(pos[2]), self.cell_size)
-            old_coord = self._thing_cell.get(uuid)
-            if old_coord == new_coord:
-                continue
-
-            old_cell = self.cells.get(old_coord) if old_coord else None
-            if old_cell is not None:
-                try:
-                    old_cell.things.remove(thing)
-                except ValueError:
-                    pass
-            self._cell(new_coord).things.append(thing)
-            self._thing_cell[uuid] = new_coord
-            delta.changed = True
-
-            # Gain the destination's reference *before* releasing the origin's,
-            # so an entity crossing between two active cells never blinks out.
-            if new_coord in self.active_cells:
-                self._ref_up([thing], self._thing_active_ref,
-                             self._active_thing_ids, self.thing_uuid)
-            elif cell_distance_sq(new_coord[0], new_coord[1], px, pz,
-                                  self.cell_size) <= r2:
-                # It walked into a cell that held nothing, so the cell was
-                # never a candidate for the active set — but it is in range, so
-                # activate it now rather than parking an entity at the player's
-                # feet.
-                b, t, l = self.activate_cell(*new_coord)
-                delta.entering_cells.append(new_coord)
-                delta.brushes_entering.extend(b)
-                delta.things_entering.extend(t)
-                delta.lights_entering.extend(l)
-
-            if old_coord in self.active_cells:
-                gone = self._ref_down([thing], self._thing_active_ref,
-                                      self._active_thing_ids, self.thing_uuid)
-                delta.things_leaving.extend(gone)
+            if thing is not None:
+                self._refile(uuid, thing, delta, px, pz, r2)
 
         # Lights move too: a carried torch, a spell's glow. A light is filed by
         # its reach, so it is re-filed when its centre changes cell, keeping the
@@ -622,6 +585,72 @@ class BigWorldManager:
                         [light], self._light_active_ref,
                         self._active_light_ids, self.thing_uuid))
         return delta
+
+    def refile_things(self, things, player_pos) -> ActivationDelta:
+        """Re-file the given entities if they have left the cell they are
+        filed in: :meth:`refile_moved_things` for a list somebody else drew up.
+
+        The physics engine knows exactly which bodies crossed a cell boundary
+        on a step, and a body thrown or rolling travels on its own while the
+        player stands still -- out of the live region, where it would keep
+        being simulated, and drawn, over cells that are parked. Re-filing just
+        those bodies as they cross costs what moved, not what is resident.
+
+        Only resident entities this manager filed are considered: anything
+        else (a persistent global, an unregistered entity, one already parked)
+        is skipped. Returns an :class:`ActivationDelta`, applied like any other.
+        """
+        delta = ActivationDelta()
+        px, pz = float(player_pos[0]), float(player_pos[2])
+        r2 = self.activation_radius * self.activation_radius
+        for thing in things:
+            uuid = self.thing_uuid(thing)
+            if uuid in self._active_thing_ids and self._thing_by_id.get(uuid) is thing:
+                self._refile(uuid, thing, delta, px, pz, r2)
+        return delta
+
+    def _refile(self, uuid, thing, delta, px, pz, r2) -> None:
+        """Move one resident entity's filing to the cell it now stands in."""
+        pos = getattr(thing, "pos", None)
+        if pos is None:
+            return
+        new_coord = cell_of_point(float(pos[0]), float(pos[2]), self.cell_size)
+        old_coord = self._thing_cell.get(uuid)
+        if old_coord == new_coord:
+            return
+
+        old_cell = self.cells.get(old_coord) if old_coord else None
+        if old_cell is not None:
+            try:
+                old_cell.things.remove(thing)
+            except ValueError:
+                pass
+        self._cell(new_coord).things.append(thing)
+        self._thing_cell[uuid] = new_coord
+        delta.changed = True
+        delta.things_refiled.append(thing)
+
+        # Gain the destination's reference *before* releasing the origin's,
+        # so an entity crossing between two active cells never blinks out.
+        if new_coord in self.active_cells:
+            self._ref_up([thing], self._thing_active_ref,
+                         self._active_thing_ids, self.thing_uuid)
+        elif cell_distance_sq(new_coord[0], new_coord[1], px, pz,
+                              self.cell_size) <= r2:
+            # It walked into a cell that held nothing, so the cell was
+            # never a candidate for the active set — but it is in range, so
+            # activate it now rather than parking an entity at the player's
+            # feet.
+            b, t, l = self.activate_cell(*new_coord)
+            delta.entering_cells.append(new_coord)
+            delta.brushes_entering.extend(b)
+            delta.things_entering.extend(t)
+            delta.lights_entering.extend(l)
+
+        if old_coord in self.active_cells:
+            gone = self._ref_down([thing], self._thing_active_ref,
+                                  self._active_thing_ids, self.thing_uuid)
+            delta.things_leaving.extend(gone)
 
     @staticmethod
     def _ref_up(objects, refs: Counter, active_ids: Set[str], key_fn) -> list:

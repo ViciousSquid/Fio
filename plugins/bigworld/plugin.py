@@ -55,7 +55,7 @@ class BigWorldPlugin(FioPlugin):
     version = "1.0.0"
     description = "Cell streaming: keep only the area around the player active in huge maps."
     category = "Big World"
-    api_version = "2.0.0"   # built against Fio's API 2.0
+    api_version = "3.0.0"   # built against Fio's API 3.0
     # Disabled by default: only maps that place a BigWorldSettings entity use it.
     # The manager auto-enables the plugin when such a map loads (auto_enable_for_map),
     # so streaming maps just work while ordinary maps never pay for it.
@@ -91,6 +91,7 @@ class BigWorldPlugin(FioPlugin):
         self._host = host
         host.on("render.overlay", self._on_overlay)
         host.on("world_rebuilt", self._on_world_rebuilt)
+        host.on("physics.crossed_cell", self._on_bodies_crossed)
 
     # -- opt-in test --------------------------------------------------------
     @classmethod
@@ -208,6 +209,15 @@ class BigWorldPlugin(FioPlugin):
         sync = getattr(session, "sync_world", None)
         if sync is not None:
             sync()
+
+    def _on_bodies_crossed(self, ev):
+        """Re-file the physics bodies that crossed a cell boundary this step,
+        so one rolling out of the live region is parked with the cells it
+        rolled into rather than simulated over them (see
+        :meth:`BigWorldSession.refile_things`)."""
+        session = self._sessions.get(ev.get("logic"))
+        if session is not None:
+            session.refile_things(ev.get("entities") or ())
 
     # -- debug overlay ------------------------------------------------------
     def _on_overlay(self, ev):

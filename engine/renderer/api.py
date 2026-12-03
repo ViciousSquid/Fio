@@ -204,8 +204,7 @@ class SelectionOverlay:
 #: The version of the renderer contract (:class:`Renderer`, the frame input
 #: and the descriptors here), apart from the plugin API's
 #: (plugins.api.API_VERSION). A renderer says which it was written against
-#: with a ``contract_version`` attribute, as a physics does
-#: (engine.physics.PHYSICS_CONTRACT_VERSION). The declaration is required:
+#: with a ``contract_version`` attribute. The declaration is required:
 #: the registry refuses a renderer that does not say, one whose declaration
 #: is not a version, and one written for a newer contract or another major
 #: version (contract_compatible).

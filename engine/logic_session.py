@@ -47,9 +47,8 @@ class LogicSession:
         self._world_pause_owners = frozenset()
         self.physics_world = None
         #: The Physics setting (Settings > Play Modes > Physics): 'off' or
-        #: 'soma'. Off, a session
-        #: has no physics engine at all -- none is created, and Soma is not
-        #: loaded -- and a physics Prop is ordinary scenery.
+        #: 'soma'. Off, a session has no physics world at all -- no Soma is
+        #: created -- and a physics Prop is ordinary scenery.
         from .physics import DEFAULT_PHYSICS_MODE
         self.physics_mode = DEFAULT_PHYSICS_MODE
         self.spatial_grid = None
@@ -104,31 +103,6 @@ class LogicSession:
             self.physics_mode = 'off'
         elif self.physics_mode == 'off':
             self.physics_mode = DEFAULT_PHYSICS_MODE
-
-    def _create_physics(self):
-        """The selected physics over the session's grid, or Soma.
-
-        Play always starts. A selected physics that is gone (KeyError),
-        refused by the contract checks (PhysicsContractError), or that fails
-        to start (PhysicsInitError: a missing library, an exception in its
-        constructor) is reported -- which of the three it was -- and the
-        session plays on Fio's own, DEFAULT_PHYSICS. Only DEFAULT_PHYSICS
-        failing is raised: there is nothing left to fall back to.
-        """
-        from .physics import (DEFAULT_PHYSICS, PhysicsContractError,
-                              PhysicsInitError, create_physics, selected_physics)
-        name = selected_physics()
-        try:
-            return create_physics(self.spatial_grid, name)
-        except (KeyError, PhysicsContractError, PhysicsInitError) as exc:
-            if name == DEFAULT_PHYSICS:
-                raise
-            kind = ("refused by the physics contract"
-                    if isinstance(exc, PhysicsContractError)
-                    else "failed to start" if isinstance(exc, PhysicsInitError)
-                    else "not registered")
-            print(f"[Physics] {name!r} {kind}: {exc} -- playing on {DEFAULT_PHYSICS}")
-            return create_physics(self.spatial_grid, DEFAULT_PHYSICS)
 
     def apply_play_mode(self, enabled: bool, spawn_start=None):
         """Enter or leave Play Mode under the session's tick lock.
@@ -300,7 +274,7 @@ class LogicSession:
             # Build entity caches before constructing session-local physics.
             logic.world_runtime.build_entity_caches()
 
-            from .physics import create_physics, unload_physics
+            from .physics import Soma
             from .spatial_grid import SpatialGrid
 
             self.spatial_grid = SpatialGrid(cell_size=512.0)
@@ -312,14 +286,11 @@ class LogicSession:
             world_runtime = logic.world_runtime
             self.spatial_grid.set_terrain(lambda: world_runtime.terrain)
             if self.physics_enabled:
-                # Whichever physics is selected (engine.physics.registry):
-                # the engine drives it through the contract and nothing else.
-                self.physics_world = self._create_physics()
+                self.physics_world = Soma(self.spatial_grid)
                 self.physics_world.rebuild(logic.collision_runtime._physics_body_brushes)
             else:
-                # Switched off: no engine, and nothing of one kept loaded.
+                # Switched off: no physics world, and a prop_physics is scenery.
                 self.physics_world = None
-                unload_physics()
             logic.monster_ai.set_spatial_grid(self.spatial_grid)
 
             # Reset cinematic state.

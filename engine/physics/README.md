@@ -3,21 +3,21 @@
 ![Soma](Soma.png)
 
 Soma (Greek: *body*) is Fio's physics engine. It simulates bodies: the
-`prop_physics` entities of a Fio world. It is developed alongside Fio, behind a
-contract of its own. Fio reaches it only through that contract and never
-through Soma's internals.
+`prop_physics` entities of a Fio world. It is core engine code, like the
+spatial grid: a play session creates a `Soma` over its `SpatialGrid` and
+drives it directly, and the rest of the engine (props, explosions, combat, the
+renderer's interpolation) calls it directly too.
 
 | File | What it is |
 |------|------------|
-| `api.py` | **The contract.** `Physics` and `Body` protocols, what crosses them (`BODY_BRUSH`, `BODY_PROPERTIES`, `WORLD_QUERIES`), the optional members (`OPTIONAL_MEMBERS`), the game's rules (`HEAVY_MASS`, `PUSH_SCALE`, `CRUSH_DAMAGE`, `restitution`) and its version, `PHYSICS_CONTRACT_VERSION`. Stdlib only. |
-| `registry.py` | Name → factory (`"Soma"` is built in), and the Physics setting (`PHYSICS_MODES`, `physics_mode_from`). |
-| `bookkeeping.py` | Support graph and cell tracking, for a solver that does not keep its own. |
-| `soma.py` | Soma itself: the step, then the contacts, recovery and fixed step section. |
+| `soma.py` | Soma itself (`Soma`, `PhysicsBody`): the step, then the contacts, recovery and fixed step section. |
+| `rules.py` | The game's physics rules, shared with the player and monsters: `SV_GRAVITY`, `HEAVY_MASS`, `PUSH_SCALE`, `CRUSH_DAMAGE`, `restitution`, `world_gravity`, and the events Soma reports, `PHYSICS_EVENTS`. Stdlib only. |
+| `setting.py` | The Physics setting, Off or Soma (`PHYSICS_MODES`, `physics_mode_from`). Stdlib only. |
 
-Two rules of the boundary. First, **the world belongs to the
-`SpatialGrid`**: Soma asks the grid for the world and keeps no copy. Second, **a
-moved body is handed back by assigning `entity.pos`**, which is what journals
-the move.
+`engine.physics` exports all of it. Two rules hold throughout. First, **the
+world belongs to the `SpatialGrid`**: Soma asks the grid for the world, live,
+and keeps no copy. Second, **a moved body is handed back by assigning
+`entity.pos`**, which is what journals the move.
 
 ## What it simulates: `prop_physics`
 
@@ -32,7 +32,7 @@ plain Prop.
 
 A newly placed `prop_physics` starts out like Doom 3's `idMoveable`: a solid,
 carryable box that the world's gravity pulls. Its material is read from its
-properties (`BODY_PROPERTIES`):
+properties:
 
 | Property | Default | |
 |---|---|---|
@@ -58,6 +58,32 @@ migrated still loads as a `prop_physics`, converted the same way.
 maps `prop_physics` to `prop` everywhere an entity is turned into an I/O type.
 A `prop_physics` therefore has every input, output, handler and validation rule
 a Prop has, and fields a plugin adds to Props appear on it too.
+
+## Hidden, disabled, simulation tiers and streaming
+
+A body that is `hidden` or `disabled`, or whose simulation tier
+(`engine.spatial.SIM_TIER_KEY`) is DISTANT or DORMANT, is **held**: not
+integrated, not woken, kept exactly where it is with the velocity it had. It
+carries on from there when the flag clears or its tier comes back to NEAR or
+ACTIVE, which Soma hears of through the change journal alone. A held body is
+never moved by another: a DISTANT one is solid and immovable to the bodies
+that run into it, and a `hidden` or `disabled` one is out of play, so they
+pass through it. A world with no streaming layer stamps no
+tier, and every body reads NEAR.
+
+That is how Big World's parking and tiers reach Soma: parking a cell sets
+`hidden` and `disabled` on its entities and stamps them DORMANT, and the tier
+classifier stamps the resident ones. Parked brushes stay solid -- the spatial
+grid builds collision from a brush's *authored* `hidden` -- so a body never
+falls through a parked floor.
+
+Bodies move on their own, and a streaming layer files entities by cell. After
+each step the engine asks Soma which bodies crossed a cell boundary
+(`entities_that_changed_cell()`), re-files them in the Prop index, and emits
+them to plugins as `physics.crossed_cell` (`entities`). Big World re-files the
+same bodies: one that rolls out of the live region is parked at its edge, and
+one that rolls into another resident cell takes that cell's tier. See
+`plugins/bigworld/README.md`.
 
 ## The Physics setting
 
@@ -145,15 +171,6 @@ takes effect from the next Play.
   - **Shots:** a shot jolts the `prop_physics` it hits, along the shot.
   - **Gameplay unchanged:** explosions, damage, line of sight and chain
     reactions are still Fio's explosion system (`engine/explosions.py`).
-
-## The contract's optional members
-
-None of these are required, and `missing_members` never asks for them
-(`OPTIONAL_MEMBERS` in `api.py`, contract 0.9.2):
-
-| Member | |
-|---|---|
-| `render_position(entity)` / `render_positions()` | Where a body is drawn, which may be between steps. Never written to the entity. |
 
 ## Performance
 
