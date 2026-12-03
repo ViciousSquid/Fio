@@ -130,6 +130,8 @@ class QtGameView(QOpenGLWidget):
         # the rest of construction calls into them.
         self.hud = ViewHud(self)
         self.messages = ViewMessages(self)
+        #: Cutscene images (engine.cutscene_image_overlay), made on first use.
+        self._cutscene_images = None
         self.pause = ViewPause(self)
         self.terrain_edit = ViewTerrainEdit(self)
         self.components = ViewComponents(self)
@@ -1812,6 +1814,12 @@ class QtGameView(QOpenGLWidget):
         if self.play_mode:
             logic_thread = self.logic_thread
             if logic_thread is not None:
+                # Cutscene images (assets/ only), under the message lines.
+                if self._cutscene_images is None:
+                    from engine.cutscene_image_overlay import CutsceneImageOverlay
+                    self._cutscene_images = CutsceneImageOverlay()
+                self._cutscene_images.paint(painter, logic_thread.cutscene_runtime,
+                                            self.width(), self.height())
                 for line, text in logic_thread.cutscene_runtime.consume_cinematic_messages():
                     if line == "message2":
                         self.messages.show_view_message2(text)

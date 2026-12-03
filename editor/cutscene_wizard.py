@@ -21,7 +21,23 @@ from PyQt5 import QtWidgets, QtCore
 
 from pathlib import Path
 
+from engine.cutscene_images import (
+    IMAGE_SUFFIXES, PLACEMENTS, CutsceneImageError, asset_path_from_file,
+    filter_image_events, normalise_image_event,
+)
+
 CUTSCENE_DIR = "cutscenes"
+IMAGE_FILTER = "Images (%s)" % " ".join("*" + suffix for suffix in IMAGE_SUFFIXES)
+
+
+def _warn(message):
+    """A dropped image event, in the debug console (stdout without one)."""
+    try:
+        from .debug_console import debug_log
+    except ImportError:
+        print(f"[Cutscene] WARNING: {message}")
+        return
+    debug_log("Cutscene", f"WARNING: {message}")
 
 
 def _v3(value):
@@ -328,6 +344,7 @@ class CutsceneWizard(QtWidgets.QDialog):
         events_tabs = QtWidgets.QTabWidget()
         self._build_message_tab(events_tabs)
         self._build_io_tab(events_tabs)
+        self._build_image_tab(events_tabs)
         events_layout.addWidget(events_tabs, 1)
 
         self.event_list = QtWidgets.QListWidget()
@@ -516,7 +533,9 @@ class CutsceneWizard(QtWidgets.QDialog):
     def _preview_end_time(self):
         times = [float(row.get("time", 0.0)) for rows in self.actor_tracks.values() for row in rows]
         times += [float(row.get("time", 0.0)) for row in self.camera_keys]
-        times += [float(row.get("time", 0.0)) for row in self.events]
+        times += [float(row.get("time", 0.0)) + (float(row.get("duration", 0.0))
+                  if row.get("type") == "image" else 0.0)
+                  for row in self.events]
         return max(times, default=0.0)
 
     @staticmethod
@@ -804,6 +823,126 @@ class CutsceneWizard(QtWidgets.QDialog):
         button.clicked.connect(self._add_message)
         form.addRow("", button)
         tabs.addTab(message, "Message")
+
+    # ------------------------------------------------------------------
+    # Images: only from the project's assets/ folder (engine.cutscene_images).
+    # ------------------------------------------------------------------
+    def _image_root(self):
+        return str(Path(self.main_window.root_dir))
+
+    def _refuse_image(self, reason):
+        QtWidgets.QMessageBox.warning(
+            self, "Image not in assets/",
+            f"{reason}.\n\nCutscene images must be files inside this "
+            f"project's assets/ folder (assets/...); copy the image there first.",
+        )
+
+    def _pick_image_file(self):
+        """An ``assets/...`` image chosen in a file dialog opened at the
+        project's assets/ folder, or None. A file elsewhere is refused."""
+        start = Path(self._image_root()) / "assets"
+        filename, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Choose cutscene image (assets/ only)", str(start), IMAGE_FILTER,
+        )
+        if not filename:
+            return None
+        try:
+            return asset_path_from_file(filename, self._image_root())
+        except CutsceneImageError as exc:
+            self._refuse_image(exc)
+            return None
+
+    def _image_path_row(self, line_edit):
+        row = QtWidgets.QWidget()
+        layout = QtWidgets.QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        line_edit.setPlaceholderText("assets/...")
+        browse = QtWidgets.QPushButton("Browse…")
+
+        def choose():
+            path = self._pick_image_file()
+            if path is not None:
+                line_edit.setText(path)
+
+        browse.clicked.connect(choose)
+        layout.addWidget(line_edit, 1)
+        layout.addWidget(browse)
+        return row
+
+    @staticmethod
+    def _seconds_spin(low, high, value):
+        spin = QtWidgets.QDoubleSpinBox()
+        spin.setRange(low, high)
+        spin.setDecimals(2)
+        spin.setSuffix(" s")
+        spin.setValue(value)
+        return spin
+
+    @staticmethod
+    def _placement_combo(value="center"):
+        combo = QtWidgets.QComboBox()
+        for placement in PLACEMENTS:
+            combo.addItem(placement.replace("_", " ").capitalize(), placement)
+        combo.setCurrentIndex(max(0, combo.findData(value)))
+        return combo
+
+    @staticmethod
+    def _size_spin(value=0.5):
+        spin = QtWidgets.QSpinBox()
+        spin.setRange(5, 100)
+        spin.setSuffix(" % of height")
+        spin.setValue(int(round(float(value) * 100)))
+        return spin
+
+    def _build_image_tab(self, tabs):
+        page = QtWidgets.QWidget()
+        form = QtWidgets.QFormLayout(page)
+        self.image_time = self._seconds_spin(0, 3600, 0.0)
+        self.image_path = QtWidgets.QLineEdit()
+        self.image_duration = self._seconds_spin(0.05, 3600, 3.0)
+        self.image_fade_in = self._seconds_spin(0, 60, 0.0)
+        self.image_fade_out = self._seconds_spin(0, 60, 0.0)
+        self.image_placement = self._placement_combo()
+        self.image_size = self._size_spin()
+        form.addRow("Time", self.image_time)
+        form.addRow("Image", self._image_path_row(self.image_path))
+        form.addRow("Duration", self.image_duration)
+        form.addRow("Fade in", self.image_fade_in)
+        form.addRow("Fade out", self.image_fade_out)
+        form.addRow("Placement", self.image_placement)
+        form.addRow("Size", self.image_size)
+        button = QtWidgets.QPushButton("Add image")
+        button.clicked.connect(self._add_image)
+        form.addRow("", button)
+        tabs.addTab(page, "Image")
+
+    def _image_event_from(self, time, path, duration, fade_in, fade_out, placement, size):
+        """The normalised image event, or None after saying why it is refused."""
+        try:
+            return normalise_image_event({
+                "time": float(time), "type": "image", "image": path,
+                "duration": float(duration), "fade_in": float(fade_in),
+                "fade_out": float(fade_out), "placement": placement,
+                "size": float(size) / 100.0,
+            }, self._image_root())
+        except CutsceneImageError as exc:
+            self._refuse_image(exc)
+            return None
+
+    def _add_image(self):
+        event = self._image_event_from(
+            self.image_time.value(), self.image_path.text(),
+            self.image_duration.value(), self.image_fade_in.value(),
+            self.image_fade_out.value(), self.image_placement.currentData(),
+            self.image_size.value(),
+        )
+        if event is None:
+            return
+        self.events.append(event)
+        self.events.sort(key=lambda x: x.get("time", 0))
+        self._refresh_event_list()
+        self._refresh_summary()
+        self.image_time.setValue(event["time"] + event["duration"])
 
     # ------------------------------------------------------------------
     # Live actor authoring.
@@ -1326,6 +1465,22 @@ class CutsceneWizard(QtWidgets.QDialog):
             form.addRow("Defenders", defenders)
             widgets.update(duration=duration, style=style, attackers=attackers, defenders=defenders)
 
+        elif kind == "image":
+            image = QtWidgets.QLineEdit(str(event.get("image", "")))
+            duration = self._seconds_spin(0.05, 3600, float(event.get("duration", 3.0)))
+            fade_in = self._seconds_spin(0, 60, float(event.get("fade_in", 0.0)))
+            fade_out = self._seconds_spin(0, 60, float(event.get("fade_out", 0.0)))
+            placement = self._placement_combo(event.get("placement", "center"))
+            size = self._size_spin(event.get("size", 0.5))
+            form.addRow("Image", self._image_path_row(image))
+            form.addRow("Duration", duration)
+            form.addRow("Fade in", fade_in)
+            form.addRow("Fade out", fade_out)
+            form.addRow("Placement", placement)
+            form.addRow("Size", size)
+            widgets.update(image=image, duration=duration, fade_in=fade_in,
+                           fade_out=fade_out, placement=placement, size=size)
+
         else:
             raw = QtWidgets.QPlainTextEdit(json.dumps(
                 {key: value for key, value in event.items() if key != "type"},
@@ -1363,6 +1518,16 @@ class CutsceneWizard(QtWidgets.QDialog):
             event["style"] = widgets["style"].currentData()
             event["attackers"] = [x.strip() for x in widgets["attackers"].text().split(",") if x.strip()]
             event["defenders"] = [x.strip() for x in widgets["defenders"].text().split(",") if x.strip()]
+        elif kind == "image":
+            edited = self._image_event_from(
+                time.value(), widgets["image"].text(), widgets["duration"].value(),
+                widgets["fade_in"].value(), widgets["fade_out"].value(),
+                widgets["placement"].currentData(), widgets["size"].value(),
+            )
+            if edited is None:
+                return
+            event.clear()
+            event.update(edited)
         else:
             try:
                 raw_data = json.loads(widgets["raw"].toPlainText())
@@ -1390,6 +1555,9 @@ class CutsceneWizard(QtWidgets.QDialog):
                 label += f" — {event.get('line', 'message')}: {str(event.get('text', ''))[:45]}"
             elif kind == "io":
                 label += f" — {event.get('target_name', event.get('target_id', ''))}.{event.get('input', event.get('output', ''))}"
+            elif kind == "image":
+                label += (f" — {event.get('image', '')} "
+                          f"({float(event.get('duration', 0.0)):.2f}s, {event.get('placement', 'center')})")
             self.event_list.addItem(label)
 
     # ------------------------------------------------------------------
@@ -1569,7 +1737,12 @@ class CutsceneWizard(QtWidgets.QDialog):
             if isinstance(rows, list)
         }
         self.camera_keys = list(data.get("camera") or [])
-        self.events = list(data.get("events") or [])
+        # Image events only from this project's assets/ folder: the rest are
+        # dropped (with a warning in the console), as playback drops them.
+        self.events = filter_image_events(
+            [event for event in (data.get("events") or []) if isinstance(event, dict)],
+            self._image_root(), warn=_warn, source=Path(filename).name,
+        )
         self.name.setText(str(data.get("name") or "Cutscene"))
         self.filename.setText(Path(filename).name)
 
@@ -1662,7 +1835,7 @@ class CutsceneWizard(QtWidgets.QDialog):
         self.main_window.show_toast(f"Applied cutscene {Path(filename).name} to current map")
         return camera
 
-    def _build_cutscene_data(self):
+    def _build_cutscene_data(self, warn=None):
         actors = []
         for aid, meta in self.actor_meta.items():
             row = {"id": aid, "name": meta["name"]}
@@ -1679,7 +1852,10 @@ class CutsceneWizard(QtWidgets.QDialog):
             "actors": actors,
             "camera": self.camera_keys,
             "actor_tracks": self.actor_tracks,
-            "events": sorted(self.events, key=lambda x: x.get("time", 0)),
+            # Never saved: an image event outside the assets/ folder.
+            "events": sorted(
+                filter_image_events(self.events, self._image_root(), warn=warn),
+                key=lambda x: x.get("time", 0)),
             "map": {"file": self._current_map_name()},
             "settings": {
                 "restore_actors": self.restore.isChecked(),
@@ -1721,7 +1897,7 @@ class CutsceneWizard(QtWidgets.QDialog):
             from engine.fileio import write_text_atomic
             write_text_atomic(
                 str(path),
-                json.dumps(self._build_cutscene_data(), indent=2, ensure_ascii=False),
+                json.dumps(self._build_cutscene_data(warn=_warn), indent=2, ensure_ascii=False),
                 encoding="utf-8",
             )
         except OSError as exc:

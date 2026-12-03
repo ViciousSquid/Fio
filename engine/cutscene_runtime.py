@@ -11,6 +11,8 @@ import queue
 
 import numpy as np
 
+from .cutscene_images import (CutsceneImageError, filter_image_events,
+                              image_opacity, validate_cutscene_image)
 from .spatial import clear_live_flag, set_live_flag
 
 try:
@@ -33,6 +35,19 @@ class CutsceneRuntime:
         self.logic = logic
         self.state = None
         self._message_queue = queue.SimpleQueue()
+        self._visible_images = ()
+
+    @property
+    def visible_images(self):
+        """The cutscene images on screen now, for the GUI thread: a tuple of
+        ``(image, placement, size, opacity)``, replaced whole each tick, and
+        none once no cutscene plays (however it was ended)."""
+        return self._visible_images if self.state is not None else ()
+
+    def image_root(self):
+        """The project folder whose ``assets/`` cutscene images come from."""
+        return getattr(self.logic, "root_dir", None) or os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__)))
 
     def _cutscene_file_path(self, filename):
         """Resolve an authored cutscene path in the project, without allowing
@@ -87,6 +102,15 @@ class CutsceneRuntime:
         if not isinstance(data, dict) or not isinstance(data.get("camera"), list):
             debug_log("Cutscene", f"FAILED: '{filename}' is invalid (camera keyframes missing)")
             return None
+        events = data.get("events")
+        if isinstance(events, list):
+            # Images only from the project's assets/ folder
+            # (engine.cutscene_images): the rest are dropped here, at load.
+            data = dict(data)
+            data["events"] = filter_image_events(
+                events, self.image_root(), getattr(self.logic, "package", None),
+                warn=lambda message: debug_log("Cutscene", f"WARNING: {message}"),
+                source=str(filename))
         debug_log("Cutscene", f"LOADED: '{filename}'")
         return data
 
@@ -290,6 +314,12 @@ class CutsceneRuntime:
             if isinstance(rows, list)
         }
         events = [event for event in (data.get("events") or []) if isinstance(event, dict)]
+        # Data handed here by a caller other than _load_cutscene_file
+        # meets the same assets rule; a normalised event passes unchanged.
+        events = filter_image_events(
+            events, self.image_root(), getattr(self.logic, "package", None),
+            warn=lambda message: debug_log("Cutscene", f"WARNING: {message}"),
+            source=str(filename))
         # Preserve the two cutscene I/O schemas:
         #
         #   New editor authoring: target_id/target_name + input
@@ -307,7 +337,7 @@ class CutsceneRuntime:
                 duration = max(duration, self._cutscene_number(row.get("time", 0.0)))
         for event in events:
             duration = max(duration, self._cutscene_number(event.get("time", 0.0)))
-            if event.get("type") == "fight":
+            if event.get("type") in ("fight", "image"):
                 duration = max(
                     duration,
                     self._cutscene_number(event.get("time", 0.0))
@@ -347,7 +377,13 @@ class CutsceneRuntime:
                 if event.get("type") == "fight"
             ],
             "active_fights": {},
+            "image_events": [
+                event for event in events
+                if event.get("type") == "image"
+            ],
+            "refused_images": set(),
         }
+        self._visible_images = ()
         if camera_rows:
             first = camera_rows[0]
             self.state["cam_pos"] = self._cutscene_vec3(first.get("pos"))
@@ -476,6 +512,7 @@ class CutsceneRuntime:
             self.logic.world_runtime.build_entity_caches()
         entity = cs.get("entity")
         self.state = None
+        self._visible_images = ()
         if fire_finished and entity is not None and self.logic.io_manager:
             self.logic.io_manager.fire_output(entity, "OnFinished")
 
@@ -546,10 +583,39 @@ class CutsceneRuntime:
                     line = "message"
                 self._message_queue.put((line, text))
 
+        self._update_json_images(cs, elapsed)
+
         if not self._fire_cinematic_io_events():
             return
         if elapsed >= float(cs.get("duration", 0.0)):
             self._finish_json_cutscene(cs)
+
+    def _update_json_images(self, cs, elapsed):
+        """Which image events show now, and how much of each. An image is
+        asked of the assets rule again as it first shows (playback): the file
+        may have changed since the cutscene was loaded."""
+        refused = cs.setdefault("refused_images", set())
+        checked = cs.setdefault("checked_images", set())
+        visible = []
+        for event in cs.get("image_events") or ():
+            alpha = image_opacity(event, elapsed)
+            if alpha <= 0.0:
+                continue
+            image = event.get("image")
+            if image in refused:
+                continue
+            if image not in checked:
+                try:
+                    validate_cutscene_image(image, self.image_root(),
+                                            getattr(self.logic, "package", None))
+                except CutsceneImageError as exc:
+                    refused.add(image)
+                    debug_log("Cutscene", f"WARNING: image {image!r} refused at playback: {exc}")
+                    continue
+                checked.add(image)
+            visible.append((image, event.get("placement", "center"),
+                            float(event.get("size", 0.5)), round(alpha, 4)))
+        self._visible_images = tuple(visible)
 
     def consume_cinematic_messages(self):
         """Return queued cutscene HUD messages for the GUI thread."""

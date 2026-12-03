@@ -261,3 +261,31 @@ class TestEnginePackageCalls(unittest.TestCase):
             runtime = CutsceneRuntime(SimpleNamespace(package=package, root_dir=None))
             self.assertEqual(runtime._load_cutscene_file("cutscenes/intro.json"), cutscene)
             self.assertIsNone(runtime._load_cutscene_file("cutscenes/missing.json"))
+
+    def test_a_packaged_cutscene_shows_only_the_packages_assets_images(self):
+        """Image events (engine/cutscene_images.py): an ``assets/`` member of
+        the package is shown; anything else is dropped at load, and refused
+        again when the player opens it."""
+        from types import SimpleNamespace
+        from engine.cutscene_images import cutscene_image_bytes
+        from engine.cutscene_runtime import CutsceneRuntime
+        png = b"\x89PNG\r\n\x1a\nnot-really"
+        cutscene = {"camera": [{"time": 0, "pos": [0, 0, 0]}], "events": [
+            {"time": 0, "type": "image", "image": "assets/cards/title.png", "duration": 2},
+            {"time": 0, "type": "image", "image": "cards/title.png", "duration": 2},
+            {"time": 0, "type": "image", "image": "assets/../maps/a.png", "duration": 2},
+            {"time": 0, "type": "image", "image": "https://example.com/a.png", "duration": 2},
+            {"time": 0, "type": "image", "image": "assets/cards/notes.txt", "duration": 2},
+        ]}
+        with self._package({"cutscenes/intro.json": json.dumps(cutscene),
+                            "assets/cards/title.png": png,
+                            "assets/cards/notes.txt": "text",
+                            "maps/a.png": png}) as package:
+            runtime = CutsceneRuntime(SimpleNamespace(package=package, root_dir=None))
+            data = runtime._load_cutscene_file("cutscenes/intro.json")
+            self.assertEqual([e["image"] for e in data["events"]], ["assets/cards/title.png"])
+            root = runtime.image_root()
+            self.assertEqual(cutscene_image_bytes("assets/cards/title.png", root, package), png)
+            for refused in ("maps/a.png", "assets/../maps/a.png", "/assets/cards/title.png",
+                            "assets/cards/notes.txt"):
+                self.assertIsNone(cutscene_image_bytes(refused, root, package), refused)

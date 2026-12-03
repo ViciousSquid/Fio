@@ -260,6 +260,40 @@ class PlayerWorld:
     def render_map(self):
         return {'brushes': self.brushes, 'things': [{'type': t.properties.get('type'), 'pos': list(t.pos), 'properties': t.properties} for t in self.state.things]}
 
+    def cutscene_images(self):
+        """The cutscene images on screen now: ``(name, RGBA image, placement,
+        size, opacity)`` each. An image is opened only through the assets rule
+        (``engine.cutscene_images``), asked again before the file is read."""
+        runtime = self.logic.cutscene_runtime
+        visible = runtime.visible_images
+        cutscene = id(runtime.state) if runtime.state is not None else None
+        cache = getattr(self, '_cutscene_image_cache', None)
+        if cache is None or cache[0] != cutscene:
+            cache = self._cutscene_image_cache = (cutscene, {})
+        if not visible:
+            return ()
+        import io
+        from PIL import Image
+        from engine.cutscene_images import cutscene_image_bytes
+        images = cache[1]
+        out = []
+        for name, placement, size, opacity in visible:
+            if name not in images:
+                data = cutscene_image_bytes(name, runtime.image_root(), self.package)
+                image = None
+                if data is not None:
+                    try:
+                        with Image.open(io.BytesIO(data)) as source:
+                            image = source.convert('RGBA')
+                    except (OSError, ValueError, Image.DecompressionBombError):
+                        image = None
+                if image is None:
+                    print(f'[Cutscene] Image not shown: {name}', flush=True)
+                images[name] = image
+            if images[name] is not None:
+                out.append((name, images[name], placement, size, opacity))
+        return tuple(out)
+
     @property
     def hud_state(self):
         import time
