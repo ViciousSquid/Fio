@@ -1,4 +1,4 @@
-"""What a barrel does around its explosion, as Doom 3's do: it can burn
+"""What a barrel does around its explosion: it can burn
 first, on a fixed fuse or one that damage hurries; it breaks into pieces,
 or leaves a scorched husk knocked over or launched the way where it stands
 lets it go; it leaves a burn mark on the floor, and a hard knock can set

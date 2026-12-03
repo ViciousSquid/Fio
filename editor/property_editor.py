@@ -4297,8 +4297,8 @@ class PropertyEditor(QWidget):
         refresh()
 
     def _barrel_wreck_rows(self, form, thing):
-        """What an explosive Prop does around its explosion, as Doom 3's
-        barrels do (engine.explosions): what it leaves (pieces or a husk),
+        """What an explosive Prop does around its explosion
+        (engine.explosions): what it leaves (pieces or a husk),
         its burn and fuse, a scorch mark, and being set off by hard knocks.
         Returns the widgets, to be enabled with the rest, and a function
         that greys out those the other settings make meaningless."""

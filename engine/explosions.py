@@ -328,8 +328,7 @@ EXPLOSIVE_DEFAULTS = {
     'heat_haze': True,
 }
 
-#: The barrel's life after its health is gone, as Doom 3's exploding barrels
-#: go (Fio's own code; Doom 3 was the reference for what it does):
+#: The barrel's life after its health is gone:
 #:
 #: * ``burn_time`` -- seconds it burns first, a fire on top and the fire's
 #:   loop playing, before it explodes (``OnBurn`` as it catches); 0
@@ -1040,7 +1039,7 @@ class ExplosionRuntime:
             self._sync_bodies()
 
     def _husk(self, prop, physics, now):
-        """Leave the barrel as a scorched husk, Doom 3's burnt barrel,
+        """Leave the barrel as a scorched husk, a burnt barrel
         knocked over or launched by its ``wreck`` (:meth:`_throw`). True
         when it is a husk now (it has a body to throw)."""
         from .change_journal import touch
