@@ -39,6 +39,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .. import mesh_columns
+
 BOX, CYLINDER, SPHERE = 0, 1, 2
 
 #: Contact passes per step.
@@ -67,7 +69,8 @@ REST_SPIN = 0.25
 REST_TIME = 0.4
 #: Contacts a shape needs under it to rest, by kind.
 REST_CONTACTS = np.array([3, 2, 1])
-#: A sleeping body is woken by a contact closing faster than this.
+#: A sleeping body is woken by a contact closing faster than this, past
+#: what one step of gravity closes.
 WAKE_SPEED = 20.0
 #: Least spin lost per second (exponential), on top of contact friction:
 #: without it a ball on a level floor would roll for ever.
@@ -111,6 +114,37 @@ _RIM = np.concatenate([
     np.stack((np.cos(_ANGLES), np.full(RIM_POINTS, s), np.sin(_ANGLES)), axis=1)
     for s in (-1.0, 1.0)])
 _UP = np.array([0.0, 1.0, 0.0])
+
+#: A shape's points meet what is under them only where they are; a box
+#: half over a ledge would be held up by the corners on it alone and tip
+#: off with its centre still well over the top. So along each edge between
+#: two points (a box's twelve, a cylinder's rims and the lines between
+#: them) with one end meeting something and the other past its edge, the
+#: furthest point that still meets it is a contact too, found by halving
+#: the edge this many times...
+LEDGE_STEPS = 5
+#: ...for an edge lying along the surface, no more than this (the sine of
+#: its angle, 2 degrees: what is squared up at rest) out of it. An edge
+#: rising off a floor is not over a ledge, and a body landing tilted falls
+#: level on its corners before its edges hold it.
+LEDGE_FLAT = np.sin(np.radians(2.0))
+#: A ledge's edge goes on into what holds it about as deep as its end that
+#: meets it; a face tilted across another's edge thins out to nothing and
+#: holds nothing up. A point along an edge keeps less than this share of
+#: its meeting end's depth is not a ledge.
+LEDGE_DEPTH = 0.5
+
+
+def _template_edges():
+    box = [(i, j) for i in range(8) for j in range(i + 1, 8)
+           if np.count_nonzero(_BOX_SIGNS[i] != _BOX_SIGNS[j]) == 1]
+    r = RIM_POINTS
+    cylinder = ([(s * r + k, s * r + (k + 1) % r) for s in (0, 1) for k in range(r)]
+                + [(k, r + k) for k in range(r)])
+    return np.array(box, dtype=np.int64), np.array(cylinder, dtype=np.int64)
+
+
+_BOX_EDGES, _CYLINDER_EDGES = _template_edges()
 
 
 # -- quaternions (w, x, y, z) -----------------------------------------------
@@ -202,6 +236,59 @@ def _points(kind, half, rotation, rows):
     if not owners:
         return np.empty(0, np.int64), np.empty((0, 3))
     return np.concatenate(owners), np.concatenate(locals_)
+
+
+def _edges(kind, starts):
+    """``(i, j)``: the edges between the points of shapes whose points
+    (in :func:`_points`' order) start at *starts* in one array, *kind*
+    each, as index pairs into that array."""
+    ends_a, ends_b = [], []
+    for k, template in ((BOX, _BOX_EDGES), (CYLINDER, _CYLINDER_EDGES)):
+        s = starts[kind == k]
+        if s.size:
+            ends_a.append((s[:, None] + template[None, :, 0]).ravel())
+            ends_b.append((s[:, None] + template[None, :, 1]).ravel())
+    if not ends_a:
+        e = np.empty(0, np.int64)
+        return e, e
+    return np.concatenate(ends_a), np.concatenate(ends_b)
+
+
+def _ledge_edges(ea, eb, meets, clear, points, normal, test):
+    """``(a, b)``: of edges *ea*-*eb*, those with one end meeting (*meets*,
+    with *normal*) and the other *clear*, lying along the surface
+    (:data:`LEDGE_FLAT`), the meeting end first -- and over an edge of it:
+    the clear end, brought down to the meeting end's depth, still meets
+    nothing (*test(points, rows)* says what would). An edge rising off a
+    surface that goes on is not over a ledge."""
+    a = np.concatenate((ea[meets[ea] & clear[eb]], eb[meets[eb] & clear[ea]]))
+    b = np.concatenate((eb[meets[ea] & clear[eb]], ea[meets[eb] & clear[ea]]))
+    if not a.size:
+        return a, b
+    d = points[b] - points[a]
+    along = np.einsum('ij,ij->i', d, normal[a])
+    flat = np.abs(along) < LEDGE_FLAT * np.linalg.norm(d, axis=1)
+    a, b, d, along = a[flat], b[flat], d[flat], along[flat]
+    if not a.size:
+        return a, b
+    down = points[b] - normal[a] * along[:, None]
+    over = ~test(down, a)
+    return a[over], b[over]
+
+
+def _ledge(test, n):
+    """``(t, depth, normal)``: how far along each of *n* edges (0 at the end
+    that meets, 1 at the end that does not) the last point that still meets
+    is, and that contact. *test(t)* is ``(meets, depth, normal)`` at *t*."""
+    lo, hi = np.zeros(n), np.ones(n)
+    depth, normal = np.zeros(n), np.zeros((n, 3))
+    for _ in range(LEDGE_STEPS):
+        mid = (lo + hi) * 0.5
+        ok, d, nrm = test(mid)
+        lo, hi = np.where(ok, mid, lo), np.where(ok, hi, mid)
+        depth = np.where(ok, d, depth)
+        normal = np.where(ok[:, None], nrm, normal)
+    return lo, depth, normal
 
 
 def _face(gap, gap_before, gap_centre=None):
@@ -526,12 +613,46 @@ def _expand(owner_sorted, bodies):
     return idx, which
 
 
-def _pair_contacts(kind, half, position, rotation, owner, world, a, b):
+def _mesh_meet(meshes, position, rotation, owner, points):
+    """``(inside, depth, normal)``: whether each of *points* is in the model
+    of Mesh body *owner* (``meshes[owner]``: its prepared triangles, and the
+    centre and rotation it had when they were placed), how far under its
+    surface, and the surface's normal (world, out of the model). The model
+    is asked in its own frame, so it goes where its body goes."""
+    n = len(points)
+    inside = np.zeros(n, dtype=bool)
+    depth = np.zeros(n)
+    normal = np.zeros((n, 3))
+    step = 2.0
+    for r in np.unique(owner).tolist():
+        mesh, centre, placed = meshes[r]
+        at = np.flatnonzero(owner == r)
+        local = (points[at] - position[r]) @ rotation[r]
+        p0 = centre + local @ placed.T
+        x, y, z = p0[:, 0][None], p0[:, 1], p0[:, 2][None]
+        bottom, top = (c[0] for c in mesh_columns.column(mesh, x, z))
+        hit = (bottom < y) & (y < top)
+        if not hit.any():
+            continue
+        at, x, y, z, top = at[hit], x[:, hit], y[hit], z[:, hit], top[hit]
+        _b, top_x = mesh_columns.column(mesh, x + step, z)
+        _b, top_z = mesh_columns.column(mesh, x, z + step)
+        n0 = _slope_normal(top, top_x[0], top_z[0], step)
+        inside[at] = True
+        depth[at] = (top - y) * n0[:, 1]
+        normal[at] = (n0 @ placed) @ rotation[r].T
+    return inside, depth, normal
+
+
+def _pair_contacts(kind, half, position, rotation, owner, world, a, b, meshes=None):
     """Contacts between bodies *a* and *b* (pairwise): ``(body, other,
     point, normal, depth)``, the normal pointing into *body* (always *a*)
     out of *other*. Each pair's normal is its least-overlap direction
     (:func:`_pair_axis`); its points are those of each body that lie in the
-    other."""
+    other. A body in *meshes* (``{row: ...}``, :func:`_mesh_meet`) is its
+    model, not its box: a point in its box but not its model meets nothing,
+    and one in its model is pushed out of its surface, or out of its box
+    where that is nearer (a side)."""
     e = np.empty(0, np.int64)
     nothing = e, e, np.empty((0, 3)), np.empty((0, 3)), np.empty(0)
     if not len(a):
@@ -543,7 +664,12 @@ def _pair_contacts(kind, half, position, rotation, owner, world, a, b):
         return nothing
     order = np.argsort(owner, kind='stable')
     owner_s, world_s = owner[order], world[order]
+    is_mesh = np.zeros(len(position), dtype=bool)
+    if meshes:
+        is_mesh[list(meshes)] = True
     out = []
+    met = []           # each side's contacts: (pair, point)
+    ledges = []        # each side's ledge contacts, and how near is the same
     for mine, theirs, sign in ((a, b, 1.0), (b, a, -1.0)):
         idx, which = _expand(owner_s, mine)
         p = world_s[idx]
@@ -555,7 +681,55 @@ def _pair_contacts(kind, half, position, rotation, owner, world, a, b):
         reach = _extent(kind[other], half[other], rotation[other], n)
         depth = sign * (np.einsum('nj,nj->n', position[other] - p, n)) + reach
         keep = within & (depth > 0.0)
+        modelled = keep & is_mesh[other]
+        if modelled.any():
+            m = np.flatnonzero(modelled)
+            inside, surface, outward = _mesh_meet(meshes, position, rotation, other[m], p[m])
+            keep[m[~inside]] = False
+            nearer = inside & (surface < depth[m])
+            n = n.copy()
+            n[m[nearer]] = sign * outward[nearer]
+            depth = depth.copy()
+            depth[m[nearer]] = surface[nearer]
         out.append((a[which][keep], b[which][keep], p[keep], n[keep], depth[keep]))
+        met.append((which[keep], p[keep]))
+        # Where an edge of this one goes over the other's edge (a model's
+        # surface is met where its points are).
+        count = np.bincount(which, minlength=len(mine))
+        ea, eb = _edges(kind[mine], np.cumsum(count) - count)
+        box_only = ~is_mesh[other]
+
+        def meets(points, rows, sign=sign):
+            o_ = other[rows]
+            rel_ = np.einsum('nji,nj->ni', rotation[o_], points - position[o_])
+            dep = sign * np.einsum('nj,nj->n', position[o_] - points, n[rows]) + reach[rows]
+            return _within(kind[o_], half[o_], rel_) & (dep > 0.0)
+
+        e_a, e_b = _ledge_edges(ea, eb, keep & box_only, ~keep & box_only, p, n, meets)
+        if e_a.size:
+            d, o_, n_, r_ = p[e_b] - p[e_a], other[e_a], n[e_a], reach[e_a]
+
+            def test(t, e_a=e_a, d=d, o_=o_, n_=n_, r_=r_, sign=sign):
+                q_ = p[e_a] + d * t[:, None]
+                rel_ = np.einsum('nji,nj->ni', rotation[o_], q_ - position[o_])
+                dep = sign * np.einsum('nj,nj->n', position[o_] - q_, n_) + r_
+                return _within(kind[o_], half[o_], rel_) & (dep > 0.0), dep, n_
+
+            t, dep, _n = _ledge(test, len(e_a))
+            on = (t > 0.0) & (dep >= LEDGE_DEPTH * depth[e_a])
+            w_ = which[e_a][on]
+            near = np.linalg.norm(d[on], axis=1) / (1 << LEDGE_STEPS) + EDGE
+            ledges.append((len(met) - 1, w_, p[e_a][on] + d[on] * t[on, None],
+                           n_[on], dep[on], near))
+    for side, w_, q_, n_, dep, near in ledges:
+        # Where the other's own corners already meet this one, they hold it.
+        o_pair, o_point = met[1 - side]
+        same = w_[:, None] == o_pair[None, :]
+        apart = q_[:, None, :] - o_point[None, :, :]
+        apart -= np.einsum('lkj,lj->lk', apart, n_)[:, :, None] * n_[:, None, :]
+        close = same & (np.linalg.norm(apart, axis=2) <= near[:, None])
+        new = ~close.any(axis=1)
+        out.append((a[w_][new], b[w_][new], q_[new], n_[new], dep[new]))
     return tuple(np.concatenate([o[k] for o in out]) for k in range(5))
 
 
@@ -644,8 +818,11 @@ def step(bodies, grid, dt, gravity, sleep=True):
     substeps = int(min(MAX_SUBSTEPS, max(1, np.ceil((speed * dt / reach).max()))))
     h = dt / substeps
     contacts = None
+    # What wakes a sleeping body is a knock, not the weight of one resting
+    # on it: one step of gravity closes that fast.
+    wake = WAKE_SPEED + abs(gravity) * dt
     for _ in range(substeps):
-        contacts = _substep(bodies, grid, rows, h)
+        contacts = _substep(bodies, grid, rows, h, wake)
     _roll_resist(bodies, contacts, abs(gravity) * ROLLING_RESISTANCE * dt)
     if sleep:
         _rest(bodies, rows, contacts, dt, grid)
@@ -680,7 +857,7 @@ def _roll_resist(bodies, contacts, slowing):
     w[rows] *= keep[:, None]
 
 
-def _substep(bodies, grid, rows, h):
+def _substep(bodies, grid, rows, h, wake=WAKE_SPEED):
     x, q, v, w = bodies.position, bodies.orientation, bodies.velocity, bodies.spin
     all_before_x = x.copy()
     all_before_rot = qmat(q)
@@ -711,6 +888,13 @@ def _substep(bodies, grid, rows, h):
     c_point = [world[hit], world[second]]
     c_normal = [normal[hit], s_normal]
     c_depth = [depth[hit], s_depth]
+    ledge = _world_ledges(grid, kind, x, owner, world, before, depth, normal)
+    if ledge is not None:
+        c_body.append(ledge[0])
+        c_other.append(np.full(len(ledge[0]), -1))
+        c_point.append(ledge[1])
+        c_normal.append(ledge[2])
+        c_depth.append(ledge[3])
 
     # Bodies against bodies: any solid one near a moving one.
     radius = np.linalg.norm(half, axis=1)
@@ -723,7 +907,8 @@ def _substep(bodies, grid, rows, h):
         everyone = np.unique(np.concatenate((a, b)))
         o_all, l_all = _points(kind, half, rotation, everyone)
         w_all = x[o_all] + np.einsum('nij,nj->ni', rotation[o_all], l_all)
-        cb, co, cp, cn, cd = _pair_contacts(kind, half, x, rotation, o_all, w_all, a, b)
+        cb, co, cp, cn, cd = _pair_contacts(kind, half, x, rotation, o_all, w_all, a, b,
+                                            getattr(bodies, 'meshes', None))
         c_body.append(cb)
         c_other.append(co)
         c_point.append(cp)
@@ -738,19 +923,69 @@ def _substep(bodies, grid, rows, h):
     nrm = np.concatenate(c_normal)
     dep = np.concatenate(c_depth)
 
-    # A sleeping body met hard enough wakes, and is moved from now on.
-    asleep_other = (other >= 0) & ~bodies.awake[np.maximum(other, 0)]
-    if asleep_other.any():
-        closing = _closing(bodies, body, other, point, nrm)
-        woken = np.unique(other[asleep_other & (closing < -WAKE_SPEED)])
+    # A sleeping body met hard enough wakes, and is moved from now on:
+    # either of a pair (the sleeping one may be the lower row).
+    pair = other >= 0
+    asleep_other = pair & ~bodies.awake[np.maximum(other, 0)]
+    asleep_body = pair & ~bodies.awake[body]
+    if asleep_other.any() or asleep_body.any():
+        hard = _closing(bodies, body, other, point, nrm) < -wake
+        woken = np.unique(np.concatenate((other[asleep_other & hard],
+                                          body[asleep_body & hard])))
         woken = woken[bodies.moves[woken] & ~bodies.fixed[woken]]
         if woken.size:
             bodies.awake[woken] = True
             bodies.still[woken] = 0.0
+            # Woken, it is held up by what it rests on from this substep on:
+            # settled at rest, it stands exactly on it (no depth), so it is
+            # looked for a little under each point.
+            w_owner, w_local = _points(kind, half, rotation, woken[solid[woken]])
+            if w_owner.size:
+                w_world = x[w_owner] + np.einsum('nij,nj->ni', rotation[w_owner], w_local)
+                probe = w_world - np.array([0.0, SLOP, 0.0])
+                w_depth, w_normal = world_contacts(grid, probe, w_world, centres=x[w_owner])
+                w_hit = (w_depth > 0.0) & (w_normal[:, 1] > 0.5)
+                w_depth = np.maximum(w_depth - SLOP * w_normal[:, 1], 0.0)
+                if w_hit.any():
+                    body = np.concatenate((body, w_owner[w_hit]))
+                    other = np.concatenate((other, np.full(int(w_hit.sum()), -1)))
+                    point = np.concatenate((point, w_world[w_hit]))
+                    nrm = np.concatenate((nrm, w_normal[w_hit]))
+                    dep = np.concatenate((dep, w_depth[w_hit]))
 
     speed = _solve(bodies, rotation, body, other, point, nrm)
     dep = _separate(bodies, rotation, body, other, point, nrm, dep)
     return Contacts(body, other, point, nrm, speed, dep)
+
+
+def _world_ledges(grid, kind, x, owner, world, before, depth, normal):
+    """``(body, point, normal, depth)``: the contacts where a body's edge
+    goes over the edge of a floor (:data:`LEDGE_STEPS`), or None."""
+    if not owner.size:
+        return None
+    starts = np.flatnonzero(np.r_[True, owner[1:] != owner[:-1]])
+    ea, eb = _edges(kind[owner[starts]], starts)
+    floor = (depth > 0.0) & (normal[:, 1] > 0.5)
+
+    def meets(points, rows):
+        dd, nn = world_contacts(grid, points, points, centres=x[owner[rows]])
+        return (dd > 0.0) & (nn[:, 1] > 0.5)
+
+    a, b = _ledge_edges(ea, eb, floor, depth <= 0.0, world, normal, meets)
+    if not a.size:
+        return None
+    d, d_before, centres = world[b] - world[a], before[b] - before[a], x[owner[a]]
+
+    def test(t):
+        dd, nn = world_contacts(grid, world[a] + d * t[:, None],
+                                before[a] + d_before * t[:, None], centres=centres)
+        return (dd > 0.0) & (nn[:, 1] > 0.5), dd, nn
+
+    t, dd, nn = _ledge(test, len(a))
+    keep = (t > 0.0) & (dd >= LEDGE_DEPTH * depth[a])
+    if not keep.any():
+        return None
+    return (owner[a][keep], world[a][keep] + d[keep] * t[keep, None], nn[keep], dd[keep])
 
 
 def _closing(bodies, body, other, point, normal):
@@ -889,7 +1124,16 @@ def _separate(bodies, rotation, body, other, point, normal, depth):
                 shift -= _sum_by(o[has_b], move[has_b] * ib[has_b, None], n_bodies)
         bodies.position += shift
     left = depth - apart()
-    _level(bodies, rotation, body, point, normal, left, ~has_b & movable[body])
+    # Levelled against what holds it up: the world, or the body under it.
+    upper_a = has_b & (normal[:, 1] > 0.5)
+    upper_b = has_b & (normal[:, 1] < -0.5) & movable[o]
+    on = (~has_b | upper_a) & movable[body]
+    _level(bodies, rotation,
+           np.concatenate((body[on], o[upper_b])),
+           np.concatenate((point[on], point[upper_b])),
+           np.concatenate((normal[on], -normal[upper_b])),
+           np.concatenate((left[on], left[upper_b])),
+           None)
     return left
 
 
@@ -903,9 +1147,10 @@ def _level(bodies, rotation, body, point, normal, depth, mask):
     its points. The slop a resting contact keeps would otherwise hold a box
     up a degree or two out of level, on all four corners. Only the
     differences turn it: nothing is lifted or launched."""
-    if mask.sum() < 2:
+    if mask is not None:
+        body, point, normal, depth = body[mask], point[mask], normal[mask], depth[mask]
+    if len(body) < 2:
         return
-    body, point, normal, depth = body[mask], point[mask], normal[mask], depth[mask]
     n_bodies = len(bodies.position)
     count = np.bincount(body, minlength=n_bodies)
     several = count[body] >= 2
@@ -944,11 +1189,34 @@ def _rest(bodies, rows, contacts, dt, grid=None):
     still = np.where(slow & held, bodies.still[rows] + dt, 0.0)
     bodies.still[rows] = still
     sleep = rows[still >= REST_TIME]
+    if sleep.size and contacts is not None and contacts.body.size:
+        sleep = _on_still(bodies, contacts, sleep)
     if sleep.size:
         bodies.awake[sleep] = False
         bodies.velocity[sleep] = 0.0
         bodies.spin[sleep] = 0.0
         settle(bodies, grid, sleep)
+
+
+def _on_still(bodies, contacts, sleep):
+    """Of *sleep*, those not resting on a body that goes on moving: one
+    resting on another sleeps with it or after it, so it is settled onto
+    where its support came to rest (:func:`settle`), not where it was."""
+    n_bodies = len(bodies.position)
+    going = np.zeros(n_bodies, dtype=bool)
+    going[sleep] = True
+    moving = bodies.awake & bodies.moves & ~bodies.fixed
+    pair = contacts.other >= 0
+    up = pair & (contacts.normal[:, 1] > 0.5)
+    down = pair & (contacts.normal[:, 1] < -0.5)
+    upper = np.concatenate((contacts.body[up], contacts.other[down]))
+    lower = np.concatenate((contacts.other[up], contacts.body[down]))
+    for _ in range(4):                       # down a stack, a level a pass
+        blocked = going[upper] & moving[lower] & ~going[lower]
+        if not blocked.any():
+            break
+        going[upper[blocked]] = False
+    return sleep[going[sleep]]
 
 
 #: A body going to sleep within this of level (radians) on level ground is
@@ -1043,14 +1311,19 @@ def settle(bodies, grid, rows):
         if not len(a):
             continue
         normal, depth = _pair_axis(bodies.kind, bodies.half, x, rotation, a, b)
-        touching = (depth > 0.0) & (depth <= 2.0 * SLOP + EDGE)
+        # Into each other a little, or one resting a hair over the other
+        # (separation can push a stack a little past touching).
+        stacked = np.abs(normal[:, 1]) > 0.5
+        touching = (((depth > 0.0) | (stacked & (depth > -SLOP)))
+                    & (depth <= 2.0 * SLOP + EDGE) & (depth != 0.0))
         a, b, normal, depth = a[touching], b[touching], normal[touching], depth[touching]
         for k in np.argsort(np.minimum(x[a, 1], x[b, 1]), kind='stable').tolist():
             i, j, nrm, d = a[k], b[k], normal[k], depth[k]
-            # The upper of two stacked, or both halves beside each other.
+            # The upper of two stacked (never the lower: into its floor or
+            # off it), or both halves beside each other.
             move_i = mine[i] and not bodies.fixed[i]
             move_j = mine[j] and not bodies.fixed[j]
-            if abs(nrm[1]) > 0.5 and move_i and move_j:
+            if abs(nrm[1]) > 0.5:
                 if nrm[1] > 0.0:
                     move_j = False
                 else:

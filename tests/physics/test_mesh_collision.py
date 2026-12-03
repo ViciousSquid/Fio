@@ -167,14 +167,21 @@ def test_a_body_dropped_on_an_aabb_body_rests_on_its_box():
     assert drum.pos[1] == pytest.approx(RAMP_TOP, abs=1.0)
 
 
-def test_a_mesh_body_that_rolls_is_met_as_its_box():
-    """Its triangles are where it was made; a body that turns as it moves is
-    the box around it."""
+def test_a_mesh_body_that_rolls_is_met_as_its_ball():
+    """A body that rolls is a ball, whatever its Collision Shape: a drum
+    dropped on it glances off its curve, high above where the ramp's slope
+    would have stopped it."""
     world, _grid = _world()
     ramp, ramp_brush = _ramp_body('mesh', rolls=True, gravity=False)
     drum = _prop((-30.0, 300.0, 0.0))
+    world.rebuild([ramp_brush, _drum_brush(drum)])
+    world.wake(drum)
+    assert world.get_body(ramp).shape == 'sphere'
 
-    _settle(world, [ramp_brush, _drum_brush(drum)], drum, frames=120)
+    for _ in range(120):
+        _run(world, 1)
+        if abs(drum.pos[0] + 30.0) > 1.0:          # turned aside
+            break
 
     assert drum.pos[1] > RAMP_TOP * 0.8, drum.pos
 

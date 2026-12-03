@@ -25,7 +25,7 @@ import math
 
 import numpy as np
 
-from .. import brush_placement, change_detection
+from .. import brush_placement, change_detection, mesh_columns
 from ..change_journal import JOURNAL, OVERFLOW, STATE, VISIBILITY, touch
 from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_DORMANT, TIER_NEAR, cells_of_points
 from . import rigid, rules
@@ -148,6 +148,11 @@ class PhysicsBody:
         self._stowed = None
         #: What the player's collision meets for this body (player_colliders).
         self.proxy = None
+        #: Collision Shape Mesh: the model's triangles as
+        #: :func:`engine.mesh_columns.prepare` made them, and the centre and
+        #: turn the body had when they were placed (None: its shape alone).
+        self._mesh = None
+        self._mesh_frame = None
 
     @property
     def _index(self):
@@ -338,7 +343,7 @@ class _Rows:
     __slots__ = ('position', 'orientation', 'velocity', 'spin', 'still', 'awake',
                  'kind', 'half', 'inv_mass', 'inv_moments', 'friction',
                  'restitution', 'falls', 'damping', 'spin_damping', 'moves',
-                 'solid', 'fixed')
+                 'solid', 'fixed', 'meshes')
 
 
 # Soma's columns: name -> (where it is kept, trailing shape, dtype, default).
@@ -511,12 +516,16 @@ class Soma:
         self._dirty = False
         self._events = []
         self._rows = _Rows()
+        self._rows.meshes = None
         self._allocate(0)
         self._audit_in = self.AUDIT_FLAGS_EVERY
         self._audit_reported = set()
         self._reported_cell = None
         self._reported_at = None
         self._any_heavy = False
+        #: Bodies whose Collision Shape is Mesh, by row (:meth:`_standing_meshes`).
+        self._meshed = np.zeros(0, dtype=np.bool_)
+        self._any_mesh = False
         self._wake_floating_pending = False
         self._boxes = None
         self._proxy_row = {}
@@ -637,8 +646,12 @@ class Soma:
                                      dtype=np.float64).reshape(3))
         body.rest_callback = rest_callback
         body._fresh = True
+        centre = origin + rigid.qmat(q[None])[0] @ offset
+        body._mesh = (mesh_columns.prepare(brush.get('_mesh_triangles'))
+                      if brush.get('_collision_mode') == 'mesh' else None)
+        body._mesh_frame = (centre, rigid.qmat(q[None])[0]) if body._mesh is not None else None
         body._initial = {
-            '_rows.position': origin + rigid.qmat(q[None])[0] @ offset,
+            '_rows.position': centre,
             '_rows.orientation': q,
             '_rows.kind': kind,
             '_rows.half': half,
@@ -709,6 +722,9 @@ class Soma:
         for body in bodies.values():
             body._fresh = False
         self._entities_before = list(entities)
+        self._meshed = np.fromiter((bodies[i]._mesh is not None for i in ids),
+                                   dtype=np.bool_, count=n)
+        self._any_mesh = bool(self._meshed.any())
         self._any_heavy = bool(np.any(self._physics_enabled & self._solid
                                       & (self._mass >= self.HEAVY_MASS)))
         self._prev_position = None
@@ -1676,6 +1692,7 @@ class Soma:
         if self._held.any():
             # Held in the hands: what holds it holds it up.
             rows.falls = falls & ~self._held
+        rows.meshes = self._standing_meshes() if self._any_mesh else None
         try:
             contacts = rigid.step(rows, self.spatial_grid, dt, float(self.gravity),
                                   sleep=bool(self.sleep_enabled))
@@ -1694,6 +1711,30 @@ class Soma:
         self._after_step(moving, contacts, was_awake)
         if player is not None:
             self._player_after(player)
+
+    #: A Mesh body is met as its model's surface while it stands as it was
+    #: placed (turned about the upright only, or tilted less than this,
+    #: radians); knocked over, it is met as its box, and one that rolls is
+    #: always its ball.
+    MESH_TILT = np.radians(10.0)
+
+    def _standing_meshes(self):
+        """``{row: (mesh, centre, rotation)}`` for the Mesh bodies standing
+        as they were placed (:data:`MESH_TILT`): what
+        :func:`engine.physics.rigid.step` meets as their surface."""
+        meshes = {}
+        rotation = None
+        # A body that rolls is a ball, met as one.
+        for i in np.flatnonzero(self._meshed & (self._rows.kind != SPHERE)).tolist():
+            body = self.bodies.get(id(self._entities[i]))
+            if body is None or body._mesh is None:
+                continue
+            centre, placed = body._mesh_frame
+            now = rigid.qmat(self._rows.orientation[i:i + 1])[0]
+            if (now @ placed.T)[1, 1] < np.cos(self.MESH_TILT):
+                continue
+            meshes[i] = (body._mesh, centre, placed)
+        return meshes or None
 
     def _recover(self):
         """Part sleeping bodies placed inside each other: each pair along
