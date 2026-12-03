@@ -36,7 +36,7 @@ def _barrel(name, x, z, **props):
     settings = {"model_path": "Oil_Drum.obj", "explosive": True,
                 "explosive_health": 20, "explosion_damage": 40,
                 "explosion_radius": 200.0, "explosion_force": 400.0,
-                "leaves_husk": False, "debris": 0, "scorch": False,
+                "wreck": "pieces", "debris": 0, "scorch": False,
                 "impact_damage": False}
     settings.update(props)
     return make_thing(Prop, name, (x, 0.0, z), **settings)

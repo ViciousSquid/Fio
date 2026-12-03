@@ -318,9 +318,11 @@ EXPLOSIVE_DEFAULTS = {
     'explosion_volume': 1.0,
     'explosion_shake': EXPLOSION_SHAKE,
     'burn_time': 0.0,
-    'leaves_husk': True,
+    'fuse': 'fixed',
+    'wreck': 'pieces',
+    'husk_launch': 420.0,
     'husk_time': 10.0,
-    'debris': 4,
+    'debris': 6,
     'scorch': True,
     'impact_damage': True,
 }
@@ -330,11 +332,23 @@ EXPLOSIVE_DEFAULTS = {
 #:
 #: * ``burn_time`` -- seconds it burns first, a fire on top and the fire's
 #:   loop playing, before it explodes (``OnBurn`` as it catches); 0
-#:   explodes at once. More damage while it burns does not hurry it.
-#: * ``leaves_husk`` -- the explosion throws the barrel up, scorched and
-#:   spinning, to land and lie where it falls for ``husk_time`` seconds
-#:   before it goes; off, the model goes at once. A husk needs physics:
-#:   without it the model goes at once whatever is set.
+#:   explodes at once.
+#: * ``fuse`` -- how the burn goes (needs a ``burn_time``). ``'fixed'``: it
+#:   catches once its health is gone and burns the whole ``burn_time``;
+#:   more damage does not hurry it. ``'damage'``: it catches at
+#:   :data:`IGNITE_SHARE` of its health, each further hit shortens the
+#:   burn by the share of the health left it takes, and one hit of its
+#:   whole health sets it off at once.
+#: * ``wreck`` -- what is left. ``'pieces'`` (the default): the model goes
+#:   and only the debris is left. ``'husk'``: the barrel stays, scorched,
+#:   knocked over with :data:`HUSK_KNOCK` -- a skid, a small hop at most.
+#:   ``'launched'``: it is thrown at ``husk_launch`` units a second. Which
+#:   way a husk goes follows where it stands (:meth:`ExplosionRuntime._throw`):
+#:   up only from a standing barrel with room above, along its length when
+#:   it lies, and away from a wall beside it. A husk lies for
+#:   ``husk_time`` seconds before it goes; it needs physics, and without
+#:   it the model goes as for pieces. (Older maps' ``leaves_husk``: true
+#:   is ``'launched'``, false ``'pieces'``.)
 #: * ``debris`` -- pieces of the barrel's wall thrown out, simulated
 #:   bodies that tumble, settle and go after :data:`DEBRIS_TIME`.
 #: * ``scorch`` -- a burn mark on the floor under it, fading as blood does.
@@ -361,6 +375,17 @@ FIRE_LOOP_SOUND = 'assets/sounds/fireloop.mp3'
 HUSK_TINT = [0.22, 0.2, 0.18]
 HUSK_LAUNCH = 420.0
 HUSK_TUMBLE = 7.0
+#: A husk that stays: knocked over and skidding, at most a small hop.
+HUSK_KNOCK = 150.0
+HUSK_KNOCK_TUMBLE = 2.5
+#: Where a husk looks for walls beside it (this far past its side), and the
+#: room above it that lets it fly up (a fraction of the way with less).
+HUSK_WALL_REACH = 24.0
+HUSK_HEADROOM = 160.0
+#: The fuse that damage hurries: it catches with this share of its health gone.
+IGNITE_SHARE = 0.5
+WRECKS = ('pieces', 'husk', 'launched')
+FUSES = ('fixed', 'damage')
 #: The debris: its model, how long each piece lies, and how hard it is thrown.
 DEBRIS_MODEL_PATH = 'assets/models/barrel_shard.obj'
 DEBRIS_TIME = 6.0
@@ -430,6 +455,23 @@ def _setting(props, key):
     negative; its default when it is not a finite number."""
     default = EXPLOSIVE_DEFAULTS[key]
     return max(_finite(props.get(key, default), default), 0.0)
+
+
+def wreck_of(props) -> str:
+    """What a barrel leaves (one of :data:`WRECKS`): its ``wreck``; for a
+    map from before that setting, its ``leaves_husk``."""
+    value = props.get('wreck')
+    if value in WRECKS:
+        return value
+    if 'leaves_husk' in props:
+        return 'launched' if _flag(props.get('leaves_husk'), True) else 'pieces'
+    return EXPLOSIVE_DEFAULTS['wreck']
+
+
+def fuse_of(props) -> str:
+    """How a barrel's burn goes (one of :data:`FUSES`)."""
+    value = props.get('fuse')
+    return value if value in FUSES else EXPLOSIVE_DEFAULTS['fuse']
 
 
 def _set_tint(prop, tint):
@@ -732,20 +774,41 @@ class ExplosionRuntime:
         key = id(prop)
         if key in self.exploded or not is_explosive(prop):
             return False
-        if key in self.burning:
+        props = prop.properties
+        hurried = fuse_of(props) == 'damage'
+        if key in self.burning and not hurried:
             return True                 # already going: it goes when it goes
-        taken = self.damage_taken.get(key, 0.0) + max(float(amount), 0.0)
+        amount = max(_finite(amount, 0.0), 0.0)
+        taken = self.damage_taken.get(key, 0.0) + amount
         self.damage_taken[key] = taken
-        if taken < _number(prop.properties, 'explosive_health'):
-            return False
+        health = max(_number(props, 'explosive_health'), 1e-6)
+        burn = _setting(props, 'burn_time')
+        now = time.perf_counter() if now is None else now
+        due = now + max(_finite(delay, 0.0), 0.0)
+        if key in self.burning:
+            # A hurried fuse: each hit takes its share of the health left
+            # off the burn; one of its whole health sets it off.
+            entry = self.burning[key]
+            if amount >= health:
+                entry[1] = min(entry[1], due)
+            elif amount > 0.0:
+                entry[1] -= burn * amount / (health * (1.0 - IGNITE_SHARE))
+            return True
         if any(p is prop for _when, p in self.pending):
             return True
-        now = time.perf_counter() if now is None else now
-        burn = _setting(prop.properties, 'burn_time')
-        if burn > 0.0:
-            self._ignite(prop, now + max(float(delay), 0.0) + burn)
+        if hurried and burn > 0.0 and amount < health:
+            if taken < health * IGNITE_SHARE:
+                return False
+            left = (health - taken) / (health * (1.0 - IGNITE_SHARE))
+            if left > 0.0:
+                self._ignite(prop, due + burn * min(left, 1.0))
+                return True
+        elif taken < health:
+            return False
+        elif burn > 0.0 and not hurried:
+            self._ignite(prop, due + burn)
             return True
-        self.pending.append((now + max(float(delay), 0.0), prop))
+        self.pending.append((due, prop))
         return True
 
     # -- burning ----------------------------------------------------------
@@ -897,8 +960,9 @@ class ExplosionRuntime:
             self._sync_bodies()
 
     def _husk(self, prop, physics, now):
-        """Throw the barrel up, scorched and tumbling: Doom 3's burnt
-        barrel. True when it is a husk now (it has a body to throw)."""
+        """Leave the barrel as a scorched husk, Doom 3's burnt barrel,
+        knocked over or launched by its ``wreck`` (:meth:`_throw`). True
+        when it is a husk now (it has a body to throw)."""
         from .change_journal import touch
         body = physics.get_body(prop) if physics is not None else None
         if body is None:
@@ -909,20 +973,85 @@ class ExplosionRuntime:
         self.tinted[id(prop)] = (prop, props.get('tint'))
         _set_tint(prop, HUSK_TINT)
         touch(prop)
+        if wreck_of(props) == 'launched':
+            self._throw(prop, body, physics, _setting(props, 'husk_launch'), HUSK_TUMBLE)
+        else:
+            self._throw(prop, body, physics, HUSK_KNOCK, HUSK_KNOCK_TUMBLE)
+        return True
+
+    def _throw(self, prop, body, physics, strength, tumble):
+        """Throw a husk at *strength* units a second, the way where it
+        stands lets it go: up only from a barrel standing with room above
+        it (less with less room), along its length when it lies, and away
+        from any wall beside it. Lighter barrels go faster."""
         mass = max(float(getattr(body, 'mass', 1.0) or 1.0), 1.0)
         self._serial += 1
         a, b = (math.fmod(self._serial * k, 1.0) for k in (0.61803398875, 0.75487766625))
         turn = 2.0 * math.pi * a
-        lean = 0.35 + 0.3 * b
-        physics.wake(prop, [math.cos(turn) * HUSK_LAUNCH * lean / mass,
-                            HUSK_LAUNCH / mass ** 0.5,
-                            math.sin(turn) * HUSK_LAUNCH * lean / mass])
         try:
-            body.angular_velocity = [math.sin(turn) * HUSK_TUMBLE, b * 2.0,
-                                     -math.cos(turn) * HUSK_TUMBLE]
+            w, x, y, z = (float(v) for v in body.orientation)
+            cx, cy, cz = (float(v) for v in body.centre)
+            radius = max(float(body.half_extents[0]), 1.0)
+        except (AttributeError, TypeError, ValueError, IndexError):
+            w, x, y, z = 1.0, 0.0, 0.0, 0.0
+            cx, cy, cz = self.centre(prop)
+            radius = 16.0
+        # Its own up, in the world: how upright it stands.
+        up = (2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x))
+        standing = min(abs(up[1]), 1.0)
+        side = (math.cos(turn), math.sin(turn))
+        flat = math.hypot(up[0], up[2])
+        if standing < 0.7 and flat > 1e-6:
+            # Lying: an end bursts, and it shoots along its length.
+            sign = 1.0 if b < 0.5 else -1.0
+            side = (sign * up[0] / flat, sign * up[2] / flat)
+        rise = standing * self._headroom(cx, cy, cz)
+        away = self._away_from_walls(cx, cy, cz, radius + HUSK_WALL_REACH)
+        if away is not None:
+            side = away
+            rise *= 0.5             # off the wall, more along than up
+        lean = 0.35 + 0.65 * (1.0 - rise)
+        lift = 0.2 + 0.8 * rise
+        physics.wake(prop, [side[0] * strength * lean / mass,
+                            strength * lift / mass ** 0.5,
+                            side[1] * strength * lean / mass])
+        try:
+            body.angular_velocity = [side[1] * tumble, b * 2.0, -side[0] * tumble]
         except (AttributeError, TypeError, ValueError):
             pass
-        return True
+
+    def _sight(self, start, end):
+        grid = self.logic.session_runtime.spatial_grid
+        if grid is None:
+            return True
+        import glm
+        return grid.has_line_of_sight(glm.vec3(*start), glm.vec3(*end))
+
+    def _headroom(self, cx, cy, cz):
+        """1 with :data:`HUSK_HEADROOM` clear above, 0.4 with a third of it,
+        else 0.1."""
+        if self._sight((cx, cy, cz), (cx, cy + HUSK_HEADROOM, cz)):
+            return 1.0
+        if self._sight((cx, cy, cz), (cx, cy + HUSK_HEADROOM / 3.0, cz)):
+            return 0.4
+        return 0.1
+
+    def _away_from_walls(self, cx, cy, cz, reach):
+        """The way away from the walls within *reach* around it (eight
+        looks), or None with none there or walls all round."""
+        ax = az = 0.0
+        hit = False
+        for k in range(8):
+            t = k * math.pi / 4.0
+            dx, dz = math.cos(t), math.sin(t)
+            if not self._sight((cx, cy, cz), (cx + dx * reach, cy, cz + dz * reach)):
+                ax -= dx
+                az -= dz
+                hit = True
+        length = math.hypot(ax, az)
+        if not hit or length < 1e-6:
+            return None
+        return (ax / length, az / length)
 
     def _throw_debris(self, prop, centre, count, physics, now):
         """Pieces of the barrel's wall, thrown out from *centre*."""
@@ -930,7 +1059,7 @@ class ExplosionRuntime:
         if physics is None or count <= 0:
             return []
         session = self.logic.session_runtime
-        tint = HUSK_TINT if _flag(prop.properties.get('leaves_husk', True), True) else None
+        tint = HUSK_TINT if wreck_of(prop.properties) != 'pieces' else None
         pieces = []
         for k in range(min(int(count), DEBRIS_MAX)):
             self._serial += 1
@@ -1018,7 +1147,7 @@ class ExplosionRuntime:
         self.exploded[id(prop)] = (prop, bool(props.get('hidden', False)))
         self.damage_taken.pop(id(prop), None)
         self._drop_explosive(prop)
-        if not (_flag(props.get('leaves_husk', True), True) and self._husk(prop, physics, now)):
+        if not (wreck_of(props) != 'pieces' and self._husk(prop, physics, now)):
             set_authored_flag(prop, 'hidden', True)
             touch(prop)
             self._sync_bodies()

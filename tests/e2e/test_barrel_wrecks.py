@@ -1,7 +1,11 @@
 """What a barrel does around its explosion, as Doom 3's do: it can burn
-first, the explosion throws it up as a scorched husk with pieces of its
-wall, leaves a burn mark on the floor, and a hard knock can set it off.
-The explosion itself is unchanged (tests/e2e/test_explosive_barrels.py)."""
+first, on a fixed fuse or one that damage hurries; it breaks into pieces,
+or leaves a scorched husk knocked over or launched the way where it stands
+lets it go; it leaves a burn mark on the floor, and a hard knock can set
+it off. The explosion itself is unchanged
+(tests/e2e/test_explosive_barrels.py)."""
+
+import math
 
 import time
 
@@ -10,11 +14,12 @@ import pytest
 pytest.importorskip("PyQt5")
 
 from editor.things import PlayerStart                                # noqa: E402
-from engine.explosions import (DEBRIS_MODEL_PATH, HUSK_TINT,          # noqa: E402
-                               IMPACT_FULL_SPEED)
+from engine.explosions import (DEBRIS_MODEL_PATH, EXPLOSIVE_DEFAULTS,  # noqa: E402
+                               HUSK_TINT, IMPACT_FULL_SPEED, wreck_of)
 from engine.prop_entity import Prop                                  # noqa: E402
 from engine.spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_NEAR      # noqa: E402
-from tests.helpers.worlds import level_data, make_thing, room        # noqa: E402
+from tests.helpers.worlds import (box_brush, level_data, make_thing,  # noqa: E402
+                                  room)
 
 pytestmark = [pytest.mark.qt, pytest.mark.integration]
 
@@ -38,8 +43,8 @@ def clock(monkeypatch):
     return now
 
 
-def _play(fio_session, clock, things):
-    level = level_data(brushes=room(size=1600.0),
+def _play(fio_session, clock, things, brushes=()):
+    level = level_data(brushes=room(size=1600.0) + list(brushes),
                        things=[make_thing(PlayerStart, "spawn", (500.0, 40.0, 500.0))]
                        + list(things))
     session = fio_session(level).start_play()
@@ -106,7 +111,8 @@ def test_a_burning_barrel_held_by_big_world_holds_its_time(fio_session, clock):
 
 
 def test_the_explosion_throws_a_scorched_husk_that_goes_in_time(fio_session, clock):
-    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, husk_time=3.0, debris=0)])
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, husk_time=3.0, debris=0,
+                                                 wreck="launched")])
     barrel = _named(session, "b1")
     explosions = session.logic.explosion_runtime
     explosions.explode_prop(barrel)
@@ -127,11 +133,99 @@ def test_the_explosion_throws_a_scorched_husk_that_goes_in_time(fio_session, clo
     assert "tint" not in barrel.properties and not barrel.properties.get("hidden")
 
 
-def test_without_a_husk_the_model_goes_at_once(fio_session, clock):
-    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, leaves_husk=False)])
+def test_by_default_it_breaks_into_pieces_and_the_model_goes_at_once(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
     barrel = _named(session, "b1")
-    session.logic.explosion_runtime.explode_prop(barrel)
+    explosions = session.logic.explosion_runtime
+    explosions.explode_prop(barrel)
     assert barrel.properties.get("hidden") is True
+    assert id(barrel) not in explosions.husks
+    pieces = [t for t in session.state.things
+              if t.properties.get("model_path") == DEBRIS_MODEL_PATH]
+    assert len(pieces) == EXPLOSIVE_DEFAULTS["debris"] > 0
+    assert all("tint" not in p.properties for p in pieces)      # its own paint
+
+
+@pytest.mark.parametrize("leaves_husk, wreck", [(False, "pieces"), (True, "launched")])
+def test_an_older_map_s_leaves_husk_still_means_what_it_did(leaves_husk, wreck):
+    assert wreck_of({"leaves_husk": leaves_husk}) == wreck
+    assert wreck_of({"leaves_husk": leaves_husk, "wreck": "husk"}) == "husk"
+    assert wreck_of({}) == "pieces"
+
+
+def _peak_and_travel(session, barrel, ticks):
+    start = [float(v) for v in barrel.pos]
+    peak = start[1]
+    for _ in range(ticks):
+        _step(session)
+        peak = max(peak, float(barrel.pos[1]))
+    travel = math.hypot(float(barrel.pos[0]) - start[0], float(barrel.pos[2]) - start[2])
+    return peak - start[1], travel, [float(v) - s for v, s in zip(barrel.pos, start)]
+
+
+def _blow(session, name, ticks=90):
+    barrel = _named(session, name)
+    session.logic.explosion_runtime.explode_prop(barrel)
+    return _peak_and_travel(session, barrel, ticks)
+
+
+def test_a_husk_that_stays_is_knocked_over_with_a_small_hop_at_most(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, wreck="husk", debris=0)])
+    rise, travel, _moved = _blow(session, "b1")
+    barrel = _named(session, "b1")
+    assert id(barrel) in session.logic.explosion_runtime.husks
+    assert rise < 30.0
+    assert travel < 200.0
+
+
+def test_a_standing_barrel_with_room_above_is_launched_up(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, wreck="launched",
+                                                 debris=0)])
+    rise, _travel, _moved = _blow(session, "b1")
+    assert rise > 60.0
+
+
+def test_launch_strength_sets_how_hard_it_is_thrown(fio_session, clock):
+    session = _play(fio_session, clock, [
+        _barrel("soft", -300.0, 0.0, wreck="launched", husk_launch=200.0, debris=0),
+        _barrel("hard", 300.0, 0.0, wreck="launched", husk_launch=600.0, debris=0)])
+    soft, _t, _m = _blow(session, "soft")
+    hard, _t, _m = _blow(session, "hard")
+    assert hard > soft * 2.0
+
+
+def test_a_low_ceiling_keeps_a_launched_husk_down(fio_session, clock):
+    lid = box_brush("lid", (-400.0, 106.0, 0.0), (160.0, 32.0, 160.0))
+    session = _play(fio_session, clock, [
+        _barrel("open", 400.0, 0.0, wreck="launched", debris=0),
+        _barrel("under", -400.0, 0.0, wreck="launched", debris=0)], brushes=[lid])
+    open_rise, _t, _m = _blow(session, "open")
+    under_rise, _t, _m = _blow(session, "under")
+    assert under_rise < open_rise * 0.6
+
+
+def test_a_husk_beside_a_wall_is_thrown_away_from_it(fio_session, clock):
+    # The room's east wall stands at x = 800.
+    session = _play(fio_session, clock, [_barrel("b1", 760.0, 0.0, wreck="launched",
+                                                 debris=0)])
+    _rise, _travel, moved = _blow(session, "b1", ticks=30)
+    assert moved[0] < -20.0
+
+
+def test_a_lying_husk_shoots_along_its_length_not_up(fio_session, clock):
+    session = _play(fio_session, clock, [
+        _barrel("lying", 0.0, 0.0, y=40.0, wreck="launched", debris=0,
+                rotation=[0.0, 0.0, 90.0]),
+        _barrel("standing", 0.0, -400.0, wreck="launched", debris=0)])
+    _step(session, 60)                          # settles on its side
+    lying = _named(session, "lying")
+    physics = session.logic.session_runtime.physics_world
+    assert physics.get_body(lying).toppled
+    lying_rise, lying_travel, moved = _blow(session, "lying", ticks=20)
+    standing_rise, _t, _m = _blow(session, "standing", ticks=20)
+    assert lying_rise < standing_rise * 0.5
+    assert lying_travel > 40.0
+    assert abs(moved[0]) > abs(moved[2])        # its length lies along x
 
 
 def test_debris_is_thrown_out_and_goes(fio_session, clock):
@@ -184,4 +278,57 @@ def test_a_saved_game_keeps_a_burning_barrel_burning(fio_session, clock):
     explosions.restore(saved)
     assert id(barrel) in explosions.burning
     _step(session, 100)
+    assert id(barrel) in explosions.exploded
+
+
+def test_a_fixed_fuse_is_not_hurried_by_more_damage(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=2.0)])
+    barrel = _named(session, "b1")
+    explosions = session.logic.explosion_runtime
+    assert not explosions.damage_prop(barrel, 15)        # not yet: health 20
+    assert id(barrel) not in explosions.burning
+    explosions.damage_prop(barrel, 10)
+    when = explosions.burning[id(barrel)][1]
+    explosions.damage_prop(barrel, 500)
+    assert explosions.burning[id(barrel)][1] == when
+
+
+def test_a_hurried_fuse_catches_at_half_health_and_hits_shorten_it(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=4.0,
+                                                 fuse="damage")])
+    barrel = _named(session, "b1")
+    explosions = session.logic.explosion_runtime
+    explosions.damage_prop(barrel, 9)
+    assert id(barrel) not in explosions.burning
+    explosions.damage_prop(barrel, 1)                    # half its health: it catches
+    assert id(barrel) in explosions.burning
+    left = explosions.burning[id(barrel)][1] - clock[0]
+    assert left == pytest.approx(4.0)
+    explosions.damage_prop(barrel, 5)                    # half of what is left
+    assert explosions.burning[id(barrel)][1] - clock[0] == pytest.approx(2.0)
+    explosions.damage_prop(barrel, 5)                    # the rest: it goes now
+    _step(session, 2)
+    assert id(barrel) in explosions.exploded
+
+
+def test_a_hurried_fuse_goes_at_once_on_a_hit_bigger_than_its_health(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=4.0,
+                                                 fuse="damage")])
+    barrel = _named(session, "b1")
+    explosions = session.logic.explosion_runtime
+    explosions.damage_prop(barrel, 25)
+    assert id(barrel) not in explosions.burning
+    _step(session, 2)
+    assert id(barrel) in explosions.exploded
+
+
+def test_a_hurried_fuse_that_is_burning_goes_at_once_on_a_big_hit(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=4.0,
+                                                 fuse="damage")])
+    barrel = _named(session, "b1")
+    explosions = session.logic.explosion_runtime
+    explosions.damage_prop(barrel, 12)
+    assert id(barrel) in explosions.burning
+    explosions.damage_prop(barrel, 30)
+    _step(session, 2)
     assert id(barrel) in explosions.exploded
