@@ -397,7 +397,9 @@ def register_property_tab(self, label: str, factory, entity_type=None) -> None
 ```
 Add a custom tab to the property panel. `factory(thing)` builds and returns the
 tab's widget. With *entity_type* the tab appears only for that type; otherwise
-for every entity.
+for every entity. A `prop_physics` is a Prop, so a tab for `"prop"` also shows on
+`prop_physics`; a tab for `"prop_physics"` stays off plain Props. Sections
+(`register_property_section`) follow the same rule.
 
 ```python
 def register_singleton_entity(self, entity_type: str) -> None

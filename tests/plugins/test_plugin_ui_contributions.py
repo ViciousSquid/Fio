@@ -58,3 +58,26 @@ def test_a_register_that_raises_halfway_leaves_no_editor_ui(plugin_manager):
     assert manager.extra_fields_for("prop") == []
     assert manager.property_sections_for("prop") == []
     assert half.factory_calls == []
+
+
+def test_what_a_plugin_adds_to_props_shows_on_prop_physics_but_not_back(plugin_manager):
+    # A prop_physics is a Prop: a tab or section registered for Props is on
+    # it too. One registered for prop_physics stays off plain scenery Props.
+    manager = plugin_manager("well_behaved")
+    plugin = manager.find_plugin("well_behaved")
+    api = EditorAPI(manager, plugin)
+    api.register_property_tab("Prop Tab", lambda thing: None, entity_type="prop")
+    api.register_property_tab("Body Tab", lambda thing: None, entity_type="prop_physics")
+    api.register_property_section("Prop Section", lambda thing: None, entity_type="prop")
+    api.register_property_section("Body Section", lambda thing: None, entity_type="prop_physics")
+
+    def tabs(kind):
+        return [label for label, _f in manager.property_tabs_for(kind)]
+
+    def sections(kind):
+        return [label for label, _f, _e in manager.property_sections_for(kind)]
+
+    assert tabs("prop_physics") == ["Prop Tab", "Body Tab"]
+    assert sections("prop_physics") == ["Prop Section", "Body Section"]
+    assert tabs("prop") == ["Prop Tab"]
+    assert sections("prop") == ["Prop Section"]
