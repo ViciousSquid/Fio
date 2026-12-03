@@ -142,6 +142,12 @@ jobs:
       # and Gradle does not retry a 429: resolve it from Google's mirror.
       - name: Resolve Maven Central from Google's mirror of it
         run: install -D -m 644 .github/gradle/maven-central-mirror.gradle ~/.gradle/init.d/maven-central-mirror.gradle
+      # The wrapper fetches Gradle itself once, without retrying, from
+      # GitHub's release storage, which can answer 403; a pull_request run
+      # never has the branch's wrapper cache. The URL is the pinned p4a's
+      # (p4a.commit in player/buildozer.spec).
+      - name: Fetch the Gradle distribution, with retries
+        run: bash .github/gradle/prefetch-wrapper.sh https://services.gradle.org/distributions/gradle-8.14.3-all.zip
       - name: Build debug APK
         working-directory: player
         run: buildozer -v android debug
@@ -267,6 +273,12 @@ jobs:
       # and Gradle does not retry a 429: resolve it from Google's mirror.
       - name: Resolve Maven Central from Google's mirror of it
         run: install -D -m 644 .github/gradle/maven-central-mirror.gradle ~/.gradle/init.d/maven-central-mirror.gradle
+      # The wrapper fetches Gradle itself once, without retrying, from
+      # GitHub's release storage, which can answer 403; a pull_request run
+      # never has the branch's wrapper cache. The URL is the pinned p4a's
+      # (p4a.commit in player/buildozer.spec).
+      - name: Fetch the Gradle distribution, with retries
+        run: bash .github/gradle/prefetch-wrapper.sh https://services.gradle.org/distributions/gradle-8.14.3-all.zip
       - name: Build emulator debug APK
         working-directory: player
         run: buildozer -v android debug
