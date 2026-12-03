@@ -26,8 +26,9 @@ from ..api import WATER_QUALITIES
 from ..core.terrain_gl import TerrainGL
 from ..core.diagnostics import timed_pass
 from ..core.uniform_rows import uniform_rows
-from .explosion_rows import as_float32, explosion_rows, same_rows
+from .explosion_rows import any_haze, as_float32, explosion_rows, same_rows
 from .instancing import ModelPlan, _entity_versions
+from ..core.heat_haze import draw_heat_haze, haze_rows
 from ..core.raw_calls import (
     buffer_sub_data, draw_elements, draw_elements_instanced, uniform_matrix4)
 
@@ -1269,8 +1270,16 @@ class PassesMixin:
             projection, view, table, slots, hidden=None, camera_pos=camera_pos
         )
 
+        self._pending_explosion_haze = None
         explosion_count = self._draw_explosions_instanced(
             projection, view, table, slots, camera_pos)
+        camera_xz = None
+        if camera_pos is not None:
+            cx, _, cz = self._camera_xyz(camera_pos)
+            camera_xz = (float(cx), float(cz))
+        draw_heat_haze(self, projection, view, self._pending_explosion_haze,
+                       haze_rows(table, slots, camera_xz))
+        self._pending_explosion_haze = None
         particle_count = self.draw_particles_instanced(
             projection, view, table, slots, play_mode=play_mode,
             camera_pos=camera_pos)
@@ -1353,6 +1362,9 @@ class PassesMixin:
                 gl_state.glDisable(gl.GL_DEPTH_TEST)
             gl_state.glDepthMask(gl.GL_TRUE if depth_mask_was else gl.GL_FALSE)
             gl_state.glActiveTexture(prev_active_texture)
+        if any_haze(rows):
+            # Drawn with the fires' haze, over one copy of the frame.
+            self._pending_explosion_haze = (vao, count)
         return count
 
     def _bind_scene_depth(self, uniforms, projection):
@@ -2208,15 +2220,43 @@ class PassesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)
 
-        if self._glass_scene_size != (width, height):
+        # A floating-point frame (HD, before its exposure) is copied as
+        # one: eight bits would round its darks up, lighter and tinted.
+        internal = gl.GL_RGBA16F if self._read_buffer_is_float() else gl.GL_RGBA8
+        if (self._glass_scene_size != (width, height)
+                or getattr(self, '_glass_scene_format', gl.GL_RGBA8) != internal):
             gl.glTexImage2D(
-                gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, width, height, 0,
-                gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
+                gl.GL_TEXTURE_2D, 0, internal, width, height, 0,
+                gl.GL_RGBA, gl.GL_FLOAT if internal == gl.GL_RGBA16F else gl.GL_UNSIGNED_BYTE,
+                None)
             self._glass_scene_size = (width, height)
+            self._glass_scene_format = internal
 
         gl.glCopyTexSubImage2D(
             gl.GL_TEXTURE_2D, 0, 0, 0, x, y, width, height)
         return width, height
+
+    def _read_buffer_is_float(self):
+        """Whether the colour the bound read framebuffer reads is floating
+        point: asked once per framebuffer and attachment."""
+        fbo = int(gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING))
+        if not fbo:
+            return False
+        buffer = int(gl.glGetIntegerv(gl.GL_READ_BUFFER))
+        if buffer == gl.GL_NONE:
+            return False
+        texture = int(gl.glGetFramebufferAttachmentParameteriv(
+            gl.GL_READ_FRAMEBUFFER, buffer, gl.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME))
+        known = self.__dict__.setdefault('_read_buffer_float', {})
+        key = (fbo, buffer, texture)
+        is_float = known.get(key)
+        if is_float is None:
+            if len(known) >= 8:
+                known.clear()
+            kind = int(gl.glGetFramebufferAttachmentParameteriv(
+                gl.GL_READ_FRAMEBUFFER, buffer, gl.GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE))
+            is_float = known[key] = kind == gl.GL_FLOAT
+        return is_float
 
     def _read_framebuffer_has_depth(self):
         """Whether the bound read framebuffer has a single-sampled depth buffer.

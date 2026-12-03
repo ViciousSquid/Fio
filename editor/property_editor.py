@@ -3443,6 +3443,10 @@ class PropertyEditor(QWidget):
         fire_combo = _fire_variant_combo(props.get("fire_texture"))
         fire_label = QLabel("Fire:")
         form.addRow(fire_label, fire_combo)
+        # Over a fire and where an explosion goes off, unless turned off.
+        haze_check = _make_checkbox("Heat haze", False, None, _Style.CHECKBOX)
+        haze_check.toggled.connect(lambda on: self.update_object_prop('heat_haze', bool(on)))
+        form.addRow("", haze_check)
 
         orb_combo = QComboBox()
         orb_textures = [
@@ -3518,6 +3522,17 @@ class PropertyEditor(QWidget):
             show_custom = effect_type == "CUSTOM"
             fire_label.setVisible(show_fire)
             fire_combo.setVisible(show_fire)
+            show_haze = show_fire or effect_type == "EXPLOSION"
+            haze_check.setVisible(show_haze)
+            if show_haze:
+                haze_check.blockSignals(True)
+                haze_check.setChecked(bool(thing.properties.get('heat_haze', True)))
+                haze_check.blockSignals(False)
+                haze_check.setToolTip(
+                    "Hot air shimmers over the flame, bending what is seen through it."
+                    if show_fire else
+                    "The air over and around the fireball shimmers, bending what is "
+                    "seen through it, and settles as the fireball burns out.")
             orb_label.setVisible(show_orb)
             orb_combo.setVisible(show_orb)
             custom_label.setVisible(show_custom)
@@ -4244,13 +4259,14 @@ class PropertyEditor(QWidget):
         form.addRow("Volume:", volume_widget)
         shake_widget, shake_slider = self._explosion_shake_row(thing)
         form.addRow("Shake:", shake_widget)
+        haze_check = self._explosion_haze_row(form, thing)
 
         flames = self._leaves_flames_rows(form, thing, "this prop")
         wreck, wreck_sync = self._barrel_wreck_rows(form, thing)
 
         rows = (health_spin, damage_spin, radius_spin, radius_btn, force_spin,
-                volume_slider, shake_slider, flames.check, flames.select_button,
-                flames.combo) + wreck
+                volume_slider, shake_slider, haze_check, flames.check,
+                flames.select_button, flames.combo) + wreck
 
         def refresh():
             on = bool(thing.properties.get('explosive', False))
@@ -4389,6 +4405,18 @@ class PropertyEditor(QWidget):
             lambda on: self.update_object_prop('impact_damage', bool(on)))
         return (wreck_combo, launch_spin, husk_spin, debris_spin, burn_spin, fuse_combo,
                 scorch_cb, impact_cb), sync
+
+    def _explosion_haze_row(self, form, thing):
+        """An explosive Prop's Heat haze checkbox: shimmering air where its
+        explosion goes off."""
+        check = _make_checkbox("Heat haze", bool(thing.properties.get('heat_haze', True)),
+                               None, _Style.CHECKBOX)
+        check.setToolTip(
+            "The air over and around the fireball shimmers, bending what is "
+            "seen through it, and settles as the fireball burns out.")
+        check.toggled.connect(lambda on: self.update_object_prop('heat_haze', bool(on)))
+        form.addRow("", check)
+        return check
 
     def _blast_rows(self, form, thing, defaults, centre_name):
         """Damage, Radius (with the eye that shows it in the 2D views, dark

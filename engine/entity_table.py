@@ -784,6 +784,9 @@ _COLUMNS = (
     #: static Effect columns and never touched by the clock.
     #: Where an explosion's playback starts, 0..0.9 (explosion_skip).
     ('effect_skip', (), np.float32, 0.0),
+    #: Heat haze (``heat_haze``): over a FIRE, and where an EXPLOSION goes
+    #: off, unless turned off.
+    ('effect_haze', (), bool, False),
     ('effect_emitter', (), np.uint8, 0),
     ('effect_emitter_params', (4,), np.float32, 0.0),
     ('effect_emitter_tint', (3,), np.float32, 1.0),
@@ -1878,6 +1881,9 @@ class EntityTable:
             self.effect_emitter[slot] = emitter_id(props)
             self.effect_skip[slot] = max(0.0, min(0.9, _effect_float(
                 props, 'explosion_skip', 0.0)))
+            self.effect_haze[slot] = (
+                effect_type in ('FIRE', 'EXPLOSION')
+                and _effect_bool(props, 'heat_haze', True))
             self.effect_emitter_params[slot] = (
                 max(0.0, min(1.0, _effect_float(props, 'emitter_rate', 1.0))),
                 max(EMITTER_SCALE_RANGE[0], min(EMITTER_SCALE_RANGE[1],
@@ -1961,6 +1967,7 @@ class EntityTable:
             self.effect_params[slot].fill(0.0)
             self.effect_emitter[slot] = 0
             self.effect_skip[slot] = 0.0
+            self.effect_haze[slot] = False
             self.effect_emitter_params[slot].fill(0.0)
             self.effect_emitter_tint[slot] = 1.0
             self.effect_color[slot] = 1.0

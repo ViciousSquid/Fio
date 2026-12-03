@@ -325,6 +325,7 @@ EXPLOSIVE_DEFAULTS = {
     'debris': 6,
     'scorch': True,
     'impact_damage': True,
+    'heat_haze': True,
 }
 
 #: The barrel's life after its health is gone, as Doom 3's exploding barrels
@@ -456,6 +457,7 @@ def barrel_effect(prop, base, model_size=(0.0, 0.0)):
         'explosion_volume': explosion_volume(
             {'explosion_volume': props.get('explosion_volume', 1.0)}),
         'explosion_shake': explosion_shake(props),
+        'heat_haze': _flag(props.get('heat_haze', True), True),
     })
     return Effect(pos=[float(v) for v in base], properties=settings)
 

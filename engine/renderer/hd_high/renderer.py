@@ -22,6 +22,7 @@ from engine.renderer.api import RENDERER_CONTRACT_VERSION
 from engine import shaders
 from engine.constants import (
     RENDER_MODE_LIT, RENDER_MODE_UNLIT, RENDER_MODE_WIREFRAME, RENDER_MODE_VERTEX)
+from ..core.heat_haze import release_heat_haze
 from ..core.raw_calls import uniform_matrix4
 
 # Camera render-distance cull. The pure per-object geometry lives in
@@ -229,6 +230,10 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         self._effect_instance_vbo = None
         self._effect_instance_vao = None
         self._effect_instance_capacity = 0
+        self._haze_vbo = None          # engine/renderer/core/heat_haze.py
+        self._haze_vao = None
+        self._haze_capacity = 0
+        self._pending_explosion_haze = None
         self._effect_instance_data = np.empty(
             (0, self.EFFECT_INSTANCE_FLOATS), dtype=np.float32)
         self._explosion_uploaded = None
@@ -1538,6 +1543,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         self._effect_instance_vbo = None
         self._effect_instance_capacity = 0
         self._explosion_uploaded = None
+        release_heat_haze(self)
         self._particle_instance_vbo = None
         self._particle_instance_capacity = 0
         self._particle_uploaded = None

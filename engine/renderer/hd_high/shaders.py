@@ -536,6 +536,18 @@ vec3 woundedColour(vec3 colour, vec2 uv, vec2 wound) {
         ):
             self.uniforms['effect_instanced'].preload(self.ENV_UNIFORMS)
             print(f'{_RENDERER_PREFIX} Effect instancing shader compiled successfully.')
+        boom_vert = DEFAULT_SHADERS.get('explosion_haze.vert', '')
+        boom_frag = DEFAULT_SHADERS.get('explosion_haze.frag', '')
+        if boom_vert and boom_frag:
+            self._register_instanced_shader(
+                'explosion_haze', boom_vert, boom_frag,
+                extra_uniforms=['projection', 'view', 'uTime', 'sceneColor', 'uViewport'])
+        haze_vert = DEFAULT_SHADERS.get('heat_haze.vert', '')
+        haze_frag = DEFAULT_SHADERS.get('heat_haze.frag', '')
+        if haze_vert and haze_frag:
+            self._register_instanced_shader(
+                'heat_haze', haze_vert, haze_frag,
+                extra_uniforms=['projection', 'view', 'uTime', 'sceneColor', 'uViewport'])
         self._compile_instanced_particle_shader()
 
     def _compile_instanced_particle_shader(self):
