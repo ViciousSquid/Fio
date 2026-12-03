@@ -1608,6 +1608,8 @@ class Soma:
             delta = 0.0
         self._pack()
         if player is not None and self._entities:
+            # Shown or enabled this tick, it is in the player's way now.
+            self._refresh_flags()
             self._player_push(player)
             # Every tick, not only on a step: the player moves at 60 Hz, and
             # never into a body it walks into between two steps.

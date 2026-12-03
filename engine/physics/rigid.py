@@ -29,7 +29,9 @@ A step, for the bodies that are awake:
    unequally deep is turned a little toward level.
 6. **Rest.** A body that is slow and spinning slowly for long enough, and is
    held up (three or more contacts for a box, two for a cylinder, one for a
-   sphere), goes to sleep and costs nothing until something wakes it.
+   sphere, or that many with one under it: leaning on a wall) or does not
+   fall, goes to sleep and costs nothing until something
+   wakes it.
 
 This module is the dynamics alone: arrays in, arrays out. It knows the world
 only through the :class:`engine.spatial_grid.SpatialGrid` it is handed.
@@ -133,6 +135,17 @@ LEDGE_FLAT = np.sin(np.radians(2.0))
 #: holds nothing up. A point along an edge keeps less than this share of
 #: its meeting end's depth is not a ledge.
 LEDGE_DEPTH = 0.5
+
+
+# The corners of a box as picks of lo (0) or hi (1) per axis, and its
+# twelve edges as pairs of them (corners differing in one axis).
+_CUBE_CORNERS = np.array([(i, j, k) for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+_CUBE_EDGES = np.array([(p, q) for p in range(8) for q in range(p + 1, 8)
+                        if np.sum(_CUBE_CORNERS[p] != _CUBE_CORNERS[q]) == 1])
+# Out from each edge between its two faces: an edge another box covers
+# there (a wall's foot on a floor, two blocks side by side) is a seam.
+_CUBE_EDGE_OUT = np.where(_CUBE_CORNERS[_CUBE_EDGES[:, 0]] == _CUBE_CORNERS[_CUBE_EDGES[:, 1]],
+                          _CUBE_CORNERS[_CUBE_EDGES[:, 0]] * 2.0 - 1.0, 0.0)
 
 
 def _template_edges():
@@ -395,7 +408,11 @@ def world_contacts(grid, points, before, sides=False, centres=None):
                 q, y, top = q[hit], y[hit], top[hit]
                 n = _slope_normal(top, top_x[hit, 0], top_z[hit, 0], step)
                 up = top - y
+                # On its top: near it, come from above it, or (a lift risen
+                # under it) the body's centre is above it.
                 floor = (up <= SEAM) | (before[q, 1] >= top - SEAM)
+                if centres is not None:
+                    floor |= centres[q, 1] >= top
                 back = before[q] - points[q]
                 back[:, 1] = 0.0
                 flat = np.linalg.norm(back, axis=1)
@@ -496,10 +513,15 @@ def _crossing(times, q, start, move, lo, hi, sides_only):
             through = was_in & (out_face == (nearest + 3) % 6)
             if through.any():
                 np.minimum.at(times, q[through], 0.0)
+    # Only one that would end deep in it: a point settling a little into a
+    # floor or a wall is a contact's to meet, and taking the whole body
+    # back for it would stop it sliding along.
+    across = np.abs(move[np.arange(len(q)), axis])
+    crossed &= across * (1.0 - np.clip(enter, 0.0, 1.0)) > SEAM
     if not crossed.any():
         return
-    q, enter, axis, move = q[crossed], enter[crossed], axis[crossed], move[crossed]
-    across = np.abs(move[np.arange(len(q)), axis])
+    q, enter, axis, move, across = (q[crossed], enter[crossed], axis[crossed],
+                                    move[crossed], across[crossed])
     # A little past the face, so the point is found inside it.
     t = np.minimum(enter + 2.0 * EDGE / np.maximum(across, 1e-9), 1.0)
     np.minimum.at(times, q, t)
@@ -668,6 +690,7 @@ def _pair_contacts(kind, half, position, rotation, owner, world, a, b, meshes=No
     if meshes:
         is_mesh[list(meshes)] = True
     out = []
+    pairs = []         # which pair each of out's contacts is of
     met = []           # each side's contacts: (pair, point)
     ledges = []        # each side's ledge contacts, and how near is the same
     for mine, theirs, sign in ((a, b, 1.0), (b, a, -1.0)):
@@ -692,6 +715,7 @@ def _pair_contacts(kind, half, position, rotation, owner, world, a, b, meshes=No
             depth = depth.copy()
             depth[m[nearer]] = surface[nearer]
         out.append((a[which][keep], b[which][keep], p[keep], n[keep], depth[keep]))
+        pairs.append(which[keep])
         met.append((which[keep], p[keep]))
         # Where an edge of this one goes over the other's edge (a model's
         # surface is met where its points are).
@@ -730,7 +754,38 @@ def _pair_contacts(kind, half, position, rotation, owner, world, a, b, meshes=No
         close = same & (np.linalg.norm(apart, axis=2) <= near[:, None])
         new = ~close.any(axis=1)
         out.append((a[w_][new], b[w_][new], q_[new], n_[new], dep[new]))
+        pairs.append(w_[new])
+    # Two edges crossed (neither's corner in the other): the pair overlaps
+    # deeper than any point of it shows. Met once, between the two shapes'
+    # nearest features, as deep as they overlap.
+    deepest = np.zeros(len(a))
+    np.maximum.at(deepest, np.concatenate(pairs),
+                  np.concatenate([o[4] for o in out]))
+    hidden = ((overlap[touching] > deepest + EDGE) & (overlap[touching] > EDGE)
+              & ~is_mesh[a] & ~is_mesh[b])
+    if hidden.any():
+        ha, hb, hn = a[hidden], b[hidden], normal[hidden]
+        point = 0.5 * (_support(kind[ha], half[ha], position[ha], rotation[ha], -hn)
+                       + _support(kind[hb], half[hb], position[hb], rotation[hb], hn))
+        out.append((ha, hb, point, hn, overlap[touching][hidden]))
     return tuple(np.concatenate([o[k] for o in out]) for k in range(5))
+
+
+def _support(kind, half, position, rotation, n):
+    """The middle of each shape's face, edge or corner furthest along unit
+    *n* (world)."""
+    local = np.einsum('nji,nj->ni', rotation, n)
+    flat = np.abs(local) < 1e-6
+    box = np.where(flat, 0.0, np.sign(local)) * half
+    across = np.hypot(local[:, 0], local[:, 2])
+    ring = np.stack((local[:, 0], np.zeros(len(n)), local[:, 2]), axis=1)
+    ring = np.where((across > 1e-6)[:, None], ring / np.maximum(across, 1e-9)[:, None], 0.0)
+    cylinder = ring * half[:, 0:1]
+    cylinder[:, 1] = np.where(flat[:, 1], 0.0, np.sign(local[:, 1])) * half[:, 1]
+    sphere = local * half.max(axis=1)[:, None]
+    k = kind[:, None]
+    far = np.where(k == BOX, box, np.where(k == CYLINDER, cylinder, sphere))
+    return position + np.einsum('nij,nj->ni', rotation, far)
 
 
 def overlap_box(kind, half, position, rotation, centre, box_half):
@@ -896,6 +951,14 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED):
         c_normal.append(ledge[2])
         c_depth.append(ledge[3])
 
+    edge = _world_edges(grid, kind, half, x, rotation, rows[solid[rows]])
+    if edge is not None:
+        c_body.append(edge[0])
+        c_other.append(np.full(len(edge[0]), -1))
+        c_point.append(edge[1])
+        c_normal.append(edge[2])
+        c_depth.append(edge[3])
+
     # Bodies against bodies: any solid one near a moving one.
     radius = np.linalg.norm(half, axis=1)
     lo = x - radius[:, None]
@@ -986,6 +1049,105 @@ def _world_ledges(grid, kind, x, owner, world, before, depth, normal):
     if not keep.any():
         return None
     return (owner[a][keep], world[a][keep] + d[keep] * t[keep, None], nn[keep], dd[keep])
+
+
+def _world_edges(grid, kind, half, x, rotation, bodies_in):
+    """``(body, point, normal, depth)``: where an edge of a world box runs
+    through one of *bodies_in* (a post or a block's corner in a body's face,
+    which none of the body's own points is in), or None.
+
+    The stretch of the edge inside the body is met at its middle, pushed out
+    through the body's face nearest it."""
+    if grid is None or not bodies_in.size:
+        return None
+    reach = np.linalg.norm(half[bodies_in], axis=1)[:, None]
+    query, row, rows = grid.box_pairs(x[bodies_in] - reach, x[bodies_in] + reach)
+    if not len(query):
+        return None
+    flat = ~rows.shaped[row]
+    query, row = query[flat], row[flat]
+    if not len(query):
+        return None
+    # Once each: a box in several of the grid's cells is found in each.
+    pair = np.unique(np.stack((query, row), axis=1), axis=0)
+    query, row = pair[:, 0], pair[:, 1]
+    who = bodies_in[query]
+    lo, hi = rows.lo[row], rows.hi[row]
+    # The box's twelve edges, each of every pair.
+    pick = np.stack((lo, hi), axis=1)                       # (p, 2, 3)
+    corners = pick[:, _CUBE_CORNERS, np.arange(3)]          # (p, 8, 3)
+    start = corners[:, _CUBE_EDGES[:, 0]].reshape(-1, 3)
+    end = corners[:, _CUBE_EDGES[:, 1]].reshape(-1, 3)
+    out_of = np.tile(_CUBE_EDGE_OUT, (len(who), 1))
+    who = np.repeat(who, len(_CUBE_EDGES))
+    R = rotation[who]
+    a = np.einsum('nji,nj->ni', R, start - x[who])          # into the body's frame
+    d = np.einsum('nji,nj->ni', R, end - start)
+    k, h = kind[who], half[who]
+    bound = np.where((k == SPHERE)[:, None], h.max(axis=1)[:, None], h)
+    bound = np.where((k == CYLINDER)[:, None], h[:, (0, 1, 0)], bound)
+    # Clipped to the shape's bounding box.
+    with np.errstate(divide='ignore', invalid='ignore'):
+        t_lo = (-bound - a) / d
+        t_hi = (bound - a) / d
+    still = np.abs(d) < 1e-9
+    enter = np.where(still, np.where(np.abs(a) < bound, -np.inf, np.inf), np.minimum(t_lo, t_hi))
+    leave = np.where(still, np.where(np.abs(a) < bound, np.inf, -np.inf), np.maximum(t_lo, t_hi))
+    t0 = np.maximum(enter.max(axis=1), 0.0)
+    t1 = np.minimum(leave.min(axis=1), 1.0)
+    keep = t1 > t0
+    if not keep.any():
+        return None
+    who, R, k, h, a, d, out_of = (who[keep], R[keep], k[keep], h[keep], a[keep], d[keep],
+                                  out_of[keep])
+    t0, t1 = t0[keep], t1[keep]
+    m = a + d * ((t0 + t1) * 0.5)[:, None]                  # the middle inside
+    n = len(m)
+    idx = np.arange(n)
+    # Box: out through the face nearest.
+    gaps = h - np.abs(m)
+    axis = np.argmin(gaps, axis=1)
+    depth = gaps[idx, axis]
+    out = np.zeros((n, 3))
+    out[idx, axis] = np.where(m[idx, axis] >= 0.0, 1.0, -1.0)
+    # Cylinder: through its round side or an end.
+    radial = np.hypot(m[:, 0], m[:, 2])
+    side = h[:, 0] - radial
+    cap = h[:, 1] - np.abs(m[:, 1])
+    cyl = k == CYLINDER
+    by_side = cyl & (side < cap)
+    by_cap = cyl & ~by_side
+    depth = np.where(by_side, side, np.where(by_cap, cap, depth))
+    ring = np.stack((m[:, 0], np.zeros(n), m[:, 2]), axis=1) / np.maximum(radial, 1e-9)[:, None]
+    out = np.where(by_side[:, None], ring, out)
+    out = np.where(by_cap[:, None], np.stack((np.zeros(n), np.sign(m[:, 1]) + (m[:, 1] == 0.0),
+                                              np.zeros(n)), axis=1), out)
+    # Sphere: straight out from its centre.
+    ball = k == SPHERE
+    span = np.linalg.norm(m, axis=1)
+    depth = np.where(ball, h.max(axis=1) - span, depth)
+    out = np.where(ball[:, None], m / np.maximum(span, 1e-9)[:, None], out)
+    inside = depth > EDGE
+    if not inside.any():
+        return None
+    R, who, m, out, depth = R[inside], who[inside], m[inside], out[inside], depth[inside]
+    a, d, t0, t1 = a[inside], d[inside], t0[inside], t1[inside]
+    point = x[who] + np.einsum('nij,nj->ni', R, m)
+    probe = point + out_of[inside] * SEAM
+    exposed = world_contacts(grid, probe, probe)[0] <= 0.0
+    if not exposed.any():
+        return None
+    R, who, out, depth = R[exposed], who[exposed], out[exposed], depth[exposed]
+    a, d, t0, t1 = a[exposed], d[exposed], t0[exposed], t1[exposed]
+    # An edge across a face holds it along a line: met at two points on
+    # it, a quarter of the way in from each end, as deep as its middle.
+    span = (t1 - t0)[:, None]
+    ends = np.concatenate((a + d * (t0[:, None] + span * 0.25),
+                           a + d * (t0[:, None] + span * 0.75)))
+    R, who = np.concatenate((R, R)), np.concatenate((who, who))
+    point = x[who] + np.einsum('nij,nj->ni', R, ends)
+    normal = -np.einsum('nij,nj->ni', R, np.concatenate((out, out)))
+    return who, point, normal, np.concatenate((depth, depth))
 
 
 def _closing(bodies, body, other, point, normal):
@@ -1185,7 +1347,14 @@ def _rest(bodies, rows, contacts, dt, grid=None):
         above = contacts.other >= 0
         support += np.bincount(contacts.other[above & (contacts.normal[:, 1] < -0.5)],
                                minlength=n_bodies)
-        held = support[rows] >= REST_CONTACTS[bodies.kind[rows]]
+        need = REST_CONTACTS[bodies.kind[rows]]
+        held = support[rows] >= need
+        # Or leaning: on something, and against something else (a wall).
+        touching = (np.bincount(contacts.body, minlength=n_bodies)
+                    + np.bincount(contacts.other[above], minlength=n_bodies))
+        held |= (support[rows] >= 1) & (touching[rows] >= need)
+    # One that does not fall needs nothing under it to rest.
+    held |= ~bodies.falls[rows]
     still = np.where(slow & held, bodies.still[rows] + dt, 0.0)
     bodies.still[rows] = still
     sleep = rows[still >= REST_TIME]
