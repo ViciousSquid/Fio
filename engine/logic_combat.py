@@ -215,6 +215,11 @@ class LogicCombat:
         self._emit_noise_event([origin.x, origin.y, origin.z],
                                source='gunfire', loudness=weapon.noise)
 
+    #: World units a barrel's box may lie behind the nearest wall a shot
+    #: meets and still be hit: enough for rounding where the barrel's own
+    #: collision is that wall, far less than any real wall is thick.
+    BARREL_WALL_SLACK = 0.01
+
     def _fire_rays(self, weapon, ray_origin, directions):
         """Trace one shot's hitscan or melee rays; per ray, True if it hit a monster.
 
@@ -238,7 +243,12 @@ class LogicCombat:
         barrels = [None] * len(walls)
         if explosions.explosives():
             for k, ((dist, _point), direction) in enumerate(zip(walls, directions)):
-                hit = explosions.trace(ray_origin, direction, min(dist, reach))
+                # A barrel's own collision (a prop_physics's mesh or box) is
+                # one of the walls, and its front lies on the front of the
+                # box traced here: the two distances are equal but for
+                # rounding, so the barrel is given BARREL_WALL_SLACK of them.
+                hit = explosions.trace(ray_origin, direction,
+                                       min(dist + self.BARREL_WALL_SLACK, reach))
                 if hit is not None:
                     barrels[k] = hit
                     walls[k] = (hit[1], None)

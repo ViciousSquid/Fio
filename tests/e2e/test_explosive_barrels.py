@@ -96,6 +96,37 @@ def test_shots_add_up_until_the_barrel_explodes(fio_session, clock):
                    for b in session.logic.collision_runtime._model_collision_brushes)
 
 
+def test_a_shot_hits_a_barrel_its_own_collision_rounds_in_front_of(
+        fio_session, clock, monkeypatch):
+    """A prop_physics barrel's own collision is a wall to the shot, and its
+    front is the front of the box the barrel is traced by: the two distances
+    are equal but for rounding (which differs by platform: Windows ARM64
+    rounded the wall nearer). A wall a hair nearer still lets the shot hit."""
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
+    barrel = _named(session, "b1")
+    combat = session.logic.combat_runtime
+    trace_brushes = combat._trace_brushes
+
+    def rounded_nearer(rows, origin, direction, reach):
+        dist, point = trace_brushes(rows, origin, direction, reach)
+        return dist - 1e-9, point
+
+    monkeypatch.setattr(combat, "_trace_brushes", rounded_nearer)
+    _shoot(session, barrel)
+    assert session.logic.explosion_runtime.damage_taken.get(id(barrel)) == 12
+
+
+def test_a_barrel_behind_a_wall_is_not_hit(fio_session, clock):
+    """The slack a barrel is given is for rounding, not for walls: a barrel
+    just behind a thin wall is shielded by it."""
+    wall = box_brush("screen", (0.0, 60.0, 25.0), (200.0, 120.0, 2.0))
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)],
+                    brushes=room(size=1600.0) + [wall])
+    barrel = _named(session, "b1")
+    _shoot(session, barrel)
+    assert id(barrel) not in session.logic.explosion_runtime.damage_taken
+
+
 def test_a_projectile_damages_a_barrel(fio_session, clock):
     session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, explosive_health=5)])
     barrel = _named(session, "b1")
