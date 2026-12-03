@@ -42,6 +42,7 @@ def _freeze_paint_clock(monkeypatch):
     import time
     import types
     import engine.qt_game_view
+    import engine.renderer.core.heat_haze
     import engine.renderer.forward.passes
     frozen = types.SimpleNamespace(**{name: getattr(time, name)
                                       for name in dir(time) if not name.startswith("__")})
@@ -49,6 +50,8 @@ def _freeze_paint_clock(monkeypatch):
     frozen.perf_counter = lambda: now
     monkeypatch.setattr(engine.qt_game_view, "time", frozen)
     monkeypatch.setattr(engine.renderer.forward.passes, "time", frozen)
+    # The heat haze ripples on its own clock.
+    monkeypatch.setattr(engine.renderer.core.heat_haze, "time", frozen)
 
 
 def test_raw_rows_hold_exactly_what_the_wrappers_sent(monkeypatch):
