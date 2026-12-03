@@ -96,20 +96,19 @@ def test_shots_add_up_until_the_barrel_explodes(fio_session, clock):
                    for b in session.logic.collision_runtime._model_collision_brushes)
 
 
-def test_a_shot_hits_a_barrel_its_own_collision_rounds_in_front_of(
+def test_a_shot_hits_a_barrel_flush_with_a_wall_that_rounds_in_front_of_it(
         fio_session, clock, monkeypatch):
-    """A prop_physics barrel's own collision is a wall to the shot, and its
-    front is the front of the box the barrel is traced by: the two distances
-    are equal but for rounding (which differs by platform: Windows ARM64
-    rounded the wall nearer). A wall a hair nearer still lets the shot hit."""
+    """A wall flush with the barrel's front meets the ray at the barrel's
+    distance but for rounding (which differs by platform: Windows ARM64
+    rounded such a wall nearer). A wall a hair nearer still lets the shot hit."""
     session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
     barrel = _named(session, "b1")
     combat = session.logic.combat_runtime
-    trace_brushes = combat._trace_brushes
+    explosions = session.logic.explosion_runtime
 
-    def rounded_nearer(rows, origin, direction, reach):
-        dist, point = trace_brushes(rows, origin, direction, reach)
-        return dist - 1e-9, point
+    def rounded_nearer(rows, origin, direction, reach, **kw):
+        _prop, front = explosions.trace(origin, direction, reach)
+        return front - 1e-9, origin + direction * (front - 1e-9)
 
     monkeypatch.setattr(combat, "_trace_brushes", rounded_nearer)
     _shoot(session, barrel)
@@ -123,13 +122,13 @@ def test_the_slack_a_barrel_is_given_does_not_carry_a_shot_past_the_wall(
     session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
     barrel = _named(session, "b1")
     combat = session.logic.combat_runtime
-    trace_brushes = combat._trace_brushes
+    explosions = session.logic.explosion_runtime
     walls_seen = []
 
-    def wall_short_of_the_barrel(rows, origin, direction, reach):
-        dist, point = trace_brushes(rows, origin, direction, reach)
-        walls_seen.append(dist - 0.005)
-        return dist - 0.005, point
+    def wall_short_of_the_barrel(rows, origin, direction, reach, **kw):
+        _prop, front = explosions.trace(origin, direction, reach)
+        walls_seen.append(front - 0.005)
+        return front - 0.005, origin + direction * (front - 0.005)
 
     cutoffs = []
     trace_monsters = combat._trace_monsters
@@ -143,6 +142,18 @@ def test_the_slack_a_barrel_is_given_does_not_carry_a_shot_past_the_wall(
     _shoot(session, barrel)
     assert session.logic.explosion_runtime.damage_taken.get(id(barrel)) == 12
     assert cutoffs == walls_seen
+
+
+def test_a_barrel_the_last_shot_jolted_is_hit_where_it_now_stands(fio_session, clock):
+    """A shot's jolt moves a prop_physics barrel away from where its own
+    collision was built. The next shot hits the barrel where it stands; the
+    collision it left behind does not stop the shot short of it."""
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
+    barrel = _named(session, "b1")
+    _shoot(session, barrel)
+    barrel.pos = [barrel.pos[0], barrel.pos[1], barrel.pos[2] - 3.0]   # jolted along the shot
+    _shoot(session, barrel)
+    assert session.logic.explosion_runtime.damage_taken[id(barrel)] == 24
 
 
 def test_a_barrel_behind_a_wall_is_not_hit(fio_session, clock):

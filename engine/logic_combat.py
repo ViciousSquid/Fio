@@ -235,18 +235,23 @@ class LogicCombat:
         logic = self.logic
         reach = weapon.range
         rows = logic.collision_runtime.collision_rows()
-        walls = [self._trace_brushes(rows, ray_origin, direction, reach)
-                 for direction in directions]
         # Explosive Props in the way (none on most maps: one check). A barrel
         # stops the ray like a wall, but takes the hit.
         explosions = logic.explosion_runtime
+        standing = explosions.explosives()
+        # A barrel is traced against its box as it stands now, and its own
+        # collision (a prop_physics's mesh or box) is passed over: that is
+        # where it stood when the collision was built, and a shot's jolt
+        # moves the barrel away from it.
+        skip = {id(p) for p in standing} if standing else None
+        walls = [self._trace_brushes(rows, ray_origin, direction, reach, skip=skip)
+                 for direction in directions]
         barrels = [None] * len(walls)
-        if explosions.explosives():
+        if standing:
             for k, ((dist, _point), direction) in enumerate(zip(walls, directions)):
-                # A barrel's own collision (a prop_physics's mesh or box) is
-                # one of the walls, and its front lies on the front of the
-                # box traced here: the two distances are equal but for
-                # rounding, so the barrel is given BARREL_WALL_SLACK of them.
+                # A barrel flush with a wall in front of it meets the ray at
+                # the wall's distance but for rounding: it is given
+                # BARREL_WALL_SLACK of it.
                 hit = explosions.trace(ray_origin, direction,
                                        min(dist + self.BARREL_WALL_SLACK, reach))
                 if hit is not None:
@@ -433,25 +438,31 @@ class LogicCombat:
         return not (brush.get('is_trigger') or brush.get('hidden') or
                     is_water_brush(brush) or brush.get('is_fog'))
 
-    def _trace_brushes(self, rows, ray_origin, ray_dir, reach):
+    @staticmethod
+    def _skipped(brush, skip):
+        return bool(skip) and id(brush.get('_physics_entity')) in skip
+
+    def _trace_brushes(self, rows, ray_origin, ray_dir, reach, skip=None):
         """``(distance, point)`` of the nearest blocking brush, or ``(inf, None)``.
 
         The first brush in cache order wins a tie. Given the cache's
         :class:`~engine.logic_collision.CollisionRows` (None below the dense
         threshold), the boxes are tested as one NumPy query, and only the few
-        the ray meets are asked whether they block, nearest first.
+        the ray meets are asked whether they block, nearest first. *skip*:
+        ids of the entities whose own collision is passed over.
         """
         if rows is not None:
             hit_rows, dists = rows.ray_hits(ray_origin, ray_dir, reach)
             brushes = rows.brushes
             for row, dist in zip(hit_rows.tolist(), dists.tolist()):
-                if self._blocks_hitscan(brushes[row]):
+                brush = brushes[row]
+                if self._blocks_hitscan(brush) and not self._skipped(brush, skip):
                     return dist, ray_origin + ray_dir * dist
             return float('inf'), None
         closest_brush_hit = None
         closest_brush_dist = float('inf')
         for brush in self.logic.collision_runtime._collision_brushes_cache:
-            if not self._blocks_hitscan(brush):
+            if not self._blocks_hitscan(brush) or self._skipped(brush, skip):
                 continue
             # The brush's derived bounds, rounded as CollisionRows.lo32 is.
             b = brush_aabb_bounds(brush)
