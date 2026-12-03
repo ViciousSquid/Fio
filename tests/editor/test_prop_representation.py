@@ -435,3 +435,90 @@ def test_the_control_does_not_move_when_it_is_used(panel):
     combo.setCurrentText('Sprite')
     assert visible_rows_above_representation(panel) == before, (
         "changing the mode back moved the control again")
+
+
+def test_choosing_a_collision_is_one_undo_step(panel):
+    """Off -> AABB writes no_collision and collision_shape: one choice, so one
+    Ctrl+Z puts both back."""
+    editor = panel.editor
+    prop = Prop(pos=[0, 0, 0], properties={
+        'render_mode': 'model', 'model_path': Prop.DEFAULT_MODEL_PATH,
+        'no_collision': True, 'collision_shape': 'mesh'})
+    editor.state.things.append(prop)
+    editor.state.selected_objects = [prop]
+    representation_combo(panel, prop)
+    _show_tab(panel, "Collision")
+    editor.save_state()                       # the scene as it was loaded
+    depth = len(editor.state.undo_stack)
+
+    panel._widgets['prop_collision_combo'].setCurrentText('AABB')
+    assert prop.properties['no_collision'] is False
+    assert prop.properties['collision_shape'] == 'aabb'
+    assert len(editor.state.undo_stack) == depth + 1
+
+    assert editor.state.undo()
+    (restored,) = [t for t in editor.state.things if isinstance(t, Prop)]
+    assert restored.properties['no_collision'] is True
+    assert restored.properties['collision_shape'] == 'mesh'
+
+
+def _selected(panel, primary, *others):
+    panel.editor.state.selected_objects = [primary, *others]
+    panel.current_object = primary
+
+
+def test_a_collection_choice_leaves_a_selected_plain_prop_as_it_was(panel):
+    """Made with a prop_physics, a collection choice writes the sprite it
+    shows; a plain Prop selected with it is scenery and keeps its own."""
+    body = prop_physics(pos=[0, 0, 0], properties={'collect_enabled': True})
+    other = prop_physics(pos=[1, 0, 0], properties={'collect_enabled': True})
+    scenery = Prop(pos=[2, 0, 0], properties={'sprite_path': 'assets/sprites/tree.png'})
+    before = dict(scenery.properties)
+    _selected(panel, body, scenery, other)
+
+    panel.on_collect_type_changed('ammo')
+    assert body.properties['sprite_path'] == 'assets/sprites/ammo.png'
+    assert other.properties['sprite_path'] == 'assets/sprites/ammo.png'
+    assert other.properties['collect_type'] == 'ammo'
+    assert scenery.properties == before
+
+    panel.on_collect_type_changed('key')
+    panel.on_collect_key_name_changed('blue')
+    assert other.properties['collect_key_name'] == 'blue'
+    assert other.properties['sprite_path'] == body.properties['sprite_path']
+    assert scenery.properties == before
+    assert panel._collection_edits == 0
+
+
+def test_a_plain_edit_still_reaches_a_selected_plain_prop(panel):
+    body = prop_physics(pos=[0, 0, 0])
+    scenery = Prop(pos=[2, 0, 0], properties={'sprite_path': 'assets/sprites/tree.png'})
+    _selected(panel, body, scenery)
+    panel.update_object_prop('sprite_path', 'assets/sprites/rock.png')
+    assert scenery.properties['sprite_path'] == 'assets/sprites/rock.png'
+
+
+def test_a_prop_physics_set_to_collide_with_nothing_stops_no_shot():
+    """A no-collision Prop made a prop_physics keeps a box to stand in for it
+    (to be carried, collected), but a shot or a projectile passes through,
+    as it passed through the Prop."""
+    from engine.constants import is_solid_world_brush
+    from engine.logic_combat import LogicCombat
+    from engine.prop_entity import set_physics
+    prop = Prop(pos=[0, 0, 0], properties={
+        'render_mode': 'model', 'model_path': Prop.DEFAULT_MODEL_PATH,
+        'no_collision': True})
+    set_physics(prop, True)
+    assert type(prop) is prop_physics and prop.properties['no_collision'] is True
+    brushes = _collision_brushes_for([prop])
+    assert brushes
+    for brush in brushes:
+        assert brush['_passes_through']
+        assert not is_solid_world_brush(brush)
+        assert not LogicCombat._blocks_hitscan(brush)
+
+    solid = prop_physics(pos=[0, 0, 0], properties={
+        'render_mode': 'model', 'model_path': Prop.DEFAULT_MODEL_PATH})
+    for brush in _collision_brushes_for([solid]):
+        assert not brush['_passes_through']
+        assert is_solid_world_brush(brush) and LogicCombat._blocks_hitscan(brush)

@@ -228,6 +228,10 @@ def is_solid_world_brush(brush):
     player's own predicate -- which is how paths that are *supposed* to agree
     about what a wall is end up disagreeing.
 
+    A physics body that collides with nothing (``_passes_through``) is not
+    part of the solid world either: it is in the collision cache for the
+    physics alone.
+
     Two nearby predicates deliberately do not use this, and should not be
     folded into it:
 
@@ -240,7 +244,7 @@ def is_solid_world_brush(brush):
       through the grid -- and because a dynamic body is simulated rather than
       collided with as a wall.
     """
-    if brush.get('hidden') or brush.get('is_fog'):
+    if brush.get('hidden') or brush.get('is_fog') or brush.get('_passes_through'):
         return False
     if brush.get('is_trigger') and not (brush.get('is_mover') or brush.get('is_door')):
         return False

@@ -436,7 +436,8 @@ class LogicCombat:
     @staticmethod
     def _blocks_hitscan(brush):
         return not (brush.get('is_trigger') or brush.get('hidden') or
-                    is_water_brush(brush) or brush.get('is_fog'))
+                    is_water_brush(brush) or brush.get('is_fog')
+                    or brush.get('_passes_through'))
 
     @staticmethod
     def _skipped(brush, skip):

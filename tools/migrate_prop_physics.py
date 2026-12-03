@@ -35,6 +35,19 @@ PHYSICS_ONLY_FLAGS = ('physics_enabled', 'carry_enabled', 'collect_enabled',
                       'explosive')
 
 
+#: What a pre-Prop ``model`` record is when it does not say otherwise
+#: (engine.prop_entity.LEGACY_MODEL_DEFAULTS, as every loader reads one). A
+#: prop_physics record is read with a prop_physics's defaults instead, so a
+#: model record is given these before its type changes: a solid model stays
+#: solid, and keeps the shape it collided as.
+LEGACY_MODEL_DEFAULTS = {
+    'render_mode': 'model',
+    'no_collision': False,
+    'collision_shape': 'aabb',
+    'carry_enabled': False,
+}
+
+
 def _flag(value):
     if isinstance(value, str):
         return value.strip().lower() in ('1', 'true', 'yes', 'on')
@@ -60,11 +73,13 @@ def migrate_record(record):
     scenery, or a spawner of one. Returns whether it changed."""
     if _needs_physics_type(record):
         props = record['properties']
-        legacy_model = str(record.get('type') or '').strip().lower() == 'model'
+        if str(record.get('type') or '').strip().lower() == 'model':
+            for key, value in LEGACY_MODEL_DEFAULTS.items():
+                props.setdefault(key, value)
         if not _flag(props.get('physics_enabled')):
             # Was never simulated: it stays where it was put unless it is
-            # solid (a model record is solid unless it says otherwise).
-            if _flag(props.get('no_collision', not legacy_model)):
+            # solid.
+            if _flag(props.get('no_collision', True)):
                 props['gravity'] = False
             props['physics_enabled'] = True
         record['type'] = 'prop_physics'

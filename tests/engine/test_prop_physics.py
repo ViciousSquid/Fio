@@ -147,6 +147,42 @@ def test_the_player_and_plugin_loaders_know_prop_physics():
     assert out.returncode == 0 and out.stdout.strip() == 'ok', out.stderr[-2000:]
 
 
+def test_a_prop_made_scenery_does_not_get_its_carrying_back_on_a_collection_reset():
+    """A collected body puts its carry setting by, for resetting the
+    collection to restore. Made a plain Prop, it has none to restore."""
+    body = prop_physics(pos=[0, 0, 0], properties={
+        'carry_enabled': True, 'collect_enabled': True, 'collect_collected': True})
+    assert body.properties['carry_enabled'] is False      # collected: not carried
+    set_physics(body, False)
+    body.properties['collect_collected'] = True
+    body.reset_collection()
+    assert type(body) is Prop and body.properties['carry_enabled'] is False
+
+
+def test_a_collected_prop_physics_still_gets_its_carrying_back_on_a_reset():
+    body = prop_physics(pos=[0, 0, 0], properties={
+        'carry_enabled': True, 'collect_enabled': True, 'collect_collected': True})
+    body.reset_collection()
+    assert body.properties['carry_enabled'] is True
+
+
+def test_a_prop_physics_made_as_one_gets_a_prop_physics_defaults():
+    """Made as a prop_physics -- carrying or not -- it is a solid, falling box,
+    whatever it does not say; only a Prop record that carries, collects or
+    explodes is read as that Prop was (see the test above it)."""
+    for props in ({'carry_enabled': True}, {'collect_enabled': True},
+                  {'explosive': True}, {}):
+        body = prop_physics(pos=[0, 0, 0], properties=dict(props))
+        p = body.properties
+        assert p['no_collision'] is False and p['gravity'] is True, props
+        assert p['collision_shape'] == 'aabb', props
+    adopted = Prop(pos=[0, 0, 0], properties={'carry_enabled': True})
+    assert type(adopted) is prop_physics
+    assert adopted.properties['no_collision'] is True         # as the Prop said
+    assert adopted.properties['gravity'] is False
+    assert not hasattr(adopted, '_adopted_prop_record')
+
+
 def test_only_a_prop_physics_becomes_a_physics_body():
     """The collision runtime makes bodies of prop_physics alone: a Prop whose
     physics_enabled is written behind its back is still scenery."""
@@ -213,6 +249,44 @@ def test_the_migration_rewrites_only_what_makes_a_prop_physics(tmp_path):
         expected['things'][4]['properties']['spawn_type'] = 'prop_physics'
         assert text == json.dumps(expected, **layout)       # same layout
         assert tool.migrate_file(str(path)) == 0             # and only once
+
+
+def _migration_tool():
+    sys.path.insert(0, str(ROOT / 'tools'))
+    try:
+        import migrate_prop_physics as tool
+    finally:
+        sys.path.pop(0)
+    return tool
+
+
+def test_a_migrated_model_record_keeps_what_it_was_read_as():
+    """A pre-Prop model record is solid, and collides as a box, unless it
+    says otherwise; a prop_physics record is read with a prop_physics's
+    defaults. The migration writes what the model was read as before its
+    type changes, so a solid model does not lose its collision."""
+    from engine.prop_entity import LEGACY_MODEL_DEFAULTS
+    from editor.things import Thing
+    tool = _migration_tool()
+    assert tool.LEGACY_MODEL_DEFAULTS == LEGACY_MODEL_DEFAULTS
+    record = {'type': 'model', 'pos': [0, 0, 0],
+              'properties': {'model_path': 'Oil_Drum.obj', 'carry_enabled': True}}
+    before = Thing.from_dict(json.loads(json.dumps(record)))
+    assert tool.migrate_record(record)
+    assert record['type'] == 'prop_physics'
+    props = record['properties']
+    assert props['no_collision'] is False and props['collision_shape'] == 'aabb'
+    assert props.get('gravity', True) is True          # solid: it still falls
+    after = Thing.from_dict(record)
+    assert type(after) is prop_physics
+    for key in ('no_collision', 'collision_shape', 'render_mode', 'carry_enabled'):
+        assert after.properties[key] == before.properties[key], key
+    # A model that said it collides with nothing keeps still, as before.
+    loose = {'type': 'model', 'pos': [0, 0, 0],
+             'properties': {'collect_enabled': True, 'no_collision': True}}
+    assert tool.migrate_record(loose)
+    assert loose['properties']['no_collision'] is True
+    assert loose['properties']['gravity'] is False
 
 
 # -- the I/O system: a prop_physics is a Prop ----------------------------------------

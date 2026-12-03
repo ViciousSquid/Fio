@@ -426,6 +426,10 @@ class LogicCollision:
 
             rot = props.get('rotation', [0, 0, 0])
             is_physics_body = physics_enabled
+            # A body that collides with nothing is here for the physics alone
+            # (a Prop record that never collided, now a prop_physics): to
+            # shots, projectiles and every other wall test it is not there.
+            passes_through = physics_enabled and bool(props.get('no_collision', False))
             # Two shapes, both taken from the model: AABB (the compatibility
             # default for existing Prop records, and the Ball/Barrel presets)
             # or Mesh (the model's actual triangles). Newly placed generic
@@ -458,6 +462,7 @@ class LogicCollision:
                     '_model_collision': True,
                     '_physics_entity': thing,
                     '_physics_body': is_physics_body,
+                    '_passes_through': passes_through,
                     '_collision_mode': 'aabb',
                 })
                 continue
@@ -499,6 +504,7 @@ class LogicCollision:
                     '_model_collision': True,
                     '_physics_entity': thing,
                     '_physics_body': is_physics_body,
+                    '_passes_through': passes_through,
                     '_collision_mode': 'aabb',
                 })
                 continue
@@ -520,6 +526,7 @@ class LogicCollision:
                     '_model_collision': True,
                     '_physics_entity': thing,
                     '_physics_body': is_physics_body,
+                    '_passes_through': passes_through,
                     '_collision_mode': 'mesh',
                     '_mesh_triangles': mesh_tris,
                     '_mesh_bounds': self.compute_mesh_bounds(mesh_tris),
@@ -552,6 +559,7 @@ class LogicCollision:
                 '_model_collision': True,
                 '_physics_entity': thing,
                 '_physics_body': is_physics_body,
+                '_passes_through': passes_through,
                 '_collision_mode': 'aabb',
             })
 

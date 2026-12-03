@@ -1,5 +1,6 @@
 from engine.asset_qt import load_icon
 import copy
+import functools
 import math
 import re
 import json
@@ -609,7 +610,25 @@ for _colour, _title in (
                     _Style.group_box(_colour, _title))
 del _key, _cls, _sheet, _colour, _title
 
+
+def _collection_edit(handler):
+    """A Prop collection control's handler: every edit it makes -- the sprite
+    it shows included -- reaches only the selected prop_physics, never a plain
+    Prop selected with them (:meth:`PropertyEditor.update_object_prop`)."""
+    @functools.wraps(handler)
+    def wrapper(self, *args, **kwargs):
+        self._collection_edits += 1
+        try:
+            return handler(self, *args, **kwargs)
+        finally:
+            self._collection_edits -= 1
+    return wrapper
+
+
 class PropertyEditor(QWidget):
+    #: Collection handlers running (:func:`_collection_edit`).
+    _collection_edits = 0
+
     def __init__(self, editor):
         super().__init__()
         # The panel's recurring control looks, once (_Style.apply), rather
@@ -2918,8 +2937,13 @@ class PropertyEditor(QWidget):
         choices = dict(self.PROP_COLLISION_CHOICES)
 
         def on_collision(label):
+            # One choice is one undo step, however many keys it writes.
+            if not self._populating:
+                self._close_shared_edit_burst()
+                self.editor.save_state()
             for key, value in choices.get(label, {}).items():
-                self.update_object_prop(key, value)
+                self.update_object_prop(key, value, checkpoint=False)
+            self._close_shared_edit_burst()
 
         combo = _make_combo(
             [label for label, _ in self.PROP_COLLISION_CHOICES],
@@ -4666,6 +4690,7 @@ class PropertyEditor(QWidget):
             render_mode != 'model' and not derived,
         )
 
+    @_collection_edit
     def on_prop_collectible_toggled(self, checked):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -6907,6 +6932,7 @@ class PropertyEditor(QWidget):
             self._prop_respawn_label.setVisible(collect_respawns)
         if hasattr(self, '_prop_respawn_spin'):
             self._prop_respawn_spin.setVisible(collect_respawns)
+    @_collection_edit
     def on_collect_key_name_changed(self, collect_key_name):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -6925,6 +6951,7 @@ class PropertyEditor(QWidget):
             Prop.get_key_sprite_path(collect_key_name),
         )
 
+    @_collection_edit
     def on_collect_sprite_select(self):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -6953,6 +6980,7 @@ class PropertyEditor(QWidget):
                 self.editor.view_3d.update()
             self.editor.mark_as_modified()
 
+    @_collection_edit
     def on_collect_sprite_clear(self):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -6986,6 +7014,7 @@ class PropertyEditor(QWidget):
             self.editor.view_3d.update()
         self.editor.mark_as_modified()
 
+    @_collection_edit
     def on_collect_item_changed(self, item_id):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -7008,6 +7037,7 @@ class PropertyEditor(QWidget):
         if sprite:
             self.update_object_prop('sprite_path', sprite)
 
+    @_collection_edit
     def on_collect_type_changed(self, collect_type):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -7467,13 +7497,14 @@ class PropertyEditor(QWidget):
         checkpoints again."""
         self._shared_edit_burst = None
 
-    def update_object_prop(self, key, value, component=None):
+    def update_object_prop(self, key, value, component=None, checkpoint=True):
         """Set *key* to *value* on the object on the panel, and on every other
         selected object sharing the property (:meth:`_shared_edit_targets`).
 
         *component*: *value* is a list of which only that index was edited;
         the other selected objects get just that element, keeping the rest of
-        their own list.
+        their own list. *checkpoint* False: the caller has taken the undo
+        step this edit belongs to.
         """
         if self.current_object is None:
             return
@@ -7486,11 +7517,14 @@ class PropertyEditor(QWidget):
                 # so a preset bringing any of that (the Ball) leaves it be.
                 return
         shared = self._shared_edit_targets(key)
-        if key in _PHYSICS_ONLY_FLAGS:
-            # Selected with a prop_physics, a plain Prop stays scenery.
+        if (key in _PHYSICS_ONLY_FLAGS or key.startswith('collect_')
+                or self._collection_edits):
+            # Selected with a prop_physics, a plain Prop stays scenery: it
+            # takes no physics flag and no collection setting -- nor the
+            # sprite a collection choice shows.
             shared = [obj for obj in shared
                       if not isinstance(obj, Prop) or _is_physics_prop(obj)]
-        if not self._populating:
+        if checkpoint and not self._populating:
             # One undo step puts every object the edit reaches back -- one per
             # gesture, not one per valueChanged. An edit of a single object
             # is a step too: it used to take none, so Ctrl+Z either did

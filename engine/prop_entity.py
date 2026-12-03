@@ -376,9 +376,12 @@ def set_physics(prop, enabled):
     if changed:
         prop.__class__ = target
     if not enabled:
-        # A plain Prop is scenery: nothing a prop_physics does stays on it.
+        # A plain Prop is scenery: nothing a prop_physics does stays on it --
+        # nor the carry setting a collected body put by, which resetting the
+        # collection would otherwise turn back on.
         for key in PHYSICS_ONLY_FLAGS:
             props[key] = False
+        prop._carry_before_collect = False
     props['physics_enabled'] = enabled
     props['type'] = PROP_PHYSICS_TYPE if enabled else PROP_TYPE
     # Solid and the rest stay as authored: dynamics and collision are
@@ -406,10 +409,14 @@ class Prop(_ThingBase):
         # A Prop asked to have physics, or to be carried, collected or blown
         # up, is a prop_physics: a map saved before there was one, a plugin,
         # a preset (the Ball), a spawner. Prop only.
-        if (cls is Prop and wants_physics_prop(properties)
-                and str(properties.get('type') or PROP_TYPE).lower() in PROP_TYPES):
-            cls = prop_physics
-        return super().__new__(cls)
+        adopted = (cls is Prop and wants_physics_prop(properties)
+                   and str(properties.get('type') or PROP_TYPE).lower() in PROP_TYPES)
+        instance = super().__new__(prop_physics if adopted else cls)
+        # prop_physics.__init__ reads what such a record says; one made as a
+        # prop_physics gets a prop_physics's defaults instead.
+        if adopted:
+            instance._adopted_prop_record = True
+        return instance
 
     DEFAULT_MODEL_PATH = DEFAULT_MODEL_PATH
     KEY_SPRITES = KEY_SPRITES
@@ -621,9 +628,10 @@ class prop_physics(Prop):
 
     def __init__(self, pos=None, properties=None):
         props = dict(properties or {})
-        if wants_physics_prop(props) and not _flag(props.get('physics_enabled')):
-            # A Prop that carried, collected or exploded, from before only a
-            # prop_physics could: what it says, simulated.
+        adopted = self.__dict__.pop('_adopted_prop_record', False)
+        if adopted and not _flag(props.get('physics_enabled')):
+            # A Prop record that carried, collected or exploded, from before
+            # only a prop_physics could: what it says, simulated.
             physics_prop_properties(props)
         elif not _flag(props.get('physics_enabled')):
             # Placed as one: Doom 3's moveable defaults. A Prop record that
