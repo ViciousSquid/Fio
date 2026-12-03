@@ -110,7 +110,8 @@ def test_a_vast_body_does_not_make_every_body_walk_its_reach(monkeypatch):
     world.step(STEP)
     # Each awake body's box, grown by the vast one's reach, is about twenty
     # columns square: tested against the bodies, not walked cell by cell.
-    assert scanned and scanned[0] >= len(props)
+    # (The contact solver asks too, for the bodies it is separating.)
+    assert scanned and max(scanned) >= len(props)
 
 
 def test_removing_many_bodies_repacks_once(monkeypatch):

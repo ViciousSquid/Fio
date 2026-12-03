@@ -40,7 +40,7 @@ def registered():
 
 def test_the_contract_has_its_own_version():
     assert physics.PHYSICS_CONTRACT_VERSION == "0.9.2"
-    assert physics.PHYSICS_CONTRACT_VERSION_INFO == (0, 9, 1)
+    assert physics.PHYSICS_CONTRACT_VERSION_INFO == (0, 9, 2)
     from plugins.api import API_VERSION
     assert API_VERSION == "2.0.0", "the plugin API's version is its own"
     assert Soma.contract_version == physics.PHYSICS_CONTRACT_VERSION
