@@ -31,14 +31,19 @@ def test_every_import_path_yields_the_same_class():
 
 @pytest.mark.qt
 def test_map_load_resolves_prop_before_anything_imports_it():
+    # A plain Prop has no physics: a mass saved on one is dropped. A physics
+    # prop keeps it and fills in the rest of its physics settings.
     out = _run(
         "from editor.things import Thing\n"
         "t = Thing.from_dict({'type': 'prop', 'pos': [0, 0, 0],"
         " 'properties': {'type': 'prop', 'mass': 3.0}})\n"
+        "b = Thing.from_dict({'type': 'prop_physics', 'pos': [0, 0, 0],"
+        " 'properties': {'type': 'prop_physics', 'mass': 3.0}})\n"
         "import engine.prop_entity as pe\n"
-        "print(type(t) is pe.Prop, t.properties['mass'], t.properties['friction'])"
+        "print(type(t) is pe.Prop, 'mass' in t.properties,"
+        " type(b) is pe.prop_physics, b.properties['mass'], b.properties['friction'])"
     )
-    assert out == "True 3.0 0.55"
+    assert out == "True False True 3.0 0.55"
 
 
 def test_headless_player_gets_the_same_contract_without_pyqt():

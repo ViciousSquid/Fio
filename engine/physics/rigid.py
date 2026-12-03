@@ -1197,9 +1197,18 @@ def _world_edges(grid, kind, half, x, rotation, bodies_in):
         return None
     R, who, m, out, depth = R[inside], who[inside], m[inside], out[inside], depth[inside]
     a, d, t0, t1 = a[inside], d[inside], t0[inside], t1[inside]
+    out_of = out_of[inside]
     point = x[who] + np.einsum('nij,nj->ni', R, m)
-    probe = point + out_of[inside] * SEAM
-    exposed = world_contacts(grid, probe, probe)[0] <= 0.0
+    # A floor's top edge no higher in a body than a floor it rests on is
+    # (the joint between two slabs it slides over) holds nothing up that the
+    # floor does not, and would trip it; so too a ceiling's lower edge.
+    reach = _extent(kind[who], half[who], R, np.tile(_UP, (len(who), 1)))
+    above_foot = point[:, 1] - (x[who, 1] - reach)
+    below_head = (x[who, 1] + reach) - point[:, 1]
+    resting = (((out_of[:, 1] > 0.0) & (above_foot <= 2.0 * SLOP + EDGE))
+               | ((out_of[:, 1] < 0.0) & (below_head <= 2.0 * SLOP + EDGE)))
+    probe = point + out_of * SEAM
+    exposed = ~resting & (world_contacts(grid, probe, probe)[0] <= 0.0)
     if not exposed.any():
         return None
     R, who, out, depth = R[exposed], who[exposed], out[exposed], depth[exposed]
