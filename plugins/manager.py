@@ -739,7 +739,7 @@ class PluginManager:
         return str(type_name).replace("_", "").lower()
 
     #: Core types that are another core type to a plugin (normalised): a
-    #: PROP_Physics is a Prop, so fields a plugin adds to Props are on both.
+    #: prop_physics is a Prop, so fields a plugin adds to Props are on both.
     _FIELD_TYPE_ALIASES = {"propphysics": "prop"}
 
     @classmethod

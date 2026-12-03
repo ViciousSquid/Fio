@@ -3,7 +3,7 @@ Soma Advanced.
 
 Off, a play session has no physics engine at all: none is created, Soma is
 not loaded -- and is unloaded if an earlier session had it -- and a
-PROP_Physics is the scenery it otherwise is. The engine runs without one.
+prop_physics is the scenery it otherwise is. The engine runs without one.
 Soma Basic and Soma Advanced are one engine, Soma, in its two modes.
 """
 import pathlib

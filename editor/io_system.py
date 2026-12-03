@@ -123,7 +123,7 @@ class IODef:
 IO_REGISTRY: Dict[str, Dict[str, List[IODef]]] = {}
 
 #: Entity types that share another type's I/O, as ``type -> the type whose
-#: I/O it is``. A PROP_Physics is a Prop (engine.prop_entity): the same
+#: I/O it is``. A prop_physics is a Prop (engine.prop_entity): the same
 #: inputs, the same outputs, the same handlers, the same validation -- so a
 #: map's logic works the same whichever of the two a Prop is saved as.
 IO_TYPE_ALIASES: Dict[str, str] = {'prop_physics': 'prop'}

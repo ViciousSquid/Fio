@@ -460,12 +460,12 @@ def test_a_barrel_set_not_to_shake_does_not(fio_session, clock):
 
 def test_a_shot_jolts_a_physics_barrel_along_the_shot(fio_session, clock):
     """Doom 3's barrels jump when they are shot: a shot that hits a
-    PROP_Physics barrel pushes it along the shot (the physics contract's
+    prop_physics barrel pushes it along the shot (the physics contract's
     impulse), short of knocking it over."""
     from engine.logic_combat import LogicCombat
-    from engine.prop_entity import PROP_Physics
+    from engine.prop_entity import prop_physics
     session = _play(fio_session, clock, [make_thing(
-        PROP_Physics, "drum", (0.0, 0.0, 0.0), model_path="Oil_Drum.obj",
+        prop_physics, "drum", (0.0, 0.0, 0.0), model_path="Oil_Drum.obj",
         explosive=True, explosive_health=1000, mass=2.0)])
     drum = _named(session, "drum")
     physics = session.logic.session_runtime.physics_world

@@ -1835,8 +1835,8 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-        # Every model is a Prop, placed as solid scenery: Solid on, Physics
-        # and Gravity off (engine.prop_entity.MODEL_PROP_DEFAULTS).
+        # Every model is a plain Prop, placed as solid scenery with Mesh
+        # collision -- never a prop_physics (engine.prop_entity.for_model).
         new_model = Prop.for_model(filepath, pos=list(pos),
                                    properties={'rotation': rotation})
 

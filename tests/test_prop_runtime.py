@@ -284,9 +284,9 @@ def test_prop_has_a_default_billboard_and_2d_menu_entry():
 def test_prop_exposes_mass_and_collision_shape_defaults():
     prop = Prop()
     assert prop.properties['mass'] == 1.0
-    assert prop.properties['no_collision'] is True
+    assert prop.properties['no_collision'] is False
     assert prop.properties['physics_enabled'] is False
-    assert prop.properties['collision_shape'] == 'aabb'     # the default, and the cheap one
+    assert prop.properties['collision_shape'] == 'mesh'     # a plain Prop's default
 
 
 def test_aabb_collision_shape_skips_mesh_collision(real_logic):
@@ -487,9 +487,9 @@ def test_a_prop_at_the_heaviest_mass_cannot_be_picked_up(real_logic, mass):
 def test_a_carried_ball_keeps_the_same_gap_at_any_scale(real_logic, scale):
     """carry_distance is the gap to the near side, so scale cannot bring a
     held ball into the player's face."""
-    from engine.prop_entity import BALL_NUMBERS_MODEL_PATH
-    ball = Prop.for_model(BALL_NUMBERS_MODEL_PATH, pos=[0.0, 40.0, 70.0],
-                          properties={'scale': [scale] * 3})
+    from engine.prop_entity import BALL_NUMBERS_MODEL_PATH, prop_physics
+    ball = prop_physics.for_model(BALL_NUMBERS_MODEL_PATH, pos=[0.0, 40.0, 70.0],
+                                  properties={'scale': [scale] * 3})
     logic, session, _ = _carry_world(real_logic, ball, 50.0 * scale)
     session.tick(1 / 60, use_pressed=True)
     session.tick(1 / 60, use_pressed=False)

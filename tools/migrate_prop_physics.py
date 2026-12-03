@@ -1,15 +1,21 @@
-"""Rewrite maps so every Prop with physics is saved as a PROP_Physics.
+"""Rewrite maps so every Prop that is not scenery is saved as a prop_physics.
 
     python tools/migrate_prop_physics.py [PATH ...] [--check]
 
-A Prop never has physics; PROP_Physics is the thing physics simulates
-(engine/prop_entity.py). A map saved before PROP_Physics existed holds its
-physics Props as ``prop`` records with ``physics_enabled`` on. This rewrites
-each such record as ``prop_physics`` -- the record's ``type`` and its
-properties' ``type`` -- and a LogicSpawner set to spawn a ``Prop`` with
-``physics_enabled`` in its ``spawn_properties`` to spawn a ``PROP_Physics``.
-Nothing else in the file changes: it is written back in the layout it was
-read in (compact, or indented), so the diff is the type tokens alone.
+A plain Prop is scenery: it collides (Off, AABB or Mesh) and does nothing
+else. prop_physics is everything else -- the thing physics simulates, and
+the only Prop that is carried, collected or explodes (engine/prop_entity.py).
+A map saved before then holds such Props as ``prop`` records with
+``physics_enabled``, ``carry_enabled``, ``collect_enabled`` or ``explosive``
+on. This rewrites each such record as ``prop_physics`` -- the record's
+``type`` and its properties' ``type`` -- and a LogicSpawner set to spawn a
+``Prop`` with any of them in its ``spawn_properties`` to spawn a
+``prop_physics``. A record that had no physics gets ``physics_enabled``, and
+one of those that collides with nothing also ``gravity`` off, so it keeps
+still where it was put (walls and floors are for solid bodies) -- exactly what
+the loaders make of it (engine.prop_entity.physics_prop_properties). Nothing
+else in the file changes: it is written back in the layout it was read in
+(compact, or indented), so the diff is those keys alone.
 
 PATH is a map file or a folder searched for ``*.json`` maps; with none, the
 repository's maps (``maps/`` and the plugins' bundled maps). ``--check``
@@ -24,29 +30,51 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
 
 PROP_TYPES = ('prop', 'model')          # 'model': the pre-Prop record of one
 
+#: What only a prop_physics does (engine.prop_entity.PHYSICS_ONLY_FLAGS).
+PHYSICS_ONLY_FLAGS = ('physics_enabled', 'carry_enabled', 'collect_enabled',
+                      'explosive')
+
+
+def _flag(value):
+    if isinstance(value, str):
+        return value.strip().lower() in ('1', 'true', 'yes', 'on')
+    return bool(value)
+
+
+def _wants_physics(props):
+    return isinstance(props, dict) and any(_flag(props.get(k)) for k in PHYSICS_ONLY_FLAGS)
+
 
 def _needs_physics_type(record):
     if not isinstance(record, dict):
         return False
     props = record.get('properties')
-    if not isinstance(props, dict) or not props.get('physics_enabled'):
+    if not _wants_physics(props):
         return False
     token = str(record.get('type') or props.get('type') or '').strip().lower()
     return token in PROP_TYPES
 
 
 def migrate_record(record):
-    """Make one thing record a PROP_Physics where it is a Prop with physics,
-    or a spawner of one. Returns whether it changed."""
+    """Make one thing record a prop_physics where it is a Prop that is not
+    scenery, or a spawner of one. Returns whether it changed."""
     if _needs_physics_type(record):
+        props = record['properties']
+        legacy_model = str(record.get('type') or '').strip().lower() == 'model'
+        if not _flag(props.get('physics_enabled')):
+            # Was never simulated: it stays where it was put unless it is
+            # solid (a model record is solid unless it says otherwise).
+            if _flag(props.get('no_collision', not legacy_model)):
+                props['gravity'] = False
+            props['physics_enabled'] = True
         record['type'] = 'prop_physics'
-        record['properties']['type'] = 'prop_physics'
+        props['type'] = 'prop_physics'
         return True
     props = record.get('properties') if isinstance(record, dict) else None
     if isinstance(props, dict) and str(props.get('spawn_type', '')).lower() == 'prop':
         extra = props.get('spawn_properties')
-        if isinstance(extra, dict) and extra.get('physics_enabled'):
-            props['spawn_type'] = 'PROP_Physics'
+        if _wants_physics(extra):
+            props['spawn_type'] = 'prop_physics'
             return True
     return False
 
@@ -126,11 +154,11 @@ def main(argv=None):
         if changed:
             total += changed
             verb = 'needs' if args.check else 'migrated'
-            print(f"{os.path.relpath(path, ROOT)}: {verb} {changed} PROP_Physics")
+            print(f"{os.path.relpath(path, ROOT)}: {verb} {changed} prop_physics")
     if args.check and total:
         return 1
     if not total:
-        print("Every map already saves its physics Props as PROP_Physics.")
+        print("Every map already saves its non-scenery Props as prop_physics.")
     return 0
 
 

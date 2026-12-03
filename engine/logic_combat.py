@@ -282,7 +282,7 @@ class LogicCombat:
             self._spawn_blood(weapon, rows, bleeding)
         return results
 
-    #: Units a second of push a shot gives a PROP_Physics it hits, per point
+    #: Units a second of push a shot gives a prop_physics it hits, per point
     #: of the weapon's damage, over the Prop's mass: a barrel jolts when it
     #: is shot, as Doom 3's does, well short of what knocks one over.
     SHOT_PUSH = 6.0

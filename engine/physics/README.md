@@ -3,7 +3,7 @@
 ![Soma](Soma.png)
 
 Soma (Greek: *body*) is Fio's physics engine. It simulates bodies: the
-`PROP_Physics` entities of a Fio world. It is developed alongside Fio, behind a
+`prop_physics` entities of a Fio world. It is developed alongside Fio, behind a
 contract of its own. Fio reaches it only through that contract and never
 through Soma's internals.
 
@@ -19,15 +19,18 @@ Two rules of the boundary. First, **the world belongs to the
 moved body is handed back by assigning `entity.pos`**, which is what journals
 the move.
 
-## What it simulates: `PROP_Physics`
+## What it simulates: `prop_physics`
 
-A **Prop** is a model or billboard in the world. It can collide, be carried
-or be collected, but it **never moves by physics**. A **`PROP_Physics`** is
-the Prop that does. It is a Prop in every other way (`isinstance(x, Prop)`)
-and maps save it as `prop_physics`. Both classes live in
-`engine/prop_entity.py`.
+A **Prop** is scenery: a model or billboard in the world that collides --
+Off, AABB or Mesh (the default) -- and does nothing else. It **never moves by
+physics**, and is never carried, collected or blown up. A **`prop_physics`**
+is everything else: the Prop that is simulated, and the only one that can be
+carried, collected or explode. It is a Prop in every other way
+(`isinstance(x, Prop)`) and maps save it as `prop_physics`. Both classes live
+in `engine/prop_entity.py`. A model added from the Asset Browser is always a
+plain Prop.
 
-A newly placed `PROP_Physics` starts out like Doom 3's `idMoveable`: a solid,
+A newly placed `prop_physics` starts out like Doom 3's `idMoveable`: a solid,
 carryable box that the world's gravity pulls. Its material is read from its
 properties (`BODY_PROPERTIES`):
 
@@ -43,14 +46,17 @@ properties (`BODY_PROPERTIES`):
 | `rolls` | off | Turns by the distance it travels, like a ball. |
 | `topples` | barrels | Falls over when knocked, lies on its side and rolls across its length. Picking it up stands it up again. |
 
-Old maps that saved physics Props as `prop` records were migrated with
-`tools/migrate_prop_physics.py`. That tool rewrites only the type tokens and
-keeps the file's layout; run it with `--check` in CI. A `prop` record with
-physics that has not been migrated still loads as a `PROP_Physics`.
+Old maps that saved such Props as `prop` records -- with physics, or
+carryable, collectible or explosive -- were migrated with
+`tools/migrate_prop_physics.py`. That tool rewrites the type tokens, gives a
+record that had no physics `physics_enabled` (and, if it collides with
+nothing, `gravity` off, so it keeps still where it was put), and keeps the
+file's layout; run it with `--check` in CI. A `prop` record that has not been
+migrated still loads as a `prop_physics`, converted the same way.
 
 **The I/O system treats the two alike.** `editor.io_system.IO_TYPE_ALIASES`
 maps `prop_physics` to `prop` everywhere an entity is turned into an I/O type.
-A `PROP_Physics` therefore has every input, output, handler and validation rule
+A `prop_physics` therefore has every input, output, handler and validation rule
 a Prop has, and fields a plugin adds to Props appear on it too.
 
 ## Two modes: Basic and Advanced
@@ -60,7 +66,7 @@ between them, or turns physics off:
 
 | Setting | |
 |---|---|
-| **Off** | No physics at all. Soma is not imported, no bodies are built, and nothing costs anything. A `PROP_Physics` is scenery. |
+| **Off** | No physics at all. Soma is not imported, no bodies are built, and nothing costs anything. A `prop_physics` is scenery. |
 | **Soma Basic** | Light, for low-power hardware, and the default there. One step every 60 Hz logic tick. |
 | **Soma Advanced** | For better hardware, and the default elsewhere. Basic, plus the contact solver, overlap recovery and a fixed 30 Hz step drawn smoothly between steps. |
 
@@ -152,7 +158,7 @@ these additions:
   - **Blasts:** a hard enough push (`impulse` or `impulse_radial` past
     `TOPPLE_SPEED`) knocks an upright barrel over at once, in the air, so it
     lands on its side and rolls away.
-  - **Shots:** a shot jolts the `PROP_Physics` it hits, along the shot.
+  - **Shots:** a shot jolts the `prop_physics` it hits, along the shot.
   - **Gameplay unchanged:** explosions, damage, line of sight and chain
     reactions are still Fio's explosion system (`engine/explosions.py`).
 
@@ -222,7 +228,7 @@ python tools/bench_physics.py --mode advanced
 | `tests/physics/test_soma_advanced.py` | Advanced, as play sees it: <ul><li>collisions stop at contact, momentum is shared, heavy and carried bodies hold, bounce, stacking, piles</li><li>recovery: one origin, never launched, spawn, teleport and put-down, never into a wall</li><li>no tunnelling at 30 Hz; sleeping, dormant and carried states; the player between steps</li><li>barrels slide, topple, roll by distance and stand up</li><li>the clock: delivery-independent, bounded catch-up; drawing between steps; the Doom 3 feel</li></ul> |
 | `tests/physics/test_bodies_meet_bodies.py`, `test_dynamic_bodies.py`, `test_barrels.py` and the rest | Basic, unchanged. |
 | `tests/physics/test_physics_switch.py` | The setting: Off loads nothing; Basic and Advanced are Soma in each mode; old settings files; low-power default; the mode crosses only the contract. |
-| `tests/engine/test_prop_physics.py` | Prop and `PROP_Physics`, the loaders, the migrated maps, and the I/O audit. |
+| `tests/engine/test_prop_physics.py` | Prop and `prop_physics` (scenery and everything else), the loaders, the migrated maps, and the I/O audit. |
 | `tests/console/test_phys_mode.py` | `phys_mode`. |
 
 ## Doom 3 (`idMoveable`, `idPhysics_RigidBody`, `idBarrel`) as reference
@@ -238,7 +244,7 @@ Doom 3 was used to understand behaviour; no code was taken from it.
   a body that moves wakes whatever rests on it.
 - A cheap collision model separate from the rendered model (the AABB).
 - Generic movable physics kept separate from barrel and explosive gameplay.
-- The moveable's spawn defaults for `PROP_Physics`: solid, gravity, a clip model.
+- The moveable's spawn defaults for `prop_physics`: solid, gravity, a clip model.
 - Barrels that topple from a hard push, roll on their side, and jolt when shot.
 
 **Deliberately excluded**

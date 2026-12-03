@@ -6230,14 +6230,14 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -2464,
                 352,
                 1168
             ],
             "properties": {
-                "type": "prop",
+                "type": "prop_physics",
                 "name": "Pickup_1",
                 "id": "e05bf711-3498-4fe5-b379-6d83bcd30ebc",
                 "io_enabled": true,
@@ -6291,9 +6291,9 @@
                     0.0,
                     0.0
                 ],
-                "physics_enabled": false,
+                "physics_enabled": true,
                 "no_collision": true,
-                "gravity": true,
+                "gravity": false,
                 "friction": 0.55,
                 "linear_damping": 0.08,
                 "angular_damping": 0.12,
@@ -7326,14 +7326,14 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -1944.0,
                 -8.0,
                 176.0
             ],
             "properties": {
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Prop_3",
                 "id": "278c73f3-1adb-4c4c-981e-45d5e3127170",
@@ -7374,10 +7374,10 @@
                     0.0,
                     0.0
                 ],
-                "physics_enabled": false,
+                "physics_enabled": true,
                 "no_collision": true,
                 "collision_shape": "auto",
-                "gravity": true,
+                "gravity": false,
                 "friction": 0.55,
                 "linear_damping": 0.08,
                 "angular_damping": 0.12,
@@ -7404,14 +7404,14 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -1472.0,
                 136.0,
                 -952.0
             ],
             "properties": {
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Prop_4",
                 "id": "6d5362ee-8981-45cd-b380-6a4f359a6a9d",
@@ -7452,10 +7452,10 @@
                     0.0,
                     0.0
                 ],
-                "physics_enabled": false,
+                "physics_enabled": true,
                 "no_collision": true,
                 "collision_shape": "auto",
-                "gravity": true,
+                "gravity": false,
                 "friction": 0.55,
                 "linear_damping": 0.08,
                 "angular_damping": 0.12,
@@ -7482,14 +7482,14 @@
             "io_connections": []
         },
         {
-            "type": "prop",
+            "type": "prop_physics",
             "pos": [
                 -96.0,
                 16.0,
                 -432.0
             ],
             "properties": {
-                "type": "prop",
+                "type": "prop_physics",
                 "io_enabled": true,
                 "name": "Prop_5",
                 "id": "d2396bec-ac82-41a5-931e-a4f978d59643",
@@ -7530,10 +7530,10 @@
                     0.0,
                     0.0
                 ],
-                "physics_enabled": false,
+                "physics_enabled": true,
                 "no_collision": true,
                 "collision_shape": "auto",
-                "gravity": true,
+                "gravity": false,
                 "friction": 0.55,
                 "linear_damping": 0.08,
                 "angular_damping": 0.12,

@@ -884,8 +884,9 @@ def body(self, entity) -> Optional[Body]
 @property
 def spatial_grid(self)
 ```
-Soma is Fio's physics engine: it simulates bodies — the `PROP_Physics`
-entities (a Prop never has physics; a `PROP_Physics` always has). It runs in
+Soma is Fio's physics engine: it simulates bodies — the `prop_physics`
+entities (a Prop is scenery and never has physics; a `prop_physics`
+always has, and is the only Prop that is carried, collected or explodes). It runs in
 one of two modes, chosen by *Settings > Play Modes > Physics* (or the
 console's `phys_mode`): **Soma Basic**, light, for low-power hardware, and
 **Soma Advanced**, for better hardware — a contact solver that keeps bodies

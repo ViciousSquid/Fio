@@ -4914,10 +4914,11 @@ class View2D(QWidget):
         add_effect_action = menu.addAction("Effect")
         add_player_start_action = menu.addAction("PlayerStart")
         add_prop_action = menu.addAction("Prop")
-        add_prop_physics_action = menu.addAction("PROP_Physics")
+        add_prop_physics_action = menu.addAction("prop_physics")
         add_prop_physics_action.setToolTip(
-            "A Prop the physics simulates: it falls, is pushed, stacks and "
-            "can be carried. A Prop is scenery and never moves.")
+            "A Prop the physics simulates: it falls, is pushed and stacks, "
+            "and can be carried, collected or explode. A Prop is scenery: "
+            "it only collides.")
         add_monster_action = menu.addAction("Monster")
         add_speaker_action = menu.addAction("Speaker")
         add_logic_spawner_action = menu.addAction("Spawner")
@@ -5036,8 +5037,8 @@ class View2D(QWidget):
         elif action == add_prop_action:
             new_thing = Prop(pos=pos_3d)
         elif action == add_prop_physics_action:
-            from engine.prop_entity import PROP_Physics
-            new_thing = PROP_Physics(pos=pos_3d)
+            from engine.prop_entity import prop_physics
+            new_thing = prop_physics(pos=pos_3d)
         elif action == add_speaker_action: 
             new_thing = Speaker(pos=pos_3d)
         elif action == add_probe_action:

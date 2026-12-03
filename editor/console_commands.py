@@ -2306,9 +2306,12 @@ class ConsoleCommandHandler:
             value = parts[2] if len(parts) > 2 else "25"
             collect_type = "item" if item in ITEM_IDS else item
 
-            new_prop = Prop(pos=[0, 0, 0])
-            new_prop.properties['carry_enabled'] = False
-            new_prop.properties['collect_enabled'] = True
+            # A collectible is a prop_physics: Prop() hands one back when
+            # asked for collect_enabled (a plain Prop is scenery). Collision
+            # off, it keeps still where it is spawned.
+            new_prop = Prop(pos=[0, 0, 0], properties={
+                'carry_enabled': False, 'collect_enabled': True,
+                'no_collision': True})
             new_prop.properties['collect_type'] = collect_type
             new_prop.properties['collect_value'] = value
             new_prop.properties['name'] = f"Prop_{item}_{self._spawn_counter}"

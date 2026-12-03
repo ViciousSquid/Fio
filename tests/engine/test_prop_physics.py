@@ -1,11 +1,12 @@
-"""PROP_Physics: the one thing in a Fio world the physics simulates.
+"""prop_physics: the one thing in a Fio world the physics simulates.
 
-A Prop is a model (or billboard) in the world: it may collide, be carried or
-collected, but it never moves by physics. PROP_Physics is the Prop that does
--- a Prop in every other way, saved as ``prop_physics``. These pin the
+A Prop is scenery: a model (or billboard) that collides -- Off, AABB or Mesh
+-- and does nothing else. prop_physics is everything else: the Prop that is
+simulated, carried, collected or explodes -- a Prop in every other way,
+saved as ``prop_physics``. These pin the
 separation, the maps that were migrated to it, and that the I/O system treats
 the two alike: every input, output, handler and check a Prop has, a
-PROP_Physics has too, so no map's logic breaks.
+prop_physics has too, so no map's logic breaks.
 """
 import json
 import pathlib
@@ -14,9 +15,9 @@ import sys
 
 import pytest
 
-from engine.prop_entity import (PROP_PHYSICS_TYPE, PROP_TYPE, PROP_TYPES, Prop,
-                                PROP_Physics, is_physics_prop, is_prop_type,
-                                set_physics)
+from engine.prop_entity import (PHYSICS_ONLY_FLAGS, PROP_PHYSICS_TYPE, PROP_TYPE,
+                                PROP_TYPES, Prop, prop_physics, is_physics_prop,
+                                is_prop_type, set_physics)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -32,15 +33,15 @@ def test_a_prop_never_has_physics():
 
 
 def test_a_prop_physics_always_has_physics_and_is_a_prop():
-    body = PROP_Physics(pos=[0, 0, 0], properties={'physics_enabled': False})
-    assert isinstance(body, Prop) and type(body) is PROP_Physics
+    body = prop_physics(pos=[0, 0, 0], properties={'physics_enabled': False})
+    assert isinstance(body, Prop) and type(body) is prop_physics
     assert body.properties['type'] == PROP_PHYSICS_TYPE
     assert body.properties['physics_enabled'] is True
     assert is_physics_prop(body)
 
 
 def test_a_new_prop_physics_starts_as_a_solid_carryable_falling_box():
-    body = PROP_Physics(pos=[0, 0, 0])
+    body = prop_physics(pos=[0, 0, 0])
     p = body.properties
     assert p['no_collision'] is False and p['gravity'] is True
     assert p['collision_shape'] == 'aabb'               # a cheap clip model
@@ -48,38 +49,67 @@ def test_a_new_prop_physics_starts_as_a_solid_carryable_falling_box():
     assert p['render_mode'] == 'model' and p['model_path']
 
 
-def test_a_carried_only_prop_stays_a_prop():
-    prop = Prop(pos=[0, 0, 0], properties={'carry_enabled': True})
-    assert type(prop) is Prop and prop.properties['carry_enabled'] is True
+def test_a_new_prop_is_scenery_with_mesh_collision():
+    prop = Prop(pos=[0, 0, 0])
+    p = prop.properties
+    assert type(prop) is Prop
+    assert p['no_collision'] is False and p['collision_shape'] == 'mesh'
+    assert not any(p[key] for key in PHYSICS_ONLY_FLAGS)
+
+
+@pytest.mark.parametrize('flag', ['carry_enabled', 'collect_enabled', 'explosive'])
+def test_a_prop_that_carries_collects_or_explodes_is_a_prop_physics(flag):
+    """A plain Prop is scenery: a record asking for any of these -- an older
+    map, a spawner, a plugin -- is a prop_physics, keeping what it says. One
+    that collides with nothing keeps still (walls and floors are for solid
+    bodies), and a solid one keeps its gravity."""
+    loose = Prop(pos=[0, 0, 0], properties={flag: True, 'no_collision': True,
+                                            'gravity': True, 'carry_enabled': False}
+                 if flag != 'carry_enabled' else {flag: True, 'no_collision': True})
+    assert type(loose) is prop_physics and loose.properties[flag] is True
+    assert loose.properties['physics_enabled'] is True
+    assert loose.properties['gravity'] is False
+    assert loose.properties['no_collision'] is True
+    solid = Prop(pos=[0, 0, 0], properties={flag: True, 'no_collision': False,
+                                            'gravity': True})
+    assert type(solid) is prop_physics and solid.properties['gravity'] is True
+
+
+def test_a_collectible_does_not_become_carryable_as_a_prop_physics():
+    pickup = Prop(pos=[0, 0, 0], properties={'collect_enabled': True})
+    assert type(pickup) is prop_physics
+    assert pickup.properties['carry_enabled'] is False
 
 
 def test_set_physics_turns_one_into_the_other_in_place():
     prop = Prop(pos=[1, 2, 3], properties={'name': 'crate', 'no_collision': True})
     same = prop
     assert set_physics(prop, True)
-    assert prop is same and type(prop) is PROP_Physics
+    assert prop is same and type(prop) is prop_physics
     assert prop.properties['type'] == PROP_PHYSICS_TYPE
     assert prop.properties['physics_enabled'] is True
     assert prop.properties['no_collision'] is True       # Solid as authored
+    prop.properties['carry_enabled'] = True
     assert set_physics(prop, False)
     assert type(prop) is Prop and prop.properties['type'] == PROP_TYPE
     assert prop.properties['physics_enabled'] is False
+    assert prop.properties['carry_enabled'] is False     # scenery again
     assert not set_physics(prop, False)                  # already a Prop
     assert not set_physics(object(), True)               # not a Prop at all
 
 
 def test_type_tokens():
     assert PROP_TYPES == {'prop', 'prop_physics'}
-    assert is_prop_type('prop') and is_prop_type('PROP_Physics')
+    assert is_prop_type('prop') and is_prop_type('prop_physics')
     assert not is_prop_type('monster') and not is_prop_type(None)
 
 
 def test_a_prop_record_with_physics_from_outside_the_repo_still_loads_as_one():
-    """Every map in the repo saves PROP_Physics (below); a map that does not
+    """Every map in the repo saves prop_physics (below); a map that does not
     -- someone's own, not yet run through tools/migrate_prop_physics.py --
-    still plays: a Prop with physics is a PROP_Physics."""
+    still plays: a Prop with physics is a prop_physics."""
     body = Prop(pos=[0, 0, 0], properties={'type': 'prop', 'physics_enabled': True})
-    assert type(body) is PROP_Physics
+    assert type(body) is prop_physics
 
 
 # -- saving and loading ----------------------------------------------------------
@@ -88,16 +118,16 @@ def test_a_prop_record_with_physics_from_outside_the_repo_still_loads_as_one():
 def test_a_prop_physics_saves_and_loads_as_one_and_undo_keeps_it():
     pytest.importorskip("PyQt5")
     from editor.things import ENTITY_CATEGORIES, ENTITY_TYPES, Thing
-    body = PROP_Physics(pos=[5, 0, 5], properties={'name': 'crate', 'mass': 3.0})
+    body = prop_physics(pos=[5, 0, 5], properties={'name': 'crate', 'mass': 3.0})
     record = body.to_dict()
     assert record['type'] == 'prop_physics'
     again = Thing.from_dict(json.loads(json.dumps(record)))
-    assert type(again) is PROP_Physics
+    assert type(again) is prop_physics
     assert again.properties['mass'] == 3.0 and again.properties['name'] == 'crate'
     prop = Thing.from_dict(Prop(pos=[0, 0, 0]).to_dict())
     assert type(prop) is Prop
-    assert ENTITY_TYPES['PROP_Physics'] is PROP_Physics
-    assert 'PROP_Physics' in ENTITY_CATEGORIES['Gameplay']
+    assert ENTITY_TYPES['prop_physics'] is prop_physics
+    assert 'prop_physics' in ENTITY_CATEGORIES['Gameplay']
 
 
 def test_the_player_and_plugin_loaders_know_prop_physics():
@@ -106,7 +136,7 @@ def test_the_player_and_plugin_loaders_know_prop_physics():
         "import engine.prop_entity as pe\n"
         "body = Thing.from_dict({'type': 'prop_physics', 'pos': [0, 0, 0],\n"
         "                        'properties': {'type': 'prop_physics'}})\n"
-        "assert type(body).__name__ == 'PROP_Physics', type(body)\n"
+        "assert type(body).__name__ == 'prop_physics', type(body)\n"
         "prop = Thing.from_dict({'type': 'prop', 'pos': [0, 0, 0], 'properties': {}})\n"
         "assert type(prop).__name__ == 'Prop', type(prop)\n"
         "print('ok')\n")
@@ -118,7 +148,7 @@ def test_the_player_and_plugin_loaders_know_prop_physics():
 
 
 def test_only_a_prop_physics_becomes_a_physics_body():
-    """The collision runtime makes bodies of PROP_Physics alone: a Prop whose
+    """The collision runtime makes bodies of prop_physics alone: a Prop whose
     physics_enabled is written behind its back is still scenery."""
     import inspect
     from engine import logic_collision
@@ -137,13 +167,13 @@ def test_every_map_in_the_repo_saves_its_physics_props_as_prop_physics():
 def test_the_showcase_has_its_physics_props_and_its_scenery():
     data = json.loads((ROOT / 'maps' / '_SHOWCASE.json').read_text(encoding='utf-8'))
     kinds = [t['type'] for t in data['things'] if t['type'] in PROP_TYPES]
-    assert kinds.count('prop_physics') == 9 and kinds.count('prop') == 7
+    assert kinds.count('prop_physics') == 13 and kinds.count('prop') == 3
     for record in data['things']:
         if record['type'] == 'prop':
-            assert not record['properties'].get('physics_enabled')
+            assert not any(record['properties'].get(key) for key in PHYSICS_ONLY_FLAGS)
 
 
-def test_the_migration_rewrites_only_the_type_tokens(tmp_path):
+def test_the_migration_rewrites_only_what_makes_a_prop_physics(tmp_path):
     sys.path.insert(0, str(ROOT / 'tools'))
     try:
         import migrate_prop_physics as tool
@@ -151,30 +181,41 @@ def test_the_migration_rewrites_only_the_type_tokens(tmp_path):
         sys.path.pop(0)
     data = {'version': 3, 'brushes': [], 'things': [
         {'type': 'prop', 'pos': [0, 0, 0], 'properties': {'type': 'prop', 'physics_enabled': True}},
-        {'type': 'prop', 'pos': [1, 0, 0], 'properties': {'type': 'prop', 'carry_enabled': True}},
-        {'type': 'logic_spawner', 'pos': [2, 0, 0], 'properties': {
+        {'type': 'prop', 'pos': [1, 0, 0], 'properties': {'type': 'prop', 'carry_enabled': True,
+                                                          'no_collision': False}},
+        {'type': 'prop', 'pos': [2, 0, 0], 'properties': {'type': 'prop', 'collect_enabled': True,
+                                                          'no_collision': True}},
+        {'type': 'prop', 'pos': [3, 0, 0], 'properties': {'type': 'prop', 'carry_enabled': False}},
+        {'type': 'logic_spawner', 'pos': [4, 0, 0], 'properties': {
             'type': 'logic_spawner', 'spawn_type': 'Prop',
-            'spawn_properties': {'physics_enabled': True}}},
+            'spawn_properties': {'collect_enabled': True}}},
     ]}
     for layout in ({'separators': (',', ':')}, {'indent': 4}):
         path = tmp_path / 'map.json'
         path.write_text(json.dumps(data, **layout))
-        assert tool.migrate_file(str(path), check=True) == 2
-        assert tool.migrate_file(str(path)) == 2
+        assert tool.migrate_file(str(path), check=True) == 4
+        assert tool.migrate_file(str(path)) == 4
         text = path.read_text()
         migrated = json.loads(text)
-        assert [t['type'] for t in migrated['things']] == ['prop_physics', 'prop', 'logic_spawner']
+        assert [t['type'] for t in migrated['things']] == [
+            'prop_physics', 'prop_physics', 'prop_physics', 'prop', 'logic_spawner']
         assert migrated['things'][0]['properties']['type'] == 'prop_physics'
-        assert migrated['things'][2]['properties']['spawn_type'] == 'PROP_Physics'
+        assert migrated['things'][4]['properties']['spawn_type'] == 'prop_physics'
         expected = json.loads(json.dumps(data))
-        expected['things'][0]['type'] = 'prop_physics'
-        expected['things'][0]['properties']['type'] = 'prop_physics'
-        expected['things'][2]['properties']['spawn_type'] = 'PROP_Physics'
+        for index in (0, 1, 2):
+            expected['things'][index]['type'] = 'prop_physics'
+            expected['things'][index]['properties']['type'] = 'prop_physics'
+        # Simulated now: the solid carryable keeps its gravity (the default);
+        # the pickup that collides with nothing keeps still.
+        expected['things'][1]['properties']['physics_enabled'] = True
+        expected['things'][2]['properties']['gravity'] = False
+        expected['things'][2]['properties']['physics_enabled'] = True
+        expected['things'][4]['properties']['spawn_type'] = 'prop_physics'
         assert text == json.dumps(expected, **layout)       # same layout
         assert tool.migrate_file(str(path)) == 0             # and only once
 
 
-# -- the I/O system: a PROP_Physics is a Prop ----------------------------------------
+# -- the I/O system: a prop_physics is a Prop ----------------------------------------
 
 @pytest.fixture
 def io():
@@ -198,7 +239,7 @@ def test_a_prop_physics_has_every_input_and_output_a_prop_has(io):
 
 @pytest.mark.qt
 def test_the_io_type_of_a_prop_physics_is_prop_everywhere_it_is_asked(io):
-    body = PROP_Physics(pos=[0, 0, 0])
+    body = prop_physics(pos=[0, 0, 0])
     assert io.get_entity_type_for_io(body) == 'prop'
 
 
@@ -214,7 +255,7 @@ def test_inputs_reach_a_prop_physics_through_the_props_handlers():
 
     state = EditorState()
     relay = make_thing(LogicRelay, 'relay')
-    body = make_thing(PROP_Physics, 'crate', (0, 0, 0))
+    body = make_thing(prop_physics, 'crate', (0, 0, 0))
     plain = make_thing(Prop, 'sign', (100, 0, 0), render_mode='model',
                        model_path=Prop.DEFAULT_MODEL_PATH)
     state.things = [relay, body, plain]
@@ -229,7 +270,7 @@ def test_inputs_reach_a_prop_physics_through_the_props_handlers():
         manager.update(0.0)
         assert body.properties.get('hidden') is True     # Prop's own Hide handler
         assert plain.properties.get('hidden') is True
-        # And every Prop input has its handler for a PROP_Physics too.
+        # And every Prop input has its handler for a prop_physics too.
         handlers = manager._input_handlers
         from editor.io_system import get_inputs
         for definition in get_inputs('prop'):
@@ -245,7 +286,7 @@ def test_inputs_reach_a_prop_physics_through_the_props_handlers():
 def test_connections_to_and_from_a_prop_physics_validate_as_a_props_do(io):
     from editor.io_system import OutputConnection, validate_connection
     from tests.helpers.worlds import make_thing
-    body = make_thing(PROP_Physics, 'crate')
+    body = make_thing(prop_physics, 'crate')
     plain = make_thing(Prop, 'sign')
     for source, target in ((body, plain), (plain, body), (body, body)):
         good = OutputConnection(output_name='OnRest', target_name='x', input_name='Wake')
@@ -257,5 +298,5 @@ def test_connections_to_and_from_a_prop_physics_validate_as_a_props_do(io):
 def test_plugin_fields_for_props_are_on_prop_physics_too():
     from plugins.manager import PluginManager
     assert PluginManager._field_type('prop_physics') == 'prop'
-    assert PluginManager._field_type('PROP_Physics') == 'prop'
+    assert PluginManager._field_type('prop_physics') == 'prop'
     assert PluginManager._field_type('monster') == 'monster'

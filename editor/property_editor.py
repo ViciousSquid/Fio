@@ -22,7 +22,9 @@ from engine.effect_entity import (EFFECT_TYPES, EMITTER_NONE, EMITTER_PRESETS,
 from engine.explosions import returns_after_explosion
 from engine.prop_entity import (MODEL_PRESETS, OIL_BARREL_VARIANTS, oil_barrel_variant,
                                  model_preset_name, model_settings,
-                                 normalise_collect_type)
+                                 normalise_collect_type,
+                                 PHYSICS_ONLY_FLAGS as _PHYSICS_ONLY_FLAGS,
+                                 is_physics_prop as _is_physics_prop)
 from editor.things import (Thing, Light, Effect, Prop, Monster, Speaker,
                            LogicGate, PathNode, LogicCamera, LogicSpawner, Portal,
                            LogicState, PlayerStart, LevelChanger, Decal, Shake,
@@ -2497,8 +2499,14 @@ class PropertyEditor(QWidget):
             # built, from the Prop's values then, the first time it is shown.
             # Building it with every Prop page was over half the page's
             # widgets (a placed model is a Prop: the commonest selection).
-            self._add_deferred_tab(lambda t=thing: self._create_prop_physics_tab(t),
-                                   "Physics")
+            # Only a prop_physics has physics, so only it has a Physics tab; a
+            # Prop is scenery and gets its collision alone, on a Collision tab.
+            if _is_physics_prop(thing):
+                self._add_deferred_tab(
+                    lambda t=thing: self._create_prop_physics_tab(t), "Physics")
+            else:
+                self._add_deferred_tab(
+                    lambda t=thing: self._create_prop_collision_tab(t), "Collision")
             # Animation (a model's Rotate): on every Prop page, built on first
             # showing like Physics, and hidden unless the Prop shows a model.
             # Always present, so the tabs after it keep their indexes, and
@@ -2740,7 +2748,8 @@ class PropertyEditor(QWidget):
                 # is further narrowed by _refresh_prop_collection_appearance().
                 self._refresh_prop_collection_appearance(thing)
 
-            # Collision lives on the Prop's dedicated Physics tab.
+            # Collision lives on the Prop's Collision tab, or a
+            # prop_physics's Physics tab.
 
             if IO_AVAILABLE:
                 note = QLabel("Use the I/O tab for advanced targeting")
@@ -2764,8 +2773,11 @@ class PropertyEditor(QWidget):
 
         # Prop interaction/collection controls use human-facing concepts
         # rather than exposing the serialized collect_* / carry_* schema.
+        # A plain Prop is scenery and has none of them: carrying, collecting
+        # and exploding are a prop_physics's.
         if isinstance(thing, Prop):
             self._prop_form = form
+        if _is_physics_prop(thing):
             self._build_collect_ui(form, thing)
             self._build_explosive_ui(form, thing)
 
@@ -2869,7 +2881,7 @@ class PropertyEditor(QWidget):
         return w
 
     def _create_prop_physics_tab(self, thing):
-        """Render the complete Prop physics controls on a dedicated tab."""
+        """A prop_physics's Physics tab: its dynamics and its collision."""
         w = QWidget(self.tab_widget)
         layout = QVBoxLayout(w)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -2878,35 +2890,80 @@ class PropertyEditor(QWidget):
         layout.addStretch()
         return w
 
-    def _build_prop_physics_group(self, parent_layout, thing):
-        """Render Prop dynamics and collision as one unified Physics section."""
-        physics_form = QFormLayout()
-        physics_form.setSpacing(4)
+    #: A plain Prop's one collision choice, and what each saves.
+    PROP_COLLISION_CHOICES = (
+        ('Off', {'no_collision': True}),
+        ('AABB', {'no_collision': False, 'collision_shape': 'aabb'}),
+        ('Mesh', {'no_collision': False, 'collision_shape': 'mesh'}),
+    )
 
-        physics_enabled = bool(thing.properties.get('physics_enabled', False))
-        solid_enabled = not bool(thing.properties.get('no_collision', True))
+    @staticmethod
+    def _prop_collision_label(props):
+        """Which of PROP_COLLISION_CHOICES *props* is."""
+        if props.get('no_collision', False):
+            return 'Off'
+        shape = str(props.get('collision_shape', 'mesh')).lower()
+        return 'AABB' if shape != 'mesh' else 'Mesh'
 
-        physics_cb = _make_checkbox(
-            "Physics Enabled",
-            physics_enabled,
-            None,
-            _Style.CHECKBOX,
+    def _create_prop_collision_tab(self, thing):
+        """A Prop's Collision tab: Off, AABB or Mesh (the default). A Prop is
+        scenery -- physics, carrying, collecting and exploding are a
+        prop_physics's -- so this is all it has."""
+        w = QWidget(self.tab_widget)
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(4)
+        form = QFormLayout()
+        form.setSpacing(4)
+        choices = dict(self.PROP_COLLISION_CHOICES)
+
+        def on_collision(label):
+            for key, value in choices.get(label, {}).items():
+                self.update_object_prop(key, value)
+
+        combo = _make_combo(
+            [label for label, _ in self.PROP_COLLISION_CHOICES],
+            self._prop_collision_label(thing.properties),
+            on_collision,
+            tooltip=(
+                "Off: nothing collides with it; the player walks through.\n"
+                "AABB: it collides as a box around its model. Cheap.\n"
+                "Mesh: it collides as its model's actual shape (the default). "
+                "Costs more, in proportion to the model's triangles.\n"
+                "A Prop shown as a sprite has no model, so does not collide."
+            ),
         )
-        physics_cb.setToolTip(
-            "Simulate this prop (gravity, pushing, stacking, carrying): ticked, "
-            "it is a PROP_Physics; unticked, a Prop -- scenery, which may be "
-            "Solid but never moves. Independent of Solid."
-        )
+        form.addRow("Collision:", combo)
+        self._widgets['prop_collision_combo'] = combo
+        section = CollapsibleSection("Collision", expanded=True,
+                                     count=form.rowCount())
+        section.addLayout(form)
+        layout.addWidget(section)
+        layout.addStretch()
+        return w
 
+    def _add_prop_solid_row(self, form, thing):
+        """The Solid checkbox; returns it."""
         solid_cb = _make_checkbox(
             "Solid",
-            solid_enabled,
-            None,
+            not bool(thing.properties.get('no_collision', True)),
+            lambda checked: self.update_object_prop('no_collision', not bool(checked)),
             _Style.CHECKBOX,
         )
         solid_cb.setToolTip(
-            "Enable collision with this model. Leave Physics Enabled off for stationary scenery."
+            "Collide with this prop: the player and other props cannot pass through it."
         )
+        form.addRow("", solid_cb)
+        self._widgets['prop_solid_cb'] = solid_cb
+        return solid_cb
+
+    def _build_prop_physics_group(self, parent_layout, thing):
+        """A prop_physics's dynamics and collision as one Physics section.
+        It always has physics, so there is nothing to switch it on with."""
+        physics_form = QFormLayout()
+        physics_form.setSpacing(4)
+
+        solid_cb = self._add_prop_solid_row(physics_form, thing)
 
         def set_checkbox(widget, value):
             previous_block = widget.blockSignals(True)
@@ -2914,22 +2971,6 @@ class PropertyEditor(QWidget):
                 widget.setChecked(bool(value))
             finally:
                 widget.blockSignals(previous_block)
-
-        def on_physics_toggled(checked):
-            # Dynamics and collision are separate authoring choices:
-            # gravity/pushing must not be switched on merely to make scenery
-            # solid, and disabling dynamics must not remove static collision.
-            self.update_object_prop('physics_enabled', bool(checked))
-
-        def on_solid_toggled(checked):
-            self.update_object_prop('no_collision', not bool(checked))
-
-        physics_cb.toggled.connect(on_physics_toggled)
-        solid_cb.toggled.connect(on_solid_toggled)
-        physics_form.addRow("", physics_cb)
-        physics_form.addRow("", solid_cb)
-        self._widgets['prop_physics_enabled_cb'] = physics_cb
-        self._widgets['prop_solid_cb'] = solid_cb
 
         mass = max(0.01, float(thing.properties.get('mass', 1.0)))
         mass_spin = QDoubleSpinBox()
@@ -3033,19 +3074,15 @@ class PropertyEditor(QWidget):
 
         def on_topples_toggled(checked):
             self.update_object_prop('topples', bool(checked))
-            # Only a simulated, solid body can fall over: ticking this says
-            # that is what the prop is (unticking leaves both as they are).
-            if checked:
-                if not physics_cb.isChecked():
-                    set_checkbox(physics_cb, True)
-                    self.update_object_prop('physics_enabled', True)
-                if not solid_cb.isChecked():
-                    set_checkbox(solid_cb, True)
-                    self.update_object_prop('no_collision', False)
+            # Only a solid body can fall over: ticking this says that is
+            # what the prop is (unticking leaves Solid as it is).
+            if checked and not solid_cb.isChecked():
+                set_checkbox(solid_cb, True)
+                self.update_object_prop('no_collision', False)
 
         topples_cb.toggled.connect(on_topples_toggled)
         topples_cb.setToolTip(
-            "Needs Physics Enabled and Solid; ticking this ticks both. "
+            "Needs Solid; ticking this ticks it. "
             "Knocked hard enough -- run into, hit by another prop, dropped, "
             "or stood on a steep slope -- it goes over and lies on its side, "
             "rolling across its length. Picking it up stands it up again. "
@@ -3070,6 +3107,19 @@ class PropertyEditor(QWidget):
         physics_form.addRow("Bounciness:", bounciness_spin)
         self._widgets['prop_bounciness_spin'] = bounciness_spin
 
+        self._add_prop_collision_shape_rows(physics_form, thing)
+
+        section = CollapsibleSection(
+            "Physics",
+            expanded=True,
+            count=physics_form.rowCount(),
+        )
+        section.addLayout(physics_form)
+        parent_layout.addWidget(section)
+
+    def _add_prop_collision_shape_rows(self, form, thing):
+        """The Collision Shape and Collision Size rows."""
+        physics_form = form
         # Two shapes, both taken from the model: a box around it (AABB, the
         # default and the cheap one) or its actual triangles (Mesh). Physics
         # honours the choice. 'auto', which older maps hold, is AABB.
@@ -3115,14 +3165,6 @@ class PropertyEditor(QWidget):
         )
         physics_form.addRow(cs_label, cs_widget)
         self._widgets['prop_collision_size_inputs'] = cs_inputs
-
-        section = CollapsibleSection(
-            "Physics",
-            expanded=True,
-            count=11,
-        )
-        section.addLayout(physics_form)
-        parent_layout.addWidget(section)
 
     @staticmethod
     def _shows_animation_tab(thing):
@@ -4501,8 +4543,8 @@ class PropertyEditor(QWidget):
 
     def _refresh_prop_collection_ui(self, thing):
         """Reconcile collection controls with the current Prop kind."""
-        if not isinstance(thing, Prop):
-            return
+        if not _is_physics_prop(thing):
+            return      # a plain Prop has no collection controls
 
         enabled = bool(thing.properties.get('collect_enabled', False))
         kind = normalise_collect_type(thing.properties)
@@ -7435,7 +7477,19 @@ class PropertyEditor(QWidget):
         """
         if self.current_object is None:
             return
+        if isinstance(self.current_object, Prop):
+            if key == 'physics_enabled' or (
+                    key in _PHYSICS_ONLY_FLAGS and not _is_physics_prop(self.current_object)):
+                # Whether a Prop has physics is what it is, not a setting: a
+                # Prop never has, a prop_physics always has. A plain Prop is
+                # scenery and is never carried, collected or blown up either,
+                # so a preset bringing any of that (the Ball) leaves it be.
+                return
         shared = self._shared_edit_targets(key)
+        if key in _PHYSICS_ONLY_FLAGS:
+            # Selected with a prop_physics, a plain Prop stays scenery.
+            shared = [obj for obj in shared
+                      if not isinstance(obj, Prop) or _is_physics_prop(obj)]
         if not self._populating:
             # One undo step puts every object the edit reaches back -- one per
             # gesture, not one per valueChanged. An edit of a single object
@@ -7457,13 +7511,6 @@ class PropertyEditor(QWidget):
 
         # The rest of a multi-selection gets the same value -- each its own
         # copy, so no two objects ever share one list or dict.
-        if key == 'physics_enabled':
-            # A Prop with physics is a PROP_Physics, and one without is a
-            # Prop: the same object, its class following (prop_entity).
-            from engine.prop_entity import set_physics
-            set_physics(self.current_object, bool(value))
-            for obj in shared:
-                set_physics(obj, bool(value))
         for obj in shared:
             if component is not None:
                 own = obj.get(key) if isinstance(obj, dict) else obj.properties.get(key)

@@ -10,13 +10,14 @@ from editor.things import Thing, Prop
 def test_prop_has_serializable_carry_and_physics_defaults():
     prop = Prop(pos=[1, 2, 3])
     assert prop.properties['type'] == 'prop'
-    # Scenery by default: neither carryable nor solid.
+    # Scenery: never carryable, and solid as its model's shape by default.
     assert prop.properties['carry_enabled'] is False
     # A bare Prop has no model_path, so its representation follows the one
     # asset it does have. See test_a_bare_prop_is_drawable.
     assert prop.properties['render_mode'] == 'billboard'
     assert prop.properties['physics_enabled'] is False
-    assert prop.properties['no_collision'] is True
+    assert prop.properties['no_collision'] is False
+    assert prop.properties['collision_shape'] == 'mesh'
     assert prop.properties['carry_offset'] == [0.0, -6.0, 0.0]
     assert prop.properties['drop_angular_velocity'] == [0.0, 0.0, 0.0]
 
@@ -132,11 +133,14 @@ def test_neither_asset_present_invents_nothing():
     assert prop.properties['render_mode'] == PROP_DEFAULTS['render_mode']
 
 
-def test_a_new_prop_is_neither_carryable_nor_solid():
-    """A plain Prop (a billboard, from the entity list): both are opt-in."""
+def test_a_new_prop_is_solid_scenery_with_mesh_collision():
+    """A plain Prop is scenery: never carryable or collectible, and it
+    collides as its model's actual shape unless told otherwise."""
     prop = Prop()
     assert prop.properties['carry_enabled'] is False
-    assert prop.properties['no_collision'] is True
+    assert prop.properties['collect_enabled'] is False
+    assert prop.properties['no_collision'] is False
+    assert prop.properties['collision_shape'] == 'mesh'
 
 
 @pytest.mark.parametrize("path", ['assets/models/Oil_Drum.obj',
@@ -152,9 +156,22 @@ def test_a_placed_model_is_solid_scenery(path):
     assert props['carry_enabled'] is False
 
 
-def test_a_placed_ball_still_falls_and_rolls():
-    """The Ball brings its own settings: a physics Prop, with gravity."""
+def test_a_ball_from_the_asset_browser_is_a_plain_prop():
+    """A model added from the Asset Browser is always a Prop, never a
+    prop_physics -- the Ball too: it brings its look, not its physics."""
     from engine.prop_entity import BALL_MODEL_PATH
-    props = Prop.for_model(BALL_MODEL_PATH).properties
+    prop = Prop.for_model(BALL_MODEL_PATH)
+    assert type(prop) is Prop
+    assert prop.properties['physics_enabled'] is False
+    assert prop.properties['carry_enabled'] is False
+    assert prop.properties['no_collision'] is False
+
+
+def test_a_prop_physics_ball_still_falls_and_rolls():
+    """As a prop_physics the Ball brings its own settings, with gravity."""
+    from engine.prop_entity import BALL_MODEL_PATH, prop_physics
+    body = prop_physics.for_model(BALL_MODEL_PATH)
+    props = body.properties
+    assert type(body) is prop_physics
     assert props['physics_enabled'] is True and props['gravity'] is True
     assert props['no_collision'] is False and props['rolls'] is True

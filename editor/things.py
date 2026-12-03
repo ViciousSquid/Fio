@@ -2482,7 +2482,7 @@ if _effect_class is not None:
 
 # Categories for editor UI
 ENTITY_CATEGORIES = {
-    'Gameplay': ['PlayerStart', 'Monster', 'Prop', 'PROP_Physics', 'LevelChanger'],
+    'Gameplay': ['PlayerStart', 'Monster', 'Prop', 'prop_physics', 'LevelChanger'],
     'Environment': ['Light', 'LightVolume', 'Effect', 'Speaker', 'ReflectionProbe', 'Portal', 'Decal', 'Shake'],
     'Logic': ['LogicRelay', 'LogicGate', 'LogicTimer', 'LogicCommand', 'LogicCamera', 'LogicSpawner', 'LogicState'],
     'AI': ['PathNode'],
@@ -2502,7 +2502,7 @@ ENTITY_CATEGORIES = {
 
 _CORE_ENTITY_MODULES = {
     'Prop': 'engine.prop_entity',
-    'PROP_Physics': 'engine.prop_entity',
+    'prop_physics': 'engine.prop_entity',
     'Effect': 'engine.effect_entity',
 }
 
