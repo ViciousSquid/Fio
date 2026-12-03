@@ -1,0 +1,4 @@
+# Textures are hashed byte for byte (tools/make_material_maps.py records
+# source_sha256), so a plain-text P3 .ppm must not get CRLF line endings
+# on a Windows checkout.
+*.ppm binary
