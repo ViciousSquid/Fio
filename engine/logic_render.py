@@ -31,20 +31,47 @@ def _sealed(array):
 
 
 
+def _model_matrices(entities, turns):
+    """``(model, normal)`` columns (column-major: the 4x4 ``(n, 16)`` and the
+    normal matrix's three columns ``(n, 12)``, as the entity table holds them) for models
+    turned by the quaternions *turns*: what ``_model_transform_columns``
+    builds from a Prop's ``rotation`` and ``scale``, for a blended turn."""
+    from .entity_models import model_scale
+    from .physics.rigid import qmat
+    count = len(entities)
+    scale = np.ones((count, 3))
+    for k, entity in enumerate(entities):
+        value = model_scale(entity)
+        try:
+            scale[k] = (value, value, value) if isinstance(value, (int, float)) else value[:3]
+        except (TypeError, ValueError):
+            pass
+    scale = np.where(np.abs(scale) > 1e-9, scale, 1.0)
+    rotation = qmat(np.asarray(turns, dtype=np.float64))
+    model = np.zeros((count, 16), dtype=np.float32)
+    normal = np.zeros((count, 12), dtype=np.float32)      # three columns of four
+    turned = rotation * scale[:, None, :]          # R . S: columns scaled
+    inverse = rotation / scale[:, None, :]         # (R . S)^-T = R . S^-1
+    for column in range(3):
+        model[:, 4 * column:4 * column + 3] = turned[:, :, column]
+        normal[:, 4 * column:4 * column + 3] = inverse[:, :, column]
+    model[:, 15] = 1.0
+    return model, normal
+
+
 def overlay_body_positions(etable, physics, records, peer=None):
     """Draw the physics bodies between their simulation steps.
 
     Soma steps at 30 Hz under a 60 Hz logic tick; between
-    two steps it says where each moving body is to be *drawn*
-    (``Soma.render_positions()``: ``render_position`` for all of them
-    at once). Those positions go into
-    *etable*'s ``pos`` column -- the render projection, never read back --
-    and nowhere else: an entity's ``pos`` and the change journal stay the
-    simulation's own, so nothing that reads them (collision, I/O, saving,
-    the next step) ever sees a blended position.
+    two steps it says where each moving body is to be *drawn* and how it is
+    turned (``Soma.render_poses()``). Those go into
+    *etable*'s ``pos`` and model-matrix columns -- the render projection,
+    never read back -- and nowhere else: an entity's ``pos``, ``rotation``
+    and the change journal stay the simulation's own, so nothing that reads
+    them (collision, I/O, saving, the next step) ever sees a blended pose.
 
     The projection re-reads a row only when the journal names it, so a row
-    drawn blended keeps that position until it is overwritten: each frame
+    drawn blended keeps that pose until it is overwritten: each frame
     the rows blended last time and not this time -- a body that stopped,
     or a row adopted from *peer*, the other buffer's table -- are put back
     where their entities are. *records* holds, per table, the rows blended
@@ -57,14 +84,22 @@ def overlay_body_positions(etable, physics, records, peer=None):
         if peer is not None:
             before = dict(before)
             before.update(records.get(id(peer), (None, {}))[1])
-    entities, blended = (), None
-    produce = getattr(physics, 'render_positions', None) if physics is not None else None
-    if callable(produce):
-        entities, blended = produce()
+    entities, blended, turns = (), None, None
+    if physics is not None:
+        poses = getattr(physics, 'render_poses', None)
+        if callable(poses):
+            entities, blended, turns = poses()
+        else:
+            produce = getattr(physics, 'render_positions', None)
+            if callable(produce):
+                entities, blended = produce()
     slot_of = etable._slot_of_obj
     now = {}
     written = 0
     pos = etable.pos
+    matrices = getattr(etable, 'model_base_matrix', None)
+    normals = getattr(etable, 'model_normal_matrix', None)
+    turned_slots, turned_rows = [], []
     for k, entity in enumerate(entities):
         slot = slot_of.get(id(entity))
         if slot is None:
@@ -72,6 +107,14 @@ def overlay_body_positions(etable, physics, records, peer=None):
         pos[slot] = blended[k]
         now[id(entity)] = entity
         written += 1
+        if turns is not None and matrices is not None:
+            turned_slots.append(slot)
+            turned_rows.append(k)
+    if turned_slots:
+        model, normal = _model_matrices([entities[k] for k in turned_rows], turns[turned_rows])
+        matrices[turned_slots] = model
+        normals[turned_slots] = normal
+    restore = []
     for oid, entity in before.items():
         if oid in now:
             continue
@@ -82,7 +125,14 @@ def overlay_body_positions(etable, physics, records, peer=None):
             pos[slot] = [float(v) for v in entity.pos[:3]]
         except (TypeError, ValueError, IndexError):
             continue
+        restore.append((slot, entity))
         written += 1
+    if restore and matrices is not None:
+        from .entity_table import _model_transform_columns
+        for slot, entity in restore:
+            model, normal = _model_transform_columns(entity)
+            matrices[slot] = model
+            normals[slot] = normal
     if written:
         etable.draw_version += 1
     records[key] = (etable.generation, now)

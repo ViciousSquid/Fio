@@ -1070,6 +1070,7 @@ def register_default_io():
             IODef('OnRest', 'Fired when this prop comes to rest'),
             IODef('OnCollected', 'Fired when the player collects this prop'),
             IODef('OnRespawn', 'Fired when this prop respawns'),
+            IODef('OnBurn', 'Fired when this Explosive prop catches fire (it has a Burn time, and its health is gone)'),
             IODef('OnExplode', 'Fired when this Explosive prop explodes'),
             IODef('OnRotateStarted', 'Fired when this model starts rotating'),
             IODef('OnRotateStopped', 'Fired when this model comes to rest (a Turn model: at either end)'),

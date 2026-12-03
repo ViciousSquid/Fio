@@ -10,7 +10,8 @@ renderer's interpolation) calls it directly too.
 
 | File | What it is |
 |------|------------|
-| `soma.py` | Soma itself (`Soma`, `PhysicsBody`): the step, then the contacts, recovery and fixed step section. |
+| `soma.py` | Soma itself (`Soma`, `PhysicsBody`): bodies in and out, the fixed step, flags and tiers, events, the player, drawing between steps. |
+| `rigid.py` | The rigid-body dynamics: shapes, contacts, impulses, separation and rest. Arrays in, arrays out; it knows the world only through the grid. |
 | `rules.py` | The game's physics rules, shared with the player and monsters: `SV_GRAVITY`, `HEAVY_MASS`, `PUSH_SCALE`, `CRUSH_DAMAGE`, `restitution`, `world_gravity`, and the events Soma reports, `PHYSICS_EVENTS`. Stdlib only. |
 | `setting.py` | The Physics setting, Off or Soma (`PHYSICS_MODES`, `physics_mode_from`). Stdlib only. |
 
@@ -43,8 +44,8 @@ properties:
 | `bounciness` | 0.0 | Share of impact speed kept, faded by mass. |
 | `no_collision` | off | Off means solid. On, the body passes through walls and the player. |
 | `collision_shape` | `aabb` | A cheap box from the model's bounds. `mesh` uses the model's triangles, for other bodies to rest on. |
-| `rolls` | off | Turns by the distance it travels, like a ball. |
-| `topples` | barrels | Falls over when knocked, lies on its side and rolls across its length. Picking it up stands it up again. |
+| `rolls` | off | The body is a sphere: it rolls, like a ball. |
+| `topples` | barrels | The body is an upright cylinder: knocked hard enough it falls over, lies on its side and rolls across its length. Picking it up stands it up again. |
 
 Old maps that saved such Props as `prop` records -- with physics, or
 carryable, collectible or explosive -- were migrated with
@@ -99,49 +100,54 @@ takes effect from the next Play.
 
 ## How Soma works
 
+- **Rigid bodies.** Each body is one rigid shape with a mass, a diagonal
+  inertia, a position, an orientation (a quaternion), a velocity and a spin.
+  - **Shapes:** a box (the default, from the model's own bounds), an upright
+    cylinder (`topples`: a barrel) or a sphere (`rolls`: a ball). The shape
+    turns with the body: a box knocked onto its edge stands on its edge, a
+    barrel on its side rolls on a true circle.
+  - **No joints.** Contacts are the only constraints. Ragdolls, hinges and
+    articulated bodies are not part of Soma.
 - **Rows, not objects.** Body state is NumPy structure-of-arrays, gathered
   once a step for the awake rows only. Sleeping bodies cost nothing.
-- **One broad phase.** Each awake body's whole move is paired once a step with
-  the grid's brushes (`box_pairs`) and with nearby bodies from Soma's own
-  cell-sorted body index. Nothing is all-pairs.
-- **A swept move, axis by axis.** A body stops at the first face it reaches,
-  `CONTACT_SKIN` short of it, so a fast body cannot step over a thin wall.
-  Slopes and terrain come from the grid's column queries.
-- **Bodies meet bodies.** A body that is run into is knocked on with the
-  momentum the two share, and its bounciness parts them again. A heavy body
-  barely notices a light one.
-- **Floors, support and sleep.** Five support points per body; another body's
-  top is a floor. When a body moves, whatever rests on it wakes. A body at rest
-  on something that is itself at rest goes to sleep.
-- **Toppling and rolling.** Toppling is a decision rather than a simulation:
-  the box swaps two dimensions and plays a quarter turn. A lying barrel rolls
-  across its length and slides along it.
-- **Contact solver.** After each step, the bodies that were awake (or were just
-  placed) are paired, through the body index, with the solid bodies near them.
-  - **Each pair once, in a fixed order:** smaller row first, sorted, so a pair
-    is never answered twice.
-  - **Separation:** along the axis the boxes overlap least, split by inverse
-    mass.
-  - **What never moves:**
-    - Carried (kinematic) bodies.
-    - A body that a correction would push into a wall.
-    - A grounded body is never pushed down into its floor.
-  - **A pair still closing:** gets one impulse, `(1 + e)` times the closing
-    speed over the summed inverse masses, where `e` is the larger restitution.
-    It also gets a tangential friction impulse no larger than that.
-  - **Passes:** `SOLVER_ITERATIONS` (4) Jacobi passes, averaged per body.
-  - **No jitter:** corrections under `MIN_CORRECTION` are dropped, so a body
-    is never woken by nudges too small to move it.
-- **Overlap recovery.** A body that was registered, teleported
-  (`sync_entity_position`) or put down is remembered until the solver finds it
-  clear.
-  - **Never launched:** separation changes position only and adds no velocity.
-  - **Bounded:** at most `RECOVERY_SPEED` (240 units a second), and given up
-    after `RECOVERY_STEPS` (90). Bodies wedged between walls stop trying, then
-    sleep.
-  - **Bodies at one origin** part along a fixed direction: the lower row
-    toward minus and the higher toward plus, along the axis they overlap least.
-    Nothing is random.
+- **Contacts are points.** A box is its eight corners; a cylinder its two
+  rims and the lowest point of each rim; a sphere fourteen points at its
+  radius. A point inside a world brush, the terrain or another body is a
+  contact: where, the normal out, and how deep.
+  - **The world** comes from the grid: `box_pairs` for brushes, the column
+    queries for slopes and terrain, each awake body's whole move once a step.
+  - **Seams:** against a world box the face is the one the point came in
+    through, so a body sliding over two floor brushes is not caught on the
+    next one's side.
+  - **Bodies against bodies:** a separating-axis test between the two shapes,
+    the pairs from the grid's index of bodies. Nothing is all-pairs.
+- **Impulses.** Every contact stops its point closing, or bounces it by the
+  pair's restitution when it closed fast enough (`BOUNCE_MIN`). Friction slows
+  its sliding, never by more than friction times the push. Both change
+  velocity and spin, by mass and inertia, so a box pushed high tips and a
+  barrel pushed low slides. `ITERATIONS` (20) Jacobi passes over all the
+  contacts together, each body's share divided among its contacts.
+- **Separation.** What is still inside is moved out of it, position only, so
+  nothing is launched. A resting contact keeps `SLOP` (half a unit); a body
+  meeting the floor unequally deep is turned toward level, and on going to
+  sleep it is lifted by what depth is left, so it rests exactly on its floor.
+- **Fast bodies** take a step in up to `MAX_SUBSTEPS` (4) substeps, so none
+  moves more than its own smallest half-size at once and cannot cross a wall.
+- **Rest.** A body slow enough (`REST_SPEED`, `REST_SPIN`) for long enough
+  (`REST_TIME`), held up by enough contacts (three for a box, two for a
+  cylinder, one for a sphere), sleeps. Whatever moves wakes what rests on it,
+  all the way up a stack.
+- **The player.** Quake 2 movement, unchanged; Soma's bodies are more
+  colliders to it.
+  - **Standing and riding:** each body is a turned box the player's own
+    collision meets (`player_colliders`). The player stands on bodies, and
+    one standing on a moving body is carried with it, turning with it.
+  - **Pushing:** walking into a light body pushes it toward `PUSH_SCALE` of
+    the player's speed over its mass. A walk pushes low on it, so a barrel
+    slides; a run pushes high, so it tips.
+  - **Heavy bodies** (`HEAVY_MASS` or more), carried bodies and DISTANT ones
+    are not pushed: they push the player. One moving into the player while
+    the player is against a wall crushes (`CRUSH_DAMAGE`).
 - **A fixed 30 Hz step.** `step()` is called once per 60 Hz logic tick.
   - **Fixed step:** it accumulates the time and simulates in whole `FIXED_DT`
     (1/30 s) steps, keeping the remainder.
@@ -149,28 +155,23 @@ takes effect from the next Play.
     that the time is dropped, so a stall slows the bodies rather than spiralling.
   - **Same result however the time arrives:** a ragged or uneven frame
     delivery gives bit-identical results to even ticks.
-  - **The player between steps:** on ticks between steps, a body the player
-    walks into is pushed out of the player where it has room, and given the
-    push. Otherwise the player is stopped at it.
-- **Drawing between steps.** `render_positions()` blends each body that moved in
-  the last step between that step and the next, by `interpolation_alpha`.
-  - **Projection only:** the logic thread writes those positions into the
-    renderer's entity table, which nothing reads back. An entity's `pos` and
-    the change journal stay the simulation's own.
-  - **Put back:** a row returns to its entity's position once the body stops.
+- **Drawing between steps.** `render_poses()` blends each body that moved in
+  the last step between that step and the next, by `interpolation_alpha`:
+  its centre linearly, its orientation along the shortest arc.
+  - **Projection only:** the logic thread writes those poses into the
+    renderer's entity table (`pos` and the model matrices), which nothing
+    reads back. An entity's `pos` and the change journal stay the
+    simulation's own.
+  - **Put back:** a row returns to its entity's own pose once the body stops.
   - **Teleports:** a body that was teleported is drawn where it was put, not
     on its way there.
-- **Rate-independent damping and rolling.** Damping is `exp(-damping · dt)`,
-  and a rolling body turns by the distance it actually travelled (angle =
-  distance / radius). Both come out the same however the time is cut into
-  steps.
-- **The Doom 3 barrel feel.**
-  - **Blasts:** a hard enough push (`impulse` or `impulse_radial` past
-    `TOPPLE_SPEED`) knocks an upright barrel over at once, in the air, so it
-    lands on its side and rolls away.
-  - **Shots:** a shot jolts the `prop_physics` it hits, along the shot.
-  - **Gameplay unchanged:** explosions, damage, line of sight and chain
-    reactions are still Fio's explosion system (`engine/explosions.py`).
+- **Rate-independent damping.** Damping is `exp(-damping · dt)`, for velocity
+  and spin alike, so it comes out the same however the time is cut.
+- **The Doom 3 barrel feel.** It comes from the dynamics, not from scripts:
+  a blast's push lands at the point nearest the blast, so a barrel near the
+  floor of an explosion is kicked over and spun; a shot jolts the body it
+  hits at the point it hits. Explosions, damage, line of sight and chain
+  reactions are Fio's explosion system (`engine/explosions.py`).
 
 ## Performance
 
@@ -223,42 +224,36 @@ python tools/bench_physics.py
 
 ## Doom 3 (`idMoveable`, `idPhysics_RigidBody`, `idBarrel`) as reference
 
-Doom 3 was used to understand behaviour; no code was taken from it.
+Doom 3 was used to understand behaviour; no code was taken from it. Soma is
+written for Fio and is MIT licensed with the rest of it.
 
 **Adopted**
 
-- Impulse-based response: an impulse along the contact normal from the
-  closing speed, inverse masses and restitution, with friction bounded by the
-  normal impulse.
+- Rigid bodies: mass, inertia, orientation and spin, moved and turned by
+  impulses at contact points.
+- Impulse-based contacts: restitution along the normal, friction bounded by
+  the normal impulse.
 - Rest: a body at rest stops being simulated until something disturbs it, and
   a body that moves wakes whatever rests on it.
-- A cheap collision model separate from the rendered model (the AABB).
+- A cheap collision shape separate from the rendered model.
 - Generic movable physics kept separate from barrel and explosive gameplay.
 - The moveable's spawn defaults for `prop_physics`: solid, gravity, a clip model.
-- Barrels that topple from a hard push, roll on their side, and jolt when shot.
+- The player as a separate, kinematic mover (here Quake 2's) that pushes,
+  stands on, rides and is crushed by bodies.
 
 **Deliberately excluded**
 
-- Full six-degree-of-freedom rigid-body dynamics, inertia tensors and contact
-  manifolds. Ordinary props do not need them, and they cost Python a great deal.
-  Toppling and rolling stay decisions plus animation.
-- Per-triangle dynamic collision. Mesh is for resting on and against, not
-  between moving bodies.
-- Collision damage, `minDamageVelocity` and `maxDamageVelocity`, broken models,
-  debris, burning barrels, initial splines and the `notPushable` and `nodrop`
-  keys. These are gameplay, and are candidates for later work in the explosion
-  system rather than in Soma.
+- Constraints and articulated figures: no ragdolls, hinges or ropes.
+- Arbitrary convex and per-triangle dynamic shapes. A body is a box, a
+  cylinder or a sphere; Mesh collision is for the world and for resting on.
+- Continuous collision. Substeps bound how far a body moves at once instead.
 
 ## Limitations
 
-- **Boxes only.** Bodies meet each other as axis-aligned boxes: a lying barrel
-  is a box, and a ball is a box that rolls. Mesh bodies are met by their
-  surface while they stand as made.
-- **Stack convergence.** The solver is four Jacobi passes. A tall stack pressed
-  from the side may take a few steps to settle rather than one.
-- **Player push between steps.** On ticks between 30 Hz steps, a push only
-  moves the body out of the player and sets its velocity. The body travels at
-  the next step, at most 1/30 s later.
-- **Cost of a crowded world.** A step with many bodies awake pays for the
-  solver's second, contact-sized pass; at 4096 awake bodies that is about
-  38 ms a step.
+- **Three shapes.** A body is a box, a cylinder or a sphere, sized from the
+  model's bounds. A body of another shape meets things as its box.
+- **Jacobi contacts.** All contacts are solved together, a fixed number of
+  passes. A tall stack holds and sleeps, but a pile pressed hard from the
+  side takes a few steps to settle.
+- **Cost of a crowded world.** A pile of 160 boxes all awake costs about
+  15 ms a step on the development container. Bodies at rest cost nothing.

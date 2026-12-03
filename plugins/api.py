@@ -1295,7 +1295,7 @@ class NoPhysics:
     def entities_that_changed_cell(self): return ()
     def add_body(self, brush): return None
     def remove_body(self, entity) -> bool: return False
-    def impulse(self, entity, impulse) -> bool: return False
+    def impulse(self, entity, impulse, point=None) -> bool: return False
     def impulse_radial(self, centre, radius, strength): return []
     def topple(self, entity, direction=(1.0, 0.0, 0.0)) -> bool: return False
     def stand(self, entity) -> bool: return False
@@ -1305,6 +1305,9 @@ class NoPhysics:
     def bodies_in_box(self, lo, hi): return []
     def bodies_near(self, point, radius): return []
     def raycast(self, origin, direction, reach): return None
+    def render_poses(self): return None
+    def render_positions(self): return None
+    def player_colliders(self, player, pad=64.0): return []
 
     def __repr__(self) -> str:
         return '<NoPhysics>'

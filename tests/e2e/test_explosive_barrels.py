@@ -31,9 +31,13 @@ TICK = 1.0 / 60.0
 
 
 def _barrel(name, x, z, **props):
+    # The model goes at once: what the explosion leaves behind (husk,
+    # debris, scorch) and impact damage are tests/e2e/test_barrel_wrecks.py's.
     settings = {"model_path": "Oil_Drum.obj", "explosive": True,
                 "explosive_health": 20, "explosion_damage": 40,
-                "explosion_radius": 200.0, "explosion_force": 400.0}
+                "explosion_radius": 200.0, "explosion_force": 400.0,
+                "leaves_husk": False, "debris": 0, "scorch": False,
+                "impact_damage": False}
     settings.update(props)
     return make_thing(Prop, name, (x, 0.0, z), **settings)
 
@@ -544,4 +548,4 @@ def test_a_shot_jolts_a_physics_barrel_along_the_shot(fio_session, clock):
     vx, _vy, vz = physics.get_body(drum).velocity
     assert vz == pytest.approx(-LogicCombat.SHOT_PUSH * 10 / 2.0, rel=0.05)
     assert abs(vx) < 1e-3
-    assert abs(vz) < physics.TOPPLE_SPEED                            # a jolt, not a knock
+    assert abs(vz) < 200.0                                           # a jolt, not a knock

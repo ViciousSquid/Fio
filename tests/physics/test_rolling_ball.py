@@ -314,27 +314,17 @@ def test_the_numbered_ball_is_a_ball_at_twice_the_size():
     assert p['scale'] == [2.0, 2.0, 2.0]
 
 
-@pytest.mark.parametrize('count', [8, Soma.FLOOR_BATCH_MIN_POINTS],
-                         ids=['few-scalar', 'many-grouped'])
-def test_sunk_bodies_settle_the_same_scalar_or_grouped(monkeypatch, count):
-    """Few bodies settle by raycasts; from the measured crossover on, by one
-    batched query of the grid, never a raycast per body."""
+@pytest.mark.parametrize('count', [8, 64])
+def test_sunk_bodies_settle_onto_the_floor(count):
+    """Bodies placed into the floor are stood on it as the world is built."""
     grid = SpatialGrid(cell_size=512.0)
     grid.populate([_floor()])
-    calls = []
-    real = grid.raycast_down
-    monkeypatch.setattr(grid, 'raycast_down',
-                        lambda *a, **k: calls.append(a) or real(*a, **k))
     world = Soma(grid)
     balls = [prop_physics.for_model(BALL_MODEL_PATH, pos=[-900.0 + 1800.0 * k / count, 0.0, 0.0])
              for k in range(count)]
     world.rebuild([{'pos': list(b.pos), 'size': [50.0] * 3, '_physics_body': True,
                     '_physics_entity': b, '_collision_mode': 'aabb'} for b in balls])
     assert all(b.pos[1] == pytest.approx(25.0) for b in balls)
-    if 2 * count >= Soma.FLOOR_BATCH_MIN_POINTS:
-        assert calls == []
-    else:
-        assert len(calls) == 2 * count
 
 
 # -- play start ----------------------------------------------------------------

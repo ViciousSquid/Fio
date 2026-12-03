@@ -342,6 +342,12 @@ def _capture_moving_brushes(logic) -> dict:
     return out
 
 
+def _capture_explosions(logic) -> dict:
+    """Barrels burning, blown up, or lying as husks (engine.explosions)."""
+    runtime = getattr(logic, "explosion_runtime", None)
+    return runtime.capture() if runtime is not None else {}
+
+
 def _capture_rotations(logic) -> dict:
     """Each rotating model's progress, by UUID (engine.model_rotate)."""
     props = getattr(logic, "prop_runtime", None)
@@ -450,6 +456,7 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
         "moving_brushes": _capture_moving_brushes(logic),
         "light_paths": _capture_light_paths(logic),
         "rotations": _capture_rotations(logic),
+        "explosions": _capture_explosions(logic),
         "mover_path_states": {
             str(i): _jsonify(_public_state(s))
             for i, s in (logic.mover_runtime.mover_path_states or {}).items()},
@@ -894,6 +901,14 @@ def _restore_runtime_and_players(logic, data: dict) -> None:
         props = getattr(logic, "prop_runtime", None)
         if props is not None:
             props.restore_rotations(runtime.get("rotations"))
+    except Exception:
+        pass
+    # Barrels burning, blown up or lying as husks: after the entity overlay,
+    # whose ids they are matched by.
+    try:
+        explosions = getattr(logic, "explosion_runtime", None)
+        if explosions is not None and "explosions" in runtime:
+            explosions.restore(runtime.get("explosions"))
     except Exception:
         pass
     if "mover_path_states" in runtime:

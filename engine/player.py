@@ -894,12 +894,14 @@ class Player:
         return glm.lookAt(cam_pos, cam_pos + direction, glm.vec3(0, 1, 0))
 
     def update(self, delta, move_input, jump, crouch, brushes, movers=None, doors=None, terrain=None,
-           spatial_grid=None, sprint=False, gravity=None):
+           spatial_grid=None, sprint=False, gravity=None, bodies=None):
         """
         Update player physics.
 
         *gravity* is the live physics' (``engine.physics.world_gravity``);
-        None means that world's default.
+        None means that world's default. *bodies* are the physics bodies near
+        the player as turned boxes (``Soma.player_colliders``): collided with
+        as any other solid -- stood on, ridden, blocked by.
 
         PERF: If spatial_grid is provided, static brush colliders are fetched
         from the grid (only nearby cells) instead of iterating every brush.
@@ -944,6 +946,8 @@ class Player:
         else:
             # Fallback: all brushes (old behaviour)
             colliders = list(brushes)
+        if bodies:
+            colliders = list(colliders) + list(bodies)
 
         # Movers and doors are dynamic, so the static grid does not answer for
         # them: the mover broad phase does (_near_movers), from the columns
@@ -1058,6 +1062,9 @@ class Player:
 
         # --- 3. Collision Resolution ---
 
+        # What the player meant to move at, before anything stops it: what a
+        # physics body it walks into is pushed by (Soma._player_push).
+        self.push_velocity = glm.vec3(self.velocity)
         was_on_ground = self.on_ground
         fall_speed = float(self.velocity.y)
         mesh_sweep_start = (float(self.pos.x), float(self.pos.y), float(self.pos.z))

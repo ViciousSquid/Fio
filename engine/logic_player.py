@@ -132,6 +132,14 @@ class LogicPlayer:
         self.player_armor = min(self.player_max_armor,
                                 self.player_armor + max(0, int(amount)))
 
+    def _bodies_near(self, player):
+        """The physics bodies *player* collides with this tick (none with
+        physics off, or for a player whose own physics is off)."""
+        physics = self.logic.session_runtime.physics_world
+        if physics is None or not getattr(player, 'physics_enabled', True):
+            return None
+        return physics.player_colliders(player)
+
     def update_primary(self, delta, keys, mouse_dx, mouse_dy):
         """Apply primary-player look, movement and physics for one tick."""
         logic = self.logic
@@ -175,6 +183,7 @@ class LogicPlayer:
             spatial_grid=logic.session_runtime.spatial_grid,
             sprint=sprint,
             gravity=world_gravity(logic.session_runtime.physics_world),
+            bodies=self._bodies_near(player),
         )
 
     def update_player2(self, delta):
@@ -204,6 +213,7 @@ class LogicPlayer:
             logic.world_runtime.terrain,
             spatial_grid=logic.session_runtime.spatial_grid,
             gravity=world_gravity(logic.session_runtime.physics_world),
+            bodies=self._bodies_near(self.player2),
         )
 
     def update_water_sounds(self, delta):

@@ -877,15 +877,15 @@ their true surfaces, the terrain, movers and doors where they are now, water)
 | Member | |
 |--------|---|
 | `gravity`, `time_scale`, `friction_scale`, `damping_scale`, `sleep_enabled` | the world controls (the console's `phys_*`); `reset_controls()` restores them |
-| `get_body(entity)` → `PhysicsBody` | `velocity` (read / write), `mass`, `half_extents`, `awake`, `kinematic` |
+| `get_body(entity)` → `PhysicsBody` | `velocity`, `angular_velocity` (read / write), `mass`, `half_extents`, `awake`, `kinematic` |
 | `wake(entity, velocity=None)`, `wake_all()` | simulate a body again, optionally at a velocity |
 | `set_kinematic(entity, value)` | take a body out of the simulation (you move it) or hand it back |
 | `sync_entity_position(entity, wake=False)` | you moved an entity: take its `pos` as the body's |
-| `impulse(entity, vector)` | push a body: its velocity changes by `impulse / mass` |
+| `impulse(entity, vector, point=None)` | push a body: its velocity changes by `impulse / mass`; given a world `point`, it is pushed there and turns too |
 | `impulse_radial(centre, radius, strength)` | push everything near away from a point: an explosion |
 | `on_rest(entity, callback)`, `off_rest(entity, callback)` | be told when a body comes to rest; any number may listen |
 | `bodies_in_box(lo, hi)`, `bodies_near(point, radius)`, `raycast(origin, direction, reach)` | find bodies through the engine's own index |
-| `get_body(entity)` → also | `position`, `grounded`, `resting_on`; `mass`, `friction` assignable |
+| `get_body(entity)` → also | `position` (the entity's origin), `centre`, `orientation` (a quaternion `w, x, y, z`), `shape` (`'box'`, `'cylinder'`, `'sphere'`), `grounded`, `resting_on`, `toppled`; `mass`, `friction` assignable |
 
 `RuntimeAPI` has the common ones directly (with physics off they answer
 `False`, `[]` or `None`): `impulse(entity, vector)`,
@@ -901,7 +901,7 @@ only while something is subscribed to one, so they cost nothing unused.
 |-------|---------|
 | `physics.rest` | `entity`: a body came to rest |
 | `physics.landed` | `entity`, `speed`: it came down onto the ground |
-| `physics.contact` | `entity`, `other` (the entity it met, or `None` for the world), `axis`, `speed` |
+| `physics.contact` | `entity`, `other` (the entity it met, or `None` for the world), `axis`, `normal`, `speed`: it ran into something (not a landing) |
 | `physics.toppled` | `entity`, `axis`, `sign`: a barrel went over |
 | `physics.crossed_cell` | `entities`: the bodies that crossed a cell boundary on a play tick (API 3.0). Emitted by the engine after each step; Soma records nothing extra for it. Big World listens to re-file them. |
 
@@ -909,8 +909,10 @@ only while something is subscribed to one, so they cost nothing unused.
 a body, and loses it when despawned; the bodies already moving carry on.
 
 **More of Soma.** `topple(entity, direction)` and `stand(entity)` for Props
-that fall over (barrels), and `PhysicsBody.toppled`; `render_position(entity)`
-and `render_positions()`, where bodies are drawn between steps. See
+that fall over (barrels), and `PhysicsBody.toppled`; `render_position(entity)`,
+`render_positions()` and `render_poses()`, where bodies are drawn between
+steps (`render_poses` with their orientations); `player_colliders(player)`,
+the bodies the player collides with this tick. See
 `engine/physics/README.md`.
 
 ```python

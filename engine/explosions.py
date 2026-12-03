@@ -317,7 +317,61 @@ EXPLOSIVE_DEFAULTS = {
     'explosion_force': 400.0,
     'explosion_volume': 1.0,
     'explosion_shake': EXPLOSION_SHAKE,
+    'burn_time': 0.0,
+    'leaves_husk': True,
+    'husk_time': 10.0,
+    'debris': 4,
+    'scorch': True,
+    'impact_damage': True,
 }
+
+#: The barrel's life after its health is gone, as Doom 3's exploding barrels
+#: go (Fio's own code; Doom 3 was the reference for what it does):
+#:
+#: * ``burn_time`` -- seconds it burns first, a fire on top and the fire's
+#:   loop playing, before it explodes (``OnBurn`` as it catches); 0
+#:   explodes at once. More damage while it burns does not hurry it.
+#: * ``leaves_husk`` -- the explosion throws the barrel up, scorched and
+#:   spinning, to land and lie where it falls for ``husk_time`` seconds
+#:   before it goes; off, the model goes at once. A husk needs physics:
+#:   without it the model goes at once whatever is set.
+#: * ``debris`` -- pieces of the barrel's wall thrown out, simulated
+#:   bodies that tumble, settle and go after :data:`DEBRIS_TIME`.
+#: * ``scorch`` -- a burn mark on the floor under it, fading as blood does.
+#: * ``impact_damage`` -- a hard knock damages it: from
+#:   :data:`IMPACT_MIN_SPEED` up to all its health at
+#:   :data:`IMPACT_FULL_SPEED` (units a second, along the contact). A
+#:   barrel dropped from high enough, or hurled into a wall by a blast,
+#:   goes off.
+#:
+#: The explosion itself -- fireball, sparks, light, sound, shake and the
+#: blast -- is the EXPLOSION Effect's, as before.
+BURN_FIRE_LOOK = {
+    'effect_type': 'FIRE',
+    'width': 40.0,
+    'height': 56.0,
+    'light_enabled': True,
+    'light_radius': 192.0,
+    'light_intensity': 2.0,
+    'emitter': 'SMOKE',
+}
+FIRE_LOOP_SOUND = 'assets/sounds/fireloop.mp3'
+#: The husk: how dark it is drawn, and how it is thrown (units a second up,
+#: radians a second of tumble), less for a heavier barrel.
+HUSK_TINT = [0.22, 0.2, 0.18]
+HUSK_LAUNCH = 420.0
+HUSK_TUMBLE = 7.0
+#: The debris: its model, how long each piece lies, and how hard it is thrown.
+DEBRIS_MODEL_PATH = 'assets/models/barrel_shard.obj'
+DEBRIS_TIME = 6.0
+DEBRIS_SPEED = 380.0
+DEBRIS_MAX = 8
+#: The scorch mark's image, and its size against the blast radius.
+SCORCH_IMAGE = 'scorch_01.png'
+SCORCH_FRACTION = 0.55
+#: Impact damage.
+IMPACT_MIN_SPEED = 450.0
+IMPACT_FULL_SPEED = 950.0
 
 #: How the Effect a barrel spawns looks: a burst of sparks and a flash of
 #: light. Its size follows the blast radius (BARREL_FIREBALL_FRACTION of it;
@@ -371,6 +425,21 @@ def _number(props, key):
     return value
 
 
+def _setting(props, key):
+    """One of a barrel's numbers (burn and husk time, debris), never
+    negative; its default when it is not a finite number."""
+    default = EXPLOSIVE_DEFAULTS[key]
+    return max(_finite(props.get(key, default), default), 0.0)
+
+
+def _set_tint(prop, tint):
+    props = prop.properties
+    if tint is None:
+        props.pop('tint', None)
+    else:
+        props['tint'] = list(tint)
+
+
 def is_explosive(thing) -> bool:
     props = getattr(thing, 'properties', None)
     return (isinstance(props, dict) and props.get('type') in PROP_TYPES
@@ -412,6 +481,13 @@ class ExplosionRuntime:
         self.damage_taken = {}          # id(prop) -> damage so far
         self.pending = []               # [(when, prop)]
         self.exploded = {}              # id(prop) -> (prop, hidden before)
+        self.burning = {}               # id(prop) -> [prop, when it goes, fire Effect]
+        self.husks = {}                 # id(prop) -> [prop, when it goes, tint before]
+        self.tinted = {}                # id(prop) -> (prop, tint before): put back at stop
+        self.debris = []                # [[piece, when it goes]]
+        self._clock = None              # when update() last ran
+        self._heard = None              # what impact damage listens on
+        self._serial = 0                # the debris' fixed sequence
         self._bounds = {}               # model path -> local (min, max) or None
         self._explosives = None         # (key, [props]) cache
         self.scans = 0                  # thing-list scans by explosives()
@@ -423,6 +499,13 @@ class ExplosionRuntime:
         self.damage_taken.clear()
         self.pending.clear()
         self.exploded.clear()
+        self.burning.clear()
+        self.husks.clear()
+        self.tinted.clear()
+        self.debris.clear()
+        self._clock = None
+        self._heard = None
+        self._serial = 0
         self._explosives = None
 
     def stop(self):
@@ -430,11 +513,87 @@ class ExplosionRuntime:
         session Things: the session removes them). Returns whether any
         changed."""
         from .spatial import set_authored_flag
-        changed = bool(self.exploded)
+        changed = bool(self.exploded or self.burning)
+        for key in tuple(self.burning):
+            self._put_out(key)
+        for prop, tint in self.tinted.values():
+            _set_tint(prop, tint)
         for prop, was_hidden in self.exploded.values():
             set_authored_flag(prop, 'hidden', was_hidden)
         self.start()
         return changed
+
+    # -- saved games -------------------------------------------------------
+
+    def capture(self, now=None):
+        """What a saved game keeps of the barrels, by entity id: damage
+        taken, a barrel burning (seconds left), one blown up (and whether
+        it was hidden before), a husk (seconds left, its tint before).
+        Debris is left out: it is gone in a few seconds anyway."""
+        now = time.perf_counter() if now is None else now
+
+        def ident(prop):
+            return str(prop.properties.get('id') or '')
+
+        out = {'damage': {}, 'burning': {}, 'exploded': {}, 'husks': {}}
+        for key, taken in self.damage_taken.items():
+            prop = self._by_key(key)
+            if prop is not None and ident(prop):
+                out['damage'][ident(prop)] = float(taken)
+        for prop, when, _fire in self.burning.values():
+            if ident(prop):
+                out['burning'][ident(prop)] = max(when - now, 0.0)
+        for prop, was_hidden in self.exploded.values():
+            if ident(prop):
+                out['exploded'][ident(prop)] = bool(was_hidden)
+        for prop, when, tint in self.husks.values():
+            if ident(prop):
+                out['husks'][ident(prop)] = {'left': max(when - now, 0.0),
+                                             'tint': list(tint) if tint is not None else None}
+        return out
+
+    def restore(self, data, now=None):
+        """Put back what :meth:`capture` kept, onto the restored world."""
+        if not isinstance(data, dict):
+            return
+        now = time.perf_counter() if now is None else now
+        for key in tuple(self.burning):
+            self._put_out(key)
+        self.start()
+        things = {str(t.properties.get('id')): t
+                  for t in self.logic.editor_state.things
+                  if isinstance(getattr(t, 'properties', None), dict)
+                  and t.properties.get('id')}
+
+        def items(name):
+            value = data.get(name)
+            return value.items() if isinstance(value, dict) else ()
+
+        for ident, was_hidden in items('exploded'):
+            prop = things.get(ident)
+            if prop is not None:
+                self.exploded[id(prop)] = (prop, bool(was_hidden))
+        for ident, saved in items('husks'):
+            prop = things.get(ident)
+            if prop is not None and isinstance(saved, dict):
+                self.husks[id(prop)] = [prop, now + _finite(saved.get('left'), 0.0),
+                                        saved.get('tint')]
+                self.tinted[id(prop)] = (prop, saved.get('tint'))
+        for ident, taken in items('damage'):
+            prop = things.get(ident)
+            if prop is not None:
+                self.damage_taken[id(prop)] = _finite(taken, 0.0)
+        for ident, left in items('burning'):
+            prop = things.get(ident)
+            if prop is not None and id(prop) not in self.exploded:
+                self._ignite(prop, now + _finite(left, 0.0), quiet=True)
+        self._explosives = None
+
+    def _by_key(self, key):
+        for prop in self.explosives():
+            if id(prop) == key:
+                return prop
+        return None
 
     # -- which Props -------------------------------------------------------
 
@@ -573,6 +732,8 @@ class ExplosionRuntime:
         key = id(prop)
         if key in self.exploded or not is_explosive(prop):
             return False
+        if key in self.burning:
+            return True                 # already going: it goes when it goes
         taken = self.damage_taken.get(key, 0.0) + max(float(amount), 0.0)
         self.damage_taken[key] = taken
         if taken < _number(prop.properties, 'explosive_health'):
@@ -580,14 +741,113 @@ class ExplosionRuntime:
         if any(p is prop for _when, p in self.pending):
             return True
         now = time.perf_counter() if now is None else now
+        burn = _setting(prop.properties, 'burn_time')
+        if burn > 0.0:
+            self._ignite(prop, now + max(float(delay), 0.0) + burn)
+            return True
         self.pending.append((now + max(float(delay), 0.0), prop))
         return True
 
+    # -- burning ----------------------------------------------------------
+
+    def _ignite(self, prop, when, quiet=False):
+        """*prop* catches fire, to explode at *when*: a FIRE Effect on its
+        top, following it, and the fire's loop from there."""
+        from .effect_entity import Effect
+        logic = self.logic
+        lo, hi = self.box(prop)
+        props = dict(BURN_FIRE_LOOK)
+        props['name'] = '%s_fire' % (prop.properties.get('name') or 'barrel')
+        top = self._fire_spot(prop)
+        fire = Effect(pos=list(top), properties=props)
+        logic.session_runtime.add_session_thing(fire)
+        self.burning[id(prop)] = [prop, when, fire]
+        game_state = getattr(logic, 'game_state', None)
+        if game_state is not None:
+            game_state.queue_sound({'action': 'play', 'file': FIRE_LOOP_SOUND,
+                                    'looping': True, 'volume': 0.8,
+                                    'entity_id': ('barrel_fire', id(prop)),
+                                    'position': list(top), 'radius': 512.0})
+        if logic.io_manager is not None and not quiet:
+            logic.io_manager.fire_output(prop, 'OnBurn')
+
+    def _fire_spot(self, prop):
+        lo, hi = self.box(prop)
+        return ((lo[0] + hi[0]) * 0.5, hi[1] - 6.0, (lo[2] + hi[2]) * 0.5)
+
+    def _put_out(self, key):
+        """Stop *key*'s fire: its Effect and its sound."""
+        entry = self.burning.pop(key, None)
+        if entry is None:
+            return
+        logic = self.logic
+        self._remove_session_thing(entry[2])
+        game_state = getattr(logic, 'game_state', None)
+        if game_state is not None:
+            game_state.queue_sound({'action': 'stop', 'entity_id': ('barrel_fire', key)})
+
+    def _remove_session_thing(self, thing, sync=False):
+        session = self.logic.session_runtime
+        things = self.logic.editor_state.things
+        for i, other in enumerate(things):
+            if other is thing:
+                del things[i]
+                break
+        kept = getattr(session, 'session_things', None)
+        if kept is not None:
+            for i, other in enumerate(kept):
+                if other is thing:
+                    del kept[i]
+                    break
+        self.logic.world_runtime.build_entity_caches()
+        if sync:
+            self._sync_bodies()
+
+    def _sync_bodies(self):
+        sync = getattr(self.logic.collision_runtime, 'sync_bodies', None)
+        if sync is not None:
+            sync()
+
+    # -- impacts ------------------------------------------------------------
+
+    def _physics(self):
+        session = self.logic.session_runtime
+        return session.physics_world if getattr(session, 'physics_enabled', False) else None
+
+    def _listen_for_impacts(self, physics):
+        """Hear every standing explosive's hard knocks (impact damage); again
+        whenever the bodies or the barrels change."""
+        standing = self.explosives()
+        key = (id(physics), id(getattr(physics, 'bodies', None)),
+               len(getattr(physics, 'bodies', ())), len(standing))
+        if key == self._heard:
+            return
+        self._heard = key
+        for prop in standing:
+            if _flag(prop.properties.get('impact_damage', True), True):
+                physics.on_impact(prop, self._impact)
+
+    def _impact(self, prop, speed, other):
+        if speed <= IMPACT_MIN_SPEED or id(prop) in self.exploded:
+            return
+        share = min((speed - IMPACT_MIN_SPEED) / (IMPACT_FULL_SPEED - IMPACT_MIN_SPEED), 1.0)
+        self.damage_prop(prop, share * _number(prop.properties, 'explosive_health'))
+
     def update(self, now=None):
-        """Set off every explosion that is due (once a tick)."""
+        """Set off every explosion that is due, and keep burning barrels,
+        husks and debris going (once a tick). Nothing to do -- the usual
+        case -- costs a few checks."""
+        now = time.perf_counter() if now is None else now
+        last, self._clock = self._clock, now
+        physics = self._physics()
+        if physics is not None and self.explosives():
+            self._listen_for_impacts(physics)
+        if self.burning:
+            self._burn(now, 0.0 if last is None else max(now - last, 0.0))
+        if self.husks or self.debris:
+            self._clear_wrecks(now)
         if not self.pending:
             return
-        now = time.perf_counter() if now is None else now
         due = [entry for entry in self.pending if entry[0] <= now]
         if not due:
             return
@@ -595,6 +855,150 @@ class ExplosionRuntime:
         for _when, prop in due:
             if id(prop) not in self.exploded:
                 self.explode_prop(prop, now)
+
+    def _burn(self, now, elapsed):
+        """Each burning barrel: its fire follows it; one Big World holds
+        (DISTANT or further) holds its time too; one whose time is up
+        explodes."""
+        from .spatial import TIER_DISTANT, tier_of
+        for key, entry in tuple(self.burning.items()):
+            prop, when, fire = entry
+            if tier_of(prop) >= TIER_DISTANT:
+                entry[1] = when + elapsed
+                continue
+            if when <= now:
+                self.explode_prop(prop, now)
+                continue
+            spot = self._fire_spot(prop)
+            if any(abs(a - b) > 0.5 for a, b in zip(spot, fire.pos)):
+                fire.pos = list(spot)
+
+    def _clear_wrecks(self, now):
+        """Husks and debris whose time is up go."""
+        from .change_journal import touch
+        from .spatial import set_authored_flag
+        gone = False
+        for key, (prop, when, _tint) in tuple(self.husks.items()):
+            if when <= now:
+                del self.husks[key]
+                set_authored_flag(prop, 'hidden', True)
+                touch(prop)
+                gone = True
+        if self.debris and any(when <= now for _piece, when in self.debris):
+            kept = []
+            for piece, when in self.debris:
+                if when <= now:
+                    self._remove_session_thing(piece)
+                    gone = True
+                else:
+                    kept.append((piece, when))
+            self.debris = kept
+        if gone:
+            self._sync_bodies()
+
+    def _husk(self, prop, physics, now):
+        """Throw the barrel up, scorched and tumbling: Doom 3's burnt
+        barrel. True when it is a husk now (it has a body to throw)."""
+        from .change_journal import touch
+        body = physics.get_body(prop) if physics is not None else None
+        if body is None:
+            return False
+        props = prop.properties
+        self.husks[id(prop)] = [prop, now + max(_setting(props, 'husk_time'), 0.0),
+                                props.get('tint')]
+        self.tinted[id(prop)] = (prop, props.get('tint'))
+        _set_tint(prop, HUSK_TINT)
+        touch(prop)
+        mass = max(float(getattr(body, 'mass', 1.0) or 1.0), 1.0)
+        self._serial += 1
+        a, b = (math.fmod(self._serial * k, 1.0) for k in (0.61803398875, 0.75487766625))
+        turn = 2.0 * math.pi * a
+        lean = 0.35 + 0.3 * b
+        physics.wake(prop, [math.cos(turn) * HUSK_LAUNCH * lean / mass,
+                            HUSK_LAUNCH / mass ** 0.5,
+                            math.sin(turn) * HUSK_LAUNCH * lean / mass])
+        try:
+            body.angular_velocity = [math.sin(turn) * HUSK_TUMBLE, b * 2.0,
+                                     -math.cos(turn) * HUSK_TUMBLE]
+        except (AttributeError, TypeError, ValueError):
+            pass
+        return True
+
+    def _throw_debris(self, prop, centre, count, physics, now):
+        """Pieces of the barrel's wall, thrown out from *centre*."""
+        from .prop_entity import prop_physics
+        if physics is None or count <= 0:
+            return []
+        session = self.logic.session_runtime
+        tint = HUSK_TINT if _flag(prop.properties.get('leaves_husk', True), True) else None
+        pieces = []
+        for k in range(min(int(count), DEBRIS_MAX)):
+            self._serial += 1
+            a, b, c = (math.fmod(self._serial * q, 1.0)
+                       for q in (0.61803398875, 0.75487766625, 0.56984029099))
+            turn = 2.0 * math.pi * (k + a) / max(count, 1)
+            props = {
+                'name': '%s_debris%d' % (prop.properties.get('name') or 'barrel', k),
+                'model_path': DEBRIS_MODEL_PATH,
+                'physics_enabled': True,
+                'no_collision': False,
+                'collision_shape': 'aabb',
+                'carry_enabled': False,
+                'mass': 1.0,
+                'bounciness': 0.25,
+                'rotation': [0.0, math.degrees(turn), 0.0],
+            }
+            if tint is not None:
+                props['tint'] = list(tint)
+            offset = 14.0
+            piece = prop_physics(pos=[centre[0] + math.cos(turn) * offset,
+                                      centre[1] + (b - 0.5) * 20.0,
+                                      centre[2] + math.sin(turn) * offset],
+                                 properties=props)
+            session.add_session_thing(piece)
+            pieces.append((piece, turn, b, c))
+        self._sync_bodies()
+        for piece, turn, b, c in pieces:
+            speed = DEBRIS_SPEED * (0.6 + 0.6 * c)
+            physics.wake(piece, [math.cos(turn) * speed, DEBRIS_SPEED * (0.5 + 0.7 * b),
+                                 math.sin(turn) * speed])
+            body = physics.get_body(piece)
+            if body is not None:
+                try:
+                    body.angular_velocity = [(b - 0.5) * 24.0, (c - 0.5) * 12.0,
+                                             (0.5 - c) * 24.0]
+                except (AttributeError, TypeError, ValueError):
+                    pass
+            self.debris.append((piece, now + DEBRIS_TIME * (0.8 + 0.4 * c)))
+        return [p for p, *_rest in pieces]
+
+    def _scorch(self, prop, base, radius, now):
+        """A burn mark on the floor under where it stood."""
+        from .decal_table import IMAGE
+        from .decal_textures import layer_of
+        logic = self.logic
+        combat = getattr(logic, 'combat_runtime', None)
+        blood = getattr(combat, 'blood', None)
+        grid = logic.session_runtime.spatial_grid
+        if blood is None:
+            return None
+        try:
+            layer = layer_of(SCORCH_IMAGE)
+        except Exception:
+            return None
+        if layer is None or layer < 0:
+            return None
+        floor = base[1]
+        if grid is not None:
+            found = grid.raycast_down(base[0], base[2], base[1] + 16.0)
+            if found is None or base[1] - found > 96.0:
+                return None             # nothing under it near enough to mark
+            floor = found
+        self._serial += 1
+        turn = math.fmod(self._serial * 0.61803398875, 1.0) * 2.0 * math.pi
+        width = max(radius * SCORCH_FRACTION, 48.0)
+        return blood.add((base[0], floor, base[2]), (0.0, -1.0, 0.0), width, 48.0,
+                         layer, now, turn, kind=IMAGE)
 
     def explode_prop(self, prop, now=None):
         """Blow *prop* up now: the model is removed and, at the same moment,
@@ -605,17 +1009,19 @@ class ExplosionRuntime:
         now = time.perf_counter() if now is None else now
         props = prop.properties
         centre = self.centre(prop)
-        lo, _hi = self.box(prop)
+        lo, hi = self.box(prop)
+        self._put_out(id(prop))
+        physics = self._physics()
 
-        # The model goes: hidden, and its collision with it.
+        # The model goes: hidden, and its collision with it -- or it stays,
+        # a husk thrown by the blast.
         self.exploded[id(prop)] = (prop, bool(props.get('hidden', False)))
         self.damage_taken.pop(id(prop), None)
         self._drop_explosive(prop)
-        set_authored_flag(prop, 'hidden', True)
-        touch(prop)
-        sync = getattr(logic.collision_runtime, 'sync_bodies', None)
-        if sync is not None:
-            sync()
+        if not (_flag(props.get('leaves_husk', True), True) and self._husk(prop, physics, now)):
+            set_authored_flag(prop, 'hidden', True)
+            touch(prop)
+            self._sync_bodies()
 
         # The Effect, where the model was (standing on its base), explodes.
         hi = self.box(prop)[1]
@@ -633,6 +1039,12 @@ class ExplosionRuntime:
         if logic.io_manager is not None:
             logic.io_manager.fire_output(prop, 'OnExplode')
         explode_effect(effect, logic, now)
+        # After the blast: the debris is thrown by the barrel, not by its own
+        # explosion's push as well.
+        self._throw_debris(prop, centre, int(_setting(props, 'debris')), physics, now)
+        if _flag(props.get('scorch', True), True):
+            self._scorch(prop, (centre[0], lo[1], centre[2]),
+                         _number(props, 'explosion_radius'), now)
         return effect
 
     def blast(self, centre, radius, damage, force, now=None):
@@ -740,4 +1152,8 @@ class ExplosionRuntime:
                     vec = (hx / d * push, max(hy / d, 0.25) * push, hz / d * push)
                 else:
                     vec = (0.0, push, 0.0)
-                physics.impulse(prop, vec)
+                # At the side nearest the blast: a barrel blown from low down
+                # is kicked over and spun, as well as thrown.
+                lo, hi = self.box(prop)
+                near = [min(max(c, a), b) for c, a, b in zip(centre, lo, hi)]
+                physics.impulse(prop, vec, point=near)

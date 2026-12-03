@@ -72,6 +72,21 @@ def model_world_box(bounds, pos, rotation, scale):
     return [float(v) for v in centre], [float(v) * 2.0 for v in half]
 
 
+def body_local_box(bounds, scale):
+    """``(centre, half)``: a physics body's own box -- the model's bounds,
+    scaled, before it is turned -- with its centre from the entity's origin.
+    *bounds* ``None`` is the 64-unit placeholder cube."""
+    if bounds:
+        low = np.asarray(bounds[0], dtype=np.float64)
+        high = np.asarray(bounds[1], dtype=np.float64)
+    else:
+        low, high = np.full(3, -32.0), np.full(3, 32.0)
+    scale = np.asarray(scale[:3], dtype=np.float64)
+    centre = (low + high) * 0.5 * scale
+    half = np.abs((high - low) * 0.5 * scale)
+    return [float(v) for v in centre], [float(v) for v in half]
+
+
 COLLISION_KEYS = (
     "_collision_mode",
     "_mesh_triangles",
@@ -395,7 +410,7 @@ class LogicCollision:
             props = getattr(thing, 'properties', {})
             if not props.get('model_path'):
                 continue
-            if exploded and id(thing) in exploded:
+            if exploded and id(thing) in exploded and id(thing) not in explosions.husks:
                 continue            # blown up this session: nothing there
             # With physics switched off for the session nothing is a body: a
             # prop_physics collides as the scenery it otherwise is. Only a
@@ -450,6 +465,8 @@ class LogicCollision:
 
             if has_collision_size:
                 size = list(collision_size)
+                if is_physics_body:
+                    body_local = ([0.0, 0.0, 0.0], [abs(float(v)) * 0.5 for v in size])
                 brushes.append({
                     'pos': pos,
                     'size': size,
@@ -462,6 +479,7 @@ class LogicCollision:
                     '_model_collision': True,
                     '_physics_entity': thing,
                     '_physics_body': is_physics_body,
+                    '_body_local': body_local if is_physics_body else None,
                     '_passes_through': passes_through,
                     '_collision_mode': 'aabb',
                 })
@@ -478,6 +496,9 @@ class LogicCollision:
                 continue
 
             model_path = props.get('model_path', '')
+            # A body's own box, turned with it by physics.
+            body_local = (body_local_box(self.compute_model_bounds(model_path), scale)
+                          if is_physics_body else None)
 
             # Explicit AABB mode skips mesh loading and always uses the model's
             # scaled bounds. This is useful for barrels, bricks and other props
@@ -504,6 +525,7 @@ class LogicCollision:
                     '_model_collision': True,
                     '_physics_entity': thing,
                     '_physics_body': is_physics_body,
+                    '_body_local': body_local if is_physics_body else None,
                     '_passes_through': passes_through,
                     '_collision_mode': 'aabb',
                 })
@@ -526,6 +548,7 @@ class LogicCollision:
                     '_model_collision': True,
                     '_physics_entity': thing,
                     '_physics_body': is_physics_body,
+                    '_body_local': body_local if is_physics_body else None,
                     '_passes_through': passes_through,
                     '_collision_mode': 'mesh',
                     '_mesh_triangles': mesh_tris,
@@ -559,6 +582,7 @@ class LogicCollision:
                 '_model_collision': True,
                 '_physics_entity': thing,
                 '_physics_body': is_physics_body,
+                '_body_local': body_local if is_physics_body else None,
                 '_passes_through': passes_through,
                 '_collision_mode': 'aabb',
             })

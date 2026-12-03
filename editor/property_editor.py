@@ -4246,10 +4246,11 @@ class PropertyEditor(QWidget):
         form.addRow("Shake:", shake_widget)
 
         flames = self._leaves_flames_rows(form, thing, "this prop")
+        wreck = self._barrel_wreck_rows(form, thing)
 
         rows = (health_spin, damage_spin, radius_spin, radius_btn, force_spin,
                 volume_slider, shake_slider, flames.check, flames.select_button,
-                flames.combo)
+                flames.combo) + wreck
 
         def refresh():
             on = bool(thing.properties.get('explosive', False))
@@ -4262,7 +4263,9 @@ class PropertyEditor(QWidget):
                 # Write the settings out, so the map says what it does.
                 for key in ('explosive_health', 'explosion_damage',
                             'explosion_radius', 'explosion_force',
-                            'explosion_volume', 'explosion_shake'):
+                            'explosion_volume', 'explosion_shake',
+                            'burn_time', 'leaves_husk', 'husk_time', 'debris',
+                            'scorch', 'impact_damage'):
                     thing.properties.setdefault(key, EXPLOSIVE_DEFAULTS[key])
             refresh()
             self._repaint_viewport()
@@ -4271,6 +4274,64 @@ class PropertyEditor(QWidget):
         health_spin.valueChanged.connect(
             lambda v: self.update_object_prop('explosive_health', int(v)))
         refresh()
+
+    def _barrel_wreck_rows(self, form, thing):
+        """What an explosive Prop does around its explosion, as Doom 3's
+        barrels do (engine.explosions): burns first, leaves a husk and
+        debris and a scorch mark, and is set off by hard knocks. Returns
+        the widgets, to be enabled with the rest."""
+        from engine.explosions import EXPLOSIVE_DEFAULTS
+        props = thing.properties
+
+        def number(key):
+            try:
+                return float(props.get(key, EXPLOSIVE_DEFAULTS[key]))
+            except (TypeError, ValueError):
+                return float(EXPLOSIVE_DEFAULTS[key])
+
+        def flag(key):
+            return bool(props.get(key, EXPLOSIVE_DEFAULTS[key]))
+
+        burn_spin = _make_spin(number('burn_time'), 0.0, 60.0, suffix=" s", decimals=1,
+                               step=0.5, tooltip=(
+                                   "Once its health is gone it burns this long -- a fire "
+                                   "on top, crackling -- and then explodes (OnBurn fires as "
+                                   "it catches). 0: it explodes at once."))
+        form.addRow("Burn time:", burn_spin)
+        husk_cb = _make_checkbox("Leaves a husk", flag('leaves_husk'), None, _Style.CHECKBOX)
+        husk_cb.setToolTip(
+            "The explosion throws the barrel up, scorched and tumbling; it lands "
+            "and lies where it falls for the Husk time, then goes. Off, the model "
+            "goes at once. Needs physics on.")
+        form.addRow("", husk_cb)
+        husk_spin = _make_spin(number('husk_time'), 0.0, 600.0, suffix=" s", decimals=1,
+                               step=1.0, tooltip="How long the husk lies before it goes.")
+        form.addRow("Husk time:", husk_spin)
+        debris_spin = _make_spin(int(number('debris')), 0, 8, tooltip=(
+            "Pieces of the barrel's wall thrown out by the explosion. They tumble, "
+            "settle and go after a few seconds. Needs physics on."))
+        form.addRow("Debris:", debris_spin)
+        scorch_cb = _make_checkbox("Scorches the floor", flag('scorch'), None, _Style.CHECKBOX)
+        scorch_cb.setToolTip("A burn mark on the floor where it stood, fading in time.")
+        form.addRow("", scorch_cb)
+        impact_cb = _make_checkbox("Hard knocks damage it", flag('impact_damage'), None,
+                                   _Style.CHECKBOX)
+        impact_cb.setToolTip(
+            "Dropped from high enough, or hurled into a wall by a blast, it takes "
+            "damage by how hard it hit, and may go off.")
+        form.addRow("", impact_cb)
+
+        burn_spin.valueChanged.connect(
+            lambda v: self.update_object_prop('burn_time', float(v)))
+        husk_cb.toggled.connect(lambda on: self.update_object_prop('leaves_husk', bool(on)))
+        husk_spin.valueChanged.connect(
+            lambda v: self.update_object_prop('husk_time', float(v)))
+        debris_spin.valueChanged.connect(
+            lambda v: self.update_object_prop('debris', int(v)))
+        scorch_cb.toggled.connect(lambda on: self.update_object_prop('scorch', bool(on)))
+        impact_cb.toggled.connect(
+            lambda on: self.update_object_prop('impact_damage', bool(on)))
+        return (burn_spin, husk_cb, husk_spin, debris_spin, scorch_cb, impact_cb)
 
     def _blast_rows(self, form, thing, defaults, centre_name):
         """Damage, Radius (with the eye that shows it in the 2D views, dark
