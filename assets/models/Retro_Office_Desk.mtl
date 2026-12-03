@@ -1,0 +1,71 @@
+# Fio / Wavefront materials — retro office desk
+newmtl walnut_top
+Ka 0.12 0.075 0.040
+Kd 0.62 0.39 0.22
+Ks 0.24 0.17 0.10
+Pr 0.48
+Pm 0.00
+map_Kd Retro_Office_Desk_Walnut.ppm
+
+newmtl walnut_edge
+Ka 0.09 0.045 0.020
+Kd 0.34 0.19 0.09
+Ks 0.16 0.10 0.06
+Pr 0.55
+Pm 0.00
+
+newmtl amber_edge
+Ka 0.15 0.09 0.025
+Kd 0.72 0.48 0.18
+Ks 0.35 0.25 0.10
+Pr 0.40
+Pm 0.10
+
+newmtl ivory_body
+Ka 0.18 0.17 0.14
+Kd 0.77 0.75 0.65
+Ks 0.16 0.16 0.14
+Pr 0.62
+Pm 0.00
+
+newmtl ivory_front
+Ka 0.20 0.19 0.16
+Kd 0.88 0.86 0.75
+Ks 0.22 0.21 0.18
+Pr 0.42
+Pm 0.00
+
+newmtl drawer_reveal
+Ka 0.08 0.075 0.06
+Kd 0.30 0.29 0.25
+Ks 0.08 0.08 0.07
+Pr 0.75
+Pm 0.00
+
+newmtl chrome
+Ka 0.28 0.29 0.30
+Kd 0.72 0.75 0.77
+Ks 0.85 0.88 0.90
+Pr 0.22
+Pm 0.78
+
+newmtl chrome_dark
+Ka 0.08 0.09 0.10
+Kd 0.30 0.33 0.35
+Ks 0.52 0.55 0.58
+Pr 0.28
+Pm 0.70
+
+newmtl rubber
+Ka 0.025 0.025 0.022
+Kd 0.075 0.080 0.072
+Ks 0.05 0.05 0.05
+Pr 0.90
+Pm 0.00
+
+newmtl label
+Ka 0.48 0.46 0.37
+Kd 0.82 0.79 0.65
+Ks 0.18 0.17 0.13
+Pr 0.50
+Pm 0.00
