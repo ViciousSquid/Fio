@@ -1495,6 +1495,8 @@ GEO_RUNTIME_KEYS = frozenset({
     '_mesh_arrays', '_triangle_bounds', '_turned_mesh',
     # engine.logic_groups.CarriedModels: a carried model's world planes.
     '_world_planes',
+    # engine.physics.soma.ball_planes: the solid a ball's player proxy is.
+    '_ball_planes',
 })
 
 
