@@ -253,6 +253,7 @@ class LogicSession:
             # Reset speaker/interaction state.
             logic.trigger_runtime.hurt_trigger_timers.clear()
             logic.interaction_runtime.current_hud_message = ""
+            logic.interaction_runtime.reset_hints()
             logic.interaction_runtime.current_hud_key_name = None
 
             # Reset water sound state (no spurious enter/exit on spawn).
@@ -403,6 +404,7 @@ class LogicSession:
             logic.collision_runtime.clear_angled_brush_collision()
             logic.collision_runtime.forget_model_files()
             logic.interaction_runtime.current_hud_message = ""
+            logic.interaction_runtime.reset_hints()
             logic.interaction_runtime.current_hud_key_name = None
             logic.timing_runtime.timer_states.clear()
             logic.timing_runtime.light_fade_states.clear()

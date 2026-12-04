@@ -102,7 +102,7 @@ def test_core_prop_carry_drop_rest_without_plugins(real_logic):
     assert physics.hold_gap(prop) < 1.0
     carried = list(prop.pos)
     assert carried[2] > 30.0
-    assert logic.interaction_runtime.current_hud_message == '[E] Drop  [Fire] Throw'
+    assert logic.interaction_runtime.current_hud_message == '[E] Drop'   # Attack throws, unprompted
 
     # Drop: physics takes over from the carried position, not the home one.
     session.tick(1 / 60, use_pressed=True)
@@ -560,3 +560,58 @@ def test_fire_shoots_when_nothing_is_held_as_a_body(real_logic):
         'carry_enabled': True, 'physics_enabled': True, 'no_collision': False})
     logic, session, _ = _carry_world(real_logic, prop, 32.0)
     assert not session.throw()
+
+
+def _play_tick(logic, session, use=False):
+    """One play tick as _tick_play_mode orders it: interactions (which start
+    the HUD line afresh), then the props, then the bodies."""
+    logic.interaction_runtime.handle(False)
+    session.tick(1 / 60, use_pressed=use)
+    logic.session_runtime.physics_world.step(1 / 60)
+    return logic.interaction_runtime.current_hud_message
+
+
+def test_holding_shows_only_e_drop_and_only_for_the_first_hold(real_logic):
+    """E picks up and E puts down; Attack throws, unprompted. "[E] Drop"
+    is a how-to hint: it shows through the first hold of a play session and
+    not on later ones."""
+    prop = Prop(pos=[0.0, 40.0, 60.0], properties={
+        'carry_enabled': True, 'physics_enabled': True, 'no_collision': False})
+    logic, session, _ = _carry_world(real_logic, prop, 32.0)
+    physics = logic.session_runtime.physics_world
+
+    _play_tick(logic, session, use=True)                  # E: picked up
+    shown = {_play_tick(logic, session) for _ in range(30)}
+    assert physics.is_held(prop)
+    assert shown == {"[E] Drop"}, "no Attack/throw prompt"
+
+    _play_tick(logic, session, use=True)                  # E: put down
+    assert not physics.is_held(prop) and session.held is None
+    assert [_play_tick(logic, session) for _ in range(2)] == ["", ""]
+    _play_tick(logic, session, use=True)                  # E: picked up again
+    assert session.held is prop
+    assert {_play_tick(logic, session) for _ in range(30)} == {""}
+
+    logic.interaction_runtime.reset_hints()               # a new play session
+    assert {_play_tick(logic, session) for _ in range(3)} == {"[E] Drop"}
+
+
+def test_door_and_trigger_hints_show_once_each(real_logic):
+    """Each how-to hint has one showing per session, however often its
+    situation comes round; the kinds are counted apart."""
+    logic, _session, _ = _carry_world(real_logic, Prop(pos=[0.0, 40.0, 60.0]), 32.0)
+    interaction = logic.interaction_runtime
+
+    def tick(*hints):
+        interaction.handle(False)
+        for kind, text in hints:
+            interaction.hint(kind, text)
+        return interaction.current_hud_message
+
+    assert [tick(("door", "[E] Open")) for _ in range(3)] == ["[E] Open"] * 3
+    assert tick() == ""                                   # walked away
+    assert tick(("door", "[E] Open")) == ""               # the next door: no hint
+    assert tick(("trigger", "[E] Press")) == "[E] Press"  # another kind still shows
+    tick()
+    tick()
+    assert tick(("trigger", "[E] Call lift")) == ""

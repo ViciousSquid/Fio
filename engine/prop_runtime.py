@@ -1101,7 +1101,9 @@ class PropSession:
                 self._let_go(prop)
                 return
             if not (use_pressed or p.pop("_drop_requested", False)):
-                self.logic.interaction_runtime.current_hud_message = "[E] Drop  [Fire] Throw"
+                # Attack throws, unprompted; the drop hint shows the first
+                # hold of the session only.
+                self.logic.interaction_runtime.hint("drop", "[E] Drop")
                 return
             interceptor = self.drop_interceptor
             if interceptor is not None:
@@ -1118,7 +1120,7 @@ class PropSession:
         self._turn_with_player(prop)
 
         if not (use_pressed or p.pop("_drop_requested", False)):
-            self.logic.interaction_runtime.current_hud_message = "[E] Carry / Drop"
+            self.logic.interaction_runtime.hint("drop", "[E] Drop")
             return
 
         interceptor = self.drop_interceptor
