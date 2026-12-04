@@ -5,6 +5,7 @@
   "engine/brush_faces.py": 1,
   "engine/brush_geometry.py": 3,
   "engine/brush_placement.py": 1,
+  "engine/physics/soma.py": 1,
   "engine/renderer/core/geo_store.py": 1
  },
  "pos": {
