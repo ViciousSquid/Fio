@@ -76,7 +76,8 @@ def test_switching_collection_type_to_key_enables_the_colour_selector(panel):
 
 
 def test_enabling_collectible_defaults_to_the_pistol_item(panel):
-    prop = Prop(pos=[0, 0, 0])
+    from engine.prop_entity import prop_physics
+    prop = prop_physics(pos=[0, 0, 0])
     panel.current_object = prop
     panel.populate_for_thing(prop)
 

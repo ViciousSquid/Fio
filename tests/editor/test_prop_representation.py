@@ -14,7 +14,7 @@ pytest.importorskip("PyQt5", reason="the property panel is editor-tier")
 
 from editor.main_window import MainWindow               # noqa: E402
 from editor.property_editor import PropertyEditor      # noqa: E402
-from engine.prop_entity import (PROP_DEFAULTS, Prop,
+from engine.prop_entity import (PROP_DEFAULTS, Prop, prop_physics,
                                 legacy_model_properties)  # noqa: E402
 
 pytestmark = pytest.mark.qt
@@ -126,13 +126,25 @@ def _choose_preset(panel, prop, name):
 
 
 def test_choosing_the_ball_preset_applies_the_ball_settings(panel):
+    body = prop_physics(pos=[0, 0, 0], properties={'model_path': Prop.DEFAULT_MODEL_PATH})
+    _choose_preset(panel, body, 'Ball')
+
+    p = body.properties
+    assert p['model_path'] == 'assets/models/ball.obj'
+    assert p['rolls'] and p['physics_enabled'] and not p['no_collision']
+    assert p['collision_shape'] == 'aabb' and p['bounciness'] > 0.0
+
+
+def test_the_ball_preset_on_a_plain_prop_brings_its_look_not_its_physics(panel):
+    """A plain Prop is scenery: a Ball chosen for one is a ball-shaped Prop."""
     prop = Prop.for_model(Prop.DEFAULT_MODEL_PATH, pos=[0, 0, 0])
     _choose_preset(panel, prop, 'Ball')
 
     p = prop.properties
+    assert type(prop) is Prop
     assert p['model_path'] == 'assets/models/ball.obj'
-    assert p['rolls'] and p['physics_enabled'] and not p['no_collision']
-    assert p['collision_shape'] == 'aabb' and p['bounciness'] > 0.0
+    for key in ('physics_enabled', 'carry_enabled', 'rolls', 'bounciness'):
+        assert key not in p, key
 
 
 def test_choosing_the_oil_barrel_takes_back_the_ball_settings(panel):
@@ -141,13 +153,13 @@ def test_choosing_the_oil_barrel_takes_back_the_ball_settings(panel):
 
     p = prop.properties
     assert p['model_path'] == Prop.DEFAULT_MODEL_PATH
-    assert not p['rolls'] and p['bounciness'] == 0.0
+    assert not p.get('rolls') and not p.get('bounciness')
     assert p['scale'] == [1.0, 1.0, 1.0]
 
 
 def test_browsing_to_the_numbered_ball_applies_the_ball_settings_at_scale_2(
         panel, monkeypatch):
-    prop = Prop.for_model(Prop.DEFAULT_MODEL_PATH, pos=[0, 0, 0])
+    prop = prop_physics(pos=[0, 0, 0], properties={'model_path': Prop.DEFAULT_MODEL_PATH})
     representation_combo(panel, prop)
     picked = os.path.join(ROOT, 'assets', 'models', 'ball_numbers.obj')
     monkeypatch.setattr('editor.property_editor.get_open_asset_file',
@@ -337,55 +349,77 @@ def visible_rows_above_representation(panel):
     raise AssertionError("no form in the panel carries a Representation row")
 
 
-def test_solid_can_be_enabled_without_turning_on_physics(panel):
-    """Static scenery must not become a falling physics body when made solid."""
+def _show_tab(panel, name):
+    names = [panel.tab_widget.tabText(i) for i in range(panel.tab_widget.count())]
+    assert name in names, names
+    panel.tab_widget.setCurrentIndex(names.index(name))
+    return names
+
+
+def test_a_plain_prop_has_a_collision_tab_and_no_physics(panel):
+    """A Prop is scenery: no Physics tab, no carrying, collecting or exploding
+    -- only Collision: Off, AABB or Mesh (the default)."""
     prop = Prop(pos=[0, 0, 0], properties={
-        'render_mode': 'model',
-        'model_path': Prop.DEFAULT_MODEL_PATH,
-        'physics_enabled': False,
-        'no_collision': True,
-    })
+        'render_mode': 'model', 'model_path': Prop.DEFAULT_MODEL_PATH})
     representation_combo(panel, prop)
-    physics_index = next(
-        index for index in range(panel.tab_widget.count())
-        if panel.tab_widget.tabText(index) == "Physics"
-    )
-    panel.tab_widget.setCurrentIndex(physics_index)
+    names = _show_tab(panel, "Collision")
+    assert "Physics" not in names
 
-    solid = panel._widgets['prop_solid_cb']
-    physics = panel._widgets['prop_physics_enabled_cb']
-    assert not solid.isChecked()
-    assert not physics.isChecked()
+    combo = panel._widgets['prop_collision_combo']
+    assert [combo.itemText(i) for i in range(combo.count())] == ['Off', 'AABB', 'Mesh']
+    assert combo.currentText() == 'Mesh'
+    for name in ('prop_solid_cb', 'prop_mass_spin', 'prop_topples_cb',
+                 'prop_physics_enabled_cb'):
+        assert name not in panel._widgets, name
+    assert not getattr(panel, '_prop_collection_rows', {}) or \
+        panel._find_prop_collection_form() is None
 
-    solid.setChecked(True)
-
+    combo.setCurrentText('Off')
+    assert prop.properties['no_collision'] is True
+    combo.setCurrentText('AABB')
     assert prop.properties['no_collision'] is False
-    assert prop.properties['physics_enabled'] is False
-    assert not physics.isChecked()
+    assert prop.properties['collision_shape'] == 'aabb'
+    combo.setCurrentText('Mesh')
+    assert prop.properties['collision_shape'] == 'mesh'
+    assert type(prop) is Prop and 'physics_enabled' not in prop.properties
 
 
-def test_enabling_topples_enables_physics_and_solid(panel):
-    """Toppling must still enable both of its required physics prerequisites."""
-    prop = Prop(pos=[0, 0, 0], properties={
+def test_a_plain_prop_cannot_be_made_carryable_or_collectible(panel):
+    prop = Prop(pos=[0, 0, 0])
+    representation_combo(panel, prop)
+    for key in ('carry_enabled', 'collect_enabled', 'explosive', 'physics_enabled'):
+        panel.update_object_prop(key, True)
+        assert key not in prop.properties, key
+    assert type(prop) is Prop
+
+
+def test_a_prop_physics_has_a_physics_tab_and_always_has_physics(panel):
+    body = prop_physics(pos=[0, 0, 0])
+    representation_combo(panel, body)
+    names = _show_tab(panel, "Physics")
+    assert "Collision" not in names
+    assert 'prop_physics_enabled_cb' not in panel._widgets
+    assert 'prop_solid_cb' in panel._widgets
+    panel.update_object_prop('physics_enabled', False)
+    assert type(body) is prop_physics and body.properties['physics_enabled'] is True
+
+
+def test_enabling_topples_enables_solid(panel):
+    """Toppling still needs a solid body: ticking it ticks Solid."""
+    body = prop_physics(pos=[0, 0, 0], properties={
         'render_mode': 'model',
         'model_path': Prop.DEFAULT_MODEL_PATH,
-        'physics_enabled': False,
         'no_collision': True,
         'topples': False,
     })
-    representation_combo(panel, prop)
-    physics_index = next(
-        index for index in range(panel.tab_widget.count())
-        if panel.tab_widget.tabText(index) == "Physics"
-    )
-    panel.tab_widget.setCurrentIndex(physics_index)
+    representation_combo(panel, body)
+    _show_tab(panel, "Physics")
 
     panel._widgets['prop_topples_cb'].setChecked(True)
 
-    assert prop.properties['topples'] is True
-    assert prop.properties['physics_enabled'] is True
-    assert prop.properties['no_collision'] is False
-    assert panel._widgets['prop_physics_enabled_cb'].isChecked()
+    assert body.properties['topples'] is True
+    assert body.properties['physics_enabled'] is True
+    assert body.properties['no_collision'] is False
     assert panel._widgets['prop_solid_cb'].isChecked()
 
 
@@ -402,3 +436,90 @@ def test_the_control_does_not_move_when_it_is_used(panel):
     combo.setCurrentText('Sprite')
     assert visible_rows_above_representation(panel) == before, (
         "changing the mode back moved the control again")
+
+
+def test_choosing_a_collision_is_one_undo_step(panel):
+    """Off -> AABB writes no_collision and collision_shape: one choice, so one
+    Ctrl+Z puts both back."""
+    editor = panel.editor
+    prop = Prop(pos=[0, 0, 0], properties={
+        'render_mode': 'model', 'model_path': Prop.DEFAULT_MODEL_PATH,
+        'no_collision': True, 'collision_shape': 'mesh'})
+    editor.state.things.append(prop)
+    editor.state.selected_objects = [prop]
+    representation_combo(panel, prop)
+    _show_tab(panel, "Collision")
+    editor.save_state()                       # the scene as it was loaded
+    depth = len(editor.state.undo_stack)
+
+    panel._widgets['prop_collision_combo'].setCurrentText('AABB')
+    assert prop.properties['no_collision'] is False
+    assert prop.properties['collision_shape'] == 'aabb'
+    assert len(editor.state.undo_stack) == depth + 1
+
+    assert editor.state.undo()
+    (restored,) = [t for t in editor.state.things if isinstance(t, Prop)]
+    assert restored.properties['no_collision'] is True
+    assert restored.properties['collision_shape'] == 'mesh'
+
+
+def _selected(panel, primary, *others):
+    panel.editor.state.selected_objects = [primary, *others]
+    panel.current_object = primary
+
+
+def test_a_collection_choice_leaves_a_selected_plain_prop_as_it_was(panel):
+    """Made with a prop_physics, a collection choice writes the sprite it
+    shows; a plain Prop selected with it is scenery and keeps its own."""
+    body = prop_physics(pos=[0, 0, 0], properties={'collect_enabled': True})
+    other = prop_physics(pos=[1, 0, 0], properties={'collect_enabled': True})
+    scenery = Prop(pos=[2, 0, 0], properties={'sprite_path': 'assets/sprites/tree.png'})
+    before = dict(scenery.properties)
+    _selected(panel, body, scenery, other)
+
+    panel.on_collect_type_changed('ammo')
+    assert body.properties['sprite_path'] == 'assets/sprites/ammo.png'
+    assert other.properties['sprite_path'] == 'assets/sprites/ammo.png'
+    assert other.properties['collect_type'] == 'ammo'
+    assert scenery.properties == before
+
+    panel.on_collect_type_changed('key')
+    panel.on_collect_key_name_changed('blue')
+    assert other.properties['collect_key_name'] == 'blue'
+    assert other.properties['sprite_path'] == body.properties['sprite_path']
+    assert scenery.properties == before
+    assert panel._collection_edits == 0
+
+
+def test_a_plain_edit_still_reaches_a_selected_plain_prop(panel):
+    body = prop_physics(pos=[0, 0, 0])
+    scenery = Prop(pos=[2, 0, 0], properties={'sprite_path': 'assets/sprites/tree.png'})
+    _selected(panel, body, scenery)
+    panel.update_object_prop('sprite_path', 'assets/sprites/rock.png')
+    assert scenery.properties['sprite_path'] == 'assets/sprites/rock.png'
+
+
+def test_a_prop_physics_set_to_collide_with_nothing_stops_no_shot():
+    """A no-collision Prop made a prop_physics keeps a box to stand in for it
+    (to be carried, collected), but a shot or a projectile passes through,
+    as it passed through the Prop."""
+    from engine.constants import is_solid_world_brush
+    from engine.logic_combat import LogicCombat
+    from engine.prop_entity import set_physics
+    prop = Prop(pos=[0, 0, 0], properties={
+        'render_mode': 'model', 'model_path': Prop.DEFAULT_MODEL_PATH,
+        'no_collision': True})
+    set_physics(prop, True)
+    assert type(prop) is prop_physics and prop.properties['no_collision'] is True
+    brushes = _collision_brushes_for([prop])
+    assert brushes
+    for brush in brushes:
+        assert brush['_passes_through']
+        assert not is_solid_world_brush(brush)
+        assert not LogicCombat._blocks_hitscan(brush)
+
+    solid = prop_physics(pos=[0, 0, 0], properties={
+        'render_mode': 'model', 'model_path': Prop.DEFAULT_MODEL_PATH})
+    for brush in _collision_brushes_for([solid]):
+        assert not brush['_passes_through']
+        assert is_solid_world_brush(brush) and LogicCombat._blocks_hitscan(brush)

@@ -1,39 +1,40 @@
-"""Soma (Greek: "body") simulates bodies.
+"""Soma (Greek: "body"), Fio's physics engine, simulates bodies.
 
-That is the whole of what it does. The world is not Soma's: walls, floors,
-slopes and the terrain are asked of the
-:class:`engine.spatial_grid.SpatialGrid` it is created with, and it keeps no
-copy. The game's rules are not Soma's either: what is heavy and what
-crushing costs are the contract's. Soma holds the bodies -- their state as
-NumPy rows -- and moves the awake ones.
+Walls, floors, slopes and the terrain are asked of the
+:class:`engine.spatial_grid.SpatialGrid` it is created with, live, and it
+keeps no copy of them. What is heavy and what crushing costs are the game's
+rules (:mod:`engine.physics.rules`), shared with the player and monsters.
+Soma holds the bodies -- their state as NumPy rows -- and moves the awake
+ones with :mod:`engine.physics.rigid`: each is a rigid box, cylinder (a
+barrel) or sphere (a ball) that falls, slides, tumbles, rolls, stacks and
+comes to rest. A play session creates one and drives it directly.
 
-Fio's physics engine: a subsystem of the engine, registered as ``"Soma"``
-(:mod:`engine.physics.registry`) and reached by the rest of the engine only
-through the contract (:class:`engine.physics.Physics`).
+The player keeps Quake 2's movement. Soma meets it at three places:
+
+* each solid body near the player is handed to the player's collision as a
+  turned box (:meth:`Soma.player_colliders`), so the player cannot walk
+  through a body, stands on one, and rides it as it moves and turns;
+* walking into a light body pushes it, at the point where the player meets
+  it: at a walk low enough to slide it, at a run high enough to knock a
+  barrel over;
+* a body that moves into the player is stopped by the player, unless it is
+  heavy (:data:`engine.physics.HEAVY_MASS`): a heavy one shoves the player
+  aside, and crushes a player it pins against a wall.
 """
 import math
 
 import numpy as np
-import glm
 
-from .. import change_detection
-from ..change_journal import JOURNAL, OVERFLOW, STATE, VISIBILITY, touch
-from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_NEAR, cells_of_points
-from ..spatial_grid import SpatialGrid
-from . import api
-from .api import SV_GRAVITY
+from .. import brush_placement, change_detection, mesh_columns
+from ..change_journal import (JOURNAL, OVERFLOW, STATE, VISIBILITY, set_positions,
+                              set_turns, touch)
+from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_DORMANT, TIER_NEAR, cells_of_points
+from . import rigid, rules
+from .rigid import BOX, CYLINDER, SPHERE
+from .rules import SV_GRAVITY
 
 
-def _quat_multiply(a, b):
-    aw, ax, ay, az = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
-    bw, bx, by, bz = b[:, 0], b[:, 1], b[:, 2], b[:, 3]
-    return np.stack((
-        aw * bw - ax * bx - ay * by - az * bz,
-        aw * bx + ax * bw + ay * bz - az * by,
-        aw * by - ax * bz + ay * bw + az * bx,
-        aw * bz + ax * by - ay * bx + az * bw,
-    ), axis=1)
-
+# -- orientation <-> Fio's rotation ---------------------------------------------
 
 def _axis_quat(axis, radians):
     q = np.zeros((radians.shape[0], 4), dtype=np.float64)
@@ -49,9 +50,31 @@ def quat_from_rotation(rotation):
     ``engine.entity_table._model_transform_columns``); this is that product.
     """
     r = np.radians(np.asarray(rotation, dtype=np.float64).reshape(-1, 3))
-    return _quat_multiply(_quat_multiply(_axis_quat(1, r[:, 1]),
-                                         _axis_quat(0, r[:, 0])),
-                          _axis_quat(2, r[:, 2]))
+    return rigid.qmul(rigid.qmul(_axis_quat(1, r[:, 1]), _axis_quat(0, r[:, 0])),
+                      _axis_quat(2, r[:, 2]))
+
+
+#: Bodies from which :meth:`Soma._sync` finds their origins and ``rotation``
+#: angles with NumPy; below it, a loop (:meth:`Soma._placed_small`). Both give
+#: the same placements (tests/physics/test_soma_small_n.py). The whole of
+#: ``_sync`` on the development container, microseconds (re-measure with
+#: SYNC_VECTOR_FROM at 0 and at 1 << 30 around ``_sync`` in a running world)::
+#:
+#:     bodies   loop   NumPy
+#:          1   10.2    36.5
+#:          8   27.2    55.8
+#:         32   85.5   111.2
+#:         48  107.4   113.8
+#:         64  143.2   132.7
+#:         96  208.3   177.4
+SYNC_VECTOR_FROM = 56
+#: How far a body's origin moves (world units) and how far it turns (degrees
+#: on any angle) before _sync writes its entity again. An awake body that has
+#: all but stopped creeps by far less every step; writing and journalling
+#: that creep re-sent it to the render tables for nothing. The entity is never
+#: further than this from where physics has it.
+SYNC_MOVE = 1e-3
+SYNC_TURN = 1e-4
 
 
 def rotation_from_quat(q):
@@ -71,67 +94,62 @@ def rotation_from_quat(q):
     return np.degrees(np.stack((pitch, yaw, roll), axis=1))
 
 
-def _rolled(q, velocity, radius, dt):
-    """Quaternions *q* turned as bodies of *radius* roll at *velocity* for *dt*.
-
-    Rolling without slipping turns a body ``|v_horizontal| * dt / r`` radians
-    about ``(vz, 0, -vx)``, the horizontal axis square to its motion -- its
-    spin is read from its speed, so there is no spin to simulate.
-    """
-    vx = velocity[:, 0].astype(np.float64)
-    vz = velocity[:, 2].astype(np.float64)
-    speed = np.hypot(vx, vz)
-    moving = speed > 1e-9
-    half = 0.5 * speed * float(dt) / np.maximum(radius.astype(np.float64), 1e-6)
-    s = np.sin(half) / np.where(moving, speed, 1.0)
-    turn = np.zeros((q.shape[0], 4), dtype=np.float64)
-    turn[:, 0] = np.cos(half)
-    turn[:, 1] = vz * s
-    turn[:, 3] = -vx * s
-    turn[~moving] = (1.0, 0.0, 0.0, 0.0)
-    # The axis is fixed in the world, so the turn is applied on the left.
-    out = _quat_multiply(turn, q)
-    out /= np.linalg.norm(out, axis=1, keepdims=True)
-    return out
+def _rotation_of(entity):
+    props = getattr(entity, 'properties', None)
+    rotation = props.get('rotation') if isinstance(props, dict) else None
+    try:
+        q = quat_from_rotation(rotation)[0]
+    except (TypeError, ValueError):
+        return np.array([1.0, 0.0, 0.0, 0.0])
+    return q if np.isfinite(q).all() else np.array([1.0, 0.0, 0.0, 0.0])
 
 
-class _Pairs:
-    """A step's one broad phase: each awake body with everything near its move.
+def _origin_of(entity):
+    pos = getattr(entity, 'pos', None)
+    try:
+        return np.array([float(pos[0]), float(pos[1]), float(pos[2])])
+    except (TypeError, ValueError, IndexError):
+        return np.zeros(3)
 
-    Body ``query[k]`` (a position among the step's rows) is paired with a box
-    ``lo[k]..hi[k]`` -- float64, in the world. Which kind of thing the box
-    belongs to decides how it is tested:
 
-    * a brush of the spatial grid (``row[k]`` its row in ``rows``, the grid's
-      rows object). ``shaped[k]`` says its box is only what it is filed by --
-      an angled brush, a turning one -- and its true surfaces are the grid's
-      to give (:meth:`SpatialGrid.columns`);
-    * another body (``other[k]`` its row; -1 for a brush).
+def _parked(entity):
+    props = getattr(entity, 'properties', None)
+    if not isinstance(props, dict):
+        return False
+    return (bool(props.get('disabled') or props.get('hidden'))
+            and (props.get(SIM_TIER_KEY) or TIER_NEAR) >= TIER_DORMANT)
 
-    ``offset`` and ``half`` are the bodies' own boxes, per body, which every
-    test of the pairs needs.
-    """
 
-    __slots__ = ('query', 'lo', 'hi', 'offset', 'half', 'other', 'row',
-                 'shaped', 'rows', 'any_shaped')
+def _float(value, default):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
-    def __init__(self, query, lo, hi, offset, half, other, row, shaped, rows):
-        self.query, self.lo, self.hi = query, lo, hi
-        self.offset, self.half = offset, half
-        self.other, self.row, self.shaped, self.rows = other, row, shaped, rows
-        self.any_shaped = bool(shaped.any())
 
-    def of(self, chosen, count):
-        """These pairs for the bodies in *chosen* only (positions among
-        *count*), renumbered to index them."""
-        renumber = np.full(count, -1, dtype=np.int64)
-        renumber[chosen] = np.arange(len(chosen))
-        to = renumber[self.query]
-        keep = to >= 0
-        return _Pairs(to[keep], self.lo[keep], self.hi[keep],
-                      self.offset[chosen], self.half[chosen], self.other[keep],
-                      self.row[keep], self.shaped[keep], self.rows)
+def _round(props):
+    """Whether a Prop that topples is round, a barrel: one showing a barrel
+    model, or no model at all. Anything else that topples (a chair) is its
+    box, and goes over as a box does."""
+    from ..prop_entity import TOPPLING_MODELS, _model_key
+    path = props.get('model_path')
+    return not path or _model_key(path) in TOPPLING_MODELS
 
+
+def _capped(v, limit):
+    """The vectors *v* (n, 3), each no longer than *limit* (scalar or (n,))."""
+    length = np.linalg.norm(v, axis=1)
+    scale = np.minimum(1.0, np.asarray(limit) / np.maximum(length, 1e-12))
+    return v * scale[:, None]
+
+
+def _upright(q):
+    """*q* with only its turn about the vertical kept: stood up."""
+    yaw = math.radians(float(rotation_from_quat(q)[0][1]))
+    return np.array([math.cos(yaw * 0.5), 0.0, math.sin(yaw * 0.5), 0.0])
+
+
+# -- the handle ---------------------------------------------------------------
 
 class PhysicsBody:
     """Lightweight handle for one row in the engine's batched physics state."""
@@ -143,66 +161,96 @@ class PhysicsBody:
         #: The engine's own rest handler (a Prop's OnRest), and anyone else's.
         self.rest_callback = None
         self.rest_listeners = []
+        #: Told of each hard knock (:meth:`Soma.on_impact`).
+        self.impact_listeners = []
         #: Registered or re-registered since the rows were last packed: its
         #: descriptor is taken as it is, not carried over.
         self._fresh = True
-        #: A body whose Collision Shape is Mesh: its model's triangles as the
-        #: world's prepare_mesh made them ready (WORLD_QUERIES), and where the
-        #: body was when they were taken. None for a box (AABB), which is every other body.
+        self._initial = None
+        #: Parked by a streaming layer: the body's row, kept out of the
+        #: arrays (Soma._stow) until its cell comes back.
+        self._stowed = None
+        #: What the player's collision meets for this body (player_colliders).
+        self.proxy = None
+        #: Collision Shape Mesh: the model's triangles as
+        #: :func:`engine.mesh_columns.prepare` made them, and the centre and
+        #: turn the body had when they were placed (None: its shape alone).
         self._mesh = None
-        self._mesh_origin = (0.0, 0.0, 0.0)
+        self._mesh_frame = None
 
     @property
     def _index(self):
-        # Registration only queues a row; the index exists once the world packs.
-        # Pack on demand so a handle read right after register_body() reports
-        # the body's real state instead of the not-found defaults. _pack()
-        # early-outs unless the world is dirty, so this costs nothing on the
-        # steady-state path.
+        # Registration only queues a row: pack on demand, so a handle read
+        # right after register_body() reports the body's real state.
         self.world._pack()
         return self.world._indices.get(self.entity_id)
+
+    def _get(self, name, default):
+        i = self._index
+        return default if i is None else getattr(self.world, name)[i]
 
     @property
     def velocity(self):
         i = self._index
-        if i is None:
-            return [0.0, 0.0, 0.0]
-        return self.world._velocity[i].tolist()
+        return [0.0, 0.0, 0.0] if i is None else self.world._rows.velocity[i].tolist()
 
     @velocity.setter
     def velocity(self, value):
         i = self._index
         if i is not None:
-            self.world._velocity[i] = np.asarray(value, dtype=np.float32)
+            self.world._rows.velocity[i] = np.asarray(value, dtype=np.float64)
+
+    @property
+    def angular_velocity(self):
+        """Its spin, radians a second about each world axis."""
+        i = self._index
+        return [0.0, 0.0, 0.0] if i is None else self.world._rows.spin[i].tolist()
+
+    @angular_velocity.setter
+    def angular_velocity(self, value):
+        i = self._index
+        if i is not None:
+            self.world._rows.spin[i] = np.asarray(value, dtype=np.float64)
 
     @property
     def mass(self):
-        i = self._index
-        return float(self.world._mass[i]) if i is not None else 1.0
+        return float(self._get('_mass', 1.0))
 
     @mass.setter
     def mass(self, value):
         i = self._index
         if i is not None:
-            world = self.world
-            world._mass[i] = max(0.01, float(value))
-            world._any_heavy = bool(np.any(
-                world._physics_enabled & world._solid
-                & (world._mass >= world.HEAVY_MASS)))
+            self.world._set_mass(i, value)
 
     @property
     def position(self):
         """The body's origin (its entity's ``pos``), as physics has it."""
         i = self._index
-        if i is None:
-            return [0.0, 0.0, 0.0]
-        return self.world._position[i].tolist()
+        return [0.0, 0.0, 0.0] if i is None else self.world._origin[i].tolist()
+
+    @property
+    def centre(self):
+        """Its centre of mass, in the world."""
+        i = self._index
+        return [0.0, 0.0, 0.0] if i is None else self.world._rows.position[i].tolist()
+
+    @property
+    def orientation(self):
+        """Its turn, a unit quaternion ``(w, x, y, z)``."""
+        i = self._index
+        return [1.0, 0.0, 0.0, 0.0] if i is None else self.world._rows.orientation[i].tolist()
+
+    @property
+    def shape(self):
+        """``'box'``, ``'cylinder'`` or ``'sphere'``."""
+        i = self._index
+        kind = BOX if i is None else int(self.world._rows.kind[i])
+        return ('box', 'cylinder', 'sphere')[kind]
 
     @property
     def grounded(self):
-        """Whether it was on the ground when it was last stepped."""
-        i = self._index
-        return bool(self.world._grounded[i]) if i is not None else False
+        """Whether something held it up when it was last stepped."""
+        return bool(self._get('_grounded', False))
 
     @property
     def resting_on(self):
@@ -216,73 +264,52 @@ class PhysicsBody:
 
     @property
     def toppled(self):
-        """Whether it is lying on its side (a body that ``topples``)."""
+        """Whether it is lying over: its own up is more than 45 degrees from
+        the world's. A ball never is: any way up is the same ball."""
         i = self._index
-        return bool(self.world._lying[i]) if i is not None else False
-
-    # ------------------------------------------------------------------
-    # Shape and authored-material accessors.
-    #
-    # Before the batched-NumPy rewrite these were plain attributes on the
-    # body. Packing the state into the world's SoA arrays kept the arrays
-    # but dropped the handle's read side, so callers -- and this class's
-    # own tests -- lost the ability to ask a body what shape it is. They
-    # are restored here as index-backed properties in the same style as
-    # ``velocity``/``mass`` above, reading the packed row rather than
-    # duplicating any state.
-    # ------------------------------------------------------------------
+        return bool(i is not None and self.world._rows.kind[i] != SPHERE
+                    and self.world._tipped(np.array([i]))[0])
 
     @property
     def half_extents(self):
-        """Half the body's collision box, as the world stores it."""
+        """Half its shape, in its own frame (a cylinder's x and z are its
+        radius)."""
         i = self._index
-        if i is None:
-            return (0.0, 0.0, 0.0)
-        return tuple(self.world._half[i].tolist())
+        return (0.0, 0.0, 0.0) if i is None else tuple(self.world._rows.half[i].tolist())
 
     @property
     def size(self):
-        """The body's full collision box.
-
-        ``size`` means full extent everywhere else in Fio (``brush['size']``,
-        ``collision_size``), and it meant full extent on this handle before
-        the rewrite, so it keeps that meaning. Use :attr:`half_extents` for
-        the half-size the batched maths works in.
-        """
-        i = self._index
-        if i is None:
-            return (0.0, 0.0, 0.0)
-        return tuple(float(v) * 2.0 for v in self.world._half[i])
+        """Its whole shape, in its own frame: twice :attr:`half_extents`."""
+        return tuple(v * 2.0 for v in self.half_extents)
 
     @property
     def offset(self):
-        """Collision-box centre relative to the entity's origin."""
+        """Where its centre of mass is from the entity's origin, in the world."""
         i = self._index
         if i is None:
             return (0.0, 0.0, 0.0)
-        return tuple(float(v) for v in self.world._offset[i])
+        world = self.world
+        return tuple((world._rows.position[i] - world._origin[i]).tolist())
 
     @property
     def solid(self):
-        i = self._index
-        return bool(self.world._solid[i]) if i is not None else False
+        return bool(self._get('_solid', False))
 
     @property
     def gravity(self):
         i = self._index
-        return bool(self.world._gravity[i]) if i is not None else True
+        return True if i is None else bool(self.world._rows.falls[i])
 
     @gravity.setter
     def gravity(self, value):
         i = self._index
         if i is not None:
-            self.world._gravity[i] = 1.0 if value else 0.0
+            self.world._rows.falls[i] = bool(value)
             self.world._wake_index(i)
 
     @property
     def friction(self):
-        i = self._index
-        return float(self.world._friction[i]) if i is not None else 0.55
+        return float(self._get('_friction', 0.55))
 
     @friction.setter
     def friction(self, value):
@@ -292,33 +319,26 @@ class PhysicsBody:
 
     @property
     def linear_damping(self):
-        i = self._index
-        return float(self.world._damping[i]) if i is not None else 0.08
-
-    @property
-    def angular_velocity(self):
-        i = self._index
-        if i is None:
-            return [0.0, 0.0, 0.0]
-        return self.world._angular_velocity[i].tolist()
+        return float(self._get('_damping', 0.08))
 
     @property
     def awake(self):
         i = self._index
-        return bool(self.world._awake[i]) if i is not None else False
+        return bool(i is not None and self.world._rows.awake[i])
 
     @awake.setter
     def awake(self, value):
         i = self._index
-        if i is not None:
-            if value and not self.world._awake[i]:
-                self.world._wake_dependents(i)
-            self.world._awake[i] = bool(value)
+        if i is None:
+            return
+        if value:
+            self.world._wake_index(i)
+        else:
+            self.world._rows.awake[i] = False
 
     @property
     def kinematic(self):
-        i = self._index
-        return bool(self.world._kinematic[i]) if i is not None else False
+        return bool(self._get('_kinematic', False))
 
     @kinematic.setter
     def kinematic(self, value):
@@ -336,347 +356,307 @@ class PhysicsBody:
     def clear(self):
         self.rest_callback = None
         self.rest_listeners = []
+        if self.impact_listeners:
+            self.world._impact_listeners -= len(self.impact_listeners)
+            self.impact_listeners = []
+
+
+class _Rows:
+    """The arrays :func:`engine.physics.rigid.step` reads and writes."""
+
+    __slots__ = ('position', 'orientation', 'velocity', 'spin', 'still', 'awake',
+                 'kind', 'half', 'inv_mass', 'inv_moments', 'friction',
+                 'restitution', 'falls', 'damping', 'spin_damping', 'moves',
+                 'solid', 'fixed', 'meshes')
+
+
+# Soma's columns: name -> (where it is kept, trailing shape, dtype, default).
+# '_rows.x' is rigid's, the rest Soma's own.
+_COLUMNS = {
+    '_rows.position': ((3,), np.float64, 0.0),
+    '_rows.orientation': ((4,), np.float64, None),
+    '_rows.velocity': ((3,), np.float64, 0.0),
+    '_rows.spin': ((3,), np.float64, 0.0),
+    '_rows.still': ((), np.float64, 0.0),
+    '_rows.awake': ((), np.bool_, False),
+    '_rows.kind': ((), np.int64, BOX),
+    '_rows.half': ((3,), np.float64, 1.0),
+    '_rows.inv_mass': ((), np.float64, 1.0),
+    '_rows.inv_moments': ((3,), np.float64, 1.0),
+    '_rows.restitution': ((), np.float64, 0.0),
+    '_rows.falls': ((), np.bool_, True),
+    '_rows.spin_damping': ((), np.float64, rigid.ANGULAR_DAMPING),
+    '_drop_spin': ((3,), np.float64, 0.0),
+    '_offset': ((3,), np.float64, 0.0),
+    '_origin': ((3,), np.float64, 0.0),
+    '_mass': ((), np.float64, 1.0),
+    '_friction': ((), np.float64, 0.55),
+    '_damping': ((), np.float64, 0.08),
+    '_solid': ((), np.bool_, True),
+    '_physics_enabled': ((), np.bool_, True),
+    '_topples': ((), np.bool_, False),
+    '_kinematic': ((), np.bool_, False),
+    '_inactive': ((), np.bool_, False),
+    '_tier': ((), np.int8, TIER_NEAR),
+    '_grounded': ((), np.bool_, False),
+    '_support': ((), np.int64, -1),
+    '_quiet': ((), np.bool_, False),
+    '_pending_settle': ((), np.bool_, False),
+    '_was_tipped': ((), np.bool_, False),
+    '_held': ((), np.bool_, False),
+    '_hold_at': ((3,), np.float64, 0.0),
+    '_hold_was': ((3,), np.float64, np.nan),
+    '_hold_turn': ((4,), np.float64, 0.0),
+    '_hold_q': ((4,), np.float64, 0.0),
+    # What _sync last wrote to the entity: its origin and rotation angles
+    # (NaN: nothing yet). A body that has moved less than SYNC_MOVE /
+    # turned less than SYNC_TURN since is not written again.
+    '_synced_pos': ((3,), np.float64, np.nan),
+    '_synced_turn': ((3,), np.float64, np.nan),
+}
+#: The columns a body's registration sets, from its descriptor.
+_AUTHORED = ('_rows.position', '_rows.orientation', '_rows.kind', '_rows.half',
+             '_rows.inv_mass', '_rows.inv_moments', '_rows.restitution',
+             '_rows.falls', '_rows.spin_damping', '_rows.spin', '_drop_spin', '_offset',
+             '_origin', '_mass', '_friction', '_damping', '_solid',
+             '_physics_enabled', '_topples')
 
 
 class Soma:
-    """Soma simulates bodies: batched, over NumPy rows.
-
-    Body state is stored as structure-of-arrays NumPy buffers. The per-tick
-    integration, damping, gravity, push response, sleep test and position
-    updates are vectorised. Python remains only at the engine-object boundary
-    and for the small number of world-collision cell/contact groups that
-    cannot be expressed as one dense operation without wasting large amounts
-    of memory.
-    """
+    """Soma simulates bodies: batched, over NumPy rows."""
 
     #: The one gravity in the game. The live world's ``gravity`` (the console's
     #: ``phys_gravity`` changes it) is what bodies, the player, monsters and
     #: dropped props all fall by; see :func:`world_gravity`.
-    GRAVITY = np.float32(-SV_GRAVITY)
-    #: Active-body count from which one batched floor query
-    #: (:meth:`SpatialGrid.raycast_down_batch`) is cheaper than a
-    #: ``raycast_down`` per support point. The batched query is a fixed fee
-    #: of a few dozen NumPy calls however many points it answers; a raycast
-    #: costs per point, and per brush in the point's cell. Measured with
-    #: ``tools/bench_physics.py`` (about ten brushes a cell) the two cross at
-    #: around 16 bodies -- 190 against 250 microseconds a step for one body,
-    #: 440 against 440 for sixteen, 560 against 500 for thirty-two. Both
-    #: answer identically (tests/physics/test_dynamic_bodies.py), so this is
-    #: purely a cost choice and never a behavioural one.
-    FLOOR_BATCH_MIN_BODIES = 16
-    #: The same crossover in query points: a body asks about five.
-    FLOOR_BATCH_MIN_POINTS = 5 * FLOOR_BATCH_MIN_BODIES
-    MAX_STEP = np.float32(0.05)
-    #: A body that ``topples`` goes over when it is moving this fast along
-    #: the ground (units per second). The player's push gives a body 0.85 of
-    #: the player's speed: a walk (200) slides a barrel along upright, a run
-    #: (300) knocks it over.
-    TOPPLE_SPEED = 200.0
-    #: ...or when it lands this hard while moving at all...
-    TOPPLE_IMPACT = 400.0
-    TOPPLE_NUDGE = 40.0
-    #: ...or stands on ground this steep (rise over run): about where a
-    #: barrel's weight is past its rim.
-    TOPPLE_SLOPE = 0.7
-    #: How long going over takes, in seconds: what is seen. The body's box is
-    #: the lying one from the moment it starts.
-    TOPPLE_TIME = 0.25
-    #: The share of its ``friction`` a body lying on its side loses across
-    #: its length, where it rolls. Along its length it slides, by all of it.
-    LYING_ROLL_FRICTION = 0.12
-
-    #: Soma's modes (see the Advanced mode section): Basic, light, for
-    #: low-power hardware; Advanced, for better hardware.
-    MODES = ('basic', 'advanced')
-    #: The contract's optional ``modes`` (engine.physics.OPTIONAL_MEMBERS).
-    modes = MODES
-    #: Advanced: the simulation's step, in seconds.
+    GRAVITY = -SV_GRAVITY
+    #: The simulation's step, in seconds: 30 a second, under the 60 Hz logic
+    #: tick; :meth:`render_poses` blends between two.
     FIXED_DT = 1.0 / 30.0
-    #: Advanced: most steps one call of step() runs; time past them is
-    #: dropped, so a long stall slows the bodies rather than freezing the game.
+    #: Most steps one call of step() runs; time past them is dropped, so a
+    #: long stall slows the bodies rather than freezing the game.
     MAX_CATCHUP_STEPS = 2
-    #: Advanced: passes of the position solver over a step's contacts.
-    SOLVER_ITERATIONS = 4
-    #: Advanced: overlap left alone (units): resting contact, rounding.
-    PENETRATION_SLOP = 0.05
-    #: Advanced: the least correction the solver makes (units); a body would
-    #: otherwise be woken, every step, by nudges too small to move it.
-    MIN_CORRECTION = 0.01
-    #: Advanced: how fast an overlap a body was *placed* in is undone, units
-    #: a second.
-    RECOVERY_SPEED = 240.0
-    #: Advanced: steps an overlap is tried before it is given up.
-    RECOVERY_STEPS = 90
-
-    #: Steps between looks at the awake bodies for a ``hidden``/``disabled``
-    #: or tier change the change journal never heard of
-    #: (:meth:`_audit_flags`): about every two seconds. 0 never looks.
-    AUDIT_FLAGS_EVERY = 120
-
-    #: The steepest ground a body moves up: rise over run. 1 is 45 degrees,
-    #: Quake's walkable limit near enough (a floor normal of 0.7). Steeper
-    #: ground is in the way, as a wall is.
-    WALKABLE_SLOPE = 1.0
-    #: How far short of a wall's face a body that meets it is put: Quake's
-    #: DIST_EPSILON. Positions are float32, so a body placed exactly on a
-    #: face may round into it; a body this far off cannot, out to a couple
-    #: of hundred thousand units from the origin.
+    #: The fastest a body moves, units a second (Quake's sv_maxvelocity is
+    #: 2000, a run 300): past it a move is a blur, and a body thrown faster
+    #: by a push on the least mass would only cost substeps.
+    MAX_SPEED = 6000.0
+    #: The fastest a body spins, radians a second.
+    MAX_SPIN = 60.0
+    #: Overlap between bodies, or a body and the world, left alone (units):
+    #: resting contact and rounding. Anything deeper is pushed apart.
+    PENETRATION_SLOP = rigid.SLOP
+    #: How far clear of the player a body it walks into is put: a hair, so
+    #: the two never round into each other.
     CONTACT_SKIN = 0.03125
-    REST_SPEED = np.float32(1.0)
-    #: The fastest a body moves, in units a second: one 512-unit grid column
-    #: a 60 Hz tick (three in the longest step, MAX_STEP). Quake's
-    #: sv_maxvelocity is 2000, a run is 300 and a default blast (force 400)
-    #: throws a body of mass 1 at 400, so play never comes near it; what
-    #: does is a blast or a push on a body of the least mass (0.01), a
-    #: hundred times faster. Past it the move is a blur either way, and the
-    #: broad phase, which asks about every column a move crosses, would pay
-    #: for each of them: two steps at ten million units a second took five
-    #: seconds.
-    MAX_SPEED = np.float32(512.0 * 60.0)
+    #: How fast bodies *placed* inside each other (spawned, teleported, put
+    #: down, loaded so) are parted, units a second: moved apart, never
+    #: thrown, and never into a wall (:meth:`_recover`).
+    RECOVERY_SPEED = 240.0
+    #: Steps between looks at the awake bodies for a ``hidden``/``disabled``
+    #: or tier change the change journal never heard of (:meth:`_audit_flags`):
+    #: about every four seconds. 0 never looks.
+    AUDIT_FLAGS_EVERY = 120
+    #: A held body (:meth:`hold`) stays a body: each step its velocity is
+    #: made what follows the hands and closes the gap to them in HOLD_TIME
+    #: seconds, no faster than HOLD_SPEED and changing by at most HOLD_ACCEL
+    #: a second, so it lags a swing, is stopped by a wall and shoves what
+    #: is light. Both limits fall with the square root of its mass: a heavy
+    #: body follows the hands slower than a light one.
+    HOLD_TIME = 0.1
+    HOLD_SPEED = 1000.0
+    HOLD_ACCEL = 12000.0
+    #: Its turn is brought to the hands' the same way, in HOLD_TURN_TIME
+    #: seconds, spinning no faster than HOLD_SPIN radians a second.
+    HOLD_TURN_TIME = 0.1
+    HOLD_SPIN = 16.0
+    #: Let go without a throw, it keeps no more speed than this.
+    DROP_SPEED = 150.0
 
-    #: The share of its ``friction`` a body that ``rolls`` loses to the ground:
-    #: rolling loses far less speed than sliding.
-    ROLLING_FRICTION_SCALE = 0.05
-    #: The contract's (:data:`engine.physics.HEAVY_MASS`): a heavy body does
-    #: not bounce, and the player cannot push it -- it pushes the player
-    #: instead, and crushes a player it drives into a wall. A body of mass 1
-    #: or less bounces by its full ``bounciness``; between the two the bounce
-    #: fades linearly.
-    HEAVY_MASS = api.HEAVY_MASS
-    #: The contract's (:data:`engine.physics.PUSH_SCALE`).
-    PUSH_SCALE = api.PUSH_SCALE
-    #: Every one of the contract's game rules (:data:`engine.physics.GAME_RULES`).
-    rules = frozenset(api.GAME_RULES)
-    #: The physics contract Soma is written against.
-    contract_version = api.PHYSICS_CONTRACT_VERSION
-    #: A rebound slower than this (units per second) is not a bounce: the
-    #: body settles instead of chattering on the floor.
-    MIN_BOUNCE_SPEED = 60.0
-    #: A heavy body moving into the player faster than this (units per
-    #: second) crushes them if it pins them against a wall.
+    #: The game's (:data:`engine.physics.HEAVY_MASS`): a heavy body does not
+    #: bounce, and the player cannot push it -- it pushes the player instead,
+    #: and crushes a player it drives into a wall.
+    HEAVY_MASS = rules.HEAVY_MASS
+    #: The game's (:data:`engine.physics.PUSH_SCALE`).
+    PUSH_SCALE = rules.PUSH_SCALE
+    #: The game's (:data:`engine.physics.CRUSH_DAMAGE`).
+    CRUSH_DAMAGE = rules.CRUSH_DAMAGE
+    #: A heavy body moving into the player faster than this (units a second)
+    #: crushes them if it pins them against a wall.
     CRUSH_SPEED = 5.0
-    #: The contract's (:data:`engine.physics.CRUSH_DAMAGE`).
-    CRUSH_DAMAGE = api.CRUSH_DAMAGE
+    #: How far past the player's box a body is still being walked into.
+    PUSH_REACH = 4.0
+    #: A push slides a body; from a run on (blended between these speeds,
+    #: units a second) it also knocks a barrel over the way it is pushed. Speeds in units a
+    #: second, between which the height is blended.
+    PUSH_LOW_SPEED = 200.0
+    PUSH_HIGH_SPEED = 300.0
+    #: A contact closing faster than this (units a second) is reported as one
+    #: (``physics.contact``); slower is resting.
+    IMPACT_SPEED = 50.0
+
+    DEFAULT_TIME_SCALE = 1.0
+    DEFAULT_FRICTION_SCALE = 1.0
+    DEFAULT_DAMPING_SCALE = 1.0
+    DEFAULT_SLEEP_ENABLED = True
 
     @classmethod
     def restitution(cls, bounciness, mass):
-        """The share of impact speed a body keeps when it bounces.
-
-        *bounciness* (0..1) is what the author asked for; *mass* takes it away,
-        to nothing at :data:`HEAVY_MASS`. Scalars or arrays: the contract's
-        :func:`engine.physics.restitution`, vectorised.
-        """
-        bounciness = np.clip(np.asarray(bounciness, dtype=np.float32), 0.0, 1.0)
-        mass = np.asarray(mass, dtype=np.float32)
+        """The share of impact speed a body keeps when it bounces: the game's
+        :func:`engine.physics.restitution`, vectorised."""
+        bounciness = np.clip(np.asarray(bounciness, dtype=np.float64), 0.0, 1.0)
+        mass = np.asarray(mass, dtype=np.float64)
         weight = np.clip((cls.HEAVY_MASS - mass) / (cls.HEAVY_MASS - 1.0), 0.0, 1.0)
-        return (bounciness * weight).astype(np.float32)
-
-    def _bounce_speed(self, impact_speed, coefficient):
-        """Rebound speed for an impact, or 0 where it is too slow to bounce."""
-        rebound = np.asarray(impact_speed, dtype=np.float32) * coefficient
-        return np.where(rebound > self.MIN_BOUNCE_SPEED, rebound, 0.0).astype(np.float32)
-
-    # Runtime physics controls. Entity-authored mass/friction/damping remain
-    # intact; these values provide global tuning/debug controls for play mode.
-    DEFAULT_TIME_SCALE = np.float32(1.0)
-    DEFAULT_FRICTION_SCALE = np.float32(1.0)
-    DEFAULT_DAMPING_SCALE = np.float32(1.0)
-    DEFAULT_SLEEP_ENABLED = True
+        return bounciness * weight
 
     def __init__(self, spatial_grid):
         self.spatial_grid = spatial_grid
-        self.bodies = {}
-        self._indices = {}
-
-        self._entities = []
-        #: The entities as last packed, by row (see _pack).
-        self._entities_before = []
         #: Whether anyone wants to be told what happens (drain_events).
         self.events_wanted = False
-        self._events = []
-        self._velocity = np.empty((0, 3), dtype=np.float32)
-        self._position = np.empty((0, 3), dtype=np.float32)
-        self._offset = np.empty((0, 3), dtype=np.float32)
-        self._half = np.empty((0, 3), dtype=np.float32)
-        self._mass = np.empty(0, dtype=np.float32)
-        self._friction = np.empty(0, dtype=np.float32)
-        self._damping = np.empty(0, dtype=np.float32)
-        self._gravity = np.empty(0, dtype=np.float32)
-        self._angular_velocity = np.empty((0, 3), dtype=np.float32)
-        self._solid = np.empty(0, dtype=np.bool_)
-        self._physics_enabled = np.empty(0, dtype=np.bool_)
-        self._awake = np.empty(0, dtype=np.bool_)
-        self._kinematic = np.empty(0, dtype=np.bool_)
-        # Hidden or disabled, and the simulation tier: each entity's flags as
-        # the change journal last reported them (see _refresh_flags). Soma
-        # never reads them from an entity while it steps.
-        self._inactive = np.empty(0, dtype=np.bool_)
-        self._tier = np.empty(0, dtype=np.int8)
-        self._audit_in = self.AUDIT_FLAGS_EVERY
-        self._audit_reported = set()
-        # Bodies initially dormant (or reactivated by a flag change) need the
-        # one-time placement correction before their first active movement.
-        self._pending_settle = np.empty(0, dtype=np.bool_)
-        self._clear_rolling()
-        self._clear_body_index()
-        self._dirty = False
-        #: Bodies removed since the last repack, by entity id: still listed in
-        #: ``_entities`` (their rows are as last packed) until _pack drops them.
-        self._removed = set()
-        #: The columns each row's registration set (_AUTHORED), as it set
-        #: them, by row as last packed: a repack takes a carried-over row's
-        #: from here rather than reading its descriptor again.
-        self._authored = {}
-        # Baseline for entities_that_changed_cell(): one (N, 2) cell array.
-        self._reported_cell = None
-        self._reported_at = None
-
-        # Console-adjustable world controls.
+        #: What the player's collision is told of the bodies near it
+        #: (brush_placement's runtime source protocol).
+        self.runtime_entries = {}
         self.gravity = float(self.GRAVITY)
         self.time_scale = float(self.DEFAULT_TIME_SCALE)
         self.friction_scale = float(self.DEFAULT_FRICTION_SCALE)
         self.damping_scale = float(self.DEFAULT_DAMPING_SCALE)
         self.sleep_enabled = bool(self.DEFAULT_SLEEP_ENABLED)
-        #: 'basic' or 'advanced' (the mode property).
-        self._mode = 'basic'
-        self._reset_advanced()
-        # Physics consumes authored visibility/enable transitions without
-        # polling every sleeping entity on every simulation tick.
+        self.clear()
+        brush_placement.register_runtime(self)
+        # Physics hears of hidden/disabled and tier changes from the journal,
+        # without polling every sleeping entity every step.
         JOURNAL.subscribe(self, flags=STATE | VISIBILITY)
 
     def clear(self):
-        # Discard notifications for the world being torn down. The subscriber
-        # itself remains registered for the next rebuild of this world.
+        # Notifications for the world being torn down are dropped; the
+        # subscription stays for the next rebuild.
         JOURNAL.drain(self)
-        for body in self.bodies.values():
+        for body in getattr(self, 'bodies', {}).values():
             body.clear()
-        self.bodies.clear()
+        self.bodies = {}
+        #: Parked bodies (entity id -> entity): out of the arrays, costing
+        #: nothing a step, until their cell comes back (_stow / _unstow).
+        self._stowed = {}
+        #: Listeners on every body's impacts, in all: none, nothing is looked at.
+        self._impact_listeners = 0
         self._indices = {}
-        self._entities.clear()
+        self._entities = []
         self._entities_before = []
+        self._crush_check = False
+        self._removed = set()
+        #: entity id -> (pos, rotation) objects _sync last gave it (_sync).
+        self._written = {}
+        self._dirty = False
         self._events = []
-        self._velocity = np.empty((0, 3), dtype=np.float32)
-        self._position = np.empty((0, 3), dtype=np.float32)
-        self._offset = np.empty((0, 3), dtype=np.float32)
-        self._half = np.empty((0, 3), dtype=np.float32)
-        self._mass = np.empty(0, dtype=np.float32)
-        self._friction = np.empty(0, dtype=np.float32)
-        self._damping = np.empty(0, dtype=np.float32)
-        self._gravity = np.empty(0, dtype=np.float32)
-        self._angular_velocity = np.empty((0, 3), dtype=np.float32)
-        self._solid = np.empty(0, dtype=np.bool_)
-        self._physics_enabled = np.empty(0, dtype=np.bool_)
-        self._awake = np.empty(0, dtype=np.bool_)
-        self._kinematic = np.empty(0, dtype=np.bool_)
-        self._inactive = np.empty(0, dtype=np.bool_)
-        self._tier = np.empty(0, dtype=np.int8)
+        self._rows = _Rows()
+        self._rows.meshes = None
+        self._allocate(0)
+        self._audit_in = self.AUDIT_FLAGS_EVERY
         self._audit_reported = set()
-        self._pending_settle = np.empty(0, dtype=np.bool_)
-        self._clear_rolling()
-        self._clear_body_index()
         self._reported_cell = None
         self._reported_at = None
-        self._dirty = False
-        self._removed = set()
-        self._authored = {}
-        self._reset_advanced()
-
-    def _clear_body_index(self):
-        """Where the bodies are, for bodies meeting bodies (see
-        :meth:`_index_bodies`), and what each rests on."""
-        #: Row of the body each body rests on, or -1 (the world, or nothing).
-        self._support = np.empty(0, dtype=np.int64)
-        #: Whether each body was on the ground when it was last stepped.
-        self._grounded = np.empty(0, dtype=np.bool_)
-        #: Whether any body has ever rested on another: until one does, no
-        #: wake has anything to pass on.
-        self._any_support = False
-        #: The cell each body was filed under when the index was last built.
-        self._body_key = np.empty(0, dtype=np.int64)
-        #: The index: obstacle rows sorted by cell key, and their keys.
-        self._body_rows = np.empty(0, dtype=np.int64)
-        self._body_keys = np.empty(0, dtype=np.int64)
-        #: The widest obstacle's horizontal half-extent: how far outside its
-        #: own cell a body filed by its centre can reach.
-        self._body_reach = 0.0
-        self._bodies_dirty = True
-        #: This step's knocks: ``(rows, axis, velocity)`` for bodies another
-        #: body ran into, applied when the step's rows are put back.
-        self._knocks = []
-
-    def _clear_rolling(self):
-        #: Turns by the distance it travels (``rolls``).
-        self._rolls = np.empty(0, dtype=np.bool_)
-        #: Fraction of impact speed kept on a bounce: bounciness faded by mass.
-        self._bounce = np.empty(0, dtype=np.float32)
-        #: Rolling bodies' orientation, (w, x, y, z); identity for the rest.
-        self._orientation = np.empty((0, 4), dtype=np.float64)
-        #: Falls over and lies on its side (``topples``): a barrel.
-        self._topples = np.empty(0, dtype=np.bool_)
-        #: 0 upright; 1 lying along x; 2 lying along z.
-        self._lying = np.empty(0, dtype=np.int8)
-        #: The upright box of a body that is lying, to stand it up again.
-        self._stand_half = np.empty((0, 3), dtype=np.float32)
-        self._stand_offset = np.empty((0, 3), dtype=np.float32)
-        #: Going over: seconds left of it, the way it fell (+1/-1 along the
-        #: axis it lies on) and how it was turned when it began.
-        self._tip_left = np.empty(0, dtype=np.float32)
-        self._tip_sign = np.empty(0, dtype=np.float32)
-        self._tip_from = np.empty((0, 4), dtype=np.float64)
-        self._any_topples = False
-        # Set at pack time: a world with nothing rolling, bouncy or heavy --
-        # most maps -- never enters that code.
-        self._any_rolls = False
-        #: Whether any body's Collision Shape is Mesh; while none is, nothing
-        #: here looks at a mesh.
-        self._any_mesh = False
+        #: Bodies whose Collision Shape is Mesh, by row (:meth:`_standing_meshes`).
         self._meshed = np.zeros(0, dtype=np.bool_)
-        self._steep_bodies = None
-        self._any_spin = False
-        self._any_bounce = False
-        self._any_heavy = False
+        self._any_mesh = False
+        self._wake_floating_pending = False
+        self._boxes = None
+        self._proxy_row = {}
+        if self.runtime_entries:
+            self.runtime_entries = {}
+            brush_placement.note_runtime_change()
         #: Set when a heavy body pins the player against a wall; the logic
         #: thread applies the damage and clears it.
         self.player_crushed = False
-        #: Set by rebuild(): the first step wakes floating NEAR bodies.
-        self._wake_floating_pending = False
+        #: Seconds of logic time not yet simulated.
+        self._accumulator = 0.0
+        #: Where every body was before the last step, for interpolation.
+        self._stepped = np.empty(0, dtype=np.int64)
+        self._settle_due = False
+        #: Rows that may have been placed (or come to rest) inside another
+        #: (_recover): a set of rows, or None for every row.
+        self._recover_rows = set()
+        self._prev_position = None
+        self._prev_orientation = None
+        #: How far into the next step the time not yet simulated is (0..1).
+        self.interpolation_alpha = 0.0
+        #: Steps simulated since the world was built.
+        self.physics_steps = 0
+        #: Contacts the last step solved (diagnostics, tests).
+        self.last_contact_pairs = 0
 
-    #: The columns the simulation writes: carried over a repack for every
-    #: body that was not registered afresh.
-    _CARRIED = ('_position', '_velocity', '_awake', '_kinematic', '_orientation',
-                '_half', '_offset', '_lying', '_stand_half', '_stand_offset',
-                '_tip_left', '_tip_sign', '_tip_from', '_grounded')
-    #: The columns a body's registration sets (its ``_initial`` descriptor).
-    #: A repack puts them back as registered -- as it always has -- but takes
-    #: a carried-over row's from :attr:`_authored`, so only the bodies
-    #: registered since are read one at a time: adding one body to thousands
-    #: is not a pass of Python over all of them.
-    _AUTHORED = ('_mass', '_friction', '_damping', '_gravity', '_angular_velocity',
-                 '_solid', '_physics_enabled', '_rolls', '_meshed', '_bounce',
-                 '_topples')
+    # -- rows -------------------------------------------------------------------
+
+    def _column(self, name):
+        if name.startswith('_rows.'):
+            return getattr(self._rows, name[6:])
+        return getattr(self, name)
+
+    def _set_column(self, name, value):
+        if name.startswith('_rows.'):
+            setattr(self._rows, name[6:], value)
+        else:
+            setattr(self, name, value)
+
+    def _allocate(self, n):
+        for name, (shape, dtype, default) in _COLUMNS.items():
+            if default is None:                 # an orientation: unturned
+                value = np.zeros((n, 4), dtype=dtype)
+                value[:, 0] = 1.0
+            else:
+                value = np.full((n,) + shape, default, dtype=dtype)
+            self._set_column(name, value)
+        rows = self._rows
+        rows.friction = np.empty(n)
+        rows.damping = np.empty(n)
+        rows.moves = np.zeros(n, dtype=np.bool_)
+        rows.solid = np.zeros(n, dtype=np.bool_)
+        rows.fixed = np.zeros(n, dtype=np.bool_)
 
     @staticmethod
-    def _shape_from_brush(entity, brush):
-        # The body is its box, from the body brush alone (BODY_BRUSH): a
-        # mesh's triangles' bounds, otherwise pos and size. Still a box: a
-        # true-shape body is Stage 2e.
-        bounds = brush.get('_mesh_bounds') if brush.get('_collision_mode') == 'mesh' else None
-        if bounds:
-            lo = np.asarray(bounds[0], dtype=np.float32)
-            hi = np.asarray(bounds[1], dtype=np.float32)
-            center, half = (lo + hi) * 0.5, (hi - lo) * 0.5
+    def _shape_of(entity, brush):
+        """``(kind, half, offset, rotation)``: a body's shape in its own frame,
+        where its centre is from the entity's origin (in that frame), and how
+        it is turned. The collision build gives the model's own box
+        (``_body_local``: centre and half, scaled, unturned); a brush made by
+        hand is its box, taken as the body's own."""
+        props = getattr(entity, 'properties', None)
+        props = props if isinstance(props, dict) else {}
+        q = _rotation_of(entity)
+        local = brush.get('_body_local')
+        if local:
+            centre = np.asarray(local[0], dtype=np.float64)
+            half = np.abs(np.asarray(local[1], dtype=np.float64))
         else:
-            center = np.asarray(brush.get('pos') or (0.0, 0.0, 0.0), dtype=np.float32)
-            half = np.asarray(brush.get('size') or (64.0, 64.0, 64.0), dtype=np.float32) * 0.5
-        origin = np.asarray(
-            getattr(entity, 'pos', (0.0, 0.0, 0.0)), dtype=np.float32
-        )
-        return half, center - origin
+            bounds = brush.get('_mesh_bounds') if brush.get('_collision_mode') == 'mesh' else None
+            if bounds:
+                lo = np.asarray(bounds[0], dtype=np.float64)
+                hi = np.asarray(bounds[1], dtype=np.float64)
+                world_centre, half = (lo + hi) * 0.5, (hi - lo) * 0.5
+            else:
+                world_centre = np.asarray(brush.get('pos') or (0.0, 0.0, 0.0), dtype=np.float64)
+                half = np.asarray(brush.get('size') or (64.0, 64.0, 64.0), dtype=np.float64) * 0.5
+            centre = rigid.qmat(q[None])[0].T @ (world_centre - _origin_of(entity))
+        half = np.maximum(half, 0.5)
+        if props.get('rolls'):
+            kind, half = SPHERE, np.full(3, half.max())
+        elif props.get('topples') and _round(props):
+            radius = 0.5 * (half[0] + half[2])
+            kind, half = CYLINDER, np.array([radius, half[1], radius])
+        else:
+            # A box: one that topples (a chair) goes over as a box does.
+            kind = BOX
+        return kind, half, centre, q
 
     def register_body(self, entity, brush, rest_callback=None):
-        """Register one body; state is packed once before the next tick."""
+        """Register one body; its row is packed before the next step."""
         entity_id = id(entity)
         body = self.bodies.get(entity_id)
+        if body is not None and body._stowed is not None:
+            # Registered afresh while parked: taken from its descriptor.
+            body._stowed = None
+            self._stowed.pop(entity_id, None)
+            if entity_id in self._removed:
+                self._removed.discard(entity_id)
+            else:
+                self._entities.append(entity)
         if body is None:
             body = PhysicsBody(self, entity, entity_id)
             self.bodies[entity_id] = body
@@ -686,275 +666,434 @@ class Soma:
                 self._removed.discard(entity_id)
             else:
                 self._entities.append(entity)
-
-        props = getattr(entity, 'properties', {})
-        half, offset = self._shape_from_brush(entity, brush)
+        props = getattr(entity, 'properties', None)
+        props = props if isinstance(props, dict) else {}
+        kind, half, offset, q = self._shape_of(entity, brush)
+        mass = max(0.01, _float(props.get('mass', 1.0), 1.0))
+        moments = rigid.inertia(np.array([kind]), half[None], np.array([mass]))[0]
+        origin = _origin_of(entity)
+        spin = np.radians(np.asarray(props.get('drop_angular_velocity') or (0.0, 0.0, 0.0),
+                                     dtype=np.float64).reshape(3))
         body.rest_callback = rest_callback
         body._fresh = True
-        body._mesh = None
-        if brush.get('_collision_mode') == 'mesh':
-            # Collision Shape: Mesh. Other bodies meet this one's actual
-            # surface (see _pair_columns), not the box around it.
-            body._mesh = self.spatial_grid.prepare_mesh(brush.get('_mesh_triangles'))
-            origin = getattr(entity, 'pos', (0.0, 0.0, 0.0))
-            body._mesh_origin = (float(origin[0]), float(origin[1]), float(origin[2]))
-
-        # Keep registration descriptors on the handle until packing. This is
-        # construction-time Python work, not physics work.
-        body._initial = (
-            np.asarray(getattr(entity, 'pos', (0.0, 0.0, 0.0)), dtype=np.float32),
-            half,
-            offset,
-            max(0.01, float(props.get('mass', 1.0))),
-            max(0.0, min(1.0, float(props.get('friction', 0.55)))),
-            max(0.0, float(props.get('linear_damping', 0.08))),
-            1.0 if props.get('gravity', True) else 0.0,
-            np.asarray(props.get('drop_angular_velocity', [0.0, 0.0, 0.0]), dtype=np.float32),
-            not bool(props.get('no_collision', True)),
-            bool(props.get('physics_enabled', False)),
-            bool(props.get('rolls', False)),
-            float(self.restitution(_float(props.get('bounciness'), 0.0),
-                                   _float(props.get('mass'), 1.0)))
-            if props.get('bounciness') else 0.0,
-            bool(props.get('topples', False)) and not bool(props.get('rolls', False)),
-        )
+        centre = origin + rigid.qmat(q[None])[0] @ offset
+        body._mesh = (mesh_columns.prepare(brush.get('_mesh_triangles'))
+                      if brush.get('_collision_mode') == 'mesh' else None)
+        body._mesh_frame = (centre, rigid.qmat(q[None])[0]) if body._mesh is not None else None
+        body._initial = {
+            '_rows.position': centre,
+            '_rows.orientation': q,
+            '_rows.kind': kind,
+            '_rows.half': half,
+            '_rows.inv_mass': 1.0 / mass,
+            '_rows.inv_moments': 1.0 / moments,
+            '_rows.restitution': float(self.restitution(
+                _float(props.get('bounciness'), 0.0), mass)) if props.get('bounciness') else 0.0,
+            '_rows.falls': bool(props.get('gravity', True)),
+            '_rows.spin_damping': max(rigid.ANGULAR_DAMPING,
+                                      _float(props.get('angular_damping'), 0.0)),
+            '_rows.spin': np.where(np.isfinite(spin), spin, 0.0),
+            '_drop_spin': np.where(np.isfinite(spin), spin, 0.0),
+            '_offset': offset,
+            '_origin': origin,
+            '_mass': mass,
+            '_friction': max(0.0, min(1.0, _float(props.get('friction', 0.55), 0.55))),
+            '_damping': max(0.0, _float(props.get('linear_damping', 0.08), 0.08)),
+            '_solid': not bool(props.get('no_collision', True)),
+            '_physics_enabled': bool(props.get('physics_enabled', False)),
+            '_topples': bool(props.get('topples')),
+        }
         self._dirty = True
-        self._placed(entity)
         return body
 
     def _pack(self):
         if not self._dirty:
             return
         if self._removed:
-            # The bodies removed since the last repack leave the list now, all
-            # at once (see remove_body).
             removed = self._removed
             self._entities[:] = [e for e in self._entities if id(e) not in removed]
+            for entity_id in removed:
+                self._written.pop(entity_id, None)
             removed.clear()
         entities = self._entities
         n = len(entities)
-        if n == 0:
-            self._dirty = False
-            return
-
         bodies = self.bodies
         ids = [id(entity) for entity in entities]
-        # Each entity's row as last packed, or -1: never packed, or removed
-        # and registered again.
         old_index = self._indices
         was = np.fromiter((old_index.get(i, -1) for i in ids), dtype=np.int64, count=n)
-        packed = was >= 0
-        before = was[packed]
-
-        # Hidden or disabled, and the tier, read afresh. A body may become
-        # active immediately before a repack: its last observed state, taken
-        # by identity, keeps that transition from being swallowed.
-        props = [getattr(entity, 'properties', None) for entity in entities]
-        inactive = np.fromiter(
-            (isinstance(p, dict) and bool(p.get('disabled', False) or p.get('hidden', False))
-             for p in props), dtype=np.bool_, count=n)
-        tier = np.fromiter(
-            ((p.get(SIM_TIER_KEY) or TIER_NEAR) if isinstance(p, dict) else 0
-             for p in props), dtype=np.int8, count=n)
-        previous_inactive = inactive.copy()
-        previous_inactive[packed] = self._inactive[before]
-        pending = np.zeros(n, dtype=np.bool_)
-        pending[packed] = self._pending_settle[before]
-        # Made active again across a repack: its placement is corrected
-        # before it first moves, as for any other reactivation.
-        pending |= previous_inactive & ~inactive
-
-        # Bodies that were packed before and have not been registered again
-        # keep everything about them that the simulation has changed: adding
-        # or removing one body must not stop the others where they are.
         fresh = np.fromiter((bodies[i]._fresh for i in ids), dtype=np.bool_, count=n)
-        kept = packed & ~fresh
+        kept = (was >= 0) & ~fresh
         kept_new = np.flatnonzero(kept)
         kept_old = was[kept_new]
-        carried = authored = None
-        if kept_new.size:
-            carried = {name: getattr(self, name)[kept_old] for name in self._CARRIED}
-            authored = {name: self._authored[name][kept_old] for name in self._AUTHORED}
-            # What each stood on, by entity: rows are renumbered below.
-            stood_on = [self._entities_before[row] if row >= 0 else None
-                        for row in self._support[kept_old].tolist()]
+        old = {name: self._column(name) for name in _COLUMNS}
+        old_support = self._support
+        old_entities = self._entities_before
 
         self._indices = dict(zip(ids, range(n)))
-        self._position = np.empty((n, 3), dtype=np.float32)
-        self._offset = np.empty((n, 3), dtype=np.float32)
-        self._half = np.empty((n, 3), dtype=np.float32)
-        self._velocity = np.zeros((n, 3), dtype=np.float32)
-        self._mass = np.empty(n, dtype=np.float32)
-        self._friction = np.empty(n, dtype=np.float32)
-        self._damping = np.empty(n, dtype=np.float32)
-        self._gravity = np.empty(n, dtype=np.float32)
-        self._angular_velocity = np.empty((n, 3), dtype=np.float32)
-        self._solid = np.empty(n, dtype=np.bool_)
-        self._physics_enabled = np.empty(n, dtype=np.bool_)
-        self._awake = np.zeros(n, dtype=np.bool_)
-        self._kinematic = np.zeros(n, dtype=np.bool_)
-        self._inactive = inactive
-        self._tier = tier
-        self._pending_settle = pending
-        self._rolls = np.zeros(n, dtype=np.bool_)
-        self._meshed = np.zeros(n, dtype=np.bool_)
-        self._bounce = np.zeros(n, dtype=np.float32)
-        self._orientation = np.zeros((n, 4), dtype=np.float64)
-        self._orientation[:, 0] = 1.0
-        self._topples = np.zeros(n, dtype=np.bool_)
-        self._lying = np.zeros(n, dtype=np.int8)
-        self._stand_half = np.zeros((n, 3), dtype=np.float32)
-        self._stand_offset = np.zeros((n, 3), dtype=np.float32)
-        self._tip_left = np.zeros(n, dtype=np.float32)
-        self._tip_sign = np.ones(n, dtype=np.float32)
-        self._tip_from = np.zeros((n, 4), dtype=np.float64)
-        self._support = np.full(n, -1, dtype=np.int64)
-        self._grounded = np.zeros(n, dtype=np.bool_)
-        self._any_support = False
-        self._bodies_dirty = True
-
-        if authored is not None:
-            for name, values in authored.items():
-                getattr(self, name)[kept_new] = values
-        # The rest -- new, or registered again -- from their descriptors.
+        self._allocate(n)
+        for name in _COLUMNS:
+            if kept_new.size:
+                self._column(name)[kept_new] = old[name][kept_old]
+        # A packed body's support, by entity: rows are renumbered.
+        if kept_new.size:
+            for row, support in zip(kept_new.tolist(), old_support[kept_old].tolist()):
+                entity = old_entities[support] if 0 <= support < len(old_entities) else None
+                self._support[row] = (self._indices.get(id(entity), -1)
+                                      if entity is not None else -1)
+        # The rest -- new, or registered again -- from their descriptors, and
+        # their hidden/disabled flags and tier read afresh.
         for i in np.flatnonzero(~kept).tolist():
-            entity = entities[i]
             body = bodies[ids[i]]
-            (
-                position, half, offset, mass, friction, damping, gravity,
-                angular_velocity, solid, physics_enabled, rolls, bounce, topples,
-            ) = body._initial
-            self._position[i] = position
-            self._half[i] = half
-            self._offset[i] = offset
-            self._mass[i] = mass
-            self._friction[i] = friction
-            self._damping[i] = damping
-            self._gravity[i] = gravity
-            self._angular_velocity[i] = angular_velocity
-            self._solid[i] = solid
-            self._physics_enabled[i] = physics_enabled
-            self._rolls[i] = rolls
-            self._meshed[i] = body._mesh is not None
-            self._bounce[i] = bounce
-            if rolls:
-                # A rolling body's turn comes from its rolling, not a fixed spin.
-                self._angular_velocity[i] = 0.0
-                self._orientation[i] = self._entity_orientation(entity)
-            elif topples:
-                self._topples[i] = True
-                self._angular_velocity[i] = 0.0
-                self._orientation[i] = self._entity_orientation(entity)
-        # As registered: what the next repack carries over for these rows.
-        self._authored = {name: getattr(self, name).copy() for name in self._AUTHORED}
-
-        self._any_topples = bool(self._topples.any())
-        self._any_mesh = bool(self._meshed.any())
-        if self._any_topples:
-            self._lie_as_placed()
-        if carried is not None:
-            for name, values in carried.items():
-                getattr(self, name)[kept_new] = values
-            for row, entity in zip(kept_new.tolist(), stood_on):
-                support = self._indices.get(id(entity), -1) if entity is not None else -1
-                self._support[row] = support
-                if support >= 0:
-                    self._any_support = True
+            for name, value in body._initial.items():
+                self._column(name)[i] = value
+            props = getattr(entities[i], 'properties', None)
+            if isinstance(props, dict):
+                self._inactive[i] = bool(props.get('disabled') or props.get('hidden'))
+                self._tier[i] = props.get(SIM_TIER_KEY) or TIER_NEAR
+            self._was_tipped[i] = self._tipped(np.array([i]))[0]
         for body in bodies.values():
             body._fresh = False
         self._entities_before = list(entities)
-        self._any_rolls = bool(self._rolls.any())
-        self._any_spin = bool(self._angular_velocity.any())
-        self._any_bounce = bool(self._bounce.any())
-        self._any_heavy = bool(np.any(
-            self._physics_enabled & self._solid & (self._mass >= self.HEAVY_MASS)))
+        self._meshed = np.fromiter((bodies[i]._mesh is not None for i in ids),
+                                   dtype=np.bool_, count=n)
+        self._any_mesh = bool(self._meshed.any())
+        self._prev_position = None
+        self._prev_orientation = None
+        self._stepped = np.empty(0, dtype=np.int64)
+        self._boxes = None
+        self._proxy_row = {}
+        for i, entity_id in enumerate(ids):
+            proxy = bodies[entity_id].proxy
+            if proxy is not None:
+                self._proxy_row[id(proxy)] = i
+        self._settle_due = bool(self._pending_settle.any())
+        if self._recover_rows is None or self._recover_rows:
+            self._recover_rows = None                 # renumbered: look at all
+        elif not kept.all():
+            self._recover_rows = set(np.flatnonzero(~kept).tolist())
         self._dirty = False
 
-    @staticmethod
-    def _entity_orientation(entity):
-        props = getattr(entity, 'properties', None)
-        rotation = props.get('rotation') if isinstance(props, dict) else None
-        try:
-            return quat_from_rotation(rotation)[0]
-        except (TypeError, ValueError):
-            return np.array([1.0, 0.0, 0.0, 0.0])
+    def _set_mass(self, i, value):
+        mass = max(0.01, float(value))
+        rows = self._rows
+        self._mass[i] = mass
+        rows.inv_mass[i] = 1.0 / mass
+        rows.inv_moments[i] = 1.0 / rigid.inertia(rows.kind[i:i + 1], rows.half[i:i + 1],
+                                                  np.array([mass]))[0]
 
     def get_body(self, entity):
         self._pack()
         return self.bodies.get(id(entity))
 
+    def rebuild(self, brushes):
+        self.clear()
+        for brush in brushes:
+            if not brush.get('_physics_body'):
+                continue
+            entity = brush.get('_physics_entity')
+            if entity is not None:
+                self.register_body(entity, brush)
+        self._pack()
+        self._settle_sunk_bodies()
+        # Waking what floats waits for the first step: simulation tiers are
+        # stamped after the world is built (Big World's play_start).
+        self._wake_floating_pending = True
+
+    def add_body(self, brush):
+        """Add one body while the session runs (a physics Prop spawned in
+        play). The others carry on as they are. Returns its body."""
+        entity = brush.get('_physics_entity')
+        if entity is None:
+            return None
+        body = self.register_body(entity, brush)
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is not None:
+            self._settle_sunk_bodies(np.array([index]))
+            self._wake_floating_near_bodies(np.array([index]))
+        return body
+
+    def add_bodies(self, brushes):
+        """:meth:`add_body` for several at once (a barrel's debris): one
+        repack, and one settle and wake pass over them all, not one per body.
+        Returns their bodies."""
+        bodies, entities = [], []
+        for brush in brushes:
+            entity = brush.get('_physics_entity')
+            if entity is None:
+                continue
+            bodies.append(self.register_body(entity, brush))
+            entities.append(entity)
+        if not bodies:
+            return bodies
+        self._pack()
+        indices = [self._indices.get(id(entity)) for entity in entities]
+        indices = np.array([i for i in indices if i is not None], dtype=np.intp)
+        if indices.size:
+            self._settle_sunk_bodies(indices)
+            self._wake_floating_near_bodies(indices)
+        return bodies
+
+    def remove_body(self, entity):
+        """Remove *entity*'s body (it was despawned). What stood on it falls.
+        Returns whether it had one.
+
+        Its row goes at the next repack, with every other body added or
+        removed since: a level despawning a crowd repacks once."""
+        body = self.bodies.pop(id(entity), None)
+        if body is None:
+            return False
+        if self._stowed.pop(id(entity), None) is not None:
+            body._stowed = None
+            body.clear()
+            if not self.bodies:
+                self.clear()
+            return True
+        index = self._indices.pop(id(entity), None)
+        if index is not None:
+            self._wake_dependents(np.array([index]))
+            self._rows.solid[index] = False
+            self._solid[index] = False
+        if body.proxy is not None:
+            if self.runtime_entries.pop(id(body.proxy), None) is not None:
+                brush_placement.note_runtime_change()
+        body.clear()
+        if not self.bodies:
+            self.clear()
+            return True
+        self._removed.add(id(entity))
+        self._dirty = True
+        return True
+
+    # -- control -----------------------------------------------------------------
+
     def _set_kinematic_index(self, index, value):
+        """Carried (kinematic): where the engine puts it, an obstacle to the
+        other bodies and never moved by them. Picked up, a barrel stands up
+        in the hands; put down, a body keeps the speed it was carried at."""
         if index is None:
             return
         self._pack()
-
-        # Kinematic bodies are positioned by the gameplay/runtime layer
-        # (for example PropSession while a prop is being carried). Synchronise
-        # the physics copy whenever transform ownership changes so physics
-        # cannot restore a stale pre-carry position on release.
+        rows = self._rows
         entity = self._entities[index]
-        self._position[index] = np.asarray(
-            getattr(entity, "pos", self._position[index]),
-            dtype=np.float32,
-        )
-
-        self._kinematic[index] = value
-        if value and self._any_topples and self._lying[index]:
-            # Picked up: stood up again, in the hands.
-            self._stand(index)
-        # In or out of what other bodies meet; and no longer under anything.
-        self._bodies_dirty = True
+        self._held[index] = False
         if value:
-            self._wake_dependents(index)
-        if self._any_rolls and self._rolls[index]:
-            # Carrying turns a model with the player; roll on from there.
-            self._orientation[index] = self._entity_orientation(entity)
-        if value:
-            self._velocity[index] = 0.0
-            self._awake[index] = False
+            if not self._kinematic[index]:
+                rows.velocity[index] = 0.0
+                if self._topples[index] and self._tipped(np.array([index]))[0]:
+                    q = _upright(rows.orientation[index])
+                    props = getattr(entity, 'properties', None)
+                    if isinstance(props, dict):
+                        props['rotation'] = rotation_from_quat(q)[0].tolist()
+                        touch(entity)
+            self._wake_dependents(np.array([index]))
+            rows.spin[index] = 0.0
+            rows.awake[index] = False
+            self._kinematic[index] = True
         else:
-            self._placed(entity)                # put down where the hands left it
+            if self._kinematic[index]:
+                # Let go: it turns as its Prop says a dropped one does.
+                rows.spin[index] = self._drop_spin[index]
+            self._kinematic[index] = False
+            rows.awake[index] = True
+            rows.still[index] = 0.0
+        self._take_placement(index)
+        self._boxes = None
 
     def set_kinematic(self, entity, value):
         self._pack()
-        self._set_kinematic_index(self._indices.get(id(entity)), value)
+        self._set_kinematic_index(self._indices.get(id(entity)), bool(value))
+
+    def hold(self, entity, origin, turn=0.0):
+        """Hold *entity*'s body in the hands: steered each step toward having
+        its origin at *origin*, turned *turn* degrees about the vertical from
+        how it was when taken (stood up first, if it toppled). It stays a
+        body all the while -- walls stop it, it shoves light bodies, and the
+        player neither collides with it nor stands on it. Call every tick
+        while it is held; :meth:`let_go` ends it.
+
+        Returns True when this call took hold (it was not held before), False
+        when it went on holding, None when *entity* has no body."""
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is None:
+            return None
+        origin = np.asarray(origin, dtype=np.float64).reshape(3)
+        if not np.isfinite(origin).all():
+            return False
+        rows = self._rows
+        taken = not self._held[index]
+        if taken:
+            if self._kinematic[index]:
+                self._kinematic[index] = False
+                self._boxes = None
+            q = rows.orientation[index]
+            if self._topples[index] and self._tipped(np.array([index]))[0]:
+                q = _upright(q)
+            self._hold_turn[index] = q
+            self._hold_was[index] = np.nan
+            self._held[index] = True
+            self._support[index] = -1
+            self._wake_dependents(np.array([index]))
+        try:
+            turn = float(turn)
+        except (TypeError, ValueError):
+            turn = 0.0
+        q = rigid.qmul(quat_from_rotation([0.0, turn, 0.0])[0:1],
+                       self._hold_turn[index][None])[0]
+        self._hold_q[index] = q
+        self._hold_at[index] = origin + rigid.qmat(q[None])[0] @ self._offset[index]
+        if not rows.awake[index]:
+            rows.awake[index] = True
+            rows.still[index] = 0.0
+        return taken
+
+    def let_go(self, entity, velocity=None):
+        """Stop holding *entity*'s body. With *velocity* (a throw) it leaves
+        at that; without, it keeps how it was moving, but no faster than
+        :attr:`DROP_SPEED`."""
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is None or not self._held[index]:
+            return
+        self._held[index] = False
+        rows = self._rows
+        if velocity is not None:
+            v = np.asarray(velocity, dtype=np.float64).reshape(3)
+            if np.isfinite(v).all():
+                rows.velocity[index] = v
+        else:
+            speed = float(np.linalg.norm(rows.velocity[index]))
+            if speed > self.DROP_SPEED:
+                rows.velocity[index] *= self.DROP_SPEED / speed
+            # Put down, it turns as its Prop says a dropped one does.
+            rows.spin[index] = self._drop_spin[index]
+        rows.awake[index] = True
+        rows.still[index] = 0.0
+
+    def is_held(self, entity):
+        self._pack()
+        index = self._indices.get(id(entity))
+        return bool(index is not None and self._held[index])
+
+    def hold_gap(self, entity):
+        """How far a held body is from where the hands have it, or None."""
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is None or not self._held[index]:
+            return None
+        return float(np.linalg.norm(self._rows.position[index] - self._hold_at[index]))
+
+    def _steer_held(self):
+        """Set each held body's velocity and spin to follow the hands."""
+        held = np.flatnonzero(self._held & self._physics_enabled & ~self._inactive
+                              & ~self._kinematic)
+        if not held.size:
+            return
+        dt = self.FIXED_DT * max(0.0, float(self.time_scale))
+        if not dt > 0.0:
+            return
+        rows = self._rows
+        weight = 1.0 / np.sqrt(np.maximum(self._mass[held], 1.0))
+        at, was = self._hold_at[held], self._hold_was[held]
+        follow = np.where(np.isfinite(was), (at - np.where(np.isfinite(was), was, at)) / dt, 0.0)
+        self._hold_was[held] = at
+        want = follow + (at - rows.position[held]) / self.HOLD_TIME
+        want = _capped(want, self.HOLD_SPEED * weight)
+        change = _capped(want - rows.velocity[held], self.HOLD_ACCEL * weight * dt)
+        rows.velocity[held] += change
+        q, target = rows.orientation[held], self._hold_q[held]
+        error = rigid.qmul(target, q * np.array([1.0, -1.0, -1.0, -1.0]))
+        error *= np.where(error[:, 0] < 0.0, -1.0, 1.0)[:, None]
+        half = np.arccos(np.clip(error[:, 0], -1.0, 1.0))
+        s = np.sin(half)
+        axis = np.where(s[:, None] > 1e-9, error[:, 1:] / np.maximum(s, 1e-9)[:, None], 0.0)
+        rows.spin[held] = _capped(axis * (2.0 * half / self.HOLD_TURN_TIME)[:, None],
+                                  self.HOLD_SPIN * weight)
+        rows.awake[held] = True
+        rows.still[held] = 0.0
+
+    def _take_placement(self, index):
+        """Read where the engine put *index*'s entity: its origin and turn."""
+        entity = self._entities[index]
+        rows = self._rows
+        q = _rotation_of(entity)
+        origin = _origin_of(entity)
+        if not np.isfinite(origin).all():
+            # Put nowhere: it sleeps, stopped, until it is put somewhere.
+            rows.position[index] = np.nan
+            rows.velocity[index] = 0.0
+            rows.spin[index] = 0.0
+            rows.awake[index] = False
+            self._boxes = None
+            return
+        rows.orientation[index] = q
+        self._origin[index] = origin
+        rows.position[index] = origin + rigid.qmat(q[None])[0] @ self._offset[index]
+        self._placed(index)
+        if self._recover_rows is not None:
+            self._recover_rows.add(int(index))
+
+    def _placed(self, index):
+        """Drawn where it is now, not on its way there."""
+        if self._prev_position is not None and len(self._prev_position) == len(self._origin):
+            self._prev_position[index] = self._rows.position[index]
+            self._prev_orientation[index] = self._rows.orientation[index]
 
     def _wake_index(self, index, velocity=None):
         if index is None:
             return
         self._pack()
+        rows = self._rows
         if velocity is not None:
-            self._velocity[index] = np.asarray(velocity, dtype=np.float32)
-        was_awake = bool(self._awake[index])
+            v = np.asarray(velocity, dtype=np.float64).reshape(3)
+            if np.isfinite(v).all():
+                rows.velocity[index] = v
         if self._kinematic[index]:
-            self._bodies_dirty = True
-        self._awake[index] = True
+            self._boxes = None
         self._kinematic[index] = False
-        if not was_awake:
-            self._wake_dependents(index)
+        self._quiet[index] = False
+        if not rows.awake[index]:
+            rows.awake[index] = True
+            rows.still[index] = 0.0
+            self._wake_dependents(np.array([index]))
 
     def wake(self, entity, velocity=None):
         self._pack()
         self._wake_index(self._indices.get(id(entity)), velocity)
 
+    def wake_all(self):
+        """Wake every body that can move (the console's controls changed)."""
+        self._pack()
+        active = self._physics_enabled & ~self._kinematic
+        self._rows.awake[active] = True
+        self._rows.still[active] = 0.0
+
+    def reset_controls(self):
+        """The world controls back to their defaults; every body woken."""
+        self.gravity = float(self.GRAVITY)
+        self.time_scale = float(self.DEFAULT_TIME_SCALE)
+        self.friction_scale = float(self.DEFAULT_FRICTION_SCALE)
+        self.damping_scale = float(self.DEFAULT_DAMPING_SCALE)
+        self.sleep_enabled = bool(self.DEFAULT_SLEEP_ENABLED)
+        self.wake_all()
+
     def sync_entity_position(self, entity, wake=False):
-        """Synchronize a body's cached position after external movement."""
+        """The engine moved *entity* (a teleport, a cutscene): take where it
+        is now. With *wake*, it falls from there, still."""
         self._pack()
         index = self._indices.get(id(entity))
         if index is None:
             return
-        self._position[index] = np.asarray(
-            getattr(entity, 'pos', self._position[index]),
-            dtype=np.float32,
-        )
-        self._bodies_dirty = True
-        self._grounded[index] = False
-        self._wake_dependents(index)
-        self._placed(entity)
+        self._take_placement(index)
+        self._wake_dependents(np.array([index]))
+        self._boxes = None
         if wake:
-            self._awake[index] = True
             self._kinematic[index] = False
-            self._velocity[index] = 0.0
+            self._rows.velocity[index] = 0.0
+            self._rows.spin[index] = 0.0
+            self._rows.awake[index] = True
+            self._rows.still[index] = 0.0
 
     def set_rest_callback(self, entity, callback):
         """The engine's own rest handler for *entity* (a Prop's OnRest). One
@@ -975,107 +1114,129 @@ class Soma:
         if body is not None and callback in body.rest_listeners:
             body.rest_listeners.remove(callback)
 
-    def add_body(self, brush):
-        """Add one body while the session runs (a physics Prop spawned in
-        play). The others carry on as they are. Returns its body."""
-        entity = brush.get('_physics_entity')
-        if entity is None:
-            return None
-        body = self.register_body(entity, brush)
-        self._bodies_dirty = True
-        return body
+    def on_impact(self, entity, callback):
+        """Call ``callback(entity, speed, other)`` each step *entity*'s body
+        meets something faster than :attr:`IMPACT_SPEED` (units a second,
+        along the contact): the floor it lands on, a wall, another body
+        (*other*: that body's entity, or None for the world), or a body
+        that runs into it. What a barrel's impact damage listens to. Costs
+        nothing while nobody listens."""
+        body = self.get_body(entity)
+        if body is not None and callback not in body.impact_listeners:
+            body.impact_listeners.append(callback)
+            self._impact_listeners += 1
 
-    def remove_body(self, entity):
-        """Remove *entity*'s body (it was despawned). What stood on it falls.
-        Returns whether it had one.
+    def off_impact(self, entity, callback):
+        body = self.get_body(entity)
+        if body is not None and callback in body.impact_listeners:
+            body.impact_listeners.remove(callback)
+            self._impact_listeners -= 1
 
-        Its row goes at the next repack, with every other body added or
-        removed since: a level despawning a crowd (the collision runtime's
-        ``sync_bodies`` removes one at a time) repacks once, not once a body.
-        Until then the rows are as last packed, and everything that reads
-        them repacks first."""
-        body = self.bodies.pop(id(entity), None)
-        if body is None:
-            return False
-        # Its row as last packed; none for a body registered since, which
-        # nothing has stood on yet.
-        index = self._indices.pop(id(entity), None)
-        if index is not None:
-            self._wake_dependents(index)
-        body.clear()
-        if not self.bodies:
-            self.clear()
-            return True
-        self._removed.add(id(entity))
-        self._dirty = True
-        return True
+    def _pushable(self, index):
+        return (index is not None and self._physics_enabled[index]
+                and not self._kinematic[index] and not self._inactive[index])
 
-    def impulse(self, entity, impulse):
+    def _apply(self, rows_, impulse, point=None):
+        """Change the bodies *rows_*' velocity by ``impulse / mass``, and their
+        spin by the impulse's turn about the centre, met at *point*."""
+        rows = self._rows
+        rows.velocity[rows_] += impulse * rows.inv_mass[rows_, None]
+        if point is not None:
+            arm = point - rows.position[rows_]
+            turn = rigid._cross(arm, impulse)
+            rotation = rigid.qmat(rows.orientation[rows_])
+            rows.spin[rows_] += rigid._inv_inertia_apply(rotation, rows.inv_moments[rows_], turn)
+        asleep = rows_[~rows.awake[rows_]]
+        rows.awake[rows_] = True
+        rows.still[rows_] = 0.0
+        self._quiet[rows_] = False
+        if asleep.size:
+            self._wake_dependents(asleep)
+
+    def impulse(self, entity, impulse, point=None):
         """Push *entity*'s body: its velocity changes by ``impulse / mass``,
-        so the same push moves a heavy body less. It wakes, with whatever
-        rests on it. Returns whether it had a body to push."""
+        so the same push moves a heavy body less, and -- given the *point*
+        it is pushed at -- it turns as well, by its inertia. It wakes, with
+        whatever rests on it. Returns whether it had a body to push."""
         self._pack()
         index = self._indices.get(id(entity))
-        if index is None or self._kinematic[index] or self._inactive[index]:
+        if not self._pushable(index):
             return False
-        push = np.asarray(impulse, dtype=np.float32).reshape(3)
+        push = np.asarray(impulse, dtype=np.float64).reshape(3)
         if not np.isfinite(push).all():
             return False
-        self._velocity[index] += push / self._mass[index]
-        self._wake_index(index)
-        if self._mode == 'advanced' and self._any_topples:
-            self._knock_over(np.array([index]), (push / self._mass[index])[None, :])
+        at = None
+        if point is not None:
+            at = np.asarray(point, dtype=np.float64).reshape(1, 3)
+            if not np.isfinite(at).all():
+                at = None
+        self._apply(np.array([index]), push[None], at)
         return True
 
     def impulse_radial(self, centre, radius, strength):
         """Push every body within *radius* of *centre* away from it: an
         explosion. *strength* is the impulse at the centre, falling to
-        nothing at the radius. Returns the entities pushed."""
+        nothing at the radius. Each is pushed where it is nearest the blast,
+        so a body off to one side is turned as well, and a standing barrel
+        thrown faster than a run goes over, away from it. Returns the
+        entities pushed."""
         self._pack()
-        centre = np.asarray(centre, dtype=np.float32).reshape(3)
+        centre = np.asarray(centre, dtype=np.float64).reshape(3)
         radius = float(radius)
-        if radius <= 0.0 or not self._entities:
+        if not radius > 0.0 or not self._entities or not np.isfinite(centre).all():
             return []
-        rows = self._rows_in_box(centre - radius, centre + radius)
-        if not rows.size:
+        found = self._rows_in_box(centre - radius, centre + radius)
+        found = found[~self._kinematic[found] & self._physics_enabled[found]]
+        if not found.size:
             return []
-        away = self._position[rows] + self._offset[rows] - centre
-        distance = np.sqrt(away[:, 0] * away[:, 0] + away[:, 1] * away[:, 1]
-                           + away[:, 2] * away[:, 2])
+        rows = self._rows
+        away = rows.position[found] - centre
+        distance = np.linalg.norm(away, axis=1)
         inside = distance < radius
-        if not inside.all():
-            rows, away, distance = rows[inside], away[inside], distance[inside]
-            if not rows.size:
-                return []
-        # Straight up for one exactly at the centre.
+        found, away, distance = found[inside], away[inside], distance[inside]
+        if not found.size:
+            return []
         direction = np.where(distance[:, None] > 1e-6,
-                             away / np.maximum(distance[:, None], 1e-6),
-                             np.array([0.0, 1.0, 0.0], dtype=np.float32))
+                             away / np.maximum(distance, 1e-6)[:, None],
+                             np.array([0.0, 1.0, 0.0]))
         push = float(strength) * (1.0 - distance / radius)
-        change = (direction * (push / self._mass[rows])[:, None]).astype(np.float32)
-        self._velocity[rows] += change
-        asleep = rows[~self._awake[rows]]
-        self._awake[rows] = True
-        if asleep.size:
-            self._wake_dependents(asleep)
-        if self._mode == 'advanced' and self._any_topples:
-            self._knock_over(rows, change)
-        return [self._entities[i] for i in rows.tolist()]
+        lo, hi = self._world_boxes()
+        # Where it is nearest the blast, at its centre's height: thrown,
+        # and turned by a blast off to one side.
+        nearest = np.clip(centre, lo[found], hi[found])
+        nearest[:, 1] = rows.position[found, 1]
+        self._apply(found, direction * push[:, None], nearest)
+        # Thrown faster than a run, a standing barrel goes over, away.
+        fast = push * rows.inv_mass[found] >= self.PUSH_HIGH_SPEED
+        for i, d in zip(found[fast].tolist(), direction[fast]):
+            if self._topples[i]:
+                self._topple_index(i, d)
+        return [self._entities[i] for i in found.tolist()]
 
     def topple(self, entity, direction=(1.0, 0.0, 0.0)):
-        """Knock *entity*'s body over toward *direction* (its larger
-        horizontal part decides), if it is one that ``topples``, is upright
-        and has room to lie. Returns whether it went over."""
+        """Knock *entity*'s body over toward *direction*, if it is one that
+        falls over (a barrel) and is standing. Returns whether it was
+        knocked."""
         self._pack()
-        index = self._indices.get(id(entity))
-        if index is None or not self._topples[index] or self._lying[index]:
+        return self._topple_index(self._indices.get(id(entity)), direction)
+
+    def _topple_index(self, index, direction):
+        if (not self._pushable(index) or not self._topples[index]
+                or self._tipped(np.array([index]))[0]):
             return False
-        along_x = abs(float(direction[0])) >= abs(float(direction[2]))
-        way = float(direction[0] if along_x else direction[2])
-        self._topple(np.array([index]), np.array([0 if along_x else 2]),
-                     np.array([1.0 if way >= 0.0 else -1.0]))
-        if not self._lying[index]:
+        d = np.asarray(direction, dtype=np.float64).reshape(3).copy()
+        d[1] = 0.0
+        length = np.linalg.norm(d)
+        if not length > 1e-9:
             return False
+        d /= length
+        rows = self._rows
+        # A shove at the top: enough to carry it past its balance.
+        half_height = rows.half[index, 1]
+        radius = rows.half[index, 0]
+        need = 2.5 * math.sqrt(abs(self.gravity) * max(radius, 1.0)) / max(half_height, 1.0)
+        rows.spin[index] += np.cross(np.array([0.0, 1.0, 0.0]), d) * max(need, 3.0)
+        rows.velocity[index] += d * 30.0
         self._wake_index(index)
         return True
 
@@ -1084,109 +1245,150 @@ class Soma:
         was."""
         self._pack()
         index = self._indices.get(id(entity))
-        if index is None or not self._lying[index]:
+        if index is None or not self._tipped(np.array([index]))[0]:
             return False
-        self._stand(index)
-        self._bodies_dirty = True
+        rows = self._rows
+        r = np.array([index])
+        bottom = rows.position[index, 1] - self._reach_down(r)[0]
+        rows.orientation[index] = _upright(rows.orientation[index])
+        rows.position[index, 1] = bottom + self._reach_down(r)[0] + 0.5
+        rows.velocity[index] = 0.0
+        rows.spin[index] = 0.0
+        self._sync(r)
+        self._placed(index)
         self._wake_index(index)
         return True
 
-    # -- queries ---------------------------------------------------------------
+    # -- queries -------------------------------------------------------------------
+
+    def _reach_down(self, rows_):
+        rows = self._rows
+        down = np.tile(np.array([0.0, 1.0, 0.0]), (len(rows_), 1))
+        return rigid._extent(rows.kind[rows_], rows.half[rows_],
+                             rigid.qmat(rows.orientation[rows_]), down)
+
+    def _tipped(self, rows_):
+        """Whether each body's own up is more than 45 degrees from the world's."""
+        q = self._rows.orientation[rows_]
+        # The world-y of the body's y axis: 1 - 2 (x^2 + z^2).
+        up = 1.0 - 2.0 * (q[:, 1] ** 2 + q[:, 3] ** 2)
+        return up < math.sqrt(0.5)
+
+    def _world_boxes(self):
+        """``(lo, hi)``: every body's box in the world, as it stands now."""
+        if self._boxes is None:
+            rows = self._rows
+            n = len(rows.position)
+            if not n:
+                self._boxes = (np.empty((0, 3)), np.empty((0, 3)))
+            else:
+                rotation = rigid.qmat(rows.orientation)
+                half = np.einsum('nij,nj->ni', np.abs(rotation), rows.half)
+                round_ = rows.kind != BOX
+                if round_.any():
+                    # A cylinder's box from its rims; a sphere's, its radius.
+                    axis = rotation[:, :, 1]
+                    side = np.sqrt(np.maximum(0.0, 1.0 - axis * axis))
+                    cyl = np.abs(axis) * rows.half[:, 1:2] + side * rows.half[:, 0:1]
+                    half = np.where((rows.kind == CYLINDER)[:, None], cyl, half)
+                    half = np.where((rows.kind == SPHERE)[:, None],
+                                    rows.half[:, 0:1].repeat(3, 1), half)
+                self._boxes = (rows.position - half, rows.position + half)
+        return self._boxes
 
     def _rows_in_box(self, lo, hi):
-        """The simulated, solid, undormant body rows whose box overlaps the
-        box ``lo..hi``, in row order."""
-        rows = self._bodies_at(np.asarray(lo, dtype=np.float32),
-                               np.asarray(hi, dtype=np.float32))
-        return rows[~self._inactive[rows]] if rows.size else rows
+        """The solid, active body rows whose box overlaps ``lo..hi``."""
+        self._pack()
+        if not self._entities:
+            return np.empty(0, dtype=np.int64)
+        blo, bhi = self._world_boxes()
+        lo = np.asarray(lo, dtype=np.float64).reshape(3)
+        hi = np.asarray(hi, dtype=np.float64).reshape(3)
+        hit = (np.all((blo <= hi) & (bhi >= lo), axis=1) & self._solid
+               & ~self._inactive & self._physics_enabled)
+        return np.flatnonzero(hit)
 
     def bodies_in_box(self, lo, hi):
         """The entities whose (solid, simulated) body overlaps the box
-        ``lo..hi``. Found through the body index: the cost is what is near,
-        not how many bodies there are."""
-        self._pack()
-        if not self._entities:
+        ``lo..hi``."""
+        try:
+            rows = self._rows_in_box(lo, hi)
+        except (TypeError, ValueError):
             return []
-        return [self._entities[i] for i in self._rows_in_box(lo, hi).tolist()]
+        return [self._entities[i] for i in rows.tolist()]
 
     def bodies_near(self, point, radius):
         """The entities whose body's centre is within *radius* of *point*."""
-        self._pack()
-        if not self._entities:
+        try:
+            point = np.asarray(point, dtype=np.float64).reshape(3)
+            radius = float(radius)
+        except (TypeError, ValueError):
             return []
-        point = np.asarray(point, dtype=np.float32).reshape(3)
-        rows = self._rows_in_box(point - float(radius), point + float(radius))
+        if not radius >= 0.0 or not np.isfinite(point).all():
+            return []
+        rows = self._rows_in_box(point - radius, point + radius)
         if not rows.size:
             return []
-        away = self._position[rows] + self._offset[rows] - point
-        near = (away[:, 0] * away[:, 0] + away[:, 1] * away[:, 1]
-                + away[:, 2] * away[:, 2]) <= float(radius) ** 2
-        entities = self._entities
-        return [entities[i] for i in rows[near].tolist()]
+        away = self._rows.position[rows] - point
+        near = np.einsum('ij,ij->i', away, away) <= radius * radius
+        return [self._entities[i] for i in rows[near].tolist()]
+
+    def overlap(self, entity, other):
+        """How far *entity*'s and *other*'s bodies are inside each other, as
+        they are turned (zero or less: apart). None if either has no body."""
+        self._pack()
+        i, j = self._indices.get(id(entity)), self._indices.get(id(other))
+        if i is None or j is None or i == j:
+            return None
+        rows = self._rows
+        rotation = rigid.qmat(rows.orientation)
+        _normal, depth = rigid._pair_axis(rows.kind, rows.half, rows.position, rotation,
+                                          np.array([i]), np.array([j]))
+        return float(depth[0])
 
     def raycast(self, origin, direction, reach):
-        """The first body a ray meets: ``(entity, distance)`` or None.
-
-        Against the boxes of the bodies filed along the ray -- found through
-        the body index, then tested all at once (no loop over bodies). The
-        world's brushes are the spatial grid's to ask about, not physics'.
-        """
+        """The first body a ray meets: ``(entity, distance)`` or None. Each
+        body is tested as its box, in its own frame."""
         self._pack()
         if not self._entities:
             return None
         try:
-            origin = [float(v) for v in origin]
-            ray = [float(v) for v in direction]
+            o = np.array([float(v) for v in origin])
+            d = np.array([float(v) for v in direction])
             reach = float(reach)
         except (TypeError, ValueError):
             return None
-        if len(origin) != 3 or len(ray) != 3:
+        if o.shape != (3,) or d.shape != (3,):
             return None
-        length = math.sqrt(ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2])
-        if not (0.0 < length < math.inf) or not all(math.isfinite(v) for v in origin):
+        length = float(np.linalg.norm(d))
+        if not (0.0 < length < math.inf) or not np.isfinite(o).all() or not reach >= 0.0:
             return None
-        if not reach >= 0.0:
+        d /= length
+        end = o + d * min(reach, 1e9)
+        rows_ = self._rows_in_box(np.minimum(o, end) - 1.0, np.maximum(o, end) + 1.0)
+        if not rows_.size:
             return None
-        lo = np.empty(3, dtype=np.float32)
-        hi = np.empty(3, dtype=np.float32)
-        for axis in range(3):
-            step = ray[axis] / length
-            end = origin[axis] + step * reach if step else origin[axis]
-            lo[axis] = min(origin[axis], end) - 1.0
-            hi[axis] = max(origin[axis], end) + 1.0
-        rows = self._rows_in_box(lo, hi)
-        if not rows.size:
-            return None
-        centre = (self._position[rows] + self._offset[rows]).astype(np.float64)
-        half = self._half[rows].astype(np.float64)
-        # Slab by slab. A ray along an axis is inside or outside that slab
-        # for good, and never divides by it.
-        enter = leave = hit = None
-        for axis in range(3):
-            step = ray[axis] / length
-            low = centre[:, axis] - half[:, axis] - origin[axis]
-            high = centre[:, axis] + half[:, axis] - origin[axis]
-            if step == 0.0:
-                inside = (low <= 0.0) & (high >= 0.0)
-                hit = inside if hit is None else hit & inside
-                continue
-            if step > 0.0:
-                near, far = low / step, high / step
-            else:
-                near, far = high / step, low / step
-            enter = near if enter is None else np.maximum(enter, near)
-            leave = far if leave is None else np.minimum(leave, far)
+        rows = self._rows
+        rotation = rigid.qmat(rows.orientation[rows_])
+        lo_ = np.einsum('nji,nj->ni', rotation, o - rows.position[rows_])
+        dir_ = np.einsum('nji,j->ni', rotation, d)
+        half = rows.half[rows_]
+        with np.errstate(divide='ignore', invalid='ignore'):
+            t1 = (-half - lo_) / dir_
+            t2 = (half - lo_) / dir_
+        flat = np.abs(dir_) < 1e-12
+        inside = np.abs(lo_) <= half
+        near = np.where(flat, np.where(inside, -np.inf, np.inf), np.minimum(t1, t2))
+        far = np.where(flat, np.where(inside, np.inf, -np.inf), np.maximum(t1, t2))
+        enter = near.max(axis=1)
+        leave = far.min(axis=1)
         met = (enter <= leave) & (leave >= 0.0) & (enter <= reach)
-        if hit is not None:
-            met &= hit
-        which = np.flatnonzero(met)
-        if not which.size:
+        if not met.any():
             return None
-        distance = np.maximum(enter[which], 0.0)
-        first = int(distance.argmin())
-        return self._entities[int(rows[which[first]])], float(distance[first])
-
-    # -- events ----------------------------------------------------------------
+        distance = np.maximum(enter, 0.0)
+        distance[~met] = np.inf
+        k = int(distance.argmin())
+        return self._entities[int(rows_[k])], float(distance[k])
 
     def drain_events(self):
         """What happened since the last call, for whoever set
@@ -1195,8 +1397,9 @@ class Soma:
         * ``'rest'``: a body came to rest;
         * ``'landed'``: it came down onto the ground (``speed``);
         * ``'contact'``: it ran into something (``other``: the entity it
-          met, or None for the world; ``axis``; ``speed``);
-        * ``'toppled'``: it went over (``axis``, ``sign``).
+          met, or None for the world; ``axis``: the main axis of the contact's
+          normal; ``speed``);
+        * ``'toppled'``: it went over (``axis``, ``sign``: the way it leans).
 
         Nothing is recorded, at any cost, while nobody wants it.
         """
@@ -1204,101 +1407,54 @@ class Soma:
         return events
 
     def entities_that_changed_cell(self):
-        """Bodies that crossed a cell boundary since the last call.
-
-        Soma owns an entity's position while it is in motion, so a
-        spatial index built on those entities has to be told when to re-file
-        one. This is how, and it answers the narrowest useful question: not
-        "which bodies are awake" and not even "which moved", but "which are no
-        longer in the cell they were in" — the only ones whose membership can
-        actually be wrong.
-
-        The detection is one vectorised comparison over the body arrays, so the
-        per-frame cost does not grow a Python loop as the world fills up; what
-        comes back is normally empty, because a body has to travel a whole
-        512-unit column to appear in it. The returned entities are objects, so
-        acting on them is per-entity by nature — which is the point of making
-        this set as small as it can correctly be.
-        """
+        """Bodies whose origin crossed a cell boundary since the last call:
+        the ones a spatial index filed by position has to re-file. One
+        comparison over the rows; normally empty."""
         self._pack()
         if not self._entities:
             self._reported_cell = None
             self._reported_at = None
             return ()
-
-        # Bodies at rest are where they were: the same position bytes are
-        # the same cells, and nothing crossed. Told by one compare of the
-        # array's bytes -- every write to a position changes them, however
-        # it was made -- before any cell is worked out.
-        stamp = self._position.tobytes()
+        stamp = self._origin.tobytes()
         previous = self._reported_cell
         if (previous is not None and stamp == self._reported_at
-                and len(previous) == len(self._position)):
+                and len(previous) == len(self._origin)):
             if change_detection.ORACLE:
-                cx, cz = cells_of_points(self._position[:, 0], self._position[:, 2])
+                cx, cz = cells_of_points(self._origin[:, 0], self._origin[:, 2])
                 if not np.array_equal(np.stack((cx, cz), axis=1), previous):
                     change_detection.missed("bodies at the same positions are in other cells")
             return ()
         self._reported_at = stamp
-
-        cx, cz = cells_of_points(self._position[:, 0], self._position[:, 2])
+        cx, cz = cells_of_points(self._origin[:, 0], self._origin[:, 2])
         current = np.stack((cx, cz), axis=1)
-
         if previous is None or previous.shape != current.shape:
-            # First call, or the body set changed size and the rows no longer
-            # line up. Registration filed every body from its live position, so
-            # nothing is stale — take this as the new baseline.
+            # First call, or the rows changed: registration filed every body
+            # where it is, so nothing is stale.
             self._reported_cell = current
             return ()
-
         changed = np.flatnonzero(np.any(current != previous, axis=1))
         self._reported_cell = current
-        if changed.size == 0:
-            return ()
-        return [self._entities[i] for i in changed]
+        return [self._entities[i] for i in changed.tolist()] if changed.size else ()
 
-    def reset_controls(self):
-        """The world controls back to their defaults; every body woken."""
-        self.gravity = float(self.GRAVITY)
-        self.time_scale = float(self.DEFAULT_TIME_SCALE)
-        self.friction_scale = float(self.DEFAULT_FRICTION_SCALE)
-        self.damping_scale = float(self.DEFAULT_DAMPING_SCALE)
-        self.sleep_enabled = bool(self.DEFAULT_SLEEP_ENABLED)
-        self.wake_all()
-
-    def wake_all(self):
-        """Wake every non-kinematic physics body for runtime console tuning."""
-        self._pack()
-        if not self._entities:
-            return
-        active = self._physics_enabled & ~self._kinematic
-        self._awake[active] = True
+    # -- flags --------------------------------------------------------------------
 
     def _refresh_flags(self):
         """Take the hidden/disabled flags and simulation tiers the change
-        journal says have changed.
-
-        The journal is the only way Soma hears of them. Whatever changes an
-        entity's ``hidden``, ``disabled`` or simulation tier records it
-        (:func:`engine.spatial.set_live_flag`, ``set_authored_flag``, a
-        streaming layer's ``touch``), and only the entities it names are
-        looked at here -- none, on almost every step. A write that goes
-        straight to the property dict is not heard: that is a bug in the
-        writer, and :meth:`_audit_flags` says so. An overflowing journal is
-        rare and falls back to one complete refresh.
-        """
+        journal says have changed: the only way Soma hears of them. An
+        overflowing journal falls back to one complete refresh."""
         changes = JOURNAL.drain(self)
         if not changes:
             return
         if changes is OVERFLOW:
             indices = range(len(self._entities))
+            back = list(self._stowed)
         else:
-            indices = (
-                self._indices.get(entity_id)
-                for entity_id, flags in changes.items()
-                if flags & (STATE | VISIBILITY)
-            )
-
+            changed = [entity_id for entity_id, flags in changes.items()
+                       if flags & (STATE | VISIBILITY)]
+            indices = [self._indices.get(entity_id) for entity_id in changed]
+            back = [entity_id for entity_id in changed if entity_id in self._stowed] \
+                if self._stowed else ()
+        parked = []
         for index in indices:
             if index is None:
                 continue
@@ -1308,22 +1464,63 @@ class Soma:
             inactive = bool(props.get('disabled') or props.get('hidden'))
             if self._inactive[index] and not inactive:
                 self._pending_settle[index] = True
+                self._settle_due = True
             elif inactive and not self._inactive[index]:
-                # Hidden or disabled: gone from under whatever rested on it.
-                self._wake_dependents(index)
+                # Gone from under whatever rested on it.
+                self._wake_dependents(np.array([index]))
             self._inactive[index] = inactive
             self._tier[index] = props.get(SIM_TIER_KEY) or TIER_NEAR
+            if inactive and self._tier[index] >= TIER_DORMANT:
+                parked.append(index)
+        for entity_id in back:
+            if not _parked(self._stowed[entity_id]):
+                self._unstow(entity_id)
+        if parked:
+            self._stow(parked)
 
-    def _audit_flags(self, rows):
+    def _stow(self, indices):
+        """Take parked bodies (hidden or disabled, and DORMANT: Big World
+        parks a cell so) out of the arrays, their rows kept on their
+        handles: a parked body costs nothing a step, however many there
+        are. Its cell coming back puts the row back as it was."""
+        names = tuple(_COLUMNS)
+        for index in indices:
+            entity = self._entities[index]
+            entity_id = id(entity)
+            body = self.bodies.get(entity_id)
+            if body is None or entity_id in self._removed:
+                continue
+            body._stowed = {name: np.array(self._column(name)[index], copy=True)
+                            for name in names}
+            self._stowed[entity_id] = entity
+            self._rows.solid[index] = False
+            self._solid[index] = False
+            if body.proxy is not None and self.runtime_entries.pop(id(body.proxy), None) is not None:
+                brush_placement.note_runtime_change()
+            self._removed.add(entity_id)
+            self._dirty = True
+
+    def _unstow(self, entity_id):
+        entity = self._stowed.pop(entity_id)
+        body = self.bodies.get(entity_id)
+        if body is None or body._stowed is None:
+            return
+        saved, body._stowed = body._stowed, None
+        saved['_pending_settle'] = np.array(True)
+        saved['_support'] = np.array(-1)              # rows are renumbered
+        body._initial = saved
+        body._fresh = True
+        if entity_id in self._removed:
+            self._removed.discard(entity_id)       # back before the repack
+        else:
+            self._entities.append(entity)
+        self._dirty = True
+
+    def _audit_flags(self, rows_):
         """Report awake bodies whose flags were changed behind the journal's
-        back: every :data:`AUDIT_FLAGS_EVERY` steps, a look at what is awake.
-
-        It reports; it does not repair. The body goes on being simulated as
-        the journal last described it, so the mistake is seen where it was
-        made rather than papered over at a cost every body pays every step.
-        """
+        back. It reports; it does not repair."""
         entities = self._entities
-        for i in rows.tolist():
+        for i in rows_.tolist():
             entity = entities[i]
             props = getattr(entity, 'properties', None)
             if not isinstance(props, dict) or id(entity) in self._audit_reported:
@@ -1339,2379 +1536,963 @@ class Soma:
                       "engine.change_journal.touch(entity) after writing."
                       % (getattr(entity, 'name', None) or type(entity).__name__))
 
-    def _settle_pending_bodies(self, eligible):
-        """Correct newly active placements before they can first move.
-
-        The mask is normally empty. It tracks entities whose hidden/disabled
-        state has changed from inactive to active. Dormant rows remain outside
-        the pending set until a flag transition makes correction necessary.
-        """
-        candidates = self._pending_settle & eligible
-        if not np.any(candidates):
+    def _wake_dependents(self, rows_):
+        """Wake whatever rests on *rows_*, and whatever rests on that."""
+        rows = self._rows
+        if not len(rows_) or not (self._support >= 0).any():
             return
-        ready = candidates & ~self._inactive
-        if not np.any(ready):
-            return
-        self._settle_sunk_bodies(ready)
-        self._pending_settle[ready] = False
+        frontier = np.zeros(len(self._support), dtype=np.bool_)
+        frontier[np.asarray(rows_, dtype=np.int64)] = True
+        while True:
+            above = ((self._support >= 0) & frontier[np.maximum(self._support, 0)]
+                     & ~rows.awake & ~self._kinematic)
+            if not above.any():
+                return
+            rows.awake[above] = True
+            rows.still[above] = 0.0
+            self._support[above] = -1
+            frontier = above
 
-    def _integrate_rotation(self, angular, dt):
-        """Advance the rotation of every spinning body.
+    # -- placement at the start -------------------------------------------------------
 
-        Rotation lives on the entity's property dict rather than in the packed
-        arrays, so this is necessarily an object-boundary operation. What it
-        does not have to be is scalar arithmetic: the gather, the multiply-add
-        and the conversion back to lists are each one operation over all
-        spinning bodies, and only the dict reads and writes stay per-entity.
-
-        Which bodies spin is unchanged -- any body with a non-zero angular
-        velocity, awake or not, exactly as before.
-        """
-        spinning = np.flatnonzero(np.any(angular != 0.0, axis=1))
-        if spinning.size == 0:
-            return
-
-        current = np.zeros((spinning.size, 3), dtype=np.float32)
-        targets = []
-        for slot, index in enumerate(spinning):
-            entity = self._entities[int(index)]
-            props = getattr(entity, 'properties', None)
-            if not isinstance(props, dict) or self._inactive[index]:
-                targets.append(None)
-                continue
-            targets.append((entity, props))
-            rotation = props.get('rotation')
-            if rotation is None:
-                continue
-            try:
-                current[slot] = rotation
-            except (TypeError, ValueError):
-                # A malformed authored rotation restarts from zero rather than
-                # aborting the whole step for every other body.
-                current[slot] = 0.0
-
-        updated = (current + angular[spinning] * dt).tolist()
-        for target, rotation in zip(targets, updated):
-            if target is not None:
-                entity, props = target
-                props['rotation'] = rotation
-                touch(entity)
-
-    def _bodies_block_player(self, player, ppos, player_half, rows):
-        """Move the player out of the body rows *rows* they still overlap."""
-        centre = self._position[rows] + self._offset[rows]
-        half = self._half[rows]
-        overlap = np.all(
-            (centre + half > ppos - player_half)
-            & (centre - half < ppos + player_half), axis=1)
-        if overlap.any():
-            self._push_player_out(player, ppos, player_half, rows[overlap], carry=False)
-
-    def _push_player_out(self, player, ppos, player_half, rows, carry=True):
-        """Bodies in *rows* overlapping the player shove the player out.
-
-        The player goes out along whichever horizontal axis overlaps least, and
-        a body moving into the player carries them along at its own speed. If
-        that leaves the player inside a wall, the body has pinned them there:
-        :attr:`player_crushed`. Without *carry* the player is only stopped.
-        """
-        centres = (self._position[rows] + self._offset[rows]).tolist()
-        halves = self._half[rows].tolist()
-        for i, centre, half in zip(rows.tolist(), centres, halves):
-            dx = float(ppos[0]) - centre[0]
-            dz = float(ppos[2]) - centre[2]
-            overlap_x = float(player_half[0]) + half[0] - abs(dx)
-            overlap_z = float(player_half[2]) + half[2] - abs(dz)
-            axis, delta, out = ((0, dx, overlap_x) if overlap_x <= overlap_z
-                                else (2, dz, overlap_z))
-            direction = 1.0 if delta >= 0.0 else -1.0
-            ppos[axis] += direction * (out + 0.5)
-            body_speed = float(self._velocity[i, axis])
-            if carry and body_speed * direction > 0.0:
-                if axis == 0:
-                    player.velocity.x = body_speed
-                else:
-                    player.velocity.z = body_speed
-                if (body_speed * direction > self.CRUSH_SPEED
-                        and self._player_in_wall(ppos, player_half)):
-                    self.player_crushed = True
-        player.pos = glm.vec3(float(ppos[0]), float(ppos[1]), float(ppos[2]))
-
-    def _player_in_wall(self, ppos, player_half):
-        """Whether the player's box, short of its feet and head, is in a wall."""
-        # Trimmed top and bottom so the floor stood on and a low ceiling are
-        # not walls.
-        lo = np.array([[ppos[0] - player_half[0], ppos[1] - player_half[1] + 8.0,
-                        ppos[2] - player_half[2]]], dtype=np.float64)
-        hi = np.array([[ppos[0] + player_half[0], ppos[1] + player_half[1] - 8.0,
-                        ppos[2] + player_half[2]]], dtype=np.float64)
-        _query, row, rows = self.spatial_grid.box_pairs(lo, hi)
-        return bool(np.any(np.all((rows.hi[row] > lo) & (rows.lo[row] < hi), axis=1)))
-
-    def _roll(self, rows, dt):
-        """Turn rolling bodies by how far they rolled this step."""
-        radius = np.min(self._half[rows], axis=1)
-        orientation = _rolled(
-            self._orientation[rows],
-            self._rolling_velocity(rows, self._velocity[rows], dt), radius, dt)
-        self._orientation[rows] = orientation
-        for i, rotation in zip(rows, rotation_from_quat(orientation).tolist()):
-            entity = self._entities[int(i)]
-            props = getattr(entity, 'properties', None)
-            if isinstance(props, dict):
-                props['rotation'] = rotation
-                touch(entity)
-
-    def _sync_entities(self, indices=None):
-        # Position only. Rotation is integrated (angular * dt) in step();
-        # applying angular velocity here as well spun bodies ~61x too fast.
-        entities = self._entities
-        if indices is None:
-            rows, positions = range(len(entities)), self._position.tolist()
+    def _floor_tops(self, x, z, y):
+        """The highest floor top at or below each point, or -inf."""
+        grid = self.spatial_grid
+        tops = np.full(len(x), -np.inf)
+        batch = getattr(grid, 'raycast_down_batch', None)
+        if batch is not None:
+            found = np.asarray(batch(x, z, y), dtype=np.float64)
+            tops = np.where(np.isfinite(found), found, tops)
         else:
-            indices = np.asarray(indices)
-            rows, positions = indices.tolist(), self._position[indices].tolist()
-        for i, position in zip(rows, positions):
-            # Assigned, not written in place: assignment is what tells the
-            # render projection the entity moved.
-            entities[i].pos = position
-
-    def rebuild(self, brushes):
-        self.clear()
-
-        for brush in brushes:
-            if not brush.get('_physics_body'):
-                continue
-            entity = brush.get('_physics_entity')
-            if entity is not None:
-                self.register_body(entity, brush)
-
-        self._pack()
-        self._settle_sunk_bodies()
-        # Waking what floats waits for the first step: simulation tiers are
-        # stamped after the world is built (Big World's play_start).
-        self._wake_floating_pending = True
-
-    def _wake_floating_near_bodies(self):
-        """Wake every body in the NEAR simulation tier with nothing under it.
-
-        Bodies start asleep and wake when touched, so one placed in the air
-        hung there until then. Only what floats is woken -- a body already
-        resting stays asleep, rather than settling straight back and firing
-        OnRest as play starts -- and only NEAR: a body further out keeps until
-        it is touched. An unclassified world is all NEAR.
-        """
-        candidates = self._physics_enabled & self._solid & ~self._kinematic & ~self._awake
-        rows = np.flatnonzero(candidates)
-        if rows.size == 0:
-            return
-        rows = rows[(self._tier[rows] == TIER_NEAR) & ~self._inactive[rows]]
-        if rows.size == 0:
-            return
-        centre = (self._position[rows] + self._offset[rows]).astype(np.float64)
-        bottom = centre[:, 1] - self._half[rows, 1].astype(np.float64)
-        if self._can_group_floor_queries():
-            # What the step itself would stand it on: brushes by their true
-            # surfaces, the terrain, other bodies. Standing on another body
-            # is not floating -- it is what holds it up, and what wakes it
-            # if it goes.
-            where = self._position[rows]
-            pairs = self._world_pairs(rows, where, where)
-            floors, held, _slope = self._floors_and_support(
-                rows, bottom.astype(np.float32), pairs)
-            resting = floors >= bottom - 1.0
-            self._support[rows[resting]] = held[resting]
-            self._grounded[rows[resting]] = True
-            if (held[resting] >= 0).any():
-                self._any_support = True
-            self._awake[rows[~resting]] = True
-            return
-        support = self._floor_tops_at(centre[:, 0], centre[:, 2], bottom + 1.0)
-        if support is None:
-            return
-        self._awake[rows[support < bottom - 1.0]] = True
-
-    def _settle_sunk_bodies(self, eligible=None):
-        """Lift each body that starts sunk into a floor up onto its surface.
-
-        A body finds its floor by casting down from just above its bottom, so
-        a floor it starts inside is never seen, and it drops through the
-        moment it wakes. A model whose origin is its centre -- a ball placed at
-        floor height -- starts half inside the floor. Once per rebuild, a body
-        resting on nothing whose centre stands over a floor top between its
-        bottom and its centre is raised to rest on it. A body already standing
-        on a floor is left alone, even against a low wall it overlaps: in
-        motion a floor top above the bottom is a wall, not a floor.
-        """
-        candidates = self._physics_enabled & self._solid
-        if eligible is not None:
-            candidates &= eligible
-        rows = np.flatnonzero(candidates & ~self._inactive)
-        if rows.size == 0:
-            return
-        centre = (self._position[rows] + self._offset[rows]).astype(np.float64)
-        bottom = centre[:, 1] - self._half[rows, 1].astype(np.float64)
-        # One query for every body: the floor under its centre, and whatever
-        # it already stands on.
-        xs = np.concatenate((centre[:, 0], centre[:, 0]))
-        zs = np.concatenate((centre[:, 2], centre[:, 2]))
-        ys = np.concatenate((centre[:, 1], bottom + 1.0))
-        tops = self._floor_tops_at(xs, zs, ys)
-        if tops is None:
-            return
-        floor, support = tops[:rows.size], tops[rows.size:]
-        lift = (floor > bottom) & (floor <= centre[:, 1]) & (support < bottom - 1.0)
-        if np.any(lift):
-            lifted = rows[lift]
-            self._position[lifted, 1] += (floor[lift] - bottom[lift]).astype(np.float32)
-            self._sync_entities(lifted)
-
-    def _floor_tops_at(self, xs, zs, ys):
-        """The highest floor top at or below each point, or -inf; None without
-        a grid that can answer. Batched only where it pays: below the measured
-        crossover (FLOOR_BATCH_MIN_POINTS) a raycast per point is cheaper than
-        the batched query."""
-        if xs.size >= self.FLOOR_BATCH_MIN_POINTS and self._can_group_floor_queries():
-            return self._floor_tops(xs, zs, ys)
-        return self._floor_tops_scalar(xs, zs, ys)
-
-    def _floor_tops_scalar(self, xs, zs, ys):
-        """:meth:`_floor_tops` one ``raycast_down`` at a time: for few points,
-        or a grid that traces its own way (a test double); None without one."""
-        raycast = getattr(self.spatial_grid, 'raycast_down', None)
-        if raycast is None:
-            return None
-        tops = np.full(xs.size, -np.inf)
-        for k in range(xs.size):
-            try:
-                floor = raycast(float(xs[k]), float(zs[k]), float(ys[k]))
-            except Exception:
-                floor = None
-            if floor is not None:
-                tops[k] = float(floor)
+            raycast = getattr(grid, 'raycast_down', None)
+            for k in range(len(x)) if raycast is not None else ():
+                floor = raycast(float(x[k]), float(z[k]), float(y[k]))
+                if floor is not None:
+                    tops[k] = float(floor)
+        heights = getattr(grid, 'terrain_heights', lambda _x, _z: None)(x, z)
+        if heights is not None:
+            heights = np.asarray(heights, dtype=np.float64)
+            ground = np.isfinite(heights) & (heights <= y)
+            tops = np.where(ground, np.maximum(tops, heights), tops)
         return tops
 
-    # ------------------------------------------------------------------
-    # Falling over
-    #
-    # A body that ``topples`` -- a barrel -- is a box standing up until
-    # something knocks it over, and the same box on its side after: it rolls
-    # across its length and slides along it. Nothing about how it tips is
-    # simulated. Going over is a decision (it is moving too fast, it landed
-    # too hard, the ground is too steep), a swap of the box's two dimensions,
-    # and a quarter turn played over a few frames; picking it up stands it
-    # up again. A body upright or lying costs what any other body costs.
-    # ------------------------------------------------------------------
-
-    def _lay(self, rows, axis, sign, lift=True):
-        """Put the body rows *rows* on their side along *axis* (0: x, 2: z),
-        fallen toward ``sign`` of it: the box that was upright, turned a
-        quarter about its base, and lifted so it lies on what it stood on."""
-        half = self._half[rows].copy()
-        offset = self._offset[rows].copy()
-        self._stand_half[rows] = half
-        self._stand_offset[rows] = offset
-        bottom = offset[:, 1] - half[:, 1]
-        lying_half = half.copy()
-        lying_half[:, axis] = half[:, 1]
-        lying_half[:, 1] = half[:, axis]
-        lying_offset = offset.copy()
-        lying_offset[:, axis] = sign * offset[:, 1]
-        lying_offset[:, 1] = -sign * offset[:, axis]
-        self._half[rows] = lying_half
-        self._offset[rows] = lying_offset
-        if lift:
-            self._position[rows, 1] += bottom - (lying_offset[:, 1] - lying_half[:, 1])
-        self._lying[rows] = 1 if axis == 0 else 2
-        self._tip_sign[rows] = sign
-
-    def _lie_as_placed(self):
-        """Bodies the map (or a saved game) has lying on their side already:
-        told by how the entity is turned, so a barrel knocked over before a
-        save is still one after it."""
-        rows = np.flatnonzero(self._topples)
-        q = self._orientation[rows]
-        # Where the body's own up points, in the world.
-        up_x = 2.0 * (q[:, 1] * q[:, 2] - q[:, 0] * q[:, 3])
-        up_y = 1.0 - 2.0 * (q[:, 1] ** 2 + q[:, 3] ** 2)
-        up_z = 2.0 * (q[:, 2] * q[:, 3] + q[:, 0] * q[:, 1])
-        down = np.abs(up_y) < 0.5
-        for axis, along, across in ((0, up_x, up_z), (2, up_z, up_x)):
-            lying = down & (np.abs(along) >= np.abs(across) if axis == 0
-                            else np.abs(along) > np.abs(across))
-            if not lying.any():
-                continue
-            chosen = rows[lying]
-            sign = np.where(along[lying] >= 0.0, 1.0, -1.0).astype(np.float32)
-            # A box derived from the turned model is lying already: only
-            # what it is upright has to be worked out. One derived from the
-            # model as authored is laid down here.
-            shaped = self._half[chosen, axis] > self._half[chosen, 1]
-            if (~shaped).any():
-                self._lay(chosen[~shaped], axis, sign[~shaped], lift=False)
-            if shaped.any():
-                done = chosen[shaped]
-                half = self._half[done].copy()
-                offset = self._offset[done].copy()
-                stand_half = half.copy()
-                stand_half[:, 1] = half[:, axis]
-                stand_half[:, axis] = half[:, 1]
-                stand_offset = offset.copy()
-                stand_offset[:, 1] = sign[shaped] * offset[:, axis]
-                stand_offset[:, axis] = -sign[shaped] * offset[:, 1]
-                self._stand_half[done] = stand_half
-                self._stand_offset[done] = stand_offset
-                self._lying[done] = 1 if axis == 0 else 2
-                self._tip_sign[done] = sign[shaped]
-
-    def _topple(self, rows, axis, sign):
-        """Knock the upright body rows *rows* over, each along ``axis[k]``
-        (0 or 2) toward ``sign[k]`` of it -- those with room to lie there."""
-        for along in (0, 2):
-            chosen = axis == along
-            if not chosen.any():
-                continue
-            group = rows[chosen]
-            self._lay(group, along, sign[chosen].astype(np.float32))
-            # Room to lie: asked of the grid, of the few going over. The
-            # floor it lies on is not in its way.
-            centre = (self._position[group] + self._offset[group]).astype(np.float64)
-            half = self._half[group].astype(np.float64) - self.CONTACT_SKIN
-            lo = centre - half
-            hi = centre + half
-            lo[:, 1] += 1.0
-            query, row, boxes = self.spatial_grid.box_pairs(lo, hi)
-            if len(query):
-                # Against boxes: an angled brush's box is not where it is,
-                # and what it stands on is often one.
-                blocked = np.zeros(group.size, dtype=np.bool_)
-                blocked[query[np.all((hi[query] > boxes.lo[row])
-                                     & (lo[query] < boxes.hi[row]), axis=1)
-                              & ~boxes.shaped[row]]] = True
-                if blocked.any():
-                    self._stand_rows(group[blocked])
-                    group = group[~blocked]
-            if not group.size:
-                continue
-            self._tip_left[group] = self.TOPPLE_TIME
-            self._tip_from[group] = self._orientation[group]
-            self._bodies_dirty = True
-            if self.events_wanted:
-                for i, way in zip(group.tolist(), self._tip_sign[group].tolist()):
-                    self._events.append(('toppled', self._entities[i],
-                                         {'axis': along, 'sign': way}))
-            # What stood on it has nothing under it now.
-            self._wake_dependents(group)
-
-    def _stand_rows(self, rows):
-        """The upright box back, for body rows that are lying."""
-        bottom = self._offset[rows, 1] - self._half[rows, 1]
-        self._half[rows] = self._stand_half[rows]
-        self._offset[rows] = self._stand_offset[rows]
-        self._position[rows, 1] += bottom - (self._offset[rows, 1] - self._half[rows, 1])
-        self._lying[rows] = 0
-        self._tip_left[rows] = 0.0
-
-    def _stand(self, index):
-        """Stand one lying body up: its box, and how it is turned."""
-        self._stand_rows(np.array([index]))
-        self._orientation[index] = (1.0, 0.0, 0.0, 0.0)
-        entity = self._entities[index]
-        props = getattr(entity, 'properties', None)
-        if isinstance(props, dict):
-            props['rotation'] = [0.0, 0.0, 0.0]
-            touch(entity)
-
-    def _turn_lying(self, rows, velocity, dt):
-        """Turn the body rows *rows* that are going over or lying: the
-        quarter turn of the fall, then the roll across their length.
-        *velocity* is their rows of this step's working velocity."""
-        velocity = self._rolling_velocity(rows, velocity, dt)
-        lying = self._lying[rows]
-        sign = self._tip_sign[rows].astype(np.float64)
-        left = self._tip_left[rows]
-        tipping = left > 0.0
-        orientation = self._orientation[rows]
-        changed = tipping.copy()
-        if tipping.any():
-            left = np.maximum(left - dt, 0.0)
-            self._tip_left[rows] = left
-            fallen = (0.5 * np.pi) * (1.0 - left / self.TOPPLE_TIME)
-            # Up goes toward the way it fell: about z for a fall along x,
-            # about x for one along z.
-            for along, about, way in ((1, 2, -1.0), (2, 0, 1.0)):
-                group = np.flatnonzero(tipping & (lying == along))
-                if group.size:
-                    turn = _axis_quat(about, way * sign[group] * fallen[group])
-                    orientation[group] = _quat_multiply(turn, self._tip_from[rows[group]])
-        rolling = ~tipping
-        if rolling.any():
-            # Across its length only: along it, it slides.
-            across = velocity[rolling].copy()
-            across[:, 1] = 0.0
-            across[lying[rolling] == 1, 0] = 0.0
-            across[lying[rolling] == 2, 2] = 0.0
-            moving = (across[:, 0] != 0.0) | (across[:, 2] != 0.0)
-            if moving.any():
-                which = np.flatnonzero(rolling)[moving]
-                orientation[which] = _rolled(
-                    orientation[which], across[moving],
-                    self._half[rows[which], 1], dt)
-                changed[which] = True
-        if not changed.any():
+    def _settle_sunk_bodies(self, rows_=None):
+        """Lift each body placed sunk into a floor onto its surface: a model
+        whose origin is its centre -- a ball at floor height -- starts half in
+        the floor, and would otherwise be pushed out the wrong way."""
+        candidates = self._physics_enabled & self._solid & ~self._inactive
+        if rows_ is not None:
+            mask = np.zeros_like(candidates)
+            mask[rows_] = True
+            candidates &= mask
+        found = np.flatnonzero(candidates)
+        if not found.size:
             return
-        self._orientation[rows[changed]] = orientation[changed]
-        turned = rotation_from_quat(orientation[changed]).tolist()
-        for i, rotation in zip(rows[changed].tolist(), turned):
-            entity = self._entities[i]
-            props = getattr(entity, 'properties', None)
-            if isinstance(props, dict):
-                props['rotation'] = rotation
-                touch(entity)
+        rows = self._rows
+        centre = rows.position[found]
+        bottom = centre[:, 1] - self._reach_down(found)
+        floor = self._floor_tops(centre[:, 0], centre[:, 2], centre[:, 1])
+        lift = (floor > bottom) & (floor <= centre[:, 1])
+        if lift.any():
+            lifted = found[lift]
+            rows.position[lifted, 1] += floor[lift] - bottom[lift]
+            self._sync(lifted)
+            self._placed_rows(lifted)
 
-    # ------------------------------------------------------------------
-    # Bodies meeting bodies
-    #
-    # To an awake body every other solid body is one more box in its way:
-    # something to stop at, to bounce off, to come to rest on. So the other
-    # bodies near it join the step's pairs beside the world's brushes, and
-    # the same tests answer for both. What is different about a body is
-    # that it can be moved: one that is run into is knocked on, by the
-    # momentum the two share, and one that is rested on wakes what rests on
-    # it when it goes.
-    #
-    # Sleeping bodies cost nothing here. The index of where bodies are is
-    # rebuilt only when an awake body crosses into another cell (or a body
-    # is added, carried or put down), and it is asked only about the awake.
-    # ------------------------------------------------------------------
+    def _placed_rows(self, rows_):
+        for i in np.asarray(rows_).tolist():
+            self._placed(i)
 
-    _KEY_STRIDE = 1 << 32
-    _KEY_BIAS = 1 << 31
-
-    def _cell_key(self, rows):
-        """The grid column each body row's centre is in, as one int64."""
-        size = float(self.spatial_grid.cell_size)
-        centre = np.nan_to_num(
-            (self._position[rows] + self._offset[rows]).astype(np.float64),
-            nan=0.0, posinf=0.0, neginf=0.0)
-        limit = float(self._KEY_BIAS - 1)
-        cx = np.clip(np.floor(centre[:, 0] / size), -limit, limit).astype(np.int64)
-        cz = np.clip(np.floor(centre[:, 2] / size), -limit, limit).astype(np.int64)
-        return cx * self._KEY_STRIDE + (cz + self._KEY_BIAS)
-
-    def _index_bodies(self):
-        """Bring the body index up to date; whether there are two bodies to
-        meet at all.
-
-        The obstacles are the solid, simulated bodies nothing else is
-        carrying. Each is filed under the one cell its centre is in -- the
-        spatial grid's columns (:mod:`engine.spatial`) -- and a query looks
-        :attr:`_body_reach` further than its box, which is as far outside
-        its cell as any of them reaches.
-        """
-        if self._bodies_dirty:
-            self._bodies_dirty = False
-            count = len(self._entities)
-            self._body_key = self._cell_key(slice(None)) if count else np.empty(0, np.int64)
-            rows = np.flatnonzero(self._physics_enabled & self._solid & ~self._kinematic)
-            if rows.size:
-                keys = self._body_key[rows]
-                order = np.argsort(keys, kind='stable')
-                self._body_rows = rows[order]
-                self._body_keys = keys[order]
-                self._body_reach = float(self._half[rows][:, (0, 2)].max())
-            else:
-                self._body_rows = np.empty(0, dtype=np.int64)
-                self._body_keys = np.empty(0, dtype=np.int64)
-                self._body_reach = 0.0
-        return self._body_rows.size > 1
-
-    #: The most grid cells a query box of :meth:`_bodies_near` is walked
-    #: cell by cell: eight columns square, where a body's move at MAX_SPEED
-    #: in the longest step spans five. A box past it -- a vast body's
-    #: reach, say -- has every obstacle's column tested against it instead,
-    #: which costs as the bodies do rather than as the square of its width.
-    _WALK_CELLS = 64
-
-    def _bodies_near(self, lo, hi):
-        """``(query, other)``: for each box ``lo[i]..hi[i]`` (float64), every
-        obstacle row filed in a cell the box, grown by the reach, touches.
-        The broad phase only; boxes are read live by the caller."""
-        keys = self._body_keys
-        size = float(self.spatial_grid.cell_size)
-        reach = self._body_reach
-        x0 = np.floor((lo[:, 0] - reach) / size)
-        z0 = np.floor((lo[:, 2] - reach) / size)
-        more_x = np.floor((hi[:, 0] + reach) / size) - x0
-        more_z = np.floor((hi[:, 2] + reach) / size) - z0
-        queries, others = [], []
-        side = np.maximum(more_x, more_z) + 1.0
-        wide = side * side > self._WALK_CELLS
-        if wide.any():
-            wide = np.flatnonzero(wide)
-            self._bodies_spanned(wide, x0, z0, x0 + more_x, z0 + more_z,
-                                 queries, others)
-            # Their own cell is walked with the rest's; no other.
-            more_x = more_x.copy()
-            more_z = more_z.copy()
-            more_x[wide] = 0.0
-            more_z[wide] = 0.0
-        limit = float(self._KEY_BIAS - 1)
-        cx0 = np.clip(x0, -limit, limit).astype(np.int64)
-        cz0 = np.clip(z0, -limit, limit).astype(np.int64)
-        more_x = more_x.astype(np.int64)
-        more_z = more_z.astype(np.int64)
-        for dx in range(int(more_x.max()) + 1):
-            for dz in range(int(more_z.max()) + 1):
-                if dx or dz:
-                    which = np.flatnonzero((more_x >= dx) & (more_z >= dz))
-                    if not which.size:
-                        continue
-                    key = ((cx0[which] + dx) * self._KEY_STRIDE
-                           + (cz0[which] + dz + self._KEY_BIAS))
+    def _wake_floating_near_bodies(self, among=None):
+        """Wake every NEAR body (of *among*, or all) with nothing under it.
+        Bodies start asleep and wake when touched; one placed in the air
+        would hang there."""
+        rows = self._rows
+        mask = (self._physics_enabled & self._solid & ~self._kinematic
+                & ~rows.awake & ~self._inactive & (self._tier == TIER_NEAR))
+        if among is not None:
+            chosen = np.zeros_like(mask)
+            chosen[among] = True
+            mask &= chosen
+        found = np.flatnonzero(mask)
+        if not found.size:
+            return
+        rotation = rigid.qmat(rows.orientation)
+        owner, local = rigid._points(rows.kind, rows.half, rotation, found)
+        points = rows.position[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
+        points[:, 1] -= 2.0
+        depth, normal = rigid.world_contacts(self.spatial_grid, points, points)
+        held = np.zeros(len(rows.position), dtype=np.bool_)
+        held[owner[(depth > 0.0) & (normal[:, 1] > 0.3)]] = True
+        lo, hi = self._world_boxes()
+        loose = found[~held[found]]
+        if loose.size:
+            # Standing on another body is held up too.
+            others = np.flatnonzero(self._solid & ~self._inactive & self._physics_enabled)
+            for i in loose.tolist():
+                below = lo[i].copy()
+                below[1] -= 2.0
+                touching = np.all((lo[others] <= hi[i]) & (hi[others] >= below), axis=1)
+                touching &= others != i
+                beneath = others[touching]
+                beneath = beneath[hi[beneath, 1] <= lo[i, 1] + 2.0]
+                if beneath.size:
+                    self._support[i] = int(beneath[0])
                 else:
-                    which = None
-                    key = cx0 * self._KEY_STRIDE + (cz0 + self._KEY_BIAS)
-                first = np.searchsorted(keys, key, side='left')
-                counts = np.searchsorted(keys, key, side='right') - first
-                total = int(counts.sum())
-                if not total:
-                    continue
-                within = np.arange(total) - np.repeat(np.cumsum(counts) - counts, counts)
-                others.append(self._body_rows[np.repeat(first, counts) + within])
-                query = np.repeat(np.arange(len(key)), counts)
-                queries.append(query if which is None else which[query])
-        if not queries:
-            empty = np.empty(0, dtype=np.int64)
-            return empty, empty
-        if len(queries) == 1:
-            return queries[0], others[0]
-        return np.concatenate(queries), np.concatenate(others)
+                    rows.awake[i] = True
+                    self._quiet[i] = False
+        # Those already at rest stay asleep: no OnRest as play starts.
 
-    def _bodies_spanned(self, wide, x0, z0, x1, z1, queries, others):
-        """For :meth:`_bodies_near`: each query of *wide* with every obstacle
-        filed in a cell of ``x0..x1, z0..z1`` but its first (``x0, z0``, which
-        the walk finds) -- each obstacle's column tested against the range,
-        a bounded slice of queries at a time. Appended to *queries*/*others*."""
-        keys = self._body_keys
-        if not keys.size:
-            return
-        # The column each obstacle is filed under: _cell_key, undone.
-        cx = keys // self._KEY_STRIDE
-        cz = keys - cx * self._KEY_STRIDE - self._KEY_BIAS
-        chunk = max(1, (1 << 20) // keys.size)
-        for start in range(0, wide.size, chunk):
-            which = wide[start:start + chunk]
-            ax, az = x0[which, None], z0[which, None]
-            inside = ((cx >= ax) & (cx <= x1[which, None])
-                      & (cz >= az) & (cz <= z1[which, None])
-                      & ~((cx == ax) & (cz == az)))
-            query, at = np.nonzero(inside)
-            if query.size:
-                queries.append(which[query])
-                others.append(self._body_rows[at])
-
-    def _body_pairs(self, indices, lo, hi):
-        """The other bodies near each body row's move ``lo..hi``:
-        ``(query, lo, hi, other)`` -- their boxes where they are now, and
-        their rows. Never itself, never one that is hidden or disabled."""
-        query, other = self._bodies_near(lo, hi)
-        if not len(query):
-            return None
-        keep = other != indices[query]
-        if not keep.any():
-            return None                     # alone in its cells: the usual case
-        query, other = query[keep], other[keep]
-        keep = np.ones(len(query), dtype=np.bool_)
-        centre = self._position[other].astype(np.float64) + self._offset[other]
-        half = self._half[other].astype(np.float64)
-        other_lo = centre - half
-        other_hi = centre + half
-        # Beside or under it: a column's width apart is not near.
-        keep &= ((hi[query, 0] > other_lo[:, 0]) & (lo[query, 0] < other_hi[:, 0])
-                 & (hi[query, 2] > other_lo[:, 2]) & (lo[query, 2] < other_hi[:, 2]))
-        if not keep.any():
-            return None
-        query, other = query[keep], other[keep]
-        other_lo, other_hi = other_lo[keep], other_hi[keep]
-        # A dormant body is in nobody's way.
-        dormant = self._inactive[other]
-        if dormant.any():
-            keep = ~dormant
-            if not keep.any():
-                return None
-            query, other = query[keep], other[keep]
-            other_lo, other_hi = other_lo[keep], other_hi[keep]
-        return query, other_lo, other_hi, other
-
-    #: Past this many grid columns across, a query box is the whole world
-    #: and every body is simply read.
-    _WIDE_QUERY_COLUMNS = 64
-
-    def _bodies_at(self, lo, hi):
-        """The obstacle rows whose box overlaps the box ``lo..hi`` (float32
-        triples), in row order: what the player is touching, and what a
-        plugin's query finds.
-
-        One box, so no pair lists: the index is sorted by column and then by
-        row along it, so the cells the box touches are one run of the index
-        for each column across -- two binary searches for all of them.
-        """
-        self._index_bodies()
-        rows = self._body_rows
-        if not rows.size:
-            return rows
-        size = float(self.spatial_grid.cell_size)
-        reach = self._body_reach
-        limit = float(self._KEY_BIAS - 1)
-        x0, x1 = float(lo[0]) - reach, float(hi[0]) + reach
-        z0, z1 = float(lo[2]) - reach, float(hi[2]) + reach
-        if not (x0 <= x1 and z0 <= z1):     # empty, or not a number
-            return rows[:0]
-        cx0 = math.floor(min(max(x0 / size, -limit), limit))
-        cx1 = math.floor(min(max(x1 / size, -limit), limit))
-        cz0 = math.floor(min(max(z0 / size, -limit), limit)) + self._KEY_BIAS
-        cz1 = math.floor(min(max(z1 / size, -limit), limit)) + self._KEY_BIAS
-        keys = self._body_keys
-        if cx1 == cx0:
-            other = rows[keys.searchsorted(cx0 * self._KEY_STRIDE + cz0, 'left'):
-                         keys.searchsorted(cx0 * self._KEY_STRIDE + cz1, 'right')]
-        elif cx1 - cx0 >= self._WIDE_QUERY_COLUMNS:
-            other = rows
-        else:
-            column = np.arange(cx0, cx1 + 1, dtype=np.int64) * self._KEY_STRIDE
-            first = keys.searchsorted(column + cz0, 'left').tolist()
-            last = keys.searchsorted(column + cz1, 'right').tolist()
-            runs = [rows[f:l] for f, l in zip(first, last) if l > f]
-            if not runs:
-                return rows[:0]
-            other = runs[0] if len(runs) == 1 else np.concatenate(runs)
-        if not other.size:
-            return other
-        centre = self._position[other] + self._offset[other]
-        half = self._half[other]
-        over = (centre + half > lo) & (centre - half < hi)
-        other = other[over[:, 0] & over[:, 1] & over[:, 2]]
-        other.sort()
-        return other
-
-    def _wake_dependents(self, rows):
-        """Wake whatever rests on the body rows *rows*, and whatever rests on
-        that: what held them up is moving, or gone."""
-        if not self._any_support:
-            return
-        rows = np.atleast_1d(np.asarray(rows, dtype=np.int64))
-        while rows.size:
-            rows = np.flatnonzero(
-                np.isin(self._support, rows) & ~self._awake
-                & self._physics_enabled & ~self._kinematic)
-            self._awake[rows] = True
-
-    def _knock(self, axis, forward, mine, others, velocity, into):
-        """Share momentum between bodies and the bodies they ran into.
-
-        *mine* are positions in this step's working rows, *others* the body
-        rows each met along *axis* (*forward*: in the positive direction),
-        *into* its rows. The two leave at the velocity their momentum gives
-        them together -- so a heavy body barely notices a light one -- and
-        apart again by their bounciness. A body that would not be moved to
-        speak of is a wall, and is left asleep. Returns which pairs knocked, and
-        how fast each pair was closing.
-        """
-        mine_rows = into[mine]
-        v_mine = velocity[mine, axis].astype(np.float64)
-        v_other = self._velocity[others, axis].astype(np.float64)
-        closing = (v_mine - v_other) * np.where(forward, 1.0, -1.0)
-        m_mine = self._mass[mine_rows].astype(np.float64)
-        m_other = self._mass[others].astype(np.float64)
-        total = m_mine + m_other
-        shared = (m_mine * v_mine + m_other * v_other) / total
-        if self._any_bounce:
-            spring = np.maximum(self._bounce[mine_rows], self._bounce[others]).astype(np.float64)
-            spring = np.where(closing * spring > self.MIN_BOUNCE_SPEED, spring, 0.0)
-        else:
-            spring = 0.0
-        apart = spring * (v_mine - v_other) / total
-        new_mine = shared - m_other * apart
-        new_other = shared + m_mine * apart
-        knocked = (closing > 0.0) & (self._awake[others]
-                                     | (np.abs(new_other) >= self.REST_SPEED))
-        if knocked.any():
-            velocity[mine[knocked], axis] = new_mine[knocked]
-            self._knocks.append((others[knocked], axis,
-                                 new_other[knocked].astype(np.float32)))
-        return knocked, closing
-
-    def _world_pairs(self, indices, old, ahead, pushed_from=None):
-        """This step's one broad phase (:class:`_Pairs`): each body row of
-        *indices* with every brush filed in a cell its move touches, from
-        *old* to *ahead* (where it would be with nothing in its way), and
-        every other body near it.
-
-        The grid's cells are columns, so one footprint answers for all three
-        axes' walls and for the floor under the body wherever in that move it
-        ends up: the grid is asked once a step, not once a question.
-        """
-        offset = self._offset[indices].astype(np.float64)
-        half = self._half[indices].astype(np.float64)
-        was = old.astype(np.float64) + offset
-        now = ahead.astype(np.float64) + offset
-        lo = np.minimum(was, now) - half
-        hi = np.maximum(was, now) + half
-        if pushed_from is not None:
-            # A push that is undone puts the body back where it began.
-            start = pushed_from[indices].astype(np.float64) + offset
-            pushed = ~np.isnan(start[:, 0])
-            if pushed.any():
-                lo[pushed] = np.minimum(lo[pushed], start[pushed] - half[pushed])
-                hi[pushed] = np.maximum(hi[pushed], start[pushed] + half[pushed])
-        query, row, boxes = self.spatial_grid.box_pairs(lo, hi)
-        pair_lo, pair_hi = boxes.lo[row], boxes.hi[row]
-        shaped = boxes.shaped[row]
-        # Which body each pair is with: none, for the world's brushes.
-        other = np.full(len(query), -1, dtype=np.int64)
-        if self._index_bodies():
-            bodies = self._body_pairs(indices, lo, hi)
-            if bodies is not None:
-                count = len(bodies[0])
-                query = np.concatenate((query, bodies[0]))
-                pair_lo = np.concatenate((pair_lo, bodies[1]))
-                pair_hi = np.concatenate((pair_hi, bodies[2]))
-                other = np.concatenate((other, bodies[3]))
-                row = np.concatenate((row, np.full(count, -1, dtype=np.int64)))
-                if self._any_mesh:
-                    # A body whose Collision Shape is Mesh is met as its
-                    # model's surface -- while it stands as it was made: one
-                    # that has been knocked over, or rolls, is its box.
-                    them = bodies[3]
-                    meshed = self._meshed[them] & (self._lying[them] == 0)
-                    if self._any_rolls:
-                        meshed &= ~self._rolls[them]
-                else:
-                    meshed = np.zeros(count, dtype=np.bool_)
-                shaped = np.concatenate((shaped, meshed))
-        return _Pairs(query, pair_lo, pair_hi, offset, half, other, row, shaped, boxes)
-
-    def _pair_columns(self, pairs, mask, x, z):
-        """``(bottom, top)``: the solid column of each shaped pair in *mask*
-        over its points ``(x[k, j], z[k, j])`` -- the world's brushes and
-        Mesh props from the grid (:meth:`SpatialGrid.columns`), another
-        body's from its own mesh, where that body is now."""
-        row = pairs.row[mask]
-        if not self._any_mesh:
-            return self.spatial_grid.columns(pairs.rows, row, x, z)
-        world = row >= 0
-        if world.all():
-            return self.spatial_grid.columns(pairs.rows, row, x, z)
-        x = np.asarray(x, dtype=np.float64)
-        z = np.asarray(z, dtype=np.float64)
-        bottom = np.full(x.shape, np.nan)
-        top = np.full(x.shape, np.nan)
-        if world.any():
-            b, t = self.spatial_grid.columns(pairs.rows, row[world], x[world], z[world])
-            bottom[world], top[world] = b, t
-        others = pairs.other[mask]
-        entities = self._entities
-        for them in np.unique(others[~world]).tolist():
-            body = self.bodies.get(id(entities[them]))
-            if body is None or body._mesh is None:
-                continue
-            at = np.flatnonzero(~world & (others == them))
-            now = self._position[them]
-            origin = body._mesh_origin
-            shift = (float(now[0]) - origin[0], float(now[1]) - origin[1],
-                     float(now[2]) - origin[2])
-            b, t = self.spatial_grid.mesh_columns(body._mesh, x[at], z[at], shift)
-            bottom[at], top[at] = b, t
-        return bottom, top
-
-    def _support_points(self, centre, half):
-        """The five points a body stands on -- its centre and four inside its
-        footprint -- as ``(x, z)``, each ``(n, 5)``. One definition, for the
-        floor under a body and for what is in its way."""
-        zeros = np.zeros(len(centre))
-        hx = half[:, 0] * 0.75
-        hz = half[:, 2] * 0.75
-        x = centre[:, 0:1] + np.stack([zeros, -hx, hx, zeros, zeros], axis=1)
-        z = centre[:, 2:3] + np.stack([zeros, zeros, zeros, -hz, hz], axis=1)
-        return x, z
-
-    def _collide_axis(self, axis, indices, position, velocity, old, pairs,
-                      start=None):
-        """Resolve one axis against what is in the way, for every body at once.
-
-        The world is the spatial grid's -- its boxes, its movers and doors
-        where they are now; nothing of it is kept here. *pairs* is this
-        step's one broad phase (:meth:`_world_pairs`): every body with every
-        brush near its move, and every other body.
-
-        *indices* are the body rows to test, and *position*, *velocity* and
-        *old* their rows of working state -- where each is now, how fast, and
-        where it was before this step -- changed in place. Only awake rows
-        reach here, and nothing here is the size of the world.
-
-        The test is swept: each body is asked about the whole of this axis's
-        move, from *old* to where it is now, so a fast body cannot
-        step over a thin wall, and one that meets a wall stops *at* it --
-        :data:`CONTACT_SKIN` short of the face it first reaches -- not back
-        where the step began, which left a gap the size of the step. It then
-        stops on this axis, or bounces off by its bounciness. A body that is
-        inside a wall both before and after the move (it started there) has
-        no face to stop at: it goes back to *old*, as it always did.
-
-        *start* is where the move is swept from, where that is not *old*: a
-        body the player pushed this step was moved by the push before the
-        step began, and the push is part of what must not carry it through a
-        wall or into another body. Pushed into a wall, it stops at the wall.
-        One that was already in a wall keeps the push (it may be pushed out)
-        and loses only the rest of the move.
-        """
-        if indices.size == 0:
-            return
-        if start is None:
-            start = old
-        query, lo, hi, offset, half, other = (
-            pairs.query, pairs.lo, pairs.hi, pairs.offset, pairs.half, pairs.other)
-        terrain = self.spatial_grid.terrain if axis != 1 else None
-        if ((not len(query) and terrain is None)
-                or not (position[:, axis] != start[:, axis]).any()):
-            # Nothing near, or nothing moved on this axis: a body that has
-            # not moved has met nothing new, and one inside a wall stays put.
-            return
-        centre = position.astype(np.float64) + offset
-        bmin = centre - half
-        bmax = centre + half
-        # This axis only: where the body's two faces were before the move,
-        # and where it stays if it has no face to stop at.
-        was = start[:, axis].astype(np.float64) + offset[:, axis]
-        stay = old[:, axis].astype(np.float64) + offset[:, axis]
-        old_min = was - half[:, axis]
-        old_max = was + half[:, axis]
-        swept_min = bmin.copy()
-        swept_max = bmax.copy()
-        swept_min[:, axis] = np.minimum(bmin[:, axis], old_min)
-        swept_max[:, axis] = np.maximum(bmax[:, axis], old_max)
-        # Across the move the box is the skin smaller: what a body rests on
-        # or stands against (a float32 rounding into it, at most) is not in
-        # its way.
-        skin = self.CONTACT_SKIN
-        for across in range(3):
-            if across != axis:
-                swept_min[:, across] += skin
-                swept_max[:, across] -= skin
-
-        touching = np.all((swept_max[query] > lo) & (swept_min[query] < hi), axis=1)
-        # What is not its box -- an angled brush, the terrain -- is in the
-        # way only where its true surface is: asked of the grid, below.
-        steep = self._blocked_by_surfaces(
-            axis, position, old, centre, half, bmin, bmax, pairs, touching, terrain)
-        if pairs.any_shaped:
-            touching &= ~pairs.shaped
-        if not touching.any() and steep is None:
-            return
-        query, lo, hi = query[touching], lo[touching, axis], hi[touching, axis]
-        other = other[touching]
-        soft = other >= 0
-
-        # A wall ahead is one whose near face the body's leading face had not
-        # passed before the move and has passed now. The nearest decides.
-        forward = centre[query, axis] > was[query]
-        backward = centre[query, axis] < was[query]
-        ahead = forward & (lo >= old_max[query])
-        behind = backward & (hi <= old_min[query])
-        stop = np.full(indices.size, np.inf)
-        np.minimum.at(stop, query[ahead], lo[ahead])
-        back_stop = np.full(indices.size, -np.inf)
-        np.maximum.at(back_stop, query[behind], hi[behind])
-        # Anything else it touches now, it was already in: no face to stop at.
-        # (Another body it is inside is not a wall: bodies placed
-        # overlapping stay free of each other, as they always were.)
-        inside = (~(ahead | behind) & ~soft
-                  & (bmax[query, axis] > lo) & (bmin[query, axis] < hi))
-        embedded = np.zeros(indices.size, dtype=np.bool_)
-        embedded[query[inside]] = True
-        if steep is not None:
-            # A surface too steep to climb has no face to stop at either: the
-            # body stays where this axis's move began.
-            embedded |= steep
-
-        met_ahead = np.isfinite(stop)
-        met_behind = np.isfinite(back_stop)
-        collision = met_ahead | met_behind | embedded
-        if not collision.any():
-            return
-
-        # Never past where the move began: a body closer to the wall than
-        # the skin stays where it is.
-        target = np.where(
-            met_ahead, np.maximum(stop - skin - half[:, axis], was),
-            np.where(met_behind, np.minimum(back_stop + skin + half[:, axis], was),
-                     was))
-        target = np.where(embedded, stay, target) - offset[:, axis]
-
-        hit = np.flatnonzero(collision)
-        hit_indices = indices[hit]
-        target = target[hit].astype(np.float32)
-        position[hit, axis] = target
-        if self.events_wanted:
-            self._report_contacts(axis, hit_indices, velocity[hit, axis],
-                                  indices, query, other, ahead, behind, lo, hi,
-                                  stop, back_stop)
-        # What it met, if that was another body: the ones at the face it
-        # stopped at. Read before the wall's answer below changes its speed.
-        met = None
-        if soft.any():
-            front = ahead & soft & (lo == stop[query])
-            back = behind & soft & (hi == back_stop[query])
-            met = np.flatnonzero(front | back)
-            if met.size:
-                incoming = velocity[query[met], axis].copy()
-            else:
-                met = None
-        steep_bodies = self._steep_bodies if steep is not None else None
-        if steep_bodies is not None:
-            # Read before the wall's answer below changes its speed.
-            steep_incoming = velocity[steep_bodies[0], axis].copy()
-        if self._any_bounce:
-            # Bounce off the wall if bouncy enough.
-            hit_velocity = velocity[hit, axis]
-            velocity[hit, axis] = -np.sign(hit_velocity) * self._bounce_speed(
-                np.abs(hit_velocity), self._bounce[hit_indices])
-        else:
-            velocity[hit, axis] = 0.0
-        if met is not None:
-            # A body run into is knocked on rather than stood against; one
-            # too heavy to notice stays the wall it was treated as above.
-            mine = query[met]
-            answered = velocity[mine, axis].copy()
-            velocity[mine, axis] = incoming
-            knocked, closing = self._knock(axis, front[met], mine, other[met],
-                                           velocity, indices)
-            # One that is not closing on what it met is following it: it
-            # keeps its speed (and its distance). The rest met a wall.
-            walled = ~knocked & (closing > 0.0)
-            velocity[mine[walled], axis] = answered[walled]
-        if steep_bodies is not None:
-            # Stopped by a Mesh body's surface rather than a box's face: the
-            # same sharing of momentum, with the body whose surface it was.
-            mine, others = steep_bodies
-            moving = steep_incoming != 0.0
-            if moving.any():
-                mine, others, incoming = mine[moving], others[moving], steep_incoming[moving]
-                answered = velocity[mine, axis].copy()
-                velocity[mine, axis] = incoming
-                knocked, closing = self._knock(axis, incoming > 0.0, mine, others,
-                                               velocity, indices)
-                walled = ~knocked & (closing > 0.0)
-                velocity[mine[walled], axis] = answered[walled]
-
-    def _report_contacts(self, axis, hit_rows, speeds, indices, query, other,
-                         ahead, behind, lo, hi, stop, back_stop):
-        """Record a ``contact`` for each body row that ran into something on
-        *axis* -- only ever called while somebody wants events."""
-        met = {}
-        soft = other >= 0
-        if soft.any():
-            front = ahead & soft & (lo == stop[query])
-            back = behind & soft & (hi == back_stop[query])
-            for k in np.flatnonzero(front | back).tolist():
-                met[int(indices[query[k]])] = int(other[k])
-        entities = self._entities
-        for row, speed in zip(hit_rows.tolist(), speeds.tolist()):
-            if speed == 0.0:
-                continue                    # stood against it, not run into it
-            against = met.get(row)
-            self._events.append(('contact', entities[row], {
-                'other': entities[against] if against is not None else None,
-                'axis': axis, 'speed': abs(speed)}))
-
-    def _blocked_by_surfaces(self, axis, position, old, centre, half, bmin, bmax,
-                             pairs, touching, terrain):
-        """Which bodies this axis's move has carried into ground too steep to
-        climb -- an angled brush's true surface, or the terrain -- or None
-        when there is neither near.
-
-        A slope is not a wall and not a floor until it is asked which. Under
-        each of the body's support points the grid gives the height of the
-        solid there; ground that has risen no more than a walkable slope
-        would over the distance moved (:data:`WALKABLE_SLOPE`) is climbed --
-        the floor pass lifts the body onto it -- and ground higher than that
-        is in the way. An angled brush overhead, whose solid begins above the
-        body, is neither.
-        """
-        shaped = touching & pairs.shaped if pairs.any_shaped else None
-        if shaped is not None and not shaped.any():
-            shaped = None
-        if shaped is None and terrain is None:
-            return None
-        # How far ground may have risen and still be climbed: a walkable
-        # slope's rise over what has been moved across it so far this step.
-        moved = (np.abs(position[:, 0] - old[:, 0])
-                 + np.abs(position[:, 2] - old[:, 2])).astype(np.float64)
-        limit = bmin[:, 1] + 1.0 + self.WALKABLE_SLOPE * moved
-        x, z = self._support_points(centre, half)
-        blocked = np.zeros(len(centre), dtype=np.bool_)
-        grid = self.spatial_grid
-        self._steep_bodies = None
-        if shaped is not None:
-            query = pairs.query[shaped]
-            bottom, top = self._pair_columns(pairs, shaped, x[query], z[query])
-            in_way = ((top > limit[query, None])
-                      & (bottom < bmax[query, 1:2] - self.CONTACT_SKIN)).any(axis=1)
-            blocked[query[in_way]] = True
-            if self._any_mesh and in_way.any():
-                # Stopped by another body's surface: that body is knocked
-                # on, as one met at its box's face is (_sweep_axis).
-                others = pairs.other[shaped][in_way]
-                struck = others >= 0
-                if struck.any():
-                    self._steep_bodies = (query[in_way][struck], others[struck])
-        if terrain is not None:
-            heights = grid.terrain_heights(x, z)
-            blocked |= (heights > limit[:, None]).any(axis=1)
-        return blocked if blocked.any() else None
-
-    def _floors_under(self, indices, previous_bottom):
-        """The floor beneath each body row in *indices*: float32, -inf where
-        there is none.
-
-        Five support points per body -- centre plus four in-footprint samples --
-        so a body straddling a seam between floor brushes cannot lose contact
-        just because its centre crossed the gap.
-
-        That is five downward queries a body, and the spatial grid answers
-        them: one :meth:`SpatialGrid.raycast_down` each for a few bodies, one
-        :meth:`SpatialGrid.raycast_down_batch` for many (the same brushes, the
-        same boxes and the same comparisons, so the answers are identical and
-        the choice is only a cost one: :data:`FLOOR_BATCH_MIN_BODIES`).
-        Either way a mover or door is where it is now: a prop riding a
-        platform sees the platform's current height.
-
-        *previous_bottom* is each body's bottom before this step: the ray
-        starts from the higher of that and its bottom now, so a body that
-        integration has already carried through a floor still sees it.
-
-        The batched query is used only for a stock :class:`SpatialGrid`.
-        Anything that overrides ``raycast_down`` -- a test double, or a future
-        grid with its own tracing -- is asked point by point, because its
-        answers are its own.
-        """
-        if (indices.size >= self.FLOOR_BATCH_MIN_BODIES
-                and self._can_group_floor_queries()):
-            return self._floors_batched(indices, previous_bottom)
-        return self._floors_scalar(indices, previous_bottom)
-
-    def _can_group_floor_queries(self):
-        """Whether the grid's batched floor query answers as its
-        ``raycast_down`` does: true of a stock grid, not of one that traces
-        its own way."""
-        grid = self.spatial_grid
-        return (isinstance(grid, SpatialGrid)
-                and type(grid).raycast_down is SpatialGrid.raycast_down
-                and type(grid).raycast_down_batch is SpatialGrid.raycast_down_batch)
-
-    def _support_offsets(self, indices):
-        """Per-body support-point offsets and ray origins, in float64.
-
-        float64 deliberately: the scalar path promotes each float32 component
-        to a Python float before the offset arithmetic, so matching the width
-        here keeps the two paths bit-identical rather than merely close.
-        """
-        centers = (self._position[indices] + self._offset[indices]).astype(np.float64)
-        half = self._half[indices].astype(np.float64)
-        zeros = np.zeros(indices.size, dtype=np.float64)
-        hx = half[:, 0] * 0.75
-        hz = half[:, 2] * 0.75
-        off_x = np.stack([zeros, -hx, hx, zeros, zeros], axis=1)
-        off_z = np.stack([zeros, zeros, zeros, -hz, hz], axis=1)
-        px = centers[:, 0:1] + off_x
-        pz = centers[:, 2:3] + off_z
-        bottom = centers[:, 1] - half[:, 1]
-        return px, pz, bottom
-
-    def _floors_batched(self, indices, previous_bottom):
-        floors = np.full(indices.size, -np.inf, dtype=np.float32)
-        if indices.size == 0:
-            return floors
-        px, pz, bottom = self._support_offsets(indices)
-        ray_y = np.maximum(bottom, previous_bottom.astype(np.float64)) + 1.0
-        best = self._floor_tops(px.ravel(), pz.ravel(), np.repeat(ray_y, px.shape[1]))
-        per_body = best.reshape(px.shape).max(axis=1)
-        hit = per_body > -np.inf
-        if hit.any():
-            floors[hit] = per_body[hit].astype(np.float32)
-        return floors
-
-    def _floors_from_pairs(self, indices, previous_bottom, pairs):
-        """:meth:`_floors_batched` from this step's broad phase rather than a
-        query of its own: a support point is inside its body's footprint, so
-        the brushes filed in the point's cell are among the body's pairs.
-        The same brushes, boxes and comparisons; the same answers."""
-        return self._floors_and_support(indices, previous_bottom, pairs)[0]
-
-    def _floors_and_support(self, indices, previous_bottom, pairs, follow=None):
-        """What each body stands on: ``(floors, support, slope)``.
-
-        *floors* is the highest ground under its support points, float32,
-        -inf where there is none. *support* is the row of the body whose top
-        that is -- -1 where it is the world's, or there is none: another
-        body's top is a floor like any other. *slope* is the ground's
-        gradient there, ``(n, 2)``: how much it rises along x and along z.
-
-        A box's top is a floor where it is at or below the body's bottom. An
-        angled brush's surface and the terrain are asked of the grid, point
-        by point, and are floors up to *follow* higher than that: the rise a
-        walkable slope makes over the distance the body has moved, so a body
-        moving uphill is lifted with the ground rather than stopped by it.
-        """
-        count = indices.size
-        floors = np.full(count, -np.inf, dtype=np.float32)
-        support = np.full(count, -1, dtype=np.int64)
-        slope = np.zeros((count, 2))
-        grid = self.spatial_grid
-        terrain = grid.terrain
-        query, lo, hi, other = pairs.query, pairs.lo, pairs.hi, pairs.other
-        if not len(query) and terrain is None:
-            return floors, support, slope
-        px, pz, bottom = self._support_offsets(indices)
-        ray_y = np.maximum(bottom, previous_bottom.astype(np.float64)) + 1.0
-        uneven = pairs.any_shaped or terrain is not None
-        body_top = body_under = None
-        # The ground under each support point, where anything uneven is near;
-        # for boxes alone the highest top is all there is to know.
-        under_point = np.full(px.shape, -np.inf) if uneven else None
-        best = np.full(count, -np.inf)
-
-        boxes = hi[:, 1] <= ray_y[query]
-        if pairs.any_shaped:
-            boxes &= ~pairs.shaped
-        if boxes.any():
-            q, box_lo, box_hi, box_other = query[boxes], lo[boxes], hi[boxes], other[boxes]
-            x = px[q]
-            z = pz[q]
-            inside = ((box_lo[:, 0:1] <= x) & (x <= box_hi[:, 0:1])
-                      & (box_lo[:, 2:3] <= z) & (z <= box_hi[:, 2:3]))
-            under = inside.any(axis=1)
-            if under.any():
-                q, top, box_other = q[under], box_hi[under, 1], box_other[under]
-                np.maximum.at(best, q, top)
-                if uneven:
-                    tops = np.where(inside[under], top[:, None], -np.inf)
-                    np.maximum.at(under_point.reshape(-1),
-                                  (q[:, None] * px.shape[1] + np.arange(px.shape[1])).reshape(-1),
-                                  tops.reshape(-1))
-                highest = top == best[q]
-                on_body = highest & (box_other >= 0)
-                if on_body.any():
-                    support[q[on_body]] = box_other[on_body]
-                    # Level with the world's floor, it is the world it stands on.
-                    support[q[highest & (box_other < 0)]] = -1
-
-        if uneven:
-            reach = ray_y if follow is None else ray_y + follow
-            if pairs.any_shaped:
-                shaped = pairs.shaped
-                q = query[shaped]
-                _base, top = self._pair_columns(pairs, shaped, px[q], pz[q])
-                top = np.where(top <= reach[q, None], top, -np.inf)     # NaN: a miss
-                if self._any_mesh:
-                    # The highest of it that is another body's surface: what
-                    # stands there stands on that body (below).
-                    on = other[shaped] >= 0
-                    if on.any():
-                        body_top = np.full(count, -np.inf)
-                        body_under = np.full(count, -1, dtype=np.int64)
-                        tops = np.nan_to_num(top[on], nan=-np.inf).max(axis=1)
-                        for k, row_top, them in zip(q[on].tolist(), tops.tolist(),
-                                                    other[shaped][on].tolist()):
-                            if row_top > body_top[k]:
-                                body_top[k], body_under[k] = row_top, them
-                np.maximum.at(under_point.reshape(-1),
-                              (q[:, None] * px.shape[1] + np.arange(px.shape[1])).reshape(-1),
-                              top.reshape(-1))
-            if terrain is not None:
-                heights = grid.terrain_heights(px, pz)
-                heights = np.where(heights <= reach[:, None], heights, -np.inf)
-                np.maximum(under_point, heights, out=under_point)
-            ground = under_point.max(axis=1)
-            # Uneven ground higher than a body's top is the world's.
-            support[ground > best] = -1
-            if body_under is not None:
-                # Unless that ground is a Mesh body's own surface.
-                on_body = ((ground > best) & (body_under >= 0)
-                           & (body_top >= ground - 1e-6) & np.isfinite(ground))
-                support[on_body] = body_under[on_body]
-            best = np.maximum(best, ground)
-            slope = self._slope_under(under_point, pairs.half)
-        floors[:] = best
-        return floors, support, slope
-
-    @staticmethod
-    def _slope_under(under_point, half):
-        """The ground's gradient under each body, from the heights under its
-        support points: rise along x, rise along z.
-
-        Only where the ground is one surface: the two points either side of
-        the centre and the centre itself in a line. A body overhanging a
-        ledge has ground under one side and a drop under the other, which is
-        an edge, not a slope, and gives it no push.
-        """
-        centre = under_point[:, 0]
-        slope = np.zeros((len(under_point), 2))
-        for column, (low, high, extent) in enumerate(((1, 2, 0), (3, 4, 2))):
-            a = under_point[:, low]
-            b = under_point[:, high]
-            rise = b - a
-            with np.errstate(invalid='ignore'):
-                even = (np.isfinite(a) & np.isfinite(b) & np.isfinite(centre)
-                        & (np.abs(a + b - 2.0 * centre)
-                           <= np.maximum(1.0, 0.5 * np.abs(rise))))
-            run = 1.5 * half[:, extent]
-            slope[even, column] = rise[even] / np.maximum(run[even], 1e-6)
-        return slope
-
-    def _floor_tops(self, flat_x, flat_z, flat_y):
-        """The highest brush top at or below each point (x, z, y), or -inf:
-        the grid's batched floor query (:meth:`_can_group_floor_queries`)."""
-        tops = self.spatial_grid.raycast_down_batch(flat_x, flat_z, flat_y)
-        return np.where(np.isnan(tops), -np.inf, tops)
-
-    def _floors_scalar(self, indices, previous_bottom):
-        """One raycast_down per support point: for few bodies, or a grid that
-        traces its own way."""
-        floors = np.full(indices.size, -np.inf, dtype=np.float32)
-        raycast = getattr(self.spatial_grid, 'raycast_down', None)
-        if raycast is None or indices.size == 0:
-            return floors
-
-        centres = (self._position[indices] + self._offset[indices]).tolist()
-        halves = self._half[indices].tolist()
-        previous = previous_bottom.tolist()
-        for k, (centre, half) in enumerate(zip(centres, halves)):
-            cx, cy, cz = centre
-            # From the body's previous bottom while it is falling: if
-            # integration has already carried it slightly through the floor
-            # this keeps the ray above the surface.
-            ray_y = max(cy - half[1], previous[k]) + 1.0
-            # A pushed barrel can straddle a floor seam while its centre is
-            # briefly over the seam itself: the centre plus four in-footprint
-            # support points.
-            hx = half[0] * 0.75
-            hz = half[2] * 0.75
-            best_floor = None
-            for ray_x, ray_z in ((cx, cz), (cx - hx, cz), (cx + hx, cz),
-                                 (cx, cz - hz), (cx, cz + hz)):
-                try:
-                    floor = raycast(ray_x, ray_z, ray_y)
-                except Exception:
-                    floor = None
-                if floor is not None and (best_floor is None or floor > best_floor):
-                    best_floor = float(floor)
-            if best_floor is not None:
-                floors[k] = best_floor
-        return floors
-
-    # The same queries for every active body at once, as arrays the size of
-    # the world: what tests and tools ask. The step asks for its awake rows.
-
-    def _floor_rows(self, previous_bottom):
-        indices = np.flatnonzero(
-            self._physics_enabled & self._awake & ~self._kinematic & self._solid)
-        if previous_bottom is None:
-            previous = ((self._position[indices] + self._offset[indices])[:, 1]
-                        - self._half[indices, 1])
-        else:
-            previous = np.asarray(previous_bottom, dtype=np.float32)[indices]
-        return indices, previous
-
-    def _spread(self, indices, floors):
-        spread = np.full(len(self._entities), -np.inf, dtype=np.float32)
-        spread[indices] = floors
-        return spread
-
-    def _batch_floor(self, previous_bottom=None):
-        indices, previous = self._floor_rows(previous_bottom)
-        return self._spread(indices, self._floors_under(indices, previous))
-
-    def _batch_floor_grouped(self, previous_bottom=None):
-        indices, previous = self._floor_rows(previous_bottom)
-        return self._spread(indices, self._floors_batched(indices, previous))
-
-    def _batch_floor_scalar(self, previous_bottom=None):
-        indices, previous = self._floor_rows(previous_bottom)
-        return self._spread(indices, self._floors_scalar(indices, previous))
-
-    def _damp(self, velocity, rows, dt):
-        """Take each awake row's ``linear_damping`` off *velocity* for *dt*:
-        ``1 - damping * dt`` of it kept, the step Soma has always taken.
-        Advanced damps exactly (:meth:`_damp_exact`)."""
-        if self._mode == 'advanced':
-            self._damp_exact(velocity, rows, dt)
-            return
-        damping = self._damping[rows] * np.float32(max(0.0, float(self.damping_scale)))
-        velocity *= np.maximum(0.0, 1.0 - damping * dt)[:, None]
-
-    def _limit_speed(self, velocity):
-        """No row of *velocity* faster than :data:`MAX_SPEED`: one that is
-        keeps its direction at that speed, and one that is not a number (or
-        is infinite) stops. One comparison for a step with neither, which is
-        every step."""
-        limit = float(self.MAX_SPEED)
-        squared = np.einsum('ij,ij->i', velocity, velocity)
-        over = ~(squared <= np.float32(limit * limit))     # NaN is over, too
-        if not over.any():
-            return
-        over = np.flatnonzero(over)
-        moving = velocity[over].astype(np.float64)
-        speed = np.sqrt(np.einsum('ij,ij->i', moving, moving))
-        finite = np.isfinite(speed)
-        scale = np.where(finite, limit / np.maximum(speed, limit), 0.0)
-        moving[~finite] = 0.0
-        velocity[over] = (moving * scale[:, None]).astype(np.float32)
-
-    def _stop_lost(self, rows):
-        """*rows* without the bodies whose position is not a number -- an
-        entity moved to NaN, say, and synchronised. Those are not stepped:
-        they sleep, stopped, where they are, until something puts them
-        somewhere (one would take the whole step's broad phase down)."""
-        lost = ~np.isfinite(self._position[rows]).all(axis=1)
-        gone = rows[lost]
-        self._velocity[gone] = 0.0
-        self._awake[gone] = False
-        return rows[~lost]
+    # -- the step ----------------------------------------------------------------------
 
     def step(self, delta, player=None):
-        """Advance the bodies by *delta* seconds of logic time: in Basic one
-        step of *delta*; in Advanced whole :data:`FIXED_DT` steps of the time
-        accumulated (see the Advanced mode section)."""
-        if self._mode == 'advanced':
-            self._step_advanced(delta, player)
-        else:
-            self._simulate(delta, player)
-
-    def _simulate(self, delta, player=None):
-        """One step of every awake body by *delta* seconds."""
-        self._pack()
-        if not self._entities:
-            return
-
-        # Hidden, disabled and the simulation tier come from the change
-        # journal and nowhere else: usually nothing to do. A body in a cell
-        # that is DISTANT or beyond is past live simulation -- it keeps its
-        # state, awake and moving, and carries on when the cell is near
-        # again; an unclassified world is all NEAR.
-        self._refresh_flags()
-
-        if self._wake_floating_pending:
-            self._wake_floating_pending = False
-            self._wake_floating_near_bodies()
-
-        active = self._physics_enabled & ~self._kinematic
-        self._settle_pending_bodies(active)
-        active &= ~self._inactive
-        active &= self._tier < TIER_DISTANT
-
-        base_dt = float(delta) or 1.0 / 60.0
-        scale = max(0.0, float(self.time_scale))
-        dt = np.float32(min(0.05, max(0.0, base_dt * scale)))
-
-        # Where the player's push started each body it pushed (NaN for the
-        # rest): a push into a wall is undone with the rest of the move.
-        pushed_from = None
-        pushed = None
-        if player is not None:
-            ppos = np.asarray(getattr(player, 'pos', (0.0, 0.0, 0.0)), dtype=np.float32)
-            ph = getattr(player, '_half', None)
-            if ph is not None:
-                player_half = np.asarray([float(ph.x), float(ph.y), float(ph.z)], dtype=np.float32)
-            else:
-                player_half = np.asarray([
-                    float(getattr(player, 'width', 50.0)) * 0.5,
-                    float(getattr(player, 'height', 100.0)) * 0.5,
-                    float(getattr(player, 'depth', 50.0)) * 0.5,
-                ], dtype=np.float32)
-
-            pvel = getattr(player, 'velocity', None)
-            player_velocity = np.asarray([
-                float(getattr(pvel, 'x', 0.0)),
-                0.0,
-                float(getattr(pvel, 'z', 0.0)),
-            ], dtype=np.float32)
-
-            # The bodies the player is touching, by the body index: nothing
-            # here is the size of the world either. Dormant ones are not
-            # touched; a sleeping one still is, and can be pushed awake.
-            touched = self._bodies_at(ppos - player_half, ppos + player_half)
-            if touched.size:
-                touched = touched[~self._inactive[touched]]
-            if touched.size and self._any_heavy:
-                # The player cannot push a heavy body: it pushes the player.
-                heavy = self._mass[touched] >= self.HEAVY_MASS
-                if heavy.any():
-                    self._push_player_out(player, ppos, player_half, touched[heavy])
-                    touched = touched[~heavy]
-            speed = float(np.hypot(player_velocity[0], player_velocity[2]))
-            if speed >= 0.01 and touched.size:
-                centre = self._position[touched] + self._offset[touched]
-                half = self._half[touched]
-                dx = centre[:, 0] - ppos[0]
-                dz = centre[:, 2] - ppos[2]
-                overlap_x = player_half[0] + half[:, 0] - np.abs(dx)
-                overlap_z = player_half[2] + half[:, 2] - np.abs(dz)
-                use_x = overlap_x <= overlap_z
-                use_z = ~use_x
-                x_rows = touched[use_x]
-                z_rows = touched[use_z]
-                x_dir = np.where(dx >= 0.0, 1.0, -1.0).astype(np.float32)[use_x]
-                z_dir = np.where(dz >= 0.0, 1.0, -1.0).astype(np.float32)[use_z]
-
-                pushed_from = np.full_like(self._position, np.nan)
-                pushed_from[touched] = self._position[touched]
-                self._position[x_rows, 0] += x_dir * (overlap_x[use_x] + 0.5)
-                self._position[z_rows, 2] += z_dir * (overlap_z[use_z] + 0.5)
-
-                target_x = np.abs(player_velocity[0]) / self._mass[x_rows] * self.PUSH_SCALE
-                target_z = np.abs(player_velocity[2]) / self._mass[z_rows] * self.PUSH_SCALE
-                self._velocity[x_rows, 0] = x_dir * np.maximum(
-                    target_x, np.abs(self._velocity[x_rows, 0]))
-                self._velocity[z_rows, 2] = z_dir * np.maximum(
-                    target_z, np.abs(self._velocity[z_rows, 2]))
-                asleep = touched[~self._awake[touched]]
-                self._awake[touched] = True
-                if asleep.size:
-                    self._wake_dependents(asleep)
-                pushed = touched
-
-        # Everything below is the size of what is awake, not of the world:
-        # the awake rows' state is gathered once, worked on, and put back.
-        rows = np.flatnonzero(active & self._awake)
-        if rows.size and not np.isfinite(self._position[rows]).all():
-            rows = self._stop_lost(rows)
-        if rows.size:
-            if self.AUDIT_FLAGS_EVERY:
-                self._audit_in -= 1
-                if self._audit_in <= 0:
-                    self._audit_in = self.AUDIT_FLAGS_EVERY
-                    self._audit_flags(rows)
-            velocity = self._velocity[rows]
-            position = self._position[rows]
-            weight = self._gravity[rows]
-            if weight.any():
-                velocity[:, 1] += weight * np.float32(self.gravity) * dt
-
-            self._damp(velocity, rows, dt)
-            self._limit_speed(velocity)
-
-            old = position.copy()
-            previous_bottom = old[:, 1] + self._offset[rows, 1] - self._half[rows, 1]
-
-            # Walls and floors are for solid bodies; all of them, usually.
-            solid = self._solid[rows]
-            everything = bool(solid.all())
-            if everything:
-                hard = None
-                hard_rows, hard_pos, hard_vel, hard_old = rows, position, velocity, old
-            else:
-                hard = np.flatnonzero(solid)
-                hard_rows = rows[hard]
-                hard_pos, hard_vel, hard_old = position[hard], velocity[hard], old[hard]
-
-            # The grid is asked once, about each body's whole move.
-            ahead = hard_old.copy()
-            ahead[:, 0] += hard_vel[:, 0] * dt
-            ahead[:, 2] += hard_vel[:, 2] * dt
-            pairs = self._world_pairs(hard_rows, hard_old, ahead, pushed_from)
-            start = None
-            if pushed_from is not None:
-                # A pushed body's move began where the push found it.
-                began = pushed_from[hard_rows]
-                was_pushed = ~np.isnan(began[:, 0])
-                if was_pushed.any():
-                    start = hard_old.copy()
-                    start[was_pushed] = began[was_pushed]
-
-            hard_pos[:, 0] += hard_vel[:, 0] * dt
-            self._collide_axis(0, hard_rows, hard_pos, hard_vel, hard_old, pairs, start)
-            hard_pos[:, 2] += hard_vel[:, 2] * dt
-            self._collide_axis(2, hard_rows, hard_pos, hard_vel, hard_old, pairs, start)
-            if not everything:
-                position[hard] = hard_pos
-                velocity[hard] = hard_vel
-                ghost = np.flatnonzero(~solid)
-                position[ghost, 0] += velocity[ghost, 0] * dt
-                position[ghost, 2] += velocity[ghost, 2] * dt
-
-            position[:, 1] += velocity[:, 1] * dt
-            rising = solid & (velocity[:, 1] > 0.0)
-            if rising.any():
-                # Nothing rises into a ceiling.
-                up = np.flatnonzero(rising)
-                up_pos, up_vel = position[up], velocity[up]
-                among = up if everything else np.searchsorted(hard, up)
-                self._collide_axis(1, rows[up], up_pos, up_vel, old[up],
-                                   pairs.of(among, hard_rows.size))
-                position[up] = up_pos
-                velocity[up] = up_vel
-
-            # The floor queries read the packed rows: put the moved ones back.
-            self._position[rows] = position
-            if not everything:
-                previous_hard = previous_bottom[hard]
-            else:
-                previous_hard = previous_bottom
-            # How far the ground may have risen or fallen away under a body
-            # and still be the ground it is on: a walkable slope's rise over
-            # the distance it has moved.
-            follow = self.WALKABLE_SLOPE * (
-                np.abs(position[:, 0] - old[:, 0])
-                + np.abs(position[:, 2] - old[:, 2])).astype(np.float64)
-            if self._can_group_floor_queries():
-                under, held, lean = self._floors_and_support(
-                    hard_rows, previous_hard, pairs,
-                    follow if everything else follow[hard])
-            else:
-                under = self._floors_scalar(hard_rows, previous_hard)
-                held = np.full(hard_rows.size, -1, dtype=np.int64)
-                lean = np.zeros((hard_rows.size, 2))
-            if everything:
-                floors, support, slope = under, held, lean
-            else:
-                floors = np.full(rows.size, -np.inf, dtype=np.float32)
-                floors[hard] = under
-                support = np.full(rows.size, -1, dtype=np.int64)
-                support[hard] = held
-                slope = np.zeros((rows.size, 2))
-                slope[hard] = lean
-            new_bottom = position[:, 1] + self._offset[rows, 1] - self._half[rows, 1]
-            # A body that was on the ground and is not on its way up stays on
-            # ground that falls away no faster than it can be walked down:
-            # going downhill is not a series of small falls.
-            stick = np.where(self._grounded[rows] & (velocity[:, 1] <= 0.0), follow, 0.0)
-            landed = np.isfinite(floors) & (new_bottom <= floors + 1.0 + stick)
-            if self.events_wanted:
-                touched_down = np.flatnonzero(landed & ~self._grounded[rows])
-                entities = self._entities
-                for k in touched_down.tolist():
-                    self._events.append(('landed', entities[int(rows[k])],
-                                         {'speed': max(0.0, -float(velocity[k, 1]))}))
-            self._grounded[rows] = landed
-            toppling = None
-            if landed.any():
-                on = np.flatnonzero(landed)
-                on_rows = rows[on]
-                position[on, 1] = (
-                    floors[on] - self._offset[on_rows, 1] + self._half[on_rows, 1])
-                impact = -velocity[on, 1]            # how hard it came down
-                if self._any_bounce:
-                    # Bounce back up if bouncy enough.
-                    velocity[on, 1] = self._bounce_speed(
-                        np.maximum(-velocity[on, 1], 0.0), self._bounce[on_rows])
-                else:
-                    velocity[on, 1] = 0.0
-
-                # Treat friction as a surface coefficient rather than a tiny
-                # per-frame damping term. Apply it only while grounded. A
-                # rolling body loses only a little of its speed to the ground.
-                friction_accel = (
-                    self._friction[on_rows]
-                    * np.float32(max(0.0, float(self.friction_scale)))
-                    * np.float32(abs(float(self.gravity)))
-                )
-                if self._any_rolls:
-                    friction_accel = friction_accel * np.where(
-                        self._rolls[on_rows],
-                        np.float32(self.ROLLING_FRICTION_SCALE),
-                        np.float32(1.0))
-                lean = slope[on]
-                if lean.any():
-                    # On a slope, gravity pulls along it and the ground
-                    # presses less: downhill by g sin cos, friction by cos^2
-                    # -- so a body slides where the slope is steeper than its
-                    # friction (tan > mu), and a rolling one rolls almost
-                    # anywhere.
-                    flatness = 1.0 / (1.0 + lean[:, 0] ** 2 + lean[:, 1] ** 2)
-                    pull = (abs(float(self.gravity)) * weight[on] * flatness * dt)
-                    velocity[on, 0] -= (pull * lean[:, 0]).astype(np.float32)
-                    velocity[on, 2] -= (pull * lean[:, 1]).astype(np.float32)
-                    friction_accel = friction_accel * flatness.astype(np.float32)
-                ground_speed = np.hypot(velocity[on, 0], velocity[on, 2])
-                friction_delta = friction_accel * dt
-                scale = np.maximum(
-                    0.0,
-                    1.0 - friction_delta / np.maximum(ground_speed, 1e-6),
-                )
-                if self._any_topples:
-                    lying = self._lying[on_rows]
-                    down = np.flatnonzero(lying != 0)
-                    if down.size:
-                        # On its side a body rolls across its length and
-                        # slides along it: friction by the axis, not by the
-                        # speed.
-                        k = on[down]
-                        grip = friction_delta[down]
-                        across = np.where(lying[down] == 1, 2, 0)
-                        along = 2 - across
-                        for column, share in ((along, 1.0), (across, self.LYING_ROLL_FRICTION)):
-                            speed = velocity[k, column]
-                            velocity[k, column] = np.sign(speed) * np.maximum(
-                                np.abs(speed) - grip * np.float32(share), 0.0)
-                        scale[down] = 1.0
-                    upright = self._topples[on_rows] & (lying == 0)
-                    if upright.any():
-                        # Going over: moving too fast, landed too hard, or
-                        # stood on ground too steep. Along whichever of x
-                        # and z it is mostly going (or the ground mostly
-                        # falls), for the box it will lie in.
-                        speed_x = velocity[on, 0] * scale
-                        speed_z = velocity[on, 2] * scale
-                        speed = np.hypot(speed_x, speed_z)
-                        knocked = upright & (
-                            (speed >= self.TOPPLE_SPEED)
-                            | ((impact >= self.TOPPLE_IMPACT) & (speed >= self.TOPPLE_NUDGE)))
-                        tilted = (upright & ~knocked
-                                  & (np.abs(lean).max(axis=1) > self.TOPPLE_SLOPE))
-                        over = knocked | tilted
-                        if over.any():
-                            # Downhill is against the rise.
-                            way_x = np.where(tilted, -lean[:, 0], speed_x)[over]
-                            way_z = np.where(tilted, -lean[:, 1], speed_z)[over]
-                            along_x = np.abs(way_x) >= np.abs(way_z)
-                            toppling = (
-                                on_rows[over],
-                                np.where(along_x, 0, 2),
-                                np.where(np.where(along_x, way_x, way_z) >= 0.0, 1.0, -1.0))
-                velocity[on, 0] *= scale
-                velocity[on, 2] *= scale
-                self._position[on_rows, 1] = position[on, 1]
-
-            # What each stands on, for whoever moves that next.
-            support[~landed] = -1
-            self._support[rows] = support
-            on_body = support >= 0
-            stacked = bool(on_body.any())
-            if stacked:
-                self._any_support = True
-
-            rest = None
-            if self.sleep_enabled:
-                sleeping = np.max(np.abs(velocity), axis=1) < self.REST_SPEED
-                if sleeping.any():
-                    # At rest means on something. A body that gravity pulls
-                    # is also momentarily still at the top of an arc -- a
-                    # throw, a bounce -- and one put to sleep there hung in
-                    # the air.
-                    if self.gravity != 0.0:
-                        sleeping &= landed | (weight == 0.0)
-                    if stacked:
-                        # And on something that is itself at rest: a body
-                        # asleep on one still moving would be left behind.
-                        sleeping &= ~(on_body & self._awake[np.maximum(support, 0)])
-                    if self._any_topples:
-                        # And not half way over.
-                        sleeping &= self._tip_left[rows] <= 0.0
-                        if toppling is not None:
-                            sleeping &= ~np.isin(rows, toppling[0])
-                    rest = rows[sleeping]
-                    velocity[sleeping] = 0.0
-            self._velocity[rows] = velocity
-
-            if self._knocks:
-                # The bodies that were run into: moving now, at the velocity
-                # their share of the momentum gives them, and awake -- with
-                # whatever rests on them.
-                knocks, self._knocks = self._knocks, []
-                for struck, axis, speed in knocks:
-                    self._velocity[struck, axis] = speed
-                    asleep = struck[~self._awake[struck]]
-                    self._awake[struck] = True
-                    if asleep.size:
-                        self._wake_dependents(asleep)
-                    if rest is not None and rest.size:
-                        rest = rest[~np.isin(rest, struck)]
-
-            # A body that crossed into another column is filed under the old
-            # one: the index is rebuilt before it is next asked.
-            if not self._bodies_dirty and self._body_key.size:
-                if (self._cell_key(rows) != self._body_key[rows]).any():
-                    self._bodies_dirty = True
-
-            if self._any_topples:
-                if toppling is not None:
-                    self._topple(*toppling)
-                down = np.flatnonzero(self._lying[rows] != 0)
-                if down.size:
-                    self._turn_lying(rows[down], velocity[down], dt)
-
-            if self._any_spin:
-                self._integrate_rotation(self._angular_velocity, dt)
-
-            if self._any_rolls:
-                rolling_rows = rows[self._rolls[rows]
-                                    & ((velocity[:, 0] != 0.0) | (velocity[:, 2] != 0.0))]
-                if rolling_rows.size:
-                    self._roll(rolling_rows, dt)
-
-            self._sync_entities(rows)
-
-            if rest is not None and rest.size:
-                self._awake[rest] = False
-                # Last, with every row put back and every entity where its
-                # body is: a callback may ask anything of this world.
-                bodies = self.bodies
-                entities = self._entities
-                wanted = self.events_wanted
-                for i in rest.tolist():
-                    body = bodies[id(entities[i])]
-                    callback = body.rest_callback
-                    if callback is not None:
-                        callback(body.entity)
-                    for listener in tuple(body.rest_listeners):
-                        listener(body.entity)
-                    if wanted:
-                        self._events.append(('rest', body.entity, {}))
-
-        if pushed is not None and player is not None:
-            # A body the player pushed but a wall held: the player stops at it.
-            self._bodies_block_player(player, ppos, player_half, pushed)
-
-
-
-    # ------------------------------------------------------------------
-    # Advanced mode
-    #
-    # Soma has two modes. Basic -- everything above -- is what Soma has
-    # always been: each awake body sweeps its move against the world and
-    # the other bodies, stops at the first face it meets and shares momentum
-    # with a body it runs into, every logic tick. It asks least of the
-    # machine, for low-power hardware. What it does not do is take two
-    # bodies *out* of each other: a body inside another has no face of it to
-    # stop at, so a pair that ends a step overlapping -- two awake bodies
-    # that each stopped at where the other was, a Prop spawned or teleported
-    # onto another, two placed at one origin -- stays overlapping, and
-    # passes through.
-    #
-    # Advanced is the same Soma -- the same rows, broad phase, sweep, sleep
-    # and toppling -- with, for better hardware:
-    #
-    # * A contact solver. After each step the bodies that were awake (or were
-    #   just placed) are paired, through the body index, with the solid
-    #   bodies near them. Each pair is resolved once -- smaller row first, in
-    #   row order -- by its minimum translation: the axis it overlaps least
-    #   along, pushed apart by inverse mass. Carried (kinematic) bodies are
-    #   immovable; so is a body a correction would push into a wall, and a
-    #   grounded body is never pushed down into its floor. A pair still
-    #   closing is given one impulse along the normal ((1 + e) of the closing
-    #   speed over the summed inverse masses, e the larger restitution) and a
-    #   tangential friction impulse bounded by it. SOLVER_ITERATIONS passes;
-    #   Jacobi, averaged per body: a handful of NumPy operations over the
-    #   pairs.
-    #
-    # * Overlap recovery. A body registered, synchronised (a teleport) or put
-    #   down is remembered until the solver has found it clear. Its
-    #   separation is position only -- no velocity is added, so nothing is
-    #   launched -- at most RECOVERY_SPEED a second, given up after
-    #   RECOVERY_STEPS steps (two bodies wedged between walls). Two bodies at
-    #   exactly one origin part along a fixed direction: the lower row toward
-    #   minus, the higher toward plus, along the axis they overlap least.
-    #
-    # * A fixed 30 Hz step. step() is still called once per 60 Hz logic tick;
-    #   it accumulates the time and simulates in whole FIXED_DT steps,
-    #   keeping the remainder, catching up at most MAX_CATCHUP_STEPS in one
-    #   call. On a tick between steps the player still meets the bodies.
-    #   interpolation_alpha is how far the remainder is into the next step,
-    #   for a renderer that blends (render_position); the entities' pos are
-    #   always the simulation's own. The sweep that stops a fast body at a
-    #   thin wall is unchanged, so the longer step does not tunnel.
-    #
-    # * Damping by exp(-damping * dt), and rolling by the distance actually
-    #   travelled: the same however the time is cut into steps.
-    # ------------------------------------------------------------------
-
-    def _reset_advanced(self):
-        """Advanced mode's own state, as a world starts (or changes mode)."""
-        #: Seconds of logic time not yet simulated.
-        self._accumulator = 0.0
-        #: Bodies placed and not yet found clear: entity id -> steps tried.
-        self._separate = {}
-        #: Where every body was before the last step, for interpolation.
-        self._prev_position = None
-        #: How far into the next step the time not yet simulated is (0..1).
-        self.interpolation_alpha = 0.0
-        #: Steps simulated since the world was built (Advanced).
-        self.physics_steps = 0
-        #: Pairs the last step's solver resolved (diagnostics, tests).
-        self.last_contact_pairs = 0
-
-    @property
-    def mode(self):
-        """``'basic'`` or ``'advanced'`` (see the Advanced mode section)."""
-        return self._mode
-
-    @mode.setter
-    def mode(self, value):
-        value = str(value or 'basic').strip().lower()
-        if value not in self.MODES:
-            raise ValueError("Soma's mode is 'basic' or 'advanced', not %r" % (value,))
-        if value == self._mode:
-            return
-        self._mode = value
-        self._reset_advanced()
-        if value == 'advanced':
-            # Every body is looked at once: whatever Basic left overlapping.
-            self._separate = {id(entity): 0 for entity in self._entities
-                              if id(entity) in self.bodies}
-
-    def _knock_over(self, rows, change):
-        """Advanced: upright bodies that topple, pushed this hard along the
-        ground (*change*: each row's change of velocity), go over at once,
-        the way they were pushed -- in the air too, as a blast throws a
-        Doom 3 barrel -- rather than only once they land. The rest of
-        toppling (the room to lie, the quarter turn, rolling) is Basic's."""
-        rows = np.asarray(rows, dtype=np.int64)
-        change = np.asarray(change, dtype=np.float64).reshape(-1, 3)
-        across = np.hypot(change[:, 0], change[:, 2])
-        hard = (self._topples[rows] & (self._lying[rows] == 0)
-                & ~self._kinematic[rows] & (across >= self.TOPPLE_SPEED))
-        if not hard.any():
-            return
-        rows, change = rows[hard], change[hard]
-        along_x = np.abs(change[:, 0]) >= np.abs(change[:, 2])
-        way = np.where(along_x, change[:, 0], change[:, 2])
-        self._topple(rows, np.where(along_x, 0, 2),
-                     np.where(way >= 0.0, 1.0, -1.0))
-
-    def _placed(self, entity):
-        """Advanced: *entity*'s body was put somewhere; separate it from
-        whatever it was put inside -- and draw it there, not on its way."""
-        if self._mode == 'advanced':
-            self._separate[id(entity)] = 0
-            prev = self._prev_position
-            index = self._indices.get(id(entity))
-            if (prev is not None and index is not None
-                    and len(prev) == len(self._position)):
-                prev[index] = self._position[index]
-
-    def render_positions(self):
-        """``(entities, positions)``: where each body that moved in the last
-        step is to be drawn now, between that step and the next, by
-        :attr:`interpolation_alpha` -- the contract's optional
-        ``render_position`` for all of them at once. Advanced only (Basic
-        steps every tick: there is nothing between); ``((), None)`` when
-        nothing is moving. Never written to an entity."""
-        prev = self._prev_position
-        if (self._mode != 'advanced' or prev is None
-                or len(prev) != len(self._position) or not self._entities):
-            return (), None
-        moving = self._awake & np.any(prev != self._position, axis=1)
-        rows = np.flatnonzero(moving)
-        if not rows.size:
-            return (), None
-        alpha = np.float32(self.interpolation_alpha)
-        blended = prev[rows] + (self._position[rows] - prev[rows]) * alpha
-        entities = self._entities
-        return [entities[i] for i in rows.tolist()], blended.astype(np.float64)
-
-    def _rolling_velocity(self, rows, velocity, dt):
-        """The velocity rows *rows* turn by as they roll this step: their
-        own in Basic; in Advanced how far each actually went (see
-        :meth:`_travelled`)."""
-        if self._mode != 'advanced':
-            return velocity
-        return self._travelled(rows, velocity, dt)
-
-    def _step_advanced(self, delta, player):
-        """Advanced: accumulate *delta* and simulate in whole
-        :data:`FIXED_DT` steps."""
+        """Advance the bodies by *delta* seconds of logic time: accumulated and
+        simulated in whole :data:`FIXED_DT` steps. *player* (or None) is the
+        player the bodies meet."""
         try:
             delta = float(delta)
         except (TypeError, ValueError):
             delta = 0.0
         if not delta > 0.0:                     # zero, negative or NaN
             delta = 0.0
+        self._pack()
+        if player is not None and self._entities:
+            # Shown or enabled this tick, it is in the player's way now.
+            self._refresh_flags()
+            self._player_push(player)
+            # Every tick, not only on a step: the player moves at 60 Hz, and
+            # never into a body it walks into between two steps.
+            self._player_clear(player)
         dt = self.FIXED_DT
         self._accumulator += delta
         steps = 0
         while self._accumulator >= dt - 1e-9:
             if steps >= self.MAX_CATCHUP_STEPS:
-                # Too far behind: drop the rest, keeping less than a step.
                 self._accumulator %= dt
                 break
-            self._advanced_step(player)
+            self._fixed_step(player)
             self._accumulator -= dt
             steps += 1
         if self._accumulator < 0.0:
             self._accumulator = 0.0
         self.interpolation_alpha = min(1.0, self._accumulator / dt)
-        if not steps and player is not None:
-            # A logic tick between steps: the player still meets the bodies
-            # now, not a step from now.
-            self._player_contact(player)
 
-    def _advanced_step(self, player):
+    def _fixed_step(self, player):
         self._pack()
-        stepped = None
-        if self._entities:
-            self._prev_position = self._position.copy()
-            # Awake as the step begins: a body the step puts to sleep is
-            # still one the solver must look at.
-            stepped = self._awake.copy()
-        self._refresh_carried()
-        self._simulate(self.FIXED_DT, player)
-        self._solve_contacts(stepped)
         self.physics_steps += 1
+        # With every body parked there is nothing to step, but the flags must
+        # still be read: they are what brings a parked body back.
+        if not self._entities and not self._stowed:
+            return
+        self._refresh_flags()
+        self._pack()
+        if not self._entities:
+            return
+        rows = self._rows
+        if self._wake_floating_pending:
+            self._wake_floating_pending = False
+            self._wake_floating_near_bodies()
+        # Drawing between steps blends only what moved in the last step:
+        # those rows' previous poses are made their present ones first.
+        n = len(rows.position)
+        if self._prev_position is None or len(self._prev_position) != n:
+            self._prev_position = rows.position.copy()
+            self._prev_orientation = rows.orientation.copy()
+            self._stepped = np.empty(0, dtype=np.int64)
+        elif self._stepped.size:
+            self._prev_position[self._stepped] = rows.position[self._stepped]
+            self._prev_orientation[self._stepped] = rows.orientation[self._stepped]
+            self._stepped = np.empty(0, dtype=np.int64)
+        self._refresh_carried()
+        self._steer_held()
+        if self._recover_rows is None or self._recover_rows:
+            self._recover()
+        if not rows.awake.any() and not self._settle_due:
+            # All asleep: nothing here is the size of the world.
+            self.last_contact_pairs = 0
+            return
+        self._settle_due = False
 
-    def _damp_exact(self, velocity, rows, dt):
-        """Damping by ``exp(-damping * dt)``: the same speed lost over a second
-        however the second is cut into steps, where Soma's ``1 - damping *
-        dt`` loses more in one long step than in two short ones."""
-        damping = (self._damping[rows].astype(np.float64)
-                   * max(0.0, float(self.damping_scale)))
-        velocity *= np.exp(-damping * float(dt)).astype(np.float32)[:, None]
+        held = self._tier >= TIER_DISTANT
+        live = self._physics_enabled & ~self._kinematic & ~self._inactive & ~held
+        pending = self._pending_settle & live
+        if pending.any():
+            self._settle_sunk_bodies(np.flatnonzero(pending))
+            self._pending_settle[pending] = False
+        rows.moves = live
+        rows.solid = self._solid & self._physics_enabled & ~self._inactive
+        rows.fixed = self._kinematic | held
+        rows.friction = self._friction * max(0.0, float(self.friction_scale))
+        rows.damping = self._damping * max(0.0, float(self.damping_scale))
+        dt = self.FIXED_DT * max(0.0, float(self.time_scale))
+        moving = np.flatnonzero(live & rows.awake)
+        if not moving.size or not dt > 0.0:
+            self.last_contact_pairs = 0
+            return
+        moving = self._stop_lost(moving)
+        self._limit_speed(moving)
+        self._prev_position[moving] = rows.position[moving]
+        self._prev_orientation[moving] = rows.orientation[moving]
+        if self.AUDIT_FLAGS_EVERY:
+            self._audit_in -= 1
+            if self._audit_in <= 0:
+                self._audit_in = self.AUDIT_FLAGS_EVERY
+                self._audit_flags(moving)
+        was_awake = rows.awake.copy()
+        falls = rows.falls
+        if self._held.any():
+            # Held in the hands: what holds it holds it up.
+            rows.falls = falls & ~self._held
+        rows.meshes = self._standing_meshes() if self._any_mesh else None
+        try:
+            contacts = rigid.step(rows, self.spatial_grid, dt, float(self.gravity),
+                                  sleep=bool(self.sleep_enabled))
+        finally:
+            rows.falls = falls
+        self.last_contact_pairs = 0 if contacts is None else len(contacts.body)
+        self._boxes = None
+        woken = np.flatnonzero(rows.awake & ~was_awake)
+        if woken.size:
+            self._quiet[woken] = False
+            self._wake_dependents(woken)
+        self._stepped = np.union1d(moving, woken)
+        slept = moving[was_awake[moving] & ~rows.awake[moving]]
+        if slept.size and self._recover_rows is not None:
+            self._recover_rows.update(slept.tolist())
+        self._after_step(moving, contacts, was_awake)
+        if player is not None:
+            self._player_after(player)
 
+    #: A Mesh body is met as its model's surface while it stands as it was
+    #: placed (turned about the upright only, or tilted less than this,
+    #: radians); knocked over, it is met as its box, and one that rolls is
+    #: always its ball.
+    MESH_TILT = np.radians(10.0)
+
+    def _standing_meshes(self):
+        """``{row: (mesh, centre, rotation)}`` for the Mesh bodies standing
+        as they were placed (:data:`MESH_TILT`): what
+        :func:`engine.physics.rigid.step` meets as their surface."""
+        meshes = {}
+        rotation = None
+        # A body that rolls is a ball, met as one.
+        for i in np.flatnonzero(self._meshed & (self._rows.kind != SPHERE)).tolist():
+            body = self.bodies.get(id(self._entities[i]))
+            if body is None or body._mesh is None:
+                continue
+            centre, placed = body._mesh_frame
+            now = rigid.qmat(self._rows.orientation[i:i + 1])[0]
+            if (now @ placed.T)[1, 1] < np.cos(self.MESH_TILT):
+                continue
+            meshes[i] = (body._mesh, centre, placed)
+        return meshes or None
+
+    def _recover(self):
+        """Part sleeping bodies placed inside each other: each pair along
+        the direction it overlaps least (the lower row to the minus side when
+        two share a centre), by inverse mass, at most :attr:`RECOVERY_SPEED`
+        a step, position only. A body that would be moved into the world is
+        held where it is and the other takes the whole move; two that can
+        go nowhere stay as they are. Awake bodies are the solver's."""
+        rows = self._rows
+        wanted, self._recover_rows = self._recover_rows, set()
+        candidates = (self._physics_enabled & self._solid & ~self._inactive
+                      & ~rows.awake & np.isfinite(rows.position).all(axis=1))
+        if candidates.sum() < 2:
+            return
+        if wanted is None:
+            interest = candidates
+        else:
+            interest = np.zeros_like(candidates)
+            interest[[i for i in wanted if i < len(interest)]] = True
+            interest &= candidates
+        lo, hi = self._world_boxes()
+        a, b = rigid.body_pairs(lo, hi, interest, candidates)
+        if not len(a):
+            return
+        rotation = rigid.qmat(rows.orientation)
+        normal, depth = rigid._pair_axis(rows.kind, rows.half, rows.position, rotation, a, b)
+        deep = depth > rigid.SLOP
+        if not deep.any():
+            return
+        a, b, normal, depth = a[deep], b[deep], normal[deep], depth[deep]
+        n = len(rows.position)
+        movable = ~self._kinematic & (self._tier < TIER_DISTANT)
+        inv = np.where(movable, rows.inv_mass, 0.0)
+        limit = self.RECOVERY_SPEED * self.FIXED_DT
+        held = np.zeros(n, dtype=np.bool_)
+        for _attempt in range(3):
+            ia = np.where(held[a], 0.0, inv[a])
+            ib = np.where(held[b], 0.0, inv[b])
+            total = ia + ib
+            share = np.where(total > 0.0, 1.0 / np.maximum(total, 1e-12), 0.0)
+            shift = np.zeros((n, 3))
+            np.add.at(shift, a, normal * (depth * ia * share)[:, None])
+            np.add.at(shift, b, -normal * (depth * ib * share)[:, None])
+            length = np.linalg.norm(shift, axis=1)
+            shift *= np.minimum(1.0, limit / np.maximum(length, 1e-12))[:, None]
+            moved = np.flatnonzero(length > 1e-9)
+            if not moved.size:
+                break
+            owner, local = rigid._points(rows.kind, rows.half, rotation, moved)
+            before = rows.position[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
+            after = before + shift[owner]
+            was, _n = rigid.world_contacts(self.spatial_grid, before, before)
+            now, _n = rigid.world_contacts(self.spatial_grid, after, before)
+            walled = np.unique(owner[now > was + rigid.EDGE])
+            if not walled.size or held[walled].all():
+                break
+            held[walled] = True
+        moved = moved[~held[moved]] if moved.size else moved
+        if not moved.size:
+            return
+        # Moved: looked at again next step, until they are apart.
+        self._recover_rows = set(moved.tolist())
+        rows.position[moved] += shift[moved]
+        self._boxes = None
+        self._sync(moved)
+        self._placed_rows(moved)
+        self._publish(moved)
+        self._wake_dependents(moved)
+        self._wake_floating_near_bodies(moved)
+
+    def _stop_lost(self, moving):
+        """*moving* without bodies whose state is not a number: those stop
+        where they are, asleep, until something puts them somewhere."""
+        rows = self._rows
+        state = np.concatenate((rows.position[moving], rows.velocity[moving],
+                                rows.spin[moving], rows.orientation[moving]), axis=1)
+        lost = ~np.isfinite(state).all(axis=1)
+        if not lost.any():
+            return moving
+        gone = moving[lost]
+        rows.velocity[gone] = 0.0
+        rows.spin[gone] = 0.0
+        rows.awake[gone] = False
+        rows.moves[gone] = False
+        bad = ~np.isfinite(rows.orientation[gone]).all(axis=1)
+        rows.orientation[gone[bad]] = (1.0, 0.0, 0.0, 0.0)
+        return moving[~lost]
+
+    def _limit_speed(self, moving):
+        rows = self._rows
+        for column, limit in ((rows.velocity, self.MAX_SPEED), (rows.spin, self.MAX_SPIN)):
+            v = column[moving]
+            speed = np.linalg.norm(v, axis=1)
+            over = speed > limit
+            if over.any():
+                column[moving[over]] = v[over] * (limit / speed[over])[:, None]
+
+    def _refresh_carried(self):
+        """Carried bodies are where the engine has put them: read for the few
+        there are, with the speed they were moved at (kept when let go)."""
+        carried = np.flatnonzero(self._kinematic)
+        if not carried.size:
+            return
+        rows = self._rows
+        before = rows.position[carried].copy()
+        for i in carried.tolist():
+            self._take_placement(i)
+        rows.velocity[carried] = (rows.position[carried] - before) / self.FIXED_DT
+        self._boxes = None
+
+    def _sync(self, rows_):
+        """Put the bodies *rows_* where physics has them: each entity's
+        ``pos`` and, where it turned, its ``rotation``, journalled as one
+        batch each -- the positions and the angles carried with them, so the
+        render tables take both as tables without reading the entities.
+
+        An entity is written only when its body has moved or turned
+        measurably since the last write (SYNC_MOVE, SYNC_TURN), compared as
+        arrays, or when something else has written that entity since: its
+        ``pos`` or ``rotation`` is then not the value written here.
+        """
+        rows = self._rows
+        if not len(rows_):
+            return
+        rows_ = np.asarray(rows_, dtype=np.int64).reshape(-1)
+        index = rows_.tolist()
+        if len(index) < SYNC_VECTOR_FROM:
+            origin, turned = self._placed_small(index)
+            origin = np.asarray(origin, dtype=np.float64).reshape(-1, 3)
+            turned = np.asarray(turned, dtype=np.float64).reshape(-1, 3)
+        else:
+            q = rows.orientation[rows_]
+            rotation = rigid.qmat(q)
+            origin = rows.position[rows_] - np.einsum('nij,nj->ni', rotation,
+                                                      self._offset[rows_])
+            self._origin[rows_] = origin
+            turned = rotation_from_quat(q)
+        # NaN (never written) compares as moved.
+        moved = ~(np.abs(origin - self._synced_pos[rows_]).max(axis=1) <= SYNC_MOVE)
+        turning = ~(np.abs(turned - self._synced_turn[rows_]).max(axis=1) <= SYNC_TURN)
+        entities = self._entities
+        written = self._written
+        # Written by something else since: put back where physics has it.
+        for k, i in enumerate(index):
+            if moved[k] and turning[k]:
+                continue
+            entity = entities[i]
+            mine = written.get(id(entity))
+            if mine is None:
+                moved[k] = turning[k] = True
+                continue
+            if entity.__dict__.get('pos') is not mine[0]:
+                moved[k] = True
+            props = getattr(entity, 'properties', None)
+            if isinstance(props, dict) and props.get('rotation') is not mine[1]:
+                turning[k] = True
+        if moved.any():
+            at = np.flatnonzero(moved)
+            objs = [entities[index[k]] for k in at.tolist()]
+            set_positions(objs, origin[at])
+            self._synced_pos[rows_[at]] = origin[at]
+            for entity in objs:
+                mine = written.get(id(entity))
+                written[id(entity)] = (entity.__dict__.get('pos'),
+                                       mine[1] if mine is not None else None)
+        if turning.any():
+            objs, angles, rows_turned = [], [], []
+            values = turned.tolist()
+            for k in np.flatnonzero(turning).tolist():
+                entity = entities[index[k]]
+                if not isinstance(getattr(entity, 'properties', None), dict):
+                    continue
+                objs.append(entity)
+                angles.append(values[k])
+                rows_turned.append(index[k])
+            if objs:
+                set_turns(objs, angles)
+                self._synced_turn[rows_turned] = np.asarray(angles, dtype=np.float64)
+                for entity, value in zip(objs, angles):
+                    mine = written.get(id(entity))
+                    written[id(entity)] = (mine[0] if mine is not None else None, value)
+
+    def _placed_small(self, index):
+        """:meth:`_sync`'s origins and ``rotation`` angles for a few bodies,
+        as a loop: the same rotation matrix as :func:`rigid.qmat`, the same
+        angles as :func:`rotation_from_quat`. Writes ``_origin``."""
+        rows = self._rows
+        quats = rows.orientation[index].tolist()
+        centres = rows.position[index].tolist()
+        offsets = self._offset[index].tolist()
+        origins, turned = [], []
+        asin, atan2, degrees = math.asin, math.atan2, math.degrees
+        for (w, x, y, z), (px, py, pz), (ox, oy, oz) in zip(quats, centres, offsets):
+            r00, r01, r02 = 1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)
+            r10, r11, r12 = 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)
+            r20, r21, r22 = 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)
+            origins.append([px - (r00 * ox + r01 * oy + r02 * oz),
+                            py - (r10 * ox + r11 * oy + r12 * oz),
+                            pz - (r20 * ox + r21 * oy + r22 * oz)])
+            lean = 2.0 * (y * z - w * x)
+            pitch = asin(min(1.0, max(-1.0, -lean)))
+            if abs(lean) > 0.999999:
+                # Looking straight up or down: all yaw.
+                yaw = atan2(-2.0 * (x * z - w * y), 1.0 - 2.0 * (y * y + z * z))
+                roll = 0.0
+            else:
+                yaw = atan2(2.0 * (x * z + w * y), 1.0 - 2.0 * (x * x + y * y))
+                roll = atan2(2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z))
+            turned.append([degrees(pitch), degrees(yaw), degrees(roll)])
+        self._origin[index] = origins
+        return origins, turned
+
+    def _impacts(self, body, other, speed):
+        """``[(row, speed, other row or -1)]``: each body met harder than
+        :attr:`IMPACT_SPEED` this step, both sides of a contact between
+        two, with the hardest of its contacts."""
+        closing = -speed
+        hard = closing > self.IMPACT_SPEED
+        if not hard.any():
+            return ()
+        body, other, closing = body[hard], other[hard], closing[hard]
+        pair = other >= 0
+        rows_ = np.concatenate((body, other[pair]))
+        met = np.concatenate((other, body[pair]))
+        closing = np.concatenate((closing, closing[pair]))
+        order = np.argsort(-closing, kind='stable')
+        seen, found = set(), []
+        for k in order.tolist():
+            i = int(rows_[k])
+            if i in seen:
+                continue
+            seen.add(i)
+            found.append((i, float(closing[k]), int(met[k])))
+        return found
+
+    def _after_step(self, moving, contacts, was_awake):
+        rows = self._rows
+        n = len(rows.position)
+        wanted = self.events_wanted
+        # What each moving body stands on, from the step's contacts.
+        grounded_before = self._grounded[moving].copy()
+        self._grounded[moving] = False
+        self._support[moving] = -1
+        landing = np.zeros(n)
+        hits = ()
+        if contacts is not None and contacts.body.size:
+            body, other, normal, speed = (contacts.body, contacts.other,
+                                          contacts.normal, contacts.speed)
+            up = normal[:, 1] > 0.5
+            down = (other >= 0) & (normal[:, 1] < -0.5)
+            self._grounded[body[up]] = True
+            self._grounded[other[down]] = True
+            on_body = up & (other >= 0)
+            self._support[body[on_body]] = other[on_body]
+            self._support[other[down]] = body[down]
+            np.maximum.at(landing, body[up], -speed[up])
+            if self._impact_listeners:
+                hits = self._impacts(body, other, speed)
+            if wanted:
+                # Coming down on something is landing, not running into it.
+                hard = (-speed > self.IMPACT_SPEED) & ~up & ~down
+                seen = set()
+                order = np.argsort(speed)            # hardest first
+                for k in order[hard[order]].tolist():
+                    b = int(body[k])
+                    if b in seen:
+                        continue
+                    seen.add(b)
+                    o = int(other[k])
+                    self._events.append(('contact', self._entities[b], {
+                        'other': self._entities[o] if o >= 0 else None,
+                        'axis': int(np.argmax(np.abs(normal[k]))),
+                        'speed': float(-speed[k]),
+                        'normal': normal[k].tolist()}))
+        rows_moving_now = moving
+        self._sync(rows_moving_now)
+        speed_now = np.linalg.norm(rows.velocity[moving], axis=1)
+        self._quiet[moving[speed_now > 30.0]] = False
+
+        if wanted:
+            entities = self._entities
+            landed = moving[self._grounded[moving] & ~grounded_before]
+            for i in landed.tolist():
+                self._events.append(('landed', entities[i], {'speed': float(landing[i])}))
+        tipped = self._tipped(moving) & self._topples[moving]
+        went = moving[tipped & ~self._was_tipped[moving]]
+        self._was_tipped[moving] = tipped
+        if wanted and went.size:
+            up = rigid.qmat(rows.orientation[went])[:, :, 1]
+            for i, lean in zip(went.tolist(), up.tolist()):
+                axis = 0 if abs(lean[0]) >= abs(lean[2]) else 2
+                self._events.append(('toppled', self._entities[i], {
+                    'axis': axis, 'sign': 1.0 if lean[axis] >= 0.0 else -1.0}))
+        self._publish(moving)
+
+        for i, speed, o in hits:
+            body = self.bodies.get(id(self._entities[i]))
+            if body is not None:
+                hit = self._entities[o] if o >= 0 else None
+                for listener in tuple(body.impact_listeners):
+                    listener(body.entity, speed, hit)
+
+        rested = moving[was_awake[moving] & ~rows.awake[moving]]
+        if rested.size:
+            # Last, with every entity where its body is: a callback may ask
+            # anything of this world.
+            bodies, entities = self.bodies, self._entities
+            for i in rested.tolist():
+                if self._quiet[i]:
+                    self._quiet[i] = False
+                    continue
+                body = bodies.get(id(entities[i]))
+                if body is None:
+                    continue
+                if body.rest_callback is not None:
+                    body.rest_callback(body.entity)
+                for listener in tuple(body.rest_listeners):
+                    listener(body.entity)
+                if wanted:
+                    self._events.append(('rest', body.entity, {}))
+
+    # -- drawing -------------------------------------------------------------------------
+
+    def render_poses(self):
+        """``(entities, origins, orientations)``: where each body that moved
+        in the last step is to be drawn now, between that step and the next
+        by :attr:`interpolation_alpha` -- never written to an entity.
+        ``((), None, None)`` when nothing is moving."""
+        prev, prev_q = self._prev_position, self._prev_orientation
+        rows = self._rows
+        if prev is None or len(prev) != len(rows.position) or not self._entities:
+            return (), None, None
+        moving = self._stepped
+        if moving.size:
+            moving = moving[moving < len(prev)]
+            moving = moving[(np.any(prev[moving] != rows.position[moving], axis=1)
+                             | np.any(prev_q[moving] != rows.orientation[moving], axis=1))
+                            & ~self._kinematic[moving]]
+        if not moving.size:
+            return (), None, None
+        alpha = float(self.interpolation_alpha)
+        centre = prev[moving] + (rows.position[moving] - prev[moving]) * alpha
+        a, b = prev_q[moving], rows.orientation[moving]
+        b = np.where((np.einsum('ij,ij->i', a, b) < 0.0)[:, None], -b, b)
+        q = a + (b - a) * alpha
+        q /= np.linalg.norm(q, axis=1, keepdims=True)
+        origin = centre - np.einsum('nij,nj->ni', rigid.qmat(q), self._offset[moving])
+        entities = self._entities
+        return [entities[i] for i in moving.tolist()], origin, q
+
+    def render_positions(self):
+        """``(entities, positions)``: :meth:`render_poses` without the turns."""
+        entities, origins, _turns = self.render_poses()
+        return entities, origins
 
     def render_position(self, entity):
-        """Where *entity*'s body is drawn: between where the last step found
-        it and where it left it, by :attr:`interpolation_alpha`. Never written
-        to the entity; None for an entity without a body."""
+        """Where *entity*'s body is drawn now; None without a body."""
         self._pack()
         index = self._indices.get(id(entity))
         if index is None:
             return None
-        now = self._position[index]
-        prev = self._prev_position
-        if prev is None or len(prev) != len(self._position) or not self._awake[index]:
-            return now.tolist()
-        alpha = self.interpolation_alpha
-        return (prev[index] + (now - prev[index]) * np.float32(alpha)).tolist()
+        entities, origins, _turns = self.render_poses()
+        for k, other in enumerate(entities):
+            if other is entity:
+                return origins[k].tolist()
+        return self._origin[index].tolist()
 
+    # -- the player ------------------------------------------------------------------------
 
-    def _player_contact(self, player):
-        """The player against the bodies on a tick no step runs.
-
-        Each body the player walks into is pushed as a step pushes it: out
-        of the player along whichever horizontal axis overlaps least, and
-        given ``PUSH_SCALE`` of the player's speed over its mass -- but only
-        where it has room: a push that would put it in a wall or another body
-        moves the player back out of it instead (the next step's sweep and
-        solver take it from there). A heavy body pushes the player, as in a
-        step. Nothing is integrated here."""
-        self._pack()
-        if not self._entities:
-            return
-        ppos = np.asarray(getattr(player, 'pos', (0.0, 0.0, 0.0)), dtype=np.float32)
-        ph = getattr(player, '_half', None)
-        if ph is not None:
-            player_half = np.asarray([float(ph.x), float(ph.y), float(ph.z)], dtype=np.float32)
+    @staticmethod
+    def _player_box(player):
+        pos = getattr(player, 'pos', (0.0, 0.0, 0.0))
+        centre = np.array([float(pos[0]), float(pos[1]), float(pos[2])])
+        half = getattr(player, '_half', None)
+        if half is not None:
+            extent = np.array([float(half.x), float(half.y), float(half.z)])
         else:
-            player_half = np.asarray([
-                float(getattr(player, 'width', 50.0)) * 0.5,
-                float(getattr(player, 'height', 100.0)) * 0.5,
-                float(getattr(player, 'depth', 50.0)) * 0.5], dtype=np.float32)
-        touched = self._bodies_at(ppos - player_half, ppos + player_half)
-        if touched.size:
-            touched = touched[~self._inactive[touched]]
-        if not touched.size:
+            extent = 0.5 * np.array([float(getattr(player, 'width', 50.0)),
+                                     float(getattr(player, 'height', 100.0)),
+                                     float(getattr(player, 'depth', 50.0))])
+        return centre, extent
+
+    def _publish(self, rows_):
+        """Tell the player's collision where the bodies *rows_* are now."""
+        entries = self.runtime_entries
+        if not entries or not len(rows_):
             return
-        if self._any_heavy:
-            heavy = self._mass[touched] >= self.HEAVY_MASS
-            if heavy.any():
-                self._push_player_out(player, ppos, player_half, touched[heavy])
-                touched = touched[~heavy]
-                if not touched.size:
-                    return
-        pvel = getattr(player, 'velocity', None)
-        vx = float(getattr(pvel, 'x', 0.0))
-        vz = float(getattr(pvel, 'z', 0.0))
-        blocked = touched
-        if np.hypot(vx, vz) >= 0.01:
-            centre = self._position[touched] + self._offset[touched]
-            half = self._half[touched]
-            dx = centre[:, 0] - ppos[0]
-            dz = centre[:, 2] - ppos[2]
-            over_x = player_half[0] + half[:, 0] - np.abs(dx)
-            over_z = player_half[2] + half[:, 2] - np.abs(dz)
-            use_x = over_x <= over_z
-            shift = np.zeros((touched.size, 3), dtype=np.float32)
-            for column, use, d, v, over in ((0, use_x, dx, vx, over_x),
-                                            (2, ~use_x, dz, vz, over_z)):
-                if not use.any():
-                    continue
-                group = touched[use]
-                way = np.where(d[use] >= 0.0, 1.0, -1.0).astype(np.float32)
-                shift[use, column] = way * (over[use] + 0.5)
-                target = abs(v) / self._mass[group] * self.PUSH_SCALE
-                self._velocity[group, column] = way * np.maximum(
-                    target, np.abs(self._velocity[group, column]))
-            room = self._has_room(touched, shift)
-            moved = touched[room]
-            if moved.size:
-                self._position[moved] += shift[room]
-                self._sync_entities(moved)
-                self._bodies_dirty = True
-            blocked = touched[~room]
-            asleep = touched[~self._awake[touched]]
-            self._awake[touched] = True
-            if asleep.size:
-                self._wake_dependents(asleep)
-        if blocked.size:
-            # Held: the player stops at it rather than walking into it.
-            self._push_player_out(player, ppos, player_half, blocked, carry=False)
-
-    def _has_room(self, rows, shift):
-        """Whether each body row could be moved by *shift* without entering a
-        world box or another body it was not already in."""
-        skin = self.CONTACT_SKIN
-        centre = (self._position[rows] + self._offset[rows]).astype(np.float64)
-        size = self._half[rows].astype(np.float64) - skin
-        old_lo, old_hi = centre - size, centre + size
-        new_lo, new_hi = old_lo + shift, old_hi + shift
-        room = np.ones(rows.size, dtype=np.bool_)
-        query, row, boxes = self.spatial_grid.box_pairs(
-            np.minimum(old_lo, new_lo), np.maximum(old_hi, new_hi))
-        if len(query):
-            now = np.all((boxes.hi[row] > new_lo[query]) & (boxes.lo[row] < new_hi[query]), axis=1)
-            before = np.all((boxes.hi[row] > old_lo[query]) & (boxes.lo[row] < old_hi[query]), axis=1)
-            room[query[now & ~before & ~boxes.shaped[row]]] = False
-        for k in np.flatnonzero(room).tolist():
-            others = self._bodies_at(new_lo[k].astype(np.float32), new_hi[k].astype(np.float32))
-            others = others[(others != rows[k]) & ~self._inactive[others]]
-            if not others.size:
+        changed = False
+        bodies, entities = self.bodies, self._entities
+        rows = self._rows
+        for i in np.asarray(rows_).tolist():
+            body = bodies.get(id(entities[i]))
+            proxy = body.proxy if body is not None else None
+            if proxy is None or id(proxy) not in entries:
                 continue
-            c = (self._position[others] + self._offset[others]).astype(np.float64)
-            h = self._half[others].astype(np.float64)
-            was = np.all((c + h > old_lo[k]) & (c - h < old_hi[k]), axis=1)
-            if (~was).any():
-                room[k] = False
-        return room
+            transform = self._transform(rows.position[i], rows.orientation[i])
+            entries[id(proxy)] = (proxy, transform)
+            proxy['_aabb_runtime'] = transform
+            proxy.pop('_aabb_sig', None)
+            changed = True
+        if changed:
+            brush_placement.note_runtime_change()
 
-    def _refresh_carried(self):
-        """Carried (kinematic) bodies are where the engine has put them: their
-        entities' ``pos``, read for the few there are, so the solver meets
-        them where they are now rather than where they were picked up."""
-        if not self._entities or not self._kinematic.any():
-            return
-        rows = np.flatnonzero(self._kinematic)
-        entities = self._entities
-        for row in rows.tolist():
-            pos = getattr(entities[row], 'pos', None)
-            try:
-                self._position[row] = (float(pos[0]), float(pos[1]), float(pos[2]))
-            except (TypeError, ValueError, IndexError):
+    @staticmethod
+    def _transform(centre, q):
+        """``(cx, cy, cz, ax, ay, az, degrees)``: a body's pose as a runtime
+        transform (brush_placement)."""
+        w = max(-1.0, min(1.0, float(q[0])))
+        s = math.sqrt(max(0.0, 1.0 - w * w))
+        angle = math.degrees(2.0 * math.acos(w))
+        if s < 1e-6 or angle < 1e-4:
+            return (float(centre[0]), float(centre[1]), float(centre[2]), 0.0, 1.0, 0.0, 0.0)
+        return (float(centre[0]), float(centre[1]), float(centre[2]),
+                float(q[1]) / s, float(q[2]) / s, float(q[3]) / s, angle)
+
+    def player_colliders(self, player, pad=64.0):
+        """The bodies near *player* as brushes the player's collision meets:
+        each solid, uncarried body as its box, turned as it is. The player
+        stands on them (its ``ground_object`` is then the body's brush) and
+        rides them (:meth:`_player_after`)."""
+        self._pack()
+        if not self._entities or player is None:
+            return []
+        centre, extent = self._player_box(player)
+        velocity = getattr(player, 'velocity', None)
+        try:
+            reach = extent + pad + np.abs([float(velocity[0]), float(velocity[1]),
+                                           float(velocity[2])]) * 0.05
+        except (TypeError, ValueError, IndexError):
+            reach = extent + pad
+        found = self._rows_in_box(centre - reach, centre + reach)
+        found = found[~self._kinematic[found] & ~self._held[found]]
+        if not found.size:
+            return []
+        rows = self._rows
+        out = []
+        changed = False
+        entries = self.runtime_entries
+        for i in found.tolist():
+            body = self.bodies.get(id(self._entities[i]))
+            if body is None:
                 continue
-
-    def _travelled(self, rows, velocity, dt):
-        """*velocity* with its horizontal part replaced by how far each body
-        actually went this step over *dt*: a body turns by the distance it
-        travelled (angle = distance / radius), not by the speed it was left
-        with after friction and walls."""
-        prev = self._prev_position
-        if prev is None or len(prev) != len(self._position) or not float(dt) > 0.0:
-            return velocity
-        out = np.array(velocity, dtype=np.float32, copy=True)
-        moved = (self._position[rows] - prev[rows]) / np.float32(dt)
-        out[:, 0] = moved[:, 0]
-        out[:, 2] = moved[:, 2]
+            proxy = body.proxy
+            half = rows.half[i]
+            if proxy is None or proxy['size'] != [float(v) * 2.0 for v in half]:
+                proxy = body.proxy = {
+                    'pos': [0.0, 0.0, 0.0],
+                    'size': [float(v) * 2.0 for v in half],
+                    'is_mover': True,
+                    'is_trigger': False,
+                    '_physics_proxy': body.entity,
+                }
+                self._proxy_row[id(proxy)] = i
+            if id(proxy) not in entries:
+                transform = self._transform(rows.position[i], rows.orientation[i])
+                entries[id(proxy)] = (proxy, transform)
+                proxy['_aabb_runtime'] = transform
+                proxy.pop('_aabb_sig', None)
+                changed = True
+            out.append(proxy)
+        if changed:
+            brush_placement.note_runtime_change()
         return out
 
-    def _solve_contacts(self, stepped=None):
-        """Take overlapping bodies out of each other and answer the ones still
-        closing; see the module's docstring. *stepped*: which bodies were
-        awake as the step began (a repack since makes it stale: ignored)."""
-        self.last_contact_pairs = 0
-        if not self._entities:
+    def _player_push(self, player):
+        """The player walks into the light bodies in front of it: each is
+        pushed toward ``PUSH_SCALE`` of the player's speed over its mass, at
+        the point the player meets it."""
+        pvel = getattr(player, 'push_velocity', None)
+        if pvel is None:
+            pvel = getattr(player, 'velocity', None)
+        try:
+            vx, vz = float(pvel[0]), float(pvel[2])
+        except (TypeError, ValueError, IndexError):
             return
-        awake = self._awake
-        if stepped is not None and len(stepped) == len(awake):
-            awake = awake | stepped
-        if not self._separate and not awake.any() and not self._kinematic.any():
-            return                  # a world at rest: nothing to look at
-        movable = (self._physics_enabled & self._solid & ~self._kinematic
-                   & ~self._inactive & (self._tier < TIER_DISTANT))
-        rows = np.flatnonzero(movable & awake)
-        pending = None
-        if self._separate:
-            index = self._indices
-            found = [index[i] for i in self._separate if i in index]
-            pending = np.asarray(found, dtype=np.int64)
-            pending = pending[movable[pending]] if pending.size else pending
-            # Bodies gone, or not movable now, are not waited on.
-            self._separate = {id(self._entities[r]): self._separate[id(self._entities[r])]
-                              for r in pending.tolist()}
-            if pending.size:
-                rows = np.union1d(rows, pending)
-        carried = np.empty(0, dtype=np.int64)
-        if self._kinematic.any():
-            carried = np.flatnonzero(self._physics_enabled & self._solid
-                                     & self._kinematic & ~self._inactive)
-        if not rows.size and not carried.size:
+        speed = math.hypot(vx, vz)
+        if not speed > 1.0 or not math.isfinite(speed):
             return
-        if not self._index_bodies() and not carried.size:
-            self._separate.clear()              # nothing to be inside
+        centre, extent = self._player_box(player)
+        d = np.array([vx / speed, 0.0, vz / speed])
+        reach = extent + np.array([self.PUSH_REACH, -1.0, self.PUSH_REACH])
+        found = self._rows_in_box(centre - reach, centre + reach)
+        if not found.size:
             return
-        pairs = self._contact_pairs(np.concatenate((rows, carried)))
-        if pairs is None:
-            self._separate.clear()
+        found = found[~self._kinematic[found] & ~self._held[found]
+                      & (self._mass[found] < self.HEAVY_MASS)
+                      & (self._tier[found] < TIER_DISTANT)]
+        if not found.size:
             return
-        a, b = pairs
-        self.last_contact_pairs = int(a.size)
-        moved = self._resolve(a, b, pending)
-        if moved is not None and moved.size:
-            self._sync_entities(moved)
-            if not self._bodies_dirty and self._body_key.size:
-                if (self._cell_key(moved) != self._body_key[moved]).any():
-                    self._bodies_dirty = True
-
-    def _contact_pairs(self, query_rows):
-        """``(a, b)``: each pair of bodies, once (``a < b``, sorted), whose
-        boxes touch or overlap, one of them among *query_rows*. None when
-        there is none."""
-        skin = 2.0 * self.CONTACT_SKIN
-        centre = (self._position[query_rows] + self._offset[query_rows]).astype(np.float64)
-        half = self._half[query_rows].astype(np.float64)
-        query, other = self._bodies_near(centre - half - skin, centre + half + skin)
-        if not len(query):
-            return None
-        a = query_rows[query]
-        b = other
-        keep = (a != b) & ~self._inactive[b]
+        rows = self._rows
+        rotation = rigid.qmat(rows.orientation[found])
+        _normal, depth = rigid.overlap_box(rows.kind[found], rows.half[found],
+                                           rows.position[found], rotation, centre, reach)
+        ahead = np.einsum('ij,j->i', rows.position[found] - centre, d) > 0.0
+        keep = (depth > 0.0) & ahead
         if not keep.any():
-            return None
-        a, b = a[keep], b[keep]
-        lo, hi = np.minimum(a, b), np.maximum(a, b)
-        key = np.unique(lo * len(self._entities) + hi)
-        a, b = key // len(self._entities), key % len(self._entities)
-        if self._any_mesh:
-            # A Mesh body standing as made is met by its surface (Soma's
-            # columns), not its box.
-            def upright_mesh(r):
-                out = self._meshed[r] & (self._lying[r] == 0)
-                return out & ~self._rolls[r] if self._any_rolls else out
-            keep = ~(upright_mesh(a) | upright_mesh(b))
-            a, b = a[keep], b[keep]
-        if not a.size:
-            return None
-        gap = self._overlaps(a, b)
-        touching = (gap > -skin).all(axis=1)
-        if not touching.any():
-            return None
-        return a[touching], b[touching]
+            return
+        found, rotation = found[keep], rotation[keep]
+        k = len(found)
+        com = rows.position[found]
+        dirs = np.tile(d, (k, 1))
+        across = rigid._extent(rows.kind[found], rows.half[found], rotation, dirs)
+        tall = rigid._extent(rows.kind[found], rows.half[found], rotation,
+                             np.tile([0.0, 1.0, 0.0], (k, 1)))
+        lift = min(1.0, max(0.0, (speed - self.PUSH_LOW_SPEED)
+                            / (self.PUSH_HIGH_SPEED - self.PUSH_LOW_SPEED)))
+        # At its centre's height: pushed, it slides; a barrel run into is
+        # then knocked over (below), by just enough to go.
+        point = com - dirs * across[:, None]
+        point[:, 1] = com[:, 1]
+        arm = point - com
+        target = self.PUSH_SCALE * speed / self._mass[found]
+        spin_v = rigid._cross(rows.spin[found], arm)
+        moving = np.einsum('ij,ij->i', rows.velocity[found] + spin_v, dirs)
+        need = target - moving
+        go = need > 0.0
+        if not go.any():
+            return
+        found, arm, dirs, need, rotation = found[go], arm[go], dirs[go], need[go], rotation[go]
+        turn = rigid._inv_inertia_apply(rotation, rows.inv_moments[found], rigid._cross(arm, dirs))
+        k_eff = rows.inv_mass[found] + np.einsum('ij,ij->i', rigid._cross(turn, arm), dirs)
+        j = need / np.maximum(k_eff, 1e-12)
+        self._apply(found, dirs * j[:, None], com[go] + arm)
+        if lift >= 1.0:
+            # Run into, a barrel goes over the way the player was going.
+            for i in found[self._topples[found]].tolist():
+                self._topple_index(i, d)
 
-    def _overlaps(self, a, b):
-        """Per pair and axis, how far the two boxes overlap (negative: apart)."""
-        ca = (self._position[a] + self._offset[a]).astype(np.float64)
-        cb = (self._position[b] + self._offset[b]).astype(np.float64)
-        return (self._half[a].astype(np.float64) + self._half[b]
-                - np.abs(cb - ca))
+    def _player_after(self, player):
+        """After a step: the player rides the body it stands on, and a body
+        that moved into the player is stopped by it -- or, heavy, shoves the
+        player aside and may crush them against a wall."""
+        rows = self._rows
+        ground = getattr(player, 'ground_object', None)
+        if isinstance(ground, dict) and id(ground) in self._proxy_row:
+            i = self._proxy_row[id(ground)]
+            if i < len(rows.position) and self._prev_position is not None:
+                centre, extent = self._player_box(player)
+                feet = centre - np.array([0.0, extent[1], 0.0])
+                before = rigid.qmat(self._prev_orientation[i:i + 1])[0]
+                after = rigid.qmat(rows.orientation[i:i + 1])[0]
+                local = before.T @ (feet - self._prev_position[i])
+                carried = rows.position[i] + after @ local - feet
+                if np.isfinite(carried).all() and np.abs(carried).max() > 1e-6:
+                    self._move_player(player, carried)
+        self._player_clear(player)
+        centre, extent = self._player_box(player)
+        found = self._rows_in_box(centre - extent, centre + extent)
+        if not found.size:
+            return
+        found = found[self._heavy_to_player(found) & ~self._held[found]]
+        if not found.size:
+            return
+        rotation = rigid.qmat(rows.orientation[found])
+        normal, depth = rigid.overlap_box(rows.kind[found], rows.half[found],
+                                          rows.position[found], rotation, centre, extent)
+        deep = depth > 0.25
+        if not deep.any():
+            return
+        shove = np.zeros(3)
+        for i, n, d in zip(found[deep].tolist(), normal[deep], depth[deep]):
+            if ground is not None and self._proxy_row.get(id(ground)) == i:
+                continue
+            flat = np.array([n[0], 0.0, n[2]])
+            length = np.linalg.norm(flat)
+            if length < 1e-3:
+                continue
+            flat /= length
+            push = flat * (d / max(length, 0.2) + 0.5)
+            if np.abs(push).max() > np.abs(shove).max():
+                shove = push
+            speed = float(rows.velocity[i] @ flat)
+            if speed > 0.0:
+                pv = getattr(player, 'velocity', None)
+                if pv is not None:
+                    try:
+                        pv.x = pv.x + flat[0] * max(0.0, speed - float(pv.x * flat[0]))
+                        pv.z = pv.z + flat[2] * max(0.0, speed - float(pv.z * flat[2]))
+                    except (AttributeError, TypeError):
+                        pass
+            if speed > self.CRUSH_SPEED:
+                self._crush_check = True
+        if np.abs(shove).max() > 0.0:
+            self._move_player(player, shove)
+            if getattr(self, '_crush_check', False):
+                centre, extent = self._player_box(player)
+                if self._player_in_wall(centre, extent):
+                    self.player_crushed = True
+        self._crush_check = False
 
-    def _resolve(self, a, b, pending):
-        """Position passes, then one velocity pass, over the pairs ``a, b``.
-        Returns the rows moved."""
-        involved, inverse = np.unique(np.concatenate((a, b)), return_inverse=True)
-        ia, ib = inverse[:a.size], inverse[a.size:]
-        count = involved.size
+    def _heavy_to_player(self, found):
+        """Which of the rows *found* the player cannot move: heavy, carried
+        or held far away."""
+        return ((self._mass[found] >= self.HEAVY_MASS) | self._kinematic[found]
+                | (self._tier[found] >= TIER_DISTANT))
 
-        inv = 1.0 / self._mass[involved].astype(np.float64)
-        inv[self._kinematic[involved]] = 0.0
-        inv[self._tier[involved] >= TIER_DISTANT] = 0.0
-        # A grounded body is not pushed down into its floor; one a
-        # correction pushes into a wall is pinned there (below).
-        no_down = self._grounded[involved] | (inv == 0.0)
-        pinned = inv == 0.0
-
-        # The axis and the way of each pair, once, from where they begin:
-        # the axis they overlap least along; B goes the way it is from A,
-        # and where their centres are one, B goes plus.
-        overlap = self._overlaps(a, b)
-        axis = overlap.argmin(axis=1)
-        pick = np.arange(a.size)
-        ca = (self._position[a] + self._offset[a]).astype(np.float64)
-        cb = (self._position[b] + self._offset[b]).astype(np.float64)
-        d = (cb - ca)[pick, axis]
-        sign = np.where(d < 0.0, -1.0, 1.0)
-        normal = np.zeros((a.size, 3))
-        normal[pick, axis] = sign
-
-        # What a placed body may be moved this step; the rest are not held.
-        budget = np.full(count, np.inf)
-        if pending is not None and pending.size:
-            placed = np.isin(involved, pending)
-            budget[placed] = self.RECOVERY_SPEED * self.FIXED_DT
-
-        start = self._position[involved].astype(np.float64)
-        shift = np.zeros((count, 3))
-        half = self._half[involved].astype(np.float64)
-        offset = self._offset[involved].astype(np.float64)
-        slop = self.PENETRATION_SLOP
-        # The world boxes near enough to be pushed into, asked of the grid
-        # once: no pass moves a body further than the deepest overlap, so
-        # the passes together no further than that times their number.
-        deepest = float(np.clip(overlap[pick, axis], 0.0, None).max()) if a.size else 0.0
-        reach = np.minimum(budget, deepest * self.SOLVER_ITERATIONS + self.CONTACT_SKIN)
-        walls = self._walls_near(start, half, offset, reach)
-        for _ in range(self.SOLVER_ITERATIONS):
-            centre = start + shift + offset
-            gap = half[ia] + half[ib] - np.abs(centre[ib] - centre[ia])
-            depth = gap[pick, axis] - slop
-            depth = np.where((gap > 0.0).all(axis=1) & (depth > 0.0), depth, 0.0)
-            wa = np.where(pinned[ia], 0.0, inv[ia])
-            wb = np.where(pinned[ib], 0.0, inv[ib])
-            # Neither may go down if it may not: the other takes it all.
-            down_a = normal[:, 1] > 0.0             # A is pushed down
-            down_b = normal[:, 1] < 0.0
-            wa = np.where(down_a & no_down[ia], 0.0, wa)
-            wb = np.where(down_b & no_down[ib], 0.0, wb)
-            total = wa + wb
-            live = (depth > 0.0) & (total > 0.0)
-            if not live.any():
-                break
-            share = np.where(live, depth / np.where(total > 0.0, total, 1.0), 0.0)
-            push = np.zeros((count, 3))
-            hits = np.zeros(count)
-            np.add.at(push, ia, -normal * (share * wa)[:, None])
-            np.add.at(push, ib, normal * (share * wb)[:, None])
-            np.add.at(hits, ia, live & (wa > 0.0))
-            np.add.at(hits, ib, live & (wb > 0.0))
-            push /= np.maximum(hits, 1.0)[:, None]
-            # A placed body is moved no further this step than its budget.
-            length = np.sqrt((push * push).sum(axis=1))
-            room = np.maximum(budget - np.sqrt(((shift) ** 2).sum(axis=1)), 0.0)
-            over = length > room
-            if over.any():
-                push[over] *= (room[over] / length[over])[:, None]
-            blocked = self._into_walls(involved, start + shift, push, half, offset, walls)
-            if blocked is not None:
-                push[blocked] = 0.0
-                pinned |= blocked
-            shift += push
-
-        # A correction too small to see is none: it would only wake the body
-        # it nudges, step after step, without moving it (float32 positions
-        # far from the origin round a hundredth of a unit away).
-        shift[np.abs(shift).max(axis=1) < self.MIN_CORRECTION] = 0.0
-        target = (start + shift).astype(np.float32)
-        moved_mask = (target != self._position[involved]).any(axis=1)
-        if moved_mask.any():
-            moved = involved[moved_mask]
-            self._position[moved] = target[moved_mask]
-        else:
-            moved = involved[:0]
-
-        woken = self._answer_closing(a, b, ia, ib, inv, normal, pick, axis)
-        stirred = moved_mask | woken
-        asleep = involved[stirred & ~self._awake[involved] & ~self._kinematic[involved]]
+    def _player_clear(self, player):
+        """Light bodies the player's box is in are moved out of it, and stop
+        closing on it: the player walks into a body and stops it; it never
+        stands inside one. One under the player's feet (or over its head)
+        is left to the player's own collision unless it is well in."""
+        rows = self._rows
+        centre, extent = self._player_box(player)
+        found = self._rows_in_box(centre - extent, centre + extent)
+        if not found.size:
+            return
+        found = found[~self._heavy_to_player(found) & ~self._held[found]]
+        ground = getattr(player, 'ground_object', None)
+        if found.size and isinstance(ground, dict) and id(ground) in self._proxy_row:
+            found = found[found != self._proxy_row[id(ground)]]
+        if not found.size:
+            return
+        rotation = rigid.qmat(rows.orientation[found])
+        normal, depth = rigid.overlap_box(rows.kind[found], rows.half[found],
+                                          rows.position[found], rotation, centre, extent)
+        inside = (depth > 0.0) & ((np.abs(normal[:, 1]) < 0.5) | (depth > 0.25))
+        if not inside.any():
+            return
+        moved = found[inside]
+        normal, depth = normal[inside], depth[inside]
+        closing = np.einsum('ij,ij->i', rows.velocity[moved], normal)
+        rows.velocity[moved] -= normal * np.maximum(closing, 0.0)[:, None]
+        # The normal points from the body toward the player: out is against it.
+        # Not into a wall: one held there stays, and the player is stopped
+        # at it by its own collision instead.
+        shift = -normal * (depth + self.CONTACT_SKIN)[:, None]
+        free = ~self._into_world(moved, shift)
+        moved, shift = moved[free], shift[free]
+        if not moved.size:
+            return
+        rows.position[moved] += shift
+        moved = self._pass_along(moved)
+        asleep = moved[~rows.awake[moved]]
         if asleep.size:
-            self._awake[asleep] = True
+            rows.awake[asleep] = True
+            rows.still[asleep] = 0.0
             self._wake_dependents(asleep)
-        if moved_mask.any():
-            # Moved bodies stand somewhere else now.
-            self._grounded[moved[np.abs(shift[moved_mask, 1]) > 1e-6]] = False
+        self._boxes = None
+        self._sync(moved)
+        self._publish(moved)
 
-        if pending is not None and pending.size:
-            centre = self._position[involved].astype(np.float64) + offset
-            gap = half[ia] + half[ib] - np.abs(centre[ib] - centre[ia])
-            still = (gap > 0.0).all(axis=1) & (gap[pick, axis] > slop * 2.0)
-            inside = np.zeros(count, dtype=np.bool_)
-            inside[ia[still]] = True
-            inside[ib[still]] = True
-            entities = self._entities
-            waiting = {}
-            for row in pending.tolist():
-                key = id(entities[row])
-                k = np.searchsorted(involved, row)
-                if k < count and involved[k] == row and inside[k]:
-                    tried = self._separate.get(key, 0) + 1
-                    if tried < self.RECOVERY_STEPS:
-                        waiting[key] = tried
-            self._separate = waiting
-        return moved
+    def _into_world(self, moved, shift):
+        """Per body of *moved*: whether moving it by *shift* would put any of
+        its points deeper into the world than they are."""
+        rows = self._rows
+        rotation = rigid.qmat(rows.orientation[moved])
+        owner, local = rigid._points(rows.kind[moved], rows.half[moved], rotation,
+                                     np.arange(len(moved)))
+        before = rows.position[moved][owner] + np.einsum('nij,nj->ni', rotation[owner], local)
+        after = before + shift[owner]
+        was, _n = rigid.world_contacts(self.spatial_grid, before, before)
+        now, _n = rigid.world_contacts(self.spatial_grid, after, before)
+        walled = np.zeros(len(moved), dtype=np.bool_)
+        walled[owner[now > was + rigid.EDGE]] = True
+        return walled
 
-    def _answer_closing(self, a, b, ia, ib, inv, normal, pick, axis):
-        """One impulse for each pair still closing along its normal, with
-        friction across it bounded by that impulse. Returns, per involved
-        body, whether its velocity changed enough to wake it."""
-        count = inv.size
-        va = self._velocity[a].astype(np.float64)
-        vb = self._velocity[b].astype(np.float64)
-        rel = vb - va
-        closing = -(rel * normal).sum(axis=1)       # > 0: closing
-        total = inv[ia] + inv[ib]
-        live = (closing > 0.0) & (total > 0.0)
-        woken = np.zeros(count, dtype=np.bool_)
-        if not live.any():
-            return woken
-        if self._any_bounce:
-            e = np.maximum(self._bounce[a], self._bounce[b]).astype(np.float64)
-            e = np.where(closing * e > self.MIN_BOUNCE_SPEED, e, 0.0)
-        else:
-            e = 0.0
-        safe = np.where(total > 0.0, total, 1.0)
-        j = np.where(live, (1.0 + e) * closing / safe, 0.0)
-        impulse = normal * j[:, None]
-        # Friction across the normal, no more than mu times the push.
-        across = rel - normal * (rel * normal).sum(axis=1)[:, None]
-        mu = (np.sqrt(self._friction[a].astype(np.float64) * self._friction[b])
-              * max(0.0, float(self.friction_scale)))
-        slide = np.sqrt((across * across).sum(axis=1))
-        stop = slide / safe
-        limit = mu * j
-        grip = np.where(slide > 1e-9, np.minimum(stop, limit) / np.maximum(slide, 1e-9), 0.0)
-        impulse += across * (grip * live)[:, None]
-        dv = np.zeros((count, 3))
-        np.add.at(dv, ia, -impulse * inv[ia][:, None])
-        np.add.at(dv, ib, impulse * inv[ib][:, None])
-        changed = np.abs(dv).max(axis=1)
-        moving = changed > 0.0
-        if moving.any():
-            involved = np.unique(np.concatenate((a, b)))
-            rows = involved[moving]
-            self._velocity[rows] = (self._velocity[rows] + dv[moving]).astype(np.float32)
-            woken = changed >= float(self.REST_SPEED)
-        return woken
+    def _pass_along(self, moved):
+        """Light bodies the bodies *moved* were put into are put out of
+        them, along the ground, and so on along a row: a pushed row stays a
+        row. Returns every body moved."""
+        rows = self._rows
+        everyone = set(moved.tolist())
+        frontier = moved
+        light = (self._physics_enabled & self._solid & ~self._inactive
+                 & ~self._heavy_to_player(np.arange(len(rows.position))))
+        for _ in range(8):
+            self._boxes = None
+            lo, hi = self._world_boxes()
+            mine = np.zeros(len(rows.position), dtype=np.bool_)
+            mine[frontier] = True
+            a, b = rigid.body_pairs(lo, hi, mine, light)
+            if not len(a):
+                break
+            rotation = rigid.qmat(rows.orientation)
+            normal, depth = rigid._pair_axis(rows.kind, rows.half, rows.position,
+                                             rotation, a, b)
+            # Beside each other, and one of them just moved into the other.
+            keep = (depth > 0.0) & (np.abs(normal[:, 1]) < 0.5) & (mine[a] != mine[b])
+            if not keep.any():
+                break
+            a, b, normal, depth = a[keep], b[keep], normal[keep], depth[keep]
+            # The one that was not just moved goes; normal points into a.
+            other = np.where(mine[a], b, a)
+            sign = np.where(mine[a], -1.0, 1.0)
+            shift = np.zeros((len(rows.position), 3))
+            push = normal * (sign * (depth + self.CONTACT_SKIN))[:, None]
+            push[:, 1] = 0.0
+            np.add.at(shift, other, push)
+            nxt = np.unique(other)
+            rows.position[nxt] += shift[nxt]
+            everyone.update(nxt.tolist())
+            frontier = nxt
+        return np.array(sorted(everyone), dtype=np.int64)
 
-    def _walls_near(self, where, half, offset, reach):
-        """``(body, lo, hi)``: the world's solid boxes (not angled brushes,
-        whose boxes are not where they are) within *reach* of each body's
-        box -- each body by its index among *where* -- for
-        :meth:`_into_walls` to test the solver's passes against."""
-        centre = where + offset
-        grow = half + np.asarray(reach, dtype=np.float64).reshape(-1, 1)
-        query, row, rows = self.spatial_grid.box_pairs(centre - grow, centre + grow)
-        if not len(query):
-            empty = np.empty(0, dtype=np.int64)
-            return empty, np.empty((0, 3)), np.empty((0, 3))
-        solid = ~rows.shaped[row]
-        return query[solid], rows.lo[row][solid], rows.hi[row][solid]
+    @staticmethod
+    def _move_player(player, delta):
+        pos = player.pos
+        moved = (float(pos[0]) + float(delta[0]), float(pos[1]) + float(delta[1]),
+                 float(pos[2]) + float(delta[2]))
+        kind = type(pos)
+        player.pos = kind(moved) if kind in (list, tuple) else kind(*moved)
 
-    def _into_walls(self, involved, where, push, half, offset, walls):
-        """Which involved bodies *push* would carry into a world box their
-        box was not already in (of *walls*, :meth:`_walls_near`); None when
-        none would."""
-        moving = np.abs(push).max(axis=1) > 0.0
-        body, box_lo, box_hi = walls
-        if not moving.any() or not len(body):
-            return None
-        near = moving[body]
-        if not near.any():
-            return None
-        body, box_lo, box_hi = body[near], box_lo[near], box_hi[near]
-        skin = self.CONTACT_SKIN
-        centre = where[body] + offset[body]
-        size = half[body] - skin
-        old_lo, old_hi = centre - size, centre + size
-        new_lo, new_hi = old_lo + push[body], old_hi + push[body]
-        now = np.all((box_hi > new_lo) & (box_lo < new_hi), axis=1)
-        before = np.all((box_hi > old_lo) & (box_lo < old_hi), axis=1)
-        into = now & ~before
-        if not into.any():
-            return None
-        blocked = np.zeros(involved.size, dtype=np.bool_)
-        blocked[body[into]] = True
-        return blocked
-
-
-def _float(value, default):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
+    def _player_in_wall(self, centre, extent):
+        """Whether the player's box, short of its feet and head, is in a wall."""
+        lo = np.array([[centre[0] - extent[0], centre[1] - extent[1] + 8.0,
+                        centre[2] - extent[2]]])
+        hi = np.array([[centre[0] + extent[0], centre[1] + extent[1] - 8.0,
+                        centre[2] + extent[2]]])
+        _query, row, boxes = self.spatial_grid.box_pairs(lo, hi)
+        return bool(np.any(np.all((boxes.hi[row] > lo) & (boxes.lo[row] < hi), axis=1)))

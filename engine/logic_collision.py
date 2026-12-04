@@ -72,6 +72,21 @@ def model_world_box(bounds, pos, rotation, scale):
     return [float(v) for v in centre], [float(v) * 2.0 for v in half]
 
 
+def body_local_box(bounds, scale):
+    """``(centre, half)``: a physics body's own box -- the model's bounds,
+    scaled, before it is turned -- with its centre from the entity's origin.
+    *bounds* ``None`` is the 64-unit placeholder cube."""
+    if bounds:
+        low = np.asarray(bounds[0], dtype=np.float64)
+        high = np.asarray(bounds[1], dtype=np.float64)
+    else:
+        low, high = np.full(3, -32.0), np.full(3, 32.0)
+    scale = np.asarray(scale[:3], dtype=np.float64)
+    centre = (low + high) * 0.5 * scale
+    half = np.abs((high - low) * 0.5 * scale)
+    return [float(v) for v in centre], [float(v) for v in half]
+
+
 COLLISION_KEYS = (
     "_collision_mode",
     "_mesh_triangles",
@@ -375,31 +390,36 @@ class LogicCollision:
                 self.clear_brush_collision(brush)
 
 
-    def build_model_collision_brushes(self):
+    def build_model_collision_brushes(self, things=None):
         """Create collision data for model entities.
 
         Props choose AABB (the default) or Mesh collision. A
         non-zero collision_size always overrides the shape choice with a
         custom AABB.
+
+        *things* limits the build to those entities (:meth:`sync_things`);
+        by default every entity in the scene is built.
         """
         logic = self.logic
         model_collision_enabled = self.model_collision_enabled
         brushes = []
         if not logic.session_runtime.play_mode:
             self.forget_model_files()       # the editor: a file may have changed
+        if things is None:
+            things = logic.editor_state.things
 
         physics_on = bool(getattr(logic.session_runtime, 'physics_enabled', True))
         explosions = getattr(logic, 'explosion_runtime', None)
         exploded = explosions.exploded if explosions is not None else {}
-        for thing in logic.editor_state.things:
+        for thing in things:
             props = getattr(thing, 'properties', {})
             if not props.get('model_path'):
                 continue
-            if exploded and id(thing) in exploded:
+            if exploded and id(thing) in exploded and id(thing) not in explosions.husks:
                 continue            # blown up this session: nothing there
             # With physics switched off for the session nothing is a body: a
-            # PROP_Physics collides as the scenery it otherwise is. Only a
-            # PROP_Physics is ever a body: a Prop never has physics.
+            # prop_physics collides as the scenery it otherwise is. Only a
+            # prop_physics is ever a body: a Prop never has physics.
             physics_enabled = (physics_on and props.get('type') == 'prop_physics'
                                and bool(props.get('physics_enabled', True)))
             if not model_collision_enabled and not physics_enabled:
@@ -426,6 +446,10 @@ class LogicCollision:
 
             rot = props.get('rotation', [0, 0, 0])
             is_physics_body = physics_enabled
+            # A body that collides with nothing is here for the physics alone
+            # (a Prop record that never collided, now a prop_physics): to
+            # shots, projectiles and every other wall test it is not there.
+            passes_through = physics_enabled and bool(props.get('no_collision', False))
             # Two shapes, both taken from the model: AABB (the compatibility
             # default for existing Prop records, and the Ball/Barrel presets)
             # or Mesh (the model's actual triangles). Newly placed generic
@@ -446,6 +470,8 @@ class LogicCollision:
 
             if has_collision_size:
                 size = list(collision_size)
+                if is_physics_body:
+                    body_local = ([0.0, 0.0, 0.0], [abs(float(v)) * 0.5 for v in size])
                 brushes.append({
                     'pos': pos,
                     'size': size,
@@ -458,6 +484,8 @@ class LogicCollision:
                     '_model_collision': True,
                     '_physics_entity': thing,
                     '_physics_body': is_physics_body,
+                    '_body_local': body_local if is_physics_body else None,
+                    '_passes_through': passes_through,
                     '_collision_mode': 'aabb',
                 })
                 continue
@@ -473,6 +501,9 @@ class LogicCollision:
                 continue
 
             model_path = props.get('model_path', '')
+            # A body's own box, turned with it by physics.
+            body_local = (body_local_box(self.compute_model_bounds(model_path), scale)
+                          if is_physics_body else None)
 
             # Explicit AABB mode skips mesh loading and always uses the model's
             # scaled bounds. This is useful for barrels, bricks and other props
@@ -499,6 +530,8 @@ class LogicCollision:
                     '_model_collision': True,
                     '_physics_entity': thing,
                     '_physics_body': is_physics_body,
+                    '_body_local': body_local if is_physics_body else None,
+                    '_passes_through': passes_through,
                     '_collision_mode': 'aabb',
                 })
                 continue
@@ -520,6 +553,8 @@ class LogicCollision:
                     '_model_collision': True,
                     '_physics_entity': thing,
                     '_physics_body': is_physics_body,
+                    '_body_local': body_local if is_physics_body else None,
+                    '_passes_through': passes_through,
                     '_collision_mode': 'mesh',
                     '_mesh_triangles': mesh_tris,
                     '_mesh_bounds': self.compute_mesh_bounds(mesh_tris),
@@ -552,6 +587,8 @@ class LogicCollision:
                 '_model_collision': True,
                 '_physics_entity': thing,
                 '_physics_body': is_physics_body,
+                '_body_local': body_local if is_physics_body else None,
+                '_passes_through': passes_through,
                 '_collision_mode': 'aabb',
             })
 
@@ -896,6 +933,67 @@ class LogicCollision:
                     physics.remove_body(brush.get('_physics_entity'))
             for key, brush in now.items():
                 if key not in before_bodies:
+                    physics.add_body(brush)
+        self.refresh_collision_brushes_cache()
+
+    def sync_things(self, present=(), gone=()):
+        """:meth:`sync_bodies` for the named entities only.
+
+        *present* came into the scene or changed what they collide as (a
+        barrel blown up, a husk expiring); *gone* left it. Only their proxies
+        are rebuilt, and only their physics bodies added or removed: every
+        other model keeps its proxy and body as they are. Rebuilding every
+        model's proxy (mesh bounds included) for one barrel cost over half a
+        second on a map of a few thousand props.
+
+        The spatial grid is repopulated only when a scenery proxy (not a
+        physics body) came or went, which a barrel with physics on never is.
+        """
+        logic = self.logic
+        session = logic.session_runtime
+        if not session.play_mode:
+            return
+        present = list(present)
+        keys = {id(thing) for thing in present}
+        keys.update(id(thing) for thing in gone)
+        if not keys:
+            return
+        old, kept = [], []
+        for brush in self._model_collision_brushes:
+            (old if id(brush.get('_physics_entity')) in keys else kept).append(brush)
+        if not old and not present:
+            return
+        # As sync_bodies: with model collision off there are no proxies.
+        new = (self.build_model_collision_brushes(present)
+               if present and self.model_collision_enabled else [])
+        self._model_collision_brushes = kept + new
+        changed_bodies = any(b.get('_physics_body') for b in old) or any(
+            b.get('_physics_body') for b in new)
+        if changed_bodies:
+            self._physics_body_brushes = [
+                b for b in self._model_collision_brushes if b.get('_physics_body')]
+        scenery_changed = any(not b.get('_physics_body') for b in old) or any(
+            not b.get('_physics_body') for b in new)
+        if scenery_changed:
+            # Rare (physics off, or a solid model): the grid has no removal of
+            # its own, and a carried proxy must be handed to its group.
+            self.carry_moving_models()
+            if session.spatial_grid is not None:
+                session.spatial_grid.populate(
+                    logic.editor_state.brushes + self._model_collision_brushes)
+        physics = session.physics_world
+        if physics is not None and changed_bodies:
+            before = {id(b.get('_physics_entity')): b for b in old if b.get('_physics_body')}
+            after = {id(b.get('_physics_entity')): b for b in new if b.get('_physics_body')}
+            for key, brush in before.items():
+                if key not in after:
+                    physics.remove_body(brush.get('_physics_entity'))
+            added = [brush for key, brush in after.items() if key not in before]
+            add_many = getattr(physics, 'add_bodies', None)
+            if add_many is not None and len(added) > 1:
+                add_many(added)
+            else:
+                for brush in added:
                     physics.add_body(brush)
         self.refresh_collision_brushes_cache()
 

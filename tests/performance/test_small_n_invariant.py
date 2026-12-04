@@ -63,10 +63,6 @@ CROSSOVERS = {
         "tests/performance/test_hitscan_threshold_benchmark.py",
     ("engine/monster_table.py", "MonsterTable.CROSSFIRE_NUMPY_MIN"):
         "tests/performance/test_crossfire_crossover_benchmark.py",
-    ("engine/physics/soma.py", "Soma.FLOOR_BATCH_MIN_BODIES"):
-        "tests/physics/test_dynamic_bodies.py",
-    ("engine/physics/soma.py", "Soma.FLOOR_BATCH_MIN_POINTS"):
-        "tests/physics/test_rolling_ball.py",
     ("engine/mover_table.py", "LinearMovers.SETTLE_ROWS_BELOW"):
         "tests/performance/test_mover_threshold_benchmark.py",
     ("engine/mover_table.py", "LinearMovers.WALK_ROWS_BELOW"):
@@ -90,6 +86,39 @@ CROSSOVERS = {
     ("editor/component_edit.py", "BOUNDS_CENTRE_VECTOR_FROM"):
         "tests/editor/test_bounds_centre.py"
         "::test_the_loop_and_the_arrays_give_the_same_centre",
+    ("engine/physics/rigid.py", "SOLVE_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_solver_loop_and_numpy_give_the_same_impulses",
+    ("engine/physics/rigid.py", "SEPARATE_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_separation_loop_and_numpy_move_bodies_the_same",
+    ("engine/physics/rigid.py", "WORLD_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_world_contacts_loop_and_numpy_meet_the_same_faces",
+    ("engine/physics/rigid.py", "QUAT_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_quaternion_loops_and_numpy_turn_bodies_the_same",
+    ("engine/spatial_grid.py", "_CellRows.PAIRS_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_grid_finds_the_same_pairs_for_a_few_boxes_as_for_many",
+    ("engine/spatial_grid.py", "SpatialGrid.BOX_PAIRS_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_grid_finds_the_same_pairs_for_a_few_boxes_as_for_many",
+    ("engine/logic_render.py", "OVERLAY_VECTOR_FROM"):
+        "tests/physics/test_soma_solver.py"
+        "::test_the_overlay_writes_the_same_rows_one_at_a_time_as_indexed",
+    ("engine/physics/soma.py", "SYNC_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_sync_loop_and_numpy_place_bodies_the_same",
+    ("engine/entity_table.py", "TURNS_VECTOR_FROM"):
+        "tests/engine/test_entity_table.py"
+        "::test_a_journalled_turn_makes_the_matrices_the_entity_would",
+    ("engine/physics/rigid.py", "SWEEP_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_sweep_loop_and_numpy_take_points_back_the_same",
+    ("engine/physics/rigid.py", "EDGES_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_world_edges_loop_and_numpy_find_the_same_edges",
     ("engine/logic_interaction.py", "LEVELCHANGER_VECTOR_FROM"):
         "tests/performance/test_levelchanger_crossover_benchmark.py"
         "::test_the_loop_and_numpy_find_the_same_level_changer",

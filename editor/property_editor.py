@@ -1,5 +1,6 @@
 from engine.asset_qt import load_icon
 import copy
+import functools
 import math
 import re
 import json
@@ -22,7 +23,11 @@ from engine.effect_entity import (EFFECT_TYPES, EMITTER_NONE, EMITTER_PRESETS,
 from engine.explosions import returns_after_explosion
 from engine.prop_entity import (MODEL_PRESETS, OIL_BARREL_VARIANTS, oil_barrel_variant,
                                  model_preset_name, model_settings,
-                                 normalise_collect_type)
+                                 normalise_collect_type,
+                                 PHYSICS_ONLY_FLAGS as _PHYSICS_ONLY_FLAGS,
+                                 is_physics_prop as _is_physics_prop,
+                                 is_physics_setting as _is_physics_setting,
+                                 rescale_mass)
 from editor.things import (Thing, Light, Effect, Prop, Monster, Speaker,
                            LogicGate, PathNode, LogicCamera, LogicSpawner, Portal,
                            LogicState, PlayerStart, LevelChanger, Decal, Shake,
@@ -607,7 +612,25 @@ for _colour, _title in (
                     _Style.group_box(_colour, _title))
 del _key, _cls, _sheet, _colour, _title
 
+
+def _collection_edit(handler):
+    """A Prop collection control's handler: every edit it makes -- the sprite
+    it shows included -- reaches only the selected prop_physics, never a plain
+    Prop selected with them (:meth:`PropertyEditor.update_object_prop`)."""
+    @functools.wraps(handler)
+    def wrapper(self, *args, **kwargs):
+        self._collection_edits += 1
+        try:
+            return handler(self, *args, **kwargs)
+        finally:
+            self._collection_edits -= 1
+    return wrapper
+
+
 class PropertyEditor(QWidget):
+    #: Collection handlers running (:func:`_collection_edit`).
+    _collection_edits = 0
+
     def __init__(self, editor):
         super().__init__()
         # The panel's recurring control looks, once (_Style.apply), rather
@@ -2497,8 +2520,14 @@ class PropertyEditor(QWidget):
             # built, from the Prop's values then, the first time it is shown.
             # Building it with every Prop page was over half the page's
             # widgets (a placed model is a Prop: the commonest selection).
-            self._add_deferred_tab(lambda t=thing: self._create_prop_physics_tab(t),
-                                   "Physics")
+            # Only a prop_physics has physics, so only it has a Physics tab; a
+            # Prop is scenery and gets its collision alone, on a Collision tab.
+            if _is_physics_prop(thing):
+                self._add_deferred_tab(
+                    lambda t=thing: self._create_prop_physics_tab(t), "Physics")
+            else:
+                self._add_deferred_tab(
+                    lambda t=thing: self._create_prop_collision_tab(t), "Collision")
             # Animation (a model's Rotate): on every Prop page, built on first
             # showing like Physics, and hidden unless the Prop shows a model.
             # Always present, so the tabs after it keep their indexes, and
@@ -2740,7 +2769,8 @@ class PropertyEditor(QWidget):
                 # is further narrowed by _refresh_prop_collection_appearance().
                 self._refresh_prop_collection_appearance(thing)
 
-            # Collision lives on the Prop's dedicated Physics tab.
+            # Collision lives on the Prop's Collision tab, or a
+            # prop_physics's Physics tab.
 
             if IO_AVAILABLE:
                 note = QLabel("Use the I/O tab for advanced targeting")
@@ -2764,8 +2794,11 @@ class PropertyEditor(QWidget):
 
         # Prop interaction/collection controls use human-facing concepts
         # rather than exposing the serialized collect_* / carry_* schema.
+        # A plain Prop is scenery and has none of them: carrying, collecting
+        # and exploding are a prop_physics's.
         if isinstance(thing, Prop):
             self._prop_form = form
+        if _is_physics_prop(thing):
             self._build_collect_ui(form, thing)
             self._build_explosive_ui(form, thing)
 
@@ -2869,7 +2902,7 @@ class PropertyEditor(QWidget):
         return w
 
     def _create_prop_physics_tab(self, thing):
-        """Render the complete Prop physics controls on a dedicated tab."""
+        """A prop_physics's Physics tab: its dynamics and its collision."""
         w = QWidget(self.tab_widget)
         layout = QVBoxLayout(w)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -2878,35 +2911,85 @@ class PropertyEditor(QWidget):
         layout.addStretch()
         return w
 
-    def _build_prop_physics_group(self, parent_layout, thing):
-        """Render Prop dynamics and collision as one unified Physics section."""
-        physics_form = QFormLayout()
-        physics_form.setSpacing(4)
+    #: A plain Prop's one collision choice, and what each saves.
+    PROP_COLLISION_CHOICES = (
+        ('Off', {'no_collision': True}),
+        ('AABB', {'no_collision': False, 'collision_shape': 'aabb'}),
+        ('Mesh', {'no_collision': False, 'collision_shape': 'mesh'}),
+    )
 
-        physics_enabled = bool(thing.properties.get('physics_enabled', False))
-        solid_enabled = not bool(thing.properties.get('no_collision', True))
+    @staticmethod
+    def _prop_collision_label(props):
+        """Which of PROP_COLLISION_CHOICES *props* is."""
+        if props.get('no_collision', False):
+            return 'Off'
+        shape = str(props.get('collision_shape', 'mesh')).lower()
+        return 'AABB' if shape != 'mesh' else 'Mesh'
 
-        physics_cb = _make_checkbox(
-            "Physics Enabled",
-            physics_enabled,
-            None,
-            _Style.CHECKBOX,
+    def _create_prop_collision_tab(self, thing):
+        """A Prop's Collision tab: Off, AABB or Mesh (the default). A Prop is
+        scenery -- physics, carrying, collecting and exploding are a
+        prop_physics's -- so this is all it has."""
+        w = QWidget(self.tab_widget)
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(4)
+        form = QFormLayout()
+        form.setSpacing(4)
+        choices = dict(self.PROP_COLLISION_CHOICES)
+
+        def on_collision(label):
+            # One choice is one undo step, however many keys it writes.
+            if not self._populating:
+                self._close_shared_edit_burst()
+                self.editor.save_state()
+            for key, value in choices.get(label, {}).items():
+                self.update_object_prop(key, value, checkpoint=False)
+            self._close_shared_edit_burst()
+
+        combo = _make_combo(
+            [label for label, _ in self.PROP_COLLISION_CHOICES],
+            self._prop_collision_label(thing.properties),
+            on_collision,
+            tooltip=(
+                "Off: nothing collides with it; the player walks through.\n"
+                "AABB: it collides as a box around its model. Cheap.\n"
+                "Mesh: it collides as its model's actual shape (the default). "
+                "Costs more, in proportion to the model's triangles.\n"
+                "A Prop shown as a sprite has no model, so does not collide."
+            ),
         )
-        physics_cb.setToolTip(
-            "Simulate this prop (gravity, pushing, stacking, carrying): ticked, "
-            "it is a PROP_Physics; unticked, a Prop -- scenery, which may be "
-            "Solid but never moves. Independent of Solid."
-        )
+        form.addRow("Collision:", combo)
+        self._widgets['prop_collision_combo'] = combo
+        section = CollapsibleSection("Collision", expanded=True,
+                                     count=form.rowCount())
+        section.addLayout(form)
+        layout.addWidget(section)
+        layout.addStretch()
+        return w
 
+    def _add_prop_solid_row(self, form, thing):
+        """The Solid checkbox; returns it."""
         solid_cb = _make_checkbox(
             "Solid",
-            solid_enabled,
-            None,
+            not bool(thing.properties.get('no_collision', True)),
+            lambda checked: self.update_object_prop('no_collision', not bool(checked)),
             _Style.CHECKBOX,
         )
         solid_cb.setToolTip(
-            "Enable collision with this model. Leave Physics Enabled off for stationary scenery."
+            "Collide with this prop: the player and other props cannot pass through it."
         )
+        form.addRow("", solid_cb)
+        self._widgets['prop_solid_cb'] = solid_cb
+        return solid_cb
+
+    def _build_prop_physics_group(self, parent_layout, thing):
+        """A prop_physics's dynamics and collision as one Physics section.
+        It always has physics, so there is nothing to switch it on with."""
+        physics_form = QFormLayout()
+        physics_form.setSpacing(4)
+
+        solid_cb = self._add_prop_solid_row(physics_form, thing)
 
         def set_checkbox(widget, value):
             previous_block = widget.blockSignals(True)
@@ -2914,22 +2997,6 @@ class PropertyEditor(QWidget):
                 widget.setChecked(bool(value))
             finally:
                 widget.blockSignals(previous_block)
-
-        def on_physics_toggled(checked):
-            # Dynamics and collision are separate authoring choices:
-            # gravity/pushing must not be switched on merely to make scenery
-            # solid, and disabling dynamics must not remove static collision.
-            self.update_object_prop('physics_enabled', bool(checked))
-
-        def on_solid_toggled(checked):
-            self.update_object_prop('no_collision', not bool(checked))
-
-        physics_cb.toggled.connect(on_physics_toggled)
-        solid_cb.toggled.connect(on_solid_toggled)
-        physics_form.addRow("", physics_cb)
-        physics_form.addRow("", solid_cb)
-        self._widgets['prop_physics_enabled_cb'] = physics_cb
-        self._widgets['prop_solid_cb'] = solid_cb
 
         mass = max(0.01, float(thing.properties.get('mass', 1.0)))
         mass_spin = QDoubleSpinBox()
@@ -3033,19 +3100,15 @@ class PropertyEditor(QWidget):
 
         def on_topples_toggled(checked):
             self.update_object_prop('topples', bool(checked))
-            # Only a simulated, solid body can fall over: ticking this says
-            # that is what the prop is (unticking leaves both as they are).
-            if checked:
-                if not physics_cb.isChecked():
-                    set_checkbox(physics_cb, True)
-                    self.update_object_prop('physics_enabled', True)
-                if not solid_cb.isChecked():
-                    set_checkbox(solid_cb, True)
-                    self.update_object_prop('no_collision', False)
+            # Only a solid body can fall over: ticking this says that is
+            # what the prop is (unticking leaves Solid as it is).
+            if checked and not solid_cb.isChecked():
+                set_checkbox(solid_cb, True)
+                self.update_object_prop('no_collision', False)
 
         topples_cb.toggled.connect(on_topples_toggled)
         topples_cb.setToolTip(
-            "Needs Physics Enabled and Solid; ticking this ticks both. "
+            "Needs Solid; ticking this ticks it. "
             "Knocked hard enough -- run into, hit by another prop, dropped, "
             "or stood on a steep slope -- it goes over and lies on its side, "
             "rolling across its length. Picking it up stands it up again. "
@@ -3070,6 +3133,19 @@ class PropertyEditor(QWidget):
         physics_form.addRow("Bounciness:", bounciness_spin)
         self._widgets['prop_bounciness_spin'] = bounciness_spin
 
+        self._add_prop_collision_shape_rows(physics_form, thing)
+
+        section = CollapsibleSection(
+            "Physics",
+            expanded=True,
+            count=physics_form.rowCount(),
+        )
+        section.addLayout(physics_form)
+        parent_layout.addWidget(section)
+
+    def _add_prop_collision_shape_rows(self, form, thing):
+        """The Collision Shape and Collision Size rows."""
+        physics_form = form
         # Two shapes, both taken from the model: a box around it (AABB, the
         # default and the cheap one) or its actual triangles (Mesh). Physics
         # honours the choice. 'auto', which older maps hold, is AABB.
@@ -3115,14 +3191,6 @@ class PropertyEditor(QWidget):
         )
         physics_form.addRow(cs_label, cs_widget)
         self._widgets['prop_collision_size_inputs'] = cs_inputs
-
-        section = CollapsibleSection(
-            "Physics",
-            expanded=True,
-            count=11,
-        )
-        section.addLayout(physics_form)
-        parent_layout.addWidget(section)
 
     @staticmethod
     def _shows_animation_tab(thing):
@@ -3377,6 +3445,10 @@ class PropertyEditor(QWidget):
         fire_combo = _fire_variant_combo(props.get("fire_texture"))
         fire_label = QLabel("Fire:")
         form.addRow(fire_label, fire_combo)
+        # Over a fire and where an explosion goes off, unless turned off.
+        haze_check = _make_checkbox("Heat haze", False, None, _Style.CHECKBOX)
+        haze_check.toggled.connect(lambda on: self.update_object_prop('heat_haze', bool(on)))
+        form.addRow("", haze_check)
 
         orb_combo = QComboBox()
         orb_textures = [
@@ -3452,6 +3524,17 @@ class PropertyEditor(QWidget):
             show_custom = effect_type == "CUSTOM"
             fire_label.setVisible(show_fire)
             fire_combo.setVisible(show_fire)
+            show_haze = show_fire or effect_type == "EXPLOSION"
+            haze_check.setVisible(show_haze)
+            if show_haze:
+                haze_check.blockSignals(True)
+                haze_check.setChecked(bool(thing.properties.get('heat_haze', True)))
+                haze_check.blockSignals(False)
+                haze_check.setToolTip(
+                    "Hot air shimmers over the flame, bending what is seen through it."
+                    if show_fire else
+                    "The air over and around the fireball shimmers, bending what is "
+                    "seen through it, and settles as the fireball burns out.")
             orb_label.setVisible(show_orb)
             orb_combo.setVisible(show_orb)
             custom_label.setVisible(show_custom)
@@ -4146,7 +4229,7 @@ class PropertyEditor(QWidget):
         off (engine.explosions) -- the model goes and an EXPLOSION Effect is
         spawned where it was, carrying the Damage, Radius, Push and Volume set
         here, which explodes. The eye shows the radius in the 2D views."""
-        from engine.explosions import EXPLOSIVE_DEFAULTS
+        from engine.explosions import EXPLOSIVE_DEFAULTS, wreck_of
         props = thing.properties
 
         def value(key):
@@ -4178,17 +4261,20 @@ class PropertyEditor(QWidget):
         form.addRow("Volume:", volume_widget)
         shake_widget, shake_slider = self._explosion_shake_row(thing)
         form.addRow("Shake:", shake_widget)
+        haze_check = self._explosion_haze_row(form, thing)
 
         flames = self._leaves_flames_rows(form, thing, "this prop")
+        wreck, wreck_sync = self._barrel_wreck_rows(form, thing)
 
         rows = (health_spin, damage_spin, radius_spin, radius_btn, force_spin,
-                volume_slider, shake_slider, flames.check, flames.select_button,
-                flames.combo)
+                volume_slider, shake_slider, haze_check, flames.check,
+                flames.select_button, flames.combo) + wreck
 
         def refresh():
             on = bool(thing.properties.get('explosive', False))
             for widget in rows:
                 widget.setEnabled(on)
+            wreck_sync(on)
 
         def on_explosive(checked):
             self.update_object_prop('explosive', bool(checked))
@@ -4196,8 +4282,12 @@ class PropertyEditor(QWidget):
                 # Write the settings out, so the map says what it does.
                 for key in ('explosive_health', 'explosion_damage',
                             'explosion_radius', 'explosion_force',
-                            'explosion_volume', 'explosion_shake'):
+                            'explosion_volume', 'explosion_shake',
+                            'burn_time', 'fuse', 'husk_launch', 'husk_time',
+                            'debris', 'scorch', 'impact_damage'):
                     thing.properties.setdefault(key, EXPLOSIVE_DEFAULTS[key])
+                thing.properties.setdefault('wreck', wreck_of(thing.properties))
+                thing.properties.pop('leaves_husk', None)
             refresh()
             self._repaint_viewport()
 
@@ -4205,6 +4295,130 @@ class PropertyEditor(QWidget):
         health_spin.valueChanged.connect(
             lambda v: self.update_object_prop('explosive_health', int(v)))
         refresh()
+
+    def _barrel_wreck_rows(self, form, thing):
+        """What an explosive Prop does around its explosion
+        (engine.explosions): what it leaves (pieces or a husk),
+        its burn and fuse, a scorch mark, and being set off by hard knocks.
+        Returns the widgets, to be enabled with the rest, and a function
+        that greys out those the other settings make meaningless."""
+        from engine.explosions import EXPLOSIVE_DEFAULTS, fuse_of, wreck_of
+        props = thing.properties
+
+        def number(key):
+            try:
+                return float(props.get(key, EXPLOSIVE_DEFAULTS[key]))
+            except (TypeError, ValueError):
+                return float(EXPLOSIVE_DEFAULTS[key])
+
+        def flag(key):
+            return bool(props.get(key, EXPLOSIVE_DEFAULTS[key]))
+
+        wreck_names = {'pieces': "Pieces", 'husk': "Husk stays",
+                       'launched': "Husk launched"}
+        fuse_names = {'fixed': "Fixed", 'damage': "Damage speeds it up"}
+        wreck_combo = _make_combo(list(wreck_names.values()),
+                                  wreck_names[wreck_of(props)], tooltip=(
+            "What is left after it explodes.\n"
+            "Pieces: it breaks into shards and is gone.\n"
+            "Husk stays: a burnt shell is knocked over and skids, a small hop at most.\n"
+            "Husk launched: a burnt shell is thrown, as hard as Launch strength.\n"
+            "A husk needs physics on."))
+        form.addRow("Wreck:", wreck_combo)
+        launch_spin = _make_spin(int(number('husk_launch')), 0, 2000, suffix=" u/s",
+                                 step=20, tooltip=(
+            "How hard a launched husk is thrown. It flies up only when it stood "
+            "upright with room above; lying down it shoots along its length, "
+            "and next to a wall it is thrown away from the wall."))
+        form.addRow("Launch strength:", launch_spin)
+        husk_spin = _make_spin(number('husk_time'), 0.0, 600.0, suffix=" s", decimals=1,
+                               step=1.0, tooltip="How long the husk lies before it goes.")
+        form.addRow("Husk time:", husk_spin)
+        debris_spin = _make_spin(int(number('debris')), 0, 8, tooltip=(
+            "Shards thrown out by the explosion. They tumble, settle and go "
+            "after a few seconds. Needs physics on."))
+        form.addRow("Debris:", debris_spin)
+        burn_spin = _make_spin(number('burn_time'), 0.0, 60.0, suffix=" s", decimals=1,
+                               step=0.5, tooltip=(
+                                   "How long it burns -- a fire on its top -- before it "
+                                   "explodes. OnBurn fires as it catches. Once on fire it "
+                                   "always explodes. 0: no burn, it explodes as soon as "
+                                   "its health is gone."))
+        form.addRow("Burn time:", burn_spin)
+        fuse_combo = _make_combo(list(fuse_names.values()), fuse_names[fuse_of(props)],
+                                 tooltip=(
+            "When it catches fire.\n"
+            "Damage speeds it up: it catches when nearly out of health (a quarter "
+            "left); every further hit shortens the burn, and one hit bigger than "
+            "its health explodes it at once.\n"
+            "Fixed: it catches when its health is gone and burns the full Burn time.\n"
+            "Needs a Burn time above 0."))
+        form.addRow("Fuse:", fuse_combo)
+        scorch_cb = _make_checkbox("Scorches the floor", flag('scorch'), None, _Style.CHECKBOX)
+        scorch_cb.setToolTip("Leaves a burn mark on the floor where it stood, fading in time.")
+        form.addRow("", scorch_cb)
+        impact_cb = _make_checkbox("Hard knocks damage it", flag('impact_damage'), None,
+                                   _Style.CHECKBOX)
+        impact_cb.setToolTip(
+            "A hard hit -- a long drop, or being hurled into a wall -- damages "
+            "it by how hard it hit, and can set it off.")
+        form.addRow("", impact_cb)
+
+        def key_of(names, text):
+            return next((k for k, v in names.items() if v == text), None)
+
+        def sync(on=None):
+            """Launch strength and Husk time only mean something for a husk,
+            and the Fuse only with a Burn time."""
+            if on is None:
+                on = bool(thing.properties.get('explosive', False))
+            wreck = wreck_of(thing.properties)
+            launch_spin.setEnabled(on and wreck == 'launched')
+            husk_spin.setEnabled(on and wreck != 'pieces')
+            fuse_combo.setEnabled(on and burn_spin.value() > 0.0)
+
+        def on_wreck(text):
+            key = key_of(wreck_names, text)
+            if key is not None:
+                self.update_object_prop('wreck', key)
+                thing.properties.pop('leaves_husk', None)
+            sync()
+
+        def on_fuse(text):
+            key = key_of(fuse_names, text)
+            if key is not None:
+                self.update_object_prop('fuse', key)
+
+        def on_burn(v):
+            self.update_object_prop('burn_time', float(v))
+            sync()
+
+        wreck_combo.currentTextChanged.connect(on_wreck)
+        fuse_combo.currentTextChanged.connect(on_fuse)
+        burn_spin.valueChanged.connect(on_burn)
+        launch_spin.valueChanged.connect(
+            lambda v: self.update_object_prop('husk_launch', float(v)))
+        husk_spin.valueChanged.connect(
+            lambda v: self.update_object_prop('husk_time', float(v)))
+        debris_spin.valueChanged.connect(
+            lambda v: self.update_object_prop('debris', int(v)))
+        scorch_cb.toggled.connect(lambda on: self.update_object_prop('scorch', bool(on)))
+        impact_cb.toggled.connect(
+            lambda on: self.update_object_prop('impact_damage', bool(on)))
+        return (wreck_combo, launch_spin, husk_spin, debris_spin, burn_spin, fuse_combo,
+                scorch_cb, impact_cb), sync
+
+    def _explosion_haze_row(self, form, thing):
+        """An explosive Prop's Heat haze checkbox: shimmering air where its
+        explosion goes off."""
+        check = _make_checkbox("Heat haze", bool(thing.properties.get('heat_haze', True)),
+                               None, _Style.CHECKBOX)
+        check.setToolTip(
+            "The air over and around the fireball shimmers, bending what is "
+            "seen through it, and settles as the fireball burns out.")
+        check.toggled.connect(lambda on: self.update_object_prop('heat_haze', bool(on)))
+        form.addRow("", check)
+        return check
 
     def _blast_rows(self, form, thing, defaults, centre_name):
         """Damage, Radius (with the eye that shows it in the 2D views, dark
@@ -4501,8 +4715,8 @@ class PropertyEditor(QWidget):
 
     def _refresh_prop_collection_ui(self, thing):
         """Reconcile collection controls with the current Prop kind."""
-        if not isinstance(thing, Prop):
-            return
+        if not _is_physics_prop(thing):
+            return      # a plain Prop has no collection controls
 
         enabled = bool(thing.properties.get('collect_enabled', False))
         kind = normalise_collect_type(thing.properties)
@@ -4624,6 +4838,7 @@ class PropertyEditor(QWidget):
             render_mode != 'model' and not derived,
         )
 
+    @_collection_edit
     def on_prop_collectible_toggled(self, checked):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -6865,6 +7080,7 @@ class PropertyEditor(QWidget):
             self._prop_respawn_label.setVisible(collect_respawns)
         if hasattr(self, '_prop_respawn_spin'):
             self._prop_respawn_spin.setVisible(collect_respawns)
+    @_collection_edit
     def on_collect_key_name_changed(self, collect_key_name):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -6883,6 +7099,7 @@ class PropertyEditor(QWidget):
             Prop.get_key_sprite_path(collect_key_name),
         )
 
+    @_collection_edit
     def on_collect_sprite_select(self):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -6911,6 +7128,7 @@ class PropertyEditor(QWidget):
                 self.editor.view_3d.update()
             self.editor.mark_as_modified()
 
+    @_collection_edit
     def on_collect_sprite_clear(self):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -6944,6 +7162,7 @@ class PropertyEditor(QWidget):
             self.editor.view_3d.update()
         self.editor.mark_as_modified()
 
+    @_collection_edit
     def on_collect_item_changed(self, item_id):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -6966,6 +7185,7 @@ class PropertyEditor(QWidget):
         if sprite:
             self.update_object_prop('sprite_path', sprite)
 
+    @_collection_edit
     def on_collect_type_changed(self, collect_type):
         if self.current_object is None or not isinstance(self.current_object, Prop):
             return
@@ -7425,24 +7645,45 @@ class PropertyEditor(QWidget):
         checkpoints again."""
         self._shared_edit_burst = None
 
-    def update_object_prop(self, key, value, component=None):
+    def update_object_prop(self, key, value, component=None, checkpoint=True):
         """Set *key* to *value* on the object on the panel, and on every other
         selected object sharing the property (:meth:`_shared_edit_targets`).
 
         *component*: *value* is a list of which only that index was edited;
         the other selected objects get just that element, keeping the rest of
-        their own list.
+        their own list. *checkpoint* False: the caller has taken the undo
+        step this edit belongs to.
         """
         if self.current_object is None:
             return
+        if isinstance(self.current_object, Prop):
+            if key == 'physics_enabled' or (
+                    _is_physics_setting(key) and not _is_physics_prop(self.current_object)):
+                # Whether a Prop has physics is what it is, not a setting: a
+                # Prop never has, a prop_physics always has. A plain Prop is
+                # scenery and is never carried, collected or blown up either,
+                # so a preset bringing any of that (the Ball) leaves it be.
+                return
         shared = self._shared_edit_targets(key)
-        if not self._populating:
+        if _is_physics_setting(key) or self._collection_edits:
+            # Selected with a prop_physics, a plain Prop stays scenery: it
+            # takes no physics flag and no collection setting -- nor the
+            # sprite a collection choice shows.
+            shared = [obj for obj in shared
+                      if not isinstance(obj, Prop) or _is_physics_prop(obj)]
+        if checkpoint and not self._populating:
             # One undo step puts every object the edit reaches back -- one per
             # gesture, not one per valueChanged. An edit of a single object
             # is a step too: it used to take none, so Ctrl+Z either did
             # nothing or took the edit back together with whatever came
             # before it.
             self._checkpoint_shared_edit(key, [self.current_object] + shared)
+        # A prop_physics' mass goes with its volume: what each was scaled
+        # from, to rescale its mass once the new scale is in.
+        scaled_from = ([(obj, copy.deepcopy(obj.properties.get('scale')))
+                        for obj in [self.current_object] + shared
+                        if isinstance(obj, Thing) and _is_physics_prop(obj)]
+                       if key == 'scale' else [])
         if isinstance(self.current_object, dict):
             self.current_object[key] = value
         elif isinstance(self.current_object, Thing):
@@ -7457,13 +7698,6 @@ class PropertyEditor(QWidget):
 
         # The rest of a multi-selection gets the same value -- each its own
         # copy, so no two objects ever share one list or dict.
-        if key == 'physics_enabled':
-            # A Prop with physics is a PROP_Physics, and one without is a
-            # Prop: the same object, its class following (prop_entity).
-            from engine.prop_entity import set_physics
-            set_physics(self.current_object, bool(value))
-            for obj in shared:
-                set_physics(obj, bool(value))
         for obj in shared:
             if component is not None:
                 own = obj.get(key) if isinstance(obj, dict) else obj.properties.get(key)
@@ -7476,6 +7710,16 @@ class PropertyEditor(QWidget):
                 continue
             self._set_prop(obj, key, copy.deepcopy(value)
                            if isinstance(value, (list, dict)) else value)
+
+        for obj, old_scale in scaled_from:
+            if rescale_mass(obj, old_scale) and obj is self.current_object:
+                spin = self._widgets.get('prop_mass_spin')
+                if spin is not None:
+                    blocked = spin.blockSignals(True)
+                    try:
+                        spin.setValue(float(obj.properties['mass']))
+                    finally:
+                        spin.blockSignals(blocked)
 
         # Property edits are live scene mutations, not merely UI state.  The
         # dense render/entity projections cache their cold columns behind the

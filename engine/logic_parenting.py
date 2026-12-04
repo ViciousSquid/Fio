@@ -33,10 +33,18 @@ class LogicParenting:
         self.portal_type = portal_type
         self._parented_lights = []
         self._parented_portals = []
+        #: id(entity) -> (mover placement, what was written), the last tick's.
+        #: Writing a light's pos or a portal's yaw journals a change, which
+        #: re-resolves the entity row and bumps draw_version -- every visible-
+        #: entity, shadow and probe cache keyed on it was thrown away on every
+        #: tick, with the mover standing still.  A tick whose mover has not
+        #: moved, and whose entity still holds what was written, writes nothing.
+        self._written = {}
 
     def _init_parented_lights(self):
         logic = self.logic
         self._parented_lights = []
+        self._written = {}
         Light = self.light_type
         if not Light:
             return
@@ -82,16 +90,24 @@ class LogicParenting:
             if original is not None:
                 light.pos = list(original)
         self._parented_lights = []
+        self._written = {}
 
     def _update_parented_lights(self):
         logic = self.logic
+        written = self._written
         for light, brush, offset in self._parented_lights:
             bpos = _mover_centre(brush)
-            light.pos = [
-                bpos[0] + offset[0],
-                bpos[1] + offset[1],
-                bpos[2] + offset[2],
+            mover = (float(bpos[0]), float(bpos[1]), float(bpos[2]))
+            last = written.get(id(light))
+            if last is not None and last[0] == mover and list(light.pos) == last[1]:
+                continue
+            pos = [
+                mover[0] + offset[0],
+                mover[1] + offset[1],
+                mover[2] + offset[2],
             ]
+            light.pos = pos
+            written[id(light)] = (mover, list(light.pos))
 
     def _init_parented_portals(self):
         logic = self.logic
@@ -147,12 +163,21 @@ class LogicParenting:
                 portal.set_yaw_degrees(original_yaw)
 
         self._parented_portals = []
+        self._written = {}
 
     def _update_parented_portals(self):
         logic = self.logic
+        written = self._written
         for portal, brush, local_pos, local_yaw in self._parented_portals:
             mover_pos = _mover_centre(brush)
             mover_yaw = _mover_yaw(brush)
+            mover = (float(mover_pos[0]), float(mover_pos[1]),
+                     float(mover_pos[2]), mover_yaw)
+            last = written.get(id(portal))
+            if (last is not None and last[0] == mover
+                    and list(portal.pos) == last[1]
+                    and portal.get_yaw_degrees() == last[2]):
+                continue
 
             yaw_rad = math.radians(mover_yaw)
             cos_y = math.cos(yaw_rad)
@@ -175,3 +200,4 @@ class LogicParenting:
             ]
 
             portal.set_yaw_degrees(mover_yaw + local_yaw)
+            written[id(portal)] = (mover, list(portal.pos), portal.get_yaw_degrees())

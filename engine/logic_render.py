@@ -31,20 +31,56 @@ def _sealed(array):
 
 
 
+def _model_matrices(scale, turns):
+    """``(model, normal)`` columns (column-major: the 4x4 ``(n, 16)`` and the
+    normal matrix's three columns ``(n, 12)``, as the entity table holds them) for models
+    scaled by *scale* ``(n, 3)`` (the table's ``model_scale``) and turned by
+    the quaternions *turns*: what ``_model_transform_columns`` builds from a
+    Prop's ``rotation`` and ``scale``, for a blended turn."""
+    from .physics.rigid import qmat
+    count = len(turns)
+    scale = np.asarray(scale, dtype=np.float64)
+    scale = np.where(np.abs(scale) > 1e-9, scale, 1.0)
+    rotation = qmat(np.asarray(turns, dtype=np.float64))
+    model = np.zeros((count, 16), dtype=np.float32)
+    normal = np.zeros((count, 12), dtype=np.float32)      # three columns of four
+    turned = rotation * scale[:, None, :]          # R . S: columns scaled
+    inverse = rotation / scale[:, None, :]         # (R . S)^-T = R . S^-1
+    for column in range(3):
+        model[:, 4 * column:4 * column + 3] = turned[:, :, column]
+        normal[:, 4 * column:4 * column + 3] = inverse[:, :, column]
+    model[:, 15] = 1.0
+    return model, normal
+
+
+#: Bodies from which :func:`overlay_body_positions` writes their blended
+#: positions into the entity table in one indexed assignment; below it, one
+#: row at a time. Both write the same rows
+#: (tests/physics/test_soma_solver.py). Measured on the development
+#: container, microseconds (re-measure by timing both writes)::
+#:
+#:     bodies   rows   indexed
+#:          1   0.33      2.02
+#:          4   0.96      2.24
+#:          8   1.74      2.55
+#:         16   3.41      3.16
+#:         32   6.54      3.97
+OVERLAY_VECTOR_FROM = 14
+
+
 def overlay_body_positions(etable, physics, records, peer=None):
     """Draw the physics bodies between their simulation steps.
 
-    Soma in Advanced mode steps at 30 Hz under a 60 Hz logic tick; between
-    two steps it says where each moving body is to be *drawn*
-    (``physics.render_positions()``: the contract's optional
-    ``render_position``, for all of them at once). Those positions go into
-    *etable*'s ``pos`` column -- the render projection, never read back --
-    and nowhere else: an entity's ``pos`` and the change journal stay the
-    simulation's own, so nothing that reads them (collision, I/O, saving,
-    the next step) ever sees a blended position.
+    Soma steps at 30 Hz under a 60 Hz logic tick; between
+    two steps it says where each moving body is to be *drawn* and how it is
+    turned (``Soma.render_poses()``). Those go into
+    *etable*'s ``pos`` and model-matrix columns -- the render projection,
+    never read back -- and nowhere else: an entity's ``pos``, ``rotation``
+    and the change journal stay the simulation's own, so nothing that reads
+    them (collision, I/O, saving, the next step) ever sees a blended pose.
 
     The projection re-reads a row only when the journal names it, so a row
-    drawn blended keeps that position until it is overwritten: each frame
+    drawn blended keeps that pose until it is overwritten: each frame
     the rows blended last time and not this time -- a body that stopped,
     or a row adopted from *peer*, the other buffer's table -- are put back
     where their entities are. *records* holds, per table, the rows blended
@@ -57,21 +93,41 @@ def overlay_body_positions(etable, physics, records, peer=None):
         if peer is not None:
             before = dict(before)
             before.update(records.get(id(peer), (None, {}))[1])
-    entities, blended = (), None
-    produce = getattr(physics, 'render_positions', None) if physics is not None else None
-    if callable(produce):
-        entities, blended = produce()
+    entities, blended, turns = (), None, None
+    if physics is not None:
+        poses = getattr(physics, 'render_poses', None)
+        if callable(poses):
+            entities, blended, turns = poses()
+        else:
+            produce = getattr(physics, 'render_positions', None)
+            if callable(produce):
+                entities, blended = produce()
     slot_of = etable._slot_of_obj
     now = {}
-    written = 0
     pos = etable.pos
+    matrices = getattr(etable, 'model_base_matrix', None)
+    normals = getattr(etable, 'model_normal_matrix', None)
+    # The bodies' slots, then their columns written as tables.
+    slots, found = [], []
     for k, entity in enumerate(entities):
         slot = slot_of.get(id(entity))
         if slot is None:
             continue
-        pos[slot] = blended[k]
+        slots.append(slot)
+        found.append(k)
         now[id(entity)] = entity
-        written += 1
+    written = len(slots)
+    if len(slots) < OVERLAY_VECTOR_FROM:
+        for slot, k in zip(slots, found):
+            pos[slot] = blended[k]
+    else:
+        pos[slots] = blended[found]
+    if slots:
+        if turns is not None and matrices is not None:
+            model, normal = _model_matrices(etable.model_scale[slots], turns[found])
+            matrices[slots] = model
+            normals[slots] = normal
+    restore = []
     for oid, entity in before.items():
         if oid in now:
             continue
@@ -82,7 +138,14 @@ def overlay_body_positions(etable, physics, records, peer=None):
             pos[slot] = [float(v) for v in entity.pos[:3]]
         except (TypeError, ValueError, IndexError):
             continue
+        restore.append((slot, entity))
         written += 1
+    if restore and matrices is not None:
+        from .entity_table import _model_transform_columns
+        for slot, entity in restore:
+            model, normal = _model_transform_columns(entity)
+            matrices[slot] = model
+            normals[slot] = normal
     if written:
         etable.draw_version += 1
     records[key] = (etable.generation, now)
@@ -717,20 +780,9 @@ class LogicRender:
             logic.combat_runtime.hitbox_snapshot()
             if logic.combat_runtime.show_hitboxes else None)
 
-        current_time = time.perf_counter()
-        write_state.bullet_marks = [
-            {
-                "pos": [m["pos"].x, m["pos"].y, m["pos"].z],
-                "alpha": max(
-                    0.0,
-                    1.0
-                    - (current_time - m["time"]) / logic.combat_runtime.BULLET_FADE_TIME,
-                ),
-            }
-            for m in logic.combat_runtime.bullet_marks
-            if current_time - m["time"] < logic.combat_runtime.BULLET_FADE_TIME
-        ]
+        write_state.bullet_marks = logic.combat_runtime.mark_positions()
 
+        current_time = time.perf_counter()
         combat = logic.combat_runtime
         # The level's placed decals are rows of the same table as blood;
         # the world revision and the change journal say which to remake.
@@ -866,7 +918,7 @@ class LogicRender:
         # aux_lights): lights that are not entities.
         etable.set_aux_lights(table.aux_lights())
         if logic.session_runtime.play_mode or self._body_overlays:
-            # Physics bodies drawn between their steps (Soma Advanced):
+            # Physics bodies drawn between their steps (Soma):
             # the projection only, never an entity's own pos.
             overlay_body_positions(
                 etable,

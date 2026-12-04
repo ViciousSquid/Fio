@@ -46,10 +46,9 @@ class LogicSession:
         self.play_mode = False
         self._world_pause_owners = frozenset()
         self.physics_world = None
-        #: The Physics setting (Settings > Play Modes > Physics): 'off',
-        #: 'basic' (Soma Basic) or 'advanced' (Soma Advanced). Off, a session
-        #: has no physics engine at all -- none is created, and Soma is not
-        #: loaded -- and a physics Prop is ordinary scenery.
+        #: The Physics setting (Settings > Play Modes > Physics): 'off' or
+        #: 'soma'. Off, a session has no physics world at all -- no Soma is
+        #: created -- and a physics Prop is ordinary scenery.
         from .physics import DEFAULT_PHYSICS_MODE
         self.physics_mode = DEFAULT_PHYSICS_MODE
         self.spatial_grid = None
@@ -105,34 +104,6 @@ class LogicSession:
         elif self.physics_mode == 'off':
             self.physics_mode = DEFAULT_PHYSICS_MODE
 
-    def _create_physics(self):
-        """The selected physics over the session's grid, or Soma.
-
-        The Physics setting's mode -- Basic or Advanced -- is handed to it
-        through the contract (:func:`engine.physics.apply_physics_mode`).
-
-        Play always starts. A selected physics that is gone (KeyError),
-        refused by the contract checks (PhysicsContractError), or that fails
-        to start (PhysicsInitError: a missing library, an exception in its
-        constructor) is reported -- which of the three it was -- and the
-        session plays on Fio's own, DEFAULT_PHYSICS. Only DEFAULT_PHYSICS
-        failing is raised: there is nothing left to fall back to.
-        """
-        from .physics import (DEFAULT_PHYSICS, PhysicsContractError,
-                              PhysicsInitError, create_physics, selected_physics)
-        name = selected_physics()
-        try:
-            return create_physics(self.spatial_grid, name)
-        except (KeyError, PhysicsContractError, PhysicsInitError) as exc:
-            if name == DEFAULT_PHYSICS:
-                raise
-            kind = ("refused by the physics contract"
-                    if isinstance(exc, PhysicsContractError)
-                    else "failed to start" if isinstance(exc, PhysicsInitError)
-                    else "not registered")
-            print(f"[Physics] {name!r} {kind}: {exc} -- playing on {DEFAULT_PHYSICS}")
-            return create_physics(self.spatial_grid, DEFAULT_PHYSICS)
-
     def apply_play_mode(self, enabled: bool, spawn_start=None):
         """Enter or leave Play Mode under the session's tick lock.
 
@@ -161,10 +132,31 @@ class LogicSession:
         """Add *thing* to the running world for this Play session only: a
         LogicSpawner's spawn, a barrel's fireball. Play stopping removes it,
         so a playtest leaves the map as it was authored."""
+        self.add_session_things((thing,))
+
+    def add_session_things(self, things):
+        """:meth:`add_session_thing` for several at once. Only the new things
+        are indexed (``LogicWorld.add_things``): the world is not rebuilt."""
+        things = list(things)
+        if not things:
+            return
         logic = self.logic
-        logic.editor_state.things.append(thing)
-        self.session_things.append(thing)
-        logic.world_runtime.build_entity_caches()
+        logic.editor_state.things.extend(things)
+        self.session_things.extend(things)
+        logic.world_runtime.add_things(things)
+
+    def drop_session_things(self, things):
+        """Take some of the session's things out of the world again (a fire
+        put out, debris cleared), unindexing only them."""
+        doomed = {id(thing) for thing in things}
+        if not doomed:
+            return
+        logic = self.logic
+        world = logic.editor_state.things
+        world[:] = [other for other in world if id(other) not in doomed]
+        self.session_things = [
+            other for other in self.session_things if id(other) not in doomed]
+        logic.world_runtime.remove_things(things)
 
     def remove_session_things(self):
         """Take the session's Things out of the world; whether there were any."""
@@ -261,6 +253,7 @@ class LogicSession:
             # Reset speaker/interaction state.
             logic.trigger_runtime.hurt_trigger_timers.clear()
             logic.interaction_runtime.current_hud_message = ""
+            logic.interaction_runtime.reset_hints()
             logic.interaction_runtime.current_hud_key_name = None
 
             # Reset water sound state (no spurious enter/exit on spawn).
@@ -303,7 +296,7 @@ class LogicSession:
             # Build entity caches before constructing session-local physics.
             logic.world_runtime.build_entity_caches()
 
-            from .physics import create_physics, unload_physics
+            from .physics import Soma
             from .spatial_grid import SpatialGrid
 
             self.spatial_grid = SpatialGrid(cell_size=512.0)
@@ -315,16 +308,11 @@ class LogicSession:
             world_runtime = logic.world_runtime
             self.spatial_grid.set_terrain(lambda: world_runtime.terrain)
             if self.physics_enabled:
-                # Whichever physics is selected (engine.physics.registry):
-                # the engine drives it through the contract and nothing else.
-                self.physics_world = self._create_physics()
-                from .physics import apply_physics_mode
-                apply_physics_mode(self.physics_world, self.physics_mode)
+                self.physics_world = Soma(self.spatial_grid)
                 self.physics_world.rebuild(logic.collision_runtime._physics_body_brushes)
             else:
-                # Switched off: no engine, and nothing of one kept loaded.
+                # Switched off: no physics world, and a prop_physics is scenery.
                 self.physics_world = None
-                unload_physics()
             logic.monster_ai.set_spatial_grid(self.spatial_grid)
 
             # Reset cinematic state.
@@ -416,6 +404,7 @@ class LogicSession:
             logic.collision_runtime.clear_angled_brush_collision()
             logic.collision_runtime.forget_model_files()
             logic.interaction_runtime.current_hud_message = ""
+            logic.interaction_runtime.reset_hints()
             logic.interaction_runtime.current_hud_key_name = None
             logic.timing_runtime.timer_states.clear()
             logic.timing_runtime.light_fade_states.clear()
@@ -425,6 +414,8 @@ class LogicSession:
             logic.player_runtime.damage_marks = []
             logic.player_runtime.damage_source = None
             logic.player_runtime.player_dead = False
+            # The measured brushes are the session's: let them go.
+            logic.player_runtime._brush_lows = None
             logic.combat_runtime.muzzle_flash_active = False
 
             logic.prop_runtime.stop()

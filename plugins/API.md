@@ -64,8 +64,8 @@ implements; `API_VERSION_INFO` is the same value as an `(int, int, int)` tuple.
 
 | Value | Introduced |
 |-------|------------|
-| `API_VERSION` | `"2.0.0"` |
-| `API_VERSION_INFO` | `(2, 0, 0)` |
+| `API_VERSION` | `"3.0.0"` |
+| `API_VERSION_INFO` | `(3, 0, 0)` |
 
 History:
 
@@ -142,11 +142,9 @@ History:
     the `state_changed` event;
   - **flags** — [`set_flag` / `clear_flag`](#flags-api-200): the only way to
     change an entity's `hidden` or `disabled`;
-  - **the physics contract**, importable from `plugins.api`: `Physics`,
-    `Body`, `PHYSICS_EVENTS`, `HEAVY_MASS`, `CRUSH_DAMAGE`, `SV_GRAVITY`,
-    `world_gravity`;
-  - [`register_physics`](#register_physics-api-200) / `select_physics`: the
-    physics engine can be swapped out the way the renderer can.
+  - **the physics rules**, importable from `plugins.api`:
+    `PHYSICS_EVENTS`, `HEAVY_MASS`, `CRUSH_DAMAGE`, `SV_GRAVITY`,
+    `world_gravity`.
 
   **One thing to check in an existing plugin.** A plugin that writes
   `entity.properties['hidden']` or `['disabled']` directly still loads, but
@@ -154,10 +152,18 @@ History:
   awake body every tick in case). Use `set_flag` / `clear_flag`; the physics
   engine prints a warning naming an entity changed any other way.
 
-  `engine.physics` exports the physics boundary only. `SpatialGrid` (engine
-  core) is in `engine.spatial_grid`; Soma's classes (`Soma`, `PhysicsBody`)
-  are in `engine.physics.soma`. The shipped plugins declare
-  `api_version = "2.0.0"`.
+  `SpatialGrid` (engine core) is in `engine.spatial_grid`.
+- **3.0.0** — **Soma is core engine functionality.** There is no physics
+  contract and no physics registry: `RuntimeAPI.physics` is the session's
+  `Soma` itself (`RuntimeAPI.soma` is the same object), and its bodies are
+  `PhysicsBody`, both importable from `plugins.api` and `engine.physics`.
+  Removed: `EditorAPI.register_physics`, `EditorAPI.select_physics`, and the
+  contract's `Physics`, `Body` and `PHYSICS_CONTRACT_VERSION`. A plugin
+  written for 2.x that used none of them loads and behaves as it did; with
+  physics off `RuntimeAPI.physics` is still `NO_PHYSICS`. Added: the
+  `physics.crossed_cell` event (`entities`: the bodies that crossed a cell
+  boundary on a play tick). The shipped plugins declare
+  `api_version = "3.0.0"`.
 
 A plugin declares the minimum it needs with `FioPlugin.api_version`. If that is
 **newer** than the host's `API_VERSION`, the manager refuses to load the plugin
@@ -391,7 +397,9 @@ def register_property_tab(self, label: str, factory, entity_type=None) -> None
 ```
 Add a custom tab to the property panel. `factory(thing)` builds and returns the
 tab's widget. With *entity_type* the tab appears only for that type; otherwise
-for every entity.
+for every entity. A `prop_physics` is a Prop, so a tab for `"prop"` also shows on
+`prop_physics`; a tab for `"prop_physics"` stays off plain Props. Sections
+(`register_property_section`) follow the same rule.
 
 ```python
 def register_singleton_entity(self, entity_type: str) -> None
@@ -410,44 +418,6 @@ def register_menu_action(self, label: str, callback, tooltip: str = "") -> None
 ```
 Add an action to the top of the plugin's editor menu. The callback is dispatched
 only while the plugin is enabled.
-
-<a id="register_physics-api-200"></a>
-```python
-def register_physics(self, name: str, cls) -> bool
-def select_physics(self, name: str) -> bool
-```
-Swap out the physics engine, the way `register_renderer` swaps the renderer
-(API 2.0). Soma is the physics engine Fio ships — a subsystem of the engine,
-as Forward is the renderer it ships — and both sit behind a contract so that
-either can be replaced without the rest of the engine knowing.
-
-`register_physics` registers *cls* under *name* (`"Soma"` is the built-in
-one); *cls* is a factory called as `cls(spatial_grid)` once per play session,
-and what it returns must satisfy the `Physics` protocol
-(`engine/physics/api.py`). `select_physics` makes a registered engine the one
-the next play session is created with (the console's `phys_engine <name>`
-does the same); a running session keeps its own. `tests/helpers/physics.py`
-has the smallest conforming implementation. See
-[the physics engine](#soma-api-200) for the contract's members and rules.
-
-The physics contract has a version of its own, `PHYSICS_CONTRACT_VERSION`
-(`"0.9.1"`; importable from `plugins.api` and `engine.physics`), apart from
-`API_VERSION`. A physics says which it was written against:
-
-```python
-from engine.physics import PHYSICS_CONTRACT_VERSION
-
-class BulletPhysics:
-    contract_version = PHYSICS_CONTRACT_VERSION
-```
-
-When a play session creates the selected physics, the registry checks what
-the factory returned. Not a `Physics` (a member missing or not callable), or
-written for a newer contract, another major version, or -- while the major is
-0 -- another minor version: `PhysicsContractError`. The factory could not be
-imported or raised (a missing native library, an exception in its
-constructor): `PhysicsInitError`, with the original exception as its cause.
-Either way Play still starts, on Soma, and the console says which it was.
 
 ```python
 def register_renderer(self, name: str, cls) -> bool
@@ -875,27 +845,25 @@ def on_tick(self, logic, ctx):
 
 ```python
 @property
-def physics(self) -> Physics               # never None
+def physics(self) -> Soma                  # never None
 @property
 def physics_enabled(self) -> bool
 @property
-def soma(self) -> Physics
-def body(self, entity) -> Optional[Body]
+def soma(self) -> Soma
+def body(self, entity) -> Optional[PhysicsBody]
 @property
 def spatial_grid(self)
 ```
-Soma is Fio's physics engine: it simulates bodies — the `PROP_Physics`
-entities (a Prop never has physics; a `PROP_Physics` always has). It runs in
-one of two modes, chosen by *Settings > Play Modes > Physics* (or the
-console's `phys_mode`): **Soma Basic**, light, for low-power hardware, and
-**Soma Advanced**, for better hardware — a contact solver that keeps bodies
-out of each other, recovery of bodies placed overlapping, and a fixed 30 Hz
-step drawn smoothly between steps. See `engine/physics/README.md`. It is a subsystem of the engine, not a plugin; this
-is how a plugin communicates with it. `physics` is the play session's physics
-engine — Soma, unless another was [registered](#register_physics-api-200) and
-selected; fetch it when you use it, since each play session has its own.
-`soma` is the same object when the engine is Soma, for what is Soma's own
-rather than the contract's.
+Soma is Fio's physics engine: it simulates bodies — the `prop_physics`
+entities (a Prop is scenery and never has physics; a `prop_physics`
+always has, and is the only Prop that is carried, collected or explodes).
+*Settings > Play Modes > Physics* (or the console's `phys_mode`) turns it on
+or off. It has a contact solver that keeps bodies out of each other, recovery
+of bodies placed overlapping, and a fixed 30 Hz step drawn smoothly between
+steps. See `engine/physics/README.md`. It is core engine code, not a plugin; this
+is how a plugin communicates with it. `physics` is the play session's Soma;
+fetch it when you use it, since each play session has its own. `soma` is the
+same object.
 
 **With physics switched off, nothing fails.** When there is no physics engine
 — *Physics* is *Off* in the settings, or play is not running —
@@ -911,15 +879,17 @@ their true surfaces, the terrain, movers and doors where they are now, water)
 | Member | |
 |--------|---|
 | `gravity`, `time_scale`, `friction_scale`, `damping_scale`, `sleep_enabled` | the world controls (the console's `phys_*`); `reset_controls()` restores them |
-| `get_body(entity)` → `Body` | `velocity` (read / write), `mass`, `half_extents`, `awake`, `kinematic` |
+| `get_body(entity)` → `PhysicsBody` | `velocity`, `angular_velocity` (read / write), `mass`, `half_extents`, `awake`, `kinematic` |
 | `wake(entity, velocity=None)`, `wake_all()` | simulate a body again, optionally at a velocity |
 | `set_kinematic(entity, value)` | take a body out of the simulation (you move it) or hand it back |
+| `hold(entity, origin, turn=0.0)`, `let_go(entity, velocity=None)` | hold a body in the hands, steered each step toward *origin* (call every tick); let it go, or throw it at *velocity* |
+| `is_held(entity)`, `hold_gap(entity)` | whether a body is held, and how far it is from where it is held |
 | `sync_entity_position(entity, wake=False)` | you moved an entity: take its `pos` as the body's |
-| `impulse(entity, vector)` | push a body: its velocity changes by `impulse / mass` |
+| `impulse(entity, vector, point=None)` | push a body: its velocity changes by `impulse / mass`; given a world `point`, it is pushed there and turns too |
 | `impulse_radial(centre, radius, strength)` | push everything near away from a point: an explosion |
 | `on_rest(entity, callback)`, `off_rest(entity, callback)` | be told when a body comes to rest; any number may listen |
 | `bodies_in_box(lo, hi)`, `bodies_near(point, radius)`, `raycast(origin, direction, reach)` | find bodies through the engine's own index |
-| `get_body(entity)` → also | `position`, `grounded`, `resting_on`; `mass`, `friction` assignable |
+| `get_body(entity)` → also | `position` (the entity's origin), `centre`, `orientation` (a quaternion `w, x, y, z`), `shape` (`'box'`, `'cylinder'`, `'sphere'`), `grounded`, `resting_on`, `toppled`; `mass`, `friction` assignable |
 
 `RuntimeAPI` has the common ones directly (with physics off they answer
 `False`, `[]` or `None`): `impulse(entity, vector)`,
@@ -935,17 +905,18 @@ only while something is subscribed to one, so they cost nothing unused.
 |-------|---------|
 | `physics.rest` | `entity`: a body came to rest |
 | `physics.landed` | `entity`, `speed`: it came down onto the ground |
-| `physics.contact` | `entity`, `other` (the entity it met, or `None` for the world), `axis`, `speed` |
+| `physics.contact` | `entity`, `other` (the entity it met, or `None` for the world), `axis`, `normal`, `speed`: it ran into something (not a landing) |
 | `physics.toppled` | `entity`, `axis`, `sign`: a barrel went over |
+| `physics.crossed_cell` | `entities`: the bodies that crossed a cell boundary on a play tick (API 3.0). Emitted by the engine after each step; Soma records nothing extra for it. Big World listens to re-file them. |
 
 **Bodies come and go.** A physics Prop created with `spawn` during play gets
 a body, and loses it when despawned; the bodies already moving carry on.
 
-**Soma's own.** `api.soma` is the same object when the engine is Soma, with
-`topple(entity, direction)` and `stand(entity)` for Props that fall over
-(barrels), and `Body.toppled`. `modes` / `mode` (`'basic'`, `'advanced'`)
-and `render_position(entity)` are the contract's optional members
-(`OPTIONAL_MEMBERS`): a physics may have them and none must. See
+**More of Soma.** `topple(entity, direction)` and `stand(entity)` for Props
+that fall over (barrels), and `PhysicsBody.toppled`; `render_position(entity)`,
+`render_positions()` and `render_poses()`, where bodies are drawn between
+steps (`render_poses` with their orientations); `player_colliders(player)`,
+the bodies the player collides with this tick. See
 `engine/physics/README.md`.
 
 ```python
@@ -957,16 +928,10 @@ def on_contact(self, event):
         self.api.explode(event.data["entity"].pos, 300.0, 600.0)
 ```
 
-**Where Soma sits.** Fio's core is modular: the renderer and the physics
-engine are each a subsystem behind a contract, and the rest of the engine
-drives them through it and nothing else, so either can be worked on -- or
-swapped out -- without the rest of the engine knowing. Soma's contract is `engine/physics/api.py`
-(stdlib-only): the `Physics` and `Body` protocols, what crosses them, and the
-game's rules Soma honours (`SV_GRAVITY`, `HEAVY_MASS`, `CRUSH_DAMAGE`). Two
-rules come with it: the world is the `SpatialGrid`'s — Soma keeps no copy —
-and a moved body is handed back by *assigning* `entity.pos`. To improve
-Soma, work in `engine/physics/soma.py`; nothing outside `engine/physics/`
-names it (`tests/physics/test_physics_contract.py` holds that line).
+**Where Soma sits.** Soma is core engine code (`engine/physics/`), driven
+directly by the play session like the spatial grid. Two rules hold: the world
+is the `SpatialGrid`'s — Soma keeps no copy — and a moved body is handed back
+by *assigning* `entity.pos`, which journals the move.
 
 **What the calls cost.** Measured on the development container with 500
 bodies (and, in brackets, 4,096) -- `rt` is a `RuntimeAPI`; the machine moves
@@ -1226,6 +1191,16 @@ Common event names include `play_start`, `tick`, `player_damage`,
 `physics.landed` / `physics.contact` / `physics.toppled`, and the render hooks
 `render.overlay` / `render.*`. Prefer subscribing through `host.on(...)` (which
 gates on `enabled`) over the raw bus.
+
+Two events track what is in the running world:
+
+* `things_changed` (`added`, `removed`: lists of things) — some things came or
+  went while the rest stayed: a barrel's fire and debris, a plugin's `spawn` /
+  `despawn`. Only those things have been indexed (or dropped) and given (or
+  stripped of) collision; update your own bookkeeping for them alone.
+* `world_rebuilt` — the whole world was indexed again (play start, a level
+  change, a monster or portal spawned). Rebuild anything you derive from the
+  full set of things.
 
 ---
 

@@ -739,7 +739,7 @@ class PluginManager:
         return str(type_name).replace("_", "").lower()
 
     #: Core types that are another core type to a plugin (normalised): a
-    #: PROP_Physics is a Prop, so fields a plugin adds to Props are on both.
+    #: prop_physics is a Prop, so fields a plugin adds to Props are on both.
     _FIELD_TYPE_ALIASES = {"propphysics": "prop"}
 
     @classmethod
@@ -993,9 +993,18 @@ class PluginManager:
     def property_tabs_for(self, entity_type: str):
         """List of ``(label, factory)`` custom tabs that apply to *entity_type*.
         Tabs of a disabled plugin are left out."""
-        norm = self._normalise_type(entity_type)
+        types = self._panel_types(entity_type)
         return [(label, factory) for (plugin, label, factory, t) in self._property_tabs
-                if (t is None or t == norm) and self._contributes(plugin)]
+                if (t is None or t in types) and self._contributes(plugin)]
+
+    @classmethod
+    def _panel_types(cls, entity_type: str) -> tuple:
+        """Registered types whose tabs and sections show for *entity_type*.
+
+        A prop_physics is a Prop, so what a plugin adds to Props shows on it
+        too; what it adds to prop_physics stays off plain (scenery) Props."""
+        norm = cls._normalise_type(entity_type)
+        return (norm, cls._field_type(norm))
 
     # -- API 1.5.0: property sections, key suggestions, entity inspectors ----
     def _record_property_section(self, plugin, label: str, factory,
@@ -1012,10 +1021,10 @@ class PluginManager:
         Consumed by the editor integration when it builds the Properties tab.
         Sections of a disabled plugin are left out.
         """
-        norm = self._normalise_type(entity_type)
+        types = self._panel_types(entity_type)
         return [(label, factory, expanded)
                 for (plugin, label, factory, t, expanded) in self._property_sections
-                if (t is None or t == norm) and self.is_enabled(plugin)]
+                if (t is None or t in types) and self.is_enabled(plugin)]
 
     def _record_kv_suggestions(self, plugin, provider) -> None:
         if callable(provider):

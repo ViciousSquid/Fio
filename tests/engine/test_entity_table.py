@@ -175,3 +175,59 @@ def test_moved_effect_rows_sync_to_effect_store_with_one_masked_write(monkeypatc
             dtype=np.float32,
         ),
     )
+
+
+@pytest.mark.parametrize("crossover", [0, 1 << 30])
+def test_a_journalled_turn_makes_the_matrices_the_entity_would(crossover, monkeypatch):
+    """A turn journalled with its angles (what Soma writes) is taken as a
+    table: the model and normal matrices are the ones the entity resolves
+    to, by the loop and by NumPy, and nothing else in the row is re-read."""
+    from engine.change_journal import set_turns
+    from engine.prop_entity import Prop
+    from engine.row_list import RowList
+
+    monkeypatch.setattr(entity_table, "TURNS_VECTOR_FROM", crossover)
+    rng = np.random.default_rng(4)
+    props = []
+    for k in range(24):
+        scale = rng.uniform(0.5, 2.5, 3).tolist() if k % 2 else float(rng.uniform(0.5, 2.5))
+        props.append(Prop(pos=[float(k) * 50.0, 0.0, 0.0], properties={
+            "name": "p%d" % k, "id": "p%d" % k, "render_mode": "model",
+            "model_path": "assets/models/Oil_Drum.obj", "scale": scale,
+            "rotation": [0.0, 0.0, 0.0]}))
+    table = entity_table.EntityTable()
+    rows = RowList(props)
+    table.begin_frame(rows, 1)
+    slots = [table.slot_of_id["p%d" % k] for k in range(24)]
+    assert table.model_turnable[slots].all()
+    turned = props[::2] if crossover else props
+    angles = rng.uniform(-180.0, 180.0, (len(turned), 3)).tolist()
+    angles[0] = [90.0, 30.0, -45.0]                     # straight down the X turn
+    set_turns(turned, angles)
+    table.begin_frame(rows, 1)
+    assert table.rows_read == len(turned)
+    for prop in props:
+        slot = table.slot_of_id[prop.properties["id"]]
+        model, normal = entity_table._model_transform_columns(prop)
+        np.testing.assert_allclose(table.model_base_matrix[slot], model, atol=2e-6)
+        np.testing.assert_allclose(table.model_normal_matrix[slot], normal, atol=2e-6)
+
+
+def test_a_turn_the_angles_cannot_make_re_reads_its_entity():
+    """A Rotate turn, or a turn journalled without angles, still resolves
+    the row's matrices from the entity."""
+    from engine.change_journal import JOURNAL, TURNED
+    from engine.prop_entity import Prop
+    from engine.row_list import RowList
+
+    prop = Prop(pos=[0.0, 0.0, 0.0], properties={
+        "name": "spinner", "id": "spinner", "render_mode": "model",
+        "model_path": "assets/models/Oil_Drum.obj", "rotation": [0.0, 0.0, 0.0]})
+    table = entity_table.EntityTable()
+    rows = RowList([prop])
+    table.begin_frame(rows, 1)
+    prop.properties["rotation"] = [0.0, 70.0, 0.0]
+    JOURNAL.record(prop, TURNED)                        # no angles
+    table.begin_frame(rows, 1)
+    model, _normal = entity_table._model_transform_columns(prop)
+    np.testing.assert_allclose(table.model_base_matrix[0], model, atol=2e-6)

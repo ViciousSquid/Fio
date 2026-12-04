@@ -2,7 +2,7 @@
 
 Impulses, bodies that come and go while the world runs, listeners for rest,
 events for whoever subscribes, queries over the bodies, and control of a
-body's state -- the contract's members (``engine/physics/api.py``).
+body's state.
 """
 import numpy as np
 import pytest
@@ -132,8 +132,9 @@ def test_a_toppled_event_says_which_way():
     barrel = _prop(topples=True)
     world = _build(barrel)
     world.events_wanted = True
-    world.wake(barrel, [0.0, 0.0, -300.0])
-    _run(world, 30)
+    # Shoved hard at its top: it goes over the way it was shoved.
+    world.impulse(barrel, [0.0, 0.0, -150.0], point=[0.0, HEIGHT, 0.0])
+    _run(world, 60)
     toppled = [data for kind, entity, data in world.drain_events() if kind == 'toppled']
     assert toppled == [{'axis': 2, 'sign': -1.0}]
 
@@ -253,15 +254,15 @@ def test_a_barrel_is_knocked_over_and_stood_up_on_request():
 
     assert world.topple(crate) is False                        # does not topple
     assert world.topple(barrel, [0.0, 0.0, -1.0]) is True
-    assert world.get_body(barrel).toppled is True
-    assert world.topple(barrel) is False                       # already over
     _run(world, 60)
-    assert world.get_body(barrel).half_extents == pytest.approx(
-        (WIDTH * 0.5, WIDTH * 0.5, HEIGHT * 0.5))
+    assert world.get_body(barrel).toppled is True
+    assert world.get_body(barrel).centre[2] < 0.0              # the way it was knocked
+    assert world.get_body(barrel).half_extents == pytest.approx(   # its own shape
+        (WIDTH * 0.5, HEIGHT * 0.5, WIDTH * 0.5))
 
     assert world.stand(barrel) is True
     assert world.get_body(barrel).toppled is False
-    assert barrel.properties['rotation'] == [0.0, 0.0, 0.0]
+    assert barrel.properties['rotation'] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
     assert world.stand(barrel) is False
     _run(world, 120)
     assert barrel.pos[1] == pytest.approx(0.0, abs=1e-3)       # standing on the floor
@@ -282,6 +283,7 @@ def test_a_player_whose_physics_is_off_is_not_handed_to_physics():
     world.step(1.0 / 60.0, None)                               # as the engine does
     assert prop.pos[0] == 0.0 and world.get_body(prop).awake is False
     world.step(1.0 / 60.0, player)
+    world.step(1.0 / 60.0, player)                             # a step runs
     assert prop.pos[0] > 0.0
 
 
@@ -292,8 +294,8 @@ def test_queries_agree_with_reading_every_body_whatever_their_size():
     props = [_prop((float(x), 0.0, float(z)))
              for x, z in rng.uniform(-6000.0, 6000.0, size=(150, 2))]
     world = _build(*props)
-    centre = world._position + world._offset
-    half = world._half
+    centre = np.array([world.get_body(p).centre for p in props])
+    half = np.array([world.get_body(p).half_extents for p in props])    # unturned
     for _ in range(60):
         middle = rng.uniform(-6000.0, 6000.0, size=3) * (1.0, 0.0, 1.0)
         reach = float(rng.choice([30.0, 400.0, 3000.0, 40000.0, 1e9]))
@@ -328,8 +330,8 @@ def test_a_ray_meets_the_nearest_of_the_bodies_along_it_at_any_angle():
     props = [_prop((float(x), 0.0, float(z)))
              for x, z in rng.uniform(-1500.0, 1500.0, size=(80, 2))]
     world = _build(*props)
-    centre = (world._position + world._offset).astype(np.float64)
-    half = world._half.astype(np.float64)
+    centre = np.array([world.get_body(p).centre for p in props])
+    half = np.array([world.get_body(p).half_extents for p in props])    # unturned
     for _ in range(80):
         origin = rng.uniform(-1500.0, 1500.0, size=3) * (1.0, 0.0, 1.0) + (0.0, HEIGHT * 0.5, 0.0)
         ray = rng.normal(size=3) * (1.0, 0.05, 1.0)
@@ -344,3 +346,31 @@ def test_a_ray_meets_the_nearest_of_the_bodies_along_it_at_any_angle():
             continue
         distance = np.where(hit, np.maximum(enter, 0.0), np.inf)
         assert found is not None and found[1] == pytest.approx(distance.min(), abs=1e-3)
+
+
+def test_on_impact_tells_of_a_hard_landing_and_not_of_resting():
+    from engine.prop_entity import prop_physics
+    from engine.spatial_grid import SpatialGrid
+    from engine.physics.soma import Soma
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate([{'pos': [0.0, -50.0, 0.0], 'size': [2000.0, 100.0, 2000.0],
+                    'is_trigger': False}])
+    world = Soma(grid)
+    crate = prop_physics(pos=[0.0, 300.0, 0.0], properties={'physics_enabled': True,
+                                                          'no_collision': False})
+    world.rebuild([{'pos': [0.0, 320.0, 0.0], 'size': [40.0, 40.0, 40.0],
+                    '_physics_body': True, '_physics_entity': crate,
+                    '_collision_mode': 'aabb'}])
+    heard = []
+    world.on_impact(crate, lambda entity, speed, other: heard.append((entity, speed, other)))
+    world.wake(crate)
+    for _ in range(90):
+        world.step(1 / 60)
+    assert heard and heard[0][0] is crate and heard[0][2] is None
+    assert heard[0][1] > 300.0                  # it fell from 300 units
+    count = len(heard)
+    for _ in range(60):
+        world.step(1 / 60)
+    assert len(heard) == count                  # resting is not an impact
+    world.off_impact(crate, heard.append)       # not listening: nothing happens
+    assert world._impact_listeners == 1

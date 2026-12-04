@@ -3527,6 +3527,13 @@ class Terrain:
         out[out[..., 3] == 0, :3] = 0
         return out
 
+    #: Most painted chunks one paint layer may restore from a map: 1024 MiB at
+    #: the current resolution.  Each entry inflates to a full chunk, and a
+    #: chunk of zeros compresses to a few hundred bytes, so without a limit a
+    #: 64 MiB map asked for tens of gigabytes.  The Terrain Editor's largest
+    #: bounded terrain is 1,681 chunks.
+    MAX_PAINT_CHUNKS = 4096
+
     def _decode_texture_paint(self, entries, saved_res=None):
         """Paint chunks from their saved entries, at this terrain's resolution.
 
@@ -3546,6 +3553,13 @@ class Terrain:
             if (not isinstance(coord, (list, tuple)) or len(coord) != 2
                     or not isinstance(payload, str) or not payload):
                 continue
+            cx = _chunk_index(coord[0], None)
+            cz = _chunk_index(coord[1], None)
+            if cx is None or cz is None:
+                continue
+            if (cx, cz) not in maps and len(maps) >= self.MAX_PAINT_CHUNKS:
+                print(f"Terrain: paint beyond {self.MAX_PAINT_CHUNKS} chunks ignored")
+                break
             try:
                 # Bounded: never inflate past the one chunk expected, so a
                 # small payload cannot decompress to gigabytes.
@@ -3557,7 +3571,7 @@ class Terrain:
                     res, res, 4)
                 if res != target:
                     paint = self._resample_paint(paint, target)
-                maps[(int(coord[0]), int(coord[1]))] = paint
+                maps[(cx, cz)] = paint
             except (TypeError, ValueError, OSError, zlib.error, MemoryError):
                 continue
         return maps

@@ -394,3 +394,34 @@ def test_the_prompt_and_the_firing_test_agree_at_the_boundary():
         assert prompted is expected, "prompt disagreed at |d|=%s" % distance
         assert fired is expected, "firing disagreed at |d|=%s" % distance
         assert prompted == fired
+
+
+def test_a_labelled_use_trigger_always_shows_its_label():
+    """"[E] Activate" (no Use Label) is a how-to hint, shown for the first
+    use trigger of a play session only; a Use Label is the map author's own
+    words and shows every time."""
+    logic = _logic(player_pos=(0, 0, 60))
+    brush = _use_trigger(logic, label="")
+    player = logic.player_runtime.player
+    player.angle = math.pi                               # facing the trigger at the origin
+
+    def tick(facing=True):
+        player.angle = math.pi if facing else 0.0
+        logic.interaction_runtime.handle(False)
+        logic.trigger_runtime._handle_triggers(False, 1.0 / 60.0)
+        return logic.interaction_runtime.current_hud_message
+
+    assert tick() == "[E] Activate"
+    tick(facing=False)
+    tick(facing=False)
+    assert tick() == "", "the default prompt has had its one showing"
+
+    brush['use_label'] = "Call lift"
+    for _ in range(3):
+        assert tick() == "[E] Call lift"
+        tick(facing=False)
+        tick(facing=False)
+
+    logic.interaction_runtime.reset_hints()              # a new play session
+    brush['use_label'] = ""
+    assert tick() == "[E] Activate"

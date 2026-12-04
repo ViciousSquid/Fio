@@ -105,7 +105,10 @@ def test_the_preview_draws_a_fireball(renderer):
     ctx, made = renderer
     blank, base_draws = _render(ctx, made, [])
     image, draws = _render(ctx, made, [_explosion(preview=True)])
-    assert draws == base_draws + 1
+    # The fireball is one draw, and the heat haze it leaves another.
+    assert draws == base_draws + 2
+    _, without_haze = _render(ctx, made, [_explosion(preview=True, heat_haze=False)])
+    assert without_haze == base_draws + 1
     assert _lit(image) > 500, _lit(image)
     # Centred on the explosion, above its origin (it rises from it).
     rows, cols = np.nonzero(glh.luminance(image) > LIT)

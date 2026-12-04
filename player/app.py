@@ -436,7 +436,9 @@ class FioPlayerApp:
                          fov=fov, world=self.world, arena=match, arena_full=full, bigworld=panel,
                          plugin_ui_key=(self._guarded('scoreboard', scoreboard.key, match, full), panel),
                          billboards=tuple((position, glasses_path(style), (40.0, 18.0))
-                                          for position, style in glasses))
+                                          for position, style in glasses),
+                         cutscene_images=self._guarded('cutscene images', self.world.cutscene_images,
+                                                       default=()))
         return state
 
     def _on_resize(self, width, height):

@@ -1,15 +1,15 @@
-"""The Prop entity classes: Prop, and PROP_Physics.
+"""The Prop entity classes: Prop, and prop_physics.
 
 A Prop is the generic world-object primitive. It exists identically in the
 editor, editor play mode and the standalone player / Android build.
 
 A Prop may independently carry, collect, collide, and render as either a
 billboard or a model -- but it never moves by physics: a Prop is where it is
-put. **PROP_Physics** is the Prop that does: the one thing in a Fio world the
+put. **prop_physics** is the Prop that does: the one thing in a Fio world the
 physics simulates (Soma, Basic or Advanced). It is a Prop in every other way
 -- ``isinstance(thing, Prop)`` holds -- saved as ``prop_physics``. A map
-saved before PROP_Physics existed, with ``physics_enabled`` on a Prop, loads
-it as a PROP_Physics (:meth:`Prop.__new__`); a Prop that is only carried
+saved before prop_physics existed, with ``physics_enabled`` on a Prop, loads
+it as a prop_physics (:meth:`Prop.__new__`); a Prop that is only carried
 stays a Prop. Collection is an optional gameplay behaviour on the Prop;
 it is not a separate entity type -- and neither is a model. Every 3D model in a
 Fio world is a Prop with ``render_mode='model'``; the old ``Model`` entity type
@@ -98,14 +98,12 @@ def normalise_collect_type(properties):
     properties['collect_type'] = kind
     return kind
 
-# Authored defaults. Mutable values are copied per Prop instance.
-PROP_DEFAULTS = {
-    'render_mode': 'billboard',
-    'sprite_path': 'assets/sprites/pickup.png',
-    'sprite_size': [32.0, 32.0],
-
-    # Carry behaviour. Off unless the author turns it on: a Prop is scenery by
-    # default -- neither carryable nor solid (see no_collision below).
+#: What only a prop_physics has, and its defaults: being simulated, carried,
+#: collected and blown up. A plain Prop is scenery -- its look and its
+#: collision -- and has none of these (:func:`is_physics_setting`).
+#: Mutable values are copied per Prop instance.
+PHYSICS_SETTING_DEFAULTS = {
+    # Carry behaviour. Off unless the author turns it on.
     'carry_enabled': False,
     'carry_reach': 110.0,
     'carry_distance': 55.0,
@@ -125,16 +123,49 @@ PROP_DEFAULTS = {
     'collect_item': 'gun1',
     'collect_custom_sprite': '',
 
-    # Physics.
+    # Dynamics.
     'mass': 1.0,
-    'collision_size': [0.0, 0.0, 0.0],
-    'physics_enabled': False,
-    'no_collision': True,
-    'collision_shape': 'aabb',
     'gravity': True,
     'friction': 0.55,
     'linear_damping': 0.08,
     'angular_damping': 0.12,
+}
+
+#: The other settings a body has, with no default here: its material
+#: (``bounciness``, ``rolls``, ``topples``) and, when it explodes, its
+#: explosion's (engine.explosions.EXPLOSIVE_DEFAULTS).
+_PHYSICS_SETTINGS = frozenset(PHYSICS_SETTING_DEFAULTS) | {
+    'physics_enabled', 'bounciness', 'rolls', 'topples',
+    'explosive', 'explosive_health', 'explosion_damage', 'explosion_radius',
+    'explosion_force', 'explosion_volume', 'explosion_shake', 'burn_time',
+    'fuse', 'wreck', 'husk_launch', 'husk_time', 'debris', 'scorch',
+    'impact_damage', 'heat_haze',
+}
+
+
+def is_physics_setting(key):
+    """Whether *key* is a setting only a prop_physics has."""
+    return key in _PHYSICS_SETTINGS or key.startswith(('carry_', 'collect_', 'drop_'))
+
+
+def strip_physics_settings(properties):
+    """Take every physics setting out of a Prop's *properties*, in place:
+    what scenery is left with."""
+    for key in [key for key in properties if is_physics_setting(key)]:
+        del properties[key]
+    return properties
+
+
+# Authored defaults of every Prop. Mutable values are copied per Prop instance.
+PROP_DEFAULTS = {
+    'render_mode': 'billboard',
+    'sprite_path': 'assets/sprites/pickup.png',
+    'sprite_size': [32.0, 32.0],
+
+    # Collision: what a plain Prop has instead of physics.
+    'collision_size': [0.0, 0.0, 0.0],
+    'no_collision': True,
+    'collision_shape': 'aabb',
 
     'disabled': False,
     'io_enabled': True,
@@ -151,9 +182,9 @@ PROP_DEFAULTS = {
 #: What a newly placed, generic model starts as: solid scenery -- Solid on
 #: (colliding with its actual triangles), Physics off and Gravity off, so it
 #: stays exactly where it is put and the player cannot walk through it. Not
-#: carryable. Model-specific presets below override this: the Ball is a
-#: physics Prop with gravity, and the Ball and Oil Barrel deliberately use
-#: their cheaper AABB. Existing map records do not pass through
+#: carryable. Model-specific presets below override this -- the Ball and Oil
+#: Barrel deliberately use their cheaper AABB -- but a Prop never takes their
+#: physics (see Prop.for_model). Existing map records do not pass through
 #: for_model(), so what they saved is unchanged.
 MODEL_PROP_DEFAULTS = {
     'render_mode': 'model',
@@ -169,6 +200,7 @@ MODEL_PROP_DEFAULTS = {
 LEGACY_MODEL_DEFAULTS = {
     'render_mode': 'model',
     'no_collision': False,
+    'collision_shape': 'aabb',      # what it collided as; new Props are Mesh
     'carry_enabled': False,
 }
 
@@ -189,7 +221,7 @@ OIL_BARREL_SETTINGS = {
     'topples': True,
     'bounciness': 0.0,
     'scale': [1.0, 1.0, 1.0],
-    'carry_distance': PROP_DEFAULTS['carry_distance'],
+    'carry_distance': PHYSICS_SETTING_DEFAULTS['carry_distance'],
 }
 #: A Ball: a solid physics Prop showing a low-poly golf ball 50 units across
 #: (half the player's height) that rolls and bounces (engine.physics). Its
@@ -205,7 +237,7 @@ BALL_SETTINGS = {
     'topples': False,
     'bounciness': 0.5,
     'scale': [1.0, 1.0, 1.0],
-    'carry_distance': PROP_DEFAULTS['carry_distance'],
+    'carry_distance': PHYSICS_SETTING_DEFAULTS['carry_distance'],
 }
 #: The numbered Ball is a Ball at twice the size.
 BALL_NUMBERS_SETTINGS = {
@@ -290,11 +322,11 @@ PROP_TYPE = 'prop'
 PROP_PHYSICS_TYPE = 'prop_physics'
 PROP_TYPES = frozenset((PROP_TYPE, PROP_PHYSICS_TYPE))
 
-#: What a newly placed PROP_Physics starts as, beneath what it is given:
+#: What a newly placed prop_physics starts as, beneath what it is given:
 #: after Doom 3's idMoveable -- a solid body the world's gravity pulls,
 #: colliding as its box (a cheap clip model, never the rendered triangles),
 #: and something the player can pick up. Mass, friction and bounciness are
-#: Fio's (PROP_DEFAULTS).
+#: Fio's (PHYSICS_SETTING_DEFAULTS).
 PROP_PHYSICS_DEFAULTS = {
     'no_collision': False,
     'gravity': True,
@@ -303,20 +335,115 @@ PROP_PHYSICS_DEFAULTS = {
 }
 
 
+#: What only a prop_physics does. A plain Prop is scenery: it collides (Off,
+#: AABB or Mesh) and does nothing else -- it is not simulated, carried,
+#: collected or blown up. A Prop record asking for any of these is a
+#: prop_physics (:meth:`Prop.__new__`).
+PHYSICS_ONLY_FLAGS = ('physics_enabled', 'carry_enabled', 'collect_enabled',
+                      'explosive')
+
+#: A plain Prop's collision when it is given none: solid, as its model's
+#: actual triangles.
+PROP_COLLISION_DEFAULTS = {
+    'no_collision': False,
+    'collision_shape': 'mesh',
+}
+
+
+def _flag(value):
+    if isinstance(value, str):
+        return value.strip().lower() in ('1', 'true', 'yes', 'on')
+    return bool(value)
+
+
+def wants_physics_prop(properties):
+    """Whether a Prop record asks for anything only a prop_physics does
+    (:data:`PHYSICS_ONLY_FLAGS`)."""
+    return (isinstance(properties, dict)
+            and any(_flag(properties.get(key)) for key in PHYSICS_ONLY_FLAGS))
+
+
+def physics_prop_properties(properties):
+    """A Prop record that carries, collects or explodes, as the prop_physics
+    it now is -- in place, and returned.
+
+    Such a Prop was not simulated, so it stayed where it was put. As a
+    prop_physics it is: a solid one keeps the gravity it has and lands on
+    what it stood on; one that collides with nothing keeps still (gravity
+    off), as walls and floors are for solid bodies and it would otherwise
+    fall through them. Nothing else changes.
+    """
+    if not _flag(properties.get('physics_enabled')):
+        if _flag(properties.get('no_collision', PROP_DEFAULTS['no_collision'])):
+            properties['gravity'] = False
+    properties['physics_enabled'] = True
+    properties['type'] = PROP_PHYSICS_TYPE
+    return properties
+
+
 def is_prop_type(token):
     """Whether a type token (a saved record's ``type``) is a Prop's: a Prop
-    or a PROP_Physics."""
+    or a prop_physics."""
     return str(token or '').strip().lower() in PROP_TYPES
 
 
 def is_physics_prop(thing):
-    """Whether *thing* is a PROP_Physics: the one thing physics simulates."""
+    """Whether *thing* is a prop_physics: the one thing physics simulates."""
     props = getattr(thing, 'properties', None)
     return isinstance(props, dict) and props.get('type') == PROP_PHYSICS_TYPE
 
 
+def scale_volume(scale):
+    """How many times a model's own volume *scale* (one number, or x, y, z)
+    makes it; None when it is not a scale."""
+    try:
+        if isinstance(scale, (int, float)):
+            factors = [float(scale)] * 3
+        else:
+            factors = [float(v) for v in scale]
+    except (TypeError, ValueError):
+        return None
+    if len(factors) != 3:
+        return None
+    volume = abs(factors[0] * factors[1] * factors[2])
+    return volume if volume > 0.0 and volume == volume else None
+
+
+#: The least mass scaling leaves a prop_physics (the Mass field's least).
+MIN_MASS = 0.01
+
+
+def scaled_mass(mass, old_scale, new_scale):
+    """*mass* for a body rescaled from *old_scale* to *new_scale*: it goes
+    with the volume, so twice the size is eight times the mass. *mass* as
+    it is when either scale is not one."""
+    old, new = scale_volume(old_scale), scale_volume(new_scale)
+    try:
+        mass = float(mass)
+    except (TypeError, ValueError):
+        return mass
+    if old is None or new is None or old == new:
+        return mass
+    return max(MIN_MASS, round(mass * new / old, 4))
+
+
+def rescale_mass(thing, old_scale):
+    """A prop_physics whose scale was *old_scale* and is now its own:
+    its mass goes with the change in volume. Anything else is left be.
+    Returns whether the mass changed."""
+    if not is_physics_prop(thing):
+        return False
+    props = thing.properties
+    mass = props.get('mass', 1.0)
+    new = scaled_mass(mass, old_scale, props.get('scale'))
+    if new == mass:
+        return False
+    props['mass'] = new
+    return True
+
+
 def set_physics(prop, enabled):
-    """Make *prop* a PROP_Physics (*enabled*) or a plain Prop, in place: the
+    """Make *prop* a prop_physics (*enabled*) or a plain Prop, in place: the
     same object -- what holds it, selects it or connects to it is unchanged --
     with its class, ``type`` and ``physics_enabled`` saying which. Returns
     whether it changed. Not a Prop: nothing happens."""
@@ -324,15 +451,31 @@ def set_physics(prop, enabled):
         return False
     enabled = bool(enabled)
     props = prop.properties
-    target = PROP_Physics if enabled else Prop
+    target = prop_physics if enabled else Prop
     changed = type(prop) is not target
     if changed:
         prop.__class__ = target
-    props['physics_enabled'] = enabled
-    props['type'] = PROP_PHYSICS_TYPE if enabled else PROP_TYPE
+    if not enabled:
+        # A plain Prop is scenery: nothing a prop_physics does stays on it --
+        # nor the carry setting a collected body put by, which resetting the
+        # collection would otherwise turn back on.
+        strip_physics_settings(props)
+        prop._carry_before_collect = False
+        props['type'] = PROP_TYPE
+        return changed
+    _physics_defaults(props)
+    props['physics_enabled'] = True
+    props['type'] = PROP_PHYSICS_TYPE
     # Solid and the rest stay as authored: dynamics and collision are
     # separate choices (a Prop made solid is not thereby made to fall).
     return changed
+
+
+def _physics_defaults(properties):
+    """Give a prop_physics' *properties* every physics setting it lacks."""
+    for key, value in PHYSICS_SETTING_DEFAULTS.items():
+        properties.setdefault(key, list(value) if isinstance(value, list) else value)
+    return properties
 
 
 def legacy_model_properties(properties):
@@ -347,17 +490,22 @@ def legacy_model_properties(properties):
 
 
 class Prop(_ThingBase):
-    """A generic world object with optional carry, collect and collision
-    behaviour. Never simulated: that is :class:`PROP_Physics`."""
+    """Scenery: a model or sprite that collides (Off, AABB or Mesh) and does
+    nothing else. Anything that is simulated, carried, collected or explodes
+    is a :class:`prop_physics`."""
 
     def __new__(cls, pos=None, properties=None):
-        # A Prop asked to have physics is a PROP_Physics: a map saved before
-        # there was one, a plugin, a preset (the Ball). Prop only.
-        if (cls is Prop and isinstance(properties, dict)
-                and properties.get('physics_enabled')
-                and str(properties.get('type') or PROP_TYPE).lower() in PROP_TYPES):
-            cls = PROP_Physics
-        return super().__new__(cls)
+        # A Prop asked to have physics, or to be carried, collected or blown
+        # up, is a prop_physics: a map saved before there was one, a plugin,
+        # a preset (the Ball), a spawner. Prop only.
+        adopted = (cls is Prop and wants_physics_prop(properties)
+                   and str(properties.get('type') or PROP_TYPE).lower() in PROP_TYPES)
+        instance = super().__new__(prop_physics if adopted else cls)
+        # prop_physics.__init__ reads what such a record says; one made as a
+        # prop_physics gets a prop_physics's defaults instead.
+        if adopted:
+            instance._adopted_prop_record = True
+        return instance
 
     DEFAULT_MODEL_PATH = DEFAULT_MODEL_PATH
     KEY_SPRITES = KEY_SPRITES
@@ -372,13 +520,8 @@ class Prop(_ThingBase):
     EDITOR_PRIMARY_PROPERTIES = (
         'disabled',
     )
-    EDITOR_ADVANCED_PROPERTIES = (
-        'carry_reach',
-        'carry_distance',
-        'carry_offset',
-        'drop_velocity',
-        'drop_angular_velocity',
-    )
+    #: Carrying is a prop_physics's: a plain Prop has no advanced settings.
+    EDITOR_ADVANCED_PROPERTIES = ()
 
     #: Runtime render state the projection resolves; assignment journals it.
     _respawn_fade_alpha = TrackedAttribute(1.0)
@@ -398,12 +541,18 @@ class Prop(_ThingBase):
         authored_render_mode = 'render_mode' in self.properties
         authored_sprite_path = 'sprite_path' in self.properties
         authored_collect_value = 'collect_value' in self.properties
+        if type(self) is Prop:
+            # Scenery collides as its model's actual shape unless told not to.
+            for key, value in PROP_COLLISION_DEFAULTS.items():
+                self.properties.setdefault(key, value)
         # Present on every Prop, empty unless it shows a model.
         self.properties.setdefault('model_path', '')
         for key, value in PROP_DEFAULTS.items():
             self.properties.setdefault(
                 key, list(value) if isinstance(value, list) else value)
-        normalise_collect_type(self.properties)
+        if type(self) is not Prop:
+            _physics_defaults(self.properties)
+            normalise_collect_type(self.properties)
 
         if not authored_render_mode:
             self.properties['render_mode'] = self._implied_render_mode()
@@ -419,7 +568,7 @@ class Prop(_ThingBase):
             self.properties['model_path'] = self.DEFAULT_MODEL_PATH
 
         # A barrel falls over; anything else does not, unless it is told to.
-        if 'topples' not in self.properties:
+        if type(self) is not Prop and 'topples' not in self.properties:
             self.properties['topples'] = (
                 self.properties.get('render_mode') == 'model'
                 and topples_by_default(self.properties.get('model_path')))
@@ -436,9 +585,11 @@ class Prop(_ThingBase):
                 and not authored_sprite_path):
             self.properties['sprite_path'] = self.get_collect_sprite_path()
 
-        # A Prop never has physics; a PROP_Physics always has (its __init__).
         if type(self) is Prop:
-            self.properties['physics_enabled'] = False
+            # Scenery is not simulated, carried, collected or blown up: none
+            # of that is on it (a map saved when every Prop had it all loses
+            # it here).
+            strip_physics_settings(self.properties)
 
         # Collected Props are not useful as carry targets. What the author set
         # is kept, so resetting the collection restores it rather than forcing
@@ -449,7 +600,10 @@ class Prop(_ThingBase):
             self.properties['carry_enabled'] = False
 
     def reset_collection(self):
-        """Un-collect this Prop, restoring the carry setting it was authored with."""
+        """Un-collect this Prop, restoring the carry setting it was authored with.
+        Scenery is never collected, and has neither setting."""
+        if type(self) is Prop:
+            return
         if self.properties.get('collect_collected'):
             self.properties['carry_enabled'] = self._carry_before_collect
         self.properties['collect_collected'] = False
@@ -460,14 +614,19 @@ class Prop(_ThingBase):
 
         The one way a model enters a world from the editor -- the Asset
         Browser and the 2D view's Add Model both come here -- so a model is
-        always a Prop, never a separate kind of entity. It starts as solid
-        scenery (:data:`MODEL_PROP_DEFAULTS`: Solid on, Physics and Gravity
-        off), not carryable -- unless the model brings settings with it
-        (:func:`model_settings`): a Ball is a rolling physics Prop wherever
-        it is placed from.
+        always a Prop, never a separate kind of entity -- and never a
+        prop_physics. It is solid scenery (:data:`MODEL_PROP_DEFAULTS`: Solid
+        on, Mesh collision); a model that brings settings with it
+        (:func:`model_settings`, the Ball) brings its look, never physics,
+        carrying, collecting or exploding.
         """
         props = dict(MODEL_PROP_DEFAULTS)
         props.update(model_settings(model_path) or {})
+        if cls is Prop:
+            # A model added from the Asset Browser is always scenery, a Ball
+            # too: what only a prop_physics does is not brought along.
+            for key in PHYSICS_ONLY_FLAGS:
+                props.pop(key, None)
         props.update(properties or {})
         props['model_path'] = str(model_path).replace('\\', '/')
         return cls(pos=list(pos) if pos is not None else [0, 0, 0],
@@ -539,13 +698,12 @@ class Prop(_ThingBase):
             cache.clear()
 
 
-class PROP_Physics(Prop):
+class prop_physics(Prop):
     """A Prop the physics simulates: the definitive thing with physics.
 
     Mass, gravity, friction, damping, bounciness, rolling and toppling are its
-    material (engine.physics.BODY_PROPERTIES), simulated by Soma in whichever
-    mode the Physics setting chose. ``physics_enabled`` is always on: a
-    PROP_Physics without physics would be a Prop (:func:`set_physics` turns
+    material, simulated by Soma. ``physics_enabled`` is always on: a
+    prop_physics without physics would be a Prop (:func:`set_physics` turns
     one into the other, in place).
     """
 
@@ -553,10 +711,22 @@ class PROP_Physics(Prop):
     #: compare it (editor.things.Thing.from_dict).
     map_type = 'propphysics'
     pixmap_path = "assets/sprites/pickup.png"
+    EDITOR_ADVANCED_PROPERTIES = (
+        'carry_reach',
+        'carry_distance',
+        'carry_offset',
+        'drop_velocity',
+        'drop_angular_velocity',
+    )
 
     def __init__(self, pos=None, properties=None):
         props = dict(properties or {})
-        if not props.get('physics_enabled'):
+        adopted = self.__dict__.pop('_adopted_prop_record', False)
+        if adopted and not _flag(props.get('physics_enabled')):
+            # A Prop record that carried, collected or exploded, from before
+            # only a prop_physics could: what it says, simulated.
+            physics_prop_properties(props)
+        elif not _flag(props.get('physics_enabled')):
             # Placed as one: Doom 3's moveable defaults. A Prop record that
             # had physics (an older map, a preset) keeps what it says.
             for key, value in PROP_PHYSICS_DEFAULTS.items():
@@ -572,8 +742,8 @@ class PROP_Physics(Prop):
 
 if EDITOR_TIER:
     # editor.things registers its core entity types as they are first asked
-    # for; PROP_Physics is in the registry from the moment it exists, so a
+    # for; prop_physics is in the registry from the moment it exists, so a
     # spawner or a plugin asking ENTITY_TYPES for it finds it.
     from editor import things as _editor_things
     _editor_things.ENTITY_TYPES.setdefault('Prop', Prop)
-    _editor_things.ENTITY_TYPES.setdefault('PROP_Physics', PROP_Physics)
+    _editor_things.ENTITY_TYPES.setdefault('prop_physics', prop_physics)

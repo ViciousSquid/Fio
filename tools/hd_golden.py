@@ -19,6 +19,14 @@ Stored frames are compared only on the driver that drew them (named in
 stored frames: it draws another checkout (a ``git worktree`` of the commit to
 compare with) and this one on the driver at hand and compares those.
 
+A branch that changes Classic on purpose records it: ``--update`` stores the
+new frames and shaders and ``--lock-sources`` the new sources. ``--base``
+reads that record from both checkouts' stored sets: a frame or shader whose
+stored copy this checkout changed is a recorded change, listed but not a
+failure. On the driver that drew the stored set, it must still be exactly
+what was recorded; on another the record is taken as it stands. Everything
+else must match the other checkout exactly.
+
 The capture runs with ``PYTHONHASHSEED=0`` (this script re-executes itself to
 get it): set iteration order decides the draw order of some coplanar
 surfaces, and with it which one a seam pixel shows.
@@ -86,30 +94,70 @@ def _load(directory):
     return frames, sources, manifest["driver"]
 
 
-def compare(expected, actual, *, frames=True):
-    """Differences between two captures, as readable lines (empty: none)."""
+def _differences(expected, actual, *, frames=True, sources=True):
+    """Differences between two captures: ``(what, name, readable line)``,
+    *what* being ``"shader"`` or ``"frame"``."""
     import numpy as np
-    problems = []
-    want_frames, want_sources, _ = expected
-    got_frames, got_sources, _ = actual
-    for name in sorted(set(want_sources) | set(got_sources)):
+    found = []
+    want_frames, want_sources = expected[0], expected[1]
+    got_frames, got_sources = actual[0], actual[1]
+    for name in sorted(set(want_sources) | set(got_sources)) if sources else ():
         if want_sources.get(name) != got_sources.get(name):
-            problems.append("shader %s: fragment source differs" % name)
+            found.append(("shader", name, "shader %s: fragment source differs" % name))
     if frames:
         for key in sorted(set(want_frames) | set(got_frames)):
             if key not in want_frames or key not in got_frames:
-                problems.append("frame %s: only in one capture" % key)
+                found.append(("frame", key, "frame %s: only in one capture" % key))
                 continue
             a, b = want_frames[key], got_frames[key]
             if a.shape != b.shape:
-                problems.append("frame %s: %s against %s" % (key, a.shape, b.shape))
+                found.append(("frame", key, "frame %s: %s against %s" % (key, a.shape, b.shape)))
                 continue
             differing = int((a != b).any(axis=-1).sum())
             if differing:
                 worst = int(np.abs(a.astype(int) - b.astype(int)).max())
-                problems.append("frame %s: %d pixels differ (largest step %d)"
-                                % (key, differing, worst))
-    return problems
+                found.append(("frame", key, "frame %s: %d pixels differ (largest step %d)"
+                              % (key, differing, worst)))
+    return found
+
+
+def compare(expected, actual, *, frames=True):
+    """Differences between two captures, as readable lines (empty: none)."""
+    return [line for _what, _name, line in _differences(expected, actual, frames=frames)]
+
+
+def _stored(tree):
+    """The stored set of the checkout at *tree*, or ``None`` if it has none."""
+    directory = os.path.join(tree, "tests", "visual", "golden")
+    if not os.path.exists(os.path.join(directory, "manifest.json")):
+        return None
+    return _load(directory)
+
+
+def against_base(base_capture, this_capture, base_tree, this_tree):
+    """``(problems, recorded)`` lines for ``--base``: a difference from the
+    other checkout is *recorded* when this checkout's stored set changed that
+    frame or shader from the other's, and this checkout draws what it
+    stored (checked only on the driver that stored it: another rewrites
+    sources and rounds pixels its own way)."""
+    differences = _differences(base_capture, this_capture)
+    base_stored, this_stored = _stored(base_tree), _stored(this_tree)
+    if this_stored is None:
+        return [line for _w, _n, line in differences], []
+    changed = {(what, name) for what, name, _ in _differences(
+        base_stored if base_stored is not None else ({}, {}, None), this_stored)}
+    exact = this_stored[2] == this_capture[2]
+    off_record = {(what, name) for what, name, _ in _differences(
+        this_stored, this_capture, frames=exact, sources=exact)}
+    problems, recorded = [], []
+    for what, name, line in differences:
+        if (what, name) in changed and (what, name) not in off_record:
+            recorded.append(line)
+        elif (what, name) in changed:
+            problems.append(line + " -- and not what this checkout recorded")
+        else:
+            problems.append(line)
+    return problems, recorded
 
 
 def main(argv=None):
@@ -160,7 +208,17 @@ def main(argv=None):
                 if status:
                     return status
                 captures.append(_load(directory))
-        problems = compare(*captures)
+        if args.renderer == "Classic":      # the stored set is Classic's
+            problems, recorded = against_base(captures[0], captures[1],
+                                              os.path.abspath(args.base), ROOT)
+        else:
+            problems, recorded = compare(*captures), []
+        for line in recorded:
+            print("RECORDED   " + line)
+        if not problems:
+            print("identical" if not recorded else
+                  "identical apart from %d recorded changes" % len(recorded))
+            return 0
     else:
         actual = _capture(ROOT, args.renderer)
         if args.out:

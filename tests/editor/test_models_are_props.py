@@ -42,7 +42,7 @@ def test_a_legacy_model_record_loads_as_a_solid_scenery_prop():
     assert props["model_path"] == DRUM
     # What the Model entity was: it collided, and it was not carryable.
     assert props["no_collision"] is False
-    assert props["carry_enabled"] is False
+    assert "carry_enabled" not in props          # scenery has no carry setting
     assert thing.pos == [1, 2, 3]
     # And it saves as a Prop.
     assert thing.to_dict()["type"] == "prop"
@@ -72,13 +72,13 @@ def test_the_player_tier_reads_a_legacy_model_as_the_same_prop():
         "t = eb.Thing.from_dict({'type': 'model', 'pos': [0, 0, 0],"
         " 'properties': {'type': 'model', 'model_path': 'm.obj'}})\n"
         "print(EDITOR_TIER, type(t) is Prop, t.properties['render_mode'],"
-        " t.properties['carry_enabled'], t.properties['no_collision'])"
+        " t.properties.get('carry_enabled'), t.properties['no_collision'])"
     )
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT,
                             capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]
     assert result.stdout.strip().splitlines()[-1] == \
-        "False True model False False"
+        "False True model None False"
 
 
 # The legacy ``model`` record DevTest.json shipped with before it was re-saved
@@ -128,9 +128,9 @@ def test_devtest_legacy_model_migrated_to_the_prop_it_now_ships_as():
     thing = Thing.from_dict(DEVTEST_LEGACY_TREE)
     assert type(thing) is Prop
     assert thing.pos == shipped["pos"]
-    for key in ("type", "render_mode", "model_path", "name",
-                "no_collision", "carry_enabled"):
+    for key in ("type", "render_mode", "model_path", "name", "no_collision"):
         assert thing.properties[key] == shipped["properties"][key], key
+    assert "carry_enabled" not in thing.properties
 
 
 def test_the_asset_browser_places_a_model_as_a_prop(main_window):
@@ -144,11 +144,10 @@ def test_the_asset_browser_places_a_model_as_a_prop(main_window):
     assert prop.properties["model_path"] == DRUM
     assert prop.properties["rotation"] == [0, 90, 0]
     assert prop.properties["name"] == "Oil_Drum"
-    # A placed model is solid scenery: Solid on, Physics off, Gravity off.
+    # A placed model is solid scenery: Solid on, and no physics at all.
     assert prop.properties["no_collision"] is False
-    assert prop.properties["physics_enabled"] is False
-    assert prop.properties["gravity"] is False
-    assert prop.properties["carry_enabled"] is False
+    for key in ("physics_enabled", "gravity", "carry_enabled", "mass"):
+        assert key not in prop.properties, key
 
 
 def test_the_asset_browser_places_a_model_ahead_of_the_camera(main_window):
@@ -176,7 +175,7 @@ def test_resetting_collection_restores_the_authored_carry_setting():
     """Starting play used to force every Prop carryable, scenery included."""
     scenery = Prop.for_model(DRUM)
     scenery.reset_collection()
-    assert scenery.properties["carry_enabled"] is False
+    assert "carry_enabled" not in scenery.properties     # scenery has none
 
     collected = Prop(properties={"collect_enabled": True,
                                  "collect_collected": True,

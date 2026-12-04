@@ -8,7 +8,7 @@
 | `asset_browser.py` | The Asset Browser: Textures, Models, Maps and Audio tabs. |
 | `component_edit.py` | Face, edge and vertex editing of brushes. |
 | `console_commands.py` | The console commands. |
-| `cutscene_wizard.py` | The Cutscene Wizard panel. |
+| `cutscene_wizard.py` | The Cutscene Wizard panel (see `docs/cutscenes.md`). |
 | `debug_console.py` | The debug console, its command input and history, and `debug_log`. |
 | `editor_state.py` | The scene: brushes, entities, terrain, selection, undo/redo, map save/load. |
 | `entity_inspector.py` | The Entity Inspector window. |

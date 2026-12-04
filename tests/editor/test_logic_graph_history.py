@@ -91,3 +91,36 @@ def test_a_hidden_graph_window_is_deleted_on_map_load(main_window, lamps, qt_app
         qt_app.sendPostedEvents(None, QEvent.DeferredDelete)
         gc.collect()
     assert main_window.findChildren(LogicGraphWindow) == []
+
+
+def _failing_checkpoint(main_window, monkeypatch):
+    def refuse():
+        raise MemoryError("history budget")
+    monkeypatch.setattr(main_window.state, "save_state", refuse)
+
+
+def test_a_failed_undo_checkpoint_asks_before_applying(main_window, lamps, monkeypatch):
+    """The checkpoint used to be swallowed: Apply went ahead and Ctrl+Z then
+    stepped over it. Now the user is asked, and No leaves the map as it was."""
+    from PyQt5.QtWidgets import QMessageBox
+    import editor.main_window as mw
+
+    window = _graph(main_window)
+    window.graph_scene.add_connection_by_name('LampA', 'OnTurnedOn', 'LampB', 'TurnOn')
+    _failing_checkpoint(main_window, monkeypatch)
+    asked = []
+    answer = [QMessageBox.No]
+    monkeypatch.setattr(mw.QMessageBox, "warning",
+                        lambda *args, **kwargs: (asked.append(args[2]), answer[0])[1])
+
+    window._apply()
+    assert len(asked) == 1 and "history budget" in asked[0]
+    assert get_connections(lamps[0]) == []
+    assert window._dirty, "the unapplied edit is kept"
+    assert "Not applied" in window._status.text()
+
+    answer[0] = QMessageBox.Yes
+    window._apply()
+    assert len(asked) == 2
+    assert [c.input_name for c in get_connections(lamps[0])] == ['TurnOn']
+    assert not window._dirty

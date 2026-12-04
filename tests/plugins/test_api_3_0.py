@@ -1,9 +1,8 @@
-"""Plugin API 2.0: 1.9, extended to expose Soma and the player.
+"""Plugin API 3.0: 2.0, with Soma as core engine functionality.
 
-Nothing in 1.9 is changed or removed. Soma is Fio's physics engine -- a
-subsystem of the engine, as the Forward renderer is, not a plugin -- and what
-2.0 adds is how a plugin communicates with it and with the player, and the
-means to swap the physics engine out as the renderer can be.
+2.0 extended 1.9 to expose Soma, the player and LogicState. 3.0 removes the
+physics contract and registry: ``RuntimeAPI.physics`` is the session's Soma
+itself, and there is no other physics engine to register or select.
 """
 import json
 import pathlib
@@ -12,36 +11,46 @@ import re
 import pytest
 
 import plugins.api as api
-from plugins.api import (API_VERSION, API_VERSION_INFO, Body, Physics,
-                         PlayerState, RuntimeAPI, version_tuple)
+from plugins.api import (API_VERSION, API_VERSION_INFO, PhysicsBody,
+                         PlayerState, RuntimeAPI, Soma, version_tuple)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def test_the_api_is_2_0():
-    assert API_VERSION == "2.0.0"
-    assert API_VERSION_INFO == version_tuple(API_VERSION) == (2, 0, 0)
+def test_the_api_is_3_0():
+    assert API_VERSION == "3.0.0"
+    assert API_VERSION_INFO == version_tuple(API_VERSION) == (3, 0, 0)
 
 
-def test_the_physics_contract_is_importable_from_the_api():
-    import engine.physics as boundary
+def test_soma_and_the_physics_rules_are_importable_from_the_api():
+    import engine.physics as physics
 
-    for name in ('Physics', 'Body', 'HEAVY_MASS', 'CRUSH_DAMAGE', 'SV_GRAVITY',
-                 'world_gravity'):
-        assert getattr(api, name) is getattr(boundary, name)
+    for name in ('Soma', 'PhysicsBody', 'HEAVY_MASS', 'CRUSH_DAMAGE',
+                 'SV_GRAVITY', 'world_gravity', 'PHYSICS_EVENTS'):
+        assert getattr(api, name) is getattr(physics, name)
     assert api.world_gravity() == -api.SV_GRAVITY
+    for gone in ('Physics', 'Body', 'PHYSICS_CONTRACT_VERSION'):
+        assert not hasattr(api, gone), gone
+    for gone in ('register_physics', 'select_physics'):
+        assert not hasattr(api.EditorAPI, gone), gone
 
 
 @pytest.mark.parametrize('plugin', ['bigworld', 'deathmatch', 'tidy'])
-def test_the_shipped_plugins_are_built_against_2_0(plugin):
+def test_the_shipped_plugins_are_built_against_3_0(plugin):
     source = (ROOT / 'plugins' / plugin / 'plugin.py').read_text(encoding='utf-8')
-    assert re.search(r'^\s+api_version = "2\.0\.0"', source, re.M)
+    assert re.search(r'^\s+api_version = "3\.0\.0"', source, re.M)
+
+
+def test_a_plugin_built_against_2_0_still_loads():
+    """The gate refuses only a plugin that needs a newer API."""
+    assert version_tuple("2.0.0") <= version_tuple(API_VERSION)
 
 
 def test_nothing_in_api_1_9_is_missing_from_2_0():
     """The whole public surface of 1.9 -- every module-level name, every
     public member of every class -- recorded from the 1.9 source, is still
-    here. 2.0 only adds."""
+    here. 2.0 only added; 3.0 removed only the physics contract and
+    registry, none of which was in 1.9."""
     surface = json.loads(
         (ROOT / 'tests/plugins/fixtures/api_1_9_surface.json').read_text(encoding='utf-8'))
     missing = [name for name in surface['module'] if not hasattr(api, name)]
@@ -54,40 +63,11 @@ def test_nothing_in_api_1_9_is_missing_from_2_0():
     assert not missing, missing
 
 
-def test_soma_is_a_subsystem_of_the_engine_not_a_plugin():
+def test_soma_is_core_engine_code_not_a_plugin():
     """Soma lives in the engine, and no plugin package holds a physics."""
-    from engine.physics import DEFAULT_PHYSICS, physics_factory
-
-    soma = physics_factory(DEFAULT_PHYSICS)
-    assert DEFAULT_PHYSICS == "Soma"
-    assert soma.__module__ == 'engine.physics.soma'
+    assert Soma.__module__ == 'engine.physics.soma'
     assert (ROOT / 'engine' / 'physics' / 'soma.py').is_file()
     assert not list((ROOT / 'plugins').rglob('*physics*.py'))
-
-
-def test_the_physics_engine_can_be_swapped_out_as_the_renderer_can():
-    """``register_physics`` beside ``register_renderer``: another engine is
-    registered through the API and selected for the next play session."""
-    from engine.physics import create_physics, registry, selected_physics
-    from engine.spatial_grid import SpatialGrid
-    from plugins.api import EditorAPI
-    from tests.helpers.physics import StubPhysics
-
-    saved = dict(registry._factories), registry._selected
-    editor_api = EditorAPI(None, None)
-    try:
-        assert editor_api.register_physics("Stub", StubPhysics) is True
-        assert editor_api.select_physics("NoSuchPhysics") is False
-        assert selected_physics() == "Soma"
-        assert editor_api.select_physics("Stub") is True
-        assert isinstance(create_physics(SpatialGrid()), StubPhysics)
-        assert editor_api.select_physics("Soma") is True
-        assert type(create_physics(SpatialGrid())).__module__.startswith(
-            'engine.physics.soma')
-    finally:
-        registry._factories.clear()
-        registry._factories.update(saved[0])
-        registry._selected = saved[1]
 
 
 # -- a play session -----------------------------------------------------------
@@ -128,9 +108,9 @@ def test_a_plugin_communicates_with_soma_through_the_runtime_api(session):
 
     physics = runtime.physics
     assert physics is logic.session_runtime.physics_world
-    assert isinstance(physics, Physics)
+    assert type(physics) is Soma
     assert physics and runtime.physics_enabled
-    # It is Soma, so it is also reachable as Soma.
+    # Kept from 2.0: the same object.
     assert runtime.soma is physics
     assert runtime.spatial_grid is logic.session_runtime.spatial_grid
 
@@ -150,7 +130,7 @@ def test_the_runtime_api_reaches_a_body(session):
             'pos': [200.0, 20.0, 0.0], 'size': [40.0, 40.0, 40.0],
             '_physics_body': True, '_physics_entity': prop}])
     body = runtime.body(prop)
-    assert isinstance(body, Body)
+    assert isinstance(body, PhysicsBody)
     assert body.entity is prop
 
     runtime.physics.wake(prop, [0.0, 0.0, 90.0])
@@ -244,7 +224,6 @@ def test_with_physics_off_nothing_a_plugin_asks_fails():
     assert runtime.physics_enabled is False
     physics = runtime.physics
     assert physics is NO_PHYSICS and not physics            # never None; falsy
-    assert isinstance(physics, Physics)                     # the whole contract
     assert runtime.soma is NO_PHYSICS
 
     # The API's own calls.
@@ -275,9 +254,10 @@ def test_with_physics_off_nothing_a_plugin_asks_fails():
     physics.time_scale = 0.0
     assert physics.gravity == -api.SV_GRAVITY and physics.time_scale == 1.0
     assert api.world_gravity(physics) == -api.SV_GRAVITY
-    # What is one engine's own does nothing too.
-    assert runtime.soma.topple(thing, [1.0, 0.0, 0.0]) is None
-    assert runtime.soma.stand(thing) is None
+    assert runtime.soma.topple(thing, [1.0, 0.0, 0.0]) is False
+    assert runtime.soma.stand(thing) is False
+    # Anything else asked of it does nothing too.
+    assert physics.render_positions() is None
 
 
 @pytest.mark.qt
@@ -474,13 +454,36 @@ def _surface():
     return {'module': sorted(module), 'classes': classes}
 
 
-def test_the_api_surface_is_locked_at_2_0():
-    """API 2.0 is this surface, exactly. A name that disappears breaks
-    plugins; a name that appears is a new API and needs a new version:
-    either way this fails until ``API_VERSION`` moves and the recorded
-    surface (``fixtures/api_2_0_surface.json``) moves with it."""
+def _differences(locked, now):
+    removed = sorted(set(locked['module']) - set(now['module']))
+    added = sorted(set(now['module']) - set(locked['module']))
+    for cls in sorted(set(locked['classes']) | set(now['classes'])):
+        was, is_ = set(locked['classes'].get(cls, ())), set(now['classes'].get(cls, ()))
+        removed += [f'{cls}.{m}' for m in sorted(was - is_)]
+        added += [f'{cls}.{m}' for m in sorted(is_ - was)]
+    return removed, added
+
+
+def test_3_0_removed_the_physics_contract_and_nothing_else():
+    """From the 2.0 surface, 3.0 took away the contract and the registry
+    and added Soma's own names, and the stand-in for no physics."""
     locked = json.loads(
         (ROOT / 'tests/plugins/fixtures/api_2_0_surface.json').read_text(encoding='utf-8'))
+    removed, added = _differences(locked, _surface())
+    assert removed == ['Body', 'PHYSICS_CONTRACT_VERSION', 'Physics',
+                       'EditorAPI.register_physics', 'EditorAPI.select_physics']
+    assert set(added) <= {'Soma', 'PhysicsBody', 'NoPhysics', 'NO_PHYSICS'} | {
+        f'NoPhysics.{m}' for m in _surface()['classes'].get('NoPhysics', ())}
+
+
+def test_the_api_surface_is_locked_at_3_0():
+    """API 3.0 is this surface, exactly. A name that disappears breaks
+    plugins, and needs a new version. A name that appears is added to 3.0
+    -- new methods are fine without a new version -- and this fails until
+    it is recorded in the surface (``fixtures/api_3_0_surface.json``), so
+    nothing joins the API unnoticed."""
+    locked = json.loads(
+        (ROOT / 'tests/plugins/fixtures/api_3_0_surface.json').read_text(encoding='utf-8'))
     now = _surface()
     removed = sorted(set(locked['module']) - set(now['module']))
     added = sorted(set(now['module']) - set(locked['module']))
@@ -489,8 +492,9 @@ def test_the_api_surface_is_locked_at_2_0():
         removed += [f'{cls}.{m}' for m in sorted(was - is_)]
         added += [f'{cls}.{m}' for m in sorted(is_ - was)]
     assert not removed, f"removed from API {API_VERSION}: {removed}"
-    assert not added, (f"added to API {API_VERSION} without a new version: {added}")
-    assert API_VERSION == "2.0.0"
+    assert not added, (f"added to API {API_VERSION} but not recorded in "
+                       f"fixtures/api_3_0_surface.json: {added}")
+    assert API_VERSION == "3.0.0"
 
 
 def test_a_store_finds_its_entity_once_and_again_when_the_level_changes():
@@ -554,19 +558,13 @@ def test_a_store_finds_its_entity_once_and_again_when_the_level_changes():
         registry.update(saved)
 
 
-def test_the_physics_package_exports_the_boundary_only():
-    """No compatibility names: the world and Soma's classes are imported from
-    their own modules (engine.spatial_grid, engine.physics.soma)."""
-    import engine.physics as boundary
+def test_the_physics_package_is_soma():
+    """``engine.physics`` is Soma's package: it exports Soma and its body,
+    and Soma has one name."""
+    import engine.physics as physics
     from engine.physics import soma
-    from engine import spatial_grid
 
-    assert not hasattr(boundary, '__getattr__')
-    for name in ('SpatialGrid', 'Soma', 'PhysicsWorld', 'PhysicsBody',
-                 'quat_from_rotation', 'rotation_from_quat'):
-        assert name not in vars(boundary), name
-        with pytest.raises(ImportError):
-            exec(f'from engine.physics import {name}', {})
-    assert spatial_grid.SpatialGrid and soma.Soma and soma.PhysicsBody
+    assert physics.Soma is soma.Soma and physics.PhysicsBody is soma.PhysicsBody
+    assert not hasattr(physics, '__getattr__')
+    assert 'SpatialGrid' not in vars(physics)
     assert not hasattr(soma, 'PhysicsWorld'), "Soma has one name"
-

@@ -1,6 +1,6 @@
 """Runtime interaction domain for the unified Prop primitive.
 
-Physics simulation lives behind engine.physics (the contract). PropSession owns all Prop
+Physics simulation is Soma's (engine.physics). PropSession owns all Prop
 interaction state: carrying, collecting, dropping, collection respawns,
 and the Prop spatial index.
 """
@@ -92,6 +92,14 @@ class PropSession:
     #: The least gap kept between the eye and the near side of a carried
     #: body, however small its carry_distance.
     MIN_CARRY_GAP = 30.0
+    #: A held body (engine.physics.Soma.hold) kept further than this from
+    #: the hands -- caught on a wall, under something -- for HOLD_BREAK_TIME
+    #: seconds slips from them.
+    HOLD_BREAK = 48.0
+    HOLD_BREAK_TIME = 0.2
+    #: How fast a thrown body leaves the hands, units a second, for a mass
+    #: of 1 or less; heavier, it is slower by the square root of its mass.
+    THROW_SPEED = 750.0
 
     def __init__(self, logic):
         self.logic = logic
@@ -114,6 +122,8 @@ class PropSession:
         #: which Prop it was measured for.
         self._held_extent = 0.0
         self._held_measured = None
+        #: Seconds the held body has been too far from the hands.
+        self._held_stuck = 0.0
 
     @staticmethod
     def is_prop(thing):
@@ -151,6 +161,39 @@ class PropSession:
             self.held = None
 
         self._recalculate_max_reach()
+
+    def adopt_things(self, things):
+        """:meth:`rebuild` for Props that were just added to the scene."""
+        added = False
+        for thing in things:
+            if not self.is_prop(thing) or id(thing) in self._by_id:
+                continue
+            self.props.append(thing)
+            self._by_id[id(thing)] = thing
+            if thing.properties.get("collect_collected", False):
+                self.collected_ids.add(id(thing))
+            self._adopt(thing)
+            added = True
+        return added
+
+    def release_things(self, things):
+        """:meth:`rebuild` for Props that just left the scene."""
+        gone = {id(thing) for thing in things if id(thing) in self._by_id}
+        if not gone:
+            return False
+        for thing in things:
+            if id(thing) in gone:
+                self._release(thing, restore_home=False)
+                self._by_id.pop(id(thing), None)
+                self.collected_ids.discard(id(thing))
+        self.props = [prop for prop in self.props if id(prop) not in gone]
+        if self.held is not None and id(self.held) in gone:
+            self.held = None
+        # Only a Prop that set the longest reach can shorten it.
+        if any(self._interaction_reach(thing) >= self._max_reach
+               for thing in things if id(thing) in gone):
+            self._recalculate_max_reach()
+        return True
 
     def by_id(self, entity_id):
         return self._by_id.get(entity_id)
@@ -241,15 +284,15 @@ class PropSession:
             self.moved(prop)
 
     def sync_physics_positions(self):
+        """Re-file the bodies that crossed a cell boundary on the step just
+        taken, and return them (empty when none did, or with no physics)."""
         physics = self.physics
         if physics is None:
-            return
-        changed = getattr(physics, "entities_that_changed_cell", None)
-        if changed is None:
-            return
-        moved = changed()
+            return ()
+        moved = physics.entities_that_changed_cell()
         if moved:
             self.refile(moved)
+        return moved
 
     def props_within(self, x, z, radius):
         cells = self._cells
@@ -451,7 +494,7 @@ class PropSession:
         forward = _forward(player)
 
         if self.held is not None:
-            self._carry(eye, forward, use_pressed)
+            self._carry(eye, forward, use_pressed, delta)
             return
 
         # Walk-over collection is passive and therefore happens before any
@@ -504,7 +547,12 @@ class PropSession:
             except (TypeError, ValueError):
                 best._carry_sprite_yaw = 0.0
             self._falling.pop(id(best), None)
-            if self.physics is not None:
+            self._held_stuck = 0.0
+            best._hold_yaw = None
+            if self._holds(best):
+                # Held as a body: taken in the first _carry.
+                pass
+            elif self.physics is not None:
                 # Before its turn is remembered: taking a body over may turn
                 # it (a barrel on its side is stood up in the hands).
                 self.physics.set_kinematic(best, True)
@@ -515,6 +563,53 @@ class PropSession:
                 best._carry_turn = (best._carry_sprite_yaw,
                                     list(best.properties.get('rotation') or (0.0, 0.0, 0.0)))
             self._fire(best, "OnCarried")
+
+    def _holds(self, prop):
+        """Whether *prop* is carried as a body in the hands (Soma.hold): it
+        has one, and its physics is on. Anything else is put where the hands
+        are."""
+        physics = self.physics
+        return (physics is not None and hasattr(physics, 'hold')
+                and bool(prop.properties.get("physics_enabled", False))
+                and physics.get_body(prop) is not None)
+
+    def throw(self):
+        """Throw what the player holds as a body, along the view. False
+        when nothing is held that way (the shot is then a shot)."""
+        prop = self.held
+        player = self.logic.player_runtime.player
+        if prop is None or player is None or not self._holds(prop):
+            return False
+        forward = _forward(player)
+        try:
+            mass = max(1.0, float(prop.properties.get("mass", 1.0)))
+        except (TypeError, ValueError):
+            mass = 1.0
+        speed = self.THROW_SPEED / math.sqrt(mass)
+        velocity = [forward[i] * speed for i in range(3)]
+        moving = getattr(player, "velocity", None)
+        try:
+            velocity = [velocity[i] + float(moving[i]) for i in range(3)]
+        except (TypeError, ValueError, IndexError):
+            pass
+        self._let_go(prop, velocity)
+        return True
+
+    def _let_go(self, prop, velocity=None):
+        """Out of the hands: a held body let go (thrown at *velocity*)."""
+        self.held = None
+        self._held_stuck = 0.0
+        self.physics.let_go(prop, velocity)
+        if velocity is None:
+            drop = float(prop.properties.get("drop_velocity", 0.0) or 0.0)
+            if drop:
+                body = self.physics.get_body(prop)
+                v = list(body.velocity)
+                self.physics.wake(prop, [v[0], v[1] + drop, v[2]])
+        prop._carry_sprite_yaw = None
+        prop._carry_turn = None
+        prop._hold_yaw = None
+        self._fire(prop, "OnDropped")
 
     @staticmethod
     def _too_heavy(properties):
@@ -936,6 +1031,24 @@ class PropSession:
         p = prop.properties
         return p.get("render_mode") == "model" and bool(p.get("model_path"))
 
+    def _hold(self, prop, hands):
+        """Hold *prop* at *hands*, turned as far as the player has turned
+        since taking it. True when it can no longer be held (its body went)."""
+        player = self.logic.player_runtime.player
+        try:
+            yaw = float(player.angle)
+        except (TypeError, ValueError, AttributeError):
+            yaw = 0.0
+        turn = getattr(prop, "_hold_yaw", None)
+        taken = self.physics.hold(prop, hands, 0.0 if turn is None
+                                  else math.degrees(yaw - turn))
+        if taken is None:
+            self.held = None
+            return True
+        if taken:
+            prop._hold_yaw = yaw
+        return False
+
     def _turn_with_player(self, prop):
         """Keep a carried model's facing relative to the player: its yaw
         follows how far the player has turned since picking it up."""
@@ -953,7 +1066,7 @@ class PropSession:
             prop.properties["rotation"] = rotation
             touch(prop)
 
-    def _carry(self, eye, forward, use_pressed):
+    def _carry(self, eye, forward, use_pressed, delta=0.0):
         prop = self.held
         p = prop.properties
         offset = p.get("carry_offset", [0.0, -6.0, 0.0])
@@ -969,16 +1082,45 @@ class PropSession:
             gap = max(gap, self.MIN_CARRY_GAP)
         distance = gap + self._held_extent
 
-        prop.pos = [
+        hands = [
             eye[0] + forward[0] * distance + float(offset[0]),
             eye[1] + forward[1] * distance + float(offset[1]),
             eye[2] + forward[2] * distance + float(offset[2]),
         ]
+        if self._holds(prop):
+            # A body in the hands: steered to them, never put there, so a
+            # wall stops it. Kept from them too long, it slips.
+            if self._hold(prop, hands):
+                return
+            gap = self.physics.hold_gap(prop)
+            if gap is not None and gap > self.HOLD_BREAK:
+                self._held_stuck += float(delta)
+            else:
+                self._held_stuck = 0.0
+            if self._held_stuck >= self.HOLD_BREAK_TIME:
+                self._let_go(prop)
+                return
+            if not (use_pressed or p.pop("_drop_requested", False)):
+                # Attack throws, unprompted; the drop hint shows the first
+                # hold of the session only.
+                self.logic.interaction_runtime.hint("drop", "[E] Drop")
+                return
+            interceptor = self.drop_interceptor
+            if interceptor is not None:
+                try:
+                    if interceptor(prop):
+                        return
+                except Exception as exc:
+                    print(f"[PropSession] drop interceptor failed: {exc!r}")
+            self._let_go(prop)
+            return
+
+        prop.pos = hands
         self.moved(prop)
         self._turn_with_player(prop)
 
         if not (use_pressed or p.pop("_drop_requested", False)):
-            self.logic.interaction_runtime.current_hud_message = "[E] Carry / Drop"
+            self.logic.interaction_runtime.hint("drop", "[E] Drop")
             return
 
         interceptor = self.drop_interceptor

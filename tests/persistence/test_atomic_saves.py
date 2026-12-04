@@ -118,8 +118,9 @@ def test_a_failed_settings_save_keeps_settings_ini(main_window, tmp_path, monkey
         raise OSError("disk full")
     monkeypatch.setattr(main_window.config, "write", fail)
 
-    with pytest.raises(OSError):
-        main_window.save_config()
+    # Reported, not raised: its callers (toggles, the recent-files list after
+    # a map save) have no handler of their own.
+    assert main_window.save_config() is False
 
     assert target.read_text() == "[Display]\nshow_fps = True\n"
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith("settings")] \

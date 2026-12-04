@@ -111,17 +111,22 @@ def test_dropped_body_lands_even_when_a_step_crosses_the_floor():
 
 
 def test_pushing_along_floor_does_not_bounce_onto_low_wall():
-    # The wall top is inside the drum's vertical span but above its previous
-    # bottom, so it must not be treated as a floor.
-    wall = {'pos': [20.0, 15.0, 0.0], 'size': [40.0, 30.0, 200.0], 'is_trigger': False}
+    # A drum slid along the floor into a kerb lower than itself: the kerb's
+    # top is inside the drum's span but above its bottom, so it is a wall it
+    # stops at, never a floor it is lifted onto. (Slid fast, a body this
+    # tall trips on a kerb below its centre and goes over it, as it should;
+    # this is a push too slow to tip it.)
+    wall = {'pos': [80.0, 15.0, 0.0], 'size': [40.0, 30.0, 200.0], 'is_trigger': False}
     world = _world(_floor(), wall)
-    prop = _prop()
+    prop = _prop(friction=0.0, linear_damping=0.0)
     world.rebuild([_drum_brush(prop)])
-    world.wake(prop)
+    world.step(1.0 / 60.0)
+    world.wake(prop, [60.0, 0.0, 0.0])
 
-    _run(world, 30, _player())
+    _run(world, 120)
 
-    assert abs(prop.pos[1]) < 1e-5
+    assert world.get_body(prop).position[1] < Soma.PENETRATION_SLOP   # on the floor
+    assert prop.pos[0] + DRUM_SIZE[0] * 0.5 <= 60.0 + 1e-3           # at the kerb
     assert prop.pos[0] > 0.0
 
 
@@ -147,7 +152,7 @@ def test_ground_friction_is_coulomb_and_stops_a_sliding_body():
     body.velocity = [speed, 0.0, 0.0]
     body.awake = True
 
-    _run(world, 30)
+    _run(world, 60)                         # stopped, and come to rest
 
     # Stopping distance for deceleration mu*g is v^2 / (2*mu*g); allow a
     # margin for the discrete 60 Hz integration.
@@ -163,7 +168,7 @@ def test_no_collision_body_still_falls():
     world.rebuild([_drum_brush(prop)])
     world.wake(prop)
 
-    world.step(1.0 / 60.0)
+    world.step(Soma.FIXED_DT)                   # one simulation step
 
     assert prop.pos[1] < 40.0
 
@@ -171,7 +176,7 @@ def test_no_collision_body_still_falls():
 def _mesh_body_brush(prop, lo, hi):
     """A Collision Shape: Mesh body brush whose triangles' bounds are
     *lo*..*hi*, carrying the stale ``size`` the collision runtime gives one:
-    the bounds are its box (BODY_BRUSH ``_mesh_bounds``)."""
+    the bounds are its box (``_mesh_bounds``)."""
     return {
         'pos': list(prop.pos),
         'size': [1.0, 1.0, 1.0],
@@ -186,12 +191,12 @@ def test_the_mesh_bounds_define_body_shape_relative_to_origin():
     # The body is its triangles' box, relative to the entity's origin --
     # never the stale size copy.
     prop = _prop((10.0, 20.0, 30.0))
-    brush = _mesh_body_brush(prop, [5.0, 20.0, 27.0], [15.0, 30.0, 33.0])
+    world = _world()
+    world.rebuild([_mesh_body_brush(prop, [5.0, 20.0, 27.0], [15.0, 30.0, 33.0])])
+    body = world.get_body(prop)
 
-    half, offset = Soma._shape_from_brush(prop, brush)
-
-    assert tuple(half.tolist()) == (5.0, 5.0, 3.0)
-    assert tuple(offset.tolist()) == (0.0, 5.0, 0.0)
+    assert tuple(body.half_extents) == (5.0, 5.0, 3.0)
+    assert tuple(body.offset) == (0.0, 5.0, 0.0)
 
 
 def test_a_box_body_is_its_pos_and_size():
@@ -199,11 +204,12 @@ def test_a_box_body_is_its_pos_and_size():
     brush = {'pos': [10.0, 24.0, 30.0], 'size': [8.0, 8.0, 4.0],
              '_physics_body': True, '_physics_entity': prop,
              '_collision_mode': 'aabb'}
+    world = _world()
+    world.rebuild([brush])
+    body = world.get_body(prop)
 
-    half, offset = Soma._shape_from_brush(prop, brush)
-
-    assert tuple(half.tolist()) == (4.0, 4.0, 2.0)
-    assert tuple(offset.tolist()) == (0.0, 4.0, 0.0)
+    assert tuple(body.half_extents) == (4.0, 4.0, 2.0)
+    assert tuple(body.offset) == (0.0, 4.0, 0.0)
 
 
 def test_clear_releases_all_body_state():
@@ -215,10 +221,10 @@ def test_clear_releases_all_body_state():
     world.clear()
 
     assert world.get_body(prop) is None
-    assert world._position.shape == (0, 3)
-    assert world._inactive.shape == (0,)
-    assert world._pending_settle.shape == (0,)
+    assert not world.bodies
+    assert world.bodies_in_box((-1e6, -1e6, -1e6), (1e6, 1e6, 1e6)) == []
     world.step(1.0 / 60.0)  # empty world must be a cheap no-op
+    assert world.last_contact_pairs == 0
 
 
 # ---------------------------------------------------------------------------
@@ -303,7 +309,7 @@ def test_a_fast_body_does_not_step_over_a_thin_wall():
     prop = _slider(world, 6000.0)
     _run(world, 120)
 
-    assert prop.pos[0] + DRUM_SIZE[0] * 0.5 < 500.0
+    assert prop.pos[0] + DRUM_SIZE[0] * 0.5 <= 500.0 + 1e-6
 
 
 def test_a_body_against_a_wall_leaves_it_and_slides_along_it():
@@ -464,11 +470,14 @@ def test_an_enabled_sunk_body_is_settled_before_a_player_push():
     set_authored_flag(prop, 'disabled', False)
     assert body.awake is False  # Enable itself does not wake the body.
 
-    # Player contact is its first wake; settling must precede integration.
+    # Player contact is its first wake; settling must precede integration:
+    # out of the floor (as deep as a resting contact keeps), and pushed.
     world.step(1.0 / 60.0, _player())
 
-    assert prop.pos[1] == pytest.approx(0.0, abs=1e-4)
+    assert prop.pos[1] == pytest.approx(0.0, abs=Soma.PENETRATION_SLOP)
     assert prop.pos[0] > 0.0
+    _run(world, 120)                            # and comes to rest on it
+    assert prop.pos[1] == pytest.approx(0.0, abs=1e-4)
 
 
 def test_a_sleeping_hidden_body_is_settled_after_a_platform_moves_under_it():
@@ -476,12 +485,12 @@ def test_a_sleeping_hidden_body_is_settled_after_a_platform_moves_under_it():
     world = _world(platform)
     prop = _prop((0.0, 390.0, 0.0))
     world.rebuild([_drum_brush(prop)])
-    world.step(1.0 / 60.0)
+    world.step(Soma.FIXED_DT)
     body = world.get_body(prop)
     assert body.awake is False
 
     set_authored_flag(prop, 'hidden', True)
-    world.step(1.0 / 60.0)
+    world.step(Soma.FIXED_DT)
     assert body.awake is False
     assert prop.pos[1] == pytest.approx(390.0)
 
@@ -490,8 +499,10 @@ def test_a_sleeping_hidden_body_is_settled_after_a_platform_moves_under_it():
     world.spatial_grid.populate([raised_platform])
     set_authored_flag(prop, 'hidden', False)
     world.wake(prop)  # same wake performed by the Show I/O handler
-    world.step(1.0 / 60.0)
+    world.step(Soma.FIXED_DT)
 
+    assert prop.pos[1] == pytest.approx(420.0, abs=Soma.PENETRATION_SLOP)
+    _run(world, 120)
     assert prop.pos[1] == pytest.approx(420.0, abs=1e-4)
 
 
@@ -521,6 +532,8 @@ def test_rebuild_does_not_reuse_the_previous_world_inactive_snapshot():
     set_live_flag(hidden, 'hidden', False)
     world.wake(hidden)
     world.step(1.0 / 60.0)
+    assert hidden.pos[1] == pytest.approx(0.0, abs=Soma.PENETRATION_SLOP)
+    _run(world, 120)
     assert hidden.pos[1] == pytest.approx(0.0, abs=1e-4)
 
 
@@ -542,6 +555,8 @@ def test_a_hidden_sunk_body_is_corrected_on_activation_even_across_repack():
     world.wake(prop)  # repack first, then activate the existing body
     world.step(1.0 / 60.0)
 
+    assert prop.pos[1] == pytest.approx(0.0, abs=Soma.PENETRATION_SLOP)
+    _run(world, 120)
     assert prop.pos[1] == pytest.approx(0.0, abs=1e-4)
 
 
@@ -576,14 +591,7 @@ def test_an_enabled_body_still_falls():
 
 
 # ---------------------------------------------------------------------------
-# Floor queries: two implementations of one answer.
-#
-# _batch_floor dispatches between a scalar path (one raycast_down per support
-# point) and a grouped path (all 5N samples bucketed by grid cell and tested
-# with one broadcast per cell). The grouped path is the faster one above
-# FLOOR_BATCH_MIN_BODIES active bodies, but "faster" is only acceptable if it
-# is also the *same* answer, so these pin equality directly rather than
-# trusting the threshold.
+# Floors: what a body comes to rest on is the grid's, exactly and live.
 # ---------------------------------------------------------------------------
 
 import random
@@ -593,74 +601,60 @@ import pytest
 
 
 def _scattered_world(n_bodies, seed, spread=1500.0):
+    """Blocks of many heights and sizes over a floor, one to a 250-unit
+    square (apart: none inside another), and *n_bodies* drums dropped over
+    them, woken."""
     rng = random.Random(seed)
-    statics = [
-        {'pos': [rng.uniform(-spread, spread), rng.uniform(-60.0, 40.0),
-                 rng.uniform(-spread, spread)],
-         'size': [rng.uniform(100.0, 400.0), 40.0, rng.uniform(100.0, 400.0)]}
-        for _ in range(120)
-    ]
-    world = _world(*statics)
-    brushes = []
-    for _ in range(n_bodies):
-        prop = _prop(pos=(rng.uniform(-spread, spread),
-                          rng.uniform(50.0, 400.0),
-                          rng.uniform(-spread, spread)))
-        brushes.append(_drum_brush(prop))
-    world.rebuild(brushes)
-    for brush in brushes:
-        world.wake(brush['_physics_entity'])
-    world._pack()
-    return world
+    cell = 250.0
+    statics = []
+    for i in range(int(2 * spread / cell)):
+        for k in range(int(2 * spread / cell)):
+            if rng.random() < 0.3:
+                continue
+            w, d = rng.uniform(100.0, 240.0), rng.uniform(100.0, 240.0)
+            statics.append({
+                'pos': [-spread + (i + 0.5) * cell, rng.uniform(-60.0, 40.0),
+                        -spread + (k + 0.5) * cell],
+                'size': [w, 40.0, d]})
+    world = _world(_floor((0.0, -150.0, 0.0), (4000.0, 100.0, 4000.0)), *statics)
+    props = [_prop(pos=(rng.uniform(-spread, spread), rng.uniform(50.0, 400.0),
+                        rng.uniform(-spread, spread)))
+             for _ in range(n_bodies)]
+    world.rebuild([_drum_brush(prop) for prop in props])
+    for prop in props:
+        world.wake(prop)
+    return world, props
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3, 4])
 @pytest.mark.parametrize("n_bodies", [1, 7, 40, 130])
-def test_grouped_and_scalar_floor_queries_agree_exactly(n_bodies, seed):
-    world = _scattered_world(n_bodies, seed)
-    for _ in range(3):  # let bodies reach varied heights first
-        world.step(1.0 / 60.0)
+def test_bodies_come_to_rest_on_the_grids_floors_exactly(n_bodies, seed):
+    """Dropped over a field of blocks of many heights, every body comes to
+    rest; one standing upright on the world stands on the top of a block
+    under it, or on the floor -- exactly where the grid says that top is."""
+    world, props = _scattered_world(n_bodies, seed)
+    _run(world, 600)
 
-    grouped = world._batch_floor_grouped()
-    scalar = world._batch_floor_scalar()
-
-    # Exact, not approximate: the grouped path promotes to float64 before the
-    # support-point arithmetic precisely so it matches the scalar path bit for
-    # bit rather than merely closely.
-    assert np.array_equal(grouped, scalar)
-
-
-@pytest.mark.parametrize("seed", [1, 2, 3, 4])
-@pytest.mark.parametrize("n_bodies", [1, 7, 40, 130])
-def test_the_steps_floors_are_the_grids_floors_exactly(n_bodies, seed):
-    """A step asks the grid once, about each body's whole move, and reads the
-    floors out of that answer. They are the floors a raycast per support
-    point finds, bit for bit -- wherever in the move the body is."""
-    world = _scattered_world(n_bodies, seed)
-    for _ in range(3):
-        world.step(1.0 / 60.0)
-    rows = np.flatnonzero(world._awake)
-    old = world._position[rows].copy()
-    ahead = old + np.float32(40.0)                  # a move across cells
-    previous = (old + world._offset[rows])[:, 1] - world._half[rows, 1]
-    world._index_bodies = lambda: False             # the world's floors only
-    pairs = world._world_pairs(rows, old, ahead)
-
-    for at in (old, (old + ahead) * np.float32(0.5), ahead):
-        world._position[rows, 0] = at[:, 0]
-        world._position[rows, 2] = at[:, 2]
-        assert np.array_equal(world._floors_from_pairs(rows, previous, pairs),
-                              world._floors_scalar(rows, previous))
+    grid = world.spatial_grid
+    hx, hz = DRUM_SIZE[0] * 0.5 * 0.99, DRUM_SIZE[2] * 0.5 * 0.99
+    for prop in props:
+        body = world.get_body(prop)
+        assert body.awake is False
+        upright = all(abs(a) < 1e-6 for a in prop.properties['rotation'])
+        if not upright or body.resting_on is not None:
+            continue                    # over on its side, or on another body
+        x, y, z = prop.pos
+        tops = [grid.raycast_down(x + dx, z + dz, y + 1.0)
+                for dx in (-hx, 0.0, hx) for dz in (-hz, 0.0, hz)]
+        assert any(top is not None and abs(y - top) <= 1e-3 for top in tops), (
+            prop.pos, tops)
 
 
-def test_grouped_floor_query_reads_mover_heights_live():
-    """A platform that moves without the grid being repopulated.
-
-    populate() runs on play-start, not per frame, so a mover's cell membership
-    is a snapshot while its height is not: the grid re-derives a mover's box
-    when its runtime transform changes, and physics asks the grid, so a prop
-    never rides a platform that is no longer there.
-    """
+def test_a_body_on_a_platform_the_grid_moves_live_rides_it():
+    """A platform that moves without the grid being repopulated: populate()
+    runs on play-start, not per frame, so a mover's cell membership is a
+    snapshot while its height is not. Physics asks the grid, so a prop is
+    held up by the platform where it is now, never where it was."""
     from tests.helpers.runtime import drive, release
 
     platform = {'pos': [0.0, 0.0, 0.0], 'size': [400.0, 20.0, 400.0],
@@ -669,15 +663,16 @@ def test_grouped_floor_query_reads_mover_heights_live():
     prop = _prop(pos=(0.0, 300.0, 0.0))
     world.rebuild([_drum_brush(prop)])
     world.wake(prop)
-    world._pack()
-
-    assert world._batch_floor_grouped()[0] == pytest.approx(10.0)
+    _run(world, 240)
+    assert prop.pos[1] == pytest.approx(10.0, abs=1e-3)
 
     try:
-        drive(platform, offset=(0.0, 100.0, 0.0))   # rises; grid NOT repopulated
-        assert world._batch_floor_grouped()[0] == pytest.approx(110.0)
-        assert np.array_equal(world._batch_floor_grouped(),
-                              world._batch_floor_scalar())
+        for k in range(1, 21):                      # rises; grid NOT repopulated
+            drive(platform, offset=(0.0, 5.0 * k, 0.0))
+            world.wake(prop)
+            _run(world, 2)
+        _run(world, 240)
+        assert prop.pos[1] == pytest.approx(110.0, abs=1e-3)
     finally:
         release(platform)
 
@@ -708,62 +703,98 @@ def test_a_door_that_opens_stops_being_a_wall():
         release(door)
 
 
-def test_a_custom_grid_keeps_the_scalar_path():
-    """A grid with its own raycast_down cannot be answered from `cells`."""
+def test_physics_asks_the_grid_it_is_given():
+    """A grid of its own (a subclass) is the world the bodies meet."""
+    asked = []
+
     class TracingGrid(SpatialGrid):
-        def raycast_down(self, x, z, start_y=10000.0):
-            return 123.0
+        def box_pairs(self, lo, hi):
+            asked.append(len(lo))
+            return super().box_pairs(lo, hi)
 
-    world = Soma(TracingGrid(cell_size=512.0))
-    assert world._can_group_floor_queries() is False
-
+    grid = TracingGrid(cell_size=512.0)
+    grid.populate([_floor()])
+    world = Soma(grid)
     prop = _prop(pos=(0.0, 300.0, 0.0))
     world.rebuild([_drum_brush(prop)])
     world.wake(prop)
-    world._pack()
-    assert world._batch_floor()[0] == pytest.approx(123.0)
+    _run(world, 240)
+
+    assert asked
+    assert prop.pos[1] == pytest.approx(0.0, abs=1e-3)
 
 
 # ---------------------------------------------------------------------------
-# Rotation integration
+# Rotation
 # ---------------------------------------------------------------------------
+
+def _spinning(rotation, spin, pos=(0.0, 300.0, 0.0)):
+    """A drum hanging in the air (no gravity, nothing to touch), turned by
+    *rotation*, dropped spinning at *spin* degrees a second."""
+    return _prop(pos=pos, gravity=False, rotation=rotation,
+                 drop_angular_velocity=spin, angular_damping=0.0)
+
 
 def test_rotation_integrates_for_every_spinning_body():
     world = _world()
-    brushes = []
-    for i in range(5):
-        prop = _prop(pos=(i * 200.0, 0.0, 0.0),
-                     rotation=[1.0, 2.0, 3.0],
-                     drop_angular_velocity=[10.0, 0.0, -5.0] if i % 2 == 0 else [0.0, 0.0, 0.0])
-        brushes.append(_drum_brush(prop))
-    world.rebuild(brushes)
-    world._pack()
+    props = [_spinning([0.0, 0.0, 0.0],
+                       [10.0, 0.0, -5.0] if i % 2 == 0 else [0.0, 0.0, 0.0],
+                       pos=(i * 200.0, 300.0, 0.0))
+             for i in range(5)]
+    world.rebuild([_drum_brush(prop) for prop in props])
+    for prop in props:
+        world.wake(prop)
+    _run(world, 30)                             # half a second
 
-    dt = np.float32(1.0 / 60.0)
-    world._integrate_rotation(world._angular_velocity, dt)
-
-    for i, brush in enumerate(brushes):
-        rotation = brush['_physics_entity'].properties['rotation']
+    for i, prop in enumerate(props):
+        rotation = prop.properties['rotation']
         if i % 2 == 0:
-            expected = (np.float32([1.0, 2.0, 3.0])
-                        + np.float32([10.0, 0.0, -5.0]) * dt).tolist()
-            assert rotation == expected
+            # Turned about x and z the way it spins: half a second's worth,
+            # less what the air takes.
+            assert 2.0 < rotation[0] <= 5.0 + 1e-6
+            assert -2.5 - 1e-6 <= rotation[2] < -1.0
         else:
-            assert rotation == [1.0, 2.0, 3.0]  # untouched
+            assert rotation == pytest.approx([0.0, 0.0, 0.0], abs=1e-9)   # untouched
 
 
 def test_rotation_survives_a_malformed_authored_value():
-    """One bad rotation must not abort the step for every other body."""
+    """One bad rotation must not abort the step for every other body: it
+    starts from no turn at all, and spins like the good one. (Fast enough
+    to stay awake: a body spinning slower than REST_SPIN would fall asleep
+    and settle before the half second is up.)"""
     world = _world()
-    good = _prop(pos=(0.0, 0.0, 0.0), rotation=[0.0, 0.0, 0.0],
-                 drop_angular_velocity=[6.0, 0.0, 0.0])
-    bad = _prop(pos=(200.0, 0.0, 0.0), rotation="not a rotation",
-                drop_angular_velocity=[6.0, 0.0, 0.0])
+    good = _spinning([0.0, 0.0, 0.0], [30.0, 0.0, 0.0])
+    bad = _spinning("not a rotation", [30.0, 0.0, 0.0], pos=(200.0, 300.0, 0.0))
     world.rebuild([_drum_brush(good), _drum_brush(bad)])
-    world._pack()
+    world.wake(good)
+    world.wake(bad)
+    _run(world, 30)
 
-    dt = np.float32(1.0 / 60.0)
-    world._integrate_rotation(world._angular_velocity, dt)
+    assert good.properties['rotation'][0] > 1.0
+    assert bad.properties['rotation'] == pytest.approx(good.properties['rotation'])
 
-    assert good.properties['rotation'][0] == pytest.approx(0.1)
-    assert bad.properties['rotation'][0] == pytest.approx(0.1)  # restarted at 0
+
+def test_a_held_body_is_never_moved_by_another():
+    """A DISTANT body is solid and immovable; a hidden or disabled one is out
+    of play and passed through. Neither is moved by the body that meets it."""
+    from engine.change_journal import touch
+    from engine.spatial import SIM_TIER_KEY, TIER_DISTANT
+    ends = {}
+    for how in ('distant', 'hidden', 'disabled'):
+        world = _world()
+        mover, held = _prop((0.0, 0.0, 0.0)), _prop((80.0, 0.0, 0.0))
+        world.rebuild([_drum_brush(mover), _drum_brush(held)])
+        for _ in range(10):
+            world.step(1.0 / 60.0)
+        if how == 'distant':
+            held.properties[SIM_TIER_KEY] = TIER_DISTANT
+            touch(held)
+        else:
+            set_live_flag(held, how, True)
+        world.wake(mover, [600.0, 0.0, 0.0])
+        for _ in range(60):
+            world.step(1.0 / 60.0)
+        assert list(held.pos) == [80.0, 0.0, 0.0], how
+        ends[how] = float(mover.pos[0])
+    assert ends['distant'] < 80.0                   # stopped against it
+    assert ends['hidden'] > 80.0 and ends['disabled'] > 80.0  # through it

@@ -282,6 +282,12 @@ class GLBLoader:
     def _resolve_buffers(self):
         """Resolve buffer data from binary blob or external URIs."""
         self.buffers = []
+        # One read per file: N buffers naming the same .bin read it N times
+        # (a package entry is inflated again each time), N x 256 MiB from a
+        # model of a few kilobytes. Distinct external bytes are capped as a
+        # .glb file is.
+        external = {}
+        external_bytes = 0
         for i, buf in enumerate(self.buffers_json):
             if not isinstance(buf, dict):
                 buf = {}
@@ -313,8 +319,17 @@ class GLBLoader:
                     warn_refused(uri, 'model buffer')
                     self.buffers.append(b'')
                     continue
-                reader = getattr(self, "_asset_reader", None)
-                self.buffers.append((reader(ext_path) if reader else _read_bounded(ext_path)) or b'')
+                key = os.path.normcase(os.path.normpath(ext_path))
+                data = external.get(key)
+                if data is None:
+                    reader = getattr(self, "_asset_reader", None)
+                    data = (reader(ext_path) if reader else _read_bounded(ext_path)) or b''
+                    external_bytes += len(data)
+                    if external_bytes > MAX_GLB_FILE_BYTES:
+                        raise ValueError("model buffers total more than "
+                                         f"{MAX_GLB_FILE_BYTES >> 20} MiB")
+                    external[key] = data
+                self.buffers.append(data)
         # The budget was set from the file's own size (load_bytes). A .gltf's
         # data is all in buffers like these, so a real model's budget scales
         # with them the same way.

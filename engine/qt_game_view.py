@@ -130,6 +130,8 @@ class QtGameView(QOpenGLWidget):
         # the rest of construction calls into them.
         self.hud = ViewHud(self)
         self.messages = ViewMessages(self)
+        #: Cutscene images (engine.cutscene_image_overlay), made on first use.
+        self._cutscene_images = None
         self.pause = ViewPause(self)
         self.terrain_edit = ViewTerrainEdit(self)
         self.components = ViewComponents(self)
@@ -1422,9 +1424,6 @@ class QtGameView(QOpenGLWidget):
             self._cached_muzzle_flash = self._muzzle_flash_counter > 0
             self._cached_player_dead = render_state.player_dead
             self._cached_monster_debug = render_state.monster_debug_active
-            self._cached_bullet_marks = list(render_state.bullet_marks)
-            self._cached_projectiles = np.array(render_state.projectiles, dtype=np.float32).reshape(-1, 3)
-            self._cached_monster_rays = list(render_state.monster_debug_rays)
             self._cached_level_complete_ui = render_state.level_complete_ui
             self._cached_underwater = render_state.player_underwater
             self._cached_underwater_tint = render_state.underwater_tint
@@ -1812,6 +1811,12 @@ class QtGameView(QOpenGLWidget):
         if self.play_mode:
             logic_thread = self.logic_thread
             if logic_thread is not None:
+                # Cutscene images (assets/ only), under the message lines.
+                if self._cutscene_images is None:
+                    from engine.cutscene_image_overlay import CutsceneImageOverlay
+                    self._cutscene_images = CutsceneImageOverlay()
+                self._cutscene_images.paint(painter, logic_thread.cutscene_runtime,
+                                            self.width(), self.height())
                 for line, text in logic_thread.cutscene_runtime.consume_cinematic_messages():
                     if line == "message2":
                         self.messages.show_view_message2(text)
@@ -1924,7 +1929,7 @@ class QtGameView(QOpenGLWidget):
     def toggle_play_mode(self, player_start=None, physics_enabled=True, physics_mode=None):
         """Enter Play with the player at *player_start* (a PlayerStart), or leave it.
 
-        *physics_mode* is the Physics setting ('off', 'basic', 'advanced');
+        *physics_mode* is the Physics setting ('off' or 'soma');
         without one, *physics_enabled* says on (the default engine) or off."""
         if physics_mode is not None:
             from engine.physics import normalise_physics_mode

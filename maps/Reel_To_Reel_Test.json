@@ -110,8 +110,6 @@
                 "render_mode": "model",
                 "collision_shape": "mesh",
                 "no_collision": false,
-                "physics_enabled": false,
-                "gravity": false,
                 "name": "Mainframe_Tall",
                 "id": "606a6a3f-7e17-52bb-aa7c-440976a2735c",
                 "model_path": "assets/models/reel_mainframe_tall.glb",
@@ -122,39 +120,11 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
-                "carry_reach": 110.0,
-                "carry_distance": 55.0,
-                "carry_offset": [
-                    0.0,
-                    -6.0,
-                    0.0
-                ],
-                "drop_velocity": 0.0,
-                "drop_angular_velocity": [
-                    0.0,
-                    0.0,
-                    0.0
-                ],
-                "collect_enabled": false,
-                "collect_type": "item",
-                "collect_value": 25,
-                "collect_activation": "walk_over",
-                "collect_collected": false,
-                "collect_respawns": false,
-                "collect_respawn_time": 20.0,
-                "collect_key_name": "blue_key",
-                "collect_item": "gun1",
-                "collect_custom_sprite": "",
-                "mass": 1.0,
                 "collision_size": [
                     0.0,
                     0.0,
                     0.0
                 ],
-                "friction": 0.55,
-                "linear_damping": 0.08,
-                "angular_damping": 0.12,
                 "disabled": false,
                 "rotate_enabled": false,
                 "rotate_mode": "continuous",
@@ -172,8 +142,7 @@
                     1,
                     1,
                     1
-                ],
-                "topples": false
+                ]
             },
             "io_connections": []
         },
@@ -188,8 +157,6 @@
                 "render_mode": "model",
                 "collision_shape": "mesh",
                 "no_collision": false,
-                "physics_enabled": false,
-                "gravity": false,
                 "name": "Mainframe_Wide",
                 "id": "4934cbf5-cddd-5e56-8423-2cd7e54ca97b",
                 "model_path": "assets/models/reel_mainframe_wide.glb",
@@ -200,39 +167,11 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
-                "carry_reach": 110.0,
-                "carry_distance": 55.0,
-                "carry_offset": [
-                    0.0,
-                    -6.0,
-                    0.0
-                ],
-                "drop_velocity": 0.0,
-                "drop_angular_velocity": [
-                    0.0,
-                    0.0,
-                    0.0
-                ],
-                "collect_enabled": false,
-                "collect_type": "item",
-                "collect_value": 25,
-                "collect_activation": "walk_over",
-                "collect_collected": false,
-                "collect_respawns": false,
-                "collect_respawn_time": 20.0,
-                "collect_key_name": "blue_key",
-                "collect_item": "gun1",
-                "collect_custom_sprite": "",
-                "mass": 1.0,
                 "collision_size": [
                     0.0,
                     0.0,
                     0.0
                 ],
-                "friction": 0.55,
-                "linear_damping": 0.08,
-                "angular_damping": 0.12,
                 "disabled": false,
                 "rotate_enabled": false,
                 "rotate_mode": "continuous",
@@ -250,8 +189,7 @@
                     1,
                     1,
                     1
-                ],
-                "topples": false
+                ]
             },
             "io_connections": []
         },
@@ -266,8 +204,6 @@
                 "render_mode": "model",
                 "collision_shape": "mesh",
                 "no_collision": true,
-                "physics_enabled": false,
-                "gravity": false,
                 "name": "Tall_Reel_Supply",
                 "id": "7aa85a0c-540a-5803-9ded-a7c88c1f7250",
                 "rotate_enabled": true,
@@ -284,39 +220,11 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
-                "carry_reach": 110.0,
-                "carry_distance": 55.0,
-                "carry_offset": [
-                    0.0,
-                    -6.0,
-                    0.0
-                ],
-                "drop_velocity": 0.0,
-                "drop_angular_velocity": [
-                    0.0,
-                    0.0,
-                    0.0
-                ],
-                "collect_enabled": false,
-                "collect_type": "item",
-                "collect_value": 25,
-                "collect_activation": "walk_over",
-                "collect_collected": false,
-                "collect_respawns": false,
-                "collect_respawn_time": 20.0,
-                "collect_key_name": "blue_key",
-                "collect_item": "gun1",
-                "collect_custom_sprite": "",
-                "mass": 1.0,
                 "collision_size": [
                     0.0,
                     0.0,
                     0.0
                 ],
-                "friction": 0.55,
-                "linear_damping": 0.08,
-                "angular_damping": 0.12,
                 "disabled": false,
                 "rotate_angle": 90.0,
                 "rotation": [
@@ -328,8 +236,7 @@
                     1,
                     1,
                     1
-                ],
-                "topples": false
+                ]
             },
             "io_connections": []
         },
@@ -344,8 +251,6 @@
                 "render_mode": "model",
                 "collision_shape": "mesh",
                 "no_collision": true,
-                "physics_enabled": false,
-                "gravity": false,
                 "name": "Tall_Reel_Takeup",
                 "id": "f6e86e1d-e02a-5693-a15f-d4a1872fce73",
                 "rotate_enabled": true,
@@ -362,39 +267,11 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
-                "carry_reach": 110.0,
-                "carry_distance": 55.0,
-                "carry_offset": [
-                    0.0,
-                    -6.0,
-                    0.0
-                ],
-                "drop_velocity": 0.0,
-                "drop_angular_velocity": [
-                    0.0,
-                    0.0,
-                    0.0
-                ],
-                "collect_enabled": false,
-                "collect_type": "item",
-                "collect_value": 25,
-                "collect_activation": "walk_over",
-                "collect_collected": false,
-                "collect_respawns": false,
-                "collect_respawn_time": 20.0,
-                "collect_key_name": "blue_key",
-                "collect_item": "gun1",
-                "collect_custom_sprite": "",
-                "mass": 1.0,
                 "collision_size": [
                     0.0,
                     0.0,
                     0.0
                 ],
-                "friction": 0.55,
-                "linear_damping": 0.08,
-                "angular_damping": 0.12,
                 "disabled": false,
                 "rotate_angle": 90.0,
                 "rotation": [
@@ -406,8 +283,7 @@
                     1,
                     1,
                     1
-                ],
-                "topples": false
+                ]
             },
             "io_connections": []
         },
@@ -422,8 +298,6 @@
                 "render_mode": "model",
                 "collision_shape": "mesh",
                 "no_collision": true,
-                "physics_enabled": false,
-                "gravity": false,
                 "name": "Wide_Reel_Supply",
                 "id": "c852b518-093f-5182-b7cb-53603c825c58",
                 "rotate_enabled": true,
@@ -440,39 +314,11 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
-                "carry_reach": 110.0,
-                "carry_distance": 55.0,
-                "carry_offset": [
-                    0.0,
-                    -6.0,
-                    0.0
-                ],
-                "drop_velocity": 0.0,
-                "drop_angular_velocity": [
-                    0.0,
-                    0.0,
-                    0.0
-                ],
-                "collect_enabled": false,
-                "collect_type": "item",
-                "collect_value": 25,
-                "collect_activation": "walk_over",
-                "collect_collected": false,
-                "collect_respawns": false,
-                "collect_respawn_time": 20.0,
-                "collect_key_name": "blue_key",
-                "collect_item": "gun1",
-                "collect_custom_sprite": "",
-                "mass": 1.0,
                 "collision_size": [
                     0.0,
                     0.0,
                     0.0
                 ],
-                "friction": 0.55,
-                "linear_damping": 0.08,
-                "angular_damping": 0.12,
                 "disabled": false,
                 "rotate_angle": 90.0,
                 "rotation": [
@@ -484,8 +330,7 @@
                     1,
                     1,
                     1
-                ],
-                "topples": false
+                ]
             },
             "io_connections": []
         },
@@ -500,8 +345,6 @@
                 "render_mode": "model",
                 "collision_shape": "mesh",
                 "no_collision": true,
-                "physics_enabled": false,
-                "gravity": false,
                 "name": "Wide_Reel_Takeup",
                 "id": "d988de22-f062-542a-82ab-0d680bdb39f4",
                 "rotate_enabled": true,
@@ -518,39 +361,11 @@
                     32.0,
                     32.0
                 ],
-                "carry_enabled": false,
-                "carry_reach": 110.0,
-                "carry_distance": 55.0,
-                "carry_offset": [
-                    0.0,
-                    -6.0,
-                    0.0
-                ],
-                "drop_velocity": 0.0,
-                "drop_angular_velocity": [
-                    0.0,
-                    0.0,
-                    0.0
-                ],
-                "collect_enabled": false,
-                "collect_type": "item",
-                "collect_value": 25,
-                "collect_activation": "walk_over",
-                "collect_collected": false,
-                "collect_respawns": false,
-                "collect_respawn_time": 20.0,
-                "collect_key_name": "blue_key",
-                "collect_item": "gun1",
-                "collect_custom_sprite": "",
-                "mass": 1.0,
                 "collision_size": [
                     0.0,
                     0.0,
                     0.0
                 ],
-                "friction": 0.55,
-                "linear_damping": 0.08,
-                "angular_damping": 0.12,
                 "disabled": false,
                 "rotate_angle": 90.0,
                 "rotation": [
@@ -562,8 +377,7 @@
                     1,
                     1,
                     1
-                ],
-                "topples": false
+                ]
             },
             "io_connections": []
         }

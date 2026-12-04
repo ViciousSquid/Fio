@@ -124,8 +124,16 @@ def test_leaves_flames_behind_wires_a_spawner_and_unticking_removes_it(editor):
     assert not any(isinstance(t, LogicSpawner) for t in editor.state.things)
 
 
+def test_a_plain_prop_has_no_explosive_section(editor):
+    """Exploding is a prop_physics's: a Prop is scenery."""
+    panel = _show(editor, Prop(properties={"name": "rock"}))
+    assert not [b for b in panel.findChildren(QCheckBox)
+                if b.text() == "Explodes when damaged"]
+
+
 def test_the_explosive_section_switches_its_settings_on(editor):
-    barrel = Prop(properties={"name": "barrel"})
+    from engine.prop_entity import prop_physics
+    barrel = prop_physics(properties={"name": "barrel"})
     panel = _show(editor, barrel)
     explosive = _check(panel, "Explodes when damaged")
     spins = [s for s in panel.findChildren(QSpinBox) if s.toolTip().startswith(
@@ -254,3 +262,39 @@ def test_an_effect_has_a_blast_section(editor):
                if b.toolTip() == "Show the blast radius in the 2D views")
     eye.setChecked(True)
     assert editor._explosion_preview_thing is fire
+
+
+def test_a_fire_has_a_heat_haze_toggle_on_by_default(editor):
+    fire = Effect(properties={"name": "torch", "effect_type": "FIRE"})
+    panel = _show(editor, fire)
+    haze = _check(panel, "Heat haze")
+    assert haze.isVisibleTo(panel) and haze.isChecked()
+    assert "shimmers over the flame" in haze.toolTip()
+    haze.setChecked(False)
+    assert fire.properties["heat_haze"] is False
+
+
+def test_an_explosion_has_heat_haze_on_by_default(editor):
+    boom = Effect(properties={"name": "boom", "effect_type": "EXPLOSION"})
+    panel = _show(editor, boom)
+    haze = _check(panel, "Heat haze")
+    assert haze.isVisibleTo(panel) and haze.isChecked()
+    assert "around the fireball" in haze.toolTip()
+    haze.setChecked(False)
+    assert boom.properties["heat_haze"] is False
+
+
+def test_an_orb_has_no_heat_haze(editor):
+    orb = Effect(properties={"name": "orb", "effect_type": "ORB"})
+    panel = _show(editor, orb)
+    assert not _check(panel, "Heat haze").isVisibleTo(panel)
+
+
+def test_an_explosive_prop_has_heat_haze_on_by_default(editor):
+    barrel = Prop(properties={"name": "barrel", "explosive": True})
+    panel = _show(editor, barrel)
+    assert not [b for b in panel.findChildren(QCheckBox) if b.text() == "Blast wave"]
+    haze = _check(panel, "Heat haze")
+    assert haze.isChecked() and "around the fireball" in haze.toolTip()
+    haze.setChecked(False)
+    assert barrel.properties["heat_haze"] is False

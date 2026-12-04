@@ -8,11 +8,18 @@ name: Before / after on real hardware
 #   Linux runs here on Mesa's software rasteriser as the cross-check.
 #
 # Each job draws the stock maps from both checkouts and requires Classic's
-# frames to be pixel-identical (tools/hd_golden.py --base), requires the
-# simulation and the published tables to be bit-identical over 600 ticks of
-# Play in eight maps (tools/trace_play.py), compares HD_High's frames where
-# they repeat (tools/frames_dump.py), runs the physics, AI and renderer
-# tests, and reports the benchmark of both (tools/bench_entity_rows.py).
+# frames to be pixel-identical (tools/hd_golden.py --base) apart from changes
+# the branch recorded in its stored set (tests/visual/golden/, written by
+# hd_golden.py --update), reports whether the simulation and the published
+# tables are bit-identical over 600 ticks of Play in eight maps
+# (tools/trace_play.py) and HD_High's frames where they repeat
+# (tools/frames_dump.py), runs the physics, AI and renderer tests, and reports
+# the benchmark of both (tools/bench_entity_rows.py).
+#
+# The simulation and HD_High comparisons are reports, not gates: a branch
+# that changes gameplay or HD_High on purpose differs from where it started,
+# and has no stored record to compare with. A difference is shown in the job
+# summary and as a warning; the tests below still gate.
 
 on:
   workflow_dispatch:
@@ -123,35 +130,43 @@ jobs:
           os._exit(0)
           PY
 
-      - name: Classic draws the same pictures (pixel-identical)
+      - name: Classic draws the same pictures (pixel-identical, or as recorded)
         run: |
           set -o pipefail
           $RUN python tools/hd_golden.py --base "$BASE" 2>&1 | tail -n 40 | tee "$OUT/classic.txt"
           echo "**Classic frames:** $(tail -n 1 "$OUT/classic.txt")" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: The simulation and the published tables are bit-identical
+      - name: Is the simulation bit-identical? (reported)
         run: |
           $RUN python tools/trace_play.py --tree "$BASE" --json "$OUT/trace_before.json"
           $RUN python tools/trace_play.py --tree . --json "$OUT/trace_after.json"
-          set -o pipefail
+          status=0
           python tools/trace_play.py --compare "$OUT/trace_before.json" "$OUT/trace_after.json" \
-            | tee "$OUT/trace.txt"
+            > "$OUT/trace.txt" || status=$?
+          cat "$OUT/trace.txt"
           {
             echo "**Simulation digests (600 ticks of Play a map):**"
             echo '```'
             cat "$OUT/trace.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=Simulation differs from base::Play is not bit-identical to the base commit (reported, not a failure): see the job summary."
+          fi
 
-      - name: HD_High draws the same pictures where it repeats
+      - name: Does HD_High draw the same pictures where it repeats? (reported)
         run: |
           $RUN python tools/frames_dump.py --tree "$BASE" --out "$OUT/hd_before.npz"
           $RUN python tools/frames_dump.py --tree "$BASE" --out "$OUT/hd_before2.npz"
           $RUN python tools/frames_dump.py --tree . --out "$OUT/hd_after.npz"
-          set -o pipefail
+          status=0
           python tools/frames_dump.py --compare "$OUT/hd_before.npz" "$OUT/hd_after.npz" \
-            --again "$OUT/hd_before2.npz" | tee "$OUT/hd.txt"
+            --again "$OUT/hd_before2.npz" > "$OUT/hd.txt" || status=$?
+          cat "$OUT/hd.txt"
           echo "**HD_High frames:** $(tail -n 1 "$OUT/hd.txt")" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=HD_High frames differ from base::$(tail -n 1 "$OUT/hd.txt") (reported, not a failure): see the job summary."
+          fi
 
       - name: Physics, AI, movers and the tables (this hardware's CPU)
         run: |

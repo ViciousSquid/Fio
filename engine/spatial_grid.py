@@ -103,7 +103,25 @@ class _CellRows:
 
     __slots__ = ('keys', 'starts', 'rows', 'lo', 'hi', 'movers', 'brushes',
                  '_unpacked_cells', '_mover_rows', '_seen', '_lock', '_mover_boxes',
-                 '_mover_at', '_asleep', 'shaped')
+                 '_mover_at', '_asleep', 'shaped', '_slices')
+
+    #: Queries from which :meth:`_pairs_filed` finds its cells with NumPy (one
+    #: ``searchsorted`` for the batch); below it, a dict lookup a query. NumPy
+    #: is a dozen calls however few the queries, and a body asks for its few
+    #: cells many times a step. Both give the same pairs in the same order
+    #: (tests/physics/test_soma_small_n.py). Measured on the development
+    #: container (microseconds a call, queries in cells of nine brushes):
+    #:
+    #: =======  ====  =====
+    #: queries  loop  NumPy
+    #: =======  ====  =====
+    #: 1         3.9   23.9
+    #: 4         6.3   19.7
+    #: 16       16.1   22.6
+    #: 24       25.3   22.7
+    #: 32       34.1   23.5
+    #: =======  ====  =====
+    PAIRS_VECTOR_FROM = 22
 
     def __init__(self, cells):
         # Packing is unique only inside the documented coordinate range.  A
@@ -137,6 +155,9 @@ class _CellRows:
         self.keys = np.asarray(keys, dtype=np.int64)
         self.starts = np.asarray(starts, dtype=np.int64)
         self.rows = np.asarray(rows, dtype=np.int64)
+        #: packed key -> the rows filed in that cell, for a few queries.
+        self._slices = ({key: rows[starts[i]:starts[i + 1]] for i, key in enumerate(keys)}
+                        if packable else None)
         # Every brush's derived bounds (world_bounds): a plain box's pos -/+
         # size/2 read in bulk (one flat pass per column), then the few that
         # need more -- planes, a mesh, a runtime transform -- in place.
@@ -259,6 +280,14 @@ class _CellRows:
                         and -_CELL_OFFSET <= cz.min()
                         and cz.max() < _CELL_OFFSET)):
             return self._pairs_unpacked(cx, cz)
+        if count < self.PAIRS_VECTOR_FROM:
+            slices, query, found = self._slices, [], []
+            for k, (x, z) in enumerate(zip(cx.tolist(), cz.tolist())):
+                cell = slices.get((int(x) + _CELL_OFFSET) * _CELL_STRIDE + int(z) + _CELL_OFFSET)
+                if cell:
+                    query.extend([k] * len(cell))
+                    found.extend(cell)
+            return np.array(query, dtype=np.int64), np.array(found, dtype=np.int64)
         keys = _cell_keys(cx, cz)
         at = np.searchsorted(self.keys, keys)
         clipped = np.minimum(at, len(self.keys) - 1)
@@ -568,9 +597,6 @@ class SpatialGrid:
         self._box_rows = _EMPTY_BOX_ROWS
         # The map's terrain, or a callable giving it (see set_terrain).
         self._terrain = None
-        # Bumped by populate/clear: half of world_version (shape queries).
-        self._generation = 0
-        self._shape_keys = {}
 
     def set_terrain(self, terrain):
         """The map's terrain, for :meth:`terrain_heights`: the terrain, a
@@ -599,79 +625,6 @@ class SpatialGrid:
         if terrain is None:
             return None
         return terrain.get_heights_at_safe(x, z)
-
-    # ------------------------------------------------------------------
-    # Shapes (WORLD_QUERIES): the world for a physics fed shapes up front
-    # ------------------------------------------------------------------
-
-    @property
-    def world_version(self):
-        """Changes whenever the set of solid shapes or any shape's authored
-        form changes (a populate, an edit): ask :meth:`solid_shapes` again
-        then. A mover or door moving does not change it (:meth:`shape_pose`)."""
-        return (self._generation, _placement.authored_generation)
-
-    def solid_shapes(self):
-        """Every solid brush once: ``[(key, kind, data, centre, moves)]``.
-
-        *key* is an opaque int for :meth:`shape_pose`; *centre* the shape's
-        authored centre, the origin *data* is given about. *kind* is
-        ``'box'`` (*data*: half extents), ``'convex'`` (*data*: its vertices)
-        or ``'mesh'`` (*data*: its triangles, three vertices each). *moves*:
-        a mover or door, whose pose changes in play."""
-        shapes = []
-        keyed = {}
-        for brush in self._all_solid:
-            box = _placement.authored_box(brush)
-            centre = (float(box[0]), float(box[1]), float(box[2]))
-            triangles = (brush.get('_mesh_triangles')
-                         if brush.get('_collision_mode') == 'mesh' else None)
-            convex = None if triangles is not None else _placement.shape_convex(brush)
-            if triangles is not None and len(triangles):
-                kind = 'mesh'
-                data = tuple(
-                    tuple(tuple(float(v[i]) - centre[i] for i in range(3)) for v in tri)
-                    for tri in (item[0] if hasattr(item[0][0], '__len__') else item
-                                for item in triangles))
-            elif convex is not None:
-                kind = 'convex'
-                local = convex.shape_box
-                data = tuple(tuple(float(p[i]) - local[i] for i in range(3))
-                             for p in convex.verts)
-            else:
-                kind = 'box'
-                data = (float(box[3]), float(box[4]), float(box[5]))
-            keyed[id(brush)] = brush
-            shapes.append((id(brush), kind, data, centre, _placement.is_dynamic(brush)))
-        self._shape_keys = keyed
-        return shapes
-
-    def shape_pose(self, key):
-        """``(centre, axis, angle_degrees)``: where a :meth:`solid_shapes`
-        shape is now, turned by *angle* about *axis* through *centre*; None
-        for a key the world no longer has."""
-        brush = self._shape_keys.get(key)
-        if brush is None:
-            return None
-        runtime = _placement.resolved_runtime(brush)
-        if runtime is None:
-            box = _placement.authored_box(brush)
-            return ((float(box[0]), float(box[1]), float(box[2])), (0.0, 1.0, 0.0), 0.0)
-        return ((float(runtime[0]), float(runtime[1]), float(runtime[2])),
-                (float(runtime[3]), float(runtime[4]), float(runtime[5])),
-                float(runtime[6]))
-
-    @staticmethod
-    def prepare_mesh(triangles):
-        """A physics body's ``_mesh_triangles`` made ready for
-        :meth:`mesh_columns`, or None when none is usable (WORLD_QUERIES)."""
-        return mesh_columns.prepare(triangles)
-
-    @staticmethod
-    def mesh_columns(mesh, x, z, shift=(0.0, 0.0, 0.0)):
-        """``(bottom, top)`` of a :meth:`prepare_mesh` surface over each point,
-        moved by *shift* since it was prepared; NaN where a point misses it."""
-        return mesh_columns.column(mesh, x, z, shift)
 
     def columns(self, rows, row, x, z):
         """``(bottom, top)``: the solid column of brush ``row[k]`` over each
@@ -751,8 +704,6 @@ class SpatialGrid:
         return bottom, top
 
     def clear(self):
-        self._generation += 1
-        self._shape_keys = {}
         self.cells.clear()
         self._all_solid.clear()
         self.water_brushes.clear()
@@ -870,8 +821,6 @@ class SpatialGrid:
         and published in one assignment (:meth:`_build_los_rows`)."""
         # Buckets only: line of sight keeps the rows it has until the new ones
         # are published below.
-        self._generation += 1
-        self._shape_keys = {}
         self.cells.clear()
         self._all_solid.clear()
         self.water_brushes.clear()
@@ -1256,6 +1205,64 @@ class SpatialGrid:
                                            float(mz[i]), margin)
         return result
 
+    #: Boxes from which :meth:`box_pairs` works out their cells with NumPy;
+    #: below it, a Python loop. Same pairs in the same order
+    #: (tests/physics/test_soma_small_n.py). Measured on the development
+    #: container (microseconds a call, boxes in cells of nine brushes, some
+    #: across two cells):
+    #:
+    #: =====  ====  =====
+    #: boxes  loop  NumPy
+    #: =====  ====  =====
+    #: 1       7.7   14.1
+    #: 4      37.4   52.8
+    #: 16     77.0   84.5
+    #: 24     84.3   88.3
+    #: 32    104.2   95.1
+    #: =====  ====  =====
+    BOX_PAIRS_VECTOR_FROM = 28
+
+    def _box_pairs_small(self, lo, hi, rows):
+        """:meth:`box_pairs` for a few boxes, as a loop: the same cells walked
+        in the same order. None for a box too wide to walk (the batch path
+        handles it)."""
+        cs = self.cell_size
+        floor = math.floor
+        x0, z0, more_x, more_z = [], [], [], []
+        for (lx, _ly, lz), (hx, _hy, hz) in zip(lo.tolist(), hi.tolist()):
+            try:
+                cx, cz = float(floor(lx / cs)), float(floor(lz / cs))
+                mx, mz = float(floor(hx / cs)) - cx, float(floor(hz / cs)) - cz
+            except (OverflowError, ValueError):       # not a finite box
+                return None
+            side = max(mx, mz) + 1.0
+            if side * side > MAX_WALK_CELLS:
+                return None
+            x0.append(cx)
+            z0.append(cz)
+            more_x.append(mx)
+            more_z.append(mz)
+        query, row = rows.pairs(np.array(x0), np.array(z0))
+        queries, found = [query], [row]
+        for dx in range(int(max(more_x)) + 1):
+            for dz in range(int(max(more_z)) + 1):
+                if not (dx or dz):
+                    continue
+                which = [k for k in range(len(x0)) if more_x[k] >= dx and more_z[k] >= dz]
+                if not which:
+                    continue
+                q, r = rows._pairs_filed(np.array([x0[k] + dx for k in which]),
+                                         np.array([z0[k] + dz for k in which]))
+                if len(r):
+                    queries.append(np.asarray(which, dtype=np.int64)[q])
+                    found.append(r)
+        if len(found) > 1:
+            query = np.concatenate(queries)
+            row = np.concatenate(found)
+            if _placement.asleep:
+                rows._resolve_asleep(row)
+        return query, row
+
     def box_pairs(self, lo, hi):
         """``(query, row, rows)``: for each box ``lo[i]..hi[i]`` (``(n, 3)``),
         every brush filed in a cell its XZ footprint touches -- box ``query[k]``
@@ -1276,6 +1283,10 @@ class SpatialGrid:
         if not count:
             empty = np.empty(0, dtype=np.int64)
             return empty, empty, rows
+        if count < self.BOX_PAIRS_VECTOR_FROM:
+            found = self._box_pairs_small(lo, hi, rows)
+            if found is not None:
+                return found[0], found[1], rows
         cs = self.cell_size
         cx0 = np.floor(lo[:, 0] / cs)
         cz0 = np.floor(lo[:, 2] / cs)

@@ -31,9 +31,13 @@ TICK = 1.0 / 60.0
 
 
 def _barrel(name, x, z, **props):
+    # The model goes at once: what the explosion leaves behind (husk,
+    # debris, scorch) and impact damage are tests/e2e/test_barrel_wrecks.py's.
     settings = {"model_path": "Oil_Drum.obj", "explosive": True,
                 "explosive_health": 20, "explosion_damage": 40,
-                "explosion_radius": 200.0, "explosion_force": 400.0}
+                "explosion_radius": 200.0, "explosion_force": 400.0,
+                "wreck": "pieces", "debris": 0, "scorch": False,
+                "impact_damage": False, "burn_time": 0.0}
     settings.update(props)
     return make_thing(Prop, name, (x, 0.0, z), **settings)
 
@@ -94,6 +98,77 @@ def test_shots_add_up_until_the_barrel_explodes(fio_session, clock):
     # Its collision went with it: no model box of it is left.
     assert not any(b.get("_physics_entity") is barrel
                    for b in session.logic.collision_runtime._model_collision_brushes)
+
+
+def test_a_shot_hits_a_barrel_flush_with_a_wall_that_rounds_in_front_of_it(
+        fio_session, clock, monkeypatch):
+    """A wall flush with the barrel's front meets the ray at the barrel's
+    distance but for rounding (which differs by platform: Windows ARM64
+    rounded such a wall nearer). A wall a hair nearer still lets the shot hit."""
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
+    barrel = _named(session, "b1")
+    combat = session.logic.combat_runtime
+    explosions = session.logic.explosion_runtime
+
+    def rounded_nearer(rows, origin, direction, reach, **kw):
+        _prop, front = explosions.trace(origin, direction, reach)
+        return front - 1e-9, origin + direction * (front - 1e-9)
+
+    monkeypatch.setattr(combat, "_trace_brushes", rounded_nearer)
+    _shoot(session, barrel)
+    assert session.logic.explosion_runtime.damage_taken.get(id(barrel)) == 12
+
+
+def test_the_slack_a_barrel_is_given_does_not_carry_a_shot_past_the_wall(
+        fio_session, clock, monkeypatch):
+    """A barrel hit within BARREL_WALL_SLACK behind the wall stops the shot
+    at the wall, not at the barrel: a monster in between is not hit."""
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
+    barrel = _named(session, "b1")
+    combat = session.logic.combat_runtime
+    explosions = session.logic.explosion_runtime
+    walls_seen = []
+
+    def wall_short_of_the_barrel(rows, origin, direction, reach, **kw):
+        _prop, front = explosions.trace(origin, direction, reach)
+        walls_seen.append(front - 0.005)
+        return front - 0.005, origin + direction * (front - 0.005)
+
+    cutoffs = []
+    trace_monsters = combat._trace_monsters
+
+    def record_cutoffs(origin, directions, reach, walls, *rest):
+        cutoffs.extend(walls)
+        return trace_monsters(origin, directions, reach, walls, *rest)
+
+    monkeypatch.setattr(combat, "_trace_brushes", wall_short_of_the_barrel)
+    monkeypatch.setattr(combat, "_trace_monsters", record_cutoffs)
+    _shoot(session, barrel)
+    assert session.logic.explosion_runtime.damage_taken.get(id(barrel)) == 12
+    assert cutoffs == walls_seen
+
+
+def test_a_barrel_the_last_shot_jolted_is_hit_where_it_now_stands(fio_session, clock):
+    """A shot's jolt moves a prop_physics barrel away from where its own
+    collision was built. The next shot hits the barrel where it stands; the
+    collision it left behind does not stop the shot short of it."""
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
+    barrel = _named(session, "b1")
+    _shoot(session, barrel)
+    barrel.pos = [barrel.pos[0], barrel.pos[1], barrel.pos[2] - 3.0]   # jolted along the shot
+    _shoot(session, barrel)
+    assert session.logic.explosion_runtime.damage_taken[id(barrel)] == 24
+
+
+def test_a_barrel_behind_a_wall_is_not_hit(fio_session, clock):
+    """The slack a barrel is given is for rounding, not for walls: a barrel
+    just behind a thin wall is shielded by it."""
+    wall = box_brush("screen", (0.0, 60.0, 25.0), (200.0, 120.0, 2.0))
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)],
+                    brushes=room(size=1600.0) + [wall])
+    barrel = _named(session, "b1")
+    _shoot(session, barrel)
+    assert id(barrel) not in session.logic.explosion_runtime.damage_taken
 
 
 def test_a_projectile_damages_a_barrel(fio_session, clock):
@@ -233,7 +308,7 @@ def test_a_prop_with_physics_off_is_never_moved(fio_session, clock):
     session.logic.explosion_runtime.explode_prop(_named(session, "b1"))
     _step(session, 20)
     assert list(statue.pos) == [90.0, 0.0, 0.0]
-    assert statue.properties["physics_enabled"] is False
+    assert type(statue) is Prop and "physics_enabled" not in statue.properties
 
 
 def test_with_physics_off_in_settings_nothing_is_pushed(fio_session, clock):
@@ -460,12 +535,12 @@ def test_a_barrel_set_not_to_shake_does_not(fio_session, clock):
 
 def test_a_shot_jolts_a_physics_barrel_along_the_shot(fio_session, clock):
     """Doom 3's barrels jump when they are shot: a shot that hits a
-    PROP_Physics barrel pushes it along the shot (the physics contract's
+    prop_physics barrel pushes it along the shot (the physics contract's
     impulse), short of knocking it over."""
     from engine.logic_combat import LogicCombat
-    from engine.prop_entity import PROP_Physics
+    from engine.prop_entity import prop_physics
     session = _play(fio_session, clock, [make_thing(
-        PROP_Physics, "drum", (0.0, 0.0, 0.0), model_path="Oil_Drum.obj",
+        prop_physics, "drum", (0.0, 0.0, 0.0), model_path="Oil_Drum.obj",
         explosive=True, explosive_health=1000, mass=2.0)])
     drum = _named(session, "drum")
     physics = session.logic.session_runtime.physics_world
@@ -473,4 +548,122 @@ def test_a_shot_jolts_a_physics_barrel_along_the_shot(fio_session, clock):
     vx, _vy, vz = physics.get_body(drum).velocity
     assert vz == pytest.approx(-LogicCombat.SHOT_PUSH * 10 / 2.0, rel=0.05)
     assert abs(vx) < 1e-3
-    assert abs(vz) < physics.TOPPLE_SPEED                            # a jolt, not a knock
+    assert abs(vz) < 200.0                                           # a jolt, not a knock
+
+
+@pytest.mark.parametrize("mass", [1.0, 5.0])
+def test_a_shotgun_blast_nudges_a_barrel_a_little_and_a_heavier_one_less(
+        fio_session, clock, mass):
+    """The shotgun's blast moves a barrel it does not set off a very small
+    way, by its mass: a few units at mass 1, a fifth of the push at 5."""
+    from engine.items import DEFAULT_DEFINITIONS
+    from engine.prop_entity import prop_physics
+    damage = DEFAULT_DEFINITIONS["gun2"]["weapon"]["damage"]
+    session = _play(fio_session, clock, [make_thing(
+        prop_physics, "drum", (0.0, 0.0, 0.0), model_path="Oil_Drum.obj",
+        explosive=True, explosive_health=1000, mass=mass)])
+    drum = _named(session, "drum")
+    physics = session.logic.session_runtime.physics_world
+    before = list(drum.pos)
+    _shoot(session, drum, damage=damage, origin=(0.0, 0.0, 300.0))
+    speed = -physics.get_body(drum).velocity[2]
+    assert speed == pytest.approx(0.6 * damage / mass, rel=0.05)
+    _step(session, 90)
+    moved = before[2] - drum.pos[2]
+    assert not physics.get_body(drum).toppled
+    if mass == 1.0:
+        assert 0.5 < moved < 8.0          # a nudge along the shot
+    else:
+        assert 0.0 <= moved < 1.5         # barely
+
+
+# -- blame --------------------------------------------------------------------
+
+def _grunt(name, x, z):
+    return make_thing(Monster, name, (x, 64.0, z), health=500, awake=False)
+
+
+def test_a_barrel_the_player_set_off_turns_the_monsters_it_hurts_on_the_player(
+        fio_session, clock):
+    from engine.explosions import BLAME_PLAYER
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0), _grunt("near", 0.0, 120.0)])
+    near = _named(session, "near")
+    near.properties["_aggro_target"] = 12345                  # busy with someone else
+    session.logic.explosion_runtime.damage_prop(_named(session, "b1"), 20,
+                                                source=BLAME_PLAYER)
+    _step(session)
+    assert near.properties["health"] < 500
+    assert "_aggro_target" not in near.properties and near.properties["awake"] is True
+
+
+def test_a_barrel_a_monster_set_off_turns_the_others_on_that_monster(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0),
+                                         _grunt("shooter", 600.0, 0.0),
+                                         _grunt("near", 0.0, 120.0)])
+    shooter, near = _named(session, "shooter"), _named(session, "near")
+    session.logic.explosion_runtime.damage_prop(_named(session, "b1"), 20, source=shooter)
+    _step(session)
+    assert near.properties["health"] < 500
+    assert near.properties["_aggro_target"] == id(shooter)
+
+
+def test_the_blame_passes_down_a_chain_of_barrels(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0), _barrel("b2", 150.0, 0.0),
+                                         _grunt("shooter", -600.0, 0.0),
+                                         _grunt("far", 300.0, 0.0)])     # b2's blast only
+    shooter, far = _named(session, "shooter"), _named(session, "far")
+    session.logic.explosion_runtime.damage_prop(_named(session, "b1"), 20, source=shooter)
+    _step(session, int(ExplosionRuntime.CHAIN_DELAY / TICK) + 3)
+    assert _exploded(session, _named(session, "b2"))
+    assert far.properties["_aggro_target"] == id(shooter)
+
+
+def test_a_monster_caught_in_its_own_barrel_is_not_angry_with_itself(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0), _grunt("fool", 0.0, 120.0)])
+    fool = _named(session, "fool")
+    session.logic.explosion_runtime.damage_prop(_named(session, "b1"), 20, source=fool)
+    _step(session)
+    assert fool.properties["health"] < 500
+    assert fool.properties.get("_aggro_target") != id(fool)
+
+
+def test_a_lit_fixed_fuse_keeps_who_lit_it(fio_session, clock):
+    from engine.explosions import BLAME_PLAYER
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, burn_time=1.0, fuse="fixed"),
+                                         _grunt("late", 600.0, 0.0)])
+    runtime = session.logic.explosion_runtime
+    barrel = _named(session, "b1")
+    runtime.damage_prop(barrel, 20, source=BLAME_PLAYER)
+    runtime.damage_prop(barrel, 20, source=_named(session, "late"))
+    assert runtime.blame[id(barrel)] is BLAME_PLAYER
+
+
+def test_a_monster_s_shot_hits_a_barrel_in_its_line_of_fire(fio_session, clock):
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0), _grunt("shooter", -400.0, 0.0)])
+    logic = session.logic
+    shooter, barrel = _named(session, "shooter"), _named(session, "b1")
+    health = logic.player_runtime.player_health
+    eye, target = glm.vec3(-400.0, 30.0, 0.0), glm.vec3(400.0, 30.0, 0.0)
+    logic.monster_ai._monster_attack(shooter, "human", target, None, 800.0 ** 2, eye, target)
+    assert logic.explosion_runtime.damage_taken[id(barrel)] > 0
+    assert logic.explosion_runtime.blame[id(barrel)] is shooter
+    assert logic.player_runtime.player_health == health          # the barrel took it
+
+
+def test_a_projectile_is_blamed_on_who_fired_it(fio_session, clock):
+    from engine.explosions import BLAME_PLAYER
+    from engine.logic_combat import PLAYER_PROJECTILE_OWNER
+    session = _play(fio_session, clock, [_grunt("imp", 300.0, 0.0)])
+    combat = session.logic.combat_runtime
+    imp = _named(session, "imp")
+    assert combat._blame(PLAYER_PROJECTILE_OWNER) is BLAME_PLAYER
+    assert combat._blame(id(imp)) is imp
+    assert combat._blame(987654321) is None
+
+
+def test_a_barrel_the_player_shoots_is_blamed_on_the_player(fio_session, clock):
+    from engine.explosions import BLAME_PLAYER
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0)])
+    barrel = _named(session, "b1")
+    _shoot(session, barrel)
+    assert session.logic.explosion_runtime.blame[id(barrel)] is BLAME_PLAYER

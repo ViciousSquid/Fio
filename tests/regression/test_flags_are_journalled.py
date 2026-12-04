@@ -120,7 +120,8 @@ def test_a_flag_written_directly_is_not_heard_and_physics_says_so(capsys):
     world.AUDIT_FLAGS_EVERY = world._audit_in = 10
     prop.properties['disabled'] = True                 # behind the journal's back
     before = prop.pos[1]
-    _run(world, world.AUDIT_FLAGS_EVERY + 1)
+    # AUDIT_FLAGS_EVERY simulation steps: two 60 Hz ticks each.
+    _run(world, 2 * (world.AUDIT_FLAGS_EVERY + 1))
 
     assert prop.pos[1] < before                        # still simulated
     said = capsys.readouterr().out

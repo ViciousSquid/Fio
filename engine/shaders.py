@@ -3963,7 +3963,7 @@ from .effect_entity import (                                    # noqa: E402
 EXPLOSION_INSTANCE_LAYOUT = (
     ('iPosStart', ('x', 'y', 'z', 'start')),
     ('iSize', ('width', 'height', 'intensity', 'lifetime')),
-    ('iMeta', ('seed', 'preview', 'skip', 'spare_meta_w')),
+    ('iMeta', ('seed', 'preview', 'skip', 'haze')),
     ('iColor', ('r', 'g', 'b', 'spare_color_w')),
 )
 #: Column of each component in a row: EXPLOSION_COLUMNS['height'] is 5.
@@ -4496,3 +4496,194 @@ SHADER_MAP = {
     'glass':         ('glass.vert',          'glass.frag'),
     'terrain':       ('terrain_indexed.vert', 'terrain_flat.frag'),
 }
+
+
+# ==============================================================================
+# Heat haze where an explosion goes off
+# ==============================================================================
+# An EXPLOSION with ``heat_haze`` on (its row's ``haze``) leaves the air over
+# and around its fireball shimmering, as air over a hot road does: the
+# picture behind bends in small rising ripples that drift up and die away as
+# the fireball burns out (its ``lifetime``: a row is drawn only while its
+# explosion is). No ring and no edge: the bend fades to nothing towards the
+# rim. Drawn from the explosion rows already uploaded, as a disc facing the
+# camera that samples a copy of the frame (no colour of its own), in the
+# same pass as the fires' haze (engine/renderer/core/heat_haze.py).
+
+#: How far it reaches, as a share of the fireball's size.
+EXPLOSION_HAZE_SIZE = 1.5
+#: How far it rises over its life, as a share of its size.
+EXPLOSION_HAZE_RISE = 0.35
+#: How far it moves what is behind it, as a share of how tall it looks on
+#: the screen.
+EXPLOSION_HAZE_BEND = 0.04
+
+DEFAULT_SHADERS['explosion_haze.vert'] = """#version 330 core
+precision highp float;
+
+layout (location = 0) in vec2 aPos;
+""" + _explosion_attribute_glsl() + """
+
+uniform mat4 projection;
+uniform mat4 view;
+uniform highp float uTime;
+
+out highp vec2 vDisc;           // -1..1 across the disc
+out float vStrength;            // 0..1: rising fast, then dying away
+out float vSeed;
+out float vBend;                // how far it bends, in screen heights
+
+const float TIME_WRAP = %(wrap).1f;
+const float SIZE = %(size).4f;
+const float RISE = %(rise).4f;
+const float BEND = %(bend).4f;
+
+void main() {
+    float elapsed = uTime - iPosStart.w;
+    if (elapsed < 0.0) elapsed += TIME_WRAP;
+    float s = elapsed / max(iSize.w, 0.05);     // through the fireball's life
+    if (iMeta.w <= 0.5 || iMeta.y > 0.5 || s >= 1.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);     // no haze: off the screen
+        vDisc = vec2(0.0);
+        vStrength = 0.0;
+        vSeed = 0.0;
+        vBend = 0.0;
+        return;
+    }
+    float size = max(max(iSize.x, iSize.y) * SIZE, 1.0);
+    vec3 right = normalize(vec3(view[0][0], view[1][0], view[2][0]));
+    vec3 up = normalize(vec3(view[0][1], view[1][1], view[2][1]));
+    vec3 centre = iPosStart.xyz + vec3(0.0, 0.5 * iSize.y + RISE * size * s, 0.0);
+    vec3 worldPos = centre + (right * aPos.x + up * aPos.y) * size;
+    vec4 clip = projection * view * vec4(worldPos, 1.0);
+    gl_Position = clip;
+    vDisc = aPos * 2.0;
+    vStrength = smoothstep(0.0, 0.06, s) * pow(1.0 - s, 1.5);
+    vSeed = iMeta.x;
+    vBend = BEND * clamp(0.5 * projection[1][1] * size / max(clip.w, 1.0), 0.0, 1.0);
+}
+""" % {'wrap': EXPLOSION_TIME_WRAP,
+       'size': EXPLOSION_HAZE_SIZE, 'rise': EXPLOSION_HAZE_RISE,
+       'bend': EXPLOSION_HAZE_BEND}
+
+DEFAULT_SHADERS['explosion_haze.frag'] = """#version 330 core
+precision highp float;
+
+out vec4 FragColor;
+
+in highp vec2 vDisc;
+in float vStrength;
+in float vSeed;
+in float vBend;
+
+uniform sampler2D sceneColor;      // the frame so far (HD routes its reads)
+uniform highp vec4 uViewport;      // x, y, width, height
+uniform highp float uTime;
+
+void main() {
+    float r2 = dot(vDisc, vDisc);
+    if (r2 >= 1.0 || vStrength <= 0.0) discard;
+    // Strongest in the middle, nothing at the rim.
+    float fall = 1.0 - r2;
+    float amount = fall * fall * vStrength;
+    if (amount < 0.003) discard;
+    // Small ripples that rise and sway.
+    float t = uTime + vSeed * 5.17;
+    vec2 p = vec2(vDisc.x * 3.0, vDisc.y * 3.0 - t * 2.4);
+    vec2 ripple = vec2(sin(p.y * 3.3 + sin(p.x * 2.3 + t * 1.7))
+                       + 0.5 * sin(p.y * 6.9 - p.x * 3.7 + t * 1.3),
+                       0.6 * sin(p.x * 4.1 + p.y * 5.3 - t * 2.9));
+    vec2 bend = ripple * vBend * amount;
+    bend.x *= uViewport.w / uViewport.z;       // the same bend across as up
+    vec2 uv = (gl_FragCoord.xy - uViewport.xy) / uViewport.zw;
+    vec3 colour = texture(sceneColor, clamp(uv + bend, vec2(0.001), vec2(0.999))).rgb;
+    FragColor = vec4(colour, smoothstep(0.0, 0.15, amount));
+}
+"""
+
+# ---- Heat haze over a FIRE Effect ------------------------------------------
+# A column of rising, rippling bends over the flame: like an explosion's, a
+# lookup into a copy of the frame, a little off from straight through. Every
+# fire's column is one instance of one draw (engine/renderer/core/heat_haze.py).
+
+#: Floats a heat-haze instance: x, y, z (the flame's centre), seed, width,
+#: height (the flame's).
+HEAT_HAZE_FLOATS = 6
+#: The column over a flame, in the flame's own size: as wide as this much of
+#: it, as tall as this much of it, starting this far above its centre.
+HEAT_HAZE_WIDTH = 0.9
+HEAT_HAZE_HEIGHT = 1.6
+HEAT_HAZE_START = 0.0
+#: How far the haze moves what is behind it, as a share of how tall the
+#: column looks on the screen.
+HEAT_HAZE_BEND = 0.045
+
+DEFAULT_SHADERS['heat_haze.vert'] = """#version 330 core
+precision highp float;
+
+layout (location = 0) in vec2 aPos;          // -0.5..0.5
+layout (location = 1) in vec4 iPos;          // the flame's centre; w its seed
+layout (location = 2) in vec2 iSize;         // the flame's width and height
+
+uniform mat4 projection;
+uniform mat4 view;
+
+out highp vec2 vColumn;     // x -1..1 across, y 0..1 up
+out float vSeed;
+out float vBend;            // how far it bends, in screen heights
+
+const float WIDTH = %(width).4f;
+const float HEIGHT = %(height).4f;
+const float START = %(start).4f;
+const float BEND = %(bend).4f;
+
+void main() {
+    float width = iSize.x * WIDTH;
+    float height = iSize.y * HEIGHT;
+    // Upright whatever the view: heat rises.
+    vec3 right = vec3(view[0][0], 0.0, view[2][0]);
+    right = dot(right, right) > 1e-8 ? normalize(right) : vec3(1.0, 0.0, 0.0);
+    vec3 base = iPos.xyz + vec3(0.0, iSize.y * START, 0.0);
+    vec3 world = base + right * (aPos.x * width) + vec3(0.0, (aPos.y + 0.5) * height, 0.0);
+    vec4 clip = projection * view * vec4(world, 1.0);
+    gl_Position = clip;
+    vColumn = vec2(aPos.x * 2.0, aPos.y + 0.5);
+    vSeed = iPos.w;
+    vBend = BEND * clamp(0.5 * projection[1][1] * height / max(clip.w, 1.0), 0.0, 1.0);
+}
+""" % {'width': HEAT_HAZE_WIDTH, 'height': HEAT_HAZE_HEIGHT, 'start': HEAT_HAZE_START,
+       'bend': HEAT_HAZE_BEND}
+
+DEFAULT_SHADERS['heat_haze.frag'] = """#version 330 core
+precision highp float;
+
+out vec4 FragColor;
+
+in highp vec2 vColumn;
+in float vSeed;
+in float vBend;
+
+uniform sampler2D sceneColor;      // the frame so far (HD routes its reads)
+uniform highp vec4 uViewport;      // x, y, width, height
+uniform highp float uTime;
+
+void main() {
+    // Strongest just over the flame, down the middle; gone at the sides
+    // and the top.
+    float across = 1.0 - vColumn.x * vColumn.x;
+    float amount = across * across * smoothstep(0.0, 0.15, vColumn.y)
+                 * pow(1.0 - vColumn.y, 1.4);
+    if (amount < 0.003) discard;
+    // Ripples that rise and sway.
+    float t = uTime + vSeed * 7.31;
+    vec2 p = vec2(vColumn.x * 2.4, vColumn.y * 5.0 - t * 2.6);
+    vec2 ripple = vec2(sin(p.y * 3.3 + sin(p.x * 2.1 + t * 1.9))
+                       + 0.5 * sin(p.y * 7.7 - p.x * 3.1 + t * 1.3),
+                       0.45 * sin(p.y * 5.9 + p.x * 4.3 - t * 2.7));
+    vec2 bend = ripple * vBend * amount;
+    bend.x *= uViewport.w / uViewport.z;       // the same bend across as up
+    vec2 uv = (gl_FragCoord.xy - uViewport.xy) / uViewport.zw;
+    vec3 colour = texture(sceneColor, clamp(uv + bend, vec2(0.001), vec2(0.999))).rgb;
+    FragColor = vec4(colour, smoothstep(0.0, 0.15, amount));
+}
+"""

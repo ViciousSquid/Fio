@@ -14,7 +14,6 @@ from engine.change_journal import touch
 from engine.items import ITEM_IDS
 from engine.spatial import set_authored_flag
 from engine.renderer import WATER_QUALITIES, available_renderers
-from engine.physics import available_physics, select_physics, selected_physics
 
 # Try to import I/O system (available in both editor and play mode)
 try:
@@ -96,7 +95,6 @@ class ConsoleCommandHandler:
             'phys_sleep': self.cmd_phys_sleep,
             'phys_info': self.cmd_phys_info,
             'phys_reset': self.cmd_phys_reset,
-            'phys_engine': self.cmd_phys_engine,
             'phys_mode': self.cmd_phys_mode,
             'phys': self.cmd_phys_info,
             'setpos': self.cmd_setpos,
@@ -218,7 +216,7 @@ class ConsoleCommandHandler:
     #: without asking, so a map could throw away the user's unsaved work.
     #: ``condump`` writes a new file under logs/ every time it runs (it never
     #: overwrites), so a map on a timer could fill the disk.
-    USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_engine', 'phys_mode', 'vsync', 'r_vsync', 'quit', 'botdebug',
+    USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_mode', 'vsync', 'r_vsync', 'quit', 'botdebug',
                                     'monsterdebug', 'condump', 'r_nativekiosk',
                                     'play', 'stop', 'toolbarzoom', 'pick'})
 
@@ -1180,8 +1178,7 @@ class ConsoleCommandHandler:
             (('phys_sleep',), 'on/off/toggle — Automatic body sleeping'),
             (('phys_info', 'phys'), '— Show global physics controls'),
             (('phys_reset',), '— Restore physics defaults'),
-            (('phys_engine',), '[name] — List the registered physics, or choose the one the next Play uses'),
-            (('phys_mode',), '[off|basic|advanced] — The Physics setting (saved): Off, Soma Basic or Soma Advanced'),
+            (('phys_mode',), '[off|soma] — The Physics setting (saved): Off or Soma, from the next Play'),
             (('setpos', 'teleport'), 'x y z'),
             (('cam', 'camera'), "[overhead|fp] [seconds] — Tween between overhead &amp; first person "
                                 "(e.g. 'cam 2')"),
@@ -2306,9 +2303,12 @@ class ConsoleCommandHandler:
             value = parts[2] if len(parts) > 2 else "25"
             collect_type = "item" if item in ITEM_IDS else item
 
-            new_prop = Prop(pos=[0, 0, 0])
-            new_prop.properties['carry_enabled'] = False
-            new_prop.properties['collect_enabled'] = True
+            # A collectible is a prop_physics: Prop() hands one back when
+            # asked for collect_enabled (a plain Prop is scenery). Collision
+            # off, it keeps still where it is spawned.
+            new_prop = Prop(pos=[0, 0, 0], properties={
+                'carry_enabled': False, 'collect_enabled': True,
+                'no_collision': True})
             new_prop.properties['collect_type'] = collect_type
             new_prop.properties['collect_value'] = value
             new_prop.properties['name'] = f"Prop_{item}_{self._spawn_counter}"
@@ -2837,47 +2837,25 @@ class ConsoleCommandHandler:
             f"sleep={'ON' if world.sleep_enabled else 'OFF'})"
         )
 
-    def cmd_phys_engine(self, args):
-        """List the registered physics, or choose one: ``phys_engine [name]``.
-
-        Names match case-insensitively. The choice is the next play session's:
-        a running one keeps the physics it was created with.
-        """
-        names = available_physics()
-        wanted = args.split()[0] if args.split() else ""
-        if not wanted:
-            listing = ", ".join(
-                f"<b>{name}</b> (selected)" if name == selected_physics() else name
-                for name in names)
-            debug_log("Info", f"Physics: {listing}")
-            return
-        match = next((name for name in names if name.lower() == wanted.lower()), None)
-        if match is None:
-            debug_log("Warning", f"No physics '{wanted}'. Registered: {', '.join(names)}")
-            return
-        select_physics(match)
-        debug_log("Info", f"Physics: {match} (from the next Play)")
-
     def cmd_phys_mode(self, args):
-        """The Physics setting: ``phys_mode [off|basic|advanced]``.
+        """The Physics setting: ``phys_mode [off|soma]``.
 
-        Saved, as the Settings dropdown saves it. Basic and Advanced are
-        Soma's two modes: a running Soma changes mode at once. Off is no
-        physics at all -- nothing loaded, nothing costs -- from the next
-        Play, as is turning physics back on from Off.
+        Saved, as the Settings dropdown saves it, and taken from the next
+        Play: Off is no physics at all -- nothing loaded, nothing costs --
+        and Soma is Fio's physics.
         """
-        from engine.physics import (PHYSICS_MODE_LABELS, apply_physics_mode,
-                                    normalise_physics_mode, physics_mode_from)
+        from engine.physics import (PHYSICS_MODE_LABELS, normalise_physics_mode,
+                                    physics_mode_from)
         config = self.main_window.config
         wanted = args.split()[0].lower() if args.split() else ""
         current = physics_mode_from(config)
         if not wanted:
             debug_log("Info", f"Physics: <b>{PHYSICS_MODE_LABELS[current]}</b> "
-                              "(phys_mode off | basic | advanced)")
+                              "(phys_mode off | soma)")
             return
         if wanted not in PHYSICS_MODE_LABELS and wanted not in (
                 label.lower() for label in PHYSICS_MODE_LABELS.values()):
-            debug_log("Warning", f"No physics mode '{wanted}': off, basic or advanced")
+            debug_log("Warning", f"No physics setting '{wanted}': off or soma")
             return
         mode = normalise_physics_mode(wanted)
         if not config.has_section('Settings'):
@@ -2885,16 +2863,7 @@ class ConsoleCommandHandler:
         config.set('Settings', 'physics_mode', mode)
         config.set('Settings', 'physics', str(mode != 'off'))
         self.main_window.save_config()
-        note = "from the next Play"
-        try:
-            session = self.main_window.view_3d.logic_thread.session_runtime
-        except Exception:
-            session = None
-        world = getattr(session, 'physics_world', None) if session is not None else None
-        if world is not None and mode != 'off' and apply_physics_mode(world, mode):
-            session.physics_mode = mode
-            note = "now"
-        debug_log("Info", f"Physics: {PHYSICS_MODE_LABELS[mode]} ({note})")
+        debug_log("Info", f"Physics: {PHYSICS_MODE_LABELS[mode]} (from the next Play)")
 
     def cmd_pos(self, args):
         """pos — Open the live camera-position floating window."""
@@ -3081,17 +3050,56 @@ class ConsoleCommandHandler:
             pass
         return path
 
-    def _resolve_save_path(self, name):
+    #: How many save files one map's logic may keep (see _map_save_name).
+    MAX_MAP_SAVES = 16
+
+    def _resolve_save_path(self, name, writing=False):
         """Turn a user-supplied save name into a safe absolute .fiosave path.
 
         Only the basename is honoured (no path traversal), and the .fiosave
-        extension is added if missing.
+        extension is added if missing. A ``save``/``load`` issued by map logic
+        is confined to that map's own slots (:meth:`_map_save_name`); ``None``
+        when the map already has as many as it may keep.
         """
         name = (name or "").strip() or self.QUICKSAVE_NAME
         name = os.path.basename(name)
+        if self._command_from_map:
+            if name.lower().endswith(self.SAVE_EXT):
+                name = name[:-len(self.SAVE_EXT)]
+            name = self._map_save_name(name, writing)
+            if name is None:
+                return None
         if not name.lower().endswith(self.SAVE_EXT):
             name += self.SAVE_EXT
         return os.path.join(self._saves_dir(), name)
+
+    def _map_save_name(self, name, writing=False):
+        """The slot a map's own ``save``/``quicksave`` writes: ``map-<map>-<name>``.
+
+        A map's checkpoint saves used to land in the user's slots, so a map
+        with a ``quicksave`` on a trigger overwrote the quicksave the user
+        made in another game. Its saves now have names of their own, and its
+        ``load`` reads only those. A map may keep at most
+        :attr:`MAX_MAP_SAVES` (its names could come from a counter on a
+        timer); past that, only an existing slot can be written.
+        """
+        stem = os.path.splitext(self._current_map_name())[0] or "untitled"
+        stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in stem)
+        prefix = f"map-{stem}-"
+        slot = prefix + name
+        folder = self._saves_dir()
+        if not writing or os.path.exists(os.path.join(folder, slot + self.SAVE_EXT)):
+            return slot
+        try:
+            held = sum(1 for f in os.listdir(folder)
+                       if f.startswith(prefix) and f.lower().endswith(self.SAVE_EXT))
+        except OSError:
+            held = 0
+        if held >= self.MAX_MAP_SAVES:
+            debug_log("Error", f"save: this map already keeps {held} saves; "
+                               f"'{name}' was not written.")
+            return None
+        return slot
 
     def _io_dispatch_lock(self):
         """The running logic thread's tick lock, for I/O sent from the console.
@@ -3193,7 +3201,8 @@ class ConsoleCommandHandler:
         """save [name] — Serialize the current play session to saves/<name>.fiosave.
 
         Requires Play Mode (there is no live session to capture in the editor).
-        Defaults to the quicksave slot when no name is given.
+        Defaults to the quicksave slot when no name is given. Issued by map
+        logic, it writes the map's own slot instead (:meth:`_map_save_name`).
         """
         if not self._in_play_mode():
             debug_log("Error", "save: enter Play Mode first (nothing to save in the editor).")
@@ -3202,7 +3211,9 @@ class ConsoleCommandHandler:
         if lt is None:
             debug_log("Error", "save: no active play session.")
             return
-        path = self._resolve_save_path(args)
+        path = self._resolve_save_path(args, writing=True)
+        if path is None:
+            return False
         save_mode = self._save_mode()
         base_level = self._base_level() if save_mode != 'full' else None
         ok, msg = lt.session_runtime.save_session(path, map_name=self._current_map_name(),

@@ -18,6 +18,7 @@ from .change_journal import touch
 from .items import DEFAULT_REGISTRY, ITEM_IDS
 from .projectile_table import ProjectileStore
 from .decal_table import FLOOR, WALL, DecalTable
+from .explosions import BLAME_PLAYER
 from .monster_constants import MONSTER_PROJECTILE_MAX_DIST
 
 try:
@@ -41,6 +42,11 @@ NO_PROJECTILES = np.empty((0, 3), dtype=np.float32)
 NO_PROJECTILES.flags.writeable = False
 
 
+
+#: No bullet marks (LogicCombat.mark_positions).
+NO_MARKS = np.zeros((0, 3), dtype=np.float32)
+NO_MARKS.flags.writeable = False
+
 class LogicCombat:
     """Runtime for weapons, projectiles, bullet marks, and player noise.
 
@@ -60,6 +66,9 @@ class LogicCombat:
         #: Projectile paths swept this session (_sweep_projectile): a work count.
         self.projectile_sweeps = 0
         self.bullet_marks = []
+        #: Bumped when a mark is made or expires (see :meth:`mark_positions`).
+        self.bullet_marks_version = 0
+        self._published_marks = (None, NO_MARKS)
         self.projectile_positions = NO_PROJECTILES
         self.items = DEFAULT_REGISTRY
         self.active_weapon = None
@@ -67,6 +76,8 @@ class LogicCombat:
         self.player_ammo = 0
         self._last_player_shot_time = float('-inf')
         self.BULLET_FADE_TIME = 20.0
+        #: Most bullet marks kept at once (see _fire's hitscan branch).
+        self.MAX_BULLET_MARKS = 128
         #: Blood: projected decals thrown when an actor is shot (see
         #: _spawn_blood and engine/decal_table.py), and how much of it --
         #: GORE_LEVELS, from the Settings (0 is none).
@@ -215,6 +226,11 @@ class LogicCombat:
         self._emit_noise_event([origin.x, origin.y, origin.z],
                                source='gunfire', loudness=weapon.noise)
 
+    #: World units a barrel's box may lie behind the nearest wall a shot
+    #: meets and still be hit: enough for rounding where the barrel's own
+    #: collision is that wall, far less than any real wall is thick.
+    BARREL_WALL_SLACK = 0.01
+
     def _fire_rays(self, weapon, ray_origin, directions):
         """Trace one shot's hitscan or melee rays; per ray, True if it hit a monster.
 
@@ -230,18 +246,30 @@ class LogicCombat:
         logic = self.logic
         reach = weapon.range
         rows = logic.collision_runtime.collision_rows()
-        walls = [self._trace_brushes(rows, ray_origin, direction, reach)
-                 for direction in directions]
         # Explosive Props in the way (none on most maps: one check). A barrel
         # stops the ray like a wall, but takes the hit.
         explosions = logic.explosion_runtime
+        standing = explosions.explosives()
+        # A barrel is traced against its box as it stands now, and its own
+        # collision (a prop_physics's mesh or box) is passed over: that is
+        # where it stood when the collision was built, and a shot's jolt
+        # moves the barrel away from it.
+        skip = {id(p) for p in standing} if standing else None
+        walls = [self._trace_brushes(rows, ray_origin, direction, reach, skip=skip)
+                 for direction in directions]
         barrels = [None] * len(walls)
-        if explosions.explosives():
+        if standing:
             for k, ((dist, _point), direction) in enumerate(zip(walls, directions)):
-                hit = explosions.trace(ray_origin, direction, min(dist, reach))
+                # A barrel flush with a wall in front of it meets the ray at
+                # the wall's distance but for rounding: it is given
+                # BARREL_WALL_SLACK of it.
+                hit = explosions.trace(ray_origin, direction,
+                                       min(dist + self.BARREL_WALL_SLACK, reach))
                 if hit is not None:
                     barrels[k] = hit
-                    walls[k] = (hit[1], None)
+                    # Never past the wall: a monster in the slack behind it
+                    # is not hit through it.
+                    walls[k] = (min(dist, hit[1]), None)
         results = []
         with logic.session_runtime.monster_lock:
             monsters, centres, radii = self._hitscan_monster_snapshot()
@@ -266,7 +294,7 @@ class LogicCombat:
                     results.append(True)
                     continue
                 if barrel is not None:
-                    explosions.damage_prop(barrel[0], weapon.damage)
+                    explosions.damage_prop(barrel[0], weapon.damage, source=BLAME_PLAYER)
                     self._jolt(barrel[0], direction, weapon.damage)
                     results.append(False)
                     continue
@@ -276,20 +304,28 @@ class LogicCombat:
                         'pos': point,
                         'time': time.perf_counter()
                     })
+                    self.bullet_marks_version += 1
+                    # Oldest first out: a long firefight (20 s per mark) is
+                    # bounded however many shots it takes.
+                    if len(self.bullet_marks) > self.MAX_BULLET_MARKS:
+                        del self.bullet_marks[:-self.MAX_BULLET_MARKS]
                 results.append(False)
         if bleeding:
             # After the monsters' lock is released: only brushes are traced.
             self._spawn_blood(weapon, rows, bleeding)
         return results
 
-    #: Units a second of push a shot gives a PROP_Physics it hits, per point
+    #: Units a second of push a shot gives a prop_physics it hits, per point
     #: of the weapon's damage, over the Prop's mass: a barrel jolts when it
-    #: is shot, as Doom 3's does, well short of what knocks one over.
-    SHOT_PUSH = 6.0
+    #: is shot, as Doom 3's does, well short of what knocks one over. A
+    #: shotgun blast (75) starts a barrel of mass 1 at 45 units a second,
+    #: which its friction stops within a few units; one of mass 5 moves a
+    #: fifth as fast.
+    SHOT_PUSH = 0.6
 
     def _jolt(self, prop, direction, damage):
         """A shot's push on the physics Prop it hit, along the shot (the
-        physics contract's impulse: the same push moves a heavy body less).
+        Soma's impulse: the same push moves a heavy body less).
         Nothing without a physics engine, or for a Prop without physics."""
         physics = self.logic.session_runtime.physics_world
         if physics is None:
@@ -419,27 +455,34 @@ class LogicCombat:
     @staticmethod
     def _blocks_hitscan(brush):
         return not (brush.get('is_trigger') or brush.get('hidden') or
-                    is_water_brush(brush) or brush.get('is_fog'))
+                    is_water_brush(brush) or brush.get('is_fog')
+                    or brush.get('_passes_through'))
 
-    def _trace_brushes(self, rows, ray_origin, ray_dir, reach):
+    @staticmethod
+    def _skipped(brush, skip):
+        return bool(skip) and id(brush.get('_physics_entity')) in skip
+
+    def _trace_brushes(self, rows, ray_origin, ray_dir, reach, skip=None):
         """``(distance, point)`` of the nearest blocking brush, or ``(inf, None)``.
 
         The first brush in cache order wins a tie. Given the cache's
         :class:`~engine.logic_collision.CollisionRows` (None below the dense
         threshold), the boxes are tested as one NumPy query, and only the few
-        the ray meets are asked whether they block, nearest first.
+        the ray meets are asked whether they block, nearest first. *skip*:
+        ids of the entities whose own collision is passed over.
         """
         if rows is not None:
             hit_rows, dists = rows.ray_hits(ray_origin, ray_dir, reach)
             brushes = rows.brushes
             for row, dist in zip(hit_rows.tolist(), dists.tolist()):
-                if self._blocks_hitscan(brushes[row]):
+                brush = brushes[row]
+                if self._blocks_hitscan(brush) and not self._skipped(brush, skip):
                     return dist, ray_origin + ray_dir * dist
             return float('inf'), None
         closest_brush_hit = None
         closest_brush_dist = float('inf')
         for brush in self.logic.collision_runtime._collision_brushes_cache:
-            if not self._blocks_hitscan(brush):
+            if not self._blocks_hitscan(brush) or self._skipped(brush, skip):
                 continue
             # The brush's derived bounds, rounded as CollisionRows.lo32 is.
             b = brush_aabb_bounds(brush)
@@ -597,12 +640,37 @@ class LogicCombat:
 
 
     def _update_bullet_marks(self):
-        logic = self.logic
+        marks = self.bullet_marks
+        if not marks:
+            return
         current_time = time.perf_counter()
+        # Oldest first: nothing has expired while the oldest has not.
+        if (current_time - marks[0]['time']) < self.BULLET_FADE_TIME:
+            return
         self.bullet_marks = [
-            m for m in self.bullet_marks 
+            m for m in marks
             if (current_time - m['time']) < self.BULLET_FADE_TIME
         ]
+        self.bullet_marks_version += 1
+
+    def mark_positions(self):
+        """The live bullet marks' positions: a read-only ``(n, 3)`` float32
+        array, the same object until a mark is made or expires.
+
+        The renderer keys its uploaded geometry on that object, so marks cost
+        one draw call and no upload on a frame that changed none of them --
+        each used to be republished as a dict and drawn with its own call.
+        """
+        marks = self.bullet_marks
+        key = (self.bullet_marks_version, id(marks), len(marks))
+        if self._published_marks[0] != key:
+            positions = [(float(p[0]), float(p[1]), float(p[2]))
+                         for p in (m.get('pos') for m in marks) if p is not None]
+            array = (np.array(positions, dtype=np.float32).reshape(-1, 3)
+                     if positions else NO_MARKS)
+            array.flags.writeable = False
+            self._published_marks = (key, array)
+        return self._published_marks[1]
 
     # =========================================================================
     # MONSTER PROJECTILES (flying monster ranged attacks)
@@ -890,6 +958,13 @@ class LogicCombat:
             else:
                 self._update_monster_projectiles_dense(projectiles, delta)
 
+    def _blame(self, owner_id):
+        """Who a projectile's hit is blamed on: the player, the monster that
+        fired it, or None when that monster is gone."""
+        if owner_id == PLAYER_PROJECTILE_OWNER:
+            return BLAME_PLAYER
+        return self.logic.world_runtime.monster_by_id.get(owner_id)
+
     def _projectile_damage(self, victim, damage, owner_id, at=None):
         previous = self.projectile_damage_owner
         self.projectile_damage_owner = int(owner_id)
@@ -1028,7 +1103,8 @@ class LogicCombat:
 
             barrel = explosions.point_hit(px, py, pz) if any_explosives else None
             if barrel is not None:
-                explosions.damage_prop(barrel, float(projectiles.damage[i]))
+                explosions.damage_prop(barrel, float(projectiles.damage[i]),
+                                       source=self._blame(int(projectiles.owner_id[i])))
                 continue
 
             hit_wall = False
@@ -1202,7 +1278,8 @@ class LogicCombat:
                 bx, by, bz = (float(v) for v in pos32[i])
                 barrel = explosions.point_hit(bx, by, bz)
                 if barrel is not None:
-                    explosions.damage_prop(barrel, float(projectiles.damage[i]))
+                    explosions.damage_prop(barrel, float(projectiles.damage[i]),
+                                           source=self._blame(int(projectiles.owner_id[i])))
                     keep[i] = False
                     continue
 

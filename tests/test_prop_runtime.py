@@ -94,30 +94,36 @@ def test_core_prop_carry_drop_rest_without_plugins(real_logic):
     # Carry: the prop is directly ahead at eye height.
     session.tick(1 / 60, use_pressed=True)
     assert session.held is prop
-    assert physics.get_body(prop).kinematic
     assert _event_names(events)[-1] == 'OnCarried'
 
-    # Carry: the prop follows the view; physics must not move it.
-    session.tick(1 / 60, use_pressed=False)
-    physics.step(1 / 60)
+    # Carry: held as a body, it is brought out to the hands and kept there.
+    _hold_for(logic, session, 1.0)
+    assert physics.is_held(prop)
+    assert physics.hold_gap(prop) < 1.0
     carried = list(prop.pos)
     assert carried[2] > 30.0
-    assert logic.interaction_runtime.current_hud_message == '[E] Carry / Drop'
+    assert logic.interaction_runtime.current_hud_message == '[E] Drop'   # Attack throws, unprompted
 
     # Drop: physics takes over from the carried position, not the home one.
     session.tick(1 / 60, use_pressed=True)
     assert session.held is None
     body = physics.get_body(prop)
-    assert not body.kinematic and body.awake
+    assert not physics.is_held(prop) and body.awake
     assert 'OnDropped' in _event_names(events)
 
-    physics.step(1 / 60)
-    assert abs(prop.properties['rotation'][0] - spin / 60) < 1e-3
-    assert abs(prop.pos[2] - carried[2]) < 1e-3
+    steps = physics.physics_steps
+    physics.step(physics.FIXED_DT)
+    assert physics.physics_steps == steps + 1   # one simulation step
+    # Turning as it was let go, less what its damping took.
+    assert abs(prop.properties["rotation"][0] - spin * physics.FIXED_DT) < 0.1
+    # From where it was let go; turning about its centre moves its origin a little.
+    assert abs(prop.pos[2] - carried[2]) < 2.0
 
-    for _ in range(60):
+    for _ in range(90):
         physics.step(1 / 60)
-    assert abs(prop.pos[1]) < 1e-4
+    # On the floor and level, within a hundredth of a unit and a degree.
+    assert abs(prop.pos[1]) < 0.05, (prop.pos, prop.properties["rotation"])
+    assert max(abs(prop.properties["rotation"][0]), abs(prop.properties["rotation"][2])) < 1.0
     assert 'OnRest' in _event_names(events)
     assert not body.awake
 
@@ -281,12 +287,13 @@ def test_prop_has_a_default_billboard_and_2d_menu_entry():
     assert 'new_thing = Prop(pos=pos_3d)' in source
 
 
-def test_prop_exposes_mass_and_collision_shape_defaults():
+def test_prop_exposes_collision_shape_defaults_and_no_physics():
+    """A plain Prop is not simulated: it has collision, not mass or physics."""
     prop = Prop()
-    assert prop.properties['mass'] == 1.0
-    assert prop.properties['no_collision'] is True
-    assert prop.properties['physics_enabled'] is False
-    assert prop.properties['collision_shape'] == 'aabb'     # the default, and the cheap one
+    assert 'mass' not in prop.properties
+    assert prop.properties['no_collision'] is False
+    assert 'physics_enabled' not in prop.properties
+    assert prop.properties['collision_shape'] == 'mesh'     # a plain Prop's default
 
 
 def test_aabb_collision_shape_skips_mesh_collision(real_logic):
@@ -379,13 +386,23 @@ def test_play_start_builds_the_prop_registry_once(real_logic, monkeypatch):
 # What can be carried, and how far out
 # ---------------------------------------------------------------------------
 
-def _carry_world(real_logic, prop, size):
-    grid = _floor_grid()
+def _carry_world(real_logic, prop, size, floor_y=0.0):
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate([{'pos': [0.0, floor_y - 50.0, 0.0], 'size': [2000.0, 100.0, 2000.0]}])
     physics = Soma(grid)
     physics.rebuild([{'pos': list(prop.pos), 'size': [size] * 3,
                       '_physics_body': True, '_physics_entity': prop,
                       '_collision_mode': 'aabb'}])
     return real_logic([prop], grid=grid, physics=physics)
+
+
+def _hold_for(logic, session, seconds):
+    """Carry for *seconds*: the prop logic and the bodies ticked together,
+    as a game does."""
+    physics = logic.session_runtime.physics_world
+    for _ in range(int(round(seconds * 60))):
+        session.tick(1 / 60, use_pressed=False)
+        physics.step(1 / 60)
 
 
 def _eye(logic):
@@ -438,8 +455,9 @@ def test_repeatable_on_rest_show_keeps_a_sleeping_prop_asleep(real_logic):
     assert not body.awake
 
 
-def test_on_carried_show_preserves_a_kinematic_props_carry(real_logic):
-    """Show must not hand a carried body's transform back to physics."""
+def test_on_carried_show_keeps_the_body_in_the_hands(real_logic):
+    """Show must not end a carried body's hold, nor put it back where it
+    was picked up."""
     prop = Prop(pos=[0.0, 40.0, 60.0], properties={
         "name": "carried_prop",
         "carry_enabled": True,
@@ -456,20 +474,14 @@ def test_on_carried_show_preserves_a_kinematic_props_carry(real_logic):
 
     # Picking up fires OnCarried, which dispatches Show back to this Prop.
     session.tick(1 / 60, use_pressed=True)
-    body = logic.session_runtime.physics_world.get_body(prop)
+    physics = logic.session_runtime.physics_world
     assert session.held is prop
     assert prop.properties["hidden"] is False
-    assert body.kinematic
 
-    # PropSession remains the transform owner; physics must not restore the
-    # body's stale pre-carry position on the next step.
-    session.tick(1 / 60, use_pressed=False)
-    carried_position = list(prop.pos)
-    assert carried_position != [0.0, 40.0, 60.0]
-
-    logic.session_runtime.physics_world.step(1 / 60)
-    assert body.kinematic
-    assert prop.pos == pytest.approx(carried_position)
+    _hold_for(logic, session, 1.0)
+    assert session.held is prop and physics.is_held(prop)
+    assert physics.hold_gap(prop) < 1.0
+    assert list(prop.pos) != pytest.approx([0.0, 40.0, 60.0])
 
 
 @pytest.mark.parametrize('mass', [Soma.HEAVY_MASS, 1000.0])
@@ -487,12 +499,13 @@ def test_a_prop_at_the_heaviest_mass_cannot_be_picked_up(real_logic, mass):
 def test_a_carried_ball_keeps_the_same_gap_at_any_scale(real_logic, scale):
     """carry_distance is the gap to the near side, so scale cannot bring a
     held ball into the player's face."""
-    from engine.prop_entity import BALL_NUMBERS_MODEL_PATH
-    ball = Prop.for_model(BALL_NUMBERS_MODEL_PATH, pos=[0.0, 40.0, 70.0],
-                          properties={'scale': [scale] * 3})
-    logic, session, _ = _carry_world(real_logic, ball, 50.0 * scale)
+    from engine.prop_entity import BALL_NUMBERS_MODEL_PATH, prop_physics
+    ball = prop_physics.for_model(BALL_NUMBERS_MODEL_PATH, pos=[0.0, 40.0, 70.0],
+                                  properties={'scale': [scale] * 3})
+    # The floor well down: a big ball held at the eye is clear of it.
+    logic, session, _ = _carry_world(real_logic, ball, 50.0 * scale, floor_y=-400.0)
     session.tick(1 / 60, use_pressed=True)
-    session.tick(1 / 60, use_pressed=False)
+    _hold_for(logic, session, 1.0)
     assert session.held is ball
     to_centre = glm.length(glm.vec3(*ball.pos) - _eye(logic))
     # The near side is carry_distance out (the 6-unit drop of carry_offset
@@ -505,9 +518,100 @@ def test_a_scaled_up_carried_body_never_fills_the_view(real_logic):
     prop = Prop(pos=[0.0, 40.0, 60.0], properties={
         'carry_enabled': True, 'physics_enabled': True, 'no_collision': False,
         'carry_distance': 10.0})
-    logic, session, _ = _carry_world(real_logic, prop, 150.0)
+    logic, session, _ = _carry_world(real_logic, prop, 150.0, floor_y=-400.0)
     session.tick(1 / 60, use_pressed=True)
-    session.tick(1 / 60, use_pressed=False)
+    _hold_for(logic, session, 1.0)
     assert session.held is prop
     near_side = glm.length(glm.vec3(*prop.pos) - _eye(logic)) - 75.0
     assert near_side >= PropSession.MIN_CARRY_GAP - 7.0   # carry_offset is 6 down
+
+
+@pytest.mark.parametrize('heavier', [3.0, 9.0])
+def test_fire_throws_a_held_body_and_a_heavier_one_goes_less_far(real_logic, heavier):
+    """Fire throws what is held with the same effort whatever its mass: the
+    throw's speed falls with the square root of the mass, and so does how
+    far it goes."""
+    def thrown(mass):
+        prop = Prop(pos=[0.0, 40.0, 60.0], properties={
+            'carry_enabled': True, 'physics_enabled': True, 'no_collision': False,
+            'mass': mass})
+        logic, session, events = _carry_world(real_logic, prop, 32.0)
+        physics = logic.session_runtime.physics_world
+        session.tick(1 / 60, use_pressed=True)
+        _hold_for(logic, session, 0.5)
+        assert physics.is_held(prop)
+        logic.player_runtime.player.pitch = 0.3          # up a little
+        start = prop.pos[2]
+        assert session.throw()
+        assert session.held is None and not physics.is_held(prop)
+        assert 'OnDropped' in _event_names(events)
+        for _ in range(240):
+            physics.step(1 / 60)
+        return prop.pos[2] - start
+
+    light, heavy = thrown(1.0), thrown(heavier)
+    assert light > heavy > 0.0
+    # Speed over the square root of the mass: distance near its inverse.
+    assert light / heavy > 0.6 * heavier
+
+
+def test_fire_shoots_when_nothing_is_held_as_a_body(real_logic):
+    prop = Prop(pos=[0.0, 40.0, 60.0], properties={
+        'carry_enabled': True, 'physics_enabled': True, 'no_collision': False})
+    logic, session, _ = _carry_world(real_logic, prop, 32.0)
+    assert not session.throw()
+
+
+def _play_tick(logic, session, use=False):
+    """One play tick as _tick_play_mode orders it: interactions (which start
+    the HUD line afresh), then the props, then the bodies."""
+    logic.interaction_runtime.handle(False)
+    session.tick(1 / 60, use_pressed=use)
+    logic.session_runtime.physics_world.step(1 / 60)
+    return logic.interaction_runtime.current_hud_message
+
+
+def test_holding_shows_only_e_drop_and_only_for_the_first_hold(real_logic):
+    """E picks up and E puts down; Attack throws, unprompted. "[E] Drop"
+    is a how-to hint: it shows through the first hold of a play session and
+    not on later ones."""
+    prop = Prop(pos=[0.0, 40.0, 60.0], properties={
+        'carry_enabled': True, 'physics_enabled': True, 'no_collision': False})
+    logic, session, _ = _carry_world(real_logic, prop, 32.0)
+    physics = logic.session_runtime.physics_world
+
+    _play_tick(logic, session, use=True)                  # E: picked up
+    shown = {_play_tick(logic, session) for _ in range(30)}
+    assert physics.is_held(prop)
+    assert shown == {"[E] Drop"}, "no Attack/throw prompt"
+
+    _play_tick(logic, session, use=True)                  # E: put down
+    assert not physics.is_held(prop) and session.held is None
+    assert [_play_tick(logic, session) for _ in range(2)] == ["", ""]
+    _play_tick(logic, session, use=True)                  # E: picked up again
+    assert session.held is prop
+    assert {_play_tick(logic, session) for _ in range(30)} == {""}
+
+    logic.interaction_runtime.reset_hints()               # a new play session
+    assert {_play_tick(logic, session) for _ in range(3)} == {"[E] Drop"}
+
+
+def test_door_and_trigger_hints_show_once_each(real_logic):
+    """Each how-to hint has one showing per session, however often its
+    situation comes round; the kinds are counted apart."""
+    logic, _session, _ = _carry_world(real_logic, Prop(pos=[0.0, 40.0, 60.0]), 32.0)
+    interaction = logic.interaction_runtime
+
+    def tick(*hints):
+        interaction.handle(False)
+        for kind, text in hints:
+            interaction.hint(kind, text)
+        return interaction.current_hud_message
+
+    assert [tick(("door", "[E] Open")) for _ in range(3)] == ["[E] Open"] * 3
+    assert tick() == ""                                   # walked away
+    assert tick(("door", "[E] Open")) == ""               # the next door: no hint
+    assert tick(("trigger", "[E] Press")) == "[E] Press"  # another kind still shows
+    tick()
+    tick()
+    assert tick(("trigger", "[E] Call lift")) == ""

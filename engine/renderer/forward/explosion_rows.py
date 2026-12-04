@@ -44,6 +44,7 @@ _LIFETIME = EXPLOSION_COLUMNS['lifetime']
 _SEED = EXPLOSION_COLUMNS['seed']
 _PREVIEW = EXPLOSION_COLUMNS['preview']
 _SKIP = EXPLOSION_COLUMNS['skip']
+_HAZE = EXPLOSION_COLUMNS['haze']
 _R = EXPLOSION_COLUMNS['r']
 
 
@@ -87,7 +88,7 @@ def _rows_loop(table, slots, camera_xz, clock_origin):
     spawn, lifetime, seed = (table.effect_spawn_time, table.effect_lifetime,
                              table.effect_seed)
     preview, colour = table.effect_preview, table.effect_color
-    active, skip = table.effect_active, table.effect_skip
+    active, skip, haze = table.effect_active, table.effect_skip, table.effect_haze
     wrap = EXPLOSION_TIME_WRAP
     rows = []
     for slot in slots.tolist():
@@ -99,7 +100,7 @@ def _rows_loop(table, slots, camera_xz, clock_origin):
             float(params[slot, 0]), float(size[slot, 1]),
             float(params[slot, 1]), float(lifetime[slot]),
             _f32(seed[slot]), 1.0 if preview[slot] and not active[slot] else 0.0,
-            float(skip[slot]), 0.0,
+            float(skip[slot]), 1.0 if haze[slot] else 0.0,
             r, g, b, 0.0,
         ))
     if camera_xz is not None and len(rows) > 1:
@@ -127,5 +128,13 @@ def _rows_table(table, slots, camera_xz, clock_origin):
     rows[:, _SEED] = table.effect_seed[slots]
     rows[:, _PREVIEW] = table.effect_preview[slots] & ~table.effect_active[slots]
     rows[:, _SKIP] = table.effect_skip[slots]
+    rows[:, _HAZE] = table.effect_haze[slots]
     rows[:, _R:_R + 3] = table.effect_color[slots]
     return rows
+
+
+def any_haze(rows):
+    """Whether any of *rows* leaves heat haze where it goes off."""
+    if isinstance(rows, np.ndarray):
+        return bool(len(rows)) and bool((rows[:, _HAZE] > 0.0).any())
+    return any(row[_HAZE] > 0.0 for row in rows)

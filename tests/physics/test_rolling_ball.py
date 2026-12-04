@@ -8,7 +8,7 @@ from engine.obj_loader import OBJLoader
 from engine.physics.soma import Soma, quat_from_rotation, rotation_from_quat
 from engine.spatial_grid import SpatialGrid
 from engine.player import Player
-from engine.prop_entity import BALL_MODEL_PATH, BALL_NUMBERS_MODEL_PATH, Prop
+from engine.prop_entity import BALL_MODEL_PATH, BALL_NUMBERS_MODEL_PATH, Prop, prop_physics
 from engine.shaders import DEFAULT_SHADERS
 
 FRAME = 1.0 / 60.0
@@ -28,7 +28,7 @@ def _ball_world(pos=(0.0, 25.0, 0.0), statics=None, **props):
     grid = SpatialGrid(cell_size=512.0)
     grid.populate(statics or [_floor()])
     world = Soma(grid)
-    ball = Prop.for_model(BALL_MODEL_PATH, pos=list(pos), properties=props)
+    ball = prop_physics.for_model(BALL_MODEL_PATH, pos=list(pos), properties=props)
     world.rebuild([{
         'pos': list(pos), 'size': [50.0, 50.0, 50.0],
         '_physics_body': True, '_physics_entity': ball,
@@ -48,6 +48,31 @@ def _player(x, vx=0.0):
 def _run(world, frames, player=None):
     for _ in range(frames):
         world.step(FRAME, player)
+
+
+def _walk(world, player, frames, statics, forward=1.0):
+    """The player moved as play moves it: its own collision, which meets
+    the bodies near it (``Soma.player_colliders``), then the step."""
+    for _ in range(frames):
+        player.update(FRAME, glm.vec3(0.0, 0.0, forward), False, False, statics, [], [],
+                      None, spatial_grid=world.spatial_grid,
+                      bodies=world.player_colliders(player))
+        world.step(FRAME, player)
+
+
+def _walker(x):
+    """A player at *x* on the floor, facing +x."""
+    player = _player(x)
+    player.angle = np.pi / 2.0
+    player.pos = glm.vec3(x, 0.0, 0.0)
+    return player
+
+
+def _rolling(world, ball, speed):
+    """Set *ball* rolling along +x at *speed*: turning as fast as it goes,
+    so it rolls from the start rather than skidding first."""
+    world.wake(ball, [speed, 0.0, 0.0])
+    world.get_body(ball).angular_velocity = [0.0, 0.0, -speed / 25.0]
 
 
 # -- the model ---------------------------------------------------------------
@@ -82,7 +107,7 @@ def test_the_numbered_ball_is_the_same_ball_with_a_cell_per_face():
 
 
 def test_a_ball_model_brings_the_ball_settings():
-    ball = Prop.for_model(BALL_MODEL_PATH, pos=[1, 2, 3])
+    ball = prop_physics.for_model(BALL_MODEL_PATH, pos=[1, 2, 3])
     p = ball.properties
     assert p['render_mode'] == 'model' and p['model_path'] == BALL_MODEL_PATH
     assert p['physics_enabled'] and not p['no_collision']
@@ -126,18 +151,22 @@ def test_quaternion_round_trip_matches_how_models_are_drawn():
 # -- rolling -------------------------------------------------------------------
 
 def test_a_ball_turns_by_the_distance_it_rolls():
+    """Sent off without a turn it skids a moment, its friction setting it
+    turning; then it rolls, turning by the distance over its radius."""
     world, ball = _ball_world()
     world.wake(ball, [200.0, 0.0, 0.0])
+    _run(world, 20)                                     # skidding, then rolling
+    before = quat_from_rotation(ball.properties['rotation'])[0]
     start_x = ball.pos[0]
     _run(world, 20)
     rolled = ball.pos[0] - start_x
-    # Rolling along +X turns the ball about -Z by distance / radius.
-    expected = -np.degrees(rolled / 25.0)
-    quat = quat_from_rotation(ball.properties['rotation'])[0]
-    angle = np.degrees(2.0 * np.arctan2(np.linalg.norm(quat[1:]), quat[0]))
-    assert angle == pytest.approx(abs(expected), rel=0.02)
-    assert np.sign(quat[3]) == np.sign(expected)
-    assert abs(quat[1]) < 1e-6 and abs(quat[2]) < 1e-6
+    after = quat_from_rotation(ball.properties['rotation'])[0]
+    turned = 2.0 * np.arccos(min(1.0, abs(float(before @ after))))
+    assert rolled > 20.0
+    assert turned == pytest.approx(rolled / 25.0, rel=0.02)
+    # Rolling along +X turns the ball about -Z alone.
+    assert after[3] * after[0] < 0.0
+    assert abs(after[1]) < 1e-6 and abs(after[2]) < 1e-6
 
 
 def test_a_ball_rolls_further_than_the_same_prop_slides():
@@ -145,7 +174,7 @@ def test_a_ball_rolls_further_than_the_same_prop_slides():
     slid_world, crate = _ball_world(rolls=False)
     for world, prop in ((rolled_world, ball), (slid_world, crate)):
         world.wake(prop, [300.0, 0.0, 0.0])
-        _run(world, 60)
+        _run(world, 600)                                # each until it stops
     assert ball.pos[0] > crate.pos[0] * 2.0
 
 
@@ -156,8 +185,10 @@ def _bounce_peaks(mass):
     world.wake(ball)
     heights = []
     for _ in range(400):
+        steps = world.physics_steps
         world.step(FRAME)
-        heights.append(ball.pos[1])
+        if world.physics_steps != steps:        # a tick that ran a step
+            heights.append(ball.pos[1])
     peaks = [heights[i] for i in range(1, len(heights) - 1)
              if heights[i - 1] < heights[i] >= heights[i + 1]]
     return peaks, heights[-1], world.get_body(ball).awake
@@ -175,7 +206,10 @@ def test_mass_takes_the_bounce_away():
     medium, _, _ = _bounce_peaks(5.0)
     heavy, final, _ = _bounce_peaks(Soma.HEAVY_MASS)
     assert medium[0] < light[0]
-    assert heavy == [] and final == pytest.approx(25.0)
+    # No bounce off the floor: no rise above where it comes to rest (but
+    # the solver's slop, taken back as it is settled there).
+    assert all(peak <= final + Soma.PENETRATION_SLOP for peak in heavy)
+    assert final == pytest.approx(25.0)
     assert Soma.restitution(0.6, Soma.HEAVY_MASS) == 0.0
     assert Soma.restitution(0.6, 1000.0) == 0.0
 
@@ -195,10 +229,8 @@ def test_the_player_pushes_a_light_ball():
 def test_a_heavy_body_is_not_pushed_it_blocks_the_player(rolls):
     world, ball = _ball_world(pos=(40.0, 25.0, 0.0), mass=Soma.HEAVY_MASS,
                               rolls=rolls)
-    player = _player(-30.0, 120.0)
-    for _ in range(30):
-        player.pos.x += player.velocity.x * FRAME
-        world.step(FRAME, player)
+    player = _walker(-60.0)
+    _walk(world, player, 60, [_floor()])
     assert ball.pos[0] == pytest.approx(40.0)
     # Never further in than touching the ball.
     assert player.pos.x <= 40.0 - 50.0 + 1.0
@@ -206,7 +238,7 @@ def test_a_heavy_body_is_not_pushed_it_blocks_the_player(rolls):
 
 def test_a_rolling_heavy_ball_shoves_the_player_along():
     world, ball = _ball_world(pos=(-200.0, 25.0, 0.0), mass=50.0)
-    world.wake(ball, [300.0, 0.0, 0.0])
+    _rolling(world, ball, 300.0)
     player = _player(0.0)
     for _ in range(60):
         player.pos.x += player.velocity.x * FRAME
@@ -241,31 +273,34 @@ def test_only_a_moving_heavy_ball_crushes(mass, speed):
 
 # -- cost ------------------------------------------------------------------------
 
-def test_a_world_with_nothing_rolling_bouncy_or_heavy_skips_that_code(monkeypatch):
+def test_a_body_that_neither_rolls_nor_bounces_slides_flat_to_a_stop():
     world, crate = _ball_world(rolls=False, bounciness=0.0)
-    assert not (world._any_rolls or world._any_bounce or world._any_heavy)
-
-    def fail(*args, **kwargs):
-        raise AssertionError('rolling, bounce or heavy-body code ran')
-
-    monkeypatch.setattr(world, '_roll', fail)
-    monkeypatch.setattr(world, '_push_player_out', fail)
-    monkeypatch.setattr(world, '_bounce_speed', fail)
+    assert world.get_body(crate).shape == 'box'
     world.wake(crate, [300.0, 0.0, 0.0])
-    _run(world, 30, _player(-200.0, 100.0))
+    heights = []
+    for _ in range(120):
+        world.step(FRAME, _player(-200.0, 100.0))
+        heights.append(world.get_body(crate).centre[1])
+    assert max(heights) <= 25.0 + 1e-6                  # never off the floor
+    assert crate.properties['rotation'] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+    assert crate.pos[0] > 50.0
+    assert not world.get_body(crate).awake
 
 
 # -- staying out of the walls --------------------------------------------------
 
 def _static_overlap(world, ball):
+    """Whether *ball*'s box is in a static brush deeper than a body in
+    contact sits in what it touches (the solver's slop)."""
     body = world.get_body(ball)
-    centre = np.asarray(ball.pos) + np.asarray(body.offset)
+    centre = np.asarray(body.centre)
     lo, hi = centre - np.asarray(body.half_extents), centre + np.asarray(body.half_extents)
+    skin = Soma.PENETRATION_SLOP * 2.0
     for brushes in world.spatial_grid.cells.values():
         for brush in brushes:
             b_lo = np.asarray(brush['pos']) - np.asarray(brush['size']) / 2
             b_hi = np.asarray(brush['pos']) + np.asarray(brush['size']) / 2
-            if np.all(hi > b_lo + 1e-3) and np.all(lo < b_hi - 1e-3):
+            if np.all(hi > b_lo + skin) and np.all(lo < b_hi - skin):
                 return True
     return False
 
@@ -276,7 +311,9 @@ def test_a_ball_placed_sunk_in_the_floor_starts_on_it():
     assert ball.pos[1] == pytest.approx(25.0)
     world.wake(ball, [200.0, 0.0, 0.0])
     _run(world, 60)
-    assert ball.pos[1] == pytest.approx(25.0)
+    assert ball.pos[1] == pytest.approx(25.0, abs=2.0 * Soma.PENETRATION_SLOP)   # rolling on it
+    _run(world, 600)
+    assert ball.pos[1] == pytest.approx(25.0)                              # at rest on it
 
 
 @pytest.mark.parametrize('rolls', [True, False], ids=['ball', 'any-body'])
@@ -285,10 +322,9 @@ def test_the_player_cannot_push_a_body_into_a_wall(rolls):
     # for every physics body, rolling or not.
     world, ball = _ball_world(pos=(74.0, 25.0, 0.0), statics=[_floor(), _wall()],
                               rolls=rolls)
-    player = _player(30.0, 200.0)
+    player = _walker(-20.0)
     for _ in range(40):
-        player.pos.x += player.velocity.x * FRAME
-        world.step(FRAME, player)
+        _walk(world, player, 1, [_floor(), _wall()])
         assert not _static_overlap(world, ball)
         # Stopped at the ball rather than walking into it.
         assert player.pos.x <= ball.pos[0] - 50.0 + 1.0
@@ -306,33 +342,23 @@ def test_a_bouncing_ball_does_not_rise_into_a_ceiling():
 
 
 def test_the_numbered_ball_is_a_ball_at_twice_the_size():
-    ball = Prop.for_model(BALL_NUMBERS_MODEL_PATH)
+    ball = prop_physics.for_model(BALL_NUMBERS_MODEL_PATH)
     p = ball.properties
     assert p['rolls'] and p['physics_enabled'] and not p['no_collision']
     assert p['scale'] == [2.0, 2.0, 2.0]
 
 
-@pytest.mark.parametrize('count', [8, Soma.FLOOR_BATCH_MIN_POINTS],
-                         ids=['few-scalar', 'many-grouped'])
-def test_sunk_bodies_settle_the_same_scalar_or_grouped(monkeypatch, count):
-    """Few bodies settle by raycasts; from the measured crossover on, by one
-    batched query of the grid, never a raycast per body."""
+@pytest.mark.parametrize('count', [8, 64])
+def test_sunk_bodies_settle_onto_the_floor(count):
+    """Bodies placed into the floor are stood on it as the world is built."""
     grid = SpatialGrid(cell_size=512.0)
     grid.populate([_floor()])
-    calls = []
-    real = grid.raycast_down
-    monkeypatch.setattr(grid, 'raycast_down',
-                        lambda *a, **k: calls.append(a) or real(*a, **k))
     world = Soma(grid)
-    balls = [Prop.for_model(BALL_MODEL_PATH, pos=[-900.0 + 1800.0 * k / count, 0.0, 0.0])
+    balls = [prop_physics.for_model(BALL_MODEL_PATH, pos=[-900.0 + 1800.0 * k / count, 0.0, 0.0])
              for k in range(count)]
     world.rebuild([{'pos': list(b.pos), 'size': [50.0] * 3, '_physics_body': True,
                     '_physics_entity': b, '_collision_mode': 'aabb'} for b in balls])
     assert all(b.pos[1] == pytest.approx(25.0) for b in balls)
-    if 2 * count >= Soma.FLOOR_BATCH_MIN_POINTS:
-        assert calls == []
-    else:
-        assert len(calls) == 2 * count
 
 
 # -- play start ----------------------------------------------------------------
@@ -340,7 +366,9 @@ def test_sunk_bodies_settle_the_same_scalar_or_grouped(monkeypatch, count):
 def test_a_floating_ball_falls_as_play_starts():
     world, ball = _ball_world(pos=(0.0, 200.0, 0.0))
     _run(world, 120)
-    assert ball.pos[1] == pytest.approx(25.0)
+    assert ball.pos[1] == pytest.approx(25.0, abs=2.0 * Soma.PENETRATION_SLOP)  # down, on it
+    _run(world, 600)
+    assert ball.pos[1] == pytest.approx(25.0)                              # at rest on the floor
 
 
 def test_only_the_near_tier_wakes_as_play_starts():

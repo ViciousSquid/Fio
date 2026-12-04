@@ -14,6 +14,7 @@ on:
       - 'main.py'
       - 'python_runtime.py'
       - '.github/workflows/android-build.yml'
+      - '.github/gradle/**'
   pull_request:
     paths:
       - 'player/**'
@@ -26,6 +27,7 @@ on:
       - 'main.py'
       - 'python_runtime.py'
       - '.github/workflows/android-build.yml'
+      - '.github/gradle/**'
 
 permissions:
   contents: read
@@ -120,10 +122,32 @@ jobs:
             ~/.buildozer
             player/.buildozer
           key: android-arm64-${{ runner.os }}-${{ hashFiles('player/buildozer.spec', 'player/p4a-recipes/**') }}
+      # Gradle's downloads: without them every build fetches its plugins and
+      # dependencies from Maven Central again, and a busy Central answers 429
+      # (Too Many Requests) and fails the build. restore-keys: a changed spec
+      # still starts from the last set and fetches only what is new.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-arm64-${{ runner.os }}-${{ hashFiles('player/buildozer.spec', 'player/p4a-recipes/**') }}
+          restore-keys: |
+            android-gradle-arm64-${{ runner.os }}-
       - uses: actions/cache@v5
         with:
           path: ~/.android/debug.keystore
           key: fio-android-debug-keystore-v1
+      # Maven Central rate-limits the runners' shared addresses (HTTP 429)
+      # and Gradle does not retry a 429: resolve it from Google's mirror.
+      - name: Resolve Maven Central from Google's mirror of it
+        run: install -D -m 644 .github/gradle/maven-central-mirror.gradle ~/.gradle/init.d/maven-central-mirror.gradle
+      # The wrapper fetches Gradle itself once, without retrying, from
+      # GitHub's release storage, which can answer 403; a pull_request run
+      # never has the branch's wrapper cache. The URL is the pinned p4a's
+      # (p4a.commit in player/buildozer.spec).
+      - name: Fetch the Gradle distribution, with retries
+        run: bash .github/gradle/prefetch-wrapper.sh https://services.gradle.org/distributions/gradle-8.14.3-all.zip
       - name: Build debug APK
         working-directory: player
         run: buildozer -v android debug
@@ -233,6 +257,28 @@ jobs:
             ~/.buildozer
             player/.buildozer
           key: android-x86_64-${{ runner.os }}-${{ hashFiles('player/buildozer.spec', 'player/p4a-recipes/**') }}
+      # Gradle's downloads: without them every build fetches its plugins and
+      # dependencies from Maven Central again, and a busy Central answers 429
+      # (Too Many Requests) and fails the build. restore-keys: a changed spec
+      # still starts from the last set and fetches only what is new.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-x86_64-${{ runner.os }}-${{ hashFiles('player/buildozer.spec', 'player/p4a-recipes/**') }}
+          restore-keys: |
+            android-gradle-x86_64-${{ runner.os }}-
+      # Maven Central rate-limits the runners' shared addresses (HTTP 429)
+      # and Gradle does not retry a 429: resolve it from Google's mirror.
+      - name: Resolve Maven Central from Google's mirror of it
+        run: install -D -m 644 .github/gradle/maven-central-mirror.gradle ~/.gradle/init.d/maven-central-mirror.gradle
+      # The wrapper fetches Gradle itself once, without retrying, from
+      # GitHub's release storage, which can answer 403; a pull_request run
+      # never has the branch's wrapper cache. The URL is the pinned p4a's
+      # (p4a.commit in player/buildozer.spec).
+      - name: Fetch the Gradle distribution, with retries
+        run: bash .github/gradle/prefetch-wrapper.sh https://services.gradle.org/distributions/gradle-8.14.3-all.zip
       - name: Build emulator debug APK
         working-directory: player
         run: buildozer -v android debug

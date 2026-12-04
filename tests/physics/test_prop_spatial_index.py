@@ -231,8 +231,9 @@ def test_physics_cell_transitions_are_taken_as_a_batch():
     # its production handle so entities_that_changed_cell() reports it.
     assert physics.entities_that_changed_cell() == ()
     body = physics.bodies[id(prop)]
-    body.wake([12000.0, 0.0, 0.0])
-    physics.step(0.05)
+    body.wake([physics.MAX_SPEED, 0.0, 0.0])
+    for _ in range(6):                          # six simulation steps
+        physics.step(physics.FIXED_DT)
 
     session.sync_physics_positions()
 
@@ -281,8 +282,10 @@ def test_physics_reports_only_bodies_that_left_their_cell():
     assert world.entities_that_changed_cell() == (), "the baseline call reported movement"
 
     # Move one body a long way, another a short way inside its own cell.
-    world._position[0] = (CELL_SIZE * 4, 0.0, CELL_SIZE * 4)
-    world._position[1] = (110.0, 0.0, 105.0)
+    entities[0].pos = [CELL_SIZE * 4, 0.0, CELL_SIZE * 4]
+    entities[1].pos = [110.0, 0.0, 105.0]
+    for entity in entities[:2]:
+        world.sync_entity_position(entity)
     changed = world.entities_that_changed_cell()
     assert changed == [entities[0]], (
         "expected only the body that crossed a cell boundary, got %r" % (changed,))

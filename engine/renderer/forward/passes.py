@@ -26,8 +26,9 @@ from ..api import WATER_QUALITIES
 from ..core.terrain_gl import TerrainGL
 from ..core.diagnostics import timed_pass
 from ..core.uniform_rows import uniform_rows
-from .explosion_rows import as_float32, explosion_rows, same_rows
+from .explosion_rows import any_haze, as_float32, explosion_rows, same_rows
 from .instancing import ModelPlan, _entity_versions
+from ..core.heat_haze import draw_heat_haze, haze_rows
 from ..core.raw_calls import (
     buffer_sub_data, draw_elements, draw_elements_instanced, uniform_matrix4)
 
@@ -121,10 +122,8 @@ class _ModelSends:
         if state is None:
             state = self._blend_state = (
                 gl_state.is_enabled(gl.GL_BLEND),
-                bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK)),
-                [int(gl.glGetIntegerv(key)) for key in (
-                    gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
-                    gl.GL_BLEND_SRC_ALPHA, gl.GL_BLEND_DST_ALPHA)])
+                gl_state.depth_mask(),
+                list(gl_state.blend_func()))
         blend, depth_write, blend_func = state
         gl_state.glEnable(gl.GL_BLEND)
         gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
@@ -508,10 +507,8 @@ class PassesMixin:
                     if blend_state is None:
                         blend_state = (
                             gl_state.is_enabled(gl.GL_BLEND),
-                            bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK)),
-                            [int(gl.glGetIntegerv(key)) for key in (
-                                gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
-                                gl.GL_BLEND_SRC_ALPHA, gl.GL_BLEND_DST_ALPHA)])
+                            gl_state.depth_mask(),
+                            list(gl_state.blend_func()))
                     gl_state.glEnable(gl.GL_BLEND)
                     gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
                     gl_state.glDepthMask(gl.GL_FALSE)
@@ -1269,8 +1266,16 @@ class PassesMixin:
             projection, view, table, slots, hidden=None, camera_pos=camera_pos
         )
 
+        self._pending_explosion_haze = None
         explosion_count = self._draw_explosions_instanced(
             projection, view, table, slots, camera_pos)
+        camera_xz = None
+        if camera_pos is not None:
+            cx, _, cz = self._camera_xyz(camera_pos)
+            camera_xz = (float(cx), float(cz))
+        draw_heat_haze(self, projection, view, self._pending_explosion_haze,
+                       haze_rows(table, slots, camera_xz))
+        self._pending_explosion_haze = None
         particle_count = self.draw_particles_instanced(
             projection, view, table, slots, play_mode=play_mode,
             camera_pos=camera_pos)
@@ -1315,7 +1320,7 @@ class PassesMixin:
         gl_state.glUniform1f(uniforms['uTime'], float(
             (time.perf_counter() - _CLOCK_ORIGIN) % EXPLOSION_TIME_WRAP))
 
-        prev_active_texture = gl.glGetIntegerv(gl.GL_ACTIVE_TEXTURE)
+        prev_active_texture = gl_state.active_texture()
         # Explosions write no depth, so a copy made here is still the opaque
         # scene's when the particles draw: _bind_scene_depth leaves it marked
         # current for them.
@@ -1328,10 +1333,8 @@ class PassesMixin:
         blend_was = gl_state.is_enabled(gl.GL_BLEND)
         cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
         depth_test_was = gl_state.is_enabled(gl.GL_DEPTH_TEST)
-        depth_mask_was = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
-        blend_func = tuple(int(gl.glGetIntegerv(name)) for name in (
-            gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
-            gl.GL_BLEND_SRC_ALPHA, gl.GL_BLEND_DST_ALPHA))
+        depth_mask_was = gl_state.depth_mask()
+        blend_func = gl_state.blend_func()
         gl_state.glEnable(gl.GL_BLEND)
         gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
         gl_state.glDisable(gl.GL_CULL_FACE)
@@ -1353,6 +1356,9 @@ class PassesMixin:
                 gl_state.glDisable(gl.GL_DEPTH_TEST)
             gl_state.glDepthMask(gl.GL_TRUE if depth_mask_was else gl.GL_FALSE)
             gl_state.glActiveTexture(prev_active_texture)
+        if any_haze(rows):
+            # Drawn with the fires' haze, over one copy of the frame.
+            self._pending_explosion_haze = (vao, count)
         return count
 
     def _bind_scene_depth(self, uniforms, projection):
@@ -1502,7 +1508,7 @@ class PassesMixin:
         gl_state.glUniform1f(uniforms['uMaxScreen'], self.PARTICLE_MAX_SCREEN)
         gl_state.glUniform2f(uniforms['uNearFade'], *self.PARTICLE_NEAR_FADE)
 
-        prev_active_texture = gl.glGetIntegerv(gl.GL_ACTIVE_TEXTURE)
+        prev_active_texture = gl_state.active_texture()
         # Soft particles read the opaque depth: the decal pass's (or the
         # explosions') copy when there is one this frame, else a copy now.
         self._bind_scene_depth(uniforms, projection)
@@ -1515,10 +1521,8 @@ class PassesMixin:
         blend_was = gl_state.is_enabled(gl.GL_BLEND)
         cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
         depth_test_was = gl_state.is_enabled(gl.GL_DEPTH_TEST)
-        depth_mask_was = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
-        blend_func = tuple(int(gl.glGetIntegerv(name)) for name in (
-            gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
-            gl.GL_BLEND_SRC_ALPHA, gl.GL_BLEND_DST_ALPHA))
+        depth_mask_was = gl_state.depth_mask()
+        blend_func = gl_state.blend_func()
         gl_state.glEnable(gl.GL_BLEND)
         gl_state.glBlendFunc(gl.GL_ONE, gl.GL_ONE_MINUS_SRC_ALPHA)
         gl_state.glDisable(gl.GL_CULL_FACE)
@@ -1782,7 +1786,7 @@ class PassesMixin:
         cutoff = uniforms.get('alphaCutoff', -1)
         if cutoff is None or cutoff < 0:
             return
-        depth_write = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
+        depth_write = gl_state.depth_mask()
         gl.glColorMask(gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE)
         gl_state.glDepthMask(gl.GL_TRUE)
         gl_state.glUniform1f(cutoff, self.EFFECT_DEPTH_ALPHA)
@@ -2208,15 +2212,43 @@ class PassesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)
 
-        if self._glass_scene_size != (width, height):
+        # A floating-point frame (HD, before its exposure) is copied as
+        # one: eight bits would round its darks up, lighter and tinted.
+        internal = gl.GL_RGBA16F if self._read_buffer_is_float() else gl.GL_RGBA8
+        if (self._glass_scene_size != (width, height)
+                or getattr(self, '_glass_scene_format', gl.GL_RGBA8) != internal):
             gl.glTexImage2D(
-                gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, width, height, 0,
-                gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
+                gl.GL_TEXTURE_2D, 0, internal, width, height, 0,
+                gl.GL_RGBA, gl.GL_FLOAT if internal == gl.GL_RGBA16F else gl.GL_UNSIGNED_BYTE,
+                None)
             self._glass_scene_size = (width, height)
+            self._glass_scene_format = internal
 
         gl.glCopyTexSubImage2D(
             gl.GL_TEXTURE_2D, 0, 0, 0, x, y, width, height)
         return width, height
+
+    def _read_buffer_is_float(self):
+        """Whether the colour the bound read framebuffer reads is floating
+        point: asked once per framebuffer and attachment."""
+        fbo = int(gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING))
+        if not fbo:
+            return False
+        buffer = int(gl.glGetIntegerv(gl.GL_READ_BUFFER))
+        if buffer == gl.GL_NONE:
+            return False
+        texture = int(gl.glGetFramebufferAttachmentParameteriv(
+            gl.GL_READ_FRAMEBUFFER, buffer, gl.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME))
+        known = self.__dict__.setdefault('_read_buffer_float', {})
+        key = (fbo, buffer, texture)
+        is_float = known.get(key)
+        if is_float is None:
+            if len(known) >= 8:
+                known.clear()
+            kind = int(gl.glGetFramebufferAttachmentParameteriv(
+                gl.GL_READ_FRAMEBUFFER, buffer, gl.GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE))
+            is_float = known[key] = kind == gl.GL_FLOAT
+        return is_float
 
     def _read_framebuffer_has_depth(self):
         """Whether the bound read framebuffer has a single-sampled depth buffer.

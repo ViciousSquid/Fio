@@ -21,12 +21,43 @@ def _data(path):
     return asset_bytes(path)
 
 
+def _too_large(path, data):
+    """Whether the picture's header declares a size past Fio's texture limit.
+
+    Qt 5 has no allocation limit of its own: a 140 KB PNG that declares
+    23000x23000 decodes to gigabytes. Sprites and HUD images come from maps
+    and packages, so the header is read -- no pixels decoded -- and checked
+    with the limit every other texture load uses.
+    """
+    from PyQt5.QtCore import QBuffer, QByteArray, QIODevice
+    from PyQt5.QtGui import QImageReader
+    from engine.animated_texture import TextureTooLarge, check_texture_size
+    if data is None:
+        reader = QImageReader(os.fspath(path))
+    else:
+        buffer = QBuffer()
+        buffer.setData(QByteArray(data))
+        buffer.open(QIODevice.ReadOnly)
+        reader = QImageReader(buffer)
+    size = reader.size()
+    if not size.isValid():
+        return False                # unknown here; Qt reports the failure
+    try:
+        check_texture_size(size.width(), size.height(), path)
+    except TextureTooLarge as error:
+        print(f"[Assets] not loaded: {error}")
+        return True
+    return False
+
+
 def load_image(path):
     """A ``QImage`` of the asset at *path* (null when there is none)."""
     from PyQt5.QtGui import QImage
     if not isinstance(path, (str, os.PathLike, type(None))):
         return QImage(path)
     data = _data(path)
+    if path is not None and _too_large(path, data):
+        return QImage()
     if data is None:
         return QImage(os.fspath(path)) if path is not None else QImage()
     image = QImage()
@@ -41,6 +72,8 @@ def load_pixmap(path):
     if not isinstance(path, (str, os.PathLike, type(None))):
         return QPixmap(path)
     data = _data(path)
+    if path is not None and _too_large(path, data):
+        return QPixmap()
     if data is None:
         return QPixmap(os.fspath(path)) if path is not None else QPixmap()
     pixmap = QPixmap()

@@ -15,6 +15,7 @@ from . import gl_state
 
 from engine.constants import brush_aabb_bounds
 from .diagnostics import timed_pass
+from .geometry import CUBE_POSITIONS
 from .raw_calls import uniform_matrix4
 
 
@@ -746,26 +747,66 @@ class OverlaysMixin:
             self.render_gizmo(projection, view, selection.gizmo_pos)
 
     def draw_bullet_marks(self, projection, view, marks):
-        """Impact marks as small dark cubes (Renderer contract)."""
-        if not marks or 'simple' not in self.shaders:
+        """Impact marks as small dark cubes (Renderer contract), in one draw.
+
+        *marks* is ``LogicCombat.mark_positions()``: an ``(n, 3)`` array that
+        stays the same object until a mark is made or expires, so the cubes
+        are built and uploaded only then (``{'pos': ...}`` mappings are
+        accepted too). Each mark used to be its own model matrix and draw
+        call, every frame.
+        """
+        if marks is None or not len(marks) or 'simple' not in self.shaders:
+            return
+        count = self._bullet_mark_buffer(marks)
+        if not count:
+            gl_state.glBindVertexArray(0)
             return
         gl_state.glEnable(gl.GL_BLEND)
         gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
         shader = self.shaders['simple']
         uniforms = self.uniforms['simple']
         gl_state.glUseProgram(shader)
-        proj_ptr = glm.value_ptr(projection)
-        view_ptr = glm.value_ptr(view)
-        uniform_matrix4(uniforms['projection'], proj_ptr)
-        uniform_matrix4(uniforms['view'], view_ptr)
-        gl_state.glBindVertexArray(self.vaos['cube'])
-        for mark in marks:
-            pos = mark['pos']
-            alpha = mark['alpha']
-            gl_state.glUniform3f(uniforms['color'], 0.0, 0.0, 0.0)
-            mat = glm.translate(glm.mat4(1.0), glm.vec3(pos[0], pos[1], pos[2]))
-            mat = glm.scale(mat, glm.vec3(2.0, 2.0, 2.0))
-            uniform_matrix4(uniforms['model'], glm.value_ptr(mat))
-            gl.glDrawArrays(gl.GL_TRIANGLES, 0, 36)
+        uniform_matrix4(uniforms['projection'], glm.value_ptr(projection))
+        uniform_matrix4(uniforms['view'], glm.value_ptr(view))
+        uniform_matrix4(uniforms['model'], glm.value_ptr(self._identity_mat4))
+        gl_state.glUniform3f(uniforms['color'], 0.0, 0.0, 0.0)
+        # Set, not inherited: the program's alpha was whatever the last
+        # overlay left (0 -- invisible marks -- if none had run).
+        gl_state.glUniform1f(uniforms['alpha'], 1.0)
+        gl.glDrawArrays(gl.GL_TRIANGLES, 0, count)
         gl_state.glBindVertexArray(0)
         gl_state.glDisable(gl.GL_BLEND)
+
+    def _bullet_mark_buffer(self, marks):
+        """Bind the bullet marks' vertex array, rebuilt only when *marks* is
+        a different array from last time; returns its vertex count."""
+        if not isinstance(marks, np.ndarray) or marks is not self._bullet_mark_source:
+            if isinstance(marks, np.ndarray):
+                positions = np.asarray(marks, dtype=np.float32).reshape(-1, 3)
+            else:
+                positions = np.array(
+                    [[float(c) for c in m['pos'][:3]] for m in marks
+                     if m.get('pos') is not None],
+                    dtype=np.float32).reshape(-1, 3)
+            # A 2-unit cube about each mark, already in world space.
+            vertices = np.ascontiguousarray(
+                (CUBE_POSITIONS * 2.0)[None, :, :] + positions[:, None, :],
+                dtype=np.float32)
+            if self._bullet_mark_vao is None:
+                self._bullet_mark_vao = gl.glGenVertexArrays(1)
+                self._bullet_mark_vbo = gl.glGenBuffers(1)
+                gl_state.glBindVertexArray(self._bullet_mark_vao)
+                gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._bullet_mark_vbo)
+                gl.glVertexAttribPointer(0, 3, gl.GL_FLOAT, gl.GL_FALSE, 0, None)
+                gl.glEnableVertexAttribArray(0)
+            gl_state.glBindVertexArray(self._bullet_mark_vao)
+            gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._bullet_mark_vbo)
+            if vertices.size:
+                gl.glBufferData(gl.GL_ARRAY_BUFFER, vertices.nbytes, vertices,
+                                gl.GL_DYNAMIC_DRAW)
+            self._bullet_mark_source = marks
+            self._bullet_mark_count = int(len(positions)) * 36
+            self.bullet_mark_uploads += 1
+        else:
+            gl_state.glBindVertexArray(self._bullet_mark_vao)
+        return self._bullet_mark_count

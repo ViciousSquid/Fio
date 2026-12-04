@@ -126,6 +126,14 @@ class RendererCore(ResourcesMixin, GeometryMixin, TablesMixin, VisibilityMixin,
         self._conn_line_vao = None
         self._conn_line_vbo = None
         self._conn_line_capacity = 0
+        #: Bullet marks: their cubes in world space, rebuilt only when the
+        #: published positions change (OverlaysMixin.draw_bullet_marks).
+        self._bullet_mark_vao = None
+        self._bullet_mark_vbo = None
+        self._bullet_mark_source = None
+        self._bullet_mark_count = 0
+        #: How many times they were rebuilt and uploaded (a work count).
+        self.bullet_mark_uploads = 0
         self.face_highlight_vao = None
         self.face_highlight_vbo = None
         # Component-edit handle overlay (editor only).  The buffer is refilled
@@ -217,6 +225,12 @@ class RendererCore(ResourcesMixin, GeometryMixin, TablesMixin, VisibilityMixin,
             gl_state.glDeleteVertexArrays(1, [self._portal_normal_vao])
         if self._portal_normal_vbo:
             gl.glDeleteBuffers(1, [self._portal_normal_vbo])
+        if self._bullet_mark_vao:
+            gl_state.glDeleteVertexArrays(1, [self._bullet_mark_vao])
+        if self._bullet_mark_vbo:
+            gl.glDeleteBuffers(1, [self._bullet_mark_vbo])
+        self._bullet_mark_vao = self._bullet_mark_vbo = self._bullet_mark_source = None
+        self._bullet_mark_count = 0
         if self._conn_line_vao:
             gl_state.glDeleteVertexArrays(1, [self._conn_line_vao])
         if self._conn_line_vbo:

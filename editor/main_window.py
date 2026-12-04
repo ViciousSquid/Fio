@@ -30,7 +30,7 @@ from editor.ui import LAYOUT_VERSION, Ui_MainWindow
 from editor.ui_scale import read_ui_scale_setting
 from editor.console_key import ConsoleShortcutFilter, is_console_key
 from editor.held_keys import HeldKeyInputMethodFilter
-from editor.user_paths import settings_path, writable_dir
+from editor.user_paths import inside, is_frozen, settings_path, user_maps_dir, writable_dir
 from editor.tooltips import set_tooltips_enabled
 from engine.constants import TILE_SIZE
 from engine.glasses import DEFAULT_GLASSES, normalize_glasses
@@ -39,7 +39,7 @@ from engine import player_starts as start_rules
 from engine import hd_graphics
 from engine.change_journal import moved, touch
 from engine.spatial import set_live_flag
-from engine.fileio import write_json_atomic, write_text_atomic
+from engine.fileio import atomic_output, write_json_atomic, write_text_atomic
 from editor.view_2d import View2D, singleton_instance
 from editor.editor_state import EditorState
 from editor import component_edit
@@ -213,6 +213,35 @@ def _non_finite_message(where):
     return (f"{where} is not a number (NaN or infinity); the map was not "
             f"written. Fix that value and save again.")
 
+
+
+def _keep_backup(path, replacing=None):
+    """Copy *path* to ``<path>.bak`` before a save replaces it.
+
+    Nothing is copied when there is no file yet, or when it already holds
+    *replacing* (the bytes about to be written): saving an unchanged map twice
+    must not turn the backup into a copy of the same map. Line endings do
+    not count: the map is written in text mode, so on Windows the file holds
+    ``\\r\\n`` where *replacing* has ``\\n``, and comparing raw bytes there
+    replaced the backup on every save. A backup that cannot be written does
+    not stop the save; it is reported.
+    """
+    try:
+        with open(path, 'rb') as handle:
+            current = handle.read()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        print(f"Could not read {path} to back it up: {exc}")
+        return
+    if replacing is not None and (
+            current.replace(b'\r\n', b'\n') == replacing.replace(b'\r\n', b'\n')):
+        return
+    try:
+        with atomic_output(path + '.bak', binary=True) as handle:
+            handle.write(current)
+    except OSError as exc:
+        print(f"Could not keep a backup of {path}: {exc}")
 
 class MainWindow(QMainWindow):
     #: A LevelChanger asks for a map: ``(map path, destination spawn)``, the
@@ -710,7 +739,7 @@ class MainWindow(QMainWindow):
         return True
 
     def _write_autosave(self, background=False):
-        """Write the open level to its ``maps/*_autosave.json`` file.
+        """Write the open level to its autosave file (:meth:`_autosave_path`).
 
         Returns the path written, or ``None`` if the write failed. The
         unsaved flag is left alone: an autosave is not the level's file.
@@ -724,19 +753,8 @@ class MainWindow(QMainWindow):
         from, which loads exactly as an indented map does.
         """
         try:
-            # Ensure maps directory exists
-            autosave_dir = writable_dir(self.root_dir, "maps")
-            if not os.path.exists(autosave_dir):
-                os.makedirs(autosave_dir)
-                
-            # Use a generic autosave name or derived from current file
-            if self.file_path:
-                base = os.path.splitext(os.path.basename(self.file_path))[0]
-                save_name = f"{base}_autosave.json"
-            else:
-                save_name = "untitled_autosave.json"
-                
-            save_path = os.path.join(autosave_dir, save_name)
+            save_path = self._autosave_path()
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
             texts = self._map_texts(minified=True, detach=background)
             self._autosave_generation += 1
             generation = self._autosave_generation
@@ -751,6 +769,29 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self._report_autosave_failure(e)
             return None
+
+    def _autosave_path(self):
+        """Where the open level is autosaved: ``maps/<name>-<key>_autosave.json``.
+
+        The key tells apart levels that share a name: a hash of the map's
+        full path, or for an untitled level the time this editor started and
+        its process. Named by the map alone, ``maps/a/level.json`` and
+        ``maps/b/level.json`` overwrote each other's autosave, and so did
+        every untitled level in every open editor.
+        """
+        if self.file_path:
+            import hashlib
+            full = os.path.normcase(os.path.abspath(self.file_path))
+            key = hashlib.sha1(full.encode('utf-8', 'surrogatepass')).hexdigest()[:8]
+            base = os.path.splitext(os.path.basename(self.file_path))[0]
+        else:
+            stamp = getattr(self, '_untitled_autosave_key', None)
+            if stamp is None:
+                stamp = time.strftime('%Y%m%d-%H%M%S') + f"-{os.getpid()}"
+                self._untitled_autosave_key = stamp
+            base, key = "untitled", stamp
+        return os.path.join(writable_dir(self.root_dir, "maps"),
+                            f"{base}-{key}_autosave.json")
 
     def _queue_autosave(self, path, texts, generation):
         """Write an autosave's *texts* on the autosave thread."""
@@ -1835,8 +1876,8 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-        # Every model is a Prop, placed as solid scenery: Solid on, Physics
-        # and Gravity off (engine.prop_entity.MODEL_PROP_DEFAULTS).
+        # Every model is a plain Prop, placed as solid scenery with Mesh
+        # collision -- never a prop_physics (engine.prop_entity.for_model).
         new_model = Prop.for_model(filepath, pos=list(pos),
                                    properties={'rotation': rotation})
 
@@ -2607,9 +2648,30 @@ class MainWindow(QMainWindow):
         # Serialised first and swapped in whole: a failed write must not
         # leave settings.ini truncated (it is read once, at startup).  The
         # locale encoding matches how config.read() decodes it.
-        buffer = io.StringIO()
-        self.config.write(buffer)
-        write_text_atomic(self.config_path, buffer.getvalue(), encoding=None)
+        #
+        # A failed write is reported, not raised: some twenty callers (every
+        # toggle, slider, layout change and the recent-files list after a map
+        # save) call this with no handler, and a read-only or full disk made
+        # each of them throw -- after a successful map save it even turned
+        # "Saved" into "Error saving".  Returns whether settings.ini was written.
+        try:
+            buffer = io.StringIO()
+            self.config.write(buffer)
+            write_text_atomic(self.config_path, buffer.getvalue(), encoding=None)
+        except (OSError, UnicodeError) as error:
+            message = f"Could not save settings to {self.config_path}: {error}"
+            print(message)
+            # One toast per session: a slider dragged on a read-only install
+            # would otherwise toast on every step.
+            if not getattr(self, '_settings_save_failed', False):
+                self._settings_save_failed = True
+                try:
+                    self.show_toast(message, is_error=True)
+                except Exception:
+                    pass
+            return False
+        self._settings_save_failed = False
+        return True
 
     def update_global_font(self):
         font_size = self.config.getint('Display', 'font_size', fallback=11)
@@ -3393,7 +3455,7 @@ class MainWindow(QMainWindow):
                 # A played package's cutscenes are read from the package.
                 logic.package = self._package
             from engine.physics import physics_mode_from
-            physics_mode = physics_mode_from(self.config, low_power=_low_power_machine())
+            physics_mode = physics_mode_from(self.config)
             self.view_3d.toggle_play_mode(player_start, physics_mode != 'off',
                                           physics_mode=physics_mode)
             self.apply_gore_setting()
@@ -4130,9 +4192,8 @@ class MainWindow(QMainWindow):
             return
 
         # Ask user where to save the package
-        packages_dir = os.path.join(self.root_dir, "packages")
-        if not os.path.exists(packages_dir):
-            os.makedirs(packages_dir)
+        packages_dir = writable_dir(self.root_dir, "packages")
+        os.makedirs(packages_dir, exist_ok=True)
 
         output_path, _ = QFileDialog.getSaveFileName(
             dialog,
@@ -4181,7 +4242,16 @@ class MainWindow(QMainWindow):
             try:
                 bar.deleteLater()
                 dialog.cancel_btn.setEnabled(True)
-                if success:
+                if success and errors:
+                    # Exported, but with something left out (a missing
+                    # asset, an unreadable linked map): shown, not dropped,
+                    # or a broken package ships looking like a good one.
+                    dialog.dep_label.setStyleSheet("color: #FFB300; font-size: 12px; padding: 4px;")
+                    dialog.dep_label.setText(
+                        f"Exported with {len(errors)} warning(s) to "
+                        f"{os.path.basename(output_path)}:\n" + "\n".join(errors[:5]))
+                    dialog.export_btn.setText("Done")
+                elif success:
                     dialog.dep_label.setStyleSheet("color: #4CAF50; font-size: 12px; padding: 4px;")
                     dialog.dep_label.setText(
                         f"Export successful!\nSaved to: {os.path.basename(output_path)}")
@@ -4193,7 +4263,10 @@ class MainWindow(QMainWindow):
                     dialog.export_btn.setEnabled(True)
             except RuntimeError:
                 pass                    # the overlay was closed meanwhile
-            if success:
+            if success and errors:
+                self.show_toast(f"Package exported with {len(errors)} warning(s): "
+                                f"{os.path.basename(output_path)}", level='warning')
+            elif success:
                 self.show_toast(f"Package exported: {os.path.basename(output_path)}",
                                 level='success')
             else:
@@ -5619,11 +5692,40 @@ class MainWindow(QMainWindow):
         """Whether a map file's text is minified: all on one line."""
         return "\n" not in text.strip()
 
+    def _map_dialog_dir(self, saving=False):
+        """Where the Open and Save As dialogs start.
+
+        From source, the checkout's ``maps/`` as always. A built Fio never
+        offers its own install folder for saving (a new build replaces it, and
+        writing inside a signed Fio.app breaks the signature): Save As starts
+        in the open map's folder if that is the user's, else in
+        :func:`~editor.user_paths.user_maps_dir`; Open starts there too once
+        it holds a map, and in the shipped maps until then.
+        """
+        if not is_frozen():
+            return "maps"
+        current = self.file_path
+        if current and not inside(current, self.root_dir):
+            return os.path.dirname(os.path.abspath(current))
+        user = user_maps_dir()
+        if saving:
+            try:
+                os.makedirs(user, exist_ok=True)
+            except OSError:
+                pass
+            return user
+        try:
+            if any(name.lower().endswith('.json') for name in os.listdir(user)):
+                return user
+        except OSError:
+            pass
+        return os.path.join(self.root_dir, "maps")
+
     def _ask_save_path(self, minified):
         """The Save As dialog: ``(path, minified)``; an empty path cancels."""
         first = self.MAP_FILTER_MINIFIED if minified else self.MAP_FILTER
         path, chosen = QFileDialog.getSaveFileName(
-            self, "Save Level As", "maps",
+            self, "Save Level As", self._map_dialog_dir(saving=True),
             ";;".join((self.MAP_FILTER, self.MAP_FILTER_MINIFIED)), first)
         return path, chosen == self.MAP_FILTER_MINIFIED
 
@@ -5644,7 +5746,11 @@ class MainWindow(QMainWindow):
             self.file_path = filePath
             self.map_minified = bool(minified)
             self.stop_mover_preview()
-            self.save_level()
+            self._saving_as = True              # the path was chosen: save there
+            try:
+                self.save_level()
+            finally:
+                self._saving_as = False
 
     def save_level_as_minified(self):
         """File > Save As Minified...: Save As, with minified JSON chosen."""
@@ -5701,13 +5807,30 @@ class MainWindow(QMainWindow):
                 if autosave_generation < self._autosave_written.get(path, 0):
                     return
                 self._autosave_written[path] = autosave_generation
-            write_text_atomic(path, text)
+            else:
+                # An explicit save keeps what it replaces: one bad save (or
+                # a map broken by a plugin) used to leave nothing to go back
+                # to. Autosaves are copies already and keep none.
+                _keep_backup(path, text.encode('utf-8'))
+                _keep_backup(terrain_stamp.default_stamp_path(path))
+            # The paint first: the map names its paint file, so a map written
+            # without it (the paint write failed, or Fio stopped in between)
+            # pointed at paint that was not there or belonged to the last save.
             terrain_stamp.write_map_stamps(path, stamps)
+            write_text_atomic(path, text)
 
     def save_level(self):
         if self._refuse_file_command_in_play("save the map"):
             return
         if not self.file_path:
+            self.save_level_as()
+            return
+        if (is_frozen() and not getattr(self, '_saving_as', False)
+                and inside(self.file_path, self.root_dir)):
+            # A map that shipped with this build: saving it in place would
+            # write inside the install, which the next build replaces.
+            self.show_toast("Shipped maps are saved as a copy in your maps folder",
+                            level='info')
             self.save_level_as()
             return
 
@@ -5732,7 +5855,8 @@ class MainWindow(QMainWindow):
             return
 
         # 2. Ask user for the file (Defines 'filePath')
-        filePath, _ = QFileDialog.getOpenFileName(self, "Load Level", "maps", "JSON Files (*.json)")
+        filePath, _ = QFileDialog.getOpenFileName(
+            self, "Load Level", self._map_dialog_dir(), "JSON Files (*.json)")
         
         # 3. If the user selected a file (didn't cancel), load it
         if filePath:
@@ -6362,8 +6486,14 @@ class MainWindow(QMainWindow):
 
     def play_game_package(self):
         """Pick a .fiopak and launch it in kiosk mode."""
+        exported = writable_dir(self.root_dir, "packages")
         packages_dir = os.path.join(self.root_dir, "packages")
-        start_dir = packages_dir if os.path.exists(packages_dir) else self.root_dir
+        try:
+            mine = any(n.lower().endswith('.fiopak') for n in os.listdir(exported))
+        except OSError:
+            mine = False
+        start_dir = (exported if mine and exported != packages_dir
+                     else packages_dir if os.path.exists(packages_dir) else self.root_dir)
 
         filePath, _ = QFileDialog.getOpenFileName(
             self, "Select Game Package", start_dir, "Game Packages (*.fiopak)"
@@ -6829,11 +6959,30 @@ class MainWindow(QMainWindow):
         Apply stepped over it to whatever came before. The checkpoint goes in
         *before* the change, like every other tool in Fio, so the entry on the
         stack is the state to go back to.
+
+        If the checkpoint cannot be taken, the Apply would be the one change
+        Ctrl+Z cannot take back, so the user is asked first: No (the default)
+        leaves the scene untouched.
         """
         try:
             self.state.save_state()
-        except Exception:
-            pass
+            return
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            reason = f"{type(exc).__name__}: {exc}"
+        window = getattr(self, '_logic_graph_win', None)
+        reply = QMessageBox.warning(
+            window or self, "Undo Unavailable",
+            "Fio could not record an undo step for this Apply "
+            f"({reason}).\n\nApply anyway? Ctrl+Z will not be able to take "
+            "it back.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if reply == QMessageBox.Yes:
+            debug_log("IO", f"Logic Graph applied with no undo step: {reason}")
+            self.show_toast("Logic Graph applied with no undo step", level="warning")
+        elif window is not None:
+            window.cancel_apply()
 
     def open_cutscene_wizard(self):
         """Open (or raise) the modeless Cutscene authoring panel."""
@@ -6987,6 +7136,14 @@ class MainWindow(QMainWindow):
                 self.wait_for_autosave(timeout=30)
                 self._autosave_executor.shutdown(wait=False)
                 self._autosave_executor = None
+            # So does a package export: its worker is a daemon thread, and
+            # exiting under it left a package-sized temporary file next to
+            # the output and the map snapshot in the maps folder.
+            export_job = getattr(self, '_export_job', None)
+            if export_job is not None and export_job.running:
+                print("Waiting for the package export to finish...")
+                if not export_job.wait(timeout=120):
+                    print("Package export still running at exit; abandoned.")
 
             # The played package, if any, is no longer read.
             self._close_package()
@@ -7138,13 +7295,3 @@ class ColoursDialog(QDialog):
                     self.config.remove_option(self.WINDOW_SECTION, key)
         self.parent_window.save_config()
         super().accept()
-
-
-def _low_power_machine():
-    """Whether this is the low-power hardware Soma Basic is the default for
-    (the renderer's own rule: engine.shaders.detect_low_power_arm)."""
-    try:
-        from engine.shaders import detect_low_power_arm
-        return bool(detect_low_power_arm()[0])
-    except Exception:
-        return False

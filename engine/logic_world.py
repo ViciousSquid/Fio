@@ -128,6 +128,88 @@ class LogicWorld:
         if emit is not None:
             emit("world_rebuilt")
 
+    # -- membership changes without a rebuild -------------------------------
+
+    def _special_types(self):
+        """Entity types whose indexes are rebuilt whole (rare in a session)."""
+        logic = self.logic
+        portal = getattr(getattr(logic, "portal_runtime", None), "portal_type", None)
+        return tuple(t for t in (self.levelchanger_type, self.monster_type,
+                                 self.timer_type, portal) if t)
+
+    def add_things(self, things):
+        """Index *things*, just appended to the scene, without a rebuild.
+
+        A barrel's fire, fireball and debris, a console clone, a spawned
+        prop: :meth:`build_entity_caches` walked every brush and thing of the
+        world for each of them. Here only the new things are visited. A
+        LevelChanger, Monster, Timer or Portal falls back to the rebuild:
+        their indexes are dense projections of the whole set.
+        """
+        things = list(things)
+        if not things:
+            return
+        logic = self.logic
+        special = self._special_types()
+        if special and any(isinstance(thing, special) for thing in things):
+            self.build_entity_caches()
+            return
+        ensure = getattr(logic.editor_state, "ensure_ids_for", None)
+        if ensure is not None:
+            ensure(things)
+        for thing in things:
+            props = thing.properties
+            name = props.get("name")
+            if name:
+                self.name_cache[name] = thing
+            entity_id = props.get("id")
+            if entity_id:
+                self.id_cache[entity_id] = thing
+        logic.prop_runtime.adopt_things(things)
+        self.indexed_things = tuple(logic.editor_state.things)
+        self._emit_membership(added=things, removed=())
+
+    def remove_things(self, things):
+        """Unindex *things*, just taken out of the scene, without a rebuild
+        (see :meth:`add_things`)."""
+        things = list(things)
+        if not things:
+            return
+        logic = self.logic
+        special = self._special_types()
+        if special and any(isinstance(thing, special) for thing in things):
+            self.build_entity_caches()
+            return
+        gone = {id(thing) for thing in things}
+        for thing in things:
+            props = thing.properties
+            name = props.get("name")
+            if name and self.name_cache.get(name) is thing:
+                del self.name_cache[name]
+                # The rebuild maps a shared name to the last thing holding it.
+                for other in reversed(logic.editor_state.things):
+                    if other.properties.get("name") == name and id(other) not in gone:
+                        self.name_cache[name] = other
+                        break
+            entity_id = props.get("id")
+            if entity_id and self.id_cache.get(entity_id) is thing:
+                del self.id_cache[entity_id]
+        logic.prop_runtime.release_things(things)
+        self.indexed_things = tuple(logic.editor_state.things)
+        # Portal links are by slot: things after the removed ones moved up.
+        portals = getattr(logic, "portal_runtime", None)
+        if portals is not None and getattr(portals, "portal_things", None):
+            portals.rebuild_links()
+        self._emit_membership(added=(), removed=things)
+
+    def _emit_membership(self, added, removed):
+        """Tell plugins what came and went: ``things_changed``, with the
+        ``added`` and ``removed`` lists. ``world_rebuilt`` is the full
+        rebuild's (:meth:`build_entity_caches`) alone."""
+        emit = getattr(self.logic, "_plugin_emit", None)
+        if emit is not None:
+            emit("things_changed", added=list(added), removed=list(removed))
+
     def find_entity_by_name(self, name: str):
         """Resolve an entity by name against the live world/session cache."""
         logic = self.logic

@@ -33,7 +33,7 @@ from typing import List, Optional
 
 from engine.items import ItemDefinitions
 from engine.prop_runtime import PropSession
-from engine.prop_entity import (Prop as CoreProp, PROP_Physics as CorePropPhysics,
+from engine.prop_entity import (Prop as CoreProp, prop_physics as CorePropPhysics,
                                 legacy_model_properties)
 from engine.logic_interaction import LogicInteraction
 from engine.logic_player import LogicPlayer

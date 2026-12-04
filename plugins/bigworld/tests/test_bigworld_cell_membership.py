@@ -140,6 +140,51 @@ def test_world_rebuild_registers_runtime_spawns_and_forgets_departed_entities():
         plugin.on_play_stop(logic)
 
 
+def test_things_changed_files_and_unfiles_just_those_things():
+    """A barrel's debris and a plugin's spawns arrive as ``things_changed``
+    with no world rebuild; they are filed and unfiled exactly as a rebuild
+    would, and nothing else is visited."""
+    from plugins.bigworld.entities import BigWorldSettings
+
+    settings = BigWorldSettings(pos=[0, 0, 0], properties={
+        'activation_radius': 2048.0, 'deactivation_radius': 2304.0,
+        'sim_near_radius': 512.0, 'terrain_fill': False,
+    })
+    existing = make_thing(1400, 100, 'existing')
+    logic = make_logic(things=[settings, existing])
+    plugin = logic.plugins.find_plugin('bigworld')
+    logic.plugins.set_enabled(plugin, True)
+    plugin.on_play_start(logic)
+    runtime = plugin._sessions[logic]
+    rebuilds = []
+    real_rebuild = logic.world_runtime.build_entity_caches
+    logic.world_runtime.build_entity_caches = (
+        lambda *a, **k: (rebuilds.append(1), real_rebuild(*a, **k))[1])
+    try:
+        active = make_thing(1400, 100, 'runtime-active')
+        active.properties.pop('id')
+        far = make_thing(50000, 100, 'runtime-far')
+        logic.editor_state.things.extend([active, far])
+        logic.world_runtime.add_things([active, far])
+
+        assert active.properties['id']
+        assert runtime.manager.registered(active) and runtime.manager.registered(far)
+        assert tier_of(active) == TIER_ACTIVE
+        assert tier_of(far) == TIER_DORMANT
+        assert cells_holding(runtime.manager, far) == [cell_of_point(50000, 100)]
+
+        logic.editor_state.things.remove(far)
+        logic.world_runtime.remove_things([far])
+        assert not runtime.manager.registered(far)
+        assert cells_holding(runtime.manager, far) == []
+        assert not any(key in far.properties for key in runtime.TRANSIENT_KEYS)
+        assert runtime.manager.registered(existing)
+        assert rebuilds == []
+    finally:
+        del logic.world_runtime.build_entity_caches
+        plugin.on_play_stop(logic)
+
+
 def test_a_moving_light_is_refiled_without_losing_active_membership():
     from editor.things import Light
 

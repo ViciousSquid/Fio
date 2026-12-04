@@ -13,11 +13,15 @@ pytestmark = pytest.mark.qt
 
 
 def test_prop_collection_defaults_are_independent_of_carry():
-    prop = Prop()
+    """Collecting is a prop_physics's: a plain Prop has no collection
+    settings; a prop_physics starts with them off, apart from carrying."""
+    from engine.prop_entity import prop_physics
+    assert not any(key.startswith("collect_") for key in Prop().properties)
+    prop = prop_physics()
     assert prop.properties["collect_enabled"] is False
     assert prop.properties["collect_type"] == "item"
     assert prop.properties["collect_item"] == "gun1"
-    assert prop.properties["carry_enabled"] is False
+    assert prop.properties["carry_enabled"] is True     # a prop_physics carries
 
 
 def test_item_prop_serializes_explicit_collection_data():
@@ -28,7 +32,8 @@ def test_item_prop_serializes_explicit_collection_data():
     })
     data = prop.to_dict()
 
-    assert data["type"] == "prop"
+    # Collecting is a prop_physics's: a collectible Prop is one.
+    assert data["type"] == "prop_physics"
     assert data["properties"]["collect_type"] == "item"
     assert data["properties"]["collect_item"] == "custom1"
     assert "collect_weapon" not in data["properties"]

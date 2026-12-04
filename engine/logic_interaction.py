@@ -80,11 +80,46 @@ class LogicInteraction:
         self.current_hud_message = ""
         self.current_hud_key_name = None
         self.level_complete_ui = None
+        self.reset_hints()
+
+    # -- one-time hints -----------------------------------------------------
+    #: The how-to prompts shown once a play session: the first time the
+    #: player holds something, faces a door, or faces a use trigger with no
+    #: Use Label (one with a label always shows it). Each is
+    #: shown for as long as that first encounter lasts, and never again
+    #: until Play starts afresh. "Locked", "Need <key>" and the like are not
+    #: hints: they say why something will not open, and always show.
+    HINTS = ("drop", "door", "trigger")
+
+    def reset_hints(self):
+        """Every hint may show again (a new play session)."""
+        self._hints_done = set()
+        self._hints_before = set()
+        self._hints_now = set()
+
+    def hint(self, kind, text, key_name=None):
+        """Show *text* on the HUD line unless the *kind* hint has had its
+        one showing this session. Returns whether it is shown."""
+        if kind in self._hints_done:
+            return False
+        self._hints_now.add(kind)
+        self.current_hud_message = text
+        if key_name is not None:
+            self.current_hud_key_name = key_name
+        return True
+
+    def _advance_hints(self):
+        """Start of a tick: a hint shown two ticks ago and not last tick has
+        had its showing. (A tick sets hints across several stages, so the one
+        that just ended is judged complete only at the start of the next.)"""
+        self._hints_done |= self._hints_before - self._hints_now
+        self._hints_before, self._hints_now = self._hints_now, set()
 
     def handle(self, use_key_pressed: bool):
         logic = self.logic
         self.current_hud_message = ""
         self.current_hud_key_name = None
+        self._advance_hints()
 
         reach_distance = 80.0
         px, py, pz = logic.player_runtime.player.pos
@@ -137,8 +172,7 @@ class LogicInteraction:
                     elif needs_key:
                         has_key = key_name in logic.player_runtime.collected_keys
                         if has_key:
-                            self.current_hud_message = "[E] Use"
-                            self.current_hud_key_name = key_name or None
+                            self.hint("door", "[E] Use", key_name or None)
                             if use_key_pressed:
                                 logic.mover_runtime._trigger_door_open(
                                     found_door_idx,
@@ -149,7 +183,7 @@ class LogicInteraction:
                             self.current_hud_message = "Need"
                             self.current_hud_key_name = key_name or None
                     else:
-                        self.current_hud_message = "[E] Open"
+                        self.hint("door", "[E] Open")
                         if use_key_pressed:
                             logic.mover_runtime._trigger_door_open(
                                 found_door_idx,

@@ -22,6 +22,7 @@ from PyQt5.QtGui import QImage, QImageReader
 
 from engine import shaders
 from engine.shaders import DEFAULT_SHADERS
+from engine.fileio import write_text_atomic
 
 # Try to import OBJ and GLB loaders
 try:
@@ -113,13 +114,22 @@ class ShaderLoader:
     def _ensure_defaults(self):
         # A copy for reading and editing by hand; the renderer compiles from
         # DEFAULT_SHADERS itself, so a read-only install simply goes without.
+        # Only a file that is missing or differs is written, and atomically:
+        # rewriting all of them on every launch cost about fifty file writes
+        # at start-up, and one interrupted part way left a truncated shader
+        # behind to be compiled next time.
         if not os.access(self.shader_dir, os.W_OK):
             return
         for filename, source in DEFAULT_SHADERS.items():
             filepath = os.path.join(self.shader_dir, filename)
             try:
-                with open(filepath, 'w') as f:
-                    f.write(source)
+                with open(filepath, 'r') as f:
+                    if f.read() == source:
+                        continue
+            except (OSError, UnicodeDecodeError):
+                pass
+            try:
+                write_text_atomic(filepath, source, encoding=None)
             except Exception as e:
                 print(f"Error generating shader {filename}: {e}")
 

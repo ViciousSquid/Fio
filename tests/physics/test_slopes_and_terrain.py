@@ -3,12 +3,14 @@
 An angled brush is filed in the spatial grid by its box, but a body does not
 stand on the box: it stands on the surface, and the grid is what says where
 that is (``SpatialGrid.columns``, ``SpatialGrid.terrain_heights``). A slope
-gentle enough to walk is climbed and followed down; a steeper one is in the
-way; and gravity pulls along it, against the body's friction.
+is a plane: a body comes to lie flat on it, slides down it where it is
+steeper than the body's friction, is turned up it when slid into its foot,
+and is thrown back by one too steep to ride up.
 """
 import numpy as np
 import pytest
 
+from engine.physics import rigid
 from engine.physics.soma import Soma
 from engine.spatial_grid import SpatialGrid
 from engine.terrain import Terrain
@@ -17,6 +19,7 @@ from tests.helpers.worlds import angled_brush, box_brush
 from tests.physics.test_dynamic_bodies import DRUM_SIZE, _drum_brush, _prop, _run
 
 WIDTH = DRUM_SIZE[0]
+HALF_HEIGHT = DRUM_SIZE[1] * 0.5
 SLIDES = {'friction': 0.0, 'linear_damping': 0.0}
 #: Where a drum's leading support point is, ahead of its centre.
 REACH = 0.75 * WIDTH * 0.5
@@ -38,6 +41,42 @@ def _ramp(rise, **props):
 
 def _surface(x, rise):
     return rise * (x + 200.0)
+
+
+def _above_slope(body, rise):
+    """How far *body*'s centre is from a ramp's sloping face, along its
+    normal (negative: under it)."""
+    x, y, _z = body.centre
+    return (y - _surface(x, rise)) / np.hypot(rise, 1.0)
+
+
+def _own_up(body):
+    return rigid.qmat(np.array([body.orientation]))[0][:, 1]
+
+
+def _slope_up(rise):
+    return np.array([-rise, 1.0, 0.0]) / np.hypot(rise, 1.0)
+
+
+def _corners(body):
+    """The corners of *body*'s box, where it is and as it is turned."""
+    half = np.array(body.half_extents)
+    signs = np.array([(a, b, c) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)])
+    turn = rigid.qmat(np.array([body.orientation]))[0]
+    return np.array(body.centre) + (signs * half) @ turn.T
+
+
+def _on_slope(x, rise, lift=0.0, **props):
+    """A drum turned to lie flat on a ramp's face, its centre over *x*, *lift*
+    clear of it: ``(prop, body brush)``."""
+    normal = _slope_up(rise)
+    plane = np.array([x, _surface(x, rise), 0.0])
+    centre = plane + normal * (HALF_HEIGHT + lift)
+    prop = _prop(tuple(plane + normal * lift),
+                 rotation=[0.0, 0.0, float(np.degrees(np.arctan(rise)))], **props)
+    brush = {'pos': centre.tolist(), 'size': list(DRUM_SIZE), '_physics_body': True,
+             '_physics_entity': prop, '_collision_mode': 'aabb'}
+    return prop, brush
 
 
 def _world(*brushes, terrain=None):
@@ -110,25 +149,37 @@ def test_a_world_without_terrain_has_no_terrain_heights():
 # -- angled brushes -----------------------------------------------------------
 
 def test_a_body_rests_on_the_slope_not_on_the_box_around_it():
+    """Let go just over a slope its friction holds it on (0.55 on 0.5), a
+    body comes to lie on the slope -- far below the wedge's box top -- and
+    stays where it was let go. (Set down upright, a body this tall tips over
+    on landing even on a gentler slope, as it should: falling onto its face
+    turns it fast enough to carry it over its lower edge.)"""
     world, _grid = _world(_floor(), _ramp(0.5))
-    prop = _prop((0.0, 300.0, 0.0))                    # friction 0.55 holds on 0.5
-    _drop(world, prop)
+    prop, brush = _on_slope(0.0, 0.5, lift=2.0)
+    world.rebuild([brush])
+    world.wake(prop)
+    _run(world, 400)
 
-    # On its highest support point's ground: far below the wedge's box top.
-    assert prop.pos[1] == pytest.approx(_surface(REACH, 0.5), abs=0.01)
-    assert prop.pos[0] == pytest.approx(0.0, abs=0.01)         # and it stays
-    assert world.get_body(prop).awake is False
+    body = world.get_body(prop)
+    assert body.awake is False
+    # Flat on it, to within the solver's slop across its foot.
+    assert _own_up(body) == pytest.approx(_slope_up(0.5), abs=Soma.PENETRATION_SLOP / WIDTH)
+    assert _above_slope(body, 0.5) == pytest.approx(HALF_HEIGHT, abs=Soma.PENETRATION_SLOP)
+    assert body.centre[0] == pytest.approx(0.0, abs=WIDTH * 0.5)         # where it was set
 
 
 def test_a_body_slides_where_the_slope_is_steeper_than_its_friction():
     """tan > mu slides; tan <= mu holds. Friction 0.4 on a slope of 0.5."""
     world, _grid = _world(_floor(), _ramp(0.5))
-    prop = _prop((0.0, 300.0, 0.0), friction=0.4, linear_damping=0.0)
-    _drop(world, prop, frames=900)
+    prop, brush = _on_slope(0.0, 0.5, lift=2.0, friction=0.4, linear_damping=0.0)
+    world.rebuild([brush])
+    world.wake(prop)
+    _run(world, 900)
 
-    assert prop.pos[0] < -200.0 - WIDTH * 0.5                  # off the foot of it
-    assert prop.pos[1] == pytest.approx(0.0, abs=1e-3)         # onto the floor
-    assert world.get_body(prop).awake is False                 # where friction stops it
+    body = world.get_body(prop)
+    assert body.centre[0] < -200.0 - WIDTH * 0.5               # off the foot of it
+    assert body.awake is False                                 # where friction stops it
+    assert min(_corners(body)[:, 1]) == pytest.approx(0.0, abs=1e-3)   # on the floor
 
 
 def test_a_rolling_body_rolls_down_a_gentle_slope():
@@ -136,55 +187,77 @@ def test_a_rolling_body_rolls_down_a_gentle_slope():
     ball = _prop((0.0, 300.0, 0.0), rolls=True)                # default friction
     _drop(world, ball, frames=900)
 
-    assert ball.pos[0] < -400.0                                # well out on the floor
-    assert ball.pos[1] == pytest.approx(0.0, abs=1e-3)
+    body = world.get_body(ball)
+    radius = max(body.half_extents)
+    assert body.centre[0] < -200.0 - 2.0 * radius              # out on the floor
+    assert body.centre[1] == pytest.approx(radius, abs=1e-3)
+    assert body.awake is False
 
 
 def test_a_body_going_downhill_stays_on_the_ground():
-    """Followed down, not dropped down a step at a time: on the slope every
-    tick, so friction and rest apply as they do on the flat."""
+    """Followed down, not dropped down a step at a time: flat on the slope
+    every step, so friction and rest apply as they do on the flat."""
     world, _grid = _world(_floor(), _ramp(0.5))
-    prop = _prop((150.0, 300.0, 0.0), **SLIDES)
+    prop = _prop((150.0, _surface(150.0 + WIDTH * 0.5, 0.5) + 2.0, 0.0), **SLIDES)
     world.rebuild([_drum_brush(prop)])
     world.wake(prop)
+    body = world.get_body(prop)
     _run(world, 40)                                            # down onto it
-    index = world._indices[id(prop)]
+    assert _own_up(body) == pytest.approx(_slope_up(0.5), abs=1e-3)
     airborne = 0
-    while prop.pos[0] > -150.0:
+    while body.centre[0] > -150.0:
         world.step(1.0 / 60.0)
-        airborne += not world._grounded[index]
-        assert prop.pos[1] == pytest.approx(_surface(prop.pos[0] + REACH, 0.5), abs=0.01)
+        airborne += not body.grounded
+        assert _above_slope(body, 0.5) == pytest.approx(HALF_HEIGHT,
+                                                        abs=2.0 * Soma.PENETRATION_SLOP)
     assert airborne == 0
+    assert body.velocity[1] < 0.0                              # going down it
 
 
-def test_a_body_moving_into_a_walkable_slope_climbs_it():
+def test_a_body_slid_into_a_walkable_slope_is_turned_up_it():
+    """Slid into its foot, a body is not stopped by it as by a wall: it is
+    turned onto it and rides up it, flat on it, slowing as it climbs."""
     world, _grid = _world(_floor(), _ramp(0.5))
     prop = _prop((-400.0, 0.0, 0.0), **SLIDES)
     world.rebuild([_drum_brush(prop)])
     world.step(1.0 / 60.0)
     world.wake(prop, [300.0, 0.0, 0.0])
-    highest = 0.0
+    body = world.get_body(prop)
+    highest, on_it = 0.0, 0
     for _ in range(90):
         world.step(1.0 / 60.0)
-        if prop.pos[0] + REACH > -200.0:
-            assert prop.pos[1] == pytest.approx(_surface(prop.pos[0] + REACH, 0.5), abs=0.01)
-        highest = max(highest, prop.pos[1])
+        # Never into it: its centre stays over the sloping face.
+        assert _above_slope(body, 0.5) > HALF_HEIGHT * 0.5
+        if _own_up(body) @ _slope_up(0.5) > 0.9999:
+            on_it += 1
+            assert _above_slope(body, 0.5) == pytest.approx(
+                HALF_HEIGHT, abs=2.0 * Soma.PENETRATION_SLOP)
+        highest = max(highest, body.centre[1])
 
-    assert highest > 50.0                                      # up the slope
-    assert world.get_body(prop).velocity[0] < 300.0            # gravity against it
+    assert on_it > 20                                          # flat on it a while
+    assert highest > HALF_HEIGHT + 30.0                        # up the slope
+    assert body.velocity[0] < 300.0                            # gravity against it
 
 
-def test_a_slope_too_steep_to_walk_is_in_the_way():
+def test_a_slope_too_steep_to_ride_up_throws_a_body_back():
+    """Slid into a slope of 2 (63 degrees): it rises only as far as the speed
+    along the slope carries it, and comes back down to its foot."""
     world, _grid = _world(_floor(), _ramp(2.0))
     prop = _prop((-400.0, 0.0, 0.0), **SLIDES)
     world.rebuild([_drum_brush(prop)])
     world.step(1.0 / 60.0)
     world.wake(prop, [300.0, 0.0, 0.0])
-    _run(world, 120)
+    body = world.get_body(prop)
+    highest = 0.0
+    for _ in range(120):
+        world.step(1.0 / 60.0)
+        highest = max(highest, body.centre[1])
 
-    assert prop.pos[0] < -200.0                                # stopped at its foot
-    assert prop.pos[1] < 10.0                                  # not carried up it
-    assert world.get_body(prop).velocity[0] == 0.0
+    along = 300.0 / np.hypot(2.0, 1.0)                        # speed left along it
+    assert highest - HALF_HEIGHT <= along ** 2 / (2.0 * abs(world.gravity)) + 2.0
+    assert body.centre[0] + WIDTH * 0.5 < -200.0               # back off its foot
+    assert body.velocity[0] < 0.0
+    assert body.centre[1] == pytest.approx(HALF_HEIGHT, abs=2.0 * Soma.PENETRATION_SLOP)
 
 
 def test_a_body_passes_under_an_angled_brush_overhead():
@@ -199,7 +272,8 @@ def test_a_body_passes_under_an_angled_brush_overhead():
     _run(world, 180)
 
     assert prop.pos[0] > 300.0
-    assert prop.pos[1] == pytest.approx(0.0, abs=1e-3)
+    assert prop.pos[1] == pytest.approx(0.0, abs=2.0 * Soma.PENETRATION_SLOP)   # on the floor
+    assert world.get_body(prop).velocity[0] == pytest.approx(300.0)
 
 
 def test_a_body_overhanging_a_ledge_is_not_pushed_off_it():
@@ -207,11 +281,12 @@ def test_a_body_overhanging_a_ledge_is_not_pushed_off_it():
     slope -- even with something angled near enough to ask the question."""
     world, _grid = _world(_floor(), box_brush('step', (0, 50, 600), (200, 100, 200)),
                           angled_brush('near', pos=(60, 300, 600), size=(100, 100, 100)))
-    prop = _prop((96.0, 250.0, 600.0), **SLIDES)       # a support point over the edge
+    prop = _prop((96.0, 101.0, 600.0), **SLIDES)       # set on it, overhanging the edge
     _drop(world, prop)
 
     assert prop.pos[1] == pytest.approx(100.0, abs=1e-3)       # on the step
-    assert prop.pos[0] == pytest.approx(96.0, abs=1e-3)        # and still there
+    assert prop.pos[0] == pytest.approx(96.0, abs=0.05)         # and still there
+    assert prop.properties['rotation'] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
 
 
 def test_a_body_stood_on_a_slope_in_the_map_is_not_floating_at_play_start():
@@ -240,11 +315,13 @@ def test_a_body_lands_on_the_terrain(terrain):
     prop = _prop((100.0, 900.0, 200.0), friction=1.0)
     _drop(world, prop, frames=900)
 
-    x, _y, z = prop.pos
-    ground = max(terrain.get_height_at_safe(x + dx, z + dz)
-                 for dx, dz in ((0, 0), (-REACH, 0), (REACH, 0), (0, -REACH), (0, REACH)))
-    assert prop.pos[1] == pytest.approx(ground, abs=0.05)
-    assert world.get_body(prop).awake is False
+    # However it came down, it rests on the ground there: its corners on it
+    # or over it, none in it.
+    body = world.get_body(prop)
+    above = [y - terrain.get_height_at_safe(x, z) for x, y, z in _corners(body)]
+    assert min(above) == pytest.approx(0.0, abs=0.05)
+    assert sorted(above)[2] < 1.0                              # on three of them, at least
+    assert body.awake is False
 
 
 def test_a_body_falls_through_terrain_that_is_not_solid(terrain):
@@ -261,20 +338,26 @@ def test_a_rolling_body_rolls_downhill_on_the_terrain(terrain):
     ball = _prop((100.0, 900.0, 200.0), rolls=True)
     world.rebuild([_drum_brush(ball)])
     world.wake(ball)
-    index = world._indices[id(ball)]
-    while not world._grounded[index]:
+    body = world.get_body(ball)
+    radius = max(body.half_extents)
+    while not body.grounded:
         world.step(1.0 / 60.0)
-    touched_down = list(ball.pos)
+    touched_down = list(body.centre)
     lowest = touched_down[1]
     for _ in range(900):
         world.step(1.0 / 60.0)
-        lowest = min(lowest, ball.pos[1])
-        here = terrain.get_height_at_safe(ball.pos[0], ball.pos[2])
-        assert here - 0.05 <= ball.pos[1] <= here + 20.0       # on it throughout
+        x, y, z = body.centre
+        lowest = min(lowest, y)
+        # Never into it (on a slope the ground under its centre is further
+        # off than its radius).
+        assert y - radius >= terrain.get_height_at_safe(x, z) - 2.0 * Soma.PENETRATION_SLOP
 
-    moved = np.hypot(ball.pos[0] - touched_down[0], ball.pos[2] - touched_down[2])
+    moved = np.hypot(body.centre[0] - touched_down[0], body.centre[2] - touched_down[2])
     assert moved > 5.0                                         # it rolled
     assert lowest < touched_down[1] - 1.0                      # downhill
+    assert body.awake is False                                 # into a hollow, at rest
+    assert body.centre[1] - radius == pytest.approx(
+        terrain.get_height_at_safe(body.centre[0], body.centre[2]), abs=0.05)
 
 
 def test_the_higher_of_a_floor_and_the_terrain_is_what_a_body_stands_on(terrain):

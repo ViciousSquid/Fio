@@ -193,7 +193,7 @@ class LensWaterPass:
             prev_viewport = gl.glGetIntegerv(gl.GL_VIEWPORT)
             self._grab(gl, x0, y0, w, h)
             prev_program = int(gl.glGetIntegerv(gl.GL_CURRENT_PROGRAM))
-            prev_texture_unit = int(gl.glGetIntegerv(gl.GL_ACTIVE_TEXTURE))
+            prev_texture_unit = gl_state.active_texture()
             depth = gl.glIsEnabled(gl.GL_DEPTH_TEST)
             blend = gl.glIsEnabled(gl.GL_BLEND)
             cull = gl.glIsEnabled(gl.GL_CULL_FACE)

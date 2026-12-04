@@ -89,7 +89,7 @@ class Thing:
                 yield from _walk(sub)
 
         if target == "propphysics":
-            import engine.prop_entity  # noqa: F401  (defines PROP_Physics)
+            import engine.prop_entity  # noqa: F401  (defines prop_physics)
         for sub in _walk(Thing):
             if getattr(sub, "map_type", sub.__name__.lower()) == target:
                 return sub(pos=data.get("pos"), properties=properties)
@@ -103,7 +103,7 @@ def __getattr__(name):
     (on this module's Thing when the editor tier is absent). Resolved lazily
     because that module imports this one.
     """
-    if name in ('Prop', 'PROP_Physics'):
+    if name in ('Prop', 'prop_physics'):
         import engine.prop_entity as prop_entity
         value = getattr(prop_entity, name)
         globals()[name] = value

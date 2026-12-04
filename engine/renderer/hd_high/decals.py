@@ -646,13 +646,11 @@ class DecalsMixin:
         # draw with the blend function, culling and texture unit they set
         # up before, decals or no decals.
         blend = gl_state.is_enabled(gl.GL_BLEND)
-        blend_func = tuple(int(gl.glGetIntegerv(name)) for name in (
-            gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
-            gl.GL_BLEND_SRC_ALPHA, gl.GL_BLEND_DST_ALPHA))
+        blend_func = gl_state.blend_func()
         cull = gl_state.is_enabled(gl.GL_CULL_FACE)
         cull_mode = int(gl.glGetIntegerv(gl.GL_CULL_FACE_MODE))
         depth_test = gl_state.is_enabled(gl.GL_DEPTH_TEST)
-        depth_write = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
+        depth_write = gl_state.depth_mask()
         gl_state.glEnable(gl.GL_BLEND)
         gl_state.glBlendFunc(gl.GL_DST_COLOR, gl.GL_ONE_MINUS_SRC_ALPHA)
         gl_state.glEnable(gl.GL_CULL_FACE)

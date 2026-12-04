@@ -43,8 +43,9 @@ def test_only_a_model_prop_has_the_animation_tab(main_window):
     tabs = panel.tab_widget
     titles = [tabs.tabText(i) for i in range(tabs.count())]
     assert _animation_shown(panel)
-    # After Physics, before Advanced and I/O.
-    assert titles.index("Physics") < titles.index("Animation")
+    # After Collision (a plain Prop's; a prop_physics's is Physics), before
+    # Advanced and I/O.
+    assert titles.index("Collision") < titles.index("Animation")
     for later in ("Advanced", "I/O"):
         if later in titles:
             assert titles.index("Animation") < titles.index(later)

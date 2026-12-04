@@ -94,7 +94,11 @@ def test_every_emitter_is_one_draw(renderer):
     assert draws == none + 1
     assert not glh.is_blank(image)
     _, draws = _render(ctx, made, things)
-    # The FIRE's flame is one draw of its own; all three emitters are one.
+    # The FIRE's flame is one draw of its own, and the heat haze over it
+    # another (every fire's haze is one draw); all three emitters are one.
+    assert draws == none + 3
+    _, draws = _render(ctx, made, [_effect((-60.0, 20.0, -100.0), effect_type="FIRE",
+                                           emitter="SMOKE", heat_haze=False)] + things[1:])
     assert draws == none + 2
 
 

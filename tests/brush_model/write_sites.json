@@ -18,6 +18,7 @@
  },
  "size": {
   "editor/component_edit.py": 1,
+  "editor/cutscene_wizard.py": 1,
   "editor/view_2d.py": 4,
   "engine/brush_geometry.py": 1,
   "engine/brush_placement.py": 1,
