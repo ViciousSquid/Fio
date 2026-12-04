@@ -99,18 +99,30 @@ Run under Xvfb it takes screenshots:
 xvfb-run -a python tools/physics_tower_trial.py out/
 ```
 
-What it cost (offscreen, development container; the barrel's six debris
-pieces and its husk are bodies too, 15 in all):
+What it costs (offscreen, development container, physics step at 30 Hz,
+median / worst). The barrel is a husk (it stays, whole: 9 bodies awake after
+the blast), or with `run_trial(app, wreck='pieces')` one that breaks into six
+shards (14). *Before* is before the substep work below, with a husk barrel
+that still threw six shards (15 bodies):
 
-| Phase | Physics step (30 Hz), median | Worst |
-|---|---:|---:|
-| Tower standing, barrel burning (all asleep) | 0.007 ms | 0.03 ms |
-| First second after the blast (15 awake, up to 28 contact pairs) | 9.7 ms | 15 ms |
-| Seconds 1-4 (settling) | 3.5 ms | 11 ms |
+| Phase | Before | Husk | Pieces |
+|---|---:|---:|---:|
+| Tower standing, barrel burning (all asleep) | 0.007 / 0.03 ms | 0.007 / 0.01 ms | 0.007 / 0.04 ms |
+| First second after the blast | 9.7 / 15 ms | 2.7 / 3.4 ms | 3.0 / 7.0 ms |
+| Seconds 1-4 (settling) | 3.5 / 11 ms | 1.7 / 3.7 ms | 2.3 / 3.6 ms |
 
-Right after the blast each step runs about three substeps (fast bodies are
-swept so they never tunnel), which is most of the cost. Forcing NumPy for
-every small-N path was 10-50% slower here: the loops below the crossovers win.
+Where it went: the shards are thin (2.4 units) and thrown at about 600 units
+a second, so they wanted four substeps -- and every awake body in the world
+took all four with them. Now **only the bodies that need substeps take
+them**; the rest move once, a whole step, in the last substep. And a
+**thin body near only thick ones** goes as far as the thinnest of them at
+once (passing through takes going through the thinner of the two). A
+blast's shards (`is_debris`), near no body at all, go a whole step: the
+world's boxes are caught by the sweep, and only a clipped brush or a mesh
+near them keeps them to their own size. Any other body near nothing keeps
+its own-size substeps: they are how piles settle and barrels fall the way
+they were pushed. Forcing NumPy for every small-N path was 10-50% slower
+here: the loops below the crossovers win.
 
 ## Hidden, disabled, simulation tiers and streaming
 
@@ -185,6 +197,9 @@ takes effect from the next Play.
   sleep it is lifted by what depth is left, so it rests exactly on its floor.
 - **Fast bodies** take a step in up to `MAX_SUBSTEPS` (4) substeps, so none
   moves more than its own smallest half-size at once and cannot cross a wall.
+  Only they do: the others move once, in the last substep. A thin body near
+  only thicker ones may go as far as the thinnest of them; a blast's shards
+  near no body go a whole step (`rigid._need_near`).
 - **Rest.** A body slow enough (`REST_SPEED`, `REST_SPIN`) for long enough
   (`REST_TIME`), held up by enough contacts (three for a box, two for a
   cylinder, one for a sphere), sleeps. Whatever moves wakes what rests on it,

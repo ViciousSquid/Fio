@@ -5,8 +5,9 @@ Eight wooden crates -- each a brush made prop_physics
 so every one weighs what its size makes it -- stand stacked in a big room.
 An explosive oil barrel stands at the tower's foot. It is set alight (its
 health shot away: a fixed fuse), burns, and explodes, knocking the bottom
-of the tower out; the game runs its own fixed ticks throughout. What is
-measured:
+of the tower out; the game runs its own fixed ticks throughout. The barrel
+is a husk (it stays, whole); ``run_trial(app, wreck='pieces')`` has one
+that breaks into shards instead. What is measured:
 
 * the tower stood still before the blast (it was built to stand), and
   while the barrel burned beside it;
@@ -75,7 +76,9 @@ def _tower():
     return crates
 
 
-def level():
+def level(wreck='husk'):
+    """The room, the tower and the barrel: a husk (it stays, whole), or with
+    *wreck* ``'pieces'`` one that breaks and throws six shards."""
     from editor.things import Light, PlayerStart
     from engine.prop_entity import Prop
     from tests.helpers.worlds import level_data, make_thing, room
@@ -87,7 +90,7 @@ def level():
                    explosive=True, explosive_health=20, explosion_damage=0,
                    explosion_radius=BLAST_RADIUS, explosion_force=BLAST_FORCE,
                    explosion_shake=0.0, burn_time=BURN_TIME, fuse='fixed',
-                   wreck='husk', husk_time=30.0, debris=6, scorch=True,
+                   wreck=wreck, husk_time=30.0, debris=6, scorch=True,
                    physics_enabled=True, gravity=True, no_collision=False),
     ]
     return level_data(brushes=room(size=2000.0, height=768.0) + _tower(), things=things)
@@ -97,8 +100,9 @@ def _crates(session):
     return [b for b in session.state.brushes if str(b.get('name', '')).startswith('crate_')]
 
 
-def run_trial(app, out_dir=None, render=False):
-    """Run the trial; return its report (``report['passed']``)."""
+def run_trial(app, out_dir=None, render=False, wreck='husk'):
+    """Run the trial; return its report (``report['passed']``). *wreck*: the
+    barrel's (:func:`level`)."""
     import glm
     import numpy as np
     import engine.entity_table as entity_table
@@ -108,8 +112,8 @@ def run_trial(app, out_dir=None, render=False):
     clock = [entity_table._CLOCK_ORIGIN + 1000.0]
     real_clock = time.perf_counter
     time.perf_counter = lambda: clock[0]
-    session = FioTestSession(app, level(), size=(1280, 720))
-    report = {'passed': True, 'shots': [], 'crates': []}
+    session = FioTestSession(app, level(wreck), size=(1280, 720))
+    report = {'passed': True, 'wreck': wreck, 'shots': [], 'crates': []}
     try:
         try:
             session.view.sysmon.set_active(False)

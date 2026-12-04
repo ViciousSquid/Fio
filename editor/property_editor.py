@@ -4329,7 +4329,7 @@ class PropertyEditor(QWidget):
             "Pieces: it breaks into shards and is gone.\n"
             "Husk stays: a burnt shell is knocked over and skids, a small hop at most.\n"
             "Husk launched: a burnt shell is thrown, as hard as Launch strength.\n"
-            "A husk needs physics on."))
+            "A husk stays whole (no shards) and needs physics on."))
         form.addRow("Wreck:", wreck_combo)
         launch_spin = _make_spin(int(number('husk_launch')), 0, 2000, suffix=" u/s",
                                  step=20, tooltip=(
@@ -4342,7 +4342,8 @@ class PropertyEditor(QWidget):
         form.addRow("Husk time:", husk_spin)
         debris_spin = _make_spin(int(number('debris')), 0, 8, tooltip=(
             "Shards thrown out by the explosion. They tumble, settle and go "
-            "after a few seconds. Needs physics on."))
+            "after a few seconds. Only a barrel that breaks into Pieces throws "
+            "them: a husk stays whole. Needs physics on."))
         form.addRow("Debris:", debris_spin)
         burn_spin = _make_spin(number('burn_time'), 0.0, 60.0, suffix=" s", decimals=1,
                                step=0.5, tooltip=(
@@ -4375,12 +4376,13 @@ class PropertyEditor(QWidget):
 
         def sync(on=None):
             """Launch strength and Husk time only mean something for a husk,
-            and the Fuse only with a Burn time."""
+            Debris only for Pieces, and the Fuse only with a Burn time."""
             if on is None:
                 on = bool(thing.properties.get('explosive', False))
             wreck = wreck_of(thing.properties)
             launch_spin.setEnabled(on and wreck == 'launched')
             husk_spin.setEnabled(on and wreck != 'pieces')
+            debris_spin.setEnabled(on and wreck == 'pieces')
             fuse_combo.setEnabled(on and burn_spin.value() > 0.0)
 
         def on_wreck(text):

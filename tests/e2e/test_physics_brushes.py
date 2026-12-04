@@ -83,9 +83,10 @@ _TOOL = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "physics_to
 
 
 @pytest.mark.slow
-def test_a_burning_barrel_blows_the_bottom_out_of_the_tower(qt_app):
+@pytest.mark.parametrize('wreck', ['husk', 'pieces'])
+def test_a_burning_barrel_blows_the_bottom_out_of_the_tower(qt_app, wreck):
     spec = importlib.util.spec_from_file_location("physics_tower_trial", _TOOL)
     trial = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(trial)
-    report = trial.run_trial(qt_app)
+    report = trial.run_trial(qt_app, wreck=wreck)
     assert report['passed'], report

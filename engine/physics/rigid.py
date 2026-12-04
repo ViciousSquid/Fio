@@ -1199,18 +1199,86 @@ def step(bodies, grid, dt, gravity, sleep=True):
     speed = np.linalg.norm(v[rows], axis=1) + np.linalg.norm(w[rows], axis=1) \
         * bodies.half[rows].max(axis=1)
     reach = np.maximum(bodies.half[rows].min(axis=1), 1.0)
-    substeps = int(min(MAX_SUBSTEPS, max(1, np.ceil((speed * dt / reach).max()))))
+    need = speed * dt / reach
+    if need.max() > 1.0:
+        need = _need_near(bodies, grid, rows, need, speed * dt, reach)
+    substeps = int(min(MAX_SUBSTEPS, max(1, np.ceil(need.max()))))
     h = dt / substeps
     contacts = None
     # What wakes a sleeping body is a knock, not the weight of one resting
     # on it: one step of gravity closes that fast.
     wake = WAKE_SPEED + abs(gravity) * dt
-    for _ in range(substeps):
+    if substeps > 1:
+        # Only the bodies that need them take the substeps (a blast's thin
+        # debris, flying fast, once took every body in the world four
+        # times; and needed none, far from anything as thin as they are). The rest move once, a whole step, in the last substep,
+        # with the fast ones' last; until then they stand where they are,
+        # met as any body is (_substep: the moving against every solid).
+        fast = need > 1.0
+        if fast.all():
+            for _ in range(substeps):
+                contacts = _substep(bodies, grid, rows, h, wake)
+        else:
+            for _ in range(substeps - 1):
+                _substep(bodies, grid, rows[fast], h, wake)
+            contacts = _substep(bodies, grid, rows, np.where(fast, h, dt), wake)
+    else:
         contacts = _substep(bodies, grid, rows, h, wake)
     _roll_resist(bodies, contacts, abs(gravity) * ROLLING_RESISTANCE * dt)
     if sleep:
         _rest(bodies, rows, contacts, dt, grid)
     return contacts
+
+
+def _need_near(bodies, grid, rows, need, go, own):
+    """*need* (substeps each of *rows* wants: how many of its smallest
+    half-sizes, *own*, it goes, *go*, this step) for those over one, from
+    what they can meet on the way. Passing through a body takes going
+    through the thinner of the two, so a thin body near only thick ones may
+    go as far as the thinnest of them at once (a blast's debris among
+    crates). A body near a thinner one is held to its own size, as ever.
+
+    Near no body, its own size holds too: it lands and meets walls a
+    substep at a time, which is what lets piles settle and barrels fall the
+    way they were pushed. Except a blast's debris (``coarse``), scenery
+    that lies a few seconds: near no body, it goes as far as it likes,
+    a box of the world it crosses caught by :func:`sweep` -- but not a
+    clipped brush or a mesh, which the sweep leaves out: near one of those
+    its own size holds."""
+    fast = np.flatnonzero(need > 1.0)
+    f = rows[fast]
+    x, half, solid = bodies.position, bodies.half, bodies.solid
+    radius = np.linalg.norm(half, axis=1)
+    lo = x - radius[:, None]
+    hi = x + radius[:, None]
+    lo[f] -= go[fast, None]
+    hi[f] += go[fast, None]
+    mine = np.zeros(len(x), dtype=bool)
+    mine[f] = True
+    thinnest = np.full(len(x), np.inf)
+    a, b = body_pairs(lo, hi, mine & solid, solid)
+    if len(a):
+        size = np.maximum(half.min(axis=1), 1.0)
+        np.minimum.at(thinnest, a, size[b])
+        np.minimum.at(thinnest, b, size[a])
+    reach = np.maximum(own[fast], thinnest[f])          # inf: no body near
+    coarse = getattr(bodies, 'coarse', None)
+    alone = ~np.isfinite(reach)
+    if coarse is not None:
+        alone &= ~coarse[f]
+    reach[alone] = own[fast][alone]
+    loose = np.flatnonzero(~np.isfinite(reach))
+    if loose.size and grid is not None:
+        query, row, brushes = grid.box_pairs(lo[f[loose]], hi[f[loose]])
+        if len(query):
+            shaped = (brushes.shaped[row]
+                      & np.all(lo[f[loose]][query] <= brushes.hi[row], axis=1)
+                      & np.all(brushes.lo[row] <= hi[f[loose]][query], axis=1))
+            near = loose[np.unique(query[shaped])]
+            reach[near] = own[fast][near]
+    need = need.copy()
+    need[fast] = go[fast] / reach
+    return need
 
 
 def _roll_resist(bodies, contacts, slowing):
@@ -1242,11 +1310,22 @@ def _roll_resist(bodies, contacts, slowing):
 
 
 def _substep(bodies, grid, rows, h, wake=WAKE_SPEED):
+    """Move *rows* on by *h* seconds -- one for all, or one each (an
+    array along *rows*) -- and meet what they meet."""
     x, q, v, w = bodies.position, bodies.orientation, bodies.velocity, bodies.spin
     all_before_x = x.copy()
     all_before_rot = qmat(q)
-    x[rows] += v[rows] * h
-    q[rows] = turn(q[rows], w[rows], h)
+    if np.ndim(h):
+        for each in np.unique(h).tolist():
+            some = rows[h == each]
+            x[some] += v[some] * each
+            q[some] = turn(q[some], w[some], each)
+        by_body = np.zeros(len(x))
+        by_body[rows] = h
+        h = by_body                     # _balls_met: each pair's own
+    else:
+        x[rows] += v[rows] * h
+        q[rows] = turn(q[rows], w[rows], h)
 
     rotation = qmat(q)
     kind, half = bodies.kind, bodies.half
@@ -1375,6 +1454,8 @@ def _balls_met(kind, half, x, v, body, other, normal, h):
     inside = np.einsum('ij,ij->i', d, d) - reach * reach
     with np.errstate(invalid='ignore', divide='ignore'):
         back = (along + np.sqrt(np.maximum(along * along - speed2 * inside, 0.0))) / speed2
+    if np.ndim(h):                      # each body's own substep (_substep)
+        h = np.maximum(h[a], h[b])
     back = np.where((speed2 > 1e-9) & (inside < 0.0) & np.isfinite(back),
                     np.clip(back, 0.0, h), 0.0)
     met = d - vr * back[:, None]

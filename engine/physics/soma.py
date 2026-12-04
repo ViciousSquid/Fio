@@ -442,7 +442,7 @@ class _Rows:
     __slots__ = ('position', 'orientation', 'velocity', 'spin', 'still', 'awake',
                  'kind', 'half', 'inv_mass', 'inv_moments', 'friction',
                  'restitution', 'falls', 'damping', 'spin_damping', 'moves',
-                 'solid', 'fixed', 'meshes')
+                 'solid', 'fixed', 'meshes', 'coarse')
 
 
 # Soma's columns: name -> (where it is kept, trailing shape, dtype, default).
@@ -460,6 +460,9 @@ _COLUMNS = {
     '_rows.inv_moments': ((3,), np.float64, 1.0),
     '_rows.restitution': ((), np.float64, 0.0),
     '_rows.falls': ((), np.bool_, True),
+    # A blast's debris (engine.explosions): far from any body, it may go a
+    # whole step at once (rigid._need_near).
+    '_rows.coarse': ((), np.bool_, False),
     '_rows.spin_damping': ((), np.float64, rigid.ANGULAR_DAMPING),
     '_drop_spin': ((3,), np.float64, 0.0),
     '_offset': ((3,), np.float64, 0.0),
@@ -492,7 +495,7 @@ _COLUMNS = {
 #: The columns a body's registration sets, from its descriptor.
 _AUTHORED = ('_rows.position', '_rows.orientation', '_rows.kind', '_rows.half',
              '_rows.inv_mass', '_rows.inv_moments', '_rows.restitution',
-             '_rows.falls', '_rows.spin_damping', '_rows.spin', '_drop_spin', '_offset',
+             '_rows.falls', '_rows.coarse', '_rows.spin_damping', '_rows.spin', '_drop_spin', '_offset',
              '_origin', '_mass', '_friction', '_damping', '_solid',
              '_physics_enabled', '_topples')
 
@@ -768,6 +771,7 @@ class Soma:
             '_rows.restitution': float(self.restitution(
                 _float(props.get('bounciness'), 0.0), mass)) if props.get('bounciness') else 0.0,
             '_rows.falls': bool(props.get('gravity', True)),
+            '_rows.coarse': bool(props.get('is_debris')),
             '_rows.spin_damping': max(rigid.ANGULAR_DAMPING,
                                       _float(props.get('angular_damping'), 0.0)),
             '_rows.spin': np.where(np.isfinite(spin), spin, 0.0),
