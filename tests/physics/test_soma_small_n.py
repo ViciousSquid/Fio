@@ -47,6 +47,43 @@ KICKS = {'sliding': [300.0, 0.0, 0.0], 'rolling': [250.0, 0.0, 120.0],
          'pile': [0.0, -200.0, 0.0]}
 
 
+def _running(name):
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate([_floor()])
+    world = Soma(grid)
+    brushes = copy.deepcopy(WORLDS[name])
+    world.rebuild(brushes)
+    world.sleep_enabled = False
+    for brush in brushes:
+        world.wake(brush['_physics_entity'], KICKS.get(name))
+    if name == 'barrel':
+        world.topple(brushes[0]['_physics_entity'], (1.0, 0.0, 0.0))
+    return world
+
+
+@pytest.mark.parametrize('name', sorted(WORLDS))
+def test_the_separation_loop_and_numpy_move_bodies_the_same(name, monkeypatch):
+    world = _running(name)
+    separate, compared = rigid._separate, []
+
+    def both(bodies, rotation, body, other, point, normal, depth):
+        twin = copy.deepcopy(bodies)
+        monkeypatch.setattr(rigid, 'SEPARATE_VECTOR_FROM', 0)
+        vector = separate(twin, rotation, body, other, point, normal, depth)
+        monkeypatch.setattr(rigid, 'SEPARATE_VECTOR_FROM', 1 << 30)
+        loop = separate(bodies, rotation, body, other, point, normal, depth)
+        np.testing.assert_allclose(loop, vector, rtol=1e-9, atol=1e-9)
+        np.testing.assert_allclose(bodies.position, twin.position, rtol=1e-12, atol=1e-9)
+        np.testing.assert_allclose(bodies.orientation, twin.orientation, rtol=1e-9, atol=1e-12)
+        compared.append(len(body))
+        return loop
+
+    monkeypatch.setattr(rigid, '_separate', both)
+    for _ in range(90):
+        world.step(TICK)
+    assert compared and max(compared) > 0
+
+
 @pytest.mark.parametrize('name', sorted(WORLDS))
 def test_the_solver_loop_and_numpy_give_the_same_impulses(name, monkeypatch):
     grid = SpatialGrid(cell_size=512.0)
@@ -78,3 +115,71 @@ def test_the_solver_loop_and_numpy_give_the_same_impulses(name, monkeypatch):
     for _ in range(90):
         world.step(TICK)
     assert compared and max(compared) > 0
+
+
+def _random_turns(rng, count):
+    q = rng.normal(size=(count, 4))
+    return q / np.linalg.norm(q, axis=1, keepdims=True)
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_the_world_edges_loop_and_numpy_find_the_same_edges(seed, monkeypatch):
+    rng = np.random.default_rng(seed)
+    boxes = [_floor()]
+    for _ in range(40):
+        size = rng.uniform(10.0, 120.0, 3)
+        boxes.append({'pos': list(rng.uniform(-300.0, 300.0, 3) * [1.0, 0.3, 1.0] + [0, 60, 0]),
+                      'size': list(size), 'is_trigger': False})
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate(boxes)
+    count = 120
+    kind = rng.integers(0, 3, count)
+    half = rng.uniform(5.0, 50.0, (count, 3))
+    half[kind == rigid.CYLINDER, 2] = half[kind == rigid.CYLINDER, 0]
+    x = rng.uniform(-320.0, 320.0, (count, 3)) * [1.0, 0.3, 1.0] + [0, 60, 0]
+    rotation = rigid.qmat(_random_turns(rng, count))
+    met = 0
+    for k in range(count):
+        one = np.array([k])
+        monkeypatch.setattr(rigid, 'EDGES_VECTOR_FROM', 0)
+        vector = rigid._world_edges(grid, kind, half, x, rotation, one)
+        monkeypatch.setattr(rigid, 'EDGES_VECTOR_FROM', 1 << 30)
+        loop = rigid._world_edges(grid, kind, half, x, rotation, one)
+        assert (vector is None) == (loop is None)
+        if vector is None:
+            continue
+        met += 1
+        np.testing.assert_array_equal(loop[0], vector[0])
+        for got, want in zip(loop[1:], vector[1:]):
+            np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-9)
+    assert met > 5
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_the_world_contacts_loop_and_numpy_meet_the_same_faces(seed, monkeypatch):
+    rng = np.random.default_rng(seed)
+    boxes = [_floor()]
+    for _ in range(30):
+        boxes.append({'pos': list(rng.uniform(-150.0, 150.0, 3) * [1.0, 0.3, 1.0] + [0, 50, 0]),
+                      'size': list(rng.uniform(10.0, 120.0, 3)), 'is_trigger': False})
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate(boxes)
+    met = 0
+    for _ in range(200):
+        count = int(rng.integers(1, 12))
+        centre = rng.uniform(-160.0, 160.0, 3) * [1.0, 0.3, 1.0] + [0, 40, 0]
+        points = centre + rng.uniform(-30.0, 30.0, (count, 3))
+        before = points + rng.normal(0.0, 4.0, (count, 3))
+        centres = np.tile(centre, (count, 1))
+        for sides, middle in ((True, centres), (False, None)):
+            monkeypatch.setattr(rigid, 'WORLD_VECTOR_FROM', 0)
+            vector = rigid.world_contacts(grid, points, before, sides=sides, centres=middle)
+            monkeypatch.setattr(rigid, 'WORLD_VECTOR_FROM', 1 << 30)
+            loop = rigid.world_contacts(grid, points, before, sides=sides, centres=middle)
+            np.testing.assert_array_equal(loop[0], vector[0])
+            np.testing.assert_array_equal(loop[1], vector[1])
+            if sides:
+                for got, want in zip(loop[2], vector[2]):
+                    np.testing.assert_array_equal(got, want)
+            met += int((vector[0] > 0.0).sum())
+    assert met > 100

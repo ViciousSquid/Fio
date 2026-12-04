@@ -89,6 +89,15 @@ CROSSOVERS = {
     ("engine/physics/rigid.py", "SOLVE_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_solver_loop_and_numpy_give_the_same_impulses",
+    ("engine/physics/rigid.py", "SEPARATE_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_separation_loop_and_numpy_move_bodies_the_same",
+    ("engine/physics/rigid.py", "WORLD_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_world_contacts_loop_and_numpy_meet_the_same_faces",
+    ("engine/physics/rigid.py", "EDGES_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_world_edges_loop_and_numpy_find_the_same_edges",
     ("engine/logic_interaction.py", "LEVELCHANGER_VECTOR_FROM"):
         "tests/performance/test_levelchanger_crossover_benchmark.py"
         "::test_the_loop_and_numpy_find_the_same_level_changer",

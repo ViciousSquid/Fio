@@ -39,6 +39,8 @@ only through the :class:`engine.spatial_grid.SpatialGrid` it is handed.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from .. import mesh_columns
@@ -147,6 +149,9 @@ _CUBE_EDGES = np.array([(p, q) for p in range(8) for q in range(p + 1, 8)
 # there (a wall's foot on a floor, two blocks side by side) is a seam.
 _CUBE_EDGE_OUT = np.where(_CUBE_CORNERS[_CUBE_EDGES[:, 0]] == _CUBE_CORNERS[_CUBE_EDGES[:, 1]],
                           _CUBE_CORNERS[_CUBE_EDGES[:, 0]] * 2.0 - 1.0, 0.0)
+_CUBE_CORNERS_LIST = _CUBE_CORNERS.tolist()
+_CUBE_EDGES_LIST = [tuple(edge) for edge in _CUBE_EDGES.tolist()]
+_CUBE_EDGE_OUT_LIST = _CUBE_EDGE_OUT.tolist()
 
 
 def _template_edges():
@@ -334,6 +339,81 @@ def _slope_normal(top, top_x, top_z, step):
     return n / np.linalg.norm(n, axis=1, keepdims=True)
 
 
+#: Point-box pairs from which :func:`world_contacts` meets boxes with NumPy;
+#: below it, a Python loop (:func:`_box_contacts_small`). The NumPy path is
+#: some forty calls however few the pairs; a body's few points touching a
+#: floor and a wall are a handful. Both give the same contacts
+#: (tests/physics/test_soma_small_n.py). Measured on the development
+#: container (points in a floor and a wall at its foot, microseconds a
+#: whole call, sides and centres given):
+#:
+#: =====  ====  =====
+#: pairs  loop  NumPy
+#: =====  ====  =====
+#: 4       105    155
+#: 8       119    156
+#: 16      153    179
+#: 24      183    178
+#: 32      212    190
+#: =====  ====  =====
+WORLD_VECTOR_FROM = 24
+
+_FACE_NORMALS = [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0],
+                 [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+
+
+def _box_contacts_small(depth, normal, side_depth, side_normal, query, lo, hi,
+                        point, before, centre):
+    """:func:`world_contacts`' boxes as a Python loop, for few point-box
+    pairs: the same faces met, written into *depth* and *normal* (and the
+    sides' arrays, when given), which hold nothing yet."""
+    inf = math.inf
+    best, sides = {}, {}
+    centres = centre.tolist() if centre is not None else None
+    for k, (q, l, h, p, b) in enumerate(zip(query.tolist(), lo.tolist(), hi.tolist(),
+                                            point.tolist(), before.tolist())):
+        gaps = [p[0] - l[0], p[1] - l[1], p[2] - l[2], h[0] - p[0], h[1] - p[1], h[2] - p[2]]
+        gaps_b = [b[0] - l[0], b[1] - l[1], b[2] - l[2], h[0] - b[0], h[1] - b[1], h[2] - b[2]]
+        gaps_c = None
+        if centres is not None:
+            c = centres[k]
+            gaps_c = [c[0] - l[0], c[1] - l[1], c[2] - l[2],
+                      h[0] - c[0], h[1] - c[1], h[2] - c[2]]
+        if gaps[1] <= -EDGE:                       # under it: only its sides
+            side = any(gaps_b[i] < -EDGE for i in (0, 2, 3, 5))
+            if gaps_c is not None:
+                side = side or any(gaps_c[i] < 0.0 for i in (0, 2, 3, 5))
+                gaps_c[1] = inf
+            gaps[1] = inf if side else -inf
+        if -UNDER - EDGE < gaps_b[1] <= -EDGE:     # started just under it
+            gaps_b[1] = inf
+        entered = [g < -EDGE for g in gaps_b]
+        if any(entered):
+            face = min(range(6), key=lambda i: gaps[i] if entered[i] else inf)
+        elif gaps_c is not None and any(g < 0.0 for g in gaps_c):
+            face = gaps_c.index(min(gaps_c))
+        else:
+            face = gaps_b.index(min(gaps_b))
+        d = gaps[face]
+        inside = all(g > -EDGE for g in gaps) and d > 0.0
+        if 0.0 < gaps[4] <= SEAM:
+            face, d, inside = 4, gaps[4], True
+        if not inside:
+            continue
+        # Deepest wins; of equals, the last (as _keep_deepest).
+        if d > 0.0 and (q not in best or d >= best[q][0]):
+            best[q] = (d, face)
+        if side_depth is not None and face % 3 != 1 and d > 0.0 \
+                and (q not in sides or d >= sides[q][0]):
+            sides[q] = (d, face)
+    for found, into_depth, into_normal in ((best, depth, normal),
+                                           (sides, side_depth, side_normal)):
+        if found:
+            index = list(found)
+            into_depth[index] = [found[i][0] for i in index]
+            into_normal[index] = [_FACE_NORMALS[found[i][1]] for i in index]
+
+
 def world_contacts(grid, points, before, sides=False, centres=None):
     """``(depth, normal)`` for each of *points* ``(m, 3)`` against the
     world, zero depth where it is clear. *before* is where each point was
@@ -363,7 +443,11 @@ def world_contacts(grid, points, before, sides=False, centres=None):
         shaped = rows.shaped[row]
 
         box = inside & ~shaped
-        if box.any():
+        if box.any() and np.count_nonzero(box) < WORLD_VECTOR_FROM:
+            _box_contacts_small(depth, normal, side_depth, side_normal, query[box],
+                                lo[box], hi[box], p[box], pb[box],
+                                None if centres is None else centres[query[box]])
+        elif box.any():
             q, lo_b, hi_b, pp, pbb = query[box], lo[box], hi[box], p[box], pb[box]
             gaps = np.concatenate((pp - lo_b, hi_b - pp), axis=1)       # -x -y -z +x +y +z
             gaps_b = np.concatenate((pbb - lo_b, hi_b - pbb), axis=1)
@@ -1161,10 +1245,19 @@ def _world_edges(grid, kind, half, x, rotation, bodies_in):
     query, row, rows = grid.box_pairs(x[bodies_in] - reach, x[bodies_in] + reach)
     if not len(query):
         return None
-    flat = ~rows.shaped[row]
+    # An edge is where two of a box's faces meet, so one can be in a body
+    # only where the body's bounds take in a face of the box on two axes: a
+    # floor a body rests on (its top alone) has none in it.
+    centre, r = x[bodies_in][query], reach[query]
+    lo, hi = rows.lo[row], rows.hi[row]
+    faces = (((centre - r <= lo) & (lo <= centre + r))
+             | ((centre - r <= hi) & (hi <= centre + r))).sum(axis=1)
+    flat = ~rows.shaped[row] & (faces >= 2)
     query, row = query[flat], row[flat]
     if not len(query):
         return None
+    if len(query) < EDGES_VECTOR_FROM:
+        return _world_edges_small(grid, kind, half, x, rotation, bodies_in, query, row, rows)
     # Once each: a box in several of the grid's cells is found in each.
     pair = np.unique(np.stack((query, row), axis=1), axis=0)
     query, row = pair[:, 0], pair[:, 1]
@@ -1254,6 +1347,119 @@ def _world_edges(grid, kind, half, x, rotation, bodies_in):
     point = x[who] + np.einsum('nij,nj->ni', R, ends)
     normal = -np.einsum('nij,nj->ni', R, np.concatenate((out, out)))
     return who, point, normal, np.concatenate((depth, depth))
+
+
+#: (body, box) pairs from which :func:`_world_edges` runs on NumPy; below
+#: it, a Python loop (:func:`_world_edges_small`). The NumPy path is some
+#: hundred calls, a fixed cost however few the edges; a pair is twelve
+#: edges, a few microseconds each in the loop. Both give the same contacts
+#: (tests/physics/test_soma_small_n.py). Measured on the development
+#: container (a box among a ring of posts it touches, microseconds a call;
+#: both include the grid's broad phase and one probe of the world):
+#:
+#: =====  ====  =====
+#: pairs  loop  NumPy
+#: =====  ====  =====
+#: 1       240    469
+#: 4       414    628
+#: 8       590    593
+#: 16      770    708
+#: =====  ====  =====
+EDGES_VECTOR_FROM = 10
+
+
+def _world_edges_small(grid, kind, half, x, rotation, bodies_in, query, row, rows):
+    """:func:`_world_edges` from its broad phase on, as a Python loop for a
+    few (body, box) pairs: the same edges, in the same order, met the same
+    way."""
+    inf = math.inf
+    lo_all, hi_all = rows.lo, rows.hi
+    who_all = bodies_in.tolist()
+    found = []                                        # (who, R, m, out, depth, a, d, t0, t1, out_of)
+    for q, r in sorted(set(zip(query.tolist(), row.tolist()))):
+        who = who_all[q]
+        lo, hi = lo_all[r].tolist(), hi_all[r].tolist()
+        corners = [[(lo, hi)[c[i]][i] for i in (0, 1, 2)] for c in _CUBE_CORNERS_LIST]
+        R = rotation[who].tolist()
+        c = x[who].tolist()
+        k = int(kind[who])
+        h = half[who].tolist()
+        hmax = max(h)
+        bound = [hmax] * 3 if k == SPHERE else ([h[0], h[1], h[0]] if k == CYLINDER else h)
+        for (i0, i1), out_of in zip(_CUBE_EDGES_LIST, _CUBE_EDGE_OUT_LIST):
+            s, e = corners[i0], corners[i1]
+            rel = [s[0] - c[0], s[1] - c[1], s[2] - c[2]]
+            run = [e[0] - s[0], e[1] - s[1], e[2] - s[2]]
+            a = [R[0][i] * rel[0] + R[1][i] * rel[1] + R[2][i] * rel[2] for i in (0, 1, 2)]
+            d = [R[0][i] * run[0] + R[1][i] * run[1] + R[2][i] * run[2] for i in (0, 1, 2)]
+            enter, leave = -inf, inf
+            for i in (0, 1, 2):
+                if abs(d[i]) < 1e-9:
+                    inside = abs(a[i]) < bound[i]
+                    lo_t, hi_t = (-inf, inf) if inside else (inf, -inf)
+                else:
+                    t_lo, t_hi = (-bound[i] - a[i]) / d[i], (bound[i] - a[i]) / d[i]
+                    lo_t, hi_t = min(t_lo, t_hi), max(t_lo, t_hi)
+                enter, leave = max(enter, lo_t), min(leave, hi_t)
+            t0, t1 = max(enter, 0.0), min(leave, 1.0)
+            if not t1 > t0:
+                continue
+            mid = (t0 + t1) * 0.5
+            m = [a[0] + d[0] * mid, a[1] + d[1] * mid, a[2] + d[2] * mid]
+            if k == SPHERE:
+                span = math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2])
+                depth = hmax - span
+                out = [m[0] / max(span, 1e-9), m[1] / max(span, 1e-9), m[2] / max(span, 1e-9)]
+            elif k == CYLINDER:
+                radial = math.hypot(m[0], m[2])
+                side, cap = h[0] - radial, h[1] - abs(m[1])
+                if side < cap:
+                    depth = side
+                    out = [m[0] / max(radial, 1e-9), 0.0, m[2] / max(radial, 1e-9)]
+                else:
+                    depth = cap
+                    out = [0.0, (1.0 if m[1] > 0.0 else -1.0 if m[1] < 0.0 else 1.0), 0.0]
+            else:
+                gaps = [h[0] - abs(m[0]), h[1] - abs(m[1]), h[2] - abs(m[2])]
+                axis = gaps.index(min(gaps))
+                depth = gaps[axis]
+                out = [0.0, 0.0, 0.0]
+                out[axis] = 1.0 if m[axis] >= 0.0 else -1.0
+            if not depth > EDGE:
+                continue
+            point = [c[i] + R[i][0] * m[0] + R[i][1] * m[1] + R[i][2] * m[2] for i in (0, 1, 2)]
+            up = R[1]                                     # the world's up, in the body's frame
+            if k == BOX:
+                reach = abs(up[0]) * h[0] + abs(up[1]) * h[1] + abs(up[2]) * h[2]
+            elif k == CYLINDER:
+                along = abs(up[1])
+                reach = h[1] * along + h[0] * math.sqrt(max(0.0, 1.0 - along * along))
+            else:
+                reach = hmax
+            if ((out_of[1] > 0.0 and point[1] - (c[1] - reach) <= 2.0 * SLOP + EDGE)
+                    or (out_of[1] < 0.0 and (c[1] + reach) - point[1] <= 2.0 * SLOP + EDGE)):
+                continue                                  # resting on it, not tripped by it
+            found.append((who, R, c, out, depth, a, d, t0, t1, out_of, point))
+    if not found:
+        return None
+    probe = np.array([[f[10][i] + f[9][i] * SEAM for i in (0, 1, 2)] for f in found])
+    exposed = (world_contacts(grid, probe, probe)[0] <= 0.0).tolist()
+    found = [f for f, keep in zip(found, exposed) if keep]
+    if not found:
+        return None
+    who, point, normal, depth = [], [], [], []
+    for share in (0.25, 0.75):
+        for b, R, c, out, dep, a, d, t0, t1, _, _ in found:
+            t = t0 + (t1 - t0) * share
+            end = [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t]
+            who.append(b)
+            point.append([c[i] + R[i][0] * end[0] + R[i][1] * end[1] + R[i][2] * end[2]
+                          for i in (0, 1, 2)])
+            normal.append([-(R[i][0] * out[0] + R[i][1] * out[1] + R[i][2] * out[2])
+                           for i in (0, 1, 2)])
+            depth.append(dep)
+    return (np.array(who, dtype=np.int64), np.array(point), np.array(normal),
+            np.array(depth))
 
 
 def _closing(bodies, body, other, point, normal):
@@ -1466,51 +1672,78 @@ def _solve_small(bodies, rotation, body, other, point, normal):
         IMA.append(ima), IMB.append(imb), MU.append(mu), CLOSING.append(closing)
         TARGET.append(-e * closing if closing < -BOUNCE_MIN else 0.0)
 
+    # Each contact flat: its bodies' slots (b -1 for the world), its arms,
+    # directions, responses, shares, masses, friction and target.
+    flat = []
+    for c in range(count):
+        n, u, t = N[c], T1[c], T2[c]
+        (san, sa1, sa2), (sbn, sb1, sb2) = SA[c], SB[c]
+        flat.append((A[c], B[c], *RA[c], *RB[c], *n, *u, *t, *san, *sa1, *sa2,
+                     *sbn, *sb1, *sb2, *K[c], IMA[c], IMB[c], MU[c], TARGET[c]))
+    V = [list(row) for row in V]
+    W = [list(row) for row in W]
     jn, j1, j2 = [0.0] * count, [0.0] * count, [0.0] * count
     for _ in range(ITERATIONS):
-        va = [[0.0, 0.0, 0.0] for _ in rows]
-        wa = [[0.0, 0.0, 0.0] for _ in rows]
-        vb = [[0.0, 0.0, 0.0] for _ in rows]
-        wb = [[0.0, 0.0, 0.0] for _ in rows]
-        for c in range(count):
-            a, b = A[c], B[c]
-            p, q, r = V[a], W[a], RA[c]
-            x = p[0] + (q[1] * r[2] - q[2] * r[1])
-            y = p[1] + (q[2] * r[0] - q[0] * r[2])
-            z = p[2] + (q[0] * r[1] - q[1] * r[0])
+        dva = [0.0] * (3 * size)
+        dwa = [0.0] * (3 * size)
+        dvb = [0.0] * (3 * size)
+        dwb = [0.0] * (3 * size)
+        for c, (a, b, rax, ray, raz, rbx, rby, rbz, nx, ny, nz, ux, uy, uz, tx, ty, tz,
+                sanx, sany, sanz, sa1x, sa1y, sa1z, sa2x, sa2y, sa2z,
+                sbnx, sbny, sbnz, sb1x, sb1y, sb1z, sb2x, sb2y, sb2z,
+                kn, k1, k2, ima, imb, mu, target) in enumerate(flat):
+            p, q = V[a], W[a]
+            x = p[0] + (q[1] * raz - q[2] * ray)
+            y = p[1] + (q[2] * rax - q[0] * raz)
+            z = p[2] + (q[0] * ray - q[1] * rax)
             if b >= 0:
-                p, q, r = V[b], W[b], RB[c]
-                x -= p[0] + (q[1] * r[2] - q[2] * r[1])
-                y -= p[1] + (q[2] * r[0] - q[0] * r[2])
-                z -= p[2] + (q[0] * r[1] - q[1] * r[0])
-            n, u, t, k = N[c], T1[c], T2[c], K[c]
-            new = jn[c] + (TARGET[c] - (x * n[0] + y * n[1] + z * n[2])) * k[0]
-            new = new if new > 0.0 else 0.0
-            dn, jn[c] = new - jn[c], new
-            limit = MU[c] * new
-            new = j1[c] - (x * u[0] + y * u[1] + z * u[2]) * k[1]
+                p, q = V[b], W[b]
+                x -= p[0] + (q[1] * rbz - q[2] * rby)
+                y -= p[1] + (q[2] * rbx - q[0] * rbz)
+                z -= p[2] + (q[0] * rby - q[1] * rbx)
+            old = jn[c]
+            new = old + (target - (x * nx + y * ny + z * nz)) * kn
+            if new < 0.0:
+                new = 0.0
+            dn = new - old
+            jn[c] = new
+            limit = mu * new
+            old = j1[c]
+            new = old - (x * ux + y * uy + z * uz) * k1
             new = -limit if new < -limit else (limit if new > limit else new)
-            d1, j1[c] = new - j1[c], new
-            new = j2[c] - (x * t[0] + y * t[1] + z * t[2]) * k[2]
+            d1 = new - old
+            j1[c] = new
+            old = j2[c]
+            new = old - (x * tx + y * ty + z * tz) * k2
             new = -limit if new < -limit else (limit if new > limit else new)
-            d2, j2[c] = new - j2[c], new
-            impulse = [dn * n[i] + d1 * u[i] + d2 * t[i] for i in (0, 1, 2)]
-            sn, s1, s2 = SA[c]
-            dv, dw, m = va[a], wa[a], IMA[c]
-            for i in (0, 1, 2):
-                dv[i] += impulse[i] * m
-                dw[i] += dn * sn[i] + d1 * s1[i] + d2 * s2[i]
+            d2 = new - old
+            j2[c] = new
+            ix = dn * nx + d1 * ux + d2 * tx
+            iy = dn * ny + d1 * uy + d2 * ty
+            iz = dn * nz + d1 * uz + d2 * tz
+            i = 3 * a
+            dva[i] += ix * ima
+            dva[i + 1] += iy * ima
+            dva[i + 2] += iz * ima
+            dwa[i] += dn * sanx + d1 * sa1x + d2 * sa2x
+            dwa[i + 1] += dn * sany + d1 * sa1y + d2 * sa2y
+            dwa[i + 2] += dn * sanz + d1 * sa1z + d2 * sa2z
             if b >= 0:
-                sn, s1, s2 = SB[c]
-                dv, dw, m = vb[b], wb[b], IMB[c]
-                for i in (0, 1, 2):
-                    dv[i] += impulse[i] * m
-                    dw[i] += dn * sn[i] + d1 * s1[i] + d2 * s2[i]
+                i = 3 * b
+                dvb[i] += ix * imb
+                dvb[i + 1] += iy * imb
+                dvb[i + 2] += iz * imb
+                dwb[i] += dn * sbnx + d1 * sb1x + d2 * sb2x
+                dwb[i + 1] += dn * sbny + d1 * sb1y + d2 * sb2y
+                dwb[i + 2] += dn * sbnz + d1 * sb1z + d2 * sb2z
         for j in range(size):
-            p, q = V[j], W[j]
-            for i in (0, 1, 2):
-                p[i] = (p[i] + va[j][i]) - vb[j][i]
-                q[i] = (q[i] + wa[j][i]) - wb[j][i]
+            p, q, i = V[j], W[j], 3 * j
+            p[0] = (p[0] + dva[i]) - dvb[i]
+            p[1] = (p[1] + dva[i + 1]) - dvb[i + 1]
+            p[2] = (p[2] + dva[i + 2]) - dvb[i + 2]
+            q[0] = (q[0] + dwa[i]) - dwb[i]
+            q[1] = (q[1] + dwa[i + 1]) - dwb[i + 1]
+            q[2] = (q[2] + dwa[i + 2]) - dwb[i + 2]
     bodies.velocity[rows] = V
     bodies.spin[rows] = W
     return np.array(CLOSING, dtype=np.float64)
@@ -1522,6 +1755,8 @@ def _separate(bodies, rotation, body, other, point, normal, depth):
     depth updated by how far its two bodies have moved apart. Then a body
     meeting the world at points unequally deep is turned a little toward
     level (:func:`_level`). Returns each contact's depth left."""
+    if len(body) < SEPARATE_VECTOR_FROM:
+        return _separate_small(bodies, rotation, body, other, point, normal, depth)
     n_bodies = len(bodies.position)
     has_b = other >= 0
     o = np.maximum(other, 0)
@@ -1559,6 +1794,148 @@ def _separate(bodies, rotation, body, other, point, normal, depth):
            np.concatenate((left[on], left[upper_b])),
            None)
     return left
+
+
+#: Contacts from which :func:`_separate` runs on NumPy; below it, a Python
+#: loop (:func:`_separate_small`). The NumPy path's arrays are the size of
+#: every body in the world, so for a few contacts the loop wins by more the
+#: more bodies there are. Both give the same positions and orientations
+#: (tests/physics/test_soma_small_n.py). Measured on the development
+#: container (one awake body's contacts, tiled to each count and deep
+#: enough to be pushed apart; microseconds a call, among 1 and 4096 bodies):
+#:
+#: ========  ====  ==========  ============
+#: contacts  loop  NumPy (1)   NumPy (4096)
+#: ========  ====  ==========  ============
+#: 4           91         238           362
+#: 16          86         189           338
+#: 32         161         229           357
+#: 48         206         252           430
+#: 64         260         244           379
+#: ========  ====  ==========  ============
+SEPARATE_VECTOR_FROM = 56
+
+
+def _separate_small(bodies, rotation, body, other, point, normal, depth):
+    """:func:`_separate` and its :func:`_level` as a Python loop, for few
+    contacts: the same passes, sums per body in contact order, and turns."""
+    A0, B0 = body.tolist(), other.tolist()
+    rows = sorted(set(A0) | {r for r in B0 if r >= 0})
+    slot = {r: k for k, r in enumerate(rows)}
+    A = [slot[r] for r in A0]
+    B = [slot[r] if r >= 0 else -1 for r in B0]
+    movable = (bodies.awake & bodies.moves & ~bodies.fixed)[rows].tolist()
+    inv_mass = bodies.inv_mass[rows].tolist()
+    N, D = normal.tolist(), depth.tolist()
+    count, size = len(A), len(rows)
+    touching = [0] * size
+    for a, b in zip(A, B):
+        touching[a] += 1
+        if b >= 0:
+            touching[b] += 1
+    IA, IB, MOVE = [], [], []
+    for c in range(count):
+        a, b, n = A[c], B[c], N[c]
+        has_b = b >= 0
+        scale_a = STACK_SCALE if has_b and n[1] < -0.5 else 1.0
+        scale_b = STACK_SCALE if has_b and n[1] > 0.5 else 1.0
+        ia = (inv_mass[a] if movable[a] else 0.0) * scale_a
+        ib = (inv_mass[b] if has_b and movable[b] else 0.0) * scale_b
+        total = ia + ib
+        most = max(touching[a], touching[b]) if has_b else touching[a]
+        IA.append(ia)
+        IB.append(ib)
+        MOVE.append(SEPARATION * (1.0 / max(most, 1) ** SHARE_POWER)
+                    / (total if total > 1e-12 else 1e-12))
+    shift = [[0.0, 0.0, 0.0] for _ in rows]
+
+    def apart(c):
+        p, n, b = shift[A[c]], N[c], B[c]
+        if b >= 0:
+            q = shift[b]
+            return (p[0] - q[0]) * n[0] + (p[1] - q[1]) * n[1] + (p[2] - q[2]) * n[2]
+        return p[0] * n[0] + p[1] * n[1] + p[2] * n[2]
+
+    if any(d > SLOP for d in D):
+        for _ in range(SEPARATION_PASSES):
+            excess = [max(D[c] - apart(c) - SLOP, 0.0) for c in range(count)]
+            if not any(excess):
+                break
+            sa = [[0.0, 0.0, 0.0] for _ in rows]
+            sb = [[0.0, 0.0, 0.0] for _ in rows]
+            for c in range(count):
+                if not excess[c]:
+                    continue
+                n, m, b = N[c], excess[c] * MOVE[c], B[c]
+                move = (m * n[0], m * n[1], m * n[2])
+                t, ia = sa[A[c]], IA[c]
+                t[0] += move[0] * ia
+                t[1] += move[1] * ia
+                t[2] += move[2] * ia
+                if b >= 0:
+                    t, ib = sb[b], IB[c]
+                    t[0] += move[0] * ib
+                    t[1] += move[1] * ib
+                    t[2] += move[2] * ib
+            for j in range(size):
+                p = shift[j]
+                p[0] = (p[0] + sa[j][0]) - sb[j][0]
+                p[1] = (p[1] + sa[j][1]) - sb[j][1]
+                p[2] = (p[2] + sa[j][2]) - sb[j][2]
+        moved = [j for j in range(size) if shift[j] != [0.0, 0.0, 0.0]]
+        if moved:
+            bodies.position[[rows[j] for j in moved]] += np.array([shift[j] for j in moved])
+    left = [D[c] - apart(c) for c in range(count)]
+
+    # _level: against what holds it up, the world or the body under it.
+    held, P = [], point.tolist()
+    for c in range(count):
+        a, b, n = A[c], B[c], N[c]
+        if (b < 0 or n[1] > 0.5) and movable[a]:
+            held.append((a, P[c], n, left[c]))
+    for c in range(count):
+        b, n = B[c], N[c]
+        if b >= 0 and n[1] < -0.5 and movable[b]:
+            held.append((b, P[c], [-n[0], -n[1], -n[2]], left[c]))
+    if len(held) < 2:
+        return np.array(left, dtype=np.float64)
+    many = [0] * size
+    for j, _, _, _ in held:
+        many[j] += 1
+    held = [h for h in held if many[h[0]] >= 2]
+    if not held:
+        return np.array(left, dtype=np.float64)
+    total = [0.0] * size
+    for j, _, _, d in held:
+        total[j] += d
+    mean = [total[j] / max(many[j], 1) for j in range(size)]
+    X = bodies.position[rows].tolist()
+    R = rotation[rows].tolist()
+    inv_moments = bodies.inv_moments[rows].tolist()
+    angle = [[0.0, 0.0, 0.0] for _ in rows]
+    for j, p, n, d in held:
+        x = X[j]
+        arm = [p[0] - x[0], p[1] - x[1], p[2] - x[2]]
+        vec = [arm[1] * n[2] - arm[2] * n[1], arm[2] * n[0] - arm[0] * n[2],
+               arm[0] * n[1] - arm[1] * n[0]]
+        m, inv = R[j], inv_moments[j]
+        local = [(m[0][i] * vec[0] + m[1][i] * vec[1] + m[2][i] * vec[2]) * inv[i]
+                 for i in (0, 1, 2)]
+        turn_ = [m[i][0] * local[0] + m[i][1] * local[1] + m[i][2] * local[2] for i in (0, 1, 2)]
+        k = ((turn_[1] * arm[2] - turn_[2] * arm[1]) * n[0]
+             + (turn_[2] * arm[0] - turn_[0] * arm[2]) * n[1]
+             + (turn_[0] * arm[1] - turn_[1] * arm[0]) * n[2])
+        step = (LEVEL * (d - mean[j]) / max(k, 1e-9) if k > 1e-9 else 0.0) / many[j]
+        a = angle[j]
+        a[0] += turn_[0] * step
+        a[1] += turn_[1] * step
+        a[2] += turn_[2] * step
+    turned = [j for j in range(size) if angle[j] != [0.0, 0.0, 0.0]]
+    if turned:
+        index = [rows[j] for j in turned]
+        bodies.orientation[index] = turn(bodies.orientation[index],
+                                         np.array([angle[j] for j in turned]), 1.0)
+    return np.array(left, dtype=np.float64)
 
 
 #: Share of the difference in depth between a body's contacts with the
