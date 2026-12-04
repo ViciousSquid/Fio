@@ -86,6 +86,9 @@ CROSSOVERS = {
     ("editor/component_edit.py", "BOUNDS_CENTRE_VECTOR_FROM"):
         "tests/editor/test_bounds_centre.py"
         "::test_the_loop_and_the_arrays_give_the_same_centre",
+    ("engine/physics/rigid.py", "SOLVE_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_solver_loop_and_numpy_give_the_same_impulses",
     ("engine/logic_interaction.py", "LEVELCHANGER_VECTOR_FROM"):
         "tests/performance/test_levelchanger_crossover_benchmark.py"
         "::test_the_loop_and_numpy_find_the_same_level_changer",

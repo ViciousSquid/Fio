@@ -116,6 +116,7 @@ _RIM = np.concatenate([
     np.stack((np.cos(_ANGLES), np.full(RIM_POINTS, s), np.sin(_ANGLES)), axis=1)
     for s in (-1.0, 1.0)])
 _UP = np.array([0.0, 1.0, 0.0])
+_UP_LIST, _X_LIST = [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]
 
 #: A shape's points meet what is under them only where they are; a box
 #: half over a ledge would be held up by the corners on it alone and tip
@@ -1285,6 +1286,8 @@ def _stacked(normal, has_b):
 def _solve(bodies, rotation, body, other, point, normal):
     """Apply the contact impulses; returns each contact's closing speed
     before them."""
+    if len(body) < SOLVE_VECTOR_FROM:
+        return _solve_small(bodies, rotation, body, other, point, normal)
     x, v, w = bodies.position, bodies.velocity, bodies.spin
     n_bodies = len(x)
     has_b = other >= 0
@@ -1357,6 +1360,160 @@ def _solve(bodies, rotation, body, other, point, normal):
             w -= _sum_by(b_rows, (dn[:, None] * sb_n + d1[:, None] * sb_1
                                   + d2[:, None] * sb_2)[has_b], n_bodies)
     return closing
+
+
+#: Contacts from which :func:`_solve` runs on NumPy; below it, a Python loop
+#: (:func:`_solve_small`). NumPy pays a fixed cost a call, and a solve is
+#: some sixty calls to set up and twenty passes of a dozen more, so for the
+#: handful of contacts of a few bodies the loop is faster, by five times for
+#: one box on the floor; past some three dozen contacts NumPy is. Both give
+#: the same impulses (tests/physics/test_soma_small_n.py). Measured on the
+#: development container (``python tools/bench_soma_small_n.py``: boxes on a
+#: floor, microseconds a solve):
+#:
+#: ========  ====  =====
+#: contacts  loop  NumPy
+#: ========  ====  =====
+#: 4          209   1071
+#: 16         584   1141
+#: 32        1116   1231
+#: 48        1774   1343
+#: 64        2326   1391
+#: ========  ====  =====
+SOLVE_VECTOR_FROM = 36
+
+
+def _solve_small(bodies, rotation, body, other, point, normal):
+    """:func:`_solve` as a Python loop, for few contacts: the same effective
+    masses, shares and Jacobi passes (every contact from the same velocities,
+    then summed per body in contact order)."""
+    A0, B0 = body.tolist(), other.tolist()
+    rows = sorted(set(A0) | {r for r in B0 if r >= 0})
+    slot = {r: k for k, r in enumerate(rows)}
+    A = [slot[r] for r in A0]
+    B = [slot[r] if r >= 0 else -1 for r in B0]
+    movable = (bodies.awake & bodies.moves & ~bodies.fixed)[rows].tolist()
+    X = bodies.position[rows].tolist()
+    V, W = bodies.velocity[rows].tolist(), bodies.spin[rows].tolist()
+    inv_mass = bodies.inv_mass[rows].tolist()
+    inv_moments = bodies.inv_moments[rows].tolist()
+    friction = bodies.friction[rows].tolist()
+    bounce = bodies.restitution[rows].tolist()
+    R = rotation[rows].tolist()
+    P, N = point.tolist(), normal.tolist()
+    count, size = len(A), len(rows)
+    touching = [0] * size
+    for a, b in zip(A, B):
+        touching[a] += 1
+        if b >= 0:
+            touching[b] += 1
+
+    def cross(p, q):
+        return [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2],
+                p[0] * q[1] - p[1] * q[0]]
+
+    def dot(p, q):
+        return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+
+    def turn(m, inv, vec):                       # _inv_inertia_apply
+        local = [(m[0][i] * vec[0] + m[1][i] * vec[1] + m[2][i] * vec[2]) * inv[i]
+                 for i in (0, 1, 2)]
+        return [m[i][0] * local[0] + m[i][1] * local[1] + m[i][2] * local[2]
+                for i in (0, 1, 2)]
+
+    zero = [0.0, 0.0, 0.0]
+    RA, RB, T1, T2 = [], [], [], []
+    SA, SB, K, IMA, IMB, MU, TARGET, CLOSING = [], [], [], [], [], [], [], []
+    for c in range(count):
+        a, b, n, p = A[c], B[c], N[c], P[c]
+        has_b = b >= 0
+        scale_a = STACK_SCALE if has_b and n[1] < -0.5 else 1.0
+        scale_b = STACK_SCALE if has_b and n[1] > 0.5 else 1.0
+        ma = scale_a if movable[a] else 0.0
+        mb = scale_b if has_b and movable[b] else 0.0
+        ima, imb = inv_mass[a] * ma, (inv_mass[b] * mb if has_b else 0.0)
+        iia = [i * ma for i in inv_moments[a]]
+        iib = [i * mb for i in inv_moments[b]] if has_b else zero
+        ra = [p[0] - X[a][0], p[1] - X[a][1], p[2] - X[a][2]]
+        rb = [p[0] - X[b][0], p[1] - X[b][1], p[2] - X[b][2]] if has_b else zero
+        rot_b = R[b] if has_b else R[a]
+        t1 = cross(n, _UP_LIST if abs(n[1]) < 0.9 else _X_LIST)
+        length = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]) ** 0.5
+        t1 = [t1[0] / length, t1[1] / length, t1[2] / length]
+        t2 = cross(n, t1)
+        spins_a, spins_b, ks = [], [], []
+        for d in (n, t1, t2):
+            sa = turn(R[a], iia, cross(ra, d))
+            sb = turn(rot_b, iib, cross(rb, d))
+            k = ima + imb + dot(cross(sa, ra), d) + dot(cross(sb, rb), d)
+            spins_a.append(sa)
+            spins_b.append(sb)
+            ks.append(k if k > 1e-12 else 1e-12)
+        if has_b:
+            mu = (friction[a] * friction[b]) ** 0.5
+            e = max(bounce[a], bounce[b])
+            most = max(touching[a], touching[b])
+        else:
+            mu, e, most = friction[a], max(bounce[a], 0.0), touching[a]
+        rel = [V[a][i] + w for i, w in enumerate(cross(W[a], ra))]
+        if has_b:
+            rel = [rel[i] - (V[b][i] + w) for i, w in enumerate(cross(W[b], rb))]
+        closing = dot(rel, n)
+        share = 1.0 / max(most, 1) ** SHARE_POWER
+        RA.append(ra), RB.append(rb), T1.append(t1), T2.append(t2)
+        SA.append(spins_a), SB.append(spins_b)
+        K.append([share / k for k in ks])
+        IMA.append(ima), IMB.append(imb), MU.append(mu), CLOSING.append(closing)
+        TARGET.append(-e * closing if closing < -BOUNCE_MIN else 0.0)
+
+    jn, j1, j2 = [0.0] * count, [0.0] * count, [0.0] * count
+    for _ in range(ITERATIONS):
+        va = [[0.0, 0.0, 0.0] for _ in rows]
+        wa = [[0.0, 0.0, 0.0] for _ in rows]
+        vb = [[0.0, 0.0, 0.0] for _ in rows]
+        wb = [[0.0, 0.0, 0.0] for _ in rows]
+        for c in range(count):
+            a, b = A[c], B[c]
+            p, q, r = V[a], W[a], RA[c]
+            x = p[0] + (q[1] * r[2] - q[2] * r[1])
+            y = p[1] + (q[2] * r[0] - q[0] * r[2])
+            z = p[2] + (q[0] * r[1] - q[1] * r[0])
+            if b >= 0:
+                p, q, r = V[b], W[b], RB[c]
+                x -= p[0] + (q[1] * r[2] - q[2] * r[1])
+                y -= p[1] + (q[2] * r[0] - q[0] * r[2])
+                z -= p[2] + (q[0] * r[1] - q[1] * r[0])
+            n, u, t, k = N[c], T1[c], T2[c], K[c]
+            new = jn[c] + (TARGET[c] - (x * n[0] + y * n[1] + z * n[2])) * k[0]
+            new = new if new > 0.0 else 0.0
+            dn, jn[c] = new - jn[c], new
+            limit = MU[c] * new
+            new = j1[c] - (x * u[0] + y * u[1] + z * u[2]) * k[1]
+            new = -limit if new < -limit else (limit if new > limit else new)
+            d1, j1[c] = new - j1[c], new
+            new = j2[c] - (x * t[0] + y * t[1] + z * t[2]) * k[2]
+            new = -limit if new < -limit else (limit if new > limit else new)
+            d2, j2[c] = new - j2[c], new
+            impulse = [dn * n[i] + d1 * u[i] + d2 * t[i] for i in (0, 1, 2)]
+            sn, s1, s2 = SA[c]
+            dv, dw, m = va[a], wa[a], IMA[c]
+            for i in (0, 1, 2):
+                dv[i] += impulse[i] * m
+                dw[i] += dn * sn[i] + d1 * s1[i] + d2 * s2[i]
+            if b >= 0:
+                sn, s1, s2 = SB[c]
+                dv, dw, m = vb[b], wb[b], IMB[c]
+                for i in (0, 1, 2):
+                    dv[i] += impulse[i] * m
+                    dw[i] += dn * sn[i] + d1 * s1[i] + d2 * s2[i]
+        for j in range(size):
+            p, q = V[j], W[j]
+            for i in (0, 1, 2):
+                p[i] = (p[i] + va[j][i]) - vb[j][i]
+                q[i] = (q[i] + wa[j][i]) - wb[j][i]
+    bodies.velocity[rows] = V
+    bodies.spin[rows] = W
+    return np.array(CLOSING, dtype=np.float64)
 
 
 def _separate(bodies, rotation, body, other, point, normal, depth):
