@@ -493,7 +493,8 @@ def _gather(colliders, moving):
                     # No table published it: the resolver finds its
                     # transform (its box is derived by a pass that needs it).
                     runtime = resolved_runtime(b)
-                if 'geometry' not in b and (runtime is None or not runtime[6]):
+                if ('geometry' not in b and '_ball_planes' not in b
+                        and (runtime is None or not runtime[6])):
                     aabb_brushes.append(b)
                     continue
                 shape = collision_shape_at(b, runtime)

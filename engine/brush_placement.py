@@ -1196,6 +1196,23 @@ def _constants():
 def collision_shape_at(brush, runtime):
     """:func:`collision_shape` given the brush's :func:`runtime_of`, for a
     caller that has just found it."""
+    ball = brush.get('_ball_planes')
+    if ball is not None:
+        # A physics ball's proxy (engine.physics.soma.ball_planes): a solid
+        # close to a sphere about the brush's pos, moved and never turned.
+        entry = brush.get('_collision_entry')
+        key = runtime if runtime is not None else tuple(brush.get('pos') or DEFAULT_POS)
+        if entry is not None and entry[1] is ball and (entry[0] is key or entry[0] == key):
+            return entry[2]
+        planes, radius = ball
+        origin = brush.get('pos') or DEFAULT_POS
+        centre = runtime[:3] if runtime is not None else origin
+        bounds = ([origin[0] - radius, origin[1] - radius, origin[2] - radius],
+                  [origin[0] + radius, origin[1] + radius, origin[2] + radius])
+        result = (planes, None, bounds,
+                  Frame((origin[0], origin[1], origin[2]), centre, None))
+        brush['_collision_entry'] = (key, ball, result)
+        return result
     convex = shape_convex(brush)
     entry = brush.get('_collision_entry')
     if convex is not None:
