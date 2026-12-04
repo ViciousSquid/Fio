@@ -297,6 +297,9 @@ class LogicCollision:
         self._model_collision_brushes = []
         self.forget_model_files()
         self._physics_body_brushes = []
+        #: Brushes made prop_physics (engine.physics.brush_body), bodies for
+        #: this play session (prepare_physics_brushes).
+        self._physics_brushes = []
         self._collision_brushes_cache = []
         self._collision_rows = None
 
@@ -389,6 +392,43 @@ class LogicCollision:
             if brush_has_geometry(brush):
                 self.clear_brush_collision(brush)
 
+
+    def _bodies_of(self, model_brushes):
+        """The collision entries Soma simulates: the physics models' among
+        *model_brushes*, and the brushes made prop_physics."""
+        return [b for b in model_brushes if b.get('_physics_body')] + list(self._physics_brushes)
+
+    def prepare_physics_brushes(self):
+        """Make the brushes made prop_physics bodies for the play session
+        that starts (:func:`engine.physics.brush_body.prepare`): with physics
+        on, each is left to Soma -- out of the static world -- and drawn
+        where its body is. With physics off it stays the scenery it is in
+        the editor. After the angled-brush bake (a clipped one's Mesh
+        collision is its baked faces). Returns them."""
+        from .physics import brush_body
+        self.release_physics_brushes()
+        logic = self.logic
+        if not logic.session_runtime.physics_enabled:
+            return []
+        self._physics_brushes = [
+            brush_body.prepare(brush) for brush in logic.editor_state.brushes
+            if brush_body.is_physics_brush(brush) and not brush.get('hidden')
+            and not brush.get('is_mover') and not brush.get('is_door')
+            and not brush.get('is_trigger')]
+        return self._physics_brushes
+
+    def release_physics_brushes(self):
+        """The play session is over: the physics brushes are plain brushes
+        where they were authored again (their runtime transforms went with
+        the physics world), drawn there."""
+        from .change_journal import moved
+        from .physics import brush_body
+        for brush in self._physics_brushes:
+            brush_body.release(brush)
+            brush.pop('_aabb_runtime', None)
+            brush.pop('_aabb_sig', None)
+            moved(brush)
+        self._physics_brushes = []
 
     def build_model_collision_brushes(self, things=None):
         """Create collision data for model entities.
@@ -872,10 +912,7 @@ class LogicCollision:
         # (editor mode uses them for visualization via showcollision command)
         if self.model_collision_enabled:
             self._model_collision_brushes = self.build_model_collision_brushes()
-            self._physics_body_brushes = [
-                b for b in self._model_collision_brushes
-                if b.get('_physics_body')
-            ]
+            self._physics_body_brushes = self._bodies_of(self._model_collision_brushes)
             if logic.session_runtime.play_mode:
                 self.carry_moving_models()
             if logic.session_runtime.play_mode and logic.session_runtime.spatial_grid is not None:
@@ -914,8 +951,7 @@ class LogicCollision:
                           if not b.get('_physics_body')}
         self._model_collision_brushes = (
             self.build_model_collision_brushes() if self.model_collision_enabled else [])
-        self._physics_body_brushes = [
-            b for b in self._model_collision_brushes if b.get('_physics_body')]
+        self._physics_body_brushes = self._bodies_of(self._model_collision_brushes)
         scenery = {id(b.get('_physics_entity')) for b in self._model_collision_brushes
                    if not b.get('_physics_body')}
         # A carried or turning model's proxy is new too, and only the new one
@@ -970,8 +1006,7 @@ class LogicCollision:
         changed_bodies = any(b.get('_physics_body') for b in old) or any(
             b.get('_physics_body') for b in new)
         if changed_bodies:
-            self._physics_body_brushes = [
-                b for b in self._model_collision_brushes if b.get('_physics_body')]
+            self._physics_body_brushes = self._bodies_of(self._model_collision_brushes)
         scenery_changed = any(not b.get('_physics_body') for b in old) or any(
             not b.get('_physics_body') for b in new)
         if scenery_changed:

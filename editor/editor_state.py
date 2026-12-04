@@ -53,6 +53,7 @@ from engine.brush_placement import (
 # Runtime-only AABB cache keys written by the physics/AI hot paths (see
 # engine.constants.brush_aabb_bounds). Stripped on save/undo like the rest.
 from engine.constants import AABB_RUNTIME_KEYS
+from engine.physics.brush_body import PLAY_KEYS as _PHYSICS_BRUSH_PLAY_KEYS
 from engine.items import ITEM_IDS, ItemDefinitions
 from engine.view_filters import ViewFilters
 from engine.level_validation import validate_level
@@ -62,7 +63,7 @@ _RENDERER_PRIVATE_KEYS = frozenset({
     '_nmat_cache_key', '_nmat_cache',    # normal matrix cache (renderer)
     '_render_mesh', '_render_sig',       # angled-brush GPU mesh cache (renderer)
 }) | GEO_RUNTIME_KEYS | frozenset(AABB_RUNTIME_KEYS) | frozenset(_PLAY_STATE_KEYS) \
-    | frozenset(_PLACEMENT_CACHE_KEYS)
+    | frozenset(_PLACEMENT_CACHE_KEYS) | frozenset(_PHYSICS_BRUSH_PLAY_KEYS)
 # _PLAY_STATE_KEYS: what play used to write into a brush (original_pos,
 # _rot_angle, rotation_yaw). Since Stage 2b of the unified brush model play
 # writes none of them; a map or undo checkpoint never carries them.

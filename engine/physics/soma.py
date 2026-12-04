@@ -28,7 +28,7 @@ import math
 import numpy as np
 
 from .. import brush_placement, change_detection, mesh_columns
-from ..change_journal import (JOURNAL, OVERFLOW, STATE, VISIBILITY, set_positions,
+from ..change_journal import (JOURNAL, OVERFLOW, STATE, VISIBILITY, moved, set_positions,
                               set_turns, touch)
 from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_DORMANT, TIER_NEAR, cells_of_points
 from . import rigid, rules
@@ -247,6 +247,11 @@ class PhysicsBody:
         #: turn the body had when they were placed (None: its shape alone).
         self._mesh = None
         self._mesh_frame = None
+        #: A brush made prop_physics (engine.physics.brush_body): the brush,
+        #: drawn where the body is (Soma._publish), and its own faces in its
+        #: own frame when its Collision Shape is Mesh (the player meets them).
+        self._brush = None
+        self._geometry = None
 
     @property
     def _index(self):
@@ -626,6 +631,7 @@ class Soma:
         #: Bodies whose Collision Shape is Mesh, by row (:meth:`_standing_meshes`).
         self._meshed = np.zeros(0, dtype=np.bool_)
         self._any_mesh = False
+        self._brushes = []
         self._wake_floating_pending = False
         self._boxes = None
         self._proxy_row = {}
@@ -750,6 +756,8 @@ class Soma:
         body._mesh = (mesh_columns.prepare(brush.get('_mesh_triangles'))
                       if brush.get('_collision_mode') == 'mesh' else None)
         body._mesh_frame = (centre, rigid.qmat(q[None])[0]) if body._mesh is not None else None
+        body._brush = brush if getattr(entity, 'brush', None) is brush else None
+        body._geometry = brush.get('_body_geometry')
         body._initial = {
             '_rows.position': centre,
             '_rows.orientation': q,
@@ -826,6 +834,9 @@ class Soma:
         self._entities_before = list(entities)
         self._meshed = np.fromiter((bodies[i]._mesh is not None for i in ids),
                                    dtype=np.bool_, count=n)
+        #: Rows of brushes made prop_physics, drawn where their bodies are.
+        self._brushes = [i for i, entity_id in enumerate(ids)
+                         if bodies[entity_id]._brush is not None]
         self._any_mesh = bool(self._meshed.any())
         self._prev_position = None
         self._prev_orientation = None
@@ -865,6 +876,10 @@ class Soma:
                 self.register_body(entity, brush)
         self._pack()
         self._settle_sunk_bodies()
+        if self._brushes:
+            # Physics brushes: drawn where their bodies are from the start.
+            self._publish(np.array(self._brushes, dtype=np.int64))
+            brush_placement.note_runtime_change()
         # Waking what floats waits for the first step: simulation tiers are
         # stamped after the world is built (Big World's play_start).
         self._wake_floating_pending = True
@@ -2312,15 +2327,27 @@ class Soma:
         return normal, depth
 
     def _publish(self, rows_):
-        """Tell the player's collision where the bodies *rows_* are now."""
+        """Tell the player's collision where the bodies *rows_* are now, and
+        draw a physics brush (engine.physics.brush_body) where its body is:
+        its pose is the brush's runtime transform."""
         entries = self.runtime_entries
-        if not entries or not len(rows_):
+        if not len(rows_) or not (entries or self._brushes):
             return
         changed = False
         bodies, entities = self.bodies, self._entities
         rows = self._rows
         for i in np.asarray(rows_).tolist():
             body = bodies.get(id(entities[i]))
+            brush = body._brush if body is not None else None
+            if brush is not None:
+                transform = self._transform(rows.position[i], rows.orientation[i])
+                held = entries.get(id(brush))
+                if held is None or held[1] != transform:
+                    entries[id(brush)] = (brush, transform)
+                    brush['_aabb_runtime'] = transform
+                    brush.pop('_aabb_sig', None)
+                    moved(brush)
+                    changed = True
             proxy = body.proxy if body is not None else None
             if proxy is None or id(proxy) not in entries:
                 continue
@@ -2393,7 +2420,11 @@ class Soma:
                     'is_trigger': False,
                     '_physics_proxy': body.entity,
                 }
-                if ball:
+                if body._geometry is not None and not ball:
+                    # A clipped brush made prop_physics, Collision Shape
+                    # Mesh: met as its own faces, turned with it.
+                    proxy['geometry'] = body._geometry
+                elif ball:
                     # Met as a ball (brush_placement.collision_shape_at),
                     # not as the box around it.
                     proxy['_ball_planes'] = ball_planes(float(half.max()))

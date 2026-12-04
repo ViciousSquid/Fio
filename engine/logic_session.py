@@ -210,11 +210,11 @@ class LogicSession:
             logic.collision_runtime._model_collision_brushes = (
                 logic.collision_runtime.build_model_collision_brushes()
             )
-            logic.collision_runtime._physics_body_brushes = [
-                b
-                for b in logic.collision_runtime._model_collision_brushes
-                if b.get("_physics_body")
-            ]
+            # Brushes made prop_physics: bodies too, out of the static world.
+            logic.collision_runtime.prepare_physics_brushes()
+            logic.collision_runtime._physics_body_brushes = (
+                logic.collision_runtime._bodies_of(
+                    logic.collision_runtime._model_collision_brushes))
             # A solid model riding a group's mover, or turning (Rotate), takes
             # its collision with it.
             logic.collision_runtime.carry_moving_models()
@@ -423,6 +423,7 @@ class LogicSession:
             if self.physics_world is not None:
                 self.physics_world.clear()
             self.physics_world = None
+            logic.collision_runtime.release_physics_brushes()
 
             logic.monster_ai.set_spatial_grid(None)
             if self.spatial_grid is not None:

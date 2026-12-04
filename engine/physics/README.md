@@ -63,6 +63,55 @@ maps `prop_physics` to `prop` everywhere an entity is turned into an I/O type.
 A `prop_physics` therefore has every input, output, handler and validation rule
 a Prop has, and fields a plugin adds to Props appear on it too.
 
+### A brush made `prop_physics`
+
+Right-click a brush in a 2D view and choose **Convert to prop_physics** (or
+tick *Is prop_physics* in its Behaviors): the brush becomes a physics object
+and **stays a brush** -- moved, resized, clipped and textured like any other.
+2D views draw it green (doors are orange, movers blue). On a brush, the menu
+offers only the conversion, not a new `prop_physics`; **Convert back to brush**
+undoes it. Triggers, movers, doors and locked brushes are not converted.
+`engine/physics/brush_body.py` holds it all.
+
+Its settings are on its **Physics** tab and saved on the brush under
+`physics_` names. **Its mass is its volume times its density**: a 64-unit
+cube of density 1 weighs 1, a 32-unit one 1/8, a 128-unit one 8, so a small
+physics brush behaves as a small box. A clipped brush weighs what is left of
+it. Setting the mass by hand sets the density that gives it, so the mass
+keeps scaling when the brush is resized afterwards.
+
+Collision is **Mesh** by default: the brush's own shape. An unclipped brush is
+its box either way; a clipped one is met by the player on its own faces,
+turned with it. **AABB** makes it its box.
+
+In play the brush is a Soma body like any `prop_physics` (falls, stacks,
+topples, is thrown by blasts, crushes); Soma hands its pose to the brush as a
+runtime transform, so the world, the shadows and collision draw it where its
+body is. Nothing is written to `pos`: when play stops it is back where it was
+built. The play-only keys (`brush_body.PLAY_KEYS`) are never saved.
+
+`tools/physics_tower_trial.py` is the demonstration (`maps/physics_test.json`):
+eight crate brushes of slightly different sizes stacked by an oil barrel,
+which is set alight, burns, explodes and knocks the bottom of the tower out.
+Run under Xvfb it takes screenshots:
+
+```bash
+xvfb-run -a python tools/physics_tower_trial.py out/
+```
+
+What it cost (offscreen, development container; the barrel's six debris
+pieces and its husk are bodies too, 15 in all):
+
+| Phase | Physics step (30 Hz), median | Worst |
+|---|---:|---:|
+| Tower standing, barrel burning (all asleep) | 0.007 ms | 0.03 ms |
+| First second after the blast (15 awake, up to 28 contact pairs) | 9.7 ms | 15 ms |
+| Seconds 1-4 (settling) | 3.5 ms | 11 ms |
+
+Right after the blast each step runs about three substeps (fast bodies are
+swept so they never tunnel), which is most of the cost. Forcing NumPy for
+every small-N path was 10-50% slower here: the loops below the crossovers win.
+
 ## Hidden, disabled, simulation tiers and streaming
 
 A body that is `hidden` or `disabled`, or whose simulation tier
@@ -270,6 +319,7 @@ python tools/bench_physics.py
 | `tests/physics/test_physics_switch.py` | The setting: Off loads nothing; Soma is Soma; old settings files. |
 | `tests/engine/test_prop_physics.py` | Prop and `prop_physics` (scenery and everything else), the loaders, the migrated maps, and the I/O audit. |
 | `tests/console/test_phys_mode.py` | `phys_mode`. |
+| `tests/physics/test_brush_body.py`, `tests/editor/test_physics_brush_editor.py`, `tests/e2e/test_physics_brushes.py` | Brushes made `prop_physics`: mass from size and by hand, Mesh and AABB, the menu, undo, the save, green; falling, thrown, put back after play; the tower trial. |
 
 ## Doom 3 (`idMoveable`, `idPhysics_RigidBody`, `idBarrel`) as reference
 

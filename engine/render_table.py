@@ -276,7 +276,8 @@ def _brush_class_bits(brush) -> int:
 
     if brush.get('operation') == 'subtract':
         bits |= CLASS_SUBTRACT
-    if brush.get('is_mover', False) or brush.get('is_door', False):
+    if (brush.get('is_mover', False) or brush.get('is_door', False)
+            or brush.get('is_physics', False)):
         bits |= CLASS_DYNAMIC
     if brush.get('texture_tiling', False):
         bits |= CLASS_TEXTURE_TILING
@@ -863,7 +864,7 @@ class RenderTable:
             brush = brushes[slot]
             hidden[row] = bool(brush.get('hidden', False))
             if ('geometry' in brush or brush.get('is_mover')
-                    or brush.get('is_door')):
+                    or brush.get('is_door') or brush.get('is_physics')):
                 bounds[row] = brush_placement.placed_box(brush)
                 spin = brush_placement.runtime_spin(brush)
                 if spin is not None:

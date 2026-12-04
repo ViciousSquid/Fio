@@ -1394,3 +1394,23 @@ class ExplosionRuntime:
                 lo, hi = self.box(prop)
                 near = [min(max(c, a), b) for c, a, b in zip(centre, lo, hi)]
                 physics.impulse(prop, vec, point=near)
+            # Brushes made prop_physics (engine.physics.brush_body) the same.
+            for brush in logic.collision_runtime._physics_brushes:
+                entity = brush.get('_physics_entity')
+                body = physics.get_body(entity) if entity is not None else None
+                if body is None:
+                    continue
+                bx, by, bz = (float(v) for v in body.centre)
+                hx, hy, hz = bx - cx, by - cy, bz - cz
+                d = (hx * hx + hy * hy + hz * hz) ** 0.5
+                if d >= radius:
+                    continue
+                push = force * falloff(d)
+                if d > 1e-3:
+                    vec = (hx / d * push, max(hy / d, 0.25) * push, hz / d * push)
+                else:
+                    vec = (0.0, push, 0.0)
+                from .brush_placement import world_bounds
+                box = world_bounds(brush)
+                near = [min(max(c, a), b) for c, a, b in zip(centre, box[:3], box[3:])]
+                physics.impulse(entity, vec, point=near)
