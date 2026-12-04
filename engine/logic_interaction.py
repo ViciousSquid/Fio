@@ -84,7 +84,8 @@ class LogicInteraction:
 
     # -- one-time hints -----------------------------------------------------
     #: The how-to prompts shown once a play session: the first time the
-    #: player holds something, faces a door, or faces a use trigger. Each is
+    #: player holds something, faces a door, or faces a use trigger with no
+    #: Use Label (one with a label always shows it). Each is
     #: shown for as long as that first encounter lasts, and never again
     #: until Play starts afresh. "Locked", "Need <key>" and the like are not
     #: hints: they say why something will not open, and always show.

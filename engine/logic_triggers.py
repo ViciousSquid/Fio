@@ -202,6 +202,10 @@ class LogicTriggers:
             if _trigger_activation(brush) == 'use'
         ]
 
+    #: What a use trigger with no Use Label is called on the HUD.
+    DEFAULT_USE_LABEL = "Activate"
+    DEFAULT_USE_PROMPT = f"[E] {DEFAULT_USE_LABEL}"
+
     def _use_prompt_candidates(self):
         """(bid, brush, centre, radius) for every use trigger a prompt may name."""
         for bid, brush in self._use_trigger_entries:
@@ -262,7 +266,7 @@ class LogicTriggers:
             return ""
 
         index = int(np.flatnonzero(usable)[0])
-        label = candidates[index][1].get('use_label', '') or 'Activate'
+        label = candidates[index][1].get('use_label', '') or self.DEFAULT_USE_LABEL
         return f"[E] {label}"
 
     def _trigger_poll_interval(self, brush):
@@ -665,9 +669,14 @@ class LogicTriggers:
         # "[E] Complete Level" and "[E] Drop" from the HUD.
         self._trigger_use_prompt = self._sample_use_prompt()
         if self._trigger_use_prompt:
-            # A how-to hint: shown for the first use trigger faced this
-            # session only (LogicInteraction.hint).
-            self.logic.interaction_runtime.hint("trigger", self._trigger_use_prompt)
+            interaction = self.logic.interaction_runtime
+            if self._trigger_use_prompt == self.DEFAULT_USE_PROMPT:
+                # The generic "[E] Activate" is a how-to hint: shown for the
+                # first use trigger faced this session only.
+                interaction.hint("trigger", self._trigger_use_prompt)
+            else:
+                # A Use Label is the map author's own words: always shown.
+                interaction.current_hud_message = self._trigger_use_prompt
 
         step = float(delta) if delta is not None else float(self.logic.TICK_DURATION)
         self._trigger_poll_elapsed += max(0.0, step)
