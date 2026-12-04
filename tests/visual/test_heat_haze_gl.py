@@ -9,6 +9,15 @@ context, in both renderers:
   turned its floating-point frame into a lighter, tinted disc here: the copy
   was read as display colour and converted to scene light a second time.)
 * with the bend, the picture moves above the flame and nowhere below it.
+
+Both compare frames pixel for pixel, so everything else in them is held
+still: the clock (the flame's GIF frame, the ripples and the particles all
+run on time since ``_CLOCK_ORIGIN``, the real clock at import, so a constant
+clock alone still drew a different moment on every run), the flame's
+animation phase (random per Effect), and in HD_High its FXAA. FXAA decides
+per pixel whether an edge is blurred; the bent flame tip changes the bloom
+around it a little, and that tipped a flame edge pixel well below the haze
+over the threshold now and then (one CI run in about twenty).
 """
 
 import configparser
@@ -39,6 +48,8 @@ def _scene(haze):
     brushes, things = glh.lit_cube_scene(shadows=False)
     fire = make_thing(Effect, "fire", FIRE_AT, effect_type="FIRE", width=80.0,
                       height=110.0, heat_haze=haze, light_enabled=False)
+    # The same GIF frame on every run (an Effect starts at a random one).
+    fire._effect_animation_phase = 0.0
     return brushes, things + [fire]
 
 
@@ -46,11 +57,16 @@ def _draw(renderer_name, monkeypatch):
     """The scene with the haze off, on, and on with no bend: one renderer,
     one entity table and the clock held still, so only the haze changes."""
     from engine import shaders
-    monkeypatch.setattr(time, "perf_counter", lambda: 5000.0)
+    from engine.entity_table import _CLOCK_ORIGIN
+    # The same moment on every run: the render clock counts from the origin.
+    monkeypatch.setattr(time, "perf_counter", lambda: _CLOCK_ORIGIN + 1000.0)
     glh.reset_texture_cache()
     brushes, things = _scene(True)
     with glh.GLTestContext(*SIZE) as context:
         renderer = glh.make_renderer(_config(), name=renderer_name)
+        if hasattr(renderer, "hd_preset"):
+            # HD_High's look less its FXAA (see the module docstring).
+            renderer.hd_preset = dict(renderer.hd_preset, fxaa=False)
         try:
             assert "heat_haze" in renderer.shaders
             projection, view, eye = glh.camera_matrices(aspect=SIZE[0] / SIZE[1])
