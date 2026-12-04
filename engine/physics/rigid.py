@@ -1742,6 +1742,12 @@ def _solve_small(bodies, rotation, body, other, point, normal):
         touching[a] += 1
         if b >= 0:
             touching[b] += 1
+    if max(B) < 0:
+        closing = _solve_world(A, movable, X, V, W, inv_mass, inv_moments,
+                               friction, bounce, R, P, N, touching)
+        bodies.velocity[rows] = V
+        bodies.spin[rows] = W
+        return np.array(closing, dtype=np.float64)
 
     def cross(p, q):
         return [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2],
@@ -1881,6 +1887,96 @@ def _solve_small(bodies, rotation, body, other, point, normal):
     bodies.velocity[rows] = V
     bodies.spin[rows] = W
     return np.array(CLOSING, dtype=np.float64)
+
+
+def _solve_world(A, movable, X, V, W, inv_mass, inv_moments, friction, bounce,
+                 R, P, N, touching):
+    """:func:`_solve_small` when every contact is with the world, written out
+    in scalars. No contact then touches two bodies, so each body is solved on
+    its own with its velocity and spin in locals. Every product and sum is
+    the one :func:`_solve_small` makes, in the same order, so the answer is
+    the same to the bit. ``V`` and ``W`` (the bodies' rows) are replaced in
+    place; returns each contact's closing speed."""
+    closing, mine = [], {}
+    for c, a in enumerate(A):
+        nx, ny, nz = N[c]
+        px, py, pz = P[c]
+        xa, m = X[a], R[a]
+        ma = 1.0 if movable[a] else 0.0
+        ima = inv_mass[a] * ma
+        i0, i1, i2 = inv_moments[a]
+        i0, i1, i2 = i0 * ma, i1 * ma, i2 * ma
+        rax, ray, raz = px - xa[0], py - xa[1], pz - xa[2]
+        # Tangents: n x up (or n x x when n is nearly up), then n x t1.
+        if abs(ny) < 0.9:
+            ux, uy, uz = ny * 0.0 - nz * 1.0, nz * 0.0 - nx * 0.0, nx * 1.0 - ny * 0.0
+        else:
+            ux, uy, uz = ny * 0.0 - nz * 0.0, nz * 1.0 - nx * 0.0, nx * 0.0 - ny * 1.0
+        length = (ux * ux + uy * uy + uz * uz) ** 0.5
+        ux, uy, uz = ux / length, uy / length, uz / length
+        tx, ty, tz = ny * uz - nz * uy, nz * ux - nx * uz, nx * uy - ny * ux
+        (m00, m01, m02), (m10, m11, m12), (m20, m21, m22) = m
+        record = [rax, ray, raz, nx, ny, nz, ux, uy, uz, tx, ty, tz]
+        ks = []
+        for dx, dy, dz in ((nx, ny, nz), (ux, uy, uz), (tx, ty, tz)):
+            cx, cy, cz = ray * dz - raz * dy, raz * dx - rax * dz, rax * dy - ray * dx
+            l0 = (m00 * cx + m10 * cy + m20 * cz) * i0
+            l1 = (m01 * cx + m11 * cy + m21 * cz) * i1
+            l2 = (m02 * cx + m12 * cy + m22 * cz) * i2
+            sx = m00 * l0 + m01 * l1 + m02 * l2
+            sy = m10 * l0 + m11 * l1 + m12 * l2
+            sz = m20 * l0 + m21 * l1 + m22 * l2
+            k = ima + 0.0 + ((sy * raz - sz * ray) * dx + (sz * rax - sx * raz) * dy
+                             + (sx * ray - sy * rax) * dz)
+            ks.append(k if k > 1e-12 else 1e-12)
+            record += (sx, sy, sz)
+        va, wa = V[a], W[a]
+        wx, wy, wz = wa
+        speed = ((va[0] + (wy * raz - wz * ray)) * nx + (va[1] + (wz * rax - wx * raz)) * ny
+                 + (va[2] + (wx * ray - wy * rax)) * nz)
+        e = max(bounce[a], 0.0)
+        share = 1.0 / max(touching[a], 1) ** SHARE_POWER
+        record += (share / ks[0], share / ks[1], share / ks[2], ima, friction[a],
+                   -e * speed if speed < -BOUNCE_MIN else 0.0, 0.0, 0.0, 0.0)
+        closing.append(speed)
+        mine.setdefault(a, []).append(record)
+    for a, contacts in mine.items():
+        vx, vy, vz = V[a]
+        wx, wy, wz = W[a]
+        for _ in range(ITERATIONS):
+            dvx = dvy = dvz = dwx = dwy = dwz = 0.0
+            for c in contacts:
+                (rax, ray, raz, nx, ny, nz, ux, uy, uz, tx, ty, tz,
+                 sanx, sany, sanz, sa1x, sa1y, sa1z, sa2x, sa2y, sa2z,
+                 kn, k1, k2, ima, mu, target, jn, j1, j2) = c
+                x = vx + (wy * raz - wz * ray)
+                y = vy + (wz * rax - wx * raz)
+                z = vz + (wx * ray - wy * rax)
+                new = jn + (target - (x * nx + y * ny + z * nz)) * kn
+                if new < 0.0:
+                    new = 0.0
+                dn = new - jn
+                c[27] = new
+                limit = mu * new
+                new = j1 - (x * ux + y * uy + z * uz) * k1
+                new = -limit if new < -limit else (limit if new > limit else new)
+                d1 = new - j1
+                c[28] = new
+                new = j2 - (x * tx + y * ty + z * tz) * k2
+                new = -limit if new < -limit else (limit if new > limit else new)
+                d2 = new - j2
+                c[29] = new
+                dvx += (dn * nx + d1 * ux + d2 * tx) * ima
+                dvy += (dn * ny + d1 * uy + d2 * ty) * ima
+                dvz += (dn * nz + d1 * uz + d2 * tz) * ima
+                dwx += dn * sanx + d1 * sa1x + d2 * sa2x
+                dwy += dn * sany + d1 * sa1y + d2 * sa2y
+                dwz += dn * sanz + d1 * sa1z + d2 * sa2z
+            vx, vy, vz = vx + dvx, vy + dvy, vz + dvz
+            wx, wy, wz = wx + dwx, wy + dwy, wz + dwz
+        V[a] = [vx, vy, vz]
+        W[a] = [wx, wy, wz]
+    return closing
 
 
 def _separate(bodies, rotation, body, other, point, normal, depth):
