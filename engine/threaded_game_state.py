@@ -119,7 +119,8 @@ class RenderState:
         self.hud_prompt_key = None
         
         # Visual FX
-        self.bullet_marks = [] # List of {'pos': [x,y,z], 'alpha': float}
+        #: Bullet marks' positions, (n, 3) float32 (LogicCombat.mark_positions).
+        self.bullet_marks = ()
         #: Projected decals (blood and placed): (models (n, 16), params (n, 4),
         #: inverses (n, 16)) float32
         #: from the combat runtime's DecalTable, or None (engine/decal_table.py).

@@ -42,6 +42,11 @@ NO_PROJECTILES = np.empty((0, 3), dtype=np.float32)
 NO_PROJECTILES.flags.writeable = False
 
 
+
+#: No bullet marks (LogicCombat.mark_positions).
+NO_MARKS = np.zeros((0, 3), dtype=np.float32)
+NO_MARKS.flags.writeable = False
+
 class LogicCombat:
     """Runtime for weapons, projectiles, bullet marks, and player noise.
 
@@ -61,6 +66,9 @@ class LogicCombat:
         #: Projectile paths swept this session (_sweep_projectile): a work count.
         self.projectile_sweeps = 0
         self.bullet_marks = []
+        #: Bumped when a mark is made or expires (see :meth:`mark_positions`).
+        self.bullet_marks_version = 0
+        self._published_marks = (None, NO_MARKS)
         self.projectile_positions = NO_PROJECTILES
         self.items = DEFAULT_REGISTRY
         self.active_weapon = None
@@ -296,9 +304,9 @@ class LogicCombat:
                         'pos': point,
                         'time': time.perf_counter()
                     })
-                    # Oldest first out: each mark is republished every frame
-                    # and drawn with its own draw call, so a long firefight
-                    # (20 s per mark, no cap) cost milliseconds a frame.
+                    self.bullet_marks_version += 1
+                    # Oldest first out: a long firefight (20 s per mark) is
+                    # bounded however many shots it takes.
                     if len(self.bullet_marks) > self.MAX_BULLET_MARKS:
                         del self.bullet_marks[:-self.MAX_BULLET_MARKS]
                 results.append(False)
@@ -632,12 +640,37 @@ class LogicCombat:
 
 
     def _update_bullet_marks(self):
-        logic = self.logic
+        marks = self.bullet_marks
+        if not marks:
+            return
         current_time = time.perf_counter()
+        # Oldest first: nothing has expired while the oldest has not.
+        if (current_time - marks[0]['time']) < self.BULLET_FADE_TIME:
+            return
         self.bullet_marks = [
-            m for m in self.bullet_marks 
+            m for m in marks
             if (current_time - m['time']) < self.BULLET_FADE_TIME
         ]
+        self.bullet_marks_version += 1
+
+    def mark_positions(self):
+        """The live bullet marks' positions: a read-only ``(n, 3)`` float32
+        array, the same object until a mark is made or expires.
+
+        The renderer keys its uploaded geometry on that object, so marks cost
+        one draw call and no upload on a frame that changed none of them --
+        each used to be republished as a dict and drawn with its own call.
+        """
+        marks = self.bullet_marks
+        key = (self.bullet_marks_version, id(marks), len(marks))
+        if self._published_marks[0] != key:
+            positions = [(float(p[0]), float(p[1]), float(p[2]))
+                         for p in (m.get('pos') for m in marks) if p is not None]
+            array = (np.array(positions, dtype=np.float32).reshape(-1, 3)
+                     if positions else NO_MARKS)
+            array.flags.writeable = False
+            self._published_marks = (key, array)
+        return self._published_marks[1]
 
     # =========================================================================
     # MONSTER PROJECTILES (flying monster ranged attacks)

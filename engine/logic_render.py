@@ -780,20 +780,9 @@ class LogicRender:
             logic.combat_runtime.hitbox_snapshot()
             if logic.combat_runtime.show_hitboxes else None)
 
-        current_time = time.perf_counter()
-        write_state.bullet_marks = [
-            {
-                "pos": [m["pos"].x, m["pos"].y, m["pos"].z],
-                "alpha": max(
-                    0.0,
-                    1.0
-                    - (current_time - m["time"]) / logic.combat_runtime.BULLET_FADE_TIME,
-                ),
-            }
-            for m in logic.combat_runtime.bullet_marks
-            if current_time - m["time"] < logic.combat_runtime.BULLET_FADE_TIME
-        ]
+        write_state.bullet_marks = logic.combat_runtime.mark_positions()
 
+        current_time = time.perf_counter()
         combat = logic.combat_runtime
         # The level's placed decals are rows of the same table as blood;
         # the world revision and the change journal say which to remake.

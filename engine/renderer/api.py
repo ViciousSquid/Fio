@@ -42,7 +42,7 @@ import inspect
 import re
 import typing
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Protocol, Sequence, Tuple, runtime_checkable
+from typing import Any, Mapping, Optional, Protocol, Tuple, runtime_checkable
 
 from engine.view_distance import ViewDistance
 
@@ -325,8 +325,10 @@ class Renderer(Protocol):
                             width=40.0, height=18.0, lift=0.0, sprites=()) -> None:
         """Players drawn as glasses billboards, one sprite key per position."""
 
-    def draw_bullet_marks(self, projection, view, marks: Sequence[Mapping]) -> None:
-        """Impact marks: ``{'pos': (x, y, z), 'alpha': float}`` each."""
+    def draw_bullet_marks(self, projection, view, marks) -> None:
+        """Impact marks: an ``(n, 3)`` float32 array of positions that stays
+        the same object while the marks do (``LogicCombat.mark_positions``),
+        or ``{'pos': (x, y, z)}`` mappings."""
 
     def draw_connection_lines(self, projection, view, segments, colours) -> None:
         """Editor I/O links: ``segments`` (n, 2, 3) and ``colours`` (n, 3)
