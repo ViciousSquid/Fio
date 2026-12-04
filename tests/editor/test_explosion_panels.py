@@ -298,3 +298,21 @@ def test_an_explosive_prop_has_heat_haze_on_by_default(editor):
     assert haze.isChecked() and "around the fireball" in haze.toolTip()
     haze.setChecked(False)
     assert barrel.properties["heat_haze"] is False
+
+
+def test_only_a_barrel_that_breaks_into_pieces_offers_debris(editor):
+    # A husk stays whole: it throws no debris (engine.explosions).
+    from PyQt5.QtWidgets import QComboBox
+    from engine.prop_entity import prop_physics
+    barrel = prop_physics(properties={"name": "barrel", "explosive": True})
+    panel = _show(editor, barrel)
+    debris = [s for s in panel.findChildren(QSpinBox)
+              if s.toolTip().startswith("Shards thrown out")][-1]
+    wreck = [c for c in panel.findChildren(QComboBox)
+             if c.findText("Husk stays") >= 0][-1]
+    assert wreck.currentText() == "Pieces" and debris.isEnabled()
+    for text in ("Husk stays", "Pieces"):
+        wreck.setCurrentText(text)
+        assert debris.isEnabled() is (text == "Pieces")
+    wreck.setCurrentIndex(wreck.findText("Husk stays"))
+    assert barrel.properties["wreck"] == "husk" and not debris.isEnabled()

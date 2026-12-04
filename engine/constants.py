@@ -322,7 +322,8 @@ def brush_aabb_bounds(brush):
         # tagged _ShapeKey / _MoverKey), and still one -- what would make it
         # otherwise drops the key -- that has moved: Stage 1's miss, below.
         pass
-    elif ('is_mover' in brush and brush['is_mover']) or ('is_door' in brush and brush['is_door']):
+    elif (('is_mover' in brush and brush['is_mover']) or ('is_door' in brush and brush['is_door'])
+          or ('is_physics' in brush and brush['is_physics'])):
         if '_aabb_runtime' in brush:
             # Its mover table published the transform with its last change.
             return mover_box(brush, sig)[0]
@@ -344,7 +345,7 @@ def brush_aabb_bounds(brush):
 def _brush_aabb_slow(brush, pos, size, plain_sig):
     """:func:`brush_aabb_bounds` past its fast path: a miss, or a mover."""
     placement = _brush_placement or _bind_brush_placement()
-    if brush.get('is_mover') or brush.get('is_door'):
+    if brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics'):
         if '_aabb_runtime' in brush:
             return mover_box(brush, plain_sig)[0]
         return _brush_aabb_runtime(brush, placement, plain_sig)

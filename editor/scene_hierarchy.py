@@ -354,7 +354,7 @@ class SceneHierarchy(QWidget):
             parts.append(obj.get("name", "") or "")
             for flag, label in (("is_trigger", "trigger"), ("is_door", "door"),
                                 ("is_mover", "mover"), ("is_water", "water"),
-                                ("is_fog", "fog")):
+                                ("is_fog", "fog"), ("is_physics", "prop_physics physics")):
                 if obj.get(flag):
                     parts.append(label)
             if not any(obj.get(f) for f, _ in (("is_trigger", 0), ("is_door", 0),

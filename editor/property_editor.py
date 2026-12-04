@@ -1241,6 +1241,10 @@ class PropertyEditor(QWidget):
         self.door_tab, self.door_tab_index = self._add_brush_tab(
             lambda: self._create_door_tab(brush), "assets/ui/controls/door.svg",
             "Door", is_door)
+        from engine.physics.brush_body import is_physics_brush
+        self.physics_tab, self.physics_tab_index = self._add_brush_tab(
+            lambda: self._create_physics_tab(brush), "assets/ui/controls/dice.svg",
+            "Physics", is_physics_brush(brush))
 
         self.shader_tab = self._create_shader_tab(brush)
         self.shader_tab_index = self.tab_widget.addTab(self.shader_tab, load_icon("assets/ui/controls/shader.svg"), "Shader")
@@ -1502,6 +1506,8 @@ class PropertyEditor(QWidget):
             ('is_trigger', "Is Trigger (activates other objects)", self.on_trigger_changed),
             ('is_mover', "Is Mover (moves back and forth)", self.on_mover_changed),
             ('is_door', "Is Door (opens when triggered)", self.on_door_changed),
+            ('is_physics', "Is prop_physics (falls, is pushed and tumbles in play)",
+             self.on_physics_changed),
         ):
             cb = _make_checkbox(label, brush.get(key, False), tip, _Style.CHECKBOX)
             type_layout.addWidget(cb)
@@ -4323,7 +4329,7 @@ class PropertyEditor(QWidget):
             "Pieces: it breaks into shards and is gone.\n"
             "Husk stays: a burnt shell is knocked over and skids, a small hop at most.\n"
             "Husk launched: a burnt shell is thrown, as hard as Launch strength.\n"
-            "A husk needs physics on."))
+            "A husk stays whole (no shards) and needs physics on."))
         form.addRow("Wreck:", wreck_combo)
         launch_spin = _make_spin(int(number('husk_launch')), 0, 2000, suffix=" u/s",
                                  step=20, tooltip=(
@@ -4336,7 +4342,8 @@ class PropertyEditor(QWidget):
         form.addRow("Husk time:", husk_spin)
         debris_spin = _make_spin(int(number('debris')), 0, 8, tooltip=(
             "Shards thrown out by the explosion. They tumble, settle and go "
-            "after a few seconds. Needs physics on."))
+            "after a few seconds. Only a barrel that breaks into Pieces throws "
+            "them: a husk stays whole. Needs physics on."))
         form.addRow("Debris:", debris_spin)
         burn_spin = _make_spin(number('burn_time'), 0.0, 60.0, suffix=" s", decimals=1,
                                step=0.5, tooltip=(
@@ -4369,12 +4376,13 @@ class PropertyEditor(QWidget):
 
         def sync(on=None):
             """Launch strength and Husk time only mean something for a husk,
-            and the Fuse only with a Burn time."""
+            Debris only for Pieces, and the Fuse only with a Burn time."""
             if on is None:
                 on = bool(thing.properties.get('explosive', False))
             wreck = wreck_of(thing.properties)
             launch_spin.setEnabled(on and wreck == 'launched')
             husk_spin.setEnabled(on and wreck != 'pieces')
+            debris_spin.setEnabled(on and wreck == 'pieces')
             fuse_combo.setEnabled(on and burn_spin.value() > 0.0)
 
         def on_wreck(text):
@@ -6847,6 +6855,8 @@ class PropertyEditor(QWidget):
     def on_trigger_changed(self, is_trigger):
         if self.current_object is None:
             return
+        if is_trigger and self._physics_refused('is_trigger_cb'):
+            return
         self.current_object['is_trigger'] = is_trigger
         if is_trigger:
             self.current_object.setdefault('trigger_type', 'Once')
@@ -6906,8 +6916,162 @@ class PropertyEditor(QWidget):
         self.editor.show_toast(brush_groups.MAX_MOVERS_MESSAGE, is_error=True)
         return True
 
+    def _physics_refused(self, key):
+        """Refuse to make a prop_physics brush a trigger, mover or door:
+        untick the box and say why."""
+        from engine.physics.brush_body import is_physics_brush
+        if not is_physics_brush(self.current_object):
+            return False
+        box = self._widgets.get(key)
+        if box is not None:
+            box.blockSignals(True)
+            box.setChecked(False)
+            box.blockSignals(False)
+        self.editor.show_toast("A prop_physics brush cannot be a trigger, mover or door",
+                               is_error=True)
+        return True
+
+    def on_physics_changed(self, is_physics):
+        """Make the brush on the panel a prop_physics, or a plain brush again
+        (:mod:`engine.physics.brush_body`), as one undo step."""
+        from engine.physics import brush_body
+        brush = self.current_object
+        if brush is None or is_physics == brush_body.is_physics_brush(brush):
+            return
+        if is_physics and any(brush.get(k) for k in ('is_trigger', 'is_mover', 'is_door')):
+            box = self._widgets.get('is_physics_cb')
+            if box is not None:
+                box.blockSignals(True)
+                box.setChecked(False)
+                box.blockSignals(False)
+            self.editor.show_toast("A trigger, mover or door cannot be a prop_physics",
+                                   is_error=True)
+            return
+        if not self._populating:
+            self._checkpoint_shared_edit('is_physics', [brush])
+        if is_physics:
+            brush_body.make(brush)
+        else:
+            brush_body.unmake(brush)
+        self.editor.state.mark_world_changed([brush])
+        if hasattr(self, 'physics_tab_index'):
+            self.tab_widget.setTabVisible(self.physics_tab_index, is_physics)
+            if is_physics:
+                self.tab_widget.setCurrentIndex(self.physics_tab_index)
+        self.editor.update_views()
+        self.editor.scene_hierarchy.refresh_list()
+
+    def _create_physics_tab(self, brush):
+        """A prop_physics brush's settings: the prop_physics' own, its mass
+        going with its size (:mod:`engine.physics.brush_body`)."""
+        from engine.physics import brush_body
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(8, 8, 8, 8)
+        form = QFormLayout()
+        form.setSpacing(4)
+
+        def setting(key):
+            return brush_body.setting(brush, key)
+
+        def spin(key, lo, hi, decimals, step, tip):
+            box = QDoubleSpinBox()
+            box.setRange(lo, hi)
+            box.setDecimals(decimals)
+            box.setSingleStep(step)
+            box.setValue(min(hi, max(lo, float(setting(key)))))
+            box.setToolTip(tip)
+            box.valueChanged.connect(lambda value: self.update_object_prop(key, float(value)))
+            self._widgets[f'{key}_spin'] = box
+            return box
+
+        def check(key, label, tip):
+            box = _make_checkbox(label, bool(setting(key)),
+                                 lambda checked: self.update_object_prop(key, bool(checked)),
+                                 _Style.CHECKBOX)
+            box.setToolTip(tip)
+            self._widgets[f'{key}_cb'] = box
+            return box
+
+        mass_spin = QDoubleSpinBox()
+        mass_spin.setRange(brush_body.MIN_MASS, 999999.0)
+        mass_spin.setDecimals(2)
+        mass_spin.setSingleStep(0.1)
+        mass_spin.setValue(brush_body.mass(brush))
+        mass_spin.setToolTip(
+            "What the brush weighs. It goes with the brush's size: resize the "
+            "brush and its mass follows (a 64-unit cube weighs 1). Setting it "
+            "here makes the brush that much denser or lighter, and it goes on "
+            "following its size. From mass 10 the player cannot push it: it "
+            "pushes the player, and crushes one it pins.")
+
+        def on_mass(value):
+            if not self._populating:
+                self._checkpoint_shared_edit('physics_density', [brush])
+            brush_body.set_mass(brush, value)
+            self.editor.state.mark_world_changed([brush])
+            density = self._widgets.get('physics_density_spin')
+            if density is not None:
+                blocked = density.blockSignals(True)
+                density.setValue(float(brush['physics_density']))
+                density.blockSignals(blocked)
+
+        mass_spin.valueChanged.connect(on_mass)
+        form.addRow("Mass:", mass_spin)
+        self._widgets['physics_mass_spin'] = mass_spin
+
+        density = spin('physics_density', 0.0, 10000.0, 3, 0.1,
+                       "How heavy for its size: 1 is the standard (a 64-unit cube "
+                       "weighs 1). The mass above is this times the brush's volume.")
+
+        def on_density(value):
+            mass = self._widgets.get('physics_mass_spin')
+            if mass is not None:
+                blocked = mass.blockSignals(True)
+                mass.setValue(brush_body.mass(brush))
+                mass.blockSignals(blocked)
+
+        density.valueChanged.connect(on_density)
+        form.addRow("Density:", density)
+
+        shape_labels = {'mesh': 'Mesh', 'aabb': 'AABB'}
+        shape_combo = _make_combo(
+            list(shape_labels.values()),
+            shape_labels.get(str(setting('physics_collision')).lower(), 'Mesh'),
+            None,
+            tooltip=("Mesh: the brush's own shape, clipped faces and all (an "
+                     "unclipped brush is its box either way).\n"
+                     "AABB: the box around the brush."))
+        reverse = {label: value for value, label in shape_labels.items()}
+        shape_combo.currentTextChanged.connect(
+            lambda label: self.update_object_prop('physics_collision', reverse.get(label, 'mesh')))
+        form.addRow("Collision Shape:", shape_combo)
+        self._widgets['physics_collision_combo'] = shape_combo
+
+        form.addRow("", check('physics_solid', "Solid",
+                              "Collide with it: the player and other bodies cannot pass through."))
+        form.addRow("", check('physics_gravity', "Gravity", "World gravity pulls it down."))
+        form.addRow("Friction:", spin('physics_friction', 0.0, 1.0, 2, 0.05,
+                                      "0 slides freely, 1 grips hard."))
+        form.addRow("Bounciness:", spin('physics_bounciness', 0.0, 1.0, 2, 0.05,
+                                        "Share of its speed it keeps when it hits something. "
+                                        "Mass takes it away: from mass 10 it does not bounce."))
+        form.addRow("Linear Damping:", spin('physics_linear_damping', 0.0, 100.0, 3, 0.01,
+                                            "How fast its speed dies away."))
+        form.addRow("Angular Damping:", spin('physics_angular_damping', 0.0, 100.0, 3, 0.01,
+                                             "How fast its spin dies away."))
+        form.addRow("", check('physics_rolls', "Rolls like a ball",
+                              "Collides and rolls as the ball inside its box."))
+        form.addRow("", check('physics_topples', "Falls over like a barrel",
+                              "Knocked hard enough it goes over and lies on its side."))
+        layout.addLayout(form)
+        layout.addStretch()
+        return w
+
     def on_mover_changed(self, is_mover):
         if self.current_object is None:
+            return
+        if is_mover and self._physics_refused('is_mover_cb'):
             return
         if is_mover and self._second_mover_refused('is_mover_cb'):
             return
@@ -6936,6 +7100,8 @@ class PropertyEditor(QWidget):
 
     def on_door_changed(self, is_door):
         if self.current_object is None:
+            return
+        if is_door and self._physics_refused('is_door_cb'):
             return
         if is_door and self._second_mover_refused('is_door_cb'):
             return

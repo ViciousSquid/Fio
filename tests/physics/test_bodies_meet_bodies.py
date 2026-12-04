@@ -331,3 +331,33 @@ def test_a_ball_met_off_centre_sends_the_other_off_along_the_line_between_them()
     va = world.get_body(a).velocity
     assert 22.0 < math.degrees(math.atan2(-vb[2], vb[0])) < 35.0
     assert va[2] > 0.0                               # and it goes off the other way
+
+
+@pytest.mark.parametrize('off', [10.0, 25.0, 40.0])
+def test_a_struck_ball_leaves_along_the_line_between_them_as_they_touched(off):
+    # Frictionless, so nothing but where they touched sends it: met a
+    # step's move into each other, the line had turned wider than it was.
+    from engine.prop_entity import BALL_MODEL_PATH, prop_physics
+    balls = []
+    for x, z in ((-200.0, off), (0.0, 0.0)):
+        ball = prop_physics.for_model(BALL_MODEL_PATH, pos=[x, 25.0, z], properties={
+            'friction': 0.0, 'linear_damping': 0.0, 'bounciness': 0.9})
+        balls.append((ball, {'pos': [x, 25.0, z], 'size': [50.0] * 3, '_physics_body': True,
+                             '_physics_entity': ball, '_collision_mode': 'aabb'}))
+    world = _world_with(*balls)
+    (a, _), (b, _) = balls
+    world.wake(a, [300.0, 0.0, 0.0])
+    _run(world, 60)
+    vb = world.get_body(b).velocity
+    assert math.degrees(math.atan2(-vb[2], vb[0])) == pytest.approx(
+        math.degrees(math.asin(off / 50.0)), abs=0.5)
+
+
+def test_a_ball_set_dead_on_top_of_another_rolls_off_it():
+    below, below_brush = _ball(0.0)
+    above, above_brush = _ball(0.0)
+    above.pos[1] = above_brush['pos'][1] = 75.0
+    world = _world_with((below, below_brush), (above, above_brush))
+    world.wake(above)
+    _run(world, 240)
+    assert above.pos[1] == pytest.approx(25.0, abs=1.0)     # down on the floor

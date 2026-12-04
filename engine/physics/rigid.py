@@ -114,6 +114,9 @@ ROLLING_RESISTANCE = 0.08
 #: hit, and held the barrel upright however hard and high it was hit. Its
 #: grip on the ground it rolls on is its whole friction.
 BALL_GRIP = 0.1
+#: The least a ball resting on another leans off its top (the sine of the
+#: angle): set there dead centre, it rolls off rather than balancing.
+BALL_LEAN = 0.01
 #: The mass under which a body slows no faster as it rolls.
 ROLLING_LIGHTEST = 0.25
 
@@ -1059,11 +1062,74 @@ def overlap_box(kind, half, position, rotation, centre, box_half):
     n = len(position)
     if not n:
         return np.empty((0, 3)), np.empty(0)
+    if n < OVERLAP_VECTOR_FROM:
+        return _overlap_box_small(kind, half, position, rotation, centre, box_half)
     k = np.concatenate((kind, [BOX]))
     h = np.concatenate((half, np.asarray(box_half, np.float64)[None]))
     x = np.concatenate((position, np.asarray(centre, np.float64)[None]))
     r = np.concatenate((rotation, np.eye(3)[None]))
     return _pair_axis(k, h, x, r, np.full(n, n), np.arange(n))
+
+
+#: Bodies from which :func:`overlap_box` runs on NumPy (:func:`_pair_axis`);
+#: below it, :func:`_overlap_box_small`, the same sixteen axes a body in a
+#: Python loop. The player meets one or two bodies at a time, every tick
+#: while pushing, and NumPy's fixed cost made that one test the dearest
+#: thing in the tick. Both give the same normals and depths
+#: (tests/physics/test_soma_small_n.py). Measured on the development
+#: container (boxes turned at random, microseconds a call)::
+#:
+#:     bodies   loop   NumPy
+#:          1     11      81
+#:          4     38      93
+#:          8     72     105
+#:         12    106     114
+#:         14    128     162
+#:         16    221     203
+OVERLAP_VECTOR_FROM = 12
+
+
+def _overlap_box_small(kind, half, position, rotation, centre, box_half):
+    """:func:`overlap_box` one body at a time, in Python."""
+    cx, cy, cz = (float(v) for v in centre)
+    hx, hy, hz = (float(v) for v in box_half)
+    world_axes = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    normals, depths = [], []
+    for k, h, p, r in zip(kind.tolist(), half.tolist(), position.tolist(),
+                          rotation.tolist()):
+        bx, by, bz = cx - p[0], cy - p[1], cz - p[2]         # body to box
+        own = ((r[0][0], r[1][0], r[2][0]), (r[0][1], r[1][1], r[2][1]),
+               (r[0][2], r[1][2], r[2][2]))                 # its axes, world
+        axes = list(world_axes) + list(own)                 # _pair_axis's order
+        for e in world_axes:
+            for u in own:
+                axes.append((e[1] * u[2] - e[2] * u[1], e[2] * u[0] - e[0] * u[2],
+                             e[0] * u[1] - e[1] * u[0]))
+        axes.append((bx, by, bz))
+        best, best_n = math.inf, (0.0, 0.0, 0.0)
+        radius = max(h)
+        for ax, ay, az in axes:
+            length = math.sqrt(ax * ax + ay * ay + az * az)
+            if length <= 1e-6:
+                continue
+            ax, ay, az = ax / length, ay / length, az / length
+            lx = abs(ax * r[0][0] + ay * r[1][0] + az * r[2][0])   # in its frame
+            ly = abs(ax * r[0][1] + ay * r[1][1] + az * r[2][1])
+            lz = abs(ax * r[0][2] + ay * r[1][2] + az * r[2][2])
+            if k == BOX:
+                reach = lx * h[0] + ly * h[1] + lz * h[2]
+            elif k == CYLINDER:
+                reach = h[1] * ly + h[0] * math.sqrt(max(0.0, 1.0 - ly * ly))
+            else:
+                reach = radius
+            reach += abs(ax) * hx + abs(ay) * hy + abs(az) * hz
+            depth = reach - abs(ax * bx + ay * by + az * bz)
+            if depth < best:
+                best, best_n = depth, (ax, ay, az)
+        sign = 1.0 if best_n[0] * bx + best_n[1] * by + best_n[2] * bz > 0.0 else -1.0
+        normals.append((best_n[0] * sign, best_n[1] * sign, best_n[2] * sign))
+        depths.append(best)
+    return np.array(normals, dtype=np.float64).reshape(-1, 3), np.array(depths)
 
 
 # -- the step ----------------------------------------------------------------
@@ -1133,18 +1199,86 @@ def step(bodies, grid, dt, gravity, sleep=True):
     speed = np.linalg.norm(v[rows], axis=1) + np.linalg.norm(w[rows], axis=1) \
         * bodies.half[rows].max(axis=1)
     reach = np.maximum(bodies.half[rows].min(axis=1), 1.0)
-    substeps = int(min(MAX_SUBSTEPS, max(1, np.ceil((speed * dt / reach).max()))))
+    need = speed * dt / reach
+    if need.max() > 1.0:
+        need = _need_near(bodies, grid, rows, need, speed * dt, reach)
+    substeps = int(min(MAX_SUBSTEPS, max(1, np.ceil(need.max()))))
     h = dt / substeps
     contacts = None
     # What wakes a sleeping body is a knock, not the weight of one resting
     # on it: one step of gravity closes that fast.
     wake = WAKE_SPEED + abs(gravity) * dt
-    for _ in range(substeps):
+    if substeps > 1:
+        # Only the bodies that need them take the substeps (a blast's thin
+        # debris, flying fast, once took every body in the world four
+        # times; and needed none, far from anything as thin as they are). The rest move once, a whole step, in the last substep,
+        # with the fast ones' last; until then they stand where they are,
+        # met as any body is (_substep: the moving against every solid).
+        fast = need > 1.0
+        if fast.all():
+            for _ in range(substeps):
+                contacts = _substep(bodies, grid, rows, h, wake)
+        else:
+            for _ in range(substeps - 1):
+                _substep(bodies, grid, rows[fast], h, wake)
+            contacts = _substep(bodies, grid, rows, np.where(fast, h, dt), wake)
+    else:
         contacts = _substep(bodies, grid, rows, h, wake)
     _roll_resist(bodies, contacts, abs(gravity) * ROLLING_RESISTANCE * dt)
     if sleep:
         _rest(bodies, rows, contacts, dt, grid)
     return contacts
+
+
+def _need_near(bodies, grid, rows, need, go, own):
+    """*need* (substeps each of *rows* wants: how many of its smallest
+    half-sizes, *own*, it goes, *go*, this step) for those over one, from
+    what they can meet on the way. Passing through a body takes going
+    through the thinner of the two, so a thin body near only thick ones may
+    go as far as the thinnest of them at once (a blast's debris among
+    crates). A body near a thinner one is held to its own size, as ever.
+
+    Near no body, its own size holds too: it lands and meets walls a
+    substep at a time, which is what lets piles settle and barrels fall the
+    way they were pushed. Except a blast's debris (``coarse``), scenery
+    that lies a few seconds: near no body, it goes as far as it likes,
+    a box of the world it crosses caught by :func:`sweep` -- but not a
+    clipped brush or a mesh, which the sweep leaves out: near one of those
+    its own size holds."""
+    fast = np.flatnonzero(need > 1.0)
+    f = rows[fast]
+    x, half, solid = bodies.position, bodies.half, bodies.solid
+    radius = np.linalg.norm(half, axis=1)
+    lo = x - radius[:, None]
+    hi = x + radius[:, None]
+    lo[f] -= go[fast, None]
+    hi[f] += go[fast, None]
+    mine = np.zeros(len(x), dtype=bool)
+    mine[f] = True
+    thinnest = np.full(len(x), np.inf)
+    a, b = body_pairs(lo, hi, mine & solid, solid)
+    if len(a):
+        size = np.maximum(half.min(axis=1), 1.0)
+        np.minimum.at(thinnest, a, size[b])
+        np.minimum.at(thinnest, b, size[a])
+    reach = np.maximum(own[fast], thinnest[f])          # inf: no body near
+    coarse = getattr(bodies, 'coarse', None)
+    alone = ~np.isfinite(reach)
+    if coarse is not None:
+        alone &= ~coarse[f]
+    reach[alone] = own[fast][alone]
+    loose = np.flatnonzero(~np.isfinite(reach))
+    if loose.size and grid is not None:
+        query, row, brushes = grid.box_pairs(lo[f[loose]], hi[f[loose]])
+        if len(query):
+            shaped = (brushes.shaped[row]
+                      & np.all(lo[f[loose]][query] <= brushes.hi[row], axis=1)
+                      & np.all(brushes.lo[row] <= hi[f[loose]][query], axis=1))
+            near = loose[np.unique(query[shaped])]
+            reach[near] = own[fast][near]
+    need = need.copy()
+    need[fast] = go[fast] / reach
+    return need
 
 
 def _roll_resist(bodies, contacts, slowing):
@@ -1176,11 +1310,22 @@ def _roll_resist(bodies, contacts, slowing):
 
 
 def _substep(bodies, grid, rows, h, wake=WAKE_SPEED):
+    """Move *rows* on by *h* seconds -- one for all, or one each (an
+    array along *rows*) -- and meet what they meet."""
     x, q, v, w = bodies.position, bodies.orientation, bodies.velocity, bodies.spin
     all_before_x = x.copy()
     all_before_rot = qmat(q)
-    x[rows] += v[rows] * h
-    q[rows] = turn(q[rows], w[rows], h)
+    if np.ndim(h):
+        for each in np.unique(h).tolist():
+            some = rows[h == each]
+            x[some] += v[some] * each
+            q[some] = turn(q[some], w[some], each)
+        by_body = np.zeros(len(x))
+        by_body[rows] = h
+        h = by_body                     # _balls_met: each pair's own
+    else:
+        x[rows] += v[rows] * h
+        q[rows] = turn(q[rows], w[rows], h)
 
     rotation = qmat(q)
     kind, half = bodies.kind, bodies.half
@@ -1238,6 +1383,7 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED):
         w_all = x[o_all] + np.einsum('nij,nj->ni', rotation[o_all], l_all)
         cb, co, cp, cn, cd = _pair_contacts(kind, half, x, rotation, o_all, w_all, a, b,
                                             getattr(bodies, 'meshes', None))
+        cn = _balls_met(kind, half, x, v, cb, co, cn, h)
         c_body.append(cb)
         c_other.append(co)
         c_point.append(cp)
@@ -1285,6 +1431,51 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED):
     speed = _solve(bodies, rotation, body, other, point, nrm)
     dep = _separate(bodies, rotation, body, other, point, nrm, dep)
     return Contacts(body, other, point, nrm, speed, dep)
+
+
+def _balls_met(kind, half, x, v, body, other, normal, h):
+    """*normal* with each contact between two balls turned to the way they
+    met: along the line between their centres when they first touched, not
+    now. Found a step's move into each other, that line has turned toward
+    the side they pass on, and a ball met off centre was sent off wider than
+    it is hit (53 degrees out at 40 off a 50-wide pair's line, not 63).
+    Taken back along their speed toward each other, at most this substep
+    (*h*): ones resting together are as they are."""
+    both = (kind[body] == SPHERE) & (kind[other] == SPHERE)
+    if not both.any():
+        return normal
+    i = np.flatnonzero(both)
+    a, b = body[i], other[i]
+    reach = half[a].max(axis=1) + half[b].max(axis=1)
+    d = x[a] - x[b]
+    vr = v[a] - v[b]
+    speed2 = np.einsum('ij,ij->i', vr, vr)
+    along = np.einsum('ij,ij->i', d, vr)
+    inside = np.einsum('ij,ij->i', d, d) - reach * reach
+    with np.errstate(invalid='ignore', divide='ignore'):
+        back = (along + np.sqrt(np.maximum(along * along - speed2 * inside, 0.0))) / speed2
+    if np.ndim(h):                      # each body's own substep (_substep)
+        h = np.maximum(h[a], h[b])
+    back = np.where((speed2 > 1e-9) & (inside < 0.0) & np.isfinite(back),
+                    np.clip(back, 0.0, h), 0.0)
+    met = d - vr * back[:, None]
+    length = np.linalg.norm(met, axis=1)
+    ok = length > 1e-9
+    normal = normal.copy()
+    normal[i[ok]] = met[ok] / length[ok, None]
+    # One placed dead on top of another balances there for ever, as no real
+    # ball does: the least lean (BALL_LEAN), whichever way where they are
+    # says, and it rolls off.
+    n = normal[i]
+    level = np.hypot(n[:, 0], n[:, 2]) < BALL_LEAN
+    if level.any():
+        k = i[level]
+        at = x[np.where(n[level, 1] > 0.0, other[k], body[k])]
+        angle = (np.sin(at[:, 0] * 12.9898 + at[:, 2] * 78.233) * 43758.5453) % 1.0 * 2.0 * np.pi
+        up = np.sign(n[level, 1])
+        normal[k] = np.stack((np.cos(angle) * BALL_LEAN, up * np.sqrt(1.0 - BALL_LEAN ** 2),
+                              np.sin(angle) * BALL_LEAN), axis=1)
+    return normal
 
 
 def _tangent(kind, half, x, rotation, owner, local, point, normal, depth):
@@ -1620,12 +1811,14 @@ def _share(body, o, has_b, n_bodies):
     return 1.0 / np.maximum(most, 1) ** SHARE_POWER
 
 
-def _stacked(normal, has_b):
+def _stacked(normal, has_b, ball_a=False, ball_b=False):
     """Inverse-mass scales ``(a, b)`` for each contact: the lower of two
     stacked bodies counts as heavier (:data:`STACK_SCALE`). The normal points
-    into *a*: up, so *b* is the lower; down, so *a* is."""
-    scale_a = np.where(has_b & (normal[:, 1] < -0.5), STACK_SCALE, 1.0)
-    scale_b = np.where(has_b & (normal[:, 1] > 0.5), STACK_SCALE, 1.0)
+    into *a*: up, so *b* is the lower; down, so *a* is. A ball below
+    (*ball_a*, *ball_b*: which are) holds no stack up: what rolls off it
+    pushes it away as hard as it is pushed."""
+    scale_a = np.where(has_b & (normal[:, 1] < -0.5) & ~np.asarray(ball_a), STACK_SCALE, 1.0)
+    scale_b = np.where(has_b & (normal[:, 1] > 0.5) & ~np.asarray(ball_b), STACK_SCALE, 1.0)
     return scale_a, scale_b
 
 
@@ -1638,7 +1831,9 @@ def _solve(bodies, rotation, body, other, point, normal):
     n_bodies = len(x)
     has_b = other >= 0
     o = np.maximum(other, 0)
-    scale_a, scale_b = _stacked(normal, has_b)
+    ball_a = bodies.kind[body] == SPHERE
+    ball_b = has_b & (bodies.kind[o] == SPHERE)
+    scale_a, scale_b = _stacked(normal, has_b, ball_a, ball_b)
     movable = bodies.awake & bodies.moves & ~bodies.fixed
     inv_m_a = np.where(movable[body], bodies.inv_mass[body], 0.0) * scale_a
     inv_m_b = np.where(has_b & movable[o], bodies.inv_mass[o], 0.0) * scale_b
@@ -1646,6 +1841,14 @@ def _solve(bodies, rotation, body, other, point, normal):
     inv_i_b = np.where((has_b & movable[o])[:, None], bodies.inv_moments[o], 0.0) * scale_b[:, None]
     ra = point - x[body]
     rb = np.where(has_b[:, None], point - x[o], 0.0)
+    # A ball is met on its surface straight along the normal: what pushes
+    # it goes through its centre, and only its friction turns it.
+    if ball_a.any() or ball_b.any():
+        radius = bodies.half.max(axis=1)
+        on_a = x[body] - normal * radius[body][:, None]
+        on_b = x[o] + normal * radius[o][:, None]
+        ra = np.where(ball_a[:, None], on_a - x[body], ra)
+        rb = np.where(ball_b[:, None], on_b - x[o], rb)
     rot_a, rot_b = rotation[body], rotation[o]
 
     # Two tangents for each normal.
@@ -1713,22 +1916,24 @@ def _solve(bodies, rotation, body, other, point, normal):
 #: Contacts from which :func:`_solve` runs on NumPy; below it, a Python loop
 #: (:func:`_solve_small`). NumPy pays a fixed cost a call, and a solve is
 #: some sixty calls to set up and twenty passes of a dozen more, so for the
-#: handful of contacts of a few bodies the loop is faster, by five times for
-#: one box on the floor; past some three dozen contacts NumPy is. Both give
+#: handful of contacts of a few bodies the loop is faster, by seven times
+#: for one box on the floor; past some eighty contacts NumPy is. Both give
 #: the same impulses (tests/physics/test_soma_small_n.py). Measured on the
-#: development container (``python tools/bench_soma_small_n.py``: boxes on a
-#: floor, microseconds a solve):
+#: development container (``python tools/bench_soma_small_n.py``: boxes on
+#: a floor, microseconds a solve):
 #:
 #: ========  ====  =====
 #: contacts  loop  NumPy
 #: ========  ====  =====
-#: 4          209   1071
-#: 16         584   1141
-#: 32        1116   1231
-#: 48        1774   1343
-#: 64        2326   1391
+#: 4          132    857
+#: 32         475    996
+#: 48         698   1075
+#: 64         921   1110
+#: 80        1136   1153
+#: 96        1351   1184
+#: 112       1565   1237
 #: ========  ====  =====
-SOLVE_VECTOR_FROM = 36
+SOLVE_VECTOR_FROM = 80
 
 
 def _solve_small(bodies, rotation, body, other, point, normal):
@@ -1748,8 +1953,15 @@ def _solve_small(bodies, rotation, body, other, point, normal):
     friction = bodies.friction[rows].tolist()
     bounce = bodies.restitution[rows].tolist()
     ball = (bodies.kind[rows] == SPHERE).tolist()
+    radius = bodies.half[rows].max(axis=1).tolist()
     R = rotation[rows].tolist()
     P, N = point.tolist(), normal.tolist()
+    for c, (a, b) in enumerate(zip(A, B)):
+        if b < 0 and ball[a]:
+            # A ball is met on its surface straight along the normal (as
+            # _solve): what pushes it goes through its centre.
+            n, r = N[c], radius[a]
+            P[c] = [X[a][0] - n[0] * r, X[a][1] - n[1] * r, X[a][2] - n[2] * r]
     count, size = len(A), len(rows)
     touching = [0] * size
     for a, b in zip(A, B):
@@ -1782,8 +1994,8 @@ def _solve_small(bodies, rotation, body, other, point, normal):
     for c in range(count):
         a, b, n, p = A[c], B[c], N[c], P[c]
         has_b = b >= 0
-        scale_a = STACK_SCALE if has_b and n[1] < -0.5 else 1.0
-        scale_b = STACK_SCALE if has_b and n[1] > 0.5 else 1.0
+        scale_a = STACK_SCALE if has_b and n[1] < -0.5 and not ball[a] else 1.0
+        scale_b = STACK_SCALE if has_b and n[1] > 0.5 and not ball[b] else 1.0
         ma = scale_a if movable[a] else 0.0
         mb = scale_b if has_b and movable[b] else 0.0
         ima, imb = inv_mass[a] * ma, (inv_mass[b] * mb if has_b else 0.0)
@@ -1791,6 +2003,14 @@ def _solve_small(bodies, rotation, body, other, point, normal):
         iib = [i * mb for i in inv_moments[b]] if has_b else zero
         ra = [p[0] - X[a][0], p[1] - X[a][1], p[2] - X[a][2]]
         rb = [p[0] - X[b][0], p[1] - X[b][1], p[2] - X[b][2]] if has_b else zero
+        if has_b and ball[a]:
+            r = radius[a]
+            on = [X[a][0] - n[0] * r, X[a][1] - n[1] * r, X[a][2] - n[2] * r]
+            ra = [on[0] - X[a][0], on[1] - X[a][1], on[2] - X[a][2]]
+        if has_b and ball[b]:
+            r = radius[b]
+            on = [X[b][0] + n[0] * r, X[b][1] + n[1] * r, X[b][2] + n[2] * r]
+            rb = [on[0] - X[b][0], on[1] - X[b][1], on[2] - X[b][2]]
         rot_b = R[b] if has_b else R[a]
         t1 = cross(n, _UP_LIST if abs(n[1]) < 0.9 else _X_LIST)
         length = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]) ** 0.5
@@ -2007,7 +2227,8 @@ def _separate(bodies, rotation, body, other, point, normal, depth):
     has_b = other >= 0
     o = np.maximum(other, 0)
     movable = bodies.awake & bodies.moves & ~bodies.fixed
-    scale_a, scale_b = _stacked(normal, has_b)
+    scale_a, scale_b = _stacked(normal, has_b, bodies.kind[body] == SPHERE,
+                                has_b & (bodies.kind[o] == SPHERE))
     ia = np.where(movable[body], bodies.inv_mass[body], 0.0) * scale_a
     ib = np.where(has_b & movable[o], bodies.inv_mass[o], 0.0) * scale_b
     total = np.maximum(ia + ib, 1e-12)
@@ -2072,6 +2293,7 @@ def _separate_small(bodies, rotation, body, other, point, normal, depth):
     B = [slot[r] if r >= 0 else -1 for r in B0]
     movable = (bodies.awake & bodies.moves & ~bodies.fixed)[rows].tolist()
     inv_mass = bodies.inv_mass[rows].tolist()
+    ball = (bodies.kind[rows] == SPHERE).tolist()
     N, D = normal.tolist(), depth.tolist()
     count, size = len(A), len(rows)
     touching = [0] * size
@@ -2083,8 +2305,8 @@ def _separate_small(bodies, rotation, body, other, point, normal, depth):
     for c in range(count):
         a, b, n = A[c], B[c], N[c]
         has_b = b >= 0
-        scale_a = STACK_SCALE if has_b and n[1] < -0.5 else 1.0
-        scale_b = STACK_SCALE if has_b and n[1] > 0.5 else 1.0
+        scale_a = STACK_SCALE if has_b and n[1] < -0.5 and not ball[a] else 1.0
+        scale_b = STACK_SCALE if has_b and n[1] > 0.5 and not ball[b] else 1.0
         ia = (inv_mass[a] if movable[a] else 0.0) * scale_a
         ib = (inv_mass[b] if has_b and movable[b] else 0.0) * scale_b
         total = ia + ib
@@ -2227,14 +2449,17 @@ def _rest(bodies, rows, contacts, dt, grid=None):
     held = np.zeros(len(rows), dtype=bool)
     if contacts is not None and contacts.body.size:
         n_bodies = len(bodies.position)
-        under = contacts.normal[:, 1] > 0.5
-        support = np.bincount(contacts.body[under], minlength=n_bodies)
         above = contacts.other >= 0
-        support += np.bincount(contacts.other[above & (contacts.normal[:, 1] < -0.5)],
+        # A ball holds nothing round up: one on another rolls off it.
+        balls = above & (bodies.kind[contacts.body] == SPHERE) & (
+            bodies.kind[np.maximum(contacts.other, 0)] == SPHERE)
+        under = (contacts.normal[:, 1] > 0.5) & ~balls
+        support = np.bincount(contacts.body[under], minlength=n_bodies)
+        support += np.bincount(contacts.other[above & ~balls & (contacts.normal[:, 1] < -0.5)],
                                minlength=n_bodies)
         need = REST_CONTACTS[bodies.kind[rows]]
         # Balanced: its centre over what holds it up (not tipped on a rim).
-        down = above & (contacts.normal[:, 1] < -0.5)
+        down = above & ~balls & (contacts.normal[:, 1] < -0.5)
         held = (support[rows] >= need) & _balanced(
             bodies, np.concatenate((contacts.body[under], contacts.other[down])),
             np.concatenate((contacts.point[under], contacts.point[down])))[rows]

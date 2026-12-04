@@ -63,6 +63,67 @@ maps `prop_physics` to `prop` everywhere an entity is turned into an I/O type.
 A `prop_physics` therefore has every input, output, handler and validation rule
 a Prop has, and fields a plugin adds to Props appear on it too.
 
+### A brush made `prop_physics`
+
+Right-click a brush in a 2D view and choose **Convert to prop_physics** (or
+tick *Is prop_physics* in its Behaviors): the brush becomes a physics object
+and **stays a brush** -- moved, resized, clipped and textured like any other.
+2D views draw it green (doors are orange, movers blue). On a brush, the menu
+offers only the conversion, not a new `prop_physics`; **Convert back to brush**
+undoes it. Triggers, movers, doors and locked brushes are not converted.
+`engine/physics/brush_body.py` holds it all.
+
+Its settings are on its **Physics** tab and saved on the brush under
+`physics_` names. **Its mass is its volume times its density**: a 64-unit
+cube of density 1 weighs 1, a 32-unit one 1/8, a 128-unit one 8, so a small
+physics brush behaves as a small box. A clipped brush weighs what is left of
+it. Setting the mass by hand sets the density that gives it, so the mass
+keeps scaling when the brush is resized afterwards.
+
+Collision is **Mesh** by default: the brush's own shape. An unclipped brush is
+its box either way; a clipped one is met by the player on its own faces,
+turned with it. **AABB** makes it its box.
+
+In play the brush is a Soma body like any `prop_physics` (falls, stacks,
+topples, is thrown by blasts, crushes); Soma hands its pose to the brush as a
+runtime transform, so the world, the shadows and collision draw it where its
+body is. Nothing is written to `pos`: when play stops it is back where it was
+built. The play-only keys (`brush_body.PLAY_KEYS`) are never saved.
+
+`tools/physics_tower_trial.py` is the demonstration (`maps/physics_test.json`):
+eight crate brushes of slightly different sizes stacked by an oil barrel,
+which is set alight, burns, explodes and knocks the bottom of the tower out.
+Run under Xvfb it takes screenshots:
+
+```bash
+xvfb-run -a python tools/physics_tower_trial.py out/
+```
+
+What it costs (offscreen, development container, physics step at 30 Hz,
+median / worst). The barrel is a husk (it stays, whole: 9 bodies awake after
+the blast), or with `run_trial(app, wreck='pieces')` one that breaks into six
+shards (14). *Before* is before the substep work below, with a husk barrel
+that still threw six shards (15 bodies):
+
+| Phase | Before | Husk | Pieces |
+|---|---:|---:|---:|
+| Tower standing, barrel burning (all asleep) | 0.007 / 0.03 ms | 0.007 / 0.01 ms | 0.007 / 0.04 ms |
+| First second after the blast | 9.7 / 15 ms | 2.7 / 3.4 ms | 3.0 / 7.0 ms |
+| Seconds 1-4 (settling) | 3.5 / 11 ms | 1.7 / 3.7 ms | 2.3 / 3.6 ms |
+
+Where it went: the shards are thin (2.4 units) and thrown at about 600 units
+a second, so they wanted four substeps -- and every awake body in the world
+took all four with them. Now **only the bodies that need substeps take
+them**; the rest move once, a whole step, in the last substep. And a
+**thin body near only thick ones** goes as far as the thinnest of them at
+once (passing through takes going through the thinner of the two). A
+blast's shards (`is_debris`), near no body at all, go a whole step: the
+world's boxes are caught by the sweep, and only a clipped brush or a mesh
+near them keeps them to their own size. Any other body near nothing keeps
+its own-size substeps: they are how piles settle and barrels fall the way
+they were pushed. Forcing NumPy for every small-N path was 10-50% slower
+here: the loops below the crossovers win.
+
 ## Hidden, disabled, simulation tiers and streaming
 
 A body that is `hidden` or `disabled`, or whose simulation tier
@@ -136,6 +197,9 @@ takes effect from the next Play.
   sleep it is lifted by what depth is left, so it rests exactly on its floor.
 - **Fast bodies** take a step in up to `MAX_SUBSTEPS` (4) substeps, so none
   moves more than its own smallest half-size at once and cannot cross a wall.
+  Only they do: the others move once, in the last substep. A thin body near
+  only thicker ones may go as far as the thinnest of them; a blast's shards
+  near no body go a whole step (`rigid._need_near`).
 - **Rest.** A body slow enough (`REST_SPEED`, `REST_SPIN`) for long enough
   (`REST_TIME`), held up by enough contacts (three for a box, two for a
   cylinder, one for a sphere), sleeps. Whatever moves wakes what rests on it,
@@ -158,7 +222,12 @@ takes effect from the next Play.
     one that bounces bounces off it as off a wall.
   - **Heavy bodies** (`HEAVY_MASS` or more), carried bodies and DISTANT ones
     are not pushed: they push the player. One moving into the player while
-    the player is against a wall crushes (`CRUSH_DAMAGE`).
+    the player is against a wall crushes (`CRUSH_DAMAGE`), and is stopped by
+    the pinned player as by a wall: the player is never shoved into the
+    wall. One coming down on a player on the ground (met within
+    `FROM_ABOVE` of straight down, falling faster than `CRUSH_SPEED`)
+    crushes too; one landing beside the player, or glancing off their head,
+    does not.
 - **Rolling resistance.** A round body rolling on what holds it up slows by
   `ROLLING_RESISTANCE` of gravity (speed and spin together, so it keeps
   rolling until it stops): a barrel rolling at 100 units a second stops in
@@ -265,6 +334,7 @@ python tools/bench_physics.py
 | `tests/physics/test_physics_switch.py` | The setting: Off loads nothing; Soma is Soma; old settings files. |
 | `tests/engine/test_prop_physics.py` | Prop and `prop_physics` (scenery and everything else), the loaders, the migrated maps, and the I/O audit. |
 | `tests/console/test_phys_mode.py` | `phys_mode`. |
+| `tests/physics/test_brush_body.py`, `tests/editor/test_physics_brush_editor.py`, `tests/e2e/test_physics_brushes.py` | Brushes made `prop_physics`: mass from size and by hand, Mesh and AABB, the menu, undo, the save, green; falling, thrown, put back after play; the tower trial. |
 
 ## Doom 3 (`idMoveable`, `idPhysics_RigidBody`, `idBarrel`) as reference
 

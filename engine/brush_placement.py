@@ -40,8 +40,9 @@ brush dict: ``pos`` is the authored placement, always. The
 sources are registered here (:func:`register_runtime`): the logic thread's
 :class:`~engine.mover_table.MoverTable` during play, and the editor's mover
 preview (:data:`PREVIEW`, a :class:`RuntimeOverrides`). Only a brush flagged
-``is_mover`` or ``is_door`` is looked up, so every other brush pays two dict
-reads for the question. The play-time keys movers used to write into the
+``is_mover``, ``is_door`` or ``is_physics`` (a brush Soma simulates, its
+runtime transform its body's pose) is looked up, so every other brush pays
+three dict reads for the question. The play-time keys movers used to write into the
 dict (:data:`PLAY_STATE_KEYS`) are no longer read; :func:`drop_play_state`
 removes them from a loaded record and the serialiser never writes them.
 
@@ -76,8 +77,9 @@ MIN_AXIS = 0.001
 # ---------------------------------------------------------------------------
 
 def is_dynamic(brush):
-    """A mover or a door: a brush with a runtime transform."""
-    return bool(brush.get('is_mover') or brush.get('is_door'))
+    """A mover, a door or a prop_physics brush: a brush with a runtime
+    transform."""
+    return bool(brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics'))
 
 
 def shape_convex(brush):
@@ -285,7 +287,7 @@ def runtime_of(brush):
     runtime transform -- its centre now and its spin -- or ``None`` when
     nothing moves it. The first registered source that knows the brush
     answers."""
-    if not (brush.get('is_mover') or brush.get('is_door')):
+    if not (brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics')):
         return None
     key = id(brush)
     if asleep:
@@ -371,7 +373,7 @@ class BulkBoxes:
             self._home_rows = (
                 [tuple(c) + h for c, h in zip(centre.tolist(), halves)], halves,
                 [(i, id(brush), brush) for i, brush in enumerate(brushes)
-                 if brush.get('is_mover') or brush.get('is_door')])
+                 if brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics')])
             self._authored = stamp
         return self._home
 
@@ -381,7 +383,7 @@ class BulkBoxes:
         if entry is None:
             return
         brush, runtime = entry
-        if brush is not self.brushes[i] or not (brush.get('is_mover') or brush.get('is_door')):
+        if brush is not self.brushes[i] or not (brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics')):
             return
         claimed[i] = True
         centre[i] = runtime[:3]
@@ -785,14 +787,14 @@ def is_plain_box(brush):
     lookups (and callers in tight loops may compute inline, as the box rule
     is exactly that)."""
     return ('geometry' not in brush and '_mesh_bounds' not in brush
-            and not (brush.get('is_mover') or brush.get('is_door')))
+            and not (brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics')))
 
 
 def world_box(brush):
     """``(cx, cy, cz, hx, hy, hz)``: the derived world AABB as centre and
     half -- where the brush is now, its spin included."""
     if ('geometry' not in brush and '_mesh_bounds' not in brush
-            and not (brush.get('is_mover') or brush.get('is_door'))):
+            and not (brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics'))):
         # is_plain_box: no runtime source answers for it.
         pos = brush.get('pos') or DEFAULT_POS
         size = brush.get('size') or DEFAULT_SIZE
@@ -814,7 +816,7 @@ def resolved_runtime(brush):
     the reader stores goes into a dict no one reads again. Only the
     transform is kept; a box is derived from it and the brush's live
     ``pos``/``size`` by whoever needs one."""
-    if not (brush.get('is_mover') or brush.get('is_door')):
+    if not (brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics')):
         return None
     if asleep and id(brush) in asleep:
         return runtime_of(brush)        # parked: moves with no stamp
@@ -863,7 +865,7 @@ def world_bounds(brush):
     """``(lo_x, lo_y, lo_z, hi_x, hi_y, hi_z)``: the derived world AABB --
     where the brush is now, its spin included. The bound every broad phase,
     cull and index uses."""
-    if not (brush.get('is_mover') or brush.get('is_door')):
+    if not (brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics')):
         # No runtime transform: where it was authored.
         if 'geometry' not in brush:
             if '_mesh_bounds' not in brush:             # is_plain_box, inline
@@ -1150,7 +1152,8 @@ def collision_shape(brush):
     and a brush that does not move never builds it again.
     """
     entry = brush.get('_collision_entry')
-    if entry is not None and 'is_mover' not in brush and 'is_door' not in brush:
+    if (entry is not None and 'is_mover' not in brush and 'is_door' not in brush
+            and 'is_physics' not in brush):
         # A still convex brush asked again (most of a tick's questions): its
         # entry is keyed by its cached shape -- which every geometry edit
         # drops -- and its pos, so those two say it is current.

@@ -354,7 +354,8 @@ EXPLOSIVE_DEFAULTS = {
 #:   it the model goes as for pieces. (Older maps' ``leaves_husk``: true
 #:   is ``'launched'``, false ``'pieces'``.)
 #: * ``debris`` -- pieces of the barrel's wall thrown out, simulated
-#:   bodies that tumble, settle and go after :data:`DEBRIS_TIME`.
+#:   bodies that tumble, settle and go after :data:`DEBRIS_TIME`. Only a
+#:   barrel that breaks (``'pieces'``) throws them: a husk stays whole.
 #: * ``scorch`` -- a burn mark on the floor under it, fading as blood does.
 #: * ``impact_damage`` -- a hard knock damages it: from
 #:   :data:`IMPACT_MIN_SPEED` up to all its health at
@@ -1153,7 +1154,6 @@ class ExplosionRuntime:
         if physics is None or count <= 0:
             return []
         session = self.logic.session_runtime
-        tint = HUSK_TINT if wreck_of(prop.properties) != 'pieces' else None
         pieces = []
         for k in range(min(int(count), DEBRIS_MAX)):
             self._serial += 1
@@ -1170,9 +1170,10 @@ class ExplosionRuntime:
                 'mass': 1.0,
                 'bounciness': 0.25,
                 'rotation': [0.0, math.degrees(turn), 0.0],
+                # Thin and fast, but only scenery: Soma takes it a whole step
+                # at once away from any body (rigid._need_near).
+                'is_debris': True,
             }
-            if tint is not None:
-                props['tint'] = list(tint)
             offset = 14.0
             piece = prop_physics(pos=[centre[0] + math.cos(turn) * offset,
                                       centre[1] + (b - 0.5) * 20.0,
@@ -1262,8 +1263,10 @@ class ExplosionRuntime:
             logic.io_manager.fire_output(prop, 'OnExplode')
         explode_effect(effect, logic, now, source=self.blame.pop(id(prop), None))
         # After the blast: the debris is thrown by the barrel, not by its own
-        # explosion's push as well.
-        self._throw_debris(prop, centre, int(_setting(props, 'debris')), physics, now)
+        # explosion's push as well. Only a barrel that breaks has any: a
+        # husk stays whole.
+        if wreck_of(props) == 'pieces':
+            self._throw_debris(prop, centre, int(_setting(props, 'debris')), physics, now)
         if _flag(props.get('scorch', True), True):
             self._scorch(prop, (centre[0], lo[1], centre[2]),
                          _number(props, 'explosion_radius'), now)
@@ -1394,3 +1397,23 @@ class ExplosionRuntime:
                 lo, hi = self.box(prop)
                 near = [min(max(c, a), b) for c, a, b in zip(centre, lo, hi)]
                 physics.impulse(prop, vec, point=near)
+            # Brushes made prop_physics (engine.physics.brush_body) the same.
+            for brush in logic.collision_runtime._physics_brushes:
+                entity = brush.get('_physics_entity')
+                body = physics.get_body(entity) if entity is not None else None
+                if body is None:
+                    continue
+                bx, by, bz = (float(v) for v in body.centre)
+                hx, hy, hz = bx - cx, by - cy, bz - cz
+                d = (hx * hx + hy * hy + hz * hz) ** 0.5
+                if d >= radius:
+                    continue
+                push = force * falloff(d)
+                if d > 1e-3:
+                    vec = (hx / d * push, max(hy / d, 0.25) * push, hz / d * push)
+                else:
+                    vec = (0.0, push, 0.0)
+                from .brush_placement import world_bounds
+                box = world_bounds(brush)
+                near = [min(max(c, a), b) for c, a, b in zip(centre, box[:3], box[3:])]
+                physics.impulse(entity, vec, point=near)

@@ -245,6 +245,19 @@ def test_debris_is_thrown_out_and_goes(fio_session, clock):
     assert explosions.debris == []
 
 
+@pytest.mark.parametrize("wreck", ["husk", "launched"])
+def test_a_husk_stays_whole_and_throws_no_debris(fio_session, clock, wreck):
+    # Only a barrel that breaks into pieces has debris, however many its
+    # settings ask for.
+    session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, wreck=wreck, debris=6)])
+    explosions = session.logic.explosion_runtime
+    explosions.explode_prop(_named(session, "b1"))
+    assert id(_named(session, "b1")) in explosions.husks
+    assert explosions.debris == []
+    assert not [t for t in session.state.things
+                if t.properties.get("model_path") == DEBRIS_MODEL_PATH]
+
+
 def test_the_explosion_scorches_the_floor(fio_session, clock):
     session = _play(fio_session, clock, [_barrel("b1", 0.0, 0.0, debris=0)])
     blood = session.logic.combat_runtime.blood

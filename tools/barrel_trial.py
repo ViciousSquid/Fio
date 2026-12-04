@@ -8,7 +8,7 @@ then runs its own fixed ticks for three seconds. What is measured:
 * every prop around it is pushed outward, lifted no further than the blast
   can lift it, and comes to rest on the floor, inside the room;
 * ``pieces``: the barrel is gone at once and its shards fly and settle;
-* ``husk``: the husk stays near, a small hop at most;
+* ``husk``: the husk stays near, a small hop at most, whole: no shards;
 * ``launched``: the husk flies up;
 * every barrel scorches the floor.
 
@@ -202,6 +202,7 @@ def run_trial(app, out_dir=None, render=False):
                 checks['left six shards'] = len(shards) == 6
             else:
                 checks['left a husk'] = id(barrel) in explosions.husks and not gone_at_once
+                checks['no shards: a husk stays whole'] = not shards
                 checks['husk on or above the floor'] = end[1] > -2.0
             if wreck == 'husk':
                 checks['a small hop at most'] = rise < 40.0

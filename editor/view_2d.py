@@ -92,6 +92,7 @@ _BRUSH_STYLE_COLOURS = {
     'subtract': ((255, 0, 0), (255, 0, 0, 30)),
     'mover': ((0, 120, 255), (0, 120, 255, 50)),
     'door': ((228, 196, 164), (240, 128, 0, 22)),           # a very subtle Fio orange
+    'physics': ((60, 220, 90), (40, 200, 70, 45)),          # prop_physics green
     'plain': ((211, 211, 211), (200, 200, 200, 30)),
 }
 
@@ -2414,6 +2415,7 @@ class View2D(QWidget):
             is_fog = brush.get('is_fog', False)
             is_mover = brush.get('is_mover', False)
             is_door = brush.get('is_door', False)
+            is_physics = brush.get('is_physics', False)
             
             # Check for flash effect (takes precedence over other colors).
             # The clock is read only for a brush that has been flashed: a
@@ -2440,6 +2442,8 @@ class View2D(QWidget):
                 style = 'mover'
             elif is_door:
                 style = 'door'
+            elif is_physics:
+                style = 'physics'
             else:
                 style = 'plain'
             highlighted = is_selected and not is_flashing   # flash is not overridden
@@ -2522,6 +2526,8 @@ class View2D(QWidget):
                 type_labels.append("MOVER")
             if is_door:
                 type_labels.append("DOOR")
+            if is_physics:
+                type_labels.append("PHYSICS")
             if type_labels:
                 outline = (list(poly) if hull else
                            [screen_rect.topLeft(), screen_rect.topRight(),
@@ -4899,6 +4905,7 @@ class View2D(QWidget):
         clicked_brush = self.get_brush_at(click_pos)
         select_inside_action = None
         add_light_volume_action = None
+        physics_brush_action = None
         
         if clicked_brush:
             select_inside_action = menu.addAction("Select Inside")
@@ -4907,6 +4914,19 @@ class View2D(QWidget):
             add_light_volume_action = menu.addAction("Light Volume")
             add_light_volume_action.setToolTip(
                 "Replace this brush with a light that lights exactly its box")
+            # The brush itself made a prop_physics, and back: it stays a
+            # brush to edit, and is simulated in play.
+            from engine.physics.brush_body import is_physics_brush
+            if is_physics_brush(clicked_brush):
+                physics_brush_action = menu.addAction("Convert back to brush")
+                physics_brush_action.setToolTip(
+                    "Make this brush still scenery again")
+            else:
+                physics_brush_action = menu.addAction("Convert to prop_physics")
+                physics_brush_action.setToolTip(
+                    "Make this brush a physics object: it falls, is pushed and "
+                    "tumbles in play, weighing as much as its size. It stays a "
+                    "brush to move, resize and clip.")
             menu.addSeparator()
         
         # Standard Things
@@ -4914,11 +4934,14 @@ class View2D(QWidget):
         add_effect_action = menu.addAction("Effect")
         add_player_start_action = menu.addAction("PlayerStart")
         add_prop_action = menu.addAction("Prop")
-        add_prop_physics_action = menu.addAction("prop_physics")
-        add_prop_physics_action.setToolTip(
-            "A Prop the physics simulates: it falls, is pushed and stacks, "
-            "and can be carried, collected or explode. A Prop is scenery: "
-            "it only collides.")
+        add_prop_physics_action = None
+        if not clicked_brush:
+            # On a brush, the brush is what is made one (above).
+            add_prop_physics_action = menu.addAction("prop_physics")
+            add_prop_physics_action.setToolTip(
+                "A Prop the physics simulates: it falls, is pushed and stacks, "
+                "and can be carried, collected or explode. A Prop is scenery: "
+                "it only collides.")
         add_monster_action = menu.addAction("Monster")
         add_speaker_action = menu.addAction("Speaker")
         add_logic_spawner_action = menu.addAction("Spawner")
@@ -4989,6 +5012,10 @@ class View2D(QWidget):
         if add_light_volume_action and action == add_light_volume_action:
             self.create_light_volume_from_brush(clicked_brush)
             return
+
+        if physics_brush_action and action == physics_brush_action:
+            self.set_brush_physics(clicked_brush)
+            return
         
         plugin_choice = plugin_actions.get(action)
         if plugin_choice is not None:
@@ -5036,7 +5063,7 @@ class View2D(QWidget):
             new_thing = PlayerStart(pos=pos_3d)
         elif action == add_prop_action:
             new_thing = Prop(pos=pos_3d)
-        elif action == add_prop_physics_action:
+        elif add_prop_physics_action is not None and action == add_prop_physics_action:
             from engine.prop_entity import prop_physics
             new_thing = prop_physics(pos=pos_3d)
         elif action == add_speaker_action: 
@@ -5166,6 +5193,47 @@ class View2D(QWidget):
         if view_3d is not None:
             view_3d.update()
         return volume
+
+    def set_brush_physics(self, brush, physics=None):
+        """Make *brush* a prop_physics (:mod:`engine.physics.brush_body`),
+        or a plain brush again -- *physics* None: whichever it is not -- as
+        one undo step. It stays where it is, selected. A locked brush is
+        left alone. Returns whether it changed."""
+        from engine.physics import brush_body
+        if not isinstance(brush, dict) or brush not in self.editor.state.brushes:
+            return False
+        if brush.get('lock', False):
+            self.main_window.show_toast("Cannot convert a locked brush", is_error=True)
+            return False
+        if physics is None:
+            physics = not brush_body.is_physics_brush(brush)
+        if physics == brush_body.is_physics_brush(brush):
+            return False
+        if physics and (brush.get('is_mover') or brush.get('is_door')
+                        or brush.get('is_trigger')):
+            self.main_window.show_toast(
+                "A trigger, mover or door cannot be a prop_physics", is_error=True)
+            return False
+        self.main_window.save_state()
+        if physics:
+            brush_body.make(brush)
+        else:
+            brush_body.unmake(brush)
+        self.editor.state.mark_world_changed([brush])
+        self.editor.set_selected_objects([brush])
+        if physics and self.main_window.properties_tab_widget:
+            self._focus_properties_tab()
+        self.main_window.show_toast(
+            f"Brush made a prop_physics (mass {brush_body.mass(brush):.2f})"
+            if physics else "Brush made a plain brush again")
+        self.update()
+        view_3d = getattr(self.main_window, 'view_3d', None)
+        if view_3d is not None:
+            view_3d.update()
+        scene = getattr(self.editor, 'scene_hierarchy', None)
+        if scene is not None:
+            scene.refresh_list()
+        return True
 
     def _place_plugin_entity(self, plugin, cls, label, pos_3d):
         """Place a plugin entity from this view's native context-menu path."""

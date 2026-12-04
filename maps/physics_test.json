@@ -1,0 +1,589 @@
+{
+ "brushes": [
+  {
+   "id": "feb071f2-dba2-58c1-81c7-f877c556b583",
+   "name": "floor",
+   "pos": [
+    0.0,
+    -16.0,
+    0.0
+   ],
+   "size": [
+    2000.0,
+    32.0,
+    2000.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "b7650be7-ccdc-5671-9ee0-e85eede80bda",
+   "name": "ceiling",
+   "pos": [
+    0.0,
+    784.0,
+    0.0
+   ],
+   "size": [
+    2000.0,
+    32.0,
+    2000.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "d6d03636-e844-5d13-a0b0-58e26241d0a0",
+   "name": "north_wall",
+   "pos": [
+    0.0,
+    384.0,
+    1016.0
+   ],
+   "size": [
+    2000.0,
+    768.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "bd178891-d211-5667-848a-5c396342dd76",
+   "name": "south_wall",
+   "pos": [
+    0.0,
+    384.0,
+    -1016.0
+   ],
+   "size": [
+    2000.0,
+    768.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "674c91a7-2ed0-52db-b513-d16145dfc7d7",
+   "name": "east_wall",
+   "pos": [
+    1016.0,
+    384.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    768.0,
+    2000.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "5dcc782e-2e53-5b31-88ca-706b01ad16f2",
+   "name": "west_wall",
+   "pos": [
+    -1016.0,
+    384.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    768.0,
+    2000.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "1382052b-40e6-5f48-9220-135fa76ce46e",
+   "name": "crate_0",
+   "pos": [
+    0.0,
+    32.0,
+    0.0
+   ],
+   "size": [
+    76.0,
+    64.0,
+    72.0
+   ],
+   "textures": {
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg",
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg"
+   },
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "id": "37ccdf71-07a5-5c93-bdfc-659352b434d3",
+   "name": "crate_1",
+   "pos": [
+    3.0,
+    94.0,
+    -2.0
+   ],
+   "size": [
+    70.0,
+    60.0,
+    74.0
+   ],
+   "textures": {
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg",
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg"
+   },
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "id": "9614302d-e106-5713-9e31-212d4b9af41d",
+   "name": "crate_2",
+   "pos": [
+    -2.0,
+    157.0,
+    3.0
+   ],
+   "size": [
+    66.0,
+    66.0,
+    64.0
+   ],
+   "textures": {
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg",
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg"
+   },
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "id": "a7e25d9b-e928-5af9-984c-a5da12ef60e3",
+   "name": "crate_3",
+   "pos": [
+    2.0,
+    218.0,
+    1.0
+   ],
+   "size": [
+    72.0,
+    56.0,
+    66.0
+   ],
+   "textures": {
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg",
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg"
+   },
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "id": "f23aca57-5374-5d8d-aafb-96cac7477f3c",
+   "name": "crate_4",
+   "pos": [
+    -3.0,
+    277.0,
+    -2.0
+   ],
+   "size": [
+    60.0,
+    62.0,
+    62.0
+   ],
+   "textures": {
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg",
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg"
+   },
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "id": "b70eb644-eafc-51a6-82d5-80897eb52166",
+   "name": "crate_5",
+   "pos": [
+    1.0,
+    335.0,
+    2.0
+   ],
+   "size": [
+    64.0,
+    54.0,
+    58.0
+   ],
+   "textures": {
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg",
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg"
+   },
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "id": "39899665-1b32-5a3a-bfb5-b7aa1eb194d6",
+   "name": "crate_6",
+   "pos": [
+    -1.0,
+    391.0,
+    -3.0
+   ],
+   "size": [
+    56.0,
+    58.0,
+    60.0
+   ],
+   "textures": {
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg",
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg"
+   },
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "id": "1c3c4cdc-2347-5521-82f2-ea3dfcbedb82",
+   "name": "crate_7",
+   "pos": [
+    2.0,
+    446.0,
+    1.0
+   ],
+   "size": [
+    52.0,
+    52.0,
+    54.0
+   ],
+   "textures": {
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg",
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg"
+   },
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    560.0
+   ],
+   "properties": {
+    "name": "spawn",
+    "id": "bb793384-2468-51e7-a184-916795ee8b0d",
+    "type": "playerstart",
+    "io_enabled": true,
+    "angle": 0.0,
+    "primary": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    200.0,
+    600.0,
+    300.0
+   ],
+   "properties": {
+    "intensity": 1.8,
+    "radius": 1600.0,
+    "name": "lamp",
+    "id": "3d2ffe18-b279-5d0e-ac21-c2da351f60ee",
+    "type": "light",
+    "io_enabled": true,
+    "colour": [
+     255,
+     255,
+     255
+    ],
+    "state": "on",
+    "show_radius": false,
+    "casts_shadows": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_mover": "",
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -300.0,
+    300.0,
+    -200.0
+   ],
+   "properties": {
+    "intensity": 0.8,
+    "radius": 1200.0,
+    "name": "fill",
+    "id": "38596404-5143-544c-b0df-cdaf27515cec",
+    "type": "light",
+    "io_enabled": true,
+    "colour": [
+     255,
+     255,
+     255
+    ],
+    "state": "on",
+    "show_radius": false,
+    "casts_shadows": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_mover": "",
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -78.0,
+    0.0,
+    34.0
+   ],
+   "properties": {
+    "model_path": "assets/models/Oil_Drum.obj",
+    "explosive": true,
+    "explosive_health": 20,
+    "explosion_damage": 0,
+    "explosion_radius": 300.0,
+    "explosion_force": 420.0,
+    "explosion_shake": 0.0,
+    "burn_time": 2.5,
+    "fuse": "fixed",
+    "wreck": "husk",
+    "husk_time": 30.0,
+    "debris": 6,
+    "scorch": true,
+    "physics_enabled": true,
+    "gravity": true,
+    "no_collision": false,
+    "name": "barrel",
+    "id": "48c2449d-6118-5536-a9db-6303134c48bc",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "render_mode": "model",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collision_shape": "aabb",
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": false,
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "mass": 1.0,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true
+   },
+   "io_connections": []
+  }
+ ]
+}

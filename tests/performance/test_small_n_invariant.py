@@ -116,6 +116,12 @@ CROSSOVERS = {
     ("engine/physics/rigid.py", "SWEEP_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_sweep_loop_and_numpy_take_points_back_the_same",
+    ("engine/physics/rigid.py", "OVERLAP_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_overlap_box_loop_and_numpy_meet_the_same",
+    ("engine/physics/soma.py", "PLAYER_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_player_overlap_loop_and_numpy_meet_the_same",
     ("engine/physics/rigid.py", "EDGES_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_world_edges_loop_and_numpy_find_the_same_edges",
