@@ -28,7 +28,7 @@ TICK = 1.0 / 60.0
 
 
 def _barrel(name, x, z, y=0.0, **props):
-    settings = {"model_path": "Oil_Drum.obj", "explosive": True,
+    settings = {"model_path": "assets/models/Oil_Drum.obj", "explosive": True,
                 "explosive_health": 20, "explosion_damage": 40,
                 "explosion_radius": 200.0, "explosion_force": 400.0,
                 "physics_enabled": True, "gravity": True, "no_collision": False}
@@ -344,13 +344,12 @@ def _fire_foot(fire):
 
 
 def _knock_over(session, barrel):
-    """Shove *barrel*'s top sideways, hard enough to knock it over, and let
-    it settle."""
+    """Knock *barrel* over onto its side and let it settle. Soma's own
+    ``topple`` gives it just enough to go over; a far harder shove at its top
+    tumbles it end over end, and where a tumble ends is chaotic."""
     physics = session.logic.session_runtime.physics_world
     body = physics.get_body(barrel)
-    cx, cy, cz = body.centre
-    physics.impulse(barrel, [200.0 * body.mass, 0.0, 0.0],
-                    point=[cx, cy + body.half_extents[1], cz])
+    assert physics.topple(barrel, (1.0, 0.0, 0.0))
     for _ in range(240):
         _step(session)
         if body.toppled and not body.awake:
