@@ -31,21 +31,15 @@ def _sealed(array):
 
 
 
-def _model_matrices(entities, turns):
+def _model_matrices(scale, turns):
     """``(model, normal)`` columns (column-major: the 4x4 ``(n, 16)`` and the
     normal matrix's three columns ``(n, 12)``, as the entity table holds them) for models
-    turned by the quaternions *turns*: what ``_model_transform_columns``
-    builds from a Prop's ``rotation`` and ``scale``, for a blended turn."""
-    from .entity_models import model_scale
+    scaled by *scale* ``(n, 3)`` (the table's ``model_scale``) and turned by
+    the quaternions *turns*: what ``_model_transform_columns`` builds from a
+    Prop's ``rotation`` and ``scale``, for a blended turn."""
     from .physics.rigid import qmat
-    count = len(entities)
-    scale = np.ones((count, 3))
-    for k, entity in enumerate(entities):
-        value = model_scale(entity)
-        try:
-            scale[k] = (value, value, value) if isinstance(value, (int, float)) else value[:3]
-        except (TypeError, ValueError):
-            pass
+    count = len(turns)
+    scale = np.asarray(scale, dtype=np.float64)
     scale = np.where(np.abs(scale) > 1e-9, scale, 1.0)
     rotation = qmat(np.asarray(turns, dtype=np.float64))
     model = np.zeros((count, 16), dtype=np.float32)
@@ -57,6 +51,21 @@ def _model_matrices(entities, turns):
         normal[:, 4 * column:4 * column + 3] = inverse[:, :, column]
     model[:, 15] = 1.0
     return model, normal
+
+
+#: Bodies from which :func:`overlay_body_positions` writes their blended
+#: positions into the entity table in one indexed assignment; below it, one
+#: row at a time. Both write the same rows
+#: (tests/physics/test_soma_solver.py). Measured on the development
+#: container, microseconds (re-measure by timing both writes)::
+#:
+#:     bodies   rows   indexed
+#:          1   0.33      2.02
+#:          4   0.96      2.24
+#:          8   1.74      2.55
+#:         16   3.41      3.16
+#:         32   6.54      3.97
+OVERLAY_VECTOR_FROM = 14
 
 
 def overlay_body_positions(etable, physics, records, peer=None):
@@ -95,25 +104,29 @@ def overlay_body_positions(etable, physics, records, peer=None):
                 entities, blended = produce()
     slot_of = etable._slot_of_obj
     now = {}
-    written = 0
     pos = etable.pos
     matrices = getattr(etable, 'model_base_matrix', None)
     normals = getattr(etable, 'model_normal_matrix', None)
-    turned_slots, turned_rows = [], []
+    # The bodies' slots, then their columns written as tables.
+    slots, found = [], []
     for k, entity in enumerate(entities):
         slot = slot_of.get(id(entity))
         if slot is None:
             continue
-        pos[slot] = blended[k]
+        slots.append(slot)
+        found.append(k)
         now[id(entity)] = entity
-        written += 1
+    written = len(slots)
+    if len(slots) < OVERLAY_VECTOR_FROM:
+        for slot, k in zip(slots, found):
+            pos[slot] = blended[k]
+    else:
+        pos[slots] = blended[found]
+    if slots:
         if turns is not None and matrices is not None:
-            turned_slots.append(slot)
-            turned_rows.append(k)
-    if turned_slots:
-        model, normal = _model_matrices([entities[k] for k in turned_rows], turns[turned_rows])
-        matrices[turned_slots] = model
-        normals[turned_slots] = normal
+            model, normal = _model_matrices(etable.model_scale[slots], turns[found])
+            matrices[slots] = model
+            normals[slots] = normal
     restore = []
     for oid, entity in before.items():
         if oid in now:

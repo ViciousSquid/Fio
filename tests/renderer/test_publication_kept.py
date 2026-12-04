@@ -416,11 +416,11 @@ def test_a_heading_that_a_row_resolves_more_from_re_resolves_it():
 def test_many_changes_are_sorted_as_a_handful_are():
     """The table path and the loop give the same slots in the same order,
     with every kind of change and with moves that carry no position."""
-    from engine.change_journal import FACING, MOVED, STATE, VISIBILITY
+    from engine.change_journal import FACING, MOVED, STATE, TURNED, VISIBILITY
     things = [make_thing(Monster, "m%d" % i, (i, 0, 0)) for i in range(40)]
     table, _rows = _synced(things)
     kinds = (MOVED, STATE, VISIBILITY, FACING, MOVED | VISIBILITY, MOVED | FACING,
-             MOVED | STATE, FACING | VISIBILITY)
+             MOVED | STATE, FACING | VISIBILITY, TURNED, MOVED | TURNED, STATE | TURNED)
     changes = {id(thing): kinds[i % len(kinds)] for i, thing in enumerate(things)}
     changes[id(object())] = MOVED                       # no row
     for carried in (things, things[::3], ()):

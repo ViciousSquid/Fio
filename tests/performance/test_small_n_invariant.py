@@ -104,6 +104,15 @@ CROSSOVERS = {
     ("engine/spatial_grid.py", "SpatialGrid.BOX_PAIRS_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_grid_finds_the_same_pairs_for_a_few_boxes_as_for_many",
+    ("engine/logic_render.py", "OVERLAY_VECTOR_FROM"):
+        "tests/physics/test_soma_solver.py"
+        "::test_the_overlay_writes_the_same_rows_one_at_a_time_as_indexed",
+    ("engine/physics/soma.py", "SYNC_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_sync_loop_and_numpy_place_bodies_the_same",
+    ("engine/entity_table.py", "TURNS_VECTOR_FROM"):
+        "tests/engine/test_entity_table.py"
+        "::test_a_journalled_turn_makes_the_matrices_the_entity_would",
     ("engine/physics/rigid.py", "SWEEP_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_sweep_loop_and_numpy_take_points_back_the_same",

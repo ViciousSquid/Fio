@@ -33,6 +33,9 @@ So the objects say when they change. There are two kinds of change:
   layer that parks the object; ``touch(obj, VISIBILITY)``.
 * :data:`FACING` -- only the entity's heading (``properties['angle']``);
   ``touch(obj, FACING)``.
+* :data:`TURNED` -- only a model's turn (``properties['rotation']``), with
+  the new angles as a payload as :data:`MOVED` carries its position:
+  :func:`set_turns`. What the physics engine writes for a body that turned.
 
 Editor transactions still go through
 :meth:`editor.editor_state.EditorState.mark_world_changed`; this journal is
@@ -71,6 +74,12 @@ VISIBILITY = 4
 #: changes none of them -- and the physics engine, which resolves nothing
 #: from a heading, is not told at all.
 FACING = 8
+#: Only a model's turn (``properties['rotation']``) changed: a physics body
+#: tumbling, every step it moves. Written with its angles (:func:`set_turns`),
+#: so a table builds the model's matrix from them as a table, without the
+#: entity -- where a full re-resolve re-read every column of the row, and
+#: the physics engine, which hears of the turn from itself, is not told.
+TURNED = 16
 
 #: Pending entries a subscriber may accumulate before it is told to refresh
 #: every row instead. This only bounds the memory of a subscriber that stopped
@@ -108,12 +117,15 @@ class _Sink:
     """
 
     __slots__ = ('pending', 'pending_positions', 'drained_positions',
+                 'pending_turns', 'drained_turns',
                  'watch_flags', 'alive', 'journal', '__weakref__')
 
     def __init__(self, watch_flags=None):
         self.pending = {}
         self.pending_positions = {}
         self.drained_positions = {}
+        self.pending_turns = {}
+        self.drained_turns = {}
         # Optional subscriber-side filter; the common unfiltered path keeps
         # existing table semantics unchanged.
         self.watch_flags = watch_flags
@@ -137,6 +149,8 @@ class _Sink:
         self.pending = {}
         self.pending_positions = {}
         self.drained_positions = {}
+        self.pending_turns = {}
+        self.drained_turns = {}
 
 
 class _FrozenPositions(tuple):
@@ -204,11 +218,13 @@ class ChangeJournal:
                 if len(pending) > PENDING_LIMIT:
                     sink.pending = OVERFLOW
 
-    def record_many(self, objs, flags: int, positions=None) -> None:
+    def record_many(self, objs, flags: int, positions=None, turns=None) -> None:
         """:meth:`record` for a batch: one lock, one pass per subscriber.
 
         What the dense monster pass uses to journal every monster it moved in
-        a tick, rather than taking the lock once per monster.
+        a tick, rather than taking the lock once per monster. *turns*, with
+        :data:`TURNED`, are the objects' new ``rotation`` angles, a triple of
+        floats each, aligned with *objs*.
         """
         oids = [id(obj) for obj in objs]
         if not oids:
@@ -224,6 +240,9 @@ class ChangeJournal:
             if len(position_values) != len(oids):
                 raise ValueError("positions must align with objs")
         carries = position_values is not None and flags & MOVED
+        if turns is not None and len(turns) != len(oids):
+            raise ValueError("turns must align with objs")
+        turning = turns is not None and flags & TURNED
         # The batch as a mapping, made once for every subscriber: where none
         # of its objects is pending yet -- the usual case, a subscriber
         # having drained since -- it is merged in one native pass.
@@ -246,6 +265,8 @@ class ChangeJournal:
                         pending[oid] = get(oid, 0) | flags
                 if carries:
                     sink.pending_positions.update(zip(oids, position_values))
+                if turning:
+                    sink.pending_turns.update(zip(oids, turns))
                 if len(pending) > PENDING_LIMIT:
                     sink.pending = OVERFLOW
 
@@ -264,8 +285,11 @@ class ChangeJournal:
             sink.pending = {}
             sink.drained_positions = sink.pending_positions
             sink.pending_positions = {}
+            sink.drained_turns = sink.pending_turns
+            sink.pending_turns = {}
             if pending is OVERFLOW:
                 sink.drained_positions = {}
+                sink.drained_turns = {}
             self._prune()
             return pending
 
@@ -277,6 +301,17 @@ class ChangeJournal:
             positions = sink.drained_positions
             sink.drained_positions = {}
             return positions
+
+    def drain_turns(self, subscriber):
+        """``{id(obj): (x, y, z)}``: the :data:`TURNED` angles of the last
+        drain, for the objects that were journalled with them."""
+        with self._lock:
+            sink = self._sinks.get(subscriber)
+            if sink is None:
+                return {}
+            turns = sink.drained_turns
+            sink.drained_turns = {}
+            return turns
 
 
 #: The process-wide journal. Objects notify it; tables drain it.
@@ -330,6 +365,16 @@ def set_positions(objs, positions) -> None:
             obj.__dict__['pos'] = value
             dense.append(value)
     JOURNAL.record_many(objs, MOVED, _FrozenPositions(map(tuple, dense)))
+
+
+def set_turns(objs, turns) -> None:
+    """Write ``properties['rotation']`` on many entities and journal them as
+    one :data:`TURNED` batch, the angles carried with them. *turns* is a list
+    of ``[x, y, z]`` lists of floats, aligned with *objs*; each entity stores
+    its own list."""
+    for obj, angles in zip(objs, turns):
+        obj.properties['rotation'] = angles
+    JOURNAL.record_many(objs, TURNED, turns=[tuple(a) for a in turns])
 
 
 class TrackedPosition:

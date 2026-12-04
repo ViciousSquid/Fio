@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from engine.physics import rigid
+from engine.physics import soma as soma_module
 from engine.physics.soma import Soma
 from engine.prop_entity import Prop
 from engine.spatial_grid import SpatialGrid
@@ -251,3 +252,28 @@ def test_the_sweep_loop_and_numpy_take_points_back_the_same(seed, monkeypatch):
         np.testing.assert_allclose(answers[1], answers[0], rtol=1e-12, atol=1e-12)
         took += int((answers[0] < 1.0).sum())
     assert took > 20
+
+
+@pytest.mark.parametrize('name', sorted(WORLDS))
+def test_the_sync_loop_and_numpy_place_bodies_the_same(name, monkeypatch):
+    world = _running(name)
+    for _ in range(8):
+        world.step(world.FIXED_DT)
+    rows = world._rows
+    count = len(rows.position)
+    rng = np.random.default_rng(len(name))
+    rows.orientation[:] = _random_turns(rng, count)
+    if count > 1:                                       # looking straight up
+        rows.orientation[0] = (np.sqrt(0.5), np.sqrt(0.5), 0.0, 0.0)
+    index = np.arange(count)
+    placed = {}
+    for label, crossover in (('vector', 0), ('loop', 1 << 30)):
+        monkeypatch.setattr(soma_module, 'SYNC_VECTOR_FROM', crossover)
+        for entity in world._entities:
+            entity.properties['rotation'] = [999.0, 999.0, 999.0]
+        world._sync(index)
+        placed[label] = (np.array([list(e.pos) for e in world._entities]),
+                         np.array([e.properties['rotation'] for e in world._entities]),
+                         world._origin[index].copy())
+    for got, want in zip(placed['loop'], placed['vector']):
+        np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-9)

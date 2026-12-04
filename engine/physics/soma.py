@@ -26,7 +26,8 @@ import math
 import numpy as np
 
 from .. import brush_placement, change_detection, mesh_columns
-from ..change_journal import JOURNAL, OVERFLOW, STATE, VISIBILITY, touch
+from ..change_journal import (JOURNAL, OVERFLOW, STATE, VISIBILITY, set_positions,
+                              set_turns, touch)
 from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_DORMANT, TIER_NEAR, cells_of_points
 from . import rigid, rules
 from .rigid import BOX, CYLINDER, SPHERE
@@ -51,6 +52,22 @@ def quat_from_rotation(rotation):
     r = np.radians(np.asarray(rotation, dtype=np.float64).reshape(-1, 3))
     return rigid.qmul(rigid.qmul(_axis_quat(1, r[:, 1]), _axis_quat(0, r[:, 0])),
                       _axis_quat(2, r[:, 2]))
+
+
+#: Bodies from which :meth:`Soma._sync` finds their origins and ``rotation``
+#: angles with NumPy; below it, a loop (:meth:`Soma._placed_small`). Both give
+#: the same placements (tests/physics/test_soma_small_n.py). The whole of
+#: ``_sync`` on the development container, microseconds (re-measure with
+#: SYNC_VECTOR_FROM at 0 and at 1 << 30 around ``_sync`` in a running world)::
+#:
+#:     bodies   loop   NumPy
+#:          1   10.2    36.5
+#:          8   27.2    55.8
+#:         32   85.5   111.2
+#:         48  107.4   113.8
+#:         64  143.2   132.7
+#:         96  208.3   177.4
+SYNC_VECTOR_FROM = 56
 
 
 def rotation_from_quat(q):
@@ -1844,30 +1861,72 @@ class Soma:
 
     def _sync(self, rows_):
         """Put the bodies *rows_* where physics has them: each entity's
-        ``pos`` (assigned, which tells the renderer it moved) and, where it
-        turned, its ``rotation``."""
+        ``pos`` and, where it turned, its ``rotation``, journalled as one
+        batch each -- the positions and the angles carried with them, so the
+        render tables take both as tables without reading the entities."""
         rows = self._rows
         if not len(rows_):
             return
-        rotation = rigid.qmat(rows.orientation[rows_])
-        origin = rows.position[rows_] - np.einsum('nij,nj->ni', rotation, self._offset[rows_])
-        self._origin[rows_] = origin
-        turned = rotation_from_quat(rows.orientation[rows_]).tolist()
+        index = np.asarray(rows_).tolist()
+        if len(index) < SYNC_VECTOR_FROM:
+            origin, turned = self._placed_small(index)
+        else:
+            q = rows.orientation[rows_]
+            rotation = rigid.qmat(q)
+            origin = rows.position[rows_] - np.einsum('nij,nj->ni', rotation,
+                                                      self._offset[rows_])
+            self._origin[rows_] = origin
+            origin = origin.tolist()
+            turned = rotation_from_quat(q).tolist()
         entities = self._entities
-        for i, pos, angles in zip(np.asarray(rows_).tolist(), origin.tolist(), turned):
-            entity = entities[i]
-            entity.pos = pos
+        moved = [entities[i] for i in index]
+        set_positions(moved, origin)
+        turning, angles = [], []
+        for entity, now in zip(moved, turned):
             props = getattr(entity, 'properties', None)
-            if isinstance(props, dict):
-                old = props.get('rotation')
-                try:
-                    same = old is not None and all(
-                        abs(float(a) - float(b)) < 1e-4 for a, b in zip(old, angles))
-                except (TypeError, ValueError):
-                    same = False
-                if not same:
-                    props['rotation'] = angles
-                    touch(entity)
+            if not isinstance(props, dict):
+                continue
+            old = props.get('rotation')
+            try:
+                same = old is not None and all(
+                    abs(float(a) - float(b)) < 1e-4 for a, b in zip(old, now))
+            except (TypeError, ValueError):
+                same = False
+            if not same:
+                turning.append(entity)
+                angles.append(now)
+        if turning:
+            set_turns(turning, angles)
+
+    def _placed_small(self, index):
+        """:meth:`_sync`'s origins and ``rotation`` angles for a few bodies,
+        as a loop: the same rotation matrix as :func:`rigid.qmat`, the same
+        angles as :func:`rotation_from_quat`. Writes ``_origin``."""
+        rows = self._rows
+        quats = rows.orientation[index].tolist()
+        centres = rows.position[index].tolist()
+        offsets = self._offset[index].tolist()
+        origins, turned = [], []
+        asin, atan2, degrees = math.asin, math.atan2, math.degrees
+        for (w, x, y, z), (px, py, pz), (ox, oy, oz) in zip(quats, centres, offsets):
+            r00, r01, r02 = 1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)
+            r10, r11, r12 = 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)
+            r20, r21, r22 = 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)
+            origins.append([px - (r00 * ox + r01 * oy + r02 * oz),
+                            py - (r10 * ox + r11 * oy + r12 * oz),
+                            pz - (r20 * ox + r21 * oy + r22 * oz)])
+            lean = 2.0 * (y * z - w * x)
+            pitch = asin(min(1.0, max(-1.0, -lean)))
+            if abs(lean) > 0.999999:
+                # Looking straight up or down: all yaw.
+                yaw = atan2(-2.0 * (x * z - w * y), 1.0 - 2.0 * (y * y + z * z))
+                roll = 0.0
+            else:
+                yaw = atan2(2.0 * (x * z + w * y), 1.0 - 2.0 * (x * x + y * y))
+                roll = atan2(2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z))
+            turned.append([degrees(pitch), degrees(yaw), degrees(roll)])
+        self._origin[index] = origins
+        return origins, turned
 
     def _impacts(self, body, other, speed):
         """``[(row, speed, other row or -1)]``: each body met harder than

@@ -581,6 +581,22 @@ def test_moving_bodies_are_drawn_between_steps_and_put_back_when_they_stop():
     assert overlay_body_positions(table, world, records) == 0    # and left alone
 
 
+def test_the_overlay_writes_the_same_rows_one_at_a_time_as_indexed(monkeypatch):
+    import engine.logic_render as logic_render
+    drawn = {}
+    for label, crossover in (('rows', 1 << 30), ('indexed', 0)):
+        monkeypatch.setattr(logic_render, 'OVERLAY_VECTOR_FROM', crossover)
+        props = [_prop((60.0 * k, 300.0 + 20.0 * k, 0.0)) for k in range(5)]
+        world = _build(*props)
+        for prop in props[:4]:
+            world.wake(prop)
+        _run(world, 9)
+        table = _Table(props)
+        assert logic_render.overlay_body_positions(table, world, {}) >= 4
+        drawn[label] = table.pos.copy()
+    np.testing.assert_array_equal(drawn['rows'], drawn['indexed'])
+
+
 def test_a_teleported_body_is_drawn_where_it_was_put_not_on_its_way():
     prop = _prop((0.0, 300.0, 0.0))
     world = _build(prop)

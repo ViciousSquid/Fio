@@ -82,7 +82,7 @@ import numpy as np
 
 from . import change_detection
 from .change_journal import (
-    FACING, JOURNAL, MOVED, OVERFLOW, STATE, VISIBILITY, is_tracked)
+    FACING, JOURNAL, MOVED, OVERFLOW, STATE, TURNED, VISIBILITY, is_tracked)
 from .light_cookies import cookie_of, cookie_shadow_floor
 from .portal_transform import basis_from_rotation
 from .render_table import _can_adopt
@@ -501,6 +501,90 @@ def _model_transform_columns(thing):
     return model, normal_np
 
 
+def _turnable_scale(thing):
+    """The model's scale as three floats when its matrices are its
+    ``rotation`` and that scale alone; None when they are more (an editor
+    model's heading, a Rotate turn) or the scale cannot be inverted."""
+    if getattr(thing, 'editor_model_path', None):
+        return None
+    if float(getattr(thing, '_rotate_angle', 0.0) or 0.0):
+        return None
+    scale = model_scale(thing)
+    try:
+        if isinstance(scale, (int, float)):
+            scale = (float(scale),) * 3
+        else:
+            scale = (float(scale[0]), float(scale[1]), float(scale[2]))
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not all(abs(v) > 1e-9 and math.isfinite(v) for v in scale):
+        return None
+    return scale
+
+
+def _turned_columns(angles, scale):
+    """``(model (n, 16), normal (n, 12))`` float32 columns, as
+    :func:`_model_transform_columns` makes them, for models turned by
+    *angles* (Fio ``rotation`` rows: Y, then X, then Z, degrees) and scaled
+    by *scale* ``(n, 3)``. Below :data:`TURNS_VECTOR_FROM` rows, a loop."""
+    count = len(angles)
+    if count < TURNS_VECTOR_FROM:
+        return _turned_columns_small(angles, scale)
+    a = np.radians(np.asarray(angles, dtype=np.float64).reshape(count, 3))
+    ca, sa = np.cos(a[:, 0]), np.sin(a[:, 0])
+    cb, sb = np.cos(a[:, 1]), np.sin(a[:, 1])
+    cc, sc = np.cos(a[:, 2]), np.sin(a[:, 2])
+    # R = Ry(b) Rx(a) Rz(c), by columns.
+    columns = np.empty((count, 3, 3))
+    columns[:, 0] = np.stack((cb * cc + sb * sa * sc, ca * sc, cb * sa * sc - sb * cc), axis=1)
+    columns[:, 1] = np.stack((sb * sa * cc - cb * sc, ca * cc, sb * sc + cb * sa * cc), axis=1)
+    columns[:, 2] = np.stack((sb * ca, -sa, cb * ca), axis=1)
+    scale = np.asarray(scale, dtype=np.float64)
+    model = np.zeros((count, 4, 4), dtype=np.float32)
+    normal = np.zeros((count, 3, 4), dtype=np.float32)
+    model[:, :3, :3] = columns * scale[:, :, None]
+    model[:, 3, 3] = 1.0
+    normal[:, :, :3] = columns / scale[:, :, None]
+    return model.reshape(count, 16), normal.reshape(count, 12)
+
+
+def _turned_columns_small(angles, scale):
+    """:func:`_turned_columns` as a loop, for a few rows."""
+    model, normal = [], []
+    cos, sin, radians = math.cos, math.sin, math.radians
+    for (x, y, z), (sx, sy, sz) in zip(angles, scale.tolist()):
+        a, b, c = radians(x), radians(y), radians(z)
+        ca, sa, cb, sb, cc, sc = cos(a), sin(a), cos(b), sin(b), cos(c), sin(c)
+        c0 = (cb * cc + sb * sa * sc, ca * sc, cb * sa * sc - sb * cc)
+        c1 = (sb * sa * cc - cb * sc, ca * cc, sb * sc + cb * sa * cc)
+        c2 = (sb * ca, -sa, cb * ca)
+        model.append((c0[0] * sx, c0[1] * sx, c0[2] * sx, 0.0,
+                      c1[0] * sy, c1[1] * sy, c1[2] * sy, 0.0,
+                      c2[0] * sz, c2[1] * sz, c2[2] * sz, 0.0,
+                      0.0, 0.0, 0.0, 1.0))
+        normal.append((c0[0] / sx, c0[1] / sx, c0[2] / sx, 0.0,
+                       c1[0] / sy, c1[1] / sy, c1[2] / sy, 0.0,
+                       c2[0] / sz, c2[1] / sz, c2[2] / sz, 0.0))
+    return (np.array(model, dtype=np.float32).reshape(-1, 16),
+            np.array(normal, dtype=np.float32).reshape(-1, 12))
+
+
+#: Turned rows from which :func:`_turned_columns` builds the model matrices
+#: with NumPy; below it, a loop (:func:`_turned_columns_small`). Both agree
+#: with :func:`_model_transform_columns` (tests/engine/test_entity_table.py).
+#: Measured on the development container, microseconds (re-measure with
+#: TURNS_VECTOR_FROM at 0 and at 1 << 30 around ``_turned_columns``)::
+#:
+#:     rows   loop   NumPy
+#:        1    2.5    21.7
+#:        4    6.6    22.6
+#:       12   17.9    24.6
+#:       16   22.8    25.3
+#:       20   30.1    25.9
+#:       32   45.7    29.5
+TURNS_VECTOR_FROM = 18
+
+
 #: How far in front of its surface an emissive decal's light stands, world
 #: units: on the face, to all intents, but not in the wall.
 DECAL_LIGHT_STANDOFF = 1.0
@@ -832,6 +916,12 @@ _COLUMNS = (
     #: Model transform, a flattened mat4, and its normal matrix padded to 12.
     ('model_base_matrix', (16,), np.float32, 0.0),
     ('model_normal_matrix', (12,), np.float32, 0.0),
+    #: The model's scale, and whether its matrices are its ``rotation`` and
+    #: that scale alone (no editor heading, no Rotate turn, no zero scale):
+    #: then a journalled turn's angles make them, as a table
+    #: (:func:`_turned_columns`).
+    ('model_scale', (3,), np.float64, 1.0),
+    ('model_turnable', (), bool, False),
 )
 
 #: Seconds since import: the clock an Effect with no playback origin animates
@@ -1106,6 +1196,7 @@ class EntityTable:
                                     change_detection.now() - started)
         changes = JOURNAL.drain(self)
         changed_positions = JOURNAL.drain_positions(self)
+        changed_turns = JOURNAL.drain_turns(self)
         self.rows_read = 0
         resolved_all = False
         if reconcile:
@@ -1134,7 +1225,8 @@ class EntityTable:
             self._resolve_portal_links(things)
         elif changes:
             self._apply_changes(
-                things, changes, changed_positions, effect_store=effect_store)
+                things, changes, changed_positions, effect_store=effect_store,
+                turns=changed_turns)
         if len(self._poll_slots):
             self._poll(things)
         if len(self.effect_slots):
@@ -1200,7 +1292,8 @@ class EntityTable:
             self._resolve_portal_links(things)
         return True
 
-    def _apply_changes(self, things, changes, positions=None, effect_store=None):
+    def _apply_changes(self, things, changes, positions=None, effect_store=None,
+                       turns=None):
         """Apply journalled changes without re-reading unchanged entities.
 
         MOVED notifications carry the assigned position as a dense payload, so
@@ -1210,13 +1303,15 @@ class EntityTable:
         """
         positions = positions or {}
         if len(changes) >= CHANGES_VECTOR_FROM:
-            moved_slots, moved_values, fallback, state, shown, facing = (
+            moved_slots, moved_values, fallback, state, shown, facing, turned = (
                 self._sort_changes_table(changes, positions))
         else:
-            moved_slots, moved_values, fallback, state, shown, facing = (
+            moved_slots, moved_values, fallback, state, shown, facing, turned = (
                 self._sort_changes_loop(changes, positions))
         if facing:
             state = state + self._apply_facing(things, facing)
+        if turned:
+            self._apply_turns(things, turned, turns or {})
         if len(moved_slots):
             self.rows_read += len(moved_slots)
             self.draw_version += 1
@@ -1257,7 +1352,8 @@ class EntityTable:
         """The journalled *changes* by what each asks of its row:
         ``(moved slots, their positions, moved slots with no position
         payload, re-resolved slots, slots whose hidden flag alone changed,
-        slots whose heading alone changed)``.
+        slots whose heading alone changed, ``(id, slot)`` of those whose
+        model alone turned)``.
         A loop: what a handful of changes costs least."""
         slot_of = self._slot_of_obj
         moved_slots = []
@@ -1266,6 +1362,7 @@ class EntityTable:
         state = []
         shown = []
         facing = []
+        turned = []
         for oid, flags in changes.items():
             slot = slot_of.get(oid)
             if slot is None:
@@ -1277,6 +1374,8 @@ class EntityTable:
                 shown.append(slot)
             if flags & FACING:
                 facing.append(slot)
+            if flags & TURNED:
+                turned.append((oid, slot))
             if flags & MOVED:
                 payload = positions.get(oid)
                 if payload is not None:
@@ -1284,7 +1383,7 @@ class EntityTable:
                     moved_values.append(payload)
                 else:
                     fallback.append(slot)
-        return moved_slots, moved_values, fallback, state, shown, facing
+        return moved_slots, moved_values, fallback, state, shown, facing, turned
 
     def _sort_changes_table(self, changes, positions):
         """:meth:`_sort_changes_loop` for many changes -- a battle journals
@@ -1300,22 +1399,51 @@ class EntityTable:
         state = slots[re_resolved].tolist()
         shown = slots[rest & ((flags & VISIBILITY) != 0)].tolist()
         facing = slots[rest & ((flags & FACING) != 0)].tolist()
+        turning = rest & ((flags & TURNED) != 0)
+        turned = (list(zip(compress(changes, turning.tolist()), slots[turning].tolist()))
+                  if turning.any() else [])
         moved_mask = rest & ((flags & MOVED) != 0)
         moved = slots[moved_mask]
         if not len(moved):
-            return moved, [], [], state, shown, facing
+            return moved, [], [], state, shown, facing, turned
         if moved_mask.all():
             payloads = list(map(positions.get, changes))
         else:
             payloads = list(map(positions.get, compress(changes, moved_mask.tolist())))
         if None not in payloads:
-            return moved, payloads, [], state, shown, facing
+            return moved, payloads, [], state, shown, facing, turned
         # Some writer journalled a move without its position: those rows are
         # read from their entities (rare, so sorted out one by one).
         carried = np.fromiter((p is not None for p in payloads), dtype=bool,
                               count=len(payloads))
         return (moved[carried], [p for p in payloads if p is not None],
-                moved[~carried].tolist(), state, shown, facing)
+                moved[~carried].tolist(), state, shown, facing, turned)
+
+    def _apply_turns(self, things, turned, turns):
+        """Rows whose model alone turned, ``(id, slot)`` each: their model and
+        normal matrices from the journalled angles and the row's scale, as a
+        table (:func:`_turned_columns`). A row the angles cannot make (no
+        payload, an editor heading, a Rotate turn) re-reads its entity."""
+        slots, angles, whole = [], [], []
+        turnable, recipe = self.model_turnable, self.model_recipe_id
+        for oid, slot in turned:
+            payload = turns.get(oid)
+            if payload is not None and turnable[slot]:
+                slots.append(slot)
+                angles.append(payload)
+            elif recipe[slot] >= 0:
+                whole.append(slot)
+        self.rows_read += len(slots) + len(whole)
+        if slots or whole:
+            self.draw_version += 1
+        if slots:
+            model, normal = _turned_columns(angles, self.model_scale[slots])
+            self.model_base_matrix[slots] = model
+            self.model_normal_matrix[slots] = normal
+        for slot in whole:
+            model, normal = _model_transform_columns(things[slot])
+            self.model_base_matrix[slot] = model
+            self.model_normal_matrix[slot] = normal
 
     def _apply_facing(self, things, slots):
         """Entities whose heading alone changed: re-read ``angle`` for the
@@ -1993,7 +2121,12 @@ class EntityTable:
             model, normal = _model_transform_columns(thing)
             self.model_base_matrix[slot] = model
             self.model_normal_matrix[slot] = normal
+            scale = _turnable_scale(thing)
+            self.model_turnable[slot] = scale is not None
+            self.model_scale[slot] = scale if scale is not None else (1.0, 1.0, 1.0)
         else:
+            self.model_turnable[slot] = False
+            self.model_scale[slot] = (1.0, 1.0, 1.0)
             # Clear stale state when an edited entity loses its model_path.
             self.model_base_matrix[slot].fill(0.0)
             self.model_base_matrix[slot, 15] = 1.0
