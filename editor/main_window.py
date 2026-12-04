@@ -2607,9 +2607,30 @@ class MainWindow(QMainWindow):
         # Serialised first and swapped in whole: a failed write must not
         # leave settings.ini truncated (it is read once, at startup).  The
         # locale encoding matches how config.read() decodes it.
-        buffer = io.StringIO()
-        self.config.write(buffer)
-        write_text_atomic(self.config_path, buffer.getvalue(), encoding=None)
+        #
+        # A failed write is reported, not raised: some twenty callers (every
+        # toggle, slider, layout change and the recent-files list after a map
+        # save) call this with no handler, and a read-only or full disk made
+        # each of them throw -- after a successful map save it even turned
+        # "Saved" into "Error saving".  Returns whether settings.ini was written.
+        try:
+            buffer = io.StringIO()
+            self.config.write(buffer)
+            write_text_atomic(self.config_path, buffer.getvalue(), encoding=None)
+        except (OSError, UnicodeError) as error:
+            message = f"Could not save settings to {self.config_path}: {error}"
+            print(message)
+            # One toast per session: a slider dragged on a read-only install
+            # would otherwise toast on every step.
+            if not getattr(self, '_settings_save_failed', False):
+                self._settings_save_failed = True
+                try:
+                    self.show_toast(message, is_error=True)
+                except Exception:
+                    pass
+            return False
+        self._settings_save_failed = False
+        return True
 
     def update_global_font(self):
         font_size = self.config.getint('Display', 'font_size', fallback=11)
@@ -4181,7 +4202,16 @@ class MainWindow(QMainWindow):
             try:
                 bar.deleteLater()
                 dialog.cancel_btn.setEnabled(True)
-                if success:
+                if success and errors:
+                    # Exported, but with something left out (a missing
+                    # asset, an unreadable linked map): shown, not dropped,
+                    # or a broken package ships looking like a good one.
+                    dialog.dep_label.setStyleSheet("color: #FFB300; font-size: 12px; padding: 4px;")
+                    dialog.dep_label.setText(
+                        f"Exported with {len(errors)} warning(s) to "
+                        f"{os.path.basename(output_path)}:\n" + "\n".join(errors[:5]))
+                    dialog.export_btn.setText("Done")
+                elif success:
                     dialog.dep_label.setStyleSheet("color: #4CAF50; font-size: 12px; padding: 4px;")
                     dialog.dep_label.setText(
                         f"Export successful!\nSaved to: {os.path.basename(output_path)}")
@@ -4193,7 +4223,10 @@ class MainWindow(QMainWindow):
                     dialog.export_btn.setEnabled(True)
             except RuntimeError:
                 pass                    # the overlay was closed meanwhile
-            if success:
+            if success and errors:
+                self.show_toast(f"Package exported with {len(errors)} warning(s): "
+                                f"{os.path.basename(output_path)}", level='warning')
+            elif success:
                 self.show_toast(f"Package exported: {os.path.basename(output_path)}",
                                 level='success')
             else:
@@ -6987,6 +7020,14 @@ class MainWindow(QMainWindow):
                 self.wait_for_autosave(timeout=30)
                 self._autosave_executor.shutdown(wait=False)
                 self._autosave_executor = None
+            # So does a package export: its worker is a daemon thread, and
+            # exiting under it left a package-sized temporary file next to
+            # the output and the map snapshot in the maps folder.
+            export_job = getattr(self, '_export_job', None)
+            if export_job is not None and export_job.running:
+                print("Waiting for the package export to finish...")
+                if not export_job.wait(timeout=120):
+                    print("Package export still running at exit; abandoned.")
 
             # The played package, if any, is no longer read.
             self._close_package()

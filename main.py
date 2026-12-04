@@ -155,14 +155,13 @@ if __name__ == "__main__":
             raise SystemExit(f"The Fio Player is not part of this build: {error}")
         raise SystemExit(_player_main([]))
 
-    from PyQt5.QtWidgets import QApplication, QWidget, QLabel, QVBoxLayout, QProgressBar
-    from PyQt5.QtGui import QPixmap, QSurfaceFormat, QIcon
-    from PyQt5.QtCore import Qt
-    from editor.main_window import MainWindow
-    # Terrain height grids are built on a background thread, not in the
-    # frame (engine/terrain.py: Terrain.advance).
-    from engine.terrain import Terrain
-    Terrain.BACKGROUND_BUILDS = True
+    # A windowed build (pythonw, or Nuitka with the console disabled) can
+    # start with sys.stdout/sys.stderr set to None: the first print() or
+    # sys.stderr.write() -- the editor's excepthook, the terrain builder
+    # thread -- then raised, and the error it was reporting was lost.
+    for _stream_name in ("stdout", "stderr"):
+        if getattr(sys, _stream_name) is None:
+            setattr(sys, _stream_name, open(os.devnull, "w", encoding="utf-8"))
 
     # ---------------------------------------------------------
     # PATH RESOLUTION
@@ -173,12 +172,22 @@ if __name__ == "__main__":
         root_directory = os.path.dirname(os.path.abspath(__file__))
 
     os.chdir(root_directory)
-    # Before anything that can fail: a windowed build has no console, so an
-    # exception during startup otherwise leaves no trace at all.
+    # Before anything that can fail -- including the PyQt5, NumPy and OpenGL
+    # imports below (a missing DLL, a broken wheel): a windowed build has no
+    # console, so an exception during startup otherwise leaves no trace.
     from editor import crash_log
     from editor.user_paths import settings_path, writable_dir
     crash_log.install(os.path.dirname(settings_path(root_directory))
                       or writable_dir(root_directory))
+
+    from PyQt5.QtWidgets import QApplication, QWidget, QLabel, QVBoxLayout, QProgressBar
+    from PyQt5.QtGui import QPixmap, QSurfaceFormat, QIcon
+    from PyQt5.QtCore import Qt
+    from editor.main_window import MainWindow
+    # Terrain height grids are built on a background thread, not in the
+    # frame (engine/terrain.py: Terrain.advance).
+    from engine.terrain import Terrain
+    Terrain.BACKGROUND_BUILDS = True
     # Index the asset archives before Qt asks for the splash or icons.
     from engine.asset_archives import asset_exists, prepare_asset_archives
     from engine.asset_qt import load_icon, load_pixmap, portable_stylesheet
@@ -202,7 +211,7 @@ if __name__ == "__main__":
 
     # Version print
     try:
-        with open(os.path.join(root_directory, 'editor/version.txt'), 'r') as f:
+        with open(os.path.join(root_directory, 'editor', 'version.txt'), 'r', encoding='utf-8') as f:
             print(f"")
             print(f"       +++ Fio {f.read().strip()}")
     except FileNotFoundError:

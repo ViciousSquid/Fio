@@ -773,7 +773,10 @@ class SettingsWindow(QDialog):
         self._save_settings()
         
         if self.main_window and hasattr(self.main_window, 'save_config'):
-            self.main_window.save_config()
+            # A restart re-reads settings.ini: if it could not be written the
+            # new settings would be silently dropped (save_config has said so).
+            if self.main_window.save_config() is False:
+                return
         
         self._restart_application()
 

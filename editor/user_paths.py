@@ -41,7 +41,30 @@ def _can_write(path):
         if parent == path:
             break
         path = parent
-    return bool(path) and os.access(path, os.W_OK)
+    if not path or not os.access(path, os.W_OK):
+        return False
+    if sys.platform != 'win32' or not os.path.isdir(path):
+        return True
+    # On Windows os.access only reads the read-only attribute, which Windows
+    # ignores on folders: Program Files, or a folder under Controlled Folder
+    # Access, still answered "writable" and every settings save, autosave and
+    # crash-log write then failed.  Only creating a file there tells.
+    return _probe_write(path)
+
+
+def _probe_write(folder):
+    """Whether a file can actually be created (and removed) in *folder*."""
+    import tempfile
+    try:
+        fd, probe = tempfile.mkstemp(prefix='.fio-write-test-', dir=folder)
+    except OSError:
+        return False
+    try:
+        os.close(fd)
+        os.remove(probe)
+    except OSError:
+        pass
+    return True
 
 
 def writable_dir(root_dir, *parts):
