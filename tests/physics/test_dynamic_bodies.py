@@ -759,10 +759,12 @@ def test_rotation_integrates_for_every_spinning_body():
 
 def test_rotation_survives_a_malformed_authored_value():
     """One bad rotation must not abort the step for every other body: it
-    starts from no turn at all, and spins like the good one."""
+    starts from no turn at all, and spins like the good one. (Fast enough
+    to stay awake: a body spinning slower than REST_SPIN would fall asleep
+    and settle before the half second is up.)"""
     world = _world()
-    good = _spinning([0.0, 0.0, 0.0], [6.0, 0.0, 0.0])
-    bad = _spinning("not a rotation", [6.0, 0.0, 0.0], pos=(200.0, 300.0, 0.0))
+    good = _spinning([0.0, 0.0, 0.0], [30.0, 0.0, 0.0])
+    bad = _spinning("not a rotation", [30.0, 0.0, 0.0], pos=(200.0, 300.0, 0.0))
     world.rebuild([_drum_brush(good), _drum_brush(bad)])
     world.wake(good)
     world.wake(bad)

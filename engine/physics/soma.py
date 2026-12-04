@@ -68,6 +68,13 @@ def quat_from_rotation(rotation):
 #:         64  143.2   132.7
 #:         96  208.3   177.4
 SYNC_VECTOR_FROM = 56
+#: How far a body's origin moves (world units) and how far it turns (degrees
+#: on any angle) before _sync writes its entity again. An awake body that has
+#: all but stopped creeps by far less every step; writing and journalling
+#: that creep re-sent it to the render tables for nothing. The entity is never
+#: further than this from where physics has it.
+SYNC_MOVE = 1e-3
+SYNC_TURN = 1e-4
 
 
 def rotation_from_quat(q):
@@ -401,6 +408,11 @@ _COLUMNS = {
     '_hold_was': ((3,), np.float64, np.nan),
     '_hold_turn': ((4,), np.float64, 0.0),
     '_hold_q': ((4,), np.float64, 0.0),
+    # What _sync last wrote to the entity: its origin and rotation angles
+    # (NaN: nothing yet). A body that has moved less than SYNC_MOVE /
+    # turned less than SYNC_TURN since is not written again.
+    '_synced_pos': ((3,), np.float64, np.nan),
+    '_synced_turn': ((3,), np.float64, np.nan),
 }
 #: The columns a body's registration sets, from its descriptor.
 _AUTHORED = ('_rows.position', '_rows.orientation', '_rows.kind', '_rows.half',
@@ -530,6 +542,8 @@ class Soma:
         self._entities_before = []
         self._crush_check = False
         self._removed = set()
+        #: entity id -> (pos, rotation) objects _sync last gave it (_sync).
+        self._written = {}
         self._dirty = False
         self._events = []
         self._rows = _Rows()
@@ -698,6 +712,8 @@ class Soma:
         if self._removed:
             removed = self._removed
             self._entities[:] = [e for e in self._entities if id(e) not in removed]
+            for entity_id in removed:
+                self._written.pop(entity_id, None)
             removed.clear()
         entities = self._entities
         n = len(entities)
@@ -1884,40 +1900,73 @@ class Soma:
         """Put the bodies *rows_* where physics has them: each entity's
         ``pos`` and, where it turned, its ``rotation``, journalled as one
         batch each -- the positions and the angles carried with them, so the
-        render tables take both as tables without reading the entities."""
+        render tables take both as tables without reading the entities.
+
+        An entity is written only when its body has moved or turned
+        measurably since the last write (SYNC_MOVE, SYNC_TURN), compared as
+        arrays, or when something else has written that entity since: its
+        ``pos`` or ``rotation`` is then not the value written here.
+        """
         rows = self._rows
         if not len(rows_):
             return
-        index = np.asarray(rows_).tolist()
+        rows_ = np.asarray(rows_, dtype=np.int64).reshape(-1)
+        index = rows_.tolist()
         if len(index) < SYNC_VECTOR_FROM:
             origin, turned = self._placed_small(index)
+            origin = np.asarray(origin, dtype=np.float64).reshape(-1, 3)
+            turned = np.asarray(turned, dtype=np.float64).reshape(-1, 3)
         else:
             q = rows.orientation[rows_]
             rotation = rigid.qmat(q)
             origin = rows.position[rows_] - np.einsum('nij,nj->ni', rotation,
                                                       self._offset[rows_])
             self._origin[rows_] = origin
-            origin = origin.tolist()
-            turned = rotation_from_quat(q).tolist()
+            turned = rotation_from_quat(q)
+        # NaN (never written) compares as moved.
+        moved = ~(np.abs(origin - self._synced_pos[rows_]).max(axis=1) <= SYNC_MOVE)
+        turning = ~(np.abs(turned - self._synced_turn[rows_]).max(axis=1) <= SYNC_TURN)
         entities = self._entities
-        moved = [entities[i] for i in index]
-        set_positions(moved, origin)
-        turning, angles = [], []
-        for entity, now in zip(moved, turned):
-            props = getattr(entity, 'properties', None)
-            if not isinstance(props, dict):
+        written = self._written
+        # Written by something else since: put back where physics has it.
+        for k, i in enumerate(index):
+            if moved[k] and turning[k]:
                 continue
-            old = props.get('rotation')
-            try:
-                same = old is not None and all(
-                    abs(float(a) - float(b)) < 1e-4 for a, b in zip(old, now))
-            except (TypeError, ValueError):
-                same = False
-            if not same:
-                turning.append(entity)
-                angles.append(now)
-        if turning:
-            set_turns(turning, angles)
+            entity = entities[i]
+            mine = written.get(id(entity))
+            if mine is None:
+                moved[k] = turning[k] = True
+                continue
+            if entity.__dict__.get('pos') is not mine[0]:
+                moved[k] = True
+            props = getattr(entity, 'properties', None)
+            if isinstance(props, dict) and props.get('rotation') is not mine[1]:
+                turning[k] = True
+        if moved.any():
+            at = np.flatnonzero(moved)
+            objs = [entities[index[k]] for k in at.tolist()]
+            set_positions(objs, origin[at])
+            self._synced_pos[rows_[at]] = origin[at]
+            for entity in objs:
+                mine = written.get(id(entity))
+                written[id(entity)] = (entity.__dict__.get('pos'),
+                                       mine[1] if mine is not None else None)
+        if turning.any():
+            objs, angles, rows_turned = [], [], []
+            values = turned.tolist()
+            for k in np.flatnonzero(turning).tolist():
+                entity = entities[index[k]]
+                if not isinstance(getattr(entity, 'properties', None), dict):
+                    continue
+                objs.append(entity)
+                angles.append(values[k])
+                rows_turned.append(index[k])
+            if objs:
+                set_turns(objs, angles)
+                self._synced_turn[rows_turned] = np.asarray(angles, dtype=np.float64)
+                for entity, value in zip(objs, angles):
+                    mine = written.get(id(entity))
+                    written[id(entity)] = (mine[0] if mine is not None else None, value)
 
     def _placed_small(self, index):
         """:meth:`_sync`'s origins and ``rotation`` angles for a few bodies,

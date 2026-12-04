@@ -74,7 +74,7 @@ BOUNCE_MIN = 60.0
 REST_SPEED = 8.0
 REST_SPIN = 0.25
 #: ...for this long (seconds).
-REST_TIME = 0.4
+REST_TIME = 0.25
 #: Contacts a shape needs under it to rest, by kind.
 REST_CONTACTS = np.array([3, 2, 1])
 #: A sleeping body is woken by a contact closing faster than this, past
