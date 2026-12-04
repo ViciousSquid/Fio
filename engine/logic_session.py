@@ -128,20 +128,35 @@ class LogicSession:
         position = start_rules.pick_start([t.properties for t in starts])
         return starts[position] if position is not None else None
 
-    def add_session_thing(self, thing, rebuild=True):
+    def add_session_thing(self, thing):
         """Add *thing* to the running world for this Play session only: a
         LogicSpawner's spawn, a barrel's fireball. Play stopping removes it,
-        so a playtest leaves the map as it was authored.
+        so a playtest leaves the map as it was authored."""
+        self.add_session_things((thing,))
 
-        *rebuild* False leaves the entity caches to the caller, which adds
-        several things and then calls ``world_runtime.build_entity_caches()``
-        once: each rebuild walks every thing and brush, and a barrel's eight
-        debris pieces rebuilt the world eight times in one tick."""
+    def add_session_things(self, things):
+        """:meth:`add_session_thing` for several at once. Only the new things
+        are indexed (``LogicWorld.add_things``): the world is not rebuilt."""
+        things = list(things)
+        if not things:
+            return
         logic = self.logic
-        logic.editor_state.things.append(thing)
-        self.session_things.append(thing)
-        if rebuild:
-            logic.world_runtime.build_entity_caches()
+        logic.editor_state.things.extend(things)
+        self.session_things.extend(things)
+        logic.world_runtime.add_things(things)
+
+    def drop_session_things(self, things):
+        """Take some of the session's things out of the world again (a fire
+        put out, debris cleared), unindexing only them."""
+        doomed = {id(thing) for thing in things}
+        if not doomed:
+            return
+        logic = self.logic
+        world = logic.editor_state.things
+        world[:] = [other for other in world if id(other) not in doomed]
+        self.session_things = [
+            other for other in self.session_things if id(other) not in doomed]
+        logic.world_runtime.remove_things(things)
 
     def remove_session_things(self):
         """Take the session's Things out of the world; whether there were any."""
@@ -397,6 +412,8 @@ class LogicSession:
             logic.player_runtime.damage_marks = []
             logic.player_runtime.damage_source = None
             logic.player_runtime.player_dead = False
+            # The measured brushes are the session's: let them go.
+            logic.player_runtime._brush_lows = None
             logic.combat_runtime.muzzle_flash_active = False
 
             logic.prop_runtime.stop()

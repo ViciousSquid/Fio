@@ -679,6 +679,19 @@ class ExplosionRuntime:
             cached = self._explosives = (key, standing)
         return cached[1]
 
+    def _key(self):
+        things = self.logic.editor_state.things
+        return (id(things), len(things))
+
+    def _after_membership(self, before, changed):
+        """The thing list changed by *changed* (none of them explosive: a
+        fire, a fireball, debris): the cached standing list is still right,
+        so it is carried over to the new length instead of rescanning."""
+        cached = self._explosives
+        if (cached is not None and cached[0] == before
+                and not any(is_explosive(thing) for thing in changed)):
+            self._explosives = (self._key(), cached[1])
+
     def _drop_explosive(self, prop):
         """Take *prop* out of the cached standing list, if it is there."""
         cached = self._explosives
@@ -852,7 +865,9 @@ class ExplosionRuntime:
         props['name'] = '%s_fire' % (prop.properties.get('name') or 'barrel')
         top = self._fire_spot(prop)
         fire = Effect(pos=list(top), properties=props)
+        before = self._key()
         logic.session_runtime.add_session_thing(fire)
+        self._after_membership(before, (fire,))
         self.burning[id(prop)] = [prop, when, fire]
         game_state = getattr(logic, 'game_state', None)
         if game_state is not None:
@@ -887,26 +902,23 @@ class ExplosionRuntime:
         self._remove_session_things((thing,), sync)
 
     def _remove_session_things(self, gone, sync=False):
-        """Take every thing in *gone* out of the world, then rebuild the
-        entity caches once (not once per thing: expiring debris rebuilt the
-        whole world per piece, each after a linear scan of every thing)."""
+        """Take *gone* out of the world: only they are unindexed, and with
+        *sync* only their collision is taken away -- nothing else in the
+        world is visited."""
         if not gone:
             return
-        session = self.logic.session_runtime
-        doomed = {id(thing) for thing in gone}
-        things = self.logic.editor_state.things
-        things[:] = [other for other in things if id(other) not in doomed]
-        kept = getattr(session, 'session_things', None)
-        if kept is not None:
-            kept[:] = [other for other in kept if id(other) not in doomed]
-        self.logic.world_runtime.build_entity_caches()
+        before = self._key()
+        self.logic.session_runtime.drop_session_things(gone)
+        self._after_membership(before, gone)
         if sync:
-            self._sync_bodies()
+            self._sync_bodies(gone=gone)
 
-    def _sync_bodies(self):
-        sync = getattr(self.logic.collision_runtime, 'sync_bodies', None)
+    def _sync_bodies(self, present=(), gone=()):
+        """Rebuild the collision of *present* (a barrel blown up, a husk gone,
+        debris thrown) and take away that of *gone* -- those entities alone."""
+        sync = getattr(self.logic.collision_runtime, 'sync_things', None)
         if sync is not None:
-            sync()
+            sync(present=present, gone=gone)
 
     # -- impacts ------------------------------------------------------------
 
@@ -1022,15 +1034,15 @@ class ExplosionRuntime:
         """Husks and debris whose time is up go."""
         from .change_journal import touch
         from .spatial import set_authored_flag
-        gone = False
+        hidden, expired = [], []
         for key, (prop, when, _tint) in tuple(self.husks.items()):
             if when <= now:
                 del self.husks[key]
                 set_authored_flag(prop, 'hidden', True)
                 touch(prop)
-                gone = True
+                hidden.append(prop)
         if self.debris and any(when <= now for _piece, when in self.debris):
-            kept, expired = [], []
+            kept = []
             for piece, when in self.debris:
                 if when <= now:
                     expired.append(piece)
@@ -1038,9 +1050,8 @@ class ExplosionRuntime:
                     kept.append((piece, when))
             self.debris = kept
             self._remove_session_things(expired)
-            gone = True
-        if gone:
-            self._sync_bodies()
+        if hidden or expired:
+            self._sync_bodies(present=hidden, gone=expired)
 
     def _husk(self, prop, physics, now):
         """Leave the barrel as a scorched husk, a burnt barrel
@@ -1167,11 +1178,12 @@ class ExplosionRuntime:
                                       centre[1] + (b - 0.5) * 20.0,
                                       centre[2] + math.sin(turn) * offset],
                                  properties=props)
-            session.add_session_thing(piece, rebuild=False)
             pieces.append((piece, turn, b, c))
-        if pieces:
-            self.logic.world_runtime.build_entity_caches()
-        self._sync_bodies()
+        # Indexed together, and only their own bodies made.
+        before = self._key()
+        session.add_session_things(piece for piece, *_ in pieces)
+        self._after_membership(before, [piece for piece, *_ in pieces])
+        self._sync_bodies(present=[piece for piece, *_ in pieces])
         for piece, turn, b, c in pieces:
             speed = DEBRIS_SPEED * (0.6 + 0.6 * c)
             physics.wake(piece, [math.cos(turn) * speed, DEBRIS_SPEED * (0.5 + 0.7 * b),
@@ -1235,21 +1247,17 @@ class ExplosionRuntime:
         if not (wreck_of(props) != 'pieces' and self._husk(prop, physics, now)):
             set_authored_flag(prop, 'hidden', True)
             touch(prop)
-            self._sync_bodies()
+            self._sync_bodies(present=[prop])
 
         # The Effect, where the model was (standing on its base), explodes.
         hi = self.box(prop)[1]
         effect = barrel_effect(prop, (centre[0], lo[1], centre[2]),
                                (max(hi[0] - lo[0], hi[2] - lo[2]), hi[1] - lo[1]))
-        things = logic.editor_state.things
-        before = (id(things), len(things))
+        before = self._key()
         logic.session_runtime.add_session_thing(effect)
-        cached = self._explosives
-        if (cached is not None and cached[0] == before
-                and len(things) == before[1] + 1 and things[-1] is effect):
-            # The fireball is an Effect, not an explosive Prop: the standing
-            # list is still right for the longer thing list.
-            self._explosives = ((id(things), len(things)), cached[1])
+        # The fireball is an Effect, not an explosive Prop: the standing
+        # list is still right for the longer thing list.
+        self._after_membership(before, (effect,))
         if logic.io_manager is not None:
             logic.io_manager.fire_output(prop, 'OnExplode')
         explode_effect(effect, logic, now, source=self.blame.pop(id(prop), None))

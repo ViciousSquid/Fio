@@ -358,6 +358,32 @@ class BigWorldManager:
                 if live.get(uuid) is not thing:
                     self._unfile(uuid, thing, delta)
 
+        self._register_new(live, player_pos, delta)
+        return delta
+
+    def sync_changes(self, added=(), removed=(), player_pos=None) -> "SyncDelta":
+        """:meth:`sync_things` for a known change: *added* entities were put
+        into the scene and *removed* ones taken out. Only they are visited --
+        a barrel's debris coming and going no longer walks every entity.
+        """
+        delta = SyncDelta()
+        for thing in removed or ():
+            self._unfile(self.thing_uuid(thing), thing, delta)
+        live: Dict[str, object] = {}
+        for thing in added or ():
+            uuid = self.thing_uuid(thing)
+            # An object that replaced another under the same UUID takes its
+            # place, as in sync_things.
+            for index in (self._thing_by_id, self._light_by_id, self._persistent_by_id):
+                other = index.get(uuid)
+                if other is not None and other is not thing:
+                    self._unfile(uuid, other, delta)
+            live[uuid] = thing
+        self._register_new(live, player_pos, delta)
+        return delta
+
+    def _register_new(self, live, player_pos, delta) -> None:
+        """File each of *live* (uuid -> thing) that is not filed yet."""
         reach = None
         if player_pos is not None:
             px, pz = float(player_pos[0]), float(player_pos[2])
@@ -378,7 +404,6 @@ class BigWorldManager:
                 self._admit(thing, (self._thing_cell[uuid],), self._thing_active_ref,
                             self._active_thing_ids, delta.things_entering,
                             delta, reach)
-        return delta
 
     def _admit(self, thing, coords, refs, active_ids, entering, delta, reach) -> None:
         """Give a newly filed object the references its cells hold for it."""

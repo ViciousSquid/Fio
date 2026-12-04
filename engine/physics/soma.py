@@ -797,6 +797,27 @@ class Soma:
             self._wake_floating_near_bodies(np.array([index]))
         return body
 
+    def add_bodies(self, brushes):
+        """:meth:`add_body` for several at once (a barrel's debris): one
+        repack, and one settle and wake pass over them all, not one per body.
+        Returns their bodies."""
+        bodies, entities = [], []
+        for brush in brushes:
+            entity = brush.get('_physics_entity')
+            if entity is None:
+                continue
+            bodies.append(self.register_body(entity, brush))
+            entities.append(entity)
+        if not bodies:
+            return bodies
+        self._pack()
+        indices = [self._indices.get(id(entity)) for entity in entities]
+        indices = np.array([i for i in indices if i is not None], dtype=np.intp)
+        if indices.size:
+            self._settle_sunk_bodies(indices)
+            self._wake_floating_near_bodies(indices)
+        return bodies
+
     def remove_body(self, entity):
         """Remove *entity*'s body (it was despawned). What stood on it falls.
         Returns whether it had one.

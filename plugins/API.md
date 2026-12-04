@@ -1192,6 +1192,16 @@ Common event names include `play_start`, `tick`, `player_damage`,
 `render.overlay` / `render.*`. Prefer subscribing through `host.on(...)` (which
 gates on `enabled`) over the raw bus.
 
+Two events track what is in the running world:
+
+* `things_changed` (`added`, `removed`: lists of things) — some things came or
+  went while the rest stayed: a barrel's fire and debris, a plugin's `spawn` /
+  `despawn`. Only those things have been indexed (or dropped) and given (or
+  stripped of) collision; update your own bookkeeping for them alone.
+* `world_rebuilt` — the whole world was indexed again (play start, a level
+  change, a monster or portal spawned). Rebuild anything you derive from the
+  full set of things.
+
 ---
 
 ## `PropertySpec` and `prop()`

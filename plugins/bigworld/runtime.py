@@ -643,7 +643,7 @@ class BigWorldSession:
         self._place_refiled(moved)
         return True
 
-    def sync_world(self):
+    def sync_world(self, added=None, removed=None):
         """Register what the game added to the scene; unregister what it removed.
 
         Called at the engine's world-cache rebuild boundary (the ``world_rebuilt``
@@ -662,9 +662,15 @@ class BigWorldSession:
         if not self._started:
             return None
         pos = self._player_pos()
-        delta = self.manager.sync_things(
-            self.logic.editor_state.things,
-            player_pos=pos if self.streaming else None)
+        if added is None and removed is None:
+            delta = self.manager.sync_things(
+                self.logic.editor_state.things,
+                player_pos=pos if self.streaming else None)
+        else:
+            # A known change (``things_changed``): only those entities.
+            delta = self.manager.sync_changes(
+                added or (), removed or (),
+                player_pos=pos if self.streaming else None)
         if not delta.changed:
             return delta
         for thing in delta.unregistered:

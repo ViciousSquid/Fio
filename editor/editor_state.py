@@ -1568,6 +1568,17 @@ class EditorState:
                 assigned += 1
         return assigned
 
+    def ensure_ids_for(self, things):
+        """:meth:`ensure_entity_ids` for *things* alone (just added to the
+        scene); the rest of the world is not visited."""
+        assigned = 0
+        for thing in things:
+            props = getattr(thing, 'properties', None)
+            if isinstance(props, dict) and 'id' not in props:
+                props['id'] = str(uuid.uuid4())
+                assigned += 1
+        return assigned
+
     def get_entity_id(self, entity):
         """Return the stable ID of an entity (brush dict or Thing)."""
         if isinstance(entity, dict):

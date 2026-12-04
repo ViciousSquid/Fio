@@ -945,7 +945,8 @@ class EntityTable:
         '_sprite_ids', '_sprite_recipes', '_model_ids', '_model_recipes',
         '_effect_custom_ids', '_effect_custom_paths',
         '_epoch', '_slot_of_obj', '_poll_slots', '_row_tuple', '_row_list',
-        '_row_list_version', 'rows_read', '_light_offsets', '_aux_lights',
+        '_row_list_version', 'rows_read', 'full_reconciles',
+        '_light_offsets', '_aux_lights',
         '_effect_published', '_effect_static',
         'draw_version', 'class_version', '_aux_given',
         'light_version', '_explosions_lit',
@@ -1033,6 +1034,10 @@ class EntityTable:
         self._row_list_version = None
         #: Rows whose entity the last :meth:`begin_frame` read (Debug Tables).
         self.rows_read = 0
+        #: How many times this table has re-matched its whole row set
+        #: (:meth:`_reconcile`) -- a membership change at the end of the list
+        #: never should (see :meth:`_reconcile_tail`).
+        self.full_reconciles = 0
         #: ``(effect store, its generation)`` the Effect rows' static columns
         #: were last published from, or None when they must be published
         #: again (see :meth:`_publish_effect_rows`).
@@ -1212,7 +1217,8 @@ class EntityTable:
                         things, epoch, peer_dirty, effect_store=effect_store)):
                     self._reconcile(
                         things, dirty_objects=peer_dirty, effect_store=effect_store)
-            else:
+            elif not self._reconcile_tail(
+                    things, dirty_objects=dirty_objects, effect_store=effect_store):
                 resolved_all = self._reconcile(
                     things, dirty_objects=dirty_objects, effect_store=effect_store)
             self._epoch = epoch
@@ -1805,11 +1811,127 @@ class EntityTable:
             self._epoch = epoch
         return self.generation != before
 
+    #: Most rows (old tail plus new tail) :meth:`_reconcile_tail` takes on;
+    #: past it the full reconcile is no slower.
+    TAIL_RECONCILE_MAX = 512
+
+    def _reconcile_tail(self, things, dirty_objects=None, effect_store=None) -> bool:
+        """:meth:`_reconcile` for a row set that changed only at its end.
+
+        A Play session's own things -- a barrel's fire, fireball and debris,
+        a spawn -- are appended to the world and later taken out again, so
+        every row before the first one that differs is the row it was.
+        Those are not visited at all: their columns, ids and slots stand,
+        and only the tail is mapped and resolved. The full reconcile walked
+        every row of the world for each of them. Returns False, having
+        changed nothing, when the change is not of that shape (or the
+        journal cannot say which rows are dirty).
+        """
+        if dirty_objects is None or not isinstance(things, tuple):
+            return False
+        old = self._row_tuple
+        old_count = len(old)
+        if not old_count or old_count != self.count or len(self.ids) != old_count:
+            return False
+        n = len(things)
+        m = min(old_count, n)
+        if old[:m] == things[:m]:
+            k = m
+        else:
+            k = next((i for i, a, b in zip(range(m), old, things) if a is not b), m)
+        if (n - k) + (old_count - k) > self.TAIL_RECONCILE_MAX:
+            return False
+        slot_of = self._slot_of_obj
+        prefix_dirty = [slot_of[oid] for oid in dirty_objects
+                        if oid in slot_of and slot_of[oid] < k]
+        for slot in prefix_dirty:
+            if _props_of(things[slot]).get('id') != self.ids[slot]:
+                return False                # renamed: the id map moves
+        old_tail = old[k:]
+        if effect_store is not None and not effect_store.rebuild_tail(things, k, old_tail):
+            return False
+
+        self._resize(max(n, 16))
+        old_ids = self.ids
+        old_slot = {id(thing): k + j for j, thing in enumerate(old_tail)}
+        survivors = set()
+        move_src, move_dst = [], []
+        tail_ids = []
+        for slot in range(k, n):
+            thing = things[slot]
+            eid = _props_of(thing).get('id')
+            tail_ids.append(eid)
+            if eid is None or id(thing) in dirty_objects:
+                continue
+            previous = old_slot.get(id(thing))
+            if previous is None or old_ids[previous] != eid:
+                continue
+            survivors.add(slot)
+            if previous != slot:
+                move_src.append(previous)
+                move_dst.append(slot)
+        if move_src:
+            src = np.asarray(move_src, dtype=np.intp)
+            dst = np.asarray(move_dst, dtype=np.intp)
+            for name, *_ in _COLUMNS:
+                column = getattr(self, name)
+                column[dst] = column[src]
+
+        slot_of_id = self.slot_of_id
+        for slot in range(k, old_count):
+            eid = old_ids[slot]
+            if eid is not None and slot_of_id.get(eid, -1) >= k:
+                del slot_of_id[eid]
+            if slot_of.get(id(old[slot]), -1) >= k:
+                del slot_of[id(old[slot])]
+        for j, eid in enumerate(tail_ids):
+            if eid is not None:
+                slot_of_id[eid] = k + j
+            slot_of[id(things[k + j])] = k + j
+        self.ids = old_ids[:k] + tail_ids
+        self.things = list(things)
+        self._row_tuple = things
+        refs = np.empty(n, dtype=object)
+        refs[:k] = self.refs[:k]
+        for slot in range(k, n):
+            refs[slot] = things[slot]
+        self.refs = refs
+        self.count = n
+        self.refresh_rows(
+            things,
+            [slot for slot in range(k, n) if slot not in survivors] + prefix_dirty,
+            effect_store=effect_store,
+        )
+        bits = self.class_bits[:n]
+        self.all_slots = np.arange(n, dtype=np.int32)
+        self.effect_slots = np.flatnonzero(bits & ENT_EFFECT).astype(np.int32)
+        self._effect_published = None
+        self.light_slots = np.flatnonzero(
+            bits & (ENT_LIGHT | ENT_EFFECT)).astype(np.int32)
+        self.portal_slots = np.flatnonzero(bits & ENT_PORTAL).astype(np.int32)
+        self.monster_slots = np.flatnonzero(bits & ENT_MONSTER).astype(np.int32)
+        self.path_node_slots = np.flatnonzero(
+            bits & ENT_PATH_NODE).astype(np.int32)
+        polled = self._poll_slots
+        self._poll_slots = np.concatenate((
+            polled[polled < k],
+            np.asarray([slot for slot in range(k, n) if not is_tracked(things[slot])],
+                       dtype=np.intp))).astype(np.intp)
+        self._resolve_portal_links(things)
+        self.generation += 1
+        self.draw_version += 1
+        self.class_version += 1
+        for slots in (self.all_slots, self.effect_slots, self.light_slots,
+                      self.portal_slots, self.monster_slots, self.path_node_slots):
+            slots.flags.writeable = False
+        return True
+
     def _reconcile(self, things, dirty_objects=None, effect_store=None) -> bool:
         """Rebuild the slot mapping, keeping surviving rows' resolved columns.
 
         Returns whether every row was re-resolved.
         """
+        self.full_reconciles += 1
         n = len(things)
         self._resize(max(n, 16))
         if effect_store is not None:

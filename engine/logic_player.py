@@ -61,6 +61,7 @@ class LogicPlayer:
         self.player2_max_health = 100
         self.player2_dead = False
         self._kill_height = None        # (world key, height); see kill_height
+        self._brush_lows = None         # (epoch, {id(brush): (brush, low)})
 
     #: How far below the lowest geometry (and the spawn) the level's kill
     #: height is: room for a pit the terrain's coarse height estimate missed,
@@ -91,12 +92,38 @@ class LogicPlayer:
             return cached[1]
 
         from .brush_placement import world_bounds
+        # Each static brush's low point is measured once per world epoch: the
+        # collision list changes whenever an entity comes or goes (a barrel's
+        # debris), and re-measuring every brush and model proxy of the map
+        # for that was tens of milliseconds. Movers and physics bodies move,
+        # so they are measured each time, as before.
+        memo = self._brush_lows
+        if memo is None or memo[0] != epoch:
+            memo = self._brush_lows = (epoch, {})
+        known = memo[1]
+        live = set()
         lows = []
         for brush in brushes:
-            try:
-                lows.append(float(world_bounds(brush)[1]))
-            except (KeyError, TypeError, ValueError, IndexError):
+            key_id = id(brush)
+            entry = known.get(key_id)
+            if entry is not None and entry[0] is brush:
+                live.add(key_id)
+                if entry[1] is not None:
+                    lows.append(entry[1])
                 continue
+            try:
+                low = float(world_bounds(brush)[1])
+            except (KeyError, TypeError, ValueError, IndexError):
+                low = None
+            if not (brush.get('is_mover') or brush.get('is_door')
+                    or brush.get('_physics_body')):
+                known[key_id] = (brush, low)
+                live.add(key_id)
+            if low is not None:
+                lows.append(low)
+        if len(known) > 2 * max(len(live), 64):
+            for key_id in [k for k in known if k not in live]:
+                del known[key_id]
         if terrain is not None:
             try:
                 if terrain.is_solid():

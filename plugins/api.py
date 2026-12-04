@@ -1630,7 +1630,7 @@ class RuntimeAPI:
             self._manager._log(f"spawn() failed for '{self._plugin.name}'")
             return None
         self.logic.editor_state.things.append(ent)
-        self._entities_changed()
+        self._entities_changed(added=(ent,))
         try:
             self._manager.emit("entity_spawned", logic=self.logic, entity=ent,
                                by=self._plugin.name)
@@ -1644,10 +1644,10 @@ class RuntimeAPI:
             self.logic.editor_state.things.remove(entity)
         except ValueError:
             return False
-        self._entities_changed()
+        self._entities_changed(removed=(entity,))
         return True
 
-    def _entities_changed(self):
+    def _entities_changed(self, added=(), removed=()):
         """Tell a running session its thing list changed.
 
         The logic thread indexes entities (monsters for the AI, names and ids
@@ -1662,12 +1662,17 @@ class RuntimeAPI:
         lock = logic._tick_lock
 
         def rebuild():
-            runtime.build_entity_caches()
-            # A physics Prop that was spawned gets its body, and one that was
-            # despawned loses it; the bodies already there carry on.
-            sync = getattr(logic.collision_runtime, 'sync_bodies', None)
+            # Only the entity that came or went is indexed or unindexed, and
+            # only its body made or taken away: the rest of the world is not
+            # visited (a Monster, LevelChanger, Timer or Portal still rebuilds
+            # the indexes that project the whole set).
+            if added:
+                runtime.add_things(added)
+            if removed:
+                runtime.remove_things(removed)
+            sync = getattr(logic.collision_runtime, 'sync_things', None)
             if sync is not None:
-                sync()
+                sync(present=added, gone=removed)
 
         if lock is None:
             rebuild()

@@ -390,23 +390,28 @@ class LogicCollision:
                 self.clear_brush_collision(brush)
 
 
-    def build_model_collision_brushes(self):
+    def build_model_collision_brushes(self, things=None):
         """Create collision data for model entities.
 
         Props choose AABB (the default) or Mesh collision. A
         non-zero collision_size always overrides the shape choice with a
         custom AABB.
+
+        *things* limits the build to those entities (:meth:`sync_things`);
+        by default every entity in the scene is built.
         """
         logic = self.logic
         model_collision_enabled = self.model_collision_enabled
         brushes = []
         if not logic.session_runtime.play_mode:
             self.forget_model_files()       # the editor: a file may have changed
+        if things is None:
+            things = logic.editor_state.things
 
         physics_on = bool(getattr(logic.session_runtime, 'physics_enabled', True))
         explosions = getattr(logic, 'explosion_runtime', None)
         exploded = explosions.exploded if explosions is not None else {}
-        for thing in logic.editor_state.things:
+        for thing in things:
             props = getattr(thing, 'properties', {})
             if not props.get('model_path'):
                 continue
@@ -928,6 +933,67 @@ class LogicCollision:
                     physics.remove_body(brush.get('_physics_entity'))
             for key, brush in now.items():
                 if key not in before_bodies:
+                    physics.add_body(brush)
+        self.refresh_collision_brushes_cache()
+
+    def sync_things(self, present=(), gone=()):
+        """:meth:`sync_bodies` for the named entities only.
+
+        *present* came into the scene or changed what they collide as (a
+        barrel blown up, a husk expiring); *gone* left it. Only their proxies
+        are rebuilt, and only their physics bodies added or removed: every
+        other model keeps its proxy and body as they are. Rebuilding every
+        model's proxy (mesh bounds included) for one barrel cost over half a
+        second on a map of a few thousand props.
+
+        The spatial grid is repopulated only when a scenery proxy (not a
+        physics body) came or went, which a barrel with physics on never is.
+        """
+        logic = self.logic
+        session = logic.session_runtime
+        if not session.play_mode:
+            return
+        present = list(present)
+        keys = {id(thing) for thing in present}
+        keys.update(id(thing) for thing in gone)
+        if not keys:
+            return
+        old, kept = [], []
+        for brush in self._model_collision_brushes:
+            (old if id(brush.get('_physics_entity')) in keys else kept).append(brush)
+        if not old and not present:
+            return
+        # As sync_bodies: with model collision off there are no proxies.
+        new = (self.build_model_collision_brushes(present)
+               if present and self.model_collision_enabled else [])
+        self._model_collision_brushes = kept + new
+        changed_bodies = any(b.get('_physics_body') for b in old) or any(
+            b.get('_physics_body') for b in new)
+        if changed_bodies:
+            self._physics_body_brushes = [
+                b for b in self._model_collision_brushes if b.get('_physics_body')]
+        scenery_changed = any(not b.get('_physics_body') for b in old) or any(
+            not b.get('_physics_body') for b in new)
+        if scenery_changed:
+            # Rare (physics off, or a solid model): the grid has no removal of
+            # its own, and a carried proxy must be handed to its group.
+            self.carry_moving_models()
+            if session.spatial_grid is not None:
+                session.spatial_grid.populate(
+                    logic.editor_state.brushes + self._model_collision_brushes)
+        physics = session.physics_world
+        if physics is not None and changed_bodies:
+            before = {id(b.get('_physics_entity')): b for b in old if b.get('_physics_body')}
+            after = {id(b.get('_physics_entity')): b for b in new if b.get('_physics_body')}
+            for key, brush in before.items():
+                if key not in after:
+                    physics.remove_body(brush.get('_physics_entity'))
+            added = [brush for key, brush in after.items() if key not in before]
+            add_many = getattr(physics, 'add_bodies', None)
+            if add_many is not None and len(added) > 1:
+                add_many(added)
+            else:
+                for brush in added:
                     physics.add_body(brush)
         self.refresh_collision_brushes_cache()
 

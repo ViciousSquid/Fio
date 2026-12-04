@@ -162,6 +162,39 @@ class PropSession:
 
         self._recalculate_max_reach()
 
+    def adopt_things(self, things):
+        """:meth:`rebuild` for Props that were just added to the scene."""
+        added = False
+        for thing in things:
+            if not self.is_prop(thing) or id(thing) in self._by_id:
+                continue
+            self.props.append(thing)
+            self._by_id[id(thing)] = thing
+            if thing.properties.get("collect_collected", False):
+                self.collected_ids.add(id(thing))
+            self._adopt(thing)
+            added = True
+        return added
+
+    def release_things(self, things):
+        """:meth:`rebuild` for Props that just left the scene."""
+        gone = {id(thing) for thing in things if id(thing) in self._by_id}
+        if not gone:
+            return False
+        for thing in things:
+            if id(thing) in gone:
+                self._release(thing, restore_home=False)
+                self._by_id.pop(id(thing), None)
+                self.collected_ids.discard(id(thing))
+        self.props = [prop for prop in self.props if id(prop) not in gone]
+        if self.held is not None and id(self.held) in gone:
+            self.held = None
+        # Only a Prop that set the longest reach can shorten it.
+        if any(self._interaction_reach(thing) >= self._max_reach
+               for thing in things if id(thing) in gone):
+            self._recalculate_max_reach()
+        return True
+
     def by_id(self, entity_id):
         return self._by_id.get(entity_id)
 

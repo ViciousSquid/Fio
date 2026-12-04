@@ -91,6 +91,7 @@ class BigWorldPlugin(FioPlugin):
         self._host = host
         host.on("render.overlay", self._on_overlay)
         host.on("world_rebuilt", self._on_world_rebuilt)
+        host.on("things_changed", self._on_things_changed)
         host.on("physics.crossed_cell", self._on_bodies_crossed)
 
     # -- opt-in test --------------------------------------------------------
@@ -200,8 +201,9 @@ class BigWorldPlugin(FioPlugin):
     def _on_world_rebuilt(self, ev):
         """Keep the session's registry in step with the scene.
 
-        The engine emits ``world_rebuilt`` from its entity-cache rebuild, the
-        boundary every spawn and despawn passes through. Only a running session
+        The engine emits ``world_rebuilt`` from its full entity-cache rebuild;
+        smaller membership changes arrive as ``things_changed`` (see
+        :meth:`_on_things_changed`). Only a running session
         has anything to reconcile, so an ordinary map does nothing here and
         imports nothing.
         """
@@ -209,6 +211,14 @@ class BigWorldPlugin(FioPlugin):
         sync = getattr(session, "sync_world", None)
         if sync is not None:
             sync()
+
+    def _on_things_changed(self, ev):
+        """Things came or went without a rebuild (a barrel's fire and debris,
+        a spawn): file and unfile just those."""
+        session = self._sessions.get(ev.get("logic"))
+        sync = getattr(session, "sync_world", None)
+        if sync is not None:
+            sync(added=ev.get("added") or (), removed=ev.get("removed") or ())
 
     def _on_bodies_crossed(self, ev):
         """Re-file the physics bodies that crossed a cell boundary this step,

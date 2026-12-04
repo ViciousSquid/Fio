@@ -221,6 +221,59 @@ class EffectStore:
             self._count = i + 1
         self.generation += 1
 
+    def rebuild_tail(self, things, start, old_tail):
+        """:meth:`rebuild` when ``things[:start]`` are the rows last rebuilt
+        and only what follows changed (*old_tail* is what followed before):
+        the Effects of the unchanged prefix keep their rows untouched and only
+        the tail is walked. Returns False, having changed nothing, when the
+        store's rows are not laid out that way (the caller rebuilds whole).
+        """
+        old_index = self._index_by_object
+        # The tail's rows: those of what followed before, and of anything in
+        # the new tail the store already holds (an explosion is triggered,
+        # and so appended here, before the table sees its Effect).
+        tail_objects = {}
+        for thing in old_tail:
+            tail_objects[id(thing)] = thing
+        for index in range(start, len(things)):
+            tail_objects[id(things[index])] = things[index]
+        tail_rows = {old_index[key] for key in tail_objects if key in old_index}
+        keep = min(tail_rows) if tail_rows else self._count
+        if tail_rows and (len(tail_rows) != self._count - keep
+                          or max(tail_rows) != self._count - 1):
+            return False
+        saved = {}
+        for key in tail_objects:
+            row = old_index.pop(key, None)
+            if row is not None:
+                saved[key] = (self.family_id[row], self.phase[row],
+                              self.spawn_time[row], self.active[row])
+        self._count = keep
+        del self.ids[keep:]
+        for index in range(start, len(things)):
+            thing = things[index]
+            props = getattr(thing, "properties", None)
+            if not isinstance(props, dict) or props.get("type") != "effect":
+                continue
+            i = self._count
+            self._ensure_capacity(i + 1)
+            old_index[id(thing)] = i
+            self.ids.append(props.get("id"))
+            self.pos[i] = self._position(thing)
+            self.lifetime[i] = self._lifetime(thing)
+            kept = saved.get(id(thing))
+            if kept is not None:
+                (self.family_id[i], self.phase[i],
+                 self.spawn_time[i], self.active[i]) = kept
+            else:
+                self.family_id[i] = effect_family(props.get("effect_type", EFFECT_FIRE))
+                self.phase[i] = random.random()
+                self.spawn_time[i] = 0.0
+                self.active[i] = self.family_id[i] != FAMILY_EXPLOSION
+            self._count = i + 1
+        self.generation += 1
+        return True
+
     def begin_session(self, things):
         """Reset every Effect runtime row at Play start."""
         self._returns.clear()
