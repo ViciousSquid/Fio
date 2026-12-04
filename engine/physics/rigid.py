@@ -561,22 +561,53 @@ def body_pairs(lo, hi, candidates, others):
     if rows.size < 2:
         e = np.empty(0, np.int64)
         return e, e
+    e = np.empty(0, np.int64)
     order = rows[np.argsort(lo[rows, 0], kind='stable')]
     start = lo[order, 0]
-    end = np.searchsorted(start, hi[order, 0], side='right')
-    count = end - np.arange(order.size) - 1
-    count = np.maximum(count, 0)
-    if not count.any():
-        e = np.empty(0, np.int64)
+    mine = np.flatnonzero(candidates[order])        # sorted positions
+    if not mine.size:
         return e, e
-    a_pos = np.repeat(np.arange(order.size), count)
-    offs = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
-    b_pos = a_pos + 1 + offs
+    if 2 * mine.size < order.size:
+        a_pos, b_pos = _swept_from(start, hi[order, 0], mine)
+    else:
+        end = np.searchsorted(start, hi[order, 0], side='right')
+        count = np.maximum(end - np.arange(order.size) - 1, 0)
+        a_pos = np.repeat(np.arange(order.size), count)
+        b_pos = a_pos + 1 + _runs(count)
+    if not a_pos.size:
+        return e, e
     a, b = order[a_pos], order[b_pos]
     keep = (np.all((lo[a] <= hi[b]) & (lo[b] <= hi[a]), axis=1)
             & (candidates[a] | candidates[b]))
     a, b = a[keep], b[keep]
     return np.minimum(a, b), np.maximum(a, b)
+
+
+def _runs(count):
+    """``0 .. count[k] - 1`` for each *k*, end to end."""
+    return np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
+
+
+def _swept_from(start, end, mine):
+    """Sorted position pairs ``(p, q)``, ``p < q``, whose x spans may meet,
+    at least one of them in *mine*: swept from *mine* alone, so a few awake
+    bodies among many asleep cost what is near them. Boxes far wider than
+    the rest are paired with *mine* directly, so they do not widen every
+    sweep."""
+    width = end - start
+    wide = width > 4.0 * max(float(np.median(width)), 1.0)
+    reach = float(width[~wide].max()) if not wide.all() else 0.0
+    first = np.searchsorted(start, start[mine] - reach, side='left')
+    count = np.searchsorted(start, end[mine], side='right') - first
+    p = np.repeat(mine, count)
+    q = np.repeat(first, count) + _runs(count)
+    big = np.flatnonzero(wide)
+    if big.size:
+        p = np.concatenate((p, np.repeat(mine, big.size)))
+        q = np.concatenate((q, np.tile(big, mine.size)))
+    a, b = np.minimum(p, q), np.maximum(p, q)
+    pair = np.unique((a * start.size + b)[a != b])   # in (p, q) order
+    return pair // start.size, pair % start.size
 
 
 def _extent(kind, half, rotation, n):
