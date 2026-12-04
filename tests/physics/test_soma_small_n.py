@@ -198,3 +198,30 @@ def test_the_quaternion_loops_and_numpy_turn_bodies_the_same(monkeypatch):
                              rigid.turn(q, np.zeros_like(spin), 1.0 / 30.0))
         for got, want in zip(answers['loop'], answers['vector']):
             np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-14)
+
+
+@pytest.mark.parametrize('seed', range(4))
+def test_the_grid_finds_the_same_pairs_for_a_few_boxes_as_for_many(seed, monkeypatch):
+    from engine.spatial_grid import _CellRows
+    rng = np.random.default_rng(seed)
+    boxes = [_floor()]
+    for _ in range(300):
+        boxes.append({'pos': list(rng.uniform(-1500.0, 1500.0, 3) * [1.0, 0.1, 1.0]),
+                      'size': list(rng.uniform(10.0, 700.0, 3)), 'is_trigger': False})
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate(boxes)
+    for _ in range(300):
+        count = int(rng.integers(1, 20))
+        lo = rng.uniform(-1800.0, 1800.0, (count, 3))
+        hi = lo + rng.uniform(0.0, 900.0, (count, 3)) * (rng.random((count, 1)) < 0.5)
+        if rng.random() < 0.05:
+            hi[0] += 20000.0                                  # too wide to walk
+        answers = []
+        for crossover in (0, 1 << 30):
+            monkeypatch.setattr(SpatialGrid, 'BOX_PAIRS_VECTOR_FROM', crossover)
+            monkeypatch.setattr(_CellRows, 'PAIRS_VECTOR_FROM', crossover)
+            answers.append(grid.box_pairs(lo, hi)[:2])
+        (q0, r0), (q1, r1) = answers
+        np.testing.assert_array_equal(q1, q0)
+        np.testing.assert_array_equal(r1, r0)
+        assert q1.dtype == q0.dtype == np.int64 and r1.dtype == r0.dtype

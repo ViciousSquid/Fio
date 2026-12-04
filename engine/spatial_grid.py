@@ -103,7 +103,25 @@ class _CellRows:
 
     __slots__ = ('keys', 'starts', 'rows', 'lo', 'hi', 'movers', 'brushes',
                  '_unpacked_cells', '_mover_rows', '_seen', '_lock', '_mover_boxes',
-                 '_mover_at', '_asleep', 'shaped')
+                 '_mover_at', '_asleep', 'shaped', '_slices')
+
+    #: Queries from which :meth:`_pairs_filed` finds its cells with NumPy (one
+    #: ``searchsorted`` for the batch); below it, a dict lookup a query. NumPy
+    #: is a dozen calls however few the queries, and a body asks for its few
+    #: cells many times a step. Both give the same pairs in the same order
+    #: (tests/physics/test_soma_small_n.py). Measured on the development
+    #: container (microseconds a call, queries in cells of nine brushes):
+    #:
+    #: =======  ====  =====
+    #: queries  loop  NumPy
+    #: =======  ====  =====
+    #: 1         3.9   23.9
+    #: 4         6.3   19.7
+    #: 16       16.1   22.6
+    #: 24       25.3   22.7
+    #: 32       34.1   23.5
+    #: =======  ====  =====
+    PAIRS_VECTOR_FROM = 22
 
     def __init__(self, cells):
         # Packing is unique only inside the documented coordinate range.  A
@@ -137,6 +155,9 @@ class _CellRows:
         self.keys = np.asarray(keys, dtype=np.int64)
         self.starts = np.asarray(starts, dtype=np.int64)
         self.rows = np.asarray(rows, dtype=np.int64)
+        #: packed key -> the rows filed in that cell, for a few queries.
+        self._slices = ({key: rows[starts[i]:starts[i + 1]] for i, key in enumerate(keys)}
+                        if packable else None)
         # Every brush's derived bounds (world_bounds): a plain box's pos -/+
         # size/2 read in bulk (one flat pass per column), then the few that
         # need more -- planes, a mesh, a runtime transform -- in place.
@@ -259,6 +280,14 @@ class _CellRows:
                         and -_CELL_OFFSET <= cz.min()
                         and cz.max() < _CELL_OFFSET)):
             return self._pairs_unpacked(cx, cz)
+        if count < self.PAIRS_VECTOR_FROM:
+            slices, query, found = self._slices, [], []
+            for k, (x, z) in enumerate(zip(cx.tolist(), cz.tolist())):
+                cell = slices.get((int(x) + _CELL_OFFSET) * _CELL_STRIDE + int(z) + _CELL_OFFSET)
+                if cell:
+                    query.extend([k] * len(cell))
+                    found.extend(cell)
+            return np.array(query, dtype=np.int64), np.array(found, dtype=np.int64)
         keys = _cell_keys(cx, cz)
         at = np.searchsorted(self.keys, keys)
         clipped = np.minimum(at, len(self.keys) - 1)
@@ -1176,6 +1205,64 @@ class SpatialGrid:
                                            float(mz[i]), margin)
         return result
 
+    #: Boxes from which :meth:`box_pairs` works out their cells with NumPy;
+    #: below it, a Python loop. Same pairs in the same order
+    #: (tests/physics/test_soma_small_n.py). Measured on the development
+    #: container (microseconds a call, boxes in cells of nine brushes, some
+    #: across two cells):
+    #:
+    #: =====  ====  =====
+    #: boxes  loop  NumPy
+    #: =====  ====  =====
+    #: 1       7.7   14.1
+    #: 4      37.4   52.8
+    #: 16     77.0   84.5
+    #: 24     84.3   88.3
+    #: 32    104.2   95.1
+    #: =====  ====  =====
+    BOX_PAIRS_VECTOR_FROM = 28
+
+    def _box_pairs_small(self, lo, hi, rows):
+        """:meth:`box_pairs` for a few boxes, as a loop: the same cells walked
+        in the same order. None for a box too wide to walk (the batch path
+        handles it)."""
+        cs = self.cell_size
+        floor = math.floor
+        x0, z0, more_x, more_z = [], [], [], []
+        for (lx, _ly, lz), (hx, _hy, hz) in zip(lo.tolist(), hi.tolist()):
+            try:
+                cx, cz = float(floor(lx / cs)), float(floor(lz / cs))
+                mx, mz = float(floor(hx / cs)) - cx, float(floor(hz / cs)) - cz
+            except (OverflowError, ValueError):       # not a finite box
+                return None
+            side = max(mx, mz) + 1.0
+            if side * side > MAX_WALK_CELLS:
+                return None
+            x0.append(cx)
+            z0.append(cz)
+            more_x.append(mx)
+            more_z.append(mz)
+        query, row = rows.pairs(np.array(x0), np.array(z0))
+        queries, found = [query], [row]
+        for dx in range(int(max(more_x)) + 1):
+            for dz in range(int(max(more_z)) + 1):
+                if not (dx or dz):
+                    continue
+                which = [k for k in range(len(x0)) if more_x[k] >= dx and more_z[k] >= dz]
+                if not which:
+                    continue
+                q, r = rows._pairs_filed(np.array([x0[k] + dx for k in which]),
+                                         np.array([z0[k] + dz for k in which]))
+                if len(r):
+                    queries.append(np.asarray(which, dtype=np.int64)[q])
+                    found.append(r)
+        if len(found) > 1:
+            query = np.concatenate(queries)
+            row = np.concatenate(found)
+            if _placement.asleep:
+                rows._resolve_asleep(row)
+        return query, row
+
     def box_pairs(self, lo, hi):
         """``(query, row, rows)``: for each box ``lo[i]..hi[i]`` (``(n, 3)``),
         every brush filed in a cell its XZ footprint touches -- box ``query[k]``
@@ -1196,6 +1283,10 @@ class SpatialGrid:
         if not count:
             empty = np.empty(0, dtype=np.int64)
             return empty, empty, rows
+        if count < self.BOX_PAIRS_VECTOR_FROM:
+            found = self._box_pairs_small(lo, hi, rows)
+            if found is not None:
+                return found[0], found[1], rows
         cs = self.cell_size
         cx0 = np.floor(lo[:, 0] / cs)
         cz0 = np.floor(lo[:, 2] / cs)

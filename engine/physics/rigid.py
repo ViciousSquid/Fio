@@ -152,6 +152,9 @@ _CUBE_EDGE_OUT = np.where(_CUBE_CORNERS[_CUBE_EDGES[:, 0]] == _CUBE_CORNERS[_CUB
 _CUBE_CORNERS_LIST = _CUBE_CORNERS.tolist()
 _CUBE_EDGES_LIST = [tuple(edge) for edge in _CUBE_EDGES.tolist()]
 _CUBE_EDGE_OUT_LIST = _CUBE_EDGE_OUT.tolist()
+#: The two axes each edge does not run along.
+_CUBE_EDGE_ACROSS = [tuple(i for i in (0, 1, 2) if _CUBE_CORNERS[p][i] == _CUBE_CORNERS[q][i])
+                     for p, q in _CUBE_EDGES.tolist()]
 
 
 def _template_edges():
@@ -1435,8 +1438,14 @@ def _world_edges_small(grid, kind, half, x, rotation, bodies_in, query, row, row
         h = half[who].tolist()
         hmax = max(h)
         bound = [hmax] * 3 if k == SPHERE else ([h[0], h[1], h[0]] if k == CYLINDER else h)
-        for (i0, i1), out_of in zip(_CUBE_EDGES_LIST, _CUBE_EDGE_OUT_LIST):
+        reach2 = h[0] * h[0] + h[1] * h[1] + h[2] * h[2]
+        for (i0, i1), out_of, (i, j) in zip(_CUBE_EDGES_LIST, _CUBE_EDGE_OUT_LIST,
+                                            _CUBE_EDGE_ACROSS):
             s, e = corners[i0], corners[i1]
+            # Along one axis at two fixed coordinates: out of the body's
+            # reach across those two, it is nowhere in it.
+            if (s[i] - c[i]) ** 2 + (s[j] - c[j]) ** 2 > reach2:
+                continue
             rel = [s[0] - c[0], s[1] - c[1], s[2] - c[2]]
             run = [e[0] - s[0], e[1] - s[1], e[2] - s[2]]
             a = [R[0][i] * rel[0] + R[1][i] * rel[1] + R[2][i] * rel[2] for i in (0, 1, 2)]
@@ -1699,8 +1708,13 @@ def _solve_small(bodies, rotation, body, other, point, normal):
         spins_a, spins_b, ks = [], [], []
         for d in (n, t1, t2):
             sa = turn(R[a], iia, cross(ra, d))
-            sb = turn(rot_b, iib, cross(rb, d))
-            k = ima + imb + dot(cross(sa, ra), d) + dot(cross(sb, rb), d)
+            k = ima + imb + dot(cross(sa, ra), d)
+            if has_b:
+                sb = turn(rot_b, iib, cross(rb, d))
+                k += dot(cross(sb, rb), d)
+            else:
+                sb = zero                     # the world: nothing turns
+                k += 0.0
             spins_a.append(sa)
             spins_b.append(sb)
             ks.append(k if k > 1e-12 else 1e-12)
