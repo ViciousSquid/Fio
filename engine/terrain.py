@@ -3527,7 +3527,7 @@ class Terrain:
         out[out[..., 3] == 0, :3] = 0
         return out
 
-    #: Most painted chunks one paint layer may restore from a map: 1 GiB at
+    #: Most painted chunks one paint layer may restore from a map: 1024 MiB at
     #: the current resolution.  Each entry inflates to a full chunk, and a
     #: chunk of zeros compresses to a few hundred bytes, so without a limit a
     #: 64 MiB map asked for tens of gigabytes.  The Terrain Editor's largest
