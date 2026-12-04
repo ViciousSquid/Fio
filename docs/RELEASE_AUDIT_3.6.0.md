@@ -40,25 +40,26 @@ Checked and found sound: a `.fiopak` never runs bundled code (`plugins/` entries
 | Change | Effect |
 |---|---|
 | Parented lights and portals are written only when their mover moved, or when the entity was moved by something else. | Every tick's write journalled a change and bumped `draw_version`. That discarded the visible-entity, shadow-candidate and probe caches on every frame of any map using them, even with the mover still. |
-| Barrel debris rebuilds the entity caches once per batch, not once per piece. Removals are one filtering pass, not repeated linear `del`. | Up to 16 full rebuilds per barrel (8 pieces in, 8 out), each a pass over every thing and brush, collapse to 2. |
-| Bullet marks are capped at 128. Three per-frame copies in `paintGL` that nothing read are removed. | Marks lived 20 s with no cap, each republished and drawn with its own draw call. |
+| An exploding barrel no longer rebuilds the world. Its fire, fireball and debris are indexed (`LogicWorld.add_things`/`remove_things`), given collision (`LogicCollision.sync_things`, `Soma.add_bodies`), filed by Big World and reconciled into the entity table (`EntityTable._reconcile_tail`) one by one. Plugins get a new `things_changed` event; `world_rebuilt` is now the full rebuild's alone. | Each came and went through full rebuilds: every thing and brush re-indexed (once per debris piece), every model's collision proxy and mesh bounds rebuilt, every entity-table row re-matched. With 3,000 props, explosion plus one tick went from 584 ms to about 67 ms (the rest is the blast's own physics contacts), and debris expiry from 180 ms to 6 ms. `tests/performance/test_explosion_bounded_work.py` counts the work. |
+| Bullet marks are capped at 128 and drawn in one call from a buffer uploaded only when a mark is made or expires. Three per-frame copies in `paintGL` that nothing read are removed. | Marks lived 20 s with no cap, each republished as a dict every frame and drawn with its own model matrix and draw call. Their alpha uniform was never set, so marks could be invisible when no other overlay had run. |
+| `ShaderLoader` writes a default shader only when the file is missing or differs, atomically. | About fifty `assets/shaders/*.glsl` files were rewritten on every launch, non-atomically. |
 | `MonsterAIThread` sleeps until the next tick is due, as `LogicThread` does. | `0.9 × (tick − elapsed)` woke early. Updates landed in alternating short and long gaps, and monsters juddered. |
 | `gl_state.active_texture` / `depth_mask` / `blend_func` answer from the frame's tracked state. | The effect, particle, heat-haze, decal and lens passes no longer make six `glGet*` calls each per frame. On threaded drivers each one can stall. |
 | The split-screen HUD uses the cached font and `QStaticText`. | No `QFont`, `QFontMetrics` or text reshaping per frame. |
 
-## 4. Decisions for the maintainer (not changed)
+## 4. Saving and user data
 
-* **User data lives in the install folder** when it is writable. That covers settings.ini, autosaves, logs, and the Save and Open dialogs' starting folder `maps/`. On macOS `Fio.app/Contents/MacOS` is writable once in /Applications. Replacing the bundle or unzipping a new build over the old one deletes that data, and writing inside a signed bundle breaks its signature. The fix is to always use `user_data_dir()` in frozen builds, seeded from the bundle, with maps in a per-user Documents folder. This changes where existing users' files are, so it needs a migration.
-* **Map-issued `save`/`quicksave`** (carried over from 3.5.1). Map logic can still overwrite the user's save slots.
-* **Autosave names** are `<basename>_autosave.json`. Two maps with the same name in different folders share one, and so does every untitled map. Adding a path hash changes the cleanup logic and tests.
+These were listed as decisions and follow-ups in the first pass; all are now fixed.
 
-## 5. Follow-ups (deferred)
+| # | Defect | Fix |
+|---|---|---|
+| S1 | A built Fio kept settings.ini, autosaves, saves and logs in its install folder whenever it was writable, and its Save and Open dialogs started in the install's `maps/`. Replacing the bundle or unzipping a new build over the old one deleted them, and writing inside a signed Fio.app broke its signature. | A frozen build always uses `user_data_dir()`. The first time, it copies an earlier build's settings.ini, `saves/*.fiosave` and `maps/*_autosave.json` from the install folder. Save As starts in `Documents/Fio/maps`; saving a shipped map makes a copy there. Exported packages go to the user folder too. A source checkout is unchanged. |
+| S2 | Map logic's `save`/`quicksave` (carried over from 3.5.1) overwrote the user's save slots. | When issued by map logic, `save`/`quicksave`/`load`/`quickload` use the map's own slots, `map-<map>-<name>.fiosave`, with at most 16 per map. |
+| S3 | Autosaves were named `<basename>_autosave.json`, so two maps with the same name, and every untitled map in every editor, shared one. | `<basename>-<path hash>_autosave.json`; an untitled level uses this editor's start time and process ID. The `_autosave.json` suffix is unchanged, so cleanup and the shipped-map filters still apply. |
+| S4 | An explicit save left nothing to go back to. The map was written before its `.paint` file, so a failed paint write or a stop in between left a map naming paint that was missing or stale. | `<map>.json.bak` and `<map>.paint.bak` hold the files the save replaced (not for autosaves, and not when the map is unchanged). The paint file is written first. |
+| S5 | A Logic Graph Apply whose undo checkpoint failed swallowed the error, applied anyway, and Ctrl+Z then skipped it. | The user is asked; No (the default) leaves the scene untouched. |
 
-* Draw bullet marks with one instanced call (`draw_billboards`), from an array rebuilt only when a mark is added or expires.
-* Keep `<map>.json.bak` on explicit save, and write the `.paint` file before the map.
-* `ShaderLoader._ensure_defaults` rewrites about 50 `assets/shaders/*.glsl` files on every launch. It should write only files that are missing or different, atomically.
-
-## 6. Verification
+## 5. Verification
 
 * `tests/regression/test_release_hardening_3_6.py` covers U1–U3, U5, U6, R1 and the parenting change. `tests/persistence/test_atomic_saves.py` now expects R2's return value instead of an exception.
 * Core + Qt tiers (offscreen): 12,183 passed. Three failures, all triaged:

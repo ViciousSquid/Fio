@@ -311,6 +311,8 @@ pip install -r requirements.txt
 python main.py
 ```
 
+**Where your files live.** Run from source, Fio keeps `settings.ini`, autosaves (`maps/`), saves (`saves/`) and logs (`logs/`) in the checkout. A downloaded build keeps them in your user data folder, so installing a new build never deletes them: `%APPDATA%\Fio` on Windows, `~/Library/Application Support/Fio` on macOS, `~/.local/share/Fio` on Linux. Maps you save go to `Documents/Fio/maps` by default. The first time a build runs, it copies these files from an older build's install folder.
+
 ---
 
 ## 🤝 Contributing
