@@ -1436,6 +1436,8 @@ class LogicGraphWindow(QWidget):
         self._first_show = True
         #: An undo/redo happened while the window was hidden: rebuild on show.
         self._stale = False
+        #: Set by an ``about_to_apply`` handler (see :meth:`cancel_apply`).
+        self._apply_cancelled = False
         self.setWindowTitle("Logic Graph Editor")
         self.resize(1200, 750)
         self.setMinimumSize(800, 500)
@@ -1708,7 +1710,13 @@ class LogicGraphWindow(QWidget):
                 "Nothing applied — none of these entities are in the map any "
                 "more. Press Reload.")
             return
+        self._apply_cancelled = False
         self.about_to_apply.emit()
+        if self._apply_cancelled:
+            # The editor could not take an undo checkpoint and the user
+            # chose not to apply without one.
+            self._status.setText("Not applied — no undo step could be recorded.")
+            return
         count = scene.apply_to_entities()
         skipped = getattr(scene, 'skipped_entities', 0)
         note = (f" {skipped} entit{'y' if skipped == 1 else 'ies'} no longer "
@@ -1718,6 +1726,10 @@ class LogicGraphWindow(QWidget):
         self._btn_apply.setStyleSheet("")
         self._dirty = False
         self.applied.emit()
+
+    def cancel_apply(self):
+        """Called from an ``about_to_apply`` handler: do not apply this time."""
+        self._apply_cancelled = True
 
     def _open_wizard(self):
         try:

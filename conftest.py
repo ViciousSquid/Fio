@@ -177,7 +177,7 @@ def _no_missed_change_record():
 # ---------------------------------------------------------------------------
 
 #: Where the editor writes its autosaves (MainWindow._write_autosave): the
-#: open level's ``maps/<name>_autosave.json`` -- on its timer, and before a
+#: open level's ``maps/<name>-<key>_autosave.json`` -- on its timer, and before a
 #: level change in Play with unsaved edits.
 _AUTOSAVE_GLOB = os.path.join(_ROOT, "maps", "*_autosave.json")
 #: When this test session began (autosaves older than this predate it).

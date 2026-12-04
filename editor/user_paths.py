@@ -1,18 +1,21 @@
-"""Where Fio writes when its own folder is read-only.
+"""Where Fio keeps what the user makes: settings, autosaves, saves and logs.
 
-Fio keeps settings.ini and autosaves next to itself, which works for a source
-checkout and an unzipped Windows or Linux build.  A downloaded Fio.app that
-macOS has not been told to trust runs from a randomised read-only copy (App
-Translocation), and a bundle in a system location may not be writable either;
-there every one of those writes failed -- saving Settings raised "Read-only
-file system".  When the install folder cannot be written, the same files live
-in the per-user data folder instead:
+A built Fio (a frozen executable or Fio.app) keeps them in the per-user data
+folder, never in its own install folder:
 
 * macOS: ``~/Library/Application Support/Fio``
 * Windows: ``%APPDATA%/Fio``
 * elsewhere: ``$XDG_DATA_HOME/Fio`` (``~/.local/share/Fio``)
 
-A writable install keeps using its own folder, exactly as before.
+They used to live beside the executable whenever that folder could be
+written. Replacing the bundle or unzipping a new build over the old one then
+threw them away, and writing inside a signed Fio.app broke its signature. The
+first time a build uses the user folder, what an earlier build kept in its
+install folder is copied across (:func:`writable_dir`, :func:`settings_path`).
+Maps the user saves go to :func:`user_maps_dir`, in their Documents.
+
+A source checkout keeps its own folder, as before -- unless that cannot be
+written (a read-only copy), when the user folder is used likewise.
 """
 
 import os
@@ -20,6 +23,12 @@ import shutil
 import sys
 
 APP_NAME = 'Fio'
+
+
+def is_frozen():
+    """Whether this is a built Fio (PyInstaller sets ``sys.frozen``; Nuitka
+    puts ``__compiled__`` in every compiled module), not a source checkout."""
+    return bool(getattr(sys, 'frozen', False)) or '__compiled__' in globals()
 
 
 def user_data_dir():
@@ -67,23 +76,90 @@ def _probe_write(folder):
     return True
 
 
+#: What an earlier build kept in its install folder and a build using the
+#: user folder copies across once: per folder, the file names to copy (the
+#: install's maps/ also holds the maps it ships, which stay where they are).
+_MIGRATED = {
+    ('saves',): lambda name: name.lower().endswith('.fiosave'),
+    ('maps',): lambda name: name.endswith('_autosave.json'),
+}
+
+
 def writable_dir(root_dir, *parts):
-    """``root_dir/parts``, or the same path under user_data_dir() if read-only."""
+    """Where Fio writes ``parts`` (saves, maps for autosaves, logs).
+
+    In a built Fio, always under user_data_dir(), filled the first time from
+    the install's own folder (see _MIGRATED). From source, ``root_dir/parts``
+    while that can be written, else the user folder.
+    """
     local = os.path.join(root_dir, *parts)
-    if _can_write(local):
+    if not is_frozen() and _can_write(local):
         return local
-    return os.path.join(user_data_dir(), *parts)
+    user = os.path.join(user_data_dir(), *parts)
+    if is_frozen() and not os.path.exists(user):
+        _migrate(local, user, _MIGRATED.get(tuple(parts)))
+    return user
+
+
+def _migrate(old, new, wanted):
+    """Copy the files *wanted* (a name filter) from *old* into *new*, made
+    now. Best effort: a file that cannot be copied stays where it was."""
+    try:
+        os.makedirs(new, exist_ok=True)
+    except OSError:
+        return
+    if wanted is None or not os.path.isdir(old):
+        return
+    try:
+        names = os.listdir(old)
+    except OSError:
+        return
+    for name in names:
+        source = os.path.join(old, name)
+        if wanted(name) and os.path.isfile(source):
+            try:
+                shutil.copy2(source, os.path.join(new, name))
+            except OSError:
+                pass
+
+
+def user_maps_dir():
+    """The folder a built Fio offers for saving maps: ``Documents/Fio/maps``
+    (the home folder's, when there is no Documents folder)."""
+    documents = None
+    try:
+        from PyQt5.QtCore import QStandardPaths
+        documents = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
+    except Exception:
+        pass
+    if not documents:
+        home = os.path.expanduser('~')
+        documents = os.path.join(home, 'Documents')
+        if not os.path.isdir(documents):
+            documents = home
+    return os.path.join(documents, APP_NAME, 'maps')
+
+
+def inside(path, folder):
+    """Whether *path* is *folder* or lies within it."""
+    try:
+        path = os.path.normcase(os.path.realpath(path))
+        folder = os.path.normcase(os.path.realpath(folder))
+        return os.path.commonpath([path, folder]) == folder
+    except ValueError:              # different drives
+        return False
 
 
 def settings_path(root_dir):
     """The settings.ini to read and save.
 
-    The install's own file while its folder is writable.  Otherwise a copy in
-    user_data_dir(), seeded from the install's file the first time so the
-    shipped defaults still apply.
+    A source checkout's own file while its folder is writable.  A built Fio
+    (or a read-only checkout) uses a copy in user_data_dir(), seeded the first
+    time from the install's file: the shipped defaults, or the settings an
+    earlier build saved there.
     """
     bundled = os.path.join(root_dir, 'settings.ini')
-    if _can_write(root_dir):
+    if not is_frozen() and _can_write(root_dir):
         return bundled
     user = os.path.join(user_data_dir(), 'settings.ini')
     if not os.path.exists(user):

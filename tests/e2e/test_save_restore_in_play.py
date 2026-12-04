@@ -98,3 +98,35 @@ def test_the_play_console_saves_and_loads(fio_session, tmp_path, monkeypatch, sa
     _play_console(session, load.format(name=name))
     assert session.playing
     assert _world(session) == saved
+
+
+def test_map_logic_saves_to_its_own_slots(fio_session, tmp_path, monkeypatch):
+    """A map's ``quicksave`` (a logic_command on a trigger) used to overwrite the
+    quicksave the user made in another game. It now writes the map's own
+    slot, its ``quickload`` reads that slot, and it keeps a bounded number."""
+    session = fio_session(_arena()).start_play()
+    handler = session.window.console_handler
+    monkeypatch.setattr(handler, "_saves_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(session.window, "file_path", str(tmp_path / "My Level.json"))
+    users = tmp_path / "quicksave.fiosave"
+    users.write_bytes(b"the user's own quicksave")
+
+    session.step(40, keys={Qt.Key_W}, mouse=(3.0, 0.0))
+    saved = _world(session)
+    handler.handle_command("quicksave", from_map=True)
+    assert users.read_bytes() == b"the user's own quicksave"
+    assert (tmp_path / "map-My_Level-quicksave.fiosave").is_file()
+
+    session.step(60, keys={Qt.Key_W, Qt.Key_A}, mouse=(-7.0, 0.0))
+    handler.handle_command("quickload", from_map=True)
+    assert session.playing
+    assert _world(session) == saved
+
+    handler.handle_command("save ../../escape", from_map=True)
+    assert (tmp_path / "map-My_Level-escape.fiosave").is_file()
+
+    monkeypatch.setattr(handler, "MAX_MAP_SAVES", 2)
+    handler.handle_command("save third", from_map=True)
+    assert not (tmp_path / "map-My_Level-third.fiosave").exists()
+    handler.handle_command("quicksave", from_map=True)      # an existing slot: still written
+    assert users.read_bytes() == b"the user's own quicksave"

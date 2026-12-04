@@ -231,3 +231,36 @@ def test_a_parented_light_is_written_only_when_its_mover_moves(monkeypatch):
     light.pos = [0.0, 0.0, 0.0]
     runtime._update_parented_lights()
     assert light.pos == [21.0, 2.0, 3.0]
+
+
+# ---------------------------------------------------------------------------
+# Shader defaults
+# ---------------------------------------------------------------------------
+
+@pytest.mark.qt          # the renderer's resources import PyOpenGL and PyQt5
+def test_shader_defaults_are_written_only_when_missing_or_changed(tmp_path, monkeypatch):
+    from engine.renderer.core import resources
+    from engine.shaders import DEFAULT_SHADERS
+
+    written = []
+    real = resources.write_text_atomic
+
+    def counted(path, text, encoding="utf-8"):
+        written.append(os.path.basename(path))
+        return real(path, text, encoding=encoding)
+
+    monkeypatch.setattr(resources, 'write_text_atomic', counted)
+    folder = tmp_path / 'shaders'
+    resources.ShaderLoader(shader_dir=str(folder))
+    assert sorted(written) == sorted(DEFAULT_SHADERS)
+
+    written.clear()
+    resources.ShaderLoader(shader_dir=str(folder))
+    assert written == [], "an unchanged cache is not rewritten on every launch"
+
+    name = sorted(DEFAULT_SHADERS)[0]
+    (folder / name).write_text("// edited\n")
+    resources.ShaderLoader(shader_dir=str(folder))
+    assert written == [name]
+    assert (folder / name).read_text() == DEFAULT_SHADERS[name]
+    assert not [p for p in folder.iterdir() if p.name.endswith('.tmp')]

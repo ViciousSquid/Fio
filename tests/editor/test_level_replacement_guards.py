@@ -136,12 +136,14 @@ def test_a_level_change_in_play_keeps_the_edits_in_the_autosave(
                         lambda: asked.append(True) or True)
     window.state.brushes[0]["hidden"] = True            # what the game did
 
+    autosave = window._autosave_path()          # the edited level's, before it changes
     assert window.open_level_file(other) is True
 
     assert asked == [], "Play cannot stop to ask"
 
     assert window.file_path == other
-    saved = json.loads((tmp_path / "maps" / "original_autosave.json").read_text())
+    assert os.path.dirname(autosave) == str(tmp_path / "maps")
+    saved = json.loads(open(autosave).read())
     walls = [b for b in saved["brushes"] if b.get("name") == "wall"]
     assert len(walls) == 1
     # With restore-on-stop the autosave holds the world as edited, not as played.

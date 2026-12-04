@@ -3050,17 +3050,56 @@ class ConsoleCommandHandler:
             pass
         return path
 
-    def _resolve_save_path(self, name):
+    #: How many save files one map's logic may keep (see _map_save_name).
+    MAX_MAP_SAVES = 16
+
+    def _resolve_save_path(self, name, writing=False):
         """Turn a user-supplied save name into a safe absolute .fiosave path.
 
         Only the basename is honoured (no path traversal), and the .fiosave
-        extension is added if missing.
+        extension is added if missing. A ``save``/``load`` issued by map logic
+        is confined to that map's own slots (:meth:`_map_save_name`); ``None``
+        when the map already has as many as it may keep.
         """
         name = (name or "").strip() or self.QUICKSAVE_NAME
         name = os.path.basename(name)
+        if self._command_from_map:
+            if name.lower().endswith(self.SAVE_EXT):
+                name = name[:-len(self.SAVE_EXT)]
+            name = self._map_save_name(name, writing)
+            if name is None:
+                return None
         if not name.lower().endswith(self.SAVE_EXT):
             name += self.SAVE_EXT
         return os.path.join(self._saves_dir(), name)
+
+    def _map_save_name(self, name, writing=False):
+        """The slot a map's own ``save``/``quicksave`` writes: ``map-<map>-<name>``.
+
+        A map's checkpoint saves used to land in the user's slots, so a map
+        with a ``quicksave`` on a trigger overwrote the quicksave the user
+        made in another game. Its saves now have names of their own, and its
+        ``load`` reads only those. A map may keep at most
+        :attr:`MAX_MAP_SAVES` (its names could come from a counter on a
+        timer); past that, only an existing slot can be written.
+        """
+        stem = os.path.splitext(self._current_map_name())[0] or "untitled"
+        stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in stem)
+        prefix = f"map-{stem}-"
+        slot = prefix + name
+        folder = self._saves_dir()
+        if not writing or os.path.exists(os.path.join(folder, slot + self.SAVE_EXT)):
+            return slot
+        try:
+            held = sum(1 for f in os.listdir(folder)
+                       if f.startswith(prefix) and f.lower().endswith(self.SAVE_EXT))
+        except OSError:
+            held = 0
+        if held >= self.MAX_MAP_SAVES:
+            debug_log("Error", f"save: this map already keeps {held} saves; "
+                               f"'{name}' was not written.")
+            return None
+        return slot
 
     def _io_dispatch_lock(self):
         """The running logic thread's tick lock, for I/O sent from the console.
@@ -3162,7 +3201,8 @@ class ConsoleCommandHandler:
         """save [name] — Serialize the current play session to saves/<name>.fiosave.
 
         Requires Play Mode (there is no live session to capture in the editor).
-        Defaults to the quicksave slot when no name is given.
+        Defaults to the quicksave slot when no name is given. Issued by map
+        logic, it writes the map's own slot instead (:meth:`_map_save_name`).
         """
         if not self._in_play_mode():
             debug_log("Error", "save: enter Play Mode first (nothing to save in the editor).")
@@ -3171,7 +3211,9 @@ class ConsoleCommandHandler:
         if lt is None:
             debug_log("Error", "save: no active play session.")
             return
-        path = self._resolve_save_path(args)
+        path = self._resolve_save_path(args, writing=True)
+        if path is None:
+            return False
         save_mode = self._save_mode()
         base_level = self._base_level() if save_mode != 'full' else None
         ok, msg = lt.session_runtime.save_session(path, map_name=self._current_map_name(),
