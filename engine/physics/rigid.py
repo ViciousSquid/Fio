@@ -618,19 +618,90 @@ def sweep(grid, points, before):
                                       np.maximum(points[fast], before[fast]))
     if not len(query):
         return times
-    keep = ~rows.shaped[row]
-    query, row = query[keep], row[keep]
-    if not len(query):
-        return times
     lo, hi = rows.lo[row], rows.hi[row]
+    # Only a box its move's bounds meet (down to UNDER under it, for the
+    # side test) can it have crossed.
+    a, b = points[fast][query], before[fast][query]
+    keep = (~rows.shaped[row]
+            & np.all(np.minimum(a, b) <= hi, axis=1)
+            & np.all(np.maximum(a, b) >= lo - _UNDER_BAND, axis=1))
+    if not keep.any():
+        return times
+    query, lo, hi = query[keep], lo[keep], hi[keep]
     q = fast[query]
     start, move = before[q], travel[q]
+    if len(q) < SWEEP_VECTOR_FROM:
+        _crossing_small(times, q, start, move, lo, hi)
+        return times
     _crossing(times, q, start, move, lo, hi, sides_only=False)
     # And through a side within UNDER below the box (world_contacts).
     low = lo.copy()
     low[:, 1] -= UNDER
     _crossing(times, q, start, move, low, hi, sides_only=True)
     return times
+
+
+_UNDER_BAND = np.array([0.0, UNDER, 0.0])
+
+#: Point-box pairs from which :func:`sweep` runs its slab tests on NumPy;
+#: below it, a Python loop (:func:`_crossing_small`): two tests of some
+#: twenty-five calls each, however few the pairs. Both take the same points
+#: back by the same share (tests/physics/test_soma_small_n.py). Measured on
+#: the development container (microseconds for both tests):
+#:
+#: =====  ====  =====
+#: pairs  loop  NumPy
+#: =====  ====  =====
+#: 1       5.3   58.4
+#: 4      11.4   61.7
+#: 16     39.6   64.4
+#: 24     58.8   67.2
+#: 32     75.4   70.9
+#: =====  ====  =====
+SWEEP_VECTOR_FROM = 28
+
+
+def _crossing_small(times, q, start, move, lo, hi):
+    """Both of :func:`sweep`'s :func:`_crossing` tests (through a box, and
+    through a side within UNDER below it), as a Python loop."""
+    inf = math.inf
+    least = {}
+    for k, s, m, l, h in zip(q.tolist(), start.tolist(), move.tolist(),
+                             lo.tolist(), hi.tolist()):
+        for sides_only in (False, True):
+            if sides_only:
+                l = [l[0], l[1] - UNDER, l[2]]
+            near, far, outside = [0.0] * 3, [0.0] * 3, False
+            for i in (0, 1, 2):
+                if m[i] == 0.0:
+                    near[i], far[i] = -inf, inf
+                    outside = outside or s[i] <= l[i] or s[i] >= h[i]
+                else:
+                    inv = 1.0 / m[i]
+                    t0, t1 = (l[i] - s[i]) * inv, (h[i] - s[i]) * inv
+                    near[i], far[i] = min(t0, t1), max(t0, t1)
+            enter, leave = max(near), min(far)
+            crossed = not outside and 0.0 < enter <= 1.0 and enter < leave
+            axis = near.index(enter)
+            if sides_only:
+                crossed = crossed and axis != 1
+            else:
+                gaps = [s[0] - l[0], s[1] - l[1], s[2] - l[2], h[0] - s[0], h[1] - s[1], h[2] - s[2]]
+                if all(g > 0.0 for g in gaps) and leave <= 1.0:
+                    out_axis = far.index(leave)
+                    out_face = out_axis + (3 if m[out_axis] > 0.0 else 0)
+                    if out_face == (gaps.index(min(gaps)) + 3) % 6:
+                        least[k] = min(least.get(k, 1.0), 0.0)
+            if not crossed:
+                continue
+            across = abs(m[axis])
+            if not across * (1.0 - min(max(enter, 0.0), 1.0)) > SEAM:
+                continue
+            t = min(enter + 2.0 * EDGE / max(across, 1e-9), 1.0)
+            least[k] = min(least.get(k, 1.0), t)
+    for k, t in least.items():
+        if t < times[k]:
+            times[k] = t
 
 
 def _crossing(times, q, start, move, lo, hi, sides_only):

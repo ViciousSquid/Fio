@@ -104,6 +104,9 @@ CROSSOVERS = {
     ("engine/spatial_grid.py", "SpatialGrid.BOX_PAIRS_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_grid_finds_the_same_pairs_for_a_few_boxes_as_for_many",
+    ("engine/physics/rigid.py", "SWEEP_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_sweep_loop_and_numpy_take_points_back_the_same",
     ("engine/physics/rigid.py", "EDGES_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_world_edges_loop_and_numpy_find_the_same_edges",

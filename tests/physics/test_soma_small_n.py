@@ -225,3 +225,29 @@ def test_the_grid_finds_the_same_pairs_for_a_few_boxes_as_for_many(seed, monkeyp
         np.testing.assert_array_equal(q1, q0)
         np.testing.assert_array_equal(r1, r0)
         assert q1.dtype == q0.dtype == np.int64 and r1.dtype == r0.dtype
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_the_sweep_loop_and_numpy_take_points_back_the_same(seed, monkeypatch):
+    rng = np.random.default_rng(seed)
+    boxes = [_floor()]
+    for _ in range(40):
+        size = rng.uniform(2.0, 80.0, 3)               # thin walls among them
+        boxes.append({'pos': list(rng.uniform(-200.0, 200.0, 3) * [1.0, 0.3, 1.0] + [0, 40, 0]),
+                      'size': list(size), 'is_trigger': False})
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate(boxes)
+    took = 0
+    for _ in range(300):
+        count = int(rng.integers(1, 12))
+        before = rng.uniform(-220.0, 220.0, (count, 3)) * [1.0, 0.3, 1.0] + [0, 40, 0]
+        points = before + rng.normal(0.0, 60.0, (count, 3))
+        level = rng.random(count) < 0.2                   # some moves level
+        points[level, 1] = before[level, 1]
+        answers = []
+        for crossover in (0, 1 << 30):
+            monkeypatch.setattr(rigid, 'SWEEP_VECTOR_FROM', crossover)
+            answers.append(rigid.sweep(grid, points, before))
+        np.testing.assert_allclose(answers[1], answers[0], rtol=1e-12, atol=1e-12)
+        took += int((answers[0] < 1.0).sum())
+    assert took > 20
