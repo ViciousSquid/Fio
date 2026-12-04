@@ -405,8 +405,13 @@ class PackageExporter:
                 os.path.join(self.root_dir, target_map),
                 os.path.join(base_dir, target_map),
             ]
+            # Only maps: the runtime follows a target_map into maps/ alone
+            # (LevelChanger.map_path), and a shared map naming some other
+            # project .json ("logs/x", a settings file) must not have it
+            # packed into the user's next export.
+            maps_root = os.path.join(self.root_dir, 'maps')
             for candidate in candidates:
-                if self._inside(candidate, self.root_dir) and os.path.isfile(candidate):
+                if self._inside(candidate, maps_root) and os.path.isfile(candidate):
                     self._collect_map_dependencies(candidate, collected)
                     break
             else:

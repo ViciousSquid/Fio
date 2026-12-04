@@ -1,5 +1,6 @@
 from array import array
 from typing import List, Tuple, Optional
+import io
 import os
 import math
 import numpy as np
@@ -17,6 +18,12 @@ MAX_OBJ_FILE_BYTES = 256 * 1024 * 1024
 #: the interleaved vertex data and its index arrays); a real model of this
 #: size, with texture and normal indices, is already near MAX_OBJ_FILE_BYTES.
 MAX_OBJ_TRIANGLES = 4_000_000
+#: Most ``v``, ``vt`` and ``vn`` records one OBJ may hold, together. The
+#: triangle cap does not bound them: a file of nothing but ``v 0 0 0`` lines
+#: built gigabytes of tuples (about 250 bytes a record) from a package entry
+#: that compresses a thousandfold. A model at the triangle cap needs at most
+#: about two million of each.
+MAX_OBJ_VERTEX_RECORDS = 6_000_000
 
 
 def _read_text(path: str) -> Optional[str]:
@@ -269,7 +276,11 @@ class OBJLoader:
     def load_text(self, text: str, filepath="", read_text=None) -> bool:
         """Parse archive-backed OBJ/MTL text without materializing files."""
         self._text_reader = read_text
-        lines = text.splitlines()
+        # Iterated, not split into a list: a list of every line of a 256 MiB
+        # file is gigabytes of string objects before one is parsed.
+        # newline=None reads \n, \r\n and old-Mac \r endings alike.
+        lines = io.StringIO(text, newline=None)
+        records = 0
         current_material = None
         mtl_lib_name = None
         up_tag = None
@@ -292,7 +303,16 @@ class OBJLoader:
                 continue
             
             keyword = parts[0]
-            
+
+            if keyword in ('v', 'vt', 'vn'):
+                records += 1
+                if records > MAX_OBJ_VERTEX_RECORDS:
+                    print(f"[OBJLoader] {os.path.basename(filepath)} has more than "
+                          f"{MAX_OBJ_VERTEX_RECORDS} vertex records; not loaded")
+                    self._faces = _FaceTable()
+                    self.vertices, self.texcoords, self.normals = [], [], []
+                    return False
+
             if keyword == 'v' and len(parts) >= 4:
                 try:
                     self.vertices.append((float(parts[1]), float(parts[2]), float(parts[3])))

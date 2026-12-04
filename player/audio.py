@@ -36,7 +36,17 @@ class PlayerAudio:
                 if stream is None:
                     print(f'[Audio] Missing package sound: {name}')
                     continue
-                self.cache[name] = self.mixer.Sound(file=stream)
+                # A package's corrupt or undecodable sound is skipped, as
+                # the desktop does (engine/view_audio.py): the decode error
+                # used to escape the frame and end the game. Cached as None
+                # so it is reported once, not on every request.
+                try:
+                    self.cache[name] = self.mixer.Sound(file=stream)
+                except Exception as exc:
+                    print(f'[Audio] Could not decode package sound {name}: {exc}')
+                    self.cache[name] = None
+            if self.cache[name] is None:
+                continue
             channel = self.mixer.find_channel()
             if channel is None:
                 continue
