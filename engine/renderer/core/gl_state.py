@@ -207,8 +207,10 @@ def depth_mask():
     return bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
 
 
-_BLEND_QUERIES = (gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
-                  gl.GL_BLEND_SRC_ALPHA, gl.GL_BLEND_DST_ALPHA)
+def _query_blend_func():
+    return tuple(int(gl.glGetIntegerv(name)) for name in (
+        gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
+        gl.GL_BLEND_SRC_ALPHA, gl.GL_BLEND_DST_ALPHA))
 
 
 def blend_func():
@@ -217,10 +219,9 @@ def blend_func():
     if _live:
         known = _misc.get('blend')
         if known is None:
-            known = _misc['blend'] = tuple(
-                int(gl.glGetIntegerv(name)) for name in _BLEND_QUERIES)
+            known = _misc['blend'] = _query_blend_func()
         return tuple(int(v) for v in known)
-    return tuple(int(gl.glGetIntegerv(name)) for name in _BLEND_QUERIES)
+    return _query_blend_func()
 
 
 def glDepthMask(flag):
