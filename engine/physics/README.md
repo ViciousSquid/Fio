@@ -146,8 +146,9 @@ takes effect from the next Play.
     collision meets (`player_colliders`); a ball is a ball (a many-faced
     solid within about 1.5% of its surface), moved but never turned, since a
     ball looks the same however it has rolled. The player stands on bodies,
-    and one standing on a moving body is carried with it, turning with it
-    (on a ball, carried along on top).
+    and one standing on a moving body is carried with it, turning with it --
+    but not on a ball: round all over, it has nowhere on top to stand, and
+    the player slides off it.
   - **Pushing:** walking into a light body pushes it toward `PUSH_SCALE` of
     the player's speed over its mass. A walk pushes low on it, so a barrel
     slides; a run pushes high, so it tips. A ball is pushed away from where

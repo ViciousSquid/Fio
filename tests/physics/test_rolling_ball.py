@@ -278,18 +278,26 @@ def test_a_ball_rolled_into_the_player_bounces_off():
     assert player.pos.x == pytest.approx(0.0, abs=0.5)
 
 
-def test_the_player_rides_a_rolling_ball_on_top_of_it():
-    world, ball = _turned_ball(0.0, x=0.0)
+@pytest.mark.parametrize('rolling', [False, True], ids=['still', 'rolling'])
+def test_the_player_cannot_stand_on_a_ball_they_slide_off_it(rolling):
+    # A ball is round all over: nowhere on top of it to stand, not even
+    # dropped on dead centre. The player slides off it to the floor.
+    world, ball = _turned_ball(0.0, x=0.0, mass=Soma.HEAVY_MASS)
+    if rolling:
+        _rolling(world, ball, 60.0)
     player = _walker(0.0)
-    player.pos.y = BIG + 50.0 + 10.0
-    _walk(world, player, 30, [_floor()], forward=0.0)
+    player.pos.x = float(ball.pos[0])
+    player.pos.y = BIG + 50.0 + 5.0
+    on_ball = []
+    for _ in range(180):
+        _walk(world, player, 1, [_floor()], forward=0.0)
+        if player.pos.y - 50.0 > 1.0:
+            on_ball.append(player.on_ground)
+    assert on_ball and not any(on_ball)        # never standing on it
     assert player.on_ground
-    _rolling(world, ball, 60.0)
-    _walk(world, player, 60, [_floor()], forward=0.0)
-    assert ball.pos[0] > 20.0
-    # Carried along on top, not turned off it with the ball.
-    assert player.pos.x == pytest.approx(ball.pos[0], abs=1.0)
-    assert player.pos.y == pytest.approx(BIG + 50.0, abs=2.0)
+    assert player.pos.y == pytest.approx(50.0, abs=1.0)        # on the floor
+    assert np.hypot(player.pos.x - ball.pos[0],
+                    player.pos.z - ball.pos[2]) >= BIG / 2.0   # beside the ball
 
 
 @pytest.mark.parametrize('rolls', [True, False], ids=['ball', 'any-body'])

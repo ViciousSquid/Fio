@@ -14,7 +14,7 @@ The player keeps Quake 2's movement. Soma meets it at three places:
 * each solid body near the player is handed to the player's collision as a
   turned box -- a ball as a ball, never turned (:meth:`Soma.player_colliders`)
   -- so the player cannot walk through a body, stands on one, and rides it as
-  it moves and turns;
+  it moves and turns (all but a ball, which they slide off);
 * walking into a light body pushes it, at the point where the player meets
   it: at a walk low enough to slide it, at a run high enough to knock a
   barrel over; a ball away from where it was touched;
@@ -154,25 +154,25 @@ def _upright(q):
 # -- a ball as the player meets it -------------------------------------------------
 
 #: Directions of the faces of the solid the player's collision meets for a
-#: ball: straight up and down (so the player stands level on top), and the
-#: rest spread evenly over the sphere (a Fibonacci spiral). Any direction is
-#: within :data:`_BALL_FACE_COS` of one of them.
+#: ball, spread evenly over the sphere (a Fibonacci spiral). None is straight
+#: up: a ball has no flat top to balance on, and the player slides off it
+#: (engine.player: a ball is never ground). Any direction is within
+#: :data:`_BALL_FACE_COS` of one of them.
 _BALL_FACE_COUNT = 128
 
 
 def _ball_face_dirs(n=_BALL_FACE_COUNT):
-    i = np.arange(n - 2) + 0.5
-    polar = np.arccos(1.0 - 2.0 * i / (n - 2))
+    i = np.arange(n) + 0.5
+    polar = np.arccos(1.0 - 2.0 * i / n)
     turn = np.pi * (1.0 + 5.0 ** 0.5) * i
-    spiral = np.stack((np.cos(turn) * np.sin(polar), np.cos(polar),
-                       np.sin(turn) * np.sin(polar)), axis=1)
-    return np.concatenate(([[0.0, 1.0, 0.0], [0.0, -1.0, 0.0]], spiral))
+    return np.stack((np.cos(turn) * np.sin(polar), np.cos(polar),
+                     np.sin(turn) * np.sin(polar)), axis=1)
 
 
 _BALL_FACES = _ball_face_dirs()
 #: The cosine of the widest angle between any direction and the nearest of
-#: :data:`_BALL_FACES` (measured: under 13 degrees).
-_BALL_FACE_COS = 0.974
+#: :data:`_BALL_FACES` (measured: under 14 degrees).
+_BALL_FACE_COS = 0.971
 #: The faces are set in from the ball's radius by this share, so the solid
 #: is as much inside the ball (at its faces) as outside it (at its corners):
 #: the player meets it within about 1.5% of the ball's surface either way.
@@ -2297,7 +2297,8 @@ class Soma:
         each solid, uncarried body as its box, turned as it is -- a ball as a
         ball (:func:`ball_planes`), moved but not turned. The player
         stands on them (its ``ground_object`` is then the body's brush) and
-        rides them (:meth:`_player_after`)."""
+        rides them (:meth:`_player_after`) -- all but a ball, which the player
+        slides off (engine.player)."""
         self._pack()
         if not self._entities or player is None:
             return []
@@ -2433,15 +2434,10 @@ class Soma:
             if i < len(rows.position) and self._prev_position is not None:
                 centre, extent = self._player_box(player)
                 feet = centre - np.array([0.0, extent[1], 0.0])
-                if rows.kind[i] == SPHERE:
-                    # A ball rolls under the feet: the player stays on top,
-                    # carried as far as it goes, not turned round with it.
-                    carried = rows.position[i] - self._prev_position[i]
-                else:
-                    before = rigid.qmat(self._prev_orientation[i:i + 1])[0]
-                    after = rigid.qmat(rows.orientation[i:i + 1])[0]
-                    local = before.T @ (feet - self._prev_position[i])
-                    carried = rows.position[i] + after @ local - feet
+                before = rigid.qmat(self._prev_orientation[i:i + 1])[0]
+                after = rigid.qmat(rows.orientation[i:i + 1])[0]
+                local = before.T @ (feet - self._prev_position[i])
+                carried = rows.position[i] + after @ local - feet
                 if np.isfinite(carried).all() and np.abs(carried).max() > 1e-6:
                     self._move_player(player, carried)
         self._player_clear(player)
