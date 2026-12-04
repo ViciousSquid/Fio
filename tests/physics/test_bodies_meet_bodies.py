@@ -5,6 +5,7 @@ To an awake body another body is one more box in its way: something to stop
 at, to rest on. Unlike a wall it can be moved -- knocked on by the momentum
 the two share -- and when it goes, what rested on it wakes and falls.
 """
+import math
 import random
 
 import glm
@@ -253,3 +254,80 @@ def test_a_world_of_sleeping_bodies_asks_nothing_about_them():
 
     assert calls == []
     assert world._bodies_dirty is True
+
+
+# -- a ball meets bodies ---------------------------------------------------------
+
+def _ball(x, z=0.0, r=25.0):
+    from engine.prop_entity import BALL_MODEL_PATH, prop_physics
+    ball = prop_physics.for_model(BALL_MODEL_PATH, pos=[x, r, z])
+    return ball, {'pos': [x, r, z], 'size': [2.0 * r] * 3, '_physics_body': True,
+                  '_physics_entity': ball, '_collision_mode': 'aabb'}
+
+
+def _rolled(world, ball, speed, r):
+    """*ball* rolling along +x at *speed* (turning as fast as it goes)."""
+    world.wake(ball, [speed, 0.0, 0.0])
+    world.get_body(ball).angular_velocity = [0.0, 0.0, -speed / r]
+
+
+def _world_with(*bodies):
+    world = _world(_floor())
+    world.rebuild([brush for _entity, brush in bodies])
+    world.step(1.0 / 60.0)
+    return world
+
+
+def _barrel_at(x):
+    barrel = _prop((x, 0.0, 0.0), topples=True)
+    return barrel, _drum_brush(barrel)
+
+
+@pytest.mark.parametrize('r, speed, falls', [
+    (40.0, 450.0, True),     # met above its middle, hard: it goes over
+    (25.0, 600.0, True),     # met just under it, harder still
+    (25.0, 250.0, False),    # rolled gently: it is only nudged
+])
+def test_a_ball_rolled_into_a_barrel_knocks_it_over_when_hard_enough(r, speed, falls):
+    # Gripping the barrel as hard as the floor, a rolling ball's topspin
+    # dragged the face it met down as it hit, and held the barrel upright
+    # however hard and high it was hit.
+    ball, ball_brush = _ball(-250.0, r=r)
+    barrel, barrel_brush = _barrel_at(0.0)
+    world = _world_with((ball, ball_brush), (barrel, barrel_brush))
+    _rolled(world, ball, speed, r)
+    _run(world, 150)
+    body = world.get_body(barrel)
+    assert body.toppled is falls
+    if falls:
+        assert barrel.pos[0] > 0.0                   # over the way it was hit
+
+
+def test_a_ball_rolled_into_a_ball_passes_its_speed_on():
+    a, a_brush = _ball(-200.0)
+    b, b_brush = _ball(0.0)
+    world = _world_with((a, a_brush), (b, b_brush))
+    _rolled(world, a, 300.0, 25.0)
+    for _ in range(60):
+        _run(world, 1)
+        if world.get_body(b).velocity[0] > 1.0:
+            break
+    va, vb = world.get_body(a).velocity, world.get_body(b).velocity
+    # Just after: most of its speed is the other's (its topspin then rolls
+    # it on after, as a followed-through billiard ball does).
+    assert vb[0] > 2.0 * va[0] > 0.0
+    assert abs(vb[2]) < 1.0 and abs(vb[1]) < 1.0     # straight on
+    assert abs(va[1]) < 10.0                         # not hopped up off it
+
+
+def test_a_ball_met_off_centre_sends_the_other_off_along_the_line_between_them():
+    # 25 units off a ball's line, two balls 50 across meet 30 degrees off it.
+    a, a_brush = _ball(-200.0, z=25.0)
+    b, b_brush = _ball(0.0)
+    world = _world_with((a, a_brush), (b, b_brush))
+    _rolled(world, a, 300.0, 25.0)
+    _run(world, 40)
+    vb = world.get_body(b).velocity
+    va = world.get_body(a).velocity
+    assert 22.0 < math.degrees(math.atan2(-vb[2], vb[0])) < 35.0
+    assert va[2] > 0.0                               # and it goes off the other way

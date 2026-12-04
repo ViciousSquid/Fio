@@ -163,6 +163,15 @@ takes effect from the next Play.
   `ROLLING_RESISTANCE` of gravity (speed and spin together, so it keeps
   rolling until it stops): a barrel rolling at 100 units a second stops in
   under two seconds. One still skidding is left to its friction.
+- **A ball's grip on other bodies** is `BALL_GRIP` (0.1) of the pair's
+  friction: round, it glances off what it hits, as billiard balls do, while
+  it grips the ground it rolls on with its whole friction. At the pair's
+  whole friction a rolling ball's topspin dragged the face of a barrel down
+  as it hit, and the barrel stayed standing however hard it was hit. Now a
+  ball rolled hard enough knocks one over: met above its middle (a ball 80
+  across) from about 350 units a second, just under it (50 across) from
+  about 500, and near its foot the barrel's base is kicked out and it falls
+  back toward the ball.
 - **Holding.** A body the player picks up (`hold`) stays a body in the
   hands, never put there.
   - **Steered:** each step its velocity becomes what follows the hands and

@@ -107,6 +107,13 @@ MAX_SUBSTEPS = 4
 #: ROLLING_LIGHTEST's. A body skidding (not yet rolling) is left to its
 #: friction.
 ROLLING_RESISTANCE = 0.08
+#: A ball meeting another body grips it by this share of the pair's
+#: friction: round, it glances off what it hits -- as billiard balls do --
+#: rather than dragging the face it meets along its own spin. At the pair's
+#: whole friction a rolling ball's topspin dragged a barrel's face down as it
+#: hit, and held the barrel upright however hard and high it was hit. Its
+#: grip on the ground it rolls on is its whole friction.
+BALL_GRIP = 0.1
 #: The mass under which a body slows no faster as it rolls.
 ROLLING_LIGHTEST = 0.25
 
@@ -1663,6 +1670,8 @@ def _solve(bodies, rotation, body, other, point, normal):
     # the mean (geometric) of theirs.
     mu = np.where(has_b, np.sqrt(bodies.friction[body] * bodies.friction[o]),
                   bodies.friction[body])
+    mu = np.where(has_b & ((bodies.kind[body] == SPHERE) | (bodies.kind[o] == SPHERE)),
+                  mu * BALL_GRIP, mu)
     e = np.maximum(bodies.restitution[body], np.where(has_b, bodies.restitution[o], 0.0))
 
     def relative():
@@ -1738,6 +1747,7 @@ def _solve_small(bodies, rotation, body, other, point, normal):
     inv_moments = bodies.inv_moments[rows].tolist()
     friction = bodies.friction[rows].tolist()
     bounce = bodies.restitution[rows].tolist()
+    ball = (bodies.kind[rows] == SPHERE).tolist()
     R = rotation[rows].tolist()
     P, N = point.tolist(), normal.tolist()
     count, size = len(A), len(rows)
@@ -1801,6 +1811,8 @@ def _solve_small(bodies, rotation, body, other, point, normal):
             ks.append(k if k > 1e-12 else 1e-12)
         if has_b:
             mu = (friction[a] * friction[b]) ** 0.5
+            if ball[a] or ball[b]:
+                mu *= BALL_GRIP
             e = max(bounce[a], bounce[b])
             most = max(touching[a], touching[b])
         else:
