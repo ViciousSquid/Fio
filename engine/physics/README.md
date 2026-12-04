@@ -158,7 +158,12 @@ takes effect from the next Play.
     one that bounces bounces off it as off a wall.
   - **Heavy bodies** (`HEAVY_MASS` or more), carried bodies and DISTANT ones
     are not pushed: they push the player. One moving into the player while
-    the player is against a wall crushes (`CRUSH_DAMAGE`).
+    the player is against a wall crushes (`CRUSH_DAMAGE`), and is stopped by
+    the pinned player as by a wall: the player is never shoved into the
+    wall. One coming down on a player on the ground (met within
+    `FROM_ABOVE` of straight down, falling faster than `CRUSH_SPEED`)
+    crushes too; one landing beside the player, or glancing off their head,
+    does not.
 - **Rolling resistance.** A round body rolling on what holds it up slows by
   `ROLLING_RESISTANCE` of gravity (speed and spin together, so it keeps
   rolling until it stops): a barrel rolling at 100 units a second stops in

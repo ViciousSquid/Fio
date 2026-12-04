@@ -70,6 +70,28 @@ def quat_from_rotation(rotation):
 #:         64  143.2   132.7
 #:         96  208.3   177.4
 SYNC_VECTOR_FROM = 56
+
+#: Bodies from which :meth:`Soma._overlap_player` meets the player with
+#: NumPy; below it, a loop (:meth:`Soma._overlap_player_small`). It runs a
+#: few times a tick while the player leans on something, almost always on
+#: one or two bodies, for which NumPy's fixed cost was most of the tick's
+#: player-and-bodies work. Both give the same normals and depths
+#: (tests/physics/test_soma_small_n.py). Measured on the development
+#: container, balls in reach of the player, microseconds a call (the boxes
+#: among them go to :func:`rigid.overlap_box`, with its own crossover)::
+#:
+#:     bodies   loop   NumPy
+#:          1      8      41
+#:          4     18      60
+#:          8     20      52
+#:         16     30      52
+#:         24     72      57
+#:         32     80      66
+PLAYER_VECTOR_FROM = 20
+
+#: How nearly straight down (the contact normal's downward part) a heavy
+#: body must meet the player to come down on them rather than shove them.
+FROM_ABOVE = 0.7
 #: How far a body's origin moves (world units) and how far it turns (degrees
 #: on any angle) before _sync writes its entity again. An awake body that has
 #: all but stopped creeps by far less every step; writing and journalling
@@ -2228,11 +2250,15 @@ class Soma:
         where it was touched."""
         rows = self._rows
         pad = np.broadcast_to(np.asarray(pad, dtype=np.float64), (3,))
-        rotation = rigid.qmat(rows.orientation[found])
-        normal, depth = rigid.overlap_box(rows.kind[found], rows.half[found],
-                                          rows.position[found], rotation, centre,
-                                          extent + pad)
+        if len(found) < PLAYER_VECTOR_FROM:
+            return self._overlap_player_small(found, centre, extent, pad)
         ball = rows.kind[found] == SPHERE
+        normal, depth = np.empty((len(found), 3)), np.empty(len(found))
+        if not ball.all():          # the box test, only for what is not a ball
+            box = found[~ball]
+            normal[~ball], depth[~ball] = rigid.overlap_box(
+                rows.kind[box], rows.half[box], rows.position[box],
+                rigid.qmat(rows.orientation[box]), centre, extent + pad)
         if ball.any():
             at = rows.position[found[ball]]
             radius = min(float(extent[0]), float(extent[2]))
@@ -2249,6 +2275,40 @@ class Soma:
                                     between / np.maximum(length, 1e-9)[:, None], fallback)
             depth[ball] = (rows.half[found[ball]].max(axis=1) + radius
                            + float(max(pad[0], pad[2])) - length)
+        return normal, depth
+
+    def _overlap_player_small(self, found, centre, extent, pad):
+        """:meth:`_overlap_player` for a few bodies: the balls one at a
+        time in Python, the rest through :func:`rigid.overlap_box` (itself
+        a loop for a few)."""
+        rows = self._rows
+        found_ = found.tolist()
+        kinds = rows.kind[found].tolist()
+        normal, depth = np.empty((len(found_), 3)), np.empty(len(found_))
+        box = [k for k, kind in enumerate(kinds) if kind != SPHERE]
+        if box:
+            b = found[box]
+            normal[box], depth[box] = rigid.overlap_box(
+                rows.kind[b], rows.half[b], rows.position[b],
+                rigid.qmat(rows.orientation[b]), centre, extent + pad)
+        if len(box) == len(found_):
+            return normal, depth
+        cx, cy, cz = float(centre[0]), float(centre[1]), float(centre[2])
+        radius = min(float(extent[0]), float(extent[2]))
+        span = max(float(extent[1]) - radius, 0.0) + float(pad[1])
+        reach = radius + float(max(pad[0], pad[2]))
+        for k, (i, kind) in enumerate(zip(found_, kinds)):
+            if kind != SPHERE:
+                continue
+            ax, ay, az = rows.position[i].tolist()
+            bx, by, bz = cx - ax, min(max(ay, cy - span), cy + span) - ay, cz - az
+            length = math.sqrt(bx * bx + by * by + bz * bz)
+            if length > 1e-9:
+                normal[k] = (bx / length, by / length, bz / length)
+            else:       # at the player's very centre: out the way it is on the ground
+                flat = 1.0 if abs(bx) + abs(bz) > 0.0 else 0.0
+                normal[k] = (0.0, 1.0 - flat, flat)
+            depth[k] = float(rows.half[i].max()) + reach - length
         return normal, depth
 
     def _publish(self, rows_):
@@ -2453,14 +2513,22 @@ class Soma:
         if not deep.any():
             return
         shove = np.zeros(3)
+        pressing = []
+        grounded = bool(getattr(player, 'on_ground', False))
         for i, n, d in zip(found[deep].tolist(), normal[deep], depth[deep]):
             if ground is not None and self._proxy_row.get(id(ground)) == i:
+                continue
+            if (n[1] < -FROM_ABOVE and grounded
+                    and float(rows.velocity[i][1]) < -self.CRUSH_SPEED):
+                # Come down on a player who has nowhere lower to go.
+                self.player_crushed = True
                 continue
             flat = np.array([n[0], 0.0, n[2]])
             length = np.linalg.norm(flat)
             if length < 1e-3:
                 continue
             flat /= length
+            pressing.append((i, flat, d / max(length, 0.2)))
             push = flat * (d / max(length, 0.2) + 0.5)
             if np.abs(push).max() > np.abs(shove).max():
                 shove = push
@@ -2476,12 +2544,44 @@ class Soma:
             if speed > self.CRUSH_SPEED:
                 self._crush_check = True
         if np.abs(shove).max() > 0.0:
-            self._move_player(player, shove)
-            if getattr(self, '_crush_check', False):
-                centre, extent = self._player_box(player)
-                if self._player_in_wall(centre, extent):
+            # Never into a wall: one coming fast crushes the player there;
+            # one barely moving is held off by them.
+            if self._player_in_wall(centre + shove, extent):
+                if getattr(self, '_crush_check', False):
                     self.player_crushed = True
+                self._pinned(pressing)
+            else:
+                self._move_player(player, shove)
         self._crush_check = False
+
+    def _pinned(self, pressing):
+        """The heavy bodies *pressing* -- ``(row, flat direction toward the
+        player, how far in)`` -- have the player against a wall: each stops
+        closing on them and is put back out of them, as a wall would stop
+        it. Left in the player, the player's own collision would put them
+        out the far side, into the wall."""
+        rows = self._rows
+        moved, shifts = [], []
+        for i, flat, d in pressing:
+            closing = float(rows.velocity[i] @ flat)
+            if closing > 0.0:
+                rows.velocity[i] -= flat * closing
+            # Nor rolls on into them: a ball's spin would carry it on.
+            rows.spin[i] -= np.cross([0.0, 1.0, 0.0], flat) * float(
+                rows.spin[i] @ np.cross([0.0, 1.0, 0.0], flat))
+            moved.append(i)
+            shifts.append(-flat * (d + self.CONTACT_SKIN))
+        if not moved:
+            return
+        moved, shift = np.array(moved, dtype=np.int64), np.array(shifts)
+        free = ~self._into_world(moved, shift)
+        moved, shift = moved[free], shift[free]
+        if not moved.size:
+            return
+        rows.position[moved] += shift
+        self._boxes = None
+        self._sync(moved)
+        self._publish(moved)
 
     def _heavy_to_player(self, found):
         """Which of the rows *found* the player cannot move: heavy, carried

@@ -34,6 +34,13 @@ def _body(pos, size=(40.0, 40.0, 40.0), **props):
             '_physics_body': True, '_physics_entity': prop}
 
 
+def _ball(pos, r=25.0, **props):
+    from engine.prop_entity import BALL_MODEL_PATH, prop_physics
+    ball = prop_physics.for_model(BALL_MODEL_PATH, pos=list(pos), properties=props or None)
+    return {'pos': [pos[0], pos[1] + r, pos[2]], 'size': [2.0 * r] * 3,
+            '_physics_body': True, '_physics_entity': ball, '_collision_mode': 'aabb'}
+
+
 WORLDS = {
     'resting': [_body((0.0, 0.0, 0.0))],
     'sliding': [_body((0.0, 0.0, 0.0), friction=0.3)],
@@ -42,10 +49,13 @@ WORLDS = {
     'rolling': [_body((0.0, 0.0, 0.0), rolls=True, bounciness=0.5)],
     'barrel': [_body((0.0, 0.0, 0.0), (45.0, 65.0, 45.0), topples=True,
                      model_path='assets/models/Oil_Drum.obj', render_mode='model')],
+    # Balls met head-on, off-centre and set on one another, among boxes.
+    'balls': [_ball((0.0, 0.0, 0.0)), _ball((60.0, 0.0, 20.0)), _ball((0.0, 50.0, 0.0)),
+              _ball((-70.0, 0.0, 0.0), 15.0), _body((40.0, 0.0, -60.0))],
 }
 
 KICKS = {'sliding': [300.0, 0.0, 0.0], 'rolling': [250.0, 0.0, 120.0],
-         'pile': [0.0, -200.0, 0.0]}
+         'pile': [0.0, -200.0, 0.0], 'balls': [180.0, 0.0, -90.0]}
 
 
 def _running(name):
@@ -277,3 +287,43 @@ def test_the_sync_loop_and_numpy_place_bodies_the_same(name, monkeypatch):
                          world._origin[index].copy())
     for got, want in zip(placed['loop'], placed['vector']):
         np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-9)
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_the_overlap_box_loop_and_numpy_meet_the_same(seed, monkeypatch):
+    rng = np.random.default_rng(seed)
+    count = 11
+    kind = rng.choice([rigid.BOX, rigid.CYLINDER, rigid.SPHERE], count)
+    half = rng.uniform(5.0, 60.0, (count, 3))
+    position = rng.uniform(-80.0, 80.0, (count, 3))
+    rotation = rigid.qmat(_random_turns(rng, count))
+    rotation[:3] = np.eye(3)                    # square to the player's box: ties
+    position[3] = 0.0                           # one at the box's very centre
+    centre, box_half = np.zeros(3), np.array([16.0, 36.0, 16.0])
+    answers = []
+    for crossover in (0, 1 << 30):
+        monkeypatch.setattr(rigid, 'OVERLAP_VECTOR_FROM', crossover)
+        answers.append(rigid.overlap_box(kind, half, position, rotation, centre, box_half))
+    np.testing.assert_allclose(answers[1][0], answers[0][0], rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(answers[1][1], answers[0][1], rtol=1e-9, atol=1e-6)
+    assert (answers[0][1] > 0.0).any() and (answers[0][1] <= 0.0).any()
+
+
+@pytest.mark.parametrize('name', sorted(WORLDS))
+def test_the_player_overlap_loop_and_numpy_meet_the_same(name, monkeypatch):
+    world = _running(name)
+    for _ in range(8):
+        world.step(world.FIXED_DT)
+    rng = np.random.default_rng(len(name))
+    found = np.arange(len(world._rows.position))
+    extent = np.array([16.0, 36.0, 16.0])
+    for _ in range(20):
+        centre = world._rows.position[rng.integers(len(found))] + rng.uniform(-60, 60, 3)
+        for pad in (0.0, (4.0, -1.0, 4.0)):
+            answers = []
+            for crossover in (0, 1 << 30):
+                monkeypatch.setattr(soma_module, 'PLAYER_VECTOR_FROM', crossover)
+                monkeypatch.setattr(rigid, 'OVERLAP_VECTOR_FROM', crossover)
+                answers.append(world._overlap_player(found, centre, extent, pad))
+            np.testing.assert_allclose(answers[1][0], answers[0][0], rtol=1e-9, atol=1e-12)
+            np.testing.assert_allclose(answers[1][1], answers[0][1], rtol=1e-9, atol=1e-6)

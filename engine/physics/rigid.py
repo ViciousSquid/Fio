@@ -1062,11 +1062,74 @@ def overlap_box(kind, half, position, rotation, centre, box_half):
     n = len(position)
     if not n:
         return np.empty((0, 3)), np.empty(0)
+    if n < OVERLAP_VECTOR_FROM:
+        return _overlap_box_small(kind, half, position, rotation, centre, box_half)
     k = np.concatenate((kind, [BOX]))
     h = np.concatenate((half, np.asarray(box_half, np.float64)[None]))
     x = np.concatenate((position, np.asarray(centre, np.float64)[None]))
     r = np.concatenate((rotation, np.eye(3)[None]))
     return _pair_axis(k, h, x, r, np.full(n, n), np.arange(n))
+
+
+#: Bodies from which :func:`overlap_box` runs on NumPy (:func:`_pair_axis`);
+#: below it, :func:`_overlap_box_small`, the same sixteen axes a body in a
+#: Python loop. The player meets one or two bodies at a time, every tick
+#: while pushing, and NumPy's fixed cost made that one test the dearest
+#: thing in the tick. Both give the same normals and depths
+#: (tests/physics/test_soma_small_n.py). Measured on the development
+#: container (boxes turned at random, microseconds a call)::
+#:
+#:     bodies   loop   NumPy
+#:          1     11      81
+#:          4     38      93
+#:          8     72     105
+#:         12    106     114
+#:         14    128     162
+#:         16    221     203
+OVERLAP_VECTOR_FROM = 12
+
+
+def _overlap_box_small(kind, half, position, rotation, centre, box_half):
+    """:func:`overlap_box` one body at a time, in Python."""
+    cx, cy, cz = (float(v) for v in centre)
+    hx, hy, hz = (float(v) for v in box_half)
+    world_axes = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    normals, depths = [], []
+    for k, h, p, r in zip(kind.tolist(), half.tolist(), position.tolist(),
+                          rotation.tolist()):
+        bx, by, bz = cx - p[0], cy - p[1], cz - p[2]         # body to box
+        own = ((r[0][0], r[1][0], r[2][0]), (r[0][1], r[1][1], r[2][1]),
+               (r[0][2], r[1][2], r[2][2]))                 # its axes, world
+        axes = list(world_axes) + list(own)                 # _pair_axis's order
+        for e in world_axes:
+            for u in own:
+                axes.append((e[1] * u[2] - e[2] * u[1], e[2] * u[0] - e[0] * u[2],
+                             e[0] * u[1] - e[1] * u[0]))
+        axes.append((bx, by, bz))
+        best, best_n = math.inf, (0.0, 0.0, 0.0)
+        radius = max(h)
+        for ax, ay, az in axes:
+            length = math.sqrt(ax * ax + ay * ay + az * az)
+            if length <= 1e-6:
+                continue
+            ax, ay, az = ax / length, ay / length, az / length
+            lx = abs(ax * r[0][0] + ay * r[1][0] + az * r[2][0])   # in its frame
+            ly = abs(ax * r[0][1] + ay * r[1][1] + az * r[2][1])
+            lz = abs(ax * r[0][2] + ay * r[1][2] + az * r[2][2])
+            if k == BOX:
+                reach = lx * h[0] + ly * h[1] + lz * h[2]
+            elif k == CYLINDER:
+                reach = h[1] * ly + h[0] * math.sqrt(max(0.0, 1.0 - ly * ly))
+            else:
+                reach = radius
+            reach += abs(ax) * hx + abs(ay) * hy + abs(az) * hz
+            depth = reach - abs(ax * bx + ay * by + az * bz)
+            if depth < best:
+                best, best_n = depth, (ax, ay, az)
+        sign = 1.0 if best_n[0] * bx + best_n[1] * by + best_n[2] * bz > 0.0 else -1.0
+        normals.append((best_n[0] * sign, best_n[1] * sign, best_n[2] * sign))
+        depths.append(best)
+    return np.array(normals, dtype=np.float64).reshape(-1, 3), np.array(depths)
 
 
 # -- the step ----------------------------------------------------------------
@@ -1772,22 +1835,24 @@ def _solve(bodies, rotation, body, other, point, normal):
 #: Contacts from which :func:`_solve` runs on NumPy; below it, a Python loop
 #: (:func:`_solve_small`). NumPy pays a fixed cost a call, and a solve is
 #: some sixty calls to set up and twenty passes of a dozen more, so for the
-#: handful of contacts of a few bodies the loop is faster, by five times for
-#: one box on the floor; past some three dozen contacts NumPy is. Both give
+#: handful of contacts of a few bodies the loop is faster, by seven times
+#: for one box on the floor; past some eighty contacts NumPy is. Both give
 #: the same impulses (tests/physics/test_soma_small_n.py). Measured on the
-#: development container (``python tools/bench_soma_small_n.py``: boxes on a
-#: floor, microseconds a solve):
+#: development container (``python tools/bench_soma_small_n.py``: boxes on
+#: a floor, microseconds a solve):
 #:
 #: ========  ====  =====
 #: contacts  loop  NumPy
 #: ========  ====  =====
-#: 4          209   1071
-#: 16         584   1141
-#: 32        1116   1231
-#: 48        1774   1343
-#: 64        2326   1391
+#: 4          132    857
+#: 32         475    996
+#: 48         698   1075
+#: 64         921   1110
+#: 80        1136   1153
+#: 96        1351   1184
+#: 112       1565   1237
 #: ========  ====  =====
-SOLVE_VECTOR_FROM = 36
+SOLVE_VECTOR_FROM = 80
 
 
 def _solve_small(bodies, rotation, body, other, point, normal):
