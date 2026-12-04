@@ -493,7 +493,8 @@ def _gather(colliders, moving):
                     # No table published it: the resolver finds its
                     # transform (its box is derived by a pass that needs it).
                     runtime = resolved_runtime(b)
-                if 'geometry' not in b and (runtime is None or not runtime[6]):
+                if ('geometry' not in b and '_ball_planes' not in b
+                        and (runtime is None or not runtime[6])):
                     aabb_brushes.append(b)
                     continue
                 shape = collision_shape_at(b, runtime)
@@ -1676,6 +1677,7 @@ class Player:
         ground_brush = None       # ... and the shape it came from
         wall_normal = None        # last horizontal contact, for velocity slide
         hit_ceiling = False
+        ball_normals = []         # on top of a physics ball: slid off
         half = self._half
         # The capsule's box turned into a shape's frame is no longer axis
         # aligned there: bound it by its circumscribed radius instead.
@@ -1765,7 +1767,12 @@ class Player:
             self.pos.z += push[2]
 
             if push_n[1] >= PM_GROUND_NORMAL:
-                if ground_normal is None or push_n[1] > ground_normal[1]:
+                if '_ball_planes' in push_brush:
+                    # A physics ball is round all over: nowhere on top of
+                    # it to stand. The player slides along it, off it, as
+                    # off the steepest slope.
+                    ball_normals.append(push_n)
+                elif ground_normal is None or push_n[1] > ground_normal[1]:
                     ground_normal = push_n
                     ground_brush = push_brush
             elif push_n[1] < -0.3:
@@ -1789,6 +1796,14 @@ class Player:
             if vn < 0.0:
                 self.velocity.x -= wall_normal[0] * vn
                 self.velocity.z -= wall_normal[2] * vn
+        for nx, ny, nz in ball_normals:
+            # Off the top of a ball: whatever heads into it, falling
+            # included, goes along its surface instead.
+            vn = self.velocity.x * nx + self.velocity.y * ny + self.velocity.z * nz
+            if vn < 0.0:
+                self.velocity.x -= nx * vn
+                self.velocity.y -= ny * vn
+                self.velocity.z -= nz * vn
         status = finish_model_constraints()
         if status == "retry":
             restore_entry()
@@ -2267,7 +2282,8 @@ class Player:
         bottom_index = min(range(len(offsets)), key=lambda i: offsets[i][1])
         for shape in shapes:
             brush, planes, _bounds, frame, turned = shape
-            if not planes:
+            if not planes or '_ball_planes' in brush:
+                # A physics ball holds nobody up: they slide off it.
                 continue
             if frame is None:
                 px, py, pz = float(self.pos.x), float(self.pos.y), float(self.pos.z)

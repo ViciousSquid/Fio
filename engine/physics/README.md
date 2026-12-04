@@ -143,11 +143,19 @@ takes effect from the next Play.
 - **The player.** Quake 2 movement, unchanged; Soma's bodies are more
   colliders to it.
   - **Standing and riding:** each body is a turned box the player's own
-    collision meets (`player_colliders`). The player stands on bodies, and
-    one standing on a moving body is carried with it, turning with it.
+    collision meets (`player_colliders`); a ball is a ball (a many-faced
+    solid within about 1.5% of its surface), moved but never turned, since a
+    ball looks the same however it has rolled. The player stands on bodies,
+    and one standing on a moving body is carried with it, turning with it --
+    but not on a ball: round all over, it has nowhere on top to stand, and
+    the player slides off it.
   - **Pushing:** walking into a light body pushes it toward `PUSH_SCALE` of
     the player's speed over its mass. A walk pushes low on it, so a barrel
-    slides; a run pushes high, so it tips.
+    slides; a run pushes high, so it tips. A ball is pushed away from where
+    the player touched it, by the player's speed that way: one met off its
+    middle goes off to the side.
+  - **Thrown or rolled into the player**, a light body is stopped by it, and
+    one that bounces bounces off it as off a wall.
   - **Heavy bodies** (`HEAVY_MASS` or more), carried bodies and DISTANT ones
     are not pushed: they push the player. One moving into the player while
     the player is against a wall crushes (`CRUSH_DAMAGE`).
@@ -155,6 +163,15 @@ takes effect from the next Play.
   `ROLLING_RESISTANCE` of gravity (speed and spin together, so it keeps
   rolling until it stops): a barrel rolling at 100 units a second stops in
   under two seconds. One still skidding is left to its friction.
+- **A ball's grip on other bodies** is `BALL_GRIP` (0.1) of the pair's
+  friction: round, it glances off what it hits, as billiard balls do, while
+  it grips the ground it rolls on with its whole friction. At the pair's
+  whole friction a rolling ball's topspin dragged the face of a barrel down
+  as it hit, and the barrel stayed standing however hard it was hit. Now a
+  ball rolled hard enough knocks one over: met above its middle (a ball 80
+  across) from about 350 units a second, just under it (50 across) from
+  about 500, and near its foot the barrel's base is kicked out and it falls
+  back toward the ball.
 - **Holding.** A body the player picks up (`hold`) stays a body in the
   hands, never put there.
   - **Steered:** each step its velocity becomes what follows the hands and

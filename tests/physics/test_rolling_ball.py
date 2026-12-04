@@ -24,13 +24,13 @@ def _wall(x=120.0):
             'is_trigger': False}
 
 
-def _ball_world(pos=(0.0, 25.0, 0.0), statics=None, **props):
+def _ball_world(pos=(0.0, 25.0, 0.0), statics=None, size=50.0, **props):
     grid = SpatialGrid(cell_size=512.0)
     grid.populate(statics or [_floor()])
     world = Soma(grid)
     ball = prop_physics.for_model(BALL_MODEL_PATH, pos=list(pos), properties=props)
     world.rebuild([{
-        'pos': list(pos), 'size': [50.0, 50.0, 50.0],
+        'pos': list(pos), 'size': [size, size, size],
         '_physics_body': True, '_physics_entity': ball,
         '_collision_mode': 'aabb',
     }])
@@ -223,6 +223,81 @@ def test_the_player_pushes_a_light_ball():
         player.pos.x += player.velocity.x * FRAME
         world.step(FRAME, player)
     assert ball.pos[0] > 60.0
+
+
+# A ball the size of Angled_Brush_Test's (the numbered ball at scale 3),
+# turned about the way it rolls along x as a roll leaves it.
+BIG = 150.0
+
+
+def _turned_ball(turn, x=150.0, z=0.0, **props):
+    return _ball_world(pos=(x, BIG / 2.0, z), size=BIG, rotation=[0.0, 0.0, turn], **props)
+
+
+@pytest.mark.parametrize('turn', [0.0, 20.0, 45.0, 70.0])
+def test_the_player_pushes_a_ball_however_a_roll_left_it_turned(turn):
+    # A box turning with the ball put its corners up to 30 units in front of
+    # it: the player stopped there, out of the push's reach, and the ball
+    # could not be pushed at all once it had rolled to most angles.
+    world, ball = _turned_ball(turn)
+    player = _walker(-60.0)
+    _walk(world, player, 90, [_floor()])
+    assert ball.pos[0] > 150.0 + 50.0
+
+
+@pytest.mark.parametrize('turn', [0.0, 45.0])
+def test_the_player_meets_a_ball_at_its_surface_however_it_is_turned(turn):
+    world, ball = _turned_ball(turn, mass=Soma.HEAVY_MASS)
+    player = _walker(-60.0)
+    _walk(world, player, 90, [_floor()])
+    assert ball.pos[0] == pytest.approx(150.0)
+    # Touching: the ball's radius and the player's half width apart.
+    assert player.pos.x == pytest.approx(150.0 - BIG / 2.0 - 25.0, abs=2.0)
+
+
+def test_a_ball_walked_into_off_its_middle_goes_off_to_the_side():
+    world, ball = _turned_ball(0.0)
+    player = _walker(-60.0)
+    player.pos.z = 45.0                     # met on its +z side
+    _walk(world, player, 90, [_floor()])
+    assert ball.pos[0] > 150.0 + 20.0
+    assert ball.pos[2] < -20.0              # away from where it was touched
+
+
+def test_a_ball_rolled_into_the_player_bounces_off():
+    world, ball = _ball_world(pos=(-200.0, 25.0, 0.0), bounciness=0.5)
+    _rolling(world, ball, 400.0)
+    player = _walker(0.0)
+    back = 0.0
+    for _ in range(60):
+        _walk(world, player, 1, [_floor()], forward=0.0)
+        back = min(back, world.get_body(ball).velocity[0])
+    # Back at about half the speed it met the player with, not stopped dead.
+    assert back < -100.0
+    # And it never shoved the player.
+    assert player.pos.x == pytest.approx(0.0, abs=0.5)
+
+
+@pytest.mark.parametrize('rolling', [False, True], ids=['still', 'rolling'])
+def test_the_player_cannot_stand_on_a_ball_they_slide_off_it(rolling):
+    # A ball is round all over: nowhere on top of it to stand, not even
+    # dropped on dead centre. The player slides off it to the floor.
+    world, ball = _turned_ball(0.0, x=0.0, mass=Soma.HEAVY_MASS)
+    if rolling:
+        _rolling(world, ball, 60.0)
+    player = _walker(0.0)
+    player.pos.x = float(ball.pos[0])
+    player.pos.y = BIG + 50.0 + 5.0
+    on_ball = []
+    for _ in range(180):
+        _walk(world, player, 1, [_floor()], forward=0.0)
+        if player.pos.y - 50.0 > 1.0:
+            on_ball.append(player.on_ground)
+    assert on_ball and not any(on_ball)        # never standing on it
+    assert player.on_ground
+    assert player.pos.y == pytest.approx(50.0, abs=1.0)        # on the floor
+    assert np.hypot(player.pos.x - ball.pos[0],
+                    player.pos.z - ball.pos[2]) >= BIG / 2.0   # beside the ball
 
 
 @pytest.mark.parametrize('rolls', [True, False], ids=['ball', 'any-body'])

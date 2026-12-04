@@ -12,12 +12,14 @@ comes to rest. A play session creates one and drives it directly.
 The player keeps Quake 2's movement. Soma meets it at three places:
 
 * each solid body near the player is handed to the player's collision as a
-  turned box (:meth:`Soma.player_colliders`), so the player cannot walk
-  through a body, stands on one, and rides it as it moves and turns;
+  turned box -- a ball as a ball, never turned (:meth:`Soma.player_colliders`)
+  -- so the player cannot walk through a body, stands on one, and rides it as
+  it moves and turns (all but a ball, which they slide off);
 * walking into a light body pushes it, at the point where the player meets
   it: at a walk low enough to slide it, at a run high enough to knock a
-  barrel over;
-* a body that moves into the player is stopped by the player, unless it is
+  barrel over; a ball away from where it was touched;
+* a body that moves into the player is stopped by the player (and bounces
+  off it, if it bounces), unless it is
   heavy (:data:`engine.physics.HEAVY_MASS`): a heavy one shoves the player
   aside, and crushes a player it pins against a wall.
 """
@@ -147,6 +149,52 @@ def _upright(q):
     """*q* with only its turn about the vertical kept: stood up."""
     yaw = math.radians(float(rotation_from_quat(q)[0][1]))
     return np.array([math.cos(yaw * 0.5), 0.0, math.sin(yaw * 0.5), 0.0])
+
+
+# -- a ball as the player meets it -------------------------------------------------
+
+#: Directions of the faces of the solid the player's collision meets for a
+#: ball, spread evenly over the sphere (a Fibonacci spiral). None is straight
+#: up: a ball has no flat top to balance on, and the player slides off it
+#: (engine.player: a ball is never ground). Any direction is within
+#: :data:`_BALL_FACE_COS` of one of them.
+_BALL_FACE_COUNT = 128
+
+
+def _ball_face_dirs(n=_BALL_FACE_COUNT):
+    i = np.arange(n) + 0.5
+    polar = np.arccos(1.0 - 2.0 * i / n)
+    turn = np.pi * (1.0 + 5.0 ** 0.5) * i
+    return np.stack((np.cos(turn) * np.sin(polar), np.cos(polar),
+                     np.sin(turn) * np.sin(polar)), axis=1)
+
+
+_BALL_FACES = _ball_face_dirs()
+#: The cosine of the widest angle between any direction and the nearest of
+#: :data:`_BALL_FACES` (measured: under 14 degrees).
+_BALL_FACE_COS = 0.971
+#: The faces are set in from the ball's radius by this share, so the solid
+#: is as much inside the ball (at its faces) as outside it (at its corners):
+#: the player meets it within about 1.5% of the ball's surface either way.
+_BALL_FACE_SCALE = 2.0 * _BALL_FACE_COS / (1.0 + _BALL_FACE_COS)
+_BALL_PLANES = {}
+_UNTURNED = np.array([1.0, 0.0, 0.0, 0.0])
+
+
+def ball_planes(radius):
+    """``(planes, radius)``: the convex solid, centred on the origin, that
+    the player's collision meets for a ball of *radius* -- a ball does not
+    look turned, so it is never turned (a box turning with a rolling ball put
+    its corners up to 30 units in front of the ball, and the player could
+    neither reach nor push it). Each plane is ``(nx, ny, nz, d)``. Shared by
+    every ball of that radius."""
+    key = round(float(radius), 4)
+    found = _BALL_PLANES.get(key)
+    if found is None:
+        d = key * _BALL_FACE_SCALE
+        planes = [(float(x), float(y), float(z), d) for x, y, z in _BALL_FACES]
+        found = _BALL_PLANES[key] = (planes, key)
+    return found
 
 
 # -- the handle ---------------------------------------------------------------
@@ -2168,6 +2216,41 @@ class Soma:
                                      float(getattr(player, 'depth', 50.0))])
         return centre, extent
 
+    def _overlap_player(self, found, centre, extent, pad=0.0):
+        """``(normal, depth)`` of the bodies *found* against the player
+        (:func:`engine.physics.rigid.overlap_box`'s: the normal points from
+        the body toward the player), the player's box grown by *pad* across
+        (a scalar, or per axis). A ball meets the player as the player's own
+        collision meets it -- a capsule, the box's width round, standing its
+        height -- along the line between them; a box test would meet a ball
+        as the cube around it, square to the player's box, early at a
+        corner, and push it the way the player faces rather than away from
+        where it was touched."""
+        rows = self._rows
+        pad = np.broadcast_to(np.asarray(pad, dtype=np.float64), (3,))
+        rotation = rigid.qmat(rows.orientation[found])
+        normal, depth = rigid.overlap_box(rows.kind[found], rows.half[found],
+                                          rows.position[found], rotation, centre,
+                                          extent + pad)
+        ball = rows.kind[found] == SPHERE
+        if ball.any():
+            at = rows.position[found[ball]]
+            radius = min(float(extent[0]), float(extent[2]))
+            span = max(float(extent[1]) - radius, 0.0) + float(pad[1])
+            near = np.empty_like(at)
+            near[:, 0], near[:, 2] = centre[0], centre[2]
+            near[:, 1] = np.clip(at[:, 1], centre[1] - span, centre[1] + span)
+            between = near - at
+            length = np.linalg.norm(between, axis=1)
+            flat = np.where(np.abs(between[:, 0]) + np.abs(between[:, 2]) > 0.0, 1.0, 0.0)
+            # One at the player's very centre: out the way it is on the ground.
+            fallback = np.stack((np.zeros(len(at)), 1.0 - flat, flat), axis=1)
+            normal[ball] = np.where((length > 1e-9)[:, None],
+                                    between / np.maximum(length, 1e-9)[:, None], fallback)
+            depth[ball] = (rows.half[found[ball]].max(axis=1) + radius
+                           + float(max(pad[0], pad[2])) - length)
+        return normal, depth
+
     def _publish(self, rows_):
         """Tell the player's collision where the bodies *rows_* are now."""
         entries = self.runtime_entries
@@ -2181,13 +2264,21 @@ class Soma:
             proxy = body.proxy if body is not None else None
             if proxy is None or id(proxy) not in entries:
                 continue
-            transform = self._transform(rows.position[i], rows.orientation[i])
+            transform = self._proxy_transform(i)
             entries[id(proxy)] = (proxy, transform)
             proxy['_aabb_runtime'] = transform
             proxy.pop('_aabb_sig', None)
             changed = True
         if changed:
             brush_placement.note_runtime_change()
+
+    def _proxy_transform(self, i):
+        """Row *i*'s pose as its player proxy is placed: turned as it is,
+        but a ball only moved -- it looks the same however it is turned."""
+        rows = self._rows
+        if rows.kind[i] == SPHERE:
+            return self._transform(rows.position[i], _UNTURNED)
+        return self._transform(rows.position[i], rows.orientation[i])
 
     @staticmethod
     def _transform(centre, q):
@@ -2203,9 +2294,11 @@ class Soma:
 
     def player_colliders(self, player, pad=64.0):
         """The bodies near *player* as brushes the player's collision meets:
-        each solid, uncarried body as its box, turned as it is. The player
+        each solid, uncarried body as its box, turned as it is -- a ball as a
+        ball (:func:`ball_planes`), moved but not turned. The player
         stands on them (its ``ground_object`` is then the body's brush) and
-        rides them (:meth:`_player_after`)."""
+        rides them (:meth:`_player_after`) -- all but a ball, which the player
+        slides off (engine.player)."""
         self._pack()
         if not self._entities or player is None:
             return []
@@ -2230,7 +2323,9 @@ class Soma:
                 continue
             proxy = body.proxy
             half = rows.half[i]
-            if proxy is None or proxy['size'] != [float(v) * 2.0 for v in half]:
+            ball = rows.kind[i] == SPHERE
+            if (proxy is None or proxy['size'] != [float(v) * 2.0 for v in half]
+                    or ('_ball_planes' in proxy) != ball):
                 proxy = body.proxy = {
                     'pos': [0.0, 0.0, 0.0],
                     'size': [float(v) * 2.0 for v in half],
@@ -2238,9 +2333,13 @@ class Soma:
                     'is_trigger': False,
                     '_physics_proxy': body.entity,
                 }
+                if ball:
+                    # Met as a ball (brush_placement.collision_shape_at),
+                    # not as the box around it.
+                    proxy['_ball_planes'] = ball_planes(float(half.max()))
                 self._proxy_row[id(proxy)] = i
             if id(proxy) not in entries:
-                transform = self._transform(rows.position[i], rows.orientation[i])
+                transform = self._proxy_transform(i)
                 entries[id(proxy)] = (proxy, transform)
                 proxy['_aabb_runtime'] = transform
                 proxy.pop('_aabb_sig', None)
@@ -2253,7 +2352,8 @@ class Soma:
     def _player_push(self, player):
         """The player walks into the light bodies in front of it: each is
         pushed toward ``PUSH_SCALE`` of the player's speed over its mass, at
-        the point the player meets it."""
+        the point the player meets it -- a ball away from where it was
+        touched, by the player's speed that way."""
         pvel = getattr(player, 'push_velocity', None)
         if pvel is None:
             pvel = getattr(player, 'velocity', None)
@@ -2276,20 +2376,29 @@ class Soma:
         if not found.size:
             return
         rows = self._rows
-        rotation = rigid.qmat(rows.orientation[found])
-        _normal, depth = rigid.overlap_box(rows.kind[found], rows.half[found],
-                                           rows.position[found], rotation, centre, reach)
-        ahead = np.einsum('ij,j->i', rows.position[found] - centre, d) > 0.0
-        keep = (depth > 0.0) & ahead
+        normal, depth = self._overlap_player(found, centre, extent,
+                                             (self.PUSH_REACH, -1.0, self.PUSH_REACH))
+        ball = rows.kind[found] == SPHERE
+        # The way each is pushed: the player's way -- but a ball away from
+        # where the player touched it, by the player's speed that way, so one
+        # met off its middle goes off to the side.
+        dirs = np.tile(d, (len(found), 1))
+        along = np.full(len(found), speed)
+        if ball.any():
+            flat = -normal[ball] * np.array([1.0, 0.0, 1.0])
+            length = np.linalg.norm(flat, axis=1)
+            dirs[ball] = flat / np.maximum(length, 1e-9)[:, None]
+            along[ball] = (dirs[ball] @ np.array([vx, 0.0, vz]))
+            # Under the player's feet or over its head, it is not walked into.
+            along[ball] = np.where(np.abs(normal[ball, 1]) < 0.7, along[ball], 0.0)
+        ahead = np.einsum('ij,ij->i', rows.position[found] - centre, dirs) > 0.0
+        keep = (depth > 0.0) & ahead & (along > 1.0)
         if not keep.any():
             return
-        found, rotation = found[keep], rotation[keep]
-        k = len(found)
+        found, dirs, along = found[keep], dirs[keep], along[keep]
+        rotation = rigid.qmat(rows.orientation[found])
         com = rows.position[found]
-        dirs = np.tile(d, (k, 1))
         across = rigid._extent(rows.kind[found], rows.half[found], rotation, dirs)
-        tall = rigid._extent(rows.kind[found], rows.half[found], rotation,
-                             np.tile([0.0, 1.0, 0.0], (k, 1)))
         lift = min(1.0, max(0.0, (speed - self.PUSH_LOW_SPEED)
                             / (self.PUSH_HIGH_SPEED - self.PUSH_LOW_SPEED)))
         # At its centre's height: pushed, it slides; a barrel run into is
@@ -2297,7 +2406,7 @@ class Soma:
         point = com - dirs * across[:, None]
         point[:, 1] = com[:, 1]
         arm = point - com
-        target = self.PUSH_SCALE * speed / self._mass[found]
+        target = self.PUSH_SCALE * along / self._mass[found]
         spin_v = rigid._cross(rows.spin[found], arm)
         moving = np.einsum('ij,ij->i', rows.velocity[found] + spin_v, dirs)
         need = target - moving
@@ -2339,9 +2448,7 @@ class Soma:
         found = found[self._heavy_to_player(found) & ~self._held[found]]
         if not found.size:
             return
-        rotation = rigid.qmat(rows.orientation[found])
-        normal, depth = rigid.overlap_box(rows.kind[found], rows.half[found],
-                                          rows.position[found], rotation, centre, extent)
+        normal, depth = self._overlap_player(found, centre, extent)
         deep = depth > 0.25
         if not deep.any():
             return
@@ -2398,20 +2505,39 @@ class Soma:
             found = found[found != self._proxy_row[id(ground)]]
         if not found.size:
             return
-        rotation = rigid.qmat(rows.orientation[found])
-        normal, depth = rigid.overlap_box(rows.kind[found], rows.half[found],
-                                          rows.position[found], rotation, centre, extent)
+        normal, depth = self._overlap_player(found, centre, extent)
         inside = (depth > 0.0) & ((np.abs(normal[:, 1]) < 0.5) | (depth > 0.25))
         if not inside.any():
             return
         moved = found[inside]
         normal, depth = normal[inside], depth[inside]
+        # Closing on the player -- less however fast the player is going
+        # its way, never more (walking into a body is _player_push's) -- it
+        # is stopped, and one that bounces bounces off it as off a wall.
         closing = np.einsum('ij,ij->i', rows.velocity[moved], normal)
-        rows.velocity[moved] -= normal * np.maximum(closing, 0.0)[:, None]
+        away = 0.0
+        pv = getattr(player, 'velocity', None)
+        try:
+            away = np.maximum(np.einsum('ij,j->i', normal, [float(pv[0]), float(pv[1]),
+                                                             float(pv[2])]), 0.0)
+        except (TypeError, ValueError, IndexError):
+            pass
+        rel = closing - away
+        bounce = np.where(rel > rigid.BOUNCE_MIN, rows.restitution[moved] * rel, 0.0)
+        stop = np.maximum(rel, 0.0) + bounce
+        rows.velocity[moved] -= normal * stop[:, None]
         # The normal points from the body toward the player: out is against it.
         # Not into a wall: one held there stays, and the player is stopped
         # at it by its own collision instead.
         shift = -normal * (depth + self.CONTACT_SKIN)[:, None]
+        # A ball beside the player is met a little above or below its
+        # middle: put out along the ground, as far as clears it, not down
+        # into the floor it rolls on (which would hold it in the player).
+        side = (rows.kind[moved] == SPHERE) & (np.abs(normal[:, 1]) < 0.5)
+        if side.any():
+            flat = np.sqrt(1.0 - normal[side, 1] ** 2)
+            shift[side, 1] = 0.0
+            shift[side] /= flat[:, None]
         free = ~self._into_world(moved, shift)
         moved, shift = moved[free], shift[free]
         if not moved.size:
