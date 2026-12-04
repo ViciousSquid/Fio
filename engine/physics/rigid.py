@@ -177,8 +177,33 @@ def qmul(a, b):
                      aw * bz + ax * by - ay * bx + az * bw), axis=-1)
 
 
+#: Quaternions from which :func:`qmat` and :func:`turn` run on NumPy; below
+#: it, a Python loop. Each is a dozen NumPy calls however few the rows, and
+#: a step asks for a few bodies' rotations many times over. Both give the
+#: same matrices and turns (tests/physics/test_soma_small_n.py). Measured on
+#: the development container (microseconds a call):
+#:
+#: ====  ===========  ============  ===========  ============
+#: rows  qmat (loop)  qmat (NumPy)  turn (loop)  turn (NumPy)
+#: ====  ===========  ============  ===========  ============
+#: 1             1.9          29.7          1.8          34.1
+#: 4             5.1          30.0          4.3          35.0
+#: 16           17.9          31.0         14.3          37.1
+#: 24           26.5          28.6         20.9          34.3
+#: 32           35.1          29.0         28.2          36.7
+#: ====  ===========  ============  ===========  ============
+QUAT_VECTOR_FROM = 26
+
+
 def qmat(q):
     """``(n, 3, 3)`` rotation matrices of unit quaternions ``(n, 4)``."""
+    if len(q) < QUAT_VECTOR_FROM:
+        out = []
+        for w, x, y, z in q.tolist():
+            out.append(((1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)),
+                        (2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)),
+                        (2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y))))
+        return np.array(out, dtype=np.float64).reshape(len(q), 3, 3)
     w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
     return np.stack((
         np.stack((1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)), -1),
@@ -190,6 +215,8 @@ def qmat(q):
 def turn(q, spin, dt):
     """*q* turned by angular velocity *spin* (radians a second, world axes)
     for *dt* seconds: the exact turn, renormalised."""
+    if len(q) < QUAT_VECTOR_FROM:
+        return _turn_small(q, spin, dt)
     angle = np.linalg.norm(spin, axis=1) * dt
     moving = angle > 1e-12
     if not moving.any():
@@ -201,6 +228,28 @@ def turn(q, spin, dt):
     out[moving] = qmul(dq, q[moving])
     out /= np.linalg.norm(out, axis=1, keepdims=True)
     return out
+
+
+def _turn_small(q, spin, dt):
+    """:func:`turn` as a Python loop, for a few rows."""
+    out, moved = [], False
+    for (qw, qx, qy, qz), (sx, sy, sz) in zip(q.tolist(), spin.tolist()):
+        rate = math.sqrt(sx * sx + sy * sy + sz * sz)
+        angle = rate * dt
+        if angle > 1e-12:
+            moved = True
+            half = angle * 0.5
+            c, s = math.cos(half), math.sin(half)
+            ax, ay, az = sx / rate * s, sy / rate * s, sz / rate * s
+            qw, qx, qy, qz = (c * qw - ax * qx - ay * qy - az * qz,
+                              c * qx + ax * qw + ay * qz - az * qy,
+                              c * qy - ax * qz + ay * qw + az * qx,
+                              c * qz + ax * qy - ay * qx + az * qw)
+        length = math.sqrt(qw * qw + qx * qx + qy * qy + qz * qz)
+        out.append((qw / length, qx / length, qy / length, qz / length))
+    if not moved:
+        return q
+    return np.array(out, dtype=np.float64).reshape(len(q), 4)
 
 
 # -- shapes ----------------------------------------------------------------

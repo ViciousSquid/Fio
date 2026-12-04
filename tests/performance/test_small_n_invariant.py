@@ -95,6 +95,9 @@ CROSSOVERS = {
     ("engine/physics/rigid.py", "WORLD_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_world_contacts_loop_and_numpy_meet_the_same_faces",
+    ("engine/physics/rigid.py", "QUAT_VECTOR_FROM"):
+        "tests/physics/test_soma_small_n.py"
+        "::test_the_quaternion_loops_and_numpy_turn_bodies_the_same",
     ("engine/physics/rigid.py", "EDGES_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_world_edges_loop_and_numpy_find_the_same_edges",

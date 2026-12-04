@@ -183,3 +183,18 @@ def test_the_world_contacts_loop_and_numpy_meet_the_same_faces(seed, monkeypatch
                     np.testing.assert_array_equal(got, want)
             met += int((vector[0] > 0.0).sum())
     assert met > 100
+
+
+def test_the_quaternion_loops_and_numpy_turn_bodies_the_same(monkeypatch):
+    rng = np.random.default_rng(3)
+    for count in range(1, 12):
+        q = _random_turns(rng, count)
+        spin = rng.normal(0.0, 5.0, (count, 3))
+        spin[rng.random(count) < 0.3] = 0.0                  # some still
+        answers = {}
+        for name, crossover in (('vector', 0), ('loop', 1 << 30)):
+            monkeypatch.setattr(rigid, 'QUAT_VECTOR_FROM', crossover)
+            answers[name] = (rigid.qmat(q), rigid.turn(q, spin, 1.0 / 30.0),
+                             rigid.turn(q, np.zeros_like(spin), 1.0 / 30.0))
+        for got, want in zip(answers['loop'], answers['vector']):
+            np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-14)
