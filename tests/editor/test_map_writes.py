@@ -143,6 +143,20 @@ def test_an_explicit_save_keeps_the_previous_map_as_a_backup(window, tmp_path):
     assert not [p for p in (tmp_path / "maps").iterdir() if p.name.endswith(".tmp")]
 
 
+def test_an_unchanged_map_written_with_windows_line_endings_keeps_its_backup(tmp_path):
+    # The map is written in text mode, so on Windows the file on disk has
+    # \r\n where the encoded text has \n. Comparing raw bytes saw a change
+    # on every save there and replaced the backup with the same map.
+    from editor.main_window import _keep_backup
+    path = tmp_path / "level.json"
+    backup = tmp_path / "level.json.bak"
+    path.write_bytes(b'{\r\n    "name": "wall"\r\n}')
+    _keep_backup(str(path), b'{\n    "name": "wall"\n}')
+    assert not backup.exists(), "an unchanged map replaced its backup"
+    _keep_backup(str(path), b'{\n    "name": "second"\n}')
+    assert backup.read_bytes() == b'{\r\n    "name": "wall"\r\n}'
+
+
 def test_an_autosave_keeps_no_backup(window, tmp_path):
     window._write_autosave()
     window._write_autosave()

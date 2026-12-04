@@ -220,8 +220,11 @@ def _keep_backup(path, replacing=None):
 
     Nothing is copied when there is no file yet, or when it already holds
     *replacing* (the bytes about to be written): saving an unchanged map twice
-    must not turn the backup into a copy of the same map. A backup that
-    cannot be written does not stop the save; it is reported.
+    must not turn the backup into a copy of the same map. Line endings do
+    not count: the map is written in text mode, so on Windows the file holds
+    ``\\r\\n`` where *replacing* has ``\\n``, and comparing raw bytes there
+    replaced the backup on every save. A backup that cannot be written does
+    not stop the save; it is reported.
     """
     try:
         with open(path, 'rb') as handle:
@@ -231,7 +234,8 @@ def _keep_backup(path, replacing=None):
     except OSError as exc:
         print(f"Could not read {path} to back it up: {exc}")
         return
-    if replacing is not None and current == replacing:
+    if replacing is not None and (
+            current.replace(b'\r\n', b'\n') == replacing.replace(b'\r\n', b'\n')):
         return
     try:
         with atomic_output(path + '.bak', binary=True) as handle:
