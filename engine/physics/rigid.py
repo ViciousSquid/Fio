@@ -59,6 +59,10 @@ SEAM = 4.0
 #: A point this close to a face, inside or out, is on it: equal boxes
 #: stacked exactly have every corner on the other's edge.
 EDGE = 0.05
+#: An edge met through a body's middle is as deep out of either face: within
+#: this of the middle it goes out the positive one. A shared tie-break, so the
+#: loop and NumPy (whose rounding differs by machine) push the same way.
+_TIE = 1e-9
 #: A point this far under a world box (in the floor it stands on) that came
 #: in through one of the box's sides still meets that side: a body resting
 #: a little into the floor would otherwise slide its lower corners under a
@@ -1422,7 +1426,7 @@ def _world_edges(grid, kind, half, x, rotation, bodies_in):
     axis = np.argmin(gaps, axis=1)
     depth = gaps[idx, axis]
     out = np.zeros((n, 3))
-    out[idx, axis] = np.where(m[idx, axis] >= 0.0, 1.0, -1.0)
+    out[idx, axis] = np.where(m[idx, axis] >= -_TIE, 1.0, -1.0)
     # Cylinder: through its round side or an end.
     radial = np.hypot(m[:, 0], m[:, 2])
     side = h[:, 0] - radial
@@ -1433,7 +1437,7 @@ def _world_edges(grid, kind, half, x, rotation, bodies_in):
     depth = np.where(by_side, side, np.where(by_cap, cap, depth))
     ring = np.stack((m[:, 0], np.zeros(n), m[:, 2]), axis=1) / np.maximum(radial, 1e-9)[:, None]
     out = np.where(by_side[:, None], ring, out)
-    out = np.where(by_cap[:, None], np.stack((np.zeros(n), np.sign(m[:, 1]) + (m[:, 1] == 0.0),
+    out = np.where(by_cap[:, None], np.stack((np.zeros(n), np.where(m[:, 1] < -_TIE, -1.0, 1.0),
                                               np.zeros(n)), axis=1), out)
     # Sphere: straight out from its centre.
     ball = k == SPHERE
@@ -1547,13 +1551,13 @@ def _world_edges_small(grid, kind, half, x, rotation, bodies_in, query, row, row
                     out = [m[0] / max(radial, 1e-9), 0.0, m[2] / max(radial, 1e-9)]
                 else:
                     depth = cap
-                    out = [0.0, (1.0 if m[1] > 0.0 else -1.0 if m[1] < 0.0 else 1.0), 0.0]
+                    out = [0.0, -1.0 if m[1] < -_TIE else 1.0, 0.0]
             else:
                 gaps = [h[0] - abs(m[0]), h[1] - abs(m[1]), h[2] - abs(m[2])]
                 axis = gaps.index(min(gaps))
                 depth = gaps[axis]
                 out = [0.0, 0.0, 0.0]
-                out[axis] = 1.0 if m[axis] >= 0.0 else -1.0
+                out[axis] = 1.0 if m[axis] >= -_TIE else -1.0
             if not depth > EDGE:
                 continue
             point = [c[i] + R[i][0] * m[0] + R[i][1] * m[1] + R[i][2] * m[2] for i in (0, 1, 2)]
