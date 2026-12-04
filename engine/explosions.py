@@ -884,18 +884,21 @@ class ExplosionRuntime:
             game_state.queue_sound({'action': 'stop', 'entity_id': ('barrel_fire', key)})
 
     def _remove_session_thing(self, thing, sync=False):
+        self._remove_session_things((thing,), sync)
+
+    def _remove_session_things(self, gone, sync=False):
+        """Take every thing in *gone* out of the world, then rebuild the
+        entity caches once (not once per thing: expiring debris rebuilt the
+        whole world per piece, each after a linear scan of every thing)."""
+        if not gone:
+            return
         session = self.logic.session_runtime
+        doomed = {id(thing) for thing in gone}
         things = self.logic.editor_state.things
-        for i, other in enumerate(things):
-            if other is thing:
-                del things[i]
-                break
+        things[:] = [other for other in things if id(other) not in doomed]
         kept = getattr(session, 'session_things', None)
         if kept is not None:
-            for i, other in enumerate(kept):
-                if other is thing:
-                    del kept[i]
-                    break
+            kept[:] = [other for other in kept if id(other) not in doomed]
         self.logic.world_runtime.build_entity_caches()
         if sync:
             self._sync_bodies()
@@ -1027,14 +1030,15 @@ class ExplosionRuntime:
                 touch(prop)
                 gone = True
         if self.debris and any(when <= now for _piece, when in self.debris):
-            kept = []
+            kept, expired = [], []
             for piece, when in self.debris:
                 if when <= now:
-                    self._remove_session_thing(piece)
-                    gone = True
+                    expired.append(piece)
                 else:
                     kept.append((piece, when))
             self.debris = kept
+            self._remove_session_things(expired)
+            gone = True
         if gone:
             self._sync_bodies()
 
@@ -1163,8 +1167,10 @@ class ExplosionRuntime:
                                       centre[1] + (b - 0.5) * 20.0,
                                       centre[2] + math.sin(turn) * offset],
                                  properties=props)
-            session.add_session_thing(piece)
+            session.add_session_thing(piece, rebuild=False)
             pieces.append((piece, turn, b, c))
+        if pieces:
+            self.logic.world_runtime.build_entity_caches()
         self._sync_bodies()
         for piece, turn, b, c in pieces:
             speed = DEBRIS_SPEED * (0.6 + 0.6 * c)

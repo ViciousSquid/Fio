@@ -68,6 +68,8 @@ class LogicCombat:
         self.player_ammo = 0
         self._last_player_shot_time = float('-inf')
         self.BULLET_FADE_TIME = 20.0
+        #: Most bullet marks kept at once (see _fire's hitscan branch).
+        self.MAX_BULLET_MARKS = 128
         #: Blood: projected decals thrown when an actor is shot (see
         #: _spawn_blood and engine/decal_table.py), and how much of it --
         #: GORE_LEVELS, from the Settings (0 is none).
@@ -294,6 +296,11 @@ class LogicCombat:
                         'pos': point,
                         'time': time.perf_counter()
                     })
+                    # Oldest first out: each mark is republished every frame
+                    # and drawn with its own draw call, so a long firefight
+                    # (20 s per mark, no cap) cost milliseconds a frame.
+                    if len(self.bullet_marks) > self.MAX_BULLET_MARKS:
+                        del self.bullet_marks[:-self.MAX_BULLET_MARKS]
                 results.append(False)
         if bleeding:
             # After the monsters' lock is released: only brushes are traced.

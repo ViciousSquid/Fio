@@ -1424,9 +1424,6 @@ class QtGameView(QOpenGLWidget):
             self._cached_muzzle_flash = self._muzzle_flash_counter > 0
             self._cached_player_dead = render_state.player_dead
             self._cached_monster_debug = render_state.monster_debug_active
-            self._cached_bullet_marks = list(render_state.bullet_marks)
-            self._cached_projectiles = np.array(render_state.projectiles, dtype=np.float32).reshape(-1, 3)
-            self._cached_monster_rays = list(render_state.monster_debug_rays)
             self._cached_level_complete_ui = render_state.level_complete_ui
             self._cached_underwater = render_state.player_underwater
             self._cached_underwater_tint = render_state.underwater_tint

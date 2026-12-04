@@ -128,14 +128,20 @@ class LogicSession:
         position = start_rules.pick_start([t.properties for t in starts])
         return starts[position] if position is not None else None
 
-    def add_session_thing(self, thing):
+    def add_session_thing(self, thing, rebuild=True):
         """Add *thing* to the running world for this Play session only: a
         LogicSpawner's spawn, a barrel's fireball. Play stopping removes it,
-        so a playtest leaves the map as it was authored."""
+        so a playtest leaves the map as it was authored.
+
+        *rebuild* False leaves the entity caches to the caller, which adds
+        several things and then calls ``world_runtime.build_entity_caches()``
+        once: each rebuild walks every thing and brush, and a barrel's eight
+        debris pieces rebuilt the world eight times in one tick."""
         logic = self.logic
         logic.editor_state.things.append(thing)
         self.session_things.append(thing)
-        logic.world_runtime.build_entity_caches()
+        if rebuild:
+            logic.world_runtime.build_entity_caches()
 
     def remove_session_things(self):
         """Take the session's Things out of the world; whether there were any."""

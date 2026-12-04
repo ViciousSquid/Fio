@@ -2268,6 +2268,11 @@ class MonsterAIThread(threading.Thread):
     Runs at a lower tick rate (default 30 Hz) to reduce contention
     with the main logic thread.
     """
+    #: Seconds past a tick's due time to wake (an early wake runs nothing).
+    WAKE_MARGIN = 0.0002
+    #: Shortest sleep between iterations, so a late tick never spins.
+    MIN_SLEEP = 0.0005
+
     def __init__(self, logic_thread, monster_ai, lock, tick_rate: int = 30):
         super().__init__(daemon=True, name="MonsterAIThread")
         self.lt = logic_thread
@@ -2357,9 +2362,15 @@ class MonsterAIThread(threading.Thread):
                 self.update_ms = (time.perf_counter() - started) * 1000.0
                 accumulator -= self.tick_duration
 
-            sleep_time = self.tick_duration - (time.perf_counter() - current_time)
-            if sleep_time > 0:
-                self._stop_event.wait(sleep_time * 0.9)
+            # Sleep until the next tick is due -- what the accumulator still
+            # lacks, less what this iteration took -- and wake just past it,
+            # as LogicThread._run_loop does. 0.9 x (tick - elapsed) from the
+            # iteration's start woke every ~0.9 ticks: updates landed in
+            # alternating short and long gaps (sometimes two back to back),
+            # and with no interpolation monsters visibly juddered.
+            sleep_time = (self.tick_duration - accumulator
+                          - (time.perf_counter() - current_time) + self.WAKE_MARGIN)
+            self._stop_event.wait(max(sleep_time, self.MIN_SLEEP))
 
     def stop(self):
         self.running = False

@@ -145,7 +145,7 @@ def draw_heat_haze(renderer, projection, view, explosions=None, hazes=None):
         hazes = None
     if explosions is None and hazes is None:
         return 0
-    prev_active_texture = gl.glGetIntegerv(gl.GL_ACTIVE_TEXTURE)
+    prev_active_texture = gl_state.active_texture()
     viewport = _capture(renderer)
     if viewport is None:
         gl_state.glActiveTexture(prev_active_texture)
@@ -159,10 +159,8 @@ def draw_heat_haze(renderer, projection, view, explosions=None, hazes=None):
     blend_was = gl_state.is_enabled(gl.GL_BLEND)
     cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
     depth_test_was = gl_state.is_enabled(gl.GL_DEPTH_TEST)
-    depth_mask_was = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
-    blend_func = tuple(int(gl.glGetIntegerv(name)) for name in (
-        gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
-        gl.GL_BLEND_SRC_ALPHA, gl.GL_BLEND_DST_ALPHA))
+    depth_mask_was = gl_state.depth_mask()
+    blend_func = gl_state.blend_func()
     gl_state.glEnable(gl.GL_BLEND)
     # Colour only: the frame's alpha is not this pass's (HD keeps each
     # surface's reflectance there).

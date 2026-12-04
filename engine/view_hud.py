@@ -841,18 +841,19 @@ class ViewHud:
         painter.save()
         painter.setClipRect(half, 0, half, h)
         margin = 1
-        health_font = QFont(self.view._hud_status_font)
-        health_font.setPointSize(
-            self._hud_health_point_size(self.view._hud_style, h)
-        )
+        # The cached font and laid-out text the single-player HUD uses: a
+        # QFont, its metrics and a reshaped string every frame were most of
+        # this overlay's cost.
+        health_font, metrics, _ammo_font, _ammo_ascent = self._count_fonts_for(
+            self.view._hud_style, h)
         painter.save()
         painter.setOpacity(hud_alpha * hud_opacity * health_hud_alpha)
         painter.setFont(health_font)
         p2_health_color = self.view._hud_health_orange
         painter.setPen(p2_health_color)
         health_text = str(int(p2_health))
-        metrics = QFontMetrics(health_font)
-        painter.drawText(
+        self._text(
+            painter,
             half + margin,
             self._hud_count_baseline(metrics, health_text, h),
             health_text,

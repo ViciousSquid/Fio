@@ -184,6 +184,45 @@ def is_enabled(capability):
     return bool(gl.glIsEnabled(capability))
 
 
+def active_texture():
+    """``glGetIntegerv(GL_ACTIVE_TEXTURE)``, answered from this frame's
+    :func:`glActiveTexture` when it is known (asked once otherwise). A glGet
+    allocates an array and, on a threaded driver, waits for the GL thread:
+    the effect and particle passes asked six of them on every frame."""
+    global _unit
+    if _live:
+        if _unit is None:
+            _unit = int(gl.glGetIntegerv(gl.GL_ACTIVE_TEXTURE))
+        return int(_unit)
+    return int(gl.glGetIntegerv(gl.GL_ACTIVE_TEXTURE))
+
+
+def depth_mask():
+    """``glGetBooleanv(GL_DEPTH_WRITEMASK)`` as a bool; see :func:`active_texture`."""
+    if _live:
+        known = _misc.get('glDepthMask')
+        if known is None:
+            known = _misc['glDepthMask'] = bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
+        return known
+    return bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
+
+
+_BLEND_QUERIES = (gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
+                  gl.GL_BLEND_SRC_ALPHA, gl.GL_BLEND_DST_ALPHA)
+
+
+def blend_func():
+    """The blend function as ``(src_rgb, dst_rgb, src_alpha, dst_alpha)``
+    ints, as :func:`glBlendFuncSeparate` takes it; see :func:`active_texture`."""
+    if _live:
+        known = _misc.get('blend')
+        if known is None:
+            known = _misc['blend'] = tuple(
+                int(gl.glGetIntegerv(name)) for name in _BLEND_QUERIES)
+        return tuple(int(v) for v in known)
+    return tuple(int(gl.glGetIntegerv(name)) for name in _BLEND_QUERIES)
+
+
 def glDepthMask(flag):
     if _live:
         flag = bool(flag)
