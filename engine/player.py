@@ -42,6 +42,7 @@ from .brush_placement import (
 #: than the pass's own per-triangle tests, which compare the same numbers.
 _REACH_PAD = 1e-2
 from .physics import world_gravity
+from .portal_holes import carve_gathered
 
 
 # =============================================================================
@@ -895,7 +896,7 @@ class Player:
         return glm.lookAt(cam_pos, cam_pos + direction, glm.vec3(0, 1, 0))
 
     def update(self, delta, move_input, jump, crouch, brushes, movers=None, doors=None, terrain=None,
-           spatial_grid=None, sprint=False, gravity=None, bodies=None):
+           spatial_grid=None, sprint=False, gravity=None, bodies=None, portal_holes=None):
         """
         Update player physics.
 
@@ -921,6 +922,16 @@ class Player:
         self._mesh_support_snap_distance = max(
             0.25, abs(float(gravity)) * float(delta) * float(delta) + 1e-3
         )
+        # The holes the portals cut in their walls (engine.portal_holes): every
+        # gather below hands the box passes the walls with them cut out.
+        holes = portal_holes or ()
+
+        def gather(colliders, moving):
+            gathered = _gather(colliders, moving)
+            if not holes:
+                return gathered
+            return carve_gathered(*gathered, holes)
+
         # --- Build collider list ---
         if spatial_grid:
             # Use the grid to get only nearby static brushes
@@ -960,7 +971,7 @@ class Player:
         moving = self._moving(movers, doors)
         if spatial_grid and len(moving) >= self.MOVER_NEAR_FROM:
             cover, moving = self._near_movers(spatial_grid, colliders, moving)
-        aabb_brushes, mesh_brushes, mesh_shapes = _gather(colliders, moving)
+        aabb_brushes, mesh_brushes, mesh_shapes = gather(colliders, moving)
 
         # --- Water immersion (before movement so swim physics can use it) ---
         if spatial_grid is not None:
@@ -1015,7 +1026,7 @@ class Player:
         if cover is not None and self.ducked and not cover.holds(
                 self.pos.x, self.pos.y + self._duck_drop(), self.pos.z):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
         self._check_duck(crouch, aabb_brushes + mesh_brushes)
 
         if swimming:
@@ -1058,7 +1069,7 @@ class Player:
             # every mover (rare enough not to bound it).
             if cover is not None:
                 full, cover = cover.full, None
-                aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+                aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
             self._try_water_jump(aabb_brushes, wish_dir)
 
         # --- 3. Collision Resolution ---
@@ -1078,12 +1089,12 @@ class Player:
         if cover is not None and not cover.holds(
                 self.pos.x + self.velocity.x * delta, self.pos.y, self.pos.z):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
         self._move_with_collision(delta, aabb_brushes, axis='x')
         if cover is not None and not cover.holds(
                 self.pos.x, self.pos.y, self.pos.z + self.velocity.z * delta):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
         self._move_with_collision(delta, aabb_brushes, axis='z')
 
         # B. Vertical Y Movement
@@ -1096,7 +1107,7 @@ class Player:
         # 1. AABB / mover collision for Y
         if cover is not None and not cover.holds(self.pos.x, self.pos.y, self.pos.z):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
         if cover is None:
             self._resolve_collision(aabb_brushes, axis='y', delta=delta)
         else:
@@ -1108,7 +1119,7 @@ class Player:
                 self.on_ground = False
                 self.ground_object = None
                 full, cover = cover.full, None
-                aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+                aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
                 self._resolve_collision(aabb_brushes, axis='y', delta=delta)
 
         # 2. Angled (mesh) brushes: capsule depenetration for X/Y/Z together —
@@ -1120,7 +1131,7 @@ class Player:
                 terrain=terrain
         ):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
             self._resolve_mesh_capsule(
                 mesh_brushes, mesh_shapes, sweep_start=mesh_sweep_start,
                 aabb_brushes=aabb_brushes, terrain=terrain

@@ -211,7 +211,17 @@ class LogicPlayer:
             sprint=sprint,
             gravity=world_gravity(logic.session_runtime.physics_world),
             bodies=self._bodies_near(player),
+            portal_holes=self._portal_holes(),
         )
+
+    def _portal_holes(self):
+        """The walls the portals open for the player (only the player
+        transits portals, so only the player walks into them), after
+        pushing the player out of any that closed since last tick."""
+        portals = getattr(self.logic, 'portal_runtime', None)
+        if portals is None:
+            return ()
+        return portals.release_player_from_closed_holes()
 
     def update_player2(self, delta):
         """Apply split-screen Player 2 input, look and physics for one tick."""

@@ -2,6 +2,22 @@
 
 Owns portal topology caching, portal fade/transit state, player transit and
 projectile transit. LogicThread remains the tick-order orchestrator.
+
+Transit follows Portal 2's linked portals (``prop_linked_portal_door``):
+the player goes through when the middle of the hull crosses an active,
+linked aperture from its front to its back -- moving into it. There is no
+cooldown. The player comes out in front of the other portal, as far in front
+of it as they had gone past the first, moving away from it, so the same rule
+cannot take them straight back; walking back into it does, at once. (A 0.5 s
+cooldown on both portals used to stop the bounce instead, and with it any
+real transit in that time: turn round inside half a second and the portal
+you had just come out of was a wall.)
+
+Active, linked portals also cut a hole in the wall they stand on for the
+player (:meth:`LogicPortals.player_holes`, :mod:`engine.portal_holes`), so a
+portal set on a wall can be walked into. A portal that closes or moves with
+the player in its hole pushes them back out in front of it
+(:meth:`LogicPortals.release_player_from_closed_holes`).
 """
 
 from __future__ import annotations
@@ -15,6 +31,7 @@ from .portal_transform import (
     map_point as portal_map_point,
     map_direction as portal_map_direction,
 )
+from .portal_holes import PortalHole, hole_box
 
 try:
     from editor.debug_console import debug_log
@@ -23,8 +40,10 @@ except ImportError:
         print(f"[{category}] {message}")
 
 
-_PORTAL_TRANSIT_COOLDOWN = 0.5
 _PORTAL_PLAYER_EXIT_EPSILON = 0.05
+#: How far in front of the plane a player pushed out of a closed portal's
+#: hole is left, past the hull's own depth.
+_PORTAL_RELEASE_CLEARANCE = 0.5
 
 
 class LogicPortals:
@@ -37,8 +56,13 @@ class LogicPortals:
         self.portal_target_things = []
         self.portal_slots = np.empty(0, dtype=np.int32)
         self.portal_target_slots = np.empty(0, dtype=np.int32)
-        self._portal_cooldowns = {}
         self._portal_prev_player_pos = None
+        #: id(portal) -> (frame key, PortalHole or None): each portal's hole,
+        #: rebuilt only when the portal moves, turns or is resized.
+        self._holes = {}
+        #: (portal, hole) pairs whose hole the player's hull was in last
+        #: tick: a hole that is gone this tick lets the player go first.
+        self._player_in_holes = []
 
     def rebuild_links(self):
         """Resolve portal_target names to paired portal slots."""
@@ -82,12 +106,12 @@ class LogicPortals:
         )
 
     def reset_session(self):
-        """Reset transit cooldowns and restore portal fade state."""
+        """Reset transit state and restore portal fade state."""
         logic = self.logic
         Portal = self.portal_type
 
-        self._portal_cooldowns.clear()
         self._portal_prev_player_pos = None
+        self._player_in_holes = []
 
         if Portal is not None:
             for thing in logic.editor_state.things:
@@ -100,8 +124,77 @@ class LogicPortals:
         """Invalidate the previous movement segment after a non-portal teleport."""
         self._portal_prev_player_pos = None
 
+    def _open_holes(self):
+        """``(portal, hole)`` for each active, linked portal with a hole."""
+        holes = []
+        if not len(self.portal_things):
+            return holes
+        for portal, target in zip(self.portal_things, self.portal_target_things):
+            if target is None or not portal.is_active() or not target.is_active():
+                continue
+            pos = portal.pos
+            key = (float(pos[0]), float(pos[1]), float(pos[2]),
+                   tuple(portal.properties.get('rotation') or ()),
+                   portal.get_width(), portal.get_height())
+            kept = self._holes.get(id(portal))
+            if kept is None or kept[0] != key:
+                box = hole_box(pos, portal.get_basis(),
+                               portal.get_width(), portal.get_height())
+                kept = (key, None if box is None else PortalHole(*box))
+                self._holes[id(portal)] = kept
+            if kept[1] is not None:
+                holes.append((portal, kept[1]))
+        return holes
+
+    def player_holes(self):
+        """The holes the active, linked portals cut in their walls for the
+        player this tick (engine.portal_holes): a portal the player can go
+        through can be walked into, whatever wall it stands on."""
+        return [hole for _portal, hole in self._open_holes()]
+
+    def release_player_from_closed_holes(self):
+        """Before the player's physics: push the player out of the hole of a
+        portal that has closed, moved or lost its partner since last tick,
+        to just in front of it -- they would be standing inside its wall --
+        and note which holes the hull is in now. Returns the holes open
+        this tick, as :meth:`player_holes` does."""
+        player = self.logic.player_runtime.player
+        opened = self._open_holes()
+        if player is None:
+            self._player_in_holes = []
+            return [hole for _portal, hole in opened]
+        open_ids = {id(hole) for _portal, hole in opened}
+        half = getattr(player, '_half', None)
+        for portal, hole in self._player_in_holes:
+            if id(hole) in open_ids or half is None:
+                continue
+            nx, ny, nz = portal.get_normal()
+            reach = abs(nx) * half.x + abs(ny) * half.y + abs(nz) * half.z
+            ox, oy, oz = portal.pos
+            p = player.pos
+            ahead = ((float(p.x) - ox) * nx + (float(p.y) - oy) * ny
+                     + (float(p.z) - oz) * nz)
+            push = reach + _PORTAL_RELEASE_CLEARANCE - ahead
+            if push > 0.0:
+                player.pos = glm.vec3(float(p.x) + nx * push,
+                                      float(p.y) + ny * push,
+                                      float(p.z) + nz * push)
+                self.note_player_teleported()
+                debug_log("Portal", f"Player pushed out of the closed "
+                          f"'{portal.properties.get('name')}'")
+        self._player_in_holes = []
+        if half is not None:
+            p = player.pos
+            lo = (float(p.x) - half.x, float(p.y) - half.y, float(p.z) - half.z)
+            hi = (float(p.x) + half.x, float(p.y) + half.y, float(p.z) + half.z)
+            self._player_in_holes = [
+                (portal, hole) for portal, hole in opened
+                if hole.touches(lo + hi)]
+        return [hole for _portal, hole in opened]
+
     def clear_links(self):
         """Release play-session portal topology references."""
+        self._holes.clear()
         self.portal_things = []
         self.portal_target_things = []
         self.portal_slots = np.empty(0, dtype=np.int32)
@@ -119,11 +212,6 @@ class LogicPortals:
 
         for portal in self.portal_things:
             portal.tick_fade(delta)
-
-        for pid in list(self._portal_cooldowns):
-            self._portal_cooldowns[pid] -= delta
-            if self._portal_cooldowns[pid] <= 0.0:
-                del self._portal_cooldowns[pid]
 
         cur = (
             float(logic.player_runtime.player.pos.x),
@@ -148,20 +236,15 @@ class LogicPortals:
             portal_b = self.portal_target_things[portal_index]
             if portal_b is None or not portal_b.is_active():
                 continue
-            if id(portal_a) in self._portal_cooldowns:
-                continue
 
+            # Front to back across the aperture: moving into it. Coming out
+            # of portal_b leaves the player in front of it moving away, so
+            # this cannot fire for it again until they turn back into it.
             hit = self._segment_crosses_aperture(portal_a, prev, cur)
             if hit is None:
                 continue
 
             self._execute_player_transit(portal_a, portal_b)
-
-            cooldown = getattr(
-                Portal, "TRANSIT_COOLDOWN", _PORTAL_TRANSIT_COOLDOWN
-            )
-            self._portal_cooldowns[id(portal_a)] = cooldown
-            self._portal_cooldowns[id(portal_b)] = cooldown
 
             if logic.io_manager:
                 logic.io_manager.fire_output(portal_a, "OnTeleport")

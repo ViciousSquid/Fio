@@ -7152,7 +7152,7 @@
             "type": "portal",
             "pos": [
                 -736.0,
-                228.0,
+                208.0,
                 600.0
             ],
             "properties": {
@@ -7161,7 +7161,7 @@
                 "name": "Portal_2",
                 "id": "611cd456-cad7-409c-af06-40167255c604",
                 "portal_target": "Portal_1",
-                "width": 198.4000000000001,
+                "width": 200.0,
                 "height": 256.0,
                 "rotation": [
                     90.0,
@@ -7194,7 +7194,7 @@
             "type": "portal",
             "pos": [
                 -1304.0,
-                88.0,
+                80.0,
                 896.0
             ],
             "properties": {

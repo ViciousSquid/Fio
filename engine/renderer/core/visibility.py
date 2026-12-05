@@ -744,7 +744,59 @@ class VisibilityMixin(EntityRowsMixin):
         kept[key] = (all_slots, weakref.ref(table), inputs, slots)
         return slots
 
-    def _portal_numeric_scene_inputs(self, projection, view, config):
+    #: Within this distance of the destination portal's plane the virtual
+    #: eye is too close for planes through the aperture's edges to be well
+    #: made, and the view is culled by its frustum alone.
+    PORTAL_NARROW_MIN_DISTANCE = 1.0
+
+    def _portal_aperture_planes(self, table, aperture, clip, eye):
+        """The four planes from a portal view's virtual *eye* through the
+        edges of what its aperture shows, as ``(a, b, c, d)`` rows (inside
+        when ``n.p + d >= 0``), or an empty array.
+
+        Only what lies inside the aperture's pyramid can reach the stencil,
+        so the view's culling is narrowed to it (Portal 2 builds the same
+        planes for its portal views): before, a portal view culled against
+        the whole virtual frustum and drew everything in front of the
+        camera behind the destination. The edges are the aperture's own
+        corners carried through the pair -- what the stencil shows, even
+        when the two portals differ in size."""
+        none = np.empty((0, 4), dtype=np.float64)
+        if table is None or eye is None or aperture < 0 or clip < 0:
+            return none
+        try:
+            src_basis = self._portal_slot_basis(table, aperture)
+            dst_basis = self._portal_slot_basis(table, clip)
+            src_pos = table.pos[aperture]
+            dst_pos = table.pos[clip]
+            corners = [np.asarray(_portal_map_point(src_pos, src_basis, dst_pos, dst_basis, c),
+                                  dtype=np.float64)
+                       for c in self._portal_slot_corners(table, aperture)]
+        except (IndexError, ValueError, TypeError):
+            return none
+        e = np.asarray(self._camera_xyz(eye), dtype=np.float64)
+        n = np.asarray(dst_basis[2], dtype=np.float64)
+        behind = float(np.dot(np.asarray(dst_pos, dtype=np.float64) - e, n))
+        if behind < self.PORTAL_NARROW_MIN_DISTANCE:
+            return none
+        centre = sum(corners) / 4.0
+        probe = e + 2.0 * (centre - e)          # beyond the aperture's middle
+        planes = []
+        for i in range(4):
+            a = corners[i] - e
+            b = corners[(i + 1) % 4] - e
+            normal = np.cross(a, b)
+            length = float(np.linalg.norm(normal))
+            if length < 1e-9:
+                return none
+            normal /= length
+            d = -float(np.dot(normal, e))
+            if float(np.dot(normal, probe)) + d < 0.0:
+                normal, d = -normal, -d
+            planes.append((normal[0], normal[1], normal[2], d))
+        return np.asarray(planes, dtype=np.float64)
+
+    def _portal_numeric_scene_inputs(self, projection, view, config, view_state=None):
         """Resolve a portal virtual scene entirely from the dense projections.
 
         Portal topology, transforms and aperture geometry all come from
@@ -764,6 +816,14 @@ class VisibilityMixin(EntityRowsMixin):
             self._frustum_planes(projection * view),
             dtype=np.float64,
         )
+        if view_state is not None:
+            narrow = self._portal_aperture_planes(
+                config.get('entity_table'),
+                int(getattr(view_state, 'aperture_slot', -1)),
+                int(getattr(view_state, 'clip_slot', -1)),
+                getattr(view_state, 'camera_pos', None))
+            if len(narrow):
+                planes = np.vstack((planes, narrow))
         slots = self._kept_portal_cull(table, config.get('all_brush_slots'), planes)
         # Classified as the main view's rows are: kept while the culled rows
         # stand, so a still portal view hands its passes the same immutable

@@ -287,12 +287,21 @@ class PortalsMixin:
             fade_a *= self._portal_distance_fade(portal_table, portal_a, camera_pos)
             if fade_a <= 0.001:
                 return False
+        # Where the view is seen from. *camera_pos* is the point the frame is
+        # centred on -- in Play the middle of the player's hull, 40 units
+        # below the eye (far from it in the overhead camera) -- and a virtual
+        # camera built from it looked out of the destination portal that much
+        # too low: the view through the aperture slid down and the void under
+        # the far floor showed as a strip along its bottom edge. The eye is
+        # the view matrix's own; inside a portal's view it is that view's
+        # virtual camera, so nested levels agree with it.
+        eye = self._view_eye(main_view, camera_pos)
         nrm = portal_table.portal_basis[portal_a, 2]
         apos = portal_table.pos[portal_a]
-        cam_d = ((float(camera_pos.x)-apos[0])*nrm[0] + (float(camera_pos.y)-apos[1])*nrm[1] + (float(camera_pos.z)-apos[2])*nrm[2])
+        cam_d = ((float(eye.x)-apos[0])*nrm[0] + (float(eye.y)-apos[1])*nrm[1] + (float(eye.z)-apos[2])*nrm[2])
         straddle = (depth == 1 and self.PORTAL_NEAR_STRADDLE > 0.0 and abs(cam_d) < self.PORTAL_NEAR_STRADDLE and
                     self._portal_slot_contains(portal_table, portal_a,
-                        (float(camera_pos.x)-cam_d*nrm[0], float(camera_pos.y)-cam_d*nrm[1], float(camera_pos.z)-cam_d*nrm[2])))
+                        (float(eye.x)-cam_d*nrm[0], float(eye.y)-cam_d*nrm[1], float(eye.z)-cam_d*nrm[2])))
         # A camera straddling the aperture draws its mask across the screen,
         # whatever the aperture's own corners project to: they can all be
         # behind it in the step before transit. Anywhere else an aperture with
@@ -332,7 +341,7 @@ class PortalsMixin:
         # Never during the virtual scene: its oblique near plane is a clip.
         gl_state.glDisable(gl.GL_DEPTH_CLAMP)
         gl.glDepthRange(0.0,1.0); gl_state.glDepthFunc(gl.GL_LESS); gl.glColorMask(gl.GL_TRUE,gl.GL_TRUE,gl.GL_TRUE,gl.GL_TRUE)
-        virtual_view,virtual_cam=self._portal_build_virtual_view(portal_table,portal_a,portal_b,main_view,camera_pos)
+        virtual_view,virtual_cam=self._portal_build_virtual_view(portal_table,portal_a,portal_b,main_view,eye)
         clip_proj=self._calculate_oblique_projection(projection,virtual_view,portal_table.pos[portal_b],portal_table.portal_basis[portal_b,2])
         gl.glStencilFunc(gl.GL_EQUAL,depth,0xFF); gl.glStencilOp(gl.GL_KEEP,gl.GL_KEEP,gl.GL_KEEP); gl.glStencilMask(0x00)
         old_proj_ptr,old_view_ptr=self._proj_ptr,self._view_ptr; self._proj_ptr=glm.value_ptr(clip_proj); self._view_ptr=glm.value_ptr(virtual_view); self._current_shader=None; self._portal_scene_pass=True
@@ -524,7 +533,7 @@ class PortalsMixin:
             (portal_table, portal_groups,
              portal_model_slots, portal_sprite_slots,
              portal_effect_slots, portal_lights) = self._portal_numeric_scene_inputs(
-                 proj, vw, cfg)
+                 proj, vw, cfg, view_state)
             mode = cfg.get('brush_display_mode', 'Textured')
 
             # Match the main numeric scene pipeline: every brush

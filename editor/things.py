@@ -1708,6 +1708,16 @@ class Portal(Thing):
     velocity, and view-angle all correctly transformed by the rotational
     delta between the two portal normals.
 
+    Place a portal on a wall, as Portal 2's linked portal doors are: flush
+    with it or a little in front.  While a portal and its partner are active
+    it cuts a hole in the wall behind it for the player
+    (engine.portal_holes), so the player walks into it and through; closed,
+    the wall is solid again, and a player standing in the hole is pushed
+    back out in front of it.  The hole is cut only for a portal whose frame
+    lies along the world axes, and only out of box-shaped walls.  There is no
+    transit cooldown: coming out of B the player moves away from it, and
+    walking straight back into it takes them back through to A.
+
     Properties
     ----------
     portal_target  (str)   Name of the paired Portal entity.
@@ -1781,9 +1791,6 @@ class Portal(Thing):
     DEFAULT_FADE_DISTANCE = 2048.0
     DEFAULT_HEIGHT = 256.0
 
-    # Transit cooldown prevents rapid back-and-forth oscillation (seconds).
-    TRANSIT_COOLDOWN = 0.5
-
     # Duration of a full fade-in or fade-out transition (seconds).
     #: Rendered opacity, advanced per tick; journalled so the render
     #: projection re-reads it only while it is actually changing.
@@ -1838,11 +1845,6 @@ class Portal(Thing):
         # FIX: New properties for local position and yaw offset (supports rotation)
         self.properties.setdefault('parent_local_pos', None)   # None = use parent_offset (legacy)
         self.properties.setdefault('parent_local_yaw', 0.0)
-
-        # Internal transit cooldown (not saved to map file)
-        self._transit_cooldown = 0.0
-        # Last signed distance of player from this portal's plane (for edge detection)
-        self._last_player_side = None
 
         # Fade state (runtime only, never serialised to map JSON).
         # _fade_alpha: current rendered opacity 0.0 (invisible) → 1.0 (fully visible)
