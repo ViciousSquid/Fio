@@ -313,6 +313,8 @@ class LogicSession:
             self.spatial_grid.set_terrain(lambda: world_runtime.terrain)
             if self.physics_enabled:
                 self.physics_world = Soma(self.spatial_grid)
+                # Gravity volumes (read only while any exist).
+                self.physics_world.gravity_field = logic.gravity_runtime
                 self.physics_world.rebuild(logic.collision_runtime._physics_body_brushes)
             else:
                 # Switched off: no physics world, and a prop_physics is scenery.

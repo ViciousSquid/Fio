@@ -703,6 +703,10 @@ class LogicPortals:
         spin = _turn(turn, tuple(body.angular_velocity))
         if not world.teleport_body(entity, at, q, velocity, spin):
             return False
+        # The exit's gravity at once, with no grace from the entrance's.
+        moved = getattr(world, 'gravity_moved', None)
+        if moved is not None:
+            moved(entity)
         self.logic._plugin_emit("portal_body_transit", entity=entity,
                                 portal_from=portal_a, portal_to=portal_b)
         self._play_transit_sound(portal_a, portal_b)

@@ -320,6 +320,7 @@ class GravityVolumes:
         #: Volumes whose gravity changed this tick (bodies resting in them
         #: wake: engine.physics).
         self.changed = []
+        self._touched = []
 
     # -- session ---------------------------------------------------------------
 
@@ -383,6 +384,7 @@ class GravityVolumes:
         self._epoch = None
         self._player = _Tracked()
         self.changed = []
+        self._touched = []
 
     def volume_of(self, brush):
         return self._by_brush.get(id(brush))
@@ -399,8 +401,12 @@ class GravityVolumes:
         if not self.active:
             if self.changed:
                 self.changed = []
+            self._touched = []
             return
         changed = [v for v in self.volumes if v.advance(delta)]
+        if self._touched:
+            changed.extend(v for v in self._touched if v not in changed)
+            self._touched = []
         self.changed = changed
         if changed:
             self.version += 1
@@ -577,7 +583,9 @@ class GravityVolumes:
             return False
         v.write_back()
         if changed:
-            self.changed.append(v)
+            # Taken into this tick's ``changed`` by the next update (I/O
+            # runs before it): an instant change wakes what is inside too.
+            self._touched.append(v)
             self.version += 1
         return True
 
