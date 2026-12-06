@@ -22,6 +22,15 @@ The player keeps Quake 2's movement. Soma meets it at three places:
   off it, if it bounces), unless it is
   heavy (:data:`engine.physics.HEAVY_MASS`): a heavy one shoves the player
   aside, and crushes a player it pins against a wall.
+
+Gravity volumes (:mod:`engine.gravity_volumes`): the logic hands Soma its
+volumes as :attr:`Soma.gravity_field`. While any is active, each awake
+falling body asks it for its gravity (``gravity_many``, once a step) and
+keeps it in its row (``_rows.gravity``; NaN is the world's), with the same
+grace on leaving a volume the player has; and what "down", "under",
+"lying" and "standing up" mean is taken along each body's own. A volume's
+change wakes the bodies in it. With no field, or one with no volume, none
+of this is looked at: the code path is the one it always was.
 """
 import math
 
@@ -34,6 +43,7 @@ from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_DORMANT, TIER_NEAR, cells
 from . import rigid, rules
 from .rigid import BOX, CYLINDER, SPHERE
 from .rules import SV_GRAVITY
+from ..gravity_volumes import GRACE_TIME
 
 
 # -- orientation <-> Fio's rotation ---------------------------------------------
@@ -167,10 +177,24 @@ def _capped(v, limit):
     return v * scale[:, None]
 
 
-def _upright(q):
-    """*q* with only its turn about the vertical kept: stood up."""
-    yaw = math.radians(float(rotation_from_quat(q)[0][1]))
-    return np.array([math.cos(yaw * 0.5), 0.0, math.sin(yaw * 0.5), 0.0])
+def _upright(q, up=None):
+    """*q* with only its turn about the vertical kept: stood up. With *up*
+    (a unit vector, or None: the world's), stood up along that: its own y
+    turned onto *up*, its turn about it kept."""
+    if up is None or up[1] > 0.999:
+        yaw = math.radians(float(rotation_from_quat(q)[0][1]))
+        return np.array([math.cos(yaw * 0.5), 0.0, math.sin(yaw * 0.5), 0.0])
+    up = np.asarray(up, dtype=np.float64)
+    if up[1] < -0.999:                       # half a turn about x
+        to_up = np.array([0.0, 1.0, 0.0, 0.0])
+    else:
+        axis = np.cross([0.0, 1.0, 0.0], up)
+        half = 0.5 * math.acos(max(-1.0, min(1.0, float(up[1]))))
+        axis = axis / max(np.linalg.norm(axis), 1e-12)
+        to_up = np.concatenate(([math.cos(half)], axis * math.sin(half)))
+    back = to_up * np.array([1.0, -1.0, -1.0, -1.0])
+    local = rigid.qmul(back[None], np.asarray(q, dtype=np.float64)[None])[0]
+    return rigid.qmul(to_up[None], _upright(local)[None])[0]
 
 
 # -- a ball as the player meets it -------------------------------------------------
@@ -442,7 +466,7 @@ class _Rows:
     __slots__ = ('position', 'orientation', 'velocity', 'spin', 'still', 'awake',
                  'kind', 'half', 'inv_mass', 'inv_moments', 'friction',
                  'restitution', 'falls', 'damping', 'spin_damping', 'moves',
-                 'solid', 'fixed', 'meshes', 'coarse')
+                 'solid', 'fixed', 'meshes', 'coarse', 'gravity')
 
 
 # Soma's columns: name -> (where it is kept, trailing shape, dtype, default).
@@ -464,6 +488,13 @@ _COLUMNS = {
     # whole step at once (rigid._need_near).
     '_rows.coarse': ((), np.bool_, False),
     '_rows.spin_damping': ((), np.float64, rigid.ANGULAR_DAMPING),
+    # Gravity volumes (only while any is in play): its own gravity, an
+    # acceleration (NaN: the world's); whether it has been asked for since
+    # the volumes were last read (a body never asked, or loaded, is asked
+    # once, asleep or not); and how long a volume it left still pulls.
+    '_rows.gravity': ((3,), np.float64, np.nan),
+    '_gravity_known': ((), np.bool_, False),
+    '_gravity_grace': ((), np.float64, 0.0),
     '_drop_spin': ((3,), np.float64, 0.0),
     '_offset': ((3,), np.float64, 0.0),
     '_origin': ((3,), np.float64, 0.0),
@@ -597,6 +628,10 @@ class Soma:
         self.friction_scale = float(self.DEFAULT_FRICTION_SCALE)
         self.damping_scale = float(self.DEFAULT_DAMPING_SCALE)
         self.sleep_enabled = bool(self.DEFAULT_SLEEP_ENABLED)
+        #: The gravity volumes in play (:class:`engine.gravity_volumes.
+        #: GravityVolumes`), set by the logic, or None. Read only while its
+        #: ``active`` is true.
+        self.gravity_field = None
         self.clear()
         brush_placement.register_runtime(self)
         # Physics hears of hidden/disabled and tier changes from the journal,
@@ -660,6 +695,10 @@ class Soma:
         self.physics_steps = 0
         #: Contacts the last step solved (diagnostics, tests).
         self.last_contact_pairs = 0
+        #: The volumes list the bodies' gravity was last asked of
+        #: (_gravity_live), and each body's gravity this step (or None).
+        self._gravity_token = None
+        self._own_g = None
 
     # -- rows -------------------------------------------------------------------
 
@@ -970,7 +1009,7 @@ class Soma:
             if not self._kinematic[index]:
                 rows.velocity[index] = 0.0
                 if self._topples[index] and self._tipped(np.array([index]))[0]:
-                    q = _upright(rows.orientation[index])
+                    q = _upright(rows.orientation[index], self._up_at(index))
                     props = getattr(entity, 'properties', None)
                     if isinstance(props, dict):
                         props['rotation'] = rotation_from_quat(q)[0].tolist()
@@ -1018,7 +1057,7 @@ class Soma:
                 self._boxes = None
             q = rows.orientation[index]
             if self._topples[index] and self._tipped(np.array([index]))[0]:
-                q = _upright(q)
+                q = _upright(q, self._up_at(index))
             self._hold_turn[index] = q
             self._hold_was[index] = np.nan
             self._held[index] = True
@@ -1157,6 +1196,8 @@ class Soma:
         active = self._physics_enabled & ~self._kinematic
         self._rows.awake[active] = True
         self._rows.still[active] = 0.0
+        if self.gravity_field is not None:
+            self._gravity_known[:] = False          # world gravity may have changed
 
     def reset_controls(self):
         """The world controls back to their defaults; every body woken."""
@@ -1285,15 +1326,22 @@ class Soma:
         found, away, distance = found[inside], away[inside], distance[inside]
         if not found.size:
             return []
+        own = self._ups(found)
+        straight_up = np.array([0.0, 1.0, 0.0]) if own is None else np.where(
+            own[1][:, None] >= rigid.ZERO_G_PULL, own[0], np.array([0.0, 1.0, 0.0]))
         direction = np.where(distance[:, None] > 1e-6,
                              away / np.maximum(distance, 1e-6)[:, None],
-                             np.array([0.0, 1.0, 0.0]))
+                             straight_up)
         push = float(strength) * (1.0 - distance / radius)
         lo, hi = self._world_boxes()
         # Where it is nearest the blast, at its centre's height: thrown,
         # and turned by a blast off to one side.
         nearest = np.clip(centre, lo[found], hi[found])
-        nearest[:, 1] = rows.position[found, 1]
+        if own is None:
+            nearest[:, 1] = rows.position[found, 1]
+        else:                           # its height along its own up
+            u = own[0]
+            nearest -= u * rigid._dot(nearest - rows.position[found], u)[:, None]
         self._apply(found, direction * push[:, None], nearest)
         # Thrown faster than a run, a standing barrel goes over, away.
         fast = push * rows.inv_mass[found] >= self.PUSH_HIGH_SPEED
@@ -1314,7 +1362,15 @@ class Soma:
                 or self._tipped(np.array([index]))[0]):
             return False
         d = np.asarray(direction, dtype=np.float64).reshape(3).copy()
-        d[1] = 0.0
+        up, pull = np.array([0.0, 1.0, 0.0]), abs(self.gravity)
+        own = self._ups(np.array([index]))
+        if own is not None:
+            up, pull = own[0][0], float(own[1][0])
+            if pull < rigid.ZERO_G_PULL:
+                return False                # zero-g: there is no over
+            d -= up * float(d @ up)
+        else:
+            d[1] = 0.0
         length = np.linalg.norm(d)
         if not length > 1e-9:
             return False
@@ -1323,8 +1379,8 @@ class Soma:
         # A shove at the top: enough to carry it past its balance.
         half_height = rows.half[index, 1]
         radius = rows.half[index, 0]
-        need = 2.5 * math.sqrt(abs(self.gravity) * max(radius, 1.0)) / max(half_height, 1.0)
-        rows.spin[index] += np.cross(np.array([0.0, 1.0, 0.0]), d) * max(need, 3.0)
+        need = 2.5 * math.sqrt(pull * max(radius, 1.0)) / max(half_height, 1.0)
+        rows.spin[index] += np.cross(up, d) * max(need, 3.0)
         rows.velocity[index] += d * 30.0
         self._wake_index(index)
         return True
@@ -1338,9 +1394,18 @@ class Soma:
             return False
         rows = self._rows
         r = np.array([index])
-        bottom = rows.position[index, 1] - self._reach_down(r)[0]
-        rows.orientation[index] = _upright(rows.orientation[index])
-        rows.position[index, 1] = bottom + self._reach_down(r)[0] + 0.5
+        own = self._ups(r)
+        if own is not None and own[0][0, 1] < 0.999:
+            # Stood up along its own gravity, its foot where it was.
+            up = own[0]
+            along = float(rows.position[index] @ up[0])
+            bottom = along - self._reach_down(r, up)[0]
+            rows.orientation[index] = _upright(rows.orientation[index], up[0])
+            rows.position[index] += up[0] * (bottom + self._reach_down(r, up)[0] + 0.5 - along)
+        else:
+            bottom = rows.position[index, 1] - self._reach_down(r)[0]
+            rows.orientation[index] = _upright(rows.orientation[index])
+            rows.position[index, 1] = bottom + self._reach_down(r)[0] + 0.5
         rows.velocity[index] = 0.0
         rows.spin[index] = 0.0
         self._sync(r)
@@ -1350,14 +1415,27 @@ class Soma:
 
     # -- queries -------------------------------------------------------------------
 
-    def _reach_down(self, rows_):
+    def _reach_down(self, rows_, up=None):
+        """How far each body reaches from its centre along *up* (``(n, 3)``,
+        or None: the world's): down to its foot."""
         rows = self._rows
-        down = np.tile(np.array([0.0, 1.0, 0.0]), (len(rows_), 1))
+        down = np.tile(np.array([0.0, 1.0, 0.0]), (len(rows_), 1)) if up is None else up
         return rigid._extent(rows.kind[rows_], rows.half[rows_],
                              rigid.qmat(rows.orientation[rows_]), down)
 
+    def _up_at(self, index):
+        """Row *index*'s own up, or None: the world's."""
+        own = self._ups(np.array([index]))
+        return None if own is None else own[0][0]
+
     def _tipped(self, rows_):
-        """Whether each body's own up is more than 45 degrees from the world's."""
+        """Whether each body's own up is more than 45 degrees from the world's
+        -- or from its gravity's, in a volume. In zero-g nothing is lying."""
+        own = self._ups(rows_)
+        if own is not None:
+            up, pull = own
+            axis = rigid.qmat(self._rows.orientation[rows_])[:, :, 1]
+            return (rigid._dot(axis, up) < math.sqrt(0.5)) & (pull >= rigid.ZERO_G_PULL)
         q = self._rows.orientation[rows_]
         # The world-y of the body's y axis: 1 - 2 (x^2 + z^2).
         up = 1.0 - 2.0 * (q[:, 1] ** 2 + q[:, 3] ** 2)
@@ -1597,6 +1675,7 @@ class Soma:
         saved, body._stowed = body._stowed, None
         saved['_pending_settle'] = np.array(True)
         saved['_support'] = np.array(-1)              # rows are renumbered
+        saved['_gravity_known'] = np.array(False)     # volumes may have changed
         body._initial = saved
         body._fresh = True
         if entity_id in self._removed:
@@ -1677,6 +1756,13 @@ class Soma:
         found = np.flatnonzero(candidates)
         if not found.size:
             return
+        own = self._ups(found)
+        if own is not None:
+            # Lifted along the world's y only where that is its up: one
+            # pulled another way (or floating) is left to its contacts.
+            found = found[own[0][:, 1] > 0.999]
+            if not found.size:
+                return
         rows = self._rows
         centre = rows.position[found]
         bottom = centre[:, 1] - self._reach_down(found)
@@ -1706,31 +1792,167 @@ class Soma:
         found = np.flatnonzero(mask)
         if not found.size:
             return
+        own = self._ups(found)
         rotation = rigid.qmat(rows.orientation)
         owner, local = rigid._points(rows.kind, rows.half, rotation, found)
         points = rows.position[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
-        points[:, 1] -= 2.0
-        depth, normal = rigid.world_contacts(self.spatial_grid, points, points)
         held = np.zeros(len(rows.position), dtype=np.bool_)
-        held[owner[(depth > 0.0) & (normal[:, 1] > 0.3)]] = True
+        if own is None:
+            points[:, 1] -= 2.0
+            depth, normal = rigid.world_contacts(self.spatial_grid, points, points)
+            held[owner[(depth > 0.0) & (normal[:, 1] > 0.3)]] = True
+            ups = None
+        else:
+            # Looked for under each along its own gravity; in zero-g there
+            # is nothing to fall onto, so it is held where it is.
+            ups = np.zeros((len(rows.position), 3))
+            ups[found] = own[0]
+            u = ups[owner]
+            points -= u * 2.0
+            depth, normal = rigid.world_contacts(self.spatial_grid, points, points)
+            held[owner[(depth > 0.0) & (rigid._dot(normal, u) > 0.3)]] = True
+            held[found[own[1] < rigid.ZERO_G_PULL]] = True
         lo, hi = self._world_boxes()
         loose = found[~held[found]]
         if loose.size:
             # Standing on another body is held up too.
             others = np.flatnonzero(self._solid & ~self._inactive & self._physics_enabled)
             for i in loose.tolist():
-                below = lo[i].copy()
-                below[1] -= 2.0
-                touching = np.all((lo[others] <= hi[i]) & (hi[others] >= below), axis=1)
+                axis, sign = 1, 1.0             # its up: the world's, or its own
+                if ups is not None:
+                    axis = int(np.argmax(np.abs(ups[i])))
+                    sign = 1.0 if ups[i, axis] >= 0.0 else -1.0
+                below, above = lo[i], hi[i]
+                if sign > 0.0:
+                    below = below.copy()
+                    below[axis] -= 2.0
+                else:
+                    above = above.copy()
+                    above[axis] += 2.0
+                touching = np.all((lo[others] <= above) & (hi[others] >= below), axis=1)
                 touching &= others != i
                 beneath = others[touching]
-                beneath = beneath[hi[beneath, 1] <= lo[i, 1] + 2.0]
+                if sign > 0.0:
+                    beneath = beneath[hi[beneath, axis] <= lo[i, axis] + 2.0]
+                else:
+                    beneath = beneath[lo[beneath, axis] >= hi[i, axis] - 2.0]
                 if beneath.size:
                     self._support[i] = int(beneath[0])
                 else:
                     rows.awake[i] = True
                     self._quiet[i] = False
         # Those already at rest stay asleep: no OnRest as play starts.
+
+    # -- gravity volumes --------------------------------------------------------------
+
+    def _gravity_live(self):
+        """The gravity volumes in play, or None: there are none, and every
+        body falls the world's way by the code it always had (one attribute
+        read). The volumes read again (a new list) ask every body anew."""
+        field = self.gravity_field
+        if field is None or not field.active:
+            return None
+        token = id(getattr(field, 'volumes', None))
+        if token != self._gravity_token:
+            self._gravity_token = token
+            self._gravity_known[:] = False
+        return field
+
+    def _ask_gravity(self, field, index, dt):
+        """Ask *field* the gravity of rows *index* and keep it in their rows:
+        a volume's where one holds the body (its gravity not the world's),
+        else the volume it left for :data:`GRACE_TIME` (counted down by
+        *dt*), else NaN -- the world's. ``gravity_many`` looks a few up one
+        by one and many with NumPy."""
+        rows = self._rows
+        column, grace = rows.gravity, self._gravity_grace
+        world_y = float(self.gravity)
+        found = field.gravity_many(rows.position[index])
+        if found is None:
+            inside = np.zeros(len(index), dtype=np.bool_)
+        else:
+            down, scale = found
+            g = (np.asarray(down, dtype=np.float64)
+                 * (np.asarray(scale, dtype=np.float64) * -world_y)[:, None])
+            g_world = g.copy()
+            g_world[:, 1] -= world_y
+            inside = np.any(np.abs(g_world) > 1e-6, axis=1)
+            took = index[inside]
+            column[took] = g[inside]
+            grace[took] = GRACE_TIME
+        out = index[~inside]
+        if out.size:
+            left = grace[out] - dt
+            keep = (left > 0.0) & ~np.isnan(column[out, 0])
+            grace[out] = np.where(keep, left, 0.0)
+            column[out[~keep]] = np.nan
+        self._gravity_known[index] = True
+
+    def _own_gravity(self, index=None):
+        """The gravity of rows *index* (or of every row), ``(n, 3)``, or None
+        when every one of them falls the world's way."""
+        g = self._rows.gravity if index is None else self._rows.gravity[index]
+        own = ~np.isnan(g[:, 0])
+        if not own.any():
+            return None
+        return np.where(own[:, None], g, np.array([0.0, float(self.gravity), 0.0]))
+
+    def _ups(self, index):
+        """``(up, pull)`` of rows *index* along their own gravity, or None:
+        no volume in play, or all of them fall the world's way. A body not
+        asked since the volumes were read is asked now."""
+        field = self._gravity_live()
+        if field is None:
+            return None
+        index = np.asarray(index, dtype=np.int64).reshape(-1)
+        unknown = index[~self._gravity_known[index]]
+        if unknown.size:
+            self._ask_gravity(field, np.unique(unknown), 0.0)
+        g = self._own_gravity(index)
+        return None if g is None else rigid._ups(g)
+
+    def _wake_in_volumes(self, volumes):
+        """Gravity changed in *volumes* (direction, strength, on or off, or a
+        blend under way): every body in one that is simulated wakes -- and
+        what rests on it -- and asks its gravity anew. Parked bodies are not
+        in the rows; ones a tier holds are left to it."""
+        rows = self._rows
+        if not len(rows.position):
+            return
+        can = (self._physics_enabled & ~self._kinematic & ~self._inactive
+               & (self._tier < TIER_DISTANT))
+        found = np.flatnonzero(can)
+        if not found.size:
+            return
+        x = rows.position[found]
+        reach = np.linalg.norm(rows.half[found], axis=1)[:, None]
+        hit = np.zeros(len(found), dtype=np.bool_)
+        for v in volumes:
+            hit |= np.all((x + reach >= np.asarray(v.lo, dtype=np.float64))
+                          & (x - reach <= np.asarray(v.hi, dtype=np.float64)), axis=1)
+        inside = found[hit]
+        if not inside.size:
+            return
+        self._gravity_known[inside] = False
+        self._gravity_grace[inside] = 0.0
+        # Awake ones start their count to rest again: none sleeps while
+        # its gravity is still changing.
+        rows.still[inside] = 0.0
+        asleep = inside[~rows.awake[inside]]
+        if asleep.size:
+            rows.awake[asleep] = True
+            self._quiet[asleep] = False
+            self._wake_dependents(asleep)
+
+    def gravity_moved(self, entity):
+        """*entity*'s body was put somewhere new (a portal, a teleport): it
+        takes the gravity there at once, with no grace from where it was."""
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is not None:
+            self._gravity_known[index] = False
+            self._gravity_grace[index] = 0.0
+            self._rows.gravity[index] = np.nan
 
     # -- the step ----------------------------------------------------------------------
 
@@ -1745,6 +1967,9 @@ class Soma:
         if not delta > 0.0:                     # zero, negative or NaN
             delta = 0.0
         self._pack()
+        field = self.gravity_field
+        if field is not None and field.active and field.changed and self._entities:
+            self._wake_in_volumes(field.changed)
         if player is not None and self._entities:
             # Shown or enabled this tick, it is in the player's way now.
             self._refresh_flags()
@@ -1833,9 +2058,23 @@ class Soma:
             # Held in the hands: what holds it holds it up.
             rows.falls = falls & ~self._held
         rows.meshes = self._standing_meshes() if self._any_mesh else None
+        own_g = None
+        field = self._gravity_live()
+        if field is not None:
+            # Awake falling bodies (and any not yet asked) ask the volumes.
+            ask = np.flatnonzero(live & rows.falls
+                                 & (rows.awake | ~self._gravity_known))
+            if ask.size:
+                self._ask_gravity(field, ask, dt)
+            own_g = self._own_gravity()
+        self._own_g = own_g
         try:
-            contacts = rigid.step(rows, self.spatial_grid, dt, float(self.gravity),
-                                  sleep=bool(self.sleep_enabled))
+            if own_g is None:
+                contacts = rigid.step(rows, self.spatial_grid, dt, float(self.gravity),
+                                      sleep=bool(self.sleep_enabled))
+            else:
+                contacts = rigid.step(rows, self.spatial_grid, dt, float(self.gravity),
+                                      sleep=bool(self.sleep_enabled), gravity_vec=own_g)
         finally:
             rows.falls = falls
         self.last_contact_pairs = 0 if contacts is None else len(contacts.body)
@@ -2123,8 +2362,13 @@ class Soma:
         if contacts is not None and contacts.body.size:
             body, other, normal, speed = (contacts.body, contacts.other,
                                           contacts.normal, contacts.speed)
-            up = normal[:, 1] > 0.5
-            down = (other >= 0) & (normal[:, 1] < -0.5)
+            if self._own_g is None:
+                up = normal[:, 1] > 0.5
+                down = (other >= 0) & (normal[:, 1] < -0.5)
+            else:                       # along each body's own up
+                ups = rigid._ups(self._own_g)[0]
+                up = rigid._dot(normal, ups[body]) > 0.5
+                down = (other >= 0) & (rigid._dot(normal, ups[np.maximum(other, 0)]) < -0.5)
             self._grounded[body[up]] = True
             self._grounded[other[down]] = True
             on_body = up & (other >= 0)
