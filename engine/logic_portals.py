@@ -30,6 +30,8 @@ import numpy as np
 from .portal_transform import (
     map_point as portal_map_point,
     map_direction as portal_map_direction,
+    to_local as portal_to_local,
+    from_local as portal_from_local,
 )
 from .portal_holes import PortalHole, hole_box
 
@@ -60,9 +62,20 @@ class LogicPortals:
         #: id(portal) -> (frame key, PortalHole or None): each portal's hole,
         #: rebuilt only when the portal moves, turns or is resized.
         self._holes = {}
+        #: id(portal) of each portal open (active, partner active) this tick.
+        self._open_ids = set()
         #: (portal, hole) pairs whose hole the player's hull was in last
         #: tick: a hole that is gone this tick lets the player go first.
         self._player_in_holes = []
+        #: The portals parented to a mover (``parent_mover``), found when
+        #: the links are built. Only these can move, so only these pay for
+        #: the moving-portal tests: with none, a tick costs what it did
+        #: before portals could move.
+        self._carried = ()
+        #: id(portal) -> (pos, basis) where each carried portal stood at the
+        #: end of last tick's update: it is crossed relative to itself, and
+        #: moves what goes through it with it.
+        self._frames = {}
 
     def rebuild_links(self):
         """Resolve portal_target names to paired portal slots."""
@@ -101,6 +114,9 @@ class LogicPortals:
                 self.portal_target_things.append(None)
 
         self.portal_slots = np.asarray(portal_slots, dtype=np.int32)
+        self._carried = tuple(
+            p for p in self.portal_things if p.properties.get("parent_mover"))
+        self._frames = {}
         self.portal_target_slots = np.asarray(
             portal_target_slots, dtype=np.int32
         )
@@ -112,6 +128,7 @@ class LogicPortals:
 
         self._portal_prev_player_pos = None
         self._player_in_holes = []
+        self._frames = {}
 
         if Portal is not None:
             for thing in logic.editor_state.things:
@@ -127,11 +144,13 @@ class LogicPortals:
     def _open_holes(self):
         """``(portal, hole)`` for each active, linked portal with a hole."""
         holes = []
+        self._open_ids = set()
         if not len(self.portal_things):
             return holes
         for portal, target in zip(self.portal_things, self.portal_target_things):
             if target is None or not portal.is_active() or not target.is_active():
                 continue
+            self._open_ids.add(id(portal))
             pos = portal.pos
             key = (float(pos[0]), float(pos[1]), float(pos[2]),
                    tuple(portal.properties.get('rotation') or ()),
@@ -154,19 +173,21 @@ class LogicPortals:
 
     def release_player_from_closed_holes(self):
         """Before the player's physics: push the player out of the hole of a
-        portal that has closed, moved or lost its partner since last tick,
-        to just in front of it -- they would be standing inside its wall --
-        and note which holes the hull is in now. Returns the holes open
-        this tick, as :meth:`player_holes` does."""
+        portal that has closed or lost its partner since last tick, to just
+        in front of it -- they would be standing inside its wall -- and note
+        which holes the hull is in now. Returns the holes open this tick, as
+        :meth:`player_holes` does. A portal that is still open but moved (a
+        mover carries it) keeps its hole, cut where it stands now: the
+        player is not pushed."""
         player = self.logic.player_runtime.player
         opened = self._open_holes()
         if player is None:
             self._player_in_holes = []
             return [hole for _portal, hole in opened]
-        open_ids = {id(hole) for _portal, hole in opened}
+        open_ids = self._open_ids
         half = getattr(player, '_half', None)
         for portal, hole in self._player_in_holes:
-            if id(hole) in open_ids or half is None:
+            if id(portal) in open_ids or half is None:
                 continue
             nx, ny, nz = portal.get_normal()
             reach = abs(nx) * half.x + abs(ny) * half.y + abs(nz) * half.z
@@ -195,6 +216,8 @@ class LogicPortals:
     def clear_links(self):
         """Release play-session portal topology references."""
         self._holes.clear()
+        self._carried = ()
+        self._frames = {}
         self.portal_things = []
         self.portal_target_things = []
         self.portal_slots = np.empty(0, dtype=np.int32)
@@ -240,11 +263,14 @@ class LogicPortals:
             # Front to back across the aperture: moving into it. Coming out
             # of portal_b leaves the player in front of it moving away, so
             # this cannot fire for it again until they turn back into it.
-            hit = self._segment_crosses_aperture(portal_a, prev, cur)
+            # Relative to the portal: the player's last position against
+            # where the portal stood then, this one against where it stands
+            # now, so a portal a mover carries onto the player takes them.
+            hit = self._crossing(portal_a, prev, cur)
             if hit is None:
                 continue
 
-            self._execute_player_transit(portal_a, portal_b)
+            self._execute_player_transit(portal_a, portal_b, hit=hit, delta=delta)
 
             if logic.io_manager:
                 logic.io_manager.fire_output(portal_a, "OnTeleport")
@@ -262,6 +288,54 @@ class LogicPortals:
             float(logic.player_runtime.player.pos.y),
             float(logic.player_runtime.player.pos.z),
         )
+        if self._carried:
+            self._frames = {id(p): self._frame(p) for p in self._carried}
+
+    @staticmethod
+    def _frame(portal):
+        pos = portal.pos
+        return ((float(pos[0]), float(pos[1]), float(pos[2])),
+                portal.get_basis())
+
+    def _crossing(self, portal, prev, cur):
+        """The crossing, as the point in *portal*'s frame ``(right, up,
+        0)``, if the move prev -> cur goes through its aperture front to
+        back relative to the portal -- prev against where it stood last
+        tick, cur against where it stands now. None otherwise. A portal no
+        mover carries takes the plain test against its plane."""
+        then = self._frames.get(id(portal))
+        if then is None:
+            hit = self._segment_crosses_aperture(portal, prev, cur)
+            if hit is None:
+                return None
+            return portal_to_local(portal.pos, portal.get_basis(), hit)
+        now = self._frame(portal)
+        lp = portal_to_local(then[0], then[1], prev)
+        lc = portal_to_local(now[0], now[1], cur)
+        if not (lp[2] >= 0.0 and lc[2] < 0.0):
+            return None
+        t = lp[2] / (lp[2] - lc[2])
+        t = min(1.0, max(0.0, t))
+        right = lp[0] + (lc[0] - lp[0]) * t
+        up = lp[1] + (lc[1] - lp[1]) * t
+        if (abs(right) <= portal.get_width() * 0.5
+                and abs(up) <= portal.get_height() * 0.5):
+            return (right, up, 0.0)
+        return None
+
+    def _point_velocity(self, portal, local, delta):
+        """How fast the point *local* of *portal*'s frame moved over the
+        last tick (zero for a portal that stands still)."""
+        then = self._frames.get(id(portal))
+        if then is None or not delta or delta <= 0.0:
+            return (0.0, 0.0, 0.0)
+        now = self._frame(portal)
+        if then == now:
+            return (0.0, 0.0, 0.0)
+        a = portal_from_local(then[0], then[1], local)
+        b = portal_from_local(now[0], now[1], local)
+        return ((b[0] - a[0]) / delta, (b[1] - a[1]) / delta,
+                (b[2] - a[2]) / delta)
 
     @staticmethod
     def _segment_crosses_aperture(portal, prev, cur):
@@ -295,8 +369,14 @@ class LogicPortals:
             return hit
         return None
 
-    def _execute_player_transit(self, portal_a, portal_b):
-        """Teleport the player through a portal pair."""
+    def _execute_player_transit(self, portal_a, portal_b, hit=None, delta=None):
+        """Teleport the player through a portal pair.
+
+        The velocity goes through relative to the portals: the entrance's
+        own motion at the crossing (*hit*, in its frame) is taken off before
+        it is turned through the pair, and the exit's motion at the matching
+        point put on after -- what comes out of a portal a mover carries
+        moves with it."""
         logic = self.logic
         player = logic.player_runtime.player
         if player is None:
@@ -310,15 +390,20 @@ class LogicPortals:
             portal_b.get_basis(),
             (float(p.x), float(p.y), float(p.z)),
         )
+        va = vb = (0.0, 0.0, 0.0)
+        if hit is not None:
+            va = self._point_velocity(portal_a, hit, delta)
+            vb = self._point_velocity(portal_b, (-hit[0], hit[1], 0.0), delta)
         vx, vy, vz = portal_map_direction(
             portal_a.get_basis(),
             portal_b.get_basis(),
             (
-                float(player.velocity.x),
-                float(player.velocity.y),
-                float(player.velocity.z),
+                float(player.velocity.x) - va[0],
+                float(player.velocity.y) - va[1],
+                float(player.velocity.z) - va[2],
             ),
         )
+        vx, vy, vz = vx + vb[0], vy + vb[1], vz + vb[2]
 
         bnx, bny, bnz = portal_b.get_normal()
         player.pos = glm.vec3(

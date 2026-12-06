@@ -1836,14 +1836,16 @@ class Portal(Thing):
         # Reflect the viewer's own glasses when they look into this portal.
         self.properties.setdefault('glasses', True)
 
-        # Parenting: attach this portal to a mover brush by name.
-        # When parent_mover is non-empty the logic thread moves this
-        # portal to (mover.pos + parent_offset) every tick during play.
+        # Parenting: attach this portal to a mover brush by name. During
+        # play it rides the mover rigidly -- its place and facing relative
+        # to the mover, as the designer left them when play starts, carried
+        # by the mover's slide and its spin about any axis -- and is put
+        # back when play stops (engine.logic_parenting). A portal no mover
+        # carries costs nothing extra.
         self.properties.setdefault('parent_mover', '')
+        # Older maps saved these; they are no longer read.
         self.properties.setdefault('parent_offset', [0.0, 0.0, 0.0])
-
-        # FIX: New properties for local position and yaw offset (supports rotation)
-        self.properties.setdefault('parent_local_pos', None)   # None = use parent_offset (legacy)
+        self.properties.setdefault('parent_local_pos', None)
         self.properties.setdefault('parent_local_yaw', 0.0)
 
         # Fade state (runtime only, never serialised to map JSON).
@@ -1902,6 +1904,15 @@ class Portal(Thing):
         self.properties['angle'] = yaw
         touch(self)
 
+    def set_rotation_degrees(self, rotation) -> None:
+        """Set the whole orientation, ``[yaw, pitch, roll]`` degrees (a
+        portal carried by a turning mover: engine.logic_parenting)."""
+        yaw, pitch, roll = (float(rotation[0]), float(rotation[1]),
+                            float(rotation[2]))
+        self.properties['rotation'] = [yaw, pitch, roll]
+        self.properties['angle'] = yaw
+        touch(self)
+
 
     def get_basis(self):
         """Return the portal frame from the shared engine-level transform."""
@@ -1911,15 +1922,6 @@ class Portal(Thing):
                 [self.properties.get('angle', 0.0), 0.0, 0.0],
             )
         )
-
-    def set_parent_local_transform(self, mover_pos, mover_yaw) -> None:
-        """Compute and store local position and yaw offset from the mover's current transform."""
-        self.properties['parent_local_pos'] = [
-            self.pos[0] - mover_pos[0],
-            self.pos[1] - mover_pos[1],
-            self.pos[2] - mover_pos[2]
-        ]
-        self.properties['parent_local_yaw'] = self.get_yaw_degrees() - mover_yaw
 
     def get_normal(self):
         """
@@ -1974,18 +1976,6 @@ class Portal(Thing):
         if isinstance(v, bool):
             return v
         return str(v).lower() not in ('false', '0', 'no')
-
-    def get_parent_local_pos(self) -> list:
-        """Return local position relative to the parent mover's origin.
-        Uses parent_local_pos when set; falls back to legacy parent_offset.
-        """
-        local = self.properties.get('parent_local_pos')
-        if local is not None:
-            return local[:3]
-        return self.properties.get('parent_offset', [0.0, 0.0, 0.0])
-
-    def get_parent_local_yaw(self) -> float:
-        return float(self.properties.get('parent_local_yaw', 0.0))
 
     # ── I/O interface ─────────────────────────────────────────────────────────
     # Enable / Disable / Toggle are handled by the registered portal input

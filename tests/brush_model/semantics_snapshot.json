@@ -220,5 +220,13 @@
    "box": 14
   },
   "inconsistencies": {}
+ },
+ "portal_test_moving.json": {
+  "brushes": 12,
+  "digest": "cb135571679bb92452f47d3c1237c367a2e84186811da5addbb205c2a6e1fe8a",
+  "encodings": {
+   "box": 12
+  },
+  "inconsistencies": {}
  }
 }

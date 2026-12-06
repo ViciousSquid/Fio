@@ -58,9 +58,9 @@ def _start(fio_session, active=True):
     transits = []
     run = logic.portal_runtime._execute_player_transit
 
-    def counted(a, b):
+    def counted(a, b, *args, **kwargs):
         transits.append((a.properties["name"], b.properties["name"]))
-        return run(a, b)
+        return run(a, b, *args, **kwargs)
 
     logic.portal_runtime._execute_player_transit = counted
     return session, logic.player_runtime.player, transits

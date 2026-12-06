@@ -7,9 +7,9 @@ runtime at play-mode start, stop, and once per simulation tick.
 
 from __future__ import annotations
 
-import math
-
-from .brush_placement import placed_box, runtime_spin
+from .brush_placement import placed_box, rotation_matrix, runtime_spin
+from .portal_transform import (
+    rotate_frame, rotation_from_basis, unrotate_frame)
 
 
 def _mover_centre(brush):
@@ -18,10 +18,13 @@ def _mover_centre(brush):
     return placed_box(brush)[:3]
 
 
-def _mover_yaw(brush):
-    """A mover's spin angle in degrees (0 while it does not turn)."""
+def _mover_turn(brush):
+    """A mover's rotation now, as 3x3 rows (None while unturned): the one
+    its collision and drawing use, about its centre, any axis."""
     spin = runtime_spin(brush)
-    return float(spin[3]) if spin is not None else 0.0
+    if spin is None:
+        return None
+    return rotation_matrix(spin[:3], spin[3])
 
 
 class LogicParenting:
@@ -110,6 +113,17 @@ class LogicParenting:
             written[id(light)] = (mover, list(light.pos))
 
     def _init_parented_portals(self):
+        """Fix each parented portal's place and orientation in its mover's
+        own frame, from where both stand as play starts.
+
+        A portal follows its mover rigidly: where it stands relative to the
+        mover's centre, and which way it faces, are kept in the mover's
+        frame and carried by the mover's whole transform every tick -- its
+        centre and its rotation about any axis (_update_parented_portals).
+        The frame is measured afresh at every start, from the portal as the
+        designer left it, and never saved: a portal moved in the editor
+        after a play is not snapped back to where it was then.
+        """
         logic = self.logic
         self._parented_portals = []
         Portal = self.portal_type
@@ -138,66 +152,64 @@ class LogicParenting:
                 continue
 
             thing.properties["_original_pos"] = list(thing.pos)
-            thing.properties["_original_yaw"] = thing.get_yaw_degrees()
+            thing.properties["_original_rotation"] = [
+                thing.get_yaw_degrees(), thing.get_pitch_degrees(),
+                thing.get_roll_degrees()]
 
-            if thing.properties.get("parent_local_pos") is None:
-                thing.set_parent_local_transform(
-                    list(_mover_centre(brush)), _mover_yaw(brush))
-
-            local_pos = thing.get_parent_local_pos()
-            local_yaw = thing.get_parent_local_yaw()
+            centre = _mover_centre(brush)
+            turn = _mover_turn(brush)
+            local_pos = unrotate_frame(turn, (
+                float(thing.pos[0]) - float(centre[0]),
+                float(thing.pos[1]) - float(centre[1]),
+                float(thing.pos[2]) - float(centre[2])))
+            local_basis = tuple(unrotate_frame(turn, axis)
+                                for axis in thing.get_basis())
 
             self._parented_portals.append(
-                (thing, brush, local_pos, local_yaw)
+                (thing, brush, local_pos, local_basis)
             )
 
     def _reset_parented_portals(self):
         logic = self.logic
-        for portal, _brush, _local_pos, _local_yaw in self._parented_portals:
+        for portal, _brush, _local_pos, _local_basis in self._parented_portals:
             original = portal.properties.pop("_original_pos", None)
             if original is not None:
                 portal.pos = list(original)
 
-            original_yaw = portal.properties.pop("_original_yaw", None)
-            if original_yaw is not None:
-                portal.set_yaw_degrees(original_yaw)
+            original_rotation = portal.properties.pop("_original_rotation", None)
+            if original_rotation is not None:
+                portal.set_rotation_degrees(original_rotation)
 
         self._parented_portals = []
         self._written = {}
 
     def _update_parented_portals(self):
-        logic = self.logic
+        """Carry each parented portal with its mover: its centre to the
+        mover's centre plus its offset turned by the mover's rotation, its
+        frame turned by the same rotation. (It used to be turned about the
+        vertical by the mover's spin angle whatever the spin's axis, and
+        swung round the centre the opposite way to the mover: a portal off
+        a spinning brush's centre faced one way as it moved the other.)"""
         written = self._written
-        for portal, brush, local_pos, local_yaw in self._parented_portals:
-            mover_pos = _mover_centre(brush)
-            mover_yaw = _mover_yaw(brush)
-            mover = (float(mover_pos[0]), float(mover_pos[1]),
-                     float(mover_pos[2]), mover_yaw)
+        for portal, brush, local_pos, local_basis in self._parented_portals:
+            centre = _mover_centre(brush)
+            spin = runtime_spin(brush)
+            mover = (float(centre[0]), float(centre[1]), float(centre[2]),
+                     None if spin is None else tuple(float(v) for v in spin))
             last = written.get(id(portal))
             if (last is not None and last[0] == mover
                     and list(portal.pos) == last[1]
-                    and portal.get_yaw_degrees() == last[2]):
+                    and portal.properties.get('rotation') == last[2]):
                 continue
 
-            yaw_rad = math.radians(mover_yaw)
-            cos_y = math.cos(yaw_rad)
-            sin_y = math.sin(yaw_rad)
-
-            world_x = (
-                mover_pos[0]
-                + local_pos[0] * cos_y
-                - local_pos[2] * sin_y
-            )
-            world_z = (
-                mover_pos[2]
-                + local_pos[0] * sin_y
-                + local_pos[2] * cos_y
-            )
-            portal.pos = [
-                world_x,
-                mover_pos[1] + local_pos[1],
-                world_z,
-            ]
-
-            portal.set_yaw_degrees(mover_yaw + local_yaw)
-            written[id(portal)] = (mover, list(portal.pos), portal.get_yaw_degrees())
+            turn = _mover_turn(brush)
+            offset = rotate_frame(turn, local_pos)
+            portal.pos = [float(centre[0]) + offset[0],
+                          float(centre[1]) + offset[1],
+                          float(centre[2]) + offset[2]]
+            basis = tuple(rotate_frame(turn, axis) for axis in local_basis)
+            rotation = rotation_from_basis(basis)
+            if portal.properties.get('rotation') != rotation:
+                portal.set_rotation_degrees(rotation)
+            written[id(portal)] = (mover, list(portal.pos),
+                                   list(portal.properties.get('rotation')))

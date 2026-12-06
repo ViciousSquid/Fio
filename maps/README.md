@@ -27,6 +27,10 @@ Demonstrates how a monster can follow a path
 
 Demonstrates dynamic World Portal features
 
+### `portal_test_moving.json`
+
+A portal parented to a rotating turntable (`parent_mover`), linked to a portal on the wall that never moves. Walk into the orange front of the moving portal as it comes round, or into the blue fixed one - _demonstrates a **Portal** riding a **rotating mover**_. Rebuilt by `tools/make_portal_test_moving_map.py`
+
 ### `Spawner_Test.json`
 
 Stand in the blue area to spawn an enemy  - _demonstrates the **Spawner** entity_
