@@ -7,6 +7,8 @@ its side and rolls across its length, and is stood up again in the hands.
 Nothing here reads Soma's rows: what is asserted is where the body is, how
 it is turned, and what the public calls say about it.
 """
+import math
+
 import glm
 import numpy as np
 import pytest
@@ -232,7 +234,11 @@ def test_a_lying_barrel_rolls_down_a_slope_it_would_stand_on():
     slope, it rolls -- a circle on the slope, not a polygon resting on a face."""
     world, _grid = _shaped_world(box_brush('floor', (0, -50, 0), (4000, 100, 4000)),
                                  _ramp(0.3))
-    upright = _barrel((0.0, 70.0, 0.0))                        # set down on it
+    # Set down standing square on it (its axis along the slope's normal), a
+    # little above. Dropped upright instead, it lands on one rim and swings
+    # onto the other, and for a drum this squat that swing can carry it over
+    # (what a real one does); friction holding it is what is tested here.
+    upright = _barrel((0.0, 63.0, 0.0), rotation=[0.0, 0.0, math.degrees(math.atan(0.3))])
     world.rebuild([_drum_brush(upright)])
     world.wake(upright)
     _run(world, 400)

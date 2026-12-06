@@ -151,7 +151,9 @@ def test_sanitise_a_trigger_drops_water_fog_shader_and_colour():
     assert 'is_water' not in water and water['is_trigger']
 
 
+@pytest.mark.qt
 def test_loading_mends_a_copy_and_leaves_the_map_data_alone():
+    pytest.importorskip('PyQt5')
     from editor.editor_state import EditorState
     record = dict(box_brush('vol', is_gravity_volume=True, is_trigger=True))
     record['textures'] = {'top': 'water_a.png'}
@@ -159,7 +161,9 @@ def test_loading_mends_a_copy_and_leaves_the_map_data_alone():
     assert record['textures'] == {'top': 'water_a.png'} and record['is_trigger']
 
 
+@pytest.mark.qt
 def test_a_map_with_conflicting_kinds_loads_mended_with_a_warning(capsys):
+    pytest.importorskip('PyQt5')
     from editor.editor_state import EditorState
     state = EditorState()
     state.load_from_data({'brushes': [
@@ -191,19 +195,27 @@ def test_playable_skips_conflicts_play_cannot_resolve():
     assert kinds.playable(dict(_volume(), colour=[1, 0, 0]))
 
 
-def test_play_start_leaves_a_conflicting_physics_brush_scenery(monkeypatch):
-    from engine.logic_collision import LogicCollision
-    good = box_brush('good', is_physics=True)
-    bad = [box_brush('t', is_physics=True, is_trigger=True),
-           box_brush('d', is_physics=True, is_door=True),
-           box_brush('w', is_physics=True, shader='Water'),
-           box_brush('v', is_physics=True, is_gravity_volume=True)]
-    logic = SimpleNamespace(session_runtime=SimpleNamespace(physics_enabled=True),
-                            editor_state=SimpleNamespace(brushes=[good] + bad))
-    monkeypatch.setattr(brush_body, 'prepare', lambda brush: brush)
-    collision = LogicCollision(logic)
-    monkeypatch.setattr(collision, 'release_physics_brushes', lambda: None)
-    assert collision.prepare_physics_brushes() == [good]
+@pytest.mark.qt
+def test_play_start_leaves_a_conflicting_physics_brush_scenery(fio_session):
+    pytest.importorskip('PyQt5')
+    from editor.things import PlayerStart
+    from tests.helpers.worlds import level_data, make_thing, room
+    spots = {'good': (200.0, 64.0, 0.0), 't': (-200.0, 64.0, 0.0),
+             'd': (0.0, 64.0, 200.0), 'w': (0.0, 64.0, -200.0), 'v': (300.0, 64.0, 300.0)}
+    session = fio_session(level_data(
+        brushes=room() + [box_brush(name, at, (64.0, 64.0, 64.0), is_physics=True)
+                          for name, at in spots.items()],
+        things=[make_thing(PlayerStart, 'start', (0, 8, 0))]))
+    # Loading mends a conflict; one made after it (an edit, a script) is
+    # met at play start, where the brush is left scenery.
+    by_name = {b['name']: b for b in session.state.brushes}
+    by_name['t']['is_trigger'] = True
+    by_name['d']['is_door'] = True
+    by_name['w']['shader'] = 'Water'
+    by_name['v']['is_gravity_volume'] = True
+    session.start_play()
+    bodies = {b['name'] for b in session.state.brushes if b.get('_physics_body')}
+    assert bodies == {'good'}
 
 
 # -- I/O ----------------------------------------------------------------------
@@ -259,15 +271,26 @@ def test_without_a_runtime_the_handlers_edit_the_brush():
     assert np.isfinite(volume['gravity_strength'])
 
 
-def test_with_a_runtime_the_handlers_go_to_it():
-    calls = []
-    runtime = SimpleNamespace(handle_input=lambda *a: calls.append(a) or True)
-    logic = SimpleNamespace(gravity_runtime=runtime)
-    volume = _volume()
+@pytest.mark.qt
+def test_with_a_runtime_the_handlers_go_to_it(fio_session):
+    pytest.importorskip('PyQt5')
+    from editor.things import PlayerStart
+    from tests.helpers.worlds import level_data, make_thing, room
+    session = fio_session(level_data(
+        brushes=room() + [_volume()],
+        things=[make_thing(PlayerStart, 'start', (0, 8, 0))])).start_play()
+    session.step(1)
+    logic = session.logic
+    volume = next(b for b in session.state.brushes if b.get(gv.FLAG))
+    runtime = logic.gravity_runtime
+    (held,) = runtime.volumes
     _handler('setgravity')(volume, 'up', logic)
+    assert held._target_down == (0.0, 1.0, 0.0)           # the runtime took it
+    assert volume['gravity_direction'] == 'up'            # written back: a save keeps it
+    _handler('disable')(volume, '', logic)
+    assert not held.enabled
     _handler('enable')(volume, '', logic)
-    assert calls == [(volume, 'setgravity', 'up'), (volume, 'enable', '')]
-    assert volume['gravity_direction'] == 'down'          # the runtime's to change
+    assert held.enabled
 
 
 # -- drawing and solidity ---------------------------------------------------
@@ -296,8 +319,10 @@ def test_a_volume_is_drawn_while_editing_and_not_in_play():
         assert vslot not in group.tolist()
 
 
+@pytest.mark.qt
 @pytest.mark.parametrize('tier', ['forward', 'hd_high'])
 def test_the_3d_editor_draws_a_volume_translucent_purple(tier):
+    pytest.importorskip('OpenGL')
     import importlib
     instancing = importlib.import_module(f'engine.renderer.{tier}.instancing')
     colour = instancing._OVERRIDE_COLOURS[instancing._GRAVITY_ROW]

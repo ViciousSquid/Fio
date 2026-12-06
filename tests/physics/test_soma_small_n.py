@@ -77,12 +77,12 @@ def test_the_separation_loop_and_numpy_move_bodies_the_same(name, monkeypatch):
     world = _running(name)
     separate, compared = rigid._separate, []
 
-    def both(bodies, rotation, body, other, point, normal, depth):
+    def both(bodies, rotation, body, other, point, normal, depth, along=None):
         twin = copy.deepcopy(bodies)
         monkeypatch.setattr(rigid, 'SEPARATE_VECTOR_FROM', 0)
-        vector = separate(twin, rotation, body, other, point, normal, depth)
+        vector = separate(twin, rotation, body, other, point, normal, depth, along)
         monkeypatch.setattr(rigid, 'SEPARATE_VECTOR_FROM', 1 << 30)
-        loop = separate(bodies, rotation, body, other, point, normal, depth)
+        loop = separate(bodies, rotation, body, other, point, normal, depth, along)
         np.testing.assert_allclose(loop, vector, rtol=1e-9, atol=1e-9)
         np.testing.assert_allclose(bodies.position, twin.position, rtol=1e-12, atol=1e-9)
         np.testing.assert_allclose(bodies.orientation, twin.orientation, rtol=1e-9, atol=1e-12)
@@ -110,12 +110,12 @@ def test_the_solver_loop_and_numpy_give_the_same_impulses(name, monkeypatch):
 
     solve, compared = rigid._solve, []
 
-    def both(bodies, rotation, body, other, point, normal):
+    def both(bodies, rotation, body, other, point, normal, along=None):
         twin = copy.deepcopy(bodies)
         monkeypatch.setattr(rigid, 'SOLVE_VECTOR_FROM', 0)
-        vector = solve(twin, rotation, body, other, point, normal)
+        vector = solve(twin, rotation, body, other, point, normal, along)
         monkeypatch.setattr(rigid, 'SOLVE_VECTOR_FROM', 1 << 30)
-        loop = solve(bodies, rotation, body, other, point, normal)
+        loop = solve(bodies, rotation, body, other, point, normal, along)
         np.testing.assert_allclose(loop, vector, rtol=1e-9, atol=1e-9)
         np.testing.assert_allclose(bodies.velocity, twin.velocity, rtol=1e-9, atol=1e-9)
         np.testing.assert_allclose(bodies.spin, twin.spin, rtol=1e-9, atol=1e-9)

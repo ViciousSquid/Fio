@@ -213,9 +213,9 @@ def test_set_gravity_wakes_sleeping_bodies_and_they_fall_the_new_way():
     _run(world, field, grid, 240)
     assert not _awake(world, prop)
 
-    field.update(TICK, grid)
+    # As in play: the I/O, then the volumes' update, then the bodies.
     assert field.handle_input(volume_brush, 'SetGravity', 'west')
-    world.step(TICK)
+    _run(world, field, grid, 1)
     assert _awake(world, prop)
 
     _run(world, field, grid, 300)

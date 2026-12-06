@@ -13,6 +13,8 @@ from engine.entity_table import (EntityTable, SHIMMER_FEATHER,  # noqa: E402
 from engine.renderer.core import portal_shimmer  # noqa: E402
 from tests.helpers.worlds import make_thing  # noqa: E402
 
+pytestmark = pytest.mark.qt
+
 
 def _table(shimmer=None):
     extra = {} if shimmer is None else {'shimmer': shimmer}

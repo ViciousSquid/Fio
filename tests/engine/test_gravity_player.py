@@ -2,7 +2,6 @@
 run in a frame whose -y is the volume's down."""
 
 import math
-from types import SimpleNamespace
 
 import glm
 import numpy as np
@@ -29,7 +28,8 @@ def _volume(direction, **extra):
     return Volume(brush)
 
 
-def _run(player, state, ticks, move=None, brushes=BRUSHES):
+def _run(player, state, ticks, move=None, brushes=BRUSHES, grid=None):
+    """*grid*: the spatial grid a turn is fitted against (None: always room)."""
     move = move or glm.vec3(0)
 
     def update(frame, zero_g, gravity):
@@ -37,7 +37,14 @@ def _run(player, state, ticks, move=None, brushes=BRUSHES):
                       frame=frame, zero_g=zero_g)
 
     for _ in range(ticks):
-        step_player(player, state, DT, -800.0, update)
+        step_player(player, state, DT, -800.0, update, grid=grid)
+
+
+def _grid(brushes):
+    from engine.spatial_grid import SpatialGrid
+    grid = SpatialGrid()
+    grid.populate(list(brushes))
+    return grid
 
 
 @pytest.mark.parametrize('name', [n for n in DIRECTIONS if n != 'down'])
@@ -135,7 +142,8 @@ def test_no_turn_without_room_the_pull_waits():
     vol = _volume('east')
     player = Player(0, 0)
     player.pos = glm.vec3(0, 250, 0)
-    _run(player, GravityState(vol.down, 1.0, vol), 1, brushes=[west, east, FLOOR])
+    brushes = [west, east, FLOOR]
+    _run(player, GravityState(vol.down, 1.0, vol), 1, brushes=brushes, grid=_grid(brushes))
     assert player.gravity_frame is None
     assert player.velocity.x > 0.0
 
@@ -154,35 +162,29 @@ def test_a_portal_carries_the_whole_view_and_rolls_to_the_new_floor():
     assert player.view_up == pytest.approx((0.0, -1.0, 0.0))
 
 
-def test_no_gravity_volume_takes_the_players_own_path(monkeypatch):
+@pytest.mark.qt
+def test_no_gravity_volume_takes_the_players_own_path(fio_session, monkeypatch):
     """Zero cost: no volume, no frame -- Player.update as it always was."""
-    from engine.logic_player import LogicPlayer
+    pytest.importorskip('PyQt5')
+    from editor.things import PlayerStart
+    from tests.helpers.worlds import level_data, make_thing, room
 
+    session = fio_session(level_data(
+        brushes=room(), things=[make_thing(PlayerStart, 'start', (0, 8, 0))])).start_play()
     calls = []
     monkeypatch.setattr(gravity_frame, 'step_player',
                         lambda *a, **k: calls.append('framed'))
-    player = Player(0, 0)
-    seen = {}
+    player = session.logic.player_runtime.player
+    seen, updates = {}, []
     original = player.update
 
     def spy(*args, **kwargs):
         seen.update(kwargs)
+        updates.append(1)
         return original(*args, **kwargs)
 
     player.update = spy
-    logic = SimpleNamespace(
-        gravity_runtime=SimpleNamespace(active=False),
-        game_state=SimpleNamespace(),
-        collision_runtime=SimpleNamespace(_collision_brushes_cache=[FLOOR]),
-        mover_runtime=SimpleNamespace(_mover_brush_list=[], _door_brush_list=[]),
-        world_runtime=SimpleNamespace(terrain=None),
-        session_runtime=SimpleNamespace(spatial_grid=None, physics_world=None,
-                                        spawn_start=None),
-        portal_runtime=None,
-        editor_state=SimpleNamespace(world_epoch=0),
-    )
-    runtime = LogicPlayer(logic)
-    runtime.player = player
-    runtime.update_primary(DT, set(), 0.0, 0.0)
-    assert calls == []
+    session.step(5)
+    assert calls == [] and updates
+    assert not session.logic.gravity_runtime.active
     assert 'frame' not in seen and 'zero_g' not in seen

@@ -41,7 +41,6 @@ import math
 
 import numpy as np
 
-from .constants import brush_aabb_bounds
 from .spatial import cell_of_point, cells_of_points
 
 
@@ -181,6 +180,9 @@ class Volume:
     def __init__(self, brush):
         self.brush = brush
         self.name = brush.get('name', '')
+        # Here, not at the top: engine.constants brings glm, and Soma (so the
+        # plugin API) imports this module's flags.
+        from .constants import brush_aabb_bounds
         b = brush_aabb_bounds(brush)
         self.lo = (float(b[0]), float(b[1]), float(b[2]))
         self.hi = (float(b[3]), float(b[4]), float(b[5]))

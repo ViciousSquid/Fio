@@ -67,29 +67,24 @@ def test_batched_lookups_ask_for_the_kind_of_mover(n):
     assert inside.all()
 
 
-def test_the_player_takes_its_own_path_where_no_volume_pulls_it(monkeypatch):
-    """Zero cost for the player in a world of physics-only volumes."""
-    from types import SimpleNamespace
+@pytest.mark.qt
+@pytest.mark.parametrize('pulls_player', [False, True])
+def test_the_player_takes_its_own_path_where_no_volume_pulls_it(
+        fio_session, monkeypatch, pulls_player):
+    """Zero cost for the player in a world of physics-only volumes: the
+    framed step is never taken. (A volume that does pull it is.)"""
+    pytest.importorskip('PyQt5')
+    from editor.things import PlayerStart
     from engine import gravity_frame
-    from engine.logic_player import LogicPlayer
-    from engine.player import Player
+    from tests.helpers.worlds import level_data, make_thing, room
 
+    volume = _brush(gravity_affects_player=pulls_player)
+    session = fio_session(level_data(
+        brushes=room() + [volume],
+        things=[make_thing(PlayerStart, 'start', (0, 8, 0))])).start_play()
     calls = []
     monkeypatch.setattr(gravity_frame, 'step_player',
                         lambda *a, **k: calls.append('framed'))
-    floor = {'name': 'Floor', 'pos': [0, -20, 0], 'size': [1000, 40, 1000]}
-    logic = SimpleNamespace(
-        gravity_runtime=SimpleNamespace(active=True, affects=AFFECTS_PHYSICS),
-        game_state=SimpleNamespace(),
-        collision_runtime=SimpleNamespace(_collision_brushes_cache=[floor]),
-        mover_runtime=SimpleNamespace(_mover_brush_list=[], _door_brush_list=[]),
-        world_runtime=SimpleNamespace(terrain=None),
-        session_runtime=SimpleNamespace(spatial_grid=None, physics_world=None,
-                                        spawn_start=None),
-        portal_runtime=None,
-        editor_state=SimpleNamespace(world_epoch=0),
-    )
-    runtime = LogicPlayer(logic)
-    runtime.player = Player(0, 0)
-    runtime.update_primary(1 / 60, set(), 0.0, 0.0)
-    assert calls == []
+    session.step(5)
+    assert session.logic.gravity_runtime.active
+    assert bool(calls) is pulls_player
