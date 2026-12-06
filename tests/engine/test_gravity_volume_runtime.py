@@ -196,3 +196,19 @@ def test_a_vast_gravity_volume_is_left_out_not_filed_under_every_cell(capsys):
     # -2..1, 4 x 4).
     assert len(grid.gravity_volume_cells()) == 16
     assert 'too large' in capsys.readouterr().out
+
+
+# -- split-screen Player 2 put in again starts afresh -----------------------------------
+
+def test_a_new_player_two_takes_no_grace_from_the_last_one():
+    """Player 2 leaves an east volume (its grace still running), split-screen
+    goes off and on: the new Player 2, spawned outside, is in the world's
+    gravity at once. The same Player 2 walking out keeps its grace."""
+    field, _grid = _field(_brush(gravity_direction='east'))
+    old, new = object(), object()
+    inside, outside = (0.0, 400.0, 0.0), (2000.0, 400.0, 0.0)
+    assert field.player2_gravity(inside, 1 / 60, old).volume is field.volumes[0]
+    # The same player walking out: the volume's pull outlasts it a moment.
+    assert field.player2_gravity(outside, 1 / 60, old).volume is field.volumes[0]
+    # Another player in its place: no grace from where the last one was.
+    assert field.player2_gravity(outside, 1 / 60, new).volume is None
