@@ -29,6 +29,20 @@ SIDE_GRAB_PIXELS = 7.0
 # Portal gizmos are deliberately easier to acquire than generic Thing icons.
 PORTAL_GIZMO_HANDLE_PIXELS = 12.0
 PORTAL_GIZMO_PICK_PIXELS = 10.0
+
+#: The two ends of a linked portal pair in the 2D views, whatever their
+#: in-game rim colour: the one whose name sorts first is Fio orange, its
+#: partner Fio green -- the editor's dark green (#425F5D, the selection
+#: highlight in editor.desktop_style) brightened to stand out on the dark
+#: grid -- so the two ends always read as a pair.
+PORTAL_PAIR_ORANGE = (0xF0, 0x80, 0x00)
+PORTAL_PAIR_GREEN = (0x5C, 0xC8, 0xA0)
+
+
+def portal_pair_colour(name, target_name):
+    """The 2D colour of a portal linked to *target_name*: orange for the
+    end of the pair whose name sorts first, green for the other."""
+    return PORTAL_PAIR_ORANGE if str(name) <= str(target_name) else PORTAL_PAIR_GREEN
 # I/O System imports for drawing connections
 try:
     from editor.io_system import get_connections, io_revision
@@ -3186,7 +3200,9 @@ class View2D(QWidget):
 
             # 3. Direction Arrow
             angle_deg = None
-            if 'angle' in thing.properties:
+            # A portal draws its own facing arrow (_draw_portal_gizmo); this
+            # one used another convention and pointed elsewhere.
+            if 'angle' in thing.properties and not isinstance(thing, Portal):
                 angle_deg = float(thing.properties.get('angle', 0.0))
 
             if angle_deg is not None:
@@ -3251,36 +3267,6 @@ class View2D(QWidget):
         with a small normal arrow showing the facing direction and the portal name.
         Returns the bounding QRectF used for selection/hit-testing.
         """
-        # ---- Color handling (FIXED) ----
-        raw_col = thing.properties.get('color', [255, 255, 255])
-
-        # Handle string values that may come from property editor text fields
-        if isinstance(raw_col, str):
-            try:
-                import ast
-                raw_col = ast.literal_eval(raw_col)
-            except (ValueError, SyntaxError):
-                raw_col = [255, 255, 255]
-
-        # Ensure valid list/tuple with at least 3 numeric components
-        if not isinstance(raw_col, (list, tuple)) or len(raw_col) < 3:
-            raw_col = [255, 255, 255]
-
-        # Safely convert each component to 0-255 int
-        def _to_color_int(val, default=255):
-            try:
-                return max(0, min(255, int(float(val))))
-            except (TypeError, ValueError):
-                return default
-
-        r = _to_color_int(raw_col[0] if len(raw_col) > 0 else 255)
-        g = _to_color_int(raw_col[1] if len(raw_col) > 1 else 255)
-        b = _to_color_int(raw_col[2] if len(raw_col) > 2 else 255)
-
-        # Dim inactive portals
-        if not thing.is_active():
-            r, g, b = int(r * 0.4), int(g * 0.4), int(b * 0.4)
-
         # Warn visually when portal_target is missing or points to a nonexistent portal
         target_name = thing.properties.get('portal_target', '')
         target_exists = target_name and any(
@@ -3288,12 +3274,15 @@ class View2D(QWidget):
             for t in self.editor.state.things
             if t is not thing
         )
-        is_broken = not target_exists
-        if is_broken:
+        if not target_exists:
             r, g, b = 220, 60, 60   # red tint — unlinked or broken target
+        else:
+            # One end of the pair orange, the other green (portal_pair_colour).
+            r, g, b = portal_pair_colour(thing.properties.get('name', ''), target_name)
 
-        portal_color = QColor(r, g, b, 220)
-        dim_color    = QColor(r, g, b, 80)
+        # An inactive portal keeps its colour, fainter, with a dashed border.
+        portal_color = QColor(r, g, b, 230 if thing.is_active() else 150)
+        dim_color    = QColor(r, g, b, 80 if thing.is_active() else 40)
 
         is_active = thing.is_active()
 
