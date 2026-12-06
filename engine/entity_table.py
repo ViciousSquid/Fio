@@ -2054,6 +2054,14 @@ class EntityTable:
         self.sprite_wound[slot] = (
             2.0 * (min(15, wounds) + 16 * ((id(thing) >> 4) % 16)) if wounds > 0 else 0.0)
         carry_yaw = _carry_sprite_yaw(thing)
+        if '_sprite_up' in props and self.class_bits[slot] & ENT_MONSTER:
+            # A monster stood along another up in a gravity volume
+            # (engine.monster_gravity): a code no fixed yaw can be, which
+            # the sprite shader turns into that up.
+            from .monster_gravity import sprite_up_code
+            code = sprite_up_code(props)
+            if code is not None:
+                carry_yaw = code
         self.sprite_fixed_yaw[slot] = carry_yaw
         self.sprite_overlay[slot] = bool(props.get('_sprite_overlay', False))
         self.sprite_key_id[slot] = self.intern_sprite(sprite_candidates(thing))

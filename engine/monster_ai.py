@@ -26,6 +26,7 @@ from . import monster_table
 from .monster_constants import (MONSTER_EYE_RISE, monster_body_rise,
                                 monster_eye_rise)
 from .monster_facing import face_direction
+from .monster_gravity import MonsterGravity
 from .spatial import TIER_DORMANT, tier_of
 from .brush_placement import world_bounds
 from .constants import brush_aabb_bounds, is_solid_world_brush
@@ -126,6 +127,9 @@ class MonsterAI:
         #: (thing-list key, PathNodes) for detour searches; see _path_nodes.
         self._path_node_cache = None
         self.path_node_scans = 0        # thing-list scans by _path_nodes
+        #: Monsters in gravity volumes (engine.monster_gravity): with no
+        #: volume, one attribute test a tick.
+        self.gravity = MonsterGravity(self)
 
     #: How fast a shove dies away (1/s): a monster pushed at v slides about
     #: v / KNOCKBACK_DRAG units.
@@ -229,6 +233,7 @@ class MonsterAI:
         self._owed = {}
         self._knockback = {}
         self._debug_rays.clear()
+        self.gravity.forget()
 
     # -------------------------------------------------------------------------
     # Main update entry point
@@ -270,9 +275,21 @@ class MonsterAI:
         path = self._fallback_reason()
         self.table.path = path
         row_delta, sit_out = self._offscreen_rows(monster_things, delta, player_pos, rect)
-        if path == 'dense':
+        gravity_rows = None
+        gathered = False
+        if self.gravity.wanted():
+            # Monsters under a gravity volume's gravity (engine.monster_gravity),
+            # chosen over the table's columns: gathered here, once, for the
+            # whole tick.
+            self.table.gather(monster_things)
+            gathered = True
+            gravity_rows = self.gravity.select(delta)
+        if gravity_rows is not None:
+            self._update_with_gravity(monster_things, delta, player_pos, path,
+                                      row_delta, sit_out, gravity_rows)
+        elif path == 'dense':
             self._update_dense(monster_things, delta if row_delta is None else row_delta,
-                               player_pos, sit_out)
+                               player_pos, sit_out, gathered=gathered)
         else:
             # The table describes the dense pass; say it did not run.
             self.table.rows_read = 0
@@ -290,6 +307,31 @@ class MonsterAI:
                 # The start this session began at reports the death.
                 self.lt.io_manager.fire_output(start, 'OnPlayerDeath')
             debug_log("MonsterAI", "Player has died.")
+
+    def _update_with_gravity(self, monsters, delta, player_pos, path, row_delta,
+                             sit_out, gravity_rows):
+        """The tick where some monsters are under a gravity volume's
+        gravity (engine.monster_gravity): every other monster as ever, the
+        gravity rows sitting that pass out (they stay in its table, so they
+        are still seen as targets), then each of them on its own."""
+        held = np.zeros(len(monsters), dtype=bool)
+        held[gravity_rows] = True
+        skip = held if sit_out is None else (np.asarray(sit_out, dtype=bool) | held)
+        if path == 'dense':
+            self._update_dense(monsters, delta if row_delta is None else row_delta,
+                               player_pos, skip, gathered=True)
+        else:
+            self.table.rows_read = 0
+            for i, thing in enumerate(monsters):
+                if skip[i]:
+                    continue
+                self._update_monster(
+                    thing, delta if row_delta is None else float(row_delta[i]), player_pos)
+        for row in gravity_rows.tolist():
+            if sit_out is not None and sit_out[row]:
+                continue
+            self.gravity.update_row(
+                row, delta if row_delta is None else float(row_delta[row]), player_pos)
 
     #: Set False to run every monster through the per-monster path (the
     #: reference the dense pass is tested against).
@@ -386,7 +428,8 @@ all accumulated time when it runs, so simulation time is not lost.
             return 'per-monster (F7 debug view)'
         return 'dense'
 
-    def _update_dense(self, monsters, delta: float, player_pos, sit_out=None):
+    def _update_dense(self, monsters, delta: float, player_pos, sit_out=None,
+                      gathered=False):
         """Every monster's tick as columns: gather, batch, scatter, then events.
 
         The same decisions :meth:`_update_monster` makes, made for all rows at
@@ -412,7 +455,8 @@ all accumulated time when it runs, so simulation time is not lost.
         clock = time.perf_counter
         phase = {}
         started = clock()
-        t.gather(monsters)
+        if not gathered:        # (the gravity rows' tick gathered it already)
+            t.gather(monsters)
         n = t.count
         phase['gather'] = clock()
         if not n:
@@ -968,7 +1012,10 @@ all accumulated time when it runs, so simulation time is not lost.
         state = self.monster_states[mid]
 
         # ---- Gravity for ground monsters ----
-        if mtype != 'flying':
+        # (A monster under a gravity volume fell before its tick:
+        # MonsterGravity.update_row.)
+        g = self.gravity.current
+        if mtype != 'flying' and g is None:
             vel_y = state.get('vel_y', 0.0)
             ground_y = self._monster_raycast_down(thing_pos.x, thing_pos.z, thing_pos.y + 10.0)
             sprite_height = thing.properties.get('sprite_height', 128)
@@ -1066,7 +1113,11 @@ all accumulated time when it runs, so simulation time is not lost.
         # ---- Line of sight check ----
         monster_eye = glm.vec3(thing_pos.x, thing_pos.y + monster_eye_rise(thing.properties),
                                thing_pos.z)
-        if aggro_monster is not None:
+        if g is not None:
+            # Each eye along its own up.
+            monster_eye, target_eye = self.gravity.eyes(
+                g, thing, target_pos, aggro_monster, player_pos)
+        elif aggro_monster is not None:
             target_eye = glm.vec3(target_pos.x,
                                   target_pos.y + monster_eye_rise(aggro_monster.properties),
                                   target_pos.z)
@@ -1093,28 +1144,26 @@ all accumulated time when it runs, so simulation time is not lost.
                 self._sight_gained(thing, aggro_monster)
 
             # ---- Move toward target ----
-            if distance_sq > MONSTER_STOP_DISTANCE * MONSTER_STOP_DISTANCE:
-                direction = target_pos - thing_pos
+            # (Under a gravity volume a walker holds off a target it cannot
+            # reach, and a flyer closes on a hover above it.)
+            if distance_sq > MONSTER_STOP_DISTANCE * MONSTER_STOP_DISTANCE and (
+                    g is None or not self.gravity.unreachable(
+                        g, thing_pos, target_pos, aggro_monster)):
+                if g is None:
+                    direction = target_pos - thing_pos
+                else:
+                    direction = self.gravity.aim(g, thing_pos, target_pos) - thing_pos
                 dir_len = glm.length(direction)
                 if dir_len > 0.001:
                     direction = direction / dir_len
                     if mtype != 'flying':
-                        direction = _flatten_to_ground(direction)
+                        direction = self._flatten(direction)
                 if dir_len > 0.001 and direction is not None:
                     step = direction * MONSTER_MOVE_SPEED * delta
-                    new_pos = thing_pos + step
-
-                    if not self._monster_overlaps_wall(new_pos.x, new_pos.y, new_pos.z, MONSTER_WALL_MARGIN):
-                        thing.pos = [new_pos.x, new_pos.y, new_pos.z]
-                    else:
-                        # slide along walls
-                        slide_x = glm.vec3(thing_pos.x + step.x, thing_pos.y, thing_pos.z)
-                        slide_z = glm.vec3(thing_pos.x, thing_pos.y, thing_pos.z + step.z)
-                        if not self._monster_overlaps_wall(slide_x.x, slide_x.y, slide_x.z, MONSTER_WALL_MARGIN):
-                            thing.pos = [slide_x.x, slide_x.y, slide_x.z]
-                        elif not self._monster_overlaps_wall(slide_z.x, slide_z.y, slide_z.z, MONSTER_WALL_MARGIN):
-                            thing.pos = [slide_z.x, slide_z.y, slide_z.z]
-                        # else: blocked on both axes – no movement
+                    moved = self._try_step(thing_pos, step)
+                    if moved is not None:
+                        thing.pos = [moved.x, moved.y, moved.z]
+                    # else: blocked on both axes – no movement
 
             # ---- Shooting ----
             state['shoot_timer'] -= delta
@@ -1265,6 +1314,9 @@ all accumulated time when it runs, so simulation time is not lost.
 
     def _search(self, thing, state, mtype, delta, player_pos):
         """Target out of range: investigate a noise, else patrol."""
+        g = self.gravity.current
+        if g is not None and not self.gravity.may_walk(g):
+            return              # adrift in zero-g: nowhere it can walk to
         # ---- Sound investigation (can_hear monsters) ----
         if thing.properties.get('can_hear', False):
             investigating = self._investigate_sounds(thing, state, mtype, delta, player_pos)
@@ -1761,21 +1813,12 @@ the scalar fallback for callers that do not have the dense table.
         if dir_len > 0.001:
             direction = direction / dir_len
             if mtype != 'flying':
-                direction = _flatten_to_ground(direction)
+                direction = self._flatten(direction)
         if dir_len > 0.001 and direction is not None:
             step = direction * MONSTER_MOVE_SPEED * delta
-            new_pos = thing_pos + step
-
-            if not self._monster_overlaps_wall(new_pos.x, new_pos.y, new_pos.z, MONSTER_WALL_MARGIN):
-                monster.pos = [new_pos.x, new_pos.y, new_pos.z]
-            else:
-                # Try sliding along walls
-                slide_x = glm.vec3(thing_pos.x + step.x, thing_pos.y, thing_pos.z)
-                slide_z = glm.vec3(thing_pos.x, thing_pos.y, thing_pos.z + step.z)
-                if not self._monster_overlaps_wall(slide_x.x, slide_x.y, slide_x.z, MONSTER_WALL_MARGIN):
-                    monster.pos = [slide_x.x, slide_x.y, slide_x.z]
-                elif not self._monster_overlaps_wall(slide_z.x, slide_z.y, slide_z.z, MONSTER_WALL_MARGIN):
-                    monster.pos = [slide_z.x, slide_z.y, slide_z.z]
+            moved = self._try_step(thing_pos, step)
+            if moved is not None:
+                monster.pos = [moved.x, moved.y, moved.z]
 
         state['investigating_sound'] = (sound_pos, current_time + 3.0)
 
@@ -1891,7 +1934,7 @@ the scalar fallback for callers that do not have the dense table.
             to_node = n_pos - m_pos
             dist_to_node = glm.length(to_node)
         else:
-            flat = glm.vec3(n_pos.x - m_pos.x, 0.0, n_pos.z - m_pos.z)
+            flat = self._ground_vector(n_pos, m_pos)
             dist_to_node = glm.length(flat)
             to_node = flat
 
@@ -1930,7 +1973,7 @@ the scalar fallback for callers that do not have the dense table.
                 to_node = n_pos - m_pos
                 dist_to_node = glm.length(to_node)
             else:
-                flat = glm.vec3(n_pos.x - m_pos.x, 0.0, n_pos.z - m_pos.z)
+                flat = self._ground_vector(n_pos, m_pos)
                 dist_to_node = glm.length(flat)
                 to_node = flat
             radius = node.get_radius()
@@ -1962,7 +2005,7 @@ the scalar fallback for callers that do not have the dense table.
                 if mtype == 'flying':
                     d_vec = d_pos - m_pos
                 else:
-                    d_vec = glm.vec3(d_pos.x - m_pos.x, 0.0, d_pos.z - m_pos.z)
+                    d_vec = self._ground_vector(d_pos, m_pos)
                 d_dist = glm.length(d_vec)
                 d_radius = detour_node.get_radius()
                 if d_dist <= d_radius:
@@ -1982,44 +2025,34 @@ the scalar fallback for callers that do not have the dense table.
             return
         direction = to_node / dir_len
         if mtype != 'flying':
-            direction = _flatten_to_ground(direction)
+            direction = self._flatten(direction)
             if direction is None:
                 return      # the node is directly overhead; no way to walk to it
 
         face_direction(monster, direction)
         step = direction * MONSTER_MOVE_SPEED * speed_mult * delta
-        new_pos = m_pos + step
-
-        if not self._monster_overlaps_wall(new_pos.x, new_pos.y, new_pos.z, MONSTER_WALL_MARGIN):
-            monster.pos = [new_pos.x, new_pos.y, new_pos.z]
+        moved = self._try_step(m_pos, step)
+        if moved is not None:
+            monster.pos = [moved.x, moved.y, moved.z]
             state['patrol_blocked_count'] = 0
         else:
-            slide_x = glm.vec3(m_pos.x + step.x, m_pos.y, m_pos.z)
-            slide_z = glm.vec3(m_pos.x, m_pos.y, m_pos.z + step.z)
-            if not self._monster_overlaps_wall(slide_x.x, slide_x.y, slide_x.z, MONSTER_WALL_MARGIN):
-                monster.pos = [slide_x.x, slide_x.y, slide_x.z]
-                state['patrol_blocked_count'] = 0
-            elif not self._monster_overlaps_wall(slide_z.x, slide_z.y, slide_z.z, MONSTER_WALL_MARGIN):
-                monster.pos = [slide_z.x, slide_z.y, slide_z.z]
-                state['patrol_blocked_count'] = 0
-            else:
-                blocked_count = state.get('patrol_blocked_count', 0) + 1
-                state['patrol_blocked_count'] = blocked_count
-                if blocked_count == 1 or blocked_count % 120 == 0:
-                    debug_log("Pathfinding", f"'{mname}' blocked by wall en route to '{current_node_name}' (stuck for {blocked_count} ticks)")
+            blocked_count = state.get('patrol_blocked_count', 0) + 1
+            state['patrol_blocked_count'] = blocked_count
+            if blocked_count == 1 or blocked_count % 120 == 0:
+                debug_log("Pathfinding", f"'{mname}' blocked by wall en route to '{current_node_name}' (stuck for {blocked_count} ticks)")
 
-                if (blocked_count >= MONSTER_STUCK_THRESHOLD and not state.get('detour_node')
-                        and self._detour_search_due(state, m_pos, current_node_name, blocked_count)):
-                    detour = self._find_nearby_detour_node(m_pos, current_node_name, mtype)
-                    if detour:
-                        state.pop('_detour_miss', None)
-                        state['detour_node'] = detour
-                        state['patrol_blocked_count'] = 0
-                        debug_log("Pathfinding", f"'{mname}' DETOUR: blocked at '{current_node_name}', switching to '{detour}'")
-                    else:
-                        # Nothing found from here: don't ask again every tick.
-                        state['_detour_miss'] = (current_node_name,
-                                                self._detour_cell(m_pos), blocked_count)
+            if (blocked_count >= MONSTER_STUCK_THRESHOLD and not state.get('detour_node')
+                    and self._detour_search_due(state, m_pos, current_node_name, blocked_count)):
+                detour = self._find_nearby_detour_node(m_pos, current_node_name, mtype)
+                if detour:
+                    state.pop('_detour_miss', None)
+                    state['detour_node'] = detour
+                    state['patrol_blocked_count'] = 0
+                    debug_log("Pathfinding", f"'{mname}' DETOUR: blocked at '{current_node_name}', switching to '{detour}'")
+                else:
+                    # Nothing found from here: don't ask again every tick.
+                    state['_detour_miss'] = (current_node_name,
+                                            self._detour_cell(m_pos), blocked_count)
 
     def _advance_patrol_index(self, monster, state: Dict, chain: List[str], patrol_mode: str, mname: str):
         """Advance the patrol index, firing OnMonsterLeft on the node left behind.
@@ -2195,6 +2228,44 @@ the scalar fallback for callers that do not have the dense table.
     # -------------------------------------------------------------------------
     # Helper methods — NOW DELEGATE TO SPATIAL GRID
     # -------------------------------------------------------------------------
+
+    # -------------------------------------------------------------------------
+    # Walking: horizontal, or in a gravity row's floor plane
+    # (engine.monster_gravity)
+    # -------------------------------------------------------------------------
+
+    def _flatten(self, direction):
+        """A ground monster's walking direction: horizontal, or in its
+        floor plane under a gravity volume."""
+        g = self.gravity.current
+        if g is None:
+            return _flatten_to_ground(direction)
+        return self.gravity.flatten(g, direction)
+
+    def _ground_vector(self, to_pos, from_pos):
+        """*to_pos* - *from_pos* along the ground (XZ, or a gravity row's
+        floor plane)."""
+        g = self.gravity.current
+        if g is None:
+            return glm.vec3(to_pos.x - from_pos.x, 0.0, to_pos.z - from_pos.z)
+        return self.gravity.planar(g, to_pos - from_pos)
+
+    def _try_step(self, pos, step):
+        """Where a step from *pos* lands, sliding along walls: the step, or
+        its X or Z part alone; None when all three are blocked."""
+        g = self.gravity.current
+        if g is not None:
+            return self.gravity.try_step(g, pos, step)
+        new_pos = pos + step
+        if not self._monster_overlaps_wall(new_pos.x, new_pos.y, new_pos.z, MONSTER_WALL_MARGIN):
+            return new_pos
+        slide_x = glm.vec3(pos.x + step.x, pos.y, pos.z)
+        if not self._monster_overlaps_wall(slide_x.x, slide_x.y, slide_x.z, MONSTER_WALL_MARGIN):
+            return slide_x
+        slide_z = glm.vec3(pos.x, pos.y, pos.z + step.z)
+        if not self._monster_overlaps_wall(slide_z.x, slide_z.y, slide_z.z, MONSTER_WALL_MARGIN):
+            return slide_z
+        return None
 
     def _has_line_of_sight(self, start: glm.vec3, end: glm.vec3) -> bool:
         """Return True if ray from start to end hits no solid wall brush."""
