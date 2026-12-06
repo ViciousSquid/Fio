@@ -40,6 +40,18 @@ def _session(fio_session, monkeypatch):
     return session
 
 
+def shift_down(widget, key):
+    """Shift held, then *key* pressed with it (as a keyboard sends them)."""
+    QTest.keyPress(widget, Qt.Key_Shift, Qt.ShiftModifier)
+    QTest.keyPress(widget, key, Qt.ShiftModifier)
+
+
+def shift_up(widget, key):
+    """*key* let go, then Shift."""
+    QTest.keyRelease(widget, key, Qt.ShiftModifier)
+    QTest.keyRelease(widget, Qt.Key_Shift, Qt.NoModifier)
+
+
 @pytest.fixture
 def editing(fio_session, monkeypatch):
     return _session(fio_session, monkeypatch)
@@ -66,13 +78,13 @@ def test_running_in_freelook_keeps_the_look_and_moves(editing, key):
     window.set_tool_mode('brush')
     view.set_editor_freelook(True)
     inspector = window.surface_inspector
-    QTest.keyPress(view, key, Qt.ShiftModifier)
+    shift_down(view, key)
     assert view.hasFocus()
     assert view.editor_freelook_active and view.mouselook_active
     assert key in window.keys_pressed
     assert window.tool_mode == 'brush'                  # not Shift+A's Select
     assert window.surface_inspector is inspector or not window.surface_inspector.isVisible()
-    QTest.keyRelease(view, key, Qt.ShiftModifier)
+    shift_up(view, key)
     assert key not in window.keys_pressed
 
 
@@ -81,24 +93,26 @@ def test_shift_space_in_freelook_flies_up_rather_than_cloning(editing):
     brushes = len(editing.window.state.brushes)
     window.state.selected_objects = [window.state.brushes[0]]
     view.set_editor_freelook(True)
-    QTest.keyPress(view, Qt.Key_Space, Qt.ShiftModifier)
+    shift_down(view, Qt.Key_Space)
     assert len(window.state.brushes) == brushes
     assert Qt.Key_Space in window.keys_pressed
-    QTest.keyRelease(view, Qt.Key_Space, Qt.ShiftModifier)
+    shift_up(view, Qt.Key_Space)
 
 
 def test_without_the_look_shift_a_is_still_the_select_tool(editing):
     view, window = editing.view, editing.window
     window.set_tool_mode('brush')
-    QTest.keyClick(view, Qt.Key_A, Qt.ShiftModifier)
+    shift_down(view, Qt.Key_A)
+    shift_up(view, Qt.Key_A)
+    QTest.qWait(250)                # a button's shortcut clicks it after a beat
     assert window.tool_mode == 'select'
     assert view.hasFocus()
 
 
 def test_running_left_in_play_keeps_the_focus(playing):
     view, window = playing.view, playing.window
-    QTest.keyPress(view, Qt.Key_A, Qt.ShiftModifier)
+    shift_down(view, Qt.Key_A)
     assert view.hasFocus()
     assert Qt.Key_A in window.keys_pressed
-    QTest.keyRelease(view, Qt.Key_A, Qt.ShiftModifier)
+    shift_up(view, Qt.Key_A)
     playing.stop_play()

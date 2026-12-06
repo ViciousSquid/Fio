@@ -65,7 +65,8 @@ def logic_thread():
     thread.running = False
 
 BRUSH_TYPES = {"trigger": "is_trigger", "door": "is_door", "mover": "is_mover",
-               "water": "is_water", "fog": "is_fog", "brush": None}
+               "water": "is_water", "fog": "is_fog", "gravity": "is_gravity_volume",
+               "brush": None}
 
 
 def _make_entity(entity_type):
@@ -109,6 +110,9 @@ def _make_entity(entity_type):
 #: keyed on the name fed the state-shaped parameter to the Prop — which threw
 #: it out as unparseable, so that input was probed without ever being exercised.
 PROBE_PARAMS = {
+    ("gravity", "setgravity"): "up",
+    ("gravity", "setstrength"): "2",
+    ("gravity", "setblendtime"): "1",
     ("logic_state", "setvalue"): "k=1",
     ("logic_state", "getvalue"): "k",
     ("logic_state", "clearkey"): "k",

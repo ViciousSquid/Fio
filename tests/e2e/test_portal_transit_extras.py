@@ -269,20 +269,36 @@ def test_a_crate_in_the_way_at_the_exit_is_pushed_out(fio_session):
     assert body.velocity[0] > 0.0 or body.centre[0] > -HALF + 30.0
 
 
-def test_a_monster_in_the_way_at_the_exit_is_queued_to_be_pushed(fio_session):
+def test_a_monster_in_the_way_at_the_exit_is_pushed_out(fio_session):
     monster = make_thing(Monster, "Blocker", (-HALF + 30.0, 64.0, 400.0),
                          monster_type="human", non_hostile=True, awake=False,
                          patrol=False, sprite_width=64, sprite_height=128)
     session = fio_session(_level(things=[monster])).start_play()
     session.step(10)
-    portals = session.logic.portal_runtime
+    logic = session.logic
+    portals = logic.portal_runtime
     portals.drain_monster_exit_pushes()
+    raised = []
+    emit = logic._plugin_emit
+
+    def recorded(event, **kwargs):
+        if event == "portal_exit_push":
+            raised.append((kwargs["monster"], kwargs["push"], kwargs["portal"]))
+        return emit(event, **kwargs)
+
+    logic._plugin_emit = recorded
+    blocker = next(m for m in logic.world_runtime.monster_things
+                   if m.properties["name"] == "Blocker")
+    before = float(blocker.pos[0])
     assert _walk_into_a(session) == [("A", "B")]
-    pushes = portals.drain_monster_exit_pushes()
-    assert [m.properties["name"] for m, _push, _portal in pushes] == ["Blocker"]
-    _m, push, portal = pushes[0]
+    # Queued once, for the monster in the way at B, out along B's normal (+x)...
+    assert [m.properties["name"] for m, _push, _portal in raised] == ["Blocker"]
+    _m, push, portal = raised[0]
     assert push[0] > 0.0 and portal.properties["name"] == "B"
+    # ...and taken by the monster AI, which moves it out of the way.
+    session.step(30)
     assert portals.drain_monster_exit_pushes() == []
+    assert float(blocker.pos[0]) > before
 
 
 # -- destination gravity --------------------------------------------------------

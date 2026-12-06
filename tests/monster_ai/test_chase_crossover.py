@@ -14,6 +14,7 @@ the two paths apart on MonsterTest from tick 87.
 
 import math
 
+import numpy as np
 import pytest
 
 from editor.editor_state import EditorState
@@ -147,6 +148,14 @@ def test_two_hunters_are_still_batched():
     assert (ai.table.mode[:2] != monster_table.MODE_SCALAR).all()
 
 
+def _same(a, b):
+    """Equal, a NaN (a column's "none", such as no floor known) equal to a NaN."""
+    a, b = np.asarray(a), np.asarray(b)
+    if a.dtype.kind == 'f' and b.dtype.kind == 'f':
+        return bool(np.array_equal(a, b, equal_nan=True))
+    return bool((a == b).all())
+
+
 def test_the_shipped_threshold_keeps_a_lone_hunters_table_columns_current():
     """Why the crossover ships switched off (``CHASE_ROWS_BELOW = 1``): the
     per-monster step moves the monster but does not write its MonsterTable
@@ -167,8 +176,8 @@ def test_the_shipped_threshold_keeps_a_lone_hunters_table_columns_current():
             ai.update(TICK)
         for name, *_ in monster_table._COLUMNS:
             want = getattr(batch[0].table, name)[:1]
-            assert (getattr(shipped[0].table, name)[:1] == want).all(), name
-            if not (getattr(diverted[0].table, name)[:1] == want).all():
+            assert _same(getattr(shipped[0].table, name)[:1], want), name
+            if not _same(getattr(diverted[0].table, name)[:1], want):
                 stale.add(name)
     # The diversion is what goes stale; if it ever stops doing so the
     # threshold can be raised again.

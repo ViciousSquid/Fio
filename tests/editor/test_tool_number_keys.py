@@ -6,6 +6,7 @@ import pytest
 pytest.importorskip('PyQt5')
 from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtGui import QKeyEvent
+from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
 from editor.component_edit import MODE_EDGE, MODE_FACE, MODE_OBJECT, MODE_VERTEX
@@ -52,7 +53,9 @@ def test_keypad_numbers_work_and_modified_ones_do_not(session):
     window.set_tool_mode('brush')
     press(window, Qt.Key_1, Qt.KeypadModifier)
     assert state(window) == 'select'
+    QTest.keyPress(window, Qt.Key_Control, Qt.ControlModifier)
     press(window, Qt.Key_3, Qt.ControlModifier)
+    QTest.keyRelease(window, Qt.Key_Control, Qt.NoModifier)
     assert state(window) == 'select'
 
 
