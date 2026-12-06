@@ -1838,7 +1838,13 @@ class MainWindow(QMainWindow):
         """Give *brush* colour *rgb* (0-1): the one colour setting a brush
         has, whichever control sets it -- the Asset Browser's Tint,
         Appearance > Brush Colour, a Glow brush's Glow Color. A tint left
-        from the console, which would hide it, goes."""
+        from the console, which would hide it, goes. A trigger or gravity
+        volume has no colour (engine.brush_kinds): refused, with a toast."""
+        from engine import brush_kinds
+        refused = brush_kinds.refusal(brush, 'colour')
+        if refused:
+            self.show_toast(refused, is_error=True)
+            return
         brush['colour'] = [float(c) for c in rgb]
         brush.pop('tint', None)
         self.state.mark_world_changed([brush])
@@ -4531,12 +4537,14 @@ class MainWindow(QMainWindow):
         """Automatically apply nodraw to faces that are never visible."""
         self.save_state()  # Enables undo/redo
 
-        # Collect all solid additive brushes (exclude subtract, trigger, fog)
+        # Collect all solid additive brushes (exclude subtract, trigger, fog,
+        # gravity volumes)
         brushes = [
             b for b in self.state.brushes
             if b.get('operation') != 'subtract'
             and not b.get('is_trigger', False)
             and not b.get('is_fog', False)
+            and not b.get('is_gravity_volume', False)
         ]
 
         caulked_faces = 0

@@ -1242,19 +1242,33 @@ class PropertyEditor(QWidget):
             lambda: self._create_door_tab(brush), "assets/ui/controls/door.svg",
             "Door", is_door)
         from engine.physics.brush_body import is_physics_brush
+        from engine.gravity_volumes import is_gravity_volume
+        is_volume = is_gravity_volume(brush)
         self.physics_tab, self.physics_tab_index = self._add_brush_tab(
             lambda: self._create_physics_tab(brush), "assets/ui/controls/dice.svg",
             "Physics", is_physics_brush(brush))
+        # A gravity volume's settings (engine.gravity_volumes); a volume is
+        # never a trigger, mover, door or prop_physics (engine.brush_kinds),
+        # so those tabs stay hidden for it.
+        self.gravity_tab, self.gravity_tab_index = self._add_brush_tab(
+            lambda: self._create_gravity_tab(brush), "assets/ui/controls/down.svg",
+            "Gravity", is_volume)
 
         self.shader_tab = self._create_shader_tab(brush)
         self.shader_tab_index = self.tab_widget.addTab(self.shader_tab, load_icon("assets/ui/controls/shader.svg"), "Shader")
-        self.tab_widget.setTabVisible(self.shader_tab_index, shader_type not in ('<<None>', None, ''))
+        self.tab_widget.setTabVisible(
+            self.shader_tab_index,
+            shader_type not in ('<None>', None, '') and not (is_trigger or is_volume))
 
-        self.tab_widget.addTab(self._create_appearance_tab(brush), "Appearance")
+        # A trigger or a gravity volume is never drawn in play: no colour.
+        self.appearance_tab_index = self.tab_widget.addTab(
+            self._create_appearance_tab(brush), "Appearance")
+        self.tab_widget.setTabVisible(self.appearance_tab_index,
+                                      not (is_trigger or is_volume))
 
         self.io_tab_index = None
         self.io_tab = None
-        if IO_AVAILABLE and (is_trigger or is_mover or is_door):
+        if IO_AVAILABLE and (is_trigger or is_mover or is_door or is_volume):
             self.io_tab = self._create_io_tab_for_brush(brush)
             self.io_tab_index = self.tab_widget.addTab(self.io_tab, load_icon("assets/ui/controls/links.svg"), "I/O")
 
@@ -1381,7 +1395,8 @@ class PropertyEditor(QWidget):
     def _ensure_io_tab(self):
         if not IO_AVAILABLE or self.io_tab_index is not None or self.current_object is None:
             return
-        if not any(self.current_object.get(k) for k in ('is_trigger', 'is_mover', 'is_door')):
+        if not any(self.current_object.get(k) for k in
+                   ('is_trigger', 'is_mover', 'is_door', 'is_gravity_volume')):
             return
         brush = self.current_object
         self.io_tab_index = self._defer_io_tab(
@@ -1399,7 +1414,8 @@ class PropertyEditor(QWidget):
     def _update_io_tab_presence(self):
         if not IO_AVAILABLE:
             return
-        needs = any(self.current_object.get(k) for k in ('is_trigger', 'is_mover', 'is_door'))
+        needs = any(self.current_object.get(k) for k in
+                    ('is_trigger', 'is_mover', 'is_door', 'is_gravity_volume'))
         has = self.io_tab_index is not None
         if needs and not has:
             self._ensure_io_tab()
@@ -1508,10 +1524,14 @@ class PropertyEditor(QWidget):
             ('is_door', "Is Door (opens when triggered)", self.on_door_changed),
             ('is_physics', "Is prop_physics (falls, is pushed and tumbles in play)",
              self.on_physics_changed),
+            ('is_gravity_volume', "Is Gravity Volume (changes gravity inside it in play)",
+             self.on_gravity_volume_changed),
         ):
             cb = _make_checkbox(label, brush.get(key, False), tip, _Style.CHECKBOX)
             type_layout.addWidget(cb)
             self._widgets[f'{key}_cb'] = cb
+        # The tabs are not added yet: only the Brush Type controls here.
+        self._sync_brush_kind_widgets(brush, tabs=False)
 
         type_layout.addWidget(self._section("Grouping"))
         group_inp = QLineEdit(brush.get('brush_group', ''))
@@ -6732,8 +6752,10 @@ class PropertyEditor(QWidget):
             self._update_color_button(button, rgb)
             # Every selected brush takes it (a group recoloured at once).
             selected = getattr(self.editor.state, 'selected_objects', None) or ()
+            from engine import brush_kinds
             for other in selected:
-                if other is not brush and isinstance(other, dict):
+                if other is not brush and isinstance(other, dict) \
+                        and not brush_kinds.refusal(other, 'colour'):
                     other['colour'] = [float(c) for c in rgb]
                     other.pop('tint', None)
                     self.editor.state.mark_world_changed([other])
@@ -6768,22 +6790,27 @@ class PropertyEditor(QWidget):
         if shader_type and shader_type.lower() in ('none', '<none>'):
             shader_type = '<None>'
         
+        # A trigger or gravity volume has no shader; a prop_physics is never
+        # water or fog (engine.brush_kinds).
+        from engine import brush_kinds
+        refused = brush_kinds.refusal(self.current_object, 'shader', shader_type)
+        if refused:
+            combo = self._widgets.get('shader_combo')
+            if combo is not None:
+                combo.blockSignals(True)
+                combo.setCurrentText(self.current_object.get('shader') or '<None>')
+                combo.blockSignals(False)
+            self.editor.show_toast(refused, is_error=True)
+            return
+
         self.current_object['shader'] = shader_type
 
         if shader_type == '<None>':
             # Convert back to a solid normal brush: clear all shader/fog state
             self.current_object['is_fog'] = False
-            shader_keys = ('glass_color', 'glass_opacity', 'glass_distortion', 'glass_refraction',
-                           'glass_roughness', 'glass_fresnel', 'glow_color', 'glow_intensity',
-                           'emissive', 'emissive_intensity', 'emissive_radius',
-                           'water_tint', 'water_opacity', 'water_reflectivity', 'water_wave_enabled',
-                           'water_wave_height', 'water_wave_spread', 'water_plane', 'water_high_quality', 'water_reflections',
-                           'water_distortion', 'water_refraction', 'water_roughness', 'water_fresnel',
-                           'water_flow', 'water_flow_speed', 'water_caustics',
-                           'caustic_strength', 'caustic_reach',
-                           'fog_color', 'fog_density')
-            for key in shader_keys:
-                self.current_object.pop(key, None)
+            for key in brush_kinds.SHADER_KEYS:
+                if key != 'glow_off':
+                    self.current_object.pop(key, None)
         elif shader_type != 'Fog':
             self.current_object['is_fog'] = False
 
@@ -6849,16 +6876,20 @@ class PropertyEditor(QWidget):
         self.set_object(self.current_object, force=True)
         if hasattr(self, 'shader_tab_index') and self.shader_tab_index is not None:
             shader = self.current_object.get('shader', '<None>')
-            if shader not in ('<<None>', None, ''):
+            if shader not in ('<None>', None, ''):
                 self.tab_widget.setCurrentIndex(self.shader_tab_index)
 
     def on_trigger_changed(self, is_trigger):
         if self.current_object is None:
             return
-        if is_trigger and self._physics_refused('is_trigger_cb'):
+        if is_trigger and self._kind_refused('trigger', 'is_trigger_cb'):
             return
         self.current_object['is_trigger'] = is_trigger
         if is_trigger:
+            # A trigger is never drawn in play: no shader, colour or tint.
+            from engine import brush_kinds
+            brush_kinds.clear_shader(self.current_object)
+            brush_kinds.clear_colour(self.current_object)
             self.current_object.setdefault('trigger_type', 'Once')
             self.current_object.setdefault('trigger_filters', ['player'])
             self.current_object.setdefault('trigger_poll_interval', 1.0)
@@ -6873,6 +6904,7 @@ class PropertyEditor(QWidget):
             self.tab_widget.setTabVisible(self.trigger_tab_index, is_trigger)
             if is_trigger:
                 self.tab_widget.setCurrentIndex(self.trigger_tab_index)
+        self._sync_brush_kind_widgets(self.current_object)
         self._update_io_tab_presence()
 
         # Trigger state changes the render classification and face textures.
@@ -6916,20 +6948,87 @@ class PropertyEditor(QWidget):
         self.editor.show_toast(brush_groups.MAX_MOVERS_MESSAGE, is_error=True)
         return True
 
-    def _physics_refused(self, key):
-        """Refuse to make a prop_physics brush a trigger, mover or door:
-        untick the box and say why."""
-        from engine.physics.brush_body import is_physics_brush
-        if not is_physics_brush(self.current_object):
+    def _kind_refused(self, kind, key):
+        """Refuse to make the brush on the panel *kind* when a kind it is
+        excludes it (engine.brush_kinds): untick the box and say why."""
+        from engine import brush_kinds
+        refused = brush_kinds.refusal(self.current_object, kind)
+        if not refused:
             return False
         box = self._widgets.get(key)
         if box is not None:
             box.blockSignals(True)
             box.setChecked(False)
             box.blockSignals(False)
-        self.editor.show_toast("A prop_physics brush cannot be a trigger, mover or door",
-                               is_error=True)
+        self.editor.show_toast(refused, is_error=True)
         return True
+
+    def _physics_refused(self, key):
+        """Refuse to make a prop_physics (or gravity volume) brush a mover
+        or door: untick the box and say why."""
+        return self._kind_refused('mover', key)
+
+    def _sync_brush_kind_widgets(self, brush, tabs=True):
+        """Grey out the Brush Type controls a brush's kind excludes
+        (engine.brush_kinds): a gravity volume's shader and behaviours, a
+        trigger's shader. A ticked box stays usable, so a kind can be undone."""
+        if not isinstance(brush, dict):
+            return
+        from engine import brush_kinds
+        volume = brush_kinds.is_gravity_volume(brush)
+        trigger = bool(brush.get('is_trigger'))
+        for key in ('is_trigger', 'is_mover', 'is_door', 'is_physics'):
+            box = self._widgets.get(f'{key}_cb')
+            if box is not None:
+                box.setEnabled(bool(brush.get(key)) or not volume)
+        box = self._widgets.get('is_gravity_volume_cb')
+        if box is not None:
+            box.setEnabled(volume or not brush_kinds.refusal(brush, 'gravity'))
+        combo = self._widgets.get('shader_combo')
+        if combo is not None:
+            combo.setEnabled(not (volume or trigger))
+        widget = getattr(self, 'tab_widget', None) if tabs else None
+        if widget is None:
+            return
+        appearance = getattr(self, 'appearance_tab_index', None)
+        if appearance is not None:
+            widget.setTabVisible(appearance, not (volume or trigger))
+        shader_tab = getattr(self, 'shader_tab_index', None)
+        if shader_tab is not None and (volume or trigger):
+            widget.setTabVisible(shader_tab, False)
+
+    def on_gravity_volume_changed(self, is_volume):
+        """Make the brush on the panel a gravity volume, or a plain brush
+        again (engine.gravity_volumes), as one undo step."""
+        from engine import brush_kinds
+        brush = self.current_object
+        if brush is None or bool(is_volume) == brush_kinds.is_gravity_volume(brush):
+            return
+        if is_volume and brush.get('lock'):
+            box = self._widgets.get('is_gravity_volume_cb')
+            if box is not None:
+                box.blockSignals(True)
+                box.setChecked(False)
+                box.blockSignals(False)
+            self.editor.show_toast("Cannot convert a locked brush", is_error=True)
+            return
+        if is_volume and self._kind_refused('gravity', 'is_gravity_volume_cb'):
+            return
+        if not self._populating:
+            self._checkpoint_shared_edit('is_gravity_volume', [brush])
+        if is_volume:
+            brush_kinds.make_gravity_volume(brush)
+        else:
+            brush_kinds.unmake_gravity_volume(brush)
+        self.editor.state.mark_world_changed([brush])
+        if getattr(self, 'gravity_tab_index', None) is not None:
+            self.tab_widget.setTabVisible(self.gravity_tab_index, bool(is_volume))
+            if is_volume:
+                self.tab_widget.setCurrentIndex(self.gravity_tab_index)
+        self._sync_brush_kind_widgets(brush)
+        self._update_io_tab_presence()
+        self.editor.update_views()
+        self.editor.scene_hierarchy.refresh_list()
 
     def on_physics_changed(self, is_physics):
         """Make the brush on the panel a prop_physics, or a plain brush again
@@ -6938,14 +7037,7 @@ class PropertyEditor(QWidget):
         brush = self.current_object
         if brush is None or is_physics == brush_body.is_physics_brush(brush):
             return
-        if is_physics and any(brush.get(k) for k in ('is_trigger', 'is_mover', 'is_door')):
-            box = self._widgets.get('is_physics_cb')
-            if box is not None:
-                box.blockSignals(True)
-                box.setChecked(False)
-                box.blockSignals(False)
-            self.editor.show_toast("A trigger, mover or door cannot be a prop_physics",
-                                   is_error=True)
+        if is_physics and self._kind_refused('physics', 'is_physics_cb'):
             return
         if not self._populating:
             self._checkpoint_shared_edit('is_physics', [brush])
@@ -6958,6 +7050,7 @@ class PropertyEditor(QWidget):
             self.tab_widget.setTabVisible(self.physics_tab_index, is_physics)
             if is_physics:
                 self.tab_widget.setCurrentIndex(self.physics_tab_index)
+        self._sync_brush_kind_widgets(brush)
         self.editor.update_views()
         self.editor.scene_hierarchy.refresh_list()
 
@@ -7068,6 +7161,104 @@ class PropertyEditor(QWidget):
         layout.addStretch()
         return w
 
+    def _create_gravity_tab(self, brush):
+        """A gravity volume's settings (:mod:`engine.gravity_volumes`): which
+        way gravity pulls inside it, how hard, whether it is on, how long a
+        change takes, and whether the player turns to stand on the new floor.
+        I/O changes them in play (Enable, SetGravity, SetStrength ...)."""
+        from engine import gravity_volumes as gv
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(8, 8, 8, 8)
+        form = QFormLayout()
+        form.setSpacing(4)
+
+        def setting(key):
+            value = brush.get(key)
+            return gv.DEFAULTS[key] if value is None else value
+
+        down = gv.parse_direction(setting('gravity_direction')) or gv.DEFAULT_DOWN
+        labels = [name.capitalize() for name in gv.DIRECTION_NAMES]
+        direction_combo = _make_combo(
+            labels, gv.direction_name(down).capitalize(), None,
+            tooltip=("The way things fall inside the volume. Down is the "
+                     "world's own; Up stands the player on the ceiling; North, "
+                     "South, East and West make that wall the floor."))
+        direction_combo.currentTextChanged.connect(
+            lambda label: self.update_object_prop('gravity_direction', label.lower()))
+        form.addRow("Direction:", direction_combo)
+        self._widgets['gravity_direction_combo'] = direction_combo
+
+        def on(value):
+            # Hand-edited maps may hold "false" or "0".
+            if isinstance(value, str):
+                return value.strip().lower() not in ('false', '0', 'no', 'off', '')
+            return bool(value)
+
+        def number(key, default):
+            try:
+                value = float(setting(key))
+            except (TypeError, ValueError):
+                return default
+            return value if value == value else default
+
+        strength = QDoubleSpinBox()
+        strength.setRange(0.0, gv.MAX_STRENGTH)
+        strength.setDecimals(2)
+        strength.setSingleStep(0.1)
+        strength.setSpecialValueText("0 (zero-g)")
+        strength.setValue(min(gv.MAX_STRENGTH, max(0.0, number('gravity_strength', 1.0))))
+        strength.setToolTip(
+            "How hard gravity pulls inside the volume, as a share of the "
+            "world's: 1 is normal, 0.5 half, 0 is zero-g (everything floats, "
+            "inside the volume only).")
+        strength.valueChanged.connect(
+            lambda value: self.update_object_prop('gravity_strength', float(value)))
+        form.addRow("Strength:", strength)
+        self._widgets['gravity_strength_spin'] = strength
+
+        enabled = _make_checkbox(
+            "Enabled", on(setting('gravity_enabled')),
+            lambda checked: self.update_object_prop('gravity_enabled', bool(checked)),
+            _Style.CHECKBOX)
+        enabled.setToolTip("Off, the volume does nothing until its Enable "
+                           "(or Toggle) input turns it on.")
+        form.addRow("", enabled)
+        self._widgets['gravity_enabled_cb'] = enabled
+
+        blend = QDoubleSpinBox()
+        blend.setRange(0.0, gv.MAX_BLEND_TIME)
+        blend.setDecimals(2)
+        blend.setSingleStep(0.1)
+        blend.setSuffix(" s")
+        blend.setValue(min(gv.MAX_BLEND_TIME, max(0.0, number('gravity_blend_time', 0.5))))
+        blend.setToolTip("Seconds a change of direction or strength takes to "
+                         "come in (and the player's turn to the new floor). "
+                         "0 is at once.")
+        blend.valueChanged.connect(
+            lambda value: self.update_object_prop('gravity_blend_time', float(value)))
+        form.addRow("Blend Time:", blend)
+        self._widgets['gravity_blend_time_spin'] = blend
+
+        reorient = _make_checkbox(
+            "Turn the player to the new floor",
+            on(setting('gravity_reorient')),
+            lambda checked: self.update_object_prop('gravity_reorient', bool(checked)),
+            _Style.CHECKBOX)
+        reorient.setToolTip("On, the player's view rolls so the way gravity "
+                            "pulls is their down. Off, they fall that way "
+                            "but keep the world's up.")
+        form.addRow("", reorient)
+        self._widgets['gravity_reorient_cb'] = reorient
+
+        layout.addLayout(form)
+        note = QLabel("Inputs: Enable, Disable, Toggle, SetGravity, FlipGravity, "
+                      "SetStrength (0 = zero-g), SetBlendTime.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addStretch()
+        return w
+
     def on_mover_changed(self, is_mover):
         if self.current_object is None:
             return
@@ -7077,7 +7268,7 @@ class PropertyEditor(QWidget):
             return
         if is_mover and self.current_object.get('is_door', False):
             self.current_object['is_door'] = False
-            door_cb = self._widgets.get('door_cb')
+            door_cb = self._widgets.get('is_door_cb')
             if door_cb:
                 door_cb.blockSignals(True)
                 door_cb.setChecked(False)
@@ -7107,7 +7298,7 @@ class PropertyEditor(QWidget):
             return
         if is_door and self.current_object.get('is_mover', False):
             self.current_object['is_mover'] = False
-            mover_cb = self._widgets.get('mover_cb')
+            mover_cb = self._widgets.get('is_mover_cb')
             if mover_cb:
                 mover_cb.blockSignals(True)
                 mover_cb.setChecked(False)

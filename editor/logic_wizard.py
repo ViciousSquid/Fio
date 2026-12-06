@@ -1048,6 +1048,7 @@ class EntitiesPage(QWizardPage):
         'door':          (True,  {'is_door': True}),
         'mover':         (True,  {'is_mover': True}),
         'trigger':       (True,  {'is_trigger': True}),
+        'gravity':       (True,  {'is_gravity_volume': True}),
         'brush':         (True,  {}),
     }
 
@@ -1157,6 +1158,7 @@ class EntitiesPage(QWizardPage):
                 'door':    [96.0, 192.0, 16.0],
                 'trigger': [128.0, 16.0, 128.0],
                 'mover':   [128.0, 16.0, 128.0],
+                'gravity': [256.0, 256.0, 256.0],
                 'brush':   [64.0, 64.0, 64.0],
             }
             size = list(size_defaults.get(required_type, [64.0, 64.0, 64.0]))
@@ -1176,6 +1178,10 @@ class EntitiesPage(QWizardPage):
                 new_brush.setdefault('door_distance', 128.0)
                 new_brush.setdefault('door_speed', 64.0)
                 new_brush.setdefault('door_lip', 0.0)
+            # A gravity volume takes its settings (engine.gravity_volumes).
+            if required_type == 'gravity':
+                from engine.brush_kinds import make_gravity_volume
+                make_gravity_volume(new_brush)
 
             self.editor_state.brushes.append(new_brush)
             created_name = new_brush['name']

@@ -591,6 +591,28 @@ def register_all_input_handlers(io_manager: IOManager):
     io_manager.register_input_handler('trigger', 'settargetnode', trigger_set_target_node)
 
     # ==========================================================================
+    # GRAVITY VOLUME INPUTS (engine.gravity_volumes)
+    # ==========================================================================
+    # The live volume takes them while the game runs (it blends, fires the
+    # outputs and keeps the setting on the brush); with no runtime -- the
+    # editor, a test -- the setting is written on the brush alone.
+
+    def _gravity_input(name):
+        def handler(entity, param, logic):
+            runtime = getattr(logic, 'gravity_runtime', None) if logic is not None else None
+            if runtime is not None:
+                runtime.handle_input(entity, name, param)
+                return
+            from engine.gravity_volumes import GravityVolumes
+            GravityVolumes._edit_brush(entity, name, param)
+        handler.__name__ = 'gravity_' + name
+        return handler
+
+    for _name in ('enable', 'disable', 'toggle', 'setgravity', 'flipgravity',
+                  'setstrength', 'setblendtime'):
+        io_manager.register_input_handler('gravity', _name, _gravity_input(_name))
+
+    # ==========================================================================
     # SPEAKER INPUTS
     # ==========================================================================
     

@@ -40,6 +40,7 @@ from . import mesh_columns
 from .brush_placement import collision_shape, shared_bulk_boxes, world_bounds
 from .mover_table import travel_range
 from .constants import is_water_brush, brush_aabb_bounds
+from .brush_kinds import playable as brush_kinds_playable
 from .spatial import CELL_SIZE, CellIndex, authored_hidden, cell_of_point, cell_range
 
 _chain = chain.from_iterable
@@ -847,6 +848,10 @@ class SpatialGrid:
                 continue
             if brush.get('is_gravity_volume'):
                 # Not solid: filed apart, for the gravity runtime's lookups.
+                # One that is also a kind a volume excludes (engine.brush_kinds,
+                # set since the map loaded) is skipped: neither.
+                if not brush_kinds_playable(brush):
+                    continue
                 self.gravity_volumes.append(brush)
                 lo_x, _lo_y, lo_z, hi_x, _hi_y, hi_z = world_bounds(brush)
                 self._gravity_index.insert(brush, lo_x, lo_z, hi_x, hi_z)

@@ -354,12 +354,13 @@ class SceneHierarchy(QWidget):
             parts.append(obj.get("name", "") or "")
             for flag, label in (("is_trigger", "trigger"), ("is_door", "door"),
                                 ("is_mover", "mover"), ("is_water", "water"),
-                                ("is_fog", "fog"), ("is_physics", "prop_physics physics")):
+                                ("is_fog", "fog"), ("is_physics", "prop_physics physics"),
+                                ("is_gravity_volume", "gravity volume gravity_volume")):
                 if obj.get(flag):
                     parts.append(label)
             if not any(obj.get(f) for f, _ in (("is_trigger", 0), ("is_door", 0),
                                                ("is_mover", 0), ("is_water", 0),
-                                               ("is_fog", 0))):
+                                               ("is_fog", 0), ("is_gravity_volume", 0))):
                 parts.append("brush")
         else:
             props = obj.properties
@@ -641,6 +642,8 @@ class SceneHierarchy(QWidget):
         # If it's a trigger, name it "Trigger X"
         if brush_dict.get('is_trigger', False):
             return f'Trigger {index + 1}'
+        if brush_dict.get('is_gravity_volume', False):
+            return f'Gravity Volume {index + 1}'
         # Default brush name
         return f'Brush {index + 1}'
 

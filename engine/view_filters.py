@@ -36,6 +36,7 @@ FILTERS = (
     ('world', 'World brushes'),
     ('movers', 'Movers & doors'),
     ('triggers', 'Triggers'),
+    ('gravity', 'Gravity volumes'),
     ('water', 'Water'),
     ('glass', 'Glass'),
     ('fog', 'Fog'),
@@ -61,6 +62,8 @@ _LOGIC_CLASSES = frozenset({
 def brush_group(bits):
     """The filter group of a brush, from its RenderTable class bits."""
     bits = int(bits)
+    if bits & rt.CLASS_GRAVITY:
+        return 'gravity'
     if bits & rt.CLASS_TRIGGER:
         return 'triggers'
     if bits & rt.CLASS_DYNAMIC:
@@ -343,10 +346,12 @@ class ViewFilters:
         if not self.hidden or not len(bits):
             return np.zeros(len(bits), dtype=bool)
         groups = np.select(
-            [(bits & rt.CLASS_TRIGGER) != 0, (bits & rt.CLASS_DYNAMIC) != 0,
+            [(bits & rt.CLASS_GRAVITY) != 0,
+             (bits & rt.CLASS_TRIGGER) != 0, (bits & rt.CLASS_DYNAMIC) != 0,
              (bits & rt.CLASS_WATER) != 0, (bits & rt.CLASS_GLASS) != 0,
              (bits & rt.CLASS_FOG) != 0],
-            [KEYS.index(k) for k in ('triggers', 'movers', 'water', 'glass', 'fog')],
+            [KEYS.index(k) for k in ('gravity', 'triggers', 'movers', 'water',
+                                     'glass', 'fog')],
             default=KEYS.index('world'))
         hidden = np.zeros(len(KEYS), dtype=bool)
         hidden[[KEYS.index(k) for k in self.hidden]] = True

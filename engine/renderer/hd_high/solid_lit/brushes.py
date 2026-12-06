@@ -15,8 +15,8 @@ from engine import render_table
 from engine.render_keys import sort_into_runs
 from ...core.diagnostics import timed_pass
 from ...core.uniform_rows import uniform_rows
-from ..instancing import (BRUSH_RUN_KEY, _OVERRIDE_COLOURS, _SELECTED_ROW,
-                          _SUBTRACT_ROW, _TRIGGER_ROW)
+from ..instancing import (BRUSH_RUN_KEY, _GRAVITY_ROW, _OVERRIDE_COLOURS,
+                          _SELECTED_ROW, _SUBTRACT_ROW, _TRIGGER_ROW)
 from ...core.raw_calls import uniform_matrix4
 
 
@@ -152,7 +152,8 @@ class SolidLitMixin:
                 upload_normal(normal_mat_loc, index)
             row = int(bits[index])
             if row & render_table.CLASS_TRIGGER:
-                upload_override(color_loc, _TRIGGER_ROW)
+                upload_override(color_loc, _GRAVITY_ROW
+                                if row & render_table.CLASS_GRAVITY else _TRIGGER_ROW)
                 alpha = 0.3
             elif slot == selected_slot:
                 upload_override(color_loc, _SELECTED_ROW)

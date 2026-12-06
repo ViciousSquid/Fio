@@ -152,7 +152,7 @@ class ViewDebugDraw:
                 for conn in get_connections(brush):
                     dst = find_pos_by_name(conn.target_name)
                     if dst:
-                        is_logic = brush.get('is_trigger') or brush.get('is_mover') or brush.get('is_door')
+                        is_logic = brush.get('is_trigger') or brush.get('is_mover') or brush.get('is_door') or brush.get('is_gravity_volume')
                         color = COLOR_LOGIC if is_logic else COLOR_IO
                         lines.append({'src': brush['pos'], 'dst': dst, 'color': color})
             for thing in things:

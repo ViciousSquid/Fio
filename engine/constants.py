@@ -222,7 +222,8 @@ def is_solid_world_brush(brush):
     """Single source of truth for "is this brush part of the solid world?".
 
     The rule every collision consumer shares: a brush is solid unless it is
-    hidden, fog, water, or a trigger volume that is not also a mover or a door.
+    hidden, fog, water, a gravity volume, or a trigger volume that is not also
+    a mover or a door.
     It was written out identically in five places -- the monster AI's three
     no-grid fallbacks, the monster wall query in the logic thread, and the
     player's own predicate -- which is how paths that are *supposed* to agree
@@ -245,6 +246,10 @@ def is_solid_world_brush(brush):
       collided with as a wall.
     """
     if brush.get('hidden') or brush.get('is_fog') or brush.get('_passes_through'):
+        return False
+    # A gravity volume (engine.gravity_volumes) is never solid: it only
+    # changes which way things fall inside it.
+    if brush.get('is_gravity_volume'):
         return False
     if brush.get('is_trigger') and not (brush.get('is_mover') or brush.get('is_door')):
         return False
