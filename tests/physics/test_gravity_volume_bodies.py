@@ -469,3 +469,34 @@ def test_a_physics_only_volume_pulls_crates():
     world.wake(prop)
     _run(world, field, grid, 240)
     assert _centre(world, prop)[1] == pytest.approx(800.0 - HALF, abs=0.5)  # ceiling
+
+
+def test_a_room_of_crates_rises_settles_and_falls_back_when_gravity_is_set_down():
+    """Up: every crate to the ceiling, asleep. SetGravity down (the I/O
+    input): every one woken, back on the floor, asleep again."""
+    vol = _volume('up', blend=0.5) | {'gravity_affects_player': False,
+                                       'gravity_affects_monsters': False}
+    world, field, grid = _world(vol)
+    crates = []
+    for layer, y in enumerate((HALF, 3 * HALF + 4.0)):
+        for ix in range(5):
+            for iz in range(5):
+                x = -300.0 + ix * 150.0 + layer * 75.0
+                z = -300.0 + iz * 150.0 + layer * 75.0
+                crates.append(_crate((x, y, z)))
+    world.rebuild([brush for _prop_, brush in crates])
+    for prop, _brush in crates:
+        world.wake(prop)
+
+    _run(world, field, grid, 360)
+    for prop, _brush in crates:
+        assert _centre(world, prop)[1] == pytest.approx(800.0 - HALF, abs=1.0)
+        assert not _awake(world, prop)
+
+    assert field.handle_input(vol, 'setgravity', 'down')
+    _run(world, field, grid, 360)
+    for prop, _brush in crates:
+        centre = _centre(world, prop)
+        assert centre[1] == pytest.approx(HALF, abs=1.0)
+        assert np.all(np.abs(centre[[0, 2]]) <= INNER)
+        assert not _awake(world, prop)
