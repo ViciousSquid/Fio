@@ -208,7 +208,12 @@ class LogicPlayer:
         kwargs = dict(spatial_grid=logic.session_runtime.spatial_grid,
                       sprint=sprint, bodies=self._bodies_near(player),
                       portal_holes=self._portal_holes())
-        volumes = getattr(logic, 'gravity_runtime', None)
+        self._update_player(player, delta, gravity, args, kwargs)
+
+    def _update_player(self, player, delta, gravity, args, kwargs):
+        """One player's physics tick: its own path where no gravity volume
+        pulls it (as always), else the framed one."""
+        volumes = getattr(self.logic, 'gravity_runtime', None)
         if (volumes is None or not volumes.active
                 or not volumes.affects & AFFECTS_PLAYER) and player.gravity_frame is None \
                 and player.view_up is None:
@@ -220,11 +225,16 @@ class LogicPlayer:
     def _update_in_gravity(self, player, volumes, delta, gravity, args, kwargs):
         """The player's tick where gravity volumes are (engine.gravity_frame):
         its gravity looked up where it stands, its frame turned to that
-        gravity where there is room, the tick run in that frame."""
+        gravity where there is room, the tick run in that frame. Player 2
+        is tracked apart from the primary player."""
         from .gravity_frame import step_player
         from .gravity_volumes import WORLD
-        state = (volumes.player_gravity(player.pos, delta)
-                 if volumes is not None and volumes.active else WORLD)
+        if volumes is None or not volumes.active:
+            state = WORLD
+        elif player is self.player:
+            state = volumes.player_gravity(player.pos, delta)
+        else:
+            state = volumes.player2_gravity(player.pos, delta)
         logic = self.logic
         moving = tuple(logic.mover_runtime._mover_brush_list or ()) + tuple(
             logic.mover_runtime._door_brush_list or ())
@@ -260,19 +270,19 @@ class LogicPlayer:
 
         # Player 2 starts 32 units along from the spawn (qt_game_view).
         self._place_void_exit(self.player2, offset=32.0)
-        self.player2.update(
-            delta,
-            p2_dir,
-            bool(p2['jump']),
-            False,
-            logic.collision_runtime._collision_brushes_cache,
-            logic.mover_runtime._mover_brush_list,
-            logic.mover_runtime._door_brush_list,
-            logic.world_runtime.terrain,
-            spatial_grid=logic.session_runtime.spatial_grid,
-            gravity=world_gravity(logic.session_runtime.physics_world),
-            bodies=self._bodies_near(self.player2),
-        )
+        args = (delta,
+                p2_dir,
+                bool(p2['jump']),
+                False,
+                logic.collision_runtime._collision_brushes_cache,
+                logic.mover_runtime._mover_brush_list,
+                logic.mover_runtime._door_brush_list,
+                logic.world_runtime.terrain)
+        kwargs = dict(spatial_grid=logic.session_runtime.spatial_grid,
+                      bodies=self._bodies_near(self.player2))
+        self._update_player(self.player2, delta,
+                            world_gravity(logic.session_runtime.physics_world),
+                            args, kwargs)
 
     def update_water_sounds(self, delta):
         """Queue sounds and monster-noise events from player water state."""

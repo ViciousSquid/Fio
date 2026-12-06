@@ -1011,11 +1011,13 @@ class Ui_MainWindow(object):
                 b.setChecked(checked)
             if shortcut:
                 b.setShortcut(shortcut)
-            # A toolbar button never takes the keyboard focus: a checkable
-            # one fired by its shortcut would (Qt), taking it from the 3D
-            # view mid-flight -- Shift+A, run and strafe left, ending mouse
-            # look.
-            b.setFocusPolicy(Qt.NoFocus)
+            # A toolbar button never takes the keyboard focus from a click or
+            # its shortcut: a checkable one fired by its shortcut would (Qt),
+            # taking it from the 3D view mid-flight -- Shift+A, run and
+            # strafe left, ending mouse look. One with no shortcut (Room,
+            # Hollow, Subtract) has no other keyboard path, so Tab still
+            # reaches it (TabFocus: never by a click, nor by a shortcut).
+            b.setFocusPolicy(Qt.NoFocus if shortcut else Qt.TabFocus)
                 
             if toggle_strip and bottom_color:
                 b.setStyleSheet(f"""

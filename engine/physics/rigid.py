@@ -575,8 +575,8 @@ def world_contacts(grid, points, before, sides=False, centres=None):
             x, y, z = points[q, 0], points[q, 1], points[q, 2]
             step = 2.0
             bottom, top = (a[:, 0] for a in grid.columns(rows, r, x[:, None], z[:, None]))
-            _b, top_x = grid.columns(rows, r, (x + step)[:, None], z[:, None])
-            _b, top_z = grid.columns(rows, r, x[:, None], (z + step)[:, None])
+            bottom_x, top_x = grid.columns(rows, r, (x + step)[:, None], z[:, None])
+            bottom_z, top_z = grid.columns(rows, r, x[:, None], (z + step)[:, None])
             under = bottom < y
             if centres is not None:
                 # A body's lower points just under its foot (a slope standing
@@ -585,7 +585,7 @@ def world_contacts(grid, points, before, sides=False, centres=None):
                 under |= (y > bottom - SEAM) & (y < centres[q, 1])
             hit = under & (y < top)
             if hit.any():
-                q, y, top = q[hit], y[hit], top[hit]
+                q, y, top, low = q[hit], y[hit], top[hit], bottom[hit]
                 n = _slope_normal(top, top_x[hit, 0], top_z[hit, 0], step)
                 up = top - y
                 # Through its box's sides, how far in.
@@ -595,17 +595,33 @@ def world_contacts(grid, points, before, sides=False, centres=None):
                 # along its normal, however fast it is come at), come from
                 # above it, or (a lift risen under it) the body's centre is
                 # above it.
-                floor = ((up <= SEAM) | (up * n[:, 1] <= side)
-                         | (before[q, 1] >= top - SEAM))
+                on_top = (up <= SEAM) | (before[q, 1] >= top - SEAM)
                 if centres is not None:
-                    floor |= centres[q, 1] >= top
+                    on_top |= centres[q, 1] >= top
+                floor = on_top | (up * n[:, 1] <= side)
+                # Its underside (a clipped ceiling, or anything a body falls
+                # up into): the body's centre (a lone point: where it was)
+                # under it, and come in through it -- just inside, or from
+                # under it this substep -- nearer it than its top or a side.
+                into = y - low
+                below = centres[q, 1] < low if centres is not None else before[q, 1] <= low
+                ceiling = (~on_top & below & (into > 0.0)
+                           & ((into <= SEAM) | (before[q, 1] <= low + SEAM)))
+                if ceiling.any():
+                    n_low = -_slope_normal(low, bottom_x[hit, 0], bottom_z[hit, 0], step)
+                    d_low = into * -n_low[:, 1]
+                    ceiling &= (d_low <= side) & (d_low < up * n[:, 1])
+                    floor &= ~ceiling
                 back = before[q] - points[q]
                 back[:, 1] = 0.0
                 flat = np.linalg.norm(back, axis=1)
                 wall_n = back / np.maximum(flat, 1e-9)[:, None]
                 nrm = np.where(floor[:, None], n, wall_n)
                 d = np.where(floor, up * n[:, 1], np.maximum(flat, SLOP))
-                ok = floor | (flat > 1e-6)
+                if ceiling.any():
+                    nrm = np.where(ceiling[:, None], n_low, nrm)
+                    d = np.where(ceiling, d_low, d)
+                ok = floor | ceiling | (flat > 1e-6)
                 _keep_deepest(depth, normal, q[ok], d[ok], nrm[ok])
 
     heights = grid.terrain_heights(points[:, 0], points[:, 2])
@@ -637,11 +653,13 @@ def _seconds(depth, normal, side_depth, side_normal):
 SWEEP = 1.0
 
 
-def sweep(grid, points, before):
+def sweep(grid, points, before, seam=SEAM):
     """For each of *points* that went right through a world box since
     *before* (a fast body's corner can cross a thin wall between two
     substeps), the share of its move at which it is just inside the face it
-    came in through; 1 for the rest."""
+    came in through; 1 for the rest. A move that would end less than *seam*
+    past the face is left to the contacts (a body's own; a lone probe that
+    has none passes 0)."""
     m = len(points)
     times = np.ones(m)
     if not m or grid is None:
@@ -667,13 +685,13 @@ def sweep(grid, points, before):
     q = fast[query]
     start, move = before[q], travel[q]
     if len(q) < SWEEP_VECTOR_FROM:
-        _crossing_small(times, q, start, move, lo, hi)
+        _crossing_small(times, q, start, move, lo, hi, seam)
         return times
-    _crossing(times, q, start, move, lo, hi, sides_only=False)
+    _crossing(times, q, start, move, lo, hi, sides_only=False, seam=seam)
     # And through a side within UNDER below the box (world_contacts).
     low = lo.copy()
     low[:, 1] -= UNDER
-    _crossing(times, q, start, move, low, hi, sides_only=True)
+    _crossing(times, q, start, move, low, hi, sides_only=True, seam=seam)
     return times
 
 
@@ -697,7 +715,7 @@ _UNDER_BAND = np.array([0.0, UNDER, 0.0])
 SWEEP_VECTOR_FROM = 28
 
 
-def _crossing_small(times, q, start, move, lo, hi):
+def _crossing_small(times, q, start, move, lo, hi, seam=SEAM):
     """Both of :func:`sweep`'s :func:`_crossing` tests (through a box, and
     through a side within UNDER below it), as a Python loop."""
     inf = math.inf
@@ -731,7 +749,7 @@ def _crossing_small(times, q, start, move, lo, hi):
             if not crossed:
                 continue
             across = abs(m[axis])
-            if not across * (1.0 - min(max(enter, 0.0), 1.0)) > SEAM:
+            if not across * (1.0 - min(max(enter, 0.0), 1.0)) > seam:
                 continue
             t = min(enter + 2.0 * EDGE / max(across, 1e-9), 1.0)
             least[k] = min(least.get(k, 1.0), t)
@@ -740,7 +758,7 @@ def _crossing_small(times, q, start, move, lo, hi):
             times[k] = t
 
 
-def _crossing(times, q, start, move, lo, hi, sides_only):
+def _crossing(times, q, start, move, lo, hi, sides_only, seam=SEAM):
     """Slab test of moves *start* + t *move* against boxes ``lo..hi``; the
     share at which each that came in from outside is just inside, written
     into *times* (the least per point *q*)."""
@@ -774,7 +792,7 @@ def _crossing(times, q, start, move, lo, hi, sides_only):
     # floor or a wall is a contact's to meet, and taking the whole body
     # back for it would stop it sliding along.
     across = np.abs(move[np.arange(len(q)), axis])
-    crossed &= across * (1.0 - np.clip(enter, 0.0, 1.0)) > SEAM
+    crossed &= across * (1.0 - np.clip(enter, 0.0, 1.0)) > seam
     if not crossed.any():
         return
     q, enter, axis, move, across = (q[crossed], enter[crossed], axis[crossed],
@@ -1601,7 +1619,10 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED, up=None):
                     nrm = np.concatenate((nrm, w_normal[w_hit]))
                     dep = np.concatenate((dep, w_depth[w_hit]))
 
-    along = None if up is None else _dot(nrm, up[body])
+    # Each normal along both its bodies' own ups: which of two rests on the
+    # other is the one whose gravity presses it into the other.
+    along = None if up is None else np.stack(
+        (_dot(nrm, up[body]), _dot(nrm, up[np.where(other >= 0, other, body)])), axis=1)
     speed = _solve(bodies, rotation, body, other, point, nrm, along)
     dep = _separate(bodies, rotation, body, other, point, nrm, dep, along)
     return Contacts(body, other, point, nrm, speed, dep)
@@ -1999,15 +2020,27 @@ def _share(body, o, has_b, n_bodies):
     return 1.0 / np.maximum(most, 1) ** SHARE_POWER
 
 
+def _alongs(normal, along):
+    """``(own, other's)``: each contact's normal along its body's up and
+    along the other body's, from *along* -- None (the world's up for both),
+    one column (one up for both) or two (each its own)."""
+    if along is None:
+        return normal[:, 1], normal[:, 1]
+    if np.ndim(along) == 2:
+        return along[:, 0], along[:, 1]
+    return along, along
+
+
 def _stacked(normal, has_b, ball_a=False, ball_b=False, along=None):
     """Inverse-mass scales ``(a, b)`` for each contact: the lower of two
     stacked bodies counts as heavier (:data:`STACK_SCALE`). The normal points
-    into *a*: up, so *b* is the lower; down, so *a* is. A ball below
-    (*ball_a*, *ball_b*: which are) holds no stack up: what rolls off it
-    pushes it away as hard as it is pushed. *along* (or None: the
-    normal's y): each normal along its body's own up."""
-    ny = normal[:, 1] if along is None else along
-    scale_a = np.where(has_b & (ny < -0.5) & ~np.asarray(ball_a), STACK_SCALE, 1.0)
+    into *a*: up along *a*'s own up, so *a* rests on *b* and *b* is the
+    lower; down along *b*'s own up, so *b* rests on *a* and *a* is. A ball
+    below (*ball_a*, *ball_b*: which are) holds no stack up: what rolls off
+    it pushes it away as hard as it is pushed. *along* (or None: the
+    normal's y): each normal along its bodies' own ups (:func:`_alongs`)."""
+    ny, nb = _alongs(normal, along)
+    scale_a = np.where(has_b & (nb < -0.5) & ~np.asarray(ball_a), STACK_SCALE, 1.0)
     scale_b = np.where(has_b & (ny > 0.5) & ~np.asarray(ball_b), STACK_SCALE, 1.0)
     return scale_a, scale_b
 
@@ -2015,7 +2048,8 @@ def _stacked(normal, has_b, ball_a=False, ball_b=False, along=None):
 def _solve(bodies, rotation, body, other, point, normal, along=None):
     """Apply the contact impulses; returns each contact's closing speed
     before them. *along* (or None: the world's up): each normal along its
-    body's own up, which says which of two stacked is the lower."""
+    bodies' own ups (:func:`_alongs`), which says which of two stacked is
+    the lower."""
     if len(body) < SOLVE_VECTOR_FROM:
         return _solve_small(bodies, rotation, body, other, point, normal, along)
     x, v, w = bodies.position, bodies.velocity, bodies.spin
@@ -2182,12 +2216,13 @@ def _solve_small(bodies, rotation, body, other, point, normal, along=None):
     zero = [0.0, 0.0, 0.0]
     RA, RB, T1, T2 = [], [], [], []
     SA, SB, K, IMA, IMB, MU, TARGET, CLOSING = [], [], [], [], [], [], [], []
-    NY = None if along is None else along.tolist()
+    NY, NB = (None, None) if along is None else (a_.tolist() for a_ in _alongs(normal, along))
     for c in range(count):
         a, b, n, p = A[c], B[c], N[c], P[c]
         has_b = b >= 0
         ny = n[1] if NY is None else NY[c]
-        scale_a = STACK_SCALE if has_b and ny < -0.5 and not ball[a] else 1.0
+        nb = n[1] if NB is None else NB[c]
+        scale_a = STACK_SCALE if has_b and nb < -0.5 and not ball[a] else 1.0
         scale_b = STACK_SCALE if has_b and ny > 0.5 and not ball[b] else 1.0
         ma = scale_a if movable[a] else 0.0
         mb = scale_b if has_b and movable[b] else 0.0
@@ -2414,7 +2449,8 @@ def _separate(bodies, rotation, body, other, point, normal, depth, along=None):
     depth updated by how far its two bodies have moved apart. Then a body
     meeting the world at points unequally deep is turned a little toward
     level (:func:`_level`). Returns each contact's depth left. *along*
-    (or None: the world's up): each normal along its body's own up."""
+    (or None: the world's up): each normal along its bodies' own ups
+    (:func:`_alongs`)."""
     if len(body) < SEPARATE_VECTOR_FROM:
         return _separate_small(bodies, rotation, body, other, point, normal, depth, along)
     n_bodies = len(bodies.position)
@@ -2445,9 +2481,9 @@ def _separate(bodies, rotation, body, other, point, normal, depth, along=None):
         bodies.position += shift
     left = depth - apart()
     # Levelled against what holds it up: the world, or the body under it.
-    ny = normal[:, 1] if along is None else along
+    ny, nb = _alongs(normal, along)
     upper_a = has_b & (ny > 0.5)
-    upper_b = has_b & (ny < -0.5) & movable[o]
+    upper_b = has_b & (nb < -0.5) & movable[o]
     on = (~has_b | upper_a) & movable[body]
     _level(bodies, rotation,
            np.concatenate((body[on], o[upper_b])),
@@ -2497,12 +2533,13 @@ def _separate_small(bodies, rotation, body, other, point, normal, depth, along=N
         if b >= 0:
             touching[b] += 1
     IA, IB, MOVE = [], [], []
-    NY = None if along is None else along.tolist()
+    NY, NB = (None, None) if along is None else (a_.tolist() for a_ in _alongs(normal, along))
     for c in range(count):
         a, b, n = A[c], B[c], N[c]
         has_b = b >= 0
         ny = n[1] if NY is None else NY[c]
-        scale_a = STACK_SCALE if has_b and ny < -0.5 and not ball[a] else 1.0
+        nb = n[1] if NB is None else NB[c]
+        scale_a = STACK_SCALE if has_b and nb < -0.5 and not ball[a] else 1.0
         scale_b = STACK_SCALE if has_b and ny > 0.5 and not ball[b] else 1.0
         ia = (inv_mass[a] if movable[a] else 0.0) * scale_a
         ib = (inv_mass[b] if has_b and movable[b] else 0.0) * scale_b
@@ -2560,7 +2597,7 @@ def _separate_small(bodies, rotation, body, other, point, normal, depth, along=N
             held.append((a, P[c], n, left[c]))
     for c in range(count):
         b, n = B[c], N[c]
-        if b >= 0 and (n[1] if NY is None else NY[c]) < -0.5 and movable[b]:
+        if b >= 0 and (n[1] if NB is None else NB[c]) < -0.5 and movable[b]:
             held.append((b, P[c], [-n[0], -n[1], -n[2]], left[c]))
     if len(held) < 2:
         return np.array(left, dtype=np.float64)

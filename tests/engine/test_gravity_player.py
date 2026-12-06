@@ -188,3 +188,75 @@ def test_no_gravity_volume_takes_the_players_own_path(fio_session, monkeypatch):
     assert calls == [] and updates
     assert not session.logic.gravity_runtime.active
     assert 'frame' not in seen and 'zero_g' not in seen
+
+
+def test_a_kinematic_tick_in_a_turned_frame_does_not_read_an_unwritten_push():
+    """Physics off (Player.update's kinematic return) in a sideways volume:
+    no push velocity was written, so none is carried out of the frame."""
+    vol = _volume('east')
+    player = Player(0, 250, physics_enabled=False)
+    assert not hasattr(player, 'push_velocity')
+    _run(player, GravityState(vol.down, 1.0, vol), 3, move=glm.vec3(0, 0, 1))
+    assert player.gravity_frame is frame_for(DIRECTIONS['east'])
+    assert not hasattr(player, 'push_velocity')
+
+
+def test_a_physical_tick_carries_its_push_out_into_the_world():
+    vol = _volume('east')
+    player = Player(0, 250)
+    _run(player, GravityState(vol.down, 1.0, vol), 5)
+    # Falling toward the east wall: in the world that is +x.
+    assert player.push_velocity.x > 0.0
+    assert abs(player.push_velocity.y) < 1e-6
+    held = player.push_velocity
+    # A kinematic tick after it leaves the world's push as it was.
+    player.physics_enabled = False
+    _run(player, GravityState(vol.down, 1.0, vol), 1)
+    assert player.push_velocity is held
+
+
+def test_a_physics_balls_copy_in_a_turned_frame_is_still_a_ball():
+    """The resolver lets nobody stand on a ball by its ``_ball_planes``
+    marker: the frame's copy keeps it."""
+    from engine.brush_placement import collision_shape_at
+    from engine.physics.soma import ball_planes
+    ball = {'pos': [0.0, 100.0, 0.0], 'size': [40.0, 40.0, 40.0], 'is_mover': True,
+            'is_trigger': False, '_ball_planes': ball_planes(20.0)}
+    frame = frame_for(DIRECTIONS['east'])
+    copy, _local = frame.shape(ball, collision_shape_at(ball, None))
+    assert copy['_ball_planes'] is ball['_ball_planes']
+    assert gravity_frame.source_of(copy) is ball
+    plain = {'name': 'Box', 'pos': [0.0, 100.0, 0.0], 'size': [40.0, 40.0, 40.0]}
+    assert '_ball_planes' not in frame.box(plain)
+
+
+def test_the_roll_never_hands_lookat_an_up_along_the_view():
+    """Rolling round to an east wall, the eased up sweeps the plane the view
+    looks along: on the tick it lines up with the view, lookAt is given the
+    up the roll is heading for instead (the eye stays the displayed one)."""
+    east = frame_for(DIRECTIONS['east'])
+    start, goal = (0.0, 1.0, 0.0), east.up
+    k = 10                                       # the tick the up meets the view
+    t = k * DT / gravity_frame.ROLL_TIME
+    forward = gravity_frame._rotate_towards(start, goal, (0.0, 0.0, 1.0),
+                                            t * t * (3.0 - 2.0 * t))
+    player = Player(0, 250)
+    angle, pitch = gravity_frame.angles_of(forward, east)
+    player.angle, player.pitch = angle, pitch
+    player.gravity_frame = east
+    player.view_up = start
+    player._gravity_roll = [start, 0.0]
+    seen = []
+    for _ in range(int(gravity_frame.ROLL_TIME / DT) + 2):
+        gravity_frame.advance_roll(player, DT)
+        eye, fwd, up = view_basis(player)
+        shown = player.view_up
+        seen.append(abs(float(glm.dot(fwd, glm.normalize(glm.vec3(*shown))))))
+        assert abs(float(glm.dot(fwd, up))) <= 0.999
+        h = player.view_height
+        assert tuple(eye) == pytest.approx((player.pos.x + shown[0] * h,
+                                            player.pos.y + shown[1] * h,
+                                            player.pos.z + shown[2] * h))
+        m = glm.lookAt(eye, eye + fwd, up)
+        assert all(math.isfinite(m[c][r]) for c in range(4) for r in range(4))
+    assert max(seen) > 0.999                     # the case did come up

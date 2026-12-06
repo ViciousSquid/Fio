@@ -385,7 +385,8 @@ class PortalsMixin:
             # Its edges feathered once the world around it is drawn
             # (engine.renderer.core.portal_shimmer). One code from the row.
             portal_shimmer.note(self, corners_a, portal_table.portal_color[portal_a],
-                                int(shimmer), portal_table.portal_shimmer_pulse[portal_a])
+                                int(shimmer), portal_table.portal_shimmer_pulse[portal_a],
+                                fade_a)
 
         # Replace destination-camera depth with the real source aperture depth
         # after all portal colour/rim/fade work is complete.

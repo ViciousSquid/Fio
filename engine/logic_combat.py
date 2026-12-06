@@ -189,9 +189,11 @@ class LogicCombat:
             dir_y = math.sin(pitch_rad)
             dir_z = math.cos(yaw_rad) * math.cos(pitch_rad)
         player = logic.player_runtime.player
-        if (getattr(player, 'gravity_frame', None) is not None
+        if ((getattr(player, 'gravity_frame', None) is not None
+                or getattr(player, 'view_up', None) is not None)
                 and not logic.camera.is_overhead()):
-            # In a gravity volume: from the eye, along the view, in its frame.
+            # In a gravity volume, or rolling back out of one: from the eye
+            # the view is drawn from, along the view, in its frame.
             from .gravity_frame import view_basis
             eye_pos, forward, _up = view_basis(player)
             return eye_pos, glm.normalize(forward)

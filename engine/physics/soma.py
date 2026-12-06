@@ -537,6 +537,9 @@ _COLUMNS = {
     '_hold_at': ((3,), np.float64, 0.0),
     '_hold_was': ((3,), np.float64, np.nan),
     '_hold_turn': ((4,), np.float64, 0.0),
+    # The axis the hands turn it about: the up it was stood up along when
+    # taken (NaN: the world's).
+    '_hold_up': ((3,), np.float64, np.nan),
     '_hold_q': ((4,), np.float64, 0.0),
     # What _sync last wrote to the entity: its origin and rotation angles
     # (NaN: nothing yet). A body that has moved less than SYNC_MOVE /
@@ -1085,8 +1088,12 @@ class Soma:
                 self._kinematic[index] = False
                 self._boxes = None
             q = rows.orientation[index]
+            self._hold_up[index] = np.nan
             if self._topples[index] and self._tipped(np.array([index]))[0]:
-                q = _upright(q, self._up_at(index))
+                up = self._up_at(index)
+                q = _upright(q, up)
+                if up is not None:
+                    self._hold_up[index] = up
             self._hold_turn[index] = q
             self._hold_was[index] = np.nan
             self._held[index] = True
@@ -1096,8 +1103,15 @@ class Soma:
             turn = float(turn)
         except (TypeError, ValueError):
             turn = 0.0
-        q = rigid.qmul(quat_from_rotation([0.0, turn, 0.0])[0:1],
-                       self._hold_turn[index][None])[0]
+        axis = self._hold_up[index]
+        if np.isnan(axis[0]):
+            spun = quat_from_rotation([0.0, turn, 0.0])[0:1]
+        else:
+            # Stood up along its own gravity: turned about that, so it
+            # stays standing along it.
+            half = math.radians(turn) * 0.5
+            spun = np.concatenate(([math.cos(half)], axis * math.sin(half)))[None]
+        q = rigid.qmul(spun, self._hold_turn[index][None])[0]
         self._hold_q[index] = q
         self._hold_at[index] = origin + rigid.qmat(q[None])[0] @ self._offset[index]
         if not rows.awake[index]:
@@ -1911,7 +1925,12 @@ class Soma:
             took = index[inside]
             column[took] = g[inside]
             grace[took] = GRACE_TIME
-        out = index[~inside]
+            # Held by a volume pulling as the world does: the world's at
+            # once, and no grace from a volume it came out of.
+            plain = index[held & ~inside]
+            column[plain] = np.nan
+            grace[plain] = 0.0
+        out = index[~held]
         if out.size:
             left = grace[out] - dt
             keep = (left > 0.0) & ~np.isnan(column[out, 0])
@@ -1956,6 +1975,14 @@ class Soma:
         rows = self._rows
         if not len(rows.position):
             return
+        # A body whose kept answer holds in a box the volume reaches asks
+        # again, wherever it is now: the box was cut to the volumes as they
+        # were (one switched on may lie inside it).
+        box_lo, box_hi = self._gravity_lo, self._gravity_hi
+        for v in volumes:
+            boxed = np.all((box_lo <= np.asarray(v.hi, dtype=np.float64))
+                           & (box_hi >= np.asarray(v.lo, dtype=np.float64)), axis=1)
+            self._gravity_known[boxed] = False
         can = (self._physics_enabled & ~self._kinematic & ~self._inactive
                & (self._tier < TIER_DISTANT))
         found = np.flatnonzero(can)
@@ -1978,10 +2005,14 @@ class Soma:
         inside = found[hit]
         if not inside.size:
             return
-        for held, pull in turned:
-            self._release(found[held], pull)
         self._gravity_known[inside] = False
         self._gravity_grace[inside] = 0.0
+        # Only what falls is moved by its gravity changing: one with its
+        # Gravity off is neither let go nor woken for it.
+        falls = rows.falls[found]
+        for held, pull in turned:
+            self._release(found[held & falls], pull)
+        inside = inside[rows.falls[inside]]
         # Awake ones start their count to rest again: none sleeps while
         # its gravity is still changing.
         rows.still[inside] = 0.0
@@ -2137,13 +2168,17 @@ class Soma:
             # box that answer holds in, or a volume it left still pulling.
             cand = live & rows.falls
             need = cand & ~self._gravity_known
-            moving = np.flatnonzero(cand & rows.awake & self._gravity_known)
-            if moving.size:
-                at = rows.position[moving]
-                stale = (np.any(at < self._gravity_lo[moving], axis=1)
-                         | np.any(at > self._gravity_hi[moving], axis=1))
-                need[moving[stale]] = True
+            known = np.flatnonzero(cand & rows.awake & self._gravity_known)
+            if known.size:
+                at = rows.position[known]
+                stale = (np.any(at < self._gravity_lo[known], axis=1)
+                         | np.any(at > self._gravity_hi[known], axis=1))
+                need[known[stale]] = True
             ask = np.flatnonzero(need)
+            if ask.size:
+                # Never one put nowhere (_take_placement): it has no place
+                # to be asked about until it is put somewhere.
+                ask = ask[np.isfinite(rows.position[ask]).all(axis=1)]
             if ask.size:
                 self._ask_gravity(field, ask, dt)
             own_g = self._own_gravity()

@@ -138,7 +138,17 @@ def _set_vec3(target, value) -> None:
 #: JSON-degraded (list) form breaks typed math in the engine. Only genuinely
 #: gameplay-mutable brush state belongs here; door/mover animation is restored
 #: separately via door_states/mover_states.
-_BRUSH_OVERLAY_KEYS = frozenset({"hidden", "tint"})
+_BRUSH_OVERLAY_KEYS = frozenset({"hidden", "tint", "gravity_enabled",
+                                 "gravity_direction", "gravity_strength",
+                                 "gravity_blend_time"})
+
+#: The overlay keys a gravity volume's I/O changes in play
+#: (engine.gravity_volumes.Volume.write_back). A record that lacks one says
+#: nothing about it -- a delta (or a save from before they were saved) holds
+#: only what it records -- unless it is the volume's whole record (it carries
+#: the volume flag): then a missing key is the default, and is removed.
+_BRUSH_GRAVITY_KEYS = frozenset({"gravity_enabled", "gravity_direction",
+                                 "gravity_strength", "gravity_blend_time"})
 
 #: Overlay keys a streaming layer may be parking at the instant a save is
 #: restored, mapped to the key it stashed the authored value under (see
@@ -837,12 +847,13 @@ def _overlay_entities(logic, level: dict, *, complete: bool = False) -> None:
         live = live_brushes.get(b_data.get("id"))
         if live is None:
             continue
+        whole = bool(b_data.get("is_gravity_volume"))
         for k in _BRUSH_OVERLAY_KEYS:
             if k in _PARKABLE_KEYS:
                 _overlay_parkable(live, k, b_data)
             elif k in b_data:
                 live[k] = b_data[k]
-            else:
+            elif k not in _BRUSH_GRAVITY_KEYS or whole:
                 live.pop(k, None)
         touch(live)
 

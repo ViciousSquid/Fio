@@ -62,7 +62,9 @@ _FRAG = """#version 330 core
 in vec2 vQ;
 in vec3 vWorld;
 out vec4 FragColor;
-uniform sampler2D frame;
+// The copy of the frame (the picture a fading portal is laid over, the
+// same texture): what is drawn here is that frame's own pixels.
+uniform sampler2D behind;
 uniform vec4 viewport_rect;
 uniform mat4 projection;
 uniform mat4 view;
@@ -73,6 +75,7 @@ uniform int style;
 uniform vec3 rim_color;
 uniform float pulse;        // 1: the edge pulses and flickers, 0: still
 uniform float time;
+uniform float fade;         // the portal's own fade: 1 shown, towards 0 going
 
 float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -124,22 +127,24 @@ void main() {
         glow = rim_color * g * g * 0.35;
     }
     if (a <= 0.0) discard;             // (the rim lies inside the fade)
-    vec3 around = texture(frame, to_screen(vWorld + out_dir * reach)).rgb;
-    // Premultiplied: the surroundings at a over the view, plus any glow.
-    FragColor = vec4(around * a + glow, a);
+    vec3 around = texture(behind, to_screen(vWorld + out_dir * reach)).rgb;
+    // Premultiplied: the surroundings at a over the view, plus any glow,
+    // all of it at the portal's fade (the view is drawn at that opacity).
+    FragColor = vec4(around * a + glow, a) * fade;
 }"""
 
 
-def note(renderer, corners, colour, style, pulse=False):
+def note(renderer, corners, colour, style, pulse=False, fade=1.0):
     """The portal pass drew a shimmering aperture at *corners* (*style*:
     :data:`FEATHER` or :data:`RIM`; *pulse*: a feathered edge pulses and
-    flickers):
+    flickers; *fade*: the portal's opacity, its fade and distance fade):
     feather it once the world around it is drawn (:func:`draw_pending`)."""
     pending = getattr(renderer, '_shimmer_pending', None)
     if pending is None:
         pending = renderer._shimmer_pending = []
     pending.append((corners, tuple(float(v) for v in colour), int(style),
-                    bool(pulse) and int(style) == FEATHER))
+                    bool(pulse) and int(style) == FEATHER,
+                    max(0.0, min(1.0, float(fade)))))
 
 
 class _Program:
@@ -163,8 +168,8 @@ def _program(renderer):
             prog.failed = True
             return None
         prog.locs = {name: gl.glGetUniformLocation(prog.program, name) for name in
-                     ('projection', 'view', 'frame', 'viewport_rect', 'axis_x', 'axis_y',
-                      'half_size', 'style', 'rim_color', 'pulse', 'time')}
+                     ('projection', 'view', 'behind', 'viewport_rect', 'axis_x', 'axis_y',
+                      'half_size', 'style', 'rim_color', 'pulse', 'time', 'fade')}
     return prog if prog.program is not None else None
 
 
@@ -194,7 +199,14 @@ def draw_pending(renderer, projection, view):
     locs = prog.locs
     proj_ptr = glm.value_ptr(projection)
     view_ptr = glm.value_ptr(view)
+    # Everything this pass changes is put back as it was: the passes after
+    # it (decals, effects, sprites) draw blended with depth writes off as
+    # the renderer left them, and set none of that themselves.
     depth_test = gl_state.is_enabled(gl.GL_DEPTH_TEST)
+    depth_write = gl_state.depth_mask()
+    blend = gl_state.is_enabled(gl.GL_BLEND)
+    blend_func = gl_state.blend_func()
+    cull = gl_state.is_enabled(gl.GL_CULL_FACE)
     gl_state.glEnable(gl.GL_DEPTH_TEST)
     gl_state.glDepthFunc(gl.GL_LEQUAL)
     gl_state.glDepthMask(gl.GL_FALSE)
@@ -208,11 +220,11 @@ def draw_pending(renderer, projection, view):
     uniform_matrix4(locs['view'], view_ptr)
     gl_state.glActiveTexture(gl.GL_TEXTURE0)
     gl_state.glBindTexture(gl.GL_TEXTURE_2D, renderer._portal_behind_texture)
-    gl_state.glUniform1i(locs['frame'], 0)
+    gl_state.glUniform1i(locs['behind'], 0)
     gl_state.glUniform4f(locs['viewport_rect'], *(float(v) for v in viewport))
     gl_state.glBindVertexArray(renderer._portal_quad_vao)
     gl.glUniform1f(locs['time'], float((time.perf_counter() - _CLOCK_ORIGIN) % 3600.0))
-    for corners, colour, style, pulse in pending:
+    for corners, colour, style, pulse, fade in pending:
         c = [tuple(float(v) for v in p) for p in corners]
         ex = tuple(b - a for a, b in zip(c[0], c[1]))
         ey = tuple(b - a for a, b in zip(c[0], c[3]))
@@ -225,15 +237,18 @@ def draw_pending(renderer, projection, view):
         gl.glUniform1i(locs['style'], style)
         gl.glUniform1f(locs['pulse'], 1.0 if pulse else 0.0)
         gl.glUniform3f(locs['rim_color'], *colour)
+        gl.glUniform1f(locs['fade'], fade)
         renderer._portal_upload_quad(corners)
         gl.glDrawArrays(gl.GL_TRIANGLE_FAN, 0, 4)
     gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
     gl_state.glBindVertexArray(0)
     gl.glPolygonOffset(0.0, 0.0)
     gl_state.glDisable(gl.GL_POLYGON_OFFSET_FILL)
-    gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-    gl_state.glDisable(gl.GL_BLEND)
-    gl_state.glDepthMask(gl.GL_TRUE)
+    gl_state.glBlendFuncSeparate(*blend_func)
+    (gl_state.glEnable if blend else gl_state.glDisable)(gl.GL_BLEND)
+    gl_state.glDepthMask(gl.GL_TRUE if depth_write else gl.GL_FALSE)
     gl_state.glDepthFunc(gl.GL_LESS)
+    if cull:
+        gl_state.glEnable(gl.GL_CULL_FACE)
     if not depth_test:
         gl_state.glDisable(gl.GL_DEPTH_TEST)

@@ -27,6 +27,7 @@ from .monster_constants import (MONSTER_EYE_RISE, monster_body_rise,
                                 monster_eye_rise)
 from .monster_facing import face_direction
 from .monster_gravity import MonsterGravity
+from .portal_holes import HOLE_FRONT
 from .spatial import TIER_DORMANT, tier_of
 from .brush_placement import world_bounds
 from .constants import brush_aabb_bounds, is_solid_world_brush
@@ -130,8 +131,8 @@ class MonsterAI:
         #: Whether ``table.portal_via`` holds any pair (cleared once when the
         #: portals close, not every tick).
         self._portal_via_rows = False
-        #: ``{(id(monster), pair): its side of that entrance}`` for the
-        #: monsters near an open one last tick (_portal_transit).
+        #: ``{(id(monster), id(entrance)): its side of that entrance}`` for
+        #: the monsters near an open one last tick (_portal_transit).
         self._portal_sides = {}
         #: (thing-list key, PathNodes) for detour searches; see _path_nodes.
         self._path_node_cache = None
@@ -227,6 +228,9 @@ class MonsterAI:
         also showed that stale table as if it were live.
         """
         self.monster_states = {}
+        # Sprites a gravity volume turned go upright before their rows go:
+        # the editor and the next Play would otherwise keep them turned.
+        self.gravity.drop_sprites()
         self.table.gather(())
         self.table.path = 'not run'
         self.table.phase_ms = {}
@@ -358,7 +362,9 @@ class MonsterAI:
             p = monster.pos
             centre = (float(p[0]), float(p[1]) + PORTAL_MOUTH_RISE, float(p[2]))
             x, y, z = sight.local(k, centre)
-            key = (id(monster), k)
+            # By entrance, not by k: the sight is rebuilt as pairs open and
+            # close, and a later entrance then takes an earlier one's index.
+            key = (id(monster), id(sight.portals[k][0]))
             was = before.get(key)
             row = sight._rows[k]
             if (was is not None and was >= 0.0 > z
@@ -676,6 +682,12 @@ all accumulated time when it runs, so simulation time is not lost.
                         target_pos.x,
                         target_pos.y + monster_eye_rise(aggro_monster.properties),
                         target_pos.z)
+                elif t.portal_via[row] >= 0:
+                    # The player's image through a portal pair: its eye.
+                    target_eye = glm.vec3(
+                        target_pos.x,
+                        target_pos.y + self.lt.player_runtime.player.camera_height,
+                        target_pos.z)
                 else:
                     target_eye = glm.vec3(px, py + self.lt.player_runtime.player.camera_height, pz)
                 self._monster_attack(thing, props[row].get('monster_type', 'human'),
@@ -828,6 +840,8 @@ all accumulated time when it runs, so simulation time is not lost.
         monster_target = target >= 0
         target_pos[monster_target] = t.pos[target[monster_target]].astype(np.float32)
         sight = self._portal_sight
+        via = None
+        straight = target_pos           # where each target really is
         if sight is not None and sight.count:
             # Seen through an open portal pair, nearer that way: aim, move
             # and measure to the target's image behind the entrance
@@ -897,11 +911,16 @@ all accumulated time when it runs, so simulation time is not lost.
                     boxes[:, 0], boxes[:, 1], boxes[:, 2], MONSTER_WALL_MARGIN)
                 sight = self._portal_sight
                 if sight is not None and sight.count and blocked.any():
-                    # An open portal's mouth is a way through its wall.
+                    # An open portal's mouth is a way through its wall (and
+                    # only its wall: the few boxes in a mouth are looked at
+                    # one by one).
                     b = np.flatnonzero(blocked)
                     mouth = boxes[b] + np.array([0.0, PORTAL_MOUTH_RISE, 0.0])
-                    blocked[b[sight.in_mouth_many(
-                        mouth, MONSTER_WALL_MARGIN + PORTAL_MOUTH_RISE)]] = False
+                    for j in b[sight.in_mouth_many(
+                            mouth, MONSTER_WALL_MARGIN + PORTAL_MOUTH_RISE)].tolist():
+                        if self._mouth_clear(sight, boxes[j, 0], boxes[j, 1], boxes[j, 2],
+                                             MONSTER_WALL_MARGIN):
+                            blocked[j] = False
                 k = len(m)
                 free_full = ~blocked[:k]
                 free_x = ~blocked[k:2 * k]
@@ -930,16 +949,27 @@ all accumulated time when it runs, so simulation time is not lost.
                 row = rows[i]
                 eye = glm.vec3(float(p32[i, 0]), float(p32[i, 1]) + float(eye_rise[row]),
                                float(p32[i, 2]))
-                if target[i] >= 0:
-                    tp = target_pos[i]
-                    target_eye = glm.vec3(float(tp[0]),
-                                          float(tp[1]) + float(eye_rise[target[i]]),
-                                          float(tp[2]))
+                rise = float(eye_rise[target[i]]) if target[i] >= 0 else camera_height
+                real = straight[i]
+                target_eye = glm.vec3(float(real[0]), float(real[1]) + rise, float(real[2]))
+                k = -1 if via is None else int(via[i])
+                if k < 0:
+                    fired[i] = self._has_line_of_sight(eye, target_eye)
                 else:
-                    target_eye = glm.vec3(float(player32[0]),
-                                          float(player32[1]) + camera_height,
-                                          float(player32[2]))
-                fired[i] = self._has_line_of_sight(eye, target_eye)
+                    # Through pair k: the shot's two legs, as the per-monster
+                    # path tests them; else the straight line, if it is clear.
+                    tp = target_pos[i]
+                    image_eye = glm.vec3(float(tp[0]), float(tp[1]) + rise, float(tp[2]))
+                    fired[i] = self._portal_shot_clear(sight, k, eye, image_eye, target_eye)
+                    if not fired[i] and self._straight_shot_clear(
+                            p32[i], real, eye, target_eye):
+                        # The shot goes straight: the row says so (events
+                        # read its target there).
+                        fired[i] = True
+                        d = p32[i] - real
+                        t.portal_via[row] = -1
+                        t.target_pos[row] = real
+                        t.dist_sq[row] = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
                 t.ray_cast[row] = True
             t.rays_cast = len(due)
             shoot[due] = np.where(fired[due], MONSTER_SHOOT_INTERVAL, 0.1)
@@ -977,6 +1007,24 @@ all accumulated time when it runs, so simulation time is not lost.
                 flag_changed.append(monsters[row])
         if flag_changed:
             JOURNAL.record_many(flag_changed, STATE)
+
+    def _portal_shot_clear(self, sight, k, eye, image_eye, target_eye):
+        """Whether a shot from *eye* at a target seen through pair *k*
+        (its image's eye *image_eye*, its own *target_eye*) is clear: both
+        legs, to the entrance and on from the exit."""
+        at_a, at_b = sight.through(k, tuple(eye), tuple(image_eye))
+        return (self._has_line_of_sight(eye, glm.vec3(*at_a))
+                and self._has_line_of_sight(glm.vec3(*at_b), target_eye))
+
+    def _straight_shot_clear(self, pos, target_pos, eye, target_eye):
+        """Whether a monster whose way through a portal is blocked can
+        shoot its target straight: in sight range and in plain sight."""
+        dx = float(pos[0]) - float(target_pos[0])
+        dy = float(pos[1]) - float(target_pos[1])
+        dz = float(pos[2]) - float(target_pos[2])
+        if dx * dx + dy * dy + dz * dz > MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE:
+            return False
+        return self._has_line_of_sight(eye, target_eye)
 
     def _table_crossfire(self, shooter, ray_start, ray_end):
         """Crossfire from the tick's table instead of a walk over every monster."""
@@ -1157,6 +1205,7 @@ all accumulated time when it runs, so simulation time is not lost.
         # ---- Target name override (set via I/O settarget input) ----
         target_name = thing.properties.get('target_name', None)
         override_target_pos = None
+        target_entity = None
         if target_name is not None:
             if target_name == '':
                 # Empty string: clear override and fall back to normal logic
@@ -1169,6 +1218,7 @@ all accumulated time when it runs, so simulation time is not lost.
                 else:
                     # Missing or invalid name: clear override and fall back
                     thing.properties.pop('target_name', None)
+                    target_entity = None
 
         # ---- Resolve target (player or aggro monster for infighting) ----
         if override_target_pos is not None:
@@ -1222,6 +1272,7 @@ all accumulated time when it runs, so simulation time is not lost.
             target_eye = glm.vec3(player_pos.x, player_pos.y + self.lt.player_runtime.player.camera_height, player_pos.z)
         sight = self._portal_sight
         via = -1
+        straight_shot = None
         if sight is not None and sight.count:
             aim, via_rows = sight.aim(((thing_pos.x, thing_pos.y, thing_pos.z),),
                                       ((target_pos.x, target_pos.y, target_pos.z),))
@@ -1235,6 +1286,14 @@ all accumulated time when it runs, so simulation time is not lost.
             at_a, at_b = sight.through(via, tuple(monster_eye), tuple(image + rise))
             has_los = (self._has_line_of_sight(monster_eye, glm.vec3(*at_a))
                        and self._has_line_of_sight(glm.vec3(*at_b), target_eye))
+            if not has_los and self._straight_shot_clear(
+                    thing_pos, target_pos, monster_eye, target_eye):
+                # The way through is blocked but the target is in plain
+                # sight: the shot goes straight (the monster still walks
+                # the shorter way, as the dense pass moves it).
+                has_los = True
+                _d = thing_pos - target_pos
+                straight_shot = (target_pos, target_eye, glm.dot(_d, _d))
             target_eye_real = target_eye
             target_pos = image
             target_eye = image + rise
@@ -1242,7 +1301,12 @@ all accumulated time when it runs, so simulation time is not lost.
             has_los = self._has_line_of_sight(monster_eye, target_eye)
 
         if self.monster_debug_active:
-            if via >= 0:
+            if straight_shot is not None:
+                self._debug_rays.append({
+                    'start': [monster_eye.x, monster_eye.y, monster_eye.z],
+                    'end': [target_eye_real.x, target_eye_real.y, target_eye_real.z],
+                    'color': 'green'})
+            elif via >= 0:
                 # Through a portal pair: its two legs, orange when clear.
                 real_eye = target_eye_real
                 colour = 'orange' if has_los else 'red'
@@ -1262,7 +1326,7 @@ all accumulated time when it runs, so simulation time is not lost.
         row = self.table.row_of.get(id(thing)) if (
             sight is not None or self._portal_via_rows) else None
         if row is not None and row < len(self.table.portal_via):
-            self.table.portal_via[row] = via
+            self.table.portal_via[row] = via if straight_shot is None else -1
             self._portal_via_rows = via >= 0 or sight is not None
 
         # PERF: squared distance — every use below is a threshold compare.
@@ -1281,7 +1345,7 @@ all accumulated time when it runs, so simulation time is not lost.
             # reach, and a flyer closes on a hover above it.)
             if distance_sq > MONSTER_STOP_DISTANCE * MONSTER_STOP_DISTANCE and (
                     g is None or not self.gravity.unreachable(
-                        g, thing_pos, target_pos, aggro_monster)):
+                        g, thing_pos, target_pos, aggro_monster, named=target_entity)):
                 if g is None:
                     direction = target_pos - thing_pos
                 else:
@@ -1304,8 +1368,12 @@ all accumulated time when it runs, so simulation time is not lost.
                 state['shoot_timer'] = MONSTER_SHOOT_INTERVAL
                 state['anim_timer'] = MONSTER_SHOOT_ANIM_TIME
 
-                self._monster_attack(thing, mtype, target_pos, aggro_monster,
-                                     distance_sq, monster_eye, target_eye)
+                if straight_shot is not None:
+                    shot_pos, shot_eye, shot_dist_sq = straight_shot
+                else:
+                    shot_pos, shot_eye, shot_dist_sq = target_pos, target_eye, distance_sq
+                self._monster_attack(thing, mtype, shot_pos, aggro_monster,
+                                     shot_dist_sq, monster_eye, shot_eye)
 
             elif state['shoot_timer'] <= 0.0 and not has_los:
                 state['shoot_timer'] = 0.1   # re-check soon
@@ -2339,7 +2407,9 @@ the scalar fallback for callers that do not have the dense table.
             if mtype == 'flying':
                 diff = n_pos - m_pos
             else:
-                diff = glm.vec3(n_pos.x - m_pos.x, 0.0, n_pos.z - m_pos.z)
+                # The plane the patrol follows it in (XZ, or a gravity
+                # row's floor plane).
+                diff = self._ground_vector(n_pos, m_pos)
             dist = glm.length(diff)
             if dist > MONSTER_DETOUR_RANGE or dist < 1.0:
                 continue
@@ -2348,7 +2418,7 @@ the scalar fallback for callers that do not have the dense table.
 
             direction = diff / dist
             test_pos = m_pos + direction * MONSTER_MOVE_SPEED * 0.016
-            if self._monster_overlaps_wall(test_pos.x, test_pos.y, test_pos.z, MONSTER_WALL_MARGIN):
+            if self._step_blocked(test_pos):
                 continue
 
             best_dist = dist
@@ -2382,6 +2452,14 @@ the scalar fallback for callers that do not have the dense table.
         if g is None:
             return glm.vec3(to_pos.x - from_pos.x, 0.0, to_pos.z - from_pos.z)
         return self.gravity.planar(g, to_pos - from_pos)
+
+    def _step_blocked(self, pos):
+        """Whether the monster's body at *pos* meets a wall (stood along a
+        gravity row's up, under a volume)."""
+        g = self.gravity.current
+        if g is not None:
+            return self.gravity.blocked(g, pos)
+        return self._monster_overlaps_wall(pos.x, pos.y, pos.z, MONSTER_WALL_MARGIN)
 
     def _try_step(self, pos, step):
         """Where a step from *pos* lands, sliding along walls: the step, or
@@ -2441,12 +2519,32 @@ the scalar fallback for callers that do not have the dense table.
                         best_y = by_max
         return best_y
 
+    def _mouth_clear(self, sight, mx, my, mz, margin):
+        """For a monster box in an open entrance's mouth: whether it meets
+        nothing but the wall the portal opens (whatever lies behind the
+        aperture's plane, as the player's hole cuts it); a solid reaching
+        out in front of the plane still blocks. None when the box is in no
+        mouth."""
+        mx, my, mz = float(mx), float(my), float(mz)
+        pairs = sight.mouths((mx, my + PORTAL_MOUTH_RISE, mz), margin + PORTAL_MOUTH_RISE)
+        if not pairs:
+            return None
+        lo = (mx - margin, my, mz - margin)
+        hi = (mx + margin, my + 128.0, mz + margin)
+        for b, _moving in self.gravity._boxes(lo, hi):
+            if (hi[0] > b[0] and lo[0] < b[3] and hi[1] > b[1] and lo[1] < b[4]
+                    and hi[2] > b[2] and lo[2] < b[5]
+                    and all(sight.front(k, b) > HOLE_FRONT for k in pairs)):
+                return False
+        return True
+
     def _monster_overlaps_wall(self, mx: float, my: float, mz: float, margin: float) -> bool:
         """Check if a monster-sized box at (mx, my, mz) overlaps any solid wall brush."""
         sight = self._portal_sight
-        if (sight is not None and sight.count and sight.in_mouth(
-                (mx, my + PORTAL_MOUTH_RISE, mz), margin + PORTAL_MOUTH_RISE)):
-            return False            # an open portal's mouth: a way through
+        if sight is not None and sight.count:
+            clear = self._mouth_clear(sight, mx, my, mz, margin)
+            if clear is not None:
+                return not clear    # an open portal's mouth: a way through
         if self._grid:
             return self._grid.overlaps_wall(mx, my, mz, margin)
 

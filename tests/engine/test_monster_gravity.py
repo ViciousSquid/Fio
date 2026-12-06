@@ -8,6 +8,7 @@ runtime and MonsterAI, as tests/monster_ai does.
 """
 
 import glm
+import numpy as np
 import pytest
 
 pytest.importorskip("PyQt5", reason="editor.things (Monster) needs PyQt5")
@@ -222,3 +223,107 @@ def test_a_falling_walkers_velocity_survives_a_save(world):
     _run(ai, logic, grid, TICK)
     assert ai.table.g_active[row]
     assert float(ai.table.g_vel[row, 1]) >= saved[1]   # took it up, still falling
+
+
+def test_a_walker_closes_on_a_named_target_on_its_own_wall(world):
+    """A ``settarget`` target on the walker's wall is reachable, whatever
+    gravity the player (not its target) stands under."""
+    from editor.things import PathNode
+    goal_at = (EAST - 50.0, 100.0, -500.0)
+    goal = make_thing(PathNode, "Goal", goal_at)
+    walker = _monster("Walker", (0, 300, 0), non_hostile=False, target_name="Goal")
+    # The player stands upright elsewhere (no gravity frame).
+    ai, logic, grid = world(_room('east'), [walker, goal])
+    _run(ai, logic, grid, 2.5)
+    assert walker.pos[0] == pytest.approx(EAST - HALF, abs=1.0)
+    start = (float(walker.pos[1]), float(walker.pos[2]))
+    _run(ai, logic, grid, 1.0)
+    before = (start[0] - goal_at[1]) ** 2 + (start[1] - goal_at[2]) ** 2
+    after = ((float(walker.pos[1]) - goal_at[1]) ** 2
+             + (float(walker.pos[2]) - goal_at[2]) ** 2)
+    assert after < before - 100.0 ** 2
+
+
+def test_stop_stands_a_turned_sprite_upright(world):
+    walker = _monster("Walker", (0, FLOOR_TOP + HALF, 300))
+    ai, logic, grid = world(_room('up'), [walker])
+    _run(ai, logic, grid, 2.0)
+    assert walker.properties.get('_sprite_up') == 1
+    ai.forget_monsters()
+    assert '_sprite_up' not in walker.properties
+
+
+def test_a_restore_out_of_the_volume_stands_the_sprite_upright(world):
+    walker = _monster("Walker", (0, FLOOR_TOP + HALF, 300))
+    ai, logic, grid = world(_room('up'), [walker])
+    _run(ai, logic, grid, 2.0)
+    assert walker.properties.get('_sprite_up') == 1
+    # As a quickload does: the saved position (outside every volume) is put
+    # back, the live runtime key kept, then the rows reset.
+    walker.pos = [3000.0, FLOOR_TOP + HALF, 3000.0]
+    ai.gravity.reset()
+    _run(ai, logic, grid, TICK)
+    assert '_sprite_up' not in walker.properties
+
+
+def test_an_overlap_goes_to_the_volume_a_fresh_lookup_picks(world):
+    """Two volumes of one size overlap; the earlier wins a tie. A monster
+    that came in through the later one and walks into the overlap is under
+    the earlier one, as a monster placed there afresh would be."""
+    brushes = _room(volume=False) + [
+        box_brush("First", (-200.0, CEILING / 2, 0), (800.0, CEILING, 1536.0),
+                  is_gravity_volume=True, gravity_direction='up',
+                  gravity_strength=1.0, gravity_blend_time=0.0),
+        box_brush("Second", (200.0, CEILING / 2, 0), (800.0, CEILING, 1536.0),
+                  is_gravity_volume=True, gravity_direction='east',
+                  gravity_strength=1.0, gravity_blend_time=0.0),
+    ]
+    flyer = _monster("Flyer", (400.0, 300.0, 0.0), monster_type="flying",
+                     awake=False, triggered=True)
+    ai, logic, grid = world(brushes, [flyer], player_pos=(5000.0, 50.0, 5000.0))
+    _run(ai, logic, grid, TICK)
+    row = ai.table.row_of[id(flyer)]
+    assert ai.table.g_axis[row] == 5                # east: up is -x
+    flyer.pos = [0.0, 300.0, 0.0]                   # into the overlap
+    _run(ai, logic, grid, TICK)
+    fresh = ai.gravity._smallest(np.array([[0.0, 300.0, 0.0]]))[0]
+    assert ai.table.g_volume[row] == fresh
+    assert ai.table.g_axis[row] == 1                # up: up is -y
+
+
+def test_a_landing_that_drifts_off_its_ledge_falls_on(world):
+    """A walker landing with drift still on it, carried past the ledge's
+    edge that tick, is not taken to stand where nothing was looked for."""
+    ledge = box_brush("Ledge", (0.0, 100.0, 0.0), (200.0, 200.0, 200.0))
+    walker = _monster("Walker", (0.0, 200.0 + HALF, 0.0))
+    ai, logic, grid = world(_room('down', strength=1.5) + [ledge], [walker],
+                            player_pos=(5000.0, 50.0, 5000.0))
+    _run(ai, logic, grid, 0.5)
+    row = ai.table.row_of[id(walker)]
+    assert ai.table.g_active[row]
+    walker.pos = [95.0, 200.0 + HALF + 3.0, 0.0]
+    ai.table.g_vel[row] = (600.0, -300.0, 0.0)
+    ai.table.g_floor[row] = np.nan
+    _run(ai, logic, grid, TICK)
+    assert float(walker.pos[0]) > 100.0             # past the edge
+    _run(ai, logic, grid, 1.5)
+    assert float(walker.pos[1]) == pytest.approx(FLOOR_TOP + HALF, abs=1.0)
+
+
+def test_a_detour_along_an_east_walkers_wall_is_found(world):
+    """A node displaced only in world y lies along an east walker's floor
+    (its wall): the detour search looks in the plane the patrol follows."""
+    from editor.things import PathNode
+    walker = _monster("Walker", (0, 300, 0))
+    node = make_thing(PathNode, "Aside", (EAST - HALF, 600.0, 0.0))
+    ai, logic, grid = world(_room('east'), [walker, node],
+                            player_pos=(5000.0, 50.0, 5000.0))
+    _run(ai, logic, grid, 2.5)
+    assert walker.pos[0] == pytest.approx(EAST - HALF, abs=1.0)
+    row = ai.table.row_of[id(walker)]
+    ai.gravity.current = row
+    try:
+        found = ai._find_nearby_detour_node(glm.vec3(*walker.pos), "Elsewhere", "human")
+    finally:
+        ai.gravity.current = None
+    assert found == "Aside"

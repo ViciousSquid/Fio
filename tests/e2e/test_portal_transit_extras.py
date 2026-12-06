@@ -20,6 +20,7 @@ pytest.importorskip("PyQt5")
 
 from PyQt5.QtCore import Qt                                  # noqa: E402
 
+from editor.portal_links import set_group_active             # noqa: E402
 from editor.things import Monster, PlayerStart, Portal       # noqa: E402
 from engine.brush_placement import MAP_VERSION               # noqa: E402
 from engine.physics import brush_body                        # noqa: E402
@@ -131,6 +132,35 @@ def test_safe_exit_keeps_the_mapped_spot_when_nothing_fits(fio_session, monkeypa
     portal_b = portals.portal_things[1]
     mapped = (-HALF + GAP + 0.05, HULL_Y, 400.0)
     assert portals._safe_exit(portal_b, mapped, (25.0, 50.0, 25.0)) == mapped
+
+
+def test_the_safe_exit_tests_the_hull_as_the_player_is_stood_up(
+        fio_session, monkeypatch):
+    """In a sideways gravity frame the hull's tall axis lies along the
+    world's x: the exit is tested with that hull, not an upright one."""
+    from engine.gravity_frame import frame_for
+    session = fio_session(_level()).start_play()
+    session.step(10)
+    portals = session.logic.portal_runtime
+    player = session.logic.player_runtime.player
+    frame = frame_for((1.0, 0.0, 0.0))
+    half = player._half
+    sideways = tuple(abs(v) for v in frame.to_world(float(half.x), float(half.y),
+                                                    float(half.z)))
+    assert sideways[0] == pytest.approx(float(half.y))      # tall along x
+    player.gravity_frame = frame
+    seen = []
+    run = portals._safe_exit
+
+    def recorded(portal, mapped, box, holes=(), what="Body"):
+        if what == "Player":
+            seen.append(tuple(box))
+        return run(portal, mapped, box, holes, what)
+
+    monkeypatch.setattr(portals, "_safe_exit", recorded)
+    a, b = portals.portal_things[0], portals.portal_things[1]
+    portals._execute_player_transit(a, b)
+    assert seen and seen[0] == pytest.approx(sideways)
 
 
 # -- bodies -------------------------------------------------------------------
@@ -399,3 +429,81 @@ def test_no_gravity_volume_no_gravity_lookup(fio_session):
     gravity.take_player = lambda v: asked.append(v)
     assert _walk_into_a(session) == [("A", "B")]
     assert asked == []
+
+
+def test_a_body_does_not_go_through_a_pair_closed_earlier_in_the_tick(fio_session):
+    """The player's transit can close the pair at once (OnTeleport wired to
+    Disable, no delay) after the tick listed the open pairs: the bodies'
+    pass must not take a body through it all the same."""
+    session = fio_session(_level([_crate("crate", (800.0, 24.0, -400.0))])).start_play()
+    session.step(20)
+    world, entity, body = _body(session, "crate")
+    logic = session.logic
+    portals = logic.portal_runtime
+    a = portals.portal_things[0]
+    run = portals._update_bodies
+
+    def closed_meanwhile(delta, pairs=None):
+        things = logic.editor_state.things
+        set_group_active(a, things, False)
+        try:
+            return run(delta, pairs)
+        finally:
+            set_group_active(a, things, True)
+
+    portals._update_bodies = closed_meanwhile
+    world.wake(entity, (500.0, 0.0, 0.0))                    # into A
+    session.step(90)
+    assert body.centre[0] > 0.0, "went through a closed pair"
+
+
+def _crossed_level():
+    """C stands free facing +x with B behind it, facing -x: what comes out
+    of B comes out behind C. A, facing -x in front of C, leads to B."""
+    crate = _crate("crate", (100.0, 24.0, 0.0))
+    things = [
+        make_thing(PlayerStart, "spawn", (0.0, 50.0, -800.0), angle=90.0),
+        make_thing(Portal, "C", (0.0, 128.0, 0.0), portal_target="D",
+                   width=200.0, height=256.0, rotation=[90.0, 0.0, 0.0],
+                   show_rim=False),
+        make_thing(Portal, "D", (-700.0, 128.0, 600.0), portal_target="C",
+                   width=200.0, height=256.0, rotation=[90.0, 0.0, 0.0],
+                   show_rim=False),
+        make_thing(Portal, "A", (200.0, 128.0, 0.0), portal_target="B",
+                   width=200.0, height=256.0, rotation=[270.0, 0.0, 0.0],
+                   show_rim=False),
+        make_thing(Portal, "B", (-100.0, 128.0, 0.0), portal_target="A",
+                   width=200.0, height=256.0, rotation=[270.0, 0.0, 0.0],
+                   show_rim=False),
+    ]
+    return level_data(brushes=room(size=2 * HALF, wall=32.0, height=256.0) + [crate],
+                      things=things, version=MAP_VERSION)
+
+
+@pytest.mark.parametrize("vector_from", [16, 0], ids=["python", "numpy"])
+def test_a_body_that_went_through_does_not_cross_a_portal_it_never_reached(
+        fio_session, monkeypatch, vector_from):
+    """C saw the crate in front of it, then A (looked at after C) sent it
+    out of B, behind C: the next step must not count that as crossing C."""
+    monkeypatch.setattr("engine.logic_portals._BODY_VECTOR_FROM", vector_from)
+    session = fio_session(_crossed_level()).start_play()
+    session.step(20)
+    world, entity, body = _body(session, "crate")
+    went = []
+    run = session.logic.portal_runtime._transit_body
+
+    def counted(*args, **kwargs):
+        ok = run(*args, **kwargs)
+        if ok:
+            went.append(args[2].properties["name"])
+        return ok
+
+    session.logic.portal_runtime._transit_body = counted
+    world.wake(entity, (500.0, 0.0, 0.0))                    # into A
+    for _ in range(60):
+        session.step(1)
+        if went:
+            break
+    assert went == ["A"]
+    session.step(10)
+    assert went == ["A"], "taken through C without crossing it"

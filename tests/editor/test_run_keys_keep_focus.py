@@ -71,6 +71,29 @@ def test_toolbar_buttons_never_take_the_focus(editing):
         assert button.focusPolicy() == Qt.NoFocus
 
 
+def test_buttons_without_a_shortcut_are_reached_by_tab_never_by_a_click(editing):
+    """Room, Hollow and Subtract have no shortcut and no menu item: Tab still
+    reaches them. A click (or a shortcut) never takes the 3D view's focus."""
+    from PyQt5.QtWidgets import QPushButton
+    view, window = editing.view, editing.window
+    buttons = [b for b in window.findChildren(QPushButton)
+               if b.property("toolbar_icon_button")]
+    plain = [b for b in buttons if b.shortcut().isEmpty()]
+    tips = {b.toolTip() for b in plain}
+    assert {"Room (Hollow + Lights)", "Hollow", "Subtract"} <= tips
+    for button in buttons:
+        policy = button.focusPolicy()
+        if button.shortcut().isEmpty():
+            assert policy == Qt.TabFocus, button.toolTip()
+        else:
+            assert policy == Qt.NoFocus, button.toolTip()
+    grid = window.grid_btn
+    view.setFocus()
+    for _ in range(2):                                  # and back as it was
+        QTest.mouseClick(grid, Qt.LeftButton)
+        assert view.hasFocus()
+
+
 @pytest.mark.parametrize('key', [Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D,
                                  Qt.Key_Space, Qt.Key_C])
 def test_running_in_freelook_keeps_the_look_and_moves(editing, key):

@@ -128,3 +128,117 @@ def test_a_portal_closing_on_the_player_pushes_them_out(fio_session):
     session.step(30, keys={Qt.Key_W})
     assert transits == []
     assert player.pos.x == pytest.approx(-HALF + 25.0, abs=0.5), "the wall is solid again"
+
+
+def _portal(session, name):
+    return next(t for t in session.logic.editor_state.things
+                if t.properties.get("name") == name)
+
+
+def _in_b_hole(session, x=-1010.0):
+    """The player standing in B's hole, the hull 11 units into the wall."""
+    player = session.logic.player_runtime.player
+    player.pos = glm.vec3(x, player.pos.y, 400.0)
+    player.velocity = glm.vec3(0.0)
+    session.logic.portal_runtime.note_player_teleported()
+    return player
+
+
+def test_a_hull_carried_into_the_hole_by_its_last_move_is_let_out(fio_session):
+    """The hull went into the hole during the tick's movement (it was clear
+    of it before) and the portal closed before the next tick: the player is
+    still let out -- the release looks at where the hull is now."""
+    session, player, transits = _start(fio_session)
+    portals = session.logic.portal_runtime
+    player.pos = glm.vec3(-980.0, player.pos.y, 400.0)    # clear of the hole
+    portals.release_player_from_closed_holes()            # B's hole handed out
+    _in_b_hole(session)                                    # the move took it in
+    set_group_active(_portal(session, "B"), session.logic.editor_state.things, False)
+    portals.release_player_from_closed_holes()
+    assert player.pos.x - 25.0 >= -HALF + GAP, "left standing in the wall"
+
+
+def test_a_portal_turned_with_the_player_in_its_hole_lets_them_out(fio_session):
+    """Still open, but turned off the world axes it cuts no hole: the wall
+    is back round the player, who is pushed out in front of where it stood."""
+    session, player, transits = _start(fio_session)
+    portals = session.logic.portal_runtime
+    _in_b_hole(session)
+    portals.release_player_from_closed_holes()
+    _portal(session, "B").set_rotation_degrees([120.0, 0.0, 0.0])
+    portals.release_player_from_closed_holes()
+    assert player.pos.x - 25.0 >= -HALF + GAP, "left standing in the wall"
+
+
+def test_a_portal_moved_back_into_its_wall_and_closed_lets_them_out(fio_session):
+    """The release is against the plane that cut the hole the player is in,
+    not the one the portal stands on now (deep in the wall, behind them)."""
+    session, player, transits = _start(fio_session)
+    portals = session.logic.portal_runtime
+    _in_b_hole(session)
+    portals.release_player_from_closed_holes()
+    b = _portal(session, "B")
+    b.pos = [-HALF - 40.0, 128.0, 400.0]
+    set_group_active(b, session.logic.editor_state.things, False)
+    portals.release_player_from_closed_holes()
+    assert player.pos.x - 25.0 >= -HALF + GAP, "left standing in the wall"
+
+
+def test_a_portal_carried_a_little_with_the_player_in_its_hole_keeps_them(fio_session):
+    """Its new hole still holds the hull: the player is not moved."""
+    session, player, transits = _start(fio_session)
+    portals = session.logic.portal_runtime
+    _in_b_hole(session)
+    portals.release_player_from_closed_holes()
+    b = _portal(session, "B")
+    b.pos = [b.pos[0], b.pos[1], b.pos[2] + 4.0]
+    portals.release_player_from_closed_holes()
+    assert player.pos.x == pytest.approx(-1010.0)
+
+
+def _behind_level():
+    """A stands free in the middle of the room facing -x; its partner B is on
+    the east wall facing -x too: behind A's plane."""
+    brushes = room(size=2 * HALF, wall=WALL, height=256.0)
+    things = [
+        make_thing(PlayerStart, "spawn", (-300.0, 50.0, -400.0), angle=90.0),
+        make_thing(Portal, "A", (0.0, 128.0, -400.0), portal_target="B",
+                   width=200.0, height=256.0, rotation=[270.0, 0.0, 0.0],
+                   show_rim=False),
+        make_thing(Portal, "B", (HALF - GAP, 128.0, 400.0), portal_target="A",
+                   width=200.0, height=256.0, rotation=[270.0, 0.0, 0.0],
+                   show_rim=False),
+    ]
+    return level_data(brushes=brushes, things=things, version=MAP_VERSION)
+
+
+def test_closing_the_pair_on_transit_does_not_pull_the_player_back(fio_session):
+    """OnPlayerEnter -> Disable closes the pair the moment the player is
+    through: the hole they walked into at A is gone, but they are at B now,
+    and must not be pushed back to A's plane. B's hole, which their hull is
+    in at the exit, is gone too: they are let out of it into the room."""
+    session = fio_session(_behind_level()).start_play()
+    session.step(10)
+    logic = session.logic
+    player = logic.player_runtime.player
+    portals = logic.portal_runtime
+    run = portals._execute_player_transit
+    transits = []
+
+    def closing(a, b, *args, **kwargs):
+        transits.append(a.properties["name"])
+        result = run(a, b, *args, **kwargs)
+        set_group_active(a, logic.editor_state.things, False)
+        return result
+
+    portals._execute_player_transit = closing
+    _place(session, -300.0, -400.0, math.pi / 2)          # facing A (+x)
+    for _ in range(120):
+        session.step(1, keys={Qt.Key_W})
+        if transits:
+            break
+    assert transits == ["A"]
+    session.step(2)
+    assert player.pos.x > HALF - 200.0, "pulled back towards A"
+    assert player.pos.x + 25.0 <= HALF - GAP + 1.0, "left standing in B's wall"
+    assert abs(player.pos.z - 400.0) < 2.0

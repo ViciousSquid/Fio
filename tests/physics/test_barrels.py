@@ -19,7 +19,7 @@ from engine.prop_entity import (BALL_MODEL_PATH, DEFAULT_MODEL_PATH, Prop,
 from tests.helpers.worlds import box_brush
 from tests.physics.test_dynamic_bodies import (
     DRUM_SIZE, _drum_brush, _floor, _player, _prop, _run, _world)
-from tests.physics.test_slopes_and_terrain import _ramp
+from tests.physics.test_slopes_and_terrain import _above_slope, _ramp
 from tests.physics.test_slopes_and_terrain import _world as _shaped_world
 
 RADIUS = DRUM_SIZE[0] * 0.5
@@ -244,6 +244,12 @@ def test_a_lying_barrel_rolls_down_a_slope_it_would_stand_on():
     _run(world, 400)
     assert not world.get_body(upright).toppled
     assert world.get_body(upright).awake is False
+    # Held there by friction: still standing on the sloping face, its base
+    # wholly on it, not slid off the foot onto the floor.
+    body = world.get_body(upright)
+    assert _above_slope(body, 0.3) == pytest.approx(HEIGHT * 0.5, abs=1.0)
+    assert -200.0 + RADIUS < body.centre[0] < 200.0 - RADIUS
+    assert abs(body.centre[0]) < 10.0
 
     world, _grid = _shaped_world(box_brush('floor', (0, -50, 0), (4000, 100, 4000)),
                                  _ramp(0.3))

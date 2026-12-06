@@ -1388,7 +1388,7 @@ class PropertyEditor(QWidget):
         self._widgets['io_editor'] = io_editor
 
         inputs = IOInputsWidget()
-        inputs.set_entity(entity_type)
+        inputs.set_entity(brush)     # the brush itself: it reads its own I/O type
         layout.addWidget(inputs)
         return tab
 
@@ -1441,7 +1441,7 @@ class PropertyEditor(QWidget):
         self._widgets['io_editor'] = io_editor
 
         inputs = IOInputsWidget()
-        inputs.set_entity(etype)
+        inputs.set_entity(thing)
         layout.addWidget(inputs)
         # Spare height goes below everything, not into gaps inside the
         # sections (the Disabled indicator sits right under its header).
@@ -5596,6 +5596,10 @@ class PropertyEditor(QWidget):
                     ),
                     _Style.CHECKBOX,
                 )
+                if isinstance(thing, Portal) and key == 'show_rim':
+                    # The outline is drawn in the Rim Colour: show it with it.
+                    cb.toggled.connect(
+                        lambda _checked, t=thing: self._show_portal_rim_colour(t))
                 form.addRow("", cb)
                 continue
 
@@ -7012,11 +7016,12 @@ class PropertyEditor(QWidget):
         brush = self.current_object
         if brush is None or bool(is_volume) == brush_kinds.is_gravity_volume(brush):
             return
-        if is_volume and brush.get('lock'):
+        if brush.get('lock'):
+            # Either way: unmaking a locked volume would drop its settings.
             box = self._widgets.get('is_gravity_volume_cb')
             if box is not None:
                 box.blockSignals(True)
-                box.setChecked(False)
+                box.setChecked(brush_kinds.is_gravity_volume(brush))
                 box.blockSignals(False)
             self.editor.show_toast("Cannot convert a locked brush", is_error=True)
             return
@@ -7026,6 +7031,9 @@ class PropertyEditor(QWidget):
             self._checkpoint_shared_edit('is_gravity_volume', [brush])
         if is_volume:
             brush_kinds.make_gravity_volume(brush)
+            # Unmaking dropped the settings: a Gravity tab built before shows
+            # the old values, not the defaults the volume now has.
+            self._sync_gravity_widgets(brush)
         else:
             brush_kinds.unmake_gravity_volume(brush)
         self.editor.state.mark_world_changed([brush])
@@ -7169,33 +7177,16 @@ class PropertyEditor(QWidget):
         layout.addStretch()
         return w
 
-    def _create_gravity_tab(self, brush):
-        """A gravity volume's settings (:mod:`engine.gravity_volumes`): which
-        way gravity pulls inside it, how hard, whether it is on, how long a
-        change takes, and whether the player turns to stand on the new floor.
-        I/O changes them in play (Enable, SetGravity, SetStrength ...)."""
+    @staticmethod
+    def _gravity_tab_values(brush):
+        """What the Gravity tab's controls show for *brush*: the direction's
+        label, the clamped numbers and the switches (a missing setting is
+        its default)."""
         from engine import gravity_volumes as gv
-        w = QWidget()
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(8, 8, 8, 8)
-        form = QFormLayout()
-        form.setSpacing(4)
 
         def setting(key):
             value = brush.get(key)
             return gv.DEFAULTS[key] if value is None else value
-
-        down = gv.parse_direction(setting('gravity_direction')) or gv.DEFAULT_DOWN
-        labels = [name.capitalize() for name in gv.DIRECTION_NAMES]
-        direction_combo = _make_combo(
-            labels, gv.direction_name(down).capitalize(), None,
-            tooltip=("The way things fall inside the volume. Down is the "
-                     "world's own; Up stands the player on the ceiling; North, "
-                     "South, East and West make that wall the floor."))
-        direction_combo.currentTextChanged.connect(
-            lambda label: self.update_object_prop('gravity_direction', label.lower()))
-        form.addRow("Direction:", direction_combo)
-        self._widgets['gravity_direction_combo'] = direction_combo
 
         def on(value):
             # Hand-edited maps may hold "false" or "0".
@@ -7210,12 +7201,69 @@ class PropertyEditor(QWidget):
                 return default
             return value if value == value else default
 
+        down = gv.parse_direction(setting('gravity_direction')) or gv.DEFAULT_DOWN
+        values = {
+            'gravity_direction': gv.direction_name(down).capitalize(),
+            'gravity_strength': min(gv.MAX_STRENGTH,
+                                    max(0.0, number('gravity_strength', 1.0))),
+            'gravity_blend_time': min(gv.MAX_BLEND_TIME,
+                                      max(0.0, number('gravity_blend_time', 0.5))),
+        }
+        for key in ('gravity_enabled', 'gravity_reorient', 'gravity_affects_player',
+                    'gravity_affects_monsters', 'gravity_affects_physics'):
+            values[key] = on(setting(key))
+        return values
+
+    def _sync_gravity_widgets(self, brush):
+        """Set a built Gravity tab's controls to *brush*'s settings, writing
+        nothing back."""
+        widgets = self._widgets
+        if widgets.get('gravity_direction_combo') is None:
+            return                                  # not built yet: built from the brush
+        values = self._gravity_tab_values(brush)
+        for key, value in values.items():
+            for suffix, setter in (('_combo', 'setCurrentText'), ('_spin', 'setValue'),
+                                   ('_cb', 'setChecked')):
+                widget = widgets.get(key + suffix)
+                if widget is None:
+                    continue
+                try:
+                    widget.blockSignals(True)
+                    getattr(widget, setter)(value)
+                    widget.blockSignals(False)
+                except RuntimeError:                # its C++ side is gone
+                    pass
+
+    def _create_gravity_tab(self, brush):
+        """A gravity volume's settings (:mod:`engine.gravity_volumes`): which
+        way gravity pulls inside it, how hard, whether it is on, how long a
+        change takes, and whether the player turns to stand on the new floor.
+        I/O changes them in play (Enable, SetGravity, SetStrength ...)."""
+        from engine import gravity_volumes as gv
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(8, 8, 8, 8)
+        form = QFormLayout()
+        form.setSpacing(4)
+        values = self._gravity_tab_values(brush)
+
+        labels = [name.capitalize() for name in gv.DIRECTION_NAMES]
+        direction_combo = _make_combo(
+            labels, values['gravity_direction'], None,
+            tooltip=("The way things fall inside the volume. Down is the "
+                     "world's own; Up stands the player on the ceiling; North, "
+                     "South, East and West make that wall the floor."))
+        direction_combo.currentTextChanged.connect(
+            lambda label: self.update_object_prop('gravity_direction', label.lower()))
+        form.addRow("Direction:", direction_combo)
+        self._widgets['gravity_direction_combo'] = direction_combo
+
         strength = QDoubleSpinBox()
         strength.setRange(0.0, gv.MAX_STRENGTH)
         strength.setDecimals(2)
         strength.setSingleStep(0.1)
         strength.setSpecialValueText("0 (zero-g)")
-        strength.setValue(min(gv.MAX_STRENGTH, max(0.0, number('gravity_strength', 1.0))))
+        strength.setValue(values['gravity_strength'])
         strength.setToolTip(
             "How hard gravity pulls inside the volume, as a share of the "
             "world's: 1 is normal, 0.5 half, 0 is zero-g (everything floats, "
@@ -7226,7 +7274,7 @@ class PropertyEditor(QWidget):
         self._widgets['gravity_strength_spin'] = strength
 
         enabled = _make_checkbox(
-            "Enabled", on(setting('gravity_enabled')),
+            "Enabled", values['gravity_enabled'],
             lambda checked: self.update_object_prop('gravity_enabled', bool(checked)),
             _Style.CHECKBOX)
         enabled.setToolTip("Off, the volume does nothing until its Enable "
@@ -7239,7 +7287,7 @@ class PropertyEditor(QWidget):
         blend.setDecimals(2)
         blend.setSingleStep(0.1)
         blend.setSuffix(" s")
-        blend.setValue(min(gv.MAX_BLEND_TIME, max(0.0, number('gravity_blend_time', 0.5))))
+        blend.setValue(values['gravity_blend_time'])
         blend.setToolTip("Seconds a change of direction or strength takes to "
                          "come in (and the player's turn to the new floor). "
                          "0 is at once.")
@@ -7250,7 +7298,7 @@ class PropertyEditor(QWidget):
 
         reorient = _make_checkbox(
             "Turn the player to the new floor",
-            on(setting('gravity_reorient')),
+            values['gravity_reorient'],
             lambda checked: self.update_object_prop('gravity_reorient', bool(checked)),
             _Style.CHECKBOX)
         reorient.setToolTip("On, the player's view rolls so the way gravity "
@@ -7272,7 +7320,7 @@ class PropertyEditor(QWidget):
                 ('gravity_affects_physics', "Physics",
                  "Physics props and physics brushes fall the volume's way.")):
             box = _make_checkbox(
-                label, on(setting(key)),
+                label, values[key],
                 lambda checked, k=key: self.update_object_prop(k, bool(checked)),
                 _Style.CHECKBOX)
             box.setToolTip(tip + " Off, it passes through as if the volume were not there.")
@@ -7835,21 +7883,10 @@ class PropertyEditor(QWidget):
         names = [c.capitalize() for c in SHIMMER_CHOICES]
         code = shimmer_of(thing.properties)
         current = next(n for n in names if SHIMMER_CODES[n.lower()] == code)
-        colour = pulse = None
-
-        def show_colour(name):
-            if colour is None:
-                return
-            used = name.lower() == 'rim' or bool(thing.properties.get('show_rim'))
-            colour.setVisible(used)
-            label = form.labelForField(colour)
-            if label is not None:
-                label.setVisible(used)
-            pulse.setVisible(name.lower() == 'feather')
 
         def chosen(text):
             self.update_object_prop('shimmer', text.strip().lower())
-            show_colour(text)
+            self._show_portal_rim_colour(thing)
 
         combo = _make_combo(
             names, current, chosen,
@@ -7871,7 +7908,29 @@ class PropertyEditor(QWidget):
             form, thing, 'color', label="Rim Colour:",
             dialog_title="Choose Portal Rim Colour")
         self._widgets['portal_rim_colour'] = colour
-        show_colour(current)
+        label = form.labelForField(colour)
+        if label is not None:
+            self._widgets['portal_rim_colour_label'] = label
+        self._show_portal_rim_colour(thing)
+
+    def _show_portal_rim_colour(self, thing):
+        """Show a Portal's Rim Colour while it is used (Rim chosen, or the
+        outline drawn: Show Rim) and its Pulse while Feather is chosen. Asked
+        again when either the Shimmer or Show Rim changes."""
+        widgets = self._widgets
+        combo = widgets.get('portal_shimmer_combo')
+        colour = widgets.get('portal_rim_colour')
+        if combo is None or colour is None:
+            return                                  # still being built
+        name = combo.currentText().strip().lower()
+        used = name == 'rim' or bool(thing.properties.get('show_rim'))
+        colour.setVisible(used)
+        label = widgets.get('portal_rim_colour_label')
+        if label is not None:
+            label.setVisible(used)
+        pulse = widgets.get('portal_shimmer_pulse')
+        if pulse is not None:
+            pulse.setVisible(name == 'feather')
 
     def add_color_picker_widget(
             self, form_layout, thing, key,

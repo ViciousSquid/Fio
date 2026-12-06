@@ -168,8 +168,19 @@ def clear_colour(brush):
 
 def _dewater_faces(brush):
     """Every face named for water takes :data:`VOLUME_TEXTURE` (in place: a
-    loader that must not touch its source passes a copy)."""
+    loader that must not touch its source passes a copy).
+
+    A convex brush has every stored plane checked, as
+    :func:`engine.constants.is_water_brush` does: a redundant plane (or every
+    plane of a degenerate brush) has no face but would keep it water."""
     from . import brush_faces
+    if brush_faces.has_geometry(brush):
+        for index, plane in enumerate(brush['geometry']['planes']):
+            texture = plane.get('texture')
+            if isinstance(texture, str) and 'water' in texture.lower():
+                # '#<index>' names the plane itself, face or no face.
+                brush_faces.set_face_material(brush, f'#{index}', texture=VOLUME_TEXTURE)
+        return
     for face in brush_faces.face_keys(brush):
         texture = brush_faces.face_record(brush, face).get('texture')
         if isinstance(texture, str) and 'water' in texture.lower():

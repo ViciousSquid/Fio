@@ -124,9 +124,15 @@ class GravityFrame:
 
     def _box_copy(self, brush, bounds):
         lo_x, lo_y, lo_z, hi_x, hi_y, hi_z = self.bounds_to_local(bounds)
-        return {'pos': [(lo_x + hi_x) * 0.5, (lo_y + hi_y) * 0.5, (lo_z + hi_z) * 0.5],
+        copy = {'pos': [(lo_x + hi_x) * 0.5, (lo_y + hi_y) * 0.5, (lo_z + hi_z) * 0.5],
                 'size': [hi_x - lo_x, hi_y - lo_y, hi_z - lo_z],
                 '_src': brush}
+        ball = brush.get('_ball_planes')
+        if ball is not None:
+            # A physics ball's proxy: still a ball nobody stands on
+            # (engine.player's resolver reads the marker on what it met).
+            copy['_ball_planes'] = ball
+        return copy
 
     def _remember(self, brush, key, copy):
         if len(self._copies) >= _CACHE_LIMIT:
@@ -399,12 +405,18 @@ def step_player(player, state, delta, base_gravity, update, grid=None, moving=()
         return
     player.pos = frame.vec_to_local(player.pos)
     player.velocity = frame.vec_to_local(player.velocity)
+    # The push velocity is written afresh (a new vector) only by a physical
+    # tick; a kinematic one (physics off) returns before it, and whatever is
+    # there then is already the world's -- or there is none.
+    pushed = getattr(player, 'push_velocity', None)
     try:
         update(frame, zero_g, gravity)
     finally:
         player.pos = frame.vec_to_world(player.pos)
         player.velocity = frame.vec_to_world(player.velocity)
-        player.push_velocity = frame.vec_to_world(player.push_velocity)
+        push = getattr(player, 'push_velocity', None)
+        if push is not None and push is not pushed:
+            player.push_velocity = frame.vec_to_world(push)
         player.ground_object = source_of(player.ground_object)
     player.leave_void()
 
@@ -414,12 +426,32 @@ def view_basis(player):
     view in its gravity frame (with the roll easing in)."""
     frame = player.gravity_frame
     forward, up = view_vectors(player.angle, player.pitch, frame)
-    if player.view_up is not None:
-        up = player.view_up
+    shown = player.view_up
+    if shown is not None:
+        up = shown
     height = player.view_height
     eye = glm.vec3(player.pos.x + up[0] * height, player.pos.y + up[1] * height,
                    player.pos.z + up[2] * height)
+    if shown is not None:
+        up = _look_up(forward, up, world_up_of(frame))
     return eye, glm.vec3(*forward), glm.vec3(*up)
+
+
+#: Past this |cos| between the view's forward and its up, lookAt has no
+#: steady right vector (engine.logic_camera.LogicCamera._safe_up's limit).
+_PARALLEL = 0.999
+
+
+def _look_up(forward, up, goal):
+    """An up for lookAt along *forward*: *up* (the rolling view's), unless
+    the roll has brought it in line with *forward* -- then the up the roll
+    is heading for (*goal*), or failing that a world axis across the view."""
+    fx, fy, fz = forward
+    if abs(fx * up[0] + fy * up[1] + fz * up[2]) <= _PARALLEL:
+        return up
+    if abs(fx * goal[0] + fy * goal[1] + fz * goal[2]) <= _PARALLEL:
+        return goal
+    return (0.0, 0.0, 1.0) if abs(fy) > 0.9 else (0.0, 1.0, 0.0)
 
 
 def flat_forward(player):

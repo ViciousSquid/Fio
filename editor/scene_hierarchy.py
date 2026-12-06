@@ -904,7 +904,8 @@ class SceneHierarchy(QWidget):
         state = self.main_window.state
         group_key = brush_groups.GROUP_KEY
         brushes = tuple(
-            (b.get('name'), b.get('is_trigger', False), b.get('hidden', False),
+            (b.get('name'), b.get('is_trigger', False), b.get('is_gravity_volume', False),
+             b.get('hidden', False),
              b.get('lock', False), 'color' in b, b.get('color'), b.get(group_key))
             for b in state.brushes)
         things = []

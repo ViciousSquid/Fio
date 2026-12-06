@@ -141,8 +141,24 @@ class MonsterGravity:
         self._cells = np.zeros(0, dtype=np.int64)
         self._cell_size = 512.0
 
+    def drop_sprites(self):
+        """Stand every monster the rows turned upright again (``_sprite_up``
+        off, journalled for the renderer): the rows are about to be
+        forgotten, so nothing would ever release them."""
+        t = self.ai.table
+        flipped = np.flatnonzero(t.g_sprite[:len(t.monsters)])
+        for row in flipped.tolist():
+            monster = t.monsters[row]
+            t.g_sprite[row] = 0
+            if monster.properties.pop('_sprite_up', None) is not None:
+                touch(monster)
+
     def reset(self):
-        """A saved game was put back: every row placed and set moving again."""
+        """A saved game was put back: every row placed and set moving again.
+        A sprite stood along another up is stood upright (the restore keeps
+        runtime keys a record lacks); a row still in a volume publishes its
+        up again on its next tick."""
+        self.drop_sprites()
         t = self.ai.table
         n = len(t.g_active)
         for name, fill in (('g_volume', -1), ('g_grace', 0.0), ('g_active', False),
@@ -187,13 +203,16 @@ class MonsterGravity:
         if enabled != self._enabled:
             self._enabled = enabled
             self._on = np.array(enabled, dtype=bool)
-            # A volume inside another: rows in the outer one are tested
-            # against all every tick (they may walk into the inner one).
+            # A volume another overlaps and would win over (smaller, or as
+            # small and earlier: _smallest's order): rows in it are tested
+            # against all every tick (they may walk into the winner).
             lo, hi, size, on = self._lo, self._hi, self._size, self._on
             meets = np.all((lo[:, None, :] <= hi[None, :, :])
                            & (hi[:, None, :] >= lo[None, :, :]), axis=2)
-            smaller = size[None, :] < size[:, None]
-            self._nested = np.any(meets & smaller & on[None, :], axis=1)
+            index = np.arange(len(size))
+            wins = ((size[None, :] < size[:, None])
+                    | ((size[None, :] == size[:, None]) & (index[None, :] < index[:, None])))
+            self._nested = np.any(meets & wins & on[None, :], axis=1)
             self._fresh = True
         self._axis = np.array([_up_index(v.down) for v in vols], dtype=np.int8)
         self._scale = np.array([v.scale for v in vols], dtype=np.float64)
@@ -464,6 +483,10 @@ class MonsterGravity:
                 return True
         return False
 
+    def blocked(self, row, pos):
+        """:meth:`_blocked` at the world point *pos* (a glm vector)."""
+        return self._blocked(row, float(pos.x), float(pos.y), float(pos.z))
+
     def _ground(self, row, pos, reach):
         """``(height, moving)`` of the highest floor under the row's centre
         within *reach* below its feet, heights along its up; height None if
@@ -550,13 +573,15 @@ class MonsterGravity:
             here = new_foot + half
         new = list(pos)
         new[k] = s * here
+        probed = True                   # *ground* was found under *new*
         if any(abs(v) > 1e-6 for v in across):
             # What drift it had carries on across its floor.
             new = list(self._drift(row, new, across, delta))
+            probed = all(new[a] == pos[a] for a in range(3) if a != k)
         vel[:] = across
         vel[k] = s * vy
         new = tuple(new)
-        if vy == 0.0 and ground is not None:
+        if vy == 0.0 and ground is not None and probed:
             t.g_floor[row] = ground
             t.g_probe[row] = new
             t.g_probe_ver[row] = version
@@ -616,13 +641,18 @@ class MonsterGravity:
         return glm.vec3(target_pos.x + ux * FLYER_HOVER, target_pos.y + uy * FLYER_HOVER,
                         target_pos.z + uz * FLYER_HOVER)
 
-    def unreachable(self, row, thing_pos, target_pos, aggro_monster):
+    def unreachable(self, row, thing_pos, target_pos, aggro_monster, named=None):
         """Whether a walker cannot get to *target_pos*: the target stands
-        under other gravity, or well above the walker's floor."""
+        under other gravity, or well above the walker's floor. *named* is
+        the entity a ``settarget`` named, when that is the target: a monster
+        stands along its own up, anything else under no gravity of its own
+        (only the height test applies)."""
         if self.flying(row):
             return False
         up = self.up(row)
-        if aggro_monster is not None:
+        if named is not None:
+            other = self.up_of(named) if id(named) in self.ai.table.row_of else up
+        elif aggro_monster is not None:
             other = self.up_of(aggro_monster)
         else:
             frame = getattr(self.ai.lt.player_runtime.player, 'gravity_frame', None)

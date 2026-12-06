@@ -852,8 +852,16 @@ class SpatialGrid:
                 # set since the map loaded) is skipped: neither.
                 if not brush_kinds_playable(brush):
                     continue
-                self.gravity_volumes.append(brush)
                 lo_x, _lo_y, lo_z, hi_x, _hi_y, hi_z = world_bounds(brush)
+                # Filed under every cell it covers, as a static brush is, so
+                # held to the same limit (_file_static): past it, left out.
+                if (_travel_cells((lo_x, 0.0, lo_z, hi_x, 0.0, hi_z), self.cell_size)
+                        > MAX_STATIC_CELLS):
+                    print("[SpatialGrid] a gravity volume covering %.0f x %.0f units "
+                          "is too large to file and was left out"
+                          % (hi_x - lo_x, hi_z - lo_z))
+                    continue
+                self.gravity_volumes.append(brush)
                 self._gravity_index.insert(brush, lo_x, lo_z, hi_x, hi_z)
                 continue
             if is_water_brush(brush):

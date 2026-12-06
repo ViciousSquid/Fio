@@ -140,6 +140,26 @@ def test_a_physics_brush_water_by_its_textures_stops_being_physics():
     assert brush['textures']['top'] == 'water_deep.png'
 
 
+def test_sanitise_a_volume_dewaters_a_redundant_plane_too():
+    """A redundant plane has no face (face_keys omits it) but its water
+    texture still made the brush water: sanitise said water was dropped,
+    the volume stayed water and Play skipped it."""
+    from engine import brush_faces, brush_geometry as bg
+    from engine.constants import is_water_brush
+    brush = box_brush('v', is_gravity_volume=True)
+    bg.box_to_geometry(brush)
+    planes = brush['geometry']['planes']
+    planes.append({'n': [1.0, 0.0, 0.0], 'd': 64.0, 'texture': 'water_deep.png'})
+    planes[2]['texture'] = 'water_top.png'
+    assert len(brush_faces.face_keys(brush)) == 6         # the extra plane is no face
+    assert bg.get_convex(brush) is not None
+    assert kinds.sanitise(brush) == ['water']
+    assert not is_water_brush(brush) and kinds.playable(brush)
+    assert len(planes) == 7 and planes[6]['d'] == 64.0      # indices kept
+    assert planes[6]['texture'] == planes[2]['texture'] == kinds.VOLUME_TEXTURE
+    assert bg.get_convex(brush).is_valid                    # the cache rebuilt
+
+
 def test_sanitise_a_trigger_drops_water_fog_shader_and_colour():
     brush = box_brush('t', is_trigger=True, shader='Glass', glass_opacity=0.2,
                       colour=[0, 1, 0], tint=[1, 1, 1])

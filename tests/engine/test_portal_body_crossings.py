@@ -41,10 +41,18 @@ def _case(n, seed):
 
 
 def _as_dict(now):
+    """``{id: (s, right, up)}`` from either kind of snapshot."""
     if isinstance(now, dict):
-        return now
-    ids, s = now
-    return dict(zip(ids.tolist(), s.tolist()))
+        return {k: tuple(v) for k, v in now.items()}
+    ids, rows = now
+    return dict(zip(ids.tolist(), map(tuple, rows.tolist())))
+
+
+def _same(a, b):
+    a, b = _as_dict(a), _as_dict(b)
+    assert sorted(a) == sorted(b)
+    for k in a:
+        assert a[k] == pytest.approx(b[k])
 
 
 @pytest.mark.parametrize("n", [1, 3, _BODY_VECTOR_FROM - 1, _BODY_VECTOR_FROM,
@@ -57,7 +65,7 @@ def test_the_loop_and_numpy_find_the_same_crossings(n):
     back = centres + np.asarray(nn) * 30.0
     first_loop, _ = LogicPortals._crossings_small(frame, w2, h2, entities, back, reach, None)
     first_many, _ = LogicPortals._crossings_many(frame, w2, h2, entities, back, reach, None)
-    assert _as_dict(first_loop) == pytest.approx(_as_dict(first_many))
+    _same(first_loop, first_many)
 
     # Either kind of "before" (a dict from the loop, arrays from NumPy).
     for before in (first_loop, first_many):
@@ -65,6 +73,61 @@ def test_the_loop_and_numpy_find_the_same_crossings(n):
             frame, w2, h2, entities, centres, reach, before)
         now_many, hit_many = LogicPortals._crossings_many(
             frame, w2, h2, entities, centres, reach, before)
-        assert _as_dict(now_loop) == pytest.approx(_as_dict(now_many))
+        _same(now_loop, now_many)
         assert [k for k, _ in hit_loop] == [k for k, _ in hit_many]
         assert [d for _, d in hit_loop] == pytest.approx([d for _, d in hit_many])
+
+
+@pytest.mark.parametrize("n", [3, _BODY_VECTOR_FROM + 1])
+def test_the_loop_and_numpy_agree_on_bodies_moving_across_the_aperture(n):
+    """Bodies sliding sideways as they cross: both paths judge the aperture
+    where the face crossed the plane, so they still agree."""
+    frame, w2, h2, entities, centres, reach = _case(n, seed=100 + n)
+    (o, (r, u, nn)) = frame
+    rng = np.random.default_rng(n)
+    drift = (np.asarray(r) * rng.uniform(-40, 40, (n, 1))
+             + np.asarray(u) * rng.uniform(-40, 40, (n, 1)))
+    back = centres + np.asarray(nn) * 30.0 + drift
+    for path in (LogicPortals._crossings_small, LogicPortals._crossings_many):
+        before, _ = path(frame, w2, h2, entities, back, reach, None)
+        now_loop, hit_loop = LogicPortals._crossings_small(
+            frame, w2, h2, entities, centres, reach, before)
+        now_many, hit_many = LogicPortals._crossings_many(
+            frame, w2, h2, entities, centres, reach, before)
+        _same(now_loop, now_many)
+        assert [k for k, _ in hit_loop] == [k for k, _ in hit_many]
+
+
+_FLAT = ((0.0, 0.0, 0.0), ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
+_PATHS = [LogicPortals._crossings_small, LogicPortals._crossings_many]
+
+
+def _crosses(path, w2, h2, back, now, half):
+    """Whether one body of half size *half* moving from centre *back* to
+    *now* crosses the aperture on the frame _FLAT, by *path*."""
+    entities = [_Body()]
+    reach = np.asarray([half], dtype=np.float64)
+    before, _ = path(_FLAT, w2, h2, entities, np.asarray([back], dtype=np.float64),
+                     reach, None)
+    _now, hit = path(_FLAT, w2, h2, entities, np.asarray([now], dtype=np.float64),
+                     reach, before)
+    return bool(hit)
+
+
+@pytest.mark.parametrize("path", _PATHS)
+def test_a_body_is_judged_where_it_crosses_the_plane(path):
+    # Half width 100: from right 108 to 96 as its face goes from 1 in front
+    # to 9 behind, it crosses the plane at right 106.8 -- outside.
+    half = (0.5, 0.5, 0.5)
+    assert not _crosses(path, 100.0, 100.0, (108.0, 0.0, 0.5), (96.0, 0.0, -9.5), half)
+    # The same slide nearer the middle crosses inside: it goes.
+    assert _crosses(path, 100.0, 100.0, (10.0, 0.0, 0.5), (-2.0, 0.0, -9.5), half)
+
+
+@pytest.mark.parametrize("path", _PATHS)
+def test_a_body_must_fit_in_the_aperture_where_it_crosses(path):
+    # Half width 50: a crate reaching 10 with its centre 45 across sticks out
+    # to 55; centred 40 across it reaches 50 and fits.
+    half = (10.0, 10.0, 10.0)
+    assert not _crosses(path, 50.0, 100.0, (45.0, 0.0, 12.0), (45.0, 0.0, 0.0), half)
+    assert _crosses(path, 50.0, 100.0, (40.0, 0.0, 12.0), (40.0, 0.0, 0.0), half)

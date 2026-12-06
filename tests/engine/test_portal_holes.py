@@ -112,3 +112,43 @@ def test_pieces_are_kept_while_the_wall_stands():
     assert carve_brushes([wall], [hole]) == first
     assert all(a is b for a, b in zip(carve_brushes([wall], [hole]), first))
     assert not math.isnan(first[0]['pos'][0])
+
+
+def _hole_at(z):
+    box = hole_box((92.0, 128.0, z), basis_from_rotation([270.0, 0.0, 0.0]),
+                   100.0, 128.0)
+    return PortalHole(*box)
+
+
+def _held(hole):
+    """Every piece object *hole* keeps, wherever in its cache."""
+    held = set()
+    for kept in hole._pieces.values():
+        held.update(id(p) for p in kept[2])
+        if kept[3] is not None:
+            held.update(id(p) for p in kept[3][1])
+    return held
+
+
+def test_a_moving_hole_before_a_still_one_is_not_kept_by_it():
+    """A hole that moves is a new hole each tick: the still hole on the same
+    wall must not keep every piece it ever cut (it grew without end)."""
+    wall = box_brush("wall", (116.0, 128.0, 0.0), (32.0, 256.0, 1024.0))
+    still = _hole_at(300.0)
+    for step in range(50):
+        moving = _hole_at(-300.0 + step)
+        out = carve_brushes([wall], [moving, still])
+        cut = 100.0 * 128.0 * 32.0
+        total = sum(_volume(brush_aabb_bounds(p)[:3], brush_aabb_bounds(p)[3:]) for p in out)
+        assert total == pytest.approx(32.0 * 256.0 * 1024.0 - 2 * cut)
+    assert len(still._pieces) <= 1
+    assert len(_held(still)) <= 6
+
+
+def test_two_still_holes_on_one_wall_keep_their_pieces():
+    wall = box_brush("wall", (116.0, 128.0, 0.0), (32.0, 256.0, 1024.0))
+    a, b = _hole_at(-300.0), _hole_at(300.0)
+    first = carve_brushes([wall], [a, b])
+    again = carve_brushes([wall], [a, b])
+    assert len(first) == len(again)
+    assert all(x is y for x, y in zip(first, again))

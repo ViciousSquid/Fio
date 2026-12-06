@@ -176,6 +176,28 @@ class PortalSight:
                 return True
         return False
 
+    def mouths(self, point, depth):
+        """The pairs whose entrance's mouth holds *point* (:meth:`in_mouth`,
+        naming them)."""
+        out = []
+        for k, row in enumerate(self._rows):
+            x, y, z = self.local(k, point)
+            if abs(x) <= row[4] and abs(y) <= row[5] and -depth <= z <= depth:
+                out.append(k)
+        return out
+
+    def front(self, k, box):
+        """How far the world box *box* ``(x0, y0, z0, x1, y1, z1)`` reaches
+        in front of pair *k*'s entrance plane (its corner furthest out):
+        at most about 0 for the wall the portal stands in."""
+        ao, ra = self._rows[k][0], self._rows[k][1]
+        n = ra[2]
+        reach = 0.0
+        for j in range(3):
+            centre = (box[j] + box[3 + j]) * 0.5
+            reach += n[j] * (centre - ao[j]) + abs(n[j]) * (box[3 + j] - box[j]) * 0.5
+        return reach
+
     def near(self, points, pad):
         """``(rows, pairs)``: the agents (indices into *points*) within *pad*
         of an entrance's mouth, and which -- the broad phase of walking

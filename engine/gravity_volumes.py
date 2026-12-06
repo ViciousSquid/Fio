@@ -109,6 +109,12 @@ ZERO_G = 1e-3
 VECTORISE_FROM = 64
 
 
+#: How many ulps (of the point's coordinate plus the gap) a lookup box stops
+#: short of the nearest volume it is outside: the gap and the box's edge are
+#: each rounded once, so two ulps keep the edge strictly before the face.
+_GAP_ULPS = 2.0
+
+
 def is_gravity_volume(brush):
     return bool(brush.get(FLAG))
 
@@ -180,17 +186,7 @@ class Volume:
     def __init__(self, brush):
         self.brush = brush
         self.name = brush.get('name', '')
-        # Here, not at the top: engine.constants brings glm, and Soma (so the
-        # plugin API) imports this module's flags.
-        from .constants import brush_aabb_bounds
-        b = brush_aabb_bounds(brush)
-        self.lo = (float(b[0]), float(b[1]), float(b[2]))
-        self.hi = (float(b[3]), float(b[4]), float(b[5]))
-        #: The same bounds as arrays, for the batched lookups.
-        self.alo = np.array(self.lo)
-        self.ahi = np.array(self.hi)
-        self.size = ((self.hi[0] - self.lo[0]) * (self.hi[1] - self.lo[1])
-                     * (self.hi[2] - self.lo[2]))
+        self.measure()
         self.enabled = _flag(brush.get('gravity_enabled', True))
         self.down = parse_direction(brush.get('gravity_direction', 'down')) or DEFAULT_DOWN
         self.strength = _finite(brush.get('gravity_strength', 1.0), 1.0, 0.0, MAX_STRENGTH)
@@ -207,6 +203,21 @@ class Volume:
         self._from = self._to = self.strength
         self._t = self._span = 0.0
 
+    def measure(self):
+        """Take the bounds from the brush as it stands now (its live gravity
+        state is left as it is)."""
+        # Here, not at the top: engine.constants brings glm, and Soma (so the
+        # plugin API) imports this module's flags.
+        from .constants import brush_aabb_bounds
+        b = brush_aabb_bounds(self.brush)
+        self.lo = (float(b[0]), float(b[1]), float(b[2]))
+        self.hi = (float(b[3]), float(b[4]), float(b[5]))
+        #: The same bounds as arrays, for the batched lookups.
+        self.alo = np.array(self.lo)
+        self.ahi = np.array(self.hi)
+        self.size = ((self.hi[0] - self.lo[0]) * (self.hi[1] - self.lo[1])
+                     * (self.hi[2] - self.lo[2]))
+
     def contains(self, x, y, z):
         lo, hi = self.lo, self.hi
         return (lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1] and lo[2] <= z <= hi[2])
@@ -219,9 +230,11 @@ class Volume:
 
     def set_direction(self, down):
         """Turn gravity to *down*: out to nothing and back in over the blend."""
-        if down == self._target_down and self._phase in (None, 'out', 'in'):
-            if self._phase is None and down == self.down:
-                return False
+        if down == self._target_down and (self._phase in ('out', 'in')
+                                          or down == self.down):
+            # Already pulling that way, or on the way to it: a repeat does
+            # not start the blend again.
+            return False
         self._target_down = down
         if self.blend_time <= 0.0:
             self.down = down
@@ -359,6 +372,7 @@ class GravityVolumes:
         self._grid = None
         self._epoch = None
         self._player = _Tracked()
+        self._player2 = _Tracked()
         self._authored = []
         #: Volumes whose gravity changed this tick (bodies resting in them
         #: wake: engine.physics).
@@ -386,20 +400,37 @@ class GravityVolumes:
             return
         self._grid, self._epoch = grid, epoch
         old = self._by_brush
-        self.volumes = [old.get(id(b)) or Volume(b) for b in grid.gravity_volumes]
+        volumes = []
+        for b in grid.gravity_volumes:
+            v = old.get(id(b))
+            if v is None or v.brush is not b:
+                v = Volume(b)
+            else:
+                # Kept, with its live state; the brush may have moved or
+                # been resized since it was measured.
+                v.measure()
+            volumes.append(v)
+        self.volumes = volumes
         self._by_brush = {id(v.brush): v for v in self.volumes}
         self.active = bool(self.volumes)
         self.affects = _union(self.volumes)
         self.version += 1
 
     def start_session(self, brushes):
-        """Play starts: keep each volume's authored settings to put back."""
+        """Play starts: keep each volume's authored settings to put back.
+        Play started again without a Stop puts the last session's back
+        first, so what that session changed is not taken as authored."""
+        self._restore_authored()
         self._authored = [(b, {k: b.get(k) for k in DEFAULTS if k in b})
                           for b in brushes if b.get(FLAG)]
         self.clear()
 
     def end_session(self):
         """Play stops: the volumes as the designer left them."""
+        self._restore_authored()
+        self.clear()
+
+    def _restore_authored(self):
         for brush, authored in self._authored:
             for key in DEFAULTS:
                 if key in authored:
@@ -407,7 +438,6 @@ class GravityVolumes:
                 else:
                     brush.pop(key, None)
         self._authored = []
-        self.clear()
 
     def reload(self):
         """A saved game was put back: each volume as its brush now says
@@ -418,6 +448,7 @@ class GravityVolumes:
         self.active = bool(self.volumes)
         self.affects = _union(self.volumes)
         self._player = _Tracked()
+        self._player2 = _Tracked()
         self.changed = list(self.volumes)
         self.version += 1
 
@@ -429,6 +460,7 @@ class GravityVolumes:
         self._grid = None
         self._epoch = None
         self._player = _Tracked()
+        self._player2 = _Tracked()
         self.changed = []
         self._touched = []
 
@@ -496,8 +528,11 @@ class GravityVolumes:
         grid = self._grid
         size = grid.cell_size
         kx, kz = cell_of_point(x, z, size)
+        # The cell's far edges are the next cell's: kept out of the box (a
+        # volume filed only there can start on them).
         lo = [kx * size, -math.inf, kz * size]
-        hi = [(kx + 1) * size, math.inf, (kz + 1) * size]
+        hi = [math.nextafter((kx + 1) * size, -math.inf), math.inf,
+              math.nextafter((kz + 1) * size, -math.inf)]
         best = None
         gap = math.inf
         by_brush = self._by_brush
@@ -516,8 +551,12 @@ class GravityVolumes:
         p = (x, y, z)
         for a in range(3):
             if gap < math.inf:
-                lo[a] = max(lo[a], p[a] - gap)
-                hi[a] = min(hi[a], p[a] + gap)
+                # Short of the nearest volume's face by a few ulps: a volume
+                # holds its faces (contains is inclusive), so the box must
+                # stop before them, whatever the rounding (_GAP_ULPS).
+                g = gap - _GAP_ULPS * math.ulp(abs(p[a]) + gap)
+                lo[a] = max(lo[a], p[a] - g)
+                hi[a] = min(hi[a], p[a] + g)
             if best is not None:
                 lo[a] = max(lo[a], best.lo[a])
                 hi[a] = min(hi[a], best.hi[a])
@@ -563,7 +602,8 @@ class GravityVolumes:
         cx = np.floor(pts[:, 0] * (1.0 / size))
         cz = np.floor(pts[:, 2] * (1.0 / size))
         lo[:, 0], lo[:, 1], lo[:, 2] = cx * size, -np.inf, cz * size
-        hi[:, 0], hi[:, 1], hi[:, 2] = (cx + 1.0) * size, np.inf, (cz + 1.0) * size
+        hi[:, 0], hi[:, 1], hi[:, 2] = (np.nextafter((cx + 1.0) * size, -np.inf), np.inf,
+                                        np.nextafter((cz + 1.0) * size, -np.inf))
         if not buckets:
             return inside, down, scale, lo, hi
         # One integer key a cell (spatial.cells_of_points' convention):
@@ -602,6 +642,11 @@ class GravityVolumes:
                     best_lo[hit] = vl
                     best_hi[hit] = vh
         g = gap[:, None]
+        finite = np.isfinite(g)
+        if finite.any():
+            # As lookup_box: short of the nearest face by a few ulps.
+            with np.errstate(invalid='ignore'):
+                g = np.where(finite, g - _GAP_ULPS * np.spacing(np.abs(pts) + g), g)
         lo = np.maximum(np.maximum(lo, pts - g), best_lo)
         hi = np.minimum(np.minimum(hi, pts + g), best_hi)
         return inside, down, scale, lo, hi
@@ -672,6 +717,15 @@ class GravityVolumes:
         if entered is not None:
             self._fire(entered, 'OnPlayerEnter')
         return state
+
+    def player2_gravity(self, pos, delta):
+        """Split-screen Player 2's gravity this tick, tracked on its own
+        (the player outputs are the primary player's)."""
+        if not self.active:
+            return WORLD
+        return self.tracked_gravity(
+            self._player2, float(pos[0]), float(pos[1]), float(pos[2]), delta,
+            AFFECTS_PLAYER)[0]
 
     def take_player(self, volume):
         """The player was put into *volume* (a portal transit): its gravity

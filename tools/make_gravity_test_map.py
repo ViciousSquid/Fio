@@ -88,15 +88,22 @@ COLOURS = {
 
 
 def button(name, pos, plate, action, input_name, parameter=""):
-    """A coloured plate plus a use-trigger around it, as maps/button_test.json."""
+    """A coloured plate plus a use-trigger around it, as maps/button_test.json,
+    usable again and again (a "Once" trigger would stop after one press). A
+    direction button also sets the strength back to 1, so the room recovers
+    from ZERO-G (SetGravity alone keeps the strength)."""
     solid(name + "_Plate", pos, plate, colour=list(COLOURS[action]))
     trig = box_brush(name, pos, tuple(max(12.0, s + 8.0) for s in plate),
-                     is_trigger=True, trigger_type="Once", trigger_activation="use",
+                     is_trigger=True, trigger_type="Multiple", trigger_activation="use",
                      use_label=name.replace("_", " "))
     trig["textures"] = dict(TEXTURE)
+    inputs = [(input_name, parameter)]
+    if input_name == "SetGravity":
+        inputs.append(("SetStrength", "1"))
     trig["io_connections"] = [{"output": "OnTrigger", "target": "GravityChamber",
-                               "input": input_name, "parameter": parameter,
-                               "delay": 0.0, "fire_once": False}]
+                               "input": inp, "parameter": param,
+                               "delay": 0.0, "fire_once": False}
+                              for inp, param in inputs]
     brushes.append(trig)
 
 

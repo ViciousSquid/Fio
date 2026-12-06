@@ -115,24 +115,52 @@ def _piece(lo, hi):
 
 class PortalHole:
     """One portal's hole, with the pieces it cut each wall into kept until
-    the wall's box changes (they are rebuilt only while the box moves)."""
+    the wall's box changes (they are rebuilt only while the box moves).
+
+    Where other holes touch the same wall too, the pieces they leave of this
+    hole's pieces are kept with them, but only the latest such cut per wall:
+    a hole that moves is a new hole each tick, and what it cut last tick is
+    let go, not kept here."""
 
     __slots__ = ('lo', 'hi', '_pieces')
 
     def __init__(self, lo, hi):
         self.lo = tuple(float(v) for v in lo)
         self.hi = tuple(float(v) for v in hi)
+        #: id(wall) -> [bounds, wall, pieces, (other holes, their pieces) or None]
         self._pieces = {}
 
-    def cut(self, brush, bounds):
-        """The pieces of *brush* (box *bounds*) outside the hole."""
+    def _carve(self, bounds):
+        return [_piece(lo, hi) for lo, hi in carve_box(bounds[:3], bounds[3:],
+                                                       self.lo, self.hi)]
+
+    def cut(self, brush, bounds, rest=()):
+        """The pieces of *brush* (box *bounds*) outside the hole, and outside
+        each hole in *rest* too (the other holes that touch it)."""
         key = id(brush)
         kept = self._pieces.get(key)
-        if kept is not None and kept[0] == bounds and kept[1] is brush:
+        if kept is None or kept[0] != bounds or kept[1] is not brush:
+            kept = [bounds, brush, self._carve(bounds), None]
+            self._pieces[key] = kept
+        if not rest:
             return kept[2]
-        boxes = carve_box(bounds[:3], bounds[3:], self.lo, self.hi)
-        pieces = [_piece(lo, hi) for lo, hi in boxes]
-        self._pieces[key] = (bounds, brush, pieces)
+        chain = kept[3]
+        if (chain is not None and len(chain[0]) == len(rest)
+                and all(a is b for a, b in zip(chain[0], rest))):
+            return chain[1]
+        pieces = kept[2]
+        for hole in rest:
+            out = []
+            for piece in pieces:
+                b = tuple(float(v) for v in brush_aabb_bounds(piece))
+                if hole.touches(b):
+                    # Not through hole.cut: these pieces are this hole's,
+                    # and the other hole would keep them for good.
+                    out.extend(hole._carve(b))
+                else:
+                    out.append(piece)
+            pieces = out
+        kept[3] = (tuple(rest), pieces)
         return pieces
 
     def touches(self, bounds):
@@ -207,11 +235,5 @@ def carve_brushes(brushes, holes):
             continue
         if out is None:
             out = list(brushes[:index])
-        pieces = touching[0].cut(brush, bounds)
-        for hole in touching[1:]:
-            pieces = [p for piece in pieces
-                      for p in (hole.cut(piece, tuple(float(v) for v in brush_aabb_bounds(piece)))
-                                if hole.touches(tuple(float(v) for v in brush_aabb_bounds(piece)))
-                                else (piece,))]
-        out.extend(pieces)
+        out.extend(touching[0].cut(brush, bounds, touching[1:]))
     return brushes if out is None else out

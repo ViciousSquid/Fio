@@ -20,6 +20,7 @@ from ..core.diagnostics import timed_pass
 from ..core.visibility import RenderView
 from ..core.raw_calls import uniform_matrix4
 from ..core import portal_shimmer
+from . import hdr
 
 
 def _clip_polygon(polygon, distance):
@@ -384,8 +385,11 @@ class PortalsMixin:
         if depth == 1 and shimmer:
             # Its edges feathered once the world around it is drawn
             # (engine.renderer.core.portal_shimmer). One code from the row.
-            portal_shimmer.note(self, corners_a, portal_table.portal_color[portal_a],
-                                int(shimmer), portal_table.portal_shimmer_pulse[portal_a])
+            portal_shimmer.note(self, corners_a,
+                                self._shimmer_colour(portal_table.portal_color[portal_a],
+                                                     int(shimmer)),
+                                int(shimmer), portal_table.portal_shimmer_pulse[portal_a],
+                                fade_a)
 
         # Replace destination-camera depth with the real source aperture depth
         # after all portal colour/rim/fade work is complete.
@@ -394,11 +398,28 @@ class PortalsMixin:
         gl_state.glDisable(gl.GL_STENCIL_TEST); gl_state.glDisable(gl.GL_SCISSOR_TEST); gl_state.glBindVertexArray(0)
         return True
 
+    def _shimmer_colour(self, colour, style):
+        """The colour a Rim shimmer glows in, as the frame holds colours.
+
+        The shimmer writes the frame's own pixels back (its ``behind``
+        sampler keeps it out of the display-to-scene rewrite, hdr.py), so
+        in an HD frame its authored rim colour is handed over as the
+        gamma-encoded scene value the tone curve brings back to it -- what
+        the frame's clear colour gets. A Feather has no rim: untouched."""
+        state = self._hdr_state
+        if style != portal_shimmer.RIM or not state or not state[0]:
+            return colour
+        return tuple(max(c, 0.0) ** (1.0 / 2.2)
+                     for c in hdr.display_to_scene(colour, state[1]))
+
     def _capture_behind_portal(self):
         """Copy the frame drawn so far; returns the viewport, or None.
 
-        The same plain colour copy the glass pass makes. Only a portal that
-        is fading pays for it, and only while it fades.
+        The same colour copy the glass pass makes: a floating-point frame
+        (HD, before its tone curve) is copied as one, so its bright values
+        reach the portal fade and the shimmer unclipped. Only a portal that
+        is fading pays for it, and only while it fades; a frame with a
+        shimmering portal in view, once.
         """
         viewport = getattr(self, '_frame_viewport', None) or gl.glGetIntegerv(gl.GL_VIEWPORT)
         if viewport is None or len(viewport) < 4 or not self._portal_fade_shader:
@@ -410,15 +431,19 @@ class PortalsMixin:
             self._portal_behind_texture = int(gl.glGenTextures(1))
         gl_state.glActiveTexture(gl.GL_TEXTURE0)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, self._portal_behind_texture)
-        if self._portal_behind_size != (width, height):
+        internal = gl.GL_RGBA16F if self._read_buffer_is_float() else gl.GL_RGBA8
+        if (self._portal_behind_size != (width, height)
+                or getattr(self, '_portal_behind_format', gl.GL_RGBA8) != internal):
             for pname, value in ((gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR),
                                  (gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR),
                                  (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE),
                                  (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)):
                 gl.glTexParameteri(gl.GL_TEXTURE_2D, pname, value)
-            gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, width, height, 0,
-                            gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
+            gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, internal, width, height, 0, gl.GL_RGBA,
+                            gl.GL_FLOAT if internal == gl.GL_RGBA16F else gl.GL_UNSIGNED_BYTE,
+                            None)
             self._portal_behind_size = (width, height)
+            self._portal_behind_format = internal
         gl.glCopyTexSubImage2D(gl.GL_TEXTURE_2D, 0, 0, 0, x, y, width, height)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
         return (x, y, width, height)

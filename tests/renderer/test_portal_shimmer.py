@@ -96,3 +96,13 @@ def test_only_a_feathered_edge_pulses():
     portal_shimmer.note(r, quad, (1.0, 1.0, 1.0), SHIMMER_FEATHER, True)
     portal_shimmer.note(r, quad, (1.0, 1.0, 1.0), SHIMMER_RIM, True)
     assert [p[3] for p in r._shimmer_pending] == [True, False]
+
+
+def test_a_noted_aperture_carries_the_portals_fade():
+    class R:
+        pass
+    r = R()
+    quad = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    portal_shimmer.note(r, quad, (1.0, 1.0, 1.0), SHIMMER_FEATHER, True, 0.25)
+    portal_shimmer.note(r, quad, (1.0, 1.0, 1.0), SHIMMER_FEATHER, True)
+    assert [p[4] for p in r._shimmer_pending] == [0.25, 1.0]

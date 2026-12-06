@@ -998,7 +998,9 @@ class PropSession:
                 self.DROP_TERMINAL_VELOCITY,
                 float(state.get("velocity", 0.0)) + fall * delta,
             )
-            state.pop("drift", None)
+            # Falling the world's way: what it keeps drifting along if it
+            # comes into zero-g.
+            state["drift"] = _WORLD_DOWN
             old_y = float(prop.pos[1])
             new_y = old_y - velocity * delta
             half_height = self._drop_half(prop)
@@ -1029,7 +1031,9 @@ class PropSession:
                 self.moved(prop)
                 finished.append(pid)
                 io = self.logic.io_manager
-                if io is not None:
+                if io is not None and not state.get("rested"):
+                    # (Not again for one that came to rest drifting in
+                    # zero-g and has not moved since.)
                     io.fire_output(prop, "OnRest")
                 continue
 
@@ -1045,6 +1049,7 @@ class PropSession:
             prop.pos = [prop.pos[0], new_y, prop.pos[2]]
             self.moved(prop)
             state["velocity"] = velocity
+            state.pop("rested", None)
 
         for pid in finished:
             self._falling.pop(pid, None)
@@ -1094,19 +1099,37 @@ class PropSession:
             nxt = pos + way * (go / steps)
             foot = nxt + way * half
             depth, normal = rigid.world_contacts(grid, foot[None], before[None])
-            if depth[0] > 0.0 and float(normal[0] @ -way) > 0.5:
+            landed = depth[0] > 0.0 and float(normal[0] @ -way) > 0.5
+            if not landed:
+                # Right through a wall thinner than the step: met where the
+                # fall first enters it (rigid.sweep, from a hair behind, so
+                # a step from right on a face counts), if that faces it.
+                back = before - way * rigid.EDGE
+                share = float(rigid.sweep(grid, foot[None], back[None], seam=0.0)[0])
+                if share < 1.0:
+                    tip = back + (foot - back) * share
+                    d, n = rigid.world_contacts(grid, tip[None], back[None])
+                    if d[0] > 0.0 and float(n[0] @ -way) > 0.5:
+                        nxt, depth, landed = tip - way * half, d, True
+            if landed:
                 # Landed: back out along the fall, onto the surface.
                 pos = nxt - way * depth[0]
                 prop.pos = [float(pos[0]), float(pos[1]), float(pos[2])]
                 self.moved(prop)
-                if here.zero_g:
-                    state["velocity"] = 0.0     # drifted into it: stopped there
-                    return False
                 io = self.logic.io_manager
-                if io is not None:
+                if here.zero_g:
+                    # Drifted into it: stopped there, and come to rest --
+                    # once. Kept falling, so a change of gravity moves it.
+                    state["velocity"] = 0.0
+                    if not state.get("rested") and io is not None:
+                        io.fire_output(prop, "OnRest")
+                    state["rested"] = True
+                    return False
+                if io is not None and not state.get("rested"):
                     io.fire_output(prop, "OnRest")
                 return True
             pos = nxt
+            state.pop("rested", None)
         prop.pos = [float(pos[0]), float(pos[1]), float(pos[2])]
         self.moved(prop)
         return False

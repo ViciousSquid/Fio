@@ -311,6 +311,9 @@ class LogicSession:
             # while the session runs: the grid asks for the current one.
             world_runtime = logic.world_runtime
             self.spatial_grid.set_terrain(lambda: world_runtime.terrain)
+            # The volumes the grid filed, live from here on: spawn I/O (below)
+            # and the physics world's first rebuild find them playing.
+            logic.gravity_runtime.sync(self.spatial_grid)
             if self.physics_enabled:
                 self.physics_world = Soma(self.spatial_grid)
                 # Gravity volumes (read only while any exist).

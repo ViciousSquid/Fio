@@ -266,6 +266,17 @@ class RawTable(QWidget):
         lay.addLayout(top)
         lay.addWidget(self.view, 1)
 
+    def clear_table(self):
+        """Show nothing: the table this showed is gone (Play stopped, the
+        last volume or portal went)."""
+        self.table = None
+        self.selector.blockSignals(True)
+        self.selector.clear()
+        self.selector.blockSignals(False)
+        self.meta.setText("")
+        self.model.set_highlight(None)
+        self.model.set_array(np.empty((0, 0), dtype=np.float32), names=[])
+
     def update_table(self, table):
         self.table = table
         fields = [name for name, value in _array_fields(table)
@@ -873,10 +884,11 @@ class DebugTablesWindow(QMainWindow):
 
     def _copy_soma(self):
         """Copy Soma's rows (every column of its dense spec), the physics
-        bodies -- with their gravity columns. Soma steps on the logic thread
-        and swaps whole arrays when it repacks, so each column is copied
-        from one array and all are cut to the shortest: a copy taken mid
-        repack is a little stale, never torn within a column."""
+        bodies -- with their gravity columns. Soma steps, and repacks
+        (renumbering its rows), on the logic thread under the tick lock, so
+        the columns and the row ids are copied together under it -- but only
+        if it is free right now: when it is busy the previous copy is kept,
+        as for the monster table. Each column is still cut to the shortest."""
         logic = self._logic()
         session = getattr(logic, "session_runtime", None)
         world = getattr(session, "physics_world", None)
@@ -888,8 +900,19 @@ class DebugTablesWindow(QMainWindow):
         except ImportError:
             self.soma = self.soma_info = None
             return
+        lock = getattr(logic, "_tick_lock", None)
+        if lock is not None and not lock.acquire(blocking=False):
+            return
+        try:
+            self._copy_soma_rows(world, _COLUMNS)
+        finally:
+            if lock is not None:
+                lock.release()
+
+    def _copy_soma_rows(self, world, columns):
+        """:meth:`_copy_soma`'s copy, with the tick lock held."""
         fields = {}
-        for name in _COLUMNS:
+        for name in columns:
             value = world._column(name)
             if isinstance(value, np.ndarray):
                 fields[name.replace("_rows.", "")] = value.copy()
@@ -1034,6 +1057,9 @@ class DebugTablesWindow(QMainWindow):
             (self.portal_raw, self.portals),
         ):
             if table is None:
+                if raw.table is not None:          # it went: show nothing, not the last rows
+                    raw.clear_table()
+                    self._last_raw_signature.pop(id(raw), None)
                 continue
             name = raw.selector.currentText()
             value = getattr(table, name, None) if name else None

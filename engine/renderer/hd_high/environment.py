@@ -575,7 +575,7 @@ class EnvironmentMixin:
             if terrain is not None:
                 return terrain
         if 'sampler2D behind' in source:
-            return source       # redraws the frame's own pixels (portal fade)
+            return source       # redraws the frame's own pixels (portal fade, shimmer)
         return hdr.classic_source(source)
 
     def _hd_program_ready(self, program):

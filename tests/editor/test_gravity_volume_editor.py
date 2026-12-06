@@ -308,3 +308,83 @@ def test_the_2d_style_label_and_arrows():
     assert gravity_view_mark({'gravity_direction': 'east'}, 'side')[0] == 'cross'
     assert gravity_view_mark({'gravity_direction': 'north'}, 'front')[0] == 'dot'
     assert gravity_view_mark({'gravity_strength': 0.0}, 'top') is None
+
+
+# -- re-making a volume, a locked volume, its inputs, its hierarchy row --------
+
+def test_remaking_a_volume_shows_the_defaults_not_the_old_settings(main_window):
+    """Unmaking drops the settings; making it again gives the defaults. The
+    Gravity tab built before showed the old values (East, 2) instead."""
+    box = _scene(main_window)
+    editor = _panel(main_window, box)
+    cb = editor._widgets['is_gravity_volume_cb']
+    cb.setChecked(True)                               # switches to (builds) the tab
+    editor._widgets['gravity_direction_combo'].setCurrentText("East")
+    editor._widgets['gravity_strength_spin'].setValue(2.0)
+    editor._widgets['gravity_enabled_cb'].setChecked(False)
+    assert box['gravity_direction'] == 'east' and box['gravity_strength'] == 2.0
+    cb.setChecked(False)
+    cb.setChecked(True)
+    assert box['gravity_direction'] == 'down' and box['gravity_strength'] == 1.0
+    assert editor._widgets['gravity_direction_combo'].currentText() == "Down"
+    assert editor._widgets['gravity_strength_spin'].value() == 1.0
+    assert editor._widgets['gravity_enabled_cb'].isChecked()
+    main_window.unsaved_changes = False
+
+
+def test_a_locked_volume_is_not_unmade_from_the_checkbox(main_window):
+    box = _scene(main_window)
+    main_window.view_top.set_brush_gravity_volume([box], True)
+    box = _named(main_window, 'box')
+    box['gravity_direction'] = 'up'
+    box['lock'] = True
+    editor = _panel(main_window, box)
+    toasts = []
+    editor.editor.show_toast = lambda text, *a, **k: toasts.append(text)
+    cb = editor._widgets['is_gravity_volume_cb']
+    cb.setChecked(False)
+    assert box[gv.FLAG] and box['gravity_direction'] == 'up'
+    assert cb.isChecked() and toasts
+    main_window.unsaved_changes = False
+
+
+def test_the_io_tab_lists_a_volumes_inputs(main_window):
+    from editor.io_editor_widget import IOInputsWidget
+    box = _scene(main_window)
+    main_window.view_top.set_brush_gravity_volume([box], True)
+    editor = _panel(main_window, _named(main_window, 'box'))
+    editor.tab_widget.setCurrentIndex(editor.io_tab_index)
+    inputs = editor.tab_widget.widget(editor.io_tab_index).findChildren(IOInputsWidget)
+    assert inputs
+    text = inputs[0].inputs_list.text()
+    assert "SetGravity" in text and "No inputs defined" not in text
+    main_window.unsaved_changes = False
+
+
+def _hierarchy_texts(window):
+    tree = window.scene_hierarchy.tree
+    found = []
+
+    def walk(item):
+        found.append(item.text(0))
+        for i in range(item.childCount()):
+            walk(item.child(i))
+
+    for i in range(tree.topLevelItemCount()):
+        walk(tree.topLevelItem(i))
+    return found
+
+
+def test_converting_an_unnamed_brush_renames_its_hierarchy_row(main_window):
+    box = _scene(main_window, box_brush('box'))
+    box.pop('name')
+    main_window.scene_hierarchy.refresh_list()
+    assert "Brush 1" in _hierarchy_texts(main_window)
+    editor = _panel(main_window, box)
+    editor._widgets['is_gravity_volume_cb'].setChecked(True)
+    texts = _hierarchy_texts(main_window)
+    assert "Gravity Volume 1" in texts and "Brush 1" not in texts
+    editor._widgets['is_gravity_volume_cb'].setChecked(False)
+    texts = _hierarchy_texts(main_window)
+    assert "Brush 1" in texts and "Gravity Volume 1" not in texts
+    main_window.unsaved_changes = False
