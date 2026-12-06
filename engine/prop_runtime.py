@@ -19,6 +19,9 @@ def _vec(p):
 
 
 def _forward(player):
+    if getattr(player, 'gravity_frame', None) is not None:
+        from .gravity_frame import view_vectors
+        return view_vectors(player.angle, player.pitch, player.gravity_frame)[0]
     return (math.sin(player.angle) * math.cos(player.pitch),
             math.sin(player.pitch),
             math.cos(player.angle) * math.cos(player.pitch))
@@ -485,12 +488,17 @@ class PropSession:
         self._update_falling(delta)
 
         eye_pos = _vec(player.pos)
-        eye = (
-            eye_pos[0],
-            eye_pos[1] + float(getattr(player, "view_height",
-                                       getattr(player, "camera_height", 40.0))),
-            eye_pos[2],
-        )
+        if getattr(player, 'gravity_frame', None) is not None:
+            from .gravity_frame import view_basis
+            e = view_basis(player)[0]
+            eye = (float(e.x), float(e.y), float(e.z))
+        else:
+            eye = (
+                eye_pos[0],
+                eye_pos[1] + float(getattr(player, "view_height",
+                                           getattr(player, "camera_height", 40.0))),
+                eye_pos[2],
+            )
         forward = _forward(player)
 
         if self.held is not None:

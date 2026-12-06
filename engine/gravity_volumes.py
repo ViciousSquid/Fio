@@ -364,6 +364,17 @@ class GravityVolumes:
         self._authored = []
         self.clear()
 
+    def reload(self):
+        """A saved game was put back: each volume as its brush now says
+        (the live state is written onto the brush, so it is in the save),
+        blends finished, and the player's tracking started again."""
+        self.volumes = [Volume(v.brush) for v in self.volumes]
+        self._by_brush = {id(v.brush): v for v in self.volumes}
+        self.active = bool(self.volumes)
+        self._player = _Tracked()
+        self.changed = list(self.volumes)
+        self.version += 1
+
     def clear(self):
         self.volumes = []
         self._by_brush = {}

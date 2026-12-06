@@ -198,21 +198,40 @@ class LogicPlayer:
         sprint = KEY_SHIFT in keys
 
         self._place_void_exit(player)
-        player.update(
-            delta,
-            move_dir,
-            jump,
-            crouch,
-            logic.collision_runtime._collision_brushes_cache,
-            logic.mover_runtime._mover_brush_list,
-            logic.mover_runtime._door_brush_list,
-            logic.world_runtime.terrain,
-            spatial_grid=logic.session_runtime.spatial_grid,
-            sprint=sprint,
-            gravity=world_gravity(logic.session_runtime.physics_world),
-            bodies=self._bodies_near(player),
-            portal_holes=self._portal_holes(),
-        )
+        gravity = world_gravity(logic.session_runtime.physics_world)
+        args = (delta, move_dir, jump, crouch,
+                logic.collision_runtime._collision_brushes_cache,
+                logic.mover_runtime._mover_brush_list,
+                logic.mover_runtime._door_brush_list,
+                logic.world_runtime.terrain)
+        kwargs = dict(spatial_grid=logic.session_runtime.spatial_grid,
+                      sprint=sprint, bodies=self._bodies_near(player),
+                      portal_holes=self._portal_holes())
+        volumes = getattr(logic, 'gravity_runtime', None)
+        if (volumes is None or not volumes.active) and player.gravity_frame is None \
+                and player.view_up is None:
+            # No gravity volume about: the player's own path, as always.
+            player.update(*args, gravity=gravity, **kwargs)
+            return
+        self._update_in_gravity(player, volumes, delta, gravity, args, kwargs)
+
+    def _update_in_gravity(self, player, volumes, delta, gravity, args, kwargs):
+        """The player's tick where gravity volumes are (engine.gravity_frame):
+        its gravity looked up where it stands, its frame turned to that
+        gravity where there is room, the tick run in that frame."""
+        from .gravity_frame import step_player
+        from .gravity_volumes import WORLD
+        state = (volumes.player_gravity(player.pos, delta)
+                 if volumes is not None and volumes.active else WORLD)
+        logic = self.logic
+        moving = tuple(logic.mover_runtime._mover_brush_list or ()) + tuple(
+            logic.mover_runtime._door_brush_list or ())
+
+        def update(frame, zero_g, scaled):
+            player.update(*args, gravity=scaled, frame=frame, zero_g=zero_g, **kwargs)
+
+        step_player(player, state, delta, gravity, update,
+                    grid=kwargs.get('spatial_grid'), moving=moving)
 
     def _portal_holes(self):
         """The walls the portals open for the player (only the player

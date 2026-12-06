@@ -700,6 +700,18 @@ class LogicRender:
                         glm.vec3(0, 1, 0),
                     )
                     fov = logic.camera.frustum_fov
+                player = logic.player_runtime.player
+                if ((player.gravity_frame is not None or player.view_up is not None)
+                        and not ct and not logic.camera.is_overhead()):
+                    # In a gravity volume (engine.gravity_frame): the view in
+                    # the player's frame, its roll easing in. The look angles
+                    # published are the world's for the same forward (what
+                    # reads them -- the listener, the lens -- has no roll).
+                    from .gravity_frame import view_basis
+                    cam_pos, direction, up_vec = view_basis(player)
+                    view_matrix = glm.lookAt(cam_pos, cam_pos + direction, up_vec)
+                    player_angle = math.atan2(direction.x, direction.z)
+                    player_pitch = math.asin(max(-1.0, min(1.0, direction.y)))
                 write_state.player_pos = player_pos
                 write_state.player_angle = player_angle
                 write_state.player_pitch = player_pitch

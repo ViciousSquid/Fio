@@ -189,6 +189,12 @@ class LogicCombat:
             dir_y = math.sin(pitch_rad)
             dir_z = math.cos(yaw_rad) * math.cos(pitch_rad)
         player = logic.player_runtime.player
+        if (getattr(player, 'gravity_frame', None) is not None
+                and not logic.camera.is_overhead()):
+            # In a gravity volume: from the eye, along the view, in its frame.
+            from .gravity_frame import view_basis
+            eye_pos, forward, _up = view_basis(player)
+            return eye_pos, glm.normalize(forward)
         # From the eye the player sees from (it eases after a duck).
         eye = getattr(player, 'view_height', player.camera_height)
         ray_origin = glm.vec3(player.pos.x, player.pos.y + eye, player.pos.z)

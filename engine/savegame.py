@@ -276,7 +276,34 @@ def _capture_player(player) -> Optional[dict]:
         "in_water": bool(getattr(player, "in_water", False)),
         "swimming": bool(getattr(player, "swimming", False)),
         "ducked": bool(getattr(player, "ducked", False)),
+        **_capture_gravity_frame(player),
     }
+
+
+def _capture_gravity_frame(player) -> dict:
+    """The gravity frame the player stands in (engine.gravity_frame), only
+    when it is not the world's: a save made outside every gravity volume is
+    what it always was."""
+    frame = getattr(player, "gravity_frame", None)
+    if frame is None:
+        return {}
+    return {"gravity_down": [float(v) for v in frame.down]}
+
+
+def _apply_gravity_frame(player, data: dict) -> None:
+    from .gravity_frame import frame_for
+    down = data.get("gravity_down")
+    frame = None
+    if isinstance(down, (list, tuple)) and len(down) == 3:
+        try:
+            frame = frame_for(tuple(float(v) for v in down))
+        except (KeyError, TypeError, ValueError):
+            frame = None
+    if hasattr(player, "gravity_frame"):
+        player.gravity_frame = frame
+        # Put back, not rolled back: the view is upright in it at once.
+        player.view_up = None if frame is None else frame.up
+        player._gravity_roll = None
 
 
 def _apply_player(player, data: Optional[dict]) -> None:
@@ -307,6 +334,7 @@ def _apply_player(player, data: Optional[dict]) -> None:
         player.in_water = bool(data["in_water"])
     if "swimming" in data:
         player.swimming = bool(data["swimming"])
+    _apply_gravity_frame(player, data)
 
 
 # ---------------------------------------------------------------------------
@@ -834,6 +862,11 @@ def _restore_runtime_and_players(logic, data: dict) -> None:
     # The player was put back, not walked back: no portal crossing.
     if data.get("player"):
         logic.portal_runtime.note_player_teleported()
+    # Gravity volumes as the restored brushes say (their live state is
+    # written onto them, so it was saved with the level).
+    gravity = getattr(logic, "gravity_runtime", None)
+    if gravity is not None and gravity.volumes:
+        gravity.reload()
 
     # Player cheat flags belong to LogicPlayer.
     player_runtime = logic.player_runtime

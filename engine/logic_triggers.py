@@ -253,9 +253,13 @@ class LogicTriggers:
         if not in_range.any():
             return ""
 
-        forward = np.asarray(
-            (math.sin(player.angle), 0.0, math.cos(player.angle)),
-            dtype=np.float64)
+        if getattr(player, 'gravity_frame', None) is not None:
+            from .gravity_frame import flat_forward
+            forward = np.asarray(flat_forward(player), dtype=np.float64)
+        else:
+            forward = np.asarray(
+                (math.sin(player.angle), 0.0, math.cos(player.angle)),
+                dtype=np.float64)
         # Facing is undefined when the player stands on the trigger centre;
         # 2.4.2 and the poll path both treat that as facing it.
         coincident = distance_sq <= 1.0e-8
@@ -609,10 +613,15 @@ class LogicTriggers:
                 continue
             if distance_sq > 1.0e-8:
                 to_trigger = offset / math.sqrt(distance_sq)
-                p_forward = np.asarray(
-                    [math.sin(self.logic.player_runtime.player.angle), 0.0, math.cos(self.logic.player_runtime.player.angle)],
-                    dtype=np.float32,
-                )
+                facing = self.logic.player_runtime.player
+                if getattr(facing, 'gravity_frame', None) is not None:
+                    from .gravity_frame import flat_forward
+                    p_forward = np.asarray(flat_forward(facing), dtype=np.float32)
+                else:
+                    p_forward = np.asarray(
+                        [math.sin(facing.angle), 0.0, math.cos(facing.angle)],
+                        dtype=np.float32,
+                    )
                 if float(np.dot(p_forward, to_trigger)) <= 0.5:
                     continue
 
