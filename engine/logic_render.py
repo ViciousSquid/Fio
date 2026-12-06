@@ -643,15 +643,18 @@ class LogicRender:
                         )
                     )
                     t = t * t * (3.0 - 2.0 * t)
-                    a = logic.camera._camera_for_mode(
+                    player = logic.player_runtime.player
+                    a = logic.camera.transition_endpoint(
                         ct["from_overhead"],
+                        player,
                         player_pos,
                         player_angle,
                         player_pitch,
                         camera_height,
                     )
-                    b = logic.camera._camera_for_mode(
+                    b = logic.camera.transition_endpoint(
                         ct["to_overhead"],
+                        player,
                         player_pos,
                         player_angle,
                         player_pitch,

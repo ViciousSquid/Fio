@@ -195,6 +195,21 @@ class LogicCamera:
         )
         return cam_pos, direction, glm.vec3(0, 1, 0), self.frustum_fov
 
+    def transition_endpoint(self, overhead, player, player_pos, player_angle,
+                            player_pitch, camera_height):
+        """(cam_pos, direction, up, fov) for one end of a camera tween. The
+        first-person end of a player in a gravity frame (or still rolling out
+        of one) is its view in that frame (engine.gravity_frame.view_basis),
+        the view the tween starts from or lands on; the overhead end, and
+        every end outside gravity volumes, is :meth:`_camera_for_mode`'s."""
+        if not overhead and (player.gravity_frame is not None
+                             or player.view_up is not None):
+            from .gravity_frame import view_basis
+            cam_pos, direction, up = view_basis(player)
+            return cam_pos, direction, up, self.frustum_fov
+        return self._camera_for_mode(overhead, player_pos, player_angle,
+                                     player_pitch, camera_height)
+
     # ------------------------------------------------------------------
     # Camera transitions
     # ------------------------------------------------------------------

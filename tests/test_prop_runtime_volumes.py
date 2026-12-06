@@ -126,3 +126,46 @@ def test_a_prop_falling_into_zero_g_keeps_falling_down(dropped):
     tick(10)
     assert prop.pos[0] == pytest.approx(0.0, abs=1e-9)
     assert prop.pos[1] < y
+
+
+def _switch_off_gravity_volume(session):
+    field = session.logic.gravity_runtime
+    field.handle_input(field.volumes[0].brush, "Disable")
+
+
+def test_a_prop_at_rest_in_zero_g_that_falls_to_land_fires_on_rest_again(dropped):
+    """Rested against a wall a tenth of a unit over the floor: the world's
+    gravity back, it falls that tenth and lands in one tick -- a new rest."""
+    wall = box_brush("WallE", (316.0, 400.0, 0.0), (32.0, 800.0, 1200.0))
+    floor = box_brush("Floor", (0, -16, 0), (4000, 32, 4000))
+    prop = Prop(pos=[200.0, HALF + 0.1, 0.0], properties={})
+    session, events, tick = dropped([floor, wall, _volume("east", strength=0.0)], prop)
+    session._falling[id(prop)] = {"entity": prop, "velocity": 300.0,
+                                  "drift": (1.0, 0.0, 0.0)}
+    tick(60)
+    assert events.count("OnRest") == 1
+    assert prop.pos[1] == pytest.approx(HALF + 0.1)
+
+    _switch_off_gravity_volume(session)
+    tick(1)
+
+    assert id(prop) not in session._falling
+    assert prop.pos[1] == pytest.approx(HALF)
+    assert events.count("OnRest") == 2
+
+
+def test_a_prop_at_rest_on_the_floor_in_zero_g_is_not_reported_resting_again(dropped):
+    floor = box_brush("Floor", (0, -16, 0), (4000, 32, 4000))
+    prop = Prop(pos=[0.0, 200.0, 0.0], properties={})
+    session, events, tick = dropped([floor, _volume("east", strength=0.0)], prop)
+    session._falling[id(prop)] = {"entity": prop, "velocity": 300.0,
+                                  "drift": (0.0, -1.0, 0.0)}
+    tick(60)
+    assert events.count("OnRest") == 1
+    assert prop.pos[1] == pytest.approx(HALF)
+
+    _switch_off_gravity_volume(session)
+    tick(2)
+
+    assert id(prop) not in session._falling
+    assert events.count("OnRest") == 1
