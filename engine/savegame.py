@@ -453,6 +453,11 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
             # _public_state also strips any cached _-prefixed runtime fields.
             clean = _public_state(state)
             clean.pop("investigating_sound", None)
+            # Falling or drifting in a gravity volume (engine.monster_gravity).
+            gravity = getattr(logic.monster_ai, "gravity", None)
+            vel = gravity.saved_velocity(mon) if gravity is not None else None
+            if vel is not None:
+                clean["gravity_vel"] = vel
             monster_states[sid] = clean
 
     runtime = {
@@ -980,6 +985,11 @@ def _restore_runtime_and_players(logic, data: dict) -> None:
                 if mon is not None:
                     remapped[id(mon)] = _public_state(state)
             logic.monster_ai.monster_states = remapped
+            # Monsters in gravity volumes are placed afresh (their saved
+            # velocity is taken as each comes under a volume's gravity).
+            gravity = getattr(logic.monster_ai, "gravity", None)
+            if gravity is not None:
+                gravity.reset()
     except Exception:
         pass
 

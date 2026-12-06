@@ -1042,6 +1042,21 @@ void main() {
         cameraRight = vec3(cos(yaw), 0.0, -sin(yaw));
         cameraUp = vec3(0.0, 1.0, 0.0);
     }
+    if (sprite_fixed_yaw < -20000.5) {
+        // Stood along another up (a monster in a gravity volume): -20001 - k
+        // names it, k indexing +Y, -Y, +Z, -Z, +X, -X. Upright along it as
+        // the screen allows; facing the camera still.
+        float k = -20001.0 - sprite_fixed_yaw;
+        vec3 localUp = k < 0.5 ? vec3(0.0, 1.0, 0.0) : k < 1.5 ? vec3(0.0, -1.0, 0.0)
+                     : k < 2.5 ? vec3(0.0, 0.0, 1.0) : k < 3.5 ? vec3(0.0, 0.0, -1.0)
+                     : k < 4.5 ? vec3(1.0, 0.0, 0.0) : vec3(-1.0, 0.0, 0.0);
+        vec3 cameraBack = vec3(view[0][2], view[1][2], view[2][2]);
+        vec3 upright = localUp - cameraBack * dot(localUp, cameraBack);
+        if (dot(upright, upright) > 1e-4) {
+            cameraUp = normalize(upright);
+            cameraRight = normalize(cross(cameraUp, cameraBack));
+        }
+    }
     vec3 worldPos = sprite_pos_world
                   + cameraRight * aPos.x * sprite_size.x
                   + cameraUp * aPos.y * sprite_size.y;
