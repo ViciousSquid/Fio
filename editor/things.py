@@ -1754,6 +1754,10 @@ class Portal(Thing):
                            False.
     auto_open_distance (float) How near the player must come for auto_open.
                            Default 512.
+    shimmer        (bool)  Feather the aperture's edges into what is around
+                           and behind the portal, so the view through it
+                           blends in rather than ending at a hard edge.
+                           Default False.
 
     Physics props and physics brushes go through an open pair as the player
     does (a body bigger than the aperture does not), and a player's transit
@@ -1804,6 +1808,7 @@ class Portal(Thing):
     'transit_sound',
     'auto_open',
     'auto_open_distance',
+    'shimmer',
     )
 
     DEFAULT_WIDTH  = 128.0
@@ -1864,6 +1869,10 @@ class Portal(Thing):
         # off by default (engine.logic_portals).
         self.properties.setdefault('auto_open', False)
         self.properties.setdefault('auto_open_distance', self.DEFAULT_AUTO_OPEN_DISTANCE)
+
+        # Feathered edges blending the view into its surroundings: off by
+        # default (engine.renderer.hd_high.portals).
+        self.properties.setdefault('shimmer', False)
 
         # Parenting: attach this portal to a mover brush by name. During
         # play it rides the mover rigidly -- its place and facing relative

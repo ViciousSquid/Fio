@@ -23,6 +23,7 @@ from engine.constants import (
     RENDER_MODE_LIT, RENDER_MODE_UNLIT, RENDER_MODE_WIREFRAME, RENDER_MODE_VERTEX)
 from ..core.heat_haze import release_heat_haze
 from ..core.raw_calls import uniform_matrix4
+from ..core import portal_shimmer
 
 # Camera render-distance cull. The pure per-object geometry lives in
 # engine.render_cull (GL-free, so it is unit-testable without a GL context) and
@@ -1219,6 +1220,10 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
                 lights, config)
         if etable is not None and len(etable.effect_slots):
             self.ensure_effect_frames(etable)
+        # Shimmering portals: their edges feathered into the opaque world
+        # now drawn around them (core/portal_shimmer; none noted: nothing).
+        if getattr(self, '_shimmer_pending', None):
+            portal_shimmer.draw_pending(self, projection, view)
         # Projected decals (blood): onto the opaque world just drawn, before
         # anything blended, so they lie under water and glass. A depth copy
         # they make is still this frame's opaque depth when the particles

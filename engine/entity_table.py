@@ -850,6 +850,9 @@ _COLUMNS = (
     ('portal_fade_distance', (), np.float32, 0.0),
     ('portal_color', (3,), np.float32, 1.0),
     ('portal_show_rim', (), bool, False),
+    #: The portal's "Shimmer" property: its edges feathered into what is
+    #: around and behind it.
+    ('portal_shimmer', (), bool, False),
     #: The portal's "Glasses" property: looking into it shows your own
     #: glasses reflected back at you.
     ('portal_glasses', (), bool, False),
@@ -2348,6 +2351,8 @@ class EntityTable:
                 self.portal_color[slot] = 1.0
             self.portal_show_rim[slot] = _bool_property(
                 props.get('show_rim', True), True)
+            self.portal_shimmer[slot] = _bool_property(
+                props.get('shimmer', False), False)
             self.portal_glasses[slot] = _bool_property(
                 props.get('glasses', True), True)
             self.portal_basis[slot] = np.asarray(
@@ -2362,6 +2367,7 @@ class EntityTable:
             self.portal_width_height[slot] = 0.0
             self.portal_color[slot] = 1.0
             self.portal_show_rim[slot] = False
+            self.portal_shimmer[slot] = False
             self.portal_glasses[slot] = False
             self.portal_basis[slot] = 0.0
 
