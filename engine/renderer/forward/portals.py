@@ -380,10 +380,12 @@ class PortalsMixin:
             self._portal_upload_quad(corners_a); gl_state.glUseProgram(self._portal_rim_shader); uniform_matrix4(self._portal_rim_proj_loc, proj_ptr); uniform_matrix4(self._portal_rim_view_loc, view_ptr); gl_state.glUniform4f(self._portal_rim_color_loc,0.0,0.0,0.0,1.0-fade_a)
             gl_state.glBindVertexArray(self._portal_quad_vao); gl.glDrawArrays(gl.GL_TRIANGLE_FAN,0,4); gl_state.glDisable(gl.GL_BLEND)
 
-        if depth == 1 and portal_table.portal_shimmer[portal_a]:
+        shimmer = portal_table.portal_shimmer[portal_a]
+        if depth == 1 and shimmer:
             # Its edges feathered once the world around it is drawn
-            # (engine.renderer.core.portal_shimmer). One bool from the row.
-            portal_shimmer.note(self, corners_a, portal_table.portal_color[portal_a])
+            # (engine.renderer.core.portal_shimmer). One code from the row.
+            portal_shimmer.note(self, corners_a, portal_table.portal_color[portal_a],
+                                int(shimmer), portal_table.portal_shimmer_pulse[portal_a])
 
         # Replace destination-camera depth with the real source aperture depth
         # after all portal colour/rim/fade work is complete.

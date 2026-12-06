@@ -19,8 +19,14 @@ frame with no shimmering portal in view pays one empty-list test. A frame
 with some pays one colour copy of the frame and, per aperture, one quad
 whose fragments read the copy once (twice nowhere) and do a few ALU.
 
-:data:`STYLE` picks one of the candidate looks while one is chosen
-(:data:`STYLES`).
+Two looks (the property's choices, ``entity_table.SHIMMER_CHOICES``):
+``feather``, a wide smoothstep fade, and ``rim``, the same fade with a faint
+rim of the portal's colour (its ``color`` property) along the edge.
+
+With ``shimmer_pulse`` a feathered edge lives: its width breathes slowly,
+and flickers -- quick, uneven, and different along the edge, like a
+flame's (Feather only: a Rim stays still). The fade's strength still comes from one quad per
+aperture; the motion is a few more ALU in it, on the renderers' own clock.
 """
 
 import math
@@ -29,19 +35,10 @@ import time
 import glm
 import OpenGL.GL as gl
 
+from engine.entity_table import (_CLOCK_ORIGIN, SHIMMER_FEATHER as FEATHER,  # noqa: F401
+                                 SHIMMER_RIM as RIM)
 from engine.renderer.core import gl_state
 from engine.renderer.core.raw_calls import uniform_matrix4
-
-#: The candidate looks (temporary: one will be kept).
-STYLES = {
-    1: 'narrow linear feather (8%)',
-    2: 'wide smoothstep feather (25%)',
-    3: 'noisy heat-shimmer feather',
-    4: 'rippling refracting edge',
-    5: 'rim glow and feather',
-}
-#: Which of :data:`STYLES` is drawn.
-STYLE = 2
 
 #: glPolygonOffset of the quad: the portal's flattened depth's own
 #: (PortalsMixin.PORTAL_FLATTEN_OFFSET), so it passes there and nowhere nearer.
@@ -72,14 +69,23 @@ uniform mat4 view;
 uniform vec3 axis_x;        // unit, along the aperture's first edge
 uniform vec3 axis_y;        // unit, along its second
 uniform vec2 half_size;     // world half width and height
-uniform float time;
 uniform int style;
 uniform vec3 rim_color;
+uniform float pulse;        // 1: the edge pulses and flickers, 0: still
+uniform float time;
 
 float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
+}
+
+// Smooth value noise: 0..1, changing smoothly in both coordinates.
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
 vec2 to_screen(vec3 p) {
@@ -94,54 +100,46 @@ void main() {
     bool on_x = dist.x < dist.y;
     float d = on_x ? dist.x : dist.y;
     vec3 out_dir = on_x ? axis_x * sign(vQ.x) : axis_y * sign(vQ.y);
-    float along = on_x ? vQ.y * half_size.y : vQ.x * half_size.x;
     float hs = min(half_size.x, half_size.y);
     float t = d / max(hs, 1e-3);            // 0 on the edge, 1 in the middle
-    float a = 0.0;                          // how much of the surroundings shows
+    // Pulse and flicker: a slow breath for the whole edge, times a quick,
+    // uneven flicker that differs along it (in world units, so a big
+    // portal flickers in as many places per metre as a small one).
+    float width = 1.0;
+    if (pulse > 0.5) {
+        float along = on_x ? vQ.y * half_size.y : vQ.x * half_size.x;
+        float breath = 0.5 + 0.5 * sin(time * 3.4);
+        float flick = noise(vec2(along * 0.045 + (on_x ? 0.0 : 37.0), time * 9.0)) * 0.65
+                    + noise(vec2(along * 0.11, time * 23.0)) * 0.35;
+        width = (0.7 + 0.45 * breath) * (0.75 + 0.5 * flick);
+    }
+    // How much of the surroundings shows: all of it on the edge, fading
+    // to none a quarter of the way in.
+    float a = 1.0 - smoothstep(0.0, 0.25 * width, t);
     float reach = 2.0 * d + 2.0;            // mirrored across the edge
-    vec3 bend = vec3(0.0);
     vec3 glow = vec3(0.0);
-    if (style == 1) {
-        a = 1.0 - clamp(t / 0.08, 0.0, 1.0);
-    } else if (style == 2) {
-        a = 1.0 - smoothstep(0.0, 0.25, t);
-    } else if (style == 3) {
-        float band = 0.18;
-        float cell = hash(floor(vec2(along, d) * 0.35) + vec2(17.13, 31.71)
-                          + floor(time * 20.0));
-        float drift = hash(floor(vec2(along * 0.08, time * 5.0)) + vec2(5.3, 9.1));
-        float edge = clamp(t / band + (drift - 0.5) * 0.4, 0.0, 1.0);
-        a = (edge < 1.0) ? step(cell + 1e-3, 1.0 - edge) : 0.0;
-        a = max(a * (1.0 - edge * 0.4), 1.0 - smoothstep(0.0, band * 0.3, t));
-    } else if (style == 4) {
-        float wob = sin(along * 0.08 + time * 3.0) * 0.05
-                  + sin(along * 0.21 - time * 4.7) * 0.03;
-        // The edge itself never moves: the ripple grows inward from it.
-        float tt = t + wob * smoothstep(0.0, 0.08, t);
-        a = 1.0 - smoothstep(0.03, 0.24, tt);
-        // Refraction: the surroundings bent a little along the edge.
-        vec3 tangent = on_x ? axis_y : axis_x;
-        float k = (1.0 - smoothstep(0.0, 0.3, t)) * hs * 0.1;
-        bend = tangent * sin(along * 0.1 + d * 0.3 + time * 2.6) * k;
-    } else {
+    if (style == 2) {                       // rim
         a = 1.0 - smoothstep(0.0, 0.22, t);
         float g = 1.0 - smoothstep(0.0, 0.06, abs(t - 0.05));
         glow = rim_color * g * g * 0.35;
     }
-    if (a <= 0.0 && style != 5) discard;
-    vec3 around = texture(frame, to_screen(vWorld + out_dir * reach + bend)).rgb;
+    if (a <= 0.0) discard;             // (the rim lies inside the fade)
+    vec3 around = texture(frame, to_screen(vWorld + out_dir * reach)).rgb;
     // Premultiplied: the surroundings at a over the view, plus any glow.
     FragColor = vec4(around * a + glow, a);
 }"""
 
 
-def note(renderer, corners, colour):
-    """The portal pass drew a shimmering aperture at *corners*: feather it
-    once the world around it is drawn (:func:`draw_pending`)."""
+def note(renderer, corners, colour, style, pulse=False):
+    """The portal pass drew a shimmering aperture at *corners* (*style*:
+    :data:`FEATHER` or :data:`RIM`; *pulse*: a feathered edge pulses and
+    flickers):
+    feather it once the world around it is drawn (:func:`draw_pending`)."""
     pending = getattr(renderer, '_shimmer_pending', None)
     if pending is None:
         pending = renderer._shimmer_pending = []
-    pending.append((corners, tuple(float(v) for v in colour)))
+    pending.append((corners, tuple(float(v) for v in colour), int(style),
+                    bool(pulse) and int(style) == FEATHER))
 
 
 class _Program:
@@ -166,7 +164,7 @@ def _program(renderer):
             return None
         prog.locs = {name: gl.glGetUniformLocation(prog.program, name) for name in
                      ('projection', 'view', 'frame', 'viewport_rect', 'axis_x', 'axis_y',
-                      'half_size', 'time', 'style', 'rim_color')}
+                      'half_size', 'style', 'rim_color', 'pulse', 'time')}
     return prog if prog.program is not None else None
 
 
@@ -202,10 +200,9 @@ def draw_pending(renderer, projection, view):
     gl_state.glBindTexture(gl.GL_TEXTURE_2D, renderer._portal_behind_texture)
     gl_state.glUniform1i(locs['frame'], 0)
     gl_state.glUniform4f(locs['viewport_rect'], *(float(v) for v in viewport))
-    gl.glUniform1f(locs['time'], float(time.monotonic() % 3600.0))
-    gl.glUniform1i(locs['style'], int(STYLE))
     gl_state.glBindVertexArray(renderer._portal_quad_vao)
-    for corners, colour in pending:
+    gl.glUniform1f(locs['time'], float((time.perf_counter() - _CLOCK_ORIGIN) % 3600.0))
+    for corners, colour, style, pulse in pending:
         c = [tuple(float(v) for v in p) for p in corners]
         ex = tuple(b - a for a, b in zip(c[0], c[1]))
         ey = tuple(b - a for a, b in zip(c[0], c[3]))
@@ -215,6 +212,8 @@ def draw_pending(renderer, projection, view):
         gl.glUniform3f(locs['axis_x'], *(v / w for v in ex))
         gl.glUniform3f(locs['axis_y'], *(v / h for v in ey))
         gl.glUniform2f(locs['half_size'], 0.5 * w, 0.5 * h)
+        gl.glUniform1i(locs['style'], style)
+        gl.glUniform1f(locs['pulse'], 1.0 if pulse else 0.0)
         gl.glUniform3f(locs['rim_color'], *colour)
         renderer._portal_upload_quad(corners)
         gl.glDrawArrays(gl.GL_TRIANGLE_FAN, 0, 4)

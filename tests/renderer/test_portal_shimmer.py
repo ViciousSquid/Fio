@@ -1,5 +1,6 @@
-"""A portal's Shimmer (engine.renderer.core.portal_shimmer): off by default,
-and a portal without it costs nothing beyond one boolean read."""
+"""A portal's Shimmer (engine.renderer.core.portal_shimmer): Off, Feather
+or Rim, off by default; a portal without it costs nothing beyond one read
+from its row."""
 
 import pytest
 
@@ -7,7 +8,8 @@ pytest.importorskip("PyQt5")
 pytest.importorskip("OpenGL")
 
 from editor.things import Portal  # noqa: E402
-from engine.entity_table import EntityTable  # noqa: E402
+from engine.entity_table import (EntityTable, SHIMMER_FEATHER,  # noqa: E402
+                                 SHIMMER_RIM, shimmer_of)
 from engine.renderer.core import portal_shimmer  # noqa: E402
 from tests.helpers.worlds import make_thing  # noqa: E402
 
@@ -22,15 +24,24 @@ def _table(shimmer=None):
 
 
 def test_shimmer_is_off_by_default():
-    assert Portal().properties['shimmer'] is False
+    assert Portal().properties['shimmer'] == 'off'
     table, _a, _b = _table()
     assert not table.portal_shimmer[table.portal_slots].any()
 
 
-def test_the_property_reaches_the_portals_row():
-    table, _a, _b = _table(shimmer=True)
+@pytest.mark.parametrize('choice, code', [('feather', SHIMMER_FEATHER),
+                                          ('rim', SHIMMER_RIM)])
+def test_the_choice_reaches_the_portals_row(choice, code):
+    table, _a, _b = _table(shimmer=choice)
     slots = list(table.portal_slots)
-    assert sorted(bool(table.portal_shimmer[s]) for s in slots) == [False, True]
+    assert sorted(int(table.portal_shimmer[s]) for s in slots) == [0, code]
+
+
+@pytest.mark.parametrize('value, code', [
+    (True, SHIMMER_FEATHER),        # saved when Shimmer was a checkbox
+    (False, 0), ('Rim', SHIMMER_RIM), ('nonsense', 0), (None, 0)])
+def test_old_and_odd_values_read_sensibly(value, code):
+    assert shimmer_of({'shimmer': value}) == code
 
 
 class _Untouchable:
@@ -50,8 +61,25 @@ def test_a_noted_aperture_is_drawn_once():
     class R:
         pass
     r = R()
-    portal_shimmer.note(r, [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], (1.0, 0.5, 0.0))
+    portal_shimmer.note(r, [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], (1.0, 0.5, 0.0),
+                        SHIMMER_RIM)
     assert len(r._shimmer_pending) == 1
     r.shader_loader = None                  # compiling fails: no GL here
     portal_shimmer.draw_pending(r, None, None)
     assert r._shimmer_pending == []
+
+
+def test_pulse_is_off_by_default_and_reaches_the_row():
+    assert Portal().properties['shimmer_pulse'] is False
+    table, _a, _b = _table(shimmer='feather')
+    assert not table.portal_shimmer_pulse[table.portal_slots].any()
+
+
+def test_only_a_feathered_edge_pulses():
+    class R:
+        pass
+    r = R()
+    quad = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    portal_shimmer.note(r, quad, (1.0, 1.0, 1.0), SHIMMER_FEATHER, True)
+    portal_shimmer.note(r, quad, (1.0, 1.0, 1.0), SHIMMER_RIM, True)
+    assert [p[3] for p in r._shimmer_pending] == [True, False]

@@ -5460,6 +5460,14 @@ class PropertyEditor(QWidget):
                 self._widgets['light_volume_falloff_combo'] = combo
                 continue
 
+            # A portal's Shimmer: Off, Feather or Rim -- and, under it, the
+            # colour the rim (and the outline) is drawn in.
+            if isinstance(thing, Portal) and key in ('color', 'shimmer_pulse'):
+                continue                            # with 'shimmer', below
+            if isinstance(thing, Portal) and key == 'shimmer':
+                self._build_portal_shimmer(form, thing)
+                continue
+
             # Speaker sound file.
             if isinstance(thing, Speaker) and key == 'sound_file':
                 self.add_sound_file_widget(
@@ -7795,6 +7803,51 @@ class PropertyEditor(QWidget):
         h.addWidget(button)
 
         form_layout.addRow(QLabel("Sound File:"), widget)
+
+    def _build_portal_shimmer(self, form, thing):
+        """A Portal's Shimmer combo (engine.entity_table.SHIMMER_CHOICES)
+        and its Rim Colour, shown while it is used: Rim chosen, or the
+        outline drawn."""
+        from engine.entity_table import SHIMMER_CHOICES, SHIMMER_CODES, shimmer_of
+        names = [c.capitalize() for c in SHIMMER_CHOICES]
+        code = shimmer_of(thing.properties)
+        current = next(n for n in names if SHIMMER_CODES[n.lower()] == code)
+        colour = pulse = None
+
+        def show_colour(name):
+            if colour is None:
+                return
+            used = name.lower() == 'rim' or bool(thing.properties.get('show_rim'))
+            colour.setVisible(used)
+            label = form.labelForField(colour)
+            if label is not None:
+                label.setVisible(used)
+            pulse.setVisible(name.lower() == 'feather')
+
+        def chosen(text):
+            self.update_object_prop('shimmer', text.strip().lower())
+            show_colour(text)
+
+        combo = _make_combo(
+            names, current, chosen,
+            tooltip="Blends the portal's edges into what is around it.\n"
+                    "Off: a hard edge.\n"
+                    "Feather: the edges fade into the surroundings.\n"
+                    "Rim: feathered, with a faint rim of the Rim Colour.")
+        form.addRow(QLabel("Shimmer:"), combo)
+        self._widgets['portal_shimmer_combo'] = combo
+        pulse = _make_checkbox(
+            "Pulse and flicker", bool(thing.properties.get('shimmer_pulse', False)),
+            lambda checked: self.update_object_prop('shimmer_pulse', checked),
+            _Style.CHECKBOX)
+        pulse.setToolTip("The feathered edge breathes slowly and flickers.")
+        form.addRow("", pulse)
+        self._widgets['portal_shimmer_pulse'] = pulse
+        colour = self.add_color_picker_widget(
+            form, thing, 'color', label="Rim Colour:",
+            dialog_title="Choose Portal Rim Colour")
+        self._widgets['portal_rim_colour'] = colour
+        show_colour(current)
 
     def add_color_picker_widget(
             self, form_layout, thing, key,

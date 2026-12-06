@@ -797,6 +797,22 @@ def _render_alpha(thing):
 
 #: Every per-row column: ``(name, trailing shape, dtype, fill)``. One list, so
 #: growing the table and moving surviving rows at a reconcile cannot miss one.
+#: A Portal's ``shimmer`` property: its choices, and their codes in the
+#: ``portal_shimmer`` column (engine.renderer.core.portal_shimmer draws them).
+SHIMMER_CHOICES = ('off', 'feather', 'rim')
+SHIMMER_CODES = {'off': 0, 'feather': 1, 'rim': 2}
+SHIMMER_FEATHER, SHIMMER_RIM = 1, 2
+
+
+def shimmer_of(props) -> int:
+    """The shimmer code of a Portal's properties: off unless set. A map
+    saved when Shimmer was a checkbox reads True as ``feather``."""
+    value = props.get('shimmer', 'off') if isinstance(props, dict) else 'off'
+    if isinstance(value, str):
+        return SHIMMER_CODES.get(value.strip().lower(), 0)
+    return SHIMMER_FEATHER if value is True else 0
+
+
 _COLUMNS = (
     # float64 to match the brush table's centre column, so the two can be
     # compared and combined without a cast.
@@ -851,8 +867,10 @@ _COLUMNS = (
     ('portal_color', (3,), np.float32, 1.0),
     ('portal_show_rim', (), bool, False),
     #: The portal's "Shimmer" property: its edges feathered into what is
-    #: around and behind it.
-    ('portal_shimmer', (), bool, False),
+    #: around and behind it -- SHIMMER_CODES (0: off, 1: feather, 2: rim).
+    ('portal_shimmer', (), np.int8, 0),
+    #: Its "Pulse and flicker": the shimmering edge breathes and flickers.
+    ('portal_shimmer_pulse', (), bool, False),
     #: The portal's "Glasses" property: looking into it shows your own
     #: glasses reflected back at you.
     ('portal_glasses', (), bool, False),
@@ -2351,8 +2369,9 @@ class EntityTable:
                 self.portal_color[slot] = 1.0
             self.portal_show_rim[slot] = _bool_property(
                 props.get('show_rim', True), True)
-            self.portal_shimmer[slot] = _bool_property(
-                props.get('shimmer', False), False)
+            self.portal_shimmer[slot] = shimmer_of(props)
+            self.portal_shimmer_pulse[slot] = _bool_property(
+                props.get('shimmer_pulse', False), False)
             self.portal_glasses[slot] = _bool_property(
                 props.get('glasses', True), True)
             self.portal_basis[slot] = np.asarray(
@@ -2367,7 +2386,8 @@ class EntityTable:
             self.portal_width_height[slot] = 0.0
             self.portal_color[slot] = 1.0
             self.portal_show_rim[slot] = False
-            self.portal_shimmer[slot] = False
+            self.portal_shimmer[slot] = 0
+            self.portal_shimmer_pulse[slot] = False
             self.portal_glasses[slot] = False
             self.portal_basis[slot] = 0.0
 
