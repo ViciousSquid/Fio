@@ -67,6 +67,7 @@ from .portal_transform import (
     from_local as portal_from_local,
 )
 from .portal_holes import PortalHole, carve_gathered, hole_box
+from .portal_sight import PortalSight
 
 try:
     from editor.debug_console import debug_log
@@ -235,6 +236,10 @@ class LogicPortals:
         self._holes = {}
         #: id(portal) of each portal open (active, partner active) this tick.
         self._open_ids = set()
+        #: The open pairs as engine.portal_sight sees through them, and which
+        #: pairs it was made for (None: none yet).
+        self.sight = None
+        self._sight_signature = None
         #: (portal, hole) pairs whose hole the player's hull was in last
         #: tick: a hole that is gone this tick lets the player go first.
         self._player_in_holes = []
@@ -252,6 +257,10 @@ class LogicPortals:
         #: for a few, ``(sorted ids, s)`` arrays for many. Only portals open
         #: last tick with bodies near them have one.
         self._body_sides = {}
+        #: Soma's ``physics_steps`` when the bodies were last looked at: they
+        #: move only on a physics step (30 Hz), so a logic tick between two
+        #: steps has nothing new to find (``_update_bodies``).
+        self._body_step = -1
         #: ``(portal, group, distance)`` for each linked group with an
         #: ``auto_open`` portal, found when the links are built. Empty: the
         #: distance test costs nothing.
@@ -302,7 +311,9 @@ class LogicPortals:
         self._carried = tuple(
             p for p in self.portal_things if p.properties.get("parent_mover"))
         self._frames = {}
+        self._set_sight(None)
         self._body_sides = {}
+        self._body_step = -1
         self.portal_target_slots = np.asarray(
             portal_target_slots, dtype=np.int32
         )
@@ -337,7 +348,9 @@ class LogicPortals:
         self._player_in_holes = []
         self._frames = {}
         self._body_sides = {}
+        self._body_step = -1
         self.monster_exit_pushes.clear()
+        self._set_sight(None)
 
         if Portal is not None:
             for thing in logic.editor_state.things:
@@ -428,8 +441,10 @@ class LogicPortals:
         self._carried = ()
         self._frames = {}
         self._body_sides = {}
+        self._body_step = -1
         self._auto_open = ()
         self.monster_exit_pushes.clear()
+        self._set_sight(None)
         self.portal_things = []
         self.portal_target_things = []
         self.portal_slots = np.empty(0, dtype=np.int32)
@@ -452,6 +467,17 @@ class LogicPortals:
 
         for portal in self.portal_things:
             portal.tick_fade(delta)
+
+        # The open pairs, as monsters (and bots) see, shoot and walk through
+        # them (engine.portal_sight): made again only when which pairs are
+        # open changes, or a carried portal among them may have moved.
+        pairs = self._open_pairs()
+        signature = tuple(id(a) for a, _b in pairs)
+        if signature != self._sight_signature or (
+                self._carried and any(a in self._carried or b in self._carried
+                                      for a, b in pairs)):
+            self._sight_signature = signature
+            self._set_sight(pairs)
 
         cur = (
             float(logic.player_runtime.player.pos.x),
@@ -507,7 +533,7 @@ class LogicPortals:
         )
         # Bodies after the player, against the frames the portals stood in
         # last tick (a carried portal's motion goes into what it throws).
-        self._update_bodies(delta)
+        self._update_bodies(delta, pairs)
         if self._carried:
             self._frames = {id(p): self._frame(p) for p in self._carried}
 
@@ -552,7 +578,21 @@ class LogicPortals:
                 pairs.append((portal, target))
         return pairs
 
-    def _update_bodies(self, delta):
+    def _set_sight(self, pairs):
+        """A new sight table for *pairs* (None: none), handed to the monster
+        AI by swapping one reference (it reads it on its own thread)."""
+        sight = None
+        if pairs:
+            sight = PortalSight()
+            sight.rebuild(pairs)
+        if pairs is None:
+            self._sight_signature = None
+        self.sight = sight
+        ai = getattr(self.logic, 'monster_ai', None)
+        if ai is not None:
+            ai._portal_sight = sight
+
+    def _update_bodies(self, delta, pairs=None):
         """Take each physics body (prop_physics, physics brush) whose leading
         face crossed an open aperture front to back since last tick through
         to the partner. Bodies are looked for only near open apertures
@@ -564,7 +604,15 @@ class LogicPortals:
             if self._body_sides:
                 self._body_sides = {}
             return
-        pairs = self._open_pairs()
+        # Bodies move only on a physics step: between two (Soma steps at
+        # 30 Hz, this at 60) they stand where they stood -- nothing to find.
+        step = getattr(world, 'physics_steps', None)
+        if step is not None:
+            if step == self._body_step:
+                return
+            self._body_step = step
+        if pairs is None:
+            pairs = self._open_pairs()
         if not pairs:
             if self._body_sides:
                 self._body_sides = {}
@@ -1020,8 +1068,15 @@ class LogicPortals:
         """The ``(monster, (vx, vy, vz), exit portal)`` pushes queued since
         the last call, oldest first: each a monster that stood in the
         player's way at an exit, to be moved out along the portal's normal."""
-        pushes = list(self.monster_exit_pushes)
-        self.monster_exit_pushes.clear()
+        # Taken one by one (deque.popleft is atomic): the monster AI drains
+        # this on its own thread while the logic thread may be queueing.
+        queue = self.monster_exit_pushes
+        pushes = []
+        while queue:
+            try:
+                pushes.append(queue.popleft())
+            except IndexError:
+                break
         return pushes
 
     def _alert_monsters(self, portal_a, exit_pos):

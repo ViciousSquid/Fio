@@ -255,14 +255,20 @@ class ViewDebugDraw:
 
         # PERF: group rays by color and upload+draw each group in one call
         # instead of one glBufferSubData + glDrawArrays per ray.
+        # Orange: a clear sight line seen through a portal pair, drawn as its
+        # two legs (to the entrance, on from the exit).
         green_pts = []
         red_pts = []
+        orange_pts = []
         for ray in rays:
             s, e = ray['start'], ray['end']
-            dst = green_pts if ray.get('color') == 'green' else red_pts
+            colour = ray.get('color')
+            dst = (green_pts if colour == 'green'
+                   else orange_pts if colour == 'orange' else red_pts)
             dst.extend((s[0], s[1], s[2], e[0], e[1], e[2]))
 
-        for pts, color in ((green_pts, (0.0, 1.0, 0.0)), (red_pts, (1.0, 0.0, 0.0))):
+        for pts, color in ((green_pts, (0.0, 1.0, 0.0)), (red_pts, (1.0, 0.0, 0.0)),
+                           (orange_pts, (0.94, 0.5, 0.0))):
             if not pts:
                 continue
             gl_state.glUniform3f(self.view._debug_color_loc, *color)

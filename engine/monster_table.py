@@ -71,6 +71,9 @@ _COLUMNS = (
     ('vel_y', (), np.float64, 0.0),
     ('target', (), np.int32, TARGET_NONE),
     ('target_pos', (3,), np.float32, 0.0),
+    # The open portal pair it sees, aims and moves at its target through
+    # (engine.portal_sight; an index into its pairs), or -1: straight.
+    ('portal_via', (), np.int32, -1),
     ('dist_sq', (), np.float32, 0.0),
     ('ground_y', (), np.float64, np.nan),
     ('mode', (), np.uint8, MODE_SKIPPED),

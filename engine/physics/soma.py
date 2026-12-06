@@ -683,6 +683,11 @@ class Soma:
         #: Set when a heavy body pins the player against a wall; the logic
         #: thread applies the damage and clears it.
         self.player_crushed = False
+        #: The player's up as an axis -- (index, sign, the two across) --
+        #: for the frame it was worked out for (engine.gravity_frame; None:
+        #: the world's). Worked out again only when that frame changes.
+        self._player_frame = None
+        self._paxes = (1, 1.0, 0, 2)
         #: Seconds of logic time not yet simulated.
         self._accumulator = 0.0
         #: Where every body was before the last step, for interpolation.
@@ -1980,6 +1985,9 @@ class Soma:
         if field is not None and field.active and field.changed and self._entities:
             self._wake_in_volumes(field.changed)
         if player is not None and self._entities:
+            frame = getattr(player, 'gravity_frame', None)
+            if frame is not self._player_frame:
+                self._set_player_axes(frame)
             # Shown or enabled this tick, it is in the player's way now.
             self._refresh_flags()
             self._player_push(player)
@@ -2506,13 +2514,28 @@ class Soma:
 
     # -- the player ------------------------------------------------------------------------
 
-    @staticmethod
-    def _player_box(player):
+    def _set_player_axes(self, frame):
+        """The player stands in *frame* now: its up axis, for the contact
+        passes below (the world's: +y, across x and z)."""
+        self._player_frame = frame
+        if frame is None:
+            self._paxes = (1, 1.0, 0, 2)
+            return
+        up = frame.up
+        ui = 0 if up[0] else (1 if up[1] else 2)
+        a, b = [k for k in range(3) if k != ui]
+        self._paxes = (ui, 1.0 if up[ui] > 0.0 else -1.0, a, b)
+
+    def _player_box(self, player):
         pos = getattr(player, 'pos', (0.0, 0.0, 0.0))
         centre = np.array([float(pos[0]), float(pos[1]), float(pos[2])])
         half = getattr(player, '_half', None)
         if half is not None:
             extent = np.array([float(half.x), float(half.y), float(half.z)])
+            ui = self._paxes[0]
+            if ui != 1:
+                # Stood up along another axis: its height lies along that.
+                extent[1], extent[ui] = extent[ui], extent[1]
         else:
             extent = 0.5 * np.array([float(getattr(player, 'width', 50.0)),
                                      float(getattr(player, 'height', 100.0)),
@@ -2541,21 +2564,23 @@ class Soma:
                 rows.kind[box], rows.half[box], rows.position[box],
                 rigid.qmat(rows.orientation[box]), centre, extent + pad)
         if ball.any():
+            ui, _us, ua, ub = self._paxes
             at = rows.position[found[ball]]
-            radius = min(float(extent[0]), float(extent[2]))
-            span = max(float(extent[1]) - radius, 0.0) + float(pad[1])
+            radius = min(float(extent[ua]), float(extent[ub]))
+            span = max(float(extent[ui]) - radius, 0.0) + float(pad[ui])
             near = np.empty_like(at)
-            near[:, 0], near[:, 2] = centre[0], centre[2]
-            near[:, 1] = np.clip(at[:, 1], centre[1] - span, centre[1] + span)
+            near[:, ua], near[:, ub] = centre[ua], centre[ub]
+            near[:, ui] = np.clip(at[:, ui], centre[ui] - span, centre[ui] + span)
             between = near - at
             length = np.linalg.norm(between, axis=1)
-            flat = np.where(np.abs(between[:, 0]) + np.abs(between[:, 2]) > 0.0, 1.0, 0.0)
+            flat = np.where(np.abs(between[:, ua]) + np.abs(between[:, ub]) > 0.0, 1.0, 0.0)
             # One at the player's very centre: out the way it is on the ground.
-            fallback = np.stack((np.zeros(len(at)), 1.0 - flat, flat), axis=1)
+            fallback = np.zeros((len(at), 3))
+            fallback[:, ui], fallback[:, ub] = 1.0 - flat, flat
             normal[ball] = np.where((length > 1e-9)[:, None],
                                     between / np.maximum(length, 1e-9)[:, None], fallback)
             depth[ball] = (rows.half[found[ball]].max(axis=1) + radius
-                           + float(max(pad[0], pad[2])) - length)
+                           + float(max(pad[ua], pad[ub])) - length)
         return normal, depth
 
     def _overlap_player_small(self, found, centre, extent, pad):
@@ -2574,21 +2599,26 @@ class Soma:
                 rigid.qmat(rows.orientation[b]), centre, extent + pad)
         if len(box) == len(found_):
             return normal, depth
-        cx, cy, cz = float(centre[0]), float(centre[1]), float(centre[2])
-        radius = min(float(extent[0]), float(extent[2]))
-        span = max(float(extent[1]) - radius, 0.0) + float(pad[1])
-        reach = radius + float(max(pad[0], pad[2]))
+        ui, _us, ua, ub = self._paxes
+        c = (float(centre[0]), float(centre[1]), float(centre[2]))
+        radius = min(float(extent[ua]), float(extent[ub]))
+        span = max(float(extent[ui]) - radius, 0.0) + float(pad[ui])
+        reach = radius + float(max(pad[ua], pad[ub]))
         for k, (i, kind) in enumerate(zip(found_, kinds)):
             if kind != SPHERE:
                 continue
-            ax, ay, az = rows.position[i].tolist()
-            bx, by, bz = cx - ax, min(max(ay, cy - span), cy + span) - ay, cz - az
+            a = rows.position[i].tolist()
+            bvec = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
+            bvec[ui] = min(max(a[ui], c[ui] - span), c[ui] + span) - a[ui]
+            bx, by, bz = bvec
             length = math.sqrt(bx * bx + by * by + bz * bz)
             if length > 1e-9:
                 normal[k] = (bx / length, by / length, bz / length)
             else:       # at the player's very centre: out the way it is on the ground
-                flat = 1.0 if abs(bx) + abs(bz) > 0.0 else 0.0
-                normal[k] = (0.0, 1.0 - flat, flat)
+                flat = 1.0 if abs(bvec[ua]) + abs(bvec[ub]) > 0.0 else 0.0
+                fallback = [0.0, 0.0, 0.0]
+                fallback[ui], fallback[ub] = 1.0 - flat, flat
+                normal[k] = fallback
             depth[k] = float(rows.half[i].max()) + reach - length
         return normal, depth
 
@@ -2714,16 +2744,22 @@ class Soma:
         pvel = getattr(player, 'push_velocity', None)
         if pvel is None:
             pvel = getattr(player, 'velocity', None)
+        # Across the player's floor: its up is self._paxes' (the world's +y
+        # outside every gravity volume).
+        ui, _us, ua, ub = self._paxes
         try:
-            vx, vz = float(pvel[0]), float(pvel[2])
+            vx, vz = float(pvel[ua]), float(pvel[ub])
         except (TypeError, ValueError, IndexError):
             return
         speed = math.hypot(vx, vz)
         if not speed > 1.0 or not math.isfinite(speed):
             return
         centre, extent = self._player_box(player)
-        d = np.array([vx / speed, 0.0, vz / speed])
-        reach = extent + np.array([self.PUSH_REACH, -1.0, self.PUSH_REACH])
+        d = np.zeros(3)
+        d[ua], d[ub] = vx / speed, vz / speed
+        pad = np.full(3, self.PUSH_REACH)
+        pad[ui] = -1.0
+        reach = extent + pad
         found = self._rows_in_box(centre - reach, centre + reach)
         if not found.size:
             return
@@ -2733,8 +2769,7 @@ class Soma:
         if not found.size:
             return
         rows = self._rows
-        normal, depth = self._overlap_player(found, centre, extent,
-                                             (self.PUSH_REACH, -1.0, self.PUSH_REACH))
+        normal, depth = self._overlap_player(found, centre, extent, pad)
         ball = rows.kind[found] == SPHERE
         # The way each is pushed: the player's way -- but a ball away from
         # where the player touched it, by the player's speed that way, so one
@@ -2742,12 +2777,16 @@ class Soma:
         dirs = np.tile(d, (len(found), 1))
         along = np.full(len(found), speed)
         if ball.any():
-            flat = -normal[ball] * np.array([1.0, 0.0, 1.0])
+            across = np.ones(3)
+            across[ui] = 0.0
+            flat = -normal[ball] * across
             length = np.linalg.norm(flat, axis=1)
             dirs[ball] = flat / np.maximum(length, 1e-9)[:, None]
-            along[ball] = (dirs[ball] @ np.array([vx, 0.0, vz]))
+            wish = np.zeros(3)
+            wish[ua], wish[ub] = vx, vz
+            along[ball] = (dirs[ball] @ wish)
             # Under the player's feet or over its head, it is not walked into.
-            along[ball] = np.where(np.abs(normal[ball, 1]) < 0.7, along[ball], 0.0)
+            along[ball] = np.where(np.abs(normal[ball, ui]) < 0.7, along[ball], 0.0)
         ahead = np.einsum('ij,ij->i', rows.position[found] - centre, dirs) > 0.0
         keep = (depth > 0.0) & ahead & (along > 1.0)
         if not keep.any():
@@ -2761,7 +2800,7 @@ class Soma:
         # At its centre's height: pushed, it slides; a barrel run into is
         # then knocked over (below), by just enough to go.
         point = com - dirs * across[:, None]
-        point[:, 1] = com[:, 1]
+        point[:, ui] = com[:, ui]
         arm = point - com
         target = self.PUSH_SCALE * along / self._mass[found]
         spin_v = rigid._cross(rows.spin[found], arm)
@@ -2790,7 +2829,9 @@ class Soma:
             i = self._proxy_row[id(ground)]
             if i < len(rows.position) and self._prev_position is not None:
                 centre, extent = self._player_box(player)
-                feet = centre - np.array([0.0, extent[1], 0.0])
+                ui, us = self._paxes[0], self._paxes[1]
+                feet = centre.copy()
+                feet[ui] -= us * extent[ui]
                 before = rigid.qmat(self._prev_orientation[i:i + 1])[0]
                 after = rigid.qmat(rows.orientation[i:i + 1])[0]
                 local = before.T @ (feet - self._prev_position[i])
@@ -2812,15 +2853,17 @@ class Soma:
         shove = np.zeros(3)
         pressing = []
         grounded = bool(getattr(player, 'on_ground', False))
+        ui, us, ua, ub = self._paxes
         for i, n, d in zip(found[deep].tolist(), normal[deep], depth[deep]):
             if ground is not None and self._proxy_row.get(id(ground)) == i:
                 continue
-            if (n[1] < -FROM_ABOVE and grounded
-                    and float(rows.velocity[i][1]) < -self.CRUSH_SPEED):
+            if (us * n[ui] < -FROM_ABOVE and grounded
+                    and us * float(rows.velocity[i][ui]) < -self.CRUSH_SPEED):
                 # Come down on a player who has nowhere lower to go.
                 self.player_crushed = True
                 continue
-            flat = np.array([n[0], 0.0, n[2]])
+            flat = n.copy()
+            flat[ui] = 0.0
             length = np.linalg.norm(flat)
             if length < 1e-3:
                 continue
@@ -2834,9 +2877,9 @@ class Soma:
                 pv = getattr(player, 'velocity', None)
                 if pv is not None:
                     try:
-                        pv.x = pv.x + flat[0] * max(0.0, speed - float(pv.x * flat[0]))
-                        pv.z = pv.z + flat[2] * max(0.0, speed - float(pv.z * flat[2]))
-                    except (AttributeError, TypeError):
+                        pv[ua] = pv[ua] + flat[ua] * max(0.0, speed - float(pv[ua] * flat[ua]))
+                        pv[ub] = pv[ub] + flat[ub] * max(0.0, speed - float(pv[ub] * flat[ub]))
+                    except (AttributeError, TypeError, IndexError):
                         pass
             if speed > self.CRUSH_SPEED:
                 self._crush_check = True
@@ -2859,13 +2902,14 @@ class Soma:
         out the far side, into the wall."""
         rows = self._rows
         moved, shifts = [], []
+        up = np.zeros(3)
+        up[self._paxes[0]] = self._paxes[1]
         for i, flat, d in pressing:
             closing = float(rows.velocity[i] @ flat)
             if closing > 0.0:
                 rows.velocity[i] -= flat * closing
             # Nor rolls on into them: a ball's spin would carry it on.
-            rows.spin[i] -= np.cross([0.0, 1.0, 0.0], flat) * float(
-                rows.spin[i] @ np.cross([0.0, 1.0, 0.0], flat))
+            rows.spin[i] -= np.cross(up, flat) * float(rows.spin[i] @ np.cross(up, flat))
             moved.append(i)
             shifts.append(-flat * (d + self.CONTACT_SKIN))
         if not moved:
@@ -2903,7 +2947,8 @@ class Soma:
         if not found.size:
             return
         normal, depth = self._overlap_player(found, centre, extent)
-        inside = (depth > 0.0) & ((np.abs(normal[:, 1]) < 0.5) | (depth > 0.25))
+        ui = self._paxes[0]
+        inside = (depth > 0.0) & ((np.abs(normal[:, ui]) < 0.5) | (depth > 0.25))
         if not inside.any():
             return
         moved = found[inside]
@@ -2930,10 +2975,10 @@ class Soma:
         # A ball beside the player is met a little above or below its
         # middle: put out along the ground, as far as clears it, not down
         # into the floor it rolls on (which would hold it in the player).
-        side = (rows.kind[moved] == SPHERE) & (np.abs(normal[:, 1]) < 0.5)
+        side = (rows.kind[moved] == SPHERE) & (np.abs(normal[:, ui]) < 0.5)
         if side.any():
-            flat = np.sqrt(1.0 - normal[side, 1] ** 2)
-            shift[side, 1] = 0.0
+            flat = np.sqrt(1.0 - normal[side, ui] ** 2)
+            shift[side, ui] = 0.0
             shift[side] /= flat[:, None]
         free = ~self._into_world(moved, shift)
         moved, shift = moved[free], shift[free]
@@ -3013,10 +3058,13 @@ class Soma:
 
     def _player_in_wall(self, centre, extent):
         """Whether the player's box, short of its feet and head, is in a wall."""
-        lo = np.array([[centre[0] - extent[0], centre[1] - extent[1] + 8.0,
+        lo = np.array([[centre[0] - extent[0], centre[1] - extent[1],
                         centre[2] - extent[2]]])
-        hi = np.array([[centre[0] + extent[0], centre[1] + extent[1] - 8.0,
+        hi = np.array([[centre[0] + extent[0], centre[1] + extent[1],
                         centre[2] + extent[2]]])
+        ui = self._paxes[0]
+        lo[0, ui] += 8.0
+        hi[0, ui] -= 8.0
         _query, row, boxes = self.spatial_grid.box_pairs(lo, hi)
         return bool(np.any(np.all((boxes.hi[row] > lo) & (boxes.lo[row] < hi), axis=1)))
 

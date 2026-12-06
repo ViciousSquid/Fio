@@ -124,6 +124,15 @@ class MonsterAI:
         #: Monsters shoved by a blast: id(monster) -> [monster, vx, vz],
         #: world units a second, slowing by KNOCKBACK_DRAG (knock_back).
         self._knockback = {}
+        #: The open portal pairs to see, shoot and chase through
+        #: (engine.portal_sight), handed over by the portal runtime.
+        self._portal_sight = None
+        #: Whether ``table.portal_via`` holds any pair (cleared once when the
+        #: portals close, not every tick).
+        self._portal_via_rows = False
+        #: ``{(id(monster), pair): its side of that entrance}`` for the
+        #: monsters near an open one last tick (_portal_transit).
+        self._portal_sides = {}
         #: (thing-list key, PathNodes) for detour searches; see _path_nodes.
         self._path_node_cache = None
         self.path_node_scans = 0        # thing-list scans by _path_nodes
@@ -249,6 +258,13 @@ class MonsterAI:
 
         player_pos = self.lt.player_runtime.player.pos
         self._debug_rays.clear()
+        portals = getattr(self.lt, 'portal_runtime', None)
+        if portals is not None and portals.monster_exit_pushes:
+            # Monsters that stood in the player's way at a portal's exit.
+            for monster, (vx, _vy, vz), _portal in portals.drain_monster_exit_pushes():
+                speed = math.hypot(vx, vz)
+                if speed > 0.0:
+                    self.knock_back(monster, vx, vz, speed)
         if self._knockback:
             self._apply_knockback(delta)
         # The batch describes one tick. Dropping it here rather than building
@@ -299,6 +315,9 @@ class MonsterAI:
                 elif not sit_out[i]:
                     self._update_monster(thing, float(row_delta[i]), player_pos)
 
+        if self._portal_sight is not None or self._portal_sides:
+            self._portal_transit(monster_things)
+
         # ---- Player death check (after all monsters processed) ----
         if self.lt.player_runtime.player_health <= 0 and not self.lt.player_runtime.player_dead:
             self.lt.player_runtime.player_dead = True
@@ -307,6 +326,64 @@ class MonsterAI:
                 # The start this session began at reports the death.
                 self.lt.io_manager.fire_output(start, 'OnPlayerDeath')
             debug_log("MonsterAI", "Player has died.")
+
+    #: How near an open entrance's mouth a monster is followed, tick to
+    #: tick, to see it cross (a wall-test margin, its box, and a step).
+    PORTAL_NEAR = 100.0 + 64.0 + 32.0
+
+    def _portal_transit(self, monsters):
+        """Take each monster that walked into an open portal through it:
+        its middle crossed the entrance's aperture front to back since last
+        tick. Followed only near an open entrance (engine.portal_sight's
+        broad phase over the table's positions); nothing with none open."""
+        sight = self._portal_sight
+        if sight is None or not sight.count or not monsters:
+            self._portal_sides = {}
+            return
+        t = self.table
+        n = len(monsters)
+        if t.count == n and t.rows_read == n and t.monsters == monsters:
+            # The table's positions (as this tick began): the broad phase.
+            pts = t.pos[:n].astype(np.float64)
+        else:
+            pts = np.array([m.pos for m in monsters], dtype=np.float64).reshape(-1, 3)
+        pts[:, 1] += PORTAL_MOUTH_RISE
+        rows, pairs = sight.near(pts, self.PORTAL_NEAR)
+        before = self._portal_sides
+        sides = {}
+        for i, k in zip(rows, pairs):
+            monster = monsters[i]
+            if monster.properties.get('dead'):
+                continue
+            p = monster.pos
+            centre = (float(p[0]), float(p[1]) + PORTAL_MOUTH_RISE, float(p[2]))
+            x, y, z = sight.local(k, centre)
+            key = (id(monster), k)
+            was = before.get(key)
+            row = sight._rows[k]
+            if (was is not None and was >= 0.0 > z
+                    and abs(x) <= row[4] and abs(y) <= row[5]):
+                self._carry_monster(monster, sight, k, centre)
+                continue
+            sides[key] = z
+        self._portal_sides = sides
+
+    def _carry_monster(self, monster, sight, k, centre):
+        """Put *monster* through pair *k*: out of the exit clear of its wall,
+        facing the way it went in, turned through."""
+        out = sight.carry(k, centre, out=MONSTER_WALL_MARGIN + 8.0)
+        monster.pos = [out[0], out[1] - PORTAL_MOUTH_RISE, out[2]]
+        a = math.radians(float(monster.properties.get('angle', 0.0)))
+        face_direction(monster, sight.carry_dir(k, (math.sin(a), 0.0, math.cos(a))))
+        portal_a, portal_b = sight.portals[k]
+        knock = self._knockback.get(id(monster))
+        if knock is not None:
+            vx, _vy, vz = sight.carry_dir(k, (knock[1], 0.0, knock[2]))
+            knock[1], knock[2] = vx, vz
+        self.lt._plugin_emit("portal_monster_transit", monster=monster,
+                             portal_from=portal_a, portal_to=portal_b)
+        debug_log("Portal", f"Monster '{monster.properties.get('name', '?')}' transited "
+                  f"'{portal_a.properties.get('name')}' -> '{portal_b.properties.get('name')}'")
 
     def _update_with_gravity(self, monsters, delta, player_pos, path, row_delta,
                              sit_out, gravity_rows):
@@ -750,6 +827,19 @@ all accumulated time when it runs, so simulation time is not lost.
                         target[i] = enemy
         monster_target = target >= 0
         target_pos[monster_target] = t.pos[target[monster_target]].astype(np.float32)
+        sight = self._portal_sight
+        if sight is not None and sight.count:
+            # Seen through an open portal pair, nearer that way: aim, move
+            # and measure to the target's image behind the entrance
+            # (engine.portal_sight) -- a shot goes through, and so does a
+            # monster walking at it.
+            aimed, via = sight.aim(p32, target_pos)
+            target_pos = aimed.astype(np.float32)
+            t.portal_via[rows] = via
+            self._portal_via_rows = True
+        elif self._portal_via_rows:
+            t.portal_via[:] = -1            # the portals closed: straight again
+            self._portal_via_rows = False
         t.target[rows] = target
         t.target_pos[rows] = target_pos
 
@@ -805,6 +895,13 @@ all accumulated time when it runs, so simulation time is not lost.
                 boxes = np.concatenate((full, slide_x, slide_z)).astype(np.float64)
                 blocked = self._grid.overlaps_wall_batch(
                     boxes[:, 0], boxes[:, 1], boxes[:, 2], MONSTER_WALL_MARGIN)
+                sight = self._portal_sight
+                if sight is not None and sight.count and blocked.any():
+                    # An open portal's mouth is a way through its wall.
+                    b = np.flatnonzero(blocked)
+                    mouth = boxes[b] + np.array([0.0, PORTAL_MOUTH_RISE, 0.0])
+                    blocked[b[sight.in_mouth_many(
+                        mouth, MONSTER_WALL_MARGIN + PORTAL_MOUTH_RISE)]] = False
                 k = len(m)
                 free_full = ~blocked[:k]
                 free_x = ~blocked[k:2 * k]
@@ -1123,14 +1220,50 @@ all accumulated time when it runs, so simulation time is not lost.
                                   target_pos.z)
         else:
             target_eye = glm.vec3(player_pos.x, player_pos.y + self.lt.player_runtime.player.camera_height, player_pos.z)
-        has_los = self._has_line_of_sight(monster_eye, target_eye)
+        sight = self._portal_sight
+        via = -1
+        if sight is not None and sight.count:
+            aim, via_rows = sight.aim(((thing_pos.x, thing_pos.y, thing_pos.z),),
+                                      ((target_pos.x, target_pos.y, target_pos.z),))
+            via = int(via_rows[0])
+        if via >= 0:
+            # Seen through a portal pair (engine.portal_sight): the sight
+            # line in its two legs, to the entrance and on from the exit;
+            # aimed, moved and measured to the target's image.
+            image = glm.vec3(*map(float, aim[0]))
+            rise = target_eye - target_pos
+            at_a, at_b = sight.through(via, tuple(monster_eye), tuple(image + rise))
+            has_los = (self._has_line_of_sight(monster_eye, glm.vec3(*at_a))
+                       and self._has_line_of_sight(glm.vec3(*at_b), target_eye))
+            target_eye_real = target_eye
+            target_pos = image
+            target_eye = image + rise
+        else:
+            has_los = self._has_line_of_sight(monster_eye, target_eye)
 
         if self.monster_debug_active:
-            self._debug_rays.append({
-                'start': [monster_eye.x, monster_eye.y, monster_eye.z],
-                'end':   [target_eye.x, target_eye.y, target_eye.z],
-                'color': 'green' if has_los else 'red',
-            })
+            if via >= 0:
+                # Through a portal pair: its two legs, orange when clear.
+                real_eye = target_eye_real
+                colour = 'orange' if has_los else 'red'
+                self._debug_rays.append({
+                    'start': [monster_eye.x, monster_eye.y, monster_eye.z],
+                    'end': list(at_a), 'color': colour, 'portal': via})
+                self._debug_rays.append({
+                    'start': list(at_b),
+                    'end': [real_eye.x, real_eye.y, real_eye.z],
+                    'color': colour, 'portal': via})
+            else:
+                self._debug_rays.append({
+                    'start': [monster_eye.x, monster_eye.y, monster_eye.z],
+                    'end':   [target_eye.x, target_eye.y, target_eye.z],
+                    'color': 'green' if has_los else 'red',
+                })
+        row = self.table.row_of.get(id(thing)) if (
+            sight is not None or self._portal_via_rows) else None
+        if row is not None and row < len(self.table.portal_via):
+            self.table.portal_via[row] = via
+            self._portal_via_rows = via >= 0 or sight is not None
 
         # PERF: squared distance — every use below is a threshold compare.
         _dist_diff = thing_pos - target_pos
@@ -2310,6 +2443,10 @@ the scalar fallback for callers that do not have the dense table.
 
     def _monster_overlaps_wall(self, mx: float, my: float, mz: float, margin: float) -> bool:
         """Check if a monster-sized box at (mx, my, mz) overlaps any solid wall brush."""
+        sight = self._portal_sight
+        if (sight is not None and sight.count and sight.in_mouth(
+                (mx, my + PORTAL_MOUTH_RISE, mz), margin + PORTAL_MOUTH_RISE)):
+            return False            # an open portal's mouth: a way through
         if self._grid:
             return self._grid.overlaps_wall(mx, my, mz, margin)
 
@@ -2331,6 +2468,11 @@ the scalar fallback for callers that do not have the dense table.
                 m_zmax > bz_min and m_zmin < bz_max):
                 return True
         return False
+
+
+#: Above a monster's feet, the point its way into a portal's mouth is
+#: judged at (engine.portal_sight): half its 128-unit wall-test box.
+PORTAL_MOUTH_RISE = 64.0
 
 
 class MonsterAIThread(threading.Thread):
