@@ -12,7 +12,7 @@ import numpy as np
 
 from .physics import HEAVY_MASS, world_gravity
 from .physics import rigid
-from .gravity_volumes import DEFAULT_DOWN as _WORLD_DOWN
+from .gravity_volumes import AFFECTS_PHYSICS, DEFAULT_DOWN as _WORLD_DOWN
 from .prop_entity import PROP_TYPES
 from .change_journal import touch
 from .spatial import CellIndex, cell_of_point
@@ -986,7 +986,8 @@ class PropSession:
             fall = drop_gravity
             if field is not None:
                 here = field.gravity_at(
-                    float(prop.pos[0]), float(prop.pos[1]), float(prop.pos[2]))
+                    float(prop.pos[0]), float(prop.pos[1]), float(prop.pos[2]),
+                    AFFECTS_PHYSICS)
                 if here.volume is not None and (
                         here.down != _WORLD_DOWN or here.zero_g):
                     if self._fall_along(prop, state, here, drop_gravity, delta):

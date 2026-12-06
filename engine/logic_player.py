@@ -10,6 +10,7 @@ import math
 import threading
 import glm
 
+from .gravity_volumes import AFFECTS_PLAYER
 from .physics import world_gravity
 
 # Qt key values used by the engine's input state.
@@ -208,7 +209,8 @@ class LogicPlayer:
                       sprint=sprint, bodies=self._bodies_near(player),
                       portal_holes=self._portal_holes())
         volumes = getattr(logic, 'gravity_runtime', None)
-        if (volumes is None or not volumes.active) and player.gravity_frame is None \
+        if (volumes is None or not volumes.active
+                or not volumes.affects & AFFECTS_PLAYER) and player.gravity_frame is None \
                 and player.view_up is None:
             # No gravity volume about: the player's own path, as always.
             player.update(*args, gravity=gravity, **kwargs)

@@ -897,7 +897,8 @@ class LogicPortals:
         # The exit's gravity at once, with no grace from the entrance's.
         gravity = getattr(logic, 'gravity_runtime', None)
         if gravity is not None and gravity.active:
-            gravity.take_player(gravity.volume_at(*mapped))
+            from .gravity_volumes import AFFECTS_PLAYER
+            gravity.take_player(gravity.volume_at(*mapped, who=AFFECTS_PLAYER))
 
         logic._plugin_emit(
             "portal_transit",
@@ -933,7 +934,9 @@ class LogicPortals:
             from .gravity_frame import carry_view_through
             from .gravity_volumes import WORLD
             pos = player.pos
-            state = (gravity.gravity_at(float(pos.x), float(pos.y), float(pos.z))
+            from .gravity_volumes import AFFECTS_PLAYER
+            state = (gravity.gravity_at(float(pos.x), float(pos.y), float(pos.z),
+                                        AFFECTS_PLAYER)
                      if active else WORLD)
             movers = getattr(logic, 'mover_runtime', None)
             moving = ()

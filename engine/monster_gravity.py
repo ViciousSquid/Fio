@@ -56,7 +56,7 @@ import numpy as np
 from .brush_placement import world_bounds
 from .change_journal import touch
 from .constants import brush_aabb_bounds, is_solid_world_brush
-from .gravity_volumes import GRACE_TIME, ZERO_G
+from .gravity_volumes import AFFECTS_MONSTERS, GRACE_TIME, ZERO_G
 from .monster_constants import (MONSTER_TERMINAL_VEL, MONSTER_WALL_MARGIN,
                                 monster_eye_rise)
 from .spatial import cells_of_points
@@ -159,7 +159,8 @@ class MonsterGravity:
         """Whether this tick needs a look at all: a volume exists, or a row
         is still to be let go of."""
         runtime = self._runtime()
-        return (runtime is not None and runtime.active) or self._any_active
+        return ((runtime is not None and runtime.active
+                 and bool(runtime.affects & AFFECTS_MONSTERS)) or self._any_active)
 
     def _read_volumes(self, runtime):
         """The volumes' arrays: boxes when their list changes, which are on
@@ -180,7 +181,9 @@ class MonsterGravity:
             # Every row's g_volume indexed the old list.
             t = self.ai.table
             t.g_volume[:len(t.g_volume)] = -1
-        enabled = tuple(v.enabled for v in vols)
+        # On: enabled, and pulling monsters (a physics- or player-only
+        # volume is not there for them).
+        enabled = tuple(bool(v.enabled and v.affects & AFFECTS_MONSTERS) for v in vols)
         if enabled != self._enabled:
             self._enabled = enabled
             self._on = np.array(enabled, dtype=bool)
@@ -217,7 +220,8 @@ class MonsterGravity:
         t = self.ai.table
         n = t.count
         runtime = self._runtime()
-        if runtime is None or not runtime.active or runtime._grid is None:
+        if (runtime is None or not runtime.active or runtime._grid is None
+                or not runtime.affects & AFFECTS_MONSTERS):
             if self._any_active:
                 self._release(np.flatnonzero(t.g_active[:n]))
                 t.g_active[:n] = False

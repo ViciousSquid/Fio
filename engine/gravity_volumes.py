@@ -75,7 +75,21 @@ DEFAULTS = {
     'gravity_enabled': True,
     'gravity_blend_time': 0.5,
     'gravity_reorient': True,
+    'gravity_affects_player': True,
+    'gravity_affects_monsters': True,
+    'gravity_affects_physics': True,
 }
+
+#: What a volume pulls (its ``gravity_affects_*`` flags), as bits: every
+#: lookup says which mover asks, and a volume that does not pull that kind is
+#: not there for it -- it neither holds it nor cuts its box.
+AFFECTS_PLAYER = 1
+AFFECTS_MONSTERS = 2
+AFFECTS_PHYSICS = 4
+AFFECTS_ALL = AFFECTS_PLAYER | AFFECTS_MONSTERS | AFFECTS_PHYSICS
+_AFFECTS_KEYS = (('gravity_affects_player', AFFECTS_PLAYER),
+                 ('gravity_affects_monsters', AFFECTS_MONSTERS),
+                 ('gravity_affects_physics', AFFECTS_PHYSICS))
 
 #: Strongest multiple of world gravity a volume may ask for.
 MAX_STRENGTH = 8.0
@@ -161,7 +175,7 @@ class Volume:
     """One gravity volume while the game runs."""
 
     __slots__ = ('brush', 'name', 'lo', 'hi', 'alo', 'ahi', 'size', 'enabled', 'down',
-                 'strength', 'scale', 'blend_time', 'reorient', '_target_down',
+                 'strength', 'scale', 'blend_time', 'reorient', 'affects', '_target_down',
                  '_from', '_to', '_t', '_span', '_phase')
 
     def __init__(self, brush):
@@ -180,6 +194,10 @@ class Volume:
         self.strength = _finite(brush.get('gravity_strength', 1.0), 1.0, 0.0, MAX_STRENGTH)
         self.blend_time = _finite(brush.get('gravity_blend_time', 0.5), 0.5, 0.0, MAX_BLEND_TIME)
         self.reorient = _flag(brush.get('gravity_reorient', True))
+        #: Which movers it pulls (AFFECTS_* bits): the player, monsters,
+        #: physics bodies -- all by default.
+        self.affects = sum(bit for key, bit in _AFFECTS_KEYS
+                           if _flag(brush.get(key, True)))
         #: The share of world gravity pulling now (strength, blended).
         self.scale = self.strength
         self._target_down = self.down
@@ -308,6 +326,14 @@ class _Tracked:
         self.state = None
 
 
+def _union(volumes):
+    """Every kind of mover any of *volumes* pulls (AFFECTS_* bits)."""
+    affects = 0
+    for v in volumes:
+        affects |= v.affects
+    return affects
+
+
 class GravityVolumes:
     """Every gravity volume of the play session: their live state only.
 
@@ -322,6 +348,10 @@ class GravityVolumes:
         self.volumes = []
         self._by_brush = {}
         self.active = False
+        #: The union of every volume's ``affects``: a kind of mover no volume
+        #: pulls (the player, where every volume is physics-only) takes its
+        #: own path, as in a world with none.
+        self.affects = 0
         #: Bumped whenever any volume's gravity changes.
         self.version = 0
         self._grid = None
@@ -357,6 +387,7 @@ class GravityVolumes:
         self.volumes = [old.get(id(b)) or Volume(b) for b in grid.gravity_volumes]
         self._by_brush = {id(v.brush): v for v in self.volumes}
         self.active = bool(self.volumes)
+        self.affects = _union(self.volumes)
         self.version += 1
 
     def start_session(self, brushes):
@@ -383,6 +414,7 @@ class GravityVolumes:
         self.volumes = [Volume(v.brush) for v in self.volumes]
         self._by_brush = {id(v.brush): v for v in self.volumes}
         self.active = bool(self.volumes)
+        self.affects = _union(self.volumes)
         self._player = _Tracked()
         self.changed = list(self.volumes)
         self.version += 1
@@ -391,6 +423,7 @@ class GravityVolumes:
         self.volumes = []
         self._by_brush = {}
         self.active = False
+        self.affects = 0
         self._grid = None
         self._epoch = None
         self._player = _Tracked()
@@ -424,8 +457,9 @@ class GravityVolumes:
 
     # -- lookups ---------------------------------------------------------------
 
-    def volume_at(self, x, y, z):
-        """The smallest enabled volume holding the point, or None."""
+    def volume_at(self, x, y, z, who=AFFECTS_ALL):
+        """The smallest enabled volume holding the point that pulls *who*
+        (AFFECTS_* bits: the kind of mover asking), or None."""
         grid = self._grid
         if grid is None:
             return None
@@ -433,27 +467,30 @@ class GravityVolumes:
         by_brush = self._by_brush
         for brush in grid.gravity_volumes_at(x, z):
             v = by_brush.get(id(brush))
-            if v is None or not v.enabled or not v.contains(x, y, z):
+            if (v is None or not v.enabled or not v.affects & who
+                    or not v.contains(x, y, z)):
                 continue
             if best is None or v.size < best.size:
                 best = v
         return best
 
-    def gravity_at(self, x, y, z):
-        """The :class:`GravityState` at a point."""
-        if not self.active:
+    def gravity_at(self, x, y, z, who=AFFECTS_ALL):
+        """The :class:`GravityState` at a point, for *who* (AFFECTS_*)."""
+        if not self.active or not self.affects & who:
             return WORLD
-        v = self.volume_at(x, y, z)
+        v = self.volume_at(x, y, z, who)
         if v is None:
             return WORLD
         return GravityState(v.down, v.scale, v)
 
-    def lookup_box(self, x, y, z):
+    def lookup_box(self, x, y, z, who=AFFECTS_ALL):
         """``(volume or None, lo, hi)``: the smallest enabled volume holding
         the point, and the box (tuples) that answer holds in -- the point's
         grid cell, cut to that volume and to the point's distance from every
         other enabled volume filed in the cell. A mover asks again only once
-        it leaves the box, or the volumes' :attr:`version` moves."""
+        it leaves the box, or the volumes' :attr:`version` moves. Only
+        volumes that pull *who* (AFFECTS_* bits) count: one that does not
+        is not there for it."""
         grid = self._grid
         size = grid.cell_size
         kx, kz = cell_of_point(x, z, size)
@@ -464,7 +501,7 @@ class GravityVolumes:
         by_brush = self._by_brush
         for brush in grid.gravity_volumes_at(x, z):
             v = by_brush.get(id(brush))
-            if v is None or not v.enabled:
+            if v is None or not v.enabled or not v.affects & who:
                 continue
             vl, vh = v.lo, v.hi
             if vl[0] <= x <= vh[0] and vl[1] <= y <= vh[1] and vl[2] <= z <= vh[2]:
@@ -484,14 +521,16 @@ class GravityVolumes:
                 hi[a] = min(hi[a], best.hi[a])
         return best, tuple(lo), tuple(hi)
 
-    def gravity_boxes(self, positions):
+    def gravity_boxes(self, positions, who=AFFECTS_ALL):
         """``(inside, down, scale, lo, hi)`` for an ``(N, 3)`` array of
         points: which a volume holds, the pull's direction and share of
         world gravity (the world's where none does), and the box each answer
         holds in (:meth:`lookup_box`), as arrays -- for a table of movers
         (engine.physics) to keep and ask again only for rows that leave
         their box. Few points one by one; many grouped by grid cell, each
-        cell's volumes tested against its points at once."""
+        cell's volumes tested against its points at once. *who*: the kind
+        of mover the points are (AFFECTS_* bits; physics bodies' table asks
+        for AFFECTS_PHYSICS)."""
         pts = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
         n = len(pts)
         inside = np.zeros(n, dtype=np.bool_)
@@ -501,14 +540,15 @@ class GravityVolumes:
         hi = np.empty((n, 3))
         if n == 0:
             return inside, down, scale, lo, hi
-        if not self.active or self._grid is None:
+        if not self.active or self._grid is None or not self.affects & who:
             # Nothing to hold: the world's, and an empty box (asked again).
             lo[:] = np.inf
             hi[:] = -np.inf
             return inside, down, scale, lo, hi
         if n < VECTORISE_FROM:
             for i in range(n):
-                v, l, h = self.lookup_box(float(pts[i, 0]), float(pts[i, 1]), float(pts[i, 2]))
+                v, l, h = self.lookup_box(
+                    float(pts[i, 0]), float(pts[i, 1]), float(pts[i, 2]), who)
                 lo[i], hi[i] = l, h
                 if v is not None:
                     inside[i] = True
@@ -544,7 +584,7 @@ class GravityVolumes:
             p = pts[rows]
             for brush in bucket:
                 v = by_brush.get(id(brush))
-                if v is None or not v.enabled:
+                if v is None or not v.enabled or not v.affects & who:
                     continue
                 vl, vh = v.alo, v.ahi
                 out = np.maximum(vl - p, p - vh).max(axis=1)
@@ -564,18 +604,18 @@ class GravityVolumes:
         hi = np.minimum(np.minimum(hi, pts + g), best_hi)
         return inside, down, scale, lo, hi
 
-    def gravity_many(self, positions):
+    def gravity_many(self, positions, who=AFFECTS_ALL):
         """``(down (N,3), scale (N,))`` for an ``(N,3)`` array of points, or
         None when no volume holds any of them (the caller keeps world
         gravity). :meth:`gravity_boxes` without the boxes."""
         if not self.active or self._grid is None:
             return None
-        inside, down, scale, _lo, _hi = self.gravity_boxes(positions)
+        inside, down, scale, _lo, _hi = self.gravity_boxes(positions, who)
         if not inside.any():
             return None
         return down, scale
 
-    def tracked_gravity(self, tracked, x, y, z, delta):
+    def tracked_gravity(self, tracked, x, y, z, delta, who=AFFECTS_ALL):
         """Gravity for a mover tracked across ticks (*tracked* is its
         :class:`_Tracked`): a volume left behind keeps pulling for
         :data:`GRACE_TIME` unless another holds the point. Returns
@@ -590,7 +630,7 @@ class GravityVolumes:
             # Where it was last asked, and nothing has changed: that answer.
             return tracked.state, None, None
         else:
-            v, tracked.lo, tracked.hi = self.lookup_box(x, y, z)
+            v, tracked.lo, tracked.hi = self.lookup_box(x, y, z, who)
             tracked.version = self.version
         before = tracked.volume
         entered = left = None
@@ -623,7 +663,8 @@ class GravityVolumes:
         if not self.active:
             return WORLD
         state, entered, left = self.tracked_gravity(
-            self._player, float(pos[0]), float(pos[1]), float(pos[2]), delta)
+            self._player, float(pos[0]), float(pos[1]), float(pos[2]), delta,
+            AFFECTS_PLAYER)
         if left is not None:
             self._fire(left, 'OnPlayerLeave')
         if entered is not None:

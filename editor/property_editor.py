@@ -7259,6 +7259,28 @@ class PropertyEditor(QWidget):
         form.addRow("", reorient)
         self._widgets['gravity_reorient_cb'] = reorient
 
+        # Which movers it pulls: a volume can be for physics bodies only
+        # (the player and monsters walk through it as through air).
+        affects = QWidget()
+        row = QHBoxLayout(affects)
+        row.setContentsMargins(0, 0, 0, 0)
+        for key, label, tip in (
+                ('gravity_affects_player', "Player",
+                 "The player falls (and turns) the volume's way."),
+                ('gravity_affects_monsters', "Monsters",
+                 "Monsters fall the volume's way."),
+                ('gravity_affects_physics', "Physics",
+                 "Physics props and physics brushes fall the volume's way.")):
+            box = _make_checkbox(
+                label, on(setting(key)),
+                lambda checked, k=key: self.update_object_prop(k, bool(checked)),
+                _Style.CHECKBOX)
+            box.setToolTip(tip + " Off, it passes through as if the volume were not there.")
+            row.addWidget(box)
+            self._widgets[key + '_cb'] = box
+        row.addStretch(1)
+        form.addRow("Affects:", affects)
+
         layout.addLayout(form)
         note = QLabel("Inputs: Enable, Disable, Toggle, SetGravity, FlipGravity, "
                       "SetStrength (0 = zero-g), SetBlendTime.")

@@ -43,7 +43,7 @@ from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_DORMANT, TIER_NEAR, cells
 from . import rigid, rules
 from .rigid import BOX, CYLINDER, SPHERE
 from .rules import SV_GRAVITY
-from ..gravity_volumes import GRACE_TIME
+from ..gravity_volumes import AFFECTS_PHYSICS, GRACE_TIME
 
 
 # -- orientation <-> Fio's rotation ---------------------------------------------
@@ -1857,9 +1857,11 @@ class Soma:
     def _gravity_live(self):
         """The gravity volumes in play, or None: there are none, and every
         body falls the world's way by the code it always had (one attribute
-        read). The volumes read again (a new list) ask every body anew."""
+        read). The volumes read again (a new list) ask every body anew.
+        Volumes that pull no physics body (the player's or monsters' only)
+        are none here."""
         field = self.gravity_field
-        if field is None or not field.active:
+        if field is None or not field.active or not field.affects & AFFECTS_PHYSICS:
             return None
         token = id(getattr(field, 'volumes', None))
         if token != self._gravity_token:
@@ -1876,7 +1878,7 @@ class Soma:
         rows = self._rows
         column, grace = rows.gravity, self._gravity_grace
         world_y = float(self.gravity)
-        held, down, scale, lo, hi = field.gravity_boxes(rows.position[index])
+        held, down, scale, lo, hi = field.gravity_boxes(rows.position[index], AFFECTS_PHYSICS)
         self._gravity_lo[index] = lo
         self._gravity_hi[index] = hi
         inside = np.zeros(len(index), dtype=np.bool_)
@@ -1982,8 +1984,9 @@ class Soma:
             delta = 0.0
         self._pack()
         field = self.gravity_field
-        if field is not None and field.active and field.changed and self._entities:
-            self._wake_in_volumes(field.changed)
+        if (field is not None and field.active and field.changed and self._entities
+                and field.affects & AFFECTS_PHYSICS):
+            self._wake_in_volumes([v for v in field.changed if v.affects & AFFECTS_PHYSICS])
         if player is not None and self._entities:
             frame = getattr(player, 'gravity_frame', None)
             if frame is not self._player_frame:

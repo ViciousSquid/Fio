@@ -445,3 +445,27 @@ def test_a_volume_pulling_as_the_world_does_leaves_the_one_gravity_path(monkeypa
 
     assert calls and all('gravity_vec' not in kw for kw in calls)
     assert _centre(world, prop)[1] == pytest.approx(HALF, abs=0.5)
+
+
+# -- who a volume pulls ---------------------------------------------------------
+
+
+def test_a_volume_for_the_player_only_lets_a_crate_fall_the_worlds_way():
+    world, field, grid = _world(_volume('up') | {
+        'gravity_affects_physics': False})
+    prop, brush = _crate((0.0, 400.0, 0.0))
+    world.rebuild([brush])
+    world.wake(prop)
+    _run(world, field, grid, 240)
+    assert _centre(world, prop)[1] == pytest.approx(HALF, abs=0.5)    # on the floor
+    assert world._gravity_live() is None       # no volume is there for bodies
+
+
+def test_a_physics_only_volume_pulls_crates():
+    world, field, grid = _world(_volume('up') | {
+        'gravity_affects_player': False, 'gravity_affects_monsters': False})
+    prop, brush = _crate((0.0, 400.0, 0.0))
+    world.rebuild([brush])
+    world.wake(prop)
+    _run(world, field, grid, 240)
+    assert _centre(world, prop)[1] == pytest.approx(800.0 - HALF, abs=0.5)  # ceiling

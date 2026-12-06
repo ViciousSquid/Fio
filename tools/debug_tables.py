@@ -933,6 +933,8 @@ class DebugTablesWindow(QMainWindow):
             "scale": np.array([v.scale for v in volumes], dtype=np.float64),
             "blend_time": np.array([v.blend_time for v in volumes], dtype=np.float64),
             "reorient": np.array([v.reorient for v in volumes], dtype=np.bool_),
+            # Who it pulls: bits 1 player, 2 monsters, 4 physics.
+            "affects": np.array([getattr(v, "affects", 7) for v in volumes], dtype=np.int8),
             "phase": np.array([phases.get(v._phase, -1) for v in volumes], dtype=np.int8),
             "size": np.array([v.size for v in volumes], dtype=np.float64),
         }
