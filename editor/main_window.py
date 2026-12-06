@@ -4917,6 +4917,15 @@ class MainWindow(QMainWindow):
         # user has bound to a console command in Settings always wins.
         user_bound = self._has_user_binding(event)
 
+        # While mouse look is on, WASD / Space / C move the camera, Shift
+        # running: never Shift+Space's clone or a binding (GameView.drives_camera).
+        if self.view_3d.drives_camera(event):
+            if (not self.camera_movement_learned
+                    and event.key() in (Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D)):
+                self.on_camera_moved_with_wasd()
+            self.keys_pressed.add(event.key())
+            return
+
         if not user_bound and event.key() == Qt.Key_Z and not event.modifiers():
             if not event.isAutoRepeat():
                 self.view_3d.set_editor_freelook(not self.view_3d.editor_freelook_active)

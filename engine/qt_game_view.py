@@ -2817,6 +2817,31 @@ class QtGameView(QOpenGLWidget):
         self._editor_right_mouse_held = False
         self._sync_editor_mouselook()
 
+    #: The keys that move the camera: WASD, Space (up / jump), C (down /
+    #: crouch).
+    _DRIVE_KEYS = frozenset((Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D,
+                             Qt.Key_Space, Qt.Key_C))
+
+    def drives_camera(self, event):
+        """Whether key *event* moves the camera now: a :data:`_DRIVE_KEYS`
+        key, alone or with Shift (run), in Play or while editor mouse look
+        is on. Such a key is never an editor shortcut then -- Shift+A (the
+        Select tool, whose button would take the keyboard focus and end the
+        look), Shift+S (the Surface Inspector), Shift+Space (clone)."""
+        if not (self.play_mode or self.mouselook_active):
+            return False
+        if event.key() not in self._DRIVE_KEYS:
+            return False
+        mods = int(event.modifiers()) & ~int(Qt.KeypadModifier)
+        return mods in (int(Qt.NoModifier), int(Qt.ShiftModifier))
+
+    def event(self, event):
+        # A key that drives the camera comes as a key press, not a shortcut.
+        if event.type() == QEvent.ShortcutOverride and self.drives_camera(event):
+            event.accept()
+            return True
+        return super().event(event)
+
     def focusInEvent(self, event):
         super().focusInEvent(event)
         if self.play_mode:
