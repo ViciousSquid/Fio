@@ -862,8 +862,38 @@ class LogicPortals:
         """Turn the player's view through the pair: the facing goes through
         as a direction and becomes yaw and pitch again. The hook for a full
         orientation (view roll, the gravity frame): replace this to carry
-        the whole view basis."""
-        player = self.logic.player_runtime.player
+        the whole view basis.
+
+        Where the pair turns the view over, or the player is in a gravity
+        frame, or gravity volumes exist, the whole view goes through --
+        its up too -- and the player is stood up in the gravity at the exit
+        (engine.gravity_frame.carry_view_through), the view rolling round to
+        it. Otherwise (most pairs, most worlds) the yaw/pitch mapping below,
+        as it always was."""
+        logic = self.logic
+        player = logic.player_runtime.player
+        basis_a, basis_b = portal_a.get_basis(), portal_b.get_basis()
+        gravity = getattr(logic, 'gravity_runtime', None)
+        active = gravity is not None and gravity.active
+        if (active or getattr(player, 'gravity_frame', None) is not None
+                or getattr(player, 'view_up', None) is not None
+                or portal_map_direction(basis_a, basis_b, (0.0, 1.0, 0.0))[1] < 0.9999):
+            from .gravity_frame import carry_view_through
+            from .gravity_volumes import WORLD
+            pos = player.pos
+            state = (gravity.gravity_at(float(pos.x), float(pos.y), float(pos.z))
+                     if active else WORLD)
+            movers = getattr(logic, 'mover_runtime', None)
+            moving = ()
+            if movers is not None:
+                moving = tuple(movers._mover_brush_list or ()) + tuple(
+                    movers._door_brush_list or ())
+            session = getattr(logic, 'session_runtime', None)
+            carry_view_through(
+                player,
+                lambda d: portal_map_direction(basis_a, basis_b, d),
+                state, grid=getattr(session, 'spatial_grid', None), moving=moving)
+            return
         angle = float(player.angle)
         pitch = float(getattr(player, "pitch", 0.0))
         fx = math.sin(angle) * math.cos(pitch)
