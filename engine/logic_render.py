@@ -978,11 +978,20 @@ class LogicRender:
             write_state.player2_pos = p2_pos
             write_state.player2_angle = p2_angle
             write_state.player2_pitch = p2_pitch
-            write_state.player2_view_matrix = glm.lookAt(
-                p2_cam,
-                p2_cam + p2_dir,
-                glm.vec3(0, 1, 0),
-            )
+            p2 = logic.player_runtime.player2
+            if p2.gravity_frame is not None or p2.view_up is not None:
+                # Player 2 in a gravity volume: its view in its own frame,
+                # as the primary player's above.
+                from .gravity_frame import view_basis
+                p2_cam, p2_dir, p2_up = view_basis(p2)
+                write_state.player2_view_matrix = glm.lookAt(
+                    p2_cam, p2_cam + p2_dir, p2_up)
+            else:
+                write_state.player2_view_matrix = glm.lookAt(
+                    p2_cam,
+                    p2_cam + p2_dir,
+                    glm.vec3(0, 1, 0),
+                )
             write_state.player2_health = logic.player_runtime.player2_health
             write_state.player2_max_health = logic.player_runtime.player2_max_health
             write_state.player2_dead = logic.player_runtime.player2_dead
