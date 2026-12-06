@@ -68,6 +68,11 @@ DECLARED = (
     ('Selection', 'Ctrl+Shift+T', 'Select partial tall'),
     ('Selection', 'Ctrl+Shift+I', 'Select complete tall'),
 
+    ('Component modes', '1', 'Select tool'),
+    ('Component modes', '2', 'Brush tool'),
+    ('Component modes', '3', 'Vertex mode'),
+    ('Component modes', '4', 'Edge mode'),
+    ('Component modes', '5', 'Face mode'),
     ('Component modes', 'Shift+V', 'Vertex mode'),
     ('Component modes', 'Shift+E', 'Edge mode'),
     ('Component modes', 'Shift+F', 'Face mode'),

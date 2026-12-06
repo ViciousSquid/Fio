@@ -4926,6 +4926,12 @@ class MainWindow(QMainWindow):
             self.keys_pressed.add(event.key())
             return
 
+        # 1-5: the orange tool buttons, in toolbar order (Select, Brush,
+        # Vertex, Edge, Face). Editor only: Play's 1-4 are weapon slots and
+        # never reach here.
+        if not user_bound and self.select_tool_by_number(event):
+            return
+
         if not user_bound and event.key() == Qt.Key_Z and not event.modifiers():
             if not event.isAutoRepeat():
                 self.view_3d.set_editor_freelook(not self.view_3d.editor_freelook_active)
@@ -5317,6 +5323,28 @@ class MainWindow(QMainWindow):
 
     #: Q steps through the base-tool group in toolbar order.
     TOOL_CYCLE = ('select', 'brush', MODE_VERTEX, MODE_EDGE, MODE_FACE)
+
+    #: The number keys of the base-tool group, in toolbar order.
+    TOOL_KEYS = {Qt.Key_1: 'select', Qt.Key_2: 'brush', Qt.Key_3: MODE_VERTEX,
+                 Qt.Key_4: MODE_EDGE, Qt.Key_5: MODE_FACE}
+
+    def select_tool_by_number(self, event):
+        """1-5 (top row or keypad, no other modifier): the tool of that
+        orange button. Whether it was taken."""
+        if self.view_3d.play_mode:
+            return False
+        tool = self.TOOL_KEYS.get(event.key())
+        if tool is None:
+            return False
+        if int(event.modifiers()) & ~int(Qt.KeypadModifier):
+            return False
+        if not event.isAutoRepeat():
+            if tool in ('select', 'brush'):
+                self.set_tool_mode(tool)
+            else:
+                self.set_component_mode(tool)
+        event.accept()
+        return True
 
     def cycle_component_mode(self):
         """Q: Select -> Brush -> Vertex -> Edge -> Face -> Select.

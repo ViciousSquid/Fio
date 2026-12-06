@@ -1078,7 +1078,7 @@ class Ui_MainWindow(object):
         # a mapper reaches for far more often); the Select tool takes Shift+A.
         MainWindow.select_tool_btn = make_btn(
             "assets/select.png",
-            "Select tool (Shift+A)\n"
+            "Select tool (1 or Shift+A)\n"
             "Drag a box to marquee-select; click empty space to deselect",
             on_click=lambda: MainWindow.set_tool_mode('select'),
             checkable=True, checked=MainWindow.tool_mode == 'select',
@@ -1087,7 +1087,7 @@ class Ui_MainWindow(object):
 
         MainWindow.brush_tool_btn = make_btn(
             "assets/box.png",
-            "Brush tool (Shift+B)\n"
+            "Brush tool (2 or Shift+B)\n"
             "Drag in a 2D view to create geometry\n"
             "(Shift+click selects a brush)",
             on_click=lambda: MainWindow.set_tool_mode('brush'),
@@ -1106,19 +1106,19 @@ class Ui_MainWindow(object):
 
         MainWindow.vertex_mode_btn = make_btn(
             "assets/comp_vertex.png",
-            "Vertex mode (Shift+V)\n"
+            "Vertex mode (3 or Shift+V)\n"
             "Drag a corner of the selected brush",
             on_click=component_mode_toggle('vertex'),
             checkable=True, bottom_color=group_1_color, toggle_strip=True)
         MainWindow.edge_mode_btn = make_btn(
             "assets/comp_edge.png",
-            "Edge mode (Shift+E)\n"
+            "Edge mode (4 or Shift+E)\n"
             "Drag an edge of the selected brush",
             on_click=component_mode_toggle('edge'),
             checkable=True, bottom_color=group_1_color, toggle_strip=True)
         MainWindow.face_mode_btn = make_btn(
             "assets/comp_face.png",
-            "Face mode (Shift+F)\n"
+            "Face mode (5 or Shift+F)\n"
             "Drag a face to move its plane; Ctrl-drag shears it",
             on_click=component_mode_toggle('face'),
             checkable=True, bottom_color=group_1_color, toggle_strip=True)
