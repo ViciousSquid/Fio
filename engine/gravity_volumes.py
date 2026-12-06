@@ -328,9 +328,11 @@ class _Tracked:
     """Where one mover (the player, a monster) gets gravity from, with the
     grace a volume's gravity outlasts it by."""
 
-    __slots__ = ('volume', 'grace', 'lo', 'hi', 'version', 'state')
+    __slots__ = ('volume', 'grace', 'lo', 'hi', 'version', 'state', 'owner')
 
-    def __init__(self):
+    def __init__(self, owner=None):
+        #: The mover tracked (None: whichever asks); a new one starts afresh.
+        self.owner = owner
         self.volume = None
         self.grace = 0.0
         #: The box the last answer holds in, the volumes' version it was
@@ -718,13 +720,18 @@ class GravityVolumes:
             self._fire(entered, 'OnPlayerEnter')
         return state
 
-    def player2_gravity(self, pos, delta):
+    def player2_gravity(self, pos, delta, player=None):
         """Split-screen Player 2's gravity this tick, tracked on its own
-        (the player outputs are the primary player's)."""
+        (the player outputs are the primary player's). *player*: the Player 2
+        asking -- one put in its place (split-screen off and on again) is
+        tracked afresh, with no grace from where the last one was."""
         if not self.active:
             return WORLD
+        tracked = self._player2
+        if tracked.owner is not player:
+            tracked = self._player2 = _Tracked(player)
         return self.tracked_gravity(
-            self._player2, float(pos[0]), float(pos[1]), float(pos[2]), delta,
+            tracked, float(pos[0]), float(pos[1]), float(pos[2]), delta,
             AFFECTS_PLAYER)[0]
 
     def take_player(self, volume):

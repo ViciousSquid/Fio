@@ -2017,8 +2017,12 @@ class Soma:
         # Only what falls is moved by its gravity changing: one with its
         # Gravity off is neither let go nor woken for it.
         falls = rows.falls[found]
-        for held, pull in turned:
-            self._release(found[held & falls], pull)
+        if turned:
+            # Only one whose own pull turns: in a smaller volume inside the
+            # one that turned, its gravity is that one's still.
+            turns = self._pull_turns(found, falls & np.any([h for h, _ in turned], axis=0))
+            for held, pull in turned:
+                self._release(found[held & turns], pull)
         inside = inside[rows.falls[inside]]
         # Awake ones start their count to rest again: none sleeps while
         # its gravity is still changing.
@@ -2028,6 +2032,28 @@ class Soma:
             rows.awake[asleep] = True
             self._quiet[asleep] = False
             self._wake_dependents(asleep)
+
+    def _pull_turns(self, found, ask):
+        """Of rows *found*, which of *ask* pull another way now than by
+        their kept answer (``rows.gravity``, from before the change). A pull
+        faded to nothing either side counts as turned."""
+        out = np.zeros(len(found), dtype=np.bool_)
+        rows = self._rows
+        ask = ask & np.isfinite(rows.position[found]).all(axis=1)
+        index = found[ask]
+        if not index.size:
+            return out
+        world = np.array([0.0, float(self.gravity), 0.0])
+        was = rows.gravity[index]
+        was = np.where(np.isnan(was[:, :1]), world, was)
+        held, down, scale, _, _ = self.gravity_field.gravity_boxes(
+            rows.position[index], AFFECTS_PHYSICS)
+        now = np.where(held[:, None], down * (scale * -world[1])[:, None], world)
+        a, b = np.linalg.norm(was, axis=1), np.linalg.norm(now, axis=1)
+        live = (a > 1e-9) & (b > 1e-9)
+        same = live & (rigid._dot(was, now) > (1.0 - 1e-9) * a * b)
+        out[ask] = ~same
+        return out
 
     def _release(self, index, pull):
         """Let go of bodies *index*, whose gravity just turned to *pull*,

@@ -1030,6 +1030,8 @@ class PropSession:
                 prop.pos = [prop.pos[0], float(floor_y) + half_height, prop.pos[2]]
                 self.moved(prop)
                 finished.append(pid)
+                if abs(float(prop.pos[1]) - old_y) > self.REST_STILL:
+                    state.pop("rested", None)       # fell some way to land
                 io = self.logic.io_manager
                 if io is not None and not state.get("rested"):
                     # (Not again for one that came to rest drifting in
@@ -1070,6 +1072,10 @@ class PropSession:
     #: the world is looked at again (units): under the thinnest wall.
     DROP_PROBE_STEP = 8.0
 
+    #: A Prop landing no further than this (units) from where it lay has
+    #: not moved: one already come to rest is not reported resting again.
+    REST_STILL = 1e-3
+
     def _fall_along(self, prop, state, here, drop_gravity, delta):
         """One tick of a dropped Prop falling along a gravity volume's own
         *here* (:class:`engine.gravity_volumes.GravityState`, not the
@@ -1093,6 +1099,7 @@ class PropSession:
         half = self._drop_half(prop)
         grid = self.logic.session_runtime.spatial_grid
         pos = np.asarray(prop.pos, dtype=np.float64)
+        start = pos.copy()
         steps = max(1, int(math.ceil(go / self.DROP_PROBE_STEP)))
         for _ in range(steps):
             before = pos + way * half
@@ -1116,6 +1123,8 @@ class PropSession:
                 pos = nxt - way * depth[0]
                 prop.pos = [float(pos[0]), float(pos[1]), float(pos[2])]
                 self.moved(prop)
+                if np.abs(pos - start).max() > self.REST_STILL:
+                    state.pop("rested", None)       # moved to land
                 io = self.logic.io_manager
                 if here.zero_g:
                     # Drifted into it: stopped there, and come to rest --

@@ -234,7 +234,7 @@ class LogicPlayer:
         elif player is self.player:
             state = volumes.player_gravity(player.pos, delta)
         else:
-            state = volumes.player2_gravity(player.pos, delta)
+            state = volumes.player2_gravity(player.pos, delta, player)
         logic = self.logic
         moving = tuple(logic.mover_runtime._mover_brush_list or ()) + tuple(
             logic.mover_runtime._door_brush_list or ())
@@ -242,8 +242,13 @@ class LogicPlayer:
         def update(frame, zero_g, scaled):
             player.update(*args, gravity=scaled, frame=frame, zero_g=zero_g, **kwargs)
 
-        step_player(player, state, delta, gravity, update,
-                    grid=kwargs.get('spatial_grid'), moving=moving)
+        # The framed tick holds the player's position in its frame's
+        # coordinates until it is carried back; the monster AI thread reads
+        # the player's position under the monster lock, so it is held here
+        # and the AI never sees the frame's coordinates as the world's.
+        with logic.session_runtime.monster_lock:
+            step_player(player, state, delta, gravity, update,
+                        grid=kwargs.get('spatial_grid'), moving=moving)
 
     def _portal_holes(self):
         """The walls the portals open for the player (only the player

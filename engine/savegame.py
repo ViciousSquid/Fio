@@ -428,6 +428,24 @@ def _restore_moving_brushes(logic, saved) -> None:
         moved(brush)
 
 
+def _capture_sleeping_gravity(logic, gravity, raw, monster_states) -> None:
+    """A monster with no AI state yet (asleep, or a triggered ambush) can
+    still be falling in a gravity volume (engine.monster_gravity moves it
+    before the AI's sleeping return): its fall is saved too, in a state
+    record holding the defaults the AI starts every monster with, so a
+    restore resumes the fall and the record reads as any other."""
+    from .monster_constants import MONSTER_SHOOT_INTERVAL
+    for mon in logic.world_runtime.monster_things:
+        if id(mon) in raw:
+            continue
+        vel = gravity.saved_velocity(mon)
+        sid = _thing_id(mon) if vel is not None else ""
+        if sid:
+            monster_states[sid] = {
+                "shoot_timer": MONSTER_SHOOT_INTERVAL, "anim_timer": 0.0,
+                "in_sight": False, "vel_y": 0.0, "gravity_vel": vel}
+
+
 def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
     """Capture the live play session on *logic*, the active runtime host, as a dict.
 
@@ -453,6 +471,7 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
     # dict while it is read.
     monster_states: Dict[str, Any] = {}
     raw = logic.monster_ai.monster_states or {}
+    gravity = getattr(logic.monster_ai, "gravity", None)
     by_obj_id = {id(t): t for t in logic.world_runtime.monster_things}
     for obj_id, state in raw.items():
         mon = by_obj_id.get(obj_id)
@@ -464,11 +483,12 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
             clean = _public_state(state)
             clean.pop("investigating_sound", None)
             # Falling or drifting in a gravity volume (engine.monster_gravity).
-            gravity = getattr(logic.monster_ai, "gravity", None)
             vel = gravity.saved_velocity(mon) if gravity is not None else None
             if vel is not None:
                 clean["gravity_vel"] = vel
             monster_states[sid] = clean
+    if gravity is not None:
+        _capture_sleeping_gravity(logic, gravity, raw, monster_states)
 
     runtime = {
         "god_mode": bool(logic.player_runtime.god_mode),
