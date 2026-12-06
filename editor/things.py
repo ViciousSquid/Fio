@@ -1742,6 +1742,22 @@ class Portal(Thing):
                            drawn. It fades out over the last quarter of this
                            distance, showing what is behind the portal, and
                            is not rendered at all beyond it.  Default 2048.
+    transit_sound  (str)   A sound played at both ends of the pair each time
+                           something goes through (assets/sounds or
+                           assets/music, as a Speaker's).  Set on either
+                           portal of the pair; the entrance's wins.  Default
+                           '' (no sound).
+    auto_open      (bool)  Open the portal's group while the player is within
+                           auto_open_distance of any of its portals, and
+                           close it beyond, firing OnEnabled / OnDisabled.
+                           While on it decides the group's state.  Default
+                           False.
+    auto_open_distance (float) How near the player must come for auto_open.
+                           Default 512.
+
+    Physics props and physics brushes go through an open pair as the player
+    does (a body bigger than the aperture does not), and a player's transit
+    is heard by monsters at both ends.
 
     I/O outputs
     -----------
@@ -1785,10 +1801,14 @@ class Portal(Thing):
     'show_rim',
     'glasses',
     'fade_distance',
+    'transit_sound',
+    'auto_open',
+    'auto_open_distance',
     )
 
     DEFAULT_WIDTH  = 128.0
     DEFAULT_FADE_DISTANCE = 2048.0
+    DEFAULT_AUTO_OPEN_DISTANCE = 512.0
     DEFAULT_HEIGHT = 256.0
 
     # Duration of a full fade-in or fade-out transition (seconds).
@@ -1835,6 +1855,15 @@ class Portal(Thing):
 
         # Reflect the viewer's own glasses when they look into this portal.
         self.properties.setdefault('glasses', True)
+
+        # A sound played at both ends of the pair on each transit: none by
+        # default (engine.logic_portals).
+        self.properties.setdefault('transit_sound', '')
+
+        # Open the group as the player comes near, close it as they leave:
+        # off by default (engine.logic_portals).
+        self.properties.setdefault('auto_open', False)
+        self.properties.setdefault('auto_open_distance', self.DEFAULT_AUTO_OPEN_DISTANCE)
 
         # Parenting: attach this portal to a mover brush by name. During
         # play it rides the mover rigidly -- its place and facing relative

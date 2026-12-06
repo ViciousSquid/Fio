@@ -2757,3 +2757,64 @@ class Soma:
                         centre[2] + extent[2]]])
         _query, row, boxes = self.spatial_grid.box_pairs(lo, hi)
         return bool(np.any(np.all((boxes.hi[row] > lo) & (boxes.lo[row] < hi), axis=1)))
+
+    # -- portals (engine.logic_portals) -----------------------------------------------
+
+    def portal_candidates(self, lo, hi):
+        """``(entities, centres, reach)``: the free bodies whose box overlaps
+        ``lo..hi`` -- the ones near a portal's aperture that may go through
+        it -- each one's centre and the half size of its box in the world,
+        as ``(n, 3)`` copies. A held or carried (kinematic) body is left out:
+        the hands or the engine put it where it is. One test over the rows;
+        ``((), None, None)`` when there is nothing there."""
+        rows_ = self._rows_in_box(lo, hi)
+        if rows_.size:
+            rows_ = rows_[~(self._held[rows_] | self._kinematic[rows_])]
+        if not rows_.size:
+            return (), None, None
+        blo, bhi = self._world_boxes()
+        entities = self._entities
+        return ([entities[i] for i in rows_.tolist()],
+                self._rows.position[rows_].copy(), (bhi[rows_] - blo[rows_]) * 0.5)
+
+    def teleport_body(self, entity, centre, orientation, velocity=None, spin=None):
+        """Put *entity*'s body with its centre at *centre*, turned to
+        *orientation* (a quaternion ``(w, x, y, z)``), moving at *velocity*
+        and spinning at *spin* (radians a second, world axes; None keeps
+        either as it is): a portal transit. It is drawn there at once, not
+        swept there; it wakes, and whatever stood on it falls; its entity is
+        written now. Returns whether it had a body."""
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is None:
+            return False
+        q = np.asarray(orientation, dtype=np.float64).reshape(4)
+        at = np.asarray(centre, dtype=np.float64).reshape(3)
+        length = float(np.linalg.norm(q))
+        if not (np.isfinite(at).all() and np.isfinite(q).all() and length > 1e-9):
+            return False
+        rows = self._rows
+        self._wake_dependents(np.array([index]))
+        rows.position[index] = at
+        rows.orientation[index] = q / length
+        if velocity is not None:
+            v = np.asarray(velocity, dtype=np.float64).reshape(3)
+            if np.isfinite(v).all():
+                rows.velocity[index] = _capped(v[None], self.MAX_SPEED)[0]
+        if spin is not None:
+            w = np.asarray(spin, dtype=np.float64).reshape(3)
+            if np.isfinite(w).all():
+                rows.spin[index] = _capped(w[None], self.MAX_SPIN)[0]
+        self._origin[index] = at - rigid.qmat(rows.orientation[index:index + 1])[0] @ self._offset[index]
+        self._placed(index)
+        self._grounded[index] = False
+        self._support[index] = -1
+        self._quiet[index] = False
+        rows.awake[index] = True
+        rows.still[index] = 0.0
+        self._boxes = None
+        if self._recover_rows is not None:
+            self._recover_rows.add(int(index))
+        self._sync(np.array([index]))
+        self._publish(np.array([index]))
+        return True
