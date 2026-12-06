@@ -18,11 +18,44 @@ player (:meth:`LogicPortals.player_holes`, :mod:`engine.portal_holes`), so a
 portal set on a wall can be walked into. A portal that closes or moves with
 the player in its hole pushes them back out in front of it
 (:meth:`LogicPortals.release_player_from_closed_holes`).
+
+Around a transit (Prey's portals, clean-room):
+
+* **Safe exit.** Where the player would come out, the hull is tested against
+  the walls the player collides with (with the portals' holes cut out); if it
+  does not fit, they come out just in front of the exit portal instead, then
+  shifted along its up axis either way. If nothing fits they come out where
+  the transit put them and a developer warning is printed. A body is placed
+  the same way.
+* **Gravity.** In a world with gravity volumes the player takes the gravity
+  of the volume at the exit at once (``GravityVolumes.take_player``).
+* **Bodies.** Physics props and physics brushes go through an open portal
+  too: a body whose leading face crosses the aperture from the front comes
+  out of the partner, wholly in front of it, with its turn, velocity and
+  spin carried through the pair (and the portals' own motion). Only bodies
+  near an open aperture are looked at; a body bigger than the aperture does
+  not go through.
+* **Noise.** A player's transit is heard at both ends by monsters that can
+  hear (``LogicCombat._emit_noise_event``).
+* **Transit sound.** A pair may play a sound at both ends on each transit
+  (``transit_sound`` on either portal): none by default.
+* **Exit push.** A body in the player's way at the exit is pushed out of it,
+  gently; a monster in the way is queued for the monster code
+  (:meth:`LogicPortals.drain_monster_exit_pushes`, plugin event
+  ``portal_exit_push``).
+* **Auto-open.** A portal with ``auto_open`` opens its group while the
+  player is within ``auto_open_distance`` of any of its portals and closes it
+  beyond, firing OnEnabled / OnDisabled. Off by default.
+
+None of it costs anything on a map whose portals do not use it: no open pair
+or no body, no body test; no ``auto_open``, no distance test; no sound,
+nothing queued.
 """
 
 from __future__ import annotations
 
 import math
+from collections import deque
 
 import glm
 import numpy as np
@@ -33,7 +66,7 @@ from .portal_transform import (
     to_local as portal_to_local,
     from_local as portal_from_local,
 )
-from .portal_holes import PortalHole, hole_box
+from .portal_holes import PortalHole, carve_gathered, hole_box
 
 try:
     from editor.debug_console import debug_log
@@ -41,11 +74,149 @@ except ImportError:
     def debug_log(category, message):
         print(f"[{category}] {message}")
 
+try:
+    from editor.portal_links import portal_group, set_group_active
+except ImportError:  # pragma: no cover - the editor package ships with the engine
+    portal_group = set_group_active = None
+
 
 _PORTAL_PLAYER_EXIT_EPSILON = 0.05
 #: How far in front of the plane a player pushed out of a closed portal's
 #: hole is left, past the hull's own depth.
 _PORTAL_RELEASE_CLEARANCE = 0.5
+
+#: Safe exit: how far in front of the exit portal, past the hull's own depth,
+#: a player who does not fit where the transit put them is tried; the step
+#: along the portal's up axis between later tries, and how many each way.
+_SAFE_EXIT_CLEARANCE = 1.0
+_SAFE_EXIT_STEP = 16.0
+_SAFE_EXIT_STEPS = 8
+#: Overlap with a wall the fit test lets pass (resting contact, rounding).
+_SAFE_EXIT_SKIN = 0.5
+
+#: How far a transit is heard, as a share of a monster's hearing range
+#: (gunfire is 1.0, a splash 0.7).
+_TRANSIT_LOUDNESS = 0.6
+#: A transit sound's reach (units), as a Speaker's radius.
+_TRANSIT_SOUND_RADIUS = 512.0
+
+#: Exit push: the speed a body in the player's way at the exit is given out
+#: of it (units a second, along the exit's normal), and the push queued for a
+#: monster in the way.
+_EXIT_PUSH_BODY_SPEED = 150.0
+_EXIT_PUSH_MONSTER_SPEED = 200.0
+
+#: Bodies: how far in front of and behind an open aperture a body is looked
+#: at (one moving further than this in a tick is not seen to cross), how far
+#: its leading face may sit in a wall the portal is flush with and still
+#: count as in front, and how far clear of the exit plane it comes out.
+_BODY_NEAR = 256.0
+_BODY_FACE_TOLERANCE = 1.0
+_BODY_EXIT_CLEARANCE = 1.0
+#: Candidates near one aperture from which the crossing test runs on NumPy;
+#: below it, a Python loop (a few bodies cost less that way).
+_BODY_VECTOR_FROM = 16
+
+#: Auto-open: an open group closes only this far past its distance, so a
+#: player standing on the line does not flicker it.
+_AUTO_OPEN_HYSTERESIS = 16.0
+_AUTO_OPEN_DEFAULT_DISTANCE = 512.0
+
+
+def _portal_turn(a_basis, b_basis):
+    """The 3x3 rotation (rows) a direction goes through portal A to B by:
+    :func:`engine.portal_transform.map_direction` as a matrix -- right and
+    normal negated between the frames."""
+    (r1, u1, n1), (r2, u2, n2) = a_basis, b_basis
+    return tuple(
+        tuple(-r2[i] * r1[j] + u2[i] * u1[j] - n2[i] * n1[j] for j in range(3))
+        for i in range(3))
+
+
+def _quat_from_matrix(m):
+    """The unit quaternion ``(w, x, y, z)`` of a rotation matrix (rows), in
+    :func:`engine.physics.rigid.qmat`'s convention."""
+    (m00, m01, m02), (m10, m11, m12), (m20, m21, m22) = m
+    trace = m00 + m11 + m22
+    if trace > 0.0:
+        s = math.sqrt(trace + 1.0) * 2.0
+        q = (0.25 * s, (m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s)
+    elif m00 > m11 and m00 > m22:
+        s = math.sqrt(max(1e-12, 1.0 + m00 - m11 - m22)) * 2.0
+        q = ((m21 - m12) / s, 0.25 * s, (m01 + m10) / s, (m02 + m20) / s)
+    elif m11 > m22:
+        s = math.sqrt(max(1e-12, 1.0 + m11 - m00 - m22)) * 2.0
+        q = ((m02 - m20) / s, (m01 + m10) / s, 0.25 * s, (m12 + m21) / s)
+    else:
+        s = math.sqrt(max(1e-12, 1.0 + m22 - m00 - m11)) * 2.0
+        q = ((m10 - m01) / s, (m02 + m20) / s, (m12 + m21) / s, 0.25 * s)
+    length = math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]) or 1.0
+    return (q[0] / length, q[1] / length, q[2] / length, q[3] / length)
+
+
+def _qmul(a, b):
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (aw * bw - ax * bx - ay * by - az * bz,
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw)
+
+
+def _qmat(q):
+    w, x, y, z = q
+    return ((1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)),
+            (2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)),
+            (2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)))
+
+
+def _turn(m, v):
+    """*v* turned by the 3x3 *m* (rows)."""
+    return (m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+            m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+            m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2])
+
+
+def _reach(axis, half):
+    """How far a world box of half size *half* reaches along unit *axis*."""
+    return (abs(axis[0]) * half[0] + abs(axis[1]) * half[1]
+            + abs(axis[2]) * half[2])
+
+
+def _auto_open_distance(portal):
+    try:
+        value = float(portal.properties.get('auto_open_distance',
+                                            _AUTO_OPEN_DEFAULT_DISTANCE))
+    except (TypeError, ValueError):
+        return _AUTO_OPEN_DEFAULT_DISTANCE
+    return value if math.isfinite(value) and value > 0.0 else 0.0
+
+
+def _box_meets_shape(lo, hi, shape, skin):
+    """Whether the world box ``lo..hi`` (shrunk by *skin*) meets the solid
+    *shape* (``engine.brush_placement.collision_shape``: planes, triangles,
+    bounds, frame). Separated when every corner is outside one face; a shape
+    without faces (a model's mesh) is met by its bounds."""
+    planes, _triangles, bounds, frame = shape
+    xs = (lo[0] + skin, hi[0] - skin)
+    ys = (lo[1] + skin, hi[1] - skin)
+    zs = (lo[2] + skin, hi[2] - skin)
+    corners = [(x, y, z) for x in xs for y in ys for z in zs]
+    if frame is not None:
+        corners = [frame.to_shape(*c) for c in corners]
+    if not planes:
+        if not bounds:
+            return False
+        blo, bhi = bounds
+        for i in range(3):
+            if (max(c[i] for c in corners) <= blo[i]
+                    or min(c[i] for c in corners) >= bhi[i]):
+                return False
+        return True
+    for nx, ny, nz, d in planes:
+        if min(nx * c[0] + ny * c[1] + nz * c[2] for c in corners) - d >= 0.0:
+            return False
+    return True
 
 
 class LogicPortals:
@@ -76,6 +247,20 @@ class LogicPortals:
         #: end of last tick's update: it is crossed relative to itself, and
         #: moves what goes through it with it.
         self._frames = {}
+        #: id(portal) -> how far the leading face of each body near its
+        #: aperture was in front of the plane last tick: ``{id(entity): s}``
+        #: for a few, ``(sorted ids, s)`` arrays for many. Only portals open
+        #: last tick with bodies near them have one.
+        self._body_sides = {}
+        #: ``(portal, group, distance)`` for each linked group with an
+        #: ``auto_open`` portal, found when the links are built. Empty: the
+        #: distance test costs nothing.
+        self._auto_open = ()
+        #: ``(monster, (vx, vy, vz), exit portal)`` for each monster that
+        #: stood in the player's way at an exit: the monster code applies the
+        #: push (:meth:`drain_monster_exit_pushes`). Bounded: unread, the
+        #: oldest go.
+        self.monster_exit_pushes = deque(maxlen=32)
 
     def rebuild_links(self):
         """Resolve portal_target names to paired portal slots."""
@@ -117,9 +302,31 @@ class LogicPortals:
         self._carried = tuple(
             p for p in self.portal_things if p.properties.get("parent_mover"))
         self._frames = {}
+        self._body_sides = {}
         self.portal_target_slots = np.asarray(
             portal_target_slots, dtype=np.int32
         )
+        self._auto_open = self._auto_open_groups()
+
+    def _auto_open_groups(self):
+        """``(portal, group, distance)`` per linked group with an
+        ``auto_open`` portal: *portal* is the first of those (it fires the
+        outputs), *distance* the furthest any of them asks for."""
+        auto = [p for p in self.portal_things if p.properties.get('auto_open')]
+        if not auto or portal_group is None:
+            return ()
+        things = self.logic.editor_state.things
+        groups = []
+        seen = set()
+        for portal in auto:
+            if id(portal) in seen:
+                continue
+            group = tuple(portal_group(portal, things))
+            seen.update(id(p) for p in group)
+            asking = [p for p in group if p.properties.get('auto_open')]
+            distance = max(_auto_open_distance(p) for p in asking)
+            groups.append((asking[0], group, distance))
+        return tuple(groups)
 
     def reset_session(self):
         """Reset transit state and restore portal fade state."""
@@ -129,6 +336,8 @@ class LogicPortals:
         self._portal_prev_player_pos = None
         self._player_in_holes = []
         self._frames = {}
+        self._body_sides = {}
+        self.monster_exit_pushes.clear()
 
         if Portal is not None:
             for thing in logic.editor_state.things:
@@ -218,13 +427,18 @@ class LogicPortals:
         self._holes.clear()
         self._carried = ()
         self._frames = {}
+        self._body_sides = {}
+        self._auto_open = ()
+        self.monster_exit_pushes.clear()
         self.portal_things = []
         self.portal_target_things = []
         self.portal_slots = np.empty(0, dtype=np.int32)
         self.portal_target_slots = np.empty(0, dtype=np.int32)
 
     def update(self, delta: float):
-        """Detect and execute player transit through active portal pairs."""
+        """Open or close the ``auto_open`` groups, then detect and execute
+        the player's transit, then the bodies', through active portal
+        pairs."""
         logic = self.logic
         Portal = self.portal_type
 
@@ -232,6 +446,9 @@ class LogicPortals:
             return
         if not len(self.portal_things):
             return
+
+        if self._auto_open:
+            self._update_auto_open(logic.player_runtime.player.pos)
 
         for portal in self.portal_things:
             portal.tick_fade(delta)
@@ -288,8 +505,211 @@ class LogicPortals:
             float(logic.player_runtime.player.pos.y),
             float(logic.player_runtime.player.pos.z),
         )
+        # Bodies after the player, against the frames the portals stood in
+        # last tick (a carried portal's motion goes into what it throws).
+        self._update_bodies(delta)
         if self._carried:
             self._frames = {id(p): self._frame(p) for p in self._carried}
+
+    # -- auto-open ---------------------------------------------------------------
+
+    def _update_auto_open(self, player_pos):
+        """Open each ``auto_open`` group while the player is within its
+        distance of any of its portals; close it beyond (with a little
+        slack, so standing on the line does not flicker it)."""
+        logic = self.logic
+        if set_group_active is None:
+            return
+        px, py, pz = float(player_pos[0]), float(player_pos[1]), float(player_pos[2])
+        for portal, group, distance in self._auto_open:
+            active = portal.is_active()
+            reach = distance + (_AUTO_OPEN_HYSTERESIS if active else 0.0)
+            reach_sq = reach * reach
+            near = False
+            for p in group:
+                ox, oy, oz = p.pos
+                dx, dy, dz = px - float(ox), py - float(oy), pz - float(oz)
+                if dx * dx + dy * dy + dz * dz <= reach_sq:
+                    near = True
+                    break
+            if near == active:
+                continue
+            set_group_active(portal, logic.editor_state.things, near)
+            name = portal.properties.get('name', 'unnamed')
+            debug_log("Portal", f"'{name}' auto-{'opened' if near else 'closed'}")
+            if logic.io_manager:
+                logic.io_manager.fire_output(
+                    portal, "OnEnabled" if near else "OnDisabled")
+
+    # -- bodies -------------------------------------------------------------------
+
+    def _open_pairs(self):
+        """``(portal, partner)`` for each active portal whose partner is
+        active: the apertures something can go through this tick."""
+        pairs = []
+        for portal, target in zip(self.portal_things, self.portal_target_things):
+            if target is not None and portal.is_active() and target.is_active():
+                pairs.append((portal, target))
+        return pairs
+
+    def _update_bodies(self, delta):
+        """Take each physics body (prop_physics, physics brush) whose leading
+        face crossed an open aperture front to back since last tick through
+        to the partner. Bodies are looked for only near open apertures
+        (Soma's broad phase over its rows): with no body, or no open pair,
+        nothing is done."""
+        session = getattr(self.logic, 'session_runtime', None)
+        world = getattr(session, 'physics_world', None)
+        if world is None or not world.bodies:
+            if self._body_sides:
+                self._body_sides = {}
+            return
+        pairs = self._open_pairs()
+        if not pairs:
+            if self._body_sides:
+                self._body_sides = {}
+            return
+        sides = {}
+        moved = set()
+        for portal, target in pairs:
+            key = id(portal)
+            pos = portal.pos
+            right, up, normal = portal.get_basis()
+            w2 = portal.get_width() * 0.5
+            h2 = portal.get_height() * 0.5
+            box = tuple(abs(right[i]) * w2 + abs(up[i]) * h2 + abs(normal[i]) * _BODY_NEAR
+                        for i in range(3))
+            ox, oy, oz = float(pos[0]), float(pos[1]), float(pos[2])
+            entities, centres, reach = world.portal_candidates(
+                (ox - box[0], oy - box[1], oz - box[2]),
+                (ox + box[0], oy + box[1], oz + box[2]))
+            if not entities:
+                continue
+            frame = ((ox, oy, oz), (right, up, normal))
+            before = self._body_sides.get(key)
+            if len(entities) < _BODY_VECTOR_FROM:
+                now, crossed = self._crossings_small(
+                    frame, w2, h2, entities, centres, reach, before)
+            else:
+                now, crossed = self._crossings_many(
+                    frame, w2, h2, entities, centres, reach, before)
+            for index, reach_n in crossed:
+                entity = entities[index]
+                if id(entity) in moved:
+                    continue
+                if self._transit_body(world, entity, portal, target, delta, reach_n):
+                    moved.add(id(entity))
+            if moved and isinstance(now, dict):
+                for entity_id in moved:
+                    now.pop(entity_id, None)
+            elif moved:
+                ids, s = now
+                keep = ~np.isin(ids, np.fromiter(moved, dtype=np.int64, count=len(moved)))
+                now = (ids[keep], s[keep])
+            sides[key] = now
+        self._body_sides = sides
+
+    @staticmethod
+    def _crossings_small(frame, w2, h2, entities, centres, reach, before):
+        """:meth:`_crossings_many` as a Python loop, for a few bodies."""
+        (ox, oy, oz), (r, u, n) = frame
+        now = {}
+        crossed = []
+        if before is not None and not isinstance(before, dict):
+            before = dict(zip(before[0].tolist(), before[1].tolist()))
+        for k, ((cx, cy, cz), half) in enumerate(zip(centres.tolist(), reach.tolist())):
+            dx, dy, dz = cx - ox, cy - oy, cz - oz
+            reach_n = _reach(n, half)
+            s = (dx * n[0] + dy * n[1] + dz * n[2]) - reach_n + _BODY_FACE_TOLERANCE
+            entity_id = id(entities[k])
+            now[entity_id] = s
+            if s >= 0.0 or before is None:
+                continue
+            was = before.get(entity_id)
+            if was is None or was < 0.0:
+                continue
+            lr = dx * r[0] + dy * r[1] + dz * r[2]
+            lu = dx * u[0] + dy * u[1] + dz * u[2]
+            if (abs(lr) <= w2 and abs(lu) <= h2
+                    and _reach(r, half) <= w2 and _reach(u, half) <= h2):
+                crossed.append((k, reach_n))
+        return now, crossed
+
+    @staticmethod
+    def _crossings_many(frame, w2, h2, entities, centres, reach, before):
+        """``(now, crossed)``: each body's *s* -- how far its leading face is
+        in front of the aperture plane -- for next tick, and ``(index,
+        reach along the normal)`` for each body whose face went from in
+        front last tick to behind now with its centre in the aperture and
+        its box no bigger than it. Vectorised over the bodies."""
+        (o, (r, u, n)) = frame
+        d = centres - np.asarray(o)
+        basis = np.asarray((r, u, n), dtype=np.float64)
+        local = d @ basis.T
+        extent = reach @ np.abs(basis).T
+        s = local[:, 2] - extent[:, 2] + _BODY_FACE_TOLERANCE
+        ids = np.fromiter((id(e) for e in entities), dtype=np.int64, count=len(entities))
+        order = np.argsort(ids)
+        now = (ids[order], s[order])
+        if before is None:
+            return now, []
+        if isinstance(before, dict):
+            was = np.fromiter((before.get(i, np.nan) for i in ids.tolist()),
+                              dtype=np.float64, count=len(ids))
+        else:
+            known, known_s = before
+            at = np.minimum(np.searchsorted(known, ids), max(0, len(known) - 1))
+            was = (np.where(known[at] == ids, known_s[at], np.nan)
+                   if len(known) else np.full(len(ids), np.nan))
+        hit = ((was >= 0.0) & (s < 0.0)
+               & (np.abs(local[:, 0]) <= w2) & (np.abs(local[:, 1]) <= h2)
+               & (extent[:, 0] <= w2) & (extent[:, 1] <= h2))
+        rows = np.flatnonzero(hit)
+        return now, [(int(k), float(extent[k, 2])) for k in rows.tolist()]
+
+    def _transit_body(self, world, entity, portal_a, portal_b, delta, reach_n):
+        """Take *entity*'s body through the pair: its centre mapped through
+        and set wholly in front of the exit, its turn, velocity and spin
+        turned through (less the entrance's motion where it crossed, plus the
+        exit's at the matching point). Returns whether it went."""
+        body = world.get_body(entity)
+        if body is None:
+            return False
+        a_basis, b_basis = portal_a.get_basis(), portal_b.get_basis()
+        centre = tuple(body.centre)
+        local = portal_to_local(portal_a.pos, a_basis, centre)
+        hit = (local[0], local[1], 0.0)
+        va = self._point_velocity(portal_a, hit, delta)
+        vb = self._point_velocity(portal_b, (-hit[0], hit[1], 0.0), delta)
+        turn = _portal_turn(a_basis, b_basis)
+        # Out of the exit wholly in front of it: the leading face, which
+        # crossed the entrance, is now the trailing one, just clear of it.
+        exit_local = (-local[0], local[1], reach_n + _BODY_EXIT_CLEARANCE)
+        at = portal_from_local(portal_b.pos, b_basis, exit_local)
+        q = _qmul(_quat_from_matrix(turn), tuple(body.orientation))
+        # Its world box as it is turned now, for the fit test.
+        size = body.half_extents
+        if body.shape == 'sphere':
+            box = (size[0], size[0], size[0])
+        else:
+            rot = _qmat(q)
+            box = tuple(abs(rot[i][0]) * size[0] + abs(rot[i][1]) * size[1]
+                        + abs(rot[i][2]) * size[2] for i in range(3))
+        at = self._safe_exit(portal_b, at, box, (), "Body "
+                             f"'{getattr(entity, 'properties', {}).get('name', '?')}'")
+        v = body.velocity
+        mv = _turn(turn, (v[0] - va[0], v[1] - va[1], v[2] - va[2]))
+        velocity = (mv[0] + vb[0], mv[1] + vb[1], mv[2] + vb[2])
+        spin = _turn(turn, tuple(body.angular_velocity))
+        if not world.teleport_body(entity, at, q, velocity, spin):
+            return False
+        self.logic._plugin_emit("portal_body_transit", entity=entity,
+                                portal_from=portal_a, portal_to=portal_b)
+        self._play_transit_sound(portal_a, portal_b)
+        debug_log("Portal", f"Body '{getattr(entity, 'properties', {}).get('name', '?')}' "
+                  f"transited '{portal_a.properties.get('name')}' -> "
+                  f"'{portal_b.properties.get('name')}'")
+        return True
 
     @staticmethod
     def _frame(portal):
@@ -406,13 +826,44 @@ class LogicPortals:
         vx, vy, vz = vx + vb[0], vy + vb[1], vz + vb[2]
 
         bnx, bny, bnz = portal_b.get_normal()
-        player.pos = glm.vec3(
+        mapped = (
             tx + bnx * _PORTAL_PLAYER_EXIT_EPSILON,
             ty + bny * _PORTAL_PLAYER_EXIT_EPSILON,
             tz + bnz * _PORTAL_PLAYER_EXIT_EPSILON,
         )
+        half = getattr(player, '_half', None)
+        if half is not None:
+            half = (float(half.x), float(half.y), float(half.z))
+            mapped = self._safe_exit(
+                portal_b, mapped, half,
+                [hole for _portal, hole in self._open_holes()], "Player")
+        player.pos = glm.vec3(*mapped)
         player.velocity = glm.vec3(vx, vy, vz)
 
+        self._map_player_view(portal_a, portal_b)
+
+        # The exit's gravity at once, with no grace from the entrance's.
+        gravity = getattr(logic, 'gravity_runtime', None)
+        if gravity is not None and gravity.active:
+            gravity.take_player(gravity.volume_at(*mapped))
+
+        logic._plugin_emit(
+            "portal_transit",
+            portal_from=portal_a,
+            portal_to=portal_b,
+        )
+
+        if half is not None:
+            self._push_from_exit(portal_b, mapped, half)
+        self._alert_monsters(portal_a, mapped)
+        self._play_transit_sound(portal_a, portal_b)
+
+    def _map_player_view(self, portal_a, portal_b):
+        """Turn the player's view through the pair: the facing goes through
+        as a direction and becomes yaw and pitch again. The hook for a full
+        orientation (view roll, the gravity frame): replace this to carry
+        the whole view basis."""
+        player = self.logic.player_runtime.player
         angle = float(player.angle)
         pitch = float(getattr(player, "pitch", 0.0))
         fx = math.sin(angle) * math.cos(pitch)
@@ -427,11 +878,152 @@ class LogicPortals:
         if hasattr(player, "pitch"):
             player.pitch = math.asin(max(-1.0, min(1.0, mfy)))
 
-        logic._plugin_emit(
-            "portal_transit",
-            portal_from=portal_a,
-            portal_to=portal_b,
-        )
+    # -- safe exit -------------------------------------------------------------
+
+    def _box_fits(self, lo, hi, holes=()):
+        """Whether the world box ``lo..hi`` is clear of every wall the player
+        collides with (static brushes, movers and doors; *holes* cut out of
+        them as for the player). Bodies are not walls: they are pushed."""
+        logic = self.logic
+        session = getattr(logic, 'session_runtime', None)
+        grid = getattr(session, 'spatial_grid', None)
+        if grid is None:
+            return True
+        from .constants import brush_aabb_bounds
+        from .player import _gather
+        colliders = grid.get_potential_colliders(glm.vec3(*lo), glm.vec3(*hi))
+        movers = getattr(logic, 'mover_runtime', None)
+        moving = ()
+        if movers is not None:
+            moving = (list(getattr(movers, '_mover_brush_list', None) or ())
+                      + list(getattr(movers, '_door_brush_list', None) or ()))
+        aabb, _meshed, shapes = _gather(colliders, moving)
+        if holes:
+            aabb, _meshed, shapes = carve_gathered(aabb, _meshed, shapes, holes)
+        skin = _SAFE_EXIT_SKIN
+        for brush in aabb:
+            b = brush_aabb_bounds(brush)
+            if (b[3] > lo[0] + skin and b[0] < hi[0] - skin
+                    and b[4] > lo[1] + skin and b[1] < hi[1] - skin
+                    and b[5] > lo[2] + skin and b[2] < hi[2] - skin):
+                return False
+        for shape in shapes:
+            if _box_meets_shape(lo, hi, shape, skin):
+                return False
+        return True
+
+    def _safe_exit(self, portal, mapped, half, holes=(), what="Body"):
+        """Where a box of world half size *half* comes out of *portal*: at
+        *mapped*, where the transit put it, if it fits there; else just in
+        front of the portal (its whole depth out along the normal, level with
+        *mapped*), then shifted along the portal's up axis, a step at a time
+        either way. Nothing fitting, *mapped*, with a developer warning."""
+        def fits(c):
+            return self._box_fits(
+                (c[0] - half[0], c[1] - half[1], c[2] - half[2]),
+                (c[0] + half[0], c[1] + half[1], c[2] + half[2]), holes)
+
+        if fits(mapped):
+            return mapped
+        basis = portal.get_basis()
+        local = portal_to_local(portal.pos, basis, mapped)
+        out = _reach(basis[2], half) + _SAFE_EXIT_CLEARANCE
+        tries = [(local[0], local[1], out)]
+        for k in range(1, _SAFE_EXIT_STEPS + 1):
+            step = k * _SAFE_EXIT_STEP
+            tries.append((local[0], local[1] + step, out))
+            tries.append((local[0], local[1] - step, out))
+        for spot in tries:
+            centre = portal_from_local(portal.pos, basis, spot)
+            if fits(centre):
+                return centre
+        debug_log("Portal", f"WARNING: {what} does not fit at the exit of "
+                  f"'{portal.properties.get('name')}'; left where the transit "
+                  f"put it ({mapped[0]:.0f}, {mapped[1]:.0f}, {mapped[2]:.0f})")
+        return mapped
+
+    # -- around a player transit -----------------------------------------------
+
+    def _push_from_exit(self, portal, centre, half):
+        """Push what stands in the player's way at the exit out along the
+        portal's normal: a body gently, at once; a monster by queueing the
+        push for the monster code (:meth:`drain_monster_exit_pushes`)."""
+        logic = self.logic
+        nx, ny, nz = portal.get_normal()
+        lo = (centre[0] - half[0], centre[1] - half[1], centre[2] - half[2])
+        hi = (centre[0] + half[0], centre[1] + half[1], centre[2] + half[2])
+        session = getattr(logic, 'session_runtime', None)
+        world = getattr(session, 'physics_world', None)
+        if world is not None and world.bodies:
+            for entity in world.bodies_in_box(lo, hi):
+                body = world.get_body(entity)
+                mass = body.mass if body is not None else 1.0
+                speed = _EXIT_PUSH_BODY_SPEED * mass
+                world.impulse(entity, (nx * speed, ny * speed, nz * speed))
+        world_runtime = getattr(logic, 'world_runtime', None)
+        monsters = getattr(world_runtime, 'monster_things', None)
+        if not monsters:
+            return
+        push = (nx * _EXIT_PUSH_MONSTER_SPEED, ny * _EXIT_PUSH_MONSTER_SPEED,
+                nz * _EXIT_PUSH_MONSTER_SPEED)
+        for monster in list(monsters):
+            mp = monster.properties
+            if mp.get('dead') or mp.get('hidden') or mp.get('disabled'):
+                continue
+            try:
+                hw = float(mp.get('sprite_width', 64.0)) * 0.25
+                hh = float(mp.get('sprite_height', 128.0)) * 0.5
+            except (TypeError, ValueError):
+                hw, hh = 16.0, 64.0
+            mx, my, mz = (float(v) for v in monster.pos)
+            if (mx + hw > lo[0] and mx - hw < hi[0] and my + hh > lo[1]
+                    and my - hh < hi[1] and mz + hw > lo[2] and mz - hw < hi[2]):
+                self.monster_exit_pushes.append((monster, push, portal))
+                logic._plugin_emit("portal_exit_push", monster=monster,
+                                   push=push, portal=portal)
+
+    def drain_monster_exit_pushes(self):
+        """The ``(monster, (vx, vy, vz), exit portal)`` pushes queued since
+        the last call, oldest first: each a monster that stood in the
+        player's way at an exit, to be moved out along the portal's normal."""
+        pushes = list(self.monster_exit_pushes)
+        self.monster_exit_pushes.clear()
+        return pushes
+
+    def _alert_monsters(self, portal_a, exit_pos):
+        """A transit is heard at both ends (the monsters' hearing)."""
+        combat = getattr(self.logic, 'combat_runtime', None)
+        emit = getattr(combat, '_emit_noise_event', None)
+        if emit is None:
+            return
+        emit(tuple(float(v) for v in portal_a.pos), source='portal',
+             loudness=_TRANSIT_LOUDNESS)
+        emit(exit_pos, source='portal', loudness=_TRANSIT_LOUDNESS)
+
+    def _play_transit_sound(self, portal_a, portal_b):
+        """The pair's ``transit_sound`` (set on either portal; the
+        entrance's first), played from both: none by default."""
+        sound = (portal_a.properties.get('transit_sound')
+                 or portal_b.properties.get('transit_sound'))
+        if not sound:
+            return
+        game_state = getattr(self.logic, 'game_state', None)
+        if game_state is None:
+            return
+        from .speaker_audio import speaker_sound_path
+        path = speaker_sound_path(sound)
+        if path is None:
+            debug_log("Portal", f"transit sound '{sound}' is not in "
+                      f"assets/sounds or assets/music; not played")
+            return
+        for portal in (portal_a, portal_b):
+            game_state.queue_sound({
+                'action': 'play',
+                'file': path,
+                'volume': 1.0,
+                'position': [float(v) for v in portal.pos],
+                'radius': _TRANSIT_SOUND_RADIUS,
+            })
 
     def transit_projectile_through_portals(
         self, projectiles, index, prev_pos
