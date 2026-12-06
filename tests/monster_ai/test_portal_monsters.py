@@ -182,3 +182,121 @@ def test_a_monster_still_walks_through_a_portal_in_its_wall(
         ai.update(TICK)
     assert float(monster.pos[0]) == pytest.approx(B_X, abs=50.0)    # out of B
     assert float(monster.pos[2]) > 0.0
+
+
+def test_a_monster_transits_once_a_pass_though_its_exit_is_behind_another_entrance(
+        ai_world, monster_factory):
+    """A takes the monster out of B just behind C, which saw it in front
+    last tick: once carried, its other entrances wait for the next pass
+    (and the side C saw before the transit is forgotten)."""
+    monster = monster_factory("Walker", (0.0, 0.0, 20.0), non_hostile=True,
+                              awake=False, wake_on_sight=True)
+    ai, _logic = ai_world(things=[monster], player_pos=(5000.0, 0.0, 5000.0))
+    a = make_thing(Portal, "A", (0.0, 128.0, 0.0), portal_target="B")
+    b = make_thing(Portal, "B", (150.0, 128.0, 0.0), portal_target="A",
+                   rotation=[180.0, 0.0, 0.0])
+    # C faces back toward the monster's start, 20 in front of B's exit spot.
+    c = make_thing(Portal, "C", (135.3, 128.0, -104.5), portal_target="D",
+                   rotation=[-47.4, 0.0, 0.0])
+    d = make_thing(Portal, "D", (5000.0, 128.0, 0.0), portal_target="C")
+    ai._portal_sight = _sight([(a, b), (c, d)])
+    ai._portal_transit([monster])                   # in front of A and of C
+    monster.pos = [0.0, 0.0, -10.0]                 # through A
+    ai._portal_transit([monster])
+    assert float(monster.pos[0]) == pytest.approx(150.0, abs=1.0)    # out of B
+    assert float(monster.pos[2]) == pytest.approx(-118.0, abs=1.0)
+    assert not any(key[0] == id(monster) for key in ai._portal_sides)
+    ai._portal_transit([monster])                   # standing still: no C
+    assert float(monster.pos[0]) == pytest.approx(150.0, abs=1.0)
+
+
+def _shooter_and_victim(ai_world, monster_factory, victim_at, dense):
+    monster = monster_factory("Shooter", MONSTER_AT)
+    victim = monster_factory("Victim", victim_at, non_hostile=True,
+                             awake=False, wake_on_sight=False)
+    ai, logic = ai_world(things=[monster, victim], player_pos=PLAYER_AT)
+    ai.DENSE_UPDATE = dense
+    a, b = _pair()
+    ai._portal_sight = _sight([(a, b)])
+    ai.monster_states[id(monster)] = {
+        'shoot_timer': 0.001, 'anim_timer': 0.0, 'in_sight': False,
+        'vel_y': 0.0, 'investigating_sound': None}
+    ai.update(TICK)
+    return logic, victim
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_a_monster_behind_the_entrance_is_not_in_a_shot_through_it(
+        ai_world, monster_factory, dense):
+    """Behind A, on the line to the player's image, but not where the shot
+    flies: the shot goes into A and out of B to the player."""
+    logic, victim = _shooter_and_victim(
+        ai_world, monster_factory, (0.0, 0.0, -150.0), dense)
+    assert logic.damage_applied == [20]
+    assert int(victim.properties['health']) == 100
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_a_monster_on_the_exit_leg_takes_a_shot_through_the_pair(
+        ai_world, monster_factory, dense):
+    logic, victim = _shooter_and_victim(
+        ai_world, monster_factory, (B_X, 0.0, 150.0), dense)
+    assert logic.damage_applied == []
+    assert int(victim.properties['health']) == 80
+
+
+#: A lintel just in front of A, above where the eye line through a
+#: wall-to-floor pair really passes and across where the eye's offset,
+#: left unturned, would put it.
+LINTEL = box_brush("lintel", (0.0, 175.0, 12.0), (200.0, 50.0, 8.0))
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_the_target_eye_turns_through_a_wall_to_floor_pair(
+        ai_world, monster_factory, dense):
+    """B lies in the floor facing up: the player's eye, above B, is seen
+    deeper behind A, not higher -- the shot passes under the lintel."""
+    monster = monster_factory("Shooter", (0.0, 0.0, 600.0))
+    ai, logic = ai_world(brushes=[STRAIGHT_WALL, LINTEL], things=[monster],
+                         player_pos=(B_X, 10.0, 0.0))
+    ai.DENSE_UPDATE = dense
+    a = make_thing(Portal, "A", (0.0, 128.0, 0.0), portal_target="B")
+    b = make_thing(Portal, "B", (B_X, 0.0, 0.0), portal_target="A",
+                   rotation=[0.0, -90.0, 0.0])
+    ai._portal_sight = _sight([(a, b)])
+    ai.monster_states[id(monster)] = {
+        'shoot_timer': 0.001, 'anim_timer': 0.0, 'in_sight': False,
+        'vel_y': 0.0, 'investigating_sound': None}
+    ai.update(TICK)
+    assert logic.damage_applied == [20]
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_no_shot_through_a_pair_when_the_eye_line_misses_its_aperture(
+        ai_world, monster_factory, dense):
+    """A low pair (y -5 to 35): the line between feet passes through it,
+    the line between eyes passes over it; the straight line is walled."""
+    monster = monster_factory("Shooter", MONSTER_AT)
+    ai, logic = ai_world(brushes=[STRAIGHT_WALL], things=[monster],
+                         player_pos=PLAYER_AT)
+    ai.DENSE_UPDATE = dense
+    a = make_thing(Portal, "A", (0.0, 15.0, 0.0), portal_target="B", height=40.0)
+    b = make_thing(Portal, "B", (B_X, 15.0, 0.0), portal_target="A", height=40.0)
+    sight = _sight([(a, b)])
+    ai._portal_sight = sight
+    _aim, via = sight.aim([MONSTER_AT], [PLAYER_AT])
+    assert via[0] == 0                              # the feet line goes through
+    ai.monster_states[id(monster)] = {
+        'shoot_timer': 0.001, 'anim_timer': 0.0, 'in_sight': False,
+        'vel_y': 0.0, 'investigating_sound': None}
+    ai.update(TICK)
+    assert logic.damage_applied == []
+
+
+def test_image_is_carry_backwards():
+    a = make_thing(Portal, "A", (0.0, 128.0, 0.0), portal_target="B")
+    b = make_thing(Portal, "B", (B_X, 0.0, 0.0), portal_target="A",
+                   rotation=[0.0, -90.0, 0.0])
+    sight = _sight([(a, b)])
+    point = (B_X + 20.0, 50.0, -30.0)
+    assert sight.carry(0, sight.image(0, point)) == pytest.approx(point)
