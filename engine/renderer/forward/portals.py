@@ -19,6 +19,7 @@ from engine.shaders import DEFAULT_SHADERS
 from ..core.diagnostics import timed_pass
 from ..core.visibility import RenderView
 from ..core.raw_calls import uniform_matrix4
+from ..core import portal_shimmer
 
 
 def _clip_polygon(polygon, distance):
@@ -378,6 +379,11 @@ class PortalsMixin:
             gl_state.glEnable(gl.GL_STENCIL_TEST); gl.glStencilFunc(gl.GL_EQUAL,depth,0xFF); gl.glStencilOp(gl.GL_KEEP,gl.GL_KEEP,gl.GL_KEEP); gl.glStencilMask(0x00); gl_state.glEnable(gl.GL_BLEND); gl_state.glBlendFunc(gl.GL_SRC_ALPHA,gl.GL_ONE_MINUS_SRC_ALPHA)
             self._portal_upload_quad(corners_a); gl_state.glUseProgram(self._portal_rim_shader); uniform_matrix4(self._portal_rim_proj_loc, proj_ptr); uniform_matrix4(self._portal_rim_view_loc, view_ptr); gl_state.glUniform4f(self._portal_rim_color_loc,0.0,0.0,0.0,1.0-fade_a)
             gl_state.glBindVertexArray(self._portal_quad_vao); gl.glDrawArrays(gl.GL_TRIANGLE_FAN,0,4); gl_state.glDisable(gl.GL_BLEND)
+
+        if depth == 1 and portal_table.portal_shimmer[portal_a]:
+            # Its edges feathered once the world around it is drawn
+            # (engine.renderer.core.portal_shimmer). One bool from the row.
+            portal_shimmer.note(self, corners_a, portal_table.portal_color[portal_a])
 
         # Replace destination-camera depth with the real source aperture depth
         # after all portal colour/rim/fade work is complete.
