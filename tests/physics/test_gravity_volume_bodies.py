@@ -473,7 +473,8 @@ def test_a_physics_only_volume_pulls_crates():
 
 def test_a_room_of_crates_rises_settles_and_falls_back_when_gravity_is_set_down():
     """Up: every crate to the ceiling, asleep. SetGravity down (the I/O
-    input): every one woken, back on the floor, asleep again."""
+    input): every one let go of, tumbling down to land where it will --
+    on the floor or on another -- and asleep again."""
     vol = _volume('up', blend=0.5) | {'gravity_affects_player': False,
                                        'gravity_affects_monsters': False}
     world, field, grid = _world(vol)
@@ -493,10 +494,106 @@ def test_a_room_of_crates_rises_settles_and_falls_back_when_gravity_is_set_down(
         assert _centre(world, prop)[1] == pytest.approx(800.0 - HALF, abs=1.0)
         assert not _awake(world, prop)
 
+    top = {id(prop): _centre(world, prop) for prop, _brush in crates}
+    turned = {id(prop): world._rows.orientation[_row(world, prop)].copy()
+              for prop, _brush in crates}
     assert field.handle_input(vol, 'setgravity', 'down')
-    _run(world, field, grid, 360)
+    _run(world, field, grid, 480)
+    moved, spun = [], []
     for prop, _brush in crates:
         centre = _centre(world, prop)
-        assert centre[1] == pytest.approx(HALF, abs=1.0)
+        # On the floor, or on another crate that landed first.
+        assert min(abs(centre[1] - HALF), abs(centre[1] - 3 * HALF)) < 1.5
         assert np.all(np.abs(centre[[0, 2]]) <= INNER)
         assert not _awake(world, prop)
+        moved.append(np.linalg.norm((centre - top[id(prop)])[[0, 2]]))
+        q = world._rows.orientation[_row(world, prop)]
+        spun.append(abs(float(np.dot(q, turned[id(prop)]))) < 0.999)
+    # Let go of as real crates are, not perfectly square: they tumble and
+    # land somewhere of their own, not each just under where it lay.
+    assert np.median(moved) > 5.0
+    assert sum(spun) > len(crates) // 2
+
+
+def test_falling_up_is_falling_down_mirrored():
+    """Crates and barrels tilted every which way, falling in an up-volume,
+    end exactly as their mirror images falling under the world's gravity (the room is
+    the same top and bottom): tumbling, toppling, resting and squaring up
+    all along each body's own up."""
+    import math
+    rng = np.random.default_rng(7)
+
+    def quat(axis, deg):
+        a = np.asarray(axis, float)
+        a = a / np.linalg.norm(a)
+        h = math.radians(deg) / 2.0
+        return np.array([math.cos(h), *(a * math.sin(h))])
+
+    setup = [((rng.uniform(-300, 300), rng.uniform(60, 500), rng.uniform(-300, 300)),
+              quat(rng.normal(size=3), rng.uniform(5, 50))) for _ in range(16)]
+
+    def mirror(q):                  # reflected through the xz plane
+        return np.array([q[0], -q[1], q[2], -q[3]])
+
+    def run(up):
+        world, field, grid = _world(*([_volume('up')] if up else []))
+        bodies = []
+        for k, ((x, y, z), q) in enumerate(setup):
+            centre = (x, 800.0 - y if up else y, z)
+            if k % 2:                       # a barrel: a Prop that topples, round
+                prop = _prop(centre, topples=True)
+                body = (prop, {'pos': list(centre), 'size': [SIZE, SIZE * 1.4, SIZE],
+                               '_physics_body': True, '_physics_entity': prop,
+                               '_collision_mode': 'aabb'})
+            else:
+                body = _crate(centre)
+            bodies.append((body, mirror(q) if up else q))
+        world.rebuild([brush for (_p, brush), _q in bodies])
+        for (prop, _b), q in bodies:
+            world._rows.orientation[_row(world, prop)] = q
+            world.wake(prop)
+        _run(world, field, grid, 480)
+        out = []
+        for (prop, _b), _q in bodies:
+            i = _row(world, prop)
+            p = world._rows.position[i].copy()
+            q = world._rows.orientation[i].copy()
+            if up:
+                p[1], q = 800.0 - p[1], mirror(q)
+            out.append((p, q, bool(world._rows.awake[i])))
+        return out
+
+    for (pa, qa, awake_a), (pb, qb, awake_b) in zip(run(False), run(True)):
+        assert pb == pytest.approx(pa, abs=1e-6)
+        assert abs(float(np.dot(qa, qb))) == pytest.approx(1.0, abs=1e-9)
+        assert awake_a == awake_b is False
+
+
+def test_a_barrel_tipped_onto_its_rim_falls_over():
+    """Pivoting on its rim is not rolling: rolling resistance must not take
+    back each step's tip and stand it there for ever."""
+    world, field, grid = _world()
+    prop = _prop((0.0, 44.66, 0.0), topples=True)
+    brush = {'pos': [0.0, 44.66, 0.0], 'size': [64.0, 64.0, 64.0], '_physics_body': True,
+             '_physics_entity': prop, '_collision_mode': 'aabb'}
+    world.rebuild([brush])
+    world.wake(prop)
+    i = _row(world, prop)
+    world._rows.orientation[i] = (0.37714, 0.87858, 0.16635, -0.24122)    # 48 deg over
+    _run(world, field, grid, 600)
+    assert world._rows.kind[_row(world, prop)] == 1        # a cylinder
+    assert _centre(world, prop)[1] == pytest.approx(32.0, abs=0.5)       # on its side
+    assert not _awake(world, prop)
+
+
+def test_a_physics_brush_that_topples_is_a_box_not_a_barrel():
+    """A crate brush with Topples on goes over as a box: with no model it
+    was taken for a barrel, and balanced on a rim no crate has."""
+    from engine.physics import brush_body
+    from engine.physics.rigid import BOX
+    brush = brush_body.prepare({'name': 'Crate', 'pos': [0, 32, 0], 'size': [64, 64, 64],
+                                'is_physics': True, 'physics_topples': True})
+    world, field, grid = _world()
+    world.rebuild([brush])
+    world._pack()
+    assert world._rows.kind[world._indices[id(brush['_physics_entity'])]] == BOX

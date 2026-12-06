@@ -123,6 +123,9 @@ def body_properties(brush) -> dict:
         'topples': bool(setting(brush, 'physics_topples')),
         'collision_shape': 'aabb' if collision == 'aabb' else 'mesh',
         'rotation': [0.0, 0.0, 0.0],
+        # A brush is its box: one that topples goes over as a box (a crate),
+        # never as a barrel -- it has no model to say it is round.
+        'brush_body': True,
     }
 
 

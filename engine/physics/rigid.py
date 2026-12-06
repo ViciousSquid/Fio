@@ -304,9 +304,11 @@ def inertia(kind, half, mass):
     return np.maximum(moments * mass, 1e-6)
 
 
-def _points(kind, half, rotation, rows):
+def _points(kind, half, rotation, rows, up=None):
     """``(owner, local)``: the contact points of bodies *rows*, in each
-    body's own frame (``local``, ``(m, 3)``) and the row each belongs to."""
+    body's own frame (``local``, ``(m, 3)``) and the row each belongs to.
+    *up* (or None: the world's) is each body's up, a row a body: a
+    cylinder's rim points are turned to its own down."""
     owners, locals_ = [], []
     k = kind[rows]
     boxes = rows[k == BOX]
@@ -317,9 +319,13 @@ def _points(kind, half, rotation, rows):
     if cyls.size:
         h = half[cyls]
         # Each rim's points turned so one of them is its lowest point, where
-        # world "down" falls in the body's frame: a barrel on its side rests
-        # and rolls on a true circle, not a polygon, on one point a rim.
-        down = np.einsum('nji,j->ni', rotation[cyls], -_UP)
+        # its "down" (the world's, or its own gravity's) falls in the body's
+        # frame: a barrel on its side rests and rolls on a true circle, not a
+        # polygon, on one point a rim -- on a ceiling as on a floor.
+        if up is None:
+            down = np.einsum('nji,j->ni', rotation[cyls], -_UP)
+        else:
+            down = np.einsum('nji,nj->ni', rotation[cyls], -up[cyls])
         phase = np.where(np.hypot(down[:, 0], down[:, 2]) > 1e-3,
                          np.arctan2(down[:, 2], down[:, 0]), 0.0)
         angles = phase[:, None] + _ANGLES[None]                     # (n, RIM_POINTS)
@@ -1377,6 +1383,26 @@ def _need_near(bodies, grid, rows, need, go, own):
     return need
 
 
+#: A cylinder rolls (and rolling resistance slows it) only lying on its side:
+#: its axis within this (the cosine of its angle to the up) of across it.
+#: Standing, or tipped onto its rim, it does not roll: it pivots, and must
+#: be let go over -- slowed as a roll, a barrel tipping on its rim had each
+#: step's tip taken back and stood on the rim for ever.
+ROLL_ACROSS = 0.2
+
+
+def _rolls_on(bodies, body, up):
+    """Per entry of *body* (rows, with each one's *up*): whether it rolls
+    on what holds it up -- a ball, or a cylinder lying on its side."""
+    kind = bodies.kind[body]
+    out = kind == SPHERE
+    cyl = kind == CYLINDER
+    if cyl.any():
+        axis = qmat(bodies.orientation[body[cyl]])[:, :, 1]     # its own y
+        out[cyl] = np.abs(_dot(axis, up[cyl])) < ROLL_ACROSS
+    return out
+
+
 def _roll_resist(bodies, contacts, slowing):
     """Slow each round body rolling on something under it by *slowing*
     (units a second, for a mass of 1; over the square root of its mass):
@@ -1385,7 +1411,7 @@ def _roll_resist(bodies, contacts, slowing):
     if contacts is None or not contacts.body.size or not slowing > 0.0:
         return
     body, normal = contacts.body, contacts.normal
-    under = (normal[:, 1] > 0.7) & (bodies.kind[body] != BOX)
+    under = (normal[:, 1] > 0.7) & _rolls_on(bodies, body, np.tile(_UP, (len(body), 1)))
     if not under.any():
         return
     body, point = body[under], contacts.point[under]
@@ -1412,7 +1438,7 @@ def _roll_resist_up(bodies, contacts, slowing, up):
     if contacts is None or not contacts.body.size:
         return
     body, normal = contacts.body, contacts.normal
-    under = ((_dot(normal, up[body]) > 0.7) & (bodies.kind[body] != BOX)
+    under = ((_dot(normal, up[body]) > 0.7) & _rolls_on(bodies, body, up[body])
              & (slowing[body] > 0.0))
     if not under.any():
         return
@@ -1461,7 +1487,7 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED, up=None):
 
     # The points of the moving bodies against the world.
     solid = bodies.solid
-    owner, local = _points(kind, half, rotation, rows[solid[rows]])
+    owner, local = _points(kind, half, rotation, rows[solid[rows]], up)
     world = x[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
     before = all_before_x[owner] + np.einsum('nij,nj->ni', all_before_rot[owner], local)
     times = sweep(grid, world, before)
@@ -1508,7 +1534,7 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED, up=None):
     a, b = body_pairs(lo, hi, moving & solid, solid)
     if len(a):
         everyone = np.unique(np.concatenate((a, b)))
-        o_all, l_all = _points(kind, half, rotation, everyone)
+        o_all, l_all = _points(kind, half, rotation, everyone, up)
         w_all = x[o_all] + np.einsum('nij,nj->ni', rotation[o_all], l_all)
         cb, co, cp, cn, cd = _pair_contacts(kind, half, x, rotation, o_all, w_all, a, b,
                                             getattr(bodies, 'meshes', None))
@@ -1547,7 +1573,7 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED, up=None):
             # Woken, it is held up by what it rests on from this substep on:
             # settled at rest, it stands exactly on it (no depth), so it is
             # looked for a little under each point.
-            w_owner, w_local = _points(kind, half, rotation, woken[solid[woken]])
+            w_owner, w_local = _points(kind, half, rotation, woken[solid[woken]], up)
             if w_owner.size and up is not None:
                 w_world = x[w_owner] + np.einsum('nij,nj->ni', rotation[w_owner], w_local)
                 w_up = up[w_owner]
@@ -2751,36 +2777,50 @@ def _on_still(bodies, contacts, sleep, up=None):
 SQUARE = np.radians(2.0)
 
 
-def _square(bodies, rows, grid):
-    """Turn each of *rows* whose own axis nearest the world's up is within
-    :data:`SQUARE` of it exactly onto it, where everything under it is
-    level. Spheres are left: any turn of one is level."""
-    rows = rows[bodies.kind[rows] != SPHERE]
+def _square(bodies, rows, grid, up=None):
+    """Turn each of *rows* whose own axis nearest its up -- the world's, or
+    each body's own (*up*, ``(len(rows), 3)``) -- is within :data:`SQUARE`
+    of it exactly onto it, where everything under it is level. Spheres are
+    left: any turn of one is level. A body resting on the ceiling of an
+    up-volume is squared as one resting on the floor is."""
+    keep = bodies.kind[rows] != SPHERE
+    rows = rows[keep]
     if not rows.size:
         return
+    if up is None:
+        u = np.tile(_UP, (len(rows), 1))
+    else:
+        u = np.asarray(up, dtype=np.float64).reshape(-1, 3)[keep]
     q = bodies.orientation[rows]
     rotation = qmat(q)
-    ups = rotation[:, 1, :]                       # world-y of each own axis
+    ups = np.einsum('nij,ni->nj', rotation, u)     # each own axis along its up
     k = np.argmax(np.abs(ups), axis=1)
     lean = np.abs(ups[np.arange(len(rows)), k])
     near = lean > np.cos(SQUARE)
     if not near.any():
         return
-    rows, rotation, k, q = rows[near], rotation[near], k[near], q[near]
+    rows, rotation, k, q, u = rows[near], rotation[near], k[near], q[near], u[near]
     # Only on level ground: the world under each body's lowest points.
-    owner, local = _points(bodies.kind, bodies.half, qmat(bodies.orientation), rows)
+    full_up = None
+    if up is not None:
+        full_up = np.tile(_UP, (len(bodies.position), 1))
+        full_up[rows] = u
+    owner, local = _points(bodies.kind, bodies.half, qmat(bodies.orientation), rows, full_up)
     world = bodies.position[owner] + np.einsum('nij,nj->ni', qmat(bodies.orientation)[owner], local)
-    probe = world - np.array([0.0, 1.0, 0.0])
+    slot = np.zeros(len(bodies.position), dtype=np.int64)
+    slot[rows] = np.arange(len(rows))
+    owner_up = u[slot[owner]]
+    probe = world - owner_up
     depth, normal = world_contacts(grid, probe, probe)
     tilted = np.zeros(len(bodies.position), dtype=bool)
-    tilted[owner[(depth > 0.0) & (normal[:, 1] < 0.999)]] = True
+    tilted[owner[(depth > 0.0) & (_dot(normal, owner_up) < 0.999)]] = True
     level = ~tilted[rows]
     if not level.any():
         return
-    rows, rotation, k, q = rows[level], rotation[level], k[level], q[level]
+    rows, rotation, k, q, u = rows[level], rotation[level], k[level], q[level], u[level]
     axis = rotation[np.arange(len(rows)), :, k]
-    axis *= np.where(axis[:, 1] >= 0.0, 1.0, -1.0)[:, None]
-    turn_ = _cross(axis, np.tile(_UP, (len(rows), 1)))
+    axis *= np.where(_dot(axis, u) >= 0.0, 1.0, -1.0)[:, None]
+    turn_ = _cross(axis, u)
     s_ = np.linalg.norm(turn_, axis=1)
     angle = np.arcsin(np.clip(s_, 0.0, 1.0))
     moving = s_ > 1e-12
@@ -2812,11 +2852,11 @@ def settle(bodies, grid, rows, up=None):
         # Lowest first: what rests on another is moved after it.
         rows = rows[np.argsort(x[rows, 1], kind='stable')]
     else:
-        _square(bodies, rows[up[rows, 1] > 0.999], grid)
+        _square(bodies, rows, grid, up[rows])
         rows = rows[np.argsort(_dot(x[rows], up[rows]), kind='stable')]
     for _pass in range(2):
         rotation = qmat(bodies.orientation)
-        owner, local = _points(bodies.kind, bodies.half, rotation, rows)
+        owner, local = _points(bodies.kind, bodies.half, rotation, rows, up)
         if owner.size:
             world = x[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
             depth, normal, (second, s_depth, s_normal) = world_contacts(

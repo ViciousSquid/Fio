@@ -110,6 +110,17 @@ FROM_ABOVE = 0.7
 SYNC_MOVE = 1e-3
 SYNC_TURN = 1e-4
 
+#: When a gravity volume's pull turns (SetGravity, FlipGravity, enabled or
+#: disabled), what rested in it is let go of as nothing real is: perfectly
+#: evenly, square, so it would fall straight and land just where it lay. A
+#: real crate's weight is a little off centre and an edge leaves first; so
+#: each body the turn lets go of is given a small spin (radians a second,
+#: between these) and a drift across the new pull (world units a second, up
+#: to this) -- enough that what falls tumbles and lands somewhere of its own.
+#: Seeded by the step, so the same map and the same inputs land the same.
+RELEASE_SPIN = (0.6, 2.0)
+RELEASE_DRIFT = 30.0
+
 
 def rotation_from_quat(q):
     """Fio ``rotation`` rows (Y-X-Z Euler degrees) for (N, 4) quaternions."""
@@ -225,6 +236,12 @@ _BALL_FACE_COS = 0.971
 _BALL_FACE_SCALE = 2.0 * _BALL_FACE_COS / (1.0 + _BALL_FACE_COS)
 _BALL_PLANES = {}
 _UNTURNED = np.array([1.0, 0.0, 0.0, 0.0])
+
+
+def _pull_of(volume):
+    """The way *volume* pulls now: its direction, or the world's while it
+    is off (so enabling or disabling one turns what is in it)."""
+    return tuple(volume.down) if volume.enabled else (0.0, -1.0, 0.0)
 
 
 def ball_planes(radius):
@@ -707,6 +724,9 @@ class Soma:
         #: The volumes list the bodies' gravity was last asked of
         #: (_gravity_live), and each body's gravity this step (or None).
         self._gravity_token = None
+        #: id(volume) -> the way it pulled when last seen (the world's while
+        #: it is off): a body is let go of (RELEASE_*) only when that turns.
+        self._volume_downs = {}
         self._own_g = None
 
     # -- rows -------------------------------------------------------------------
@@ -764,7 +784,7 @@ class Soma:
         half = np.maximum(half, 0.5)
         if props.get('rolls'):
             kind, half = SPHERE, np.full(3, half.max())
-        elif props.get('topples') and _round(props):
+        elif props.get('topples') and not props.get('brush_body') and _round(props):
             radius = 0.5 * (half[0] + half[2])
             kind, half = CYLINDER, np.array([radius, half[1], radius])
         else:
@@ -1867,6 +1887,7 @@ class Soma:
         if token != self._gravity_token:
             self._gravity_token = token
             self._gravity_known[:] = False
+            self._volume_downs = {id(v): _pull_of(v) for v in field.volumes}
         return field
 
     def _ask_gravity(self, field, index, dt):
@@ -1943,12 +1964,22 @@ class Soma:
         x = rows.position[found]
         reach = np.linalg.norm(rows.half[found], axis=1)[:, None]
         hit = np.zeros(len(found), dtype=np.bool_)
+        turned = []
+        downs = self._volume_downs
         for v in volumes:
-            hit |= np.all((x + reach >= np.asarray(v.lo, dtype=np.float64))
+            held = np.all((x + reach >= np.asarray(v.lo, dtype=np.float64))
                           & (x - reach <= np.asarray(v.hi, dtype=np.float64)), axis=1)
+            hit |= held
+            pull = _pull_of(v)
+            before = downs.get(id(v))
+            downs[id(v)] = pull
+            if before is not None and before != pull:
+                turned.append((held, pull))
         inside = found[hit]
         if not inside.size:
             return
+        for held, pull in turned:
+            self._release(found[held], pull)
         self._gravity_known[inside] = False
         self._gravity_grace[inside] = 0.0
         # Awake ones start their count to rest again: none sleeps while
@@ -1959,6 +1990,26 @@ class Soma:
             rows.awake[asleep] = True
             self._quiet[asleep] = False
             self._wake_dependents(asleep)
+
+    def _release(self, index, pull):
+        """Let go of bodies *index*, whose gravity just turned to *pull*,
+        as a real one leaves where it lay: a little spin and a drift
+        across the pull (RELEASE_SPIN, RELEASE_DRIFT), never perfectly
+        square. What is carried is left to the hand that holds it."""
+        index = index[~self._held[index]]
+        n = len(index)
+        if not n:
+            return
+        rng = np.random.default_rng((int(self.physics_steps) * 1000003 + n) & 0xFFFFFFFF)
+        axis = rng.normal(size=(n, 3))
+        axis /= np.maximum(np.linalg.norm(axis, axis=1, keepdims=True), 1e-9)
+        lo, hi = RELEASE_SPIN
+        self._rows.spin[index] += axis * rng.uniform(lo, hi, size=(n, 1))
+        d = np.asarray(pull, dtype=np.float64)
+        drift = rng.normal(size=(n, 3))
+        drift -= np.outer(drift @ d, d)              # across the pull only
+        drift /= np.maximum(np.linalg.norm(drift, axis=1, keepdims=True), 1e-9)
+        self._rows.velocity[index] += drift * rng.uniform(0.0, RELEASE_DRIFT, size=(n, 1))
 
     def gravity_moved(self, entity):
         """*entity*'s body was put somewhere new (a portal, a teleport): it
