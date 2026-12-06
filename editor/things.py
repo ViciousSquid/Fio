@@ -1759,9 +1759,9 @@ class Portal(Thing):
                            the portal, so the view through it blends in
                            rather than ending at a hard edge; 'rim' adds a
                            faint rim of ``color`` along the edge.
-                           Default 'off'.
+                           Default 'feather'.
     shimmer_pulse  (bool)  A feathered edge pulses and flickers (Feather
-                           only). Default False.
+                           only). Default True.
 
     Physics props and physics brushes go through an open pair as the player
     does (a body bigger than the aperture does not), and a player's transit
@@ -1875,10 +1875,11 @@ class Portal(Thing):
         self.properties.setdefault('auto_open', False)
         self.properties.setdefault('auto_open_distance', self.DEFAULT_AUTO_OPEN_DISTANCE)
 
-        # Feathered edges blending the view into its surroundings: off by
-        # default (engine.renderer.hd_high.portals).
-        self.properties.setdefault('shimmer', 'off')
-        self.properties.setdefault('shimmer_pulse', False)
+        # Feathered edges blending the view into its surroundings, pulsing
+        # and flickering: on by default (engine.renderer.core.portal_shimmer).
+        from engine.entity_table import SHIMMER_DEFAULT, SHIMMER_PULSE_DEFAULT
+        self.properties.setdefault('shimmer', SHIMMER_DEFAULT)
+        self.properties.setdefault('shimmer_pulse', SHIMMER_PULSE_DEFAULT)
 
         # Parenting: attach this portal to a mover brush by name. During
         # play it rides the mover rigidly -- its place and facing relative

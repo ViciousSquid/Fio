@@ -7830,7 +7830,8 @@ class PropertyEditor(QWidget):
         """A Portal's Shimmer combo (engine.entity_table.SHIMMER_CHOICES)
         and its Rim Colour, shown while it is used: Rim chosen, or the
         outline drawn."""
-        from engine.entity_table import SHIMMER_CHOICES, SHIMMER_CODES, shimmer_of
+        from engine.entity_table import (SHIMMER_CHOICES, SHIMMER_CODES,
+                                         SHIMMER_PULSE_DEFAULT, shimmer_of)
         names = [c.capitalize() for c in SHIMMER_CHOICES]
         code = shimmer_of(thing.properties)
         current = next(n for n in names if SHIMMER_CODES[n.lower()] == code)
@@ -7859,7 +7860,8 @@ class PropertyEditor(QWidget):
         form.addRow(QLabel("Shimmer:"), combo)
         self._widgets['portal_shimmer_combo'] = combo
         pulse = _make_checkbox(
-            "Pulse and flicker", bool(thing.properties.get('shimmer_pulse', False)),
+            "Pulse and flicker",
+            bool(thing.properties.get('shimmer_pulse', SHIMMER_PULSE_DEFAULT)),
             lambda checked: self.update_object_prop('shimmer_pulse', checked),
             _Style.CHECKBOX)
         pulse.setToolTip("The feathered edge breathes slowly and flickers.")

@@ -57,7 +57,9 @@
                     0.0
                 ],
                 "parent_local_pos": null,
-                "parent_local_yaw": 0.0
+                "parent_local_yaw": 0.0,
+                "shimmer": "feather",
+                "shimmer_pulse": true
             },
             "io_connections": []
         },
@@ -99,7 +101,9 @@
                     0.0
                 ],
                 "parent_local_pos": null,
-                "parent_local_yaw": 0.0
+                "parent_local_yaw": 0.0,
+                "shimmer": "feather",
+                "shimmer_pulse": true
             },
             "io_connections": []
         },

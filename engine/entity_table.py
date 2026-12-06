@@ -803,11 +803,19 @@ SHIMMER_CHOICES = ('off', 'feather', 'rim')
 SHIMMER_CODES = {'off': 0, 'feather': 1, 'rim': 2}
 SHIMMER_FEATHER, SHIMMER_RIM = 1, 2
 
+#: What a Portal has when it does not say: a feathered edge that pulses and
+#: flickers. The editor gives a new portal these (editor.things.Portal).
+SHIMMER_DEFAULT = 'feather'
+SHIMMER_PULSE_DEFAULT = True
+
 
 def shimmer_of(props) -> int:
-    """The shimmer code of a Portal's properties: off unless set. A map
-    saved when Shimmer was a checkbox reads True as ``feather``."""
-    value = props.get('shimmer', 'off') if isinstance(props, dict) else 'off'
+    """The shimmer code of a Portal's properties: :data:`SHIMMER_DEFAULT`
+    unless set. A map saved when Shimmer was a checkbox reads True as
+    ``feather``."""
+    if not isinstance(props, dict):
+        return SHIMMER_CODES[SHIMMER_DEFAULT]
+    value = props.get('shimmer', SHIMMER_DEFAULT)
     if isinstance(value, str):
         return SHIMMER_CODES.get(value.strip().lower(), 0)
     return SHIMMER_FEATHER if value is True else 0
@@ -870,6 +878,7 @@ _COLUMNS = (
     #: around and behind it -- SHIMMER_CODES (0: off, 1: feather, 2: rim).
     ('portal_shimmer', (), np.int8, 0),
     #: Its "Pulse and flicker": the shimmering edge breathes and flickers.
+    #: A free row's fill; a portal's row takes SHIMMER_PULSE_DEFAULT unless set.
     ('portal_shimmer_pulse', (), bool, False),
     #: The portal's "Glasses" property: looking into it shows your own
     #: glasses reflected back at you.
@@ -2371,7 +2380,8 @@ class EntityTable:
                 props.get('show_rim', True), True)
             self.portal_shimmer[slot] = shimmer_of(props)
             self.portal_shimmer_pulse[slot] = _bool_property(
-                props.get('shimmer_pulse', False), False)
+                props.get('shimmer_pulse', SHIMMER_PULSE_DEFAULT),
+                SHIMMER_PULSE_DEFAULT)
             self.portal_glasses[slot] = _bool_property(
                 props.get('glasses', True), True)
             self.portal_basis[slot] = np.asarray(

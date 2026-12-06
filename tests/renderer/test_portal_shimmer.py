@@ -1,6 +1,6 @@
 """A portal's Shimmer (engine.renderer.core.portal_shimmer): Off, Feather
-or Rim, off by default; a portal without it costs nothing beyond one read
-from its row."""
+or Rim. A new portal is Feather, pulsing and flickering; one set Off costs
+nothing beyond one read from its row."""
 
 import pytest
 
@@ -23,10 +23,21 @@ def _table(shimmer=None):
     return table, a, b
 
 
-def test_shimmer_is_off_by_default():
-    assert Portal().properties['shimmer'] == 'off'
+def test_a_new_portal_is_feathered():
+    assert Portal().properties['shimmer'] == 'feather'
     table, _a, _b = _table()
-    assert not table.portal_shimmer[table.portal_slots].any()
+    assert (table.portal_shimmer[table.portal_slots] == SHIMMER_FEATHER).all()
+
+
+def test_a_portal_that_does_not_say_is_feathered():
+    # A tier without editor.things reads the bare properties.
+    assert shimmer_of({}) == SHIMMER_FEATHER
+
+
+def test_off_is_off():
+    table, _a, _b = _table(shimmer='off')
+    slots = list(table.portal_slots)
+    assert sorted(int(table.portal_shimmer[s]) for s in slots) == [0, SHIMMER_FEATHER]
 
 
 @pytest.mark.parametrize('choice, code', [('feather', SHIMMER_FEATHER),
@@ -34,7 +45,7 @@ def test_shimmer_is_off_by_default():
 def test_the_choice_reaches_the_portals_row(choice, code):
     table, _a, _b = _table(shimmer=choice)
     slots = list(table.portal_slots)
-    assert sorted(int(table.portal_shimmer[s]) for s in slots) == [0, code]
+    assert sorted(int(table.portal_shimmer[s]) for s in slots) == sorted([SHIMMER_FEATHER, code])
 
 
 @pytest.mark.parametrize('value, code', [
@@ -69,10 +80,10 @@ def test_a_noted_aperture_is_drawn_once():
     assert r._shimmer_pending == []
 
 
-def test_pulse_is_off_by_default_and_reaches_the_row():
-    assert Portal().properties['shimmer_pulse'] is False
+def test_pulse_is_on_by_default_and_reaches_the_row():
+    assert Portal().properties['shimmer_pulse'] is True
     table, _a, _b = _table(shimmer='feather')
-    assert not table.portal_shimmer_pulse[table.portal_slots].any()
+    assert table.portal_shimmer_pulse[table.portal_slots].all()
 
 
 def test_only_a_feathered_edge_pulses():

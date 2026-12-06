@@ -7186,7 +7186,9 @@
                 ],
                 "parent_local_pos": null,
                 "parent_local_yaw": 0.0,
-                "fade_distance": 2048.0
+                "fade_distance": 2048.0,
+                "shimmer": "feather",
+                "shimmer_pulse": true
             },
             "io_connections": []
         },
@@ -7228,7 +7230,9 @@
                 ],
                 "parent_local_pos": null,
                 "parent_local_yaw": 0.0,
-                "fade_distance": 2048.0
+                "fade_distance": 2048.0,
+                "shimmer": "feather",
+                "shimmer_pulse": true
             },
             "io_connections": [
                 {

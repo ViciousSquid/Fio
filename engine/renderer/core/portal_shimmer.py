@@ -1,5 +1,5 @@
 """A portal's "Shimmer": its aperture's edges feathered into what is around
-it (the Portal's ``shimmer`` property, off by default).
+it (the Portal's ``shimmer`` property, Feather by default).
 
 Both renderers draw portals before the world's brushes (forward/portals.py,
 hd_high/portals.py), so when a portal's view is drawn there is nothing yet
