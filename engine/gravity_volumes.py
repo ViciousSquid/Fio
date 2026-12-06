@@ -42,7 +42,7 @@ import math
 import numpy as np
 
 from .constants import brush_aabb_bounds
-from .spatial import cells_of_points
+from .spatial import cell_of_point, cells_of_points
 
 
 #: Volume flag on a brush.
@@ -88,10 +88,12 @@ GRACE_TIME = 0.2
 #: Below this share of world gravity a volume counts as zero-g.
 ZERO_G = 1e-3
 
-#: From this many points on, :meth:`GravityVolumes.gravity_many` groups them
-#: by grid cell and tests each cell's volumes with NumPy; below it, looking
-#: each point up in its bucket is faster.
-VECTORISE_FROM = 32
+#: Points from which a batched lookup (GravityVolumes.gravity_boxes) groups
+#: them by cell and tests each cell's volumes with NumPy; fewer are looked up
+#: one by one in Python, which is cheaper there. Measured on a real grid:
+#: NumPy wins from about 64 points in one or two cells, about 96 spread over
+#: several (tools/bench_gravity_crossover.py measures it again).
+VECTORISE_FROM = 64
 
 
 def is_gravity_volume(brush):
@@ -158,7 +160,7 @@ def _flag(value, default=True):
 class Volume:
     """One gravity volume while the game runs."""
 
-    __slots__ = ('brush', 'name', 'lo', 'hi', 'size', 'enabled', 'down',
+    __slots__ = ('brush', 'name', 'lo', 'hi', 'alo', 'ahi', 'size', 'enabled', 'down',
                  'strength', 'scale', 'blend_time', 'reorient', '_target_down',
                  '_from', '_to', '_t', '_span', '_phase')
 
@@ -168,6 +170,9 @@ class Volume:
         b = brush_aabb_bounds(brush)
         self.lo = (float(b[0]), float(b[1]), float(b[2]))
         self.hi = (float(b[3]), float(b[4]), float(b[5]))
+        #: The same bounds as arrays, for the batched lookups.
+        self.alo = np.array(self.lo)
+        self.ahi = np.array(self.hi)
         self.size = ((self.hi[0] - self.lo[0]) * (self.hi[1] - self.lo[1])
                      * (self.hi[2] - self.lo[2]))
         self.enabled = _flag(brush.get('gravity_enabled', True))
@@ -290,11 +295,17 @@ class _Tracked:
     """Where one mover (the player, a monster) gets gravity from, with the
     grace a volume's gravity outlasts it by."""
 
-    __slots__ = ('volume', 'grace')
+    __slots__ = ('volume', 'grace', 'lo', 'hi', 'version', 'state')
 
     def __init__(self):
         self.volume = None
         self.grace = 0.0
+        #: The box the last answer holds in, the volumes' version it was
+        #: given under, and the answer: while the mover stays in the box and
+        #: nothing has changed, it is not asked again.
+        self.lo = self.hi = None
+        self.version = -1
+        self.state = None
 
 
 class GravityVolumes:
@@ -437,64 +448,132 @@ class GravityVolumes:
             return WORLD
         return GravityState(v.down, v.scale, v)
 
-    def gravity_many(self, positions):
-        """``(down (N,3), scale (N,))`` for an ``(N,3)`` array of points,
-        or None when no volume holds any of them (the caller keeps world
-        gravity: nothing to do). Few points are looked up one by one; many
-        are grouped by grid cell and each cell's volumes tested at once."""
-        if not self.active or self._grid is None:
-            return None
-        pts = np.asarray(positions, dtype=np.float64)
+    def lookup_box(self, x, y, z):
+        """``(volume or None, lo, hi)``: the smallest enabled volume holding
+        the point, and the box (tuples) that answer holds in -- the point's
+        grid cell, cut to that volume and to the point's distance from every
+        other enabled volume filed in the cell. A mover asks again only once
+        it leaves the box, or the volumes' :attr:`version` moves."""
+        grid = self._grid
+        size = grid.cell_size
+        kx, kz = cell_of_point(x, z, size)
+        lo = [kx * size, -math.inf, kz * size]
+        hi = [(kx + 1) * size, math.inf, (kz + 1) * size]
+        best = None
+        gap = math.inf
+        by_brush = self._by_brush
+        for brush in grid.gravity_volumes_at(x, z):
+            v = by_brush.get(id(brush))
+            if v is None or not v.enabled:
+                continue
+            vl, vh = v.lo, v.hi
+            if vl[0] <= x <= vh[0] and vl[1] <= y <= vh[1] and vl[2] <= z <= vh[2]:
+                if best is None or v.size < best.size:
+                    best = v
+            else:
+                g = max(vl[0] - x, x - vh[0], vl[1] - y, y - vh[1], vl[2] - z, z - vh[2])
+                if g < gap:
+                    gap = g
+        p = (x, y, z)
+        for a in range(3):
+            if gap < math.inf:
+                lo[a] = max(lo[a], p[a] - gap)
+                hi[a] = min(hi[a], p[a] + gap)
+            if best is not None:
+                lo[a] = max(lo[a], best.lo[a])
+                hi[a] = min(hi[a], best.hi[a])
+        return best, tuple(lo), tuple(hi)
+
+    def gravity_boxes(self, positions):
+        """``(inside, down, scale, lo, hi)`` for an ``(N, 3)`` array of
+        points: which a volume holds, the pull's direction and share of
+        world gravity (the world's where none does), and the box each answer
+        holds in (:meth:`lookup_box`), as arrays -- for a table of movers
+        (engine.physics) to keep and ask again only for rows that leave
+        their box. Few points one by one; many grouped by grid cell, each
+        cell's volumes tested against its points at once."""
+        pts = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
         n = len(pts)
+        inside = np.zeros(n, dtype=np.bool_)
+        down = np.tile(np.asarray(DEFAULT_DOWN, dtype=np.float64), (n, 1))
+        scale = np.ones(n)
+        lo = np.empty((n, 3))
+        hi = np.empty((n, 3))
         if n == 0:
-            return None
-        down = scale = None
+            return inside, down, scale, lo, hi
+        if not self.active or self._grid is None:
+            # Nothing to hold: the world's, and an empty box (asked again).
+            lo[:] = np.inf
+            hi[:] = -np.inf
+            return inside, down, scale, lo, hi
         if n < VECTORISE_FROM:
             for i in range(n):
-                v = self.volume_at(pts[i, 0], pts[i, 1], pts[i, 2])
-                if v is None:
-                    continue
-                if down is None:
-                    down = np.tile(np.asarray(DEFAULT_DOWN), (n, 1))
-                    scale = np.ones(n)
-                down[i] = v.down
-                scale[i] = v.scale
-            return None if down is None else (down, scale)
-        buckets = self._grid.gravity_volume_cells()
+                v, l, h = self.lookup_box(float(pts[i, 0]), float(pts[i, 1]), float(pts[i, 2]))
+                lo[i], hi[i] = l, h
+                if v is not None:
+                    inside[i] = True
+                    down[i] = v.down
+                    scale[i] = v.scale
+            return inside, down, scale, lo, hi
+        grid = self._grid
+        size = float(grid.cell_size)
+        buckets = grid.gravity_volume_cells()
+        cx = np.floor(pts[:, 0] * (1.0 / size))
+        cz = np.floor(pts[:, 2] * (1.0 / size))
+        lo[:, 0], lo[:, 1], lo[:, 2] = cx * size, -np.inf, cz * size
+        hi[:, 0], hi[:, 1], hi[:, 2] = (cx + 1.0) * size, np.inf, (cz + 1.0) * size
         if not buckets:
-            return None
-        size = self._grid.cell_size
-        cx, cz = cells_of_points(pts[:, 0], pts[:, 2], size)
-        keys = np.stack([cx, cz], axis=1).astype(np.int64)
-        cells, inverse = np.unique(keys, axis=0, return_inverse=True)
-        inverse = np.asarray(inverse).reshape(-1)
+            return inside, down, scale, lo, hi
+        # One integer key a cell (spatial.cells_of_points' convention):
+        # the points grouped by it with a 1-D unique, not a row-wise one.
+        ix = cx.astype(np.int64)
+        iz = cz.astype(np.int64)
+        key = (ix << 32) ^ (iz & 0xFFFFFFFF)
+        cells, first, inverse = np.unique(key, return_index=True, return_inverse=True)
         best = np.full(n, np.inf)
+        gap = np.full(n, np.inf)
+        best_lo = np.full((n, 3), -np.inf)
+        best_hi = np.full((n, 3), np.inf)
         by_brush = self._by_brush
-        for k, (kx, kz) in enumerate(cells):
-            bucket = buckets.get((int(kx), int(kz)))
+        for k in range(len(cells)):
+            j = first[k]
+            bucket = buckets.get((int(ix[j]), int(iz[j])))
             if not bucket:
                 continue
-            rows = np.flatnonzero(inverse == k)
+            rows = np.flatnonzero(inverse == k) if len(cells) > 1 else np.arange(n)
             p = pts[rows]
             for brush in bucket:
                 v = by_brush.get(id(brush))
                 if v is None or not v.enabled:
                     continue
-                lo, hi = v.lo, v.hi
-                inside = ((p[:, 0] >= lo[0]) & (p[:, 0] <= hi[0])
-                          & (p[:, 1] >= lo[1]) & (p[:, 1] <= hi[1])
-                          & (p[:, 2] >= lo[2]) & (p[:, 2] <= hi[2])
-                          & (v.size < best[rows]))
-                if not inside.any():
-                    continue
-                hit = rows[inside]
-                if down is None:
-                    down = np.tile(np.asarray(DEFAULT_DOWN), (n, 1))
-                    scale = np.ones(n)
-                down[hit] = v.down
-                scale[hit] = v.scale
-                best[hit] = v.size
-        return None if down is None else (down, scale)
+                vl, vh = v.alo, v.ahi
+                out = np.maximum(vl - p, p - vh).max(axis=1)
+                holds = out <= 0.0
+                gap[rows] = np.where(holds, gap[rows], np.minimum(gap[rows], out))
+                take = holds & (v.size < best[rows])
+                if take.any():
+                    hit = rows[take]
+                    inside[hit] = True
+                    down[hit] = v.down
+                    scale[hit] = v.scale
+                    best[hit] = v.size
+                    best_lo[hit] = vl
+                    best_hi[hit] = vh
+        g = gap[:, None]
+        lo = np.maximum(np.maximum(lo, pts - g), best_lo)
+        hi = np.minimum(np.minimum(hi, pts + g), best_hi)
+        return inside, down, scale, lo, hi
+
+    def gravity_many(self, positions):
+        """``(down (N,3), scale (N,))`` for an ``(N,3)`` array of points, or
+        None when no volume holds any of them (the caller keeps world
+        gravity). :meth:`gravity_boxes` without the boxes."""
+        if not self.active or self._grid is None:
+            return None
+        inside, down, scale, _lo, _hi = self.gravity_boxes(positions)
+        if not inside.any():
+            return None
+        return down, scale
 
     def tracked_gravity(self, tracked, x, y, z, delta):
         """Gravity for a mover tracked across ticks (*tracked* is its
@@ -502,7 +581,17 @@ class GravityVolumes:
         :data:`GRACE_TIME` unless another holds the point. Returns
         ``(state, entered, left)`` -- the volumes it came into and went
         out of this tick, or None."""
-        v = self.volume_at(x, y, z) if self.active else None
+        if not self.active:
+            v = None
+        elif (tracked.state is not None and tracked.version == self.version
+              and tracked.lo[0] <= x <= tracked.hi[0]
+              and tracked.lo[1] <= y <= tracked.hi[1]
+              and tracked.lo[2] <= z <= tracked.hi[2]):
+            # Where it was last asked, and nothing has changed: that answer.
+            return tracked.state, None, None
+        else:
+            v, tracked.lo, tracked.hi = self.lookup_box(x, y, z)
+            tracked.version = self.version
         before = tracked.volume
         entered = left = None
         if v is not None:
@@ -514,13 +603,20 @@ class GravityVolumes:
             if before.enabled and self._by_brush.get(id(before.brush)) is before:
                 tracked.grace -= delta
                 if tracked.grace > 0.0:
+                    # Counting down: asked again each tick until it is over.
+                    tracked.state = None
                     return GravityState(before.down, before.scale, before), None, None
             left = before
             tracked.volume = None
         if tracked.volume is None:
-            return WORLD, entered, left
-        tv = tracked.volume
-        return GravityState(tv.down, tv.scale, tv), entered, left
+            state = WORLD
+        else:
+            tv = tracked.volume
+            state = GravityState(tv.down, tv.scale, tv)
+        # A settled answer: kept until the mover leaves its box or a volume
+        # changes (version).
+        tracked.state = state
+        return state, entered, left
 
     def player_gravity(self, pos, delta):
         """The player's gravity this tick; fires OnPlayerEnter/OnPlayerLeave."""
@@ -539,6 +635,7 @@ class GravityVolumes:
         from now on, no grace from where they came from."""
         self._player.volume = volume
         self._player.grace = GRACE_TIME if volume is not None else 0.0
+        self._player.state = None           # asked again where it now is
 
     # -- I/O -------------------------------------------------------------------
 

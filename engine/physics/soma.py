@@ -495,6 +495,10 @@ _COLUMNS = {
     '_rows.gravity': ((3,), np.float64, np.nan),
     '_gravity_known': ((), np.bool_, False),
     '_gravity_grace': ((), np.float64, 0.0),
+    # The box its answer holds in (GravityVolumes.gravity_boxes): a body is
+    # asked again only once it leaves it, or the volumes change.
+    '_gravity_lo': ((3,), np.float64, 0.0),
+    '_gravity_hi': ((3,), np.float64, 0.0),
     '_drop_spin': ((3,), np.float64, 0.0),
     '_offset': ((3,), np.float64, 0.0),
     '_origin': ((3,), np.float64, 0.0),
@@ -1867,16 +1871,15 @@ class Soma:
         rows = self._rows
         column, grace = rows.gravity, self._gravity_grace
         world_y = float(self.gravity)
-        found = field.gravity_many(rows.position[index])
-        if found is None:
-            inside = np.zeros(len(index), dtype=np.bool_)
-        else:
-            down, scale = found
-            g = (np.asarray(down, dtype=np.float64)
-                 * (np.asarray(scale, dtype=np.float64) * -world_y)[:, None])
+        held, down, scale, lo, hi = field.gravity_boxes(rows.position[index])
+        self._gravity_lo[index] = lo
+        self._gravity_hi[index] = hi
+        inside = np.zeros(len(index), dtype=np.bool_)
+        if held.any():
+            g = down * (scale * -world_y)[:, None]
             g_world = g.copy()
             g_world[:, 1] -= world_y
-            inside = np.any(np.abs(g_world) > 1e-6, axis=1)
+            inside = held & np.any(np.abs(g_world) > 1e-6, axis=1)
             took = index[inside]
             column[took] = g[inside]
             grace[took] = GRACE_TIME
@@ -1886,6 +1889,12 @@ class Soma:
             keep = (left > 0.0) & ~np.isnan(column[out, 0])
             grace[out] = np.where(keep, left, 0.0)
             column[out[~keep]] = np.nan
+            # Still pulled by the volume it left: an empty box, so it is
+            # asked again each step until that is over.
+            counting = out[keep]
+            if counting.size:
+                self._gravity_lo[counting] = np.inf
+                self._gravity_hi[counting] = -np.inf
         self._gravity_known[index] = True
 
     def _own_gravity(self, index=None):
@@ -2061,9 +2070,18 @@ class Soma:
         own_g = None
         field = self._gravity_live()
         if field is not None:
-            # Awake falling bodies (and any not yet asked) ask the volumes.
-            ask = np.flatnonzero(live & rows.falls
-                                 & (rows.awake | ~self._gravity_known))
+            # A falling body asks the volumes only when its last answer may
+            # no longer hold: never asked since they were read, out of the
+            # box that answer holds in, or a volume it left still pulling.
+            cand = live & rows.falls
+            need = cand & ~self._gravity_known
+            moving = np.flatnonzero(cand & rows.awake & self._gravity_known)
+            if moving.size:
+                at = rows.position[moving]
+                stale = (np.any(at < self._gravity_lo[moving], axis=1)
+                         | np.any(at > self._gravity_hi[moving], axis=1))
+                need[moving[stale]] = True
+            ask = np.flatnonzero(need)
             if ask.size:
                 self._ask_gravity(field, ask, dt)
             own_g = self._own_gravity()
