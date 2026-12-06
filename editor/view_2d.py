@@ -5028,7 +5028,7 @@ class View2D(QWidget):
                 physics_brush_action.setToolTip(
                     "Make this brush still scenery again")
             else:
-                physics_brush_action = menu.addAction("Convert to prop_physics")
+                physics_brush_action = menu.addAction("Convert to Prop Physics")
                 physics_brush_action.setToolTip(
                     "Make this brush a physics object: it falls, is pushed and "
                     "tumbles in play, weighing as much as its size. It stays a "
@@ -5063,7 +5063,7 @@ class View2D(QWidget):
         add_prop_physics_action = None
         if not clicked_brush:
             # On a brush, the brush is what is made one (above).
-            add_prop_physics_action = menu.addAction("prop_physics")
+            add_prop_physics_action = menu.addAction("Prop Physics")
             add_prop_physics_action.setToolTip(
                 "A Prop the physics simulates: it falls, is pushed and stacks, "
                 "and can be carried, collected or explode. A Prop is scenery: "

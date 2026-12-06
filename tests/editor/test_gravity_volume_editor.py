@@ -59,7 +59,7 @@ def test_without_a_selection_the_menu_never_offers_a_gravity_volume(main_window,
     main_window.set_selected_objects([])
     offered = _menu(main_window, monkeypatch)              # on the brush, unselected
     assert "Gravity Volume" not in offered
-    assert "Convert to prop_physics" in offered            # as today
+    assert "Convert to Prop Physics" in offered            # as today
 
 
 def test_with_a_brush_selected_the_menu_offers_it_anywhere(main_window, monkeypatch):
