@@ -57,6 +57,7 @@ from engine.physics.brush_body import PLAY_KEYS as _PHYSICS_BRUSH_PLAY_KEYS
 from engine.items import ITEM_IDS, ItemDefinitions
 from engine.view_filters import ViewFilters
 from engine.level_validation import validate_level
+from engine import brush_kinds
 
 _RENDERER_PRIVATE_KEYS = frozenset({
     '_mat_cache_key', '_mat_cache',      # model matrix cache (renderer)
@@ -766,7 +767,11 @@ class EditorState:
         for index, brush_data in enumerate(brushes_data):
             if yield_hook is not None and index % 64 == 0:
                 yield_hook()
-            brush = brush_data.copy()
+            # A record whose kinds clash (engine.brush_kinds) is mended below,
+            # its face records included: it gets copies of its own, so
+            # *brushes_data* is still untouched.
+            brush = (copy.deepcopy(brush_data) if brush_kinds.conflicts(brush_data)
+                     else brush_data.copy())
 
             # Backfill stable ID for legacy maps
             if 'id' not in brush:
@@ -792,6 +797,16 @@ class EditorState:
                     _localise_legacy(brush)
                 else:
                     _normalise_placement(brush)
+
+            # Kinds that exclude each other (engine.brush_kinds) -- a gravity
+            # volume that is also a trigger, a prop_physics that is water --
+            # saved by an older build or by hand: mended and said, never
+            # refused.
+            dropped = brush_kinds.sanitise(brush)
+            if dropped:
+                label = brush.get('name') or brush['id']
+                print(f"[Map] Warning: brush '{label}' cannot also be "
+                      f"{', '.join(dropped)}: dropped")
 
             # Restore I/O connections
             if IO_AVAILABLE and 'io_connections' in brush:

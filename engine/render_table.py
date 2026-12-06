@@ -205,6 +205,11 @@ CLASS_DYNAMIC         = 1 << 10
 #: constant texel size.  Read per face per frame by the textured pass, so it is
 #: resolved here with the rest of the material state.
 CLASS_TEXTURE_TILING  = 1 << 11
+#: A gravity volume (:mod:`engine.gravity_volumes`). It carries
+#: :data:`CLASS_TRIGGER` as well, so it is drawn exactly as a trigger volume
+#: is -- translucent while editing, not at all in play, never opaque, never a
+#: shadow caster -- and this bit only picks its colour (and filter group).
+CLASS_GRAVITY         = 1 << 12
 
 #: The classes that make a brush something other than plain opaque geometry.
 #: A row with none of these bits set goes in the opaque pass.
@@ -260,7 +265,10 @@ def _brush_class_bits(brush) -> int:
         bits |= CLASS_HIDDEN_AUTHORED
 
     shader = brush.get('shader')
-    if is_water_brush(brush):
+    if brush.get('is_gravity_volume'):
+        # Before water and fog: a volume is never either (engine.brush_kinds).
+        bits |= CLASS_TRIGGER | CLASS_GRAVITY
+    elif is_water_brush(brush):
         bits |= CLASS_WATER
     elif brush.get('is_fog') or shader == 'Fog':
         bits |= CLASS_FOG

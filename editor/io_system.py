@@ -848,7 +848,10 @@ class IOManager:
     def _get_entity_type(self, entity) -> str:
         """Get the type of an entity."""
         if isinstance(entity, dict):
-            # Brush types
+            # Brush types. A gravity volume is never any of the others
+            # (engine.brush_kinds), so it is asked first.
+            if entity.get('is_gravity_volume'):
+                return 'gravity'
             if entity.get('is_trigger'):
                 return 'trigger'
             elif entity.get('is_door'):
@@ -936,6 +939,31 @@ def register_default_io():
         ]
     )
     
+    # === GRAVITY VOLUME === (engine.gravity_volumes)
+    register_io('gravity',
+        inputs=[
+            IODef('Enable', 'Turn the volume on: its gravity applies inside it'),
+            IODef('Disable', 'Turn the volume off: world gravity inside it'),
+            IODef('Toggle', 'Turn the volume on if off, off if on'),
+            IODef('SetGravity', 'The way gravity pulls inside: down, up, north, '
+                  'south, east, west, or an "x y z" vector (its nearest axis)',
+                  'string'),
+            IODef('FlipGravity', 'Reverse the way gravity pulls inside'),
+            IODef('SetStrength', 'How hard gravity pulls, as a share of the '
+                  "world's: 1 normal, 0 zero-g (inside the volume only)", 'float'),
+            IODef('SetBlendTime', 'Seconds a change of gravity takes to come in',
+                  'float'),
+        ],
+        outputs=[
+            IODef('OnEnabled', 'Fired when the volume is turned on'),
+            IODef('OnDisabled', 'Fired when the volume is turned off'),
+            IODef('OnGravityChanged', 'Fired when its direction or strength '
+                  'changes (value: the new direction)'),
+            IODef('OnPlayerEnter', 'Fired when the player comes under the volume'),
+            IODef('OnPlayerLeave', 'Fired when the player leaves the volume'),
+        ]
+    )
+
     # === DOOR ===
     register_io('door',
         inputs=[
@@ -2071,6 +2099,8 @@ def clear_connections(entity):
 def get_entity_type_for_io(entity) -> str:
     """Get the entity type string used for I/O lookups."""
     if isinstance(entity, dict):
+        if entity.get('is_gravity_volume'):
+            return 'gravity'
         if entity.get('is_trigger'):
             return 'trigger'
         elif entity.get('is_door'):

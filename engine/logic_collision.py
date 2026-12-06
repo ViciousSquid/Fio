@@ -333,7 +333,7 @@ class LogicCollision:
             return False
         if brush.get('is_mover') or brush.get('is_door'):
             return False
-        if brush.get('is_trigger'):
+        if brush.get('is_trigger') or brush.get('is_gravity_volume'):
             return False
         return True
 
@@ -406,15 +406,18 @@ class LogicCollision:
         the editor. After the angled-brush bake (a clipped one's Mesh
         collision is its baked faces). Returns them."""
         from .physics import brush_body
+        from .brush_kinds import playable
         self.release_physics_brushes()
         logic = self.logic
         if not logic.session_runtime.physics_enabled:
             return []
+        # A prop_physics that is also a kind it excludes (a trigger, mover,
+        # door, water, fog or gravity volume: engine.brush_kinds) -- set since
+        # the map loaded -- stays scenery rather than two things at once.
         self._physics_brushes = [
             brush_body.prepare(brush) for brush in logic.editor_state.brushes
             if brush_body.is_physics_brush(brush) and not brush.get('hidden')
-            and not brush.get('is_mover') and not brush.get('is_door')
-            and not brush.get('is_trigger')]
+            and playable(brush)]
         return self._physics_brushes
 
     def release_physics_brushes(self):

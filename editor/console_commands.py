@@ -1741,7 +1741,8 @@ class ConsoleCommandHandler:
         debug_log("Info", f"--- BRUSHES ({len(self.editor_state.brushes)}) ---")
         for i, b in enumerate(self.editor_state.brushes):
             name = b.get('name', f'unnamed_brush_{i}')
-            typ = "Trigger" if b.get('is_trigger') else "Mover" if b.get('is_mover') else "Door" if b.get('is_door') else "Brush"
+            typ = ("Gravity Volume" if b.get('is_gravity_volume') else "Trigger" if b.get('is_trigger')
+                   else "Mover" if b.get('is_mover') else "Door" if b.get('is_door') else "Brush")
             debug_log("Info", f"  {name}  [{typ}]")
 
         debug_log("Info", f"--- THINGS ({len(self.editor_state.things)}) ---")
@@ -2395,13 +2396,15 @@ class ConsoleCommandHandler:
         matches = []
         for brush in self.editor_state.brushes:
             effective = (
-                'trigger' if brush.get('is_trigger')
+                'gravityvolume' if brush.get('is_gravity_volume')
+                else 'trigger' if brush.get('is_trigger')
                 else 'mover' if brush.get('is_mover')
                 else 'door' if brush.get('is_door')
                 else brush.get('type', '')
             )
             if (
                 self._normalise_delete_type(effective) == wanted
+                or (wanted == 'gravity' and brush.get('is_gravity_volume'))
                 or self._normalise_delete_type(brush.get('type', '')) == wanted
                 or self._normalise_delete_type(brush.get('classname', '')) == wanted
             ):

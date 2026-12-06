@@ -103,12 +103,70 @@ _BRUSH_STYLE_COLOURS = {
     'flash': ((255, 105, 180), (255, 105, 180, 60)),        # hot pink
     'locked': ((255, 105, 97), (74, 4, 4, 20)),
     'trigger': ((0, 255, 255, 150), (0, 255, 255, 30)),
+    'gravity': ((170, 110, 255, 190), (150, 80, 255, 34)),  # translucent purple
     'subtract': ((255, 0, 0), (255, 0, 0, 30)),
     'mover': ((0, 120, 255), (0, 120, 255, 50)),
     'door': ((228, 196, 164), (240, 128, 0, 22)),           # a very subtle Fio orange
     'physics': ((60, 220, 90), (40, 200, 70, 45)),          # prop_physics green
     'plain': ((211, 211, 211), (200, 200, 200, 30)),
 }
+
+
+def gravity_label(brush):
+    """A gravity volume's 2D label: ``GRAVITY`` and the way it pulls
+    (``ZERO-G`` at strength 0), ``(OFF)`` while disabled."""
+    from engine import gravity_volumes as gv
+    down = gv.parse_direction(brush.get('gravity_direction', 'down')) or gv.DEFAULT_DOWN
+    try:
+        strength = float(brush.get('gravity_strength', 1.0))
+    except (TypeError, ValueError):
+        strength = 1.0
+    if not math.isfinite(strength):
+        strength = 1.0
+    text = "GRAVITY " + ("ZERO-G" if strength < gv.ZERO_G
+                         else gv.direction_name(down).upper())
+    enabled = brush.get('gravity_enabled', True)
+    if isinstance(enabled, str):
+        enabled = enabled.strip().lower() not in ('false', '0', 'no', 'off', '')
+    return text if enabled else text + " (OFF)"
+
+
+#: Each 2D view's screen axes as world vectors: (right, up). The top view's
+#: screen y runs down along +z (View2D.world_to_screen).
+_VIEW_SCREEN_AXES = {
+    'top': ((1.0, 0.0, 0.0), (0.0, 0.0, -1.0)),
+    'front': ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+    'side': ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
+}
+
+
+def gravity_view_mark(brush, view_type):
+    """How a 2D view shows a gravity volume's pull: ``('arrow', dx, dy)``
+    with a unit screen direction (y down), ``('cross', 0, 0)`` pulling away
+    from the viewer, ``('dot', 0, 0)`` towards them; None at zero-g."""
+    from engine import gravity_volumes as gv
+    try:
+        strength = float(brush.get('gravity_strength', 1.0))
+    except (TypeError, ValueError):
+        strength = 1.0
+    if math.isfinite(strength) and strength < gv.ZERO_G:
+        return None
+    axes = _VIEW_SCREEN_AXES.get(view_type)
+    if axes is None:
+        return None
+    down = gv.parse_direction(brush.get('gravity_direction', 'down')) or gv.DEFAULT_DOWN
+    right, up = axes
+    sx = sum(d * r for d, r in zip(down, right))
+    sy = sum(d * u for d, u in zip(down, up))
+    if abs(sx) + abs(sy) > 0.5:
+        length = math.hypot(sx, sy)
+        return ('arrow', sx / length, -sy / length)
+    # Out of the screen is right x up.
+    out = (right[1] * up[2] - right[2] * up[1],
+           right[2] * up[0] - right[0] * up[2],
+           right[0] * up[1] - right[1] * up[0])
+    towards = sum(d * o for d, o in zip(down, out))
+    return ('dot', 0.0, 0.0) if towards > 0 else ('cross', 0.0, 0.0)
 
 
 class View2D(QWidget):
@@ -1953,7 +2011,7 @@ class View2D(QWidget):
                     target_pos = get_target_pos(conn)
                     if target_pos:
                         # Determine if this is a logic entity
-                        is_logic = brush.get('is_trigger', False) or brush.get('is_mover', False) or brush.get('is_door', False)
+                        is_logic = brush.get('is_trigger', False) or brush.get('is_mover', False) or brush.get('is_door', False) or brush.get('is_gravity_volume', False)
                         connections_to_draw.append({
                             'id': f"io_{entity_id(brush)}_{conn.output_name}_{getattr(conn, 'target_id', '') or conn.target_name}_{conn.input_name}",
                             'target': conn.target_name,
@@ -2430,6 +2488,7 @@ class View2D(QWidget):
             is_mover = brush.get('is_mover', False)
             is_door = brush.get('is_door', False)
             is_physics = brush.get('is_physics', False)
+            is_gravity = brush.get('is_gravity_volume', False)
             
             # Check for flash effect (takes precedence over other colors).
             # The clock is read only for a brush that has been flashed: a
@@ -2444,6 +2503,8 @@ class View2D(QWidget):
                 style = 'flash'
             elif is_locked:
                 style = 'locked'
+            elif is_gravity:
+                style = 'gravity'
             elif is_trigger:
                 style = 'trigger'
             elif is_subtractive:
@@ -2461,7 +2522,7 @@ class View2D(QWidget):
             else:
                 style = 'plain'
             highlighted = is_selected and not is_flashing   # flash is not overridden
-            dashed = (is_trigger or is_fog) and not is_selected and not is_flashing
+            dashed = (is_trigger or is_fog or is_gravity) and not is_selected and not is_flashing
             if style is None:
                 # Fog is drawn in its own colour: a pen and a fill of its own.
                 fog_color_rgb = brush.get('fog_color', [0.5, 0.6, 0.7])
@@ -2534,6 +2595,9 @@ class View2D(QWidget):
             # The type label (TRIGGER / MOVER / DOOR) runs along the brush's
             # long side and turns with it, kept the right way up.
             type_labels = []
+            if is_gravity:
+                type_labels.append(gravity_label(brush))
+                self._draw_gravity_arrows(painter, brush, screen_rect)
             if is_trigger:
                 type_labels.append("TRIGGER")
             if is_mover:
@@ -2708,6 +2772,59 @@ class View2D(QWidget):
         painter.drawPolygon(QPolygonF([QPointF(size / 2.0, 0.0),
                                        QPointF(size / 2.0 - 4.0, -3.0),
                                        QPointF(size / 2.0 - 4.0, 3.0)]))
+        painter.restore()
+
+    def _draw_gravity_arrows(self, painter, brush, rect):
+        """Which way a gravity volume pulls, in this view: two arrows across
+        the brush, or -- pulling straight into or out of the view -- two
+        crosses (away from the viewer, an arrow's tail) or dots (towards
+        the viewer, its point). Nothing for zero-g; dim while disabled."""
+        mark = gravity_view_mark(brush, self.view_type)
+        if mark is None:
+            return
+        kind, dx, dy = mark
+        w, h = rect.width(), rect.height()
+        if min(w, h) < 12:
+            return
+        enabled = brush.get('gravity_enabled', True)
+        if isinstance(enabled, str):
+            enabled = enabled.strip().lower() not in ('false', '0', 'no', 'off', '')
+        colour = QColor(200, 160, 255, 210 if enabled else 90)
+        painter.save()
+        painter.setPen(QPen(colour, 2))
+        painter.setBrush(QBrush(colour))
+        cx, cy = rect.center().x(), rect.center().y()
+        if kind == 'arrow':
+            # Spread across the brush, either side of the centred label.
+            length = max(8.0, min(48.0, min(w, h) * 0.35))
+            px, py = -dy, dx                      # across the arrow
+            spread = abs(px) * w * 0.25 + abs(py) * h * 0.25
+            for side in (-1.0, 1.0):
+                ox, oy = cx + px * spread * side, cy + py * spread * side
+                tail = QPointF(ox - dx * length / 2.0, oy - dy * length / 2.0)
+                tip = QPointF(ox + dx * length / 2.0, oy + dy * length / 2.0)
+                painter.drawLine(tail, tip)
+                head = min(10.0, length * 0.4)
+                left = QPointF(tip.x() - dx * head + px * head * 0.5,
+                               tip.y() - dy * head + py * head * 0.5)
+                right = QPointF(tip.x() - dx * head - px * head * 0.5,
+                                tip.y() - dy * head - py * head * 0.5)
+                painter.drawPolygon(QPolygonF([tip, left, right]))
+        else:
+            radius = max(4.0, min(12.0, min(w, h) * 0.12))
+            along_x = w >= h
+            for side in (-1.0, 1.0):
+                ox = cx + (w * 0.25 * side if along_x else 0.0)
+                oy = cy + (0.0 if along_x else h * 0.25 * side)
+                painter.setBrush(Qt.NoBrush)
+                painter.drawEllipse(QPointF(ox, oy), radius, radius)
+                if kind == 'dot':
+                    painter.setBrush(QBrush(colour))
+                    painter.drawEllipse(QPointF(ox, oy), radius * 0.3, radius * 0.3)
+                else:
+                    r = radius * 0.7
+                    painter.drawLine(QPointF(ox - r, oy - r), QPointF(ox + r, oy + r))
+                    painter.drawLine(QPointF(ox - r, oy + r), QPointF(ox + r, oy - r))
         painter.restore()
 
     def _draw_brush_type_label(self, painter, text, outline, motion=None):
@@ -4917,7 +5034,27 @@ class View2D(QWidget):
                     "tumbles in play, weighing as much as its size. It stays a "
                     "brush to move, resize and clip.")
             menu.addSeparator()
-        
+
+        # The selection itself made a gravity volume, and back. Only for a
+        # selection: never offered for a brush merely under the cursor.
+        gravity_action = None
+        gravity_targets = self.selected_brushes()
+        if gravity_targets:
+            from engine.gravity_volumes import is_gravity_volume
+            if all(is_gravity_volume(b) for b in gravity_targets):
+                gravity_action = menu.addAction("Convert back to brush")
+                gravity_action.setToolTip(
+                    "Make the selected gravity volumes plain brushes again")
+            else:
+                gravity_action = menu.addAction("Gravity Volume")
+                gravity_action.setToolTip(
+                    "Make the selected brushes gravity volumes: inside, the "
+                    "player, monsters and physics objects fall the way the "
+                    "volume says. Invisible and not solid in play; resize and "
+                    "nudge it like any brush.")
+            gravity_action.setData('gravity_volume')
+            menu.addSeparator()
+
         # Standard Things
         add_light_action = menu.addAction("Light")
         add_effect_action = menu.addAction("Effect")
@@ -5004,6 +5141,10 @@ class View2D(QWidget):
 
         if physics_brush_action and action == physics_brush_action:
             self.set_brush_physics(clicked_brush)
+            return
+
+        if gravity_action and action == gravity_action:
+            self.set_brush_gravity_volume(gravity_targets)
             return
         
         plugin_choice = plugin_actions.get(action)
@@ -5198,11 +5339,12 @@ class View2D(QWidget):
             physics = not brush_body.is_physics_brush(brush)
         if physics == brush_body.is_physics_brush(brush):
             return False
-        if physics and (brush.get('is_mover') or brush.get('is_door')
-                        or brush.get('is_trigger')):
-            self.main_window.show_toast(
-                "A trigger, mover or door cannot be a prop_physics", is_error=True)
-            return False
+        if physics:
+            from engine import brush_kinds
+            refused = brush_kinds.refusal(brush, 'physics')
+            if refused:
+                self.main_window.show_toast(refused, is_error=True)
+                return False
         self.main_window.save_state()
         if physics:
             brush_body.make(brush)
@@ -5215,6 +5357,71 @@ class View2D(QWidget):
         self.main_window.show_toast(
             f"Brush made a prop_physics (mass {brush_body.mass(brush):.2f})"
             if physics else "Brush made a plain brush again")
+        self.update()
+        view_3d = getattr(self.main_window, 'view_3d', None)
+        if view_3d is not None:
+            view_3d.update()
+        scene = getattr(self.editor, 'scene_hierarchy', None)
+        if scene is not None:
+            scene.refresh_list()
+        return True
+
+    def selected_brushes(self):
+        """The brushes in the selection (not merely under the cursor)."""
+        state = self.editor.state
+        selected = getattr(state, 'selected_objects', None) or ()
+        if not selected:
+            return []
+        live = {id(b) for b in state.brushes}
+        return [obj for obj in selected if isinstance(obj, dict) and id(obj) in live]
+
+    def set_brush_gravity_volume(self, brushes, volume=None):
+        """Make *brushes* gravity volumes (:mod:`engine.gravity_volumes`), or
+        plain brushes again -- *volume* None: volumes unless every one is one
+        already -- as one undo step. They stay where they are, selected, and
+        resize and nudge like any brush. Refused (a toast, nothing changed)
+        if any is locked or is a kind a volume excludes
+        (:mod:`engine.brush_kinds`). Returns whether anything changed."""
+        from engine import brush_kinds, gravity_volumes
+        if isinstance(brushes, dict):
+            brushes = [brushes]
+        live = {id(b) for b in self.editor.state.brushes}
+        brushes = [b for b in brushes if isinstance(b, dict) and id(b) in live]
+        if not brushes:
+            return False
+        if volume is None:
+            volume = not all(gravity_volumes.is_gravity_volume(b) for b in brushes)
+        targets = [b for b in brushes if gravity_volumes.is_gravity_volume(b) != volume]
+        if not targets:
+            return False
+        if any(b.get('lock', False) for b in targets):
+            self.main_window.show_toast("Cannot convert a locked brush", is_error=True)
+            return False
+        if volume:
+            for brush in targets:
+                refused = brush_kinds.refusal(brush, 'gravity')
+                if refused:
+                    self.main_window.show_toast(refused, is_error=True)
+                    return False
+        self.main_window.save_state()
+        for brush in targets:
+            if volume:
+                brush_kinds.make_gravity_volume(brush)
+            else:
+                brush_kinds.unmake_gravity_volume(brush)
+        self.editor.state.mark_world_changed(targets)
+        self.editor.set_selected_objects(list(brushes))
+        if volume and self.main_window.properties_tab_widget:
+            self._focus_properties_tab()
+        count = len(targets)
+        if volume:
+            self.main_window.show_toast(
+                "Brush made a gravity volume" if count == 1
+                else f"{count} brushes made gravity volumes")
+        else:
+            self.main_window.show_toast(
+                "Gravity volume made a plain brush again" if count == 1
+                else f"{count} gravity volumes made plain brushes again")
         self.update()
         view_3d = getattr(self.main_window, 'view_3d', None)
         if view_3d is not None:
