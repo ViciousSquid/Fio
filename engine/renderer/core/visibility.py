@@ -867,7 +867,7 @@ class VisibilityMixin(EntityRowsMixin):
     def _portal_glasses_positions(self, cfg, view_state, frame_camera_pos):
         """Glasses to draw in one portal's virtual scene, as ``(pos, key)``.
 
-        A portal whose ``glasses`` property is on (the default) mirrors the
+        A portal whose ``glasses`` property is on (off by default) mirrors the
         viewer's own glasses when they look straight into it (only for
         portals seen directly, not portals seen inside portals); everyone
         else keeps their real position. With it off, everyone keeps their

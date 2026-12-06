@@ -808,6 +808,10 @@ SHIMMER_FEATHER, SHIMMER_RIM = 1, 2
 SHIMMER_DEFAULT = 'feather'
 SHIMMER_PULSE_DEFAULT = True
 
+#: A Portal's ``glasses`` when it does not say: off, so looking into a
+#: portal does not show your own glasses back at you.
+GLASSES_DEFAULT = False
+
 
 def shimmer_of(props) -> int:
     """The shimmer code of a Portal's properties: :data:`SHIMMER_DEFAULT`
@@ -2383,7 +2387,7 @@ class EntityTable:
                 props.get('shimmer_pulse', SHIMMER_PULSE_DEFAULT),
                 SHIMMER_PULSE_DEFAULT)
             self.portal_glasses[slot] = _bool_property(
-                props.get('glasses', True), True)
+                props.get('glasses', GLASSES_DEFAULT), GLASSES_DEFAULT)
             self.portal_basis[slot] = np.asarray(
                 basis_from_rotation(props.get(
                     'rotation', [props.get('angle', 0.0), 0.0, 0.0])),

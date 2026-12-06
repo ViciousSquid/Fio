@@ -50,7 +50,7 @@
                 "fade_distance": 2048.0,
                 "active": true,
                 "portal_direction": "both",
-                "glasses": true,
+                "glasses": false,
                 "parent_offset": [
                     0.0,
                     0.0,
@@ -93,7 +93,7 @@
                 "fade_distance": 2048.0,
                 "active": true,
                 "portal_direction": "both",
-                "glasses": true,
+                "glasses": false,
                 "parent_mover": "",
                 "parent_offset": [
                     0.0,

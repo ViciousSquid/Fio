@@ -1737,7 +1737,7 @@ class Portal(Thing):
     color          (list)  [r, g, b] 0-255 rim/glow tint.  Default white.
     show_rim       (bool)  Draw outline.
     glasses        (bool)  Looking into this portal shows your own glasses
-                           reflected back at you, like a mirror.  Default on.
+                           reflected back at you, like a mirror.  Default off.
     fade_distance  (float) How far away the view through the portal is
                            drawn. It fades out over the last quarter of this
                            distance, showing what is behind the portal, and
@@ -1863,8 +1863,10 @@ class Portal(Thing):
         self.properties.setdefault('color',    [255, 255, 255])
         self.properties.setdefault('show_rim', True)
 
-        # Reflect the viewer's own glasses when they look into this portal.
-        self.properties.setdefault('glasses', True)
+        # Reflect the viewer's own glasses when they look into this portal:
+        # off by default (engine.entity_table.GLASSES_DEFAULT).
+        from engine.entity_table import GLASSES_DEFAULT
+        self.properties.setdefault('glasses', GLASSES_DEFAULT)
 
         # A sound played at both ends of the pair on each transit: none by
         # default (engine.logic_portals).
