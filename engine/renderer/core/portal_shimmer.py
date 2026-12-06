@@ -168,6 +168,16 @@ def _program(renderer):
     return prog if prog.program is not None else None
 
 
+def release(renderer):
+    """Free the shimmer's program (the renderer's GL teardown); it is
+    compiled again if a renderer that is drawing again needs it."""
+    prog = getattr(renderer, '_shimmer_program', None)
+    if prog is not None and prog.program:
+        gl_state.glDeleteProgram(prog.program)
+    renderer._shimmer_program = None
+    renderer._shimmer_pending = []
+
+
 def draw_pending(renderer, projection, view):
     """Feather every aperture the portal pass noted this frame, over the
     opaque world now drawn. Nothing noted: nothing done."""

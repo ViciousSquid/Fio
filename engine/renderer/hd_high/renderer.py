@@ -1549,6 +1549,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         self._effect_instance_capacity = 0
         self._explosion_uploaded = None
         release_heat_haze(self)
+        portal_shimmer.release(self)
         self._particle_instance_vbo = None
         self._particle_instance_capacity = 0
         self._particle_uploaded = None
