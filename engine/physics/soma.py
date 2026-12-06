@@ -1089,11 +1089,14 @@ class Soma:
                 self._boxes = None
             q = rows.orientation[index]
             self._hold_up[index] = np.nan
-            if self._topples[index] and self._tipped(np.array([index]))[0]:
-                up = self._up_at(index)
-                q = _upright(q, up)
-                if up is not None:
-                    self._hold_up[index] = up
+            if self._topples[index]:
+                own = self._ups(np.array([index]))
+                if self._tipped(np.array([index]))[0]:
+                    q = _upright(q, None if own is None else own[0][0])
+                if own is not None and own[1][0] >= rigid.ZERO_G_PULL:
+                    # Standing (or stood up) along its own gravity: turned
+                    # about that in the hands, not the world's vertical.
+                    self._hold_up[index] = own[0][0]
             self._hold_turn[index] = q
             self._hold_was[index] = np.nan
             self._held[index] = True
@@ -1962,6 +1965,10 @@ class Soma:
             return None
         index = np.asarray(index, dtype=np.int64).reshape(-1)
         unknown = index[~self._gravity_known[index]]
+        if unknown.size:
+            # Never one put nowhere: unknown (the world's) until it is put
+            # somewhere it can be asked about.
+            unknown = unknown[np.isfinite(self._rows.position[unknown]).all(axis=1)]
         if unknown.size:
             self._ask_gravity(field, np.unique(unknown), 0.0)
         g = self._own_gravity(index)

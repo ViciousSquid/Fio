@@ -637,6 +637,12 @@ def compute_delta_level(base_level: dict, live_level: dict) -> dict:
         if base_b is None or _jsonify(live_ov) != _jsonify(base_ov):
             entry = {"id": bid}
             entry.update(live_ov)
+            if b.get("is_gravity_volume"):
+                # The record holds every gravity key the volume has (it is
+                # the whole overlay): flagged so, a key it lacks is the
+                # default on restore, not left as play has since made it.
+                # Records from before carry no flag and keep what they omit.
+                entry["is_gravity_volume"] = True
             delta_brushes.append(entry)
 
     return {"things": delta_things, "brushes": delta_brushes}

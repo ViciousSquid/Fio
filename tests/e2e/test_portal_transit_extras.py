@@ -507,3 +507,48 @@ def test_a_body_that_went_through_does_not_cross_a_portal_it_never_reached(
     assert went == ["A"]
     session.step(10)
     assert went == ["A"], "taken through C without crossing it"
+
+
+def _crossed_again_level():
+    """:func:`_crossed_level` with E, after A, 30 units behind B facing +x:
+    the crate out of B, moving -x, comes out in front of E and crosses it
+    on the next step."""
+    data = _crossed_level()
+    data["things"] = list(data["things"]) + [
+        make_thing(Portal, "E", (-155.0, 128.0, 0.0), portal_target="F",
+                   width=200.0, height=256.0, rotation=[90.0, 0.0, 0.0],
+                   show_rim=False).to_dict(),
+        make_thing(Portal, "F", (-700.0, 128.0, -600.0), portal_target="E",
+                   width=200.0, height=256.0, rotation=[90.0, 0.0, 0.0],
+                   show_rim=False).to_dict(),
+    ]
+    return data
+
+
+@pytest.mark.parametrize("vector_from", [16, 0], ids=["python", "numpy"])
+def test_a_body_that_went_through_crosses_a_portal_just_past_the_exit(
+        fio_session, monkeypatch, vector_from):
+    """E (looked at after A) saw the crate where A put it, in front of E:
+    that is kept, so the next step's crossing of E takes it through."""
+    monkeypatch.setattr("engine.logic_portals._BODY_VECTOR_FROM", vector_from)
+    session = fio_session(_crossed_again_level()).start_play()
+    session.step(20)
+    world, entity, body = _body(session, "crate")
+    went = []
+    run = session.logic.portal_runtime._transit_body
+
+    def counted(*args, **kwargs):
+        ok = run(*args, **kwargs)
+        if ok:
+            went.append(args[2].properties["name"])
+        return ok
+
+    session.logic.portal_runtime._transit_body = counted
+    world.wake(entity, (500.0, 0.0, 0.0))                    # into A
+    for _ in range(60):
+        session.step(1)
+        if went:
+            break
+    assert went == ["A"]
+    session.step(10)
+    assert went == ["A", "E"], "went on behind E without going through"

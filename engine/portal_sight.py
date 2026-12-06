@@ -140,8 +140,11 @@ class PortalSight:
     def through(self, k, start, image):
         """``(at_a, at_b)``: where the line from *start* to *image* passes
         through pair *k*'s entrance, and the matching point on its exit --
-        the two legs a sight test checks (start -> at_a, at_b -> target)."""
-        ao, ra, bo, rb, _w2, _h2 = self._rows[k]
+        the two legs a sight test checks (start -> at_a, at_b -> target).
+        None where that line does not cross the entrance front to back
+        inside its aperture (a line between eyes can miss an opening the
+        line between feet went through)."""
+        ao, ra, bo, rb, w2, h2 = self._rows[k]
 
         def local(o, r, q):
             d = (q[0] - o[0], q[1] - o[1], q[2] - o[2])
@@ -153,9 +156,24 @@ class PortalSight:
 
         m = local(ao, ra, start)
         i = local(ao, ra, image)
-        t = m[2] / (m[2] - i[2]) if m[2] != i[2] else 0.0
+        if not m[2] > 0.0 > i[2]:
+            return None
+        t = m[2] / (m[2] - i[2])
         hx, hy = m[0] + t * (i[0] - m[0]), m[1] + t * (i[1] - m[1])
+        if abs(hx) > w2 or abs(hy) > h2:
+            return None
         return world(ao, ra, (hx, hy, 0.0)), world(bo, rb, (-hx, hy, 0.0))
+
+    def image(self, k, point):
+        """*point* carried back through pair *k* (exit -> entrance): where
+        a point in front of the exit is seen, behind the entrance. The
+        inverse of :meth:`carry` (with no *out*)."""
+        ao, ra, bo, rb = self._rows[k][:4]
+        d = (point[0] - bo[0], point[1] - bo[1], point[2] - bo[2])
+        x, y, z = (rb[i][0] * d[0] + rb[i][1] * d[1] + rb[i][2] * d[2] for i in range(3))
+        v = (-x, y, -z)
+        return tuple(ao[j] + ra[0][j] * v[0] + ra[1][j] * v[1] + ra[2][j] * v[2]
+                     for j in range(3))
 
     # -- walking through ------------------------------------------------------
 

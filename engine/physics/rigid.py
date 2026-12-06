@@ -596,6 +596,12 @@ def world_contacts(grid, points, before, sides=False, centres=None):
                 # above it, or (a lift risen under it) the body's centre is
                 # above it.
                 on_top = (up <= SEAM) | (before[q, 1] >= top - SEAM)
+                below = centres[q, 1] < low if centres is not None else before[q, 1] <= low
+                into = y - low
+                # A slab thinner than two seams: come from under it and
+                # nearer its underside, a point is not on its top.
+                mid = 0.5 * (low + top)
+                on_top &= ~(below & (into < up) & (before[q, 1] < mid))
                 if centres is not None:
                     on_top |= centres[q, 1] >= top
                 floor = on_top | (up * n[:, 1] <= side)
@@ -603,8 +609,6 @@ def world_contacts(grid, points, before, sides=False, centres=None):
                 # up into): the body's centre (a lone point: where it was)
                 # under it, and come in through it -- just inside, or from
                 # under it this substep -- nearer it than its top or a side.
-                into = y - low
-                below = centres[q, 1] < low if centres is not None else before[q, 1] <= low
                 ceiling = (~on_top & below & (into > 0.0)
                            & ((into <= SEAM) | (before[q, 1] <= low + SEAM)))
                 if ceiling.any():
@@ -2796,8 +2800,9 @@ def _on_still(bodies, contacts, sleep, up=None):
         on_body = pair & (contacts.normal[:, 1] > 0.5)
         on_other = pair & (contacts.normal[:, 1] < -0.5)
     else:                                   # along the upper one's own up
+        # Under opposite pulls each rests on the other: both wait.
         on_body = pair & (_dot(contacts.normal, up[contacts.body]) > 0.5)
-        on_other = pair & ~on_body & (
+        on_other = pair & (
             _dot(contacts.normal, up[np.maximum(contacts.other, 0)]) < -0.5)
     upper = np.concatenate((contacts.body[on_body], contacts.other[on_other]))
     lower = np.concatenate((contacts.other[on_body], contacts.body[on_other]))

@@ -242,3 +242,23 @@ def test_closing_the_pair_on_transit_does_not_pull_the_player_back(fio_session):
     assert player.pos.x > HALF - 200.0, "pulled back towards A"
     assert player.pos.x + 25.0 <= HALF - GAP + 1.0, "left standing in B's wall"
     assert abs(player.pos.z - 400.0) < 2.0
+
+
+def test_a_hole_opened_after_physics_and_used_by_the_transit_lets_them_out(fio_session):
+    """An auto-open pair opens after the player's physics (no hole handed
+    out), the player goes through at once and comes out with the hull in
+    B's hole, then OnTeleport closes the pair: the next release still lets
+    them out of B's wall -- it keeps the holes the transit used."""
+    session, player, transits = _start(fio_session, active=False)
+    portals = session.logic.portal_runtime
+    things = session.logic.editor_state.things
+    portals.release_player_from_closed_holes()            # nothing handed out
+    a, b = _portal(session, "A"), _portal(session, "B")
+    set_group_active(a, things, True)                      # auto-open, after physics
+    player.pos = glm.vec3(HALF - GAP - 6.0, player.pos.y, -400.0)
+    player.velocity = glm.vec3(0.0)
+    portals._execute_player_transit(a, b)
+    assert player.pos.x - 25.0 < -HALF, "the hull is in B's hole"
+    set_group_active(a, things, False)                     # OnTeleport -> Disable
+    portals.release_player_from_closed_holes()
+    assert player.pos.x - 25.0 >= -HALF + GAP, "left standing in the wall"

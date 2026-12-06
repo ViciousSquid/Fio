@@ -131,6 +131,9 @@ class MonsterAI:
         #: Whether ``table.portal_via`` holds any pair (cleared once when the
         #: portals close, not every tick).
         self._portal_via_rows = False
+        #: Row -> the two legs of a shot fired through a portal pair this
+        #: tick (the dense chase tests them; the shot flies them).
+        self._shot_legs = {}
         #: ``{(id(monster), id(entrance)): its side of that entrance}`` for
         #: the monsters near an open one last tick (_portal_transit).
         self._portal_sides = {}
@@ -355,8 +358,11 @@ class MonsterAI:
         rows, pairs = sight.near(pts, self.PORTAL_NEAR)
         before = self._portal_sides
         sides = {}
+        carried = None                  # ids of monsters taken through
         for i, k in zip(rows, pairs):
             monster = monsters[i]
+            if carried is not None and id(monster) in carried:
+                continue                # once a pass: it stands elsewhere now
             if monster.properties.get('dead'):
                 continue
             p = monster.pos
@@ -370,8 +376,14 @@ class MonsterAI:
             if (was is not None and was >= 0.0 > z
                     and abs(x) <= row[4] and abs(y) <= row[5]):
                 self._carry_monster(monster, sight, k, centre)
+                if carried is None:
+                    carried = set()
+                carried.add(id(monster))
                 continue
             sides[key] = z
+        if carried:
+            # Sides seen before a monster was carried are not where it is.
+            sides = {key: z for key, z in sides.items() if key[0] not in carried}
         self._portal_sides = sides
 
     def _carry_monster(self, monster, sight, k, centre):
@@ -655,6 +667,7 @@ all accumulated time when it runs, so simulation time is not lost.
                                     | self._sight_changed[:n])
         t.python_rows = len(event_rows)
         crossfire = self._table_crossfire
+        shot_legs = self._shot_legs     # this tick's shots through a pair
         for row in event_rows:
             row = int(row)
             thing = monsters[row]
@@ -693,12 +706,15 @@ all accumulated time when it runs, so simulation time is not lost.
                 self._monster_attack(thing, props[row].get('monster_type', 'human'),
                                      target_pos, aggro_monster,
                                      float(t.dist_sq[row]), eye, target_eye,
-                                     crossfire=crossfire)
+                                     crossfire=crossfire,
+                                     legs=shot_legs.get(row) if shot_legs else None)
             if t.mode[row] == monster_table.MODE_SEARCH:
                 if aggro_monster is not None:
                     thing.properties.pop('_aggro_target', None)
                 self._search(thing, state, props[row].get('monster_type', 'human'),
                              float(dt[row]), player_pos)
+        if shot_legs:
+            shot_legs.clear()
         phase['events'] = clock()
         # Published whole, so a reader between ticks never sees half of one.
         phase_ms = {}
@@ -957,11 +973,13 @@ all accumulated time when it runs, so simulation time is not lost.
                     fired[i] = self._has_line_of_sight(eye, target_eye)
                 else:
                     # Through pair k: the shot's two legs, as the per-monster
-                    # path tests them; else the straight line, if it is clear.
-                    tp = target_pos[i]
-                    image_eye = glm.vec3(float(tp[0]), float(tp[1]) + rise, float(tp[2]))
-                    fired[i] = self._portal_shot_clear(sight, k, eye, image_eye, target_eye)
-                    if not fired[i] and self._straight_shot_clear(
+                    # path tests them (kept for the shot itself); else the
+                    # straight line, if it is clear.
+                    legs = self._portal_shot_legs(sight, k, eye, target_eye)
+                    fired[i] = legs is not None
+                    if fired[i]:
+                        self._shot_legs[int(row)] = legs
+                    elif self._straight_shot_clear(
                             p32[i], real, eye, target_eye):
                         # The shot goes straight: the row says so (events
                         # read its target there).
@@ -1008,13 +1026,20 @@ all accumulated time when it runs, so simulation time is not lost.
         if flag_changed:
             JOURNAL.record_many(flag_changed, STATE)
 
-    def _portal_shot_clear(self, sight, k, eye, image_eye, target_eye):
-        """Whether a shot from *eye* at a target seen through pair *k*
-        (its image's eye *image_eye*, its own *target_eye*) is clear: both
-        legs, to the entrance and on from the exit."""
-        at_a, at_b = sight.through(k, tuple(eye), tuple(image_eye))
-        return (self._has_line_of_sight(eye, glm.vec3(*at_a))
-                and self._has_line_of_sight(glm.vec3(*at_b), target_eye))
+    def _portal_shot_legs(self, sight, k, eye, target_eye):
+        """The two legs ``((eye, at_a), (at_b, target_eye))`` of a clear shot
+        from *eye* at a target eye seen through pair *k* -- to the entrance
+        and on from the exit -- or None: the eye line (to the target eye
+        carried back through the pair) misses the aperture, or a leg is
+        walled."""
+        crossing = sight.through(k, tuple(eye), sight.image(k, tuple(target_eye)))
+        if crossing is None:
+            return None
+        at_a, at_b = glm.vec3(*crossing[0]), glm.vec3(*crossing[1])
+        if (self._has_line_of_sight(eye, at_a)
+                and self._has_line_of_sight(at_b, target_eye)):
+            return ((eye, at_a), (at_b, target_eye))
+        return None
 
     def _straight_shot_clear(self, pos, target_pos, eye, target_eye):
         """Whether a monster whose way through a portal is blocked can
@@ -1277,15 +1302,22 @@ all accumulated time when it runs, so simulation time is not lost.
             aim, via_rows = sight.aim(((thing_pos.x, thing_pos.y, thing_pos.z),),
                                       ((target_pos.x, target_pos.y, target_pos.z),))
             via = int(via_rows[0])
+        shot_legs = None
         if via >= 0:
             # Seen through a portal pair (engine.portal_sight): the sight
             # line in its two legs, to the entrance and on from the exit;
             # aimed, moved and measured to the target's image.
             image = glm.vec3(*map(float, aim[0]))
-            rise = target_eye - target_pos
-            at_a, at_b = sight.through(via, tuple(monster_eye), tuple(image + rise))
-            has_los = (self._has_line_of_sight(monster_eye, glm.vec3(*at_a))
-                       and self._has_line_of_sight(glm.vec3(*at_b), target_eye))
+            # The eye carried back through the pair (turned with it, for a
+            # pair whose two portals face different ways).
+            image_eye = glm.vec3(*sight.image(via, tuple(target_eye)))
+            crossing = sight.through(via, tuple(monster_eye), tuple(image_eye))
+            if crossing is not None:
+                at_a, at_b = glm.vec3(*crossing[0]), glm.vec3(*crossing[1])
+                if (self._has_line_of_sight(monster_eye, at_a)
+                        and self._has_line_of_sight(at_b, target_eye)):
+                    shot_legs = ((monster_eye, at_a), (at_b, target_eye))
+            has_los = shot_legs is not None
             if not has_los and self._straight_shot_clear(
                     thing_pos, target_pos, monster_eye, target_eye):
                 # The way through is blocked but the target is in plain
@@ -1296,7 +1328,7 @@ all accumulated time when it runs, so simulation time is not lost.
                 straight_shot = (target_pos, target_eye, glm.dot(_d, _d))
             target_eye_real = target_eye
             target_pos = image
-            target_eye = image + rise
+            target_eye = image_eye
         else:
             has_los = self._has_line_of_sight(monster_eye, target_eye)
 
@@ -1306,17 +1338,23 @@ all accumulated time when it runs, so simulation time is not lost.
                     'start': [monster_eye.x, monster_eye.y, monster_eye.z],
                     'end': [target_eye_real.x, target_eye_real.y, target_eye_real.z],
                     'color': 'green'})
-            elif via >= 0:
+            elif via >= 0 and crossing is not None:
                 # Through a portal pair: its two legs, orange when clear.
                 real_eye = target_eye_real
                 colour = 'orange' if has_los else 'red'
                 self._debug_rays.append({
                     'start': [monster_eye.x, monster_eye.y, monster_eye.z],
-                    'end': list(at_a), 'color': colour, 'portal': via})
+                    'end': [at_a.x, at_a.y, at_a.z], 'color': colour, 'portal': via})
                 self._debug_rays.append({
-                    'start': list(at_b),
+                    'start': [at_b.x, at_b.y, at_b.z],
                     'end': [real_eye.x, real_eye.y, real_eye.z],
                     'color': colour, 'portal': via})
+            elif via >= 0:
+                # The eye line misses the aperture: red, at the image.
+                self._debug_rays.append({
+                    'start': [monster_eye.x, monster_eye.y, monster_eye.z],
+                    'end': [target_eye.x, target_eye.y, target_eye.z],
+                    'color': 'red', 'portal': via})
             else:
                 self._debug_rays.append({
                     'start': [monster_eye.x, monster_eye.y, monster_eye.z],
@@ -1370,10 +1408,12 @@ all accumulated time when it runs, so simulation time is not lost.
 
                 if straight_shot is not None:
                     shot_pos, shot_eye, shot_dist_sq = straight_shot
+                    shot_legs = None
                 else:
                     shot_pos, shot_eye, shot_dist_sq = target_pos, target_eye, distance_sq
                 self._monster_attack(thing, mtype, shot_pos, aggro_monster,
-                                     shot_dist_sq, monster_eye, shot_eye)
+                                     shot_dist_sq, monster_eye, shot_eye,
+                                     legs=shot_legs)
 
             elif state['shoot_timer'] <= 0.0 and not has_los:
                 state['shoot_timer'] = 0.1   # re-check soon
@@ -1430,12 +1470,16 @@ all accumulated time when it runs, so simulation time is not lost.
             debug_log("MonsterAI", f"{name} lost target (dist={math.sqrt(distance_sq):.0f})")
 
     def _monster_attack(self, thing, mtype, target_pos, aggro_monster,
-                        distance_sq, monster_eye, target_eye, crossfire=None):
+                        distance_sq, monster_eye, target_eye, crossfire=None,
+                        legs=None):
         """One shot's effects: damage, projectile, sound, outputs.
 
         Timers are the caller's: this is what a shot *does*. *crossfire*, when
         given, finds the monster standing in the line of fire (the dense pass
         answers it from its table); otherwise the per-monster walk does.
+        *legs*, for a shot through a portal pair, are the physical segments
+        it flies (eye -> entrance, exit -> target), tested in that order for
+        a barrel or monster in the way; else the one line eye -> target.
         """
         mid = id(thing)
         damage = int(thing.properties.get('damage', 20))
@@ -1456,18 +1500,18 @@ all accumulated time when it runs, so simulation time is not lost.
                 debug_log("MonsterAI", f"{name} fired projectile")
         else:
             # ---- Human monsters: instant hitscan damage ----
-            if self._shot_hits_barrel(thing, monster_eye, target_eye, damage):
-                pass                        # a barrel in the way took it
-            elif aggro_monster is not None:
-                # ---- Infighting: damage the aggro target monster ----
-                self._apply_monster_damage(aggro_monster, damage, attacker=thing)
-            else:
+            # Leg by leg (one leg for a straight shot): a barrel in the way
+            # takes it; else, shooting at the player, a monster in the way.
+            for start, end in (legs or ((monster_eye, target_eye),)):
+                if self._shot_hits_barrel(thing, start, end, damage):
+                    break                   # a barrel in the way took it
+                if aggro_monster is not None:
+                    continue
                 # ---- Check for crossfire (Doom-style infighting) ----
                 crossfire_victim = (
-                    crossfire(thing, monster_eye, target_eye)
+                    crossfire(thing, start, end)
                     if crossfire is not None else
-                    self._find_monster_in_crossfire(
-                        thing, monster_eye, target_eye))
+                    self._find_monster_in_crossfire(thing, start, end))
                 if crossfire_victim is not None:
                     self._apply_monster_damage(
                         crossfire_victim, damage, attacker=thing)
@@ -1476,6 +1520,11 @@ all accumulated time when it runs, so simulation time is not lost.
                         a_name = thing.properties.get('name', '?')
                         debug_log("MonsterAI",
                                   f"CROSSFIRE: {a_name} hit {v_name} — infighting!")
+                    break
+            else:
+                if aggro_monster is not None:
+                    # ---- Infighting: damage the aggro target monster ----
+                    self._apply_monster_damage(aggro_monster, damage, attacker=thing)
                 else:
                     self.lt.player_runtime.damage_source = tuple(thing.pos)
                     self.lt.trigger_runtime._apply_player_damage(damage)
