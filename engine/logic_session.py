@@ -293,6 +293,10 @@ class LogicSession:
                     for conn in get_connections(thing):
                         conn.reset()
 
+            # Gravity volumes: what the designer authored, to put back at Stop
+            # (the grid built below says where they are).
+            logic.gravity_runtime.start_session(logic.editor_state.brushes)
+
             # Build entity caches before constructing session-local physics.
             logic.world_runtime.build_entity_caches()
 
@@ -429,6 +433,7 @@ class LogicSession:
             if self.spatial_grid is not None:
                 self.spatial_grid.clear()
             self.spatial_grid = None
+            logic.gravity_runtime.end_session()
 
             logic.mover_runtime.mover_path_states = {}
             logic.cutscene_runtime.state = None

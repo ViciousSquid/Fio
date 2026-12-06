@@ -351,6 +351,10 @@ class LogicThread(threading.Thread):
         self.cutscene_runtime = CutsceneRuntime(self)
         # LogicPortals owns portal topology, transit and fade runtime.
         self.portal_runtime = LogicPortals(self, portal_type=Portal)
+        #: Gravity volumes' live state (engine.gravity_volumes); where they
+        #: are is the session's spatial grid's. Inert on a map with none.
+        from .gravity_volumes import GravityVolumes
+        self.gravity_runtime = GravityVolumes(self)
         # LogicParenting owns mover-parented light and portal transforms.
         self.parenting_runtime = LogicParenting(
             self, light_type=Light, portal_type=Portal
@@ -754,6 +758,10 @@ class LogicThread(threading.Thread):
         # Update I/O system (delayed events)
         if self.io_manager:
             self.io_manager.update(delta)
+
+        # Gravity volumes' blends, after the I/O that changes them and before
+        # anything that falls (one integer compare on a map without volumes).
+        self.gravity_runtime.update(delta)
         
         # Update logic timers
         self.timing_runtime.update_logic_timers(delta)

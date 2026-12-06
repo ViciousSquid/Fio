@@ -40,7 +40,7 @@ from . import mesh_columns
 from .brush_placement import collision_shape, shared_bulk_boxes, world_bounds
 from .mover_table import travel_range
 from .constants import is_water_brush, brush_aabb_bounds
-from .spatial import CELL_SIZE, CellIndex, authored_hidden, cell_range
+from .spatial import CELL_SIZE, CellIndex, authored_hidden, cell_of_point, cell_range
 
 _chain = chain.from_iterable
 
@@ -588,6 +588,13 @@ class SpatialGrid:
         self.cells = self._index.cells
         self._all_solid = []          # flat list kept for ray queries that span many cells
         self.water_brushes = []       # non-solid water volumes, for swim physics queries
+        # Gravity volumes (engine.gravity_volumes): never solid; filed by
+        # their XZ footprint in the grid's own cell convention, so a lookup
+        # is one bucket, however large the map.
+        self.gravity_volumes = []
+        self._gravity_index = CellIndex(cell_size)
+        #: Bumped by every populate: tells the gravity runtime to re-read.
+        self.gravity_epoch = 0
         # What line of sight reads, built once per populate: see _build_los_rows.
         self._los_rows = _EMPTY_LOS_ROWS
         # What the batched point/box queries read, built with it.
@@ -824,6 +831,9 @@ class SpatialGrid:
         self.cells.clear()
         self._all_solid.clear()
         self.water_brushes.clear()
+        self.gravity_volumes = []
+        self._gravity_index.clear()
+        self.gravity_epoch += 1
         for brush in brushes:
             # `authored_hidden` rather than `hidden`: a cell-streaming layer
             # parks out-of-range brushes by hiding them, and this grid outlives
@@ -834,6 +844,12 @@ class SpatialGrid:
                 continue
             # Physics bodies are simulated by the engine physics world rather than the static grid.
             if brush.get('_physics_body'):
+                continue
+            if brush.get('is_gravity_volume'):
+                # Not solid: filed apart, for the gravity runtime's lookups.
+                self.gravity_volumes.append(brush)
+                lo_x, _lo_y, lo_z, hi_x, _hi_y, hi_z = world_bounds(brush)
+                self._gravity_index.insert(brush, lo_x, lo_z, hi_x, hi_z)
                 continue
             if is_water_brush(brush):
                 self.water_brushes.append(brush)
@@ -909,6 +925,19 @@ class SpatialGrid:
     # ------------------------------------------------------------------
     # Player queries  (unchanged API)
     # ------------------------------------------------------------------
+
+    def gravity_volumes_at(self, x, z):
+        """The gravity volumes whose footprint shares the cell of ``(x, z)``
+        (an empty tuple when none does): what holds the point is among them."""
+        index = self._gravity_index
+        if not index.cells:
+            return ()
+        return index.cells.get(cell_of_point(x, z, self.cell_size), ())
+
+    def gravity_volume_cells(self):
+        """``{(cx, cz): [volume brush, ...]}``: the buckets themselves, for a
+        batched lookup that groups its points by cell. Read, never edited."""
+        return self._gravity_index.cells
 
     def get_potential_colliders(self, player_min, player_max):
         """Returns unique brushes sharing grid cells with the player's AABB,
