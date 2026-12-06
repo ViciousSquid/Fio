@@ -228,3 +228,91 @@ def test_a_shot_leaves_from_the_displayed_eye_while_the_view_rolls_back(session)
     eye, forward, _up = view_basis(player)
     assert tuple(origin) == pytest.approx(tuple(eye))
     assert tuple(direction) == pytest.approx(tuple(glm.normalize(forward)))
+
+
+# -- review follow-ups -------------------------------------------------------------------
+
+def test_the_monster_ai_never_reads_the_players_frame_coordinates(session):
+    """The framed tick holds the player's position in its frame's coordinates
+    until it carries it back; the monster AI thread reads it under the
+    monster lock, so it must only ever see the world's."""
+    import threading
+    state, logic, _fired = session(_room(gravity_direction="east"))
+    runtime = logic.player_runtime
+    player = runtime.player
+    player.pos = glm.vec3(300.0, 100.0, 0.0)
+    for _ in range(60):
+        logic.gravity_runtime.update(TICK)
+        runtime.update_primary(TICK, set(), 0.0, 0.0)
+    assert player.gravity_frame is frame_for(DIRECTIONS["east"])
+    lock = logic.session_runtime.monster_lock
+    seen = []
+
+    def ai_reads():
+        with lock:
+            seen.append(tuple(player.pos))
+
+    reader = threading.Thread(target=ai_reads)
+    original = player.update
+
+    def mid_tick(*args, **kwargs):
+        reader.start()
+        reader.join(0.2)                    # the AI thread's turn, mid-tick
+        return original(*args, **kwargs)
+
+    player.update = mid_tick
+    runtime.update_primary(TICK, set(), 0.0, 0.0)
+    reader.join(5.0)
+    assert seen == [pytest.approx(tuple(player.pos), abs=1e-3)]
+
+
+def test_a_camera_tween_starts_from_the_view_in_the_gravity_frame(session):
+    """Standing on the east wall, a First Person -> Overhead tween begins
+    where the first-person view was, not at the world-up eye and yaw."""
+    state, logic, _fired = session(_room(gravity_direction="east"))
+    runtime = logic.player_runtime
+    player = runtime.player
+    player.pos = glm.vec3(300.0, 100.0, 0.0)
+    for _ in range(120):
+        logic.gravity_runtime.update(TICK)
+        runtime.update_primary(TICK, set(), 0.0, 0.0)
+    assert player.gravity_frame is frame_for(DIRECTIONS["east"])
+    logic.camera.set_camera_mode("First Person")
+    logic.render_runtime.prepare_render_state()
+    before = glm.mat4(logic.game_state.get_write_state().camera_view_matrix)
+    logic.camera.start_camera_transition("Overhead", duration=1.0)
+    logic.render_runtime.prepare_render_state()
+    at_start = logic.game_state.get_write_state().camera_view_matrix
+    for col in range(4):
+        assert tuple(at_start[col]) == pytest.approx(tuple(before[col]), abs=1e-3)
+
+
+def test_a_delta_quickload_resets_a_gravity_key_the_record_did_not_carry(session):
+    """A volume only hidden at the save (its delta record carries no gravity
+    strength): a strength set after the save goes back to the default on a
+    quickload, not kept as play left it."""
+    state, logic, _fired = session(_room())
+    chamber = _chamber(state)
+    gravity = logic.gravity_runtime
+    base_level = state.get_level_data()
+    chamber["hidden"] = True
+    snapshot = savegame.build_snapshot(logic, map_name=MAP,
+                                       save_mode=savegame.SAVE_MODE_DELTA,
+                                       base_level=base_level)
+    record = next(b for b in snapshot["delta"]["level"]["brushes"]
+                  if b.get("id") == chamber["id"])
+    assert "gravity_strength" not in record
+    gravity.handle_input(chamber, "SetStrength", "3")       # after the save
+    savegame.restore_delta(logic, snapshot, base_level=base_level)
+    assert "gravity_strength" not in chamber
+    assert gravity.volume_of(chamber).strength == 1.0
+
+
+def test_a_legacy_partial_delta_record_keeps_what_it_omits(session):
+    """A delta record from before the flag was written says nothing about
+    the gravity keys it lacks: they stay as they are."""
+    state, logic, _fired = session(_room(gravity_strength=2.0))
+    chamber = _chamber(state)
+    savegame._overlay_entities(
+        logic, {"brushes": [{"id": chamber["id"], "hidden": True}]}, complete=True)
+    assert chamber["gravity_strength"] == 2.0

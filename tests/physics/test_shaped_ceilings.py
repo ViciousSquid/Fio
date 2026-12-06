@@ -58,3 +58,35 @@ def test_a_crate_thrown_up_into_a_ceiling_falls_back_straight_down(kind):
     centre, awake = _settle(kind, 'down', velocity=(0.0, 1500.0, 0.0))
     assert centre == pytest.approx((0.0, HALF, 0.0), abs=0.5)
     assert not awake
+
+
+def _thin_clipped_slab():
+    from engine.physics import rigid
+    from engine.spatial_grid import SpatialGrid
+    # 3 units at x = 0 (598..601): thinner than two seams.
+    brush = angled_brush('slab', pos=(0, 600, 0), size=(400, 4, 400),
+                         clip_normal=(0.02, 1.0, 0.0))
+    brush['is_trigger'] = False
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate([brush])
+    return rigid, grid
+
+
+@pytest.mark.parametrize('centred', [True, False])
+def test_a_point_coming_up_into_a_thin_clipped_slab_meets_its_underside(centred):
+    rigid, grid = _thin_clipped_slab()
+    point, before = np.array([[0.0, 598.25, 0.0]]), np.array([[0.0, 597.0, 0.0]])
+    centres = np.array([[0.0, 580.0, 0.0]]) if centred else None
+    depth, normal = rigid.world_contacts(grid, point, before, centres=centres)
+    assert depth[0] == pytest.approx(0.25, abs=1e-6)
+    assert normal[0] == pytest.approx((0.0, -1.0, 0.0))
+
+
+@pytest.mark.parametrize('centred', [True, False])
+def test_a_point_coming_down_into_a_thin_clipped_slab_still_meets_its_top(centred):
+    rigid, grid = _thin_clipped_slab()
+    point, before = np.array([[0.0, 599.0, 0.0]]), np.array([[0.0, 603.0, 0.0]])
+    centres = np.array([[0.0, 620.0, 0.0]]) if centred else None
+    depth, normal = rigid.world_contacts(grid, point, before, centres=centres)
+    assert normal[0, 1] > 0.99
+    assert depth[0] == pytest.approx(2.0, abs=0.05)

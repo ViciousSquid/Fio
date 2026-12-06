@@ -131,3 +131,20 @@ def test_a_probe_ending_just_past_a_thin_wall_is_taken_back_to_it():
     assert rigid.sweep(grid, after, before)[0] == 1.0
     share = rigid.sweep(grid, after, before, seam=0.0)[0]
     assert 195.5 + 8.0 * share == pytest.approx(200.0 + 2.0 * rigid.EDGE, abs=1e-9)
+
+
+def test_under_opposite_pulls_each_of_a_touching_pair_waits_for_the_other_to_sleep():
+    """A pulled down onto b, b pulled up onto a: each rests on the other,
+    so neither sleeps while the other is still moving."""
+    from types import SimpleNamespace
+    bodies = SimpleNamespace(position=np.zeros((2, 3)), awake=np.array([True, True]),
+                             moves=np.array([True, True]), fixed=np.array([False, False]))
+    # The normal pushes body 0 (a, above) up off body 1 (b, below).
+    contacts = rigid.Contacts(np.array([0]), np.array([1]), np.zeros((1, 3)),
+                              np.array([[0.0, 1.0, 0.0]]), np.zeros(1))
+    up = np.array([[0.0, 1.0, 0.0], [0.0, -1.0, 0.0]])
+    for ready, other in ((0, 1), (1, 0)):
+        kept = rigid._on_still(bodies, contacts, np.array([ready]), up)
+        assert kept.size == 0, (ready, other)
+    both = rigid._on_still(bodies, contacts, np.array([0, 1]), up)
+    assert both.tolist() == [0, 1]
