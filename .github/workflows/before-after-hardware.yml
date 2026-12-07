@@ -133,7 +133,7 @@ jobs:
       - name: Classic draws the same pictures (pixel-identical, or as recorded)
         run: |
           set -o pipefail
-          $RUN python tools/hd_golden.py --base "$BASE" 2>&1 | tail -n 40 | tee "$OUT/classic.txt"
+          $RUN python tools/hd_golden.py --base "$BASE" --out "$OUT/classic_frames" 2>&1 | tail -n 40 | tee "$OUT/classic.txt"
           echo "**Classic frames:** $(tail -n 1 "$OUT/classic.txt")" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Is the simulation bit-identical? (reported)
