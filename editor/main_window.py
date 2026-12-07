@@ -1216,6 +1216,11 @@ class MainWindow(CurveCommands, QMainWindow):
         # --- Arrow key nudging: works from any widget focus ---
         if event.type() == QEvent.KeyPress:
             key = event.key()
+            # Bend mode's steps (shown in the 3D view) take Enter,
+            # Backspace and the arrows first.
+            if (self.bend_active() and not self._typing_focus()
+                    and self.bend_key(key, event.modifiers())):
+                return True
             if self.is_fit_key(event) and not self._typing_focus():
                 if self.fit_textures():
                     return True
@@ -4972,11 +4977,14 @@ class MainWindow(CurveCommands, QMainWindow):
         # EDITOR MODE HANDLING (including bindings)
         # ------------------------------------------------------------------
 
-        # Bend mode (B): Enter keeps the bend, Esc puts the curve back.
-        if self.bend_active() and event.key() in (Qt.Key_Escape, Qt.Key_Return,
-                                                   Qt.Key_Enter):
-            self.end_bend(apply=event.key() != Qt.Key_Escape)
-            return
+        # Bend mode (B): Esc puts the curve back; Enter, Backspace and the
+        # arrows walk its steps (bend_key).
+        if self.bend_active():
+            if event.key() == Qt.Key_Escape:
+                self.end_bend(apply=False)
+                return
+            if self.bend_key(event.key(), event.modifiers()):
+                return
 
         # ESC: back out of whatever is in progress, innermost first
         if event.key() == Qt.Key_Escape and self.view_3d.gizmo.dragging:

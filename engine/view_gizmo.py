@@ -74,6 +74,9 @@ class ViewGizmo:
             return False
         if getattr(self.editor, 'clip_mode', False):
             return False
+        bend_active = getattr(self.editor, 'bend_active', None)
+        if bend_active is not None and bend_active():
+            return False                # Bend mode's steps have the keys
         return True
 
     def set_mode(self, mode):

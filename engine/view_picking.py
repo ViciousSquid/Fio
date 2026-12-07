@@ -417,6 +417,7 @@ class ViewPicking:
         """
         if not self.view.play_mode:
             return False
+        self.view.tips.reopen('actor_pick')
         self.view._actor_pick = {'on_pick': on_pick, 'brushes': bool(brushes),
                                  'verb': str(verb), 'on_cancel': on_cancel,
                                  'on_miss': on_miss}
@@ -542,22 +543,18 @@ class ViewPicking:
         self.view.editor.show_entity_inspector(actor)
 
     def _draw_actor_pick_hint(self, painter, viewport_width):
+        """The pick's prompt, a tip at the top of the view with its own
+        close button (the pick goes on; Esc still cancels it)."""
         hovered = self.view.actor_pick_hover
         pick = self.view._actor_pick or {}
         verb = pick.get('verb') or "Inspect"
         name = pick_label(hovered) if hovered is not None else ""
         if verb == "Inspect":
-            text = (f"Inspect: {name} - click to open (Esc to cancel)" if name
-                    else "Inspect (paused): click an actor (Esc to cancel)")
+            text = (f"{name} - click to open" if name
+                    else "Paused: click an actor")
         else:
             what = "a monster, door or mover" if pick.get('brushes') else "an actor"
-            text = (f"{verb}: {name} - click to select (Esc to cancel)" if name
-                    else f"{verb} (paused): click {what} (Esc to cancel)")
-        metrics = QFontMetrics(self.view._hud_msg_font)
-        tw = metrics.horizontalAdvance(text)
-        x, y = viewport_width // 2 - tw // 2, 40
-        painter.setFont(self.view._hud_msg_font)
-        painter.setPen(self.view._hud_shadow_pen)
-        painter.drawText(x + 2, y + 2, text)
-        painter.setPen(self.view._hud_grey_pen)
-        painter.drawText(x, y, text)
+            text = (f"{name} - click to select" if name
+                    else f"Paused: click {what}")
+        self.view.tips.paint(painter, 'actor_pick', verb.upper(), text,
+                             "Esc: cancel", anchor='top_centre', top=24)

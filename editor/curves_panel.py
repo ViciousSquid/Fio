@@ -219,8 +219,9 @@ class CurvesPanel(QWidget):
         # -- Bend -----------------------------------------------------------
         bend = QGroupBox("Bend")
         bend_grid = QGridLayout(bend)
-        bend_note = QLabel("Right-click a curve and choose Bend (or press B). "
-                           "Enter keeps the bend; Esc puts the curve back.")
+        bend_note = QLabel("Right-click a curve and choose Bend (or press B): "
+                           "the 3D view shows the steps. Enter moves on and "
+                           "keeps the bend; Esc puts the curve back.")
         bend_note.setObjectName("CurvesHint")
         bend_note.setWordWrap(True)
         bend_grid.addWidget(bend_note, 0, 0, 1, 4)
@@ -558,6 +559,9 @@ class CurvesPanel(QWidget):
             self.bend_axis.setCurrentIndex(bend['axis'])
             self._fill_pivots(bend)
             self.bend_side.setCurrentIndex(0 if bend['upper'] else 1)
+            for i in range(self.bend_about.count()):
+                if tuple(self.bend_about.itemData(i)) == tuple(bend['about']):
+                    self.bend_about.setCurrentIndex(i)
             self.bend_angle.setValue(bend['angle'])
             self.bend_slider.setValue(int(round(bend['angle'])))
         finally:

@@ -214,6 +214,10 @@ class QtGameView(QOpenGLWidget):
         self._thread_started = False
 
         self.face_mode_active = False
+        #: Tip messages drawn over the view (Bend's steps, the actor pick's
+        #: prompt), each with its own close button.
+        from engine.view_tool_tips import ViewTips
+        self.tips = ViewTips(self)
         self.hovered_face_info = None
         #: What :attr:`hovered_face_info` was picked under (see
         #: :meth:`face_under_cursor`): cursor, camera and world.
@@ -1447,6 +1451,7 @@ class QtGameView(QOpenGLWidget):
         # Keep all direct OpenGL rendering inside Qt's native-painting boundary.
         # QPainter owns the GL state again before any HUD/overlay drawing.
         painter = QPainter(self._paint_device())
+        self.tips.begin_frame()                 # each tip re-registers its button
         painter.beginNativePainting()
         self._native_painting = True
         try:
@@ -1922,6 +1927,11 @@ class QtGameView(QOpenGLWidget):
             # Over the scene, under the floating windows: never hidden in
             # the object it moves.
             self.gizmo.paint(painter)
+            # Bend mode's steps, as the gizmo shows its readout.
+            bend_tip = getattr(self.editor, 'bend_tip', None)
+            tip = bend_tip() if bend_tip is not None else None
+            if tip is not None:
+                self.tips.paint(painter, 'bend', "BEND", *tip)
         self.floating_windows.draw_all(painter)
 
         # Live terrain sculpting hint: draw this inside the 3D viewport rather
@@ -2358,6 +2368,9 @@ class QtGameView(QOpenGLWidget):
 
 
     def mousePressEvent(self, event):
+        # A tip's own close button hides the tip; its tool goes on.
+        if event.button() == Qt.LeftButton and self.tips.press(event.pos()):
+            return
         if self.play_mode and self.pause_menu is not None:
             window = self._pause_window
             if event.button() == Qt.LeftButton and window is not None and window.hit(event.pos()):
@@ -2697,6 +2710,7 @@ class QtGameView(QOpenGLWidget):
             self.game_state.set_mouse_delta(dx, dy)
 
     def mouseMoveEvent(self, event):
+        self.tips.hover(event.pos())
         if (not self.play_mode and self._editor_right_mouse_held
                 and not (event.buttons() & Qt.RightButton)):
             # The release went somewhere else (another window, another app):

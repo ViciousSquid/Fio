@@ -638,16 +638,19 @@ def commit(brush, points=None, texture=None):
         plane.pop('face', None)
         plane.update(material)
     # The planes are given where the surface is; the brush's one commit
-    # funnel re-centres them on their bounds and moves ``pos`` to match, and
-    # the grid is re-centred on the same bounds (the hull's box is the
-    # samples' box).
-    patch['points'] = [[float(c) for c in p] for p in (pts - centre).reshape(-1, 3)]
+    # funnel re-centres them on their bounds and moves ``pos`` to match. The
+    # grid then moves by exactly as much as ``pos`` did, so the world points
+    # are what they were (to the last bits, whatever the hull solved to).
     old = brush.get(KEY)
+    before = np.asarray(brush.get('pos') or (0.0, 0.0, 0.0), dtype=np.float64)
     brush[KEY] = patch
     if not brush_geometry._commit_local_planes(brush, planes):
         brush[KEY] = old
         brush_geometry.invalidate_geometry_cache(brush)
         return False
+    shift = np.asarray(brush['pos'], dtype=np.float64) - before
+    patch['points'] = [[float(c) for c in p] for p in (pts - shift).reshape(-1, 3)]
+    brush.pop(_MESH_CACHE, None)        # in case anything read it meanwhile
     return True
 
 def world_points(brush):

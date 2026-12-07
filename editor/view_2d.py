@@ -1322,6 +1322,10 @@ class View2D(QWidget):
             self.main_window.properties_tab_widget.setCurrentIndex(0)
 
     def keyPressEvent(self, event):
+        # Bend mode's steps (shown in the 3D view) take their keys first.
+        if (self.main_window.bend_active()
+                and self.main_window.bend_key(event.key(), event.modifiers())):
+            return
         # --- Escape backs out of the innermost thing in progress ---
         if event.key() == Qt.Key_Escape:
             if self._components().drag is not None:

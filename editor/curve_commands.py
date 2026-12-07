@@ -413,7 +413,7 @@ class CurveCommands:
                  "Two more rows of control points: the last section split in two"),
                 ("Bend", self.begin_bend, True,
                  "Turn the rows on one side of an axis row about a point on it "
-                 "(B); the Curves panel shows the steps"),
+                 "(B); the 3D view shows the steps"),
                 ("Invert", self.invert_selected_curves, True,
                  "Show the curve's other side (Ctrl+I)"),
                 ("Cap", self.cap_selected_curve, True,
@@ -501,12 +501,96 @@ class CurveCommands:
         self.save_state()
         self._bend = {'curve': curve, 'original': original, 'axes': axes,
                       'axis': 0, 'pivot': 0, 'upper': True, 'angle': 0.0,
-                      'about': (0.0, 1.0, 0.0), 'changed': False}
+                      'about': (0.0, 1.0, 0.0), 'changed': False, 'step': 0}
+        self.view_3d.tips.reopen('bend')
         self.open_curves_panel().show_bend()
-        self.show_toast("Bend: choose the axis row, its pivot point and the side, "
-                        "then the angle (Esc cancels)")
         self.update_views()
         return True
+
+    #: Bend mode's steps, as Radiant takes them: Enter moves on, Backspace
+    #: goes back, the arrow keys change the step's choice. The 3D view shows
+    #: them (bend_tip); the Curves panel has the same choices as fields.
+    BEND_STEPS = ('axis', 'pivot', 'side', 'angle')
+    BEND_ABOUT = (((0.0, 1.0, 0.0), "Y"), ((0.0, 0.0, 1.0), "Z"),
+                  ((1.0, 0.0, 0.0), "X"))
+
+    def bend_key(self, key, modifiers=Qt.NoModifier):
+        """A key in Bend mode: True when it was Bend's. Enter: next step
+        (on the last, keep the bend); Backspace: the step before; Left/Right:
+        the step's choice (the angle by 15 degrees, 1 with Shift); Up/Down on
+        the angle step: the axis it turns about."""
+        bend = self._bend
+        if bend is None:
+            return False
+        step = self.BEND_STEPS[bend['step']]
+        if key in (Qt.Key_Return, Qt.Key_Enter):
+            if bend['step'] + 1 < len(self.BEND_STEPS):
+                bend['step'] += 1
+                self._bend_shown()
+            else:
+                self.end_bend(apply=True)
+            return True
+        if key == Qt.Key_Backspace:
+            bend['step'] = max(0, bend['step'] - 1)
+            self._bend_shown()
+            return True
+        arrows = {Qt.Key_Left: -1, Qt.Key_Right: 1, Qt.Key_Down: -1, Qt.Key_Up: 1}
+        if key not in arrows:
+            return False
+        delta = arrows[key]
+        h, w = bend['original'].shape[:2]
+        if step == 'angle' and key in (Qt.Key_Up, Qt.Key_Down):
+            vectors = [v for v, _name in self.BEND_ABOUT]
+            at = vectors.index(tuple(bend['about'])) if tuple(bend['about']) in vectors else 0
+            self.set_bend(about=vectors[(at + delta) % len(vectors)])
+        elif step == 'axis':
+            self.set_bend(axis=(bend['axis'] + delta) % len(bend['axes']), pivot=0)
+        elif step == 'pivot':
+            line, _index = bend['axes'][bend['axis']]
+            count = w if line == 'row' else h
+            self.set_bend(pivot=(bend['pivot'] + delta) % count)
+        elif step == 'side':
+            self.set_bend(upper=not bend['upper'])
+        else:
+            turn = 1.0 if modifiers & Qt.ShiftModifier else 15.0
+            angle = max(-360.0, min(360.0, bend['angle'] + delta * turn))
+            self.set_bend(angle=angle)
+        self._bend_shown()
+        return True
+
+    def _bend_shown(self):
+        panel = self.curves_panel
+        if panel is not None:
+            panel.show_bend()
+        self.update_views()
+
+    def hide_bend_tip(self):
+        """The tip's close button: hide Bend's steps in the 3D view for
+        this bend (its keys still work; the Curves panel has its fields)."""
+        if self._bend is not None:
+            self.view_3d.tips.close('bend')
+
+    def bend_tip(self):
+        """What the 3D view shows while bending: ``(step, hint)``, the step
+        in progress alone (``"Step 2 of 4: Pivot: point 1"``) and its keys."""
+        bend = self._bend
+        if bend is None or self.view_3d.tips.is_closed('bend'):
+            return None
+        line, index = bend['axes'][bend['axis']]
+        about = dict((v, n) for v, n in self.BEND_ABOUT).get(tuple(bend['about']), "?")
+        current = bend['step']
+        text, keys = (
+            (f"Axis: {line} {index}", "\u2190 \u2192 choose the row or column"),
+            (f"Pivot: point {bend['pivot']} on {line} {index}", "\u2190 \u2192 move the pivot"),
+            ("Side: " + ("after the axis" if bend['upper'] else "before the axis"),
+             "\u2190 \u2192 swap sides"),
+            (f"Angle: {bend['angle']:g}\u00b0 about {about}",
+             "\u2190 \u2192 turn (Shift: 1\u00b0)   \u2191 \u2193 turn about"),
+        )[current]
+        last = current + 1 == len(self.BEND_STEPS)
+        hint = (keys + ("   Enter: keep" if last else "   Enter: next")
+                + ("   Backspace: back" if current else "") + "   Esc: cancel")
+        return f"Step {current + 1} of {len(self.BEND_STEPS)}: {text}", hint
 
     def check_bend(self):
         """End Bend mode if its curve went away or is no longer the one
