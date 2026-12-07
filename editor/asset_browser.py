@@ -30,6 +30,12 @@ from engine.speaker_audio import (AUDIO_EXTENSIONS, SPEAKER_AUDIO_FOLDERS,
 #: New browsers start at the most compact size; saved choices take precedence.
 THUMBNAIL_SIZES = {'medium': 90, 'small': 72, 'smallest': 58}
 DEFAULT_THUMBNAIL_SIZE = 'smallest'
+#: settings.ini [AssetBrowser] WireframePreviews: models drawn as wireframes
+#: (the old previews) rather than rendered shaded and textured (the default).
+WIREFRAME_SETTING = ('AssetBrowser', 'WireframePreviews')
+#: The thumbnail cache's name for a model's rendered picture (its wireframe
+#: is kept under the model's own path).
+RENDERED = 'rendered'
 
 
 def render_obj_thumbnail(filepath, width, height):
@@ -413,6 +419,29 @@ def _render_model_thumbnail(path):
     return None
 
 
+class _RenderJob(QRunnable):
+    """Render one model's shaded thumbnail on a pool thread (or read it from
+    the disk cache: editor.model_thumbnails). One runs at a time."""
+
+    def __init__(self, path, signals):
+        super().__init__()
+        self.path, self.signals = path, signals
+        #: Held by the loader until run() reports (not auto-deleted, so the
+        #: loader can take it back from the pool's queue on a folder change).
+        self.setAutoDelete(False)
+
+    def run(self):
+        from editor import model_thumbnails
+        from engine.asset_archives import asset_stamp
+        try:
+            stamp = asset_stamp(self.path)
+            image = model_thumbnails.thumbnail(self.path, stamp)
+        except Exception as exc:                          # never lose a tile
+            print(f"[AssetBrowser] Could not render '{self.path}': {exc}")
+            stamp, image = None, QImage()
+        self.signals.rendered.emit(self.path, stamp, image)
+
+
 def _model_label_image(path):
     """A model's type in text, when it cannot be drawn."""
     from editor.asset_thumbnails import THUMBNAIL_EDGE as edge
@@ -457,6 +486,8 @@ class _DecodeSignals(QObject):
     ready = pyqtSignal(str, object, object, bool)
     #: generation, [(path, (width, height))]
     sizes = pyqtSignal(int, object)
+    #: model path, stamp, QImage (a rendered model thumbnail)
+    rendered = pyqtSignal(str, object, object)
 
 
 class ThumbnailLoader(QObject):
@@ -467,8 +498,13 @@ class ThumbnailLoader(QObject):
     stamp), else None -- and the image is then decoded on a pool thread,
     most recent request first, and the tile repainted when it arrives. Only
     tiles the view paints ask, so a huge folder costs what is on screen.
-    Model wireframes are drawn on the UI thread (they paint a QPixmap), one
-    an event-loop turn. Pixmaps are kept per size, a bounded few hundred.
+    Models are rendered shaded (editor.model_thumbnails) on a pool thread,
+    one at a time, newest request first, and kept on disk; with
+    :attr:`wireframes` (settings.ini ``[AssetBrowser] WireframePreviews``)
+    they are drawn as wireframes on the UI thread instead (they paint a
+    QPixmap), one an event-loop turn. Either way only the 90-pixel image is
+    made; smaller tiles scale it. Pixmaps are kept per size, a bounded few
+    hundred.
     """
 
     #: Pixmaps kept, by (cached image, size): tiles on screen, plus room
@@ -491,6 +527,10 @@ class ThumbnailLoader(QObject):
         self._wireframe_timer = QTimer(self)
         self._wireframe_timer.setSingleShot(True)
         self._wireframe_timer.timeout.connect(self._draw_next_wireframe)
+        #: Models as wireframes (the old previews) rather than rendered.
+        self.wireframes = False
+        self._renders = []                       # model paths to render, newest last
+        self._render_job = None                  # the one in flight
         # Pool jobs can finish after the tab (and this loader) is destroyed.
         # Let their Python references keep the signal object alive: parenting
         # it to the loader deletes its C++ object underneath a running worker.
@@ -498,6 +538,7 @@ class ThumbnailLoader(QObject):
         self._signals = _DecodeSignals()
         self._signals.ready.connect(self._decoded)
         self._signals.sizes.connect(self._sizes)
+        self._signals.rendered.connect(self._rendered)
         self._size_job = None
         self._size_jobs = []                     # started, kept until done
         self._generation = 0
@@ -537,7 +578,11 @@ class ThumbnailLoader(QObject):
         if source is None:
             return QImage()
         if item.is_model and source == item.file_path:
-            image = cached(source, lambda: _render_model_thumbnail(source))
+            if self.wireframes:
+                image = cached(source, lambda: _render_model_thumbnail(source))
+            else:
+                from editor.model_thumbnails import thumbnail
+                image = cached(source, lambda: thumbnail(source), variant=RENDERED)
         else:
             image = image_thumbnail(source)
         if item.is_gif and item.animated is None:
@@ -547,7 +592,8 @@ class ThumbnailLoader(QObject):
 
     def _source(self, item):
         """The file a tile's thumbnail comes from: the image itself, a
-        model's .png sidecar, or the model (drawn as a wireframe)."""
+        model's .png sidecar, or the model (rendered, or drawn as a
+        wireframe)."""
         if item.is_audio:
             return None
         if item.is_model:
@@ -558,7 +604,12 @@ class ThumbnailLoader(QObject):
     def _image(self, item):
         from editor.asset_thumbnails import lookup
         source = self._source(item)
-        image = lookup(source) if source is not None else None
+        if source is None:
+            image = None
+        elif item.is_model and source == item.file_path and not self.wireframes:
+            image = lookup(source, variant=RENDERED)
+        else:
+            image = lookup(source)
         if image is not None and item.is_gif and item.animated is None:
             item.animated = self.animated.get(item.file_path)
             if item.animated is None:
@@ -590,6 +641,10 @@ class ThumbnailLoader(QObject):
             return
         self._pending.add(item.file_path)
         if item.is_model and source == item.file_path:
+            if not self.wireframes:
+                self._renders.append(item.file_path)
+                self._start_render()
+                return
             self._wireframes.append(item.file_path)
             if not self._wireframe_timer.isActive():
                 self._wireframe_timer.start(0)
@@ -632,6 +687,35 @@ class ThumbnailLoader(QObject):
         if self._wireframes:
             self._wireframe_timer.start(0)
 
+    def _start_render(self):
+        """Start rendering the newest model asked for, unless one is in
+        flight: one at a time, so a folder of models never floods the pool
+        (or the GIL) and what scrolled into view last comes next."""
+        if self._render_job is not None or not self._renders:
+            return
+        self._render_job = _RenderJob(self._renders.pop(), self._signals)
+        self.pool().start(self._render_job, 2 ** 30)
+
+    def _rendered(self, path, stamp, image):
+        from editor import asset_thumbnails
+        if self._render_job is not None and self._render_job.path == path:
+            self._render_job = None
+        asset_thumbnails.stats['decoded'] += 1
+        asset_thumbnails.store(path, stamp, image, variant=RENDERED)
+        self._pending.discard(path)
+        self.changed.emit(path)
+        self._start_render()
+
+    def set_wireframes(self, on):
+        """Show models as wireframes (True) or rendered (False); the tiles
+        ask again for their pictures."""
+        on = bool(on)
+        if on == self.wireframes:
+            return
+        self.cancel()
+        self.wireframes = on
+        self._pixmaps.clear()
+
     def read_sizes(self, paths):
         """Read *paths*' sizes from their headers, in order, off the UI
         thread; :attr:`sizes_read` reports them in batches."""
@@ -660,14 +744,19 @@ class ThumbnailLoader(QObject):
                 job.done = True                  # never started: safe to drop
         self._size_job = None
         self._generation += 1
+        job = self._render_job
+        if job is not None and self.pool().tryTake(job):
+            self._render_job = None              # never started
         self.pool().clear()
         self._pending.clear()
         self._wireframes.clear()
+        self._renders.clear()
         if hasattr(self, '_sidecars'):
             self._sidecars.clear()
 
     def busy(self):
-        return bool(self._pending) or self._size_job is not None
+        return (bool(self._pending) or self._size_job is not None
+                or self._render_job is not None)
 
     def finish(self, timeout=10.0):
         """Wait until every requested thumbnail is made (tests, captures)."""
