@@ -79,12 +79,15 @@ def test_f7_in_play_opens_it_live_with_working_switches(fio_session):
     assert _column(window, "Perception", "Target")["Grunt"] == "Player"
     awareness = _column(window, "Perception", "Awareness")
     assert awareness["Grunt"] == "certain" and awareness["Flyer"] == "calm"
+    icons = _column(window, "Perception", "Icon (AI state)")
+    assert icons["Grunt"] == "red ! (chase)" and icons["Flyer"] == "none (calm)"
     assert float(_column(window, "Perception", "Distance")["Grunt"]) == pytest.approx(400, abs=60)
     assert _column(window, "Combat", "Damage")["Grunt"] == "7"
     assert _column(window, "Combat", "Hit sphere radius")["Grunt"] == "96.0"
     perception = [window.tables["Perception"].horizontalHeaderItem(c).text()
                   for c in range(window.tables["Perception"].columnCount())]
-    assert perception == ["Monster", "Doing", "Awareness", "Target", "Distance", "Eye height",
+    assert perception == ["Monster", "Doing", "Awareness", "Icon (AI state)", "Target",
+                          "Distance", "Eye height",
                           "Can hear", "Investigating", "Time left (s)"]
 
     # A flyer sees from its middle; a human from near the top of its figure.

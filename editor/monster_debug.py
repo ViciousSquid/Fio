@@ -40,6 +40,28 @@ def _format(value):
 _PHASE_WORDS = {'alert': 'Heard a noise', 'investigate': 'Investigating noise',
                 'look': 'Looking around', 'hunt': 'Spotted player',
                 'return': 'Returning home'}
+#: A 'lost' investigation (searching for the player) in words.
+_SEARCH_WORDS = {'investigate': 'Searching for player',
+                 'look': 'Looking around for player'}
+#: The icon over a monster's head in words (engine.monster_constants.ALERT_ICON_*).
+_ICON_WORDS = ('none', 'yellow !', 'red !', 'yellow ?', 'red ?')
+
+
+def _icon(props, state):
+    """The icon over the monster's head and the AI state it reads out, e.g.
+    ``yellow ! (alert)``: the icon is derived from that state alone."""
+    from engine.monster_alert import icon_of
+    icon = icon_of(state, props)
+    inv = state.get('investigation') or {}
+    if state.get('in_sight'):
+        doing = 'chase'
+    elif inv:
+        doing = inv.get('phase', '?')
+        if inv.get('kind') and doing != 'hunt':
+            doing = '%s %s' % (inv['kind'], doing)
+    else:
+        doing = 'calm'
+    return '%s (%s)' % (_ICON_WORDS[icon], doing)
 
 
 def _decision(props, state):
@@ -58,6 +80,8 @@ def _decision(props, state):
         return 'Chasing'
     inv = state.get('investigation')
     if inv is not None:
+        if inv.get('kind') == 'lost' and inv.get('phase') in _SEARCH_WORDS:
+            return _SEARCH_WORDS[inv['phase']]
         return _PHASE_WORDS.get(inv.get('phase'), 'Investigating noise')
     if state.get('patrol_waiting'):
         return 'Waiting at node'
@@ -145,6 +169,7 @@ def collect_monsters(owner):
                 'in_sight': bool(state.get('in_sight', False)),
                 'awareness': AWARENESS_NAMES[int(state.get('awareness', 0))]
                              if playing else None,
+                'icon': _icon(props, state) if playing else None,
                 'can_hear': bool(props.get('can_hear', False)),
                 'hearing_range': float(props.get('sight', MONSTER_SIGHT_RANGE)),
                 'noise': tuple(float(v) for v in sound) if sound is not None else None,
@@ -193,6 +218,7 @@ def collect_monsters(owner):
 #: (tab, [(column header, row key)]), in tab order: Perception first.
 TABLES = {
     'Perception': [('Monster', 'name'), ('Doing', 'decision'), ('Awareness', 'awareness'),
+                   ('Icon (AI state)', 'icon'),
                    ('Target', 'target'),
                    ('Distance', 'distance'), ('Eye height', 'eye_y'),
                    ('Can hear', 'can_hear'), ('Investigating', 'noise'),

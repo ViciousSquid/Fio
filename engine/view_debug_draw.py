@@ -79,6 +79,8 @@ GL_RENDERBUFFER_FREE_MEMORY_ATI = 0x87FD
 class ViewDebugDraw:
     def __init__(self, view):
         self.view = view
+        #: The spatial grid :attr:`QtGameView.sound_debug` was made for.
+        self._sound_grid = None
 
     def _init_debug_resources(self):
         try:
@@ -430,9 +432,11 @@ class ViewDebugDraw:
             return 0
         from engine.sound_debug import SOUND_DEBUG_MAX_AGE, SoundReachOverlay
         overlay = view.sound_debug
-        if overlay is None or overlay.ray_fn.__self__ is not grid:
+        if overlay is None or self._sound_grid is not grid:
+            # A new play session's world: its own polygons.
             overlay = view.sound_debug = SoundReachOverlay(
                 grid.ray_hit_distances, grid.raycast_down)
+            self._sound_grid = grid
         overlay.sync(logic.combat_runtime.get_recent_noise_events(SOUND_DEBUG_MAX_AGE))
         draws = overlay.draws(time.perf_counter())
         if not draws:

@@ -1291,6 +1291,11 @@ all accumulated time when it runs, so simulation time is not lost.
             _set_render_flag(thing, 'is_shooting', False)
             if mid in self.monster_states:
                 self.monster_states[mid]['anim_timer'] = 0.0
+            if state.get('in_sight'):
+                # It no longer targets the player: not chasing, no red "!".
+                state['in_sight'] = False
+                state.pop('chasing', None)
+                self.alerts.sight_changed(thing, False, None)
             # Even in notarget mode, monsters with can_hear investigate sounds
             if not self.alerts.search(thing, state, mtype, delta, player_pos):
                 self._update_monster_patrol(thing, state, mtype, delta)
@@ -1517,13 +1522,11 @@ all accumulated time when it runs, so simulation time is not lost.
     def _sight_gained(self, thing, aggro_monster):
         """The target came into sight range: outputs and debug text.
 
-        Spotting the player is perceiving it (engine.monster_alert): the red
-        "!" goes up and any investigation ends; the chase starts as ever.
+        Spotting the player is perceiving it (engine.monster_alert): any
+        investigation ends and the chase starts as ever; the red "!" shows
+        while the target stays in sight.
         """
-        if aggro_monster is None:
-            self.alerts.perceived(thing, 'seen')
-        else:
-            self.alerts.end_investigation(thing)
+        self.alerts.sight_changed(thing, True, aggro_monster)
         if aggro_monster is None and self.lt.io_manager:
             self.lt.io_manager.fire_output(thing, 'OnSeePlayer')
         if self.monster_debug_active:
@@ -1541,10 +1544,9 @@ all accumulated time when it runs, so simulation time is not lost.
                     f'<span style="color: #AB47BC; font-weight: bold;">player</span>')
 
     def _sight_lost(self, thing, aggro_monster, distance_sq):
-        """The target left sight range: outputs and debug text (and the red
-        "?" for the player, engine.monster_alert)."""
-        if aggro_monster is None:
-            self.alerts.perceived(thing, 'lost')
+        """The target left sight range: outputs and debug text (and, for the
+        player it chased, the search for it, engine.monster_alert)."""
+        self.alerts.sight_changed(thing, False, aggro_monster)
         if aggro_monster is None and self.lt.io_manager:
             self.lt.io_manager.fire_output(thing, 'OnLostPlayer')
         if self.monster_debug_active:
