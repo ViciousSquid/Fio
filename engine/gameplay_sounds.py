@@ -55,6 +55,17 @@ def gameplay_sounds():
     return _cache[0]
 
 
+#: Sounds that mean the player went into or out of water: never a portal's
+#: ``transit_sound`` (engine.logic_portals refuses them).
+WATER_TRANSITION_SOUNDS = (ENTER_WATER_SOUND, EXIT_WATER_SOUND)
+
+
+def is_water_transition_sound(name):
+    """Whether *name* is :data:`ENTER_WATER_SOUND` or :data:`EXIT_WATER_SOUND`."""
+    key = sound_key(name)
+    return key is not None and key in {sound_key(n) for n in WATER_TRANSITION_SOUNDS}
+
+
 def is_gameplay_sound(name):
     """Whether the engine plays *name* by itself in normal gameplay."""
     return sound_key(name) in gameplay_sounds()

@@ -1749,7 +1749,9 @@ class Portal(Thing):
                            something goes through (assets/sounds or
                            assets/music, as a Speaker's).  Set on either
                            portal of the pair; the entrance's wins.  Default
-                           '' (no sound).
+                           '' (no sound).  The water enter/exit sounds
+                           (enterwater.wav, exitwater.wav) are never played
+                           as one.
     auto_open      (bool)  Open the portal's group while the player is within
                            auto_open_distance of any of its portals, and
                            close it beyond, firing OnEnabled / OnDisabled.

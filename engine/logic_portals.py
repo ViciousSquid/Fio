@@ -1219,6 +1219,11 @@ class LogicPortals:
             debug_log("Portal", f"transit sound '{sound}' is not in "
                       f"assets/sounds or assets/music; not played")
             return
+        from .gameplay_sounds import is_water_transition_sound
+        if is_water_transition_sound(sound):
+            debug_log("Portal", f"transit sound '{sound}' is the water "
+                      f"enter/exit sound, never a portal's; not played")
+            return
         for portal in (portal_a, portal_b):
             game_state.queue_sound({
                 'action': 'play',

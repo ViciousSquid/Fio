@@ -280,15 +280,26 @@ def test_the_transit_sound_is_off_until_set(fio_session):
 
 
 def test_a_set_transit_sound_plays_at_both_ends(fio_session):
-    session = fio_session(_level(a={"transit_sound": "enterwater.wav"})).start_play()
+    session = fio_session(_level(a={"transit_sound": "activate.wav"})).start_play()
     session.step(10)
     queued = []
     queue = session.logic.game_state.queue_sound
     session.logic.game_state.queue_sound = lambda r: (queued.append(r), queue(r))
     assert _walk_into_a(session) == [("A", "B")]
-    played = [r for r in queued if r.get("file") == "assets/sounds/enterwater.wav"]
+    played = [r for r in queued if r.get("file") == "assets/sounds/activate.wav"]
     assert sorted(round(r["position"][0]) for r in played) == [
         round(-HALF + GAP), round(HALF - GAP)]
+
+
+@pytest.mark.parametrize("sound", ["enterwater.wav", "exitwater.wav", "ENTERWATER.WAV"])
+def test_the_water_sounds_are_never_a_transit_sound(fio_session, sound):
+    session = fio_session(_level(a={"transit_sound": sound})).start_play()
+    session.step(10)
+    queued = []
+    queue = session.logic.game_state.queue_sound
+    session.logic.game_state.queue_sound = lambda r: (queued.append(r), queue(r))
+    assert _walk_into_a(session) == [("A", "B")]
+    assert not [r for r in queued if r.get("radius") == 512.0 and "position" in r]
 
 
 def test_a_crate_in_the_way_at_the_exit_is_pushed_out(fio_session):
