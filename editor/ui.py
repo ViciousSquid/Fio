@@ -411,6 +411,68 @@ def _toggle_plugin(MainWindow, plugin, enabled, menu_actions=None):
                               + ("" if enabled else " (restart to fully unload)"))
 
 
+def _build_curve_menu(MainWindow, menu):
+    """GtkRadiant's Curve menu, on Fio's curves (editor/curve_commands.py).
+    Ctrl+I and Ctrl+T are the Select menu's keys, which invert and thicken
+    when only curves are selected; they are shown here as text only."""
+    from engine import patch_tools
+
+    def add(target, label, slot, shortcut=None, tip=None):
+        action = QAction(label, MainWindow)
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+        if tip:
+            action.setToolTip(tip)
+        action.triggered.connect(lambda _checked=False: slot())
+        target.addAction(action)
+        return action
+
+    add(menu, 'Curves Panel...', MainWindow.open_curves_panel)
+    menu.addSeparator()
+    for keys in (('cylinder', 'dense_cylinder', 'very_dense_cylinder',
+                  'square_cylinder'),
+                 ('endcap', 'bevel', 'square_endcap', 'square_bevel'),
+                 ('cone', 'sphere', 'dome', 'arch', 'curved_wall')):
+        for kind in keys:
+            add(menu, patch_tools.SHAPES[kind][0],
+                lambda k=kind: MainWindow.create_curve(k),
+                tip='Fills the selected brush and replaces it '
+                    '(or goes ahead of the camera)')
+        menu.addSeparator()
+    add(menu, 'Simple Patch Mesh...', MainWindow.create_simple_patch_mesh)
+    menu.addSeparator()
+    insert = menu.addMenu('Insert')
+    add(insert, 'Insert (2) Columns', lambda: MainWindow.resize_selected_curves(cols=1, at=0),
+        'Ctrl+Shift+Num++')
+    add(insert, 'Add (2) Columns', lambda: MainWindow.resize_selected_curves(cols=1))
+    add(insert, 'Insert (2) Rows', lambda: MainWindow.resize_selected_curves(rows=1, at=0),
+        'Ctrl+Num++')
+    add(insert, 'Add (2) Rows', lambda: MainWindow.resize_selected_curves(rows=1))
+    delete = menu.addMenu('Delete')
+    add(delete, 'First (2) Columns', lambda: MainWindow.resize_selected_curves(cols=-1, at=0))
+    add(delete, 'Last (2) Columns', lambda: MainWindow.resize_selected_curves(cols=-1),
+        'Ctrl+Shift+Num+-')
+    add(delete, 'First (2) Rows', lambda: MainWindow.resize_selected_curves(rows=-1, at=0))
+    add(delete, 'Last (2) Rows', lambda: MainWindow.resize_selected_curves(rows=-1),
+        'Ctrl+Num+-')
+    menu.addSeparator()
+    add(menu, 'Invert\tCtrl+I', MainWindow.invert_selected_curves)
+    matrix = menu.addMenu('Matrix')
+    add(matrix, 'Transpose', MainWindow.transpose_selected_curves, 'Ctrl+Shift+M')
+    redisperse = matrix.addMenu('Redisperse')
+    add(redisperse, 'Rows', lambda: MainWindow.redisperse_selected_curves('rows'), 'Ctrl+E')
+    add(redisperse, 'Columns', lambda: MainWindow.redisperse_selected_curves('columns'))
+    add(redisperse, 'Rows (Intermediate)',
+        lambda: MainWindow.redisperse_selected_curves('intermediate_rows'))
+    add(redisperse, 'Columns (Intermediate)',
+        lambda: MainWindow.redisperse_selected_curves('intermediate_columns'))
+    menu.addSeparator()
+    add(menu, 'Cap Selection', MainWindow.cap_selected_curve, 'Shift+C')
+    add(menu, 'Cap Texture (flat)', MainWindow.toggle_cap_texture, 'Ctrl+Shift+N')
+    add(menu, 'Thicken...\tCtrl+T', MainWindow.thicken_selected_curve)
+    add(menu, 'Bend Mode', MainWindow.begin_bend, 'B')
+
+
 class Ui_MainWindow(object):
     def setupUi(self, MainWindow):
         MainWindow.setObjectName("MainWindow")
@@ -569,6 +631,7 @@ class Ui_MainWindow(object):
         select_menu = menubar.addMenu('Select')
         view_menu = menubar.addMenu('View')
         _build_filter_menu(MainWindow, menubar.addMenu('Filter'))
+        MainWindow.curve_menu = menubar.addMenu('Curve')
         MainWindow.tools_menu = menubar.addMenu('Tools')
         MainWindow.debug_menu = menubar.addMenu('Debug')
         help_menu = menubar.addMenu('Help')
@@ -664,6 +727,8 @@ class Ui_MainWindow(object):
             MainWindow.toggle_surface_inspector)
         select_menu.addAction(MainWindow.surface_inspector_action)
 
+        _build_curve_menu(MainWindow, MainWindow.curve_menu)
+
         select_menu.addSeparator()
         cycle_action = QAction('Cycle Tool / Component Mode', MainWindow, shortcut='Q')
         cycle_action.setToolTip('Step Select -> Brush -> Vertex -> Edge -> Face')
@@ -672,11 +737,12 @@ class Ui_MainWindow(object):
 
         select_menu.addSeparator()
         for label, slot, shortcut, tip in (
-                ('Select Touching', MainWindow.select_touching, 'Ctrl+T',
-                 'Select everything whose bounds touch the selected brush'),
-                ('Select Inside', MainWindow.select_inside, 'Ctrl+I',
+                ('Select Touching', MainWindow.select_touching_or_thicken, 'Ctrl+T',
+                 'Select everything whose bounds touch the selected brush '
+                 '(with only curves selected: Thicken)'),
+                ('Select Inside', MainWindow.select_inside_or_invert, 'Ctrl+I',
                  'Select everything wholly inside the selected brush '
-                 '(the brush is consumed)'),
+                 '(the brush is consumed; with only curves selected: Invert)'),
                 ('Select Partial Tall', MainWindow.select_partial_tall,
                  'Ctrl+Shift+T',
                  'Select everything crossing the brush\'s column in the active '
@@ -1179,6 +1245,10 @@ class Ui_MainWindow(object):
         terrain_btn = make_btn("assets/terrain.png", "Procedural Tools", bottom_color=group_3_color)
         terrain_btn.clicked.connect(lambda: terrain_menu.popup(
             terrain_btn.mapToGlobal(terrain_btn.rect().bottomLeft())))
+
+        MainWindow.curves_btn = make_btn(
+            "assets/curves.png", "Curves\nMake and edit curved surfaces (patches)",
+            on_click=MainWindow.open_curves_panel, bottom_color=group_3_color)
 
 
         MainWindow.visgroups_btn = make_btn(

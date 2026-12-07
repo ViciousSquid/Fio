@@ -49,6 +49,7 @@ from editor.component_edit import (
     MODE_OBJECT, MODE_FACE, MODE_EDGE, MODE_VERTEX,
 )
 from editor.terrain_editor import TerrainEditorPanel
+from editor.curve_commands import CurveCommands
 from editor.debug_console import DebugConsole, CommandInput, debug_log
 from editor.console_commands import ConsoleCommandHandler
 
@@ -243,7 +244,7 @@ def _keep_backup(path, replacing=None):
     except OSError as exc:
         print(f"Could not keep a backup of {path}: {exc}")
 
-class MainWindow(QMainWindow):
+class MainWindow(CurveCommands, QMainWindow):
     #: A LevelChanger asks for a map: ``(map path, destination spawn)``, the
     #: spawn being a PlayerStart name, or '' for the map's primary start.
     load_level_signal = pyqtSignal(str, str)
@@ -2968,6 +2969,8 @@ class MainWindow(QMainWindow):
         if self.view_3d.mouselook_active:
             self.view_3d.stop_editor_mouselook()
             return True
+        if self.end_bend(apply=False):
+            return True
         if self.cancel_clone_placement():
             return True
         if self.view_3d.terrain_sculpt_active:
@@ -4969,6 +4972,12 @@ class MainWindow(QMainWindow):
         # EDITOR MODE HANDLING (including bindings)
         # ------------------------------------------------------------------
 
+        # Bend mode (B): Enter keeps the bend, Esc puts the curve back.
+        if self.bend_active() and event.key() in (Qt.Key_Escape, Qt.Key_Return,
+                                                   Qt.Key_Enter):
+            self.end_bend(apply=event.key() != Qt.Key_Escape)
+            return
+
         # ESC: back out of whatever is in progress, innermost first
         if event.key() == Qt.Key_Escape and self.view_3d.gizmo.dragging:
             self.view_3d.gizmo.cancel()         # a gizmo drag, put back
@@ -5023,8 +5032,8 @@ class MainWindow(QMainWindow):
             ctrl = Qt.ControlModifier
             ctrl_shift = Qt.ControlModifier | Qt.ShiftModifier
             area_ops = {
-                (int(ctrl), Qt.Key_T): self.select_touching,
-                (int(ctrl), Qt.Key_I): self.select_inside,
+                (int(ctrl), Qt.Key_T): self.select_touching_or_thicken,
+                (int(ctrl), Qt.Key_I): self.select_inside_or_invert,
                 (int(ctrl_shift), Qt.Key_T): self.select_partial_tall,
                 (int(ctrl_shift), Qt.Key_I): self.select_complete_tall,
             }

@@ -1,0 +1,534 @@
+"""The editor's curve commands: MainWindow's half of the Curves tool.
+
+Every command here is one undo step: the new grids are worked out first
+(engine/patch_tools.py, which changes nothing), and only a command that can
+be done takes a checkpoint, so a refused one leaves no empty step behind.
+
+The commands follow GtkRadiant's Curve menu and keys where Fio has the key
+free (Help > Keys):
+
+* B -- Bend mode (the Curves panel's Bend section shows the steps);
+* Shift+C -- Cap;
+* Ctrl+T -- Thicken, with only curves selected (Select Touching otherwise);
+* Ctrl+I -- Invert, with only curves selected (Select Inside otherwise);
+* Ctrl+Shift+M -- Matrix > Transpose; Ctrl+E -- Redisperse Rows;
+* Ctrl+Shift+N -- Cap texture (flat projection) on or off;
+* Ctrl+keypad + / Ctrl+Shift+keypad + -- Insert (2) Rows / Columns;
+  with - they delete the last two.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                             QFormLayout, QInputDialog)
+
+from engine import brush_placement, patch_geometry, patch_tools
+from editor import brush_groups
+
+#: The size of a shape made with no brush selected (Radiant makes them from
+#: a brush; Fio also puts one ahead of the camera).
+DEFAULT_BOX = 128.0
+
+CAP_LABELS = {
+    patch_tools.CAP_BEVEL: 'Bevel',
+    patch_tools.CAP_ENDCAP: 'End Cap',
+    patch_tools.CAP_INVERTED_BEVEL: 'Inverted Bevel',
+    patch_tools.CAP_INVERTED_ENDCAP: 'Inverted End Cap',
+}
+
+
+class ThickenDialog(QDialog):
+    """Radiant's Thicken dialog: the amount, Seams, and Group the result."""
+
+    def __init__(self, parent=None, amount=8.0):
+        super().__init__(parent)
+        self.setWindowTitle("Thicken Curve")
+        form = QFormLayout(self)
+        self.amount = QDoubleSpinBox()
+        self.amount.setRange(-1024.0, 1024.0)
+        self.amount.setDecimals(1)
+        self.amount.setValue(amount)
+        self.amount.setToolTip("How far behind the visible side the copy goes "
+                               "(negative: in front)")
+        form.addRow("Amount:", self.amount)
+        self.seams = QCheckBox("Seams")
+        self.seams.setChecked(True)
+        self.seams.setToolTip("Close the open edges between the curve and its copy")
+        form.addRow(self.seams)
+        self.group = QCheckBox("Group the result")
+        self.group.setChecked(True)
+        form.addRow(self.group)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+
+class CurveCommands:
+    """Mixed into MainWindow."""
+
+    curves_panel = None
+    _bend = None
+
+    # -- the panel ---------------------------------------------------------
+
+    def open_curves_panel(self):
+        """Open the Curves panel over the Properties pane, or bring the open
+        one forward (there is only ever one)."""
+        panel = self.curves_panel
+        if panel is not None:
+            if panel.isWindow():
+                panel.show()
+                panel.raise_()
+                panel.activateWindow()
+            else:
+                self.properties_dock.setVisible(True)
+                self.properties_dock.raise_()
+            return panel
+        from editor.curves_panel import CurvesPanel
+        panel = CurvesPanel(self)
+        # _show_overlay closes any overlay first (whose callback may clear its
+        # own reference), so the reference is stored afterwards.
+        self._show_overlay(panel, close_callback=self._on_curves_panel_closed)
+        self.curves_panel = panel
+        self.properties_dock.setVisible(True)
+        self.properties_dock.raise_()
+        return panel
+
+    def _on_curves_panel_closed(self):
+        self.end_bend(apply=True)
+        self.curves_panel = None
+
+    def set_curves_panel_floating(self, floating):
+        """Move the Curves panel between the Properties pane and a window of
+        its own; the same panel either way."""
+        panel = self.curves_panel
+        floating = bool(floating)
+        if panel is None or floating == panel.isWindow():
+            return
+        if floating:
+            if self._current_overlay is panel:
+                self._current_overlay = None
+                self._overlay_close_callback = None
+            size = panel.size()
+            panel.setParent(self, Qt.Window)
+            if self._original_properties_widget is not None and \
+                    self._current_overlay is None:
+                self.properties_dock.setWidget(self._original_properties_widget)
+                self._original_properties_widget = None
+            panel.setWindowTitle("Curves")
+            panel.resize(max(size.width(), 380), max(size.height(), 640))
+            panel.show()
+            panel.raise_()
+        else:
+            self._show_overlay(panel, close_callback=self._on_curves_panel_closed)
+            self.curves_panel = panel
+            self.properties_dock.setVisible(True)
+            self.properties_dock.raise_()
+            panel.show()
+        panel.sync_float_button()
+
+    def close_curves_panel(self):
+        panel = self.curves_panel
+        if panel is None:
+            return
+        if self._current_overlay is panel:
+            self._close_current_overlay()
+        else:
+            self._on_curves_panel_closed()
+            panel.hide()
+            panel.setParent(None)
+            panel.deleteLater()
+        self.curves_panel = None
+
+    def curve_hot_points(self):
+        """``[(curve, index)]`` the views highlight: the panel's chosen
+        point, or in Bend mode the axis row and the points that will turn."""
+        if self._bend is not None:
+            return self._bend_hot()
+        panel = self.curves_panel
+        return panel.hot_points() if panel is not None else []
+
+    def _refresh_curves(self):
+        panel = self.curves_panel
+        if panel is not None:
+            panel.refresh()
+
+    # -- selection ---------------------------------------------------------
+
+    def selected_curves(self):
+        return [b for b in self._selected_brushes() if patch_geometry.is_curve(b)]
+
+    def _only_curves_selected(self):
+        objs = list(self.state.selected_objects)
+        return bool(objs) and all(patch_geometry.is_curve(o) for o in objs)
+
+    def _single_curve(self, what):
+        curves = self.selected_curves()
+        if len(curves) != 1 or len(self.state.selected_objects) != 1:
+            self.show_toast(f"{what}: select one curve", is_error=True)
+            return None
+        return curves[0]
+
+    # -- making curves -----------------------------------------------------
+
+    def _shape_box(self):
+        """``(brush, lo, hi)``: the selected plain brush a shape fills and
+        replaces (Radiant's Patch_BrushToMesh), or a box ahead of the camera
+        (``brush`` None)."""
+        objs = list(self.state.selected_objects)
+        if len(objs) == 1 and isinstance(objs[0], dict) \
+                and not patch_geometry.is_curve(objs[0]):
+            brush = objs[0]
+            cx, cy, cz, hx, hy, hz = brush_placement.world_box(brush)
+            return brush, (cx - hx, cy - hy, cz - hz), (cx + hx, cy + hy, cz + hz)
+        try:
+            x, y, z = self.placement_position()
+        except Exception:
+            x, y, z = 0.0, 0.0, 0.0
+        half = DEFAULT_BOX * 0.5
+        return None, (x - half, y, z - half), (x + half, y + DEFAULT_BOX, z + half)
+
+    def create_curve(self, kind, width=3, height=3):
+        """Make a curve of shape *kind* (patch_tools.SHAPES): filling the
+        selected brush and replacing it, or ahead of the camera."""
+        from engine import brush_faces
+        source, lo, hi = self._shape_box()
+        texture = None
+        if source is not None:
+            textures = brush_faces.face_textures(source)
+            texture = textures[0] if textures else None
+        try:
+            curve = patch_tools.shape_curve(
+                kind, lo, hi, texture=texture or patch_geometry.DEFAULT_TEXTURE,
+                width=width, height=height)
+        except patch_tools.PatchError as exc:
+            self.show_toast(f"Can't make that curve: {exc}", is_error=True)
+            return None
+        if source is not None:
+            for key in ('tint', 'colour', 'name'):
+                if key in source:
+                    curve[key] = source[key]
+        self.save_state()
+        if source is not None:
+            self.state.brushes.remove(source)
+        self._add_brushes([curve])
+        label = patch_tools.SHAPES[kind][0]
+        self.show_toast(f"{label} made from the brush" if source is not None
+                        else f"Added {label}")
+        return curve
+
+    def create_simple_patch_mesh(self, width=None, height=None):
+        """Radiant's Simple Patch Mesh: a flat grid of *width* x *height*
+        control points (asked for when not given) across the top of the
+        selected brush, or ahead of the camera."""
+        if width is None or height is None:
+            sizes = [str(n) for n in range(patch_geometry.MIN_POINTS,
+                                           patch_geometry.MAX_POINTS + 1, 2)]
+            w, ok = QInputDialog.getItem(self, "Simple Patch Mesh", "Width (columns):",
+                                         sizes, 0, False)
+            if not ok:
+                return None
+            h, ok = QInputDialog.getItem(self, "Simple Patch Mesh", "Height (rows):",
+                                         sizes, 0, False)
+            if not ok:
+                return None
+            width, height = int(w), int(h)
+        return self.create_curve('mesh', width=width, height=height)
+
+    def _add_brushes(self, brushes, select=None):
+        for brush in brushes:
+            brush.setdefault('id', str(uuid.uuid4()))
+            self.state.brushes.append(brush)
+        self.set_selected_objects(list(select if select is not None else brushes))
+        self.state.mark_world_changed(tuple(brushes))
+        self.components.invalidate()
+        self.mark_as_modified()
+        self.scene_hierarchy.refresh_list()
+        self._refresh_curves()
+        self.update_views()
+
+    # -- editing curves ----------------------------------------------------
+
+    def edit_curve(self, curve, change, refused="That change would leave no curve"):
+        """Apply *change* (``change(curve) -> bool``) as one undo step;
+        refused (and no step) when it returns False."""
+        return self.edit_curves([curve], change, refused)
+
+    def edit_curves(self, curves, change, refused="That change would leave no curve"):
+        curves = [c for c in curves if patch_geometry.is_curve(c)]
+        if not curves:
+            return False
+        self.save_state()
+        changed = []
+        for curve in curves:
+            keep = {k: curve[k] for k in ('pos', 'size', 'geometry', patch_geometry.KEY)
+                    if k in curve}
+            if change(curve):
+                changed.append(curve)
+            else:
+                curve.update(keep)
+        if not changed:
+            self.state.discard_last_checkpoint()
+            if refused:
+                self.show_toast(refused, is_error=True)
+            return False
+        self._curves_changed(changed)
+        return True
+
+    def _curves_changed(self, curves):
+        for curve in curves:
+            patch_geometry.brush_geometry.invalidate_geometry_cache(curve)
+        self.state.mark_world_changed(tuple(curves))
+        self.components.invalidate()
+        self.mark_as_modified()
+        self._refresh_curves()
+        self.update_views()
+
+    def _edit_grids(self, transform, refused, curves=None, swap_subdivisions=False):
+        """Replace each selected curve's grid with ``transform(world_grid)``
+        (*swap_subdivisions* for Transpose, whose rows become columns)."""
+        curves = self.selected_curves() if curves is None else curves
+        if not curves:
+            self.show_toast("Select a curve first", is_error=True)
+            return False
+
+        def change(curve):
+            patch = dict(curve[patch_geometry.KEY])
+            try:
+                points = transform(patch_geometry.world_points(curve))
+            except patch_tools.PatchError as exc:
+                self.show_toast(str(exc), is_error=True)
+                return False
+            sub = list(patch_geometry.subdivisions(patch))
+            if swap_subdivisions:
+                sub.reverse()
+            patch.update(patch_geometry.make_patch(
+                points - curve['pos'], preset=patch.get('preset', ''),
+                solid=patch.get('solid', False), subdivisions=sub,
+                inverted=patch.get('inverted', False),
+                cap_texture=patch.get('cap_texture', False)))
+            return patch_geometry.set_grid(curve, patch)
+        return self.edit_curves(curves, change, refused)
+
+    def invert_selected_curves(self):
+        """Ctrl+I on curves: show each one's other side."""
+        curves = self.selected_curves()
+        if not curves:
+            self.show_toast("Select a curve to invert", is_error=True)
+            return False
+        done = self.edit_curves(curves, patch_geometry.invert, None)
+        if done:
+            self.show_toast("Inverted" if len(curves) == 1 else f"Inverted {len(curves)} curves")
+        return done
+
+    def select_inside_or_invert(self):
+        """Ctrl+I: Invert when only curves are selected (Radiant's key for
+        it), else Select Inside as always."""
+        if self._only_curves_selected():
+            return self.invert_selected_curves()
+        return self.select_inside()
+
+    def select_touching_or_thicken(self):
+        """Ctrl+T: Thicken when only curves are selected (Radiant's key for
+        it), else Select Touching as always."""
+        if self._only_curves_selected():
+            return self.thicken_selected_curve()
+        return self.select_touching()
+
+    def transpose_selected_curves(self):
+        if self._edit_grids(patch_tools.transpose, "Nothing to transpose",
+                            swap_subdivisions=True):
+            self.show_toast("Transposed: rows are now columns")
+
+    def redisperse_selected_curves(self, mode='rows'):
+        if self._edit_grids(lambda g: patch_tools.redisperse(g, mode),
+                            "Nothing to redisperse"):
+            self.show_toast("Redispersed " + mode.replace('_', ' '))
+
+    def resize_selected_curves(self, rows=0, cols=0, at=None):
+        """Insert (``+1``) or delete (``-1``) two rows or columns: Radiant's
+        Insert/Add (2) and Delete First/Last (2) Rows/Columns."""
+        def change(curve):
+            patch = patch_geometry.resize_grid(curve[patch_geometry.KEY],
+                                               rows=rows, cols=cols, at=at)
+            return patch is not None and patch_geometry.set_grid(curve, patch)
+        curves = self.selected_curves()
+        if not curves:
+            self.show_toast("Select a curve first", is_error=True)
+            return False
+        return self.edit_curves(curves, change,
+                                "A curve's grid is 3 to 31 points each way")
+
+    def toggle_cap_texture(self):
+        curves = self.selected_curves()
+        if not curves:
+            self.show_toast("Select a curve first", is_error=True)
+            return False
+        on = not all(c[patch_geometry.KEY].get('cap_texture') for c in curves)
+
+        def change(curve):
+            patch = dict(curve[patch_geometry.KEY])
+            patch['cap_texture'] = on
+            curve[patch_geometry.KEY] = patch
+            return True
+        if self.edit_curves(curves, change, None):
+            self.show_toast("Cap texture: flat" if on else "Cap texture: along the curve")
+            return True
+        return False
+
+    # -- Cap and Thicken: new curves ---------------------------------------
+
+    def cap_selected_curve(self, kind=None):
+        """Shift+C: cap the selected curve (Radiant's Cap). A closed edge is
+        capped flat; an open bevel or end cap asks which cap."""
+        curve = self._single_curve("Cap")
+        if curve is None:
+            return None
+        if kind is None and patch_tools.needs_cap_kind(curve):
+            labels = [CAP_LABELS[k] for k in patch_tools.CAP_KINDS]
+            choice, ok = QInputDialog.getItem(self, "Cap", "Cap type:", labels, 0, False)
+            if not ok:
+                return None
+            kind = patch_tools.CAP_KINDS[labels.index(choice)]
+        try:
+            caps = patch_tools.cap(curve, kind)
+        except patch_tools.PatchError as exc:
+            self.show_toast(f"Can't cap: {exc}", is_error=True)
+            return None
+        self.save_state()
+        self._group_with(curve, caps, 'Capped')
+        self._add_brushes(caps, select=[curve] + caps)
+        self.show_toast(f"Capped ({len(caps)} caps)")
+        return caps
+
+    def thicken_selected_curve(self, amount=None, seams=True, group=True):
+        """Ctrl+T on a curve: Radiant's Thicken (the dialog asks the amount,
+        Seams and grouping unless *amount* is given)."""
+        curve = self._single_curve("Thicken")
+        if curve is None:
+            return None
+        if amount is None:
+            dialog = ThickenDialog(self)
+            if dialog.exec_() != QDialog.Accepted:
+                return None
+            amount = dialog.amount.value()
+            seams = dialog.seams.isChecked()
+            group = dialog.group.isChecked()
+        try:
+            made = patch_tools.thicken(curve, amount, seams=seams)
+        except patch_tools.PatchError as exc:
+            self.show_toast(f"Can't thicken: {exc}", is_error=True)
+            return None
+        self.save_state()
+        if group:
+            self._group_with(curve, made, 'Thick')
+        self._add_brushes(made, select=[curve] + made)
+        self.show_toast(f"Thickened by {amount:g}")
+        return made
+
+    def _group_with(self, curve, made, base):
+        """Radiant's 'Group the result' (a func_group): the curve and what
+        was made from it move together. A curve already in a group brings
+        the new pieces into it."""
+        scene = brush_groups.scene_objects(self.state)
+        name = brush_groups.group_of(curve) or brush_groups.unique_name(scene, base)
+        brush_groups.set_group([curve] + list(made), name)
+
+    # -- Bend mode ---------------------------------------------------------
+
+    def bend_active(self):
+        return self._bend is not None
+
+    def begin_bend(self):
+        """B: Radiant's Bend mode on the selected curve. One undo step for
+        the whole bend; Esc (or Cancel) puts it back."""
+        if self._bend is not None:
+            return self.end_bend(apply=True)
+        curve = self._single_curve("Bend")
+        if curve is None:
+            return False
+        original = patch_geometry.world_points(curve).copy()
+        axes = patch_tools.bend_axes(original)
+        self.save_state()
+        self._bend = {'curve': curve, 'original': original, 'axes': axes,
+                      'axis': 0, 'pivot': 0, 'upper': True, 'angle': 0.0,
+                      'about': (0.0, 1.0, 0.0), 'changed': False}
+        self.open_curves_panel().show_bend()
+        self.show_toast("Bend: choose the axis row, its pivot point and the side, "
+                        "then the angle (Esc cancels)")
+        self.update_views()
+        return True
+
+    def check_bend(self):
+        """End Bend mode if its curve went away or is no longer the one
+        selected (undo, another selection): kept as it is now."""
+        bend = self._bend
+        if bend is None:
+            return
+        curve = bend['curve']
+        if not any(b is curve for b in self.state.brushes):
+            self._bend = None          # undo replaced it: nothing to put back
+        elif self.primary_selection() is not curve:
+            self.end_bend(apply=True)
+
+    def bend_settings(self):
+        return None if self._bend is None else dict(self._bend)
+
+    def set_bend(self, **settings):
+        """Change the bend in progress (axis, pivot, upper, angle, about) and
+        show it at once."""
+        bend = self._bend
+        if bend is None:
+            return False
+        bend.update({k: v for k, v in settings.items() if k in bend})
+        line, index = bend['axes'][bend['axis']]
+        try:
+            points = patch_tools.bend(bend['original'], line, index, bend['pivot'],
+                                      bend['upper'], bend['angle'], bend['about'])
+        except patch_tools.PatchError as exc:
+            self.show_toast(str(exc), is_error=True)
+            return False
+        if not patch_geometry.set_world_points(bend['curve'], points):
+            self.show_toast("That bend leaves no surface", is_error=True)
+            return False
+        bend['changed'] = bend['changed'] or abs(bend['angle']) > 1e-9
+        self._curves_changed([bend['curve']])
+        return True
+
+    def end_bend(self, apply=True):
+        """Leave Bend mode: keep the bend (Enter) or put it back (Esc)."""
+        bend = self._bend
+        if bend is None:
+            return False
+        self._bend = None
+        curve = bend['curve']
+        if not apply or not bend['changed']:
+            patch_geometry.set_world_points(curve, bend['original'])
+            self.state.discard_last_checkpoint()
+            self._curves_changed([curve])
+        else:
+            self.show_toast(f"Bent by {bend['angle']:g}°")
+        panel = self.curves_panel
+        if panel is not None:
+            panel.show_bend()
+        self.update_views()
+        return True
+
+    def _bend_hot(self):
+        bend = self._bend
+        curve = bend['curve']
+        h, w = bend['original'].shape[:2]
+        line, index = bend['axes'][bend['axis']]
+        if line == 'row':
+            moving = range(index + 1, h) if bend['upper'] else range(0, index)
+            hot = [r * w + c for r in moving for c in range(w)]
+            hot.append(index * w + bend['pivot'])
+        else:
+            moving = range(index + 1, w) if bend['upper'] else range(0, index)
+            hot = [r * w + c for r in range(h) for c in moving]
+            hot.append(bend['pivot'] * w + index)
+        return [(curve, i) for i in hot]
