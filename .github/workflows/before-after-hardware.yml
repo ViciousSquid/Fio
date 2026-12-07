@@ -16,6 +16,9 @@ name: Before / after on real hardware
 # (tools/frames_dump.py), runs the physics, AI and renderer tests, and reports
 # the benchmark of both (tools/bench_entity_rows.py).
 #
+# On macOS the Classic frame comparison is reported rather than gated, because
+# Apple's renderer does not draw the same code identically twice.
+#
 # The simulation and HD_High comparisons are reports, not gates: a branch
 # that changes gameplay or HD_High on purpose differs from where it started,
 # and has no stored record to compare with. A difference is shown in the job
@@ -131,10 +134,22 @@ jobs:
           PY
 
       - name: Classic draws the same pictures (pixel-identical, or as recorded)
+        # On macOS this is a report, not a gate: Apple's renderer draws the same
+        # code differently from run to run (Office_Corridor differs even with
+        # base == head), so a difference there says nothing about the branch.
+        # Linux (Mesa) still gates.
         run: |
           set -o pipefail
-          $RUN python tools/hd_golden.py --base "$BASE" --out "$OUT/classic_frames" 2>&1 | tail -n 40 | tee "$OUT/classic.txt"
+          status=0
+          $RUN python tools/hd_golden.py --base "$BASE" --out "$OUT/classic_frames" 2>&1 | tail -n 40 | tee "$OUT/classic.txt" || status=$?
           echo "**Classic frames:** $(tail -n 1 "$OUT/classic.txt")" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            if [ "${{ matrix.platform.id }}" = "macos" ]; then
+              echo "::warning title=Classic frames differ on macOS::$(tail -n 1 "$OUT/classic.txt") (reported, not a failure: Apple's renderer is not deterministic): see the job summary."
+            else
+              exit "$status"
+            fi
+          fi
 
       - name: Is the simulation bit-identical? (reported)
         run: |
