@@ -713,9 +713,20 @@ all accumulated time when it runs, so simulation time is not lost.
         phase['chase'] = clock()
 
         # ---- Irregular rows, events, search: Python, in row order ----------
-        fired = t.fired[:n]
+        # This tick's columns, as the batch left them: a row run through the
+        # per-monster path below may look for enemies and re-gather the table
+        # (MonsterAI._enemy_batch, once positions have moved), which would
+        # reset them for every row after it -- a searching row then skipped
+        # its search, a firing row its shot.
+        fired = t.fired[:n].copy()
+        mode_now = t.mode[:n].copy()
+        target_now = t.target[:n].copy()
+        dist_now = t.dist_sq[:n].copy()
+        sight_now = t.in_sight[:n].copy()
+        target_pos_now = t.target_pos[:n].copy()
+        via_now = t.portal_via[:n].copy()
         event_rows = np.flatnonzero(scalar | fired
-                                    | (t.mode[:n] == monster_table.MODE_SEARCH)
+                                    | (mode_now == monster_table.MODE_SEARCH)
                                     | self._sight_changed[:n])
         t.python_rows = len(event_rows)
         crossfire = self._table_crossfire
@@ -731,14 +742,14 @@ all accumulated time when it runs, so simulation time is not lost.
             state = states[id(thing)]
             # The target monster, aggro or nearest enemy: what the
             # per-monster path calls aggro_monster.
-            aggro_monster = monsters[int(t.target[row])] if t.target[row] >= 0 else None
+            aggro_monster = monsters[int(target_now[row])] if target_now[row] >= 0 else None
             if self._sight_changed[row]:
-                if t.in_sight[row]:
+                if sight_now[row]:
                     self._sight_gained(thing, aggro_monster)
                 else:
-                    self._sight_lost(thing, aggro_monster, float(t.dist_sq[row]))
+                    self._sight_lost(thing, aggro_monster, float(dist_now[row]))
             if fired[row]:
-                target_pos = glm.vec3(*map(float, t.target_pos[row]))
+                target_pos = glm.vec3(*map(float, target_pos_now[row]))
                 eye = glm.vec3(float(pos32[row, 0]),
                                float(pos32[row, 1]) + monster_eye_rise(props[row]),
                                float(pos32[row, 2]))
@@ -747,7 +758,7 @@ all accumulated time when it runs, so simulation time is not lost.
                         target_pos.x,
                         target_pos.y + monster_eye_rise(aggro_monster.properties),
                         target_pos.z)
-                elif t.portal_via[row] >= 0:
+                elif via_now[row] >= 0:
                     # The player's image through a portal pair: its eye.
                     target_eye = glm.vec3(
                         target_pos.x,
@@ -757,11 +768,11 @@ all accumulated time when it runs, so simulation time is not lost.
                     target_eye = glm.vec3(px, py + self.lt.player_runtime.player.camera_height, pz)
                 self._monster_attack(thing, props[row].get('monster_type', 'human'),
                                      target_pos, aggro_monster,
-                                     float(t.dist_sq[row]), eye, target_eye,
+                                     float(dist_now[row]), eye, target_eye,
                                      crossfire=crossfire,
                                      legs=shot_legs.get(row) if shot_legs else None,
-                                     via=int(t.portal_via[row]))
-            if t.mode[row] == monster_table.MODE_SEARCH:
+                                     via=int(via_now[row]))
+            if mode_now[row] == monster_table.MODE_SEARCH:
                 if aggro_monster is not None:
                     thing.properties.pop('_aggro_target', None)
                 self._search(thing, state, props[row].get('monster_type', 'human'),
