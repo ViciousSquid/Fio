@@ -173,6 +173,10 @@ class MonsterAlerts:
         #: Ticks seen, and this tick's dead monsters (found on first need).
         self._tick = 0
         self._bodies = None
+        #: Where the player was on the previous tick and on this one: a
+        #: monster that loses sight of it this tick last saw it at the former.
+        self._player_before = None
+        self._player_now = None
 
     # -- the one perception function ------------------------------------------
 
@@ -205,8 +209,7 @@ class MonsterAlerts:
                 return False
         elif kind == 'lost':
             if pos is None:
-                player = ai.lt.player_runtime.player
-                pos = tuple(float(v) for v in player.pos)
+                pos = self._player_before or self._player_now
             self._start(monster, st, 'lost', pos, 'investigate')
         else:
             raise ValueError('unknown perception %r' % (kind,))
@@ -362,6 +365,11 @@ class MonsterAlerts:
         monster has settled: no investigation); one ends -> calm."""
         self._tick += 1
         self._bodies = None
+        player = self.ai.lt.player_runtime.player
+        self._player_before = self._player_now
+        self._player_now = (None if player is None
+                            else (float(player.pos[0]), float(player.pos[1]),
+                                  float(player.pos[2])))
         states = self.ai.monster_states
         if states is not self._states:
             self._rebuild(states)
