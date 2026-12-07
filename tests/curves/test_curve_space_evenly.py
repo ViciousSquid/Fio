@@ -7,6 +7,8 @@ from PyQt5.QtWidgets import QMenu
 from engine import patch_geometry as pg
 from engine import patch_tools as pt
 
+pytestmark = pytest.mark.qt
+
 
 def _cylinder(width=3):
     curve = pt.shape_curve('cylinder', np.array([-64.0, 0.0, -64.0]),

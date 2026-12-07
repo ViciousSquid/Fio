@@ -14,6 +14,8 @@ from engine import patch_geometry as pg
 from engine import patch_tools as pt
 from tests.helpers.worlds import box_brush
 
+pytestmark = pytest.mark.qt
+
 TEX = 'foxhex.jpg'
 SIZE = (512.0, 512.0)
 CORNER = np.array([256.0, 0.0, 256.0])

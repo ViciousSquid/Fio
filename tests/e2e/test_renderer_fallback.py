@@ -220,8 +220,8 @@ def test_one_that_cannot_draw_goes_back_to_the_renderer_before_it(fio_session, r
     session.app.processEvents()
     _take_paint_errors("cannot draw")
     assert view.renderer_mode == "Tinted"
-    assert any(level == "error" and "failed to draw" in text
-               for level, text in _renderer_toasts())
+    assert ("error", "The DrawsNothing renderer failed 3 frames in a row, so "
+                     "falling back to Tinted.") in _renderer_toasts()
     assert _shown(session) == ("Tinted", "Tinted")
     session.publish()
     assert _magenta_fraction(session.paint()) > 0.5
@@ -245,6 +245,8 @@ def test_one_that_has_drawn_and_then_fails_goes_back_to_classic(fio_session, ren
             session.paint()
     session.app.processEvents()
     _take_paint_errors("broke later")
+    assert ("error", "The Tinted renderer failed 3 frames in a row, so "
+                     "falling back to Classic.") in _renderer_toasts()
     assert view.renderer_mode == "Forward"
     assert _shown(session) == ("Classic", "Classic")
     assert _draws(session)

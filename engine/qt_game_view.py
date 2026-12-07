@@ -2500,8 +2500,8 @@ class QtGameView(QOpenGLWidget):
         if target is None or self._paint_failures < self.RENDERER_FALLBACK_FAILURES:
             return
         self._renderer_message(
-            f"The {self._renderer_display(failed)} renderer failed to draw "
-            f"{self._paint_failures} frames in a row; going back to "
+            f"The {self._renderer_display(failed)} renderer failed "
+            f"{self.RENDERER_FALLBACK_FAILURES} frames in a row, so falling back to "
             f"{self._renderer_display(target)}.", 'error')
         self._previous_renderer_mode = None
         switched = self.switch_renderer(target)
