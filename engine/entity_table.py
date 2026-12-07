@@ -945,6 +945,9 @@ _COLUMNS = (
     #: Camera-relative recipes, chosen independently for each viewport.
     ('sprite_direction_ids', (8,), np.int32, SPRITE_NONE),
     ('monster_angle', (), np.float64, 0.0),
+    #: The icon over a monster's head (engine.monster_constants.ALERT_ICON_*,
+    #: its ``alert_icon``): 0 for none, and for a dead or hidden monster.
+    ('monster_alert', (), np.uint8, 0),
     #: Interned model recipe id; -1 means no model.
     ('model_recipe_id', (), np.int32, -1),
     #: Model transform, a flattened mat4, and its normal matrix padded to 12.
@@ -984,6 +987,7 @@ class EntityTable:
         '_effect_published', '_effect_static',
         'draw_version', 'class_version', '_aux_given',
         'light_version', '_explosions_lit',
+        'alert_version', '_alert_key', '_alert_rows',
         '__weakref__'))
 
     def __init__(self):
@@ -1007,6 +1011,10 @@ class EntityTable:
         #: Whether an explosion's light was playing at the last tick: the
         #: tick after the last one ends still writes its lights (off).
         self._explosions_lit = True
+        #: Moves when any row's ``monster_alert`` changes (alert_slots).
+        self.alert_version = 0
+        self._alert_key = None
+        self._alert_rows = np.empty(0, dtype=np.int32)
         self.count = 0
         #: slot -> the entity's stable UUID.  Never indexed in the frame loop.
         self.ids: list = []
@@ -1307,6 +1315,22 @@ class EntityTable:
         for name in ('all_slots', 'light_slots', 'portal_slots', 'monster_slots',
                      'path_node_slots', 'effect_slots'):
             getattr(self, name).flags.writeable = False
+
+    def alert_slots(self):
+        """The monster rows showing an icon over their heads.
+
+        Worked out again only when a row's icon changed or the rows did; with
+        no monster alerted it is the same empty array every frame.
+        """
+        key = (self.generation, self.alert_version)
+        if self._alert_key != key:
+            monsters = self.monster_slots
+            if len(monsters):
+                self._alert_rows = monsters[self.monster_alert[monsters] != 0]
+            else:
+                self._alert_rows = np.empty(0, dtype=np.int32)
+            self._alert_key = key
+        return self._alert_rows
 
     def _refresh_in_place(self, things, epoch, dirty_objects, effect_store=None):
         """An editor transaction on an unchanged row set: re-resolve its rows.
@@ -2101,6 +2125,16 @@ class EntityTable:
         self.sprite_key_id[slot] = self.intern_sprite(sprite_candidates(thing))
         self.sprite_direction_ids[slot] = SPRITE_NONE
         self.monster_angle[slot] = _float_property(props.get('angle', 0.0))
+        alert = 0
+        if (self.class_bits[slot] & ENT_MONSTER and not props.get('dead')
+                and not props.get('hidden')):
+            try:
+                alert = int(props.get('alert_icon', 0) or 0)
+            except (TypeError, ValueError):
+                alert = 0
+        if self.monster_alert[slot] != alert:
+            self.monster_alert[slot] = alert
+            self.alert_version += 1
         if self.class_bits[slot] & ENT_MONSTER and not props.get('dead'):
             self.sprite_direction_ids[slot] = [
                 self.intern_sprite(_monster_sprite_candidates(props, rotation))

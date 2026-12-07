@@ -65,6 +65,7 @@ from engine import brush_geometry, brush_placement
 from editor import component_edit
 from engine.threaded_game_state import ThreadedGameState, RenderState
 from engine.view_distance import ViewDistance
+from engine.monster_constants import ALERT_ICON_FILES
 from engine.glasses import (
     DEFAULT_GLASSES, DEFAULT_SPRITE_KEY, GLASSES_STYLES, GLASSES_SUBFOLDER,
     glasses_sprite_key, normalize_glasses,
@@ -1590,6 +1591,7 @@ class QtGameView(QOpenGLWidget):
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, self.view_matrix)
             if render_state is not None and len(render_state.projectiles):
                 self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, self.view_matrix)
+            self.debug_draw._render_alert_icons(_split_proj, self.view_matrix)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
                                                 _split_proj, self.view_matrix)
@@ -1633,6 +1635,7 @@ class QtGameView(QOpenGLWidget):
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, _p2_view)
             if render_state is not None and len(render_state.projectiles):
                 self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, _p2_view)
+            self.debug_draw._render_alert_icons(_split_proj, _p2_view)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
                                                 _split_proj, _p2_view)
@@ -1686,6 +1689,7 @@ class QtGameView(QOpenGLWidget):
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, self.projection_matrix, self.view_matrix)
             if render_state is not None and len(render_state.projectiles):
                 self.debug_draw._render_projectiles(render_state.projectiles, self.projection_matrix, self.view_matrix)
+            self.debug_draw._render_alert_icons(self.projection_matrix, self.view_matrix)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
                                                 self.projection_matrix, self.view_matrix)
@@ -1923,6 +1927,11 @@ class QtGameView(QOpenGLWidget):
         proj_tid = self.load_texture('projectile.png', 'sprites')
         if proj_tid:
             self.sprite_textures['projectile'] = proj_tid
+        # The "!" / "?" over alerted monsters (engine.monster_alert).
+        for icon, fname in ALERT_ICON_FILES.items():
+            tid = self.load_texture(fname, 'sprites')
+            if tid:
+                self.sprite_textures['alert_icon_%d' % icon] = tid
         if self.renderer:
             self.renderer.set_sprite_textures(self.sprite_textures)
 

@@ -675,6 +675,7 @@ class LogicSession:
                     pass
 
             thing.properties.pop("is_shooting", None)
+            thing.properties.pop("alert_icon", None)
             thing.properties.pop("_vel_y", None)
             if clear_dead:
                 thing.properties.pop("dead", None)

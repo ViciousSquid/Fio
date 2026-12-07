@@ -242,6 +242,40 @@ class ViewDebugDraw:
             tex_id)
         gl_state.glDisable(gl.GL_BLEND)
 
+    def _render_alert_icons(self, proj_matrix, view_matrix):
+        """The "!" / "?" over alerted monsters' heads (engine.monster_alert):
+        one instanced billboard draw per icon shown, of the flagged rows
+        only; nothing at all while no monster is alerted."""
+        view = self.view
+        if not view.play_mode or not view.renderer:
+            return 0
+        config = view._render_config
+        table = config.get('entity_table')
+        if table is None:
+            return 0
+        from engine.monster_alert import icon_batches
+        batches = icon_batches(table, config.get('thing_hidden'), config.get('time', 0.0))
+        if not batches:
+            return 0
+        from engine.monster_constants import ALERT_ICON_SIZE
+        drawn = 0
+        gl_state.glEnable(gl.GL_DEPTH_TEST)
+        gl_state.glDepthFunc(gl.GL_LESS)
+        gl_state.glDepthMask(gl.GL_FALSE)
+        gl_state.glEnable(gl.GL_BLEND)
+        gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        try:
+            for icon, positions in batches:
+                tex_id = view.sprite_textures.get('alert_icon_%d' % icon)
+                if tex_id:
+                    drawn += view.renderer.draw_billboards(
+                        proj_matrix, view_matrix, positions, ALERT_ICON_SIZE, tex_id)
+        finally:
+            gl_state.glDepthMask(gl.GL_TRUE)
+            gl_state.glDisable(gl.GL_BLEND)
+            gl_state.glDisable(gl.GL_DEPTH_TEST)
+        return drawn
+
     def _render_monster_debug_rays(self, rays, proj_matrix, view_matrix):
         if not rays or not self.view.debug_shader:
             return

@@ -433,3 +433,41 @@ class MonsterAlerts:
                           float(player_pos[1]) + float(getattr(player, 'camera_height', 0.0)),
                           float(player_pos[2]))
         return ai._has_line_of_sight(eye, target)
+
+
+# -- drawing (GL-free: the host draws these with Renderer.draw_billboards) -----
+
+def icon_batches(table, hidden=None, clock=0.0):
+    """The icons to draw over monsters' heads: ``[(icon, positions)]``, one
+    entry per icon shown, *positions* a float32 ``(k, 3)`` of billboard
+    centres -- just over the top of each sprite, bobbing gently.
+
+    Reads only the flagged rows of *table* (an EntityTable; see its
+    ``alert_slots``); with no monster alerted it returns ``[]`` at once.
+    *hidden* is the frame's ``thing_hidden`` per row, if any.
+    """
+    import numpy as np
+    from .monster_constants import (ALERT_ICON_BOB, ALERT_ICON_BOB_HZ,
+                                    ALERT_ICON_GAP, ALERT_ICON_SIZE)
+    rows = table.alert_slots()
+    if not len(rows):
+        return []
+    if hidden is not None:
+        hidden = np.asarray(hidden, dtype=bool)
+        keep = rows < len(hidden)
+        keep[keep] = ~hidden[rows[keep]]
+        rows = rows[keep]
+        if not len(rows):
+            return []
+    pos = table.pos[rows].astype(np.float32)
+    rise = (table.sprite_size[rows, 1] * 0.5 + ALERT_ICON_GAP
+            + ALERT_ICON_SIZE[1] * 0.5)
+    # Each monster bobs on its own phase (its slot), so a group does not
+    # bounce in step.
+    phase = 2.0 * math.pi * ALERT_ICON_BOB_HZ * float(clock) + rows * 1.7
+    pos[:, 1] += rise + ALERT_ICON_BOB * np.sin(phase).astype(np.float32)
+    icons = table.monster_alert[rows]
+    batches = []
+    for icon in np.unique(icons).tolist():
+        batches.append((int(icon), pos[icons == icon]))
+    return batches
