@@ -87,6 +87,13 @@ def _vector(value):
     return [float(_number(v, -1e7, 1e7)) for v in value]
 
 
+def _down(value):
+    down = tuple(_vector(value))
+    if down not in DOWNS:
+        raise _Bad("gravity")
+    return down
+
+
 def _items(value, limit):
     if not isinstance(value, (list, tuple)) or len(value) > limit:
         raise _Bad("list")
@@ -94,6 +101,10 @@ def _items(value, limit):
 
 
 TEAM_NAMES = ("red", "blue")
+MODES = ("deathmatch", "teamdeathmatch", "ctf", "fctf")
+#: The gravity downs a fighter can stand along (engine.gravity_frame).
+DOWNS = ((0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0),
+         (0.0, 0.0, 1.0), (0.0, 0.0, -1.0))
 WEAPON_IDS = ("gun1", "gun2", "custom1", "custom2")
 ROLES = ("bot", "remote", "player")
 
@@ -134,7 +145,8 @@ def clean_snapshot(packet):
                 shoot_until=_number(record.get("shoot_until", 0.0)),
                 weapons=[w for w in _items(record.get("weapons", ()), 16) if w in WEAPON_IDS],
                 ammo=_number(record.get("ammo", 0), -1e9, 1e9), armor=_number(record.get("armor", 0), -1e9, 1e9),
-                weapon=weapon if weapon in WEAPON_IDS else None))
+                weapon=weapon if weapon in WEAPON_IDS else None,
+                down=_down(record.get("down", (0.0, -1.0, 0.0)))))
         flags = []
         for info in _items(packet.get("flags", ()), 8):
             if not isinstance(info, dict):
@@ -152,7 +164,10 @@ def clean_snapshot(packet):
         if not isinstance(scores, dict):
             raise _Bad("scores")
         winner = packet.get("winner")
-        return dict(
+        mode = packet.get("mode")
+        if mode is not None and mode not in MODES:
+            raise _Bad("mode")
+        return dict(mode=mode,
             actors=actors, flags=flags, pickups=pickups,
             clock=_number(packet["clock"], 0, 1e9), finished=_flag(packet["finished"]),
             reason=_text(packet.get("reason") or "", 80),
@@ -211,6 +226,7 @@ class HostGame:
                     s.add_bot(name, "normal", team)
                     fighter = next(f for f in s.fighters.values() if f.name == name)
                     fighter.role, fighter.peer = "remote", key
+                    fighter.fly = False             # Remote humans walk.
                     fighter.glasses_style = normalize_glasses(packet.get('glasses'))
                     fighter.fire_at = s.clock
                     fighter.supplies.weapons = {"gun1", "gun2"}
@@ -277,11 +293,11 @@ class HostGame:
             return
         move = glm.vec3(int(0x41 in keys) - int(0x44 in keys), 0,
                         int(0x57 in keys) - int(0x53 in keys))
-        fighter.actor.update(dt, move, 0x20 in keys, 0x43 in keys,
-            s.logic.collision_runtime._collision_brushes_cache,
-            s.logic.mover_runtime._mover_brush_list, s.logic.mover_runtime._door_brush_list,
-            s.logic.world_runtime.terrain, spatial_grid=s.logic.session_runtime.spatial_grid,
-            sprint=0x01000020 in keys, gravity=world_gravity(s.logic.session_runtime.physics_world))
+        # Through the session's mover: gravity volumes frame a remote
+        # player exactly as they frame the local one.
+        s.move_actor(fighter, dt, move, 0x20 in keys, 0x43 in keys,
+                     gravity=world_gravity(s.logic.session_runtime.physics_world),
+                     sprint=0x01000020 in keys)
         s.sync_entity_position(fighter)
         selected = data.get("weapon", "gun1")
         if selected in fighter.supplies.weapons:
@@ -290,7 +306,9 @@ class HostGame:
         if data.get("shoot") and s.clock >= fighter.fire_at:
             s.fire_bot(fighter, selected=fighter.supplies.active, cadence=0.05)
         data["shoot"] = False
-        if fighter.actor.pos.y < -4096:
+        if s.hurt_zones and fighter.alive:
+            s.hurt(fighter)
+        if fighter.alive and fighter.actor.pos.y < s.void_y:
             s.kill(fighter)
 
     def snapshot(self):
@@ -309,8 +327,10 @@ class HostGame:
                 weapons=sorted(supply.weapons) if supply else sorted(s.logic.combat_runtime.weapons),
                 ammo=supply.ammo if supply else s.logic.combat_runtime.player_ammo,
                 armor=supply.armor if supply else s.logic.player_runtime.player_armor,
-                weapon=getattr(supply, "active", "gun1") if supply else s.logic.combat_runtime.active_weapon))
-        return dict(type="snapshot", clock=s.clock, finished=s.finished, reason=s.reason,
+                weapon=getattr(supply, "active", "gun1") if supply else s.logic.combat_runtime.active_weapon,
+                down=list(f.actor.gravity_frame.down) if getattr(f.actor, "gravity_frame", None) is not None
+                else [0.0, -1.0, 0.0]))
+        return dict(type="snapshot", mode=s.game.mode, clock=s.clock, finished=s.finished, reason=s.reason,
             winner=s.result_winner, scores=s.game.scores, actors=actors,
             limit=s.limit, captures=s.game.capture_limit, paused=s.logic.session_runtime.world_paused,
             feed=[text for _, text in s.feed],
@@ -382,6 +402,8 @@ class ClientGame:
         packet = clean_snapshot(packet)   # Raises before anything is touched.
         if packet is None:
             return
+        if packet["mode"] is not None and packet["mode"] != s.game.mode:
+            raise ValueError("The host plays another mode")
         mapping = lambda key: "player" if key == self.you else "host" if key == "player" else key
         seen, topology = {"player"}, False
         for record in packet["actors"]:
@@ -422,6 +444,8 @@ class ClientGame:
                 combat.weapons, combat.active_weapon, combat.player_ammo = set(record["weapons"]), record["weapon"], record["ammo"]
             else:
                 f.actor.set_ducked(record.get("ducked", False))
+                from engine.gravity_frame import frame_for
+                f.actor.gravity_frame = frame_for(record["down"])
                 f.actor.pos = server_pos
                 f.actor.angle, f.actor.pitch = record["angle"], record["pitch"]
                 s.sync_entity_position(f)

@@ -167,9 +167,37 @@ class DeathmatchSession:
         self._player_pose = (tuple(rt.player.pos), rt.player.angle, rt.player.pitch)
         self.hull = (rt.player.width / 2, rt.player.height / 2, rt.player.depth / 2)
         self.nav_world = NavigationWorld(self.logic, self.hull, rt.player.step_height)
-        self.nav = Navigation([t for t in things if isinstance(t, DeathmatchNode)],
+        nodes = [t for t in things if isinstance(t, DeathmatchNode)]
+        # Air nodes are flyers' only: walkers never route to them.
+        self.nav = Navigation([n for n in nodes if not is_air(n)],
                               project=self.navigation_point, surfaces=self.nav_world.surfaces,
                               transition=self.nav_world.transfer)
+        self.flight = None
+        if self.game.flying:
+            # Built only when a mode with flying bots runs.
+            from .flight import FlightGraph
+            self.flight = FlightGraph(nodes, self.nav_world, self.logic.session_runtime.spatial_grid,
+                                      rt.player.height / 2)
+        # Hurt triggers (the void under an arena): bots take their damage
+        # too. Static, so read once; most maps have none and pay nothing.
+        from engine.brush_placement import world_bounds
+        self.hurt_zones = []
+        for brush in self.logic.editor_state.brushes:
+            if (brush.get('is_trigger') and brush.get('trigger_action') == 'hurt'
+                    and str(brush.get('trigger_activation', 'touch')).lower() != 'use'):
+                lo_hi = world_bounds(brush)
+                try:
+                    damage = float(brush.get('hurt_amount', brush.get('damage', 10)))
+                except (TypeError, ValueError):
+                    damage = 10.0
+                self.hurt_zones.append((tuple(lo_hi[:3]), tuple(lo_hi[3:]), damage))
+        # Below the level's kill height (LogicPlayer's: under its lowest
+        # geometry) a bot has left the world and dies.
+        try:
+            self.void_y = float(self.logic.player_runtime.kill_height())
+        except Exception:
+            self.void_y = -4096.0
+        self._heard_cache = {}
         self._started = True
         for entity in things:
             if not isinstance(entity, DeathmatchBot):
@@ -177,6 +205,7 @@ class DeathmatchSession:
             self._authored.append((entity, list(entity.pos), copy.deepcopy(entity.properties)))
             actor = Player(entity.pos[0], entity.pos[2])
             actor.pos = glm.vec3(entity.pos) + glm.vec3(0, actor.height / 2, 0)
+            actor.kill_height = -math.inf   # The session decides a bot's void death.
             key = str(entity.properties["id"])
             self.fighters[key] = Fighter(key, entity.name, entity, actor,
                                          strafe=self.rng.choice((-1.0, 1.0)))
@@ -208,6 +237,9 @@ class DeathmatchSession:
         self._hook(self.logic.monster_ai, "_apply_monster_damage", self._monster_hit)
         self._hook(self.logic.trigger_runtime, "_apply_player_damage", self._human_hit)
         self._hook(self.logic.combat_runtime, "_handle_shooting", self._player_fire)
+        explosions = getattr(self.logic, "explosion_runtime", None)
+        if explosions is not None:
+            self._hook(explosions, "blast", self._blast)
         self.spectators.install()
 
     def _engine_tick(self, original, delta):
@@ -247,6 +279,64 @@ class DeathmatchSession:
                 self.logic.prop_runtime._update_respawns(delta)
                 self.logic.prop_runtime._update_respawn_fades(delta)
             self.step(delta)
+
+    def _blast(self, original, centre, radius, damage, force, now=None, source=None):
+        """Explosions skip disabled monsters, and the plugin's bots are
+        disabled monsters: hurt and shove them here, by the engine's own
+        rule (engine.explosions: falloff, wall test, push by momentum --
+        the speed it gives the 20 kg standard body, so a 85 kg walker bot
+        goes 20/85 as fast and a 45 kg flyer 20/45)."""
+        result = original(centre, radius, damage, force, now=now, source=source)
+        if not self._started or self.finished or (self.network is not None and self.network.is_client):
+            return result
+        import glm
+        from engine.physics.rules import STANDARD_MASS
+        explosions = self.logic.explosion_runtime
+        grid = self.logic.session_runtime.spatial_grid
+        cx, cy, cz = (float(v) for v in centre)
+        attacker = self._fighter_for(source) if source is not None and hasattr(source, "properties") else None
+        if source is not None and attacker is None and not hasattr(source, "properties"):
+            attacker = self.fighters["player"]           # engine.explosions.BLAME_PLAYER
+        for fighter in list(self.fighters.values()):
+            if fighter.entity is None or not fighter.alive or fighter.spectator:
+                continue
+            p = fighter.actor.pos
+            half = fighter.actor.height / 2
+            ny = min(max(cy, float(p.y) - half), float(p.y) + half)
+            d = math.dist((float(p.x), ny, float(p.z)), (cx, cy, cz))
+            if d > radius or (grid is not None and not grid.has_line_of_sight(
+                    glm.vec3(cx, cy, cz), glm.vec3(float(p.x), ny, float(p.z)))):
+                continue
+            falloff = max(0.0, 1.0 - d / radius)
+            if damage > 0:
+                self._explosion_damage(fighter, int(round(damage * falloff)) or int(damage > 0), attacker)
+            push = force * explosions.ACTOR_PUSH * falloff * STANDARD_MASS / self.mass(fighter)
+            if push > 0 and fighter.alive:
+                hx, hz = float(p.x) - cx, float(p.z) - cz
+                flat = math.hypot(hx, hz)
+                if flat > 1e-3:
+                    fighter.actor.velocity.x += hx / flat * push
+                    fighter.actor.velocity.z += hz / flat * push
+                fighter.actor.velocity.y = max(float(fighter.actor.velocity.y),
+                                               push * explosions.PLAYER_LIFT)
+                fighter.actor.on_ground = False
+        return result
+
+    def _explosion_damage(self, fighter, damage, attacker):
+        entity = None if attacker is None else attacker.entity
+        if attacker is not None and attacker.entity is None:
+            self.logic.combat_runtime.projectile_damage_owner = 0   # credit the human
+            try:
+                self.logic.monster_ai._apply_monster_damage(fighter.entity, damage, attacker=None)
+            finally:
+                self.logic.combat_runtime.projectile_damage_owner = None
+            return
+        self.logic.monster_ai._apply_monster_damage(fighter.entity, damage, attacker=entity)
+
+    def mass(self, fighter):
+        """What a bot weighs (kg): a flyer 45, a walker 85 (engine.physics.rules)."""
+        from engine.physics.rules import FLYER_MASS, MONSTER_MASS
+        return FLYER_MASS if fighter.fly else MONSTER_MASS
 
     def _player_fire(self, original):
         if self.fighters['player'].spectator:
@@ -369,7 +459,8 @@ class DeathmatchSession:
             if self.game.mode == "teamdeathmatch":
                 self.game.scores[victim.team] -= 1
         if victim.entity is not None:
-            victim.entity.properties.update(dead=True, hidden=True, is_shooting=False)
+            # A flying bot's body stays in view and falls (Session.fall).
+            victim.entity.properties.update(dead=True, hidden=not victim.fly, is_shooting=False)
         text = f"{killer.name if killer else 'World'} > {victim.name}"
         self.feed.append((self.clock + 5, text))
         self.fire_output(self.settings, "OnFrag", text)
@@ -427,7 +518,16 @@ class DeathmatchSession:
 
     def feet(self, fighter):
         p = fighter.actor.pos
+        frame = getattr(fighter.actor, "gravity_frame", None)
+        if frame is not None:
+            # Stood along a gravity volume's up: the feet lie along its down.
+            d, h = frame.down, fighter.actor.height / 2
+            return (float(p[0]) + d[0] * h, float(p[1]) + d[1] * h, float(p[2]) + d[2] * h)
         return (float(p[0]), float(p[1]) - fighter.actor.height / 2, float(p[2]))
+
+    def centre(self, fighter):
+        p = fighter.actor.pos
+        return (float(p[0]), float(p[1]), float(p[2]))
 
     def sync_entity_position(self, fighter):
         """Centre the billboard above the controller's feet, using its own size."""
@@ -437,6 +537,10 @@ class DeathmatchSession:
 
     def eye(self, fighter):
         p = fighter.actor.pos
+        frame = getattr(fighter.actor, "gravity_frame", None)
+        if frame is not None:
+            u, h = frame.up, fighter.actor.camera_height
+            return (float(p[0]) + u[0] * h, float(p[1]) + u[1] * h, float(p[2]) + u[2] * h)
         return (float(p[0]), float(p[1]) + fighter.actor.camera_height, float(p[2]))
 
     def spawn_choice(self, fighter):
@@ -460,6 +564,9 @@ class DeathmatchSession:
         fighter.shoot_until = 0.0
         fighter.memory_until = fighter.route_at = fighter.stuck = 0.0
         fighter.escape_until = 0.0
+        fighter.sidestep = fighter.heard = fighter.decision = fighter.task = None
+        fighter.fly = self.game.flying and fighter.role == "bot" and fighter.entity is not None
+        fighter.hurt_at = fighter.step_noise_at = 0.0
         fighter.traversal, fighter.navigation_reason = None, ""
         fighter.jump_held = False
         fighter.mode, fighter.visible = "roam", False
@@ -503,6 +610,7 @@ class DeathmatchSession:
             return f"A participant named {name} already exists."
         entity = DeathmatchBot(properties={"name": name, "skill": skill})
         actor = Player(0, 0)
+        actor.kill_height = -math.inf
         key = entity.properties["id"]
         fighter = Fighter(key, name, entity, actor, strafe=self.rng.choice((-1.0, 1.0)))
         self.fighters[key] = fighter
@@ -697,28 +805,226 @@ class DeathmatchSession:
                 fighter.fire_at = max(fighter.fire_at, self.clock + self.skill(fighter)[0])
             fighter.target, fighter.last_seen = key, self.feet(target)
             fighter.memory_until = self.clock + 4.0
+            fighter.heard = None
             error = self.skill(fighter)[1]
             fighter.aim_error = (math.radians(self.rng.uniform(-error, error)),
                                  math.radians(self.rng.uniform(-error, error)))
         elif self.clock >= fighter.memory_until:
             fighter.target = None
             fighter.last_seen = None
-            hearing = number(props, "hearing_range", 1000, 0, 10000)
-            for at, pos, source in reversed(self.noises):
-                if source != fighter.key and self.clock - at < 1.5 and distance(pos, self.feet(fighter)) < hearing:
-                    fighter.last_seen, fighter.memory_until = pos, self.clock + 3
-                    break
+            heard = self.hear(fighter)
+            if heard is not None:
+                pos, kind, source = heard
+                fighter.last_seen, fighter.memory_until = pos, self.clock + HEARD_SECONDS
+                fighter.heard = dict(pos=pos, kind=kind, at=self.clock, source=source)
+                # Turn toward the sound to investigate it.
+                fighter.actor.angle = math.atan2(pos[0] - fighter.actor.pos[0],
+                                                 pos[2] - fighter.actor.pos[2])
+            elif fighter.heard is not None and self.clock - fighter.heard["at"] > HEARD_SECONDS:
+                fighter.heard = None
+
+    # -- hearing ------------------------------------------------------------
+
+    def hear(self, fighter):
+        """``(pos, kind, source)`` of the nearest sound *fighter* hears now,
+        or None: bot and player gunfire and footsteps (``self.noises``) and
+        the engine's own noises (player shots, explosions, splashes:
+        LogicCombat's noise events), within the bot's hearing range times
+        the sound's loudness, and only where the sound carries
+        (engine.monster_alert.sound_reaches over the SpatialGrid line of
+        sight: walls block it, an open doorway lets it through). Each sound
+        is tested once per listener (``_heard_cache``)."""
+        hearing = number(fighter.entity.properties, "hearing_range", 1000, 0, 10000)
+        if hearing <= 0:
+            return None
+        listener = self.eye(fighter)
+        candidates = []
+        for noise in self.noises:
+            at, pos, source = noise[0], noise[1], noise[2]
+            if source == fighter.key or self.clock - at >= 1.5:
+                continue
+            loud = noise[3] if len(noise) > 3 else 1.0
+            kind = noise[4] if len(noise) > 4 else "gunfire"
+            d = distance(pos, listener)
+            if d < hearing * loud:
+                candidates.append((d, ("n", at, source), pos, kind, source))
+        combat = self.logic.combat_runtime
+        if getattr(combat, "_gunfire_events", None):
+            for event in combat.get_recent_noise_events(max_age=1.5):
+                pos = tuple(event["pos"])
+                d = distance(pos, listener)
+                if d < hearing * float(event.get("loudness", 1.0)):
+                    kind = "explosion" if "explo" in str(event.get("source", "")) else str(event.get("source", "noise"))
+                    candidates.append((d, ("e", event["time"], kind), pos, kind, "player"))
+        if not candidates:
+            return None
+        candidates.sort(key=lambda c: c[0])
+        grid = self.logic.session_runtime.spatial_grid
+        for _, identity, pos, kind, source in candidates:
+            key = (identity, fighter.key)
+            carried = self._heard_cache.get(key)
+            if carried is None:
+                carried = self._heard_cache[key] = self.sound_reaches(pos, listener, grid)
+            if carried:
+                return tuple(pos), kind, source
+        return None
+
+    def sound_reaches(self, source, point, grid=None):
+        from engine.monster_alert import sound_reaches
+        grid = grid if grid is not None else self.logic.session_runtime.spatial_grid
+        if grid is None:
+            return True
+        return sound_reaches(grid.has_line_of_sight, source, point)
+
+    def footsteps(self, fighter, dt):
+        """A running fighter on the ground makes a quiet noise now and then."""
+        actor = fighter.actor
+        if (not actor.on_ground or fighter.fly or self.clock < fighter.step_noise_at
+                or math.hypot(actor.velocity.x, actor.velocity.z) < 150):
+            return
+        fighter.step_noise_at = self.clock + FOOTSTEP_INTERVAL
+        self.noises.append((self.clock, self.feet(fighter), fighter.key, FOOTSTEP_LOUDNESS, "footsteps"))
+
+    # -- fuzzy decisions ----------------------------------------------------
+
+    def fuzzy_inputs(self, fighter):
+        """One crisp input row (fuzzy.INPUTS) from what the bot holds now."""
+        maximum = number(fighter.entity.properties, "max_health", 100, 1)
+        target = self.fighters.get(fighter.target)
+        here = self.feet(fighter)
+        if target is not None and target.alive:
+            enemy_dist = distance(here, self.feet(target))
+        elif fighter.last_seen is not None:
+            enemy_dist = distance(here, fighter.last_seen)
+        else:
+            enemy_dist = fuzzy.FAR
+        seen = 1.0 if fighter.visible else 0.5 if fighter.last_seen is not None else 0.0
+        game = self.game
+        flag_taken = carrier_dist = 0.0
+        carrier_dist = enemy_flag = fuzzy.FAR
+        if game.ctf and fighter.team in game.flags:
+            own = game.flags[fighter.team]
+            flag_taken = 1.0 if own.state != "home" else 0.0
+            thief = self.fighters.get(own.carrier)
+            if thief is not None:
+                carrier_dist = distance(here, self.feet(thief))
+            enemy = next(f for t, f in game.flags.items() if t != fighter.team)
+            enemy_flag = distance(here, enemy.pos)
+        ratio = 1.0
+        if game.enabled and fighter.team:
+            allies = sum(f.alive and not f.spectator and f.team == fighter.team for f in self.fighters.values())
+            enemies = sum(f.alive and not f.spectator and f.team not in ("", fighter.team) for f in self.fighters.values())
+            ratio = allies / enemies if enemies else 2.0
+        supplies = fighter.supplies
+        return fuzzy.row(
+            health=self.health(fighter) / maximum, ammo=supplies.ammo, armor=supplies.armor,
+            enemy_dist=enemy_dist, enemy_seen=seen,
+            supply=1.0 if supplies.target is not None else 0.0,
+            carrying=1.0 if fighter.carrying else 0.0, flag_taken=flag_taken,
+            carrier_dist=carrier_dist, enemy_flag=enemy_flag, team_ratio=ratio,
+            heard=1.0 if fighter.heard is not None and not fighter.visible else 0.0,
+            ctf=1.0 if game.ctf else 0.0)
+
+    def decide(self, fighters):
+        """One fuzzy evaluation for *fighters*: the rule loop for a few, one
+        NumPy batch for many (fuzzy.FUZZY_VECTOR_FROM)."""
+        if not fighters:
+            return
+        rows = [self.fuzzy_inputs(f) for f in fighters]
+        skills = [fuzzy.skill_index(f.entity.properties.get("skill", "normal")) for f in fighters]
+        for fighter, decision in zip(fighters, fuzzy.evaluate(rows, skills)):
+            fighter.decision = decision
+            fighter.task = self.game.task(fighter)
+
+    def think(self, fighter):
+        self.perceive(fighter)
+        fighter.think_at = self.clock + 0.15
+        if self.rng.random() < 0.12:
+            fighter.strafe *= -1
+
+    def aggression(self, fighter):
+        return fighter.decision.aggression if fighter.decision is not None else 0.5
 
     def skill(self, fighter):
         return SKILLS.get(str(fighter.entity.properties.get("skill", "normal")).lower(), SKILLS["normal"])
 
+    # -- movement -------------------------------------------------------------
+
+    def move_actor(self, fighter, dt, move, jump=False, crouch=False, zero_g=False, gravity=None,
+                   sprint=False):
+        """One Player physics tick for a bot's controller: in a gravity
+        volume through the engine's own framed step (engine.gravity_frame:
+        walls and ceilings become floors, zero-g floats), else plain."""
+        actor = fighter.actor
+        logic = self.logic
+        args = (dt, move, jump, crouch, logic.collision_runtime._collision_brushes_cache,
+                logic.mover_runtime._mover_brush_list, logic.mover_runtime._door_brush_list,
+                logic.world_runtime.terrain)
+        kwargs = dict(spatial_grid=logic.session_runtime.spatial_grid, sprint=sprint)
+        volumes = getattr(logic, "gravity_runtime", None)
+        if volumes is None or not volumes.active:
+            if actor.gravity_frame is None:
+                actor.update(*args, zero_g=zero_g, gravity=gravity, **kwargs)
+                return
+        from engine.gravity_frame import step_player
+        from engine.gravity_volumes import AFFECTS_PLAYER, WORLD, _Tracked
+        from engine.physics import world_gravity
+        if volumes is None or not volumes.active:
+            state = WORLD
+        else:
+            if fighter.gravity_track is None or fighter.gravity_track.owner is not actor:
+                fighter.gravity_track = _Tracked(actor)
+            p = actor.pos
+            state = volumes.tracked_gravity(fighter.gravity_track, float(p.x), float(p.y), float(p.z),
+                                            dt, AFFECTS_PLAYER)[0]
+        base = world_gravity(logic.session_runtime.physics_world) if gravity is None else gravity
+
+        def update(frame, floating, scaled):
+            actor.update(*args, gravity=scaled, frame=frame, zero_g=floating or zero_g, **kwargs)
+
+        moving = tuple(logic.mover_runtime._mover_brush_list or ()) + tuple(
+            logic.mover_runtime._door_brush_list or ())
+        step_player(actor, state, dt, base, update, grid=kwargs["spatial_grid"], moving=moving)
+
+    def gravity_down(self, point):
+        """The down of the gravity volume at *point*, or None (the world's)."""
+        volumes = getattr(self.logic, "gravity_runtime", None)
+        if volumes is None or not volumes.active:
+            return None
+        state = volumes.gravity_at(float(point[0]), float(point[1]), float(point[2]))
+        if state is None or state.volume is None or state.zero_g:
+            return None
+        down = tuple(float(v) for v in state.down)
+        return None if down == (0.0, -1.0, 0.0) else down
+
+    def heading_to(self, fighter, point):
+        """The yaw toward *point*, in the bot's own gravity frame."""
+        here = fighter.actor.pos
+        dx, dy, dz = point[0] - here[0], point[1] - here[1], point[2] - here[2]
+        frame = fighter.actor.gravity_frame
+        if frame is not None:
+            dx, dy, dz = frame.to_local(dx, dy, dz)
+        return math.atan2(dx, dz)
+
+    def planar(self, fighter, a, b):
+        """Distance from *a* to *b* across the bot's floor plane."""
+        dx, dy, dz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        frame = fighter.actor.gravity_frame
+        if frame is not None:
+            dx, dy, dz = frame.to_local(dx, dy, dz)
+        return math.hypot(dx, dz)
+
     def update_bot(self, fighter, dt):
         import glm
         if self.clock >= fighter.think_at:
-            self.perceive(fighter)
-            fighter.think_at = self.clock + 0.15
-            if self.rng.random() < 0.12:
-                fighter.strafe *= -1
+            self.think(fighter)
+            self.decide([fighter])
+        if fighter.fly:
+            self.update_flyer(fighter, dt)
+            return
+        if fighter.actor.gravity_frame is not None:
+            self.update_framed(fighter, dt)
+            return
         target = self.fighters.get(fighter.target)
         visible = (fighter.visible and target is not None and target.alive
                    and self.visible_points(self.eye(fighter), self.eye(target)))
@@ -726,6 +1032,19 @@ class DeathmatchSession:
         supply_goal = fighter.supplies.goal(visible)
         objective = self.game.objective(fighter)
         retreat = self.health(fighter) < number(fighter.entity.properties, "max_health", 100, 1) * 0.3
+        decision = fighter.decision
+        if decision is None:
+            use_supply = supply_goal is not None
+            use_objective = objective is not None
+        else:
+            # The fuzzy goal picks the branch; in the crisp limit the rules
+            # keep the historical order (supply, objective, fight, roam).
+            choice = decision.goal
+            use_supply = supply_goal is not None and choice in ("retreat", "resupply", "roam", "investigate")
+            use_objective = (objective is not None and not use_supply
+                             and (choice in ("objective", "chase", "roam", "investigate") or not visible))
+            retreat = retreat or (choice == "retreat" and visible)
+        aggression = self.aggression(fighter)
         fighter.mode = "retreat" if retreat and visible else "fight" if visible else "search" if fighter.last_seen else "roam"
         goal = fighter.last_seen
         if fighter.traversal is not None:
@@ -735,7 +1054,7 @@ class DeathmatchSession:
                 fighter.actor.angle = math.atan2(waypoint[0]-pos[0], waypoint[2]-pos[2])
                 fighter.actor.pitch = 0
                 move.z = 1 if math.hypot(waypoint[0]-pos[0], waypoint[2]-pos[2]) > 4 else 0
-        elif supply_goal is not None:
+        elif use_supply:
             fighter.mode = "resupply"
             supply_goal = self.follow_route(fighter, fighter.supplies.route, 30)
             fighter.actor.angle = math.atan2(supply_goal[0] - pos[0], supply_goal[2] - pos[2]) if supply_goal else fighter.actor.angle
@@ -745,7 +1064,7 @@ class DeathmatchSession:
                 delta = glm.vec3(prop.pos) - glm.vec3(self.eye(fighter))
                 fighter.actor.pitch = math.atan2(delta.y, math.hypot(delta.x, delta.z))
             move = glm.vec3(0, 0, 1) if supply_goal is not None and distance(pos, supply_goal) > 8 else glm.vec3(0)
-        elif objective is not None:
+        elif use_objective:
             fighter.mode = "flag carrier" if fighter.carrying else "objective"
             if self.clock >= fighter.route_at:
                 fighter.route = self.plan_route(fighter, objective)
@@ -772,9 +1091,11 @@ class DeathmatchSession:
             turn = (yaw - fighter.actor.angle + math.pi) % (2 * math.pi) - math.pi
             fighter.actor.angle += max(-dt * 6, min(dt * 6, turn))
             fighter.actor.pitch = math.atan2(offset.y, math.hypot(offset.x, offset.z)) + fighter.aim_error[1]
-            preferred = number(fighter.entity.properties, "preferred_range", 480, 100, 2000)
+            # Aggression (fuzzy) bends the preferred range and the strafe;
+            # 0.5, the undecided value, keeps the authored numbers.
+            preferred = number(fighter.entity.properties, "preferred_range", 480, 100, 2000) * (1.25 - 0.5 * aggression)
             forward = -0.8 if retreat or distance(pos, goal) < preferred * 0.6 else 1.0 if distance(pos, goal) > preferred else 0.0
-            move = glm.vec3(0.8 * fighter.strafe, 0, forward)
+            move = glm.vec3((0.6 + 0.4 * aggression) * fighter.strafe, 0, forward)
             if self.clock >= fighter.fire_at and abs(turn) < 0.15:
                 self.fire_bot(fighter)
         else:
@@ -800,8 +1121,11 @@ class DeathmatchSession:
                 fighter.actor.angle += dt * 0.35 * fighter.strafe
                 move.z = 1.0
         old = glm.vec3(fighter.actor.pos)
-        if self.clock < fighter.escape_until and fighter.traversal is None:
-            fighter.actor.angle = fighter.escape_angle
+        if self.clock < fighter.escape_until and fighter.traversal is None and fighter.sidestep:
+            # Sidestepping: across the way it wanted (engine.monster_ai's
+            # _side_direction), then its own way again.
+            way = fighter.sidestep["way"]
+            fighter.actor.angle = math.atan2(way[0], way[2])
             move = glm.vec3(0, 0, 1)
         if fighter.actor.on_ground and glm.length(move) > 0:
             forward = glm.vec3(math.sin(fighter.actor.angle), 0, math.cos(fighter.actor.angle))
@@ -809,29 +1133,182 @@ class DeathmatchSession:
             predicted = glm.vec3(pos) + (forward*move.z+side*move.x)*max(8, dt*fighter.actor.speed)
             if not self.walkable(pos, predicted):
                 move = glm.vec3(0)
-        jump = fighter.stuck > 0.6 and not fighter.jump_held and fighter.traversal is None
-        fighter.actor.update(
-            dt, move, jump, False, self.logic.collision_runtime._collision_brushes_cache,
-            self.logic.mover_runtime._mover_brush_list, self.logic.mover_runtime._door_brush_list,
-            self.logic.world_runtime.terrain,
-            spatial_grid=self.logic.session_runtime.spatial_grid,
-        )
+        jump = fighter.stuck > SIDESTEP_AFTER and not fighter.jump_held and fighter.traversal is None
+        self.move_actor(fighter, dt, move, jump)
         fighter.jump_held = jump
         travelled = math.hypot(fighter.actor.pos.x - old.x, fighter.actor.pos.z - old.z)
-        fighter.stuck = fighter.stuck + dt if glm.length(move) > 0.1 and travelled < dt * 15 else 0
-        if fighter.stuck > 1.2:
-            if fighter.supplies.target is not None:
-                fighter.supplies.avoid_until[id(fighter.supplies.target)] = self.clock + 3
-                fighter.supplies.target, fighter.supplies.route = None, []
-            fighter.escape_angle = fighter.actor.angle + math.pi * 0.6 * fighter.strafe
-            fighter.escape_until = self.clock + 0.7
-            fighter.route.clear()
-            fighter.route_at = self.clock + 0.5
-            fighter.stuck = 0
+        self.track_stuck(fighter, dt, glm.length(move) > 0.1 and travelled < dt * 15, flyer=False)
+        self.after_move(fighter, dt)
+
+    def track_stuck(self, fighter, dt, blocked, flyer):
+        """Sidestep when stuck, then route around (engine.monster_ai's rule
+        for monsters, timed for the bots' tick): SIDESTEP_AFTER seconds
+        without progress start a sidestep of SIDESTEP_SECONDS to one side
+        (MonsterAI._side_direction: a walker left/right, a flyer up, down,
+        left, right); a sidestep that is itself blocked turns to the next
+        side. Each sidestep drops the route so the planner finds a way round."""
+        import glm
+        fighter.stuck = fighter.stuck + dt if blocked else 0
+        if fighter.sidestep is not None and self.clock >= fighter.escape_until and not blocked:
+            fighter.sidestep = None                  # free again
+        if fighter.stuck <= SIDESTEP_AFTER:
+            return
+        if fighter.supplies.target is not None:
+            fighter.supplies.avoid_until[id(fighter.supplies.target)] = self.clock + 3
+            fighter.supplies.target, fighter.supplies.route = None, []
+        rec = fighter.sidestep
+        if rec is None:
+            rec = dict(side=0 if fighter.strafe > 0 else 1, count=0, way=(0.0, 0.0, 1.0))
+            a, p = fighter.actor.angle, (fighter.actor.pitch if flyer else 0.0)
+            rec["wanted"] = (math.sin(a) * math.cos(p), math.sin(p), math.cos(a) * math.cos(p))
+        else:
+            rec["side"] = (rec["side"] + 1) % (4 if flyer else 2)
+        rec["count"] += 1
+        wanted = glm.vec3(*rec["wanted"])
+        side_of = getattr(getattr(self.logic, "monster_ai", None), "_side_direction", None)
+        if side_of is not None:
+            way = side_of(wanted, rec["side"], flyer)
+        else:
+            lateral = glm.normalize(glm.vec3(-wanted.z, 0, wanted.x))
+            way = lateral if rec["side"] % 2 == 0 else -lateral
+        rec["way"] = (float(way.x), float(way.y), float(way.z))
+        fighter.sidestep = rec
+        fighter.escape_angle = math.atan2(rec["way"][0], rec["way"][2])
+        fighter.escape_until = self.clock + SIDESTEP_SECONDS
+        fighter.route.clear()
+        fighter.route_at = self.clock + 0.5
+        fighter.stuck = 0
+
+    def after_move(self, fighter, dt):
         self.sync_entity_position(fighter)
         fighter.supplies.collect_nearby()
-        if fighter.actor.pos.y < -4096:
+        self.footsteps(fighter, dt)
+        if self.hurt_zones and fighter.alive:
+            self.hurt(fighter)
+        if fighter.alive and fighter.actor.pos.y < self.void_y:
             self.kill(fighter)
+
+    def hurt(self, fighter):
+        """A bot inside a hurt trigger takes its damage, at the trigger's
+        cadence (LogicTriggers.HURT_INTERVAL)."""
+        if self.clock < fighter.hurt_at:
+            return
+        p = fighter.actor.pos
+        for lo, hi, damage in self.hurt_zones:
+            if lo[0] <= p.x <= hi[0] and lo[1] <= p.y <= hi[1] and lo[2] <= p.z <= hi[2]:
+                fighter.hurt_at = self.clock + float(getattr(self.logic.trigger_runtime, "HURT_INTERVAL", 1.0))
+                self.logic.monster_ai._apply_monster_damage(fighter.entity, int(damage), attacker=None)
+                if fighter.entity.properties.get("dead") or fighter.entity.properties.get("health", 1) <= 0:
+                    self.kill(fighter)
+                return
+
+    def update_framed(self, fighter, dt):
+        """A walker stood along a gravity volume's up (on a wall, on a
+        ceiling): it steers in its own frame straight at its goal (the
+        authored waypoint graph is world-up only), shooting what it sees."""
+        import glm
+        target = self.fighters.get(fighter.target)
+        visible = (fighter.visible and target is not None and target.alive
+                   and self.visible_points(self.eye(fighter), self.eye(target)))
+        goal = self.game.objective(fighter) or fighter.last_seen
+        if goal is None and fighter.route:
+            goal = fighter.route[-1]
+        move = glm.vec3(0)
+        fighter.mode = "framed"
+        if goal is not None:
+            fighter.actor.angle = self.heading_to(fighter, goal)
+            fighter.actor.pitch = 0
+            if self.planar(fighter, self.feet(fighter), goal) > 12:
+                move.z = 1
+        if visible and self.clock >= fighter.fire_at:
+            self.fire_bot(fighter)
+        old = glm.vec3(fighter.actor.pos)
+        self.move_actor(fighter, dt, move)
+        self.track_stuck(fighter, dt, glm.length(move) > 0.1 and glm.length(fighter.actor.pos - old) < dt * 15,
+                         flyer=False)
+        self.after_move(fighter, dt)
+
+    # -- flying bots (FCTF) ---------------------------------------------------
+
+    def flight_goal(self, fighter, visible, target):
+        """Where a flyer wants its feet, and its mode."""
+        decision = fighter.decision
+        choice = decision.goal if decision is not None else None
+        task = self.game.task(fighter)
+        if task is not None and (choice in (None, "objective", "chase", "roam", "investigate", "resupply")
+                                 or not visible):
+            role, pos = task
+            fighter.mode = {"carry": "flag carrier", "chase": "chasing carrier", "escort": "escort",
+                            "defend": "defend", "attack": "attack flag"}[role]
+            return (pos[0], pos[1] + 8, pos[2])
+        if visible:
+            fighter.mode = "fight"
+            p = self.feet(target)
+            return (p[0], p[1] + 96, p[2])
+        if fighter.last_seen is not None:
+            fighter.mode = "search"
+            return fighter.last_seen
+        fighter.mode = "roam"
+        if not fighter.route and len(self.flight):
+            i = self.rng.randrange(len(self.flight))
+            return tuple(self.flight.pos[i].tolist())
+        return fighter.route[-1] if fighter.route else None
+
+    def update_flyer(self, fighter, dt):
+        """Fly in 3D: an A* route over the flight graph, steered with Fio's
+        zero-g Player physics, aiming and firing at what it sees."""
+        import glm
+        target = self.fighters.get(fighter.target)
+        visible = (fighter.visible and target is not None and target.alive
+                   and self.visible_points(self.eye(fighter), self.eye(target)))
+        here = self.feet(fighter)
+        goal = self.flight_goal(fighter, visible, target)
+        if goal is not None and (self.clock >= fighter.route_at or not fighter.route):
+            fighter.route = self.flight.route(here, goal) if self.flight is not None else [goal]
+            fighter.route_at = self.clock + 0.75
+            fighter.navigation_reason = "" if fighter.route else "No flight route"
+        if fighter.route:
+            self.flight.advance(fighter.route, here)
+        waypoint = fighter.route[0] if fighter.route else goal
+        if self.clock < fighter.escape_until and fighter.sidestep:
+            way = fighter.sidestep["way"]
+            waypoint = (here[0] + way[0] * 96, here[1] + way[1] * 96, here[2] + way[2] * 96)
+        from .flight import thrust_heading, wanted_velocity
+        if visible:
+            offset = glm.vec3(self.eye(target)) - glm.vec3(self.eye(fighter))
+            aim = (math.atan2(offset.x, offset.z) + fighter.aim_error[0],
+                   math.atan2(offset.y, math.hypot(offset.x, offset.z)) + fighter.aim_error[1])
+        elif waypoint is not None:
+            aim = (math.atan2(waypoint[0] - here[0], waypoint[2] - here[2]), 0.0)
+        else:
+            aim = (fighter.actor.angle, 0.0)
+        heading = None
+        if waypoint is not None:
+            v = fighter.actor.velocity
+            heading = thrust_heading((v.x, v.y, v.z), wanted_velocity(here, waypoint))
+        old = glm.vec3(fighter.actor.pos)
+        if heading is not None:
+            fighter.actor.angle, fighter.actor.pitch = heading[0], heading[1]
+            self.move_actor(fighter, dt, glm.vec3(0, 0, 1), zero_g=True)
+        else:
+            self.move_actor(fighter, dt, glm.vec3(0), zero_g=True)
+        fighter.actor.angle, fighter.actor.pitch = aim
+        if visible and self.clock >= fighter.fire_at:
+            self.fire_bot(fighter)
+        moved = glm.length(fighter.actor.pos - old)
+        wanted = heading is not None and waypoint is not None and math.dist(here, waypoint) > 48
+        self.track_stuck(fighter, dt, wanted and moved < dt * 20 and glm.length(fighter.actor.velocity) < 40,
+                         flyer=True)
+        self.after_move(fighter, dt)
+
+    def fall(self, fighter, dt):
+        """A dead flyer has no lift: its body falls (along a volume's
+        gravity in one) until it lands or respawns."""
+        import glm
+        if fighter.entity is None or fighter.actor.on_ground:
+            return
+        self.move_actor(fighter, dt, glm.vec3(0))
+        self.sync_entity_position(fighter)
 
     def fire_bot(self, shooter, selected=None, cadence=None):
         import glm
@@ -849,7 +1326,11 @@ class DeathmatchSession:
         if weapon is None:
             return
         shooter.supplies.ammo -= weapon.ammo_per_shot
-        shooter.fire_at = self.clock + max(weapon.cooldown, self.skill(shooter)[2] if cadence is None else cadence)
+        if cadence is None:
+            # Fuzzy aggression quickens or slows the skill's cadence (0.5,
+            # the undecided value, keeps it exactly).
+            cadence = self.skill(shooter)[2] * (1.15 - 0.3 * self.aggression(shooter))
+        shooter.fire_at = self.clock + max(weapon.cooldown, cadence)
         shooter.shoot_until = self.clock + 0.12
         shooter.protected_until = 0
         self.noises.append((self.clock, self.feet(shooter), shooter.key))
@@ -908,6 +1389,13 @@ class DeathmatchSession:
             if self.duration and self.clock >= self.duration:
                 self.finish("Time limit")
         if not self.finished:
+            due = [f for f in self.fighters.values() if f.entity is not None and f.role == "bot"
+                   and f.alive and not f.spectator and self.clock >= f.think_at]
+            if len(due) >= fuzzy.FUZZY_VECTOR_FROM:
+                # Many bots think this tick: perceive each, then one batch.
+                for fighter in due:
+                    self.think(fighter)
+                self.decide(due)
             for fighter in self.fighters.values():
                 if fighter.spectator:
                     if fighter.role == 'remote' and self.network is not None:
@@ -916,6 +1404,8 @@ class DeathmatchSession:
                 if not fighter.alive:
                     if self.clock >= fighter.respawn_at:
                         self.respawn(fighter)
+                    elif fighter.fly:
+                        self.fall(fighter, dt)
                 elif fighter.entity is not None:
                     if fighter.entity.properties.get("dead") or fighter.entity.properties.get("health", 1) <= 0:
                         self.kill(fighter)
@@ -934,8 +1424,71 @@ class DeathmatchSession:
             if fighter.spectator:
                 self.spectators.follow(fighter)
         self.noises = [n for n in self.noises if self.clock - n[0] < 2]
+        if self._heard_cache:
+            # A sound is tested once per listener while it lasts; forget
+            # the answers with the sounds.
+            import time
+            now = time.perf_counter()
+            self._heard_cache = {key: value for key, value in self._heard_cache.items()
+                                 if ((self.clock - key[0][1] < 2) if key[0][0] == "n"
+                                     else (now - key[0][1] < 3))}
         self.feed = [entry for entry in self.feed if self.clock < entry[0]][-4:]
         self.publish()
+
+    def describe(self, fighter):
+        """Lines for the `pick` panel: what the bot stored at its last
+        decision (nothing is evaluated here)."""
+        def fmt(v):
+            return "-" if v is None else f"({v[0]:.0f}, {v[1]:.0f}, {v[2]:.0f})" if isinstance(v, (tuple, list)) else str(v)
+        props = fighter.entity.properties
+        supplies = fighter.supplies
+        lines = [f"{fighter.name}   team {fighter.team or '-'}   skill {props.get('skill', 'normal')}"
+                 f"   {'flying' if fighter.fly else 'walking'} ({self.mass(fighter):.0f} kg)",
+                 f"Health {self.health(fighter)}   Armour {supplies.armor if supplies else 0}"
+                 f"   {'alive' if fighter.alive else 'dead'}   mode {fighter.mode}"]
+        if supplies is not None:
+            registry = self.logic.combat_runtime.items
+            ammo = []
+            for name in sorted(supplies.weapons):
+                item = registry.resolve(name)
+                per = item.weapon.ammo_per_shot if item is not None and item.weapon is not None else 0
+                ammo.append(f"{name}: {'inf' if per == 0 else supplies.ammo}")
+            lines.append(f"Weapon {supplies.active}   Ammo {', '.join(ammo)}")
+            target = supplies.target
+            lines.append("Desired item: " + (f"{target.properties.get('name', 'pickup')} "
+                                              f"({target.properties.get('collect_type', '?')})" if target is not None else "-"))
+        enemy = self.fighters.get(fighter.target)
+        lines.append(f"Target enemy: {enemy.name if enemy else '-'}   visible {fighter.visible}"
+                     f"   last seen {fmt(fighter.last_seen)}")
+        route = fighter.route
+        lines.append(f"Route goal {fmt(tuple(route[-1]) if route else None)}   next "
+                     f"{getattr(route[0], 'name', '') if route else ''} {fmt(tuple(route[0]) if route else None)}"
+                     f"   {fighter.navigation_reason}")
+        heard = fighter.heard
+        lines.append("Heard: " + (f"{heard['kind']} at {fmt(heard['pos'])}, {self.clock - heard['at']:.1f}s ago"
+                                  if heard else "nothing"))
+        step = fighter.sidestep
+        lines.append(f"Stuck {fighter.stuck:.2f}s   " + (
+            f"sidestep side {step['side']} (#{step['count']}), {max(0, fighter.escape_until - self.clock):.2f}s left"
+            if step else "no sidestep"))
+        decision = fighter.decision
+        if decision is None:
+            lines.append("Fuzzy: no decision yet")
+            return lines
+        task = fighter.task
+        lines.append(f"Chosen goal: {decision.goal}   aggression {decision.aggression:.2f}"
+                     + (f"   task {task[0]} {fmt(task[1])}" if task else ""))
+        lines.append("Desires: " + "  ".join(f"{name} {value:.2f}" for name, value
+                                             in zip(fuzzy.DESIRES, decision.desires)))
+        lines.append("Inputs:")
+        for name, crisp, degrees in decision.describe_inputs():
+            terms = ", ".join(f"{t} {d:.2f}" for t, d in degrees.items())
+            value = "far" if crisp >= fuzzy.FAR else f"{crisp:.2f}"
+            lines.append(f"  {name} = {value}" + (f"  [{terms}]" if terms else ""))
+        lines.append("Fired rules:")
+        for text, strength in decision.fired()[:10]:
+            lines.append(f"  {strength:.2f}  {text}")
+        return lines
 
     def publish(self):
         from engine.monster_facing import face_direction

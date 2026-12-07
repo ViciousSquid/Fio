@@ -388,7 +388,7 @@ class ViewPicking:
         return self.view._actor_pick is not None
 
     def begin_actor_pick(self, on_pick=None, brushes=False, verb="Inspect",
-                         on_cancel=None) -> bool:
+                         on_cancel=None, on_miss=None) -> bool:
         """Arm a one-shot click-to-pick of an actor in Play Mode.
 
         The world pauses (``LogicThread.session_runtime.set_world_paused``) so the actor holds
@@ -400,11 +400,14 @@ class ViewPicking:
 
         *brushes* lets doors and movers be picked too (``on_pick`` then gets
         the live brush dict); *verb* is the word the on-screen hint uses.
+        *on_miss* is called (no argument) for a click on nothing, which
+        keeps the pick armed.
         """
         if not self.view.play_mode:
             return False
         self.view._actor_pick = {'on_pick': on_pick, 'brushes': bool(brushes),
-                                 'verb': str(verb), 'on_cancel': on_cancel}
+                                 'verb': str(verb), 'on_cancel': on_cancel,
+                                 'on_miss': on_miss}
         self.view.actor_pick_hover = None
         logic = self.view.logic_thread
         if logic is not None:
@@ -507,6 +510,12 @@ class ViewPicking:
         """Resolve an armed pick at the clicked pixel. True if it ended."""
         actor = self.actor_at(mx, my)
         if actor is None:
+            on_miss = self.view._actor_pick.get('on_miss')
+            if on_miss is not None:
+                try:
+                    on_miss()
+                except Exception as exc:
+                    debug_log("Error", f"actor pick miss handler failed: {exc}")
             return False
         on_pick = self.view._actor_pick.get('on_pick') or self._open_inspector_for
         self._end_actor_pick()

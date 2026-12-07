@@ -207,7 +207,7 @@ def test_lobby_exposes_modes_and_empty_discovery(qt_app, main_window):
     from plugins.deathmatch.lobby import LanLobby
     load_plugins()
     lobby = LanLobby(main_window, get_manager().find_plugin("deathmatch"))
-    assert [lobby.mode.itemData(i) for i in range(lobby.mode.count())] == ["deathmatch", "ctf", "teamdeathmatch"]
+    assert [lobby.mode.itemData(i) for i in range(lobby.mode.count())] == ["deathmatch", "ctf", "fctf", "teamdeathmatch"]
     lobby.join_selected()
     assert "Select" in lobby.status.text()
     lobby.connect_to("", 27961)

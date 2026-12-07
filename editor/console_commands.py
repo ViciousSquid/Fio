@@ -1144,9 +1144,11 @@ class ConsoleCommandHandler:
             (('monster_kill', 'kill_monster'), '&lt;name&gt; — Instantly kill a named monster'),
             (('monster_revive',), '&lt;name&gt; — Restore a named monster to full health'),
             (('monster_revive_all',), '— Restore every monster in the level'),
-            (('pick',), '— Play: freeze and click a monster, door or mover; then kill, unkill, '
-                        'clone, debug (monsters), open, close (doors) or fire (movers). They '
-                        'happen when the console closes; pick again or Esc resumes'),
+            (('pick',), '— Play: freeze and click a monster, Deathmatch bot, door or mover; then kill, '
+                        'unkill, clone, debug (monsters), open, close (doors) or fire (movers). They '
+                        'happen when the console closes; pick again or Esc resumes. A picked bot '
+                        'shows its fuzzy-logic state, health, armour, ammo, desired item, target, '
+                        'route, hearing and sidestep in a panel'),
         ]),
         ('Visibility &amp; Tint', None, [
             (('hide',), '&lt;name&gt; — Hide a brush or entity'),
@@ -2180,12 +2182,16 @@ class ConsoleCommandHandler:
             logic.session_runtime.set_world_paused(self.PICK_PAUSE, True)
         armed = self.main_window.begin_actor_pick(
             on_pick=self._picked, brushes=True, verb="Pick",
-            on_cancel=self.reset_pick)
+            on_cancel=self.reset_pick, on_miss=self._pick_missed)
         if not armed:
             self.reset_pick()
             debug_log("Error", "pick: nothing to pick from")
             return
         debug_log("Info", "pick: click a monster, door or mover (Esc cancels)")
+
+    def _pick_missed(self):
+        """A click on nothing: say so; the pick stays armed."""
+        debug_log("Info", "pick: no bot there -- click a bot, monster, door or mover (Esc cancels)")
 
     def _picked(self, target):
         pick = self._pick_state()

@@ -14,6 +14,16 @@ from .lan import Discovery, LanClient, LanHost, GAME_PORT, PROTOCOL
 from .network_game import HostGame, ClientGame, check_map, handshake
 
 
+FLAG_MODES = ("ctf", "fctf")
+#: The arena each mode hosts on when "Bundled arena" is chosen.
+BUNDLED = {"ctf": "CTF_Arena.json", "fctf": "Space_Arena.json"}
+#: Map choices: (label, file); None is the mode's bundled arena, "" the
+#: map open in the editor.
+MAPS = (("Bundled arena", None), ("Space Arena", "Space_Arena.json"),
+        ("Fortress Arena", "Fortress_Arena.json"), ("Canyon Arena", "Canyon_Arena.json"),
+        ("Current map", ""))
+
+
 class LanLobby(QDialog):
     def __init__(self, main_window, plugin):
         super().__init__(main_window)
@@ -57,9 +67,12 @@ class LanLobby(QDialog):
         form = QFormLayout(group)
         self.game_name = QLineEdit("Fio LAN Arena"); self.game_name.setMaxLength(48)
         self.mode = QComboBox()
-        for label, value in (("Deathmatch", "deathmatch"), ("Capture the Flag", "ctf"), ("Team Deathmatch", "teamdeathmatch")):
+        for label, value in (("Deathmatch", "deathmatch"), ("Capture the Flag", "ctf"),
+                             ("Flying Capture the Flag", "fctf"), ("Team Deathmatch", "teamdeathmatch")):
             self.mode.addItem(label, value)
-        self.map_choice = QComboBox(); self.map_choice.addItems(["Bundled arena", "Current map"])
+        self.map_choice = QComboBox()
+        for label, filename in MAPS:
+            self.map_choice.addItem(label, filename)
         self.limit = QSpinBox(); self.limit.setRange(0, 10000); self.limit.setValue(20)
         self.capture_limit = QSpinBox(); self.capture_limit.setRange(0, 1000); self.capture_limit.setValue(3)
         self.mode.currentIndexChanged.connect(self.update_mode)
@@ -77,7 +90,7 @@ class LanLobby(QDialog):
         self.refresh_games()
 
     def update_mode(self):
-        ctf = self.mode.currentData() == "ctf"
+        ctf = self.mode.currentData() in FLAG_MODES
         self.limit.setEnabled(not ctf)
         self.capture_limit.setEnabled(ctf)
 
@@ -157,15 +170,16 @@ class LanLobby(QDialog):
         if not self.window.check_unsaved_changes():
             return
         mode = self.mode.currentData()
-        if self.map_choice.currentIndex() == 0:
-            path = Path(__file__).with_name("CTF_Arena.json" if mode == "ctf" else "Deathmatch_Arena.json")
-            data = json.loads(path.read_text())
-        else:
+        choice = self.map_choice.currentData()
+        if choice == "":
             data = copy.deepcopy(self.window.state.get_level_data())
+        else:
+            filename = choice or BUNDLED.get(mode, "Deathmatch_Arena.json")
+            data = json.loads(Path(__file__).with_name(filename).read_text())
         settings = next((t for t in data.get("things", []) if t.get("type") == "deathmatchsettings"), None)
         if settings is None or not any(t.get("type") == "playerstart" for t in data.get("things", [])):
             self.status.setText("The current map needs Match Settings and a PlayerStart."); return
-        if mode == "ctf":
+        if mode in FLAG_MODES:
             teams = [t.get("properties", {}).get("team") for t in data["things"] if t.get("type") == "deathmatchflag"]
             if sorted(teams) != ["blue", "red"]:
                 self.status.setText("CTF needs exactly one red and one blue CTF Flag."); return

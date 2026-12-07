@@ -169,6 +169,16 @@ class MonsterAI:
         #: side, distance to the target when the spell began]``. A monster that is getting somewhere has no entry, so
         #: with nobody stuck this is empty and costs nothing to look at.
         self._chase_stuck = {}
+        #: Set by a wall test made with a portal pair open (_mouth_clear,
+        #: MonsterGravity._blocked): whether the box it tested was refused by
+        #: an entrance's mouth -- reaching the opening but not taken at its
+        #: point (PortalSight.mouths' ``refused``), or in the mouth and
+        #: still meeting a solid there (its box does not fit through).
+        self._mouth_refused = False
+        #: The same for the first box of the last step (_try_step's step
+        #: itself, before any slide): read by _stuck_step only while a pair
+        #: is open, which resets it before the step.
+        self._way_refused = False
 
     #: How fast a shove dies away (1/s): a monster pushed at v slides about
     #: v / KNOCKBACK_DRAG units.
@@ -991,11 +1001,13 @@ all accumulated time when it runs, so simulation time is not lost.
             m = m[ok]
             direction = direction[ok]
             # The rows that may sidestep (_stuck_step): all that step, but a
-            # row whose way runs through an open portal pair, or that stands
-            # at an open portal's wall, holds its line (_portal_hold).
+            # row whose way runs through an open portal pair holds its line
+            # on the aperture. (One pressed against a mouth that refuses it
+            # for its size holds too: known from the step's own mouth test,
+            # below.)
             held = None
             if via is not None:
-                held = (via[m] >= 0) | self._at_portal_wall(p32[m])
+                held = via[m] >= 0
             walked = m if held is None else m[~held]
             if len(m):
                 # Rows stuck or sidestepping (_stuck_step's records): looked
@@ -1018,18 +1030,27 @@ all accumulated time when it runs, so simulation time is not lost.
                 blocked = self._grid.overlaps_wall_batch(
                     boxes[:, 0], boxes[:, 1], boxes[:, 2], MONSTER_WALL_MARGIN)
                 sight = self._portal_sight
+                k = len(m)
+                refused = None              # rows whose step a mouth refused
                 if sight is not None and sight.count and blocked.any():
                     # An open portal's mouth is a way through its wall (and
                     # only its wall: the few boxes in a mouth are looked at
-                    # one by one).
+                    # one by one). The same pass says which blocked boxes a
+                    # mouth refused (_mouth_refused: _stuck_step's hold).
                     b = np.flatnonzero(blocked)
                     mouth = boxes[b] + np.array([0.0, PORTAL_MOUTH_RISE, 0.0])
-                    for j in b[sight.in_mouth_many(
-                            mouth, MONSTER_WALL_MARGIN + PORTAL_MOUTH_RISE)].tolist():
+                    inside, refusal = sight.mouths_refused_many(
+                        mouth, MONSTER_WALL_MARGIN + PORTAL_MOUTH_RISE)
+                    for i in np.flatnonzero(inside).tolist():
+                        j = int(b[i])
                         if self._mouth_clear(sight, boxes[j, 0], boxes[j, 1], boxes[j, 2],
                                              MONSTER_WALL_MARGIN):
                             blocked[j] = False
-                k = len(m)
+                        else:
+                            refusal[i] = True       # in the mouth, not let through
+                    if refusal.any():
+                        refused = b[refusal]
+                        refused = refused[refused < k]      # the step itself
                 free_full = ~blocked[:k]
                 free_x = ~blocked[k:2 * k]
                 free_z = ~blocked[2 * k:]
@@ -1048,7 +1069,20 @@ all accumulated time when it runs, so simulation time is not lost.
                 progressed = moved & (progress >= MONSTER_STUCK_PROGRESS
                                       * MONSTER_MOVE_SPEED * delta[m])
                 if held is not None:
-                    progressed |= held                # held at a portal: never stuck
+                    progressed |= held                # held on a portal: never stuck
+                if refused is not None and len(refused):
+                    # Pressed against a mouth that refuses it, and getting
+                    # nowhere: it holds there, never stuck (_stuck_step).
+                    hold = refused[~progressed[refused]]
+                    if len(hold):
+                        progressed[hold] = True
+                        if stuck_recs:
+                            gone = np.zeros(k, dtype=bool)
+                            gone[hold] = True
+                            for i, key, _rec, _side in stuck_recs:
+                                if gone[i]:
+                                    del self._chase_stuck[key]
+                            stuck_recs = [r for r in stuck_recs if not gone[r[0]]]
                 if stuck_recs or not progressed.all():
                     self._chase_stuck_update(t, rows, m, progressed, stuck_recs, dist_sq)
         if self._chase_stuck:
@@ -1147,26 +1181,6 @@ all accumulated time when it runs, so simulation time is not lost.
             JOURNAL.record_many(flag_changed, STATE)
 
     # -- Sidestepping in the batch: _stuck_step's rule over rows ------------
-
-    def _at_portal_wall(self, points):
-        """For each point (an ``(N, 3)`` array): whether it stands at an open
-        entrance -- within its width and the mouth's depth
-        (MONSTER_WALL_MARGIN + PORTAL_MOUTH_RISE), at any height. A monster
-        there never sidesteps: the opening is the only way through that wall
-        it may take, and only if it fits (_mouth_clear), so a sidestep must
-        not carry it along the wall round the opening. One numpy test for
-        both paths (only with a pair open), so they agree to the bit."""
-        pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
-        out = np.zeros(len(pts), dtype=bool)
-        sight = self._portal_sight
-        a_pos = getattr(sight, 'a_pos', None)
-        if a_pos is None or not len(pts):
-            return out
-        depth = MONSTER_WALL_MARGIN + PORTAL_MOUTH_RISE
-        for k in range(min(sight.count, len(a_pos))):
-            local = (pts - a_pos[k]) @ sight.a_basis[k].T
-            out |= (np.abs(local[:, 0]) <= sight.w2[k]) & (np.abs(local[:, 2]) <= depth)
-        return out
 
     def _chase_stuck_rows(self, t, rows, m, walked):
         """``[(i, key, rec, sidestepping)]`` for the rows ``rows[walked]``
@@ -1638,11 +1652,9 @@ all accumulated time when it runs, so simulation time is not lost.
                     direction = direction / dir_len
                     if mtype != 'flying':
                         direction = self._flatten(direction)
-                hold = via >= 0 or (
-                    sight is not None and sight.count and bool(self._at_portal_wall(
-                        ((thing_pos.x, thing_pos.y, thing_pos.z),))[0]))
-                if dir_len > 0.001 and direction is not None and not hold:
-                    # Sidestepping when stuck (the dense chase's rule too).
+                if dir_len > 0.001 and direction is not None and via < 0:
+                    # Sidestepping when stuck (the dense chase's rule too);
+                    # held at a mouth that refuses it (_stuck_step).
                     moved, _ = self._stuck_step(
                         self._chase_stuck, mid, thing_pos, direction,
                         (MONSTER_MOVE_SPEED, delta), mtype == 'flying',
@@ -1652,8 +1664,8 @@ all accumulated time when it runs, so simulation time is not lost.
                             moved = self._floor_clamp(thing, moved)
                         thing.pos = [moved.x, moved.y, moved.z]
                 elif dir_len > 0.001 and direction is not None:
-                    # Through an open portal pair, or at an open portal's
-                    # wall: it holds its line, and is never stuck.
+                    # Through an open portal pair: it holds its line on the
+                    # aperture, and is never stuck.
                     if self._chase_stuck:
                         self._chase_stuck.pop(mid, None)
                     moved = self._try_step(thing_pos, direction * MONSTER_MOVE_SPEED * delta)
@@ -2546,19 +2558,13 @@ the scalar fallback for callers that do not have the dense table.
         # head on) counts as blocked, and after MONSTER_SIDESTEP_AFTER such
         # ticks it sidesteps (_stuck_step) -- before, at
         # MONSTER_STUCK_THRESHOLD, it looks for a detour node.
-        sight = self._portal_sight
-        if (sight is not None and sight.count and bool(self._at_portal_wall(
-                ((m_pos.x, m_pos.y, m_pos.z),))[0])):
-            # At an open portal's wall: no sidestep round the opening (the
-            # patrol's own portal route decides about going through it).
-            state.pop('sidestep', None)
-            moved = self._try_step(m_pos, direction * MONSTER_MOVE_SPEED * speed_mult * delta)
-            free = moved is not None
-        else:
-            moved, free = self._stuck_step(
-                state, 'sidestep', m_pos, direction,
-                (MONSTER_MOVE_SPEED, speed_mult, delta), mtype == 'flying',
-                float(dist_to_node))
+        # Pressed against a portal mouth that refuses it, it holds there
+        # (_stuck_step): the patrol's own portal route and detour search
+        # decide where else to go.
+        moved, free = self._stuck_step(
+            state, 'sidestep', m_pos, direction,
+            (MONSTER_MOVE_SPEED, speed_mult, delta), mtype == 'flying',
+            float(dist_to_node))
         if moved is not None:
             if mtype == 'flying' and moved.y < m_pos.y:
                 moved = self._floor_clamp(monster, moved)
@@ -2972,6 +2978,7 @@ the scalar fallback for callers that do not have the dense table.
         new_pos = pos + step
         if not self._monster_overlaps_wall(new_pos.x, new_pos.y, new_pos.z, MONSTER_WALL_MARGIN):
             return new_pos
+        self._way_refused = self._mouth_refused     # the step's own mouth test
         slide_x = glm.vec3(pos.x + step.x, pos.y, pos.z)
         if not self._monster_overlaps_wall(slide_x.x, slide_x.y, slide_x.z, MONSTER_WALL_MARGIN):
             return slide_x
@@ -3036,6 +3043,14 @@ the scalar fallback for callers that do not have the dense table.
         A monster that is not stuck has no record: for it this is the plain
         step plus a few multiplications, and no extra wall test.
 
+        A step that gets nowhere because it runs into an open portal's
+        mouth that refuses the monster for its size (the wall test's own
+        mouth test, recorded by _try_step: _mouth_refused)
+        is held, not stuck: the record goes, and the monster waits at the
+        portal rather than sidestepping along its wall. Free is then whether
+        it moved at all (a patrol's detour search still counts it blocked).
+        With no pair open nothing of this is looked at.
+
         Returns ``(where it moved or None, whether it is free: no spell)``.
         The dense chase applies the same rule to its rows (_chase).
         """
@@ -3045,6 +3060,10 @@ the scalar fallback for callers that do not have the dense table.
         step = way
         for f in factors:
             step = step * f
+        sight = self._portal_sight
+        watch = sight is not None and sight.count
+        if watch:
+            self._way_refused = False
         moved = self._try_step(pos, step)
         progressed = False
         if moved is not None:
@@ -3055,6 +3074,10 @@ the scalar fallback for callers that do not have the dense table.
             progressed = ((float(moved.x) - float(pos.x)) * float(way.x)
                           + (float(moved.y) - float(pos.y)) * float(way.y)
                           + (float(moved.z) - float(pos.z)) * float(way.z)) >= need
+        if watch and not progressed and self._way_refused:
+            if rec is not None:
+                del store[key]          # held at the portal: never stuck
+            return moved, moved is not None
         if rec is None:
             if progressed:
                 return moved, True
@@ -3126,6 +3149,7 @@ the scalar fallback for callers that do not have the dense table.
         mx, my, mz = float(mx), float(my), float(mz)
         pairs = sight.mouths((mx, my + PORTAL_MOUTH_RISE, mz), margin + PORTAL_MOUTH_RISE)
         if not pairs:
+            self._mouth_refused = getattr(pairs, 'refused', False)
             return None
         lo = (mx - margin, my, mz - margin)
         hi = (mx + margin, my + 128.0, mz + margin)
@@ -3133,7 +3157,9 @@ the scalar fallback for callers that do not have the dense table.
             if (hi[0] > b[0] and lo[0] < b[3] and hi[1] > b[1] and lo[1] < b[4]
                     and hi[2] > b[2] and lo[2] < b[5]
                     and all(sight.front(k, b) > HOLE_FRONT for k in pairs)):
+                self._mouth_refused = True      # in the mouth, not let through
                 return False
+        self._mouth_refused = False
         return True
 
     def _monster_overlaps_wall(self, mx: float, my: float, mz: float, margin: float) -> bool:

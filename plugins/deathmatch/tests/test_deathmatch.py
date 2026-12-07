@@ -216,12 +216,26 @@ def test_perception_does_not_see_through_walls_or_outside_fov(arena):
 
 
 def test_hearing_investigates_position_without_granting_visibility(arena):
+    # Sound carries only where engine.monster_alert.sound_reaches says: here
+    # through an open doorway in the wall. The bot faces away, so it hears
+    # the shot without seeing who fired it.
     logic, session, human, bot = arena
-    walls(logic, brush([0, 120, 150], [300, 240, 50]))
+    walls(logic, brush([-180, 120, 150], [240, 240, 50]), brush([180, 120, 150], [240, 240, 50]))
     session.noises.append((session.clock, session.feet(human), human.key))
     session.perceive(bot)
     assert bot.last_seen == session.feet(human)
     assert bot.target is None and not bot.visible
+    assert bot.heard["kind"] == "gunfire"
+    # ...and turns toward the sound to investigate it.
+    assert abs((bot.actor.angle - math.pi + math.pi) % (2 * math.pi) - math.pi) < 1e-6
+
+
+def test_a_shot_behind_a_solid_wall_is_not_heard(arena):
+    logic, session, human, bot = arena
+    walls(logic, brush([0, 120, 150], [300, 240, 50]))
+    session.noises.append((session.clock, session.feet(human), human.key))
+    session.perceive(bot)
+    assert bot.last_seen is None and bot.heard is None
 
 
 def test_waypoints_route_around_wall_and_reject_closed_path(arena):

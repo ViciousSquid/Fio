@@ -35,6 +35,16 @@ VECTORISE_FROM = 64
 PREFER = 0.98
 
 
+class Mouths(list):
+    """:meth:`PortalSight.mouths`' answer: the pairs (a list), and whether
+    an entrance refused the point for its size (``refused``)."""
+    __slots__ = ('refused',)
+
+    def __init__(self):
+        super().__init__()
+        self.refused = False
+
+
 class PortalSight:
     """The open portal pairs, as arrays, and aiming through them."""
 
@@ -203,12 +213,22 @@ class PortalSight:
 
     def mouths(self, point, depth):
         """The pairs whose entrance's mouth holds *point* (:meth:`in_mouth`,
-        naming them)."""
-        out = []
+        naming them), as a :class:`Mouths` list. Its ``refused`` says, from
+        the same pass, that none holds it but one refuses it for its size:
+        *point* across that aperture's width and within *depth* of its
+        plane, out of its height by no more than *depth* -- a body of that
+        half-size reaching the opening whose point it is not taken at."""
+        out = Mouths()
+        refused = False
         for k, row in enumerate(self._rows):
             x, y, z = self.local(k, point)
-            if abs(x) <= row[4] and abs(y) <= row[5] and -depth <= z <= depth:
-                out.append(k)
+            if abs(x) <= row[4] and -depth <= z <= depth:
+                ay = abs(y)
+                if ay <= row[5]:
+                    out.append(k)
+                elif ay <= row[5] + depth:
+                    refused = True
+        out.refused = refused and not out
         return out
 
     def front(self, k, box):
@@ -265,6 +285,29 @@ class PortalSight:
         x, y, z = (sum(ra[i][j] * d[j] for j in range(3)) for i in range(3))
         v = (-x, y, -z)
         return tuple(rb[0][j] * v[0] + rb[1][j] * v[1] + rb[2][j] * v[2] for j in range(3))
+
+    def mouths_refused_many(self, points, depth):
+        """``(inside, refused)`` for an ``(N, 3)`` array, in one pass: the
+        bool arrays of :meth:`in_mouth` and of :meth:`mouths`' ``refused``."""
+        pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+        n = len(pts)
+        if n * max(self.count, 1) < VECTORISE_FROM:
+            inside = np.zeros(n, dtype=np.bool_)
+            refused = np.zeros(n, dtype=np.bool_)
+            for i in range(n):
+                found = self.mouths(tuple(pts[i]), depth)
+                inside[i] = bool(found)
+                refused[i] = found.refused
+            return inside, refused
+        inside = np.zeros(n, dtype=np.bool_)
+        reached = np.zeros(n, dtype=np.bool_)
+        for k in range(self.count):
+            m = (pts - self.a_pos[k]) @ self.a_basis[k].T
+            ay = np.abs(m[:, 1])
+            facing = (np.abs(m[:, 0]) <= self.w2[k]) & (np.abs(m[:, 2]) <= depth)
+            inside |= facing & (ay <= self.h2[k])
+            reached |= facing & (ay > self.h2[k]) & (ay <= self.h2[k] + depth)
+        return inside, reached & ~inside
 
     def in_mouth_many(self, points, depth):
         """:meth:`in_mouth` for an ``(N, 3)`` array: a bool array."""

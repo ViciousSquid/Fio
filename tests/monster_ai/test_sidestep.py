@@ -230,7 +230,7 @@ def test_a_chaser_at_an_open_portals_wall_never_sidesteps_round_the_opening(
     """The wall an open portal stands in: the opening is the one way through
     it, taken only if the monster fits (_mouth_clear). Pressed against that
     wall, a monster does not sidestep along it round the opening
-    (MonsterAI._at_portal_wall); either it goes through or it holds."""
+    (the mouth refuses it: PortalSight.mouths(...).refused); either it goes through or it holds."""
     from editor.things import Portal
     from engine.portal_sight import PortalSight
     wall = box_brush("host", (0.0, 400.0, 0.0), (4000.0, 800.0, 16.0))
@@ -246,3 +246,145 @@ def test_a_chaser_at_an_open_portals_wall_never_sidesteps_round_the_opening(
         ai.update(TICK)
         assert ai._chase_stuck == {}
         assert abs(float(walker.pos[0])) < 1.0 or float(walker.pos[0]) > 2000.0
+
+
+# -- At a portal mouth that refuses the monster: it holds, in every path ----
+
+class _CountingSight:
+    """Mixin for a real PortalSight that counts its mouth tests."""
+
+    def _count(self, name):
+        self.asked[name] = self.asked.get(name, 0) + 1
+
+    def mouths(self, point, depth):
+        self._count("mouths")
+        return super().mouths(point, depth)
+
+    def in_mouth(self, point, depth):
+        self._count("in_mouth")
+        return super().in_mouth(point, depth)
+
+    def in_mouth_many(self, points, depth):
+        self._count("in_mouth_many")
+        return super().in_mouth_many(points, depth)
+
+    def mouths_refused_many(self, points, depth):
+        self._count("mouths_refused_many")
+        return super().mouths_refused_many(points, depth)
+
+
+def _sight(portal_x=0.0, height=64.0, counting=False):
+    """One open pair: A in the wall at z = 0 (facing +z), its aperture
+    *height* high around y 200 -- above the reach of a walker's portal
+    point (its feet + PORTAL_MOUTH_RISE) on the ground, which its 128-high
+    body still reaches -- and B far off."""
+    from editor.things import Portal
+    from engine.portal_sight import PortalSight
+    a = make_thing(Portal, "A", (portal_x, 200.0, 0.0), portal_target="B",
+                   height=height)
+    b = make_thing(Portal, "B", (3000.0, 128.0, 3000.0), portal_target="A")
+    cls = PortalSight
+    if counting:
+        cls = type("CountingSight", (_CountingSight, PortalSight), {})
+    sight = cls()
+    if counting:
+        sight.asked = {}
+    sight.rebuild([(a, b)])
+    return sight
+
+
+_PORTAL_WALL = box_brush("host", (0.0, 300.0, -8.0), (4000.0, 600.0, 16.0))
+
+
+def _three_ways(sight_of, ticks, pos=(0.0, 96.0, 400.0)):
+    """A walker chasing the player straight behind the portal wall, in the
+    batch, the crossover and the per-monster path (each with its own sight,
+    from *sight_of()*, or none), compared tick by tick; the batch path's
+    positions and stuck records."""
+    from tests.monster_ai.test_chase_crossover import (CROSSOVER, PER_MONSTER,
+                                                       _world)
+    from tests.monster_ai.test_dense_update import _snapshot
+    worlds = {}
+    for mode in (BATCH, CROSSOVER, PER_MONSTER):
+        ai, logic = _world(mode, _hunter("human", pos)(), (_PORTAL_WALL,))
+        ai._portal_sight = sight_of()
+        logic.player_runtime.player.pos.z = -600.0
+        worlds[mode] = (ai, logic)
+    path, records = [], []
+    for tick in range(ticks):
+        shots = {}
+        for mode, (ai, logic) in worlds.items():
+            ai.update(TICK)
+            shots[mode] = _snapshot(ai, logic)
+        assert shots[CROSSOVER] == shots[BATCH], (tick, "crossover vs batch")
+        assert shots[PER_MONSTER] == shots[BATCH], (tick, "per-monster vs batch")
+        path.append(shots[BATCH][0][0][0])
+        records.append([len(ai._chase_stuck) for ai, _logic in worlds.values()])
+    return path, records
+
+
+def test_a_walker_pressed_against_a_portal_it_cannot_fit_holds_in_every_path():
+    """The way runs into A's mouth, which refuses the walker (its portal
+    point is not in the aperture its body reaches): it waits there, never
+    stuck, and does not slide along the wall round the opening."""
+    path, records = _three_ways(_sight, 200)
+    assert min(p[2] for p in path) < 8.0 + MONSTER_WALL_MARGIN + 2.0   # reached it
+    assert all(p[2] > 8.0 for p in path)                                # wall held
+    assert all(abs(p[0]) < 1.0 for p in path)                           # no sidestep
+    assert all(r == [0, 0, 0] for r in records)                         # never stuck
+
+
+@pytest.mark.parametrize("where", ["no portal", "portal elsewhere"])
+def test_a_walker_against_a_plain_wall_still_sidesteps(where):
+    """Away from any mouth the wall is plain: the walker is stuck there and
+    sidesteps along it, as without portals, in every path."""
+    sight_of = (lambda: None) if where == "no portal" else (lambda: _sight(-1500.0))
+    path, records = _three_ways(sight_of, 120)
+    assert all(p[2] > 8.0 for p in path)
+    assert max(abs(p[0]) for p in path) > 30.0                          # went sideways
+    assert any(r != [0, 0, 0] for r in records)
+
+
+def test_no_extra_portal_mouth_tests_for_monsters_not_at_a_portal():
+    """With a pair open but nobody near it, the batch asks no mouth test at
+    all of unblocked chasers; a walker stuck at a plain wall costs the one
+    batched mouth test of its blocked boxes it always did; the per-monster
+    path asks the one its wall test always made, per box -- nothing for the
+    hold rule."""
+    def monsters():
+        return [make_thing(Monster, "m%d" % i, (-450.0 + 100.0 * i, 96.0, 500.0),
+                           monster_type="human" if i % 2 else "flying",
+                           awake=True, health=100, damage=0) for i in range(10)]
+    ai, _logic = _world(BATCH, monsters())
+    ai._portal_sight = sight = _sight(-3000.0, counting=True)
+    for _ in range(20):
+        ai.update(TICK)
+    assert sight.asked == {}
+
+    from tests.monster_ai.test_chase_crossover import PER_MONSTER
+    for mode in (BATCH, PER_MONSTER):
+        ai, logic = _world(mode, _hunter("human", (0.0, 96.0, 400.0))(), (_PORTAL_WALL,))
+        ai._portal_sight = sight = _sight(-1500.0, counting=True)
+        logic.player_runtime.player.pos.z = -600.0
+        walls = []
+        real = ai._monster_overlaps_wall
+
+        def counted(*args, real=real, walls=walls):
+            walls.append(args)
+            return real(*args)
+
+        ai._monster_overlaps_wall = counted
+        blocked_ticks = 0
+        for _ in range(120):
+            z = float(logic.world_runtime.monster_things[0].pos[2])
+            ai.update(TICK)
+            if z < 8.0 + MONSTER_WALL_MARGIN + 4.0:
+                blocked_ticks += 1
+        if mode == BATCH:
+            assert set(sight.asked) <= {"mouths_refused_many", "mouths"}
+            assert walls == []
+            # At most one batched test a tick, and only once it was blocked.
+            assert sight.asked.get("mouths_refused_many", 0) <= blocked_ticks + 1
+        else:
+            assert set(sight.asked) == {"mouths"}
+            assert sight.asked["mouths"] == len(walls)      # one per wall test

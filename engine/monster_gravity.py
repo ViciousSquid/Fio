@@ -503,11 +503,15 @@ class MonsterGravity:
                 depth = max(depth, max(max(hi[i] - point[i], point[i] - lo[i])
                                        for i in range(3)))
             pairs = sight.mouths(point, depth)
+            # Refused for its size (MonsterAI._stuck_step holds it there).
+            self.ai._mouth_refused = getattr(pairs, 'refused', False)
         for b, _moving in self._boxes(lo, hi):
             if (hi[0] > b[0] and lo[0] < b[3] and hi[1] > b[1] and lo[1] < b[4]
                     and hi[2] > b[2] and lo[2] < b[5]
                     and (not pairs
                          or all(sight.front(k, b) > HOLE_FRONT for k in pairs))):
+                if pairs:
+                    self.ai._mouth_refused = True   # in the mouth, not let through
                 return True
         return False
 
@@ -643,6 +647,7 @@ class MonsterGravity:
         new = pos + step
         if not self._blocked(row, new.x, new.y, new.z):
             return new
+        self.ai._way_refused = self.ai._mouth_refused   # the step's own mouth test
         k = _AXIS[int(self.ai.table.g_axis[row])][0]
         flying = self.flying(row)
         for axis in range(3):
