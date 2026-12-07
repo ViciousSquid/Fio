@@ -15,6 +15,53 @@ def live_centre(brush):
 class NavigationWorld:
     def __init__(self, logic, hull=(25, 50, 25), step_height=18):
         self.logic, self.hull, self.step_height = logic, hull, step_height
+        #: The static brushes as a box table (lo/hi columns), rebuilt only
+        #: when the collision list it was made from is replaced or resized.
+        self._table = None
+
+    def _static_table(self):
+        import numpy as np
+        collision = getattr(self.logic, 'collision_runtime', None)
+        source = getattr(collision, '_collision_brushes_cache', self.logic.editor_state.brushes)
+        key = (id(source), len(source))
+        if self._table is not None and self._table[0] == key:
+            return self._table
+        brushes = self.brushes(static=True)
+        if brushes:
+            centre = np.array([b['pos'] for b in brushes], dtype=np.float64)
+            half = np.array([b['size'] for b in brushes], dtype=np.float64) / 2
+        else:
+            centre = half = np.zeros((0, 3))
+        self._table = (key, brushes, centre[:, [0, 2]] - half[:, [0, 2]], centre[:, [0, 2]] + half[:, [0, 2]])
+        return self._table
+
+    #: From this many static brushes the walk and surface tests take only
+    #: the brushes near the segment (one NumPy box test); below it they read
+    #: the whole list, which is cheaper than the array call. Both give the
+    #: same answer: a brush outside the segment's box widened by the hull
+    #: cannot support or block it. Measured on the bundled arenas (10-20
+    #: brushes: the list wins by ~15 us a call) and the large ones (130-160
+    #: brushes: the box test wins ~8x); re-measure with
+    #: tests/performance/test_deathmatch_crossovers.py --run-benchmarks.
+    NEAR_VECTOR_FROM = 48
+
+    def near(self, x0, z0, x1, z1):
+        """The brushes that can matter inside the X/Z box (widened by the
+        hull): the static ones from the box table, and the live movers and
+        doors."""
+        table = self._static_table()
+        brushes = table[1]
+        if len(brushes) < self.NEAR_VECTOR_FROM:
+            return self.brushes()
+        pad_x, pad_z = self.hull[0] + 2, self.hull[2] + 2
+        lo, hi = table[2], table[3]
+        mask = ((lo[:, 0] <= max(x0, x1) + pad_x) & (hi[:, 0] >= min(x0, x1) - pad_x)
+                & (lo[:, 1] <= max(z0, z1) + pad_z) & (hi[:, 1] >= min(z0, z1) - pad_z))
+        from engine.player import _blocks_player
+        # Hidden/disabled are runtime flags: asked again of the few found.
+        found = [brushes[i] for i in mask.nonzero()[0].tolist() if _blocks_player(brushes[i])]
+        found.extend(b for b in self.brushes() if b.get('is_mover') or b.get('is_door'))
+        return found
 
     def brushes(self, overrides=None, omit=(), static=False):
         # Imported here: engine.player needs PyGLM, and plugin discovery must
@@ -67,7 +114,8 @@ class NavigationWorld:
         return True
 
     def surfaces(self, marker, brushes=None, footprint=False):
-        brushes = self.brushes() if brushes is None else brushes
+        if brushes is None:
+            brushes = self.near(marker[0], marker[2], marker[0], marker[2])
         terrain = getattr(getattr(self.logic, 'world_runtime', None), 'terrain', None)
         # Match collision support overlap exactly. A narrower footprint leaves
         # an artificial unsupported strip when stepping off a raised platform.
@@ -81,7 +129,8 @@ class NavigationWorld:
 
     def walkable(self, start, end, brushes=None):
         """Body clearance plus supported steps; a clear line over a pit is not a walk."""
-        brushes = self.brushes() if brushes is None else brushes
+        if brushes is None:
+            brushes = self.near(start[0], start[2], end[0], end[2])
         steps = max(1, math.ceil(math.hypot(end[0]-start[0], end[2]-start[2])/8))
         # Bound accidental searches across enormous worlds.
         if steps > 4096:

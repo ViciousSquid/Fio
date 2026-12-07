@@ -128,9 +128,9 @@ WEIGHTS = {
 #: the rule loop is cheaper: NumPy pays a fixed ~40-60 us of array setup per
 #: call (stacking the inputs, the 17x13 membership broadcast and the rule
 #: gather) whatever the count, while the loop costs ~25 us a bot. Measured
-#: on the CI container with tests/performance/test_fuzzy_crossover.py:
+#: on the CI container with tests/performance/test_deathmatch_crossovers.py:
 #: n=1 loop 26 us / batch 61 us, n=2 52/63, n=4 101/66, n=8 205/70. Re-measure
-#: with ``python -m pytest tests/performance/test_fuzzy_crossover.py -s
+#: with ``python -m pytest tests/performance/test_deathmatch_crossovers.py -s
 #: --run-benchmarks`` and move this to where the two lines cross.
 FUZZY_VECTOR_FROM = 3
 

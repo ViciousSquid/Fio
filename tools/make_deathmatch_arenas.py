@@ -229,6 +229,18 @@ def finish(m, filename, flags):
     air_only = {name: {o for o in links if o.startswith("Air_")} for name, links in air_links.items()}
     over = {team: min(air, key=lambda a: math.dist(a[1], pos))[0] for team, pos in flags.items()}
     assert connected(air_only, over["red"], over["blue"]), f"{m.title}: air graph splits the bases"
+    # What the bots will do: route over the nodes, through the live walk
+    # test, from flag to flag both ways.
+    from plugins.deathmatch.navigation import Navigation
+    state = EditorState()
+    state.brushes = [dict(b) for b in m.brushes if not b.get("is_mover")]
+    world = NavigationWorld(SimpleNamespace(editor_state=state),
+                            (PLAYER_HULL_SIZE[0] / 2, HALF_H, PLAYER_HULL_SIZE[2] / 2))
+    nav = Navigation(nodes, project=world.project, surfaces=world.surfaces)
+    for a, b in (("red", "blue"), ("blue", "red")):
+        route = nav.route(tuple(flags[a]), tuple(flags[b]), world.walkable)
+        if "--no-check" not in sys.argv:
+            assert route, f"{m.title}: no walking route from the {a} flag to the {b} flag"
     for n in nodes:
         m.thing("deathmatchnode", n.pos, n.name, links=n.properties["links"])
     for name, marker, _ in air:
@@ -347,7 +359,7 @@ def fortress():
         m.slab(f"WallWalk_{side}", 0, sz * (D / 2 - 128), 3200, 256, walk_y, thick=32, tex=stone)
         m.box(f"WallWalk_{side}_Support", (0, (walk_y - 32) / 2, sz * (D / 2 - 32)), (3200, walk_y - 32, 64), stone)
         for end, sx in (("W", -1), ("E", 1)):
-            m.stairs(f"WallStair_{side}{end}", sx * (1600 + 288), sz * (D / 2 - 128), "x", -sx, 192, 0, walk_y)
+            m.stairs(f"WallStair_{side}{end}", sx * (1600 + 384), sz * (D / 2 - 128), "x", -sx, 192, 0, walk_y)
     # Keeps at the ends: two storeys, door gaps, an inner stair.
     for team, sx in (("red", -1), ("blue", 1)):
         kx, half = sx * 2400, 512.0
@@ -361,8 +373,9 @@ def fortress():
         # Upper floor over the back half, the stair rising toward the back.
         upper = 256.0
         m.slab(f"{team}_Keep_Upper", kx + sx * 256, 0, 512, 2 * half - 48, upper, thick=32, tex=wood)
-        m.stairs(f"{team}_Keep_Stair", kx - sx * 288, -360, "x", sx, 160, 0, upper)
-        m.walk.append((min(kx - sx * 420, kx - sx * 120), max(kx - sx * 420, kx - sx * 120), -96, 420, 0))
+        m.stairs(f"{team}_Keep_Stair", kx - sx * 384, -360, "x", sx, 160, 0, upper)
+        # Keep ground floor, under the upper floor too, clear of the stair.
+        m.walk.append((min(kx - sx * 440, kx + sx * 440), max(kx - sx * 440, kx + sx * 440), -220, 440, 0))
         m.box(f"{team}_Keep_Window", (kx + sx * 512, 384, 0), (48, 64, 256), "grate01_256.jpg")
     # Courtyard: cover, crates and a raised dais with stairs on both sides.
     for i, (cx, cz) in enumerate(((-1200, -900), (-1200, 900), (1200, -900), (1200, 900),
@@ -452,7 +465,7 @@ def canyon():
     m.walk.extend(((-L / 2 + 140, L / 2 - 140, floor_w / 2 + 160, floor_w / 2 + 1080, mesa_y),
                    (-L / 2 + 140, L / 2 - 140, -floor_w / 2 - 1080, -floor_w / 2 - 160, mesa_y)))
     for y in (560, 900):
-        m.air_layer([-3300, -2400, -1600, -800, 0, 800, 1600, 2400, 3300], [-900, 0, 900], y)
+        m.air_layer([-3200, -2400, -1600, -800, 0, 800, 1600, 2400, 3200], [-900, 0, 900], y)
     m.thing("playerstart", (-(L / 2 - 400), base_y + 50, 200), "PlayerStart_1", angle=90, primary=True,
             creation_index=0, sky_image="assets/backgrounds/cloudy-sky-panorama.webp")
     m.thing("deathmatchsettings", (0, 0, 0), "Arena_Rules", frag_limit=60, time_limit=900.0,
@@ -478,5 +491,5 @@ def canyon():
 BUILDERS = dict(space=space, fortress=fortress, canyon=canyon)
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or list(BUILDERS):
+    for name in [a for a in sys.argv[1:] if not a.startswith("--")] or list(BUILDERS):
         BUILDERS[name]()
