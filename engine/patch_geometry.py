@@ -405,16 +405,33 @@ def wire_grid(brush):
 COLLISION_SUBDIVISIONS = 4
 
 
+def _straight(points, axis, eps=1e-6):
+    """True when the control grid is straight along *axis* (0: down the
+    rows, 1: along the columns): each section's middle row or column lies
+    halfway between its ends, so every section is a straight, evenly
+    paced line that way."""
+    pts = np.moveaxis(np.asarray(points, dtype=np.float64), axis, 0)
+    middle = pts[1:-1:2]
+    halfway = (pts[0:-2:2] + pts[2::2]) * 0.5
+    return bool(np.all(np.abs(middle - halfway) <= eps * max(1.0, float(np.abs(pts).max()))))
+
+
 def collision_triangles(brush):
     """A solid curve's rough collision mesh, in the world: ``(verts (n, 3, 3),
     normals (n, 3))`` float64, the surface tessellated at
     :data:`COLLISION_SUBDIVISIONS` (or the curve's own subdivisions, if
-    fewer). Facing does not matter (collision takes either side); triangles
+    fewer), and one panel along a direction it runs straight. Facing does not matter (collision takes either side); triangles
     with no area (a dome's pole) are left out."""
     patch = brush[KEY]
     su, sv = subdivisions(patch)
-    su, sv = min(su, COLLISION_SUBDIVISIONS), min(sv, COLLISION_SUBDIVISIONS)
-    pos, _du, _dv = _surface(grid(patch), su, sv)
+    most = COLLISION_SUBDIVISIONS
+    points = grid(patch)
+    # A direction the surface runs straight along (every section's middle
+    # control row halfway between its neighbours: a wall's height, a pipe's
+    # length) needs one panel that way, however finely it curves the other.
+    su = 1 if _straight(points, axis=1) else min(su, most)
+    sv = 1 if _straight(points, axis=0) else min(sv, most)
+    pos, _du, _dv = _surface(points, su, sv)
     pos = pos + np.asarray(brush.get('pos') or (0.0, 0.0, 0.0), dtype=np.float64)
     rows, cols = pos.shape[:2]
     verts = pos.reshape(-1, 3)[_grid_triangles(rows, cols, False)]      # (n, 3, 3)

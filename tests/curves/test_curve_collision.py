@@ -127,3 +127,25 @@ def test_showcollision_draws_curve_meshes():
     lines, runs = collision_wireframes([proxy])
     assert len(runs) == 1 and runs[0][2] == MESH_COLOUR
     assert runs[0][1] == len(proxy['_mesh_triangles']) * 6
+
+
+def test_a_straight_direction_collides_as_one_panel():
+    # A cylinder runs straight along its height: one panel tall, however
+    # finely it is cut around.
+    cyl = pt.shape_curve('cylinder', np.array([0.0, 0.0, 0.0]), np.array([64.0, 128.0, 64.0]))
+    verts, _n = pg.collision_triangles(cyl)
+    heights = np.unique(np.round(verts[..., 1], 6))
+    assert len(heights) == 2
+    # A sphere curves both ways: more than one panel each way.
+    ball = pt.shape_curve('sphere', np.array([0.0, 0.0, 0.0]), np.array([64.0, 64.0, 64.0]))
+    verts, _n = pg.collision_triangles(ball)
+    assert len(np.unique(np.round(verts[..., 1], 6))) > 2
+
+
+def test_a_bevel_collides_as_four_panels_one_tall():
+    bevel = pt.shape_curve('bevel', np.array([192.0, 0.0, 192.0]), np.array([256.0, 128.0, 256.0]))
+    verts, _n = pg.collision_triangles(bevel)
+    assert len(verts) == 2 * pg.COLLISION_SUBDIVISIONS     # 4 panels, 8 triangles
+    # Every collision corner lies on the surface's own ends or curve.
+    np.testing.assert_allclose(verts[..., 1].min(), 0.0, atol=1e-6)
+    np.testing.assert_allclose(verts[..., 1].max(), 128.0, atol=1e-6)
