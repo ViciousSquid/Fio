@@ -452,13 +452,25 @@ class _RenderJob(QRunnable):
     def run(self):
         from editor import model_thumbnails
         from engine.asset_archives import asset_stamp
+        stamp = None
         try:
             stamp = asset_stamp(self.path)
             image = model_thumbnails.thumbnail(self.path, stamp)
         except Exception as exc:                          # never lose a tile
+            # Kept as a failure for this version (stamp): the wireframe shows.
             print(f"[AssetBrowser] Could not render '{self.path}': {exc}")
-            stamp, image = None, QImage()
+            image = QImage()
         self.signals.rendered.emit(self.path, stamp, image)
+
+
+def _model_thumbnail_or_null(path):
+    """The rendered thumbnail of *path*, a null image when it fails."""
+    from editor.model_thumbnails import thumbnail
+    try:
+        return thumbnail(path)
+    except Exception as exc:
+        print(f"[AssetBrowser] Could not render '{path}': {exc}")
+        return QImage()
 
 
 def _model_label_image(path):
@@ -549,6 +561,7 @@ class ThumbnailLoader(QObject):
         #: Models as wireframes (the old previews) rather than rendered.
         self.wireframes = False
         self._renders = []                       # model paths to render, newest last
+        self._render_pending = set()             # queued or rendering
         self._render_job = None                  # the one in flight
         # Pool jobs can finish after the tab (and this loader) is destroyed.
         # Let their Python references keep the signal object alive: parenting
@@ -707,10 +720,11 @@ class ThumbnailLoader(QObject):
         from engine.asset_archives import asset_stamp
         stamp = asset_stamp(path)
         rendered = asset_thumbnails.lookup(path, stamp=stamp, variant=RENDERED)
-        if rendered is None and path not in self._render_pending:
-            self._render_pending.add(path)
-            self._renders.append(path)
-            self._start_render()
+        if rendered is None:
+            if path not in self._render_pending:
+                self._render_pending.add(path)
+                self._renders.append(path)
+                self._start_render()
             disk = model_thumbnails.cache_path(path, stamp)
             if disk is not None and os.path.isfile(disk):
                 return                           # a file read: no wireframe first
@@ -740,6 +754,12 @@ class ThumbnailLoader(QObject):
         if not self._wireframes:
             return
         path = self._wireframes.pop()            # newest first
+        rendered = asset_thumbnails.lookup(path, variant=RENDERED)
+        if not self.wireframes and rendered is not None and not rendered.isNull():
+            self._pending.discard(path)          # rendered first: not needed
+            if self._wireframes:
+                self._wireframe_timer.start(0)
+            return
         try:
             made = _render_model_thumbnail(path)
         except Exception as exc:
@@ -766,8 +786,16 @@ class ThumbnailLoader(QObject):
         if self._render_job is not None and self._render_job.path == path:
             self._render_job = None
         asset_thumbnails.stats['decoded'] += 1
+        # A null image (it could not be rendered) is kept too, for this
+        # version of the model: the tile keeps its wireframe, untried again
+        # until the model changes.
         asset_thumbnails.store(path, stamp, image, variant=RENDERED)
-        self._pending.discard(path)
+        self._render_pending.discard(path)
+        if image is None or image.isNull():
+            print(f"[AssetBrowser] No rendered thumbnail for '{path}'; showing its wireframe")
+            if path not in self._pending and asset_thumbnails.lookup(path, stamp=stamp) is None:
+                self._pending.add(path)
+                self._queue_wireframe(path)
         self.changed.emit(path)
         self._start_render()
 
@@ -816,12 +844,15 @@ class ThumbnailLoader(QObject):
         self._pending.clear()
         self._wireframes.clear()
         self._renders.clear()
+        self._render_pending.clear()
+        if self._render_job is not None:
+            self._render_pending.add(self._render_job.path)
         if hasattr(self, '_sidecars'):
             self._sidecars.clear()
 
     def busy(self):
-        return (bool(self._pending) or self._size_job is not None
-                or self._render_job is not None)
+        return (bool(self._pending) or bool(self._render_pending)
+                or self._size_job is not None or self._render_job is not None)
 
     def finish(self, timeout=10.0):
         """Wait until every requested thumbnail is made (tests, captures)."""
