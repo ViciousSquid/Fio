@@ -155,17 +155,17 @@ class PlayerWorld:
             self.state.brushes.append(brush)
         # A map from before mass was kilograms (no engine.prop_entity
         # MASS_UNIT_KEY): its masses are brought to kilograms as they are read.
-        from engine.prop_entity import masses_are_kg, migrate_legacy_mass
+        from engine.prop_entity import legacy_record_in_kg, masses_are_kg
         legacy_mass = not masses_are_kg(data)
         for record in data.get('things', []):
+            if legacy_mass:
+                record = legacy_record_in_kg(record)
             thing = Thing.from_dict(record)
             # An entity type nothing here knows is kept by the editor as an
             # opaque record (so a save does not lose it), never as None: in a
             # player that is a world that would run with part of it missing.
             if thing is None or isinstance(thing, UnresolvedThing):
                 raise PackageError(f"Unknown entity type: {record.get('type')}")
-            if legacy_mass:
-                migrate_legacy_mass(thing.properties)
             thing._asset_source = package
             self.state.things.append(thing)
         self.brushes = self.state.brushes

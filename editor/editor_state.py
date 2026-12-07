@@ -55,8 +55,8 @@ from engine.brush_placement import (
 from engine.constants import AABB_RUNTIME_KEYS
 from engine.physics.brush_body import PLAY_KEYS as _PHYSICS_BRUSH_PLAY_KEYS
 from engine.prop_entity import (
-    MASS_UNIT_KEY, MASS_UNIT_KG, masses_are_kg as _masses_are_kg,
-    migrate_legacy_mass as _migrate_legacy_mass)
+    MASS_UNIT_KEY, MASS_UNIT_KG, legacy_record_in_kg as _legacy_record_in_kg,
+    masses_are_kg as _masses_are_kg, migrate_legacy_mass as _migrate_legacy_mass)
 from engine.items import ITEM_IDS, ItemDefinitions
 from engine.view_filters import ViewFilters
 from engine.level_validation import validate_level
@@ -978,10 +978,10 @@ class EditorState:
         for index, t_data in enumerate(things_data):
             if yield_hook is not None and index % 25 == 0:
                 yield_hook()
+            if legacy_mass and stream is None:
+                t_data = _legacy_record_in_kg(t_data)
             thing = Thing.from_dict(t_data)
             if thing is not None:
-                if legacy_mass and stream is None:
-                    _migrate_legacy_mass(getattr(thing, 'properties', None))
                 new_things.append(thing)
 
         self._dedupe_loaded_ids(new_brushes, new_things)

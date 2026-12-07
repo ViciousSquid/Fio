@@ -160,3 +160,36 @@ def test_restoring_an_in_memory_old_save_migrates_it_first():
     with pytest.raises(Exception):
         savegame.restore_auto(None, data)           # no live session to restore onto
     assert _masses(data) == pytest.approx([40.0, 60.0, 10.0])
+
+
+def test_a_streamed_big_world_s_masses_are_migrated_resident_or_not():
+    """Every record of an old streamed world is brought to kilograms, the far
+    cells' included, so the next save writes kilograms throughout."""
+    pytest.importorskip("plugins.bigworld.editor_streaming")
+    near, far = _crate_record(2.0, "near-crate"), _crate_record(0.5, "far-crate")
+    near["pos"], far["pos"] = [0.0, 0.0, 0.0], [8192.0, 0.0, 0.0]
+    level = {
+        "version": 5,
+        "brushes": [],
+        "things": [
+            {"type": "bigworldsettings", "pos": [0, 0, 0], "properties": {
+                "id": "settings", "type": "bigworldsettings", "activation_radius": 512,
+                "deactivation_radius": 768}},
+            {"type": "playerstart", "pos": [0, 40, 0], "properties": {"id": "start"}},
+            near, far,
+        ],
+    }
+    untouched = copy.deepcopy(level)
+    state = _state()
+    state.load_from_data(level, stream_editor=True)
+    state.load_from_data(level, stream_editor=True)            # twice
+    assert state.editor_stream is not None
+    live = {t.properties["id"]: t for t in state.things}
+    assert "far-crate" not in live                              # not resident
+    assert live["near-crate"].properties["mass"] == pytest.approx(40.0)
+    saved = state.get_level_data()
+    masses = {t["properties"]["id"]: t["properties"].get("mass") for t in saved["things"]}
+    assert masses["near-crate"] == pytest.approx(40.0)
+    assert masses["far-crate"] == pytest.approx(10.0)
+    assert saved[MASS_UNIT_KEY] == MASS_UNIT_KG
+    assert level == untouched

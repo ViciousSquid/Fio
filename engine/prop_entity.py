@@ -451,6 +451,20 @@ def migrate_legacy_mass(properties) -> bool:
     return True
 
 
+def legacy_record_in_kg(record):
+    """A thing *record* read from a document without the kilogram marker,
+    with its stored mass in kilograms: a copy (the record's properties
+    copied too) when it stores one, *record* itself when it does not -- a
+    mass it does not store is the default, which is kilograms already."""
+    props = record.get('properties') if isinstance(record, dict) else None
+    if not isinstance(props, dict) or 'mass' not in props:
+        return record
+    out = dict(record)
+    out['properties'] = dict(props)
+    migrate_legacy_mass(out['properties'])
+    return out
+
+
 def migrate_legacy_records(records) -> int:
     """:func:`migrate_legacy_mass` on each thing record (a map's ``things``
     dicts, changed in place). Returns how many masses changed."""
