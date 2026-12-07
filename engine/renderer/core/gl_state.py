@@ -30,6 +30,7 @@ deleted name may be given out again.
 ``FIO_GL_DEBUG=1`` (every GL call checked and counted) sends everything.
 """
 
+import contextlib
 import os
 import weakref
 
@@ -289,12 +290,36 @@ def glDeleteVertexArrays(*args):
     gl.glDeleteVertexArrays(*args)
 
 
+#: While :func:`deleted_programs` is open, the names glDeleteProgram frees
+#: (None otherwise: nothing is recorded).
+_freed = None
+
+
 def glDeleteProgram(program):
     global _program, _held
     _program = _held = None
     for store in list(_stores):
         store.pop(program, None)
     gl.glDeleteProgram(program)
+    if _freed is not None:
+        _freed.add(program)
+
+
+@contextlib.contextmanager
+def deleted_programs():
+    """Collect, into the set yielded, every program name glDeleteProgram
+    frees inside the block: a caller that frees what a recompile replaced
+    skips the ones the recompile already freed (deleting a name twice is
+    GL_INVALID_VALUE, and the name may already belong to a new program)."""
+    global _freed
+    outer, _freed = _freed, set()
+    inner = _freed
+    try:
+        yield inner
+    finally:
+        _freed = outer
+        if outer is not None:
+            outer |= inner
 
 
 # -- uniforms -------------------------------------------------------------------------
