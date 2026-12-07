@@ -216,6 +216,14 @@ class CurveCommands:
             for key in ('tint', 'colour', 'name'):
                 if key in source:
                     curve[key] = source[key]
+        if kind == 'bevel' and self.config.getboolean(
+                'Editor', 'PatchCornerAutoTex', fallback=True):
+            # In a corner of one texture, the Bevel continues it from wall
+            # to wall (engine.patch_corner_tex); the Surface Inspector can
+            # change it afterwards.
+            from engine import patch_corner_tex
+            patch_corner_tex.auto_texture(
+                curve, [b for b in self.state.brushes if b is not source])
         self.save_state()
         if source is not None:
             self.state.brushes.remove(source)

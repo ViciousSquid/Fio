@@ -367,7 +367,7 @@ def _drop_tag_entry(brush, field, tag):
 
 
 def set_face_material(brush, key, texture=_UNSET, uv_scale=_UNSET, uv_shift=_UNSET,
-                      uv_angle=_UNSET, uv_natural=_UNSET):
+                      uv_angle=_UNSET, uv_natural=_UNSET, authored=True):
     """Write any subset of one face's material to its one home.
 
     ``None`` clears a field (``uv_natural=False`` too). For a convex face the
@@ -375,6 +375,10 @@ def set_face_material(brush, key, texture=_UNSET, uv_scale=_UNSET, uv_shift=_UNS
     so the face is left with one record; the brush's derived geometry is
     invalidated (a GPU mesh bakes its faces' material). Returns ``False``
     when *key* names no face.
+
+    A curve written with *authored* (every edit a person makes) is marked
+    as having its texture authored, so nothing derives it any more (a
+    Bevel's corner texturing passes ``authored=False``).
     """
     given = {'texture': texture, 'uv_scale': uv_scale, 'uv_shift': uv_shift,
              'uv_angle': uv_angle, 'uv_natural': uv_natural}
@@ -388,6 +392,8 @@ def set_face_material(brush, key, texture=_UNSET, uv_scale=_UNSET, uv_shift=_UNS
         for plane in planes:
             for field, value in values.items():
                 _write(plane, field, value)
+        if authored and values:
+            brush['patch'] = dict(brush['patch'], tex_authored=True)
         from engine import brush_geometry as bg
         bg.invalidate_geometry_cache(brush)
         return True
