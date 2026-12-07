@@ -60,7 +60,7 @@ NO_MARKS.flags.writeable = False
 #: down. Going down eases in (``offset = x ** SWITCH_LOWER_EASE``, slow then
 #: fast); coming up eases out (``offset = (1 - x) ** SWITCH_RAISE_EASE``,
 #: fast then settling). 1 for either is linear.
-SWITCH_TIME = 0.5
+SWITCH_TIME = 0.4
 SWITCH_LOWER_SHARE = 0.44
 SWITCH_LOWER_EASE = 2.0
 SWITCH_RAISE_EASE = 2.0
