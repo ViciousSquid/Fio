@@ -2546,10 +2546,19 @@ the scalar fallback for callers that do not have the dense table.
         # head on) counts as blocked, and after MONSTER_SIDESTEP_AFTER such
         # ticks it sidesteps (_stuck_step) -- before, at
         # MONSTER_STUCK_THRESHOLD, it looks for a detour node.
-        moved, free = self._stuck_step(
-            state, 'sidestep', m_pos, direction,
-            (MONSTER_MOVE_SPEED, speed_mult, delta), mtype == 'flying',
-            float(dist_to_node))
+        sight = self._portal_sight
+        if (sight is not None and sight.count and bool(self._at_portal_wall(
+                ((m_pos.x, m_pos.y, m_pos.z),))[0])):
+            # At an open portal's wall: no sidestep round the opening (the
+            # patrol's own portal route decides about going through it).
+            state.pop('sidestep', None)
+            moved = self._try_step(m_pos, direction * MONSTER_MOVE_SPEED * speed_mult * delta)
+            free = moved is not None
+        else:
+            moved, free = self._stuck_step(
+                state, 'sidestep', m_pos, direction,
+                (MONSTER_MOVE_SPEED, speed_mult, delta), mtype == 'flying',
+                float(dist_to_node))
         if moved is not None:
             if mtype == 'flying' and moved.y < m_pos.y:
                 moved = self._floor_clamp(monster, moved)
