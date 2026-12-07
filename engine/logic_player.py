@@ -10,6 +10,7 @@ import math
 import threading
 import glm
 
+from .gameplay_sounds import ENTER_WATER_SOUND, EXIT_WATER_SOUND, WATER_WALK_SOUND
 from .gravity_volumes import AFFECTS_PLAYER
 from .physics import world_gravity
 
@@ -300,7 +301,7 @@ class LogicPlayer:
 
         if in_water and not self._player_was_in_water:
             logic.game_state.queue_sound(
-                {'file': 'enterwater.wav', 'volume': 1.0})
+                {'file': ENTER_WATER_SOUND, 'volume': 1.0})
             logic.combat_runtime._emit_noise_event(
                 player.pos,
                 source='water_enter',
@@ -309,7 +310,7 @@ class LogicPlayer:
             self._waterwalk_timer = 0.0
         elif not in_water and self._player_was_in_water:
             logic.game_state.queue_sound(
-                {'file': 'exitwater.wav', 'volume': 1.0})
+                {'file': EXIT_WATER_SOUND, 'volume': 1.0})
             logic.combat_runtime._emit_noise_event(
                 player.pos,
                 source='water_exit',
@@ -331,7 +332,7 @@ class LogicPlayer:
             self._waterwalk_timer -= delta
             if self._waterwalk_timer <= 0.0:
                 logic.game_state.queue_sound(
-                    {'file': 'waterwalk.wav', 'volume': 0.8})
+                    {'file': WATER_WALK_SOUND, 'volume': 0.8})
                 self._waterwalk_timer = self.WATERWALK_INTERVAL
         else:
             self._waterwalk_timer = 0.0

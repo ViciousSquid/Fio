@@ -15,6 +15,7 @@ import numpy as np
 from .brush_placement import world_bounds
 from .constants import brush_aabb_bounds, is_solid_world_brush, is_water_brush
 from .change_journal import touch
+from .gameplay_sounds import HIT_SOUND
 from .items import DEFAULT_REGISTRY, ITEM_IDS
 from .projectile_table import ProjectileStore
 from .decal_table import FLOOR, WALL, DecalTable
@@ -615,7 +616,7 @@ class LogicCombat:
         monster.properties['health'] = new_health
         debug_log("MonsterAI", f"Monster {monster.properties.get('name')} health: {health} -> {new_health} (weapon={self.active_weapon}, dmg={damage})")
         logic.game_state.queue_sound({
-            'file': 'hit.wav',
+            'file': HIT_SOUND,
             'volume': 1.0,
             'entity_id': id(monster)
         })

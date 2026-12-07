@@ -16,6 +16,7 @@ import glm
 import numpy as np
 
 from .constants import brush_aabb_bounds
+from . import gameplay_sounds as _gameplay_sounds
 try:
     from editor.debug_console import debug_log
 except ImportError:
@@ -712,7 +713,7 @@ class LogicTriggers:
                 self._poll_triggers(trigger_ids=due_ids)
 
     #: Played from the player when a blow kills them.
-    DEATH_SOUND = "assets/sounds/death.mp3"
+    DEATH_SOUND = _gameplay_sounds.DEATH_SOUND
 
     def _apply_player_damage(self, damage):
         with self.logic.player_runtime.damage_lock:
@@ -752,11 +753,8 @@ class LogicTriggers:
         if took_damage and pain_position is not None:
             # The blow that kills: the player's death cry, from where they fall
             # (a sound in the world, not a global one), in place of a pain cry.
-            pain_file = self.DEATH_SOUND if became_dead else random.choice((
-                "assets/sounds/pain01.mp3",
-                "assets/sounds/pain02.mp3",
-                "assets/sounds/pain03.mp3",
-            ))
+            pain_file = (self.DEATH_SOUND if became_dead
+                         else random.choice(_gameplay_sounds.PAIN_SOUNDS))
             self.logic.game_state.queue_sound({
                 "file": pain_file,
                 "volume": 1.0,
