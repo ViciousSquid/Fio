@@ -661,14 +661,8 @@ class LogicRender:
                         camera_height,
                     )
                     cam_pos = a[0] + (b[0] - a[0]) * t
-                    direction = a[1] + (b[1] - a[1]) * t
-                    if glm.length(direction) < 1e-8:
-                        direction = b[1]
-                    direction = glm.normalize(direction)
-                    up_vec = logic.camera._safe_up(
-                        direction,
-                        a[2] + (b[2] - a[2]) * t,
-                    )
+                    direction, up_vec = logic.camera.tween_view(
+                        a[1], a[2], b[1], b[2], t)
                     view_matrix = glm.lookAt(
                         cam_pos,
                         cam_pos + direction,

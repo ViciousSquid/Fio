@@ -552,3 +552,50 @@ def test_a_body_that_went_through_crosses_a_portal_just_past_the_exit(
     assert went == ["A"]
     session.step(10)
     assert went == ["A", "E"], "went on behind E without going through"
+
+
+@pytest.mark.parametrize("vector_from", [16, 0], ids=["python", "numpy"])
+def test_a_pair_closed_by_a_body_transit_forgets_what_it_saw(
+        fio_session, monkeypatch, vector_from):
+    """C saw the crate in front of it, then A (looked at after C) sent it
+    out of B, behind C, and the transit closed C (a portal_body_transit
+    handler). C reopened before the next step must not take the crate
+    through on what it saw before the transit."""
+    monkeypatch.setattr("engine.logic_portals._BODY_VECTOR_FROM", vector_from)
+    session = fio_session(_crossed_level()).start_play()
+    session.step(20)
+    world, entity, body = _body(session, "crate")
+    logic = session.logic
+    portals = logic.portal_runtime
+    c = next(p for p in portals.portal_things if p.properties["name"] == "C")
+    things = logic.editor_state.things
+    went = []
+    run = portals._transit_body
+    update = portals._update_bodies
+
+    def counted(*args, **kwargs):
+        ok = run(*args, **kwargs)
+        if ok:
+            went.append(args[2].properties["name"])
+            if args[2].properties["name"] == "A":
+                set_group_active(c, things, False)
+        return ok
+
+    def reopened(delta, pairs=None):
+        try:
+            return update(delta, pairs)
+        finally:
+            if not c.is_active():
+                set_group_active(c, things, True)
+
+    portals._transit_body = counted
+    portals._update_bodies = reopened
+    world.wake(entity, (500.0, 0.0, 0.0))                    # into A
+    for _ in range(60):
+        session.step(1)
+        if went:
+            break
+    assert went == ["A"]
+    assert c.is_active()
+    session.step(10)
+    assert went == ["A"], "taken through C on what it saw before the transit"

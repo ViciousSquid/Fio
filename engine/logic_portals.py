@@ -707,9 +707,13 @@ class LogicPortals:
         step something went through."""
         gone = None
         for portal, target in pairs:
-            if not (portal.is_active() and target.is_active()):
-                continue
             key = id(portal)
+            if not (portal.is_active() and target.is_active()):
+                # Closed by a transit handler after it was looked at: what
+                # it saw is from before the transit -- forget it, or the
+                # pair reopened would take a body it never saw cross.
+                sides.pop(key, None)
+                continue
             near = self._bodies_near(world, portal)
             if near is not None and any(id(e) in moved for e in near[3]):
                 frame, w2, h2, entities, centres, reach = near

@@ -177,6 +177,26 @@ class LogicCamera:
             u = glm.vec3(0, 0, 1) if abs(d.y) > 0.9 else glm.vec3(0, 1, 0)
         return u
 
+    @classmethod
+    def tween_view(cls, a_dir, a_up, b_dir, b_up, t):
+        """``(direction, up)`` a fraction *t* of the way from one camera
+        orientation to another: the whole frame turned about one axis
+        (quaternion slerp), so two ends that look opposite ways -- a
+        first-person view up a wall in east gravity against the overhead
+        view down -- turn through between them, not flip at the midpoint."""
+        if glm.length(a_dir) < 1e-8:
+            a_dir = b_dir
+        if glm.length(b_dir) < 1e-8:
+            b_dir = a_dir
+        if glm.length(a_dir) < 1e-8:
+            return glm.vec3(0, 0, -1), glm.vec3(0, 1, 0)
+        a_dir, b_dir = glm.normalize(a_dir), glm.normalize(b_dir)
+        qa = glm.quatLookAt(a_dir, cls._safe_up(a_dir, a_up))
+        qb = glm.quatLookAt(b_dir, cls._safe_up(b_dir, b_up))
+        q = glm.slerp(qa, qb, float(t))
+        return (glm.normalize(q * glm.vec3(0, 0, -1)),
+                glm.normalize(q * glm.vec3(0, 1, 0)))
+
     def _camera_for_mode(
         self, overhead, player_pos, player_angle, player_pitch, camera_height
     ):

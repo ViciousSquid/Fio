@@ -316,3 +316,44 @@ def test_a_legacy_partial_delta_record_keeps_what_it_omits(session):
     savegame._overlay_entities(
         logic, {"brushes": [{"id": chamber["id"], "hidden": True}]}, complete=True)
     assert chamber["gravity_strength"] == 2.0
+
+
+def test_a_camera_tween_from_an_opposite_view_turns_without_a_flip(session):
+    """On the east wall the first-person view can point (near) opposite the
+    overhead view: the tween turns through between them, a frame at a time,
+    rather than holding one end and flipping half a turn at the midpoint."""
+    import math
+    state, logic, _fired = session(_room(gravity_direction="east"))
+    runtime = logic.player_runtime
+    player = runtime.player
+    player.pos = glm.vec3(300.0, 100.0, 0.0)
+    for _ in range(120):
+        logic.gravity_runtime.update(TICK)
+        runtime.update_primary(TICK, set(), 0.0, 0.0)
+    player.angle = math.pi / 2
+    player.pitch = 0.0
+    logic.camera.set_camera_mode("First Person")
+    camera = logic.camera
+    first = camera.transition_endpoint(False, player, player.pos, player.angle,
+                                       player.pitch, player.camera_height)[1]
+    over = camera.transition_endpoint(True, player, player.pos, player.angle,
+                                      player.pitch, player.camera_height)[1]
+    assert glm.dot(glm.normalize(first), glm.normalize(over)) < -0.9
+    camera.start_camera_transition("Overhead", duration=1.0)
+    forwards = []
+    for step in range(21):
+        camera.camera_transition["elapsed"] = step / 20.0
+        logic.render_runtime.prepare_render_state()
+        view = logic.game_state.get_write_state().camera_view_matrix
+        # The view looks down its -z: the forward is minus its third row.
+        forwards.append(glm.normalize(-glm.vec3(view[0][2], view[1][2], view[2][2])))
+    assert glm.dot(forwards[0], glm.normalize(first)) > 0.999
+    assert glm.dot(forwards[-1], glm.normalize(over)) > 0.999
+    # Half way it looks across both ends, not along either.
+    middle = forwards[10]
+    assert abs(glm.dot(middle, glm.normalize(first))) < 0.5
+    assert abs(glm.dot(middle, glm.normalize(over))) < 0.5
+    # No frame turns more than a few times its even share.
+    for one, two in zip(forwards, forwards[1:]):
+        turn = math.degrees(math.acos(max(-1.0, min(1.0, glm.dot(one, two)))))
+        assert turn < 30.0
