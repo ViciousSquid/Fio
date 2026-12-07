@@ -44,6 +44,9 @@ from .monster_constants import (
     MONSTER_WALL_MARGIN,
     MONSTER_STUCK_THRESHOLD,
     MONSTER_DETOUR_RANGE,
+    MONSTER_STUCK_PROGRESS,
+    MONSTER_SIDESTEP_AFTER,
+    MONSTER_SIDESTEP_TICKS,
     MONSTER_SHOOT_SOUNDS,
     MONSTER_SHOOT_SOUND_DEFAULT,
     MONSTER_BITE_DISTANCE,
@@ -160,6 +163,11 @@ class MonsterAI:
         #: Ground queries made to keep flyers out of the floor (_floor_clamp
         #: and the dense pass's batch): only for flyers that moved down.
         self.flyer_floor_checks = 0
+        #: Chasing monsters that are stuck or sidestepping (_stuck_step):
+        #: ``id(monster) -> [ticks without progress, sidestep ticks left,
+        #: side]``. A monster that is getting somewhere has no entry, so
+        #: with nobody stuck this is empty and costs nothing to look at.
+        self._chase_stuck = {}
 
     #: How fast a shove dies away (1/s): a monster pushed at v slides about
     #: v / KNOCKBACK_DRAG units.
@@ -273,6 +281,7 @@ class MonsterAI:
         self._offscreen_accum = 0.0
         self._owed = {}
         self._knockback = {}
+        self._chase_stuck = {}
         self.physics.forget()
         self._portal_goals = set()
         self._debug_rays.clear()
@@ -1318,6 +1327,8 @@ all accumulated time when it runs, so simulation time is not lost.
                 state['in_sight'] = False
                 state.pop('chasing', None)
                 self.alerts.sight_changed(thing, False, None)
+            if self._chase_stuck:
+                self._chase_stuck.pop(mid, None)
             # Even in notarget mode, monsters with can_hear investigate sounds
             if not self.alerts.search(thing, state, mtype, delta, player_pos):
                 self._update_monster_patrol(thing, state, mtype, delta)
@@ -1490,13 +1501,19 @@ all accumulated time when it runs, so simulation time is not lost.
                     if mtype != 'flying':
                         direction = self._flatten(direction)
                 if dir_len > 0.001 and direction is not None:
-                    step = direction * MONSTER_MOVE_SPEED * delta
-                    moved = self._try_step(thing_pos, step)
+                    # Sidestepping when stuck (the dense chase's rule too).
+                    moved, _ = self._stuck_step(
+                        self._chase_stuck, mid, thing_pos, direction,
+                        (MONSTER_MOVE_SPEED, delta), mtype == 'flying')
                     if moved is not None:
                         if mtype == 'flying' and moved.y < thing_pos.y:
                             moved = self._floor_clamp(thing, moved)
                         thing.pos = [moved.x, moved.y, moved.z]
                     # else: blocked on both axes – no movement
+                elif self._chase_stuck:
+                    self._chase_stuck.pop(mid, None)
+            elif self._chase_stuck:
+                self._chase_stuck.pop(mid, None)    # not stepping: not stuck
 
             # ---- Shooting ----
             state['shoot_timer'] -= delta
@@ -1534,6 +1551,8 @@ all accumulated time when it runs, so simulation time is not lost.
             # If we had an aggro target but it's out of range, drop it
             if aggro_monster is not None:
                 thing.properties.pop('_aggro_target', None)
+            if self._chase_stuck:
+                self._chase_stuck.pop(mid, None)
 
             self._search(thing, state, mtype, delta, player_pos)
 
@@ -2265,6 +2284,7 @@ the scalar fallback for callers that do not have the dense table.
 
         # ---- Arrived at current node? ----
         if dist_to_node <= radius:
+            state.pop('sidestep', None)     # there: whatever it was stuck on is behind it
             if not state.get('patrol_at_target'):
                 state['patrol_at_target'] = True
                 if self.lt.io_manager:
@@ -2368,12 +2388,19 @@ the scalar fallback for callers that do not have the dense table.
                 return      # the node is directly overhead; no way to walk to it
 
         face_direction(monster, direction)
-        step = direction * MONSTER_MOVE_SPEED * speed_mult * delta
-        moved = self._try_step(m_pos, step)
+        # A step that gets the monster on its way resets the stuck count; a
+        # slide that does not (a wall nearly across its way, a pillar met
+        # head on) counts as blocked, and after MONSTER_SIDESTEP_AFTER such
+        # ticks it sidesteps (_stuck_step) -- before, at
+        # MONSTER_STUCK_THRESHOLD, it looks for a detour node.
+        moved, progressed = self._stuck_step(
+            state, 'sidestep', m_pos, direction,
+            (MONSTER_MOVE_SPEED, speed_mult, delta), mtype == 'flying')
         if moved is not None:
             if mtype == 'flying' and moved.y < m_pos.y:
                 moved = self._floor_clamp(monster, moved)
             monster.pos = [moved.x, moved.y, moved.z]
+        if progressed:
             state['patrol_blocked_count'] = 0
         else:
             blocked_count = state.get('patrol_blocked_count', 0) + 1
@@ -2788,6 +2815,92 @@ the scalar fallback for callers that do not have the dense table.
         if not self._monster_overlaps_wall(slide_z.x, slide_z.y, slide_z.z, MONSTER_WALL_MARGIN):
             return slide_z
         return None
+
+    # -------------------------------------------------------------------------
+    # Sidestepping when stuck (patrol and chase; the dense chase has the same
+    # rule over its rows, in _chase)
+    # -------------------------------------------------------------------------
+
+    def _side_direction(self, direction, side, flyer):
+        """The unit way a stuck monster sidesteps, across *direction*: for a
+        walker side 0 is its left and 1 its right (in its floor plane); for a
+        flyer 0 is up, 1 down, 2 left and 3 right. The dense chase builds
+        the same vectors (_chase), to the bit."""
+        g = self.gravity.current
+        if g is None:
+            if flyer and side < 2:
+                return glm.vec3(0.0, 1.0 if side == 0 else -1.0, 0.0)
+            lateral = glm.vec3(-direction.z, 0.0, direction.x)
+            if flyer:
+                length = glm.length(lateral)
+                if length >= 1e-6:
+                    lateral = lateral / length
+                else:
+                    lateral = glm.vec3(1.0, 0.0, 0.0)    # flying straight up/down
+            return lateral if side % 2 == 0 else -lateral
+        # Under a gravity volume: along the row's own up, and across it.
+        up = self._monster_up()
+        if flyer and side < 2:
+            return up if side == 0 else -up
+        lateral = glm.cross(direction, up)
+        length = glm.length(lateral)
+        if length < 1e-6:
+            lateral = glm.cross(glm.vec3(1.0, 0.0, 0.0) if abs(up.x) < 0.9
+                                else glm.vec3(0.0, 0.0, 1.0), up)
+            length = glm.length(lateral)
+        lateral = lateral / length
+        return lateral if side % 2 == 0 else -lateral
+
+    def _stuck_step(self, store, key, pos, direction, factors, flyer):
+        """One step toward *direction* from *pos*, sidestepping when stuck.
+
+        The step is ``direction * factors[0] * factors[1] ...`` (the very
+        expression the caller used before), tried with :meth:`_try_step`.
+        It *progresses* when it carries the monster at least
+        MONSTER_STUCK_PROGRESS of its length along *direction*. After
+        MONSTER_SIDESTEP_AFTER ticks without progress the monster spends
+        MONSTER_SIDESTEP_TICKS ticks stepping to one side instead
+        (:meth:`_side_direction`); a sidestep that gets nowhere turns to the
+        next side. The record, ``[ticks without progress, sidestep ticks
+        left, side]``, is ``store[key]`` and exists only while the monster
+        is stuck: a monster that progresses has none, so for it this is the
+        plain step plus a few multiplications, and no extra wall test.
+
+        Returns ``(where it moved or None, whether it progressed along
+        *direction* itself)``; a sidestep never counts as progress.
+        """
+        rec = store.get(key) if store else None
+        sidestep = rec is not None and rec[1] > 0
+        way = self._side_direction(direction, rec[2], flyer) if sidestep else direction
+        step = way
+        for f in factors:
+            step = step * f
+        moved = self._try_step(pos, step)
+        progressed = False
+        if moved is not None:
+            need = MONSTER_STUCK_PROGRESS
+            for f in factors:
+                need *= f
+            # In doubles from the float32 positions: the dense chase's sum.
+            progressed = ((float(moved.x) - float(pos.x)) * float(way.x)
+                          + (float(moved.y) - float(pos.y)) * float(way.y)
+                          + (float(moved.z) - float(pos.z)) * float(way.z)) >= need
+        if sidestep:
+            rec[1] -= 1
+            if not progressed:
+                rec[2] = (rec[2] + 1) % (4 if flyer else 2)
+            return moved, False
+        if progressed:
+            if rec is not None:
+                del store[key]
+            return moved, True
+        if rec is None:
+            rec = store[key] = [0, 0, 0]
+        rec[0] += 1
+        if rec[0] >= MONSTER_SIDESTEP_AFTER:
+            rec[0] = 0
+            rec[1] = MONSTER_SIDESTEP_TICKS
+        return moved, False
 
     def _has_line_of_sight(self, start: glm.vec3, end: glm.vec3) -> bool:
         """Return True if ray from start to end hits no solid wall brush."""

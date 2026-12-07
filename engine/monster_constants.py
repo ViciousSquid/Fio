@@ -144,6 +144,19 @@ MONSTER_DEAD_FALL_SPEED = 300.0   # world-units/sec the dead sprite falls
 MONSTER_STUCK_THRESHOLD  = 30    # ticks (~0.5s at 60fps) before detour kicks in
 # Maximum distance (world units) to search for a detour node
 MONSTER_DETOUR_RANGE     = 1024.0
+# Sidestepping (MonsterAI._stuck_step; the same rule in the dense chase).
+# A step "progresses" when it carries the monster at least this fraction of
+# the step along the way it wanted to go -- a slide along a wall that runs
+# nearly across that way, or no move at all, does not.
+MONSTER_STUCK_PROGRESS   = 0.25
+# This many ticks in a row without progress and the monster sidesteps:
+# perpendicular to the way it wanted (left/right; a flyer first up, then
+# down, then left, then right), for MONSTER_SIDESTEP_TICKS ticks, then tries
+# its own way again. A sidestep that is itself blocked turns to the next
+# side. AFTER + TICKS stays under MONSTER_STUCK_THRESHOLD, so a patrol
+# sidesteps once before it looks for a detour PathNode.
+MONSTER_SIDESTEP_AFTER   = 5
+MONSTER_SIDESTEP_TICKS   = 20
 
 
 
