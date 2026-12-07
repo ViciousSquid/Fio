@@ -183,13 +183,23 @@ class AssetFolderModel(QStandardItemModel):
     """The asset folders under a root, on disk and inside the category
     ``.fiopak`` archives (read in place, never extracted) -- the part of
     ``QFileSystemModel``'s interface the browser uses: :meth:`setRootPath`,
-    :meth:`index` of a path and :meth:`filePath` of an index."""
+    :meth:`index` of a path and :meth:`filePath` of an index.
+
+    With :attr:`pack_extensions` (the Models tab) it also lists, after the
+    folders, each user ``.fiopak`` pack holding such files under the root
+    (one entry a pack, marked "(pack)", its folders under it):
+    :meth:`packOf` an index names the pack whose files alone it shows."""
+
+    #: The pack an entry (or a folder under it) stands for.
+    PACK_ROLE = Qt.UserRole + 1
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._root = None
         self._items = {}
         self._folders = None
+        #: Suffixes (lower case) that make a pack worth listing; None: no packs.
+        self.pack_extensions = None
 
     def setRootPath(self, path):
         self._root = os.path.abspath(path)
@@ -209,10 +219,11 @@ class AssetFolderModel(QStandardItemModel):
         on disk or by a repacked archive)."""
         if self._root is None:
             return
-        folders = self._scan(self._root, [])
+        folders = (self._scan(self._root, []), self._packs())
         if folders == self._folders:
             return
         self._folders = folders
+        folders, packs = folders
         self.clear()
         self._items = {}
         from engine.asset_qt import load_icon as _icon
@@ -225,6 +236,55 @@ class AssetFolderModel(QStandardItemModel):
             parent = self._items.get(os.path.normcase(os.path.dirname(path)))
             (parent if parent is not None else self.invisibleRootItem()).appendRow(item)
             self._items[os.path.normcase(path)] = item
+        if packs:
+            self._add_packs(packs, icon)
+
+    def _packs(self):
+        """``((pack file name, (file path under the root, ...)), ...)``: the
+        user packs holding :attr:`pack_extensions` files under the root,
+        from the archive index (engine.asset_archives.pack_assets)."""
+        if not self.pack_extensions:
+            return ()
+        from engine.asset_archives import asset_member, pack_assets
+        member = asset_member(self._root)
+        if member is None:
+            return ()
+        prefix = member.rstrip('/') + '/'
+        packs = []
+        for name, assets in pack_assets(prefix).items():
+            held = tuple(a[len(prefix):] for a in assets
+                         if os.path.splitext(a)[1].lower() in self.pack_extensions)
+            if held:
+                packs.append((name, held))
+        return tuple(packs)
+
+    def _add_packs(self, packs, folder_icon):
+        pack_icon = pack_entry_icon()
+        for name, held in packs:
+            entry = QStandardItem(pack_icon, f"{os.path.splitext(name)[0]}  (pack)")
+            entry.setEditable(False)
+            entry.setData(self._root, Qt.UserRole)
+            entry.setData(name, self.PACK_ROLE)
+            entry.setForeground(QColor(FIO_ORANGE))
+            entry.setToolTip(f"{name}: {len(held)} model{'s' if len(held) != 1 else ''}, "
+                             "read in place")
+            self.invisibleRootItem().appendRow(entry)
+            # Its folders, under it (each shows that pack's files only).
+            folders = sorted({'/'.join(rel.split('/')[:depth]) for rel in held
+                              for depth in range(1, rel.count('/') + 1)})
+            made = {'': entry}
+            for rel in folders:
+                head, _sep, tail = rel.rpartition('/')
+                item = QStandardItem(folder_icon, tail)
+                item.setEditable(False)
+                item.setData(os.path.join(self._root, *rel.split('/')), Qt.UserRole)
+                item.setData(name, self.PACK_ROLE)
+                made.get(head, entry).appendRow(item)
+                made[rel] = item
+
+    def packOf(self, index):
+        """The pack file name an entry shows the files of, or None."""
+        return index.data(self.PACK_ROLE) if index.isValid() else None
 
     def index(self, *args):
         if len(args) == 1 and isinstance(args[0], str):
@@ -236,6 +296,28 @@ class AssetFolderModel(QStandardItemModel):
         if not index.isValid():
             return self._root
         return index.data(Qt.UserRole)
+
+_PACK_ICON = []
+
+
+def pack_entry_icon():
+    """The ☰ panel's mark for a .fiopak pack: a small orange parcel, told
+    apart at a glance from the folders' icon."""
+    if not _PACK_ICON:
+        pixmap = QPixmap(32, 32)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor('#7a4100'), 2))
+        painter.setBrush(QColor(FIO_ORANGE))
+        painter.drawRoundedRect(QRectF(4, 7, 24, 20), 3, 3)
+        painter.setPen(QPen(QColor('#7a4100'), 2))
+        painter.drawLine(QPointF(4, 13), QPointF(28, 13))      # the lid
+        painter.drawLine(QPointF(16, 7), QPointF(16, 27))      # the tape
+        painter.end()
+        _PACK_ICON.append(QIcon(pixmap))
+    return _PACK_ICON[0]
+
 
 def texture_info(path, animated=False):
     """``"PNG 512x512"``: a texture's type and pixel size, for its tooltip.
@@ -1322,6 +1404,8 @@ class AssetBrowserTab(QWidget):
         self.selected_item = None
         self.sound_preview = None
         self.items = []
+        #: The user pack whose models alone are shown (☰ pack entry), or None.
+        self.current_pack = None
         self.thumb_size = THUMBNAIL_SIZES[getattr(parent_browser, 'thumbnail_size', DEFAULT_THUMBNAIL_SIZE)]
 
         # Filesystem events drive asset refreshes.  There is deliberately no
@@ -1551,6 +1635,9 @@ class AssetBrowserTab(QWidget):
         tree_layout.addWidget(self.home_btn)
         
         self.dir_model = AssetFolderModel(self)
+        if self.is_model_tab:
+            # The packs holding models, beside the folders (read in place).
+            self.dir_model.pack_extensions = {'.obj', '.glb', '.gltf'}
         self.dir_model.setRootPath(self.root_path)
         
         self.tree_view = QTreeView()
@@ -1782,7 +1869,18 @@ class AssetBrowserTab(QWidget):
 
     def on_tree_clicked(self, index):
         path = self.dir_model.filePath(index)
-        self.load_directory(path)
+        self.load_directory(path, pack=self.dir_model.packOf(index))
+
+    def _pack_files(self, pack, folder):
+        """The names of the files directly in *folder* that user pack *pack*
+        holds (from the archive index; nothing is opened)."""
+        from engine.asset_archives import asset_member, pack_assets
+        member = asset_member(folder)
+        if member is None:
+            return []
+        prefix = member.rstrip('/') + '/'
+        names = (a[len(prefix):] for a in pack_assets(prefix).get(pack, ()))
+        return [name for name in names if '/' not in name]
 
     def _watch_asset_directory(self, path):
         """Watch *path* for real filesystem changes; never poll it."""
@@ -1805,10 +1903,15 @@ class AssetBrowserTab(QWidget):
             # A .fiopak added, replaced or removed: index the user packs again
             # (engine.asset_archives), then show what they now hold.
             from engine.asset_archives import refresh_asset_archives
+            from engine.asset_archives import user_packs
             refresh_asset_archives(assets_dir)
             self.dir_model.refresh()
+            pack = self.current_pack if self.current_pack in user_packs() else None
+            if self.current_pack is not None and pack is None:
+                self.load_directory(self.root_path)      # its pack was removed
+                return
             self.load_directory(self.root_path if self.is_audio_tab
-                                else self.current_asset_folder)
+                                else self.current_asset_folder, pack=pack)
             return
         self.dir_model.refresh()
         if os.path.abspath(self.current_asset_folder) == path:
@@ -1822,7 +1925,10 @@ class AssetBrowserTab(QWidget):
         parent = os.path.dirname(os.path.abspath(self.root_path))
         return parent if os.path.basename(parent) == 'assets' else None
 
-    def load_directory(self, path):
+    def load_directory(self, path, pack=None):
+        """Show folder *path*'s assets; with *pack* (a user .fiopak's file
+        name, the Models tab's ☰ pack entries) only the ones that pack holds."""
+        self.current_pack = pack
         archive_path = self._active_audio_archive()
         if archive_path:
             path = self.root_path
@@ -1884,7 +1990,8 @@ class AssetBrowserTab(QWidget):
                               for rel in _audio_under(path, extensions)]
                 self.model.set_entries(self.items)
                 return
-            files = sorted(asset_listdir(path), key=browser_order)
+            files = sorted(asset_listdir(path) if pack is None
+                           else self._pack_files(pack, path), key=browser_order)
             items = [AssetItem(f, os.path.join(path, f), is_model=self.is_model_tab,
                                is_audio=self.is_audio_tab)
                      for f in files if os.path.splitext(f)[1].lower() in extensions

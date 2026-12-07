@@ -255,6 +255,22 @@ def user_packs() -> tuple[str, ...]:
         return tuple(k[len('pack:'):] for k in _state['archives'] if k.startswith('pack:'))
 
 
+def pack_assets(prefix) -> dict:
+    """``{pack file name: [asset path, ...]}``: what each indexed user pack
+    holds under *prefix* (``'assets/models/'``), sorted, from the index made
+    when the packs were read -- no archive is opened. Packs with nothing
+    there are left out; the order is the packs' search order."""
+    with _lock:
+        packs = [(key[len('pack:'):], archive) for key, archive in _state['archives'].items()
+                 if key.startswith('pack:')]
+    found = {}
+    for name, archive in packs:
+        held = sorted(member for member in archive.members if member.startswith(prefix))
+        if held:
+            found[name] = held
+    return found
+
+
 def _index(archives, category, path):
     """(Re)index *category*'s archive at *path* when it is new or changed."""
     try:
