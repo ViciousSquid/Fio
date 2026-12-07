@@ -255,3 +255,32 @@ def test_preload_reuses_archive_skips_bad_sound_and_preserves_aliases(
         'assets/sounds/ui/click.ogg': b'click',
     }
     assert len(opened) == 1 and opened[0].fp is None
+
+
+def _notices():
+    from editor import debug_console as dc
+    return [text for _serial, level, text in dc.get_debug_logger().toasts()
+            if level == 'notice']
+
+
+def test_a_skipped_sound_is_a_yellow_console_toast_once_a_level(
+        main_window, project, monkeypatch):
+    view = main_window.view_3d
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(view.audio, "_ensure_pygame_mixer", lambda: True)
+    main_window.debug_console.clear()
+    for _ in range(5):
+        assert view.audio._get_sound_instance("assets/sounds/death.mp3") is None
+    assert _notices() == ["Sound skipped: assets/sounds/death.mp3 (file not found)"]
+    view.audio.begin_level([])                  # a new level says so again
+    view.audio._get_sound_instance("assets/sounds/death.mp3")
+    assert len(_notices()) >= 1 and _notices()[-1].startswith("Sound skipped")
+
+
+def test_no_skipped_sound_toast_while_the_mixer_is_down(main_window, project, monkeypatch):
+    view = main_window.view_3d
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(view.audio, "_ensure_pygame_mixer", lambda: False)
+    main_window.debug_console.clear()
+    view.audio._get_sound_instance("assets/sounds/nope.wav")
+    assert _notices() == []
