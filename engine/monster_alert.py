@@ -589,6 +589,8 @@ class MonsterAlerts:
         moved = ai._try_step(here, direction * MONSTER_MOVE_SPEED * delta)
         if moved is None:
             return False
+        if mtype == 'flying' and moved.y < here.y:
+            moved = ai._floor_clamp(monster, moved)      # never into the floor
         monster.pos = [moved.x, moved.y, moved.z]
         return True
 

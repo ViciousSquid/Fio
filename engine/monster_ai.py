@@ -992,6 +992,20 @@ all accumulated time when it runs, so simulation time is not lost.
                 final[m[moved]] = choice[moved]
                 stepped[m[moved]] = True
 
+        # ---- A flyer that moved down never sinks into the floor ----------
+        # (one batched ground query, for those rows only: _floor_clamp's rule)
+        sank = stepped & t.flying[rows] & (final[:, 1] < p32[:, 1])
+        if sank.any():
+            f = np.flatnonzero(sank)
+            half = t.sprite_height[rows[f]] / 2.0
+            fy = final[f, 1].astype(np.float64)
+            ground = self._grid.raycast_down_batch(
+                final[f, 0].astype(np.float64), final[f, 2].astype(np.float64), fy + half)
+            self.flyer_floor_checks += len(f)
+            low = ~np.isnan(ground) & (fy - half < ground)
+            if low.any():
+                final[f[low], 1] = (ground[low] + half[low]).astype(np.float32)
+
         # ---- Shot timers; a ray only for a shot that is due ---------------
         shoot = t.shoot_timer[rows].copy()
         anim = t.anim_timer[rows].copy()
