@@ -44,6 +44,8 @@ def project(tmp_path):
         archive.writestr("assets/editor/logo.png", PNG)               # editor's own
     with zipfile.ZipFile(tmp_path / "assets/music.fiopak", "w") as archive:
         archive.writestr("assets/music/theme.mp3", b"")               # category archive
+    with zipfile.ZipFile(tmp_path / "assets/Tunes.fiopak", "w") as archive:
+        archive.writestr("music/jingle.ogg", b"")                    # a user pack's music
     return tmp_path
 
 
@@ -78,7 +80,8 @@ def _click_pack(tab, pack):
 def test_textures_panel_lists_folders_and_the_packs_holding_textures(browser):
     tab = browser.tab_textures
     top = _top(tab.dir_model)
-    assert ("Walls", None) in top
+    # Plain rows: the loose subfolders only (Patterns is only in Decor).
+    assert [text for text, pack in top if pack is None] == ["Walls"]
     assert [pack for _text, pack in top if pack] == ["Decor.fiopak"]    # not editor, models, audio
     assert ("Decor", "Decor.fiopak") in top
     entry = tab.dir_model.item(next(r for r, (_t, p) in enumerate(top) if p))
@@ -101,7 +104,8 @@ def test_textures_root_lists_loose_and_packed_and_a_pack_only_its_own(browser, p
 def test_audio_panel_lists_folders_and_the_packs_holding_sounds(browser):
     tab = browser.tab_audio
     top = _top(tab.dir_model)
-    assert ("ui", None) in top
+    # ui is loose and in Noises: a plain row and a row under the pack.
+    assert [text for text, pack in top if pack is None] == ["ui"]
     assert [pack for _text, pack in top if pack] == ["Noises.fiopak"]   # not Decor, editor
     assert tab.tree_toggle_btn.isEnabled()
 
@@ -113,6 +117,8 @@ def test_audio_root_lists_loose_and_packed_and_a_pack_only_its_own(browser):
     assert _names(tab) == ["door.ogg", "ui/click.wav"]
     tab.on_tree_clicked(tab.dir_model.index(0, 0, pack))                # its ui folder
     assert _names(tab) == ["click.wav"]
+    tab.on_tree_clicked(tab.dir_model.index(str(tab.root_path) + "/ui"))  # the loose ui
+    assert _names(tab) == ["tick.wav"]
     tab.go_to_root()
     assert _names(tab) == ["beep.wav", "door.ogg", "ui/click.wav", "ui/tick.wav"]
 
@@ -120,11 +126,17 @@ def test_audio_root_lists_loose_and_packed_and_a_pack_only_its_own(browser):
 def test_audio_over_the_music_archive_lists_it_as_a_pack(browser):
     """music.fiopak is authoritative for music (its audio is listed across
     folders, loose files ignored): the panel then lists the packs alone --
-    the archive itself among them -- rather than being unavailable."""
+    the archive itself among them -- rather than being unavailable, and the
+    root lists the archive's music and every user pack's."""
     tab = browser.tab_audio
     tab.set_audio_folder("music")
-    assert _names(tab) == ["theme.mp3"]
+    # The root: everything -- the archive's music and the user packs'.
+    assert _names(tab) == ["jingle.ogg", "theme.mp3"]
     assert tab.tree_toggle_btn.isEnabled()
-    assert _top(tab.dir_model) == [("music", "music.fiopak")]
+    assert _top(tab.dir_model) == [("music", "music.fiopak"), ("Tunes", "Tunes.fiopak")]
     _click_pack(tab, "music.fiopak")
     assert _names(tab) == ["theme.mp3"] and tab.current_pack == "music.fiopak"
+    _click_pack(tab, "Tunes.fiopak")
+    assert _names(tab) == ["jingle.ogg"]
+    tab.go_to_root()
+    assert _names(tab) == ["jingle.ogg", "theme.mp3"]

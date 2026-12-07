@@ -61,10 +61,14 @@ def test_pack_textures_models_and_sounds_are_listed(browser, project):
     assert _names(textures) == ["wall.png"]
     model = textures.dir_model
     rows = [model.index(r, 0) for r in range(model.rowCount())]
+    # Brick is only inside the pack: no plain (loose) folder row for it,
+    # but a folder under the pack's entry.
     folders = [model.filePath(i) for i in rows if model.packOf(i) is None]
-    assert [os.path.basename(f) for f in folders] == ["Brick"]
-    # ...and below the folders, the pack itself (☰ panel pack entry).
-    assert [model.packOf(i) for i in rows if model.packOf(i)] == ["MyPack.fiopak"]
+    assert folders == []
+    packs = [i for i in rows if model.packOf(i)]
+    assert [model.packOf(i) for i in packs] == ["MyPack.fiopak"]
+    assert [os.path.basename(model.filePath(model.index(r, 0, packs[0])))
+            for r in range(model.rowCount(packs[0]))] == ["Brick"]
 
     assert _names(browser.tab_models) == ["crate.obj"]
     assert _names(browser.tab_audio) == ["beep.wav", "door.ogg"]

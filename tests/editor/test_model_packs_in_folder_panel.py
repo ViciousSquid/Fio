@@ -79,7 +79,8 @@ def test_the_panel_lists_subfolders_and_exactly_the_packs_holding_models(browser
     entries = _entries(tab.dir_model)
     folders = [(text, pack) for text, _path, pack, _kids in entries if pack is None]
     packs = [(text, pack) for text, _path, pack, _kids in entries if pack is not None]
-    assert ("Props", None) in folders
+    # Plain rows are the loose subfolders only: Kitchen is only in the pack.
+    assert folders == [("Props", None)]
     assert packs == [("Furniture", "Furniture.fiopak")]       # not Bricks, editor
     # A pack entry, not a folder: its archive role, the parcel icon.
     from editor.asset_browser import pack_entry_icon
