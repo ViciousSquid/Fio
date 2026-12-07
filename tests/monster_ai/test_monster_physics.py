@@ -511,3 +511,117 @@ def test_a_saved_falling_corpse_keeps_falling(monster_factory, ai_world, flat_gr
     for _ in range(int(3.0 / TICK)):
         ai.update(TICK)
     assert flyer.pos[1] == pytest.approx(80.0, abs=1.0)
+
+
+# -- under a sideways gravity ----------------------------------------------------
+
+EAST = 768.0                    # the east wall's face; the room is 768 high
+TALL = 200.0                    # half a 400-high sprite: tall along its up
+
+
+def _east_room(monster_factory, ai_world, health=100000):
+    """A walker stood on the east wall of a room whose gravity volume pulls
+    east: its up is -x, its floor the wall, its feet at x = EAST. Its box,
+    400 along x and 200 across, is not the upright one (200 x 400 x 200)."""
+    room = [
+        box_brush("Floor", (0, -16, 0), (1600, 32, 1600)),
+        box_brush("Ceiling", (0, EAST + 16, 0), (1600, 32, 1600)),
+        box_brush("WallE", (EAST + 16, EAST / 2, 0), (32, EAST, 1600)),
+        box_brush("WallW", (-EAST - 16, EAST / 2, 0), (32, EAST, 1600)),
+        box_brush("WallN", (0, EAST / 2, EAST + 16), (1600, EAST, 32)),
+        box_brush("WallS", (0, EAST / 2, -EAST - 16), (1600, EAST, 32)),
+        box_brush("Chamber", (0, EAST / 2, 0), (2 * EAST, EAST, 2 * EAST),
+                  is_gravity_volume=True, gravity_direction="east",
+                  gravity_strength=1.0, gravity_blend_time=0.0),
+    ]
+    walker = monster_factory("Walker", (0.0, 300.0, 0.0), sprite_height=2 * TALL,
+                             health=health, awake=False, wake_on_sight=False,
+                             non_hostile=True)
+    ai, logic = ai_world(brushes=room, things=[walker], player_pos=(5000.0, 50.0, 5000.0))
+    grid = ai._grid
+    logic.session_runtime.spatial_grid = grid
+    logic.gravity_runtime.update(0.0, grid)
+    for _ in range(int(2.5 / TICK)):
+        logic.gravity_runtime.update(TICK, grid)
+        ai.update(TICK)
+    row = ai.table.row_of[id(walker)]
+    assert ai.table.g_active[row] and walker.properties.get('_sprite_up') == 5   # -x
+    assert walker.pos[0] == pytest.approx(EAST - TALL, abs=1.0)
+    assert walker.pos[1] == pytest.approx(300.0, abs=1.0)
+    return ai, logic, walker
+
+
+def _east_soma(ai, logic, *bodies):
+    """:func:`_soma`, its bodies falling by the room's volume (as the
+    session hands Soma the volumes)."""
+    world, entities = _soma(ai, *bodies)
+    world.gravity_field = logic.gravity_runtime
+    return world, entities
+
+
+def test_in_a_sideways_gravity_a_heavy_body_crushes_a_monster_against_its_floor(
+        monster_factory, ai_world, io_manager):
+    # Driven east -- down the walker's up -- onto its head, the crate pins it
+    # against the wall it stands on. (The upright box's top end stops 100
+    # short of the wall: the crate would only shove it into the wall.)
+    ai, logic, walker = _east_room(monster_factory, ai_world)
+    logic.io_manager = io_manager
+    start = EAST - 2 * TALL - SIZE / 2.0 - 2.0
+    world, (crate,) = _east_soma(ai, logic, ((start, 300.0, 0.0), 1000.0))
+    _run(ai, world, 1.0, lambda: world.wake(crate, [60.0, 0.0, 0.0]))
+    assert walker.properties['dead'] is True
+    assert walker.properties['health'] <= 100000 - rules.CRUSH_DAMAGE
+    assert io_manager.names().count('OnDeath') == 1
+
+
+def test_in_a_sideways_gravity_a_body_hits_the_monsters_box_along_its_up(
+        monster_factory, ai_world):
+    # The crate crosses the walker's head end, 150 out from the wall: clear
+    # of the upright box (which ends 300 out), inside the sideways one.
+    ai, logic, walker = _east_room(monster_factory, ai_world, health=1000)
+    x = EAST - 350.0
+    world, (crate,) = _east_soma(ai, logic, ((x, 300.0, -(TALL / 2.0 + SIZE / 2.0 + 5.0)),
+                                             20.0))
+    world.wake(crate, [0.0, 0.0, 600.0])
+    _run(ai, world, 1.0)
+    assert ai.physics.pairs_met > 0
+    assert walker.properties['health'] < 1000             # 20 kg at 600 u/s hurts
+    # Knocked back across its floor (the wall), not off it.
+    assert walker.pos[2] > 5.0
+    assert walker.pos[0] == pytest.approx(EAST - TALL, abs=1.0)
+
+
+def test_in_a_sideways_gravity_a_heavy_body_shoves_a_walker_along_its_wall(
+        monster_factory, ai_world):
+    # A heavy crate on the wall the walker stands on, driven up the wall
+    # (+y) into it: the walker gives way up the wall, staying on it.
+    ai, logic, walker = _east_room(monster_factory, ai_world)
+    start = 300.0 - MONSTER_WALL_MARGIN - SIZE / 2.0 - 2.0
+    world, (crate,) = _east_soma(ai, logic, ((EAST - SIZE / 2.0 - 0.5, start, 0.0), 1000.0))
+    _run(ai, world, 1.0, lambda: world.wake(crate, [0.0, 60.0, 0.0]))
+    assert not walker.properties.get('dead')
+    assert walker.pos[1] > 330.0
+    assert walker.pos[0] == pytest.approx(EAST - TALL, abs=1.0)
+    assert walker.pos[2] == pytest.approx(0.0, abs=1.0)
+
+
+def test_in_a_sideways_gravity_a_200_kg_body_dropped_onto_a_monster_kills_it(
+        monster_factory, ai_world, io_manager, monkeypatch):
+    # Dropped 3 m "above" the walker's head along its up, it falls east by
+    # the volume and kills it as it lands on its head.
+    ai, logic, walker = _east_room(monster_factory, ai_world, health=100)
+    logic.io_manager = io_manager
+    sources = []
+    real = ai._apply_monster_damage
+
+    def record(victim, damage, attacker=None, source=None):
+        sources.append(source)
+        return real(victim, damage, attacker=attacker, source=source)
+    monkeypatch.setattr(ai, '_apply_monster_damage', record)
+    head = EAST - 2 * TALL
+    world, _ = _east_soma(ai, logic, ((head - 3.0 * METRE - SIZE / 2.0, 300.0, 0.0), 200.0))
+    _run(ai, world, 1.5)
+    assert walker.properties['dead'] is True
+    assert io_manager.names().count('OnDeath') == 1
+    # Nobody to blame: the source is where the body was -- at its head.
+    assert len(sources) == 1 and sources[0][0] < head

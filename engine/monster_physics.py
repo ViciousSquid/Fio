@@ -18,6 +18,14 @@ type (:func:`engine.monster_constants.monster_mass`: a walker 85 kg, a flyer
   body pushes it at :func:`~engine.physics.rules.push_speed` with the
   monster's mass, and a heavy body shoves the monster out of its way.
 
+A monster under a gravity volume's pull (engine.monster_gravity: the table's
+``g_active`` / ``g_axis``) meets bodies along its own up: its box is tall
+along it, "from above or below" is along it, and a walker is shoved, slid
+and pushes bodies within its own floor plane -- a wall, for one stood on a
+wall -- and is crushed against whatever is its floor or ceiling. A flyer
+there gives way along its up. A monster under no volume is +y up, as it
+always was, and a map with no volume pays nothing for any of this.
+
 Every hurt goes through the monster damage path
 (:meth:`engine.monster_ai.MonsterAI._apply_monster_damage`: OnDamaged,
 OnDeath, the dead flag, what the monster perceived). The player is to blame
@@ -38,7 +46,12 @@ import math
 import numpy as np
 
 from .monster_constants import MONSTER_WALL_MARGIN, monster_mass
+from .monster_gravity import _AXIS, _UPS
 from .physics.rules import CRUSH_DAMAGE, impact_damage, push_speed
+
+#: For each of :data:`engine.monster_gravity.SPRITE_UPS`: the world axis it
+#: lies along (the axis a monster stood along it is tall on).
+_UP_AXIS = np.array([k for k, _s in _AXIS], dtype=np.int64)
 
 
 class MonsterPhysics:
@@ -76,6 +89,10 @@ class MonsterPhysics:
         self.passes = 0
         #: Pairs looked at one by one, in all.
         self.pairs_met = 0
+        #: id(monster) -> [monster, velocity]: the shoves of monsters stood
+        #: sideways (along x or z) in a gravity volume, slid in their own
+        #: floor plane (``MonsterAI.knock_back`` slides across x/z).
+        self._slides = {}
 
     # -- the pass ----------------------------------------------------------------
 
@@ -87,6 +104,8 @@ class MonsterPhysics:
             return
         last, self._steps = self._steps, steps
         elapsed = soma.FIXED_DT * (1 if last is None else max(1, steps - last))
+        if self._slides:
+            self._slide(elapsed)
         monsters = self.ai.lt.world_runtime.monster_things
         if not monsters or not soma.has_bodies():
             self._seen = None
@@ -108,7 +127,16 @@ class MonsterPhysics:
             step = np.zeros((n, 3))
         self._seen = (t.generation, pos.copy())
         live = ~(t.dead[:n] | t.hidden[:n] | t.disabled[:n])
-        walked_by = np.hypot(step[:, 0], step[:, 2])
+        if self.ai.gravity.rows_active():
+            # Some rows stand along a volume's up: each one's up, from the
+            # columns the table already holds (0, the world's, for the rest).
+            axis = np.where(t.g_active[:n], t.g_axis[:n], 0).astype(np.int64)
+            ups = _UPS[axis]
+            along = np.einsum('ij,ij->i', step, ups)
+            walked_by = np.linalg.norm(step - along[:, None] * ups, axis=1)
+        else:
+            axis = ups = None
+            walked_by = np.hypot(step[:, 0], step[:, 2])
         walked = live & (walked_by > self.WALK_MIN) & (walked_by < self.WALK_MAX_SPEED * elapsed)
         moving = soma.moving_rows()
         if not moving.size and not walked.any():
@@ -116,7 +144,13 @@ class MonsterPhysics:
             return
         self.passes += 1
         half_h = t.sprite_height[:n] * 0.5
-        extent = np.stack((np.full(n, self.HALF_WIDTH), half_h, np.full(n, self.HALF_WIDTH)), 1)
+        if axis is None:
+            extent = np.stack((np.full(n, self.HALF_WIDTH), half_h,
+                               np.full(n, self.HALF_WIDTH)), 1)
+        else:
+            # Tall along each row's up.
+            extent = np.full((n, 3), float(self.HALF_WIDTH))
+            extent[np.arange(n), _UP_AXIS[axis]] = half_h
         mlo, mhi = pos - extent, pos + extent
         pairs = set()
         if moving.size:
@@ -137,13 +171,15 @@ class MonsterPhysics:
                 monster = t.monsters[row]
                 if monster.properties.get('dead'):
                     continue
-                if self._meet(soma, body, row, monster, extent[row], velocity[row]):
+                up = ups[row] if ups is not None and t.g_active[row] else None
+                if self._meet(soma, body, row, monster, extent[row], velocity[row], up):
                     touching.add((body, id(monster)))
         self._touching = touching
 
-    def _meet(self, soma, body, row, monster, extent, mvel):
+    def _meet(self, soma, body, row, monster, extent, mvel, up=None):
         """The body in *body* and the monster in table row *row*; True if
-        they are in contact."""
+        they are in contact. *up* is the row's up under a gravity volume
+        (None: the world's, +y)."""
         centre = np.array([float(v) for v in monster.pos])
         rows = np.array([body])
         normal, depth = soma.meet_box(rows, centre, extent)
@@ -169,7 +205,7 @@ class MonsterPhysics:
             if speed > 0.0 or float(mvel @ n) < 0.0:
                 # It shoves the monster out of its way -- held off it
                 # instead where the monster has nowhere to go.
-                if not self._shove(monster, row, n, depth, flying):
+                if not self._shove(monster, row, n, depth, flying, up):
                     soma.meet_monster(body, n, 0.0, depth)
             return True
         pinned = self._pinned(soma, body, centre, extent, n, depth)
@@ -177,18 +213,26 @@ class MonsterPhysics:
             # Momentum shared: the two go on together at the speed it gives.
             shared = 0.0 if pinned else closing * mass / (mass + mmass)
             if shared > 0.0:
-                if abs(float(n[1])) > 0.7:
-                    # From above or below: a flyer gives way (a shove is
-                    # across the floor); a walker stands on its floor.
-                    if not (flying and self._shove(monster, row, n, depth, True)):
+                rise = float(n[1]) if up is None else float(n @ up)
+                if abs(rise) > 0.7:
+                    # From above or below (along its up): a flyer gives way
+                    # (a shove is across the floor); a walker stands on its
+                    # floor.
+                    if not (flying and self._shove(monster, row, n, depth, True, up)):
                         shared = 0.0
-                else:
+                elif up is None or up[1] != 0.0:
+                    # Stood along y: its floor plane is x/z.
                     self.ai.knock_back(monster, float(n[0]), float(n[2]), shared)
+                else:
+                    self._knock(monster, row, n - rise * up, shared)
             soma.meet_monster(body, n, float(mvel @ n) + shared, depth)
         else:
             # The monster walked into it: pushed by momentum, out of its way.
             away = -float(mvel @ n)
-            flat = np.array([-n[0], 0.0, -n[2]])
+            if up is None:
+                flat = np.array([-n[0], 0.0, -n[2]])
+            else:
+                flat = (n @ up) * up - n            # in its floor plane
             length = float(np.linalg.norm(flat))
             if length > 1e-6 and away > 0.0:
                 flat /= length
@@ -208,10 +252,12 @@ class MonsterPhysics:
         hi = centre + extent - inset + shift
         return soma.box_in_world(lo, hi) or soma.heavy_in_box(lo, hi, exclude=body)
 
-    def _shove(self, monster, row, n, depth, flying):
+    def _shove(self, monster, row, n, depth, flying, up=None):
         """Put *monster* out of a heavy body along *n*, by *depth*: across
         the floor for a walker, any way for a flyer. False if a wall is in
-        the way."""
+        the way. *up* is the row's up under a gravity volume (None: +y)."""
+        if up is not None:
+            return self._shove_along(monster, row, n, depth, flying, up)
         ai = self.ai
         x, y, z = (float(v) for v in monster.pos)
         dx, dy, dz = (float(v) * (depth + 1.0) for v in n)
@@ -232,6 +278,94 @@ class MonsterPhysics:
         monster.pos = [nx, ny, nz]
         ai.table.pos[row] = (nx, ny, nz)
         return True
+
+    def _shove_along(self, monster, row, n, depth, flying, up):
+        """:meth:`_shove` for a row stood along *up* by a gravity volume:
+        within its floor plane for a walker, its body and floor along *up*."""
+        ai = self.ai
+        gravity = ai.gravity
+        pos = np.array([float(v) for v in monster.pos])
+        d = np.asarray(n, dtype=np.float64) * (depth + 1.0)
+        if not flying:
+            d = d - (d @ up) * up
+            if float(np.linalg.norm(d)) < 1e-6:
+                return False
+        new = pos + d
+        if gravity._blocked(row, float(new[0]), float(new[1]), float(new[2])):
+            return False
+        if flying:
+            at = np.array(gravity.floor_clamp(row, new))
+            if float(d @ up) < 0.0 and float(at @ up) > float(new @ up) + 0.5:
+                return False                    # its floor is in the way
+            new = at
+        nx, ny, nz = (float(v) for v in new)
+        monster.pos = [nx, ny, nz]
+        ai.table.pos[row] = (nx, ny, nz)
+        return True
+
+    def _knock(self, monster, row, flat, speed):
+        """Shove the row's monster, stood sideways by a gravity volume, at
+        *speed* along *flat* (in its floor plane): slid by :meth:`_slide`,
+        or drifting in zero-g."""
+        length = float(np.linalg.norm(flat))
+        if length < 1e-6 or speed <= 0.0:
+            return
+        v = flat * (speed / length)
+        gravity = self.ai.gravity
+        if not gravity.may_walk(row):
+            self.ai.table.g_vel[row] += v           # drifts on (MonsterGravity.fall)
+            return
+        entry = self._slides.get(id(monster))
+        if entry is None:
+            self._slides[id(monster)] = [monster, v]
+        else:
+            entry[1] = entry[1] + v
+
+    def _slide(self, elapsed):
+        """Slide every sideways-stood shoved monster on by *elapsed*'s share
+        of its shove, in its floor plane, stopping at what it meets, as
+        ``MonsterAI._apply_knockback`` slides the rest."""
+        import glm
+        ai = self.ai
+        t = ai.table
+        gravity = ai.gravity
+        decay = math.exp(-ai.KNOCKBACK_DRAG * elapsed)
+        done = []
+        for key, entry in self._slides.items():
+            monster, v = entry
+            props = monster.properties
+            row = t.row_of.get(key)
+            if (props.get('dead') or props.get('hidden') or row is None or row >= t.count
+                    or t.monsters[row] is not monster or not t.g_active[row]
+                    or not np.all(np.isfinite(v))):
+                done.append(key)
+                continue
+            # In steps no longer than the wall margin, as the knockback.
+            reach = float(np.linalg.norm(v)) * elapsed
+            steps = max(1, min(ai.KNOCKBACK_MAX_STEPS, math.ceil(reach / MONSTER_WALL_MARGIN)))
+            scale = min(1.0, MONSTER_WALL_MARGIN * steps / reach) if reach > 0.0 else 1.0
+            step = glm.vec3(*(v * (elapsed * scale / steps)))
+            pos = glm.vec3(*(float(c) for c in monster.pos))
+            start = glm.vec3(pos)
+            for _ in range(steps):
+                moved = gravity.try_step(row, pos, step)
+                if moved is None:
+                    v = v * 0.0
+                    break
+                for a in range(3):
+                    if moved[a] == pos[a]:
+                        v[a] = step[a] = 0.0        # stopped along that axis
+                pos = moved
+            if pos != start:
+                if t.flying[row]:
+                    pos = glm.vec3(*gravity.floor_clamp(row, (pos.x, pos.y, pos.z)))
+                monster.pos = [float(pos.x), float(pos.y), float(pos.z)]
+                t.pos[row] = monster.pos
+            entry[1] = v = v * decay
+            if float(v @ v) < ai.KNOCKBACK_MIN_SPEED ** 2:
+                done.append(key)
+        for key in done:
+            self._slides.pop(key, None)
 
     @staticmethod
     def _source(soma, body, blame):

@@ -157,6 +157,10 @@ MONSTER_STUCK_PROGRESS   = 0.25
 # sidesteps once before it looks for a detour PathNode.
 MONSTER_SIDESTEP_AFTER   = 5
 MONSTER_SIDESTEP_TICKS   = 20
+# A spell of being stuck ends when the monster has got this much nearer its
+# goal than it was when the spell began (world units): sliding back into the
+# corner it sidestepped out of does not end it.
+MONSTER_STUCK_CLEAR      = 32.0
 
 
 

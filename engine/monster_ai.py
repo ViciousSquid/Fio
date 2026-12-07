@@ -47,6 +47,7 @@ from .monster_constants import (
     MONSTER_STUCK_PROGRESS,
     MONSTER_SIDESTEP_AFTER,
     MONSTER_SIDESTEP_TICKS,
+    MONSTER_STUCK_CLEAR,
     MONSTER_SHOOT_SOUNDS,
     MONSTER_SHOOT_SOUND_DEFAULT,
     MONSTER_BITE_DISTANCE,
@@ -165,7 +166,7 @@ class MonsterAI:
         self.flyer_floor_checks = 0
         #: Chasing monsters that are stuck or sidestepping (_stuck_step):
         #: ``id(monster) -> [ticks without progress, sidestep ticks left,
-        #: side]``. A monster that is getting somewhere has no entry, so
+        #: side, distance to the target when the spell began]``. A monster that is getting somewhere has no entry, so
         #: with nobody stuck this is empty and costs nothing to look at.
         self._chase_stuck = {}
 
@@ -989,13 +990,17 @@ all accumulated time when it runs, so simulation time is not lost.
             direction = np.where(flat[:, None], flattened, direction)
             m = m[ok]
             direction = direction[ok]
-            walked = m
+            # The rows that may sidestep (_stuck_step): all that step, but a
+            # row whose way runs through an open portal pair holds its line
+            # on the aperture.
+            walked = m if via is None else m[via[m] < 0]
             if len(m):
                 # Rows stuck or sidestepping (_stuck_step's records): looked
                 # up from the records' side, so with none stuck this is one
                 # truth test. A sidestepping row steps to its side instead
                 # -- the same batched wall test, nothing added.
-                stuck_recs = self._chase_stuck_rows(t, rows, m) if self._chase_stuck else ()
+                stuck_recs = (self._chase_stuck_rows(t, rows, m, walked)
+                              if self._chase_stuck else ())
                 if stuck_recs:
                     direction = self._chase_side_ways(t, rows, m, direction, stuck_recs)
                 step = (direction * np.float32(MONSTER_MOVE_SPEED)
@@ -1039,8 +1044,10 @@ all accumulated time when it runs, so simulation time is not lost.
                             + disp[:, 2] * way[:, 2])
                 progressed = moved & (progress >= MONSTER_STUCK_PROGRESS
                                       * MONSTER_MOVE_SPEED * delta[m])
+                if via is not None:
+                    progressed |= via[m] >= 0         # held on a portal: never stuck
                 if stuck_recs or not progressed.all():
-                    self._chase_stuck_update(t, rows, m, progressed, stuck_recs)
+                    self._chase_stuck_update(t, rows, m, progressed, stuck_recs, dist_sq)
         if self._chase_stuck:
             self._chase_stuck_drop(t, rows, walked)
 
@@ -1138,16 +1145,18 @@ all accumulated time when it runs, so simulation time is not lost.
 
     # -- Sidestepping in the batch: _stuck_step's rule over rows ------------
 
-    def _chase_stuck_rows(self, t, rows, m):
-        """``[(i, key, rec, sidestepping)]`` for the stepping rows ``rows[m]``
+    def _chase_stuck_rows(self, t, rows, m, walked):
+        """``[(i, key, rec, sidestepping)]`` for the rows ``rows[walked]``
         that have a _chase_stuck record (*i* indexes *m*)."""
         at = np.full(t.count, -1, dtype=np.int64)
         at[rows[m]] = np.arange(len(m))
+        may = np.zeros(t.count, dtype=bool)
+        may[rows[walked]] = True
         row_of = t.row_of
         found = []
         for key, rec in self._chase_stuck.items():
             row = row_of.get(key)
-            if row is not None and row < t.count and at[row] >= 0:
+            if row is not None and row < t.count and may[row]:
                 found.append((int(at[row]), key, rec, rec[1] > 0))
         return found
 
@@ -1179,7 +1188,7 @@ all accumulated time when it runs, so simulation time is not lost.
         direction[idx] = ways.astype(np.float32)
         return direction
 
-    def _chase_stuck_update(self, t, rows, m, progressed, stuck_recs):
+    def _chase_stuck_update(self, t, rows, m, progressed, stuck_recs, dist_sq):
         """_stuck_step's bookkeeping for the rows that stepped: only rows
         with a record or without progress are touched."""
         store = self._chase_stuck
@@ -1191,7 +1200,10 @@ all accumulated time when it runs, so simulation time is not lost.
                 if not progressed[i]:
                     rec[2] = (rec[2] + 1) % (4 if t.flying[rows[m[i]]] else 2)
             elif progressed[i]:
-                del store[key]
+                if math.sqrt(float(dist_sq[m[i]])) < rec[3] - MONSTER_STUCK_CLEAR:
+                    del store[key]
+                else:
+                    rec[0] = 0
             else:
                 rec[0] += 1
                 if rec[0] >= MONSTER_SIDESTEP_AFTER:
@@ -1199,7 +1211,8 @@ all accumulated time when it runs, so simulation time is not lost.
                     rec[1] = MONSTER_SIDESTEP_TICKS
         monsters = t.monsters
         for i in np.flatnonzero(~progressed & ~has).tolist():
-            rec = store[id(monsters[rows[m[i]]])] = [1, 0, 0]
+            rec = store[id(monsters[rows[m[i]]])] = [
+                1, 0, 0, math.sqrt(float(dist_sq[m[i]]))]
             if rec[0] >= MONSTER_SIDESTEP_AFTER:
                 rec[0] = 0
                 rec[1] = MONSTER_SIDESTEP_TICKS
@@ -1602,11 +1615,22 @@ all accumulated time when it runs, so simulation time is not lost.
                     direction = direction / dir_len
                     if mtype != 'flying':
                         direction = self._flatten(direction)
-                if dir_len > 0.001 and direction is not None:
+                if dir_len > 0.001 and direction is not None and via < 0:
                     # Sidestepping when stuck (the dense chase's rule too).
                     moved, _ = self._stuck_step(
                         self._chase_stuck, mid, thing_pos, direction,
-                        (MONSTER_MOVE_SPEED, delta), mtype == 'flying')
+                        (MONSTER_MOVE_SPEED, delta), mtype == 'flying',
+                        math.sqrt(distance_sq))
+                    if moved is not None:
+                        if mtype == 'flying' and moved.y < thing_pos.y:
+                            moved = self._floor_clamp(thing, moved)
+                        thing.pos = [moved.x, moved.y, moved.z]
+                elif dir_len > 0.001 and direction is not None:
+                    # Through an open portal pair: it holds its line on the
+                    # aperture, and is never stuck.
+                    if self._chase_stuck:
+                        self._chase_stuck.pop(mid, None)
+                    moved = self._try_step(thing_pos, direction * MONSTER_MOVE_SPEED * delta)
                     if moved is not None:
                         if mtype == 'flying' and moved.y < thing_pos.y:
                             moved = self._floor_clamp(thing, moved)
@@ -2456,6 +2480,7 @@ the scalar fallback for callers that do not have the dense table.
                 if d_dist <= d_radius:
                     state['detour_node'] = ''
                     state['patrol_blocked_count'] = 0
+                    state.pop('sidestep', None)
                     debug_log("Pathfinding", f"'{mname}' reached detour node '{detour_name}' – resuming patrol toward '{current_node_name}'")
                     return
                 to_node = d_vec
@@ -2495,14 +2520,15 @@ the scalar fallback for callers that do not have the dense table.
         # head on) counts as blocked, and after MONSTER_SIDESTEP_AFTER such
         # ticks it sidesteps (_stuck_step) -- before, at
         # MONSTER_STUCK_THRESHOLD, it looks for a detour node.
-        moved, progressed = self._stuck_step(
+        moved, free = self._stuck_step(
             state, 'sidestep', m_pos, direction,
-            (MONSTER_MOVE_SPEED, speed_mult, delta), mtype == 'flying')
+            (MONSTER_MOVE_SPEED, speed_mult, delta), mtype == 'flying',
+            float(dist_to_node))
         if moved is not None:
             if mtype == 'flying' and moved.y < m_pos.y:
                 moved = self._floor_clamp(monster, moved)
             monster.pos = [moved.x, moved.y, moved.z]
-        if progressed:
+        if free:
             state['patrol_blocked_count'] = 0
         else:
             blocked_count = state.get('patrol_blocked_count', 0) + 1
@@ -2522,6 +2548,7 @@ the scalar fallback for callers that do not have the dense table.
                     state.pop('_detour_miss', None)
                     state['detour_node'] = detour
                     state['patrol_blocked_count'] = 0
+                    state.pop('sidestep', None)     # a new goal: a new spell
                     debug_log("Pathfinding", f"'{mname}' DETOUR: blocked at '{current_node_name}', switching to '{detour}'")
                 else:
                     # Nothing found from here: don't ask again every tick.
@@ -2953,23 +2980,29 @@ the scalar fallback for callers that do not have the dense table.
         lateral = lateral / length
         return lateral if side % 2 == 0 else -lateral
 
-    def _stuck_step(self, store, key, pos, direction, factors, flyer):
+    def _stuck_step(self, store, key, pos, direction, factors, flyer, dist):
         """One step toward *direction* from *pos*, sidestepping when stuck.
 
         The step is ``direction * factors[0] * factors[1] ...`` (the very
         expression the caller used before), tried with :meth:`_try_step`.
         It *progresses* when it carries the monster at least
-        MONSTER_STUCK_PROGRESS of its length along *direction*. After
-        MONSTER_SIDESTEP_AFTER ticks without progress the monster spends
-        MONSTER_SIDESTEP_TICKS ticks stepping to one side instead
+        MONSTER_STUCK_PROGRESS of its length along the way it took. A step
+        that does not starts a spell of being stuck, ``store[key] = [ticks
+        without progress, sidestep ticks left, side, distance to the goal
+        when the spell began]`` (*dist*: the distance now). In a spell,
+        MONSTER_SIDESTEP_AFTER ticks without progress send the monster
+        MONSTER_SIDESTEP_TICKS ticks to one side instead
         (:meth:`_side_direction`); a sidestep that gets nowhere turns to the
-        next side. The record, ``[ticks without progress, sidestep ticks
-        left, side]``, is ``store[key]`` and exists only while the monster
-        is stuck: a monster that progresses has none, so for it this is the
-        plain step plus a few multiplications, and no extra wall test.
+        next side, one that does keeps its side for the next. The spell ends
+        when a step progresses with the monster MONSTER_STUCK_CLEAR nearer
+        its goal than when it began -- so sliding back into the corner it
+        was stuck in is not getting free.
 
-        Returns ``(where it moved or None, whether it progressed along
-        *direction* itself)``; a sidestep never counts as progress.
+        A monster that is not stuck has no record: for it this is the plain
+        step plus a few multiplications, and no extra wall test.
+
+        Returns ``(where it moved or None, whether it is free: no spell)``.
+        The dense chase applies the same rule to its rows (_chase).
         """
         rec = store.get(key) if store else None
         sidestep = rec is not None and rec[1] > 0
@@ -2987,17 +3020,21 @@ the scalar fallback for callers that do not have the dense table.
             progressed = ((float(moved.x) - float(pos.x)) * float(way.x)
                           + (float(moved.y) - float(pos.y)) * float(way.y)
                           + (float(moved.z) - float(pos.z)) * float(way.z)) >= need
-        if sidestep:
+        if rec is None:
+            if progressed:
+                return moved, True
+            rec = store[key] = [0, 0, 0, dist]
+        elif sidestep:
             rec[1] -= 1
             if not progressed:
                 rec[2] = (rec[2] + 1) % (4 if flyer else 2)
             return moved, False
-        if progressed:
-            if rec is not None:
+        elif progressed:
+            if dist < rec[3] - MONSTER_STUCK_CLEAR:
                 del store[key]
-            return moved, True
-        if rec is None:
-            rec = store[key] = [0, 0, 0]
+                return moved, True
+            rec[0] = 0
+            return moved, False
         rec[0] += 1
         if rec[0] >= MONSTER_SIDESTEP_AFTER:
             rec[0] = 0
