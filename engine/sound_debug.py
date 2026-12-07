@@ -19,7 +19,7 @@ import math
 
 import numpy as np
 
-from engine.monster_constants import MONSTER_SIGHT_RANGE
+from engine.monster_constants import MONSTER_SIGHT_RANGE, SOUND_RISE
 
 #: Rays fanned around a noise to find where walls cut its reach.
 SOUND_DEBUG_RAYS = 96
@@ -119,7 +119,10 @@ class SoundReachOverlay:
     def _fan(self, event):
         pos = event['pos']
         reach = noise_reach(event.get('loudness', 1.0))
-        rim = sound_reach_polygon(pos, reach, self.ray_fn, self.n)
+        # Rays start SOUND_RISE above the noise, as monster hearing does
+        # (engine.monster_alert.sound_reaches), so the cut is what they hear.
+        origin = (float(pos[0]), float(pos[1]) + SOUND_RISE, float(pos[2]))
+        rim = sound_reach_polygon(origin, reach, self.ray_fn, self.n)
         self.computed += 1
         y = float(pos[1])
         if self.floor_fn is not None:

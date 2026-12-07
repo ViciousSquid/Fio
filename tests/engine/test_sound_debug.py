@@ -140,3 +140,21 @@ def test_the_overlay_computes_each_event_once_and_drops_it_when_it_ages_out():
     assert overlay.draws(10.5 + SOUND_DEBUG_MAX_AGE) == []
     assert overlay.sync([])
     assert len(overlay.vertices) == 0 and overlay.draws(0.0) == []
+
+
+def test_a_floor_level_noise_is_drawn_as_monsters_hear_it():
+    """A splash at the player's feet lies on the floor's top face. Hearing
+    (engine.monster_alert.sound_reaches) starts its line SOUND_RISE above the
+    noise, so a listener across an open room hears it; the overlay starts its
+    rays there too, so it draws the whole circle, not an empty disc."""
+    from engine.monster_alert import sound_reaches
+
+    grid = _grid(room(size=6000.0, height=400.0))
+    noise = (0.0, 0.0, 0.0)                              # on the floor's top face
+    reach = noise_reach(1.0)
+    listener = (reach * 0.5, EAR, 0.0)
+    assert sound_reaches(grid.has_line_of_sight, noise, listener)
+    overlay = SoundReachOverlay(grid.ray_hit_distances, grid.raycast_down)
+    overlay.sync([{'pos': noise, 'time': 1.0, 'source': 'water_enter', 'loudness': 1.0}])
+    fan = overlay._fans[(1.0, 'water_enter')]
+    np.testing.assert_allclose(_radii(fan[1:-1], noise), reach, rtol=1e-6)
