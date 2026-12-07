@@ -79,4 +79,4 @@ def test_a_pack_dropped_in_while_the_editor_runs_appears(browser, project):
     assert _names(tab) == ["late.png", "loose.png", "top.png", "wall.png"]
     (project / "assets/Later.fiopak").unlink()
     tab._on_asset_directory_changed(str(project / "assets"))
-    assert _names(tab) == ["loose.png", "top.png"]
+    assert _names(tab) == ["loose.png", "top.png", "wall.png"]

@@ -94,19 +94,21 @@ def test_the_panel_lists_subfolders_and_exactly_the_packs_holding_models(browser
     assert furniture[1] == models
     assert [(t, p, pk) for t, p, pk, _ in furniture[3]] == [
         ("Kitchen", os.path.join(models, "Kitchen"), "Furniture.fiopak")]
-    # The textures tab has no pack entries.
-    assert all(pack is None for _t, _p, pack, _k in _entries(browser.tab_textures.dir_model))
+    # The Textures tab lists the packs holding textures instead.
+    assert [pack for _t, _p, pack, _k in _entries(browser.tab_textures.dir_model) if pack] \
+        == ["Bricks.fiopak", "Furniture.fiopak"]
 
 
 def test_clicking_a_pack_lists_only_its_models(browser, project):
     tab = browser.tab_models
-    assert _names(tab) == ["lamp.glb", "loose.obj", "sofa.obj"]       # home: everything
+    # The root: everything -- every folder's models, loose and packed.
+    assert _names(tab) == ["chair.obj", "fridge.obj", "lamp.glb", "loose.obj", "sofa.obj"]
     model = tab.dir_model
     pack_row = next(r for r in range(model.rowCount())
                     if model.packOf(model.index(r, 0)) == "Furniture.fiopak")
     pack = model.index(pack_row, 0)
-    tab.on_tree_clicked(pack)
-    assert _names(tab) == ["lamp.glb", "sofa.obj"]
+    tab.on_tree_clicked(pack)                                          # all the pack holds
+    assert _names(tab) == ["fridge.obj", "lamp.glb", "sofa.obj"]
     assert tab.current_pack == "Furniture.fiopak"
     tab.on_tree_clicked(model.index(0, 0, pack))                       # its Kitchen folder
     assert _names(tab) == ["fridge.obj"]
@@ -114,7 +116,7 @@ def test_clicking_a_pack_lists_only_its_models(browser, project):
     tab.on_tree_clicked(props)                                         # a folder, as today
     assert _names(tab) == ["chair.obj"] and tab.current_pack is None
     tab.go_to_root()
-    assert _names(tab) == ["lamp.glb", "loose.obj", "sofa.obj"]
+    assert _names(tab) == ["chair.obj", "fridge.obj", "lamp.glb", "loose.obj", "sofa.obj"]
 
 
 def test_the_panel_follows_packs_added_and_removed(browser, project):
@@ -132,7 +134,8 @@ def test_the_panel_follows_packs_added_and_removed(browser, project):
     (project / "assets/Garden.fiopak").unlink()
     tab._on_asset_directory_changed(str(project / "assets"))
     assert [pack for _t, _p, pack, _k in _entries(tab.dir_model) if pack] == ["Furniture.fiopak"]
-    assert tab.current_pack is None and _names(tab) == ["lamp.glb", "loose.obj", "sofa.obj"]
+    assert tab.current_pack is None and _names(tab) == [
+        "chair.obj", "fridge.obj", "lamp.glb", "loose.obj", "sofa.obj"]
 
 
 def test_the_shipped_packs_holding_models(qt_app):
