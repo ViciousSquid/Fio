@@ -1515,9 +1515,9 @@ class PropertyEditor(QWidget):
                                    self.on_shader_changed)
         shader_row.addWidget(shader_combo)
         shader_row.addStretch()
-        lock_cb = _make_checkbox("Prevent selection/editing", brush.get('lock', False),
+        lock_cb = _make_checkbox("Lock", brush.get('lock', False),
                                  lambda c: self.update_object_prop('lock', c), _Style.CHECKBOX)
-        shader_row.addWidget(QLabel("Lock:"))
+        lock_cb.setToolTip("Prevent selection/editing")
         shader_row.addWidget(lock_cb)
         type_layout.addLayout(shader_row)
         self._widgets['shader_combo'] = shader_combo
