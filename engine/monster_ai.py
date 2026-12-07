@@ -282,7 +282,8 @@ class MonsterAI:
 
         player_pos = self.lt.player_runtime.player.pos
         self._debug_rays.clear()
-        # The "!" and red "?" showing count down (only monsters showing one).
+        # Spells of being more alert count down (only monsters in one); a
+        # player's projectile in flight is noticed (engine.monster_alert).
         self.alerts.tick(delta)
         portals = getattr(self.lt, 'portal_runtime', None)
         if portals is not None and portals.monster_exit_pushes:
