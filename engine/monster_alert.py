@@ -231,6 +231,11 @@ class MonsterAlerts:
         #: ``id(monster) -> monster`` of the dead monsters lying about
         #: (filled as they die, and from the world when a state dict is new).
         self.bodies = {}
+        #: ``[(body, (x, y, z))]``: where the bodies lay as this tick began.
+        #: Looked at instead of the live positions, which a falling body
+        #: changes during the tick at a moment that depends on the order the
+        #: AI runs monsters in (the dense pass falls every body first).
+        self._body_spots = ()
         #: Whether a sound reached a listener: ``{noise time: {id(listener):
         #: bool}}``, each pair tested once; dropped as the noises age out.
         self._carries = {}
@@ -578,6 +583,18 @@ class MonsterAlerts:
             for stamp in [s for s in self._carries if s < oldest]:
                 del self._carries[stamp]
         self._projectiles_passing()
+        if self.bodies:
+            spots = []
+            for key, body in list(self.bodies.items()):
+                props = body.properties
+                if not props.get('dead') or props.get('hidden'):
+                    del self.bodies[key]            # gone (or up again)
+                    continue
+                p = body.pos
+                spots.append((body, (float(p[0]), float(p[1]), float(p[2]))))
+            self._body_spots = spots
+        elif self._body_spots:
+            self._body_spots = ()
         if not self.active:
             return
         for key, monster in list(self.active.items()):
@@ -785,19 +802,14 @@ class MonsterAlerts:
         hx, hy, hz = float(here[0]), float(here[1]), float(here[2])
         r_sq = MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE
         eye = None
-        for key, body in list(self.bodies.items()):
-            props = body.properties
-            if not props.get('dead') or props.get('hidden'):
-                del self.bodies[key]            # gone (or up again)
-                continue
+        for body, p in self._body_spots:
             if body is monster or body_name(body) in seen:
                 continue
-            p = body.pos
             if (p[0] - hx) ** 2 + (p[1] - hy) ** 2 + (p[2] - hz) ** 2 > r_sq:
                 continue
             if eye is None:
                 eye = _eye(monster)
-            spot = glm.vec3(float(p[0]), float(p[1]), float(p[2]))
+            spot = glm.vec3(p[0], p[1], p[2])
             if not self.ai._has_line_of_sight(eye, spot):
                 continue
             # Toward the body at its own height: a body may still be falling,
