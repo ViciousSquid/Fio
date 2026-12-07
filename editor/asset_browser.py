@@ -1457,15 +1457,16 @@ class AssetBrowserTab(QWidget):
         self.tree_toggle_btn.setToolTip("Toggle Folder Panel")
         self.tree_toggle_btn.setStyleSheet("""
             QPushButton {
-                background-color: #2E7D32;
+                background-color: #4A4A4A;
                 color: white;
-                border: 1px solid #1B5E20;
+                border: 1px solid #3A3A3A;
                 border-radius: 4px;
                 font-weight: bold;
                 font-size: 14px;
             }
-            QPushButton:hover { background-color: #388E3C; }
-            QPushButton:checked { background-color: #43A047; border: 1px solid white; }
+            QPushButton:checked { border: 1px solid white; }
+            QPushButton:hover { background-color: #2E7D32; border-color: #1B5E20; }
+            QPushButton:checked:hover { background-color: #43A047; border-color: white; }
         """)
         self.tree_toggle_btn.setCheckable(True)
         self.tree_toggle_btn.setChecked(False)  # collapsed by default
