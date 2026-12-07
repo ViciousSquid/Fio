@@ -1,7 +1,8 @@
 """The Models tab's ☰ folder panel lists the .fiopak packs holding models.
 
 Beside the models folder's subfolders, one entry per user pack that holds a
-model under assets/models (marked "(pack)", its folders under it); clicking
+model under assets/models (named after it with a parcel icon, its folders
+under it); clicking
 it lists only that pack's models, read in place from the archive index.
 Packs without models -- and the built-in archives such as editor.fiopak,
 whose playerstart.obj lives under assets/editor -- are not listed.
@@ -79,7 +80,16 @@ def test_the_panel_lists_subfolders_and_exactly_the_packs_holding_models(browser
     folders = [(text, pack) for text, _path, pack, _kids in entries if pack is None]
     packs = [(text, pack) for text, _path, pack, _kids in entries if pack is not None]
     assert ("Props", None) in folders
-    assert packs == [("Furniture  (pack)", "Furniture.fiopak")]       # not Bricks, editor
+    assert packs == [("Furniture", "Furniture.fiopak")]       # not Bricks, editor
+    # A pack entry, not a folder: its archive role, the parcel icon.
+    from editor.asset_browser import pack_entry_icon
+    row = next(r for r in range(tab.dir_model.rowCount())
+               if tab.dir_model.packOf(tab.dir_model.index(r, 0)))
+    entry = tab.dir_model.item(row)
+    assert entry.data(AssetFolderModel.PACK_ROLE) == "Furniture.fiopak"
+    assert entry.icon().cacheKey() == pack_entry_icon().cacheKey()
+    props = tab.dir_model.itemFromIndex(tab.dir_model.index(str(project / "assets/models/Props")))
+    assert props.icon().cacheKey() != pack_entry_icon().cacheKey()
     furniture = next(e for e in entries if e[2] == "Furniture.fiopak")
     assert furniture[1] == models
     assert [(t, p, pk) for t, p, pk, _ in furniture[3]] == [

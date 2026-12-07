@@ -187,7 +187,7 @@ class AssetFolderModel(QStandardItemModel):
 
     With :attr:`pack_extensions` (the Models tab) it also lists, after the
     folders, each user ``.fiopak`` pack holding such files under the root
-    (one entry a pack, marked "(pack)", its folders under it):
+    (one entry a pack, named after it with a parcel icon, its folders under it):
     :meth:`packOf` an index names the pack whose files alone it shows."""
 
     #: The pack an entry (or a folder under it) stands for.
@@ -261,7 +261,9 @@ class AssetFolderModel(QStandardItemModel):
     def _add_packs(self, packs, folder_icon):
         pack_icon = pack_entry_icon()
         for name, held in packs:
-            entry = QStandardItem(pack_icon, f"{os.path.splitext(name)[0]}  (pack)")
+            # The pack's name only (sidebar room is precious): the parcel
+            # icon and the colour tell it from a folder.
+            entry = QStandardItem(pack_icon, os.path.splitext(name)[0])
             entry.setEditable(False)
             entry.setData(self._root, Qt.UserRole)
             entry.setData(name, self.PACK_ROLE)
