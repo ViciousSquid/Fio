@@ -617,7 +617,7 @@ all accumulated time when it runs, so simulation time is not lost.
             p = props[row]
             if 'is_shooting' in p:
                 del p['is_shooting']
-            if p.get('alert_icon') or self.alerts.active:
+            if p.get('alert_icon'):
                 self.alerts.clear(monsters[row])
 
         # ---- Dead monsters fall, as one batch -----------------------------
