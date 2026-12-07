@@ -93,7 +93,8 @@ class ViewDebugDraw:
             #version 330 core
             out vec4 FragColor;
             uniform vec3 color;
-            void main() { FragColor = vec4(color, 1.0); }
+            uniform float alpha;
+            void main() { FragColor = vec4(color, alpha); }
             """
             self.view.debug_shader = compileProgram(
                 compileShader(vs_src, gl.GL_VERTEX_SHADER),
@@ -105,6 +106,12 @@ class ViewDebugDraw:
             self.view._debug_proj_loc = gl.glGetUniformLocation(self.view.debug_shader, 'projection')
             self.view._debug_view_loc = gl.glGetUniformLocation(self.view.debug_shader, 'view')
             self.view._debug_color_loc = gl.glGetUniformLocation(self.view.debug_shader, 'color')
+            # Opaque unless a draw says otherwise (debugsounds' translucent
+            # fill sets it, and puts it back).
+            self.view._debug_alpha_loc = gl.glGetUniformLocation(self.view.debug_shader, 'alpha')
+            gl_state.glUseProgram(self.view.debug_shader)
+            gl_state.glUniform1f(self.view._debug_alpha_loc, 1.0)
+            gl_state.glUseProgram(0)
             self.view.debug_vao = gl.glGenVertexArrays(1)
             self.view.debug_vbo = gl.glGenBuffers(1)
             gl_state.glBindVertexArray(self.view.debug_vao)
@@ -408,6 +415,56 @@ class ViewDebugDraw:
 
         gl.glBindBuffer(gl.GL_ARRAY_BUFFER, 0)
         gl_state.glBindVertexArray(0)
+
+    def _render_sound_reach(self, proj_matrix, view_matrix):
+        """``debugsounds``: each live noise as a translucent disc on the floor,
+        cut where walls stop it (engine.sound_debug). The polygons are made
+        once per event by :class:`SoundReachOverlay`; a frame only fades and
+        draws them. Called only while the overlay is on."""
+        view = self.view
+        if not view.debug_shader or not view.logic_thread:
+            return 0
+        logic = view.logic_thread
+        grid = logic.session_runtime.spatial_grid
+        if grid is None:
+            return 0
+        from engine.sound_debug import SOUND_DEBUG_MAX_AGE, SoundReachOverlay
+        overlay = view.sound_debug
+        if overlay is None or overlay.ray_fn.__self__ is not grid:
+            overlay = view.sound_debug = SoundReachOverlay(
+                grid.ray_hit_distances, grid.raycast_down)
+        overlay.sync(logic.combat_runtime.get_recent_noise_events(SOUND_DEBUG_MAX_AGE))
+        draws = overlay.draws(time.perf_counter())
+        if not draws:
+            return 0
+        data = overlay.vertices
+        gl_state.glUseProgram(view.debug_shader)
+        gl.glUniformMatrix4fv(view._debug_proj_loc, 1, gl.GL_FALSE, glm.value_ptr(proj_matrix))
+        gl.glUniformMatrix4fv(view._debug_view_loc, 1, gl.GL_FALSE, glm.value_ptr(view_matrix))
+        gl_state.glBindVertexArray(view.debug_vao)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, view.debug_vbo)
+        gl.glBufferData(gl.GL_ARRAY_BUFFER, data.nbytes, data, gl.GL_DYNAMIC_DRAW)
+        gl_state.glEnable(gl.GL_DEPTH_TEST)
+        gl_state.glDepthFunc(gl.GL_LEQUAL)
+        gl_state.glDepthMask(gl.GL_FALSE)
+        gl_state.glEnable(gl.GL_BLEND)
+        gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        try:
+            for first, count, colour, fill, outline in draws:
+                gl_state.glUniform3f(view._debug_color_loc, *colour)
+                gl_state.glUniform1f(view._debug_alpha_loc, fill)
+                gl.glDrawArrays(gl.GL_TRIANGLE_FAN, first, count)
+                # The rim alone (the fan without its centre) is the outline.
+                gl_state.glUniform1f(view._debug_alpha_loc, outline)
+                gl.glDrawArrays(gl.GL_LINE_STRIP, first + 1, count - 1)
+        finally:
+            gl_state.glUniform1f(view._debug_alpha_loc, 1.0)
+            gl_state.glDepthMask(gl.GL_TRUE)
+            gl_state.glDepthFunc(gl.GL_LESS)
+            gl_state.glDisable(gl.GL_BLEND)
+            gl.glBindBuffer(gl.GL_ARRAY_BUFFER, 0)
+            gl_state.glBindVertexArray(0)
+        return len(draws)
 
     def show_pos_window(self):
         """Open or raise the live camera-position floating window."""

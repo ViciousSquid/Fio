@@ -163,21 +163,22 @@ MONSTER_BITE_DAMAGE_MULT = 2.0  # bite deals 2× normal damage
 # ---------------------------------------------------------------------------
 # Alerts and investigation (engine.monster_alert)
 # ---------------------------------------------------------------------------
-# A monster that perceives something shows an icon over its head: a yellow
-# "!" when it heard a noise, a red "!" when it spotted the player, a yellow
-# "?" while it investigates a noise, a red "?" when it lost sight of the
-# player. The icon is the monster's ``alert_icon`` property, one small int.
+# The icon over a monster's head reads out what its AI is doing right now
+# (engine.monster_alert.icon_of): a yellow "!" while it has stopped to face
+# something it noticed (investigation phase 'alert'), a yellow "?" while it
+# goes to look and looks around, a red "!" while its target is in sight (or
+# it walks at the player it glanced), a red "?" while it searches where it
+# last saw the player. The icon is the monster's ``alert_icon`` property.
 ALERT_ICON_NONE = 0
 ALERT_ICON_HEARD = 1          # yellow "!"
 ALERT_ICON_SEEN = 2           # red "!"
 ALERT_ICON_INVESTIGATING = 3  # yellow "?"
 ALERT_ICON_LOST = 4           # red "?"
 
-#: How long a "!" shows (heard or seen). A monster that heard a noise stands
-#: and faces it this long before it walks over to look.
+#: The 'alert' phase: a monster that noticed something stands and faces it
+#: this long before it walks over to look (ALERTED_ALERT_SECONDS while more
+#: alert). The one timer of that phase, behaviour and icon alike.
 ALERT_SECONDS = 2.0
-#: How long the red "?" shows after the player goes out of sight.
-LOST_SIGHT_SECONDS = 1.0
 #: How old a player noise may be and still be heard.
 NOISE_HEARD_SECONDS = 2.0
 
@@ -224,8 +225,8 @@ AWARENESS_SUSPICIOUS = 1
 AWARENESS_CERTAIN = 2
 AWARENESS_NAMES = ('calm', 'suspicious', 'certain')
 
-#: After giving up (or losing the player) a monster stays more alert this
-#: long: it hears this much further, and a new noise's "!" is shorter.
+#: After giving up an investigation or a search a monster stays more alert
+#: this long: it hears this much further, and its 'alert' phase is shorter.
 ALERTED_SECONDS = 30.0
 ALERTED_HEARING_MULT = 1.5
 ALERTED_ALERT_SECONDS = 1.0

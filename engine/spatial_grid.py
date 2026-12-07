@@ -1511,6 +1511,67 @@ class SpatialGrid:
         # it: `alive` only ever loses entries.
         return not bool(np.any(alive & (t_min < ray_len - 0.1)))
 
+    def ray_hit_distances(self, origin, directions, reach):
+        """How far each ray from *origin* gets before a wall: ``(R,)`` float64,
+        *reach* where nothing is met. *directions* is ``(R, 3)`` unit vectors.
+
+        Line of sight's own test, batched over rays: the same rows
+        (:meth:`_build_los_rows` -- static boxes resolved once, movers and
+        doors read live, the off-range ones added) and the same slab
+        arithmetic as :meth:`_los_dense`, so for a point at distance ``d``
+        along a ray, :meth:`has_line_of_sight` from *origin* to it is True
+        exactly when ``d < hit + 0.1`` (its 0.1 tolerance). The candidates are
+        every row whose box meets the square *reach* around *origin* rather
+        than the cells each ray crosses: a superset, which the exact slab test
+        makes no difference to. ``tests/physics/test_line_of_sight.py`` holds
+        the agreement.
+        """
+        dirs = np.asarray(directions, dtype=np.float64).reshape(-1, 3)
+        count = len(dirs)
+        reach = float(reach)
+        out = np.full(count, reach)
+        if not count or reach <= 0.0:
+            return out
+        o = np.asarray(origin, dtype=np.float64).reshape(3)
+        rows = self._los_rows
+        lo, hi = rows.lo, rows.hi
+        near = ((lo[:, 0] <= o[0] + reach) & (hi[:, 0] >= o[0] - reach)
+                & (lo[:, 2] <= o[2] + reach) & (hi[:, 2] >= o[2] - reach))
+        lo, hi = lo[near], hi[near]
+        moving = {id(b): b for bucket in rows.moving_by_cell.values() for b in bucket}
+        moving.update((id(b), b) for b in _off_range_filed())
+        if moving:
+            live = np.asarray([brush_aabb_bounds(b) for b in moving.values()],
+                              dtype=np.float64).reshape(-1, 6)
+            lo = np.concatenate((lo, live[:, :3]))
+            hi = np.concatenate((hi, live[:, 3:]))
+        if not len(lo):
+            return out
+        t_min = np.zeros((count, len(lo)))
+        t_max = np.full((count, len(lo)), reach)
+        alive = np.ones((count, len(lo)), dtype=bool)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            for axis in (0, 1, 2):
+                rd = dirs[:, axis]
+                axis_lo = lo[:, axis]
+                axis_hi = hi[:, axis]
+                o_a = o[axis]
+                parallel = (-1e-6 < rd) & (rd < 1e-6)
+                if parallel.any():
+                    inside = (axis_lo <= o_a) & (o_a <= axis_hi)
+                    alive[parallel] &= inside
+                slanted = ~parallel
+                if not slanted.any():
+                    continue
+                inv = 1.0 / rd[slanted]
+                ta = (axis_lo[None, :] - o_a) * inv[:, None]
+                tb = (axis_hi[None, :] - o_a) * inv[:, None]
+                t_min[slanted] = np.maximum(t_min[slanted], np.minimum(ta, tb))
+                t_max[slanted] = np.minimum(t_max[slanted], np.maximum(ta, tb))
+        alive &= t_min <= t_max
+        hit = np.where(alive, t_min, reach).min(axis=1)
+        return np.minimum(hit, reach, out=out)
+
     @staticmethod
     def _los_walk(cells, coords, start, ray_dir, ray_len, resolved=False):
         """The per-brush narrow phase over ``cells``.

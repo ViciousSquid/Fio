@@ -248,6 +248,11 @@ class QtGameView(QOpenGLWidget):
         self.sprite_textures = {}
         self.hud_pixmaps = {}              # sprite path -> QPixmap (None if missing)
         self.show_spatial_grid = False
+        #: ``debugsounds``: draw each live noise's reach on the floor. While
+        #: off, nothing about it is computed; :attr:`sound_debug` holds the
+        #: overlay's polygons (engine.sound_debug) while on.
+        self.show_sound_debug = False
+        self.sound_debug = None
         self.renderer = None
         #: Panorama authored on the current map's Primary PlayerStart.
         self.sky_image_path = ""
@@ -1600,6 +1605,8 @@ class QtGameView(QOpenGLWidget):
                                                          _split_proj, self.view_matrix)
             if self.play_mode and self.show_spatial_grid:
                 self.debug_draw._render_spatial_grid(_split_proj, self.view_matrix)
+            if self.play_mode and self.show_sound_debug:
+                self.debug_draw._render_sound_reach(_split_proj, self.view_matrix)
             if (self.show_glasses or _spectator_active) and render_state is not None:
                 self.debug_draw._render_player_glasses(
                     self._render_config.get("player_glasses_positions", ()),
@@ -1644,6 +1651,8 @@ class QtGameView(QOpenGLWidget):
                                                          _split_proj, _p2_view)
             if self.play_mode and self.show_spatial_grid:
                 self.debug_draw._render_spatial_grid(_split_proj, _p2_view)
+            if self.play_mode and self.show_sound_debug:
+                self.debug_draw._render_sound_reach(_split_proj, _p2_view)
             if (self.show_glasses or _spectator_active) and render_state is not None:
                 self.debug_draw._render_player_glasses(
                     self._render_config.get("player_glasses_positions", ()),
@@ -1698,6 +1707,8 @@ class QtGameView(QOpenGLWidget):
                                                          self.projection_matrix, self.view_matrix)
             if self.play_mode and self.show_spatial_grid:
                 self.debug_draw._render_spatial_grid(self.projection_matrix, self.view_matrix)
+            if self.play_mode and self.show_sound_debug:
+                self.debug_draw._render_sound_reach(self.projection_matrix, self.view_matrix)
         if not self.play_mode and self.editor.show_logic_links:
             _scene_ver = (len(self.editor.state.brushes), len(self.editor.state.things),
                           self.editor.state.view_filters.version)
@@ -2031,6 +2042,7 @@ class QtGameView(QOpenGLWidget):
             self.pause._end_pause_fade()
             self.pause._drop_pause_window()
             self.show_spatial_grid = False
+            self.sound_debug = None
             if self.logic_thread:
                 self.logic_thread.monster_ai.monster_debug_active = False
                 self.logic_thread.combat_runtime.show_hitboxes = False
