@@ -277,7 +277,7 @@ def test_only_links_and_file_names_are_bold(console):
 
 def test_the_version_banner_is_large_and_the_link_under_it_is_not(console):
     banner = console._format_message("Info", "[Info] Fio version 3.6.0.0")
-    assert f"font-size: {console.VERSION_BANNER_PX}px" in banner and console.VERSION_BANNER_PX >= 24
+    assert f"font-size: {console.VERSION_BANNER_PX}px" in banner and console.VERSION_BANNER_PX >= 16
     assert "bold" not in banner
     link = console._format_message("", "github.com/vicioussquid/Fio")
     assert "font-size" not in link

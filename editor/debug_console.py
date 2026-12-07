@@ -2190,7 +2190,7 @@ class DebugConsole(QWidget):
             combo.blockSignals(blocked)
 
     #: The startup "Fio version x.y.z.b" banner's text size, in pixels.
-    VERSION_BANNER_PX = 30
+    VERSION_BANNER_PX = 18
 
     def _version_banner_html(self, version: str) -> str:
         """Render the startup version banner without entity-filter links."""
