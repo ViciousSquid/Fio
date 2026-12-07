@@ -466,6 +466,10 @@ def _build_curve_menu(MainWindow, menu):
         lambda: MainWindow.redisperse_selected_curves('intermediate_rows'))
     add(redisperse, 'Columns (Intermediate)',
         lambda: MainWindow.redisperse_selected_curves('intermediate_columns'))
+    add(matrix, 'Space Columns Evenly',
+        lambda: MainWindow.space_selected_curves_evenly('columns'))
+    add(matrix, 'Space Rows Evenly',
+        lambda: MainWindow.space_selected_curves_evenly('rows'))
     menu.addSeparator()
     add(menu, 'Cap Selection', MainWindow.cap_selected_curve, 'Shift+C')
     add(menu, 'Cap Texture (flat)', MainWindow.toggle_cap_texture, 'Ctrl+Shift+N')

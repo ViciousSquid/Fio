@@ -353,6 +353,16 @@ class CurveCommands:
                             "Nothing to redisperse"):
             self.show_toast("Redispersed " + mode.replace('_', ' '))
 
+    def space_selected_curves_evenly(self, which='columns'):
+        """Even out the spacing of the columns (or rows) of control points
+        along the surface, keeping its shape: after Add Column or Add Row
+        the split section's points crowd together."""
+        if self._edit_grids(lambda g: patch_tools.space_evenly(g, which),
+                            f"The {which} are already evenly spaced"):
+            self.show_toast(f"Spaced the {which} evenly")
+            return True
+        return False
+
     def resize_selected_curves(self, rows=0, cols=0, at=None):
         """Insert (``+1``) or delete (``-1``) two rows or columns: Radiant's
         Insert/Add (2) and Delete First/Last (2) Rows/Columns."""
@@ -388,7 +398,8 @@ class CurveCommands:
 
     def add_curve_menu_actions(self, menu, curve):
         """A curve's right-click actions (the 2D views, the Scene
-        Hierarchy): Add Column, Add Row, Bend, Invert, Cap. Each acts on
+        Hierarchy): Add Column, Add Row, Space Columns / Rows Evenly, Bend,
+        Invert, Cap. Each acts on
         *curve*, selecting it first."""
         if not patch_geometry.is_curve(curve):
             return []
@@ -411,6 +422,13 @@ class CurveCommands:
                 ("Add Row", lambda: self.resize_selected_curves(rows=1),
                  h + 2 <= patch_geometry.MAX_POINTS,
                  "Two more rows of control points: the last section split in two"),
+                ("Space Columns Evenly",
+                 lambda: self.space_selected_curves_evenly('columns'), w >= 5,
+                 "Even out the columns along the surface, keeping its shape "
+                 "(after Add Column the split section's points crowd together)"),
+                ("Space Rows Evenly",
+                 lambda: self.space_selected_curves_evenly('rows'), h >= 5,
+                 "Even out the rows along the surface, keeping its shape"),
                 ("Bend", self.begin_bend, True,
                  "Turn the rows on one side of an axis row about a point on it "
                  "(B); the 3D view shows the steps"),

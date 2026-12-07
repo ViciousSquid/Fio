@@ -484,6 +484,57 @@ def transpose(points):
     return np.swapaxes(points, 0, 1)[::-1].copy()
 
 
+EVEN_SPACING = ('columns', 'rows')
+
+
+def _section_points(lines, u):
+    """Points of the piecewise-quadratic control lines *lines* ``(n, 2k+1, 3)``
+    at section parameters *u* (0..k, any shape): ``(n,) + u.shape + (3,)``."""
+    k = (lines.shape[1] - 1) // 2
+    u = np.clip(np.asarray(u, dtype=np.float64), 0.0, float(k))
+    s = np.minimum(np.floor(u).astype(int), k - 1)
+    t = (u - s)[None, ..., None]
+    p0, p1, p2 = lines[:, 2 * s], lines[:, 2 * s + 1], lines[:, 2 * s + 2]
+    return (1 - t) ** 2 * p0 + 2 * t * (1 - t) * p1 + t ** 2 * p2
+
+
+def space_evenly(points, which='columns', samples=64):
+    """Space the sections of a grid evenly along the surface without
+    changing its shape (as near as quadratic sections can): after Add Column
+    the last section is split in two, so its columns crowd together.
+
+    *which* ``'columns'`` evens the columns (across each row), ``'rows'`` the
+    rows. Every control line is re-cut at the same parameters, chosen so the
+    sections are of equal length along the surface on average; each new
+    section passes through the old curve at its ends and its middle. The
+    first and last lines stay exactly where they are (seams and closed
+    edges are kept)."""
+    pts = np.array(points, dtype=np.float64)
+    if which == 'rows':
+        return np.swapaxes(space_evenly(np.swapaxes(pts, 0, 1), 'columns', samples), 0, 1)
+    lines = pts                                   # (h, w, 3): one line per row
+    k = (lines.shape[1] - 1) // 2
+    if k < 2:
+        return pts                                # one section: nothing to even out
+    u = np.linspace(0.0, float(k), k * samples + 1)
+    curve = _section_points(lines, u)             # (h, m, 3)
+    seg = np.linalg.norm(np.diff(curve, axis=1), axis=2).mean(axis=0)
+    length = np.concatenate(([0.0], np.cumsum(seg)))
+    if length[-1] <= 1e-9:
+        return pts
+    # Where the even cuts (ends and middles) fall, as section parameters.
+    wanted = np.linspace(0.0, length[-1], 2 * k + 1)
+    cuts = np.interp(wanted, length, u)
+    cuts[0], cuts[-1] = 0.0, float(k)
+    at = _section_points(lines, cuts)             # (h, 2k+1, 3)
+    out = at.copy()
+    # A middle control point that makes the section pass through the curve
+    # at its middle: P1 = 2 S(mid) - (P0 + P2) / 2.
+    out[:, 1::2] = 2.0 * at[:, 1::2] - 0.5 * (at[:, 0:-1:2] + at[:, 2::2])
+    out[:, 0], out[:, -1] = pts[:, 0], pts[:, -1]
+    return out
+
+
 REDISPERSE = ('rows', 'columns', 'intermediate_rows', 'intermediate_columns')
 
 
