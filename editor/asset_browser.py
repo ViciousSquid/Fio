@@ -25,6 +25,7 @@ from engine.prop_entity import is_preset_only_model
 from editor.surface_inspector import FACE_BUTTON_STYLE as INSPECTOR_BUTTON_STYLE
 from editor.surface_inspector import FIO_GREEN
 from editor.loading_overlay import FIO_ORANGE
+from engine.gameplay_sounds import is_gameplay_sound
 from engine.speaker_audio import (AUDIO_EXTENSIONS, SPEAKER_AUDIO_FOLDERS,
                                   list_speaker_audio, speaker_sound_path)
 
@@ -1355,6 +1356,15 @@ class AssetGridView(QAbstractItemView):
             self.tab._show_grid_menu(event.pos())
 
 
+def _hidden_sound(path):
+    """Whether the Audio tab leaves out the sound at *path*: one the engine
+    plays by itself in normal gameplay (gunshots, splashes, pain cries:
+    engine.gameplay_sounds), which a mapper does not place."""
+    from engine.asset_archives import asset_member
+    member = asset_member(path)
+    return member is not None and is_gameplay_sound(member)
+
+
 def _loose_listdir(folder):
     try:
         return os.listdir(folder)
@@ -2028,6 +2038,8 @@ class AssetBrowserTab(QWidget):
             members = sorted(list(members) + extra, key=str.casefold)
             items = []
             for member in members:
+                if is_gameplay_sound(member):
+                    continue                     # the engine's own (see below)
                 relative = member[len(prefix):]
                 full_path = os.path.join(project_root, *member.split("/"))
                 items.append(AssetItem(relative, full_path, is_audio=True))
@@ -2057,7 +2069,8 @@ class AssetBrowserTab(QWidget):
                 self.items = [AssetItem(rel, os.path.join(path, *rel.split('/')),
                                         is_audio=True)
                               for rel in rels
-                              if os.path.splitext(rel)[1].lower() in extensions]
+                              if os.path.splitext(rel)[1].lower() in extensions
+                              and not _hidden_sound(os.path.join(path, *rel.split('/')))]
                 self.model.set_entries(self.items)
                 return
             if pack is not None:
