@@ -437,6 +437,10 @@ def _kg_spin(min_mass, mass) -> QDoubleSpinBox:
     return spin
 
 
+#: The Qt property naming the key a generic boolean's checkbox edits.
+_BOOL_KEY_PROPERTY = "fio_prop_key"
+
+
 def _make_checkbox(label: str, checked: bool, callback, style=None) -> QCheckBox:
     cb = QCheckBox(label)
     cb.setChecked(checked)
@@ -5612,19 +5616,17 @@ class PropertyEditor(QWidget):
 
             # Generic booleans.
             if isinstance(value, bool):
-                # functools.partial, not a lambda with a default argument:
-                # the Windows Qt suite called such lambdas without their
-                # defaults ("missing 1 required positional argument: 'k'").
+                # Bound-method slots, the key carried on the checkbox: on the
+                # Windows Qt suite (CPython 3.14, Qt 5.15.2) PyQt's dispatch to
+                # the lambdas and partials here called them with garbage
+                # arguments and then crashed (access violation).
                 cb = _make_checkbox(
-                    key.replace('_', ' ').title(),
-                    value,
-                    functools.partial(self.update_object_prop, key),
-                    _Style.CHECKBOX,
-                )
+                    key.replace('_', ' ').title(), value, None, _Style.CHECKBOX)
+                cb.setProperty(_BOOL_KEY_PROPERTY, key)
+                cb.toggled.connect(self._bool_checkbox_toggled)
                 if isinstance(thing, Portal) and key == 'show_rim':
                     # The outline is drawn in the Rim Colour: show it with it.
-                    cb.toggled.connect(
-                        functools.partial(self._show_portal_rim_colour_toggled, thing))
+                    cb.toggled.connect(self._show_rim_toggled)
                 form.addRow("", cb)
                 continue
 
@@ -7920,9 +7922,17 @@ class PropertyEditor(QWidget):
             self._widgets['portal_rim_colour_label'] = label
         self._show_portal_rim_colour(thing)
 
-    def _show_portal_rim_colour_toggled(self, thing, _checked=None):
-        """Show Rim toggled: :meth:`_show_portal_rim_colour`."""
-        self._show_portal_rim_colour(thing)
+    def _bool_checkbox_toggled(self, checked):
+        """A generic boolean's checkbox toggled: its key is on the sender."""
+        sender = self.sender()
+        key = sender.property(_BOOL_KEY_PROPERTY) if sender is not None else None
+        if key:
+            self.update_object_prop(str(key), bool(checked))
+
+    def _show_rim_toggled(self, _checked):
+        """A Portal's Show Rim toggled: :meth:`_show_portal_rim_colour`."""
+        if isinstance(self.current_object, Portal):
+            self._show_portal_rim_colour(self.current_object)
 
     def _show_portal_rim_colour(self, thing):
         """Show a Portal's Rim Colour while it is used (Rim chosen, or the
