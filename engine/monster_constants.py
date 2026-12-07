@@ -158,3 +158,60 @@ MONSTER_SHOOT_SOUND_DEFAULT = 'shoot.wav'
 # from projectile shooting to a bite attack that deals double damage.
 MONSTER_BITE_DISTANCE = 80.0    # world units — must be < MONSTER_STOP_DISTANCE
 MONSTER_BITE_DAMAGE_MULT = 2.0  # bite deals 2× normal damage
+
+
+# ---------------------------------------------------------------------------
+# Alerts and investigation (engine.monster_alert)
+# ---------------------------------------------------------------------------
+# A monster that perceives something shows an icon over its head: a yellow
+# "!" when it heard a noise, a red "!" when it spotted the player, a yellow
+# "?" while it investigates a noise, a red "?" when it lost sight of the
+# player. The icon is the monster's ``alert_icon`` property, one small int.
+ALERT_ICON_NONE = 0
+ALERT_ICON_HEARD = 1          # yellow "!"
+ALERT_ICON_SEEN = 2           # red "!"
+ALERT_ICON_INVESTIGATING = 3  # yellow "?"
+ALERT_ICON_LOST = 4           # red "?"
+
+#: How long a "!" shows (heard or seen). A monster that heard a noise stands
+#: and faces it this long before it walks over to look.
+ALERT_SECONDS = 2.0
+#: How long the red "?" shows after the player goes out of sight.
+LOST_SIGHT_SECONDS = 1.0
+#: How old a player noise may be and still be heard.
+NOISE_HEARD_SECONDS = 2.0
+
+#: Near enough the noise to stop and look around (flat distance for walkers).
+INVESTIGATE_ARRIVE_DISTANCE = 64.0
+#: Making no progress toward the noise this long: look around where it is.
+INVESTIGATE_STUCK_SECONDS = 1.5
+#: Progress smaller than this (units) does not count as getting closer.
+INVESTIGATE_PROGRESS = 1.0
+#: An investigation (from the "!" on) never lasts longer than this.
+INVESTIGATE_MAX_SECONDS = 20.0
+#: Looking around: this many quarter turns, each a turn then a pause, so the
+#: monster's facing sweeps a full circle (4 x (0.4 + 0.6) = 4 s).
+LOOK_AROUND_TURNS = 4
+LOOK_AROUND_TURN_SECONDS = 0.4
+LOOK_AROUND_PAUSE_SECONDS = 0.6
+#: While investigating, a monster also glances along its facing: the player
+#: within this range, inside this half-angle of where it faces and in clear
+#: line of sight is spotted even beyond MONSTER_SIGHT_RANGE.
+INVESTIGATE_LOOK_RANGE = 2048.0
+INVESTIGATE_LOOK_HALF_ANGLE = 50.0
+#: Back home (a monster with no patrol route) when this near its home.
+HOME_ARRIVE_DISTANCE = 24.0
+
+#: The icon billboard: its size (world units, about a quarter of a human
+#: monster's 192-unit sprite), the gap over the sprite's top, and its bob.
+ALERT_ICON_SIZE = (36.0, 48.0)
+ALERT_ICON_GAP = 10.0
+ALERT_ICON_BOB = 4.0
+ALERT_ICON_BOB_HZ = 1.2
+#: The icons' textures under assets/sprites/, by icon value.
+ALERT_ICON_FILES = {
+    ALERT_ICON_HEARD: 'alert_heard.png',
+    ALERT_ICON_SEEN: 'alert_seen.png',
+    ALERT_ICON_INVESTIGATING: 'alert_investigating.png',
+    ALERT_ICON_LOST: 'alert_lost.png',
+}
