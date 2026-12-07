@@ -152,6 +152,12 @@ WEAPON_ICONS = (
                _rgb(13, 98, 127), _rgb(62, 227, 255)),
     WeaponIcon('gun3', 'assets/sprites/gun3.png', 'assets/sprites/gun3_neon.png',
                _rgb(178, 44, 38), _rgb(255, 82, 62)),
+    # The two customisable items spin too while they wear their shipped
+    # sprites; one given a sprite of its own keeps it, still (icon_of).
+    WeaponIcon('custom1', 'assets/sprites/custom1.png', 'assets/sprites/custom1_neon.png',
+               _rgb(41, 179, 226), _rgb(96, 196, 255)),
+    WeaponIcon('custom2', 'assets/sprites/custom2.png', 'assets/sprites/custom2_neon.png',
+               _rgb(112, 15, 48), _rgb(255, 72, 150)),
 )
 _ICON_OF_ITEM = {icon.item_id: index for index, icon in enumerate(WEAPON_ICONS)}
 _ICON_OF_SPRITE = {icon.flat_sprite: index for index, icon in enumerate(WEAPON_ICONS)}

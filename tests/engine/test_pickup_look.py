@@ -108,7 +108,7 @@ def _recipe_path(table, slot):
     return "assets/%s/%s" % (subfolder, filename)
 
 
-@pytest.mark.parametrize("index, item", list(enumerate(("gun1", "gun2", "gun3"))))
+@pytest.mark.parametrize("index, item", list(enumerate(("gun1", "gun2", "gun3", "custom1", "custom2"))))
 def test_neon_shows_the_square_tile_and_flat_the_badge(index, item):
     pickup = _pickup(item=item)
     assert pickup.properties["sprite_path"] == "assets/sprites/%s.png" % item
