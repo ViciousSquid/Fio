@@ -58,6 +58,7 @@ class ConsoleCommandHandler:
             'monster_revive_all': self.cmd_monster_revive_all,
             'botdebug': self.cmd_botdebug,
             'monsterdebug': self.cmd_monsterdebug,
+            'debugsounds': self.cmd_debugsounds,
 
             'ent': self.cmd_info,
             'info': self.cmd_info,
@@ -243,6 +244,22 @@ class ConsoleCommandHandler:
             hide_monster_debug(self.main_window)
         else:
             show_monster_debug(self.main_window)
+
+    def cmd_debugsounds(self, args):
+        """debugsounds [on|off] — Draw each player noise's reach on the floor
+        in play, cut by walls (engine.sound_debug); no argument switches it."""
+        arg = args.strip().lower()
+        if arg not in ('', 'on', 'off', '1', '0'):
+            debug_log('Error', 'Usage: debugsounds [on|off]')
+            return
+        view_3d = self.main_window.view_3d
+        on = (not view_3d.show_sound_debug) if arg == '' else arg in ('on', '1')
+        view_3d.show_sound_debug = on
+        if not on:
+            view_3d.sound_debug = None
+        state = "ON" if on else "OFF"
+        self.main_window.show_toast(f"Debug Sounds: {state}")
+        debug_log("Info", f"Sound reach display set to {state}")
 
     def handle_command(self, cmd_string, *, from_map=False):
         """Run one console command line.
@@ -1121,6 +1138,9 @@ class ConsoleCommandHandler:
             (('botdebug',), '[on|off] — Floating live decisions: overview and one tab per bot'),
             (('monsterdebug',), '[on|off] — Floating Monster Debug window: overview, inspector, '
                                 'perception, combat, patrol (F7 in play)'),
+            (('debugsounds',), '[on|off] — Play: draw each noise (gunfire, explosion, splash, '
+                               'portal) as a fading disc on the floor, as far as monsters '
+                               'can hear it and cut by walls; no argument switches it'),
             (('monster_kill', 'kill_monster'), '&lt;name&gt; — Instantly kill a named monster'),
             (('monster_revive',), '&lt;name&gt; — Restore a named monster to full health'),
             (('monster_revive_all',), '— Restore every monster in the level'),
