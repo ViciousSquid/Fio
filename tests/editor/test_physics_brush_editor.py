@@ -61,7 +61,7 @@ def _menu(window, monkeypatch, at_brush, choose=None):
 
 
 def test_on_a_brush_the_menu_offers_convert_and_not_a_new_prop_physics(main_window, monkeypatch):
-    _scene(main_window)
+    main_window.set_selected_objects([_scene(main_window)])
     offered = _menu(main_window, monkeypatch, at_brush=True)
     assert "Convert To:/Prop Physics" in offered
     assert "prop_physics" not in offered
@@ -75,7 +75,7 @@ def test_away_from_brushes_the_menu_offers_a_new_prop_physics(main_window, monke
 
 
 def test_convert_and_back_from_the_menu_one_undo_step_each(main_window, monkeypatch):
-    _scene(main_window)
+    main_window.set_selected_objects([_scene(main_window)])
     _menu(main_window, monkeypatch, True, choose="Convert To:/Prop Physics")
     crate = _named(main_window, 'crate')
     assert brush_body.is_physics_brush(crate)

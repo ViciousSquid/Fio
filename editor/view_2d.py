@@ -5105,8 +5105,14 @@ class View2D(QWidget):
         menu = QMenu(self)
         menu.setStyleSheet(CONTEXT_MENU_STYLE)
 
-        # Check if we clicked on a brush for brush-specific options using click_pos
+        # The brush menu (what it can become, Select Inside...) is for a
+        # selected brush under the cursor, as in Radiant. A brush that is
+        # merely under it -- in the Top view, the floor under every point of
+        # a room -- is empty space: the menu offers what can be made there.
         clicked_brush = self.get_brush_at(click_pos)
+        if clicked_brush is not None and not any(
+                b is clicked_brush for b in self.selected_brushes()):
+            clicked_brush = None
         select_inside_action = None
         add_light_volume_action = None
         physics_brush_action = None
@@ -5205,11 +5211,13 @@ class View2D(QWidget):
         if clicked_brush or gravity_targets or prop_targets:
             menu.addSeparator()
 
-        # Making something new is offered only on empty space: on a brush,
-        # a curve or a Thing the menu is what that object can do and become
-        # (context sensitive), never the list of everything.
+        # Making something new is offered only on empty space: on a selected
+        # brush or curve, or a Thing, the menu is what that object can do and
+        # become (context sensitive), never the list of everything.
+        # (get_object_at answers brushes too: only a Thing counts here, a
+        # brush only when it is selected -- clicked_brush above.)
         on_object = (clicked_brush is not None
-                     or self.get_object_at(click_pos) is not None)
+                     or not isinstance(self.get_object_at(click_pos), (dict, type(None))))
         plugin_actions = {}
         add_light_action = add_effect_action = add_player_start_action = add_prop_action = None
         add_prop_physics_action = add_monster_action = add_speaker_action = add_logic_spawner_action = None

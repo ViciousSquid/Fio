@@ -81,7 +81,8 @@ def _menu_texts(view, monkeypatch, world_xy):
 
 def test_a_brush_menu_offers_only_what_it_can_become(main_window, monkeypatch):
     host = main_window
-    _corner_box(host)
+    box = _corner_box(host)
+    host.set_selected_objects([box])           # the brush menu is a selected brush's
     view = host.view_top
     from PyQt5.QtCore import QPointF
     view.zoom_factor, view.pan_offset = 1.0, QPointF(224, 224)
@@ -93,6 +94,22 @@ def test_a_brush_menu_offers_only_what_it_can_become(main_window, monkeypatch):
     empty = _menu_texts(view, monkeypatch, (224 + 200, 224 + 200))
     for creating in ('Light', 'Effect', 'PlayerStart', 'Monster', 'Logic Entities'):
         assert creating in empty
+
+
+def test_an_unselected_brush_is_empty_space_to_the_menu(main_window, monkeypatch):
+    """As in Radiant: a brush merely under the cursor -- in the Top view, the
+    floor under every point of a room -- does not take the menu over; what
+    can be made there is offered."""
+    host = main_window
+    _corner_box(host)
+    host.set_selected_objects([])
+    view = host.view_top
+    from PyQt5.QtCore import QPointF
+    view.zoom_factor, view.pan_offset = 1.0, QPointF(224, 224)
+    over = _menu_texts(view, monkeypatch, (224, 224))
+    for creating in ('Light', 'Effect', 'PlayerStart', 'Monster'):
+        assert creating in over
+    assert 'Convert To:' not in over and 'Select Inside' not in over
 
 
 
