@@ -7021,8 +7021,8 @@ class PropertyEditor(QWidget):
     def _sync_brush_kind_widgets(self, brush, tabs=True):
         """Grey out the Brush Type controls a brush's kind excludes
         (engine.brush_kinds): a gravity volume's shader and behaviours, a
-        trigger's shader, Light volume beside any other behaviour, every
-        other behaviour beside Light volume. A ticked box stays usable, so a
+        trigger's shader, and every behaviour brush_kinds.refusal rules out
+        beside the ones ticked (Light volume beside any other). A ticked box stays usable, so a
         kind can be undone."""
         if not isinstance(brush, dict):
             return
@@ -7031,13 +7031,15 @@ class PropertyEditor(QWidget):
         trigger = bool(brush.get('is_trigger'))
         light_box = self._widgets.get('is_light_volume_cb')
         light = light_box is not None and light_box.isChecked()
-        for key in ('is_trigger', 'is_mover', 'is_door', 'is_physics'):
+        # A box is usable when it is ticked (so the kind can be undone) or
+        # when brush_kinds would let the brush become that kind.
+        for key, kind in (('is_trigger', 'trigger'), ('is_mover', 'mover'),
+                          ('is_door', 'mover'), ('is_physics', 'physics'),
+                          ('is_gravity_volume', 'gravity')):
             box = self._widgets.get(f'{key}_cb')
             if box is not None:
-                box.setEnabled(bool(brush.get(key)) or not (volume or light))
-        box = self._widgets.get('is_gravity_volume_cb')
-        if box is not None:
-            box.setEnabled(volume or not (light or brush_kinds.refusal(brush, 'gravity')))
+                box.setEnabled(bool(brush.get(key))
+                               or not (light or brush_kinds.refusal(brush, kind)))
         if light_box is not None:
             light_box.setEnabled(light or not brush_kinds.refusal(brush, 'light_volume'))
         combo = self._widgets.get('shader_combo')

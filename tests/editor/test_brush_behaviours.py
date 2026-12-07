@@ -142,6 +142,48 @@ def test_while_light_volume_is_ticked_the_other_boxes_are_disabled(main_window):
     assert box.isEnabled()
 
 
+@pytest.mark.parametrize('ticked', ['is_mover_cb', 'is_door_cb'])
+def test_a_mover_or_door_cannot_also_have_physics(main_window, ticked):
+    brush = _scene(main_window, _distinct())
+    editor = _panel(main_window, brush)
+    _tick(editor, ticked, True)
+    physics = editor._widgets['is_physics_cb']
+    assert not physics.isEnabled()
+    toasts = _toasts(main_window)
+    physics.setEnabled(True)
+    _tick(editor, 'is_physics_cb', True)
+    assert toasts == [brush_kinds.NOT_PHYSICS]
+    assert not brush_kinds.is_physics(brush)
+
+
+def test_a_physics_brush_cannot_be_a_mover_or_door(main_window):
+    brush = _scene(main_window, _distinct())
+    editor = _panel(main_window, brush)
+    _tick(editor, 'is_physics_cb', True)
+    for key in ('is_mover_cb', 'is_door_cb'):
+        assert not editor._widgets[key].isEnabled(), key
+
+
+def test_a_trigger_cannot_also_be_a_gravity_or_light_volume(main_window):
+    brush = _scene(main_window, _distinct())
+    editor = _panel(main_window, brush)
+    _tick(editor, 'is_trigger_cb', True)
+    for key, text in (('is_gravity_volume_cb', brush_kinds.NOT_GRAVITY),
+                      ('is_light_volume_cb', brush_kinds.NOT_LIGHT_VOLUME)):
+        box = editor._widgets[key]
+        assert not box.isEnabled(), key
+        toasts = _toasts(main_window)
+        box.setEnabled(True)
+        _tick(editor, key, True)
+        assert toasts == [text], key
+        assert not box.isChecked(), key
+    assert not brush_kinds.is_gravity_volume(brush)
+    assert main_window.state.brushes == [brush] and main_window.state.things == []
+    # Mover and Door stay open to a trigger.
+    assert editor._widgets['is_mover_cb'].isEnabled()
+    assert editor._widgets['is_door_cb'].isEnabled()
+
+
 def test_a_locked_brush_is_not_made_a_light_volume(main_window):
     brush = _scene(main_window, _distinct(lock=True))
     editor = _panel(main_window, brush)
