@@ -1,0 +1,768 @@
+"""Curves: quadratic Bezier patches, the way Quake III and Doom 3 make them.
+
+A curve is a brush dict carrying a ``patch`` block. The block is the curve's
+authored data and the only thing an edit changes::
+
+    brush['patch'] = {
+        'width': 9,                 # control points per row (odd, >= 3)
+        'height': 3,                # rows (odd, >= 3)
+        'points': [[x, y, z], ...], # width * height, row-major, in the
+                                    # brush's own frame (relative to pos)
+        'subdivisions': [8, 8],     # per 3x3 section, horizontal / vertical
+        'solid': True,              # Collision on or off
+        'inverted': False,          # the other side is the visible one
+        'preset': 'cylinder',       # what made it (informational)
+    }
+
+As in ``tr_curve.c``, an odd grid is a row of 3x3 quadratic sections sharing
+their edge rows and columns, so adding a section adds two rows or columns and
+the surface stays continuous. Each section is evaluated as
+
+    S(u, v) = sum_i sum_j B(i,2)(u) B(j,2)(v) P(i,j)
+
+with a fixed number of subdivisions per section, like Doom 3's
+``idSurface_Patch::SubdivideExplicit``; there is no adaptive LOD.
+
+Everything else about a curve is derived and rebuilt by :func:`commit`:
+
+* the brush's plane set -- the convex hull of points sampled on the surface --
+  which gives it its bounds (``pos``/``size``, the RenderTable row, the
+  spatial grid, Big World's cell index, culling and picking) and, when
+  Collision is on, its collision shape through Fio's convex-brush collision.
+  The hull is exact for a convex curve (a cylinder, a dome) and fills the
+  hollow of a concave one (an arch, a curved wall): turn their Collision off,
+  or add brushes for them to stand on;
+* every plane carries the curve's one material, so Fio's texture tools apply
+  to a curve as they do to a brush;
+* the render mesh (:func:`tessellate`), built by the renderers' shared
+  geometry path from the patch, never from the planes. As in Quake III a
+  curve is one-sided: it shows the side its normals face (``du x dv``), and
+  Invert (Ctrl+I, GtkRadiant's ``Patch_ToggleInverted``) shows the other.
+
+A curve is only a surface: never a trigger, mover, door, prop_physics,
+gravity or light volume, and it has no shader (``engine.brush_kinds``). It may
+have a colour or tint, like any brush.
+
+NumPy only (no Qt, no OpenGL): headless-testable and safe on any thread.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from engine import brush_geometry
+
+#: The authored block's key on a brush dict.
+KEY = 'patch'
+
+#: Subdivisions per section in each direction, unless the curve says.
+DEFAULT_SUBDIVISIONS = 8
+MIN_SUBDIVISIONS = 1
+MAX_SUBDIVISIONS = 32
+
+#: The smallest grid, and the largest (Quake III's MAX_PATCH_SIZE).
+MIN_POINTS = 3
+MAX_POINTS = 31
+
+#: The material a new curve takes.
+DEFAULT_TEXTURE = 'default.png'
+
+#: Surface samples the hull is taken from. The hull is solved by brute force
+#: (brush_geometry.convex_hull_planes, O(n^3)) on every control-point edit:
+#: 24 keeps a drag step near 2 ms, against about 10 ms at the 40-point cap,
+#: and every section's ends and middle are still sampled, so a circular
+#: preset's extremes -- its bounds -- are exact.
+_HULL_SAMPLES = 24
+
+#: A flat curve has no volume to take a hull of: it is given this thickness.
+_FLAT_THICKNESS = 2.0
+
+
+# --------------------------------------------------------------------------
+# The authored block
+# --------------------------------------------------------------------------
+
+def is_curve(brush):
+    """Whether *brush* is a curve (carries a patch block)."""
+    return isinstance(brush, dict) and isinstance(brush.get(KEY), dict)
+
+
+def collides(brush):
+    """Whether a curve's Collision is on. True for anything that is not a
+    curve (this module has no say over brushes)."""
+    if not is_curve(brush):
+        return True
+    return bool(brush[KEY].get('solid', False))
+
+
+def is_nonsolid_curve(brush):
+    """A curve whose Collision is off: no collision consumer may treat it as
+    part of the solid world."""
+    return is_curve(brush) and not bool(brush[KEY].get('solid', False))
+
+
+def grid(patch):
+    """The control points as a ``(height, width, 3)`` float64 array."""
+    w, h = int(patch['width']), int(patch['height'])
+    return np.asarray(patch['points'], dtype=np.float64).reshape(h, w, 3)
+
+
+def subdivisions(patch):
+    """``(horizontal, vertical)`` subdivisions per section."""
+    sub = patch.get('subdivisions') or (DEFAULT_SUBDIVISIONS, DEFAULT_SUBDIVISIONS)
+    return (_clamp_sub(sub[0]), _clamp_sub(sub[1]))
+
+
+def _clamp_sub(value):
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        value = DEFAULT_SUBDIVISIONS
+    return max(MIN_SUBDIVISIONS, min(MAX_SUBDIVISIONS, value))
+
+
+def _valid_size(n):
+    return MIN_POINTS <= n <= MAX_POINTS and n % 2 == 1
+
+
+def make_patch(points, preset='', solid=False, subdivisions=None, inverted=False,
+               cap_texture=False):
+    """A patch block from a ``(height, width, 3)`` grid of points.
+    *cap_texture* maps the texture flat across the surface (Radiant's Cap
+    texturing, for caps and other flat pieces) instead of along it."""
+    pts = np.asarray(points, dtype=np.float64)
+    h, w = pts.shape[:2]
+    if not (_valid_size(w) and _valid_size(h)):
+        raise ValueError(f"a patch grid is odd and {MIN_POINTS}..{MAX_POINTS} "
+                         f"points each way, not {w} x {h}")
+    sub = subdivisions or (DEFAULT_SUBDIVISIONS, DEFAULT_SUBDIVISIONS)
+    return {'width': int(w), 'height': int(h),
+            'points': [[float(c) for c in p] for p in pts.reshape(-1, 3)],
+            'subdivisions': [_clamp_sub(sub[0]), _clamp_sub(sub[1])],
+            'solid': bool(solid), 'inverted': bool(inverted), 'preset': str(preset),
+            'cap_texture': bool(cap_texture)}
+
+
+def sanitise_patch(patch):
+    """A well-formed copy of *patch*, or None if it cannot be one (wrong
+    sizes, a point count that does not match, non-finite numbers)."""
+    if not isinstance(patch, dict):
+        return None
+    try:
+        w, h = int(patch.get('width', 0)), int(patch.get('height', 0))
+        pts = np.asarray(patch.get('points'), dtype=np.float64)
+    except (TypeError, ValueError):
+        return None
+    if not (_valid_size(w) and _valid_size(h)):
+        return None
+    if pts.shape != (w * h, 3) or not np.all(np.isfinite(pts)):
+        return None
+    return make_patch(pts.reshape(h, w, 3), preset=patch.get('preset', ''),
+                      solid=patch.get('solid', False),
+                      subdivisions=patch.get('subdivisions'),
+                      inverted=patch.get('inverted', False),
+                      cap_texture=patch.get('cap_texture', False))
+
+
+# --------------------------------------------------------------------------
+# Evaluation
+# --------------------------------------------------------------------------
+
+def _basis(t):
+    """Quadratic Bernstein weights and their derivatives at *t* (arrays)."""
+    t = np.asarray(t, dtype=np.float64)
+    s = 1.0 - t
+    b = np.stack([s * s, 2.0 * s * t, t * t], axis=-1)
+    db = np.stack([-2.0 * s, 2.0 * (s - t), 2.0 * t], axis=-1)
+    return b, db
+
+
+def evaluate(points3x3, u, v):
+    """``S(u, v)`` of one 3x3 section (``points3x3[row][col]``; u runs along
+    a row, v down the rows)."""
+    p = np.asarray(points3x3, dtype=np.float64).reshape(3, 3, 3)
+    bu, _ = _basis(u)
+    bv, _ = _basis(v)
+    return np.einsum('j,i,jik->k', bv, bu, p)
+
+
+def _section_params(sections, sub):
+    """Global parameters along one direction: ``(section, t)`` per sample,
+    shared edges emitted once -- ``sections * sub + 1`` samples."""
+    sec = np.repeat(np.arange(sections), sub)
+    t = np.tile(np.arange(sub) / sub, sections)
+    sec = np.append(sec, sections - 1)
+    t = np.append(t, 1.0)
+    return sec, t
+
+
+def _surface(points, su, sv, nudge=False):
+    """Positions and the two partial derivatives on the tessellation grid:
+    each ``(rows, cols, 3)``. *nudge* moves every parameter a hair inward,
+    for derivatives where the exact one vanishes (a dome's pole)."""
+    h, w = points.shape[:2]
+    cu, tu = _section_params((w - 1) // 2, su)
+    cv, tv = _section_params((h - 1) // 2, sv)
+    if nudge:
+        tu = np.clip(tu, 1e-3, 1.0 - 1e-3)
+        tv = np.clip(tv, 1e-3, 1.0 - 1e-3)
+    return surface_at(points, cu, tu, cv, tv)
+
+
+def surface_at(points, cu, tu, cv, tv):
+    """Positions and partial derivatives at the parameters given per
+    column (section *cu*, *tu*) and per row (*cv*, *tv*): ``(rows, cols, 3)``
+    each."""
+    bu, dbu = _basis(tu)                    # (cols, 3)
+    bv, dbv = _basis(tv)                    # (rows, 3)
+    # Control points of each sample's section: rows (rows, 3, w, 3), then
+    # cols (rows, 3, cols, 3, 3).
+    rows = points[2 * cv[:, None] + np.arange(3)[None, :]]
+    ctrl = rows[:, :, 2 * cu[:, None] + np.arange(3)[None, :]]
+    pos = np.einsum('aj,bi,ajbik->abk', bv, bu, ctrl)
+    du = np.einsum('aj,bi,ajbik->abk', bv, dbu, ctrl)
+    dv = np.einsum('aj,bi,ajbik->abk', dbv, bu, ctrl)
+    return pos, du, dv
+
+
+def surface_points(patch, su=None, sv=None):
+    """The tessellated surface's positions, ``(rows, cols, 3)``."""
+    dsu, dsv = subdivisions(patch)
+    pos, _du, _dv = _surface(grid(patch), su or dsu, sv or dsv)
+    return pos
+
+
+def _normals(points, pos, du, dv, su, sv):
+    n = np.cross(du, dv)
+    length = np.linalg.norm(n, axis=-1)
+    scale = float(np.max(np.ptp(pos.reshape(-1, 3), axis=0))) or 1.0
+    bad = length < 1e-9 * scale * scale
+    if bad.any():
+        # A degenerate edge (a dome's pole, a cone's tip): the derivative
+        # there is zero, so take it a hair inside the section instead.
+        _p, du2, dv2 = _surface(points, su, sv, nudge=True)
+        n2 = np.cross(du2, dv2)
+        n[bad] = n2[bad]
+        length = np.linalg.norm(n, axis=-1)
+    length[length < 1e-12] = 1.0
+    return n / length[..., None]
+
+
+class PatchMesh:
+    """One curve's tessellation: indexed triangles in the patch's frame.
+
+    ``positions`` / ``normals`` ``(N, 3)``, ``uvs`` ``(N, 2)`` (0..1 over the
+    whole surface, continuous across sections), ``indices`` ``(M, 3)``
+    counter-clockwise about ``normals`` (the visible side: ``du x dv``, or
+    its opposite when the patch is inverted); ``rows`` x ``cols`` vertices, and
+    ``extent`` the surface's mean length along u and v in world units (what
+    a Natural texture scale is measured over).
+    """
+    __slots__ = ('positions', 'normals', 'uvs', 'indices', 'rows', 'cols',
+                 'extent')
+
+
+def tessellate(patch):
+    """The :class:`PatchMesh` of a patch block, at its own subdivisions."""
+    points = grid(patch)
+    su, sv = subdivisions(patch)
+    pos, du, dv = _surface(points, su, sv)
+    normals = _normals(points, pos, du, dv, su, sv)
+    rows, cols = pos.shape[:2]
+
+    # Texture coordinates by distance along the surface, averaged over the
+    # other direction so the mapping is a regular grid: continuous across
+    # sections, no shear, one texel per world unit at Natural scale.
+    lu = np.linalg.norm(np.diff(pos, axis=1), axis=-1).mean(axis=0)
+    lv = np.linalg.norm(np.diff(pos, axis=0), axis=-1).mean(axis=1)
+    u = np.concatenate([[0.0], np.cumsum(lu)])
+    v = np.concatenate([[0.0], np.cumsum(lv)])
+    eu, ev = max(float(u[-1]), 1e-6), max(float(v[-1]), 1e-6)
+    uvs = np.empty((rows, cols, 2))
+    if patch.get('cap_texture'):
+        # Projected flat along the surface's main axis (Radiant's
+        # Patch_CapTexture): a cap's texture lies as on a brush face.
+        flat = pos.reshape(-1, 3)
+        axis = int(np.argmax(np.abs(normals.reshape(-1, 3).sum(axis=0))))
+        a, b = [(1, 2), (0, 2), (0, 1)][axis]
+        lo = flat.min(axis=0)
+        span = np.maximum(flat.max(axis=0) - lo, 1e-6)
+        eu, ev = float(span[a]), float(span[b])
+        uvs[..., 0] = (pos[..., a] - lo[a]) / eu
+        uvs[..., 1] = (pos[..., b] - lo[b]) / ev
+    else:
+        uvs[..., 0] = (u / eu)[None, :]
+        uvs[..., 1] = (v / ev)[:, None]
+
+    r, c = np.meshgrid(np.arange(rows - 1), np.arange(cols - 1), indexing='ij')
+    a = (r * cols + c).ravel()
+    b, d, e = a + 1, a + cols, a + cols + 1
+    # (i,j) (i+1,j) (i,j+1): counter-clockwise about du x dv.
+    tris = np.concatenate([np.stack([a, b, d], 1), np.stack([b, e, d], 1)])
+    if patch.get('inverted'):
+        normals = -normals
+        tris = tris[:, ::-1]
+
+    mesh = PatchMesh()
+    mesh.positions = pos.reshape(-1, 3)
+    mesh.normals = normals.reshape(-1, 3)
+    mesh.uvs = uvs.reshape(-1, 2)
+    mesh.indices = tris.astype(np.int32)
+    mesh.rows, mesh.cols = rows, cols
+    mesh.extent = (eu, ev)
+    return mesh
+
+
+#: The one face a curve has, for the tools that address faces by key (the
+#: Surface Inspector, Face mode, picking): its whole surface.
+FACE_KEY = 'curve'
+
+#: Where a curve's tessellation is kept between picks (a runtime key,
+#: never saved: brush_geometry.GEO_RUNTIME_KEYS).
+_MESH_CACHE = '_patch_mesh'
+
+
+def cached_mesh(brush):
+    """The curve's :class:`PatchMesh`, kept on the brush until its geometry
+    changes (every :func:`commit` bumps the brush's geometry epoch)."""
+    epoch = brush_geometry._brush_epoch(brush)
+    cached = brush.get(_MESH_CACHE)
+    if cached is not None and cached[0] == epoch:
+        return cached[1]
+    mesh = tessellate(brush[KEY])
+    brush[_MESH_CACHE] = (epoch, mesh)
+    return mesh
+
+
+def ray_hit(brush, ray_o, ray_d, eps=1e-9):
+    """Distance along a ray, given in the curve's own frame (relative to its
+    ``pos``, as ``engine.brush_placement.ray_to_shape_parts`` gives it), to
+    where it meets the surface, from either side; None if it misses. A
+    curve is picked where it is drawn, not by its hull: a click through an
+    arch's opening does not select the arch."""
+    mesh = cached_mesh(brush)
+    tri = mesh.positions[mesh.indices]                   # (M, 3, 3)
+    o = np.asarray(ray_o, dtype=np.float64)
+    d = np.asarray(ray_d, dtype=np.float64)
+    e1 = tri[:, 1] - tri[:, 0]
+    e2 = tri[:, 2] - tri[:, 0]
+    p = np.cross(d, e2)
+    det = np.einsum('ij,ij->i', e1, p)
+    ok = np.abs(det) > eps
+    inv = np.zeros_like(det)
+    inv[ok] = 1.0 / det[ok]
+    s = o - tri[:, 0]
+    u = np.einsum('ij,ij->i', s, p) * inv
+    q = np.cross(s, e1)
+    v = (q @ d) * inv
+    t = np.einsum('ij,ij->i', e2, q) * inv
+    hit = ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t >= 0.0)
+    if not hit.any():
+        return None
+    return float(t[hit].min())
+
+
+def cage_lines(patch):
+    """The control cage as line segments, ``(K, 2, 3)``: every row and every
+    column of control points joined in order."""
+    p = grid(patch)
+    rows = np.stack([p[:, :-1], p[:, 1:]], axis=2).reshape(-1, 2, 3)
+    cols = np.stack([p[:-1, :], p[1:, :]], axis=2).reshape(-1, 2, 3)
+    return np.concatenate([rows, cols])
+
+
+# --------------------------------------------------------------------------
+# Grid editing: sections are added and removed whole
+# --------------------------------------------------------------------------
+
+def _sections(points, axis):
+    return (points.shape[axis] - 1) // 2
+
+
+def _insert(points, axis, section):
+    """Two new rows/columns along *axis*: section *section* is split in two
+    with de Casteljau, so the surface is unchanged (GtkRadiant's Insert and
+    Add (2) Rows/Columns, which split the section at the selection or the
+    last one)."""
+    p = np.moveaxis(points, axis, 0)
+    k = 2 * int(section)
+    p0, p1, p2 = p[k], p[k + 1], p[k + 2]
+    q0 = (p0 + p1) * 0.5
+    q2 = (p1 + p2) * 0.5
+    mid = (q0 + q2) * 0.5
+    out = np.concatenate([p[:k], np.stack([p0, q0, mid, q2, p2]), p[k + 3:]])
+    return np.moveaxis(out, 0, axis)
+
+
+def _remove(points, axis, section):
+    """Merge section *section* with the one after it into one (Delete
+    First/Last (2) Rows/Columns), keeping both outer ends: the merged
+    section's control point is the one whose curve passes through the old
+    joint at t = 0.5 (S(0.5) = (p0 + 2 c + p2) / 4)."""
+    p = np.moveaxis(points, axis, 0)
+    k = 2 * int(section)
+    p0, mid, p2 = p[k], p[k + 2], p[k + 4]
+    ctrl = 2.0 * mid - 0.5 * (p0 + p2)
+    out = np.concatenate([p[:k], np.stack([p0, ctrl, p2]), p[k + 5:]])
+    return np.moveaxis(out, 0, axis)
+
+
+def resize_grid(patch, rows=0, cols=0, at=None):
+    """A copy of *patch* with one section more (``+1``) or fewer (``-1``)
+    along its rows and/or columns, or None if that would leave the grid
+    outside ``3..31`` points. *at* is the section split (or merged with the
+    next): None for the last one, ``0`` for the first. The surface is kept."""
+    points = grid(patch)
+    for axis, step in ((0, rows), (1, cols)):
+        if not step:
+            continue
+        size = points.shape[axis] + 2 * step
+        if not _valid_size(size):
+            return None
+        count = _sections(points, axis)
+        if step > 0:
+            section = count - 1 if at is None else min(max(int(at), 0), count - 1)
+            points = _insert(points, axis, section)
+        else:
+            section = count - 2 if at is None else min(max(int(at), 0), count - 2)
+            points = _remove(points, axis, section)
+    out = dict(patch)
+    out.update(make_patch(points, preset=patch.get('preset', ''),
+                          solid=patch.get('solid', False),
+                          subdivisions=patch.get('subdivisions'),
+                          inverted=patch.get('inverted', False),
+                          cap_texture=patch.get('cap_texture', False)))
+    return out
+
+
+# --------------------------------------------------------------------------
+# Presets
+# --------------------------------------------------------------------------
+
+def _arc(radius, start, end, sections):
+    """2D control points ``(2 * sections + 1, 2)`` approximating a circular
+    arc with *sections* quadratic spans: each span's control point is where
+    the tangents at its ends meet."""
+    pts = []
+    step = (end - start) / sections
+    for k in range(sections):
+        a0 = start + k * step
+        am = a0 + step * 0.5
+        if k == 0:
+            pts.append((radius * math.cos(a0), radius * math.sin(a0)))
+        rc = radius / math.cos(step * 0.5)
+        pts.append((rc * math.cos(am), rc * math.sin(am)))
+        a1 = a0 + step
+        pts.append((radius * math.cos(a1), radius * math.sin(a1)))
+    return np.asarray(pts, dtype=np.float64)
+
+
+def _lerp_rows(a, b, n=3):
+    """*n* rows evenly from row *a* to row *b*."""
+    return np.stack([a + (b - a) * (k / (n - 1)) for k in range(n)])
+
+
+def cylinder(radius=64.0, height=128.0):
+    """An open tube about +Y, base at y = 0: four quarter sections around,
+    one straight section up. Faces outward."""
+    ring = _arc(radius, 0.0, -2.0 * math.pi, 4)       # clockwise from above
+    base = np.column_stack([ring[:, 0], np.zeros(len(ring)), ring[:, 1]])
+    top = base + (0.0, height, 0.0)
+    return _lerp_rows(base, top)
+
+
+def arch(width=128.0, height=128.0, depth=32.0):
+    """The underside of a round arch, in the XY plane and *depth* deep along
+    Z: two straight legs from the floor to the springing line and a half
+    circle over the opening (four sections). Faces into the opening."""
+    radius = width * 0.5
+    spring = max(height - radius, 0.0)
+    left_leg = np.array([[-radius, 0.0], [-radius, spring * 0.5], [-radius, spring]])
+    curve = _arc(radius, math.pi, 0.0, 2) + (0.0, spring)
+    right_leg = np.array([[radius, spring], [radius, spring * 0.5], [radius, 0.0]])
+    profile = np.concatenate([left_leg, curve[1:], right_leg[1:]])
+    front = np.column_stack([profile, np.full(len(profile), depth * 0.5)])
+    back = front.copy()
+    back[:, 2] = -depth * 0.5
+    # Rows from back to front: du x dv then points into the opening.
+    return _lerp_rows(back, front)
+
+
+def curved_wall(radius=128.0, height=128.0, angle=90.0):
+    """A wall bent through *angle* degrees about +Y, *radius* from its
+    centre, base at y = 0: two sections along. Faces outward."""
+    ring = _arc(radius, 0.0, -math.radians(angle), 2)
+    ring -= ring.mean(axis=0)
+    base = np.column_stack([ring[:, 0], np.zeros(len(ring)), ring[:, 1]])
+    return _lerp_rows(base, base + (0.0, height, 0.0))
+
+
+def dome(radius=64.0):
+    """A hemisphere over y = 0: four sections around, one from the rim to
+    the pole (the pole row's points coincide). Faces outward."""
+    ring = _arc(1.0, 0.0, -2.0 * math.pi, 4)
+    profile = ((radius, 0.0), (radius, radius), (0.0, radius))  # r, y
+    rows = [np.column_stack([ring[:, 0] * r, np.full(len(ring), y), ring[:, 1] * r])
+            for r, y in profile]
+    return np.stack(rows)
+
+
+#: name -> (builder, Collision on by default). A cylinder's and a dome's hull
+#: is the shape itself; an arch's and a curved wall's would fill their
+#: hollow, so they are made without collision.
+PRESETS = {
+    'cylinder': (cylinder, True),
+    'arch': (arch, False),
+    'curved_wall': (curved_wall, False),
+    'dome': (dome, True),
+}
+
+
+def make_curve(preset, base, texture=DEFAULT_TEXTURE, subdivisions=None):
+    """A new curve brush of *preset*, its base centred on *base* (the
+    floor point Fio puts a new object at). Planes and bounds are derived."""
+    build, solid = PRESETS[preset]
+    points = build()
+    lo = points.reshape(-1, 3).min(axis=0)
+    hi = points.reshape(-1, 3).max(axis=0)
+    centre = (lo + hi) * 0.5
+    local = points - centre
+    pos = [float(base[0]), float(base[1]) + float(centre[1] - lo[1]), float(base[2])]
+    brush = {'pos': pos, 'size': [float(v) for v in hi - lo], 'operation': 'add',
+             KEY: make_patch(local, preset=preset, solid=solid,
+                             subdivisions=subdivisions)}
+    if not commit(brush, texture=texture):
+        raise ValueError(f"preset {preset!r} built no surface")
+    return brush
+
+
+def curve_from_brush(preset, brush, texture=None, subdivisions=None):
+    """A new curve of *preset* filling *brush*'s bounds -- GtkRadiant's
+    ``Patch_BrushToMesh``: draw a block, then turn it into a cylinder. The
+    brush's texture (its first face's) carries over unless *texture* says."""
+    from engine import brush_placement, brush_faces
+    cx, cy, cz, hx, hy, hz = brush_placement.world_box(brush)
+    if texture is None:
+        textures = brush_faces.face_textures(brush)
+        texture = textures[0] if textures else DEFAULT_TEXTURE
+    curve = make_curve(preset, (cx, cy - hy, cz), texture=texture,
+                       subdivisions=subdivisions)
+    lo = (cx - hx, cy - hy, cz - hz)
+    hi = (cx + hx, cy + hy, cz + hz)
+    if not fit_to_bounds(curve, lo, hi):
+        raise ValueError("that brush is too thin to hold a curve")
+    return curve
+
+
+# --------------------------------------------------------------------------
+# The derived brush: hull planes, bounds, material
+# --------------------------------------------------------------------------
+
+def _hull_samples(patch):
+    """At most :data:`_HULL_SAMPLES` points on the surface, the control
+    grid's corners and section joints among them."""
+    w, h = int(patch['width']), int(patch['height'])
+    secu, secv = (w - 1) // 2, (h - 1) // 2
+    ku = kv = 1
+    # Subdivide each section as finely as the budget allows, alternating
+    # directions, the longer side first.
+    while True:
+        grew = False
+        for axis in ((0, 1) if secu >= secv else (1, 0)):
+            nku, nkv = (ku + 1, kv) if axis == 0 else (ku, kv + 1)
+            if (secu * nku + 1) * (secv * nkv + 1) <= _HULL_SAMPLES and max(nku, nkv) <= 8:
+                ku, kv = nku, nkv
+                grew = True
+        if not grew:
+            break
+    return surface_points(patch, ku, kv).reshape(-1, 3)
+
+
+def material_texture(brush):
+    """The curve's texture: the one its planes carry (the first textured
+    plane, as a convex brush's dominant texture)."""
+    geo = brush.get('geometry') or {}
+    return brush_geometry._dominant_texture(geo.get('planes') or []) or DEFAULT_TEXTURE
+
+
+def _material_fields(brush):
+    """The material record every plane of the curve carries: its texture and
+    mapping, taken from its first plane (all of them carry the same one)."""
+    planes = (brush.get('geometry') or {}).get('planes') or []
+    first = next((p for p in planes if p.get('texture')), None)
+    if first is None:
+        return {'texture': DEFAULT_TEXTURE, 'uv_natural': True}
+    keep = {k: first[k] for k in ('texture', 'uv_scale', 'uv_shift', 'uv_angle',
+                                  'uv_natural') if k in first}
+    return keep
+
+
+def commit(brush, points=None, texture=None):
+    """Make *brush*'s derived data agree with its patch.
+
+    *points*, when given, is the new ``(height, width, 3)`` grid in the
+    brush's frame. The grid is re-centred on the surface's bounds (``pos``
+    moves by as much, so nothing moves in the world), the hull planes are
+    rebuilt carrying the curve's material (*texture*, or the one it has),
+    and ``size`` and every cache follow. Returns False, changing nothing,
+    when the grid describes no surface.
+    """
+    patch = brush[KEY]
+    if points is not None:
+        patch = dict(patch)
+        patch['points'] = [[float(c) for c in p]
+                           for p in np.asarray(points, dtype=np.float64).reshape(-1, 3)]
+    pts = grid(patch)
+    if not np.all(np.isfinite(pts)):
+        return False
+    samples = _hull_samples(patch)
+    lo, hi = samples.min(axis=0), samples.max(axis=0)
+    if float(np.max(hi - lo)) <= 1e-6:
+        return False
+    if float(np.max(hi - lo)) > brush_geometry.MAX_BRUSH_EXTENT:
+        return False
+    centre = (lo + hi) * 0.5
+    samples = samples - centre
+    planes = brush_geometry.convex_hull_planes(samples)
+    if not planes:
+        # A flat curve encloses nothing: a thin box around it.
+        half = np.maximum((hi - lo) * 0.5, _FLAT_THICKNESS * 0.5)
+        planes = brush_geometry.box_planes((0.0, 0.0, 0.0), half * 2.0)
+    material = _material_fields(brush)
+    if texture is not None:
+        material['texture'] = texture
+    for plane in planes:
+        plane.pop('face', None)
+        plane.update(material)
+    patch['points'] = [[float(c) for c in p] for p in (pts - centre).reshape(-1, 3)]
+    old = (brush.get('pos'), brush.get('geometry'), brush.get(KEY))
+    pos = brush.get('pos') or [0.0, 0.0, 0.0]
+    brush['pos'] = [float(pos[i]) + float(centre[i]) for i in range(3)]
+    brush[KEY] = patch
+    brush['geometry'] = {'planes': []}
+    if not brush_geometry._commit_local_planes(brush, planes):
+        brush['pos'], brush['geometry'], brush[KEY] = old
+        if old[1] is None:
+            brush.pop('geometry', None)
+        brush_geometry.invalidate_geometry_cache(brush)
+        return False
+    return True
+
+
+def world_points(brush):
+    """The control points in world space, ``(height, width, 3)``."""
+    return grid(brush[KEY]) + np.asarray(brush.get('pos') or (0, 0, 0), dtype=np.float64)
+
+
+def set_world_points(brush, points):
+    """Replace the control grid with *points* given in world space."""
+    pos = np.asarray(brush.get('pos') or (0, 0, 0), dtype=np.float64)
+    return commit(brush, np.asarray(points, dtype=np.float64) - pos)
+
+
+def set_point(brush, index, world_xyz):
+    """Move control point *index* (row-major) to *world_xyz*."""
+    pts = world_points(brush).reshape(-1, 3).copy()
+    pts[int(index)] = [float(c) for c in world_xyz]
+    return set_world_points(brush, pts.reshape(grid(brush[KEY]).shape))
+
+
+def invert(brush):
+    """Show a curve's other side (GtkRadiant's Invert, Ctrl+I). Its shape,
+    hull and bounds are unchanged; only the mesh is wound the other way."""
+    patch = dict(brush[KEY])
+    patch['inverted'] = not patch.get('inverted', False)
+    brush[KEY] = patch
+    brush_geometry.invalidate_geometry_cache(brush)
+    # The planes are unchanged, so the solved shape can be kept: solving it
+    # again would only re-derive the same windings.
+    return True
+
+
+def set_subdivisions(brush, values):
+    """Set the subdivisions per section, ``[horizontal, vertical]``. Only the
+    mesh changes: the hull and bounds come from the control points."""
+    patch = dict(brush[KEY])
+    sub = [_clamp_sub(v) for v in values]
+    if sub == list(subdivisions(patch)):
+        return False
+    patch['subdivisions'] = sub
+    brush[KEY] = patch
+    brush_geometry.invalidate_geometry_cache(brush)
+    return True
+
+
+def set_solid(brush, solid):
+    """Turn a curve's collision on or off (its hull collides; see
+    :func:`collides`)."""
+    patch = dict(brush[KEY])
+    if bool(patch.get('solid')) == bool(solid):
+        return False
+    patch['solid'] = bool(solid)
+    brush[KEY] = patch
+    # A new epoch tells the views and the world runtime it changed.
+    brush_geometry.invalidate_geometry_cache(brush)
+    return True
+
+
+def set_grid(brush, patch):
+    """Install a reshaped patch block (from :func:`resize_grid`)."""
+    keep = brush[KEY]
+    brush[KEY] = patch
+    if commit(brush):
+        return True
+    brush[KEY] = keep
+    return False
+
+
+def rotate(brush, angle_deg, axis, pivot=None):
+    """Turn a curve about *pivot* (its centre by default): its control
+    points turn, and everything else is derived again."""
+    pos = brush.get('pos') or [0.0, 0.0, 0.0]
+    pivot = pos if pivot is None else pivot
+    pts = world_points(brush)
+    shape = pts.shape
+    turned = [brush_geometry.rotate_point(p, angle_deg, axis, pivot)
+              for p in pts.reshape(-1, 3)]
+    return set_world_points(brush, np.asarray(turned, dtype=np.float64).reshape(shape))
+
+
+def fit_to_bounds(brush, new_lo, new_hi):
+    """Stretch a curve's control points so its bounds become
+    ``[new_lo, new_hi]`` (the resize handles)."""
+    convex = brush_geometry.get_convex(brush)
+    if convex is None or not convex.is_valid:
+        return False
+    old_lo, old_hi = (np.asarray(v, dtype=np.float64) for v in convex.bounds)
+    lo = np.asarray(new_lo, dtype=np.float64)
+    hi = np.asarray(new_hi, dtype=np.float64)
+    ext = old_hi - old_lo
+    scale = np.where(np.abs(ext) > 1e-9, (hi - lo) / np.where(ext == 0, 1, ext), 1.0)
+    pts = world_points(brush)
+    return set_world_points(brush, (pts - old_lo) * scale + lo)
+
+
+# --------------------------------------------------------------------------
+# What a curve may be
+# --------------------------------------------------------------------------
+
+def sanitise(brush):
+    """Mend a loaded curve in place: a malformed patch block is dropped (the
+    brush stays the convex brush its planes describe); a well-formed one is
+    normalised, and its planes derived again when they are missing. What a
+    curve may not be (a behaviour, a shader) is ``engine.brush_kinds``'
+    to remove. Returns what was dropped, as words for a warning."""
+    if not isinstance(brush, dict) or KEY not in brush:
+        return []
+    patch = sanitise_patch(brush.get(KEY))
+    if patch is None:
+        brush.pop(KEY, None)
+        return ['malformed curve']
+    brush[KEY] = patch
+    if not brush_geometry.brush_has_geometry(brush):
+        if not commit(brush):
+            brush.pop(KEY, None)
+            return ['malformed curve']
+    return []

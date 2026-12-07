@@ -42,6 +42,7 @@ import numpy as np
 
 from engine import brush_faces
 from engine import brush_geometry as bg
+from engine import patch_geometry
 
 
 # --------------------------------------------------------------------------
@@ -101,6 +102,11 @@ class ComponentRef:
                          else _v3(position))
         if kind == MODE_FACE:
             self.key = ('face', int(plane) if plane is not None else -1)
+        elif patch_geometry.is_curve(brush):
+            # A curve's control points are addressed by their place in the
+            # grid: several can share a position (a dome's pole), and a drag
+            # never renumbers them.
+            self.key = (kind, 'control') + self.indices
         else:
             self.key = (kind,) + _quantise(self.position)
 
@@ -158,13 +164,22 @@ def brush_shape(brush):
 
 
 def brush_points(brush):
-    """Corner points of ``brush`` as an (N, 3) array (possibly empty)."""
+    """Corner points of ``brush`` as an (N, 3) array (possibly empty); a
+    curve's are its control points, row by row, in world space."""
+    if patch_geometry.is_curve(brush):
+        return patch_geometry.world_points(brush).reshape(-1, 3)
     shape = brush_shape(brush)
     return np.zeros((0, 3)) if shape is None else shape.verts
 
 
 def components(brush, mode):
-    """Every component of ``brush`` in ``mode`` (empty list in object mode)."""
+    """Every component of ``brush`` in ``mode`` (empty list in object mode).
+    A curve's components are its control points, in Vertex mode only."""
+    if patch_geometry.is_curve(brush):
+        if mode != MODE_VERTEX:
+            return []
+        return [ComponentRef(brush, MODE_VERTEX, (i,), position=p)
+                for i, p in enumerate(brush_points(brush))]
     shape = brush_shape(brush)
     if shape is None or mode == MODE_OBJECT:
         return []
@@ -214,6 +229,10 @@ def resolve_ref(brush, ref, shift=None):
     if ref is None:
         return None
     candidates = components(brush, ref.kind)
+    if patch_geometry.is_curve(brush):
+        # Control points keep their grid index through any edit; one past
+        # the grid (a removed row or column) is gone.
+        return next((c for c in candidates if c.key == ref.key), None)
     position = ref.position
     key = ref.key
     if shift is not None and ref.kind != MODE_FACE:
@@ -316,7 +335,7 @@ def pick_component_2d(brushes, mode, point2d, axis1, axis2, tolerance):
         depth = ({0, 1, 2} - {axis1, axis2}).pop()
         for brush in brushes:
             shape = brush_shape(brush)
-            if shape is None:
+            if shape is None or patch_geometry.is_curve(brush):
                 continue
             origin = np.zeros(3)
             origin[axis1] = px
@@ -342,7 +361,10 @@ def pick_component_2d(brushes, mode, point2d, axis1, axis2, tolerance):
         shape = brush_shape(brush)
         if shape is None:
             continue
-        verts = shape.verts
+        curve = patch_geometry.is_curve(brush)
+        if curve and mode != MODE_VERTEX:
+            continue
+        verts = brush_points(brush) if curve else shape.verts
         if mode == MODE_VERTEX:
             for i in range(len(verts)):
                 d = math.hypot(float(verts[i][axis1]) - px,
@@ -386,7 +408,7 @@ def pick_component_3d(brushes, mode, ray_o, ray_d, tolerance_at_unit,
         best, best_t = None, float('inf')
         for brush in brushes:
             shape = brush_shape(brush)
-            if shape is None:
+            if shape is None or patch_geometry.is_curve(brush):
                 continue
             hit = bg.ray_convex_face(shape, ray_o, ray_d)
             if hit is None:
@@ -405,7 +427,10 @@ def pick_component_3d(brushes, mode, ray_o, ray_d, tolerance_at_unit,
         shape = brush_shape(brush)
         if shape is None:
             continue
-        verts = shape.verts
+        curve = patch_geometry.is_curve(brush)
+        if curve and mode != MODE_VERTEX:
+            continue
+        verts = brush_points(brush) if curve else shape.verts
         if mode == MODE_VERTEX:
             candidates = [((i,), verts[i], verts[i]) for i in range(len(verts))]
         else:
@@ -541,6 +566,7 @@ class _DragBase:
             'planes': [dict(p) for p in (geo or {}).get('planes', [])],
             'pos': list(brush.get('pos', [0, 0, 0])),
             'size': list(brush.get('size', [64, 64, 64])),
+            'patch': copy.deepcopy(brush.get('patch')),
             # A box's faces keep their material in the per-tag dicts, which
             # promoting it to a plane set moves onto the planes.
             'tag_material': {key: copy.deepcopy(brush[key])
@@ -558,6 +584,8 @@ class _DragBase:
                 brush[key] = copy.deepcopy(entry['tag_material'][key])
             else:
                 brush.pop(key, None)
+        if entry.get('patch') is not None:
+            brush['patch'] = copy.deepcopy(entry['patch'])
         bg._invalidate(brush)
         brush['pos'] = list(entry['pos'])
         brush['size'] = list(entry['size'])
@@ -736,7 +764,8 @@ def begin_side_stretch(brushes, ray_o, ray_d, tolerance, min_t=0.0):
     picked = []
     for brush in brushes:
         shape = brush_shape(brush)
-        if shape is None:
+        # A curve is reshaped by its control points, not by its hull's sides.
+        if shape is None or patch_geometry.is_curve(brush):
             continue
         hits = side_select(shape, ray_o, ray_d, tolerance, min_t=min_t)
         if not hits:
@@ -1154,6 +1183,9 @@ class ComponentController:
                 shape = brush_shape(brush)
                 if shape is None:
                     continue
+                if patch_geometry.is_curve(brush) and self.mode == MODE_VERTEX:
+                    lines.extend(patch_geometry.cage_lines(brush['patch'])
+                                 + np.asarray(brush.get('pos') or (0, 0, 0)))
                 verts = shape.verts
                 for ref in components(brush, self.mode):
                     identity = ref.identity
@@ -1189,3 +1221,28 @@ class ComponentController:
         }
         self._overlay_version = self.version
         return self._overlay_cache
+
+
+def curve_overlay(brushes, hot=()):
+    """The control cage and handles of the selected curves among *brushes*,
+    in the component overlay's form (``points``/``hot_points``,
+    ``lines``/``hot_lines``), for Object mode: a selected curve shows the
+    points that shape it whatever the mode. *hot* is ``(brush, index)``
+    pairs to highlight (the Curves panel's chosen point). Empty arrays when
+    there is no curve."""
+    points, hot_points, lines = [], [], []
+    hot = {(id(b), int(i)) for b, i in hot}
+    for brush in brushes:
+        if not patch_geometry.is_curve(brush):
+            continue
+        world = brush_points(brush)
+        lines.extend(patch_geometry.cage_lines(brush['patch'])
+                     + np.asarray(brush.get('pos') or (0, 0, 0)))
+        for i, p in enumerate(world):
+            (hot_points if (id(brush), i) in hot else points).append(p)
+
+    def _arr(seq, shape):
+        return (np.asarray(seq, dtype=np.float32) if seq
+                else np.zeros(shape, dtype=np.float32))
+    return {'points': _arr(points, (0, 3)), 'hot_points': _arr(hot_points, (0, 3)),
+            'lines': _arr(lines, (0, 2, 3)), 'hot_lines': np.zeros((0, 2, 3), np.float32)}

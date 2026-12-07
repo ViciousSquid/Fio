@@ -218,6 +218,13 @@ def _flag(value):
     return bool(value)
 
 
+def is_nonsolid_curve(brush):
+    """A curve (``engine.patch_geometry``) whose Collision is off. Kept here,
+    dependency-free, beside the solid-world rule that reads it."""
+    patch = brush.get('patch')
+    return isinstance(patch, dict) and not patch.get('solid', False)
+
+
 def is_solid_world_brush(brush):
     """Single source of truth for "is this brush part of the solid world?".
 
@@ -246,6 +253,10 @@ def is_solid_world_brush(brush):
       collided with as a wall.
     """
     if brush.get('hidden') or brush.get('is_fog') or brush.get('_passes_through'):
+        return False
+    # A curve with its Collision off (engine.patch_geometry) is a surface
+    # only: nothing collides with it.
+    if is_nonsolid_curve(brush):
         return False
     # A gravity volume (engine.gravity_volumes) is never solid: it only
     # changes which way things fall inside it.

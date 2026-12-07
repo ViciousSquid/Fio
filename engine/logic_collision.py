@@ -16,7 +16,7 @@ import numpy as np
 from .brush_geometry import build_collision_mesh, brush_has_geometry
 from . import brush_placement as _placement
 from .brush_placement import shared_bulk_boxes, world_box
-from .constants import brush_still_box, is_water_brush
+from .constants import brush_still_box, is_nonsolid_curve, is_water_brush
 
 _chain = chain.from_iterable
 
@@ -334,6 +334,11 @@ class LogicCollision:
         if brush.get('is_mover') or brush.get('is_door'):
             return False
         if brush.get('is_trigger') or brush.get('is_gravity_volume'):
+            return False
+        # A curve with Collision off is out of the solid world altogether
+        # (engine.constants.is_solid_world_brush, SpatialGrid.populate); one
+        # with it on collides as its hull, like any angled brush.
+        if is_nonsolid_curve(brush):
             return False
         return True
 

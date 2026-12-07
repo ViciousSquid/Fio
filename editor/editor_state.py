@@ -61,6 +61,7 @@ from engine.items import ITEM_IDS, ItemDefinitions
 from engine.view_filters import ViewFilters
 from engine.level_validation import validate_level
 from engine import brush_kinds
+from engine import patch_geometry
 
 _RENDERER_PRIVATE_KEYS = frozenset({
     '_mat_cache_key', '_mat_cache',      # model matrix cache (renderer)
@@ -803,6 +804,13 @@ class EditorState:
                     _localise_legacy(brush)
                 else:
                     _normalise_placement(brush)
+
+            # A curve's patch block (engine.patch_geometry): checked, and its
+            # planes derived when a hand-written record has none.
+            if 'patch' in brush:
+                for problem in patch_geometry.sanitise(brush):
+                    label = brush.get('name') or brush['id']
+                    print(f"[Map] Warning: brush '{label}': {problem} dropped")
 
             # Kinds that exclude each other (engine.brush_kinds) -- a gravity
             # volume that is also a trigger, a prop_physics that is water --

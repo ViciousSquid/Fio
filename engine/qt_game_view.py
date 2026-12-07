@@ -1348,6 +1348,26 @@ class QtGameView(QOpenGLWidget):
             self._qt_paint_event_active = False
 
 
+    def _draw_curve_cages(self):
+        """A selected curve's control cage and handles (Object mode; Vertex
+        mode draws them as its components). Nothing unless a curve is
+        selected; the arrays are rebuilt only when a curve or the Curves
+        panel's chosen point changed."""
+        from engine import patch_geometry
+        selected = [obj for obj in self.editor.state.selected_objects
+                    if patch_geometry.is_curve(obj) and not obj.get('hidden')]
+        if not selected:
+            return
+        hot = tuple(getattr(self.editor, 'curve_hot_points', lambda: ())())
+        version = ('curves', hot and tuple((id(b), i) for b, i in hot)) + tuple(
+            (id(b), b.get('_geo_epoch'), tuple(b.get('pos') or ())) for b in selected)
+        cache = getattr(self, '_curve_cage_cache', None)
+        if cache is None or cache[0] != version:
+            from editor.component_edit import curve_overlay
+            cache = self._curve_cage_cache = (version, curve_overlay(selected, hot))
+        self.renderer.draw_component_overlay(
+            self.projection_matrix, self.view_matrix, cache[1], version)
+
     def paintGL(self):
         if not self.renderer or not self.renderer.ready:
             return
@@ -1793,6 +1813,8 @@ class QtGameView(QOpenGLWidget):
                     self.renderer.draw_component_overlay(
                         self.projection_matrix, self.view_matrix,
                         _components.overlay(_targets), _components.version)
+            else:
+                self._draw_curve_cages()
         if render_state:
             visible = len(render_state.visible_brush_slots)
             actual_total = len(self.editor.state.brushes)

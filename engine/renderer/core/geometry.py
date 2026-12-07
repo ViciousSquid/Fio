@@ -14,6 +14,7 @@ import OpenGL.GL as gl
 from . import gl_state
 
 from engine import brush_geometry
+from engine import patch_geometry
 from engine import render_table
 from .geo_store import GeoStore
 
@@ -122,6 +123,8 @@ def tessellate_geo(record):
     convex = record.convex
     if convex is None or not convex.is_valid:
         return None
+    if getattr(record, 'patch', None) is not None:
+        return tessellate_patch(record)
     origin = record.origin
     scale = record.scale
 
@@ -196,6 +199,49 @@ def tessellate_geo(record):
     # grid still caps this brush exactly.
     out.has_flat_top = top_area >= 0.999
     out.faces = faces
+    return out
+
+
+def tessellate_patch(record):
+    """A curve's mesh (:mod:`engine.patch_geometry`), in the layout
+    :func:`tessellate_geo` gives a convex brush: one face run carrying the
+    curve's material, one-sided as Quake III draws a patch (the side its
+    normals face; Invert shows the other), and its tessellation grid as the
+    edge lines a selection outline and the wireframe mode draw. The hull
+    planes only give the anchor and the material. NumPy from the control
+    grid to the float32 block the shared store uploads."""
+    convex = record.convex
+    mesh = patch_geometry.tessellate(dict(record.patch))
+    origin = record.origin
+    scale = record.scale
+    local = (mesh.positions - origin) / scale
+    # As for a convex face: a local normal the model's normal matrix maps
+    # back to the world one.
+    normals = mesh.normals * scale
+    lengths = np.linalg.norm(normals, axis=1)
+    lengths[lengths < 1e-12] = 1.0
+    normals = normals / lengths[:, None]
+    vertices = np.concatenate([local, normals, mesh.uvs], axis=1)[mesh.indices.reshape(-1)]
+    vertices = np.ascontiguousarray(vertices, dtype=np.float32)
+    count = len(vertices)
+    if not count:
+        return None
+
+    rows, cols = mesh.rows, mesh.cols
+    grid = local.reshape(rows, cols, 3)
+    lines = np.concatenate([
+        np.stack([grid[:, :-1], grid[:, 1:]], axis=2).reshape(-1, 2, 3),
+        np.stack([grid[:-1, :], grid[1:, :]], axis=2).reshape(-1, 2, 3)])
+
+    face = convex.faces[0]
+    out = GeoMeshData()
+    out.vertices = vertices
+    out.edges = np.ascontiguousarray(lines.reshape(-1), dtype=np.float32)
+    out.count = count
+    out.side_count = count
+    out.edge_count = 2 * len(lines)
+    out.has_flat_top = False
+    out.faces = [(face, convex.planes[face['plane']], 0, count, mesh.extent)]
     return out
 
 

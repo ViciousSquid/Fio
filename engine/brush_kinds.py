@@ -88,6 +88,8 @@ NOT_WATER_FOG = "A trigger, prop_physics or gravity volume brush cannot be water
 NOT_COLOUR = "A trigger or gravity volume has no colour"
 NOT_LIGHT_VOLUME = ("A trigger, mover, door, prop_physics or gravity volume brush "
                     "cannot be a light volume")
+#: A curve (engine.patch_geometry) is a surface and nothing else.
+NOT_CURVE = "A curve is a surface: it cannot have a behaviour or a shader"
 
 #: The flags that make a brush one of the Behaviours, in the panel's order.
 BEHAVIOUR_FLAGS = ('is_trigger', 'is_mover', 'is_door', PHYSICS_FLAG, GRAVITY_FLAG)
@@ -114,6 +116,11 @@ def refusal(brush, kind, shader=None):
     (a door as well), ``'light_volume'``, ``'shader'`` (with the *shader*
     asked for) or ``'colour'``.
     """
+    if _is_curve(brush):
+        # A curve has a material, a colour and Collision on or off; no kind.
+        if kind == 'colour' or (kind == 'shader' and shader in _NO_SHADER):
+            return None
+        return NOT_CURVE
     if kind == 'light_volume':
         if has_behaviour(brush):
             return NOT_LIGHT_VOLUME
@@ -150,10 +157,55 @@ def has_behaviour(brush):
     return any(brush.get(flag) for flag in BEHAVIOUR_FLAGS)
 
 
+def _is_curve(brush):
+    return isinstance(brush, dict) and isinstance(brush.get('patch'), dict)
+
+
+def _curve_conflicts(brush):
+    found = [word for key, word in (('is_trigger', 'trigger'), ('is_mover', 'mover'),
+                                    ('is_door', 'door'), (PHYSICS_FLAG, 'prop_physics'),
+                                    (GRAVITY_FLAG, 'gravity volume'))
+             if brush.get(key)]
+    if is_fog(brush):
+        found.append('fog')
+    if brush.get('is_water'):
+        found.append('water')
+    if has_shader(brush) and brush.get('shader') not in ('Water', 'Fog'):
+        found.append(f"shader {brush.get('shader')}")
+    elif brush.get('shader') == 'Water':
+        found.append('water')
+    if brush.get('operation') == 'subtract':
+        found.append('subtract')
+    return found
+
+
+def strip_from_curve(brush):
+    """Remove from a curve everything a curve cannot be: behaviours and
+    their settings, shaders and their settings, subtraction. A colour or
+    tint stays. Returns what went, as words (empty if nothing)."""
+    found = _curve_conflicts(brush)
+    if not found:
+        return []
+    for key in BEHAVIOUR_FLAGS + TRIGGER_KEYS + MOVER_KEYS + DOOR_KEYS:
+        if key == PHYSICS_FLAG and brush.get(PHYSICS_FLAG):
+            _unmake_physics(brush)
+        brush.pop(key, None)
+    from .gravity_volumes import DEFAULTS
+    for key in DEFAULTS:
+        brush.pop(key, None)
+    brush.pop(STASH_KEY, None)
+    clear_shader(brush)
+    if brush.get('operation') == 'subtract':
+        brush['operation'] = 'add'
+    return found
+
+
 def conflicts(brush):
     """The kinds *brush* holds that its main kind excludes, as words for a
-    message (empty if none). Its main kind is a gravity volume, else a
-    prop_physics, else a trigger."""
+    message (empty if none). Its main kind is a curve (which excludes every
+    kind), else a gravity volume, else a prop_physics, else a trigger."""
+    if _is_curve(brush):
+        return _curve_conflicts(brush)
     found = []
     if is_gravity_volume(brush):
         for key, word in (('is_trigger', 'trigger'), ('is_mover', 'mover'),
@@ -242,6 +294,8 @@ def sanitise(brush):
     nothing touched) if the brush was fine. Cheap for a plain brush: a few
     dict lookups.
     """
+    if _is_curve(brush):
+        return strip_from_curve(brush)
     if not (brush.get(GRAVITY_FLAG) or brush.get(PHYSICS_FLAG) or brush.get('is_trigger')):
         return []
     dropped = conflicts(brush)
@@ -271,7 +325,10 @@ def playable(brush):
     """Whether Play may treat *brush* as its main kind (a gravity volume or a
     prop_physics): False if it is also a kind that excludes it -- a trigger,
     mover, door, water, fog (or, for a volume, a prop_physics) -- set since
-    the map loaded. A stray shader or colour is only ignored."""
+    the map loaded. A stray shader or colour is only ignored. A curve is
+    never played as a kind."""
+    if _is_curve(brush):
+        return not _curve_conflicts(brush)
     if brush.get(GRAVITY_FLAG):
         return not (brush.get('is_trigger') or _mover_or_door(brush)
                     or brush.get(PHYSICS_FLAG) or is_water_or_fog(brush))

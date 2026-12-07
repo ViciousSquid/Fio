@@ -13,7 +13,8 @@ import glm
 import numpy as np
 
 from .brush_placement import world_bounds
-from .constants import brush_aabb_bounds, is_solid_world_brush, is_water_brush
+from .constants import (brush_aabb_bounds, is_nonsolid_curve, is_solid_world_brush,
+                        is_water_brush)
 from .change_journal import touch
 from .gameplay_sounds import HIT_SOUND, WEAPON_SWITCH_SOUND
 from .items import DEFAULT_REGISTRY, ITEM_IDS
@@ -738,7 +739,7 @@ class LogicCombat:
     @staticmethod
     def _blocks_hitscan(brush):
         return not (brush.get('is_trigger') or brush.get('hidden') or
-                    brush.get('is_gravity_volume') or
+                    brush.get('is_gravity_volume') or is_nonsolid_curve(brush) or
                     is_water_brush(brush) or brush.get('is_fog')
                     or brush.get('_passes_through'))
 

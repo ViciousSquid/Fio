@@ -141,20 +141,27 @@ class GeometryRecord:
     but unchanged brush finds its mesh again.
     """
     __slots__ = ('signature', 'convex', 'origin', 'scale', 'materials',
-                 'serial', 'surface', 'owner')
+                 'serial', 'surface', 'owner', 'patch')
 
-    def __init__(self, signature, convex, origin, scale, materials, owner=None):
+    def __init__(self, signature, convex, origin, scale, materials, owner=None,
+                 patch=None):
         self.signature = signature
         self.convex = convex
         self.origin = origin
         self.scale = scale
         self.materials = materials
         self.owner = owner
+        #: A curve's patch block (engine.patch_geometry), frozen: its mesh is
+        #: tessellated from this, not from the planes (its hull). None for a
+        #: brush.
+        self.patch = patch
         self.serial = next(_geometry_serials)
         self.surface = (
             tuple(_frozen(plane) for plane in convex.planes),
             tuple(materials[id(face)] for face in convex.faces),
             tuple(origin.tolist()), tuple(scale.tolist()), owner)
+        if patch is not None:
+            self.surface = self.surface + (patch,)
 
     @property
     def natural_scale(self):
@@ -162,7 +169,7 @@ class GeometryRecord:
         :attr:`materials`)."""
         return {key: material.natural for key, material in self.materials.items()}
 
-    def describes(self, signature, convex, materials, owner=None):
+    def describes(self, signature, convex, materials, owner=None, patch=None):
         """Whether this record already describes that surface.
 
         ``pos``/``size`` are not compared: the anchor is derived from the
@@ -172,7 +179,8 @@ class GeometryRecord:
         return (self.convex is convex
                 and self.signature == signature
                 and self.materials == materials
-                and self.owner == owner)
+                and self.owner == owner
+                and self.patch == patch)
 
 #
 # One uint16 per brush replacing the chain of dict lookups, string comparisons
@@ -840,9 +848,13 @@ class RenderTable:
             convex, brush.get('texture_tiling', False))
         signature = brush_geometry.geometry_signature(brush)
         owner = brush.get('id')
-        if previous is not None and previous.describes(signature, convex, materials, owner):
+        patch = brush.get('patch')
+        patch = _frozen(patch) if isinstance(patch, dict) else None
+        if previous is not None and previous.describes(signature, convex, materials,
+                                                       owner, patch):
             return previous
-        return GeometryRecord(signature, convex, origin, scale, materials, owner)
+        return GeometryRecord(signature, convex, origin, scale, materials, owner,
+                              patch)
 
     # -- row resolution ----------------------------------------------------
 

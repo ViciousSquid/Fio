@@ -47,6 +47,7 @@ _HUD_FONT_FALLBACKS = {
     3: "HornetDisplay",
     4: "LCD AT&T Phone Time/Date",
 }
+from engine import patch_geometry
 from engine import brush_geometry, brush_placement
 from editor import component_edit
 from engine.threaded_game_state import ThreadedGameState, RenderState
@@ -227,6 +228,9 @@ class ViewPicking:
         where the ray enters it (None if it never does), *inside* whether
         the ray starts inside it instead."""
         o, d, convex, box = brush_placement.ray_to_shape_parts(brush, ray_o, ray_d)
+        if convex is not None and patch_geometry.is_curve(brush):
+            # A curve is a surface, picked where it is drawn: never "inside".
+            return patch_geometry.ray_hit(brush, o, d), False
         if convex is None:
             t = brush_placement.ray_box_entry(box, o, d)
             return t, t is None and brush_placement.ray_box(box, o, d) is not None
@@ -314,6 +318,14 @@ class ViewPicking:
         for t_box, index, brush, o, d, convex, box in candidates:
             if t_box > best_t:
                 break
+            if convex is not None and patch_geometry.is_curve(brush):
+                # A curve: its drawn surface, which is its one face.
+                t = patch_geometry.ray_hit(brush, o, d)
+                if t is None or t > best_t or (t == best_t and index > best_index):
+                    continue
+                best_t, best_index = t, index
+                best_hit = (brush, patch_geometry.FACE_KEY)
+                continue
             if convex is not None:
                 # Angled (clipped) brushes: pick against their real convex
                 # faces so the sloped cut face is selectable, not just the

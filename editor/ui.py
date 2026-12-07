@@ -1019,6 +1019,9 @@ class Ui_MainWindow(object):
             # reaches it (TabFocus: never by a click, nor by a shortcut).
             b.setFocusPolicy(Qt.NoFocus if shortcut else Qt.TabFocus)
                 
+            # Hovering lights the button in its group's strip colour, so the
+            # highlight says which group the button belongs to.
+            hover_color = bottom_color or "#3a3a3a"
             if toggle_strip and bottom_color:
                 b.setStyleSheet(f"""
                     QPushButton {{
@@ -1030,7 +1033,7 @@ class Ui_MainWindow(object):
                         padding-bottom: 4px;
                     }}
                     QPushButton:hover {{
-                        background-color: #3a3a3a;
+                        background-color: {hover_color};
                     }}
                     QPushButton:checked {{
                         background-color: #2b2b2b;
@@ -1038,7 +1041,7 @@ class Ui_MainWindow(object):
                         border-bottom: 3px solid {bottom_color};
                     }}
                     QPushButton:checked:hover {{
-                        background-color: #4a4a4a;
+                        background-color: {hover_color};
                     }}
                 """)
             elif styled or bottom_color:
@@ -1054,7 +1057,7 @@ class Ui_MainWindow(object):
                         padding-bottom: 4px;
                     }}
                     QPushButton:hover {{
-                        background-color: #3a3a3a;
+                        background-color: {hover_color};
                     }}
                     QPushButton:checked {{
                         background-color: #2b2b2b;
@@ -1062,7 +1065,7 @@ class Ui_MainWindow(object):
                         {border_bottom}
                     }}
                     QPushButton:checked:hover {{
-                        background-color: #4a4a4a;
+                        background-color: {hover_color};
                     }}
                 """)
                 

@@ -39,7 +39,7 @@ from . import brush_placement as _placement
 from . import mesh_columns
 from .brush_placement import collision_shape, shared_bulk_boxes, world_bounds
 from .mover_table import travel_range
-from .constants import is_water_brush, brush_aabb_bounds
+from .constants import is_nonsolid_curve, is_water_brush, brush_aabb_bounds
 from .brush_kinds import playable as brush_kinds_playable
 from .spatial import CELL_SIZE, CellIndex, authored_hidden, cell_of_point, cell_range
 
@@ -870,6 +870,10 @@ class SpatialGrid:
 
             is_dynamic = brush.get('is_mover') or brush.get('is_door')
             if brush.get('is_trigger') and not is_dynamic:
+                continue
+            # A curve with Collision off is not filed at all (left out, as a
+            # trigger is): filed, it would collide as its bounding box.
+            if is_nonsolid_curve(brush):
                 continue
 
             self._all_solid.append(brush)
