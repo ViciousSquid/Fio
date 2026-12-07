@@ -937,6 +937,26 @@ def _candidates(objects, exclude, skip_locked):
         yield obj
 
 
+def components_in_rect(brushes, mode, lo, hi, axis1, axis2):
+    """The components of *brushes* in *mode* whose position lies inside the
+    2D box ``lo..hi`` on world axes *axis1*, *axis2* (a 2D view's drag box,
+    Radiant's way of taking a whole row of a patch's points at once). Depth
+    is not considered: the box takes everything behind it too."""
+    a = np.asarray(lo, dtype=np.float64)
+    b = np.asarray(hi, dtype=np.float64)
+    lo, hi = np.minimum(a, b), np.maximum(a, b)
+    out = []
+    for brush in brushes:
+        refs = components(brush, mode)
+        if not refs:
+            continue
+        pos = np.array([ref.position for ref in refs], dtype=np.float64)
+        inside = ((pos[:, axis1] >= lo[0]) & (pos[:, axis1] <= hi[0])
+                  & (pos[:, axis2] >= lo[1]) & (pos[:, axis2] <= hi[1]))
+        out.extend(ref for ref, hit in zip(refs, inside) if hit)
+    return out
+
+
 def select_touching(objects, lo, hi, exclude=None, skip_locked=True, eps=1.0):
     """Everything whose bounds overlap the region — Radiant's Select Touching."""
     lo, hi = _v3(lo), _v3(hi)

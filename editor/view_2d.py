@@ -208,6 +208,9 @@ class View2D(QWidget):
         # _hits is the live set of objects the box currently encloses/touches so
         # they can be highlighted before the selection is committed on release.
         self.is_marquee_select = False
+        # The marquee takes components (Vertex mode's points) instead of
+        # objects: Radiant's drag box over a patch's control points.
+        self.marquee_components = False
         self.marquee_start = QPointF()
         self.marquee_current = QPointF()
         self.marquee_hits = []
@@ -554,6 +557,57 @@ class View2D(QWidget):
         self.update()
         return True
 
+    def _begin_component_marquee(self, event, world_pos):
+        """In Vertex mode a press that took no point, on empty space or on
+        one of the brushes being edited, starts a drag box that selects
+        every point inside it (Shift adds to the points already selected);
+        dragging any selected point then moves them all. A press on another
+        object still selects that object."""
+        if self._component_mode() != ce.MODE_VERTEX:
+            return False
+        targets = self._component_targets()
+        if not targets:
+            return False
+        under = self.get_object_at(event.pos())
+        if under is not None and not any(under is t for t in targets):
+            return False
+        self.is_marquee_select = True
+        self.marquee_components = True
+        self.marquee_start = world_pos
+        self.marquee_current = world_pos
+        self.marquee_hits = []
+        self.update()
+        return True
+
+    def _finish_component_marquee(self, rect, additive):
+        """Select the points inside the released drag box."""
+        self.marquee_components = False
+        controller = self._components()
+        idx = self._axis_indices()
+        min_world = 3.0 / max(self.zoom_factor, 1e-6)
+        if idx is None:
+            return
+        if rect.width() < min_world and rect.height() < min_world:
+            if not additive:
+                controller.set_selection([])    # click beside the points
+            self.main_window.update_views()
+            return
+        a1, a2, _ = idx
+        refs = ce.components_in_rect(self._component_targets(), ce.MODE_VERTEX,
+                                     (rect.left(), rect.top()),
+                                     (rect.right(), rect.bottom()), a1, a2)
+        if additive:
+            have = {(id(ref.brush), ref.key) for ref in controller.selection}
+            refs = list(controller.selection) + [
+                r for r in refs if (id(r.brush), r.key) not in have]
+        controller.set_selection(refs)
+        controller.invalidate()
+        if refs:
+            self.main_window.show_toast(
+                f"{len(refs)} point{'s' if len(refs) != 1 else ''} selected: "
+                "drag one to move them all")
+        self.main_window.update_views()
+
     def begin_side_stretch(self, world_pos):
         """Grab the brush side under the cursor, Radiant's direct side stretch.
 
@@ -709,6 +763,7 @@ class View2D(QWidget):
     def reset_marquee(self):
         """Cancel any in-progress rubber-band selection."""
         self.is_marquee_select = False
+        self.marquee_components = False
         self.marquee_hits = []
         self.update()
 
@@ -4480,6 +4535,8 @@ class View2D(QWidget):
                     if self.begin_component_drag(ref, world_pos, shear=shear,
                                                  additive=additive):
                         return
+                elif self._begin_component_marquee(event, world_pos):
+                    return
 
             # Check for CTRL+click to start connection dragging
             if event.modifiers() & Qt.ControlModifier:
@@ -4757,7 +4814,8 @@ class View2D(QWidget):
             self.marquee_current = world_pos
             enclose = bool(event.modifiers() & Qt.AltModifier)  # Alt = enclose-only
             rect = QRectF(self.marquee_start, self.marquee_current)
-            self.marquee_hits = self._objects_in_rect(rect, enclose=enclose)
+            self.marquee_hits = ([] if self.marquee_components
+                                 else self._objects_in_rect(rect, enclose=enclose))
             # The box and its catch are drawn over the scene.
             self._request_overlay_frame()
             return
@@ -4895,6 +4953,11 @@ class View2D(QWidget):
                 rect = QRectF(self.marquee_start, self.marquee_current).normalized()
                 min_world = 3.0 / max(self.zoom_factor, 1e-6)
                 self.marquee_hits = []
+                if self.marquee_components:
+                    self._finish_component_marquee(
+                        rect, bool(event.modifiers() & Qt.ShiftModifier))
+                    self.update()
+                    return
                 if rect.width() < min_world and rect.height() < min_world:
                     self.editor.set_selected_objects([])   # click empty = deselect
                     self.update()

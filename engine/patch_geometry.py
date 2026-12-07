@@ -626,32 +626,29 @@ def commit(brush, points=None, texture=None):
     if float(np.max(hi - lo)) > brush_geometry.MAX_BRUSH_EXTENT:
         return False
     centre = (lo + hi) * 0.5
-    samples = samples - centre
     planes = brush_geometry.convex_hull_planes(samples)
     if not planes:
         # A flat curve encloses nothing: a thin box around it.
         half = np.maximum((hi - lo) * 0.5, _FLAT_THICKNESS * 0.5)
-        planes = brush_geometry.box_planes((0.0, 0.0, 0.0), half * 2.0)
+        planes = brush_geometry.box_planes(centre, half * 2.0)
     material = _material_fields(brush)
     if texture is not None:
         material['texture'] = texture
     for plane in planes:
         plane.pop('face', None)
         plane.update(material)
+    # The planes are given where the surface is; the brush's one commit
+    # funnel re-centres them on their bounds and moves ``pos`` to match, and
+    # the grid is re-centred on the same bounds (the hull's box is the
+    # samples' box).
     patch['points'] = [[float(c) for c in p] for p in (pts - centre).reshape(-1, 3)]
-    old = (brush.get('pos'), brush.get('geometry'), brush.get(KEY))
-    pos = brush.get('pos') or [0.0, 0.0, 0.0]
-    brush['pos'] = [float(pos[i]) + float(centre[i]) for i in range(3)]
+    old = brush.get(KEY)
     brush[KEY] = patch
-    brush['geometry'] = {'planes': []}
     if not brush_geometry._commit_local_planes(brush, planes):
-        brush['pos'], brush['geometry'], brush[KEY] = old
-        if old[1] is None:
-            brush.pop('geometry', None)
+        brush[KEY] = old
         brush_geometry.invalidate_geometry_cache(brush)
         return False
     return True
-
 
 def world_points(brush):
     """The control points in world space, ``(height, width, 3)``."""
