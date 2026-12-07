@@ -487,8 +487,18 @@ class MonsterGravity:
         sight = self.ai._portal_sight
         pairs = None
         if sight is not None and sight.count:
-            pairs = sight.mouths(self.ai._portal_point(x, y, z),
-                                 max((hi[i] - lo[i]) * 0.5 for i in range(3)))
+            point = self.ai._portal_point(x, y, z)
+            depth = max((hi[i] - lo[i]) * 0.5 for i in range(3))
+            k, s = _AXIS[int(t.g_axis[row])]
+            if k != 1 or s < 0:
+                # Not stood up along world up: the portal point (raised along
+                # world up) is off the body's middle, so a body lying along a
+                # floor portal can be in its mouth while the point is further
+                # than half the body from the plane. Reach the whole body
+                # from the point. An upright body keeps its half-size depth.
+                depth = max(depth, max(max(hi[i] - point[i], point[i] - lo[i])
+                                       for i in range(3)))
+            pairs = sight.mouths(point, depth)
         for b, _moving in self._boxes(lo, hi):
             if (hi[0] > b[0] and lo[0] < b[3] and hi[1] > b[1] and lo[1] < b[4]
                     and hi[2] > b[2] and lo[2] < b[5]

@@ -390,3 +390,49 @@ def test_a_walker_too_high_to_go_through_a_portal_finds_its_wall_solid(world):
     assert under_gravity
     assert float(walker.pos[0]) == pytest.approx(0.0, abs=1.0)       # not carried
     assert float(walker.pos[2]) > 0.0                                # wall held
+
+
+class _DepthSight:
+    """A portal sight with one pair that only records the mouth test asked."""
+    count = 1
+
+    def __init__(self):
+        self.asked = []
+
+    def mouths(self, point, depth):
+        self.asked.append((point, depth))
+        return []
+
+
+def _mouth_depth(world, direction, pos):
+    walker = _monster("Walker", pos)
+    ai, logic, grid = world(_room(direction), [walker],
+                            player_pos=(5000.0, 50.0, 5000.0))
+    _run(ai, logic, grid, 0.5)
+    row = ai.table.row_of[id(walker)]
+    sight = _DepthSight()
+    ai._portal_sight = sight
+    x, y, z = (float(v) for v in walker.pos)
+    ai.gravity._blocked(row, x, y, z)
+    (point, depth), = sight.asked
+    t = ai.table
+    half = float(t.sprite_height[row]) * 0.5
+    bottom = -half + (0.0 if t.flying[row] else monster_gravity.STEP)
+    lo, hi = ai.gravity._box(row, (x, y, z), bottom, half - 0.5)
+    return point, depth, lo, hi
+
+
+def test_a_sideways_walkers_portal_mouth_reaches_its_whole_body(world):
+    """An east walker lies along a floor; the portal point is raised along
+    world up, off its middle. The mouth test must reach every part of its
+    body from that point, or a walker lying across a floor portal finds the
+    host floor solid and never goes through."""
+    point, depth, lo, hi = _mouth_depth(world, 'east', (0, 300, 0))
+    for i in range(3):
+        assert point[i] - depth <= lo[i] + 1e-6 and hi[i] <= point[i] + depth + 1e-6
+    assert depth > max((hi[i] - lo[i]) * 0.5 for i in range(3))
+
+
+def test_an_upright_walkers_portal_mouth_depth_is_unchanged(world):
+    point, depth, lo, hi = _mouth_depth(world, 'down', (0, 300, 0))
+    assert depth == pytest.approx(max((hi[i] - lo[i]) * 0.5 for i in range(3)))
