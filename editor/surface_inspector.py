@@ -30,6 +30,10 @@ from PyQt5.QtGui import QImageReader
 from editor import face_texture as ft
 
 
+#: Fio green: the Play button's, the Asset Browser's FACE / INSPECT / apply
+#: buttons' and its OBJ model tiles' border.
+FIO_GREEN = '#2E7D32'
+
 # The look of the Asset Browser's FACE and INSPECT buttons: Fio green (the
 # Play button's), brighter with a white rim while checked (Face Mode on).
 FACE_BUTTON_STYLE = """

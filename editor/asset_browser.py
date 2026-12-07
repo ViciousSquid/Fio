@@ -23,6 +23,8 @@ from engine.prop_entity import is_preset_only_model
 # Fio green, as the Surface Inspector defines it: the FACE and INSPECT
 # buttons wear it (FACE brighter, with a white rim, while it is on).
 from editor.surface_inspector import FACE_BUTTON_STYLE as INSPECTOR_BUTTON_STYLE
+from editor.surface_inspector import FIO_GREEN
+from editor.loading_overlay import FIO_ORANGE
 from engine.speaker_audio import (AUDIO_EXTENSIONS, SPEAKER_AUDIO_FOLDERS,
                                   list_speaker_audio, speaker_sound_path)
 
@@ -33,6 +35,23 @@ DEFAULT_THUMBNAIL_SIZE = 'smallest'
 #: settings.ini [AssetBrowser] WireframePreviews: models drawn as wireframes
 #: (the old previews) rather than rendered shaded and textured (the default).
 WIREFRAME_SETTING = ('AssetBrowser', 'WireframePreviews')
+#: A model tile's border tells its file type: GLB Fio orange, OBJ Fio green.
+#: Painted on the tile (the cached picture is the same whatever its type).
+MODEL_BORDER_COLOURS = {'.glb': QColor(FIO_ORANGE), '.obj': QColor(FIO_GREEN)}
+
+
+def model_border_colour(item):
+    """The border colour of *item*'s tile (by model file type), or None."""
+    if not getattr(item, 'is_model', False):
+        return None
+    return MODEL_BORDER_COLOURS.get(os.path.splitext(item.file_path)[1].lower())
+
+
+def model_border_width(thumb_size):
+    """The type border's width: 2 px at Medium, scaling with the tile."""
+    return max(1, round(thumb_size / 45))
+
+
 #: The thumbnail cache's name for a model's rendered picture (its wireframe
 #: is kept under the model's own path).
 RENDERED = 'rendered'
@@ -875,11 +894,25 @@ class AssetDelegate(QStyledItemDelegate):
         text_rect = strip.adjusted(4, 0, -3, 0)
         text = QFontMetrics(font).elidedText(item.name_text, Qt.ElideRight, text_rect.width())
         painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, text)
-        if selected:
-            painter.setRenderHint(QPainter.Antialiasing, False)
+        painter.setRenderHint(QPainter.Antialiasing, False)
+        painter.setBrush(Qt.NoBrush)
+        border = model_border_colour(item)
+        inset = 0
+        if border is not None:
+            # The model's file type, on its edge; a selected one is framed
+            # white inside it (an orange frame would vanish on a GLB's).
+            inset = model_border_width(tab.thumb_size)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(border)
+            painter.drawRect(QRect(cell.x(), cell.y(), cell.width(), inset))
+            painter.drawRect(QRect(cell.x(), cell.bottom() + 1 - inset, cell.width(), inset))
+            painter.drawRect(QRect(cell.x(), cell.y(), inset, cell.height()))
+            painter.drawRect(QRect(cell.right() + 1 - inset, cell.y(), inset, cell.height()))
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(accent, 2))
-            painter.drawRect(cell.adjusted(1, 1, -1, -1))
+        if selected:
+            frame = QColor('white') if border is not None else accent
+            painter.setPen(QPen(frame, 2))
+            painter.drawRect(cell.adjusted(1 + inset, 1 + inset, -1 - inset, -1 - inset))
         painter.restore()
 
     @staticmethod
@@ -1224,6 +1257,7 @@ class AssetBrowserTab(QWidget):
         #: Thumbnails on demand, decoded off the UI thread; and the GIF
         #: previews playing (file path -> [frames, index, timer]).
         self.loader = ThumbnailLoader(self)
+        self.loader.wireframes = bool(getattr(parent_browser, 'wireframe_previews', False))
         self.loader.sizes_read.connect(self._sizes_read)
         self._previews = {}
         self._relayout_timer = QTimer(self)
@@ -2185,6 +2219,9 @@ class AssetBrowser(QWidget):
         config = getattr(editor, 'config', None)
         saved = config.get('AssetBrowser', 'thumbnail_size', fallback=DEFAULT_THUMBNAIL_SIZE) if config else None
         self.thumbnail_size = saved if saved in THUMBNAIL_SIZES else DEFAULT_THUMBNAIL_SIZE
+        #: Models as wireframes rather than rendered (read once, here).
+        self.wireframe_previews = bool(
+            config.getboolean(*WIREFRAME_SETTING, fallback=False) if config else False)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -2233,6 +2270,23 @@ class AssetBrowser(QWidget):
             save = getattr(self.editor, 'save_config', None)
             if save is not None:
                 save()
+
+    def set_wireframe_previews(self, on, save=True):
+        """Draw models as wireframes (True) or rendered (False) in every
+        tab, and (with *save*) keep it in settings.ini."""
+        self.wireframe_previews = bool(on)
+        for tab in (self.tab_textures, self.tab_models, self.tab_audio):
+            tab.loader.set_wireframes(self.wireframe_previews)
+            tab.view.viewport().update()
+        config = getattr(self.editor, 'config', None)
+        if save and config is not None:
+            section, key = WIREFRAME_SETTING
+            if not config.has_section(section):
+                config.add_section(section)
+            config.set(section, key, str(self.wireframe_previews))
+            save_config = getattr(self.editor, 'save_config', None)
+            if save_config is not None:
+                save_config()
 
     def get_selected_filepath(self):
         """Return the file path of the currently selected asset, or None."""

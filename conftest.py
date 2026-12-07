@@ -42,6 +42,10 @@ if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
 # Seal the render table's transform columns (engine/render_table.py): a write
 # that bypasses the change log raises. A test-time check; play does not pay it.
 os.environ.setdefault("FIO_SEAL_COLUMNS", "1")
+# The Asset Browser's rendered model thumbnails (editor/model_thumbnails.py)
+# are cached on disk: in a test run, outside the user's own data folder.
+os.environ.setdefault("FIO_THUMBNAIL_CACHE",
+                      os.path.join("/tmp", "fio-test-thumbnails-%d" % os.getpid()))
 # Qt writes its runtime files here; without it every Qt test prints a warning.
 os.environ.setdefault("XDG_RUNTIME_DIR", os.path.join("/tmp", "fio-test-runtime"))
 try:
