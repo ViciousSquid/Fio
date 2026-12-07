@@ -135,7 +135,8 @@ def test_a_model_s_missing_material_library_is_reported_by_the_obj_loader(tmp_pa
     model.write_text("mtllib crate_gone.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
     for _ in range(2):
         assert OBJLoader().load(str(model))
-    record = _record(str(tmp_path / "crate_gone.mtl"))
+    # The list keys a path as normalise() gives it ('/' on every platform).
+    record = _record(missing_files.normalise(tmp_path / "crate_gone.mtl"))
     assert record.kind == "material library"
     assert record.wanted_by == [f"model {model}"]
     assert record.count == 2
