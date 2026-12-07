@@ -259,7 +259,7 @@ There is no requirement for BSP, VIS/PVS preprocessing or offline visibility com
 
 ### Gravity volumes
 
-Any box brush can become a gravity volume (right-click **Gravity Volume** with a brush selected). Inside it, gravity pulls down, up or towards any wall, at any strength, or not at all for zero-g. Its I/O inputs (`SetGravity`, Enable/Disable) change it at runtime, blended over a set time. The player turns to stand on the new floor. Physics props and physics brushes, walking monsters and saved games follow the volume's gravity, and flying monsters take its up direction. A plain Prop is scenery and stays where it is: use **Prop Physics** for anything that should fall. A map with no gravity volumes pays nothing for them. `maps/gravity_test.json` shows them in use.
+Any box brush can become a gravity volume (right-click **Gravity Volume** with a brush selected). Inside it, gravity pulls down, up or towards any wall, at any strength, or not at all for zero-g. Its I/O inputs (`SetGravity`, Enable/Disable) change it at runtime, blended over a set time. The player turns to stand on the new floor. Physics props and physics brushes, walking monsters and saved games follow the volume's gravity, and flying monsters take its up direction. A placed Prop stays where it is; a carryable Prop that the player drops falls by the volume's gravity. Use **Prop Physics** for a fully simulated body. A map with no gravity volumes pays nothing for them. `maps/gravity_test.json` shows them in use.
 
 ---
 
