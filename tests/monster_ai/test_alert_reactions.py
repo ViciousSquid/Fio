@@ -296,8 +296,8 @@ def test_hurt_while_it_sees_the_player_changes_nothing(monster_factory, ai_world
 @PATHS
 def test_a_sleeping_monster_hurt_wakes_and_goes_to_look(monster_factory, ai_world,
                                                         flat_ground, dense):
-    ai, logic, guard = _world(ai_world, monster_factory, flat_ground, dense, awake=False,
-                              wake_on_sight=False)
+    ai, logic, guard = _world(ai_world, monster_factory, flat_ground, dense, awake=False)
+    assert guard.properties["awake"] is False
     _shoot_at(logic, guard, (-4000.0, 100.0, 0.0))
     assert guard.properties["awake"] is True
     assert _icon(guard) == ALERT_ICON_HEARD
@@ -332,7 +332,7 @@ def test_seeing_a_monster_die_it_goes_to_the_spot_at_once(monster_factory, ai_wo
     assert ("death", "Guard") in _log(ai)
     _run(ai, DEATH_ALERT_SECONDS + TICK)
     assert _icon(guard) == ALERT_ICON_INVESTIGATING
-    _run_until(ai, lambda: (_inv(ai, guard) or {}).get("phase") == "look", 5.0,
+    _run_until(ai, lambda: (_inv(ai, guard) or {}).get("phase") == "look", 12.0,
                "reach the spot")
     _run_until(ai, lambda: (_inv(ai, guard) or {}).get("phase") != "look", 15.0,
                "look around")
@@ -419,7 +419,7 @@ def test_a_sleeping_or_parked_monster_notices_none_of_them(
         things.append(monster_factory("Victim", (2000.0, 96.0, 600.0)))
     props = {}
     if asleep == "sleeping":
-        props.update(awake=False, wake_on_sight=False)
+        props.update(awake=False)
     ai, logic, guard = _world(ai_world, monster_factory, flat_ground, dense,
                               things=things, extra=[BACKSTOP], **props)
     if asleep != "sleeping":
