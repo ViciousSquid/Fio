@@ -1339,7 +1339,7 @@ class LogicCombat:
         event carries a position, timestamp, a source tag and a loudness
         multiplier that scales how far it can be heard. Used by the monster
         AI both to wake sleeping monsters and to steer awake ones toward the
-        source (see MonsterAI._hears_noise / _investigate_sounds).
+        source (see engine.monster_alert: MonsterAlerts.hear).
         """
         logic = self.logic
         self._gunfire_events.append({

@@ -27,6 +27,7 @@ from .monster_constants import (MONSTER_EYE_RISE, monster_body_rise,
                                 monster_eye_rise)
 from .monster_facing import face_direction
 from .monster_gravity import MonsterGravity
+from .monster_alert import MonsterAlerts
 from .portal_holes import HOLE_FRONT
 from .spatial import TIER_DORMANT, tier_of
 from .brush_placement import world_bounds
@@ -46,6 +47,7 @@ from .monster_constants import (
     MONSTER_SHOOT_SOUND_DEFAULT,
     MONSTER_BITE_DISTANCE,
     MONSTER_BITE_DAMAGE_MULT,
+    NOISE_HEARD_SECONDS,
 )
 
 try:
@@ -148,6 +150,9 @@ class MonsterAI:
         #: Monsters in gravity volumes (engine.monster_gravity): with no
         #: volume, one attribute test a tick.
         self.gravity = MonsterGravity(self)
+        #: What each monster perceived -- the "!" / "?" over its head -- and
+        #: its investigation of a noise (engine.monster_alert).
+        self.alerts = MonsterAlerts(self)
 
     #: How fast a shove dies away (1/s): a monster pushed at v slides about
     #: v / KNOCKBACK_DRAG units.
@@ -271,6 +276,8 @@ class MonsterAI:
 
         player_pos = self.lt.player_runtime.player.pos
         self._debug_rays.clear()
+        # The "!" and red "?" showing count down (only monsters showing one).
+        self.alerts.tick(delta)
         portals = getattr(self.lt, 'portal_runtime', None)
         if portals is not None and portals.monster_exit_pushes:
             # Monsters that stood in the player's way at a portal's exit.
@@ -610,6 +617,8 @@ all accumulated time when it runs, so simulation time is not lost.
             p = props[row]
             if 'is_shooting' in p:
                 del p['is_shooting']
+            if p.get('alert_icon') or self.alerts.active:
+                self.alerts.clear(monsters[row])
 
         # ---- Dead monsters fall, as one batch -----------------------------
         dead_rows = np.flatnonzero(dead)
@@ -648,9 +657,15 @@ all accumulated time when it runs, so simulation time is not lost.
                             monsters[row], props[row].get('team', ''),
                             player_pos, MONSTER_SIGHT_RANGE) is not None
             listening = ~woke & t.can_hear[:n][watching]
-            if listening.any() and self.lt.combat_runtime.get_recent_noise_events(max_age=2.0):
+            if listening.any() and self.lt.combat_runtime.get_recent_noise_events(
+                    max_age=NOISE_HEARD_SECONDS):
                 for i in np.flatnonzero(listening):
-                    woke[i] = self._hears_noise(monsters[int(watching[i])]) is not None
+                    # Heard (and perceived: the "!" is up): awake now; the
+                    # row's tick is the per-monster one below.
+                    heard_by = monsters[int(watching[i])]
+                    woke[i] = self.alerts.hear(heard_by) is not None
+                    if woke[i]:
+                        heard_by.properties['awake'] = True
             scalar[watching[woke]] = True
             mode[watching[~woke]] = monster_table.MODE_ASLEEP
 
@@ -799,17 +814,8 @@ all accumulated time when it runs, so simulation time is not lost.
         states = self.monster_states
         n = t.count
         # Per-monster state is created on the first awake tick, as before.
-        for row in rows:
-            mid = id(monsters[row])
-            if mid not in states:
-                states[mid] = {
-                    'shoot_timer': MONSTER_SHOOT_INTERVAL,
-                    'anim_timer': 0.0,
-                    'in_sight': False,
-                    'vel_y': 0.0,
-                    'investigating_sound': None,
-                }
-        row_states = [states[id(monsters[row])] for row in rows]
+        state_for = self._state_for
+        row_states = [state_for(monsters[row]) for row in rows]
         t.gather_states(rows, row_states)
         p32 = pos32[rows]
         # One delta per chased row (rows sitting this tick out were never
@@ -1115,6 +1121,8 @@ all accumulated time when it runs, so simulation time is not lost.
         """
         if thing.properties.get('hidden', False):
             thing.properties.pop('is_shooting', None)
+            if thing.properties.get('alert_icon'):
+                self.alerts.clear(thing)
             return
         if thing.properties.get('disabled', False):
             return
@@ -1124,6 +1132,8 @@ all accumulated time when it runs, so simulation time is not lost.
         # ---- Dead monsters: sprite falls ----
         if thing.properties.get('dead', False):
             thing.properties.pop('is_shooting', None)
+            if thing.properties.get('alert_icon'):
+                self.alerts.clear(thing)
             vel_y = thing.properties.get('_vel_y', 0.0)
             pos = thing.pos
             ground_y = self._monster_raycast_down(pos[0], pos[2], pos[1])
@@ -1186,9 +1196,9 @@ all accumulated time when it runs, so simulation time is not lost.
                                           f"{name} woke to enemy {ename} (team={eteam})")
 
                 # Hearing: a recent nearby noise wakes a can_hear monster.
-                # Investigation (moving to the source) is handled once awake
-                # by _investigate_sounds on the out-of-sight path.
-                if woke_reason is None and self._hears_noise(thing) is not None:
+                # Hearing it is perceiving it (engine.monster_alert): the "!"
+                # is up and the investigation begun this tick.
+                if woke_reason is None and self.alerts.hear(thing) is not None:
                     woke_reason = 'sound'
                     if self.monster_debug_active:
                         name = thing.properties.get('name', '?')
@@ -1204,6 +1214,7 @@ all accumulated time when it runs, so simulation time is not lost.
         if thing.properties.pop('_kill', False):
             _set_render_flag(thing, 'dead', True)
             thing.properties.pop('is_shooting', None)
+            self.alerts.clear(thing)
             if self.monster_debug_active:
                 name = thing.properties.get('name', '?')
                 debug_log("MonsterAI",
@@ -1215,16 +1226,7 @@ all accumulated time when it runs, so simulation time is not lost.
         thing_pos = glm.vec3(thing.pos)
 
         # ---- Per‑monster state initialisation ----
-        if mid not in self.monster_states:
-            self.monster_states[mid] = {
-                'shoot_timer': MONSTER_SHOOT_INTERVAL,
-                'anim_timer': 0.0,
-                'in_sight': False,
-                'vel_y': 0.0,
-                'investigating_sound': None,  # (pos, expiry_time) or None
-            }
-
-        state = self.monster_states[mid]
+        state = self._state_for(thing)
 
         # ---- Gravity for ground monsters ----
         # (A monster under a gravity volume fell before its tick:
@@ -1266,9 +1268,7 @@ all accumulated time when it runs, so simulation time is not lost.
             if mid in self.monster_states:
                 self.monster_states[mid]['anim_timer'] = 0.0
             # Even in notarget mode, monsters with can_hear investigate sounds
-            if thing.properties.get('can_hear', False):
-                self._investigate_sounds(thing, state, mtype, delta, player_pos)
-            else:
+            if not self.alerts.search(thing, state, mtype, delta, player_pos):
                 self._update_monster_patrol(thing, state, mtype, delta)
             return
 
@@ -1489,7 +1489,15 @@ all accumulated time when it runs, so simulation time is not lost.
     # -------------------------------------------------------------------------
 
     def _sight_gained(self, thing, aggro_monster):
-        """The target came into sight range: outputs and debug text."""
+        """The target came into sight range: outputs and debug text.
+
+        Spotting the player is perceiving it (engine.monster_alert): the red
+        "!" goes up and any investigation ends; the chase starts as ever.
+        """
+        if aggro_monster is None:
+            self.alerts.perceived(thing, 'seen')
+        else:
+            self.alerts.end_investigation(thing)
         if aggro_monster is None and self.lt.io_manager:
             self.lt.io_manager.fire_output(thing, 'OnSeePlayer')
         if self.monster_debug_active:
@@ -1507,7 +1515,10 @@ all accumulated time when it runs, so simulation time is not lost.
                     f'<span style="color: #AB47BC; font-weight: bold;">player</span>')
 
     def _sight_lost(self, thing, aggro_monster, distance_sq):
-        """The target left sight range: outputs and debug text."""
+        """The target left sight range: outputs and debug text (and the red
+        "?" for the player, engine.monster_alert)."""
+        if aggro_monster is None:
+            self.alerts.perceived(thing, 'lost')
         if aggro_monster is None and self.lt.io_manager:
             self.lt.io_manager.fire_output(thing, 'OnLostPlayer')
         if self.monster_debug_active:
@@ -1620,19 +1631,39 @@ all accumulated time when it runs, so simulation time is not lost.
         return True
 
     def _search(self, thing, state, mtype, delta, player_pos):
-        """Target out of range: investigate a noise, else patrol."""
+        """Target out of range: listen and investigate a noise, else patrol.
+
+        The only place an awake monster listens (engine.monster_alert): a
+        monster whose target is in sight is chasing it and does not.
+        """
         g = self.gravity.current
-        if g is not None and not self.gravity.may_walk(g):
-            return              # adrift in zero-g: nowhere it can walk to
-        # ---- Sound investigation (can_hear monsters) ----
-        if thing.properties.get('can_hear', False):
-            investigating = self._investigate_sounds(thing, state, mtype, delta, player_pos)
-            if not investigating:
-                # ---- Patrol behaviour (only when target not in sight and not investigating) ----
-                self._update_monster_patrol(thing, state, mtype, delta)
-        else:
-            # ---- Patrol behaviour (only when target not in sight) ----
-            self._update_monster_patrol(thing, state, mtype, delta)
+        can_walk = g is None or self.gravity.may_walk(g)
+        # Adrift in zero-g it still hears (and shows it), but walks nowhere.
+        if self.alerts.search(thing, state, mtype, delta, player_pos, can_walk):
+            return
+        if not can_walk:
+            return
+        self._update_monster_patrol(thing, state, mtype, delta)
+
+    def _state_for(self, thing):
+        """*thing*'s AI state, made (with its home) on first need."""
+        state = self.monster_states.get(id(thing))
+        if state is None:
+            state = self.monster_states[id(thing)] = {
+                'shoot_timer': MONSTER_SHOOT_INTERVAL,
+                'anim_timer': 0.0,
+                'in_sight': False,
+                'vel_y': 0.0,
+            }
+            self._record_home(thing, state)
+        return state
+
+    @staticmethod
+    def _record_home(thing, state):
+        """Where a monster goes back to after investigating (no route)."""
+        pos = thing.pos
+        state['home'] = [float(pos[0]), float(pos[1]), float(pos[2])]
+        state['home_angle'] = float(thing.properties.get('angle', 0.0) or 0.0)
 
     # -------------------------------------------------------------------------
     # Monster infighting helpers
@@ -1968,6 +1999,7 @@ the scalar fallback for callers that do not have the dense table.
             _set_render_flag(victim, 'dead', True)
             victim.properties.pop('is_shooting', None)
             victim.properties.pop('_aggro_target', None)
+            self.alerts.clear(victim)
             if self.lt.io_manager:
                 self.lt.io_manager.fire_output(victim, 'OnDeath')
             if self.monster_debug_active:
@@ -1976,8 +2008,10 @@ the scalar fallback for callers that do not have the dense table.
                     f'<a href="filter:{v_name}" style="color: #EF5350; font-weight: bold; text-decoration: none;">{v_name}</a> '
                     f'<span style="color: #B71C1C; font-weight: bold;">DIED</span>')
         elif attacker is not None:
-            # Retaliate — set aggro toward the attacker
+            # Retaliate — set aggro toward the attacker (an investigation
+            # is over: it turns on whoever shot it).
             victim.properties['_aggro_target'] = id(attacker)
+            self.alerts.end_investigation(victim)
             # Wake the victim if it was asleep
             victim.properties['awake'] = True
             if self.monster_debug_active:
@@ -2061,100 +2095,6 @@ the scalar fallback for callers that do not have the dense table.
                 best_dist_sq = dist_sq
                 best_event = event
         return best_event
-
-    def _hears_noise(self, monster):
-        """Return the closest recent player-noise event this monster can hear,
-        or None. Deaf monsters (can_hear False) never hear anything. Used to
-        wake sleeping monsters — investigation of the source is handled by
-        _investigate_sounds once the monster is awake."""
-        if not monster.properties.get('can_hear', False):
-            return None
-        events = self.lt.combat_runtime.get_recent_noise_events(max_age=2.0)
-        if not events:
-            return None
-        hearing_range = float(monster.properties.get('sight', MONSTER_SIGHT_RANGE))
-        return self._nearest_audible_noise(glm.vec3(monster.pos), hearing_range, events)
-
-    def _investigate_sounds(self, monster, state: Dict, mtype: str, delta: float, player_pos: glm.vec3) -> bool:
-        """Check for recent player noises and move toward them if within range. Returns True if investigating."""
-        if not monster.properties.get('can_hear', False):
-            return False
-
-        # Check for recent player-noise events (gunfire, water splashes, …)
-        noise_events = self.lt.combat_runtime.get_recent_noise_events(max_age=3.0)
-        if not noise_events:
-            # Clear any expired investigation
-            if state.get('investigating_sound') is not None:
-                state['investigating_sound'] = None
-            return False
-
-        thing_pos = glm.vec3(monster.pos)
-        hearing_range = float(monster.properties.get('sight', MONSTER_SIGHT_RANGE))
-        current_time = time.perf_counter()
-
-        # Find the closest noise event within (loudness-scaled) hearing range
-        best_event = self._nearest_audible_noise(thing_pos, hearing_range, noise_events)
-
-        if best_event is None:
-            # No sounds in range
-            if state.get('investigating_sound') is not None:
-                state['investigating_sound'] = None
-            return False
-
-        # Check if investigation has expired (sound is too old)
-        sound_pos = glm.vec3(best_event['pos'][0], best_event['pos'][1], best_event['pos'][2])
-        sound_age = current_time - best_event['time']
-
-        # If the sound is older than 2 seconds, stop investigating
-        if sound_age > 2.0:
-            state['investigating_sound'] = None
-            return False
-
-        # Check if we've arrived at the sound source (within 64 units)
-        _arrive_diff = thing_pos - sound_pos
-        if glm.dot(_arrive_diff, _arrive_diff) <= 64.0 * 64.0:
-            # Reached the sound location - look around briefly then resume patrol
-            if self.monster_debug_active:
-                name = monster.properties.get('name', '?')
-                debug_log("MonsterAI", f"{name} reached sound location, looking around...")
-            state['investigating_sound'] = None
-            return False
-
-        # Move toward the sound source
-        face_direction(monster, sound_pos - thing_pos)
-        direction = sound_pos - thing_pos
-        dir_len = glm.length(direction)
-        if dir_len > 0.001:
-            direction = direction / dir_len
-            if mtype != 'flying':
-                direction = self._flatten(direction)
-        if dir_len > 0.001 and direction is not None:
-            step = direction * MONSTER_MOVE_SPEED * delta
-            moved = self._try_step(thing_pos, step)
-            if moved is not None:
-                monster.pos = [moved.x, moved.y, moved.z]
-
-        state['investigating_sound'] = (sound_pos, current_time + 3.0)
-
-        if self.monster_debug_active:
-            name = monster.properties.get('name', '?')
-            src = best_event.get('source', 'noise')
-            noise_label = {
-                'gunfire': 'gunfire', 'player': 'gunfire',
-                'water_enter': 'a splash', 'water_exit': 'a splash',
-            }.get(src, 'a noise')
-            debug_log("MonsterAI",
-                f'<a href="filter:{name}" style="color: #FFA726; font-weight: bold; text-decoration: none;">{name}</a> '
-                f'<span style="color: #FFA726;">investigating {noise_label} within Range at ({sound_pos.x:.0f}, {sound_pos.y:.0f}, {sound_pos.z:.0f})</span>')
-            # Draw debug ray to sound source
-            self._debug_rays.append({
-                'start': [thing_pos.x, thing_pos.y + monster_eye_rise(monster.properties),
-                          thing_pos.z],
-                'end': [sound_pos.x, sound_pos.y, sound_pos.z],
-                'color': 'orange',
-            })
-
-        return True
 
     def _update_monster_patrol(self, monster, state: Dict, mtype: str, delta: float):
         """Move monster along a chain of PathNodes when player is out of sight."""

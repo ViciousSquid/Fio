@@ -215,3 +215,5 @@ ALERT_ICON_FILES = {
     ALERT_ICON_INVESTIGATING: 'alert_investigating.png',
     ALERT_ICON_LOST: 'alert_lost.png',
 }
+#: Walking home and making no progress this long: it stays where it is.
+RETURN_STUCK_SECONDS = 6.0

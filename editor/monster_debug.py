@@ -16,7 +16,6 @@ a tick -- a busy tick just keeps the previous sample on screen.
 """
 from collections import Counter
 import math
-import time
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QHeaderView, QLabel,
@@ -37,6 +36,12 @@ def _format(value):
     return str(value)[:300]
 
 
+#: An investigation's phase in words (engine.monster_alert).
+_PHASE_WORDS = {'alert': 'Heard a noise', 'investigate': 'Investigating noise',
+                'look': 'Looking around', 'hunt': 'Spotted player',
+                'return': 'Returning home'}
+
+
 def _decision(props, state):
     """What the monster is doing, in words."""
     if props.get('dead'):
@@ -51,8 +56,9 @@ def _decision(props, state):
         return 'Attacking'
     if state.get('in_sight'):
         return 'Chasing'
-    if state.get('investigating_sound') is not None:
-        return 'Investigating noise'
+    inv = state.get('investigation')
+    if inv is not None:
+        return _PHASE_WORDS.get(inv.get('phase'), 'Investigating noise')
     if state.get('patrol_waiting'):
         return 'Waiting at node'
     if state.get('patrol_finished'):
@@ -71,8 +77,8 @@ def collect_monsters(owner):
     from editor.things import Monster
     from engine import monster_table
     from engine.logic_combat import LogicCombat
-    from engine.monster_constants import (MONSTER_SIGHT_RANGE, monster_body_rise,
-                                          monster_eye_rise)
+    from engine.monster_constants import (INVESTIGATE_MAX_SECONDS, MONSTER_SIGHT_RANGE,
+                                          monster_body_rise, monster_eye_rise)
     view = owner.view_3d
     logic = getattr(view, 'logic_thread', None)
     playing = bool(getattr(view, 'play_mode', False)) and logic is not None
@@ -88,7 +94,6 @@ def collect_monsters(owner):
         player = getattr(getattr(logic, 'player_runtime', None), 'player', None) if playing else None
         player_pos = tuple(float(v) for v in player.pos) if player is not None else None
         names = {id(t): t.name for t in owner.state.things}
-        now = time.perf_counter()
         rows = []
         for entity in owner.state.things:
             if not isinstance(entity, Monster):
@@ -110,7 +115,8 @@ def collect_monsters(owner):
                 distance = math.dist(pos, player_pos)
             else:
                 distance = None
-            sound = state.get('investigating_sound')
+            inv = state.get('investigation') or {}
+            sound = inv.get('target')
             chain = tuple(state.get('patrol_chain', ()) or ())
             index = state.get('patrol_chain_idx', 0)
             node = (chain[index] if 0 <= index < len(chain)
@@ -138,8 +144,9 @@ def collect_monsters(owner):
                 'in_sight': bool(state.get('in_sight', False)),
                 'can_hear': bool(props.get('can_hear', False)),
                 'hearing_range': float(props.get('sight', MONSTER_SIGHT_RANGE)),
-                'noise': tuple(float(v) for v in sound[0]) if sound is not None else None,
-                'noise_left': max(0.0, float(sound[1]) - now) if sound is not None else None,
+                'noise': tuple(float(v) for v in sound) if sound is not None else None,
+                'noise_left': (max(0.0, INVESTIGATE_MAX_SECONDS - float(inv.get('elapsed', 0.0)))
+                               if sound is not None else None),
                 'eye_y': pos[1] + monster_eye_rise(props),
                 # Combat
                 'damage': props.get('damage', 20),
