@@ -362,7 +362,8 @@ def rasterize(mesh, size):
     zbuf = np.full(size * size, -np.inf)
     owner = np.full(size * size, -1, dtype=np.int64)
     bary = np.zeros((size * size, 3))
-    inv_area = 1.0 / area
+    with np.errstate(divide='ignore'):
+        inv_area = 1.0 / area                # unusable triangles are never read
     ends = np.cumsum(counts)
     first = 0
     while first < len(ids):

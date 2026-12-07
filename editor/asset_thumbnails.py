@@ -33,8 +33,9 @@ WIDE = 1.5
 #: Bytes of image data kept; the least recently used goes first.
 CACHE_BYTES = 100 * 1024 * 1024
 
-#: normalised path -> (stamp, QImage). One entry a path: a newer version of
-#: a file replaces the old one's image rather than sitting beside it.
+#: normalised path (plus a variant: see _image_key) -> (stamp, QImage). One
+#: entry a path and variant: a newer version of a file replaces the old one's
+#: image rather than sitting beside it.
 _cache: "OrderedDict[str, tuple]" = OrderedDict()
 #: The bytes the cached images hold (QImage.sizeInBytes, summed).
 _held = [0]
@@ -44,6 +45,14 @@ stats = {'decoded': 0, 'hits': 0}
 
 def _key(path):
     return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
+def _image_key(path, variant):
+    """The image cache's key: the path, and which picture of it (``''``:
+    the file's own; ``'rendered'``: a model drawn shaded, beside its
+    wireframe under ``''``)."""
+    key = _key(path)
+    return f"{key}\0{variant}" if variant else key
 
 
 def spans(width, height):
@@ -78,12 +87,12 @@ def shrink(image, edge=THUMBNAIL_EDGE):
     return image.scaled(box_w, box_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
 
 
-def lookup(path, edge=THUMBNAIL_EDGE, stamp=None):
+def lookup(path, edge=THUMBNAIL_EDGE, stamp=None, variant=''):
     """The cached thumbnail of *path* while the asset is unchanged (its
     :func:`~engine.asset_archives.asset_stamp` is the one it was made
     from), else None. *stamp*: the asset's stamp when the caller has it.
     Main thread only, as :func:`store` is."""
-    key = _key(path)
+    key = _image_key(path, variant)
     held = _cache.get(key)
     if held is None:
         return None
@@ -96,7 +105,7 @@ def lookup(path, edge=THUMBNAIL_EDGE, stamp=None):
     return held[1]
 
 
-def store(path, stamp, image, edge=THUMBNAIL_EDGE):
+def store(path, stamp, image, edge=THUMBNAIL_EDGE, variant=''):
     """Keep *image* (a QImage, a QPixmap or None; shrunk to *edge*) as the
     thumbnail of *path* at *stamp*, dropping the least recently used past
     :data:`CACHE_BYTES`; returns the image kept. A null image is kept too,
@@ -106,7 +115,7 @@ def store(path, stamp, image, edge=THUMBNAIL_EDGE):
     if isinstance(image, QPixmap):
         image = image.toImage()
     image = shrink(image, edge) if isinstance(image, QImage) else QImage()
-    key = _key(path)
+    key = _image_key(path, variant)
     _forget(key)
     if stamp is not None:
         _cache[key] = ((stamp, edge), image)
@@ -116,19 +125,19 @@ def store(path, stamp, image, edge=THUMBNAIL_EDGE):
     return image
 
 
-def cached(path, make, edge=THUMBNAIL_EDGE):
+def cached(path, make, edge=THUMBNAIL_EDGE, variant=''):
     """The thumbnail ``QImage`` of the asset at *path*: the cached one while
     the asset is unchanged, else ``make()`` (a QImage, a QPixmap or None),
     shrunk to *edge* and kept (see :func:`store`). Synchronous: the Asset
     Browser decodes on worker threads instead (``decode_image`` there,
     :func:`store` here)."""
     stamp = asset_stamp(path)
-    image = lookup(path, edge, stamp)
+    image = lookup(path, edge, stamp, variant)
     if image is not None:
         return image
     made = make()
     stats['decoded'] += 1
-    return store(path, stamp, made, edge)
+    return store(path, stamp, made, edge, variant)
 
 
 def _forget(key):
