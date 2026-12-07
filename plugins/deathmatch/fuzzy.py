@@ -41,7 +41,7 @@ attack and objectives more).
 Two evaluators share one rule table: :func:`evaluate_rows`, a Python loop
 for a few bots, and :func:`evaluate_batch`, NumPy over an array of bots.
 ``FUZZY_VECTOR_FROM`` is where the session switches; both give the same
-answer (tests/fuzzy: ``test_scalar_and_batch_paths_agree``).
+answer (plugins/deathmatch/tests/test_fuzzy.py::test_scalar_and_batch_paths_agree).
 """
 from __future__ import annotations
 
@@ -129,7 +129,9 @@ WEIGHTS = {
 #: call (stacking the inputs, the 17x13 membership broadcast and the rule
 #: gather) whatever the count, while the loop costs ~25 us a bot. Measured
 #: on the CI container with tests/performance/test_deathmatch_crossovers.py:
-#: n=1 loop 26 us / batch 61 us, n=2 52/63, n=4 101/66, n=8 205/70. Re-measure
+#: n=1 loop 26 us / batch 61 us, n=2 52/63, n=4 101/66, n=8 205/70; a second
+#: run, n=1 48/74, n=2 98/92, n=3 144/95, n=8 391/161 (the lines cross between
+#: two and three bots, so three keeps the loop for one or two). Re-measure
 #: with ``python -m pytest tests/performance/test_deathmatch_crossovers.py -s
 #: --run-benchmarks`` and move this to where the two lines cross.
 FUZZY_VECTOR_FROM = 3

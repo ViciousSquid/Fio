@@ -63,7 +63,8 @@ def linked(request):
     manager = get_manager(); plugin = manager.find_plugin("deathmatch")
     was_enabled = plugin.enabled
     manager.set_enabled(plugin, True)
-    filename = "CTF_Arena.json" if getattr(request, "param", "dm") == "ctf" else "Deathmatch_Arena.json"
+    filename = {"ctf": "CTF_Arena.json", "fctf": "Space_Arena.json"}.get(
+        getattr(request, "param", "dm"), "Deathmatch_Arena.json")
     data = json.loads((Path(__file__).parents[1] / filename).read_text())
     logics = []
     def build(level):

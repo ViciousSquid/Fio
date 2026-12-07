@@ -149,6 +149,10 @@ class Navigation:
         best_path, best_cost = ([action, destination], action.cost) if action is not None else (None, math.inf)
         points = {(name, layer): point for name in self.points
                   for layer, point in enumerate(self.options(name, start))}
+        # Node points: their static walks are remembered by the world.
+        remember = getattr(getattr(self.surfaces, '__self__', None), 'node_points', None)
+        if remember is not None:
+            remember.update(points.values())
         by_name = {}
         for key in sorted(points):
             by_name.setdefault(key[0], []).append(key)

@@ -34,6 +34,9 @@ HEARD_SECONDS = 3.0
 #: _TICKS at the monsters' 30 Hz), then try their own way and re-plan.
 SIDESTEP_AFTER = 0.6
 SIDESTEP_SECONDS = 0.7
+#: A bot this far (units) from where it last stuck is free: the next stuck
+#: starts afresh. Nearer, it tries the next side (as a monster does).
+SIDESTEP_CLEAR = 160.0
 
 
 SKILLS = {
@@ -1149,8 +1152,13 @@ class DeathmatchSession:
         side. Each sidestep drops the route so the planner finds a way round."""
         import glm
         fighter.stuck = fighter.stuck + dt if blocked else 0
-        if fighter.sidestep is not None and self.clock >= fighter.escape_until and not blocked:
-            fighter.sidestep = None                  # free again
+        rec = fighter.sidestep
+        if rec is not None and self.clock >= fighter.escape_until and not blocked:
+            # Free again once it has really got away from where it stuck;
+            # back at the same spot the next sidestep tries the next side.
+            p = fighter.actor.pos
+            if math.dist((p.x, p.y, p.z), rec["at"]) > SIDESTEP_CLEAR:
+                fighter.sidestep = None
         if fighter.stuck <= SIDESTEP_AFTER:
             return
         if fighter.supplies.target is not None:
@@ -1164,6 +1172,8 @@ class DeathmatchSession:
         else:
             rec["side"] = (rec["side"] + 1) % (4 if flyer else 2)
         rec["count"] += 1
+        p = fighter.actor.pos
+        rec["at"] = (p.x, p.y, p.z)
         wanted = glm.vec3(*rec["wanted"])
         side_of = getattr(getattr(self.logic, "monster_ai", None), "_side_direction", None)
         if side_of is not None:
@@ -1478,8 +1488,9 @@ class DeathmatchSession:
         task = fighter.task
         lines.append(f"Chosen goal: {decision.goal}   aggression {decision.aggression:.2f}"
                      + (f"   task {task[0]} {fmt(task[1])}" if task else ""))
-        lines.append("Desires: " + "  ".join(f"{name} {value:.2f}" for name, value
-                                             in zip(fuzzy.DESIRES, decision.desires)))
+        desires = [f"{name} {value:.2f}" for name, value in zip(fuzzy.DESIRES, decision.desires)]
+        lines.append("Desires: " + "  ".join(desires[:4]))
+        lines.append("         " + "  ".join(desires[4:]))
         lines.append("Inputs:")
         for name, crisp, degrees in decision.describe_inputs():
             terms = ", ".join(f"{t} {d:.2f}" for t, d in degrees.items())

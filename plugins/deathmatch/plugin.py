@@ -352,8 +352,10 @@ class DeathmatchPlugin(FioPlugin):
             painter.setFont(QFont("Monospace", 9))
             row = 15
             panel_w = min(620, width - 24)
-            panel_h = min(height - 40, 16 + row * len(lines))
-            x, y = width - panel_w - 12, 20
+            # Below the core pick label (top centre) and beside the HUD.
+            top = min(110, max(20, height // 6))
+            panel_h = min(height - top - 20, 16 + row * len(lines))
+            x, y = width - panel_w - 12, top
             painter.fillRect(x, y, panel_w, panel_h, QColor(8, 12, 20, 225))
             painter.setPen(QColor(255, 210, 90))
             painter.drawText(x + 10, y + 16, "PICK  " + lines[0])
