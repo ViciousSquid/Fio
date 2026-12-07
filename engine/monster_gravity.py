@@ -57,6 +57,7 @@ from .brush_placement import world_bounds
 from .change_journal import touch
 from .constants import brush_aabb_bounds, is_solid_world_brush
 from .gravity_volumes import AFFECTS_MONSTERS, GRACE_TIME, ZERO_G
+from .portal_holes import HOLE_FRONT
 from .monster_constants import (MONSTER_TERMINAL_VEL, MONSTER_WALL_MARGIN,
                                 monster_eye_rise)
 from .spatial import cells_of_points
@@ -477,9 +478,19 @@ class MonsterGravity:
         half = float(t.sprite_height[row]) * 0.5
         bottom = -half + (0.0 if t.flying[row] else STEP)
         lo, hi = self._box(row, (x, y, z), bottom, half - 0.5)
+        # An open portal's mouth is a way through the wall it stands in, as
+        # MonsterAI._mouth_clear has it for the upright box: in a mouth, only
+        # a solid reaching out in front of the aperture's plane blocks.
+        sight = self.ai._portal_sight
+        pairs = None
+        if sight is not None and sight.count:
+            middle = tuple((lo[i] + hi[i]) * 0.5 for i in range(3))
+            pairs = sight.mouths(middle, max((hi[i] - lo[i]) * 0.5 for i in range(3)))
         for b, _moving in self._boxes(lo, hi):
             if (hi[0] > b[0] and lo[0] < b[3] and hi[1] > b[1] and lo[1] < b[4]
-                    and hi[2] > b[2] and lo[2] < b[5]):
+                    and hi[2] > b[2] and lo[2] < b[5]
+                    and (not pairs
+                         or all(sight.front(k, b) > HOLE_FRONT for k in pairs))):
                 return True
         return False
 

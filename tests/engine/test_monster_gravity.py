@@ -327,3 +327,52 @@ def test_a_detour_along_an_east_walkers_wall_is_found(world):
     finally:
         ai.gravity.current = None
     assert found == "Aside"
+
+
+def _portal_room(strength, crate=False):
+    """A floor, a wall at z = -8 with portal A (x 0) and B (x 600) in it,
+    both facing +z; the floor half held by a down volume of *strength*."""
+    brushes = [
+        box_brush("Floor", (0, -16, 0), (4000, 32, 4000)),
+        box_brush("host", (0.0, 300.0, -8.0), (4000.0, 600.0, 16.0)),
+        box_brush("Chamber", (0, 300, 500), (4000, 600, 1000),
+                  is_gravity_volume=True, gravity_direction='down',
+                  gravity_strength=strength, gravity_blend_time=0.0),
+    ]
+    if crate:
+        # In front of A, inside its aperture's bounds.
+        brushes.append(box_brush("crate", (0.0, 64.0, 45.0), (64.0, 128.0, 30.0)))
+    return brushes
+
+
+def _portal_walk(world, strength, crate=False):
+    from editor.things import Portal
+    from engine.portal_sight import PortalSight
+    a = make_thing(Portal, "A", (0.0, 128.0, 0.0), portal_target="B")
+    b = make_thing(Portal, "B", (600.0, 128.0, 0.0), portal_target="A")
+    walker = _monster("Walker", (0.0, HALF, 260.0), non_hostile=False)
+    ai, logic, grid = world(_portal_room(strength, crate), [walker],
+                            player_pos=(600.0, 0.0, 300.0))
+    sight = PortalSight()
+    sight.rebuild([(a, b)])
+    ai._portal_sight = sight
+    _run(ai, logic, grid, 5.0)
+    row = ai.table.row_of[id(walker)]
+    return walker, ai.table.g_active[row]
+
+
+@pytest.mark.parametrize("strength", [0.5, 1.0])
+def test_a_walker_under_gravity_walks_through_a_portal_in_its_wall(world, strength):
+    """A walker held by a volume (at full strength and not) takes the way
+    through the portal in the wall it stands in, as one outside does."""
+    walker, under_gravity = _portal_walk(world, strength)
+    assert bool(under_gravity) is (strength != 1.0)
+    assert float(walker.pos[0]) == pytest.approx(600.0, abs=50.0)    # out of B
+    assert float(walker.pos[2]) > 0.0
+
+
+def test_a_crate_in_front_of_a_portal_still_blocks_a_walker_under_gravity(world):
+    walker, under_gravity = _portal_walk(world, 0.5, crate=True)
+    assert under_gravity
+    assert float(walker.pos[0]) == pytest.approx(0.0, abs=1.0)
+    assert float(walker.pos[2]) >= 60.0 + 100.0 - 1.0     # held at the crate
