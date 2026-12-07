@@ -711,6 +711,9 @@ class LogicTriggers:
             if due_ids:
                 self._poll_triggers(trigger_ids=due_ids)
 
+    #: Played from the player when a blow kills them.
+    DEATH_SOUND = "assets/sounds/death.mp3"
+
     def _apply_player_damage(self, damage):
         with self.logic.player_runtime.damage_lock:
             source = self.logic.player_runtime.damage_source
@@ -747,7 +750,9 @@ class LogicTriggers:
                 )
 
         if took_damage and pain_position is not None:
-            pain_file = random.choice((
+            # The blow that kills: the player's death cry, from where they fall
+            # (a sound in the world, not a global one), in place of a pain cry.
+            pain_file = self.DEATH_SOUND if became_dead else random.choice((
                 "assets/sounds/pain01.mp3",
                 "assets/sounds/pain02.mp3",
                 "assets/sounds/pain03.mp3",
