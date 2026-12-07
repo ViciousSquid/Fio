@@ -178,12 +178,18 @@ class LogicCamera:
         return u
 
     @classmethod
-    def tween_view(cls, a_dir, a_up, b_dir, b_up, t):
+    def tween_view(cls, a_dir, a_up, b_dir, b_up, t, track=None):
         """``(direction, up)`` a fraction *t* of the way from one camera
         orientation to another: the whole frame turned about one axis
         (quaternion slerp), so two ends that look opposite ways -- a
         first-person view up a wall in east gravity against the overhead
-        view down -- turn through between them, not flip at the midpoint."""
+        view down -- turn through between them, not flip at the midpoint.
+
+        *track* is the active transition's dict. The ends are rebuilt every
+        frame from the live look, so near half a turn apart the shortest arc
+        can swap sides when the player turns; with *track* each end keeps
+        the quaternion sign it had last frame and the arc chosen on the
+        first frame is kept for the whole transition."""
         if glm.length(a_dir) < 1e-8:
             a_dir = b_dir
         if glm.length(b_dir) < 1e-8:
@@ -193,7 +199,21 @@ class LogicCamera:
         a_dir, b_dir = glm.normalize(a_dir), glm.normalize(b_dir)
         qa = glm.quatLookAt(a_dir, cls._safe_up(a_dir, a_up))
         qb = glm.quatLookAt(b_dir, cls._safe_up(b_dir, b_up))
-        q = glm.slerp(qa, qb, float(t))
+        if track is None:
+            q = glm.slerp(qa, qb, float(t))
+        else:
+            ends = track.get("slerp_ends")
+            if ends is None:
+                if glm.dot(qa, qb) < 0.0:
+                    qb = -qb
+            else:
+                if glm.dot(qa, ends[0]) < 0.0:
+                    qa = -qa
+                if glm.dot(qb, ends[1]) < 0.0:
+                    qb = -qb
+            track["slerp_ends"] = (qa, qb)
+            # mix keeps the arc the signs give (slerp would re-pick it).
+            q = glm.normalize(glm.mix(qa, qb, float(t)))
         return (glm.normalize(q * glm.vec3(0, 0, -1)),
                 glm.normalize(q * glm.vec3(0, 1, 0)))
 
@@ -272,6 +292,10 @@ class LogicCamera:
                 "elapsed": remaining_frac * duration,
                 "duration": duration,
             }
+            ends = ct.get("slerp_ends")
+            if ends is not None:
+                # Turning back runs the same arc the other way.
+                self.camera_transition["slerp_ends"] = (ends[1], ends[0])
             self.camera_mode = new_mode
             return new_mode
 

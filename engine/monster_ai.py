@@ -717,7 +717,8 @@ all accumulated time when it runs, so simulation time is not lost.
                                      target_pos, aggro_monster,
                                      float(t.dist_sq[row]), eye, target_eye,
                                      crossfire=crossfire,
-                                     legs=shot_legs.get(row) if shot_legs else None)
+                                     legs=shot_legs.get(row) if shot_legs else None,
+                                     via=int(t.portal_via[row]))
             if t.mode[row] == monster_table.MODE_SEARCH:
                 if aggro_monster is not None:
                     thing.properties.pop('_aggro_target', None)
@@ -1049,6 +1050,23 @@ all accumulated time when it runs, so simulation time is not lost.
         if (self._has_line_of_sight(eye, at_a)
                 and self._has_line_of_sight(at_b, target_eye)):
             return ((eye, at_a), (at_b, target_eye))
+        return None
+
+    def _portal_projectile_aim(self, k, eye, centre):
+        """Where a projectile from *eye* crosses pair *k*'s entrance on its
+        way to *centre* (the target's hit sphere, seen through the pair), or
+        None: that line misses the aperture or a leg of it is walled."""
+        sight = self._portal_sight
+        if sight is None or not 0 <= k < sight.count:
+            return None
+        centre = (float(centre[0]), float(centre[1]), float(centre[2]))
+        crossing = sight.through(k, tuple(eye), sight.image(k, centre))
+        if crossing is None:
+            return None
+        at_a, at_b = glm.vec3(*crossing[0]), glm.vec3(*crossing[1])
+        if (self._has_line_of_sight(eye, at_a)
+                and self._has_line_of_sight(at_b, glm.vec3(*centre))):
+            return at_a
         return None
 
     def _straight_shot_clear(self, pos, target_pos, eye, target_eye):
@@ -1423,7 +1441,7 @@ all accumulated time when it runs, so simulation time is not lost.
                     shot_pos, shot_eye, shot_dist_sq = target_pos, target_eye, distance_sq
                 self._monster_attack(thing, mtype, shot_pos, aggro_monster,
                                      shot_dist_sq, monster_eye, shot_eye,
-                                     legs=shot_legs)
+                                     legs=shot_legs, via=via)
 
             elif state['shoot_timer'] <= 0.0 and not has_los:
                 state['shoot_timer'] = 0.1   # re-check soon
@@ -1481,7 +1499,7 @@ all accumulated time when it runs, so simulation time is not lost.
 
     def _monster_attack(self, thing, mtype, target_pos, aggro_monster,
                         distance_sq, monster_eye, target_eye, crossfire=None,
-                        legs=None):
+                        legs=None, via=-1):
         """One shot's effects: damage, projectile, sound, outputs.
 
         Timers are the caller's: this is what a shot *does*. *crossfire*, when
@@ -1490,6 +1508,7 @@ all accumulated time when it runs, so simulation time is not lost.
         *legs*, for a shot through a portal pair, are the physical segments
         it flies (eye -> entrance, exit -> target), tested in that order for
         a barrel or monster in the way; else the one line eye -> target.
+        *via* is the pair those legs go through.
         """
         mid = id(thing)
         damage = int(thing.properties.get('damage', 20))
@@ -1505,11 +1524,16 @@ all accumulated time when it runs, so simulation time is not lost.
                 debug_log("MonsterAI", f"{name} used bite attack for 2x damage!")
             else:
                 # Too far — spawn projectile sprite. Through a portal pair
-                # it flies the checked entry leg (eye -> where the sight
-                # line crosses the entrance), not at the target's image.
+                # it flies its own checked entry leg, aimed at the target's
+                # hit sphere (its centre seen through the pair); where that
+                # leg misses the aperture or is walled, the eye line's.
                 if legs:
-                    self._spawn_monster_projectile(thing, legs[0][1], damage, mid,
-                                                   start=legs[0][0])
+                    centre = (aggro_monster.pos if aggro_monster is not None
+                              else self.lt.player_runtime.player.pos)
+                    at_a = self._portal_projectile_aim(via, legs[0][0], centre)
+                    self._spawn_monster_projectile(
+                        thing, legs[0][1] if at_a is None else at_a, damage, mid,
+                        start=legs[0][0])
                 else:
                     self._spawn_monster_projectile(thing, target_pos, damage, mid)
                 name = thing.properties.get('name', '?')

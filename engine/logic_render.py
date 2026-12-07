@@ -662,7 +662,7 @@ class LogicRender:
                     )
                     cam_pos = a[0] + (b[0] - a[0]) * t
                     direction, up_vec = logic.camera.tween_view(
-                        a[1], a[2], b[1], b[2], t)
+                        a[1], a[2], b[1], b[2], t, ct)
                     view_matrix = glm.lookAt(
                         cam_pos,
                         cam_pos + direction,

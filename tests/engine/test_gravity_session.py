@@ -357,3 +357,35 @@ def test_a_camera_tween_from_an_opposite_view_turns_without_a_flip(session):
     for one, two in zip(forwards, forwards[1:]):
         turn = math.degrees(math.acos(max(-1.0, min(1.0, glm.dot(one, two)))))
         assert turn < 30.0
+
+
+def test_a_camera_tween_keeps_its_arc_when_the_player_turns_mid_way(session):
+    """Facing (near) opposite the overhead view, a turn of the head across
+    the point where the two ends are half a turn apart mid-tween keeps the
+    camera on the arc it started on: the view moves by about the turn, not
+    by a jump to the other way round."""
+    import math
+    state, logic, _fired = session(_room())
+    runtime = logic.player_runtime
+    player = runtime.player
+    player.pos = glm.vec3(0.0, 0.0, 0.0)
+    player.angle = -0.001
+    player.pitch = 0.0
+    camera = logic.camera
+    camera.set_camera_mode("First Person")
+    camera.start_camera_transition("Overhead", duration=1.0)
+
+    def forward_at(elapsed, yaw):
+        player.angle = yaw
+        camera.camera_transition["elapsed"] = elapsed
+        logic.render_runtime.prepare_render_state()
+        view = logic.game_state.get_write_state().camera_view_matrix
+        return glm.normalize(-glm.vec3(view[0][2], view[1][2], view[2][2]))
+
+    forwards = [forward_at(step / 100.0, -0.001) for step in range(31)]
+    forwards.append(forward_at(0.32, 0.001))
+    forwards += [forward_at(step / 100.0, 0.001) for step in range(33, 101)]
+    for one, two in zip(forwards, forwards[1:]):
+        turn = math.degrees(math.acos(max(-1.0, min(1.0, glm.dot(one, two)))))
+        assert turn < 10.0
+    assert forwards[-1].y == pytest.approx(-1.0, abs=1e-3)

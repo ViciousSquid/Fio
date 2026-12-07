@@ -338,10 +338,10 @@ def test_image_is_carry_backwards():
 @pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
 def test_a_flyers_projectile_flies_the_checked_entry_leg(
         ai_world, monster_factory, dense):
-    """A flyer shooting through the pair: its projectile leaves along the
-    leg the sight check cleared -- eye to where the eye line crosses A --
-    not at the player's image's feet, which crosses A elsewhere (or
-    misses it)."""
+    """A flyer shooting through the pair: its projectile leaves from its eye
+    along a leg it checked itself -- eye to where the line to the player's
+    hit sphere (its centre, seen through the pair) crosses A -- not at the
+    image's position, which is behind A, not on the way through it."""
     import glm
     monster = monster_factory("Flyer", MONSTER_AT, monster_type="flying")
     ai, logic = ai_world(brushes=[STRAIGHT_WALL], things=[monster],
@@ -360,9 +360,69 @@ def test_a_flyers_projectile_flies_the_checked_entry_leg(
     start = glm.vec3(*map(float, projectiles.pos[0]))
     vel = glm.vec3(*map(float, projectiles.vel[0]))
     # The checked leg, from where the projectile left.
-    player = logic.player_runtime.player
-    target_eye = (PLAYER_AT[0], PLAYER_AT[1] + player.camera_height, PLAYER_AT[2])
-    crossing = sight.through(0, tuple(start), sight.image(0, target_eye))
+    crossing = sight.through(0, tuple(start), sight.image(0, PLAYER_AT))
     assert crossing is not None
     at_a = glm.vec3(*crossing[0])
     assert glm.dot(glm.normalize(vel), glm.normalize(at_a - start)) > 0.9999
+
+
+#: The player standing level with the portals' middle: centre y 128, eye 168.
+LEVEL_PLAYER_AT = (B_X, 128.0, 300.0)
+#: A flyer (its eye is its centre) level with that eye.
+LEVEL_FLYER_AT = (0.0, 168.0, 150.0)
+#: In front of B, below the eye line (y 168) but over the line from the
+#: flyer to the player's centre (y ~141 here).
+LOW_EXIT_WALL = box_brush("low exit", (B_X, 75.0, 150.0), (100.0, 150.0, 16.0))
+
+
+def _flyer_shot(ai_world, monster_factory, walls, dense):
+    import glm
+    monster = monster_factory("Flyer", LEVEL_FLYER_AT, monster_type="flying")
+    ai, logic = ai_world(brushes=walls, things=[monster], player_pos=LEVEL_PLAYER_AT)
+    ai.DENSE_UPDATE = dense
+    a, b = _pair()
+    sight = _sight([(a, b)])
+    ai._portal_sight = sight
+    ai.monster_states[id(monster)] = {
+        'shoot_timer': 0.001, 'anim_timer': 0.0, 'in_sight': False,
+        'vel_y': 0.0, 'investigating_sound': None}
+    projectiles = logic.combat_runtime._monster_projectiles
+    ai.update(TICK)
+    assert len(projectiles) == 1
+    start = glm.vec3(*map(float, projectiles.pos[0]))
+    vel = glm.normalize(glm.vec3(*map(float, projectiles.vel[0])))
+    return logic, sight, start, vel
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_a_flyer_level_with_the_eye_shoots_into_the_hit_sphere_through_a_pair(
+        ai_world, monster_factory, dense):
+    """The eye line is level, 40 over the player's centre: a projectile
+    flying it would pass over the radius-32 hit sphere. Carried through the
+    pair, the projectile's path passes inside that sphere."""
+    import glm
+    logic, sight, start, vel = _flyer_shot(
+        ai_world, monster_factory, [STRAIGHT_WALL], dense)
+    assert vel.z < 0.0
+    at_a = start + vel * (start.z / -vel.z)           # A's plane is z = 0
+    out = glm.vec3(*sight.carry(0, tuple(at_a)))
+    d = glm.normalize(glm.vec3(*sight.carry_dir(0, tuple(vel))))
+    centre = glm.vec3(*LEVEL_PLAYER_AT)
+    along = glm.dot(centre - out, d)
+    miss = glm.length(out + d * along - centre)
+    assert miss < logic.combat_runtime.PROJECTILE_PLAYER_RADIUS * 0.5
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_a_walled_leg_to_the_centre_falls_back_to_the_eye_line(
+        ai_world, monster_factory, dense):
+    """Where the line to the player's centre is walled past B but the eye
+    line clears it, the projectile flies the checked eye line's entry leg."""
+    import glm
+    _logic, sight, start, vel = _flyer_shot(
+        ai_world, monster_factory, [STRAIGHT_WALL, LOW_EXIT_WALL], dense)
+    eye = (LEVEL_PLAYER_AT[0], LEVEL_PLAYER_AT[1] + 40.0, LEVEL_PLAYER_AT[2])
+    crossing = sight.through(0, tuple(start), sight.image(0, eye))
+    assert crossing is not None
+    at_a = glm.vec3(*crossing[0])
+    assert glm.dot(vel, glm.normalize(at_a - start)) > 0.9999
