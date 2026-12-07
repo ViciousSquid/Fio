@@ -92,13 +92,13 @@ class MonsterPhysics:
             self._seen = None
             self._touching = set()
             return
-        t = self.ai.table
+        t = table = self.ai.table
         if t.count != len(monsters) or t.monsters != monsters:
             t.gather(monsters)
         elif not t.rows_read:
             # The per-monster path ran last: the columns' positions are not
             # this tick's.
-            t.pos[:t.count] = [m.pos for m in t.monsters]
+            table.pos[:t.count] = [m.pos for m in t.monsters]
         n = t.count
         pos = t.pos[:n]
         seen = self._seen
