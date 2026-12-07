@@ -155,7 +155,7 @@ DEFAULT_DEFINITIONS = {
         'Rocket Launcher', 'assets/sprites/gun3.png', 'assets/sprites/gun3HUD.png',
         hud_align='center', hud_height=280.0,
         mode='projectile', damage=50, cooldown=0.8, ammo=10, ammo_per_shot=1,
-        sound='shoot_flying.wav', noise=1.0,
+        sound='RPG.mp3', noise=1.0,
         muzzle_flash='assets/sprites/gun3HUD_flash.png',
         projectile_speed=950.0,
         builtin={'splash_damage': 100, 'splash_radius': 160.0,

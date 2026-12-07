@@ -21,7 +21,7 @@ from engine.gameplay_sounds import gameplay_sounds, is_gameplay_sound  # noqa: E
 
 pytestmark = pytest.mark.qt
 
-HIDDEN = ["shoot.wav", "shoot2.wav", "shoot_flying.wav", "enterwater.wav", "exitwater.wav",
+HIDDEN = ["shoot.wav", "shoot2.wav", "shoot_flying.wav", "RPG.mp3", "enterwater.wav", "exitwater.wav",
           "waterwalk.wav", "pain01.mp3", "pain02.mp3", "pain03.mp3", "death.mp3",
           "explode.mp3", "hit.wav", "weaponswitch.mp3"]
 KEPT = ["Ambient_Loop01.wav", "Drone_Loop01.wav", "engine-room.wav", "fireloop.mp3"]
