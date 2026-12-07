@@ -180,8 +180,9 @@ def render_obj_thumbnail(filepath, width, height):
 
 
 class AssetFolderModel(QStandardItemModel):
-    """The asset folders under a root, on disk and inside the category
-    ``.fiopak`` archives (read in place, never extracted) -- the part of
+    """The asset folders under a root: its loose subfolders, then the
+    ``.fiopak`` archives holding the tab's files, each with its own folders
+    under it (read in place, never extracted) -- the part of
     ``QFileSystemModel``'s interface the browser uses: :meth:`setRootPath`,
     :meth:`index` of a path and :meth:`filePath` of an index.
 
@@ -212,9 +213,15 @@ class AssetFolderModel(QStandardItemModel):
         self.refresh()
 
     def _scan(self, folder, out):
-        for name in asset_listdir(folder):
+        """The loose subfolders of *folder*, depth first. A folder that is
+        only inside a pack is listed under that pack's entry instead."""
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return out
+        for name in names:
             path = os.path.join(folder, name)
-            if asset_isdir(path):
+            if os.path.isdir(path):
                 out.append(path)
                 self._scan(path, out)
         return out
@@ -1348,22 +1355,30 @@ class AssetGridView(QAbstractItemView):
             self.tab._show_grid_menu(event.pos())
 
 
-def _files_under(folder, extensions):
+def _loose_listdir(folder):
+    try:
+        return os.listdir(folder)
+    except OSError:
+        return []
+
+
+def _files_under(folder, extensions, loose=False):
     """The files of *extensions* under *folder* and its subfolders (loose or
-    in an archive), as '/'-joined paths relative to it, in browser order: a
-    folder's own files first, then each subfolder's."""
+    in an archive; with *loose* loose only), as '/'-joined paths relative to
+    it, in browser order: a folder's own files first, then each subfolder's."""
+    listdir, isdir = (_loose_listdir, os.path.isdir) if loose else (asset_listdir, asset_isdir)
     found = []
     files, folders = [], []
-    for name in sorted(asset_listdir(folder), key=browser_order):
+    for name in sorted(listdir(folder), key=browser_order):
         full = os.path.join(folder, name)
-        if asset_isdir(full):
+        if isdir(full):
             folders.append(name)
         elif os.path.splitext(name)[1].lower() in extensions:
             files.append(name)
     found.extend(files)
     for name in folders:
         found.extend(f"{name}/{rel}" for rel in
-                     _files_under(os.path.join(folder, name), extensions))
+                     _files_under(os.path.join(folder, name), extensions, loose))
     return found
 
 
@@ -1417,6 +1432,8 @@ class AssetBrowserTab(QWidget):
         self.items = []
         #: The user pack whose models alone are shown (☰ pack entry), or None.
         self.current_pack = None
+        #: Whether only the folder's loose files are shown (a plain ☰ row).
+        self.current_loose = False
         self.thumb_size = THUMBNAIL_SIZES[getattr(parent_browser, 'thumbnail_size', DEFAULT_THUMBNAIL_SIZE)]
 
         # Filesystem events drive asset refreshes.  There is deliberately no
@@ -1880,7 +1897,10 @@ class AssetBrowserTab(QWidget):
 
     def on_tree_clicked(self, index):
         path = self.dir_model.filePath(index)
-        self.load_directory(path, pack=self.dir_model.packOf(index))
+        pack = self.dir_model.packOf(index)
+        # A plain folder row is a loose folder: its loose files (a pack's
+        # copy of the folder is under the pack's entry).
+        self.load_directory(path, pack=pack, loose=pack is None and index.isValid())
 
     def _pack_files(self, pack, folder, recursive=False):
         """The files in *folder* (and with *recursive* its subfolders) that
@@ -1922,11 +1942,12 @@ class AssetBrowserTab(QWidget):
                 self.load_directory(self.root_path)      # its pack was removed
                 return
             self.load_directory(self.root_path if self.is_audio_tab
-                                else self.current_asset_folder, pack=pack)
+                                else self.current_asset_folder, pack=pack,
+                                loose=self.current_loose and pack is None)
             return
         self.dir_model.refresh()
         if os.path.abspath(self.current_asset_folder) == path:
-            self.load_directory(path)
+            self.load_directory(path, pack=self.current_pack, loose=self.current_loose)
 
     def _assets_dir(self):
         """The project's ``assets`` folder, where user ``.fiopak`` packs live."""
@@ -1936,15 +1957,17 @@ class AssetBrowserTab(QWidget):
         parent = os.path.dirname(os.path.abspath(self.root_path))
         return parent if os.path.basename(parent) == 'assets' else None
 
-    def load_directory(self, path, pack=None):
+    def load_directory(self, path, pack=None, loose=False):
         """Show folder *path*'s assets; with *pack* (a .fiopak's file name,
         the ☰ panel's pack entries) only the ones that pack holds.
 
         The root shows everything of the tab's kind: every subfolder's files
         and every pack's. A subfolder shows its own files (the Audio tab's,
         its subfolders' too); a pack its files under *path* (at the root, all
-        of them)."""
+        of them). With *loose* (a plain folder row of the panel) only the
+        folder's loose files."""
         self.current_pack = pack
+        self.current_loose = loose
         archive_path = None if pack is not None else self._active_audio_archive()
         if self.is_audio_tab:
             # Over an authoritative sounds/music archive the folders mean
@@ -1989,6 +2012,20 @@ class AssetBrowserTab(QWidget):
             except Exception as exc:
                 print(f"[AssetBrowser] Could not list {self.audio_mode}.fiopak: {exc}")
                 members = []
+            # The root shows everything: the user packs' audio too (from the
+            # archive index). Only the listing: what a Speaker plays is
+            # resolved as before (engine.speaker_audio, engine.asset_archives).
+            from engine.asset_archives import pack_assets
+            from engine.speaker_audio import speaker_sound_path
+            seen = {m.casefold() for m in members}
+            extra = []
+            for held in pack_assets(prefix).values():
+                for name in held:
+                    if (name.casefold() not in seen and name.lower().endswith(AUDIO_EXTENSIONS)
+                            and speaker_sound_path(name) == name):
+                        seen.add(name.casefold())
+                        extra.append(name)
+            members = sorted(list(members) + extra, key=str.casefold)
             items = []
             for member in members:
                 relative = member[len(prefix):]
@@ -2015,7 +2052,7 @@ class AssetBrowserTab(QWidget):
                 # Every sound under the folder picked in the ☰ panel (the
                 # sounds or music folder itself by default), subfolders too;
                 # a pack's under it.
-                rels = (_files_under(path, extensions) if pack is None
+                rels = (_files_under(path, extensions, loose) if pack is None
                         else self._pack_files(pack, path, recursive=True))
                 self.items = [AssetItem(rel, os.path.join(path, *rel.split('/')),
                                         is_audio=True)
@@ -2026,8 +2063,11 @@ class AssetBrowserTab(QWidget):
             if pack is not None:
                 rels = sorted(self._pack_files(pack, path, recursive=at_root),
                               key=lambda rel: browser_order(rel.rsplit('/', 1)[-1]))
-            elif at_root:
+            elif at_root and not loose:
                 rels = _files_under(path, extensions)        # everything
+            elif loose:
+                rels = sorted((name for name in _loose_listdir(path)
+                               if os.path.isfile(os.path.join(path, name))), key=browser_order)
             else:
                 rels = sorted(asset_listdir(path), key=browser_order)
             items = [AssetItem(rel.rsplit('/', 1)[-1], os.path.join(path, *rel.split('/')),
