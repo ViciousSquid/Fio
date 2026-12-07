@@ -1,14 +1,15 @@
-"""A Bevel made in a corner takes the corner's texture, lined up.
+"""Shift+6: a Bevel takes its corner's texture, lined up with the walls.
 
 A Bevel (Radiant's: :func:`engine.patch_tools.shape_curve` ``'bevel'``)
 runs from one wall of a corner to the other. When the two walls it rests
-against show the same texture, the curve gets that texture with a mapping
-that continues both walls' texture across it: the first wall's mapping
-carried along the curve, stretched along it by the little that makes it
-arrive exactly on the second wall's (texture repeats are free: a whole
-repeat's difference does not show). Its height maps as the walls' does.
-When the walls' textures do not run on into each other at all (a box's X
-faces lie theirs on its side), the curve continues the upright one.
+against show the same texture, :func:`match_corner` gives the curve that
+texture with a mapping that continues both walls' across it: the first
+wall's mapping carried along the curve, stretched along it by the little
+that makes it arrive exactly on the second wall's (texture repeats are
+free: a whole repeat's difference does not show). Its height maps as the
+walls' does. When the walls' textures do not run on into each other at
+all (a box's X faces lie theirs on its side), the curve continues the
+upright one.
 
 Each wall face's mapping is the renderer's, exactly: the texture coordinate
 it draws at a world point, ``T(p) = M p + c`` (in texture repeats), from the
@@ -17,9 +18,9 @@ cut face's along its texture basis over its extent), then rotated about the
 middle, scaled (Natural: the face's extent over the texture's size) and
 shifted -- ``textured.vert`` read backwards.
 
-Nothing here is GL or Qt; the editor calls :func:`auto_texture` when it
-makes a Bevel (``[Editor] PatchCornerAutoTex``), and never for a curve
-whose texture was authored (:data:`engine.patch_geometry.TEX_AUTHORED`).
+Nothing is matched on its own: the editor calls :func:`match_corner` for
+the selected curves when Shift+6 is pressed, and the Surface Inspector can
+change the result. Nothing here is GL or Qt.
 """
 from __future__ import annotations
 
@@ -191,13 +192,26 @@ def _inside(brush, point, eps=_TOUCH):
     return bool(np.all(np.abs(point - pos) <= half + eps))
 
 
+def _near(brush, lo, hi, eps=_TOUCH):
+    """A cheap first look: whether *brush*'s bounds reach the box lo..hi."""
+    from engine import brush_placement
+    try:
+        cx, cy, cz, hx, hy, hz = brush_placement.world_box(brush)
+    except Exception:
+        return True
+    return (cx - abs(hx) - eps <= hi[0] and cx + abs(hx) + eps >= lo[0]
+            and cy - abs(hy) - eps <= hi[1] and cy + abs(hy) + eps >= lo[1]
+            and cz - abs(hz) - eps <= hi[2] and cz + abs(hz) + eps >= lo[2])
+
+
 def wall_face(brushes, edge_points, normal, texture_size=None):
     """The face of one of *brushes* the edge through *edge_points* rests on:
     facing *normal*, its plane through the points, the brush around them."""
     normal = np.asarray(normal, dtype=np.float64)
     pts = np.asarray(edge_points, dtype=np.float64)
+    lo, hi = [float(v) for v in pts.min(axis=0)], [float(v) for v in pts.max(axis=0)]
     for brush in brushes:
-        if not _could_be_wall(brush):
+        if not _could_be_wall(brush) or not _near(brush, lo, hi):
             continue
         if not all(_inside(brush, p) for p in pts):
             continue
@@ -297,11 +311,10 @@ def corner_mapping(curve, brushes, texture_size=None):
             [float(shift[0]), float(shift[1])], float(math.degrees(angle)))
 
 
-def auto_texture(curve, brushes, texture_size=None):
-    """Give Bevel *curve* its corner's texture, lined up (see the module).
-    Nothing is changed for a curve whose texture was authored, or one not
-    in a corner of one texture. Returns whether it was textured."""
-    if not pg.is_curve(curve) or curve[pg.KEY].get(pg.TEX_AUTHORED):
+def match_corner(curve, brushes, texture_size=None):
+    """Give *curve* its corner's texture, lined up (see the module), when
+    it is in a corner of one texture. Returns whether it was textured."""
+    if not pg.is_curve(curve):
         return False
     found = corner_mapping(curve, [b for b in brushes if b is not curve], texture_size)
     if found is None:
@@ -309,4 +322,4 @@ def auto_texture(curve, brushes, texture_size=None):
     texture, scale, shift, angle = found
     return brush_faces.set_face_material(
         curve, pg.FACE_KEY, texture=texture, uv_scale=scale, uv_shift=shift,
-        uv_angle=angle, uv_natural=False, authored=False)
+        uv_angle=angle, uv_natural=False)

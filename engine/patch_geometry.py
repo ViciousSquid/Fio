@@ -148,14 +148,8 @@ def _valid_size(n):
     return MIN_POINTS <= n <= MAX_POINTS and n % 2 == 1
 
 
-#: Set on a patch block once its texture has been authored (the Surface
-#: Inspector, a texture dropped on it): nothing derives it afterwards (a
-#: Bevel's corner texturing, engine.patch_corner_tex). Kept only when True.
-TEX_AUTHORED = 'tex_authored'
-
-
 def make_patch(points, preset='', solid=False, subdivisions=None, inverted=False,
-               cap_texture=False, tex_authored=False):
+               cap_texture=False):
     """A patch block from a ``(height, width, 3)`` grid of points.
     *cap_texture* maps the texture flat across the surface (Radiant's Cap
     texturing, for caps and other flat pieces) instead of along it."""
@@ -165,14 +159,11 @@ def make_patch(points, preset='', solid=False, subdivisions=None, inverted=False
         raise ValueError(f"a patch grid is odd and {MIN_POINTS}..{MAX_POINTS} "
                          f"points each way, not {w} x {h}")
     sub = subdivisions or (DEFAULT_SUBDIVISIONS, DEFAULT_SUBDIVISIONS)
-    out = {'width': int(w), 'height': int(h),
-           'points': [[float(c) for c in p] for p in pts.reshape(-1, 3)],
-           'subdivisions': [_clamp_sub(sub[0]), _clamp_sub(sub[1])],
-           'solid': bool(solid), 'inverted': bool(inverted), 'preset': str(preset),
-           'cap_texture': bool(cap_texture)}
-    if tex_authored:
-        out[TEX_AUTHORED] = True
-    return out
+    return {'width': int(w), 'height': int(h),
+            'points': [[float(c) for c in p] for p in pts.reshape(-1, 3)],
+            'subdivisions': [_clamp_sub(sub[0]), _clamp_sub(sub[1])],
+            'solid': bool(solid), 'inverted': bool(inverted), 'preset': str(preset),
+            'cap_texture': bool(cap_texture)}
 
 
 def sanitise_patch(patch):
@@ -193,8 +184,7 @@ def sanitise_patch(patch):
                       solid=patch.get('solid', False),
                       subdivisions=patch.get('subdivisions'),
                       inverted=patch.get('inverted', False),
-                      cap_texture=patch.get('cap_texture', False),
-                      tex_authored=bool(patch.get(TEX_AUTHORED, False)))
+                      cap_texture=patch.get('cap_texture', False))
 
 
 # --------------------------------------------------------------------------

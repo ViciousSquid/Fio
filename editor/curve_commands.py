@@ -216,14 +216,6 @@ class CurveCommands:
             for key in ('tint', 'colour', 'name'):
                 if key in source:
                     curve[key] = source[key]
-        if kind == 'bevel' and self.config.getboolean(
-                'Editor', 'PatchCornerAutoTex', fallback=True):
-            # In a corner of one texture, the Bevel continues it from wall
-            # to wall (engine.patch_corner_tex); the Surface Inspector can
-            # change it afterwards.
-            from engine import patch_corner_tex
-            patch_corner_tex.auto_texture(
-                curve, [b for b in self.state.brushes if b is not source])
         self.save_state()
         if source is not None:
             self.state.brushes.remove(source)
@@ -335,6 +327,27 @@ class CurveCommands:
         done = self.edit_curves(curves, patch_geometry.invert, None)
         if done:
             self.show_toast("Inverted" if len(curves) == 1 else f"Inverted {len(curves)} curves")
+        return done
+
+    def match_selected_curves_to_corner(self):
+        """Shift+6: each selected Bevel takes the texture of the corner it
+        sits in -- the walls' texture, scale and alignment, continued across
+        it from wall to wall (engine.patch_corner_tex) -- as one undo step.
+        A curve in no corner of one texture is left as it is. Returns
+        whether any was matched."""
+        from engine import patch_corner_tex
+        curves = self.selected_curves()
+        if not curves:
+            self.show_toast("Select a bevel in a corner to match", is_error=True)
+            return False
+        brushes = list(self.state.brushes)
+        done = self.edit_curves(
+            curves, lambda c: patch_corner_tex.match_corner(c, brushes),
+            "No corner of one texture to match: the bevel's two ends must "
+            "rest on walls showing the same texture")
+        if done:
+            self.show_toast("Matched the corner" if len(curves) == 1
+                            else "Matched the corners")
         return done
 
     def select_inside_or_invert(self):

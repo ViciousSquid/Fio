@@ -1,8 +1,8 @@
-"""A Bevel made in a corner takes the corner's texture, lined up with the
-walls (engine/patch_corner_tex): continuous into both walls when their
-textures wrap round the corner, into the upright one when they do not
-(a box's X faces lie theirs on its side). A corner of two textures, a
-curve whose texture was authored, or PatchCornerAutoTex off: no change."""
+"""Shift+6: a Bevel takes the texture of the corner it sits in, lined up
+with the walls (engine/patch_corner_tex): continuous into both walls when
+their textures wrap round the corner, into the upright one when they do
+not (a box's X faces lie theirs on its side). A corner of two textures, or
+no corner: no change. Nothing is matched until Shift+6 is pressed."""
 import math
 
 import numpy as np
@@ -65,7 +65,7 @@ def _gap(face, pts, T):
 def test_walls_that_wrap_meet_the_bevel_at_both_ends():
     north, east = _walls(wrap=True)
     bevel = _bevel()
-    assert ct.auto_texture(bevel, [north, east], SIZE)
+    assert ct.match_corner(bevel, [north, east], SIZE)
     pts, T = _drawn(bevel)
     assert brush_faces.face_material(bevel, pg.FACE_KEY).texture == TEX
     assert _gap(_face(north, 'south'), pts[:, 0], T[:, 0]) < 1e-6
@@ -78,7 +78,7 @@ def test_walls_that_wrap_meet_the_bevel_at_both_ends():
 def test_default_box_walls_meet_the_upright_one():
     north, east = _walls()
     bevel = _bevel()
-    assert ct.auto_texture(bevel, [north, east], SIZE)
+    assert ct.match_corner(bevel, [north, east], SIZE)
     pts, T = _drawn(bevel)
     assert _gap(_face(north, 'south'), pts[:, 0], T[:, 0]) < 1e-6
 
@@ -86,52 +86,57 @@ def test_default_box_walls_meet_the_upright_one():
 def test_a_corner_of_two_textures_is_left_alone():
     north, east = _walls(east_texture='Dev/128.jpg')
     bevel = _bevel()
-    assert not ct.auto_texture(bevel, [north, east], SIZE)
+    assert not ct.match_corner(bevel, [north, east], SIZE)
     assert pg.material_texture(bevel) == 'Dev/512.jpg'
 
 
 def test_a_bevel_in_no_corner_is_left_alone():
     north, _east = _walls()
     bevel = _bevel()
-    assert not ct.auto_texture(bevel, [north], SIZE)
+    assert not ct.match_corner(bevel, [north], SIZE)
 
 
-def test_an_authored_texture_is_never_changed():
-    north, east = _walls(wrap=True)
-    bevel = _bevel()
-    brush_faces.set_face_material(bevel, pg.FACE_KEY, texture='Dev/128.jpg')
-    assert bevel[pg.KEY][pg.TEX_AUTHORED] is True
-    assert not ct.auto_texture(bevel, [north, east], SIZE)
-    assert pg.material_texture(bevel) == 'Dev/128.jpg'
-
-
-def test_the_corner_texturing_itself_is_not_authoring():
-    north, east = _walls(wrap=True)
-    bevel = _bevel()
-    assert ct.auto_texture(bevel, [north, east], SIZE)
-    assert not bevel[pg.KEY].get(pg.TEX_AUTHORED)
-
-
-def test_authored_survives_sanitising_and_is_only_saved_when_set():
-    bevel = _bevel()
-    assert pg.TEX_AUTHORED not in bevel[pg.KEY]
-    authored = dict(bevel[pg.KEY], tex_authored=True)
-    assert pg.sanitise_patch(authored)[pg.TEX_AUTHORED] is True
-
-
-@pytest.mark.qt
-@pytest.mark.parametrize('enabled', [True, False])
-def test_the_editors_bevel_takes_the_corner_texture(main_window, enabled):
-    host = main_window
-    if not host.config.has_section('Editor'):
-        host.config.add_section('Editor')
-    host.config.set('Editor', 'PatchCornerAutoTex', str(enabled))
+def _corner_world(host):
     north, east = _walls(wrap=True)
     box = box_brush('corner box', (192, 128, 192), (128, 256, 128))
     for b in (north, east, box):
         host.state.brushes.append(b)
     host.state.mark_world_changed((north, east, box))
     host.set_selected_objects([box])
+    return host.create_curve('bevel')
+
+
+def _key(host, key, text):
+    from PyQt5.QtCore import QEvent, Qt
+    from PyQt5.QtGui import QKeyEvent
+    event = QKeyEvent(QEvent.KeyPress, key, Qt.ShiftModifier, text)
+    return host.eventFilter(host.view_3d, event)
+
+
+@pytest.mark.qt
+def test_a_new_bevel_keeps_its_brushs_texture(main_window):
+    bevel = _corner_world(main_window)
+    assert pg.material_texture(bevel) == 'Dev/512.jpg'
+
+
+@pytest.mark.qt
+@pytest.mark.parametrize('key, text', [('Key_AsciiCircum', '^'), ('Key_6', '6')])
+def test_shift_6_matches_the_corner(main_window, key, text):
+    from PyQt5.QtCore import Qt
+    host = main_window
+    bevel = _corner_world(host)
+    assert _key(host, getattr(Qt, key), text)
+    assert pg.material_texture(bevel) == TEX
+    host.undo()
+    bevel = next(b for b in host.state.brushes if pg.is_curve(b))
+    assert pg.material_texture(bevel) == 'Dev/512.jpg'
+
+
+@pytest.mark.qt
+def test_shift_6_out_of_a_corner_changes_nothing(main_window):
+    host = main_window
+    host.placement_position = lambda: [0.0, 64.0, 0.0]
     bevel = host.create_curve('bevel')
-    texture = pg.material_texture(bevel)
-    assert texture == (TEX if enabled else 'Dev/512.jpg')
+    before = pg.material_texture(bevel)
+    assert not host.match_selected_curves_to_corner()
+    assert pg.material_texture(bevel) == before

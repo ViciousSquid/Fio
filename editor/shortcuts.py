@@ -88,6 +88,8 @@ DECLARED = (
      "Nudge the Surface Inspector's face's texture by its shift Step"),
     ('Brush and texture', 'Shift+5',
      "Fit the texture to the selected face (no face: every face of the selected brushes)"),
+    ('Brush and texture', 'Shift+6',
+     "Match the selected bevel's texture, scale and alignment to the corner it sits in"),
     ('Brush and texture', 'Enter', 'Apply the clip (in Clip mode)'),
     ('Brush and texture', 'Shift+Enter', 'Apply the clip keeping both sides'),
 

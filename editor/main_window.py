@@ -1224,6 +1224,10 @@ class MainWindow(CurveCommands, QMainWindow):
             if self.is_fit_key(event) and not self._typing_focus():
                 if self.fit_textures():
                     return True
+            if (self.is_match_corner_key(event) and not self._typing_focus()
+                    and self.selected_curves()):
+                self.match_selected_curves_to_corner()
+                return True
             if key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right):
                 # A face selected in the Surface Inspector takes them first:
                 # arrows nudge its texture, Shift+arrows rotate it.
@@ -1317,6 +1321,16 @@ class MainWindow(CurveCommands, QMainWindow):
             return False
         return (event.key() == Qt.Key_Percent
                 or (event.key() == Qt.Key_5 and bool(modifiers & Qt.ShiftModifier)))
+
+    @staticmethod
+    def is_match_corner_key(event):
+        """Shift+6: Qt reports it as '^' (Key_AsciiCircum) on most layouts,
+        as 6 with Shift on others. No other modifier."""
+        modifiers = event.modifiers() & ~Qt.KeypadModifier
+        if modifiers & ~Qt.ShiftModifier:
+            return False
+        return (event.key() == Qt.Key_AsciiCircum
+                or (event.key() == Qt.Key_6 and bool(modifiers & Qt.ShiftModifier)))
 
     def fit_textures(self):
         """Shift+5: Fit -- the texture spans the face (the Surface Inspector's

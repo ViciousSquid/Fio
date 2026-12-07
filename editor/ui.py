@@ -473,6 +473,11 @@ def _build_curve_menu(MainWindow, menu):
     menu.addSeparator()
     add(menu, 'Cap Selection', MainWindow.cap_selected_curve, 'Shift+C')
     add(menu, 'Cap Texture (flat)', MainWindow.toggle_cap_texture, 'Ctrl+Shift+N')
+    # Shift+6 itself is taken in MainWindow.eventFilter (layouts report it
+    # as '^' or as 6), so the menu only names it.
+    add(menu, 'Match Corner Texture\tShift+6', MainWindow.match_selected_curves_to_corner,
+        tip="Give the selected bevel the texture of the corner it sits in, "
+            "its scale and alignment continued from wall to wall")
     add(menu, 'Thicken...\tCtrl+T', MainWindow.thicken_selected_curve)
     add(menu, 'Bend Mode', MainWindow.begin_bend, 'B')
 
