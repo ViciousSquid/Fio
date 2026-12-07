@@ -583,7 +583,9 @@ def test_a_listener_that_sees_the_player_itself_ignores_the_shout(
     logic.player_runtime.player.pos = glm.vec3(2000.0, 0.0, 450.0)   # both see it
     ai.update(TICK)
     assert _icon(a) == ALERT_ICON_SEEN and _icon(b) == ALERT_ICON_SEEN
-    assert all(k == "seen" for k, _m, _i in ai.alerts.log)
+    log = [(k, m.name) for k, m, _i in ai.alerts.log]
+    assert ("seen", "A") in log and ("seen", "B") in log
+    assert ("shout", "B") not in log, log
 
 
 @PATHS

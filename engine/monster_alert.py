@@ -278,6 +278,10 @@ class MonsterAlerts:
                 p = m.pos
                 listeners.append((m, (p[0] - sx) ** 2 + (p[1] - sy) ** 2 + (p[2] - sz) ** 2))
         states = ai.monster_states
+        # Who sees the player itself, by the sight rule (its sight range),
+        # whichever monster's tick has come first this tick.
+        player = None if ai.lt.player_runtime.notarget else ai.lt.player_runtime.player
+        seen_sq = MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE
         for listener, dist_sq in listeners:
             if listener is shouter:
                 continue
@@ -293,6 +297,11 @@ class MonsterAlerts:
                 if (st.get('in_sight') or (inv and inv.get('phase') == 'hunt')
                         or (alert and alert.get('kind') == 'seen')):
                     continue            # it sees the player itself
+            if player is not None:
+                lp, pp = listener.pos, player.pos
+                if ((lp[0] - pp[0]) ** 2 + (lp[1] - pp[1]) ** 2
+                        + (lp[2] - pp[2]) ** 2) <= seen_sq:
+                    continue
             reach = hearing_range(props, st)
             if dist_sq <= reach * reach:
                 self.perceived(listener, 'shout', (sx, sy, sz), state=st, shouter=shouter)
