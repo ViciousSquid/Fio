@@ -292,7 +292,7 @@ class MainWindow(CurveCommands, QMainWindow):
         self._package = None
         self._previous_tab_index = None
         self.file_path = None
-        #: The open map is saved as minified JSON (File > Save As Minified...,
+        #: The open map is saved as minified JSON (chosen in Save As's file types,
         #: or a map that was opened minified).
         self.map_minified = False
         self.recent_files = []
@@ -5871,10 +5871,6 @@ class MainWindow(CurveCommands, QMainWindow):
                 self.save_level()
             finally:
                 self._saving_as = False
-
-    def save_level_as_minified(self):
-        """File > Save As Minified...: Save As, with minified JSON chosen."""
-        self.save_level_as(minified=True)
 
     def _write_map(self, path, minified=None):
         """Write the map to *path* -- indented, or minified when the map is
