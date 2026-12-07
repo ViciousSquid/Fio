@@ -345,14 +345,15 @@ def _portal_room(strength, crate=False, floor_top=0.0):
     return brushes
 
 
-def _portal_walk(world, strength, crate=False, floor_top=0.0):
+def _portal_walk(world, strength, crate=False, floor_top=0.0,
+                 player_pos=(600.0, 0.0, 300.0)):
     from editor.things import Portal
     from engine.portal_sight import PortalSight
     a = make_thing(Portal, "A", (0.0, 128.0, 0.0), portal_target="B")
     b = make_thing(Portal, "B", (600.0, 128.0, 0.0), portal_target="A")
     walker = _monster("Walker", (0.0, floor_top + HALF, 260.0), non_hostile=False)
     ai, logic, grid = world(_portal_room(strength, crate, floor_top), [walker],
-                            player_pos=(600.0, 0.0, 300.0))
+                            player_pos=player_pos)
     sight = PortalSight()
     sight.rebuild([(a, b)])
     ai._portal_sight = sight
@@ -382,7 +383,10 @@ def test_a_walker_too_high_to_go_through_a_portal_finds_its_wall_solid(world):
     """On a floor at y 124 a 192-high walker's middle reaches past the top
     of the default aperture where a crossing is taken through it (the same
     point the open mouth is tested at), so the wall the portal stands in
-    stays solid: it neither goes through nor walks through the wall."""
-    walker, under_gravity = _portal_walk(world, 0.5, floor_top=124.0)
+    stays solid: chasing a target straight behind it, it does not walk
+    through the wall."""
+    walker, under_gravity = _portal_walk(world, 0.5, floor_top=124.0,
+                                         player_pos=(0.0, 124.0, -400.0))
     assert under_gravity
+    assert float(walker.pos[0]) == pytest.approx(0.0, abs=1.0)       # not carried
     assert float(walker.pos[2]) > 0.0                                # wall held
