@@ -380,6 +380,47 @@ class CurveCommands:
             return True
         return False
 
+    # -- the right-click menu ---------------------------------------------
+
+    def add_curve_menu_actions(self, menu, curve):
+        """A curve's right-click actions (the 2D views, the Scene
+        Hierarchy): Add Column, Add Row, Bend, Invert, Cap. Each acts on
+        *curve*, selecting it first."""
+        if not patch_geometry.is_curve(curve):
+            return []
+
+        def on(command):
+            def run(_checked=False):
+                if list(self.state.selected_objects) != [curve]:
+                    self.set_selected_objects([curve])
+                command()
+            return run
+
+        patch = curve[patch_geometry.KEY]
+        w, h = int(patch['width']), int(patch['height'])
+        actions = []
+        for label, command, ok, tip in (
+                ("Add Column", lambda: self.resize_selected_curves(cols=1),
+                 w + 2 <= patch_geometry.MAX_POINTS,
+                 "Two more columns of control points: the last section split "
+                 "in two (Radiant's Add (2) Columns)"),
+                ("Add Row", lambda: self.resize_selected_curves(rows=1),
+                 h + 2 <= patch_geometry.MAX_POINTS,
+                 "Two more rows of control points: the last section split in two"),
+                ("Bend", self.begin_bend, True,
+                 "Turn the rows on one side of an axis row about a point on it "
+                 "(B); the Curves panel shows the steps"),
+                ("Invert", self.invert_selected_curves, True,
+                 "Show the curve's other side (Ctrl+I)"),
+                ("Cap", self.cap_selected_curve, True,
+                 "Close the curve's ends (Shift+C)")):
+            action = menu.addAction(label)
+            action.setToolTip(tip)
+            action.setEnabled(ok)
+            action.triggered.connect(on(command))
+            actions.append(action)
+        return actions
+
     # -- Cap and Thicken: new curves ---------------------------------------
 
     def cap_selected_curve(self, kind=None):

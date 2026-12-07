@@ -5026,7 +5026,12 @@ class View2D(QWidget):
                 convert_menu.setStyleSheet(CONTEXT_MENU_STYLE)
             return convert_menu
 
-        if clicked_brush:
+        from engine import patch_geometry
+        if patch_geometry.is_curve(clicked_brush):
+            # A curve is only a surface: its own commands, no conversions.
+            self.main_window.add_curve_menu_actions(menu, clicked_brush)
+            menu.addSeparator()
+        elif clicked_brush:
             select_inside_action = menu.addAction("Select Inside")
             # An idTech 4-style light filling this brush's box; the brush
             # was only the sizing guide and is removed (one undo restores it).
@@ -5051,7 +5056,8 @@ class View2D(QWidget):
         # selection: never offered for a brush merely under the cursor.
         gravity_action = None
         gravity_targets = self.selected_brushes()
-        if gravity_targets:
+        if gravity_targets and not any(patch_geometry.is_curve(b)
+                                       for b in gravity_targets):
             from engine.gravity_volumes import is_gravity_volume
             if all(is_gravity_volume(b) for b in gravity_targets):
                 gravity_action = menu.addAction("Convert back to brush")

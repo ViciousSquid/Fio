@@ -18,7 +18,8 @@ the primary selection whenever it is asked to show it.
 
 from __future__ import annotations
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QRectF, QSize, Qt, QTimer
+from PyQt5.QtGui import QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFrame,
                              QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                              QPushButton, QScrollArea, QSizePolicy, QSlider,
@@ -30,6 +31,49 @@ from engine.asset_qt import load_icon
 #: The shapes the panel offers; the Curve menu has all of Radiant's
 #: (engine/patch_tools.SHAPES).
 SHAPE_ORDER = ('cylinder', 'arch')
+
+def shape_icon(kind, size=64):
+    """A white line drawing of *kind* ('cylinder' or 'arch') on a clear
+    ground, in the tool strip's white-on-black manner."""
+    pix = QPixmap(size, size)
+    pix.fill(Qt.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.Antialiasing)
+    pen = QPen(Qt.white, size / 22.0)
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    p.setPen(pen)
+    s = float(size)
+    if kind == 'cylinder':
+        left, right, w = s * 0.22, s * 0.78, s * 0.56
+        top, bottom, eh = s * 0.14, s * 0.70, s * 0.18
+        p.drawEllipse(QRectF(left, top, w, eh))
+        p.drawLine(int(left), int(top + eh / 2), int(left), int(bottom + eh / 2))
+        p.drawLine(int(right), int(top + eh / 2), int(right), int(bottom + eh / 2))
+        p.drawArc(QRectF(left, bottom, w, eh), 180 * 16, 180 * 16)
+        faint = QPen(pen)
+        faint.setStyle(Qt.DotLine)
+        p.setPen(faint)
+        p.drawArc(QRectF(left, bottom, w, eh), 0, 180 * 16)
+    else:
+        # A round arch on two legs, seen a little from the side.
+        outer = QPainterPath()
+        outer.moveTo(s * 0.12, s * 0.88)
+        outer.lineTo(s * 0.12, s * 0.48)
+        outer.arcTo(QRectF(s * 0.12, s * 0.12, s * 0.76, s * 0.72), 180, -180)
+        outer.lineTo(s * 0.88, s * 0.88)
+        inner = QPainterPath()
+        inner.moveTo(s * 0.30, s * 0.88)
+        inner.lineTo(s * 0.30, s * 0.50)
+        inner.arcTo(QRectF(s * 0.30, s * 0.31, s * 0.40, s * 0.38), 180, -180)
+        inner.lineTo(s * 0.70, s * 0.88)
+        p.drawPath(outer)
+        p.drawPath(inner)
+        p.drawLine(int(s * 0.12), int(s * 0.88), int(s * 0.30), int(s * 0.88))
+        p.drawLine(int(s * 0.70), int(s * 0.88), int(s * 0.88), int(s * 0.88))
+    p.end()
+    return QIcon(pix)
+
 
 COLLISION_NOTE = ("Collision uses the curve's convex hull: right for a "
                   "cylinder or a dome, but a concave curve (an arch, a "
@@ -133,19 +177,24 @@ class CurvesPanel(QWidget):
                "(Radiant's Curve menu); otherwise it goes ahead of the camera.\n"
                "The Curve menu has the other shapes: cones, bevels, end caps...")
         for i, kind in enumerate(SHAPE_ORDER):
-            btn = button(patch_tools.SHAPES[kind][0], tip,
+            btn = button("", patch_tools.SHAPES[kind][0] + "\n" + tip,
                          lambda k=kind: self.editor.create_curve(k))
+            btn.setIcon(shape_icon(kind))
+            btn.setIconSize(QSize(44, 44))
+            btn.setFixedHeight(56)
+            btn.setAccessibleName(patch_tools.SHAPES[kind][0])
             shape_grid.addWidget(btn, i // 2, i % 2)
             self.shape_buttons[kind] = btn
         layout.addWidget(shapes)
 
         # -- Bend -----------------------------------------------------------
-        bend = QGroupBox("Bend (B)")
+        bend = QGroupBox("Bend")
         bend_grid = QGridLayout(bend)
-        self.bend_btn = button("Start Bend", "Radiant's Bend mode: the rows on one "
-                               "side of an axis row turn about a point on it",
-                               self.editor.begin_bend)
-        bend_grid.addWidget(self.bend_btn, 0, 0, 1, 4)
+        bend_note = QLabel("Right-click a curve and choose Bend (or press B). "
+                           "Enter keeps the bend; Esc puts the curve back.")
+        bend_note.setObjectName("CurvesHint")
+        bend_note.setWordWrap(True)
+        bend_grid.addWidget(bend_note, 0, 0, 1, 4)
         bend_grid.addWidget(QLabel("1. Axis:"), 1, 0)
         self.bend_axis = QComboBox()
         self.bend_axis.currentIndexChanged.connect(self._bend_axis_chosen)
@@ -228,34 +277,10 @@ class CurvesPanel(QWidget):
             coords.addWidget(spin, 1)
         grid.addLayout(coords, 2, 0, 1, 4)
 
-        self.insert_row_btn = button("Insert Rows", "Insert (2) Rows: split the "
-                                     "section of the chosen row (Ctrl+keypad +)",
-                                     lambda: self._resize(rows=1, at=self._section('row')))
-        self.add_row_btn = button("Add Rows", "Add (2) Rows: split the last section",
-                                  lambda: self._resize(rows=1))
-        self.insert_col_btn = button("Insert Columns", "Insert (2) Columns: split "
-                                     "the section of the chosen column "
-                                     "(Ctrl+Shift+keypad +)",
-                                     lambda: self._resize(cols=1, at=self._section('col')))
-        self.add_col_btn = button("Add Columns", "Add (2) Columns: split the last section",
-                                  lambda: self._resize(cols=1))
-        self.del_first_row_btn = button("Delete First Rows", "Merge the first two sections",
-                                        lambda: self._resize(rows=-1, at=0))
-        self.del_last_row_btn = button("Delete Last Rows", "Merge the last two sections "
-                                       "(Ctrl+keypad -)", lambda: self._resize(rows=-1))
-        self.del_first_col_btn = button("Delete First Columns", "Merge the first two sections",
-                                        lambda: self._resize(cols=-1, at=0))
-        self.del_last_col_btn = button("Delete Last Columns", "Merge the last two sections "
-                                       "(Ctrl+Shift+keypad -)", lambda: self._resize(cols=-1))
-        for i, btn in enumerate((self.insert_row_btn, self.insert_col_btn,
-                                 self.add_row_btn, self.add_col_btn,
-                                 self.del_first_row_btn, self.del_first_col_btn,
-                                 self.del_last_row_btn, self.del_last_col_btn)):
-            grid.addWidget(btn, 3 + i // 2, (i % 2) * 2, 1, 2)
         self.vertex_btn = button("Edit Points in Views (Vertex mode)",
                                  "Drag the control points in the 2D and 3D views (3)",
                                  self.enter_vertex_mode)
-        grid.addWidget(self.vertex_btn, 7, 0, 1, 4)
+        grid.addWidget(self.vertex_btn, 3, 0, 1, 4)
         self.points_box = points
         layout.addWidget(points)
 
@@ -291,19 +316,13 @@ class CurvesPanel(QWidget):
         # -- Operations -----------------------------------------------------
         ops = QGroupBox("Operations")
         ops_grid = QGridLayout(ops)
-        self.invert_btn = button("Invert (Ctrl+I)", "Show the curve's other side",
-                                 self.editor.invert_selected_curves)
-        self.cap_btn = button("Cap (Shift+C)", "Close the curve's ends with caps; an "
-                              "open bevel or end cap asks which cap",
-                              self.editor.cap_selected_curve)
         self.thicken_btn = button("Thicken... (Ctrl+T)", "Give the curve a thickness: a "
                                   "copy behind it and seams along its open edges",
                                   self.editor.thicken_selected_curve)
         self.transpose_btn = button("Transpose (Ctrl+Shift+M)", "Rows become columns",
                                     self.editor.transpose_selected_curves)
-        for i, btn in enumerate((self.invert_btn, self.cap_btn, self.thicken_btn,
-                                 self.transpose_btn)):
-            ops_grid.addWidget(btn, i // 2, i % 2)
+        ops_grid.addWidget(self.thicken_btn, 0, 0)
+        ops_grid.addWidget(self.transpose_btn, 0, 1)
         self.redisperse_combo = QComboBox()
         for mode, label in (('rows', 'Rows'), ('columns', 'Columns'),
                             ('intermediate_rows', 'Rows (Intermediate)'),
@@ -312,8 +331,8 @@ class CurvesPanel(QWidget):
         ops_grid.addWidget(button("Redisperse", "Space the control points evenly "
                                   "(Rows: Ctrl+E)",
                                   lambda: self.editor.redisperse_selected_curves(
-                                      self.redisperse_combo.currentData())), 2, 0)
-        ops_grid.addWidget(self.redisperse_combo, 2, 1)
+                                      self.redisperse_combo.currentData())), 1, 0)
+        ops_grid.addWidget(self.redisperse_combo, 1, 1)
         self.ops_box = ops
         layout.addWidget(ops)
 
@@ -386,7 +405,6 @@ class CurvesPanel(QWidget):
             enabled = curve is not None
             for box in (self.points_box, self.settings_box, self.ops_box):
                 box.setEnabled(enabled)
-            self.bend_btn.setEnabled(enabled or self.editor.bend_active())
             if not enabled:
                 self.hint.setText("Select a curve to edit it, or create one below. "
                                   "Select a brush first to make the shape fill it.")
@@ -402,17 +420,6 @@ class CurvesPanel(QWidget):
             self.hint.setText(f"Editing {name}.")
             self.size_label.setText(f"{w} columns \u00d7 {h} rows  "
                                     f"({(w - 1) // 2} \u00d7 {(h - 1) // 2} sections)")
-            grow_rows = h + 2 <= patch_geometry.MAX_POINTS
-            grow_cols = w + 2 <= patch_geometry.MAX_POINTS
-            shrink_rows = h - 2 >= patch_geometry.MIN_POINTS
-            shrink_cols = w - 2 >= patch_geometry.MIN_POINTS
-            for btn, ok in ((self.insert_row_btn, grow_rows), (self.add_row_btn, grow_rows),
-                            (self.insert_col_btn, grow_cols), (self.add_col_btn, grow_cols),
-                            (self.del_first_row_btn, shrink_rows),
-                            (self.del_last_row_btn, shrink_rows),
-                            (self.del_first_col_btn, shrink_cols),
-                            (self.del_last_col_btn, shrink_cols)):
-                btn.setEnabled(ok)
             row, col = self.row_combo.currentIndex(), self.col_combo.currentIndex()
             picked = self._component_pick(curve)
             if picked is not None:
@@ -480,15 +487,6 @@ class CurvesPanel(QWidget):
         point = [spin.value() for spin in self.coord_spins]
         self._edit(lambda c: patch_geometry.set_point(c, index, point))
 
-    def _section(self, which):
-        """The section the chosen row (or column) lies in."""
-        combo = self.row_combo if which == 'row' else self.col_combo
-        index = max(combo.currentIndex(), 0)
-        return max(index - 1, 0) // 2
-
-    def _resize(self, rows=0, cols=0, at=None):
-        self.editor.resize_selected_curves(rows=rows, cols=cols, at=at)
-
     def _subdivisions_edited(self, _value):
         if self._updating:
             return
@@ -517,9 +515,9 @@ class CurvesPanel(QWidget):
         """Show Bend mode's state: its steps enabled only while it is on."""
         bend = self.editor.bend_settings()
         active = bend is not None
-        self.bend_btn.setText("Bending\u2026 (B ends it)" if active else "Start Bend")
-        for widget in self.bend_controls:
-            widget.setEnabled(active)
+        # The steps are shown only while a bend is in progress (it is
+        # started from a curve's right-click menu or with B).
+        self.bend_box.setVisible(active)
         if not active:
             return
         was = self._updating

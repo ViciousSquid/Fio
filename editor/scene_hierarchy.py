@@ -12,6 +12,7 @@ from engine.change_journal import touch
 from engine.spatial import set_live_flag
 from editor.selection import SelectionLookup
 from editor import brush_groups
+from engine import patch_geometry
 
 try:
     from editor.io_system import io_revision as _io_revision
@@ -644,6 +645,8 @@ class SceneHierarchy(QWidget):
             return f'Trigger {index + 1}'
         if brush_dict.get('is_gravity_volume', False):
             return f'Gravity Volume {index + 1}'
+        if patch_geometry.is_curve(brush_dict):
+            return f'Curve {index + 1}'
         # Default brush name
         return f'Brush {index + 1}'
 
@@ -674,6 +677,15 @@ class SceneHierarchy(QWidget):
         """Brushes in the current sort order, each brush group's members
         kept together (where the group's first member sorts)."""
         return brush_groups.ordered(self._sorted_brushes())
+
+    @staticmethod
+    def _split_curves(sorted_brushes):
+        """``(brushes, curves)``: the sorted rows of the Brushes section and
+        of the Curves section, each in the order given."""
+        plain, curves = [], []
+        for row in sorted_brushes:
+            (curves if patch_geometry.is_curve(row[1]) else plain).append(row)
+        return plain, curves
 
     def _sorted_brushes(self):
         """Return brushes in sorted order based on current sort mode."""
@@ -1012,7 +1024,8 @@ class SceneHierarchy(QWidget):
                 return False
         except RuntimeError:          # the rows were deleted (tree.clear())
             return False
-        sorted_brushes = self._get_sorted_brushes()
+        plain, curves = self._split_curves(self._get_sorted_brushes())
+        sorted_brushes = plain + curves
         sorted_things = self._get_sorted_things()
         order = ([('brush', i) for i, _brush in sorted_brushes]
                  + [('thing', i) for i, _thing in sorted_things])
@@ -1142,15 +1155,31 @@ class SceneHierarchy(QWidget):
         self._expand_section(brushes_header)
         headers.append(brushes_header)
         
-        # Add Brushes (sorted; a group's members adjacent, tinted and boxed)
-        sorted_brushes = self._get_sorted_brushes()
+        # Add Brushes (sorted; a group's members adjacent, tinted and boxed).
+        # Curves are brushes too, listed in a section of their own.
+        sorted_brushes, sorted_curves = self._split_curves(self._get_sorted_brushes())
         # One colour per group across both sections: a group holding brushes
         # and entities is boxed in the same colour under each header.
         group_colours = brush_groups.colours(
             brush_groups.scene_objects(self.main_window.state))
-        for row, (i, brush_dict) in enumerate(sorted_brushes):
+        sections = [(brushes_header, sorted_brushes)]
+        if sorted_curves:
+            curves_header = QTreeWidgetItem(self.tree, ["Curves", ""])
+            curves_header.setTextAlignment(0, Qt.AlignLeft | Qt.AlignVCenter)
+            curves_header.setFlags(curves_header.flags() & ~Qt.ItemIsSelectable)
+            curves_header.setForeground(0, QBrush(QColor("white")))
+            curves_header.setBackground(0, header_brush)
+            curves_header.setBackground(1, header_brush)
+            curves_header.setFont(0, header_font)
+            self._expand_section(curves_header)
+            headers.append(curves_header)
+            sections.append((curves_header, sorted_curves))
+        for section_header, section_rows, row, i, brush_dict in (
+                (h, rows, row, i, b) for h, rows in sections
+                for row, (i, b) in enumerate(rows)):
+            sorted_brushes = section_rows
             item_text = self._get_brush_display_name(brush_dict, i)
-            item = QTreeWidgetItem(brushes_header, [item_text, ""])
+            item = QTreeWidgetItem(section_header, [item_text, ""])
             item.setTextAlignment(0, Qt.AlignLeft | Qt.AlignVCenter)
             item.setData(0, Qt.UserRole, ('brush', i))
             row_items.append((item, 'brush', i))
@@ -1410,6 +1439,11 @@ class SceneHierarchy(QWidget):
                 focus_targets.append(state.things[index])
             except IndexError:
                 pass
+
+        if (len(focus_targets) == 1 and not thing_items
+                and patch_geometry.is_curve(focus_targets[0])):
+            self.main_window.add_curve_menu_actions(menu, focus_targets[0])
+            menu.addSeparator()
 
         if focus_targets:
             label = ("Focus on" if len(focus_targets) == 1
