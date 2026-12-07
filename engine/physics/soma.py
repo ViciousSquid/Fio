@@ -1342,8 +1342,9 @@ class Soma:
 
     def impulse(self, entity, impulse, point=None):
         """Push *entity*'s body: its velocity changes by ``impulse / mass``
-        (mass in kilograms, the impulse in kg units a second), so the same push moves a heavy body less, and -- given the *point*
-        it is pushed at -- it turns as well, by its inertia. It wakes, with
+        (mass in kilograms, the impulse in kg units a second), so the same
+        push moves a heavy body less, and -- given the *point* it is pushed
+        at -- it turns as well, by its inertia. It wakes, with
         whatever rests on it. Returns whether it had a body to push."""
         self._pack()
         index = self._indices.get(id(entity))
