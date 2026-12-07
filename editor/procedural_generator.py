@@ -944,6 +944,7 @@ def create_map_data(params, yield_hook=None):
                     "sprite_height": 160,
                     "sight": 512,
                     "non_hostile": False,
+                    "portal_aware": False,
                     "dead": False,
                     "id": f"monster_{i}"
                 },

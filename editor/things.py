@@ -1014,6 +1014,9 @@ class Monster(Thing):
         #   'ping_pong' — A→B→C→B→A→B→C (reverses at each dead-end)
         #   'once'      — A→B→C  then holds at the last node
         self.properties.setdefault('patrol_mode', 'loop')
+        # portal_aware: a PathNode seen only through an open portal pair is
+        # walked to through that pair (engine.monster_ai). Off: as before.
+        self.properties.setdefault('portal_aware', False)
 
         # --- Sprite variant (alternate skin) ---
         # '<None>' = base sprites in assets/sprites/monsters/<type>/

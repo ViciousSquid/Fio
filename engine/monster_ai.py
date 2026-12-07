@@ -140,6 +140,11 @@ class MonsterAI:
         #: (thing-list key, PathNodes) for detour searches; see _path_nodes.
         self._path_node_cache = None
         self.path_node_scans = 0        # thing-list scans by _path_nodes
+        #: ids of the monsters on their way to a PathNode through a portal
+        #: pair (state['_portal_goal']; _portal_patrol_aim). Empty, with no
+        #: open pair, the patrol does no portal work at all.
+        self._portal_goals = set()
+        self.portal_route_checks = 0    # route searches by _portal_route_search
         #: Monsters in gravity volumes (engine.monster_gravity): with no
         #: volume, one attribute test a tick.
         self.gravity = MonsterGravity(self)
@@ -248,6 +253,7 @@ class MonsterAI:
         self._offscreen_accum = 0.0
         self._owed = {}
         self._knockback = {}
+        self._portal_goals = set()
         self._debug_rays.clear()
         self.gravity.forget()
 
@@ -411,6 +417,10 @@ class MonsterAI:
         a = math.radians(float(monster.properties.get('angle', 0.0)))
         face_direction(monster, sight.carry_dir(k, (math.sin(a), 0.0, math.cos(a))))
         portal_a, portal_b = sight.portals[k]
+        if self._portal_goals and id(monster) in self._portal_goals:
+            # Through: the way it was going for its PathNode is done.
+            self._drop_portal_goal(monster, self.monster_states.get(id(monster)),
+                                   'transited')
         knock = self._knockback.get(id(monster))
         if knock is not None:
             vx, _vy, vz = sight.carry_dir(k, (knock[1], 0.0, knock[2]))
@@ -2153,6 +2163,8 @@ the scalar fallback for callers that do not have the dense table.
                 state['patrol_at_target'] = False
                 state['patrol_chain'] = []
             state.pop('detour_node', None)
+            if self._portal_goals and id(monster) in self._portal_goals:
+                self._drop_portal_goal(monster, state, 'not patrolling')
             return
 
         target_name = monster.properties.get('patrol_target', '') or ''
@@ -2323,6 +2335,21 @@ the scalar fallback for callers that do not have the dense table.
         else:
             speed_mult = node.get_speed()
 
+        # ---- Through a portal pair (portal-aware monsters) ----
+        # Only with a pair open and a portal-aware monster, or this monster
+        # already on its way through: otherwise nothing at all.
+        portal_work = (
+            (self._portal_sight is not None
+             and monster.properties.get('portal_aware', False))
+            or (bool(self._portal_goals) and id(monster) in self._portal_goals))
+        if portal_work:
+            want_name, want_node = current_node_name, node
+            if state.get('detour_node'):
+                want_name, want_node = detour_name, detour_node
+            aim = self._portal_patrol_aim(monster, state, want_name, want_node, m_pos, mtype)
+            if aim is not None:
+                to_node = aim - m_pos if mtype == 'flying' else self._ground_vector(aim, m_pos)
+
         # ---- Movement toward node ----
         dir_len = glm.length(to_node)
         if dir_len <= 0.001:
@@ -2345,6 +2372,11 @@ the scalar fallback for callers that do not have the dense table.
             if blocked_count == 1 or blocked_count % 120 == 0:
                 debug_log("Pathfinding", f"'{mname}' blocked by wall en route to '{current_node_name}' (stuck for {blocked_count} ticks)")
 
+            if (portal_work and blocked_count >= MONSTER_STUCK_THRESHOLD
+                    and self._portal_patrol_stuck(monster, state, want_name, want_node,
+                                                  m_pos, mtype)):
+                state['patrol_blocked_count'] = 0
+                return                  # on its way through a pair instead
             if (blocked_count >= MONSTER_STUCK_THRESHOLD and not state.get('detour_node')
                     and self._detour_search_due(state, m_pos, current_node_name, blocked_count)):
                 detour = self._find_nearby_detour_node(m_pos, current_node_name, mtype)
@@ -2357,6 +2389,173 @@ the scalar fallback for callers that do not have the dense table.
                     # Nothing found from here: don't ask again every tick.
                     state['_detour_miss'] = (current_node_name,
                                             self._detour_cell(m_pos), blocked_count)
+
+    # -- Through a portal pair to a PathNode (Monster ``portal_aware``) -------
+    #
+    # A portal-aware monster whose PathNode is out of plain sight but seen
+    # through an open pair (engine.portal_sight, with the same two-leg sight
+    # test a shot through a pair passes) walks into the pair's entrance; the
+    # monster transit (_portal_transit) takes it through, and it goes on to
+    # the node from the exit. The goal is kept by portal, not by the pair's
+    # index (the sight table is made again as pairs open and close), and is
+    # dropped when the pair closes, the monster is carried through, it is
+    # stuck, or it wants another node. A search runs only when the node, the
+    # node's place or the sight table changed (state['_portal_checked']), or
+    # once when the monster is stuck.
+
+    #: How far behind the entrance's plane a monster going through it aims:
+    #: well past the plane, so it walks across.
+    PORTAL_GOAL_DEPTH = MONSTER_WALL_MARGIN + 64.0
+    #: How far in front of the entrance it lines up first when it stands
+    #: beside the aperture.
+    PORTAL_GOAL_APPROACH = MONSTER_WALL_MARGIN + 32.0
+    #: How far off a portal's face its sight legs start and end.
+    PORTAL_LEG_OFF = 1.0
+    #: Walkers use only entrances standing in walls: |normal . up| below this.
+    PORTAL_GOAL_WALL = 0.7
+
+    def _monster_up(self):
+        """The up of the monster being ticked (a gravity row's, or +y)."""
+        g = self.gravity.current
+        if g is None:
+            return glm.vec3(0.0, 1.0, 0.0)
+        return glm.vec3(*self.gravity.up(g))
+
+    def _drop_portal_goal(self, monster, state, why):
+        self._portal_goals.discard(id(monster))
+        if state is None:
+            return
+        goal = state.pop('_portal_goal', None)
+        if why == 'transited':
+            # Seen afresh from the exit (normally: the node in plain sight).
+            state['_portal_checked'] = None
+        if goal is not None:
+            debug_log("Pathfinding", f"'{monster.properties.get('name', '?')}' portal route to "
+                      f"'{goal['node']}' dropped ({why})")
+
+    @staticmethod
+    def _pair_index(sight, entrance, exit_):
+        """The index of the pair *entrance* -> *exit_* in *sight*, or -1."""
+        for k, (a, b) in enumerate(sight.portals):
+            if a is entrance and b is exit_:
+                return k
+        return -1
+
+    def _portal_patrol_aim(self, monster, state, name, node, m_pos, mtype):
+        """Where a portal-aware monster walks for the PathNode *name*
+        instead of straight at it (glm, a monster position), or None: no
+        pair to go through, or the node is in plain sight."""
+        sight = self._portal_sight
+        goal = state.get('_portal_goal')
+        if goal is not None:
+            if sight is None:
+                self._drop_portal_goal(monster, state, 'pair closed')
+                goal = None
+            elif goal['node'] != name or not monster.properties.get('portal_aware', False):
+                self._drop_portal_goal(monster, state, 'another node')
+                goal = None
+            elif goal['sight'] is not sight:
+                k = self._pair_index(sight, goal['entrance'], goal['exit'])
+                if k < 0:
+                    self._drop_portal_goal(monster, state, 'pair closed')
+                    goal = None
+                else:
+                    goal['sight'], goal['k'] = sight, k
+        if goal is None:
+            # (A goal a restored save left out, or one dropped above.)
+            self._portal_goals.discard(id(monster))
+            if sight is None or not monster.properties.get('portal_aware', False):
+                return None
+            key = (name, tuple(node.pos), sight)
+            if state.get('_portal_checked') == key:
+                return None             # nothing changed since the last search
+            state['_portal_checked'] = key
+            goal = self._portal_route_search(monster, state, name, node, m_pos, mtype, sight)
+            if goal is None:
+                return None
+        return self._portal_goal_point(monster, goal, m_pos, mtype)
+
+    def _portal_patrol_stuck(self, monster, state, name, node, m_pos, mtype):
+        """A portal-aware monster stuck on its way to *name*: a route through
+        a pair being walked is given up; otherwise one is searched for, once
+        for this node and sight, from where it stands. True: it has one now."""
+        sight = self._portal_sight
+        key = (name, tuple(node.pos), sight)
+        if state.get('_portal_goal') is not None:
+            self._drop_portal_goal(monster, state, 'stuck')
+            state['_portal_stuck'] = state['_portal_checked'] = key
+            return False
+        if sight is None or not monster.properties.get('portal_aware', False):
+            return False
+        if state.get('_portal_stuck') == key:
+            return False
+        state['_portal_stuck'] = state['_portal_checked'] = key
+        return self._portal_route_search(monster, state, name, node, m_pos, mtype,
+                                         sight) is not None
+
+    def _portal_route_search(self, monster, state, name, node, m_pos, mtype, sight):
+        """The pair a monster sees PathNode *node* through, when it does
+        not see it straight: its goal (stored), or None."""
+        self.portal_route_checks += 1
+        up = self._monster_up()
+        rise = monster_eye_rise(monster.properties)
+        eye = m_pos + up * rise
+        node_eye = glm.vec3(*map(float, node.pos)) + up * rise
+        if self._has_line_of_sight(eye, node_eye):
+            return None                 # in plain sight: the ordinary way
+        best = None
+        for k in range(sight.count):
+            if mtype != 'flying':
+                n = sight._rows[k][1][2]
+                if abs(n[0] * up.x + n[1] * up.y + n[2] * up.z) >= self.PORTAL_GOAL_WALL:
+                    continue            # in a floor or ceiling: not walked into
+            crossing = sight.through(k, tuple(eye), sight.image(k, tuple(node_eye)))
+            if crossing is None:
+                continue                # the line to the node's image misses it
+            # Each leg from just off the portal's face: the wall it stands
+            # in is not in the way of a leg that starts on it.
+            na, nb = sight._rows[k][1][2], sight._rows[k][3][2]
+            at_a = glm.vec3(*crossing[0]) + glm.vec3(*na) * self.PORTAL_LEG_OFF
+            at_b = glm.vec3(*crossing[1]) + glm.vec3(*nb) * self.PORTAL_LEG_OFF
+            if not (self._has_line_of_sight(eye, at_a)
+                    and self._has_line_of_sight(at_b, node_eye)):
+                continue
+            d = glm.length(at_a - eye) + glm.length(node_eye - at_b)
+            if best is None or d < best[0]:
+                best = (d, k)
+        if best is None:
+            return None
+        k = best[1]
+        entrance, exit_ = sight.portals[k]
+        goal = {'node': name, 'entrance': entrance, 'exit': exit_, 'k': k, 'sight': sight}
+        state['_portal_goal'] = goal
+        self._portal_goals.add(id(monster))
+        debug_log("Pathfinding", f"'{monster.properties.get('name', '?')}' sees '{name}' through "
+                  f"portal '{entrance.properties.get('name')}' -> "
+                  f"'{exit_.properties.get('name')}': going through")
+        return goal
+
+    def _portal_goal_point(self, monster, goal, m_pos, mtype):
+        """Where a monster going through its goal's entrance walks this
+        tick: just behind the aperture, across from where it stands (kept
+        inside the aperture for its size); first in front of the aperture
+        when it stands beside it."""
+        sight, k = goal['sight'], goal['k']
+        w2, h2 = sight._rows[k][4], sight._rows[k][5]
+        x, y, z = sight.local(k, self._portal_point(m_pos.x, m_pos.y, m_pos.z))
+        half = min(float(monster.properties.get('sprite_width', 64.0) or 64.0) * 0.5, w2)
+        allowed = max(0.0, w2 - half)
+        cx = max(-allowed, min(allowed, x))
+        cy = y
+        if mtype == 'flying':
+            reach = max(0.0, h2 - PORTAL_MOUTH_RISE)
+            cy = max(-reach, min(reach, y))
+        if abs(x - cx) > 8.0 and z > 0.0:
+            v = (cx, cy, self.PORTAL_GOAL_APPROACH)
+        else:
+            v = (cx, cy, -self.PORTAL_GOAL_DEPTH)
+        px, py, pz = sight.entrance_point(k, v)
+        return glm.vec3(px, py - PORTAL_MOUTH_RISE, pz)
 
     def _advance_patrol_index(self, monster, state: Dict, chain: List[str], patrol_mode: str, mname: str):
         """Advance the patrol index, firing OnMonsterLeft on the node left behind.

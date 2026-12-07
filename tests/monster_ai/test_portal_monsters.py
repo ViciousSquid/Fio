@@ -426,3 +426,143 @@ def test_a_walled_leg_to_the_centre_falls_back_to_the_eye_line(
     assert crossing is not None
     at_a = glm.vec3(*crossing[0])
     assert glm.dot(vel, glm.normalize(at_a - start)) > 0.9999
+
+
+# -- Portal awareness: a patrol's PathNode seen through a pair ---------------
+#
+# A and B stand in HOST_WALL (z = 0), both facing +z; DIVIDER, from the wall
+# out, hides B's side from A's. The patrol's node is 300 in front of B: out
+# of the monster's plain sight, in sight through A.
+
+#: Splits the room in front of the host wall at x = 300.
+DIVIDER = box_brush("divider", (300.0, 300.0, 750.0), (16.0, 600.0, 1500.0))
+PATROL_START = (0.0, 0.0, 400.0)
+NODE_AT = (B_X, 0.0, 300.0)
+FAR_PLAYER = (100000.0, 0.0, 0.0)       # out of sight: the monster patrols
+
+
+def _patrol_world(ai_world, monster_factory, path_node_factory, dense,
+                  aware=True, brushes=(HOST_WALL, DIVIDER), open_pair=True):
+    monster = monster_factory("Patroller", PATROL_START, patrol=True,
+                              patrol_target="far", portal_aware=aware)
+    node = path_node_factory("far", NODE_AT, radius=64.0)
+    ai, logic = ai_world(brushes=list(brushes), things=[monster, node],
+                         player_pos=FAR_PLAYER)
+    logic.world_runtime.build_entity_caches()
+    ai.DENSE_UPDATE = dense
+    a, b = _pair()
+    if open_pair:
+        ai._portal_sight = _sight([(a, b)])
+    return ai, monster, (a, b)
+
+
+def _run(ai, ticks):
+    for _ in range(ticks):
+        ai.update(TICK)
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_a_portal_aware_monster_walks_through_a_pair_to_a_node_it_sees_through_it(
+        ai_world, monster_factory, path_node_factory, dense):
+    ai, monster, _pair_ = _patrol_world(ai_world, monster_factory, path_node_factory, dense)
+    ai.update(TICK)
+    assert ai.monster_states[id(monster)].get('_portal_goal') is not None
+    _run(ai, 300)
+    state = ai.monster_states[id(monster)]
+    assert float(monster.pos[0]) == pytest.approx(B_X, abs=8.0)       # out of B
+    assert float(monster.pos[2]) == pytest.approx(NODE_AT[2], abs=64.0)
+    assert state.get('patrol_at_target')
+    assert '_portal_goal' not in state                  # dropped at transit
+    assert not ai._portal_goals
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_a_monster_that_is_not_portal_aware_does_not_go_through(
+        ai_world, monster_factory, path_node_factory, dense):
+    ai, monster, _pair_ = _patrol_world(ai_world, monster_factory, path_node_factory,
+                                        dense, aware=False)
+    _run(ai, 300)
+    assert float(monster.pos[0]) < 300.0                # still on A's side
+    assert float(monster.pos[2]) > 0.0
+    assert '_portal_goal' not in ai.monster_states[id(monster)]
+    assert ai.portal_route_checks == 0
+    # Exactly the way it walks with no portal at all.
+    ref_ai, ref_monster, _p = _patrol_world(ai_world, monster_factory, path_node_factory,
+                                            dense, aware=False, open_pair=False)
+    _run(ref_ai, 300)
+    assert list(map(float, monster.pos)) == pytest.approx(list(map(float, ref_monster.pos)))
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_a_node_in_plain_sight_is_walked_to_the_ordinary_way(
+        ai_world, monster_factory, path_node_factory, dense):
+    """No divider: the node is in plain sight, so the pair is not used
+    although the node is seen through it too."""
+    ai, monster, _pair_ = _patrol_world(ai_world, monster_factory, path_node_factory,
+                                        dense, brushes=(HOST_WALL,))
+    ai.update(TICK)
+    assert '_portal_goal' not in ai.monster_states[id(monster)]
+    _run(ai, 300)
+    assert float(monster.pos[2]) > 0.0                  # never went into A
+    assert ai.monster_states[id(monster)].get('patrol_at_target')
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_with_the_pair_closed_a_portal_aware_monster_behaves_as_before(
+        ai_world, monster_factory, path_node_factory, dense):
+    ai, monster, _pair_ = _patrol_world(ai_world, monster_factory, path_node_factory,
+                                        dense, open_pair=False)
+    ref_ai, ref_monster, _p = _patrol_world(ai_world, monster_factory, path_node_factory,
+                                            dense, aware=False, open_pair=False)
+    _run(ai, 200)
+    _run(ref_ai, 200)
+    assert list(map(float, monster.pos)) == pytest.approx(list(map(float, ref_monster.pos)))
+    assert ai.portal_route_checks == 0
+    assert '_portal_goal' not in ai.monster_states[id(monster)]
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+@pytest.mark.parametrize("how", ["all closed", "this pair closed"])
+def test_the_pair_closing_mid_route_drops_the_goal(
+        ai_world, monster_factory, path_node_factory, dense, how):
+    ai, monster, (a, b) = _patrol_world(ai_world, monster_factory, path_node_factory, dense)
+    _run(ai, 30)
+    state = ai.monster_states[id(monster)]
+    assert state.get('_portal_goal') is not None
+    assert float(monster.pos[2]) > 100.0                # not there yet
+    if how == "all closed":
+        ai._portal_sight = None
+    else:
+        # Another pair open elsewhere: the table is made again without A -> B.
+        c = make_thing(Portal, "C", (-1500.0, 128.0, 0.0), portal_target="D")
+        d = make_thing(Portal, "D", (-1800.0, 128.0, 0.0), portal_target="C")
+        ai._portal_sight = _sight([(c, d)])
+    ai.update(TICK)
+    assert '_portal_goal' not in state
+    assert not ai._portal_goals
+    _run(ai, 200)
+    assert float(monster.pos[2]) > 0.0                  # never went through
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_the_route_is_searched_once_until_the_node_or_the_sight_changes(
+        ai_world, monster_factory, path_node_factory, dense):
+    ai, monster, (a, b) = _patrol_world(ai_world, monster_factory, path_node_factory, dense)
+    _run(ai, 60)                                        # walking to A
+    assert ai.portal_route_checks == 1
+    # The same pairs, a new table (a carried portal moved): looked up again
+    # by portal, not searched again.
+    ai._portal_sight = _sight([(a, b)])
+    _run(ai, 10)
+    assert ai.portal_route_checks == 1
+    assert ai.monster_states[id(monster)].get('_portal_goal') is not None
+
+
+def test_no_portal_work_without_a_portal_aware_monster_or_an_open_pair(
+        ai_world, monster_factory, path_node_factory):
+    for aware, open_pair in ((False, True), (True, False)):
+        ai, _monster, _p = _patrol_world(ai_world, monster_factory, path_node_factory,
+                                         True, aware=aware, open_pair=open_pair)
+        _run(ai, 60)
+        assert ai.portal_route_checks == 0
+        assert not ai._portal_goals

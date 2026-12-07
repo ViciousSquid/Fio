@@ -153,6 +153,7 @@ def collect_monsters(owner):
                 # Patrol
                 'patrol': bool(props.get('patrol', False)),
                 'patrol_mode': props.get('patrol_mode', 'loop'),
+                'portal_aware': bool(props.get('portal_aware', False)),
                 'node': node,
                 'chain': chain,
                 'waiting': bool(state.get('patrol_waiting', False)),
@@ -188,6 +189,7 @@ TABLES = {
                ('Eye height', 'eye_y'), ('Hit sphere centre', 'hit_centre'),
                ('Hit sphere radius', 'hit_radius')],
     'Patrol': [('Monster', 'name'), ('Patrols', 'patrol'), ('Mode', 'patrol_mode'),
+               ('Portal aware', 'portal_aware'),
                ('Heading to', 'node'), ('Waiting', 'waiting'), ('Wait left (s)', 'wait_left'),
                ('Blocked updates', 'blocked'), ('Detour', 'detour'), ('Finished', 'finished'),
                ('Route', 'chain')],

@@ -183,6 +183,13 @@ class PortalSight:
         d = (point[0] - ao[0], point[1] - ao[1], point[2] - ao[2])
         return tuple(ra[i][0] * d[0] + ra[i][1] * d[1] + ra[i][2] * d[2] for i in range(3))
 
+    def entrance_point(self, k, v):
+        """The world point at *v* (right, up, out) in pair *k*'s entrance
+        frame: the inverse of :meth:`local`."""
+        ao, ra = self._rows[k][0], self._rows[k][1]
+        return tuple(ao[j] + ra[0][j] * v[0] + ra[1][j] * v[1] + ra[2][j] * v[2]
+                     for j in range(3))
+
     def in_mouth(self, point, depth):
         """Whether *point* is in the mouth of an open entrance: across its
         aperture, within *depth* of its plane either side -- where the wall

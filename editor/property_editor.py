@@ -5176,6 +5176,7 @@ class PropertyEditor(QWidget):
             'can_hear',
             'dead',
             'non_hostile',
+            'portal_aware',
             'sight',
             'patrol',
             'patrol_target',
@@ -5262,6 +5263,7 @@ class PropertyEditor(QWidget):
                 'can_hear',
                 'dead',
                 'non_hostile',
+                'portal_aware',
                 'sight',
                 'patrol',
                 'patrol_target',
@@ -6453,7 +6455,8 @@ class PropertyEditor(QWidget):
 
     def _build_monster_groups(self, tab_layout, thing):
         for k, v in (('sight', 512), ('triggered', False), ('wake_on_sight', True),
-                     ('can_hear', False), ('dead', False), ('non_hostile', False)):
+                     ('can_hear', False), ('dead', False), ('non_hostile', False),
+                     ('portal_aware', False)):
             thing.properties.setdefault(k, v)
 
         # AI group
@@ -6644,6 +6647,7 @@ class PropertyEditor(QWidget):
             ('wake_on_sight', 'Wake when sees player', 'Auto-wakes when player enters sight range'),
             ('dead', 'Dead', 'Placed in dead/inactive state at level start'),
             ('non_hostile', 'Non-hostile', 'Will not attack the player'),
+            ('portal_aware', 'Portal awareness', 'Follows path nodes it sees through portals'),
         ):
             cb = _make_checkbox(label_text, thing.properties.get(prop_key, False),
                                 lambda c, k=prop_key: self.update_object_prop(k, c), _Style.CHECKBOX)
