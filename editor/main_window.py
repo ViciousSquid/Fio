@@ -2768,6 +2768,7 @@ class MainWindow(QMainWindow):
                 restart_required.append("UI scale")
 
             self.apply_renderer_setting()
+            self.sync_renderer_combobox()
                 
             from editor.toolbar_zoom import wanted as zoom_wanted
             if getattr(self, 'toolbar_zoom', None) is not None:
@@ -2798,6 +2799,36 @@ class MainWindow(QMainWindow):
         if view.renderer_mode == wanted:
             return True
         return bool(view.switch_renderer(wanted))
+
+    def sync_renderer_combobox(self):
+        """Show the renderer ``[Renderer] renderer`` names in the bottom
+        bar's Renderer box, without that counting as a choice."""
+        box = getattr(self, 'renderer_combobox', None)
+        if box is None:
+            return
+        name = hd_graphics.normalise_renderer(
+            self.config.get('Renderer', 'renderer',
+                            fallback=hd_graphics.DEFAULT_RENDERER))
+        box.blockSignals(True)
+        box.setCurrentIndex(max(0, box.findData(name)))
+        box.blockSignals(False)
+
+    def set_renderer_from_bar(self, index):
+        """The bottom bar's Renderer box: save it as ``[Renderer] renderer``
+        (what Settings > Display > Renderer shows) and switch to it now.
+        Like choosing it in Settings, HD_High also asks for the game's own
+        window in kiosk mode and Classic gives it up."""
+        name = self.renderer_combobox.itemData(index)
+        if not name:
+            return
+        if not self.config.has_section('Renderer'):
+            self.config.add_section('Renderer')
+        if hd_graphics.renderer_from(self.config) == name:
+            return
+        self.config.set('Renderer', 'renderer', name)
+        # Saves the settings too.
+        self.set_kiosk_native_surface(name == hd_graphics.HD_HIGH_NAME)
+        self.apply_renderer_setting()
 
     def set_hd_preview(self, shown):
         """View > HD preview: whether HD_High draws the editor's 3D view in

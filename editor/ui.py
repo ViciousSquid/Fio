@@ -1249,11 +1249,13 @@ class Ui_MainWindow(object):
         MainWindow.world_size_spinbox.setValue(1024)
         MainWindow.world_size_spinbox.valueChanged.connect(MainWindow.set_world_size)
         
+        # The snap step is not on the bar (the [ and ] keys change it); the
+        # box stays, hidden, as the one place the step is kept.
+        MainWindow.grid_size_spinbox.setParent(bottom_widget)
+        MainWindow.grid_size_spinbox.hide()
+
         bottom_layout.addSpacing(20)
         bottom_layout.addWidget(QLabel("Grid Size:"))
-        bottom_layout.addWidget(MainWindow.grid_size_spinbox)
-        bottom_layout.addSpacing(20)
-        bottom_layout.addWidget(QLabel("World Size:"))
         bottom_layout.addWidget(MainWindow.world_size_spinbox)
         
         # 2. Mid-aligned Controls
@@ -1292,14 +1294,31 @@ class Ui_MainWindow(object):
         MainWindow.camera_mode_combobox.currentTextChanged.connect(MainWindow.set_camera_mode)
 
         bottom_layout.addSpacing(20)
-        bottom_layout.addWidget(QLabel("Camera:"))
+        bottom_layout.addWidget(QLabel("Cam:"))
         bottom_layout.addWidget(MainWindow.camera_mode_combobox)
- 
+
+        # The renderer: the same [Renderer] renderer setting as Settings >
+        # Display > Renderer, so the two always show one choice.
+        from engine import hd_graphics
+        MainWindow.renderer_combobox = QComboBox()
+        for name in hd_graphics.RENDERERS:
+            MainWindow.renderer_combobox.addItem(name, name)
+        MainWindow.renderer_combobox.setToolTip(
+            "The renderer (also Settings > Display > Renderer). Classic is Fio's "
+            "original renderer; HD_High is physically based (sun, sky, HDR).\n"
+            "Changes at once. Low-power Mode always draws with Classic.")
+        MainWindow.renderer_combobox.currentIndexChanged.connect(
+            MainWindow.set_renderer_from_bar)
+        bottom_layout.addSpacing(20)
+        bottom_layout.addWidget(QLabel("Renderer:"))
+        bottom_layout.addWidget(MainWindow.renderer_combobox)
+        MainWindow.sync_renderer_combobox()
+
         # Snug: each box as wide as its widest value (a spin box) or option
         # (a dropdown) needs, rather than whatever the layout hands it.
-        for box in (MainWindow.grid_size_spinbox, MainWindow.world_size_spinbox,
+        for box in (MainWindow.world_size_spinbox,
                     MainWindow.cull_dist_spinbox, MainWindow.display_mode_combobox,
-                    MainWindow.camera_mode_combobox):
+                    MainWindow.camera_mode_combobox, MainWindow.renderer_combobox):
             snug_width(box)
 
         # --- EXPANDING NOTIFICATION AREA (FAR RIGHT) ---
