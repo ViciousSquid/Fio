@@ -254,10 +254,10 @@ class AudioListModel(QAbstractTableModel):
 
 class _PathDelegate(QStyledItemDelegate):
     """The Path column: the folders in plain white, the file name in bold
-    orange. Too narrow, the folders give way (elided from the left)."""
+    white. Too narrow, the folders give way (elided from the left)."""
 
     FOLDER = QColor('#ffffff')
-    NAME = QColor('#F08000')
+    NAME = QColor('#ffffff')
     PAD = 6
 
     def paint(self, painter, option, index):
