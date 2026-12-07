@@ -432,3 +432,13 @@ def test_a_sleeping_or_parked_monster_notices_none_of_them(
     assert _inv(ai, guard) is None and _icon(guard) == ALERT_ICON_NONE
     assert guard.properties["awake"] is (asleep != "sleeping")
     assert all(name != "Guard" for _kind, name in _log(ai))
+
+
+@PATHS
+def test_a_noise_made_at_floor_level_is_heard(monster_factory, ai_world, flat_ground, dense):
+    """A splash at the player's feet lies on the floor's top face: the line
+    of sound starts just above it (engine.monster_alert.sound_reaches)."""
+    ai, logic, guard = _world(ai_world, monster_factory, flat_ground, dense)
+    _noise(logic, (1500.0, 0.0, 0.0), source="water_enter")
+    ai.update(TICK)
+    assert _icon(guard) == ALERT_ICON_HEARD

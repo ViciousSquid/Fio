@@ -246,6 +246,7 @@ DEATH_ALERT_SECONDS = 0.5
 #: A player's bullet striking, or projectile passing, within this of an awake
 #: monster makes it investigate where the shot came from.
 SHOT_NOTICE_RADIUS = 192.0
-#: A sound's line to a listener (engine.monster_alert) starts this far above
-#: where it was made, so a noise made at floor level does not graze the floor.
+#: A sound's line to a listener (engine.monster_alert.sound_reaches) starts
+#: this far above where it was made: a noise made at floor level lies on the
+#: floor's top face, which would block every line from it.
 SOUND_RISE = 16.0

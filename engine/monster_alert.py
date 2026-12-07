@@ -65,9 +65,11 @@ once it has settled): suspicious, hearing ALERTED_HEARING_MULT further, its
 behaviour, not the icon.
 
 Sound does not travel through walls: a noise or a shout reaches a listener
-in reach only along a clear line (``MonsterAI._has_line_of_sight``, the
-wall test monster sight uses: SpatialGrid.has_line_of_sight), tested once
-per noise and listener and only for listeners already in reach. An open
+in reach only along a clear line from (just above) where the sound was made
+to the listener's position (:func:`sound_reaches`, over
+``MonsterAI._has_line_of_sight``: SpatialGrid.has_line_of_sight, the wall
+test monster sight uses), tested once per noise and listener and only for
+listeners already in reach. An open
 doorway on the line lets it through; a closed door blocks it.
 
 Sleeping and parked (BigWorld distant or dormant) monsters notice none of
@@ -191,6 +193,22 @@ def hearing_range(props, state):
     if state is not None and state.get('alertness', 0.0) > 0.0:
         reach *= ALERTED_HEARING_MULT
     return reach
+
+
+def sound_reaches(line_of_sight, source, point):
+    """Whether a sound made at *source* reaches *point* (a listener's
+    position) along a clear line: *line_of_sight* is the wall test monster
+    sight uses (``MonsterAI._has_line_of_sight``, i.e.
+    SpatialGrid.has_line_of_sight), from SOUND_RISE above *source*. Every
+    sound test is this one function, and the ``debugsounds`` overlay is meant
+    to cut its discs with it too, so what it shows is what monsters hear.
+
+    The rise: a noise made at floor level (a splash at the player's feet)
+    lies on the floor's top face, and a ray from there counts that face as
+    blocking every line."""
+    return line_of_sight(
+        glm.vec3(float(source[0]), float(source[1]) + SOUND_RISE, float(source[2])),
+        glm.vec3(float(point[0]), float(point[1]), float(point[2])))
 
 
 def body_name(monster):
@@ -417,11 +435,10 @@ class MonsterAlerts:
         return carried
 
     def _line_of_sound(self, source, listener):
-        """A clear line from *source* (a little above it) to *listener*'s
-        ear: the wall test monster sight uses."""
+        """Whether the sound made at *source* reaches *listener* (its
+        position) along a clear line: :func:`sound_reaches`."""
         self.sound_line_tests += 1
-        start = glm.vec3(float(source[0]), float(source[1]) + SOUND_RISE, float(source[2]))
-        return self.ai._has_line_of_sight(start, _eye(listener))
+        return sound_reaches(self.ai._has_line_of_sight, source, listener.pos)
 
     # -- who is about -----------------------------------------------------------
 
@@ -464,7 +481,6 @@ class MonsterAlerts:
         -- awake, listening, resident (not parked) and not seeing the player
         itself."""
         ai = self.ai
-        mouth = _eye(shouter)
         states = ai.monster_states
         # Who sees the player itself, by the sight rule (its sight range),
         # whichever monster's tick has come first this tick.
@@ -489,8 +505,7 @@ class MonsterAlerts:
             reach = hearing_range(props, st)
             if dist_sq > reach * reach:
                 continue
-            self.sound_line_tests += 1
-            if not ai._has_line_of_sight(mouth, _eye(listener)):
+            if not self._line_of_sound(at, listener):
                 continue                # the shout does not go through walls
             self.perceived(listener, 'shout', at, state=st, shouter=shouter)
 
@@ -700,7 +715,8 @@ class MonsterAlerts:
             if dist <= INVESTIGATE_ARRIVE_DISTANCE:
                 self._start_look(monster, st, inv)
             else:
-                moved = can_walk and self._walk(monster, target, here, mtype, delta)
+                moved = (can_walk and self._reachable(monster, here, target, inv)
+                         and self._walk(monster, target, here, mtype, delta))
                 if moved:
                     dist = self._distance(target, glm.vec3(monster.pos), mtype)
                 best = inv.get('best')
@@ -760,7 +776,8 @@ class MonsterAlerts:
             st.pop('investigation', None)
             self._show(monster, st)
             return True
-        moved = can_walk and self._walk(monster, home, here, mtype, delta)
+        moved = (can_walk and self._reachable(monster, here, home, inv)
+                 and self._walk(monster, home, here, mtype, delta))
         if moved:
             dist = self._distance(home, glm.vec3(monster.pos), mtype)
         best = inv.get('best')
@@ -786,9 +803,24 @@ class MonsterAlerts:
             return True
         inv['seen_at'] = [float(v) for v in player_pos]
         here = glm.vec3(monster.pos)
-        if can_walk:
-            self._walk(monster, glm.vec3(player_pos), here, mtype, delta)
+        target = glm.vec3(player_pos)
+        if can_walk and self._reachable(monster, here, target, inv):
+            self._walk(monster, target, here, mtype, delta)
         return True
+
+    def _reachable(self, monster, here, target, inv):
+        """Whether *monster* can walk to *target*: always, but under a gravity
+        volume, where a walker does not walk at what stands under other
+        gravity (the player it hunts or searches for) or well above its floor
+        (MonsterGravity.unreachable, as the chase holds off) -- it stays put,
+        and an investigation that makes no progress looks around."""
+        gravity = self.ai.gravity
+        g = gravity.current
+        if g is None:
+            return True
+        player = inv.get('kind') in ('lost', 'seen') and inv.get('phase') != 'return'
+        return not gravity.unreachable(g, here, target, None,
+                                       named=None if player else monster)
 
     # -- bodies ------------------------------------------------------------------------
 
