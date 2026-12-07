@@ -5612,19 +5612,19 @@ class PropertyEditor(QWidget):
 
             # Generic booleans.
             if isinstance(value, bool):
+                # functools.partial, not a lambda with a default argument:
+                # the Windows Qt suite called such lambdas without their
+                # defaults ("missing 1 required positional argument: 'k'").
                 cb = _make_checkbox(
                     key.replace('_', ' ').title(),
                     value,
-                    lambda checked, k=key: self.update_object_prop(
-                        k,
-                        checked,
-                    ),
+                    functools.partial(self.update_object_prop, key),
                     _Style.CHECKBOX,
                 )
                 if isinstance(thing, Portal) and key == 'show_rim':
                     # The outline is drawn in the Rim Colour: show it with it.
                     cb.toggled.connect(
-                        lambda _checked, t=thing: self._show_portal_rim_colour(t))
+                        functools.partial(self._show_portal_rim_colour_toggled, thing))
                 form.addRow("", cb)
                 continue
 
@@ -7918,6 +7918,10 @@ class PropertyEditor(QWidget):
         label = form.labelForField(colour)
         if label is not None:
             self._widgets['portal_rim_colour_label'] = label
+        self._show_portal_rim_colour(thing)
+
+    def _show_portal_rim_colour_toggled(self, thing, _checked=None):
+        """Show Rim toggled: :meth:`_show_portal_rim_colour`."""
         self._show_portal_rim_colour(thing)
 
     def _show_portal_rim_colour(self, thing):
