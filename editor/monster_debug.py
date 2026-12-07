@@ -77,7 +77,8 @@ def collect_monsters(owner):
     from editor.things import Monster
     from engine import monster_table
     from engine.logic_combat import LogicCombat
-    from engine.monster_constants import (INVESTIGATE_MAX_SECONDS, MONSTER_SIGHT_RANGE,
+    from engine.monster_constants import (AWARENESS_NAMES, BODY_CAP_EXTRA_SECONDS,
+                                          INVESTIGATE_MAX_SECONDS, MONSTER_SIGHT_RANGE,
                                           monster_body_rise, monster_eye_rise)
     view = owner.view_3d
     logic = getattr(view, 'logic_thread', None)
@@ -142,10 +143,14 @@ def collect_monsters(owner):
                 'triggered': bool(props.get('triggered', False)),
                 'sight_range': float(MONSTER_SIGHT_RANGE),
                 'in_sight': bool(state.get('in_sight', False)),
+                'awareness': AWARENESS_NAMES[int(state.get('awareness', 0))]
+                             if playing else None,
                 'can_hear': bool(props.get('can_hear', False)),
                 'hearing_range': float(props.get('sight', MONSTER_SIGHT_RANGE)),
                 'noise': tuple(float(v) for v in sound) if sound is not None else None,
-                'noise_left': (max(0.0, INVESTIGATE_MAX_SECONDS - float(inv.get('elapsed', 0.0)))
+                'noise_left': (max(0.0, INVESTIGATE_MAX_SECONDS
+                                   + BODY_CAP_EXTRA_SECONDS * len(inv.get('bodies', ()))
+                                   - float(inv.get('elapsed', 0.0)))
                                if sound is not None else None),
                 'eye_y': pos[1] + monster_eye_rise(props),
                 # Combat
@@ -187,7 +192,8 @@ def collect_monsters(owner):
 
 #: (tab, [(column header, row key)]), in tab order: Perception first.
 TABLES = {
-    'Perception': [('Monster', 'name'), ('Doing', 'decision'), ('Target', 'target'),
+    'Perception': [('Monster', 'name'), ('Doing', 'decision'), ('Awareness', 'awareness'),
+                   ('Target', 'target'),
                    ('Distance', 'distance'), ('Eye height', 'eye_y'),
                    ('Can hear', 'can_hear'), ('Investigating', 'noise'),
                    ('Time left (s)', 'noise_left')],
