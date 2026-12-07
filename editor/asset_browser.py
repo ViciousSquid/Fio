@@ -185,10 +185,13 @@ class AssetFolderModel(QStandardItemModel):
     ``QFileSystemModel``'s interface the browser uses: :meth:`setRootPath`,
     :meth:`index` of a path and :meth:`filePath` of an index.
 
-    With :attr:`pack_extensions` (the Models tab) it also lists, after the
-    folders, each user ``.fiopak`` pack holding such files under the root
-    (one entry a pack, named after it with a parcel icon, its folders under it):
-    :meth:`packOf` an index names the pack whose files alone it shows."""
+    With :attr:`pack_extensions` (the tab's file types) it also lists, after
+    the folders, each ``.fiopak`` holding such files under the root -- user
+    packs and category archives alike (engine.asset_archives.pack_assets) --
+    one entry a pack, named after it with a parcel icon, its folders under
+    it: :meth:`packOf` an index names the pack whose files alone it shows.
+    Without :attr:`folders_shown` (the Audio tab over an authoritative
+    sounds/music archive) only the packs are listed."""
 
     #: The pack an entry (or a folder under it) stands for.
     PACK_ROLE = Qt.UserRole + 1
@@ -200,6 +203,8 @@ class AssetFolderModel(QStandardItemModel):
         self._folders = None
         #: Suffixes (lower case) that make a pack worth listing; None: no packs.
         self.pack_extensions = None
+        #: Whether the folders are listed (the packs always are).
+        self.folders_shown = True
 
     def setRootPath(self, path):
         self._root = os.path.abspath(path)
@@ -219,7 +224,8 @@ class AssetFolderModel(QStandardItemModel):
         on disk or by a repacked archive)."""
         if self._root is None:
             return
-        folders = (self._scan(self._root, []), self._packs())
+        folders = (self._scan(self._root, []) if self.folders_shown else [],
+                   self._packs())
         if folders == self._folders:
             return
         self._folders = folders
@@ -241,8 +247,8 @@ class AssetFolderModel(QStandardItemModel):
 
     def _packs(self):
         """``((pack file name, (file path under the root, ...)), ...)``: the
-        user packs holding :attr:`pack_extensions` files under the root,
-        from the archive index (engine.asset_archives.pack_assets)."""
+        ``.fiopak`` archives holding :attr:`pack_extensions` files under the
+        root, from the archive index (engine.asset_archives.pack_assets)."""
         if not self.pack_extensions:
             return ()
         from engine.asset_archives import asset_member, pack_assets
@@ -268,7 +274,7 @@ class AssetFolderModel(QStandardItemModel):
             entry.setData(self._root, Qt.UserRole)
             entry.setData(name, self.PACK_ROLE)
             entry.setForeground(QColor(FIO_ORANGE))
-            entry.setToolTip(f"{name}: {len(held)} model{'s' if len(held) != 1 else ''}, "
+            entry.setToolTip(f"{name}: {len(held)} file{'s' if len(held) != 1 else ''}, "
                              "read in place")
             self.invisibleRootItem().appendRow(entry)
             # Its folders, under it (each shows that pack's files only).
@@ -283,6 +289,10 @@ class AssetFolderModel(QStandardItemModel):
                 item.setData(name, self.PACK_ROLE)
                 made.get(head, entry).appendRow(item)
                 made[rel] = item
+
+    def packs(self):
+        """The file names of the packs listed, in order."""
+        return [name for name, _held in (self._folders or ((), ()))[1]]
 
     def packOf(self, index):
         """The pack file name an entry shows the files of, or None."""
@@ -1338,9 +1348,9 @@ class AssetGridView(QAbstractItemView):
             self.tab._show_grid_menu(event.pos())
 
 
-def _audio_under(folder, extensions):
-    """The audio files under *folder* and its subfolders (loose or in the
-    archive), as '/'-joined paths relative to it, in browser order: a
+def _files_under(folder, extensions):
+    """The files of *extensions* under *folder* and its subfolders (loose or
+    in an archive), as '/'-joined paths relative to it, in browser order: a
     folder's own files first, then each subfolder's."""
     found = []
     files, folders = [], []
@@ -1353,7 +1363,7 @@ def _audio_under(folder, extensions):
     found.extend(files)
     for name in folders:
         found.extend(f"{name}/{rel}" for rel in
-                     _audio_under(os.path.join(folder, name), extensions))
+                     _files_under(os.path.join(folder, name), extensions))
     return found
 
 
@@ -1636,9 +1646,9 @@ class AssetBrowserTab(QWidget):
         tree_layout.addWidget(self.home_btn)
         
         self.dir_model = AssetFolderModel(self)
-        if self.is_model_tab:
-            # The packs holding models, beside the folders (read in place).
-            self.dir_model.pack_extensions = {'.obj', '.glb', '.gltf'}
+        # The packs holding this tab's kind of file, beside the folders
+        # (read in place).
+        self.dir_model.pack_extensions = {e.lower() for e in self.extensions}
         self.dir_model.setRootPath(self.root_path)
         
         self.tree_view = QTreeView()
@@ -1872,16 +1882,17 @@ class AssetBrowserTab(QWidget):
         path = self.dir_model.filePath(index)
         self.load_directory(path, pack=self.dir_model.packOf(index))
 
-    def _pack_files(self, pack, folder):
-        """The names of the files directly in *folder* that user pack *pack*
-        holds (from the archive index; nothing is opened)."""
+    def _pack_files(self, pack, folder, recursive=False):
+        """The files in *folder* (and with *recursive* its subfolders) that
+        archive *pack* holds, as '/'-joined paths relative to it (from the
+        archive index; nothing is opened)."""
         from engine.asset_archives import asset_member, pack_assets
         member = asset_member(folder)
         if member is None:
             return []
         prefix = member.rstrip('/') + '/'
         names = (a[len(prefix):] for a in pack_assets(prefix).get(pack, ()))
-        return [name for name in names if '/' not in name]
+        return [name for name in names if recursive or '/' not in name]
 
     def _watch_asset_directory(self, path):
         """Watch *path* for real filesystem changes; never poll it."""
@@ -1904,10 +1915,9 @@ class AssetBrowserTab(QWidget):
             # A .fiopak added, replaced or removed: index the user packs again
             # (engine.asset_archives), then show what they now hold.
             from engine.asset_archives import refresh_asset_archives
-            from engine.asset_archives import user_packs
             refresh_asset_archives(assets_dir)
             self.dir_model.refresh()
-            pack = self.current_pack if self.current_pack in user_packs() else None
+            pack = self.current_pack if self.current_pack in self.dir_model.packs() else None
             if self.current_pack is not None and pack is None:
                 self.load_directory(self.root_path)      # its pack was removed
                 return
@@ -1927,10 +1937,22 @@ class AssetBrowserTab(QWidget):
         return parent if os.path.basename(parent) == 'assets' else None
 
     def load_directory(self, path, pack=None):
-        """Show folder *path*'s assets; with *pack* (a user .fiopak's file
-        name, the Models tab's ☰ pack entries) only the ones that pack holds."""
+        """Show folder *path*'s assets; with *pack* (a .fiopak's file name,
+        the ☰ panel's pack entries) only the ones that pack holds.
+
+        The root shows everything of the tab's kind: every subfolder's files
+        and every pack's. A subfolder shows its own files (the Audio tab's,
+        its subfolders' too); a pack its files under *path* (at the root, all
+        of them)."""
         self.current_pack = pack
-        archive_path = self._active_audio_archive()
+        archive_path = None if pack is not None else self._active_audio_archive()
+        if self.is_audio_tab:
+            # Over an authoritative sounds/music archive the folders mean
+            # nothing (its audio is listed across them): only packs show.
+            folders_shown = self._active_audio_archive() is None
+            if self.dir_model.folders_shown != folders_shown:
+                self.dir_model.folders_shown = folders_shown
+                self.dir_model.refresh()
         if archive_path:
             path = self.root_path
         self.current_asset_folder = path
@@ -1949,13 +1971,14 @@ class AssetBrowserTab(QWidget):
         self.selected_item = None
         self.update_buttons_enabled()
 
-        if archive_path:
+        if archive_path and not self.dir_model.packs():
             self.tree_toggle_btn.setChecked(False)
             self.tree_toggle_btn.setEnabled(False)
             self.tree_toggle_btn.setToolTip(
                 "Archive audio is listed across subfolders; the folder tree is unavailable."
             )
             self.tree_frame.setVisible(False)
+        if archive_path:
             project_root = os.path.abspath(self.editor.root_dir)
             prefix = f"assets/{self.audio_mode}/"
             try:
@@ -1983,23 +2006,34 @@ class AssetBrowserTab(QWidget):
             # Nothing is opened here: a tile reads its file when it is shown,
             # and one that cannot be read shows "?".
             extensions = self.extensions
+            at_root = os.path.normcase(os.path.abspath(path)) == \
+                os.path.normcase(os.path.abspath(self.root_path))
             if self.is_audio_tab:
                 # Every sound under the folder picked in the ☰ panel (the
-                # sounds or music folder itself by default), subfolders too.
+                # sounds or music folder itself by default), subfolders too;
+                # a pack's under it.
+                rels = (_files_under(path, extensions) if pack is None
+                        else self._pack_files(pack, path, recursive=True))
                 self.items = [AssetItem(rel, os.path.join(path, *rel.split('/')),
                                         is_audio=True)
-                              for rel in _audio_under(path, extensions)]
+                              for rel in rels
+                              if os.path.splitext(rel)[1].lower() in extensions]
                 self.model.set_entries(self.items)
                 return
-            files = sorted(asset_listdir(path) if pack is None
-                           else self._pack_files(pack, path), key=browser_order)
-            items = [AssetItem(f, os.path.join(path, f), is_model=self.is_model_tab,
-                               is_audio=self.is_audio_tab)
-                     for f in files if os.path.splitext(f)[1].lower() in extensions
+            if pack is not None:
+                rels = sorted(self._pack_files(pack, path, recursive=at_root),
+                              key=lambda rel: browser_order(rel.rsplit('/', 1)[-1]))
+            elif at_root:
+                rels = _files_under(path, extensions)        # everything
+            else:
+                rels = sorted(asset_listdir(path), key=browser_order)
+            items = [AssetItem(rel.rsplit('/', 1)[-1], os.path.join(path, *rel.split('/')),
+                               is_model=self.is_model_tab)
+                     for rel in rels if os.path.splitext(rel)[1].lower() in extensions
                      # The Oil Barrel's models come through its preset and
                      # Variant in the Prop panel, not from here.
                      and not (self.is_model_tab and is_preset_only_model(
-                         os.path.join(path, f).replace('\\', '/')))]
+                         os.path.join(path, *rel.split('/')).replace('\\', '/')))]
             self.items = items
             self.model.set_entries(items)
             # Their shapes, from the headers, off the UI thread: wide and
