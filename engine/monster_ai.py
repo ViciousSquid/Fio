@@ -1504,8 +1504,14 @@ all accumulated time when it runs, so simulation time is not lost.
                 name = thing.properties.get('name', '?')
                 debug_log("MonsterAI", f"{name} used bite attack for 2x damage!")
             else:
-                # Too far — spawn projectile sprite
-                self._spawn_monster_projectile(thing, target_pos, damage, mid)
+                # Too far — spawn projectile sprite. Through a portal pair
+                # it flies the checked entry leg (eye -> where the sight
+                # line crosses the entrance), not at the target's image.
+                if legs:
+                    self._spawn_monster_projectile(thing, legs[0][1], damage, mid,
+                                                   start=legs[0][0])
+                else:
+                    self._spawn_monster_projectile(thing, target_pos, damage, mid)
                 name = thing.properties.get('name', '?')
                 debug_log("MonsterAI", f"{name} fired projectile")
         else:
@@ -1947,9 +1953,12 @@ the scalar fallback for callers that do not have the dense table.
     # Projectile system (flying monsters)
     # -------------------------------------------------------------------------
 
-    def _spawn_monster_projectile(self, thing, target_pos: glm.vec3, damage: int, owner_id: int):
+    def _spawn_monster_projectile(self, thing, target_pos: glm.vec3, damage: int, owner_id: int,
+                                  start=None):
         """Spawn a projectile sprite for a flying monster.
-        The projectile travels toward the target position and can be dodged."""
+        The projectile travels toward the target position and can be dodged.
+        *start*, when given, is where it leaves from (a checked shot leg's
+        start); else the monster's muzzle."""
         from .monster_constants import (
             MONSTER_PROJECTILE_SPEED,
             MONSTER_PROJECTILE_MAX_DIST,
@@ -1957,8 +1966,12 @@ the scalar fallback for callers that do not have the dense table.
 
         # From the monster's muzzle (a flying monster's middle), not 64
         # units above its centre -- over the head of a 160-unit flyer.
-        start_pos = glm.vec3(thing.pos[0], thing.pos[1] + monster_eye_rise(thing.properties),
-                             thing.pos[2])
+        if start is not None:
+            start_pos = glm.vec3(start)
+        else:
+            start_pos = glm.vec3(thing.pos[0],
+                                 thing.pos[1] + monster_eye_rise(thing.properties),
+                                 thing.pos[2])
         direction = target_pos - start_pos
         dir_len = glm.length(direction)
         if dir_len < 0.001:
