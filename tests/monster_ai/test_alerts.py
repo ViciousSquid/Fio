@@ -530,6 +530,42 @@ def test_every_noise_driven_change_shows_the_bang_that_tick(
 
 
 # ---------------------------------------------------------------------------
+# The icon is a readout of the behaviour state, every tick
+# ---------------------------------------------------------------------------
+
+@PATHS
+def test_every_tick_the_icon_is_what_the_ai_is_doing(
+        monster_factory, ai_world, flat_ground, dense):
+    """Noises, a shout, spotting, losing, a glance and giving up, over two
+    monsters: on every tick each icon is exactly what its behaviour state
+    calls for, so no icon outlives its behaviour."""
+    a = monster_factory("A", (2000.0, 96.0, 0.0), can_hear=True, sight=1024.0)
+    b = monster_factory("B", (2000.0, 96.0, 900.0), can_hear=True, sight=1024.0)
+    ai, logic = ai_world(brushes=list(flat_ground) + [SHOUT_WALL], things=[a, b],
+                         player_pos=FAR_PLAYER)
+    ai.DENSE_UPDATE = dense
+    player = logic.player_runtime.player
+    script = {5: ("noise", (1600.0, 96.0, 300.0)), 150: ("player", (1300.0, 0.0, 0.0)),
+              260: ("player", FAR_PLAYER), 520: ("noise", (2300.0, 96.0, 700.0)),
+              700: ("player", (600.0, 0.0, 0.0)), 900: ("player", FAR_PLAYER)}
+    seen = set()
+    for tick in range(1500):
+        what = script.get(tick)
+        if what and what[0] == "noise":
+            _noise(logic, what[1])
+        elif what:
+            player.pos = glm.vec3(*what[1])
+        ai.update(TICK)
+        for m in (a, b):
+            assert _icon(m) == _behaviour_icon(ai, m), (
+                "%s on tick %d: icon %d, state %r" % (
+                    m.name, tick, _icon(m), _inv(ai, m)))
+            seen.add(_icon(m))
+    assert seen == {ALERT_ICON_NONE, ALERT_ICON_HEARD, ALERT_ICON_INVESTIGATING,
+                    ALERT_ICON_SEEN, ALERT_ICON_LOST}
+
+
+# ---------------------------------------------------------------------------
 # A savegame keeps an investigation
 # ---------------------------------------------------------------------------
 

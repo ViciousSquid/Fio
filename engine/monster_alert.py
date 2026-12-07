@@ -210,6 +210,8 @@ class MonsterAlerts:
         elif kind == 'lost':
             if pos is None:
                 pos = self._player_before or self._player_now
+            if pos is None:
+                return False            # no player to have seen
             self._start(monster, st, 'lost', pos, 'investigate')
         else:
             raise ValueError('unknown perception %r' % (kind,))
