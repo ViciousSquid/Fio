@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover - exercised by the head-less player
 from .change_journal import JOURNAL, STATE, set_positions, touch
 from . import monster_table
 from .monster_constants import (MONSTER_EYE_RISE, monster_body_rise,
-                                monster_eye_rise)
+                                monster_eye_rise, monster_sprite_height)
 from .monster_facing import face_direction
 from .monster_gravity import MonsterGravity
 from .monster_alert import MonsterAlerts
@@ -153,6 +153,9 @@ class MonsterAI:
         #: What each monster perceived -- the "!" / "?" over its head -- and
         #: its investigation of a noise (engine.monster_alert).
         self.alerts = MonsterAlerts(self)
+        #: Ground queries made to keep flyers out of the floor (_floor_clamp
+        #: and the dense pass's batch): only for flyers that moved down.
+        self.flyer_floor_checks = 0
 
     #: How fast a shove dies away (1/s): a monster pushed at v slides about
     #: v / KNOCKBACK_DRAG units.
@@ -219,6 +222,9 @@ class MonsterAI:
                     break
                 moved = True
             if moved:
+                if props.get('monster_type') == 'flying':
+                    at = self._floor_clamp(monster, glm.vec3(x, y, z))
+                    x, y, z = at.x, at.y, at.z
                 monster.pos = [x, y, z]
             vx, vz = vx * decay, vz * decay
             if vx * vx + vz * vz < self.KNOCKBACK_MIN_SPEED ** 2:
@@ -420,7 +426,11 @@ class MonsterAI:
         """Put *monster* through pair *k*: out of the exit clear of its wall,
         facing the way it went in, turned through."""
         out = sight.carry(k, centre, out=MONSTER_WALL_MARGIN + 8.0)
-        monster.pos = [out[0], out[1] - PORTAL_MOUTH_RISE, out[2]]
+        at = glm.vec3(out[0], out[1] - PORTAL_MOUTH_RISE, out[2])
+        if (monster.properties.get('monster_type') == 'flying'
+                and not monster.properties.get('dead')):
+            at = self._floor_clamp(monster, at)     # never into the exit's floor
+        monster.pos = [at.x, at.y, at.z]
         a = math.radians(float(monster.properties.get('angle', 0.0)))
         face_direction(monster, sight.carry_dir(k, (math.sin(a), 0.0, math.cos(a))))
         portal_a, portal_b = sight.portals[k]
@@ -1442,6 +1452,8 @@ all accumulated time when it runs, so simulation time is not lost.
                     step = direction * MONSTER_MOVE_SPEED * delta
                     moved = self._try_step(thing_pos, step)
                     if moved is not None:
+                        if mtype == 'flying' and moved.y < thing_pos.y:
+                            moved = self._floor_clamp(thing, moved)
                         thing.pos = [moved.x, moved.y, moved.z]
                     # else: blocked on both axes – no movement
 
@@ -1657,6 +1669,26 @@ all accumulated time when it runs, so simulation time is not lost.
             }
             self._record_home(thing, state)
         return state
+
+    def _floor_clamp(self, thing, pos):
+        """*pos* (a glm vector) for the living flyer *thing*, raised so its
+        sprite's lowest point is not below the floor under it: its middle at
+        least half its sprite's height over the highest solid surface below
+        its top (along a gravity row's down, under a volume). Asked only
+        when a flyer moved down, was carried through a portal or shoved."""
+        self.flyer_floor_checks += 1
+        g = self.gravity.current
+        if g is None:
+            row = self.table.row_of.get(id(thing)) if self.gravity.rows_active() else None
+            if row is not None and row < self.table.count and self.table.g_active[row]:
+                g = row
+        if g is not None:
+            return glm.vec3(*self.gravity.floor_clamp(g, (pos.x, pos.y, pos.z)))
+        half = monster_sprite_height(thing.properties) * 0.5
+        ground = self._monster_raycast_down(pos.x, pos.z, pos.y + half)
+        if ground is not None and pos.y - half < ground:
+            return glm.vec3(pos.x, ground + half, pos.z)
+        return pos
 
     @staticmethod
     def _record_home(thing, state):
@@ -2304,6 +2336,8 @@ the scalar fallback for callers that do not have the dense table.
         step = direction * MONSTER_MOVE_SPEED * speed_mult * delta
         moved = self._try_step(m_pos, step)
         if moved is not None:
+            if mtype == 'flying' and moved.y < m_pos.y:
+                moved = self._floor_clamp(monster, moved)
             monster.pos = [moved.x, moved.y, moved.z]
             state['patrol_blocked_count'] = 0
         else:

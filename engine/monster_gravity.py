@@ -172,6 +172,10 @@ class MonsterGravity:
     def _runtime(self):
         return getattr(self.ai.lt, 'gravity_runtime', None)
 
+    def rows_active(self):
+        """Whether any monster is under a volume's gravity now."""
+        return bool(self._any_active)
+
     def wanted(self):
         """Whether this tick needs a look at all: a volume exists, or a row
         is still to be let go of."""
@@ -511,15 +515,15 @@ class MonsterGravity:
         """:meth:`_blocked` at the world point *pos* (a glm vector)."""
         return self._blocked(row, float(pos.x), float(pos.y), float(pos.z))
 
-    def _ground(self, row, pos, reach):
+    def _ground(self, row, pos, reach, above=PROBE_ABOVE):
         """``(height, moving)`` of the highest floor under the row's centre
-        within *reach* below its feet, heights along its up; height None if
-        none."""
+        within *reach* below its feet (and no more than *above* over its
+        centre), heights along its up; height None if none."""
         t = self.ai.table
         k, s = _AXIS[int(t.g_axis[row])]
         half = float(t.sprite_height[row]) * 0.5
         here = s * pos[k]
-        top, low = here + PROBE_ABOVE, here - half - reach
+        top, low = here + above, here - half - reach
         lo = [pos[0] - 0.5, pos[1] - 0.5, pos[2] - 0.5]
         hi = [pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5]
         lo[k], hi[k] = min(s * top, s * low), max(s * top, s * low)
@@ -614,6 +618,20 @@ class MonsterGravity:
             t.g_floor[row] = np.nan
         if new != pos:
             monster.pos = [new[0], new[1], new[2]]
+
+    def floor_clamp(self, row, pos):
+        """*pos* (x, y, z) for the row's living flyer, moved up along its up
+        so its sprite's lowest point is not below the floor under it (the
+        highest floor between its top and its feet, along its down)."""
+        t = self.ai.table
+        k, s = _AXIS[int(t.g_axis[row])]
+        half = float(t.sprite_height[row]) * 0.5
+        p = [float(pos[0]), float(pos[1]), float(pos[2])]
+        ground, _moving = self._ground(row, p, 0.0, above=half)
+        here = s * p[k]
+        if ground is not None and here - half < ground:
+            p[k] = s * (ground + half)
+        return p
 
     # -- what the AI's tick asks -----------------------------------------------
 
