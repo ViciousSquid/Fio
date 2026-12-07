@@ -1102,6 +1102,7 @@ class AssetBrowserTab(QWidget):
         self.editor = editor
         self.parent_browser = parent_browser
         self.selected_item = None
+        self.sound_preview = None
         self.items = []
         self.thumb_size = THUMBNAIL_SIZES[getattr(parent_browser, 'thumbnail_size', DEFAULT_THUMBNAIL_SIZE)]
 
@@ -1353,10 +1354,19 @@ class AssetBrowserTab(QWidget):
         # 2. Middle Pane (Grid View): a list view over the tab's assets. Only
         # the tiles on screen are painted or ask for a thumbnail, so a folder
         # of any size opens at once. Right-click blank space for the size.
-        self.model = AssetGridModel(self)
-        self.view = AssetGridView(self)
-        self.delegate = AssetDelegate(self)
-        self.view.setItemDelegate(self.delegate)
+        # The Audio tab is a list instead: name, length and a play button.
+        if self.is_audio_tab:
+            from editor.audio_list import AudioListModel, AudioListView, SoundPreview
+            self.model = AudioListModel(self)
+            self.view = AudioListView(self)
+            self.delegate = AssetDelegate(self)
+            self.sound_preview = SoundPreview(self)
+            self.sound_preview.finished.connect(self.model.refresh_path)
+        else:
+            self.model = AssetGridModel(self)
+            self.view = AssetGridView(self)
+            self.delegate = AssetDelegate(self)
+            self.view.setItemDelegate(self.delegate)
         self.view.setModel(self.model)
         self.loader.changed.connect(self.model.refresh_path)
         self.splitter.addWidget(self.view)
@@ -1510,7 +1520,31 @@ class AssetBrowserTab(QWidget):
             state[2].deleteLater()
             self.model.refresh_path(item.file_path)
 
+    def hideEvent(self, event):
+        # A sound preview stops when its tab is switched away from or closed.
+        if self.sound_preview is not None:
+            self.sound_preview.stop()
+        super().hideEvent(event)
+
+    def is_playing(self, item):
+        """Whether *item*'s sound is the one previewing (the Audio tab)."""
+        return (self.sound_preview is not None and item is not None
+                and self.sound_preview.path == item.file_path)
+
+    def toggle_sound(self, item):
+        """Play *item*'s sound, or stop it if it is the one playing."""
+        if self.sound_preview is None:
+            return False
+        if self.is_playing(item):
+            self.sound_preview.stop()
+            return False
+        playing = self.sound_preview.play(item.file_path)
+        self.model.refresh_path(item.file_path)
+        return playing
+
     def stop_previews(self):
+        if self.sound_preview is not None:
+            self.sound_preview.stop()
         for path in list(self._previews):
             state = self._previews.pop(path)
             state[2].stop()
