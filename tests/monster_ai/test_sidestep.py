@@ -222,3 +222,27 @@ def test_a_sidestep_starts_after_the_named_ticks_and_lasts_the_named_ticks(
     assert first >= MONSTER_SIDESTEP_AFTER
     side = [xs[i] - xs[i - 1] for i in range(first, first + MONSTER_SIDESTEP_TICKS)]
     assert all(d < 0.0 for d in side)
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_a_chaser_at_an_open_portals_wall_never_sidesteps_round_the_opening(
+        ai_world, monster_factory, dense):
+    """The wall an open portal stands in: the opening is the one way through
+    it, taken only if the monster fits (_mouth_clear). Pressed against that
+    wall, a monster does not sidestep along it round the opening
+    (MonsterAI._at_portal_wall); either it goes through or it holds."""
+    from editor.things import Portal
+    from engine.portal_sight import PortalSight
+    wall = box_brush("host", (0.0, 400.0, 0.0), (4000.0, 800.0, 16.0))
+    walker = monster_factory("Walker", (0.0, 0.0, 300.0), sprite_height=400)
+    ai, _logic = ai_world(brushes=[wall], things=[walker], player_pos=(0.0, 0.0, -600.0))
+    ai.DENSE_UPDATE = dense
+    a = make_thing(Portal, "A", (0.0, 128.0, 0.0), portal_target="B")
+    b = make_thing(Portal, "B", (3000.0, 128.0, 3000.0), portal_target="A")
+    sight = PortalSight()
+    sight.rebuild([(a, b)])
+    ai._portal_sight = sight
+    for _ in range(150):
+        ai.update(TICK)
+        assert ai._chase_stuck == {}
+        assert abs(float(walker.pos[0])) < 1.0 or float(walker.pos[0]) > 2000.0
