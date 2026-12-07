@@ -203,6 +203,9 @@ class LogicSession:
             # they collide as real slopes/wedges. Must run before the spatial
             # grid is populated below so the grid indexes them by true bounds.
             logic.collision_runtime.prepare_angled_brush_collision()
+            # Solid curves collide as a rough mesh of their surface.
+            logic.collision_runtime._curve_collision_brushes = (
+                logic.collision_runtime.build_curve_collision_brushes())
 
             # Model files are read once for the session that starts here.
             logic.collision_runtime.forget_model_files()
@@ -304,8 +307,7 @@ class LogicSession:
 
             self.spatial_grid = SpatialGrid(cell_size=512.0)
             self.spatial_grid.populate(
-                logic.editor_state.brushes + logic.collision_runtime._model_collision_brushes
-            )
+                logic.collision_runtime.world_collision_brushes())
             # The terrain is the world's too, and the editor can replace it
             # while the session runs: the grid asks for the current one.
             world_runtime = logic.world_runtime
@@ -605,6 +607,7 @@ class LogicSession:
         logic.collision_runtime._collision_brushes_cache = []
         logic.collision_runtime._collision_rows = None
         logic.collision_runtime._model_collision_brushes = []
+        logic.collision_runtime._curve_collision_brushes = []
         logic.collision_runtime._physics_body_brushes = []
         logic.mover_runtime._mover_brush_list = []
         logic.mover_runtime._door_brush_list = []

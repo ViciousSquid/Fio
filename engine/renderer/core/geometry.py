@@ -207,11 +207,11 @@ def tessellate_patch(record):
     :func:`tessellate_geo` gives a convex brush: one face run carrying the
     curve's material, one-sided as Quake III draws a patch (the side its
     normals face; Invert shows the other), and its tessellation grid as the
-    edge lines a selection outline and the wireframe mode draw. The hull
+    edge lines a selection outline and the wireframe mode draw. The box
     planes only give the anchor and the material. NumPy from the control
     grid to the float32 block the shared store uploads."""
     convex = record.convex
-    mesh = patch_geometry.tessellate(dict(record.patch))
+    mesh = patch_geometry.tessellate(patch_geometry.thawed(record.patch))
     origin = record.origin
     scale = record.scale
     local = (mesh.positions - origin) / scale

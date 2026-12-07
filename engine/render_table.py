@@ -849,7 +849,11 @@ class RenderTable:
         signature = brush_geometry.geometry_signature(brush)
         owner = brush.get('id')
         patch = brush.get('patch')
-        patch = _frozen(patch) if isinstance(patch, dict) else None
+        if isinstance(patch, dict):
+            from engine import patch_geometry
+            patch = patch_geometry.frozen(patch)
+        else:
+            patch = None
         if previous is not None and previous.describes(signature, convex, materials,
                                                        owner, patch):
             return previous

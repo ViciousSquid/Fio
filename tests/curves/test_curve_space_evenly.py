@@ -30,7 +30,9 @@ def test_add_column_crowds_the_last_section_and_space_evenly_fixes_it():
 
 def test_space_evenly_keeps_the_shape_and_the_end_lines():
     curve = _cylinder()
-    radius = lambda c: np.linalg.norm(pg.cached_mesh(c).positions.reshape(-1, 3)[:, [0, 2]], axis=1)
+    def radius(c):      # from the cylinder's axis, in the world
+        world = pg.cached_mesh(c).positions.reshape(-1, 3) + np.asarray(c['pos'])
+        return np.linalg.norm(world[:, [0, 2]], axis=1)
     lo, hi = radius(curve).min(), radius(curve).max()
     world = pg.world_points(curve)
     assert pg.commit(curve, pt.space_evenly(pg.grid(curve['patch']), 'columns'))

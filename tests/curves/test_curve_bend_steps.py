@@ -113,3 +113,25 @@ def test_the_tip_comes_back_for_the_next_bend(bending):
     host.end_bend(apply=False)
     host.begin_bend()
     assert host.bend_tip() is not None
+
+
+def test_a_quick_right_click_on_a_curve_in_the_3d_view_opens_its_menu(main_window, monkeypatch):
+    """The 3D view's right button looks about; a quick click that does not
+    turn the camera, on a curve, opens the curve menu (Invert among it)."""
+    from PyQt5.QtWidgets import QMenu
+    host = main_window
+    host.placement_position = lambda: [0.0, 64.0, 0.0]
+    curve = host.create_curve('cylinder')
+    view = host.view_3d
+    shown = []
+    monkeypatch.setattr(view.picking, 'get_brush_face_at_coords',
+                        lambda x, y: (curve, pg.FACE_KEY))
+    monkeypatch.setattr(QMenu, 'exec_', lambda menu, *_a: shown.append(
+        [a.text() for a in menu.actions()]))
+    press = QMouseEvent(QEvent.MouseButtonPress, QPoint(200, 200),
+                        Qt.RightButton, Qt.RightButton, Qt.NoModifier)
+    release = QMouseEvent(QEvent.MouseButtonRelease, QPoint(200, 200),
+                          Qt.RightButton, Qt.NoButton, Qt.NoModifier)
+    view.mousePressEvent(press)
+    view.mouseReleaseEvent(release)
+    assert shown and "Invert" in shown[0] and "Add Column" in shown[0]

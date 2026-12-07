@@ -435,6 +435,9 @@ RESOURCE_BUILDERS = {
     # (only when the table's geometry_version has moved).
     ("core/geometry.py", "tessellate_geo"): {"convex"},
     ("core/geometry.py", "_get_geo_mesh_record"): {"convex"},
+    # A curve's mesh, built at the same moment from its frozen control grid
+    # (the convex solid gives only its material's face).
+    ("core/geometry.py", "tessellate_patch"): {"convex"},
     ("core/geometry.py", "_resolve_face_run"): {"materials"},
     ("core/geometry.py", "_sync_geo_handles"): {"geometry_records"},
 }

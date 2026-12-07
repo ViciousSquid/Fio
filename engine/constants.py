@@ -218,11 +218,13 @@ def _flag(value):
     return bool(value)
 
 
-def is_nonsolid_curve(brush):
-    """A curve (``engine.patch_geometry``) whose Collision is off. Kept here,
-    dependency-free, beside the solid-world rule that reads it."""
-    patch = brush.get('patch')
-    return isinstance(patch, dict) and not patch.get('solid', False)
+def is_curve_brush(brush):
+    """A curve (``engine.patch_geometry``). Kept here, dependency-free,
+    beside the solid-world rule that reads it: a curve's own brush is never
+    part of the solid world. With Collision on, a rough triangle mesh of its
+    surface collides instead (``LogicCollision.build_curve_collision_brushes``,
+    filed like a Prop's Mesh collision); with it off, nothing does."""
+    return isinstance(brush.get('patch'), dict)
 
 
 def is_solid_world_brush(brush):
@@ -254,9 +256,9 @@ def is_solid_world_brush(brush):
     """
     if brush.get('hidden') or brush.get('is_fog') or brush.get('_passes_through'):
         return False
-    # A curve with its Collision off (engine.patch_geometry) is a surface
-    # only: nothing collides with it.
-    if is_nonsolid_curve(brush):
+    # A curve's own brush (engine.patch_geometry) is a surface only: its
+    # collision, when on, is its mesh proxy (is_curve_brush).
+    if is_curve_brush(brush):
         return False
     # A gravity volume (engine.gravity_volumes) is never solid: it only
     # changes which way things fall inside it.

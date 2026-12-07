@@ -443,6 +443,80 @@ class CurveCommands:
             actions.append(action)
         return actions
 
+    # -- A brush's right-click: make it a curve (experiment) -------------
+
+    #: How a brush's right-click menu offers Cylinder / Bevel / Mesh, while
+    #: the choice is tried out (``[Editor] curve_convert_menu``):
+    #: 'buttons' -- the Curves panel's three Type buttons, smaller, in a row
+    #: at the top; 'items' -- a menu item each; 'icon_items' -- a menu item
+    #: each with its icon.
+    CURVE_CONVERT_STYLES = ('buttons', 'items', 'icon_items')
+
+    def curve_convert_style(self):
+        style = self.config.get('Editor', 'curve_convert_menu', fallback='buttons')
+        return style if style in self.CURVE_CONVERT_STYLES else 'buttons'
+
+    def add_brush_to_curve_actions(self, menu, brush, style=None):
+        """Offer to make *brush* a Cylinder, a Bevel or a Mesh at the top of
+        its right-click menu (replacing it, one undo step), in *style* (see
+        :attr:`CURVE_CONVERT_STYLES`). Returns what was added."""
+        from PyQt5.QtCore import QSize
+        from PyQt5.QtWidgets import (QHBoxLayout, QToolButton, QWidget,
+                                     QWidgetAction)
+        from editor.curves_panel import SHAPE_LABELS, SHAPE_ORDER, shape_icon
+        style = style or self.curve_convert_style()
+        labels = SHAPE_LABELS
+        tips = {'cylinder': "Make this brush a cylinder that fills it",
+                'bevel': "Make this brush a quarter-turn curve across it, "
+                         "as Radiant does (invert it to face the other way)",
+                'mesh': "Make this brush a flat grid of control points on its top"}
+
+        def convert(kind):
+            def run(_checked=False):
+                menu.close()
+                if list(self.state.selected_objects) != [brush]:
+                    self.set_selected_objects([brush])
+                self.create_curve(kind)
+            return run
+
+        if style == 'buttons':
+            row = QWidget(menu)
+            row.setObjectName("CurveConvertRow")
+            layout = QHBoxLayout(row)
+            layout.setContentsMargins(8, 5, 8, 5)
+            layout.setSpacing(5)
+            buttons = []
+            for kind in SHAPE_ORDER:
+                button = QToolButton(row)
+                button.setIcon(shape_icon(kind, 64))
+                button.setIconSize(QSize(24, 24))
+                button.setFixedSize(35, 35)
+                button.setToolTip(f"{labels[kind]}: {tips[kind].lower()}")
+                button.setAutoRaise(True)
+                button.setStyleSheet(
+                    "QToolButton { background: #3a3a3a; border: 1px solid #555;"
+                    " border-radius: 3px; }"
+                    "QToolButton:hover { background: #2f6fbf; border-color: #4a90e2; }")
+                button.clicked.connect(convert(kind))
+                layout.addWidget(button)
+                buttons.append(button)
+            layout.addStretch(1)
+            action = QWidgetAction(menu)
+            action.setDefaultWidget(row)
+            menu.addAction(action)
+            menu.addSeparator()
+            return [action]
+        actions = []
+        for kind in SHAPE_ORDER:
+            action = menu.addAction(f"Make {labels[kind]}")
+            if style == 'icon_items':
+                action.setIcon(shape_icon(kind, 64))
+            action.setToolTip(tips[kind])
+            action.triggered.connect(convert(kind))
+            actions.append(action)
+        menu.addSeparator()
+        return actions
+
     # -- Cap and Thicken: new curves ---------------------------------------
 
     def cap_selected_curve(self, kind=None):

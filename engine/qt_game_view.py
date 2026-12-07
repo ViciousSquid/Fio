@@ -1228,6 +1228,10 @@ class QtGameView(QOpenGLWidget):
         if logic is None:
             return []
         runtime = logic.collision_runtime
+        return self._model_collision_vis(logic) + self._curve_collision_vis(logic)
+
+    def _model_collision_vis(self, logic):
+        runtime = logic.collision_runtime
         brushes = runtime._model_collision_brushes
         if brushes:
             return brushes
@@ -1241,6 +1245,34 @@ class QtGameView(QOpenGLWidget):
             brushes = runtime.build_model_collision_brushes()
         self._collision_vis_cache = (key, brushes)
         return brushes
+
+    def _curve_collision_vis(self, logic):
+        """The solid curves' collision meshes: the play session's own, or in
+        the editor each curve's as it is now (kept per curve until its
+        geometry changes, so a drag shows it follow)."""
+        runtime = logic.collision_runtime
+        if self.play_mode:
+            return list(runtime._curve_collision_brushes)
+        from engine import patch_geometry
+        cache = getattr(self, '_curve_vis_cache', None)
+        if cache is None:
+            cache = self._curve_vis_cache = {}
+        out, seen = [], set()
+        for brush in self.editor.state.brushes:
+            if not patch_geometry.is_curve(brush):
+                continue
+            key = id(brush)
+            seen.add(key)
+            stamp = (brush_geometry._brush_epoch(brush), tuple(brush.get('pos') or ()),
+                     bool(brush.get("hidden")), patch_geometry.collides(brush))
+            hit = cache.get(key)
+            if hit is None or hit[0] != stamp or hit[1] is not brush:
+                hit = (stamp, brush, runtime.build_curve_collision_brushes([brush]))
+                cache[key] = hit
+            out.extend(hit[2])
+        for key in [k for k in cache if k not in seen]:
+            del cache[key]
+        return out
 
     def set_paint_on_publish(self, enabled):
         """Paint each frame the moment the logic thread publishes it (in
@@ -2511,6 +2543,10 @@ class QtGameView(QOpenGLWidget):
                 return
         if not self.play_mode and event.button() == Qt.RightButton:
             self._editor_right_mouse_held = True
+            # A right click that does not look about (released quickly, the
+            # camera not turned) on a curve opens the curve's menu.
+            self._right_press = (time.perf_counter(), event.pos(),
+                                 self.camera.yaw, self.camera.pitch)
             window = self.window()
             if not window.isActiveWindow():
                 # A right-click does not activate a window on macOS: this
@@ -2897,7 +2933,32 @@ class QtGameView(QOpenGLWidget):
         if not self.play_mode and event.button() == Qt.RightButton:
             self._editor_right_mouse_held = False
             self._sync_editor_mouselook()
+            press, self._right_press = getattr(self, '_right_press', None), None
+            if (press is not None and time.perf_counter() - press[0] < 0.35
+                    and abs(self.camera.yaw - press[2]) < 0.5
+                    and abs(self.camera.pitch - press[3]) < 0.5):
+                if self._curve_menu_at(press[1]):
+                    return
         super().mouseReleaseEvent(event)
+
+    def _curve_menu_at(self, pos):
+        """The curve right-click menu (Add Column, Add Row, Space Evenly,
+        Bend, Invert, Cap) for the curve under *pos*, as the 2D views and
+        the Scene Hierarchy have it. False when no curve is there."""
+        from PyQt5.QtWidgets import QMenu
+        from engine import patch_geometry
+        add_actions = getattr(self.editor, 'add_curve_menu_actions', None)
+        if add_actions is None:
+            return False
+        hit = self.picking.get_brush_face_at_coords(pos.x(), pos.y())
+        curve = hit[0] if hit else None
+        if not patch_geometry.is_curve(curve):
+            return False
+        menu = QMenu(self)
+        if not add_actions(menu, curve):
+            return False
+        menu.exec_(self.mapToGlobal(pos))
+        return True
 
     def _sync_editor_mouselook(self):
         """Editor mouse look is on while Z has latched it or right is held."""

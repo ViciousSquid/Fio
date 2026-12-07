@@ -18,6 +18,8 @@ the primary selection whenever it is asked to show it.
 
 from __future__ import annotations
 
+import math
+
 from PyQt5.QtCore import QRectF, QSize, Qt, QTimer
 from PyQt5.QtGui import QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFrame,
@@ -30,10 +32,18 @@ from engine.asset_qt import load_icon
 
 #: The shapes the panel offers; the Curve menu has all of Radiant's
 #: (engine/patch_tools.SHAPES).
-SHAPE_ORDER = ('cylinder', 'arch', 'mesh')
+SHAPE_ORDER = ('cylinder', 'bevel', 'mesh')
+
+#: What the panel and a brush's right-click menu call each shape.
+#: A Bevel is Radiant's: a quarter turn across the box, from one edge to
+#: the opposite one, its corner control point in the box's +X/+Z corner
+#: (rotate or invert it to suit) -- the way to round off a room's corner.
+SHAPE_LABELS = {'cylinder': "Cylinder", 'bevel': "Bevel", 'mesh': "Mesh",
+                'arch': "Arch"}
 
 def shape_icon(kind, size=64):
-    """A white line drawing of *kind* ('cylinder', 'arch' or 'mesh') on a clear
+    """A white line drawing of *kind* ('cylinder', 'bevel', 'arch' or
+    'mesh') on a clear
     ground, in the tool strip's white-on-black manner."""
     pix = QPixmap(size, size)
     pix.fill(Qt.transparent)
@@ -81,6 +91,28 @@ def shape_icon(kind, size=64):
             for j in range(3):
                 x, y = at(i / 2.0, j / 2.0)
                 p.drawEllipse(QRectF(x - r, y - r, 2 * r, 2 * r))
+    elif kind in ('bevel', 'curved_wall'):
+        # Radiant's Bevel from above: one surface (a single line, no
+        # thickness) bent from one edge of the box to the other toward the
+        # corner its middle control point sits in; the control points and
+        # the lines between them as the Mesh icon draws them.
+        a, c, b = (s * 0.14, s * 0.20), (s * 0.80, s * 0.20), (s * 0.80, s * 0.86)
+        faint = QPen(pen)
+        faint.setWidthF(size / 40.0)
+        faint.setStyle(Qt.DotLine)
+        p.setPen(faint)
+        p.drawLine(int(a[0]), int(a[1]), int(c[0]), int(c[1]))
+        p.drawLine(int(c[0]), int(c[1]), int(b[0]), int(b[1]))
+        p.setPen(pen)
+        path = QPainterPath()
+        path.moveTo(*a)
+        path.quadTo(c[0], c[1], b[0], b[1])
+        p.drawPath(path)
+        p.setPen(Qt.NoPen)
+        p.setBrush(Qt.white)
+        r = size / 18.0
+        for x, y in (a, c, b):
+            p.drawEllipse(QRectF(x - r, y - r, 2 * r, 2 * r))
     else:
         # A round arch on two legs, seen a little from the side.
         outer = QPainterPath()
@@ -101,9 +133,9 @@ def shape_icon(kind, size=64):
     return QIcon(pix)
 
 
-COLLISION_NOTE = ("Collision uses the curve's convex hull: right for a "
-                  "cylinder or a dome, but a concave curve (an arch, a "
-                  "curved wall) would collide as if filled in.")
+COLLISION_NOTE = ("Collision uses a rough triangle mesh of the surface "
+                  "(4 subdivisions a section): an arch's opening stays "
+                  "open. See it with the showcollision console command.")
 
 _STYLE = """
     QWidget#CurvesPanel { background-color: #2b2b2b; color: #f0f0f0; }
@@ -203,7 +235,7 @@ class CurvesPanel(QWidget):
                "(Radiant's Curve menu); otherwise it goes ahead of the camera.\n"
                "The Curve menu has the other shapes: cones, bevels, end caps...")
         for i, kind in enumerate(SHAPE_ORDER):
-            label = 'Mesh' if kind == 'mesh' else patch_tools.SHAPES[kind][0]
+            label = SHAPE_LABELS.get(kind) or patch_tools.SHAPES[kind][0]
             text = ("Mesh\nA flat grid of control points (3 x 3; right-click "
                     "it to add rows and columns)" if kind == 'mesh'
                     else label + "\n" + tip)

@@ -13,7 +13,7 @@ import glm
 import numpy as np
 
 from .brush_placement import world_bounds
-from .constants import (brush_aabb_bounds, is_nonsolid_curve, is_solid_world_brush,
+from .constants import (brush_aabb_bounds, is_curve_brush, is_solid_world_brush,
                         is_water_brush)
 from .change_journal import touch
 from .gameplay_sounds import HIT_SOUND, WEAPON_SWITCH_SOUND
@@ -739,7 +739,7 @@ class LogicCombat:
     @staticmethod
     def _blocks_hitscan(brush):
         return not (brush.get('is_trigger') or brush.get('hidden') or
-                    brush.get('is_gravity_volume') or is_nonsolid_curve(brush) or
+                    brush.get('is_gravity_volume') or is_curve_brush(brush) or
                     is_water_brush(brush) or brush.get('is_fog')
                     or brush.get('_passes_through'))
 
@@ -759,10 +759,18 @@ class LogicCombat:
         if rows is not None:
             hit_rows, dists = rows.ray_hits(ray_origin, ray_dir, reach)
             brushes = rows.brushes
+            best = float('inf')
             for row, dist in zip(hit_rows.tolist(), dists.tolist()):
+                if dist >= best:
+                    break                   # nearest first: nothing nearer left
                 brush = brushes[row]
                 if self._blocks_hitscan(brush) and not self._skipped(brush, skip):
-                    return dist, ray_origin + ray_dir * dist
+                    if '_curve_collision' not in brush:
+                        return dist, ray_origin + ray_dir * dist
+                    # A curve's mesh: its box is only where it may be.
+                    best = min(best, self._ray_mesh(brush, ray_origin, ray_dir, reach))
+            if best < float('inf'):
+                return best, ray_origin + ray_dir * best
             return float('inf'), None
         closest_brush_hit = None
         closest_brush_dist = float('inf')
@@ -774,10 +782,40 @@ class LogicCombat:
             min_b = glm.vec3(b[0], b[1], b[2])
             max_b = glm.vec3(b[3], b[4], b[5])
             hit, dist = self.intersect_ray_aabb(ray_origin, ray_dir, min_b, max_b, reach)
+            if hit and dist < closest_brush_dist and '_curve_collision' in brush:
+                dist = self._ray_mesh(brush, ray_origin, ray_dir, reach)
+                hit = dist < float('inf')
             if hit and dist < closest_brush_dist:
                 closest_brush_dist = dist
                 closest_brush_hit = ray_origin + ray_dir * dist
         return closest_brush_dist, closest_brush_hit
+
+    @staticmethod
+    def _ray_mesh(brush, ray_origin, ray_dir, reach):
+        """Distance along the ray to a mesh proxy's nearest triangle (either
+        side), or inf: Moller-Trumbore over all its triangles at once."""
+        arrays = brush.get('_mesh_arrays')
+        if arrays is None:
+            return float('inf')
+        verts = arrays[1]
+        o = np.array((ray_origin.x, ray_origin.y, ray_origin.z), dtype=np.float64)
+        d = np.array((ray_dir.x, ray_dir.y, ray_dir.z), dtype=np.float64)
+        v0 = verts[:, 0]
+        e1 = verts[:, 1] - v0
+        e2 = verts[:, 2] - v0
+        p = np.cross(d, e2)
+        det = np.einsum('ij,ij->i', e1, p)
+        ok = np.abs(det) > 1e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        t_vec = o - v0
+        u = np.einsum('ij,ij->i', t_vec, p) * inv
+        q = np.cross(t_vec, e1)
+        v = (q @ d) * inv
+        t = np.einsum('ij,ij->i', e2, q) * inv
+        hit = ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t >= 0.0) & (t <= reach)
+        if not hit.any():
+            return float('inf')
+        return float(t[hit].min())
 
     @staticmethod
     def hit_sphere(pos, props):

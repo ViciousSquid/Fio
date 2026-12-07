@@ -197,6 +197,7 @@ class ConsoleCommandHandler:
             'showcollision': self.cmd_show_collision,
             'collisionvis': self.cmd_show_collision,
             'collision': self.cmd_show_collision,
+            'collisions': self.cmd_show_collision,
 
             # Portal commands
             'portal_list': self.cmd_portal_list,
@@ -1254,7 +1255,7 @@ class ConsoleCommandHandler:
             (('hitboxes',), "[1|0] — Outline monsters' actual hit spheres (pink)"),
             (('reflections',), '[1|0] — All screen-space reflections (water, wet decals) on or off'),
             (('decalfade',), '[distance] — How far wet decals reflect (default 1536; 0 = never)'),
-            (('showcollision', 'collisionvis', 'collision'), '[on|off|mesh|aabb|all] — Collision wireframes '
+            (('showcollision', 'collisionvis', 'collision', 'collisions'), '[on|off|mesh|aabb|all] — Collision wireframes '
                                                              '(AABB boxes yellow, mesh triangles cyan)'),
             (('god',), '— Toggle invincibility'),
             (('buddha',), '— Toggle buddha mode (health cannot go below 2)'),

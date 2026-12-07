@@ -16,7 +16,7 @@ import numpy as np
 from .brush_geometry import build_collision_mesh, brush_has_geometry
 from . import brush_placement as _placement
 from .brush_placement import shared_bulk_boxes, world_box
-from .constants import brush_still_box, is_nonsolid_curve, is_water_brush
+from .constants import brush_still_box, is_curve_brush, is_water_brush
 
 _chain = chain.from_iterable
 
@@ -295,6 +295,9 @@ class LogicCollision:
         self._dirty = False
         self.model_collision_enabled = True
         self._model_collision_brushes = []
+        #: Solid curves' rough collision meshes, one proxy a curve, for the
+        #: play session (build_curve_collision_brushes).
+        self._curve_collision_brushes = []
         self.forget_model_files()
         self._physics_body_brushes = []
         #: Brushes made prop_physics (engine.physics.brush_body), bodies for
@@ -335,10 +338,9 @@ class LogicCollision:
             return False
         if brush.get('is_trigger') or brush.get('is_gravity_volume'):
             return False
-        # A curve with Collision off is out of the solid world altogether
-        # (engine.constants.is_solid_world_brush, SpatialGrid.populate); one
-        # with it on collides as its hull, like any angled brush.
-        if is_nonsolid_curve(brush):
+        # A curve's own brush never collides: a solid curve's rough mesh
+        # does, as a proxy (build_curve_collision_brushes).
+        if is_curve_brush(brush):
             return False
         return True
 
@@ -397,6 +399,62 @@ class LogicCollision:
             if brush_has_geometry(brush):
                 self.clear_brush_collision(brush)
 
+
+    def build_curve_collision_brushes(self, curves=None):
+        """A proxy for each solid curve (Collision on): its rough triangle
+        mesh in the world (``patch_geometry.collision_triangles``), shaped as
+        a Prop's Mesh collision (build_model_collision_brushes), so the
+        player, physics, the grid, bots and ``showcollision`` take it as
+        they take a model's. The curve's own brush stays out of the solid
+        world (``constants.is_curve_brush``)."""
+        from . import patch_geometry
+        source = self.logic.editor_state.brushes if curves is None else curves
+        proxies = []
+        for curve in source:
+            if not patch_geometry.is_curve(curve) or not patch_geometry.collides(curve):
+                continue
+            if (curve.get('hidden') or curve.get('authored_hidden')
+                    or curve.get('operation') == 'subtract'):
+                continue
+            try:
+                verts, normals = patch_geometry.collision_triangles(curve)
+            except Exception as exc:            # a malformed grid: no collision
+                debug_log("Collision", f"Curve collision skipped: {exc}")
+                continue
+            if not len(verts):
+                continue
+            triangles = [(tuple(map(tuple, tri)), tuple(normal))
+                         for tri, normal in zip(verts.tolist(), normals.tolist())]
+            lo = verts.reshape(-1, 3).min(axis=0)
+            hi = verts.reshape(-1, 3).max(axis=0)
+            proxies.append({
+                'pos': ((lo + hi) * 0.5).tolist(),
+                'size': [1, 1, 1],
+                'hidden': False,
+                'is_trigger': False,
+                'is_mover': False,
+                'is_door': False,
+                'is_water': False,
+                'is_fog': False,
+                '_model_collision': True,
+                '_curve_collision': curve,
+                '_physics_entity': None,
+                '_physics_body': False,
+                '_body_local': None,
+                '_passes_through': False,
+                '_collision_mode': 'mesh',
+                '_mesh_triangles': triangles,
+                '_mesh_bounds': (lo.tolist(), hi.tolist()),
+                '_mesh_arrays': (triangles, verts, normals),
+            })
+        return proxies
+
+    def world_collision_brushes(self, models=True):
+        """Everything static the world collides with: the map's brushes,
+        the solid curves' mesh proxies and (*models*) the props' collision."""
+        logic = self.logic
+        brushes = logic.editor_state.brushes + self._curve_collision_brushes
+        return brushes + self._model_collision_brushes if models else brushes
 
     def _bodies_of(self, model_brushes):
         """The collision entries Soma simulates: the physics models' among
@@ -928,7 +986,7 @@ class LogicCollision:
             if logic.session_runtime.play_mode:
                 self.carry_moving_models()
             if logic.session_runtime.play_mode and logic.session_runtime.spatial_grid is not None:
-                logic.session_runtime.spatial_grid.populate(logic.editor_state.brushes + self._model_collision_brushes)
+                logic.session_runtime.spatial_grid.populate(self.world_collision_brushes())
                 if logic.session_runtime.physics_world is not None:
                     logic.session_runtime.physics_world.rebuild(self._physics_body_brushes)
         else:
@@ -936,7 +994,7 @@ class LogicCollision:
             if logic.session_runtime.play_mode:
                 self.carry_moving_models()
             if logic.session_runtime.play_mode and logic.session_runtime.spatial_grid is not None:
-                logic.session_runtime.spatial_grid.populate(logic.editor_state.brushes)
+                logic.session_runtime.spatial_grid.populate(self.world_collision_brushes(models=False))
                 if logic.session_runtime.physics_world is not None:
                     logic.session_runtime.physics_world.rebuild(self._physics_body_brushes)
         self.refresh_collision_brushes_cache()
@@ -972,7 +1030,7 @@ class LogicCollision:
         carried = self.carry_moving_models()
         if (scenery != before_scenery or carried) and session.spatial_grid is not None:
             session.spatial_grid.populate(
-                logic.editor_state.brushes + self._model_collision_brushes)
+                self.world_collision_brushes())
         physics = session.physics_world
         if physics is not None:
             now = {id(b.get('_physics_entity')): b for b in self._physics_body_brushes}
@@ -1027,7 +1085,7 @@ class LogicCollision:
             self.carry_moving_models()
             if session.spatial_grid is not None:
                 session.spatial_grid.populate(
-                    logic.editor_state.brushes + self._model_collision_brushes)
+                    self.world_collision_brushes())
         physics = session.physics_world
         if physics is not None and changed_bodies:
             before = {id(b.get('_physics_entity')): b for b in old if b.get('_physics_body')}
@@ -1065,7 +1123,7 @@ class LogicCollision:
         concatenation and reuse it from the hot paths instead.
         """
         logic = self.logic
-        self._collision_brushes_cache = logic.editor_state.brushes + self._model_collision_brushes
+        self._collision_brushes_cache = self.world_collision_brushes()
         self._collision_rows = None
 
     #: Brushes the collision cache must hold before a whole-cache walk (the

@@ -191,7 +191,8 @@ def _radiant_shape(kind, lo, hi, height=3):
 
 
 #: The shapes :func:`brush_to_mesh` makes: name -> (label, Collision on).
-#: Solid by default only where the convex hull is the shape.
+#: All solid: a curve collides as a rough mesh of its surface, so a hollow
+#: shape (an arch, a bevel) keeps its hollow.
 SHAPES = {
     'cylinder': ('Cylinder', True),
     'dense_cylinder': ('Dense Cylinder', True),
@@ -200,13 +201,13 @@ SHAPES = {
     'cone': ('Cone', True),
     'sphere': ('Sphere', True),
     'dome': ('Dome', True),
-    'endcap': ('End Cap', False),
-    'bevel': ('Bevel', False),
-    'square_endcap': ('Square End Cap', False),
-    'square_bevel': ('Square Bevel', False),
-    'arch': ('Arch', False),
-    'curved_wall': ('Curved Wall', False),
-    'mesh': ('Simple Patch Mesh', False),
+    'endcap': ('End Cap', True),
+    'bevel': ('Bevel', True),
+    'square_endcap': ('Square End Cap', True),
+    'square_bevel': ('Square Bevel', True),
+    'arch': ('Arch', True),
+    'curved_wall': ('Curved Wall', True),
+    'mesh': ('Simple Patch Mesh', True),
 }
 
 

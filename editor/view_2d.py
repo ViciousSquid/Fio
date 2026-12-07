@@ -13,6 +13,7 @@ from editor.things import (Thing, Light, PlayerStart, Speaker, ReflectionProbe, 
                           LightVolume)
 from engine import brush_geometry as bg  # convex/angled-brush geometry
 from engine import brush_placement
+from engine import patch_geometry
 from engine import change_detection
 from engine.constants import brush_aabb_bounds, PLAYER_HULL_SIZE
 from engine.entity_models import (model_path as entity_model_path,
@@ -167,6 +168,16 @@ def gravity_view_mark(brush, view_type):
            right[0] * up[1] - right[1] * up[0])
     towards = sum(d * o for d, o in zip(down, out))
     return ('dot', 0.0, 0.0) if towards > 0 else ('cross', 0.0, 0.0)
+
+
+def _polygon(points):
+    """A QPolygonF of *points* ``(n, 2)``, written straight into its memory."""
+    points = np.ascontiguousarray(points, dtype=np.float64)
+    poly = QPolygonF(len(points))
+    data = poly.data()
+    data.setsize(points.nbytes)
+    np.frombuffer(data, dtype=np.float64).reshape(-1, 2)[:] = points
+    return poly
 
 
 class View2D(QWidget):
@@ -2632,9 +2643,12 @@ class View2D(QWidget):
 
             # Angled (clipped) brushes draw their true convex outline; plain box
             # brushes draw the fast bounding rectangle.  screen_rect is still
-            # computed above for labels/handles/colour tags.
+            # computed above for labels/handles/colour tags. A curve draws
+            # its wire, as Radiant draws a patch (its box is only bounds).
             hull = None
-            if bg.brush_has_geometry(brush):
+            if patch_geometry.is_curve(brush):
+                self._draw_curve_wire(painter, brush, axis1_idx, axis2_idx, transform)
+            elif bg.brush_has_geometry(brush):
                 convex = bg.get_convex(brush)
                 if convex is not None and convex.is_valid:
                     hull = convex.silhouette(axis1_idx, axis2_idx)
@@ -2643,7 +2657,7 @@ class View2D(QWidget):
                     hull = [(a + shift[axis1_idx], b + shift[axis2_idx]) for a, b in hull]
                 poly = QPolygonF([self.world_to_screen(QPointF(a, b)) for a, b in hull])
                 painter.drawPolygon(poly)
-            else:
+            elif not patch_geometry.is_curve(brush):
                 painter.drawRect(screen_rect)
             if style == 'mover_door':
                 outline = (list(poly) if hull else
@@ -2926,6 +2940,23 @@ class View2D(QWidget):
             rad = math.radians(angle)
             self._draw_motion_mark(painter, cx + math.cos(rad) * along,
                                    cy + math.sin(rad) * along, motion)
+
+    @staticmethod
+    def _draw_curve_wire(painter, brush, axis1, axis2, transform):
+        """A curve's wire in this view: every row and column of
+        ``patch_geometry.wire_grid``, projected in one NumPy step and handed
+        to Qt as polylines filled in place (no QPointF a point)."""
+        cx, cy, pan_x, pan_y, zoom, invert_y = transform
+        pts = patch_geometry.wire_grid(brush)
+        screen = np.empty(pts.shape[:2] + (2,), dtype=np.float64)
+        screen[..., 0] = cx + (pts[..., axis1] - pan_x) * zoom
+        dy = (pts[..., axis2] - pan_y) * zoom
+        screen[..., 1] = cy - dy if invert_y else cy + dy
+        painter.save()
+        painter.setBrush(Qt.NoBrush)
+        for line in list(screen) + list(screen.transpose(1, 0, 2)):
+            painter.drawPolyline(_polygon(line))
+        painter.restore()
 
     @staticmethod
     def _brush_screen_rect(pos, size, axis1, axis2, transform):
@@ -5099,7 +5130,10 @@ class View2D(QWidget):
             self.main_window.add_curve_menu_actions(menu, clicked_brush)
             menu.addSeparator()
         elif clicked_brush:
-            select_inside_action = menu.addAction("Select Inside")
+            # Make it a Cylinder, a Bevel or a Mesh (curve_commands; the
+            # menu's look is still being tried: [Editor] curve_convert_menu).
+            if not clicked_brush.get('lock'):
+                self.main_window.add_brush_to_curve_actions(menu, clicked_brush)
             # An idTech 4-style light filling this brush's box; the brush
             # was only the sizing guide and is removed (one undo restores it).
             add_light_volume_action = convert_to().addAction("Light Volume")
@@ -5164,86 +5198,103 @@ class View2D(QWidget):
                     "only collides. Its physics, carrying, collecting and "
                     "exploding settings are dropped.")
                 plain_prop_action.setData('prop')
+        # What the brush is made into comes first ("Convert To:" above);
+        # selecting by it after.
+        if clicked_brush and not patch_geometry.is_curve(clicked_brush):
+            select_inside_action = menu.addAction("Select Inside")
         if clicked_brush or gravity_targets or prop_targets:
             menu.addSeparator()
 
-        # Standard Things
-        add_light_action = menu.addAction("Light")
-        add_effect_action = menu.addAction("Effect")
-        add_player_start_action = menu.addAction("PlayerStart")
-        add_prop_action = menu.addAction("Prop")
-        add_prop_physics_action = None
-        if not clicked_brush:
-            # On a brush, the brush is what is made one (above).
+        # Making something new is offered only on empty space: on a brush,
+        # a curve or a Thing the menu is what that object can do and become
+        # (context sensitive), never the list of everything.
+        on_object = (clicked_brush is not None
+                     or self.get_object_at(click_pos) is not None)
+        plugin_actions = {}
+        add_light_action = add_effect_action = add_player_start_action = add_prop_action = None
+        add_prop_physics_action = add_monster_action = add_speaker_action = add_logic_spawner_action = None
+        add_levelchanger_action = add_probe_action = add_shake_action = add_model_action = None
+        add_logic_relay_action = add_logic_timer_action = add_logic_gate_action = add_logic_command_action = None
+        add_logic_state_action = add_logic_camera_action = add_path_node_action = add_portal_action = None
+        add_portal_pair_action = None
+        if not on_object:
+            # Standard Things
+            add_light_action = menu.addAction("Light")
+            add_effect_action = menu.addAction("Effect")
+            add_player_start_action = menu.addAction("PlayerStart")
+            add_prop_action = menu.addAction("Prop")
             add_prop_physics_action = menu.addAction("Prop Physics")
             add_prop_physics_action.setToolTip(
                 "A Prop the physics simulates: it falls, is pushed and stacks, "
                 "and can be carried, collected or explode. A Prop is scenery: "
                 "it only collides.")
-        add_monster_action = menu.addAction("Monster")
-        add_speaker_action = menu.addAction("Speaker")
-        add_logic_spawner_action = menu.addAction("Spawner")
-        add_levelchanger_action = menu.addAction("LevelChanger")
-        add_probe_action = menu.addAction("Reflection Probe")
-        add_shake_action = menu.addAction("Shaker")
-        add_shake_action.setToolTip("Shakes the screen when its Shake input fires")
+            add_monster_action = menu.addAction("Monster")
+            add_speaker_action = menu.addAction("Speaker")
+            add_logic_spawner_action = menu.addAction("Spawner")
+            add_levelchanger_action = menu.addAction("LevelChanger")
+            add_probe_action = menu.addAction("Reflection Probe")
+            add_shake_action = menu.addAction("Shaker")
+            add_shake_action.setToolTip("Shakes the screen when its Shake input fires")
         
-        menu.addSeparator()
+            menu.addSeparator()
         
-        # Advanced / Import
-        # OBJ import is off; the handler below stays, guarded, so re-enabling
-        # it is a matter of uncommenting this line.
-        add_model_action = None
-        # add_model_action = menu.addAction("Model...")
+            # Advanced / Import
+            # OBJ import is off; the handler below stays, guarded, so re-enabling
+            # it is a matter of uncommenting this line.
+            add_model_action = None
+            # add_model_action = menu.addAction("Model...")
         
-        # Logic Menu Sub-section
-        menu.addSeparator()
-        logic_menu = menu.addMenu("Logic Entities")
-        add_logic_relay_action = logic_menu.addAction("LogicRelay")
-        add_logic_timer_action = logic_menu.addAction("LogicTimer")
-        add_logic_gate_action = logic_menu.addAction("LogicGate")
-        add_logic_command_action = logic_menu.addAction("LogicCommand")
-        add_logic_state_action = logic_menu.addAction("State Store")
+            # Logic Menu Sub-section
+            menu.addSeparator()
+            logic_menu = menu.addMenu("Logic Entities")
+            add_logic_relay_action = logic_menu.addAction("LogicRelay")
+            add_logic_timer_action = logic_menu.addAction("LogicTimer")
+            add_logic_gate_action = logic_menu.addAction("LogicGate")
+            add_logic_command_action = logic_menu.addAction("LogicCommand")
+            add_logic_state_action = logic_menu.addAction("State Store")
 
-        # Node / Special submenu
-        ai_menu = menu.addMenu("Nodes")
-        add_logic_camera_action = ai_menu.addAction("_Camera")
-        add_path_node_action = ai_menu.addAction("PathNode")
+            # Node / Special submenu
+            ai_menu = menu.addMenu("Nodes")
+            add_logic_camera_action = ai_menu.addAction("_Camera")
+            add_path_node_action = ai_menu.addAction("PathNode")
 
-        # Portal submenu
-        portal_menu = menu.addMenu("Portal")
-        add_portal_action = portal_menu.addAction("Portal (single)")
-        add_portal_pair_action = portal_menu.addAction("Portal Pair (linked)")
-        add_portal_pair_action.setToolTip(
-            "Create two portals already cross-linked and facing each other"
-        )
+            # Portal submenu
+            portal_menu = menu.addMenu("Portal")
+            add_portal_action = portal_menu.addAction("Portal (single)")
+            add_portal_pair_action = portal_menu.addAction("Portal Pair (linked)")
+            add_portal_pair_action.setToolTip(
+                "Create two portals already cross-linked and facing each other"
+            )
 
-        plugin_actions = {}
-        from plugins.manager import get_manager
-        manager = get_manager()
-        plugin_entries = [
-            (plugin, label, cls)
-            for plugin, label, cls in manager.menu_entries()
-            if manager.is_enabled(plugin)
-        ]
-        if plugin_entries:
-            # A plugin whose entities make a kind of map of their own
-            # (``top_level_menu = True``: Deathmatch) gets a top-level
-            # submenu named after its category; the rest share "Plugins".
-            plugin_menu = None
-            plugin_submenus = {}
-            for plugin, label, cls in plugin_entries:
-                if plugin not in plugin_submenus:
-                    if getattr(plugin, 'top_level_menu', False):
-                        title = getattr(plugin, 'category', None) or plugin.name
-                        plugin_submenus[plugin] = menu.addMenu(title)
-                    else:
-                        if plugin_menu is None:
-                            plugin_menu = menu.addMenu("Plugins")
-                        plugin_submenus[plugin] = plugin_menu.addMenu(plugin.name)
-                submenu = plugin_submenus[plugin]
-                action_item = submenu.addAction(label)
-                plugin_actions[action_item] = (plugin, label, cls)
+            from plugins.manager import get_manager
+            manager = get_manager()
+            plugin_entries = [
+                (plugin, label, cls)
+                for plugin, label, cls in manager.menu_entries()
+                if manager.is_enabled(plugin)
+            ]
+            if plugin_entries:
+                # A plugin whose entities make a kind of map of their own
+                # (``top_level_menu = True``: Deathmatch) gets a top-level
+                # submenu named after its category; the rest share "Plugins".
+                plugin_menu = None
+                plugin_submenus = {}
+                for plugin, label, cls in plugin_entries:
+                    if plugin not in plugin_submenus:
+                        if getattr(plugin, 'top_level_menu', False):
+                            title = getattr(plugin, 'category', None) or plugin.name
+                            plugin_submenus[plugin] = menu.addMenu(title)
+                        else:
+                            if plugin_menu is None:
+                                plugin_menu = menu.addMenu("Plugins")
+                            plugin_submenus[plugin] = plugin_menu.addMenu(plugin.name)
+                    submenu = plugin_submenus[plugin]
+                    action_item = submenu.addAction(label)
+                    plugin_actions[action_item] = (plugin, label, cls)
+
+        # Nothing this object can do or become: no menu.
+        if all(a.isSeparator() for a in menu.actions()):
+            return
 
         # Open the menu using the captured position
         action = menu.exec_(self.mapToGlobal(click_pos))
