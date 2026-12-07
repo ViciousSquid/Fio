@@ -279,10 +279,11 @@ def test_mover_and_door_untick_each_other(main_window):
     editor = _panel(main_window, box)
     editor._widgets['is_door_cb'].setChecked(True)
     editor._widgets['is_mover_cb'].setChecked(True)
-    assert box['is_mover'] and not box['is_door']
+    # The other kind's flag is gone, not False (engine.brush_kinds.unmake_*).
+    assert box['is_mover'] and 'is_door' not in box
     assert not editor._widgets['is_door_cb'].isChecked()
     editor._widgets['is_door_cb'].setChecked(True)
-    assert box['is_door'] and not box['is_mover']
+    assert box['is_door'] and 'is_mover' not in box
     assert not editor._widgets['is_mover_cb'].isChecked()
     main_window.unsaved_changes = False
 

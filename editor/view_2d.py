@@ -5370,6 +5370,7 @@ class View2D(QWidget):
         self.main_window.save_state()
         self.editor.state.brushes.remove(brush)
         self.editor.state.things.append(volume)
+        self.editor.state.mark_world_changed([volume])
         self.editor.set_selected_objects([volume])
         if self.main_window.properties_tab_widget:
             self._focus_properties_tab()
@@ -5378,6 +5379,9 @@ class View2D(QWidget):
         view_3d = getattr(self.main_window, 'view_3d', None)
         if view_3d is not None:
             view_3d.update()
+        scene = getattr(self.editor, 'scene_hierarchy', None)
+        if scene is not None:
+            scene.refresh_list()
         return volume
 
     def set_brush_physics(self, brush, physics=None):

@@ -12,7 +12,16 @@ would fight over the brush:
   fog, and has no shader, colour or tint (it is invisible in play);
 * a **prop_physics** brush is never a trigger, mover, door, water or fog;
 * a **trigger** is never water or fog, and has no shader, colour or tint (a
-  trigger may still be a mover or a door, as it always could).
+  trigger may still be a mover or a door, as it always could);
+* a brush becomes a **light volume** (``editor.things.LightVolume``, which
+  replaces it) only while it has no other behaviour.
+
+A brush with no behaviour left is a plain brush: its kind flags and each
+kind's own settings go, and the textures its faces had before a trigger or
+gravity volume retextured them come back (:data:`STASH_KEY`). The property
+editor and the 2D views undo a kind through :func:`unmake_trigger`,
+:func:`unmake_mover`, :func:`unmake_door`, :func:`unmake_gravity_volume` and
+:mod:`engine.physics.brush_body`'s ``unmake``.
 
 The property editor and the 2D views ask :func:`refusal` before they make a
 brush a kind; a map loaded with a combination saved by an older build or by
@@ -77,16 +86,38 @@ NOT_MOVER = "A prop_physics or gravity volume brush cannot be a mover or door"
 NOT_SHADER_VOLUME = "A trigger or gravity volume cannot have a shader"
 NOT_WATER_FOG = "A trigger, prop_physics or gravity volume brush cannot be water or fog"
 NOT_COLOUR = "A trigger or gravity volume has no colour"
+NOT_LIGHT_VOLUME = ("A trigger, mover, door, prop_physics or gravity volume brush "
+                    "cannot be a light volume")
+
+#: The flags that make a brush one of the Behaviours, in the panel's order.
+BEHAVIOUR_FLAGS = ('is_trigger', 'is_mover', 'is_door', PHYSICS_FLAG, GRAVITY_FLAG)
+
+#: Each kind's own settings: they go with the kind.
+TRIGGER_KEYS = ('trigger_type', 'trigger_filters', 'trigger_poll_interval',
+                'trigger_activation', 'trigger_action', 'trigger_save', 'use_label',
+                'target_node', 'show_aabb_bounds', 'hurt', 'hurt_amount')
+MOVER_KEYS = ('speed', 'distance', 'direction', 'path_target', 'start_on',
+              'rotate', 'rot_axis')
+DOOR_KEYS = ('door_direction', 'door_distance', 'door_lip', 'door_speed',
+             'door_auto_open', 'door_locked', 'door_needs_key', 'door_key_name')
+
+#: ``{face key: texture or None}``: what each face showed before the brush
+#: became a trigger or gravity volume, put back when it is neither again.
+#: Saved with the map.
+STASH_KEY = 'plain_face_textures'
 
 
 def refusal(brush, kind, shader=None):
     """Why *brush* may not become *kind*, or None if it may.
 
     *kind* is ``'gravity'``, ``'physics'``, ``'trigger'``, ``'mover'``
-    (a door as well), ``'shader'`` (with the *shader* asked for) or
-    ``'colour'``.
+    (a door as well), ``'light_volume'``, ``'shader'`` (with the *shader*
+    asked for) or ``'colour'``.
     """
-    if kind == 'gravity':
+    if kind == 'light_volume':
+        if has_behaviour(brush):
+            return NOT_LIGHT_VOLUME
+    elif kind == 'gravity':
         if (brush.get('is_trigger') or _mover_or_door(brush) or is_physics(brush)
                 or is_water_or_fog(brush)):
             return NOT_GRAVITY
@@ -111,6 +142,12 @@ def refusal(brush, kind, shader=None):
         if brush.get('is_trigger') or is_gravity_volume(brush):
             return NOT_COLOUR
     return None
+
+
+def has_behaviour(brush):
+    """Whether *brush* is any of the Behaviours (trigger, mover, door,
+    prop_physics, gravity volume)."""
+    return any(brush.get(flag) for flag in BEHAVIOUR_FLAGS)
 
 
 def conflicts(brush):
@@ -249,6 +286,7 @@ def make_gravity_volume(brush):
     any volume settings it had: what a volume excludes goes. The caller asks
     :func:`refusal` first."""
     from .gravity_volumes import DEFAULTS
+    stash_face_textures(brush)
     brush[GRAVITY_FLAG] = True
     for key, value in DEFAULTS.items():
         brush.setdefault(key, value)
@@ -260,8 +298,86 @@ def make_gravity_volume(brush):
 
 
 def unmake_gravity_volume(brush):
-    """Make *brush* a plain brush again: its volume settings go with it."""
+    """Make *brush* a plain brush again: its volume settings go with it, and
+    its faces show what they did before it was one."""
     from .gravity_volumes import DEFAULTS
     brush.pop(GRAVITY_FLAG, None)
     for key in DEFAULTS:
+        brush.pop(key, None)
+    settle_face_textures(brush)
+
+
+# -- the Behaviours, made and unmade -----------------------------------------------
+
+def stash_face_textures(brush):
+    """Keep what each face of *brush* shows (:data:`STASH_KEY`), before a
+    trigger or gravity volume retextures it. A stash already there is the
+    older one -- the brush's own look -- and stays."""
+    if isinstance(brush.get(STASH_KEY), dict):
+        return
+    from . import brush_faces
+    brush[STASH_KEY] = {key: brush_faces.face_record(brush, key).get('texture')
+                        for key in brush_faces.face_keys(brush)}
+
+
+def settle_face_textures(brush):
+    """Once *brush* is neither a trigger nor a gravity volume, put back the
+    textures its faces had before (and drop the stash). A face the stash
+    does not name (an old map's brush, or one clipped since) that still
+    shows :data:`VOLUME_TEXTURE` takes the editor's default texture."""
+    if brush.get('is_trigger') or brush.get(GRAVITY_FLAG):
+        return
+    from . import brush_faces
+    stash = brush.pop(STASH_KEY, None)
+    if not isinstance(stash, dict):
+        stash = {}
+    for key in brush_faces.face_keys(brush):
+        current = brush_faces.face_record(brush, key).get('texture')
+        if key in stash:
+            if current != stash[key]:
+                brush_faces.set_face_material(brush, key, texture=stash[key])
+        elif current == VOLUME_TEXTURE:
+            brush_faces.set_face_material(brush, key,
+                                          texture=brush_faces.DEFAULT_TEXTURE)
+
+
+def make_trigger(brush):
+    """Make *brush* a trigger, keeping any trigger settings it had: no
+    shader, colour or tint, every face :data:`VOLUME_TEXTURE` (what they
+    showed is kept, :func:`stash_face_textures`). The caller asks
+    :func:`refusal` first."""
+    from . import brush_faces
+    stash_face_textures(brush)
+    brush['is_trigger'] = True
+    clear_shader(brush)
+    clear_colour(brush)
+    brush.setdefault('trigger_type', 'Once')
+    brush.setdefault('trigger_filters', ['player'])
+    brush.setdefault('trigger_poll_interval', 1.0)
+    # Every face through its one record: a box's six sides, an angled
+    # brush's planes.
+    for face in brush_faces.face_keys(brush):
+        brush_faces.set_face_material(brush, face, texture=VOLUME_TEXTURE)
+
+
+def unmake_trigger(brush):
+    """*brush* is no longer a trigger: its trigger settings go, and its
+    faces show what they did before (a mover or door it also is stays)."""
+    brush.pop('is_trigger', None)
+    for key in TRIGGER_KEYS:
+        brush.pop(key, None)
+    settle_face_textures(brush)
+
+
+def unmake_mover(brush):
+    """*brush* is no longer a mover: its mover settings go."""
+    brush.pop('is_mover', None)
+    for key in MOVER_KEYS:
+        brush.pop(key, None)
+
+
+def unmake_door(brush):
+    """*brush* is no longer a door: its door settings go."""
+    brush.pop('is_door', None)
+    for key in DOOR_KEYS:
         brush.pop(key, None)

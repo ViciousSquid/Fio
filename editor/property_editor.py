@@ -1563,6 +1563,11 @@ class PropertyEditor(QWidget):
             ('is_gravity_volume', "Gravity",
              "Changes gravity inside it in play",
              self.on_gravity_volume_changed),
+            # Not a flag a brush keeps: ticking it replaces the brush with a
+            # LightVolume filling its box (one undo puts the brush back).
+            ('is_light_volume', "Light volume",
+             "Replaces this brush with a light that lights exactly its box",
+             self.on_light_volume_changed),
         )):
             cb = _make_checkbox(label, brush.get(key, False), handler, _Style.BEHAVIOUR_CHECKBOX)
             cb.setToolTip(tip)
@@ -6923,7 +6928,8 @@ class PropertyEditor(QWidget):
                 self.current_object['fog_color'] = [0.5, 0.6, 0.7]
 
         if shader_type != '<None>':
-            self.current_object['is_trigger'] = False
+            # A trigger was refused above: no stray flag is left either.
+            self.current_object.pop('is_trigger', None)
 
         # Shader selection changes dense render classification/material state
         # (fog, water, glass, glow, trigger exclusion). Journal this exact
@@ -6944,26 +6950,21 @@ class PropertyEditor(QWidget):
                 self.tab_widget.setCurrentIndex(self.shader_tab_index)
 
     def on_trigger_changed(self, is_trigger):
-        if self.current_object is None:
+        """Make the brush on the panel a trigger, or no longer one
+        (engine.brush_kinds): unticked, its trigger settings go and its faces
+        show the textures they had before."""
+        from engine import brush_kinds
+        brush = self.current_object
+        if brush is None or bool(is_trigger) == bool(brush.get('is_trigger')):
             return
         if is_trigger and self._kind_refused('trigger', 'is_trigger_cb'):
             return
-        self.current_object['is_trigger'] = is_trigger
         if is_trigger:
-            # A trigger is never drawn in play: no shader, colour or tint.
-            from engine import brush_kinds
-            brush_kinds.clear_shader(self.current_object)
-            brush_kinds.clear_colour(self.current_object)
-            self.current_object.setdefault('trigger_type', 'Once')
-            self.current_object.setdefault('trigger_filters', ['player'])
-            self.current_object.setdefault('trigger_poll_interval', 1.0)
-            from engine import brush_faces
-            # Every face takes the trigger texture through its one record --
-            # a box's six sides (the bottom one included: the old list named
-            # it 'bottom', which no face is called), an angled brush's planes.
-            for face in brush_faces.face_keys(self.current_object):
-                brush_faces.set_face_material(self.current_object, face,
-                                              texture='trigger.jpg')
+            # A trigger is never drawn in play: no shader, colour or tint,
+            # and every face the trigger texture.
+            brush_kinds.make_trigger(brush)
+        else:
+            brush_kinds.unmake_trigger(brush)
         if hasattr(self, 'trigger_tab_index'):
             self.tab_widget.setTabVisible(self.trigger_tab_index, is_trigger)
             if is_trigger:
@@ -7020,19 +7021,25 @@ class PropertyEditor(QWidget):
     def _sync_brush_kind_widgets(self, brush, tabs=True):
         """Grey out the Brush Type controls a brush's kind excludes
         (engine.brush_kinds): a gravity volume's shader and behaviours, a
-        trigger's shader. A ticked box stays usable, so a kind can be undone."""
+        trigger's shader, Light volume beside any other behaviour, every
+        other behaviour beside Light volume. A ticked box stays usable, so a
+        kind can be undone."""
         if not isinstance(brush, dict):
             return
         from engine import brush_kinds
         volume = brush_kinds.is_gravity_volume(brush)
         trigger = bool(brush.get('is_trigger'))
+        light_box = self._widgets.get('is_light_volume_cb')
+        light = light_box is not None and light_box.isChecked()
         for key in ('is_trigger', 'is_mover', 'is_door', 'is_physics'):
             box = self._widgets.get(f'{key}_cb')
             if box is not None:
-                box.setEnabled(bool(brush.get(key)) or not volume)
+                box.setEnabled(bool(brush.get(key)) or not (volume or light))
         box = self._widgets.get('is_gravity_volume_cb')
         if box is not None:
-            box.setEnabled(volume or not brush_kinds.refusal(brush, 'gravity'))
+            box.setEnabled(volume or not (light or brush_kinds.refusal(brush, 'gravity')))
+        if light_box is not None:
+            light_box.setEnabled(light or not brush_kinds.refusal(brush, 'light_volume'))
         combo = self._widgets.get('shader_combo')
         if combo is not None:
             combo.setEnabled(not (volume or trigger))
@@ -7045,6 +7052,35 @@ class PropertyEditor(QWidget):
         shader_tab = getattr(self, 'shader_tab_index', None)
         if shader_tab is not None and (volume or trigger):
             widget.setTabVisible(shader_tab, False)
+
+    def on_light_volume_changed(self, is_light_volume):
+        """Replace the brush on the panel with a LightVolume filling its box
+        (the 2D view's Convert To > Light Volume), as one undo step. Refused
+        while the brush is any other behaviour, or locked."""
+        brush = self.current_object
+        box = self._widgets.get('is_light_volume_cb')
+
+        def untick():
+            if box is not None:
+                box.blockSignals(True)
+                box.setChecked(False)
+                box.blockSignals(False)
+
+        if not is_light_volume or not isinstance(brush, dict):
+            return
+        if self._kind_refused('light_volume', 'is_light_volume_cb'):
+            return
+        self._sync_brush_kind_widgets(brush)
+        view = getattr(self.editor, 'view_top', None)
+        volume = (view.create_light_volume_from_brush(brush)
+                  if view is not None else None)
+        # The brush is gone (its page with it) or was refused: either way the
+        # box is not a state a brush keeps.
+        untick()
+        if volume is None:
+            self._sync_brush_kind_widgets(brush)
+            return
+        self.editor.update_views()
 
     def on_gravity_volume_changed(self, is_volume):
         """Make the brush on the panel a gravity volume, or a plain brush
@@ -7370,14 +7406,18 @@ class PropertyEditor(QWidget):
         return w
 
     def on_mover_changed(self, is_mover):
-        if self.current_object is None:
+        """Make the brush on the panel a mover (no longer a door), or no
+        longer a mover: its mover settings go (engine.brush_kinds)."""
+        from engine import brush_kinds
+        brush = self.current_object
+        if brush is None or bool(is_mover) == bool(brush.get('is_mover')):
             return
         if is_mover and self._physics_refused('is_mover_cb'):
             return
         if is_mover and self._second_mover_refused('is_mover_cb'):
             return
         if is_mover and self.current_object.get('is_door', False):
-            self.current_object['is_door'] = False
+            brush_kinds.unmake_door(self.current_object)
             door_cb = self._widgets.get('is_door_cb')
             if door_cb:
                 door_cb.blockSignals(True)
@@ -7385,29 +7425,36 @@ class PropertyEditor(QWidget):
                 door_cb.blockSignals(False)
             if hasattr(self, 'door_tab_index'):
                 self.tab_widget.setTabVisible(self.door_tab_index, False)
-        self.current_object['is_mover'] = is_mover
-        self.editor.state.mark_world_changed([self.current_object])
         if is_mover:
+            self.current_object['is_mover'] = True
             self.current_object.setdefault('speed', 64.0)
             self.current_object.setdefault('distance', 128.0)
             self.current_object.setdefault('direction', [0, 1, 0])
+        else:
+            brush_kinds.unmake_mover(self.current_object)
+        self.editor.state.mark_world_changed([self.current_object])
         if hasattr(self, 'mover_tab_index'):
             self.tab_widget.setTabVisible(self.mover_tab_index, is_mover)
             if is_mover:
                 self.tab_widget.setCurrentIndex(self.mover_tab_index)
+        self._sync_brush_kind_widgets(self.current_object)
         self._update_io_tab_presence()
         self.editor.update_views()
         self.editor.scene_hierarchy.refresh_list()
 
     def on_door_changed(self, is_door):
-        if self.current_object is None:
+        """Make the brush on the panel a door (no longer a mover), or no
+        longer a door: its door settings go (engine.brush_kinds)."""
+        from engine import brush_kinds
+        brush = self.current_object
+        if brush is None or bool(is_door) == bool(brush.get('is_door')):
             return
         if is_door and self._physics_refused('is_door_cb'):
             return
         if is_door and self._second_mover_refused('is_door_cb'):
             return
         if is_door and self.current_object.get('is_mover', False):
-            self.current_object['is_mover'] = False
+            brush_kinds.unmake_mover(self.current_object)
             mover_cb = self._widgets.get('is_mover_cb')
             if mover_cb:
                 mover_cb.blockSignals(True)
@@ -7415,17 +7462,20 @@ class PropertyEditor(QWidget):
                 mover_cb.blockSignals(False)
             if hasattr(self, 'mover_tab_index'):
                 self.tab_widget.setTabVisible(self.mover_tab_index, False)
-        self.current_object['is_door'] = is_door
-        self.editor.state.mark_world_changed([self.current_object])
         if is_door:
+            self.current_object['is_door'] = True
             self.current_object.setdefault('door_direction', 'up')
             self.current_object.setdefault('door_distance', 128.0)
             self.current_object.setdefault('door_lip', 8.0)
             self.current_object.setdefault('door_speed', 64.0)
+        else:
+            brush_kinds.unmake_door(self.current_object)
+        self.editor.state.mark_world_changed([self.current_object])
         if hasattr(self, 'door_tab_index'):
             self.tab_widget.setTabVisible(self.door_tab_index, is_door)
             if is_door:
                 self.tab_widget.setCurrentIndex(self.door_tab_index)
+        self._sync_brush_kind_widgets(self.current_object)
         self._update_io_tab_presence()
         self.editor.update_views()
         self.editor.scene_hierarchy.refresh_list()
