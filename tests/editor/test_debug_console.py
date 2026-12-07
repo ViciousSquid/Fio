@@ -292,6 +292,37 @@ def test_toasts_are_the_toasts_category(qt_app):
     console.deleteLater()
 
 
+def test_renderer_toasts_are_in_the_renderer_category_too(qt_app):
+    """The renderer's messages (switches, failures) are toasts in the
+    "Renderer" filter category: "All", "Toasts" and "Renderer" show them,
+    and "Renderer" shows no other toast."""
+    from PyQt5.QtTest import QTest
+    from editor.debug_console import debug_log, debug_log_toast
+    console = DebugConsole()
+    console.clear()
+    debug_log("IO", "Door1.Open fired")
+    debug_log_toast("Saved level.json", 'success')
+    debug_log_toast("Renderer: HD_High", 'success', 'Renderer')
+    debug_log_toast("The Lumen renderer failed to start", 'error', 'Renderer')
+
+    def shown(category):
+        console.filter_combo.setCurrentText(category)
+        QTest.qWait(200)
+        return console.console.toPlainText()
+
+    assert console.filter_combo.findText("Renderer") >= 0
+    text = shown("Renderer")
+    assert "Renderer: HD_High" in text and "Lumen renderer failed" in text
+    assert "Saved level.json" not in text and "Door1.Open fired" not in text
+    for category in ("All", "Toasts"):
+        text = shown(category)
+        assert "Renderer: HD_High" in text and "Saved level.json" in text
+    text = shown("Error")
+    assert "Renderer: HD_High" not in text and "Lumen renderer failed" not in text
+    console.filter_combo.setCurrentText("All")
+    console.deleteLater()
+
+
 def test_the_startup_banner_is_one_frame(qt_app):
     """The version (large), the website (a link, ordinary size), the input
     handlers and the help hint are drawn together in one frame."""

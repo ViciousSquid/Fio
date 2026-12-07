@@ -22,17 +22,36 @@ imports the other.
 
 ## Choosing a renderer
 
-* **Settings > Display > Renderer**: Classic or HD_High. Applied at once.
-* **`settings.ini`**: `[Renderer] renderer = Classic` or `HD_High`. This is the
-  renderer the editor starts with. Any other value, or none, is Classic.
+* **The bottom bar's Renderer box** and **Settings > Display > Renderer**:
+  Classic, HD_High, and any other renderer Fio has (see
+  [Writing another renderer](#writing-another-renderer)). Applied at once.
+* **`settings.ini`**: `[Renderer] renderer = Classic`, `HD_High` or another
+  renderer's name. This is the renderer the editor starts with. Any other
+  value, or none, is Classic.
 * **Console**: `r_renderer` lists the registered renderers; `r_renderer Classic`
   and `r_renderer HD_High` switch, in the editor or in Play.
 * **In code**: `view.switch_renderer("HD_High")`; `create_renderer(name, config)`.
 
 Swapping needs no restart: the frame input is rebuilt every frame, the new
-renderer is created before the old one is retired, and a renderer that cannot
-start leaves the current one running. If HD_High cannot start at launch, Fio
-starts Classic.
+renderer is created before the old one is retired, and the old one is kept
+until the new one has taken everything over.
+
+A renderer that goes wrong never takes Fio down with it:
+
+* one that will not import, whose constructor raises (or calls `sys.exit`),
+  that breaks the contract, is not ready, or fails while the sprites are
+  loaded through it is cleaned up, and the current renderer goes on drawing;
+* one that takes over but fails three frames in a row is given up: for the
+  renderer before it if it never drew a frame, for Classic otherwise
+  (Classic is the floor);
+* one named in `settings.ini` that cannot start at launch leaves Classic
+  drawing.
+
+Each time, the Renderer box and `[Renderer] renderer` go back to the renderer
+that is drawing, so Fio does not start with one that fails. What happens --
+each switch, and why a renderer was refused -- is a toast in the Debug
+Console, under its **Renderer** filter (and Toasts); the terminal output has
+the full traceback.
 
 ---
 
@@ -207,3 +226,26 @@ tick, without drawing.
 with either of these, and the wiki's Renderer Development Guide walks through
 it. HD_High is the larger example: a second full renderer registered beside
 the first.
+
+Every renderer is behind the contract in `engine/renderer/api.py`, and is
+checked against it before it draws a frame. There are two ways to add one:
+
+* **A package beside Classic and HD_High.** Put it in
+  `engine/renderer/<package>/` and declare it in its `__init__.py`:
+
+  ```python
+  RENDERER_NAME = "MyRenderer"                  # the name Fio lists it by
+  RENDERER_FACTORY = "renderer:MyRenderer"      # module in the package : callable
+  RENDERER_LABEL = "MyRenderer (what it does)"  # optional: Settings' description
+  ```
+
+  Fio finds it by itself (`engine.renderer.registry.discover_renderers`):
+  it is listed in the bottom bar's Renderer box, Settings and `r_renderer`,
+  and chosen there it is swapped in like the others. The declarations are
+  read as text, not run, so nothing of the renderer is imported until it is
+  chosen; a package whose declarations are missing or malformed, or whose
+  name is taken, is skipped with a line in the terminal.
+* **A plugin**: `api.register_renderer("MyRenderer", factory)`, as the
+  deferred example does. The Renderer boxes list what is registered each
+  time they open.
+

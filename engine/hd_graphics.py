@@ -28,7 +28,10 @@ from __future__ import annotations
 
 import math
 
-#: The two renderers, by the names people use, and their registry names.
+#: The two built-in renderers, by the names people use, and their registry
+#: names. A renderer added later (engine.renderer.registry.discover_renderers,
+#: or a plugin's register_renderer) is called by its registry name:
+#: :func:`renderer_names` lists them all.
 CLASSIC = "Classic"
 HD_HIGH_NAME = "HD_High"
 RENDERERS = (CLASSIC, HD_HIGH_NAME)
@@ -40,20 +43,59 @@ RENDERER_LABELS = {
 DEFAULT_RENDERER = CLASSIC
 
 
+def _registered():
+    """The registry's renderer names; just the built-in ones if it cannot
+    be read."""
+    try:
+        from engine.renderer import available_renderers
+        return list(available_renderers())
+    except Exception:
+        return list(REGISTRY_NAME.values())
+
+
+def renderer_names():
+    """Every renderer a person can choose, by the name they use: Classic
+    and HD_High, then any other the registry holds, in its order."""
+    built_in = set(REGISTRY_NAME.values())
+    return list(RENDERERS) + [name for name in _registered()
+                              if name not in built_in]
+
+
+def registry_name(name):
+    """The registry name of the renderer people call *name*."""
+    return REGISTRY_NAME.get(name, name)
+
+
+def renderer_label(name):
+    """How Settings describes the renderer called *name*."""
+    if name in RENDERER_LABELS:
+        return RENDERER_LABELS[name]
+    try:
+        from engine.renderer import renderer_label as declared
+        return declared(name) or str(name)
+    except Exception:
+        return str(name)
+
+
 def normalise_renderer(value, default=DEFAULT_RENDERER):
-    """``Classic`` or ``HD_High`` from a setting's text (any case; the
-    registry name ``Forward`` is Classic)."""
+    """The renderer a setting's text names (any case): ``Classic`` (the
+    registry name ``Forward`` too), ``HD_High``, or another registered
+    renderer by its name; *default* for anything else."""
     text = str(value or "").strip().lower().replace("-", "_")
     if text in ("classic", "forward"):
         return CLASSIC
     if text in ("hd_high", "hd", "hdhigh"):
         return HD_HIGH_NAME
+    if text:
+        for name in renderer_names():
+            if name.lower().replace("-", "_") == text:
+                return name
     return default
 
 
 def renderer_from(config, *, lowpower=False):
     """The renderer ``[Renderer] renderer`` asks for. Low-power ARM mode
-    keeps its own reduced shaders, which HD_High cannot use: Classic."""
+    keeps its own reduced shaders, which no other renderer can use: Classic."""
     if lowpower or config is None:
         return CLASSIC
     try:

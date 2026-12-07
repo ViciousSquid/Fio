@@ -32,7 +32,8 @@ from engine.player import Player
 from engine.items import ITEM_IDS
 
 from engine.renderer import (
-    DEFAULT_RENDERER, available_renderers, canonical_name, create_renderer)
+    DEFAULT_RENDERER, RendererInitError, available_renderers, canonical_name,
+    create_renderer)
 from editor.selection_overlay import describe_selection
 _HUD_FONT_FILES = {
     1: "Rushfordclean-rgz89.otf",
@@ -125,6 +126,10 @@ class QtGameView(QOpenGLWidget):
     #: Consecutive failed paints in Play after which Play is stopped (half a
     #: second at 60 Hz): a one-off failure is survivable, a permanent one is not.
     MAX_PAINT_FAILURES_IN_PLAY = 30
+    #: Consecutive failed paints after which a renderer other than Classic
+    #: is given up for the one that drew before it (or Classic): a renderer
+    #: that cannot draw must not leave the view broken.
+    RENDERER_FALLBACK_FAILURES = 3
 
     @property
     def pickup_look(self):
@@ -283,6 +288,11 @@ class QtGameView(QOpenGLWidget):
         self.hd_preview = True
         #: Registry name of the renderer initializeGL creates and switch_renderer replaces.
         self._renderer_mode = DEFAULT_RENDERER
+        #: The renderer that was active before the current one, which a
+        #: current one that cannot draw its first frames falls back to.
+        self._previous_renderer_mode = None
+        #: Whether the current renderer has drawn a frame since it took over.
+        self._renderer_has_painted = False
 
         self.debug_shader = None
         self.debug_vao = None
@@ -686,16 +696,32 @@ class QtGameView(QOpenGLWidget):
         wanted = self._configured_renderer(config)
         self._renderer_mode = DEFAULT_RENDERER
         self.renderer = None
+        self._previous_renderer_mode = None
+        self._renderer_has_painted = False
         if wanted != DEFAULT_RENDERER:
+            candidate = None
             try:
                 candidate = create_renderer(wanted, config)
                 if candidate.ready:
                     self.renderer, self._renderer_mode = candidate, wanted
                 else:
-                    candidate.cleanup()
-            except Exception as exc:
-                print(f"[QtGameView] Renderer '{wanted}' failed to start ({exc}); "
-                      f"using {DEFAULT_RENDERER}.")
+                    self._renderer_message(
+                        f"The {self._renderer_display(wanted)} renderer did not "
+                        f"get ready (the terminal output says why); drawing with "
+                        f"{self._renderer_display(DEFAULT_RENDERER)}.", 'error')
+                    self._retire_renderer(candidate)
+            except (Exception, SystemExit) as exc:
+                if candidate is not None:
+                    self._retire_renderer(candidate)
+                self._renderer_message(
+                    f"The {self._renderer_display(wanted)} renderer failed to "
+                    f"start ({self._renderer_failure(exc)}); drawing with "
+                    f"{self._renderer_display(DEFAULT_RENDERER)}.", 'error')
+            if self.renderer is None:
+                # Settings name a renderer that cannot run: the editor puts
+                # its setting and the Renderer box back to the one drawing.
+                QTimer.singleShot(0, lambda: self._report_renderer_fallback(
+                    wanted, DEFAULT_RENDERER))
         if self.renderer is None:
             self.renderer = create_renderer(DEFAULT_RENDERER, config)
         if not self.renderer.ready:
@@ -762,6 +788,18 @@ class QtGameView(QOpenGLWidget):
             debug_log("Error", "3D view: OpenGL reported " + ", ".join(errors)
                       + " while drawing; run with FIO_GL_DEBUG=1 to find the call.")
 
+
+    def _note_paint_failure(self):
+        """Count a failed paint: a renderer other than Classic that keeps
+        failing is given up (:meth:`_fall_back_renderer`); in Play, a paint
+        that keeps failing stops Play."""
+        self._paint_failures = getattr(self, '_paint_failures', 0) + 1
+        if (self._paint_failures == self.RENDERER_FALLBACK_FAILURES
+                and self._renderer_fallback_target() is not None):
+            QTimer.singleShot(0, self._fall_back_renderer)
+        elif (self._paint_failures == self.MAX_PAINT_FAILURES_IN_PLAY
+                and self.play_mode):
+            QTimer.singleShot(0, self._stop_play_after_paint_failures)
 
     def _stop_play_after_paint_failures(self):
         """Leave Play after the frame has failed to draw repeatedly."""
@@ -1405,7 +1443,17 @@ class QtGameView(QOpenGLWidget):
             self.projection_matrix, self.view_matrix, cache[1], version)
 
     def paintGL(self):
-        if not self.renderer or not self.renderer.ready:
+        if not self.renderer:
+            return
+        try:
+            ready = self.renderer.ready
+        except Exception as exc:
+            # A renderer that cannot even say whether it is ready counts as
+            # a failed frame, so one that keeps doing it is given up.
+            print(f"[QtGameView] Renderer '{self._renderer_mode}' failed: {exc}")
+            self._note_paint_failure()
+            return
+        if not ready:
             return
         started = time.perf_counter()
         render_state: Optional[RenderState] = None
@@ -1423,15 +1471,13 @@ class QtGameView(QOpenGLWidget):
             self._painted_serial = getattr(render_state, 'publication_serial', 0)
             self._painted_timestamp = getattr(render_state, 'timestamp', 0.0)
             self._paint_failures = 0
+            self._renderer_has_painted = True
         except Exception:
             # The exception still reaches sys.excepthook (the Debug Console
             # and the crash log, which collapse identical repeats). A paint
             # that fails every frame in Play would leave a frozen picture
             # over a world that keeps running: stop Play instead.
-            self._paint_failures = getattr(self, '_paint_failures', 0) + 1
-            if (self._paint_failures == self.MAX_PAINT_FAILURES_IN_PLAY
-                    and self.play_mode):
-                QTimer.singleShot(0, self._stop_play_after_paint_failures)
+            self._note_paint_failure()
             raise
         finally:
             # The render state is a borrowed snapshot, and publication waits
@@ -2260,8 +2306,12 @@ class QtGameView(QOpenGLWidget):
             lowpower = config.getboolean('Renderer', 'lowpower_mode', fallback=is_low_power)
         except Exception:
             lowpower = False
-        name = hd_graphics.REGISTRY_NAME[hd_graphics.renderer_from(config, lowpower=lowpower)]
-        return name if name in available_renderers() else DEFAULT_RENDERER
+        try:
+            name = hd_graphics.registry_name(
+                hd_graphics.renderer_from(config, lowpower=lowpower))
+            return name if name in available_renderers() else DEFAULT_RENDERER
+        except Exception:
+            return DEFAULT_RENDERER
 
     @property
     def renderer_mode(self):
@@ -2273,57 +2323,205 @@ class QtGameView(QOpenGLWidget):
 
         Works in the editor and in play: the frame input is rebuilt every
         frame, so a renderer needs nothing from its predecessor. The new
-        renderer is created first, in this view's GL context; only once it is
-        ready does it take over and the old one release its resources, so a
-        renderer that fails to start leaves the current one running.
-        Session settings (view distance, shadows, water quality) carry over,
-        and the sprite table is reloaded through the new renderer, because the
-        old renderer's textures die with it. Returns True when *mode* is the
-        active renderer afterwards.
+        renderer is created first, in this view's GL context, and checked
+        against the contract (``create_renderer``); only once it is ready
+        does it take over, and the old one is kept until the new one has
+        taken everything over, so a renderer that fails at any step -- it
+        will not import, its constructor raises, it breaks the contract, it
+        is not ready, loading the sprites through it raises -- is cleaned up
+        and the current one goes on drawing. One that takes over but cannot
+        draw its first frames is given up the same way
+        (:meth:`_fall_back_renderer`). Session settings (view distance,
+        shadows, water quality) carry over, and the sprite table is reloaded
+        through the new renderer, because the old renderer's textures die
+        with it. Never raises. Returns True when *mode* is the active
+        renderer afterwards.
         """
-        mode = canonical_name(mode)         # "Classic" is the Forward renderer
-        if self.renderer is not None and mode == self._renderer_mode:
-            return True
-        if mode not in available_renderers():
-            print(f"[QtGameView] Unknown renderer '{mode}'; available: "
-                  f"{', '.join(available_renderers())}")
+        try:
+            mode = canonical_name(mode)     # "Classic" is the Forward renderer
+            if self.renderer is not None and mode == self._renderer_mode:
+                return True
+            if mode not in available_renderers():
+                self._renderer_message(
+                    f"No renderer called {mode}; the renderers are "
+                    f"{', '.join(map(self._renderer_display, available_renderers()))}.",
+                    'error')
+                return False
+        except Exception as exc:
+            self._renderer_message(f"The {mode} renderer cannot be looked up: {exc}",
+                                   'error')
             return False
-        print(f"[QtGameView] Switching renderer: {self._renderer_mode} → {mode}")
+        self._renderer_message(
+            f"Switching renderer: {self._renderer_display(self._renderer_mode)} "
+            f"\u2192 {self._renderer_display(mode)}", None)
         self.makeCurrent()
         try:
-            try:
-                new = create_renderer(mode, self.editor.config)
-            except Exception as exc:
-                print(f"[QtGameView] Renderer '{mode}' failed to start: {exc}")
-                return False
-            if not new.ready:
-                print(f"[QtGameView] Renderer '{mode}' is not ready; keeping "
-                      f"{self._renderer_mode}.")
-                new.cleanup()
-                return False
-            old = self.renderer
-            if old is not None:
-                new.shadows_enabled = old.shadows_enabled
-                new.water_quality = old.water_quality
-            # Drop every GL name the host holds from the old renderer before it
-            # is retired; the new one hands out its own.
+            return self._take_over_renderer(mode)
+        except (Exception, SystemExit) as exc:
+            # Nothing above should reach here; if it does, the view keeps
+            # whichever renderer _take_over_renderer left in place.
+            self._renderer_message(
+                f"Switching to the {self._renderer_display(mode)} renderer failed "
+                f"({type(exc).__name__}: {exc}); still drawing with "
+                f"{self._renderer_display(self._renderer_mode)}.", 'error')
+            return False
+        finally:
+            self.doneCurrent()
+            self.update()
+
+    def _take_over_renderer(self, mode):
+        """The body of :meth:`switch_renderer`, GL context current."""
+        try:
+            new = create_renderer(mode, self.editor.config)
+        except (Exception, SystemExit) as exc:
+            self._renderer_message(
+                f"The {self._renderer_display(mode)} renderer failed to start "
+                f"({self._renderer_failure(exc)}). Still drawing with "
+                f"{self._renderer_display(self._renderer_mode)}.", 'error')
+            return False
+        try:
+            ready = bool(new.ready)
+        except Exception as exc:
+            print(f"[QtGameView] Renderer '{mode}' could not say it is ready: {exc}")
+            ready = False
+        if not ready:
+            self._renderer_message(
+                f"The {self._renderer_display(mode)} renderer did not get ready "
+                f"(the terminal output says why). Still drawing with "
+                f"{self._renderer_display(self._renderer_mode)}.", 'error')
+            self._retire_renderer(new)
+            return False
+        old, old_mode = self.renderer, self._renderer_mode
+        old_sprites = self.sprite_textures
+        old_painted = self._renderer_has_painted
+        if old is not None:
+            # Best effort: an old renderer being given up because it fails
+            # may not answer, and that must not keep it.
+            for setting in ('shadows_enabled', 'water_quality'):
+                try:
+                    setattr(new, setting, getattr(old, setting))
+                except Exception as exc:
+                    self._renderer_message(
+                        f"{setting} was not carried over to the "
+                        f"{self._renderer_display(mode)} renderer: {exc}", 'warning')
+        try:
+            # Drop every GL name the host holds from the old renderer before
+            # it is retired; the new one hands out its own.
             self.renderer = new
             self._renderer_mode = mode
+            self._renderer_has_painted = False
+            self._paint_failures = 0
             self._sync_view_distance()
             self.sprite_textures = {}
             self.load_all_sprite_textures()
             self.preload_level_textures()
             self.grid_dirty = True
-            if old is not None:
-                try:
-                    old.cleanup()
-                except Exception as exc:
-                    print(f"[QtGameView] Renderer cleanup warning: {exc}")
-            print(f"[QtGameView] Renderer switched to {mode}.")
-            return True
-        finally:
-            self.doneCurrent()
-            self.update()
+        except (Exception, SystemExit) as exc:
+            self._renderer_message(
+                f"The {self._renderer_display(mode)} renderer failed while taking "
+                f"over ({type(exc).__name__}: {exc}). Still drawing with "
+                f"{self._renderer_display(old_mode)}.", 'error')
+            self.renderer, self._renderer_mode = old, old_mode
+            self.sprite_textures = old_sprites
+            self._renderer_has_painted = old_painted
+            self._sync_view_distance()
+            self.grid_dirty = True
+            self._retire_renderer(new)
+            return False
+        self._previous_renderer_mode = old_mode if old is not None else None
+        if old is not None:
+            self._retire_renderer(old)
+        self._renderer_message(
+            f"Renderer: {self._renderer_display(mode)}", 'success')
+        return True
+
+    @classmethod
+    def _retire_renderer(cls, renderer):
+        """Clean up a renderer that is done with; never raises."""
+        try:
+            renderer.cleanup()
+        except (Exception, SystemExit) as exc:
+            cls._renderer_message(
+                f"A renderer's cleanup failed ({type(exc).__name__}: {exc}); "
+                f"GL objects it made may remain.", 'warning')
+
+    @staticmethod
+    def _renderer_failure(exc):
+        """Why a renderer failed, in a few words: the exception that stopped
+        it starting (a RendererInitError's cause), or the refusal."""
+        cause = exc.__cause__ if isinstance(exc, RendererInitError) else None
+        if cause is not None:
+            return f"{type(cause).__name__}: {cause}"
+        return str(exc) or type(exc).__name__
+
+    @staticmethod
+    def _renderer_display(mode):
+        """What a person calls the renderer registered as *mode*."""
+        try:
+            from engine import hd_graphics
+            return hd_graphics.display_name(mode)
+        except Exception:
+            return str(mode)
+
+    @staticmethod
+    def _renderer_message(text, level='info'):
+        """A message about the renderer: to the terminal, and with a *level*
+        as a toast in the Debug Console's Renderer filter (and Toasts).
+        Never raises."""
+        print(f"[QtGameView] {text}")
+        if level is None:
+            return
+        try:
+            from editor.debug_console import debug_log_toast
+            debug_log_toast(text, level, 'Renderer')
+        except Exception:
+            pass
+
+    def _renderer_fallback_target(self):
+        """The renderer to give the active one up for when it keeps failing
+        to draw, or None to keep it: one that has not drawn a frame yet goes
+        back to the renderer before it, any other to Classic. Classic itself
+        is the floor."""
+        mode = self._renderer_mode
+        if self.renderer is None or mode == DEFAULT_RENDERER:
+            return None
+        previous = self._previous_renderer_mode
+        if (not self._renderer_has_painted and previous
+                and previous != mode and previous in available_renderers()):
+            return previous
+        return DEFAULT_RENDERER
+
+    def _fall_back_renderer(self):
+        """Give up a renderer that keeps failing to draw (paintGL) for the
+        one :meth:`_renderer_fallback_target` names, then Classic if that
+        cannot start either, and tell the editor."""
+        failed = self._renderer_mode
+        target = self._renderer_fallback_target()
+        if target is None or self._paint_failures < self.RENDERER_FALLBACK_FAILURES:
+            return
+        self._renderer_message(
+            f"The {self._renderer_display(failed)} renderer failed to draw "
+            f"{self._paint_failures} frames in a row; going back to "
+            f"{self._renderer_display(target)}.", 'error')
+        self._previous_renderer_mode = None
+        switched = self.switch_renderer(target)
+        if not switched and target != DEFAULT_RENDERER:
+            target = DEFAULT_RENDERER
+            switched = self.switch_renderer(target)
+        if switched:
+            self._previous_renderer_mode = None
+            self._report_renderer_fallback(failed, target)
+
+    def _report_renderer_fallback(self, failed, active):
+        """Tell the editor that *failed* could not be used and *active* is
+        drawing instead (it saves that and shows it); never raises."""
+        handler = getattr(self.editor, 'renderer_fell_back', None)
+        if handler is None:
+            return
+        try:
+            handler(failed, active)
+        except Exception as exc:
+            print(f"[QtGameView] Could not report the renderer fallback: {exc}")
 
     @contextlib.contextmanager
     def gl_context(self):

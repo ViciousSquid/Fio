@@ -252,15 +252,16 @@ class SettingsWindow(QDialog):
         from engine import hd_graphics
         renderer_row = QHBoxLayout()
         renderer_row.addWidget(QLabel("Renderer:"))
-        self.renderer_combo = QComboBox()
-        for name in hd_graphics.RENDERERS:
-            self.renderer_combo.addItem(hd_graphics.RENDERER_LABELS[name], name)
+        from editor.renderer_choice import RendererComboBox
+        self.renderer_combo = RendererComboBox(labelled=True)
         self.renderer_combo.setToolTip(
             "Classic is Fio's original renderer.\n"
             "HD_High is a separate, physically based renderer: a sun with shadows,\n"
             "sky light, material maps and HDR post-processing, set per map on the\n"
-            "primary PlayerStart (HD Sky).\n\n"
-            "The change applies at once: Fio swaps renderers while running.\n"
+            "primary PlayerStart (HD Sky).\n"
+            "Any other renderer added to Fio is listed here too.\n\n"
+            "The change applies at once: Fio swaps renderers while running, and a\n"
+            "renderer that cannot start or draw leaves the current one drawing.\n"
             "Low-power Mode always uses Classic.")
         renderer_row.addWidget(self.renderer_combo, 1)
         renderer_layout.addLayout(renderer_row)

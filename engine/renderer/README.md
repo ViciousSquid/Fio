@@ -7,12 +7,16 @@ the contract in `api.py`.
 | Part | What it is |
 |---|---|
 | `api.py` | The renderer contract: the `Renderer` protocol, `RendererOptions` (what a renderer may offer beyond it), `FRAME_INPUT` (every key a frame hands a renderer) and `contract_violations`, the check of an object against all of it. |
-| `registry.py` | Registers renderers by name (`r_renderer` switches between them). `create_renderer` refuses, and cleans up, whatever does not satisfy the contract. |
+| `registry.py` | Registers renderers by name (`r_renderer` switches between them), and finds any renderer package added here (`discover_renderers`: a package whose `__init__.py` declares `RENDERER_NAME` and `RENDERER_FACTORY`, read without importing it). `create_renderer` refuses, and cleans up, whatever does not satisfy the contract. |
 | `core/` | Shared, renderer-independent pieces: GPU geometry and resources, culling and visibility, terrain, overlays. `core/entity_rows.py` keeps what a view draws of the EntityTable (which pass draws each row, which rows the camera sees, the shadow-casting models) while the table's `class_version` / `draw_version` stand, as the pass memos do for brushes. |
 | `forward/` | **Classic**: Fio's original renderer, `ForwardRenderer` (registered as `"Forward"`; `"Classic"` is an alias). The default. |
 | `hd_high/` | **HD_High**: a separate, physically based renderer, `HDHighRenderer` (registered as `"HD_High"`). |
 
-Fio ships two renderers, held to one contract. What a factory returns is
+Fio ships two renderers, held to one contract. A third added here later is
+found by itself, listed in the bottom bar's Renderer box and Settings, and
+swapped in when chosen; one that fails to start or to draw is given up and the
+view goes on with a renderer that works (`docs/renderers.md`, "Choosing a
+renderer"). What a factory returns is
 checked before the host paints with it: every member, each method's arguments
 (names, order, defaults), each attribute's type and permitted values, a
 declared `contract_version`, and no property that raises. The same

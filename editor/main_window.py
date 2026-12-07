@@ -2807,37 +2807,76 @@ class MainWindow(CurveCommands, QMainWindow):
 
     def apply_renderer_setting(self):
         """Bring the 3D view to the renderer ``[Renderer] renderer`` names:
-        Classic or HD_High. Fio swaps renderers while it runs, in the editor
-        and in Play (QtGameView.switch_renderer), so nothing needs a
-        restart. Returns whether the wanted renderer is the active one."""
+        Classic, HD_High, or any other registered renderer. Fio swaps
+        renderers while it runs, in the editor and in Play
+        (QtGameView.switch_renderer), so nothing needs a restart. A renderer
+        that cannot start leaves the current one drawing, and the setting
+        and the Renderer boxes are put back to it. Returns whether the
+        wanted renderer is the active one."""
         view = getattr(self, 'view_3d', None)
         if view is None or getattr(view, 'renderer', None) is None:
             return False
-        lowpower = bool(getattr(view.renderer, 'lowpower_mode', False))
-        wanted = hd_graphics.REGISTRY_NAME[
-            hd_graphics.renderer_from(self.config, lowpower=lowpower)]
+        try:
+            lowpower = bool(getattr(view.renderer, 'lowpower_mode', False))
+        except Exception:
+            lowpower = False
+        wanted_name = hd_graphics.renderer_from(self.config, lowpower=lowpower)
+        wanted = hd_graphics.registry_name(wanted_name)
         if view.renderer_mode == wanted:
             return True
-        return bool(view.switch_renderer(wanted))
+        if view.switch_renderer(wanted):
+            return True
+        self.renderer_fell_back(wanted, view.renderer_mode)
+        return False
+
+    def renderer_fell_back(self, failed, active):
+        """The renderer registered as *failed* could not start or draw, and
+        the one registered as *active* is drawing instead: save that as
+        ``[Renderer] renderer`` (so Fio does not start with a renderer that
+        fails), show it in the Renderer box, and say so. Never raises."""
+        try:
+            failed_name = hd_graphics.display_name(failed)
+            active_name = hd_graphics.display_name(active)
+            if not self.config.has_section('Renderer'):
+                self.config.add_section('Renderer')
+            self.config.set('Renderer', 'renderer', active_name)
+            # Saves the settings too.
+            self.set_kiosk_native_surface(active_name == hd_graphics.HD_HIGH_NAME)
+            self.sync_renderer_combobox()
+            # The view has said why (a Renderer toast); this says what stays.
+            from editor.debug_console import debug_log_toast
+            debug_log_toast(f"The {failed_name} renderer could not be used; the "
+                            f"Renderer setting is back to {active_name}.",
+                            'warning', 'Renderer')
+        except Exception as exc:
+            print(f"[Renderer] could not report that {failed} failed: {exc}")
 
     def sync_renderer_combobox(self):
         """Show the renderer ``[Renderer] renderer`` names in the bottom
-        bar's Renderer box, without that counting as a choice."""
+        bar's Renderer box, without that counting as a choice. The box
+        lists every registered renderer, one added since it was filled
+        included."""
         box = getattr(self, 'renderer_combobox', None)
         if box is None:
             return
+        from editor.renderer_choice import fill_renderer_box
         name = hd_graphics.normalise_renderer(
             self.config.get('Renderer', 'renderer',
                             fallback=hd_graphics.DEFAULT_RENDERER))
         box.blockSignals(True)
-        box.setCurrentIndex(max(0, box.findData(name)))
-        box.blockSignals(False)
+        try:
+            fill_renderer_box(box)
+            box.setCurrentIndex(max(0, box.findData(name)))
+        finally:
+            box.blockSignals(False)
 
     def set_renderer_from_bar(self, index):
         """The bottom bar's Renderer box: save it as ``[Renderer] renderer``
         (what Settings > Display > Renderer shows) and switch to it now.
         Like choosing it in Settings, HD_High also asks for the game's own
-        window in kiosk mode and Classic gives it up."""
+        window in kiosk mode and the others give it up. A renderer that
+        cannot start or draw is not kept: the box, the setting and the view
+        stay with the one drawing (:meth:`renderer_fell_back`)."""
         name = self.renderer_combobox.itemData(index)
         if not name:
             return

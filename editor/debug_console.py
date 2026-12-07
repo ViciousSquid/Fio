@@ -428,9 +428,11 @@ class DebugLogger(QObject):
         self._buffer.append((category, full_msg))
         self.message_logged.emit(category, full_msg)
 
-    def log_toast(self, message: str, level: str = 'info'):
+    def log_toast(self, message: str, level: str = 'info', category=None):
         """Log a toast: drawn in the console as a card in its level's colour,
-        a block of its own, an error's with a copy button, no links in it."""
+        a block of its own, an error's with a copy button, no links in it.
+        Every toast is in the "Toasts" filter category; one given a
+        *category* (``'Renderer'``) is shown under that filter too."""
         if not self._enabled:
             return
         level = level if level in TOAST_STYLES else 'info'
@@ -457,8 +459,9 @@ class DebugLogger(QObject):
             self.toast_repeated.emit(serial, count)
             return
         full_msg = f"{_TOAST}{level}|{serial}|{words}"
-        self._buffer.append((TOAST_CATEGORY, full_msg))
-        self.message_logged.emit(TOAST_CATEGORY, full_msg)
+        category = str(category) if category else TOAST_CATEGORY
+        self._buffer.append((category, full_msg))
+        self.message_logged.emit(category, full_msg)
 
     def toast_count(self, serial) -> int:
         """How many times toast *serial* was logged (its card's ``×N``)."""
@@ -605,11 +608,12 @@ def debug_log_banner_line(line: str):
     get_debug_logger().add_banner_line(line)
 
 
-def debug_log_toast(message: str, level: str = 'info'):
+def debug_log_toast(message: str, level: str = 'info', category=None):
     """A toast in the console: a card in *level*'s colour (red errors, green
     successes...) -- a tinted body and an accent bar -- a block of its own, an
-    error's with a copy button, and no click-to-filter links in it."""
-    get_debug_logger().log_toast(message, level)
+    error's with a copy button, and no click-to-filter links in it. Shown
+    under the "All" and "Toasts" filters, and under *category*'s when given."""
+    get_debug_logger().log_toast(message, level, category)
 
 
 def debug_log_markup(category: str, markup: str):
@@ -777,6 +781,7 @@ class DebugConsole(QWidget):
         'Plugins': '#42A5F5',   # Blue — plugin debug / init (default; loads/errors recoloured per-message)
         'Cutscene': '#66BB6A',  # Cutscene loads/errors are recoloured per-message
         'Toasts': '#F08000',    # Every toast (loads, saves, warnings, missing files)
+        'Renderer': '#9FA8DA',  # Renderer switches and failures (toasts; also under Toasts)
     }
 
     # Per-message colours for the 'Plugins' category. All plugin messages share
@@ -1783,7 +1788,8 @@ class DebugConsole(QWidget):
             return self._group_html(category or 'Info', message[len(_GROUP):].split('\x1f'))
         if message.startswith(_TOAST):
             if (not self.active_entity_filter
-                    and self.filter_combo.currentText() not in ("All", TOAST_CATEGORY)):
+                    and self.filter_combo.currentText()
+                    not in ("All", TOAST_CATEGORY, category)):
                 return None
             # A toast: a card in its colour -- its words (an error's with a
             # copy button), no icon in front -- and

@@ -1383,14 +1383,16 @@ class Ui_MainWindow(object):
 
         # The renderer: the same [Renderer] renderer setting as Settings >
         # Display > Renderer, so the two always show one choice.
-        from engine import hd_graphics
-        MainWindow.renderer_combobox = QComboBox()
-        for name in hd_graphics.RENDERERS:
-            MainWindow.renderer_combobox.addItem(name, name)
+        # Every registered renderer: Classic, HD_High and any added later
+        # (editor/renderer_choice.py), listed again each time it opens.
+        from editor.renderer_choice import RendererComboBox
+        MainWindow.renderer_combobox = RendererComboBox(on_refilled=snug_width)
         MainWindow.renderer_combobox.setToolTip(
             "The renderer (also Settings > Display > Renderer). Classic is Fio's "
-            "original renderer; HD_High is physically based (sun, sky, HDR).\n"
-            "Changes at once. Low-power Mode always draws with Classic.")
+            "original renderer; HD_High is physically based (sun, sky, HDR);\n"
+            "any other renderer added to Fio is listed here too.\n"
+            "Changes at once; a renderer that cannot start or draw leaves the "
+            "current one drawing.\nLow-power Mode always draws with Classic.")
         MainWindow.renderer_combobox.currentIndexChanged.connect(
             MainWindow.set_renderer_from_bar)
         bottom_layout.addSpacing(BAR_GAP)
