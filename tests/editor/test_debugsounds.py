@@ -53,6 +53,8 @@ class _CountingRays:
 
 def _shoot(session):
     combat = session.logic.combat_runtime
+    combat.active_weapon = "gun2"
+    combat.player_ammo = 3
     before = len(combat._gunfire_events)
     for _ in range(30):
         session.step(1, shoot=True)

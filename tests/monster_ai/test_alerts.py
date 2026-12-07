@@ -1,9 +1,11 @@
 """Alerts and investigation (engine.monster_alert): the icon over a monster's
 head and what a heard noise makes it do.
 
-``alert_icon`` is 1 (yellow "!") the tick a noise is heard, 2 (red "!") the
-tick the player is spotted, 3 (yellow "?") while investigating a noise, 4
-(red "?") for a second after losing sight of the player, 0 otherwise. Every
+``alert_icon`` reads out what the AI is doing right now: 1 (yellow "!") in
+the investigation's 'alert' phase (it noticed something, stopped and faces
+it), 3 (yellow "?") while it walks there and looks around, 2 (red "!") while
+its target is in sight (or it walks at the player it glanced), 4 (red "?")
+while it searches where it last saw the player, 0 otherwise. Every
 test drives ``MonsterAI.update`` with an explicit delta against the
 production LogicThread and SpatialGrid (tests/monster_ai/conftest.py), on
 both AI paths where both apply: the dense pass and the per-monster one.
@@ -20,7 +22,7 @@ from engine.monster_constants import (
     ALERT_ICON_HEARD, ALERT_ICON_INVESTIGATING, ALERT_ICON_LOST,
     ALERT_ICON_NONE, ALERT_ICON_SEEN, ALERT_SECONDS, HOME_ARRIVE_DISTANCE,
     INVESTIGATE_MAX_SECONDS, LOOK_AROUND_PAUSE_SECONDS, LOOK_AROUND_TURNS,
-    LOOK_AROUND_TURN_SECONDS, LOST_SIGHT_SECONDS, MONSTER_SIGHT_RANGE)
+    LOOK_AROUND_TURN_SECONDS, MONSTER_SIGHT_RANGE)
 from tests.helpers.worlds import box_brush
 
 pytestmark = pytest.mark.qt
@@ -76,6 +78,22 @@ def _run_until(ai, condition, seconds, what):
 
 def _flat(a, b):
     return math.hypot(a[0] - b[0], a[2] - b[2])
+
+
+def _behaviour_icon(ai, monster):
+    """The icon the AI's behaviour state calls for, read independently of
+    engine.monster_alert.icon_of."""
+    if monster.properties.get("dead") or monster.properties.get("hidden"):
+        return ALERT_ICON_NONE
+    st = ai.monster_states.get(id(monster), {})
+    inv = st.get("investigation") or {}
+    if st.get("in_sight") or inv.get("phase") == "hunt":
+        return ALERT_ICON_SEEN
+    if inv.get("phase") == "alert":
+        return ALERT_ICON_HEARD
+    if inv.get("phase") in ("investigate", "look"):
+        return ALERT_ICON_LOST if inv.get("kind") == "lost" else ALERT_ICON_INVESTIGATING
+    return ALERT_ICON_NONE
 
 
 # ---------------------------------------------------------------------------
@@ -335,32 +353,54 @@ def test_spotting_the_player_shows_a_red_bang_and_the_chase_starts_that_tick(
     assert _icon(guard) == ALERT_ICON_SEEN
     assert ai.monster_states[id(guard)]["in_sight"] is True
     assert guard.pos[0] < before[0], "the chase did not start this tick"
-    # Staying in sight does not raise it again; after 2 s no icon.
-    for _ in range(_ticks(ALERT_SECONDS) - 1):
+    # The red "!" shows exactly as long as it chases (in sight), however
+    # long, and staying in sight does not raise (or shout) it again.
+    for _ in range(_ticks(3 * ALERT_SECONDS)):
+        player.pos = glm.vec3(guard.pos[0] - 700.0, 0.0, 0.0)
         ai.update(TICK)
+        assert ai.monster_states[id(guard)]["in_sight"] is True
         assert _icon(guard) == ALERT_ICON_SEEN
-    ai.update(TICK)
-    assert _icon(guard) == ALERT_ICON_NONE
-    _run(ai, 1.0)
     assert [k for k, _m, _i in ai.alerts.log] == ["seen"]
+    # Notarget: it no longer targets the player, and the red "!" goes.
+    logic.player_runtime.notarget = True
+    ai.update(TICK)
+    assert ai.monster_states[id(guard)]["in_sight"] is False
     assert _icon(guard) == ALERT_ICON_NONE
 
 
 @PATHS
-def test_losing_sight_shows_a_red_question_mark_for_a_second(
+def test_losing_sight_it_searches_where_it_last_saw_the_player_under_a_red_question_mark(
         monster_factory, ai_world, flat_ground, dense):
     ai, logic, guard = _guard(ai_world, monster_factory, flat_ground, dense,
                               player=(1300.0, 0.0, 0.0))
+    ai.alerts.log = []
     _run(ai, 0.2)
     assert _icon(guard) == ALERT_ICON_SEEN
+    last_seen = tuple(float(v) for v in logic.player_runtime.player.pos)
     logic.player_runtime.player.pos = glm.vec3(*FAR_PLAYER)
     ai.update(TICK)
     assert _icon(guard) == ALERT_ICON_LOST, "the red '?' replaces the red '!'"
-    for _ in range(_ticks(LOST_SIGHT_SECONDS) - 1):
+    inv = _inv(ai, guard)
+    assert inv["kind"] == "lost" and inv["phase"] == "investigate"
+    assert inv["target"] == pytest.approx(list(last_seen), abs=1.0)
+    start = _flat(guard.pos, last_seen)
+    # The red "?" lasts exactly as long as the search: walking there, then
+    # looking around; then it gives up, walks home with no icon, more alert.
+    phases = []
+    for _ in range(_ticks(INVESTIGATE_MAX_SECONDS + 1.0)):
         ai.update(TICK)
-        assert _icon(guard) == ALERT_ICON_LOST
-    ai.update(TICK)
+        inv = _inv(ai, guard) or {}
+        phases.append(inv.get("phase"))
+        searching = inv.get("kind") == "lost" and inv.get("phase") in ("investigate", "look")
+        assert (_icon(guard) == ALERT_ICON_LOST) == searching, phases[-3:]
+        if not searching:
+            break
+    assert "look" in phases, "it never looked around where it lost the player"
+    assert _flat(guard.pos, last_seen) < start - 200.0, "it did not go to the last-seen spot"
     assert _icon(guard) == ALERT_ICON_NONE
+    assert (_inv(ai, guard) or {}).get("phase") in ("return", None)
+    assert ai.monster_states[id(guard)]["alertness"] > 0.0
+    assert [k for k, _m, _i in ai.alerts.log] == ["seen", "lost"]
 
 
 @PATHS
@@ -409,12 +449,12 @@ def test_spotting_the_player_while_investigating_ends_it_with_a_red_bang(
 
 
 def test_a_noise_never_turns_a_red_bang_yellow(monster_factory, ai_world, flat_ground):
-    ai, logic, guard = _guard(ai_world, monster_factory, flat_ground)
+    ai, logic, guard = _guard(ai_world, monster_factory, flat_ground,
+                              player=(1300.0, 0.0, 0.0))
     ai.update(TICK)
-    ai.alerts.perceived(guard, "seen")
     assert _icon(guard) == ALERT_ICON_SEEN
-    ai.alerts.perceived(guard, "heard", (1500.0, 96.0, 0.0), event={"time": 1.0})
-    assert _icon(guard) == ALERT_ICON_SEEN
+    assert not ai.alerts.perceived(guard, "heard", (1500.0, 96.0, 0.0), event={"time": 1.0})
+    assert _icon(guard) == ALERT_ICON_SEEN and _inv(ai, guard) is None
 
 
 @PATHS
@@ -633,7 +673,7 @@ def test_awareness_follows_what_it_perceived_and_decays_to_calm(
     _run_until(ai, lambda: state["awareness"] == AWARENESS_CALM, ALERTED_SECONDS + 1.0,
                "calm down")
     assert "alertness" not in state
-    # Spotting the player: certain, also after the red "!" is over.
+    # Spotting the player: certain, as long as it stays in sight.
     logic.player_runtime.player.pos = glm.vec3(guard.pos[0] - 600.0, 0.0, 0.0)
     ai.update(TICK)
     assert state["awareness"] == AWARENESS_CERTAIN
@@ -677,7 +717,7 @@ def test_after_giving_up_it_hears_further_with_a_shorter_bang_for_a_while(
     _noise(logic, (guard.pos[0], 96.0, guard.pos[2] + 500.0))
     ai.update(TICK)
     assert _icon(guard) == ALERT_ICON_HEARD
-    assert ai.monster_states[id(guard)]["alert"]["left"] == pytest.approx(ALERT_SECONDS)
+    assert _inv(ai, guard)["left"] == pytest.approx(ALERT_SECONDS)
 
 
 # ---------------------------------------------------------------------------
