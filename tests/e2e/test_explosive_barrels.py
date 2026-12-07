@@ -668,3 +668,21 @@ def test_a_barrel_the_player_shoots_is_blamed_on_the_player(fio_session, clock):
     barrel = _named(session, "b1")
     _shoot(session, barrel)
     assert session.logic.explosion_runtime.blame[id(barrel)] is BLAME_PLAYER
+
+
+def test_an_exploding_barrel_is_a_loud_noise_monsters_can_hear(fio_session, clock):
+    from engine.explosions import EXPLOSION_LOUDNESS
+    session = _play(fio_session, clock, [_barrel("b", 0.0, 0.0)])
+    logic = session.logic
+    combat = logic.combat_runtime
+    before = len(combat.get_recent_noise_events())
+    _shoot(session, _named(session, "b"), damage=25)
+    _step(session)
+    booms = [e for e in combat.get_recent_noise_events()[before:]
+             if e["source"] == "explosion"]
+    assert len(booms) == 1
+    assert EXPLOSION_LOUDNESS == 2.0              # twice a monster's hearing range
+    assert booms[0]["loudness"] == EXPLOSION_LOUDNESS
+    centre = logic.explosion_runtime.centre(_named(session, "b"))
+    assert booms[0]["pos"][0] == pytest.approx(centre[0], abs=1.0)
+    assert booms[0]["pos"][2] == pytest.approx(centre[2], abs=1.0)

@@ -107,6 +107,9 @@ SHAKE_REACH_RADII = 4.0
 SHAKE_MIN_REACH = 768.0
 #: Seconds a shake lasts: a faint one the first, a full one the second.
 SHAKE_DURATION = (0.35, 0.9)
+#: How loud an explosion is to monsters: the noise reaches this many times a
+#: monster's hearing range (gunfire is about 1), so they may come to look.
+EXPLOSION_LOUDNESS = 2.0
 
 
 def explosion_shake(props) -> float:
@@ -260,6 +263,10 @@ def explode_effect(effect, logic, now=None, source=None):
     queue_explosion_sound(logic.game_state, effect)
     shake_for_explosion(logic, blast_centre(effect), blast_settings(props)[1],
                         explosion_shake(props), now)
+    combat = getattr(logic, 'combat_runtime', None)
+    if combat is not None:
+        combat._emit_noise_event(blast_centre(effect), source='explosion',
+                                 loudness=EXPLOSION_LOUDNESS)
     io = logic.io_manager
     if io is not None:
         io.fire_output(effect, 'OnExplode')
