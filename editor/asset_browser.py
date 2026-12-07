@@ -577,10 +577,13 @@ class ThumbnailLoader(QObject):
         shape kept -- or None while it is being made.
 
         Keyed by the cached image itself, which the cache replaces when the
-        file's stamp changes: an edited texture shows its new picture."""
+        file's stamp changes: an edited texture shows its new picture.
+        A model whose rendered thumbnail is still being made shows its
+        wireframe meanwhile."""
         image = self._image(item)
-        if image is None:
+        if image is None or self._render_wanted(item):
             self._request(item)
+        if image is None:
             return None
         key = (image.cacheKey(), box)
         pixmap = self._pixmaps.get(key)
@@ -597,11 +600,12 @@ class ThumbnailLoader(QObject):
         if source is None:
             return QImage()
         if item.is_model and source == item.file_path:
-            if self.wireframes:
+            image = QImage()
+            if not self.wireframes:
+                image = cached(source, lambda: _model_thumbnail_or_null(source),
+                               variant=RENDERED)
+            if image.isNull():                   # wireframe mode, or it failed
                 image = cached(source, lambda: _render_model_thumbnail(source))
-            else:
-                from editor.model_thumbnails import thumbnail
-                image = cached(source, lambda: thumbnail(source), variant=RENDERED)
         else:
             image = image_thumbnail(source)
         if item.is_gif and item.animated is None:
@@ -620,13 +624,30 @@ class ThumbnailLoader(QObject):
             return sidecar if asset_exists(sidecar) else item.file_path
         return item.file_path
 
+    def _is_rendered_model(self, item, source=None):
+        """Whether *item*'s tile is a model rendered (no sidecar, not in
+        wireframe mode)."""
+        if not item.is_model or self.wireframes:
+            return False
+        return (source or self._source(item)) == item.file_path
+
+    def _render_wanted(self, item):
+        """A rendered model whose rendered picture is not known yet."""
+        from editor.asset_thumbnails import lookup
+        return (self._is_rendered_model(item)
+                and lookup(item.file_path, variant=RENDERED) is None)
+
     def _image(self, item):
         from editor.asset_thumbnails import lookup
         source = self._source(item)
         if source is None:
             image = None
-        elif item.is_model and source == item.file_path and not self.wireframes:
+        elif self._is_rendered_model(item, source):
+            # The rendered picture once it is made; the wireframe while it
+            # is being made, or for good when it could not be (null).
             image = lookup(source, variant=RENDERED)
+            if image is None or image.isNull():
+                image = lookup(source)
         else:
             image = lookup(source)
         if image is not None and item.is_gif and item.animated is None:
@@ -656,17 +677,16 @@ class ThumbnailLoader(QObject):
     # -- making -----------------------------------------------------------
     def _request(self, item):
         source = self._source(item)
-        if source is None or item.file_path in self._pending:
+        if source is None:
+            return
+        if self._is_rendered_model(item, source):
+            self._request_render(item.file_path)
+            return
+        if item.file_path in self._pending:
             return
         self._pending.add(item.file_path)
         if item.is_model and source == item.file_path:
-            if not self.wireframes:
-                self._renders.append(item.file_path)
-                self._start_render()
-                return
-            self._wireframes.append(item.file_path)
-            if not self._wireframe_timer.isActive():
-                self._wireframe_timer.start(0)
+            self._queue_wireframe(item.file_path)
             return
         # Newest first: what has just scrolled into view comes before what
         # scrolled past while it waited.
@@ -677,6 +697,32 @@ class ThumbnailLoader(QObject):
         if source != item.file_path:
             self._sidecars = getattr(self, '_sidecars', {})
             self._sidecars[source] = item.file_path
+
+    def _request_render(self, path):
+        """Render *path* (one at a time, newest first) unless it is known or
+        on its way; draw its wireframe to show meanwhile -- unless the
+        render is a disk-cache read, which is about as quick -- or for good
+        when the render fails."""
+        from editor import asset_thumbnails, model_thumbnails
+        from engine.asset_archives import asset_stamp
+        stamp = asset_stamp(path)
+        rendered = asset_thumbnails.lookup(path, stamp=stamp, variant=RENDERED)
+        if rendered is None and path not in self._render_pending:
+            self._render_pending.add(path)
+            self._renders.append(path)
+            self._start_render()
+            disk = model_thumbnails.cache_path(path, stamp)
+            if disk is not None and os.path.isfile(disk):
+                return                           # a file read: no wireframe first
+        if (rendered is None or rendered.isNull()) and path not in self._pending \
+                and asset_thumbnails.lookup(path, stamp=stamp) is None:
+            self._pending.add(path)
+            self._queue_wireframe(path)
+
+    def _queue_wireframe(self, path):
+        self._wireframes.append(path)
+        if not self._wireframe_timer.isActive():
+            self._wireframe_timer.start(0)
 
     def _decoded(self, path, stamp, image, animated):
         from editor import asset_thumbnails
