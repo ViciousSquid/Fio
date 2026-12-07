@@ -19,6 +19,21 @@ from .moving_navigation import NavigationWorld, live_centre
 from .supplies import BotSupplies
 from .spawning import choose_spawn
 from .teams import TeamGame
+from . import fuzzy
+from .flight import is_air
+
+
+#: Footsteps: a running fighter on the ground makes a quiet noise this often
+#: (seconds), heard within this fraction of a listener's hearing range.
+FOOTSTEP_INTERVAL = 0.45
+FOOTSTEP_LOUDNESS = 0.35
+#: How long (seconds) a heard sound is investigated before it is dropped.
+HEARD_SECONDS = 3.0
+#: Stuck bots: after this long without progress they sidestep for
+#: SIDESTEP_SECONDS (engine.monster_ai's rule, MONSTER_SIDESTEP_AFTER /
+#: _TICKS at the monsters' 30 Hz), then try their own way and re-plan.
+SIDESTEP_AFTER = 0.6
+SIDESTEP_SECONDS = 0.7
 
 
 SKILLS = {
@@ -76,6 +91,20 @@ class Fighter:
     spectator: bool = False
     spectator_target: str | None = None
     glasses_style: str = 'classic'
+    #: The fuzzy decision made at the last think (fuzzy.Decision) and what
+    #: it chose as a task (role, position) -- read by `pick` and botdebug.
+    decision: object = None
+    task: tuple | None = None
+    #: The sound being investigated: {'pos', 'kind', 'at', 'source'}.
+    heard: dict | None = None
+    #: Sidestepping: {'side', 'count', 'way'} while a stuck spell lasts.
+    sidestep: dict | None = None
+    #: Flying bot (FCTF): zero-g Player physics while alive.
+    fly: bool = False
+    #: Gravity-volume tracking (engine.gravity_volumes._Tracked), made on use.
+    gravity_track: object = None
+    hurt_at: float = 0.0
+    step_noise_at: float = 0.0
 
 
 class DeathmatchSession:
