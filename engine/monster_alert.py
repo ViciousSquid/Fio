@@ -5,43 +5,55 @@ perceived`. Every hearing path goes through :meth:`MonsterAlerts.hear`, which
 calls it; the sight transitions (``MonsterAI._sight_gained`` /
 ``_sight_lost``, and the glance of an investigating monster) call it; a
 spotting monster's shout reaches its listeners through it. Nothing else
-raises an alert. It sets the icon over the monster's head, the ``alert_icon``
-property (engine.monster_constants.ALERT_ICON_*), through ``_set_render_flag``
-so the render table hears of it the same tick and only when it changes, and
-the monster's awareness (AWARENESS_*):
+starts an investigation.
 
-* heard a noise -> yellow "!" for ALERT_SECONDS. The monster stops and faces
-  the noise, then walks over (yellow "?"), looks around through a full
-  circle, and gives up: a patrolling monster resumes its route, any other
-  walks home (where it stood when its AI state was made) and faces the way it
-  faced. A newer noise heard at any point raises the "!" again and
+The icon over a monster's head, its ``alert_icon`` property
+(engine.monster_constants.ALERT_ICON_*), is a pure readout of what the AI is
+doing right now: :func:`icon_of` derives it from the behaviour state alone
+(the investigation's phase and kind, ``in_sight``) and it is republished
+through ``_set_render_flag`` whenever that state changes, so the render
+table hears of it the same tick and only when it changes. There is no
+timer of the icon's own:
+
+* yellow "!" -- investigation phase ``alert``: the monster noticed something
+  (a noise, a shout), has stopped and faces it. The phase lasts
+  ALERT_SECONDS (ALERTED_ALERT_SECONDS while more alert), counted in
+  ``investigation['left']``; that one timer ends the standing and the icon.
+* yellow "?" -- phases ``investigate`` (walking to the spot) and ``look``
+  (turning through a full circle there). Then it gives up: a patrolling
+  monster resumes its route, any other walks home (phase ``return``, no
+  icon; where it stood when its AI state was made) and faces the way it
+  faced. A newer noise heard at any point starts a new ``alert`` phase and
   retargets; the home is never moved. The same noise heard on later ticks
-  raises nothing (``state['heard_noise']`` is the time of the newest noise
-  reacted to). Suspicious.
-* heard another monster shout (kind ``'shout'``) -> the same, to where the
-  shouter stood. Shouts do not chain: only a monster's own sighting shouts.
-* spotted the player (sight range entered) -> red "!" for ALERT_SECONDS; any
-  investigation ends and the monster chases at once, as it always did, and
-  it shouts: every awake listener in its own hearing range of the shouter,
-  not seeing the player itself, hears it. Seen continuously, it is raised
-  (and shouted) once. Certain.
-* lost sight of the player -> red "?" for LOST_SIGHT_SECONDS; behaviour is
-  unchanged. Suspicious.
+  starts nothing (``state['heard_noise']`` is the time of the newest noise
+  reacted to).
+* red "!" -- the AI is certain and acting on it: its target is in sight range
+  (``in_sight``: chasing, attacking), or it glanced the player beyond sight
+  range and walks at it (phase ``hunt``). Shown exactly as long as that is
+  true. Spotting the player (the transition) makes it shout once: every
+  awake listener in its own hearing range of the shouter, not seeing the
+  player itself, perceives a ``'shout'``. Shouts do not chain.
+* red "?" -- it lost sight of the player it was chasing and searches for it:
+  an investigation of kind ``'lost'`` that walks to where it last saw the
+  player (``investigate``) and looks around there (``look``), then gives up
+  as above.
+* no icon -- calm, patrolling, returning home, asleep, dead.
 
-After giving up (or losing the player) a monster stays more alert for
-ALERTED_SECONDS: suspicious, hearing ALERTED_HEARING_MULT further, a new
-noise's "!" ALERTED_ALERT_SECONDS long. Then calm.
+After giving up a monster stays more alert for ALERTED_SECONDS (counted
+once it has settled): suspicious, hearing ALERTED_HEARING_MULT further, its
+``alert`` phase ALERTED_ALERT_SECONDS long. Then calm. That spell changes
+behaviour, not the icon.
 
-The one exception: a monster whose target is in sight is chasing it and does
-not listen (hearing runs on the out-of-sight path only), so a noise or shout
-heard while chasing raises nothing. Sleeping and parked (BigWorld distant
-or dormant) monsters never hear a shout; sleeping monsters still wake to the
-player's own noises, as ever.
+A monster whose target is in sight is chasing it and does not listen
+(hearing runs on the out-of-sight path only), so nothing it hears starts an
+investigation. Sleeping and parked (BigWorld distant or dormant) monsters
+never hear a shout; sleeping monsters still wake to the player's own noises,
+as ever.
 
 Nothing here runs per monster per tick except for monsters that have
-something going on: the timed alerts are a dict of the few monsters with one,
-and investigation runs inside the out-of-sight search the AI already runs per
-row.
+something going on: the spells of alertness are a dict of the few monsters
+with one, and investigation runs inside the out-of-sight search the AI
+already runs per row.
 
 State, in ``MonsterAI.monster_states[id(monster)]`` (plain JSON data, so a
 savegame keeps it):
@@ -49,13 +61,14 @@ savegame keeps it):
 * ``home`` / ``home_angle``: where the monster stood and faced when its state
   was made;
 * ``heard_noise``: the time stamp of the newest noise it reacted to;
-* ``alert``: ``{'kind': 'heard' | 'shout' | 'seen' | 'lost', 'left': s}``;
+* ``chasing``: ``'player'`` or ``'monster'`` while its target is in sight;
 * ``alertness``: seconds of being more alert left;
 * ``awareness``: AWARENESS_CALM / SUSPICIOUS / CERTAIN;
-* ``investigation``: ``{'phase', 'target', 'elapsed', 'stuck', 'best',
-  'look', 'look_from', 'patrol', 'bodies', 'body_t'}`` with phase ``alert``
+* ``investigation``: ``{'kind', 'phase', 'target', 'left', 'tick',
+  'elapsed', 'stuck', 'best', 'look', 'look_from', 'patrol', 'bodies',
+  'body_t'}``, kind ``'heard' | 'shout' | 'lost'``, phase ``alert``
   (standing, "!"), ``investigate`` (walking, "?"), ``look`` (turning, "?"),
-  ``hunt`` (spotted the player by glancing, walking at it) or ``return``
+  ``hunt`` (walking at the player it glanced, red "!") or ``return``
   (walking home).
 """
 
@@ -77,42 +90,46 @@ from .monster_constants import (
     INVESTIGATE_LOOK_HALF_ANGLE, INVESTIGATE_LOOK_RANGE,
     INVESTIGATE_MAX_SECONDS, INVESTIGATE_PROGRESS, INVESTIGATE_STUCK_SECONDS,
     LOOK_AROUND_PAUSE_SECONDS, LOOK_AROUND_TURNS, LOOK_AROUND_TURN_SECONDS,
-    LOST_SIGHT_SECONDS, MONSTER_MOVE_SPEED, MONSTER_SIGHT_RANGE,
-    NOISE_HEARD_SECONDS, RETURN_STUCK_SECONDS, monster_eye_rise)
+    MONSTER_MOVE_SPEED, MONSTER_SIGHT_RANGE, NOISE_HEARD_SECONDS,
+    RETURN_STUCK_SECONDS, monster_eye_rise)
 from .monster_facing import face_direction
 from .spatial import TIER_DISTANT, tier_of
 
-#: The icon each alert kind shows.
-ICON_OF_KIND = {'heard': ALERT_ICON_HEARD, 'shout': ALERT_ICON_HEARD,
-                'seen': ALERT_ICON_SEEN, 'lost': ALERT_ICON_LOST}
-#: Investigation phases that show the yellow "?".
+#: Investigation phases that show a "?" (yellow; red for a 'lost' search).
 QUESTION_PHASES = ('investigate', 'look')
+#: Kinds of investigation that start with the 'alert' phase (yellow "!").
+NOTICED_KINDS = ('heard', 'shout')
 #: Noise sources in words, for the debug log.
 NOISE_WORDS = {'gunfire': 'gunfire', 'player': 'gunfire',
                'water_enter': 'a splash', 'water_exit': 'a splash'}
 
 
 def icon_of(state, props=None):
-    """The icon a monster in *state* shows (ALERT_ICON_*)."""
+    """The icon (ALERT_ICON_*) that reads out what the AI in *state* is
+    doing: derived from its behaviour state only."""
     if props is not None and (props.get('dead') or props.get('hidden')):
         return ALERT_ICON_NONE
-    alert = state.get('alert')
-    if alert:
-        return ICON_OF_KIND.get(alert.get('kind'), ALERT_ICON_NONE)
+    if state.get('in_sight'):
+        return ALERT_ICON_SEEN
     inv = state.get('investigation')
-    if inv and inv.get('phase') in QUESTION_PHASES:
-        return ALERT_ICON_INVESTIGATING
+    if not inv:
+        return ALERT_ICON_NONE
+    phase = inv.get('phase')
+    if phase == 'hunt':
+        return ALERT_ICON_SEEN
+    if phase == 'alert':
+        return ALERT_ICON_HEARD
+    if phase in QUESTION_PHASES:
+        return ALERT_ICON_LOST if inv.get('kind') == 'lost' else ALERT_ICON_INVESTIGATING
     return ALERT_ICON_NONE
 
 
 def awareness_of(state):
     """How sure a monster in *state* is that the player is about."""
-    alert = state.get('alert')
     inv = state.get('investigation')
-    if (state.get('in_sight') or (alert and alert.get('kind') == 'seen')
-            or (inv and inv.get('phase') == 'hunt')):
+    if state.get('in_sight') or (inv and inv.get('phase') == 'hunt'):
         return AWARENESS_CERTAIN
-    if alert or inv or state.get('alertness', 0.0) > 0.0:
+    if inv or state.get('alertness', 0.0) > 0.0:
         return AWARENESS_SUSPICIOUS
     return AWARENESS_CALM
 
@@ -134,13 +151,18 @@ def hearing_range(props, state):
     return reach
 
 
+def _certain(st):
+    inv = st.get('investigation')
+    return bool(st.get('in_sight') or (inv and inv.get('phase') == 'hunt'))
+
+
 class MonsterAlerts:
-    """The alerts and investigations of one :class:`MonsterAI`."""
+    """The perceptions and investigations of one :class:`MonsterAI`."""
 
     def __init__(self, ai):
         self.ai = ai
-        #: ``id(monster) -> monster`` for the monsters with a timer running:
-        #: an alert showing, or a spell of being more alert.
+        #: ``id(monster) -> monster`` for the monsters in a spell of being
+        #: more alert (the only timer this runs outside the AI's own ticks).
         self.active = {}
         #: The ``monster_states`` dict :attr:`active` describes; a restored
         #: save replaces it, and :meth:`tick` rebuilds from the new one.
@@ -157,51 +179,37 @@ class MonsterAlerts:
     def perceived(self, monster, kind, pos=None, event=None, state=None,
                   shouter=None):
         """*monster* perceived something: ``'heard'`` a noise *event* at
-        *pos*, ``'shout'`` from *shouter* at *pos*, ``'seen'`` the player,
-        or ``'lost'`` sight of the player.
+        *pos*, ``'shout'`` from *shouter* at *pos*, ``'seen'`` the player
+        (it came into sight range, or a glance caught it), or ``'lost'``
+        sight of the player it chased (*pos*: where it last saw it).
 
-        The only place an alert is raised. Returns True when it was.
+        The only place an investigation starts. Returns True when the
+        monster reacted.
         """
         props = monster.properties
         if props.get('dead') or props.get('hidden'):
             return False
         ai = self.ai
         st = state if state is not None else ai._state_for(monster)
-        alert = st.get('alert')
-        if kind in ('heard', 'shout'):
+        if kind in NOTICED_KINDS:
             if kind == 'heard':
                 st['heard_noise'] = float(event['time']) if event is not None else 0.0
-            inv = st.get('investigation')
-            if inv is None or inv.get('phase') in ('return', 'hunt'):
-                patrol = bool(props.get('patrol') and props.get('patrol_target'))
-            else:
-                patrol = bool(inv.get('patrol'))
-            if 'home' not in st:
-                ai._record_home(monster, st)
-            st['investigation'] = {
-                'phase': 'alert', 'target': [float(pos[0]), float(pos[1]), float(pos[2])],
-                'elapsed': 0.0, 'stuck': 0.0, 'best': None, 'look': 0.0,
-                'look_from': 0.0, 'patrol': patrol, 'bodies': [], 'body_t': 0.0}
-            here = monster.pos
-            face_direction(monster, (pos[0] - here[0], 0.0, pos[2] - here[2]))
-            if ai._portal_goals and id(monster) in ai._portal_goals:
-                ai._drop_portal_goal(monster, st, 'heard something')
-            if alert and alert.get('kind') == 'seen':
-                pass                    # a noise never turns a red "!" yellow
-            else:
-                left = (ALERTED_ALERT_SECONDS if st.get('alertness', 0.0) > 0.0
-                        else ALERT_SECONDS)
-                st['alert'] = {'kind': kind, 'left': left}
+            if _certain(st):
+                return False            # chasing: what it hears changes nothing
+            self._start(monster, st, kind, pos, 'alert')
         elif kind == 'seen':
-            st.pop('investigation', None)
-            if alert and alert.get('kind') == 'seen':
-                return False            # still showing: seen continuously
-            st['alert'] = {'kind': 'seen', 'left': ALERT_SECONDS}
+            inv = st.pop('investigation', None)
+            if inv is not None and inv.get('phase') == 'hunt' and st.get('in_sight'):
+                # The sight range took over from the glance that spotted it.
+                self._show(monster, st)
+                return False
         elif kind == 'lost':
-            st['alert'] = {'kind': 'lost', 'left': LOST_SIGHT_SECONDS}
+            if pos is None:
+                player = ai.lt.player_runtime.player
+                pos = tuple(float(v) for v in player.pos)
+            self._start(monster, st, 'lost', pos, 'investigate')
         else:
             raise ValueError('unknown perception %r' % (kind,))
-        self.active[id(monster)] = monster
         icon = self._show(monster, st)
         if self.log is not None:
             self.log.append((kind, monster, icon))
@@ -210,6 +218,50 @@ class MonsterAlerts:
         if kind == 'seen':
             self._shout(monster)
         return True
+
+    def _start(self, monster, st, kind, pos, phase):
+        """A new investigation of *kind* toward *pos*, from *phase*."""
+        ai = self.ai
+        props = monster.properties
+        inv = st.get('investigation')
+        if inv is None or inv.get('phase') in ('return', 'hunt'):
+            patrol = bool(props.get('patrol') and props.get('patrol_target'))
+        else:
+            patrol = bool(inv.get('patrol'))
+        if 'home' not in st:
+            ai._record_home(monster, st)
+        left = (ALERTED_ALERT_SECONDS if st.get('alertness', 0.0) > 0.0
+                else ALERT_SECONDS) if phase == 'alert' else 0.0
+        st['investigation'] = {
+            'kind': kind, 'phase': phase,
+            'target': [float(pos[0]), float(pos[1]), float(pos[2])],
+            'left': left, 'tick': self._tick, 'elapsed': 0.0, 'stuck': 0.0,
+            'best': None, 'look': 0.0, 'look_from': 0.0, 'patrol': patrol,
+            'bodies': [], 'body_t': 0.0}
+        here = monster.pos
+        face_direction(monster, (pos[0] - here[0], 0.0, pos[2] - here[2]))
+        if ai._portal_goals and id(monster) in ai._portal_goals:
+            ai._drop_portal_goal(monster, st, 'investigating')
+
+    def sight_changed(self, monster, gained, aggro_monster):
+        """Its target came into (*gained*) or left sight range: the red "!"
+        and its end are this, and a player chased out of sight is searched
+        for (``'lost'``)."""
+        st = self.ai._state_for(monster)
+        st['in_sight'] = bool(gained)
+        if gained:
+            st['chasing'] = 'player' if aggro_monster is None else 'monster'
+            if aggro_monster is None:
+                self.perceived(monster, 'seen', state=st)
+            else:
+                st.pop('investigation', None)
+                self._show(monster, st)
+            return
+        chased = st.pop('chasing', None)
+        if aggro_monster is None and chased == 'player':
+            self.perceived(monster, 'lost', state=st)
+        else:
+            self._show(monster, st)
 
     def _debug(self, monster, kind, pos, event, shouter):
         from .monster_ai import debug_log
@@ -224,7 +276,8 @@ class MonsterAlerts:
         elif kind == 'seen':
             line = '%s spotted the player' % name
         else:
-            line = '%s lost sight of the player' % name
+            line = '%s lost sight of the player; searching at (%.0f, %.0f, %.0f)' % (
+                name, pos[0], pos[1], pos[2])
         debug_log("MonsterAI", line)
 
     # -- hearing ----------------------------------------------------------------
@@ -291,12 +344,8 @@ class MonsterAlerts:
                     or tier_of(listener) >= TIER_DISTANT):
                 continue
             st = states.get(id(listener))
-            if st is not None:
-                inv = st.get('investigation')
-                alert = st.get('alert')
-                if (st.get('in_sight') or (inv and inv.get('phase') == 'hunt')
-                        or (alert and alert.get('kind') == 'seen')):
-                    continue            # it sees the player itself
+            if st is not None and _certain(st):
+                continue                # it sees the player itself
             if player is not None:
                 lp, pp = listener.pos, player.pos
                 if ((lp[0] - pp[0]) ** 2 + (lp[1] - pp[1]) ** 2
@@ -306,11 +355,11 @@ class MonsterAlerts:
             if dist_sq <= reach * reach:
                 self.perceived(listener, 'shout', (sx, sy, sz), state=st, shouter=shouter)
 
-    # -- timers -------------------------------------------------------------------
+    # -- the spell of alertness --------------------------------------------------
 
     def tick(self, delta):
-        """Count the alerts and spells of alertness down; one ends -> what
-        the monster shows and how aware it is after it."""
+        """Count the spells of being more alert down (each from when its
+        monster has settled: no investigation); one ends -> calm."""
         self._tick += 1
         self._bodies = None
         states = self.ai.monster_states
@@ -320,31 +369,15 @@ class MonsterAlerts:
             return
         for key, monster in list(self.active.items()):
             st = states.get(key)
-            if st is None:
+            if st is None or not st.get('alertness'):
                 del self.active[key]
                 continue
-            changed = False
-            alert = st.get('alert')
-            if alert is not None:
-                alert['left'] = float(alert['left']) - delta
-                if alert['left'] <= 1e-9:
-                    del st['alert']
-                    changed = True
-                    inv = st.get('investigation')
-                    if inv is not None and inv.get('phase') == 'alert':
-                        inv['phase'] = 'investigate'
-                    if alert.get('kind') == 'lost' and inv is None:
-                        st['alertness'] = ALERTED_SECONDS   # gave up on the player
-            elif st.get('alertness', 0.0) > 0.0:
-                # (Counted only once no alert shows: a spell of alertness
-                # runs from when the monster settles.)
-                st['alertness'] = float(st['alertness']) - delta
-                if st['alertness'] <= 1e-9:
-                    del st['alertness']
-                    changed = True
-            if not st.get('alert') and not st.get('alertness'):
+            if st.get('investigation'):
+                continue
+            st['alertness'] = float(st['alertness']) - delta
+            if st['alertness'] <= 1e-9:
+                del st['alertness']
                 del self.active[key]
-            if changed:
                 self._show(monster, st)
 
     def _rebuild(self, states):
@@ -353,12 +386,12 @@ class MonsterAlerts:
         self.active = {}
         by_id = self.ai.lt.world_runtime.monster_by_id
         for key, st in states.items():
-            if not (st.get('alert') or st.get('investigation') or st.get('alertness')):
+            if not (st.get('investigation') or st.get('alertness') or st.get('in_sight')):
                 continue
             monster = by_id.get(key)
             if monster is None:
                 continue
-            if st.get('alert') or st.get('alertness'):
+            if st.get('alertness'):
                 self.active[key] = monster
             self._show(monster, st)
 
@@ -375,9 +408,9 @@ class MonsterAlerts:
         ends."""
         st = self.ai.monster_states.get(id(monster))
         if st is not None:
-            st.pop('alert', None)
             st.pop('investigation', None)
             st.pop('alertness', None)
+            st.pop('chasing', None)
             st['awareness'] = AWARENESS_CALM
         self.active.pop(id(monster), None)
         if monster.properties.get('alert_icon'):
@@ -385,8 +418,7 @@ class MonsterAlerts:
             _set_render_flag(monster, 'alert_icon', ALERT_ICON_NONE)
 
     def end_investigation(self, monster):
-        """An investigation is over (it engaged an enemy, or was attacked);
-        a shown alert runs its course."""
+        """An investigation is over (it engaged an enemy, or was attacked)."""
         st = self.ai.monster_states.get(id(monster))
         if st is not None and st.pop('investigation', None) is not None:
             self._show(monster, st)
@@ -412,9 +444,14 @@ class MonsterAlerts:
         cap = INVESTIGATE_MAX_SECONDS + BODY_CAP_EXTRA_SECONDS * len(inv.get('bodies', ()))
         if inv['elapsed'] >= cap:
             return self._give_up(monster, st, inv)
-        if phase == 'alert' and 'alert' not in st:
-            phase = inv['phase'] = 'investigate'     # (a save without the alert)
-            self._show(monster, st)
+        if phase == 'alert':
+            # Standing, facing what it noticed: the phase's one timer, from
+            # the tick after the one it noticed on.
+            if inv.get('tick') != self._tick:
+                inv['left'] = float(inv.get('left', 0.0)) - delta
+            if inv['left'] <= 1e-9:
+                phase = inv['phase'] = 'investigate'
+                self._show(monster, st)
         if phase == 'investigate':
             target = glm.vec3(*inv['target'])
             here = glm.vec3(monster.pos)
@@ -452,8 +489,9 @@ class MonsterAlerts:
         if self._sees_player(monster, player_pos, cone=True):
             patrol = inv.get('patrol', False)
             self.perceived(monster, 'seen', state=st)
-            st['investigation'] = {'phase': 'hunt', 'patrol': patrol,
-                                   'stuck': 0.0, 'best': None}
+            st['investigation'] = {'kind': 'seen', 'phase': 'hunt', 'patrol': patrol,
+                                   'stuck': 0.0, 'best': None,
+                                   'seen_at': [float(v) for v in player_pos]}
             self._show(monster, st)
         return True
 
@@ -472,8 +510,8 @@ class MonsterAlerts:
             st.pop('investigation', None)
             self._show(monster, st)
             return False            # the patrol carries on this very tick
-        st['investigation'] = {'phase': 'return', 'patrol': False,
-                               'stuck': 0.0, 'best': None}
+        st['investigation'] = {'kind': inv.get('kind'), 'phase': 'return',
+                               'patrol': False, 'stuck': 0.0, 'best': None}
         self._show(monster, st)
         return True
 
@@ -502,16 +540,15 @@ class MonsterAlerts:
 
     def _hunt(self, monster, st, inv, mtype, delta, player_pos, can_walk):
         """Spotted by a glance beyond sight range: walk at the player while
-        it stays in view; the sight range takes over as it closes."""
+        it stays in view (the sight range takes over as it closes); out of
+        view, search where it was last seen."""
         if not self._sees_player(monster, player_pos, cone=False):
+            seen_at = inv.get('seen_at') or [float(v) for v in player_pos]
             patrol = inv.get('patrol', False)
-            st.pop('investigation', None)
-            self.perceived(monster, 'lost', state=st)
-            if not patrol and 'home' in st:
-                st['investigation'] = {'phase': 'return', 'patrol': False,
-                                       'stuck': 0.0, 'best': None}
-                self._show(monster, st)
+            self.perceived(monster, 'lost', pos=seen_at, state=st)
+            st['investigation']['patrol'] = patrol
             return True
+        inv['seen_at'] = [float(v) for v in player_pos]
         here = glm.vec3(monster.pos)
         if can_walk:
             self._walk(monster, glm.vec3(player_pos), here, mtype, delta)
