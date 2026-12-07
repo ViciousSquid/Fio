@@ -365,8 +365,7 @@ class MonsterAI:
                 continue                # once a pass: it stands elsewhere now
             if monster.properties.get('dead'):
                 continue
-            p = monster.pos
-            centre = (float(p[0]), float(p[1]) + PORTAL_MOUTH_RISE, float(p[2]))
+            centre = self._portal_point(*monster.pos)
             x, y, z = sight.local(k, centre)
             # By entrance, not by k: the sight is rebuilt as pairs open and
             # close, and a later entrance then takes an earlier one's index.
@@ -395,6 +394,14 @@ class MonsterAI:
                 sides[(id(monster), id(sight.portals[k][0]))] = float(
                     sight.local(k, tuple(pts[i].tolist()))[2])
         self._portal_sides = sides
+
+    @staticmethod
+    def _portal_point(x, y, z):
+        """The point of a monster at ``(x, y, z)`` that walks through a
+        portal: :meth:`_portal_transit` takes it through when this crosses
+        an aperture, so a gravity row's wall test (MonsterGravity._blocked)
+        opens a mouth only for a body whose point is in that aperture."""
+        return (float(x), float(y) + PORTAL_MOUTH_RISE, float(z))
 
     def _carry_monster(self, monster, sight, k, centre):
         """Put *monster* through pair *k*: out of the exit clear of its wall,

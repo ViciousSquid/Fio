@@ -480,12 +480,15 @@ class MonsterGravity:
         lo, hi = self._box(row, (x, y, z), bottom, half - 0.5)
         # An open portal's mouth is a way through the wall it stands in, as
         # MonsterAI._mouth_clear has it for the upright box: in a mouth, only
-        # a solid reaching out in front of the aperture's plane blocks.
+        # a solid reaching out in front of the aperture's plane blocks. Which
+        # mouths are open is asked at the point MonsterAI._portal_transit
+        # carries through an aperture: a body that would not be taken
+        # through finds the wall solid, not a way past the portal.
         sight = self.ai._portal_sight
         pairs = None
         if sight is not None and sight.count:
-            middle = tuple((lo[i] + hi[i]) * 0.5 for i in range(3))
-            pairs = sight.mouths(middle, max((hi[i] - lo[i]) * 0.5 for i in range(3)))
+            pairs = sight.mouths(self.ai._portal_point(x, y, z),
+                                 max((hi[i] - lo[i]) * 0.5 for i in range(3)))
         for b, _moving in self._boxes(lo, hi):
             if (hi[0] > b[0] and lo[0] < b[3] and hi[1] > b[1] and lo[1] < b[4]
                     and hi[2] > b[2] and lo[2] < b[5]
