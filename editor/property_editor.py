@@ -1514,11 +1514,12 @@ class PropertyEditor(QWidget):
                                    brush.get('shader', '<None>'),
                                    self.on_shader_changed)
         shader_row.addWidget(shader_combo)
-        shader_row.addStretch()
+        shader_row.addSpacing(12)
         lock_cb = _make_checkbox("Lock", brush.get('lock', False),
                                  lambda c: self.update_object_prop('lock', c), _Style.CHECKBOX)
         lock_cb.setToolTip("Prevent selection/editing")
         shader_row.addWidget(lock_cb)
+        shader_row.addStretch()
         type_layout.addLayout(shader_row)
         self._widgets['shader_combo'] = shader_combo
         self._widgets['lock_cb'] = lock_cb
