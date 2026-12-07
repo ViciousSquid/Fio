@@ -5013,11 +5013,24 @@ class View2D(QWidget):
         add_light_volume_action = None
         physics_brush_action = None
         
+        # Conversions offered: the brush under the cursor made a light volume
+        # or a prop_physics, the selection made a gravity volume. The forward
+        # conversions share one "Convert To:" submenu; going back to a plain
+        # brush stays on the menu itself.
+        convert_menu = None
+
+        def convert_to():
+            nonlocal convert_menu
+            if convert_menu is None:
+                convert_menu = menu.addMenu("Convert To:")
+                convert_menu.setStyleSheet(CONTEXT_MENU_STYLE)
+            return convert_menu
+
         if clicked_brush:
             select_inside_action = menu.addAction("Select Inside")
             # An idTech 4-style light filling this brush's box; the brush
             # was only the sizing guide and is removed (one undo restores it).
-            add_light_volume_action = menu.addAction("Light Volume")
+            add_light_volume_action = convert_to().addAction("Light Volume")
             add_light_volume_action.setToolTip(
                 "Replace this brush with a light that lights exactly its box")
             # The brush itself made a prop_physics, and back: it stays a
@@ -5028,12 +5041,11 @@ class View2D(QWidget):
                 physics_brush_action.setToolTip(
                     "Make this brush still scenery again")
             else:
-                physics_brush_action = menu.addAction("Convert to Prop Physics")
+                physics_brush_action = convert_to().addAction("Prop Physics")
                 physics_brush_action.setToolTip(
                     "Make this brush a physics object: it falls, is pushed and "
                     "tumbles in play, weighing as much as its size. It stays a "
                     "brush to move, resize and clip.")
-            menu.addSeparator()
 
         # The selection itself made a gravity volume, and back. Only for a
         # selection: never offered for a brush merely under the cursor.
@@ -5046,13 +5058,14 @@ class View2D(QWidget):
                 gravity_action.setToolTip(
                     "Make the selected gravity volumes plain brushes again")
             else:
-                gravity_action = menu.addAction("Gravity Volume")
+                gravity_action = convert_to().addAction("Gravity Volume")
                 gravity_action.setToolTip(
                     "Make the selected brushes gravity volumes: inside, the "
                     "player, monsters and physics objects fall the way the "
                     "volume says. Invisible and not solid in play; resize and "
                     "nudge it like any brush.")
             gravity_action.setData('gravity_volume')
+        if clicked_brush or gravity_targets:
             menu.addSeparator()
 
         # Standard Things

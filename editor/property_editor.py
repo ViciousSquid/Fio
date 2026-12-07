@@ -300,6 +300,12 @@ class _Style:
         QCheckBox::indicator:unchecked { background-color: #425f5d; border: 1px solid #333; }
         QCheckBox::indicator { width: 22px; height: 22px; }
     """
+    # A brush kind another kind excludes is greyed out, not just inert: a
+    # gravity volume ghosts Trigger, Mover, Door and Physics.
+    BEHAVIOUR_CHECKBOX = CHECKBOX + """
+        QCheckBox:disabled { color: #6a6a6a; }
+        QCheckBox::indicator:disabled { background-color: #2e3837; border: 1px solid #3a3a3a; }
+    """
     HEADER = "QLabel {{ background-color: {color}; color: white; font-weight: bold; padding: 8px 12px; border-radius: 4px; font-size: 12px; }}"
     SECTION = "QLabel { color: #F08000; font-weight: bold; padding: 4px 0px; border-bottom: 1px solid #F08000; margin-top: 8px; }"
     NAME_LBL = "QLabel { color: #e0e0e0; font-weight: bold; padding: 3px 0; border: none; }"
@@ -1517,29 +1523,23 @@ class PropertyEditor(QWidget):
         self._widgets['shader_combo'] = shader_combo
         self._widgets['lock_cb'] = lock_cb
 
-        type_layout.addWidget(self._section("Behaviors"))
-        for key, label, tip in (
-            ('is_trigger', "Is Trigger (activates other objects)", self.on_trigger_changed),
-            ('is_mover', "Is Mover (moves back and forth)", self.on_mover_changed),
-            ('is_door', "Is Door (opens when triggered)", self.on_door_changed),
-            ('is_physics', "Is prop_physics (falls, is pushed and tumbles in play)",
+        type_layout.addWidget(self._section("Behaviours"))
+        for key, label, tip, handler in (
+            ('is_trigger', "Trigger", "Activates other objects", self.on_trigger_changed),
+            ('is_mover', "Mover", "Moves back and forth", self.on_mover_changed),
+            ('is_door', "Door", "Opens when triggered", self.on_door_changed),
+            ('is_physics', "Physics", "Falls, is pushed and tumbles in play",
              self.on_physics_changed),
-            ('is_gravity_volume', "Is Gravity Volume (changes gravity inside it in play)",
+            ('is_gravity_volume', "Gravity",
+             "Changes gravity inside it in play",
              self.on_gravity_volume_changed),
         ):
-            cb = _make_checkbox(label, brush.get(key, False), tip, _Style.CHECKBOX)
+            cb = _make_checkbox(label, brush.get(key, False), handler, _Style.BEHAVIOUR_CHECKBOX)
+            cb.setToolTip(tip)
             type_layout.addWidget(cb)
             self._widgets[f'{key}_cb'] = cb
         # The tabs are not added yet: only the Brush Type controls here.
         self._sync_brush_kind_widgets(brush, tabs=False)
-
-        type_layout.addWidget(self._section("Grouping"))
-        group_inp = QLineEdit(brush.get('brush_group', ''))
-        group_inp.setPlaceholderText("e.g. front_door")
-        group_inp.setToolTip("Assign the same group name to a door/mover and its companion brushes.")
-        group_inp.editingFinished.connect(lambda: self._on_brush_group_edited(group_inp))
-        type_layout.addLayout(_hbox(QLabel("Brush Group:"), group_inp, stretch=False))
-        self._widgets['brush_group_input'] = group_inp
 
         layout.addWidget(type_group)
         layout.addStretch()
@@ -6925,21 +6925,6 @@ class PropertyEditor(QWidget):
         self.editor.update_views()
         self.editor.scene_hierarchy.refresh_list()
 
-    def _on_brush_group_edited(self, field):
-        """The Brush Group field: join the named group, if it has room for
-        this brush (a group holds at most one mover)."""
-        brush = self.current_object
-        if not isinstance(brush, dict):
-            return
-        name = field.text().strip()
-        if name == str(brush.get('brush_group') or ''):
-            return
-        if name and not self.editor.brush_group_allowed([brush], name):
-            field.setText(str(brush.get('brush_group') or ''))
-            return
-        self.update_object_prop('brush_group', name)
-        self.editor._brush_groups_changed()
-
     def _second_mover_refused(self, key):
         """Refuse to make this brush a mover or a door when its group has
         one already: untick the box and say why."""
@@ -7330,10 +7315,7 @@ class PropertyEditor(QWidget):
         form.addRow("Affects:", affects)
 
         layout.addLayout(form)
-        note = QLabel("Inputs: Enable, Disable, Toggle, SetGravity, FlipGravity, "
-                      "SetStrength (0 = zero-g), SetBlendTime.")
-        note.setWordWrap(True)
-        layout.addWidget(note)
+        # The volume's inputs are listed on its I/O tab, not repeated here.
         layout.addStretch()
         return w
 

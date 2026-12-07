@@ -24,6 +24,19 @@ def _named(window, name):
     return next(b for b in window.state.brushes if b.get('name') == name)
 
 
+def _menu_items(menu, prefix=''):
+    """Every action a menu offers, a submenu's as 'Submenu/Item'."""
+    for a in menu.actions():
+        if a.isSeparator():
+            continue
+        sub = a.menu()
+        if sub is not None:
+            yield prefix + a.text(), a
+            yield from _menu_items(sub, prefix + a.text() + '/')
+        else:
+            yield prefix + a.text(), a
+
+
 def _menu(window, monkeypatch, at_brush, choose=None):
     """The top view's right-click menu, at the brush or away from it; what it
     offered. *choose*: an item to pick."""
@@ -33,8 +46,9 @@ def _menu(window, monkeypatch, at_brush, choose=None):
     offered = []
 
     def pick(menu, *args):
-        offered.extend(a.text() for a in menu.actions())
-        return next((a for a in menu.actions() if a.text() == choose), None)
+        items = list(_menu_items(menu))
+        offered.extend(text for text, _ in items)
+        return next((a for text, a in items if text == choose), None)
 
     monkeypatch.setattr(QMenu, 'exec_', pick)
     view = window.view_top
@@ -49,7 +63,7 @@ def _menu(window, monkeypatch, at_brush, choose=None):
 def test_on_a_brush_the_menu_offers_convert_and_not_a_new_prop_physics(main_window, monkeypatch):
     _scene(main_window)
     offered = _menu(main_window, monkeypatch, at_brush=True)
-    assert "Convert to Prop Physics" in offered
+    assert "Convert To:/Prop Physics" in offered
     assert "prop_physics" not in offered
 
 
@@ -57,19 +71,19 @@ def test_away_from_brushes_the_menu_offers_a_new_prop_physics(main_window, monke
     _scene(main_window)
     offered = _menu(main_window, monkeypatch, at_brush=False)
     assert "Prop Physics" in offered
-    assert "Convert to Prop Physics" not in offered
+    assert "Convert To:/Prop Physics" not in offered
 
 
 def test_convert_and_back_from_the_menu_one_undo_step_each(main_window, monkeypatch):
     _scene(main_window)
-    _menu(main_window, monkeypatch, True, choose="Convert to Prop Physics")
+    _menu(main_window, monkeypatch, True, choose="Convert To:/Prop Physics")
     crate = _named(main_window, 'crate')
     assert brush_body.is_physics_brush(crate)
     assert crate['pos'] == [0.0, 32.0, 0.0] and crate['size'] == [64.0, 64.0, 64.0]
     assert main_window.state.selected_objects == [crate]
 
     offered = _menu(main_window, monkeypatch, True, choose="Convert back to brush")
-    assert "Convert back to brush" in offered and "Convert to Prop Physics" not in offered
+    assert "Convert back to brush" in offered and "Convert To:/Prop Physics" not in offered
     assert not brush_body.is_physics_brush(_named(main_window, 'crate'))
 
     main_window.undo()

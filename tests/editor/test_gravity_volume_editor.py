@@ -27,6 +27,19 @@ def _named(window, name):
     return next(b for b in window.state.brushes if b.get('name') == name)
 
 
+def _menu_items(menu, prefix=''):
+    """Every action a menu offers, a submenu's as 'Submenu/Item'."""
+    for a in menu.actions():
+        if a.isSeparator():
+            continue
+        sub = a.menu()
+        if sub is not None:
+            yield prefix + a.text(), a
+            yield from _menu_items(sub, prefix + a.text() + '/')
+        else:
+            yield prefix + a.text(), a
+
+
 def _menu(window, monkeypatch, at=(0.0, 0.0), choose=None):
     """The top view's right-click menu at world *at*: the texts it offered.
     *choose*: the gravity item (whatever its text) or an item by text."""
@@ -36,11 +49,11 @@ def _menu(window, monkeypatch, at=(0.0, 0.0), choose=None):
     offered = []
 
     def pick(menu, *args):
-        actions = menu.actions()
-        offered.extend(a.text() for a in actions)
+        items = list(_menu_items(menu))
+        offered.extend(text for text, _ in items)
         if choose == 'gravity':
-            return next((a for a in actions if a.data() == 'gravity_volume'), None)
-        return next((a for a in actions if a.text() == choose), None)
+            return next((a for _, a in items if a.data() == 'gravity_volume'), None)
+        return next((a for text, a in items if text == choose), None)
 
     monkeypatch.setattr(QMenu, 'exec_', pick)
     view = window.view_top
@@ -58,15 +71,15 @@ def test_without_a_selection_the_menu_never_offers_a_gravity_volume(main_window,
     _scene(main_window)
     main_window.set_selected_objects([])
     offered = _menu(main_window, monkeypatch)              # on the brush, unselected
-    assert "Gravity Volume" not in offered
-    assert "Convert to Prop Physics" in offered            # as today
+    assert "Convert To:/Gravity Volume" not in offered
+    assert "Convert To:/Prop Physics" in offered            # as today
 
 
 def test_with_a_brush_selected_the_menu_offers_it_anywhere(main_window, monkeypatch):
     box = _scene(main_window)
     main_window.set_selected_objects([box])
-    assert "Gravity Volume" in _menu(main_window, monkeypatch)
-    assert "Gravity Volume" in _menu(main_window, monkeypatch, at=(170.0, 170.0))
+    assert "Convert To:/Gravity Volume" in _menu(main_window, monkeypatch)
+    assert "Convert To:/Gravity Volume" in _menu(main_window, monkeypatch, at=(170.0, 170.0))
 
 
 def test_converting_the_selection_is_one_undo_step(main_window, monkeypatch):
@@ -93,7 +106,7 @@ def test_an_all_volume_selection_is_offered_convert_back(main_window, monkeypatc
     box = _named(main_window, 'box')
     main_window.set_selected_objects([box])
     offered = _menu(main_window, monkeypatch, at=(170.0, 170.0), choose='gravity')
-    assert "Convert back to brush" in offered and "Gravity Volume" not in offered
+    assert "Convert back to brush" in offered and "Convert To:/Gravity Volume" not in offered
     box = _named(main_window, 'box')
     assert not box.get(gv.FLAG) and not any(k in box for k in gv.DEFAULTS)
     main_window.unsaved_changes = False
@@ -194,6 +207,9 @@ def test_the_gravity_tab_edits_the_volume(main_window):
     assert box['gravity_blend_time'] == 2.0
     editor._widgets['gravity_reorient_cb'].setChecked(False)
     assert box['gravity_reorient'] is False
+    from PyQt5.QtWidgets import QLabel
+    page = editor.tab_widget.widget(editor.gravity_tab_index)
+    assert not any(l.text().startswith("Inputs:") for l in page.findChildren(QLabel))
     main_window.unsaved_changes = False
 
 
@@ -356,8 +372,8 @@ def test_the_io_tab_lists_a_volumes_inputs(main_window):
     editor.tab_widget.setCurrentIndex(editor.io_tab_index)
     inputs = editor.tab_widget.widget(editor.io_tab_index).findChildren(IOInputsWidget)
     assert inputs
-    text = inputs[0].inputs_list.text()
-    assert "SetGravity" in text and "No inputs defined" not in text
+    names = inputs[0].input_names()
+    assert "SetGravity" in names
     main_window.unsaved_changes = False
 
 
@@ -387,4 +403,64 @@ def test_converting_an_unnamed_brush_renames_its_hierarchy_row(main_window):
     editor._widgets['is_gravity_volume_cb'].setChecked(False)
     texts = _hierarchy_texts(main_window)
     assert "Brush 1" in texts and "Gravity Volume 1" not in texts
+    main_window.unsaved_changes = False
+
+
+def test_the_conversions_share_one_convert_to_submenu(main_window, monkeypatch):
+    box = _scene(main_window)
+    main_window.set_selected_objects([box])
+    offered = _menu(main_window, monkeypatch)              # on the selected brush
+    assert [t for t in offered if t.startswith("Convert To:/")] == [
+        "Convert To:/Light Volume", "Convert To:/Prop Physics", "Convert To:/Gravity Volume"]
+    for text in ("Light Volume", "Gravity Volume", "Convert to Prop Physics"):
+        assert text not in offered                          # not on the menu itself
+    main_window.unsaved_changes = False
+
+
+def test_away_from_brushes_with_nothing_selected_there_is_no_convert_to(main_window, monkeypatch):
+    _scene(main_window)
+    main_window.set_selected_objects([])
+    assert "Convert To:" not in _menu(main_window, monkeypatch, at=(170.0, 170.0))
+
+
+def test_the_behaviours_panel_labels_ghosting_and_no_grouping(main_window):
+    box = _scene(main_window)
+    editor = _panel(main_window, box)
+    others = ('is_trigger_cb', 'is_mover_cb', 'is_door_cb', 'is_physics_cb')
+    labels = [editor._widgets[k].text() for k in others + ('is_gravity_volume_cb',)]
+    assert labels == ["Trigger", "Mover", "Door", "Physics", "Gravity"]
+    assert 'brush_group_input' not in editor._widgets
+    editor._widgets['is_gravity_volume_cb'].setChecked(True)
+    for key in others:
+        assert not editor._widgets[key].isEnabled(), key
+    editor._widgets['is_gravity_volume_cb'].setChecked(False)
+    for key in others:
+        assert editor._widgets[key].isEnabled(), key
+    assert not any(box.get(k) for k in ('is_trigger', 'is_mover', 'is_door', 'is_physics', gv.FLAG))
+    main_window.unsaved_changes = False
+
+
+_BEHAVIOUR_TIPS = {
+    'is_trigger_cb': "Activates other objects",
+    'is_mover_cb': "Moves back and forth",
+    'is_door_cb': "Opens when triggered",
+    'is_physics_cb': "Falls, is pushed and tumbles in play",
+    'is_gravity_volume_cb': "Changes gravity inside it in play",
+}
+
+
+def test_the_behaviours_explanations_are_tooltips_that_obey_the_setting(main_window):
+    box = _scene(main_window)
+    editor = main_window.property_editor
+    try:
+        editor.set_tooltips_enabled(True)
+        editor = _panel(main_window, box)
+        for key, tip in _BEHAVIOUR_TIPS.items():
+            assert editor._widgets[key].toolTip() == tip, key
+        editor.set_tooltips_enabled(False)
+        editor = _panel(main_window, box)
+        for key in _BEHAVIOUR_TIPS:
+            assert editor._widgets[key].toolTip() == '', key
+    finally:
+        editor.set_tooltips_enabled(True)
     main_window.unsaved_changes = False
