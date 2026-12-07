@@ -52,6 +52,7 @@ import math
 import numpy as np
 
 from .. import mesh_columns
+from .rules import STANDARD_MASS
 
 BOX, CYLINDER, SPHERE = 0, 1, 2
 
@@ -107,12 +108,12 @@ SHARE_POWER = 0.75
 RIM_POINTS = 8
 #: Most substeps a step is cut into for fast bodies.
 MAX_SUBSTEPS = 4
-#: Rolling resistance: a round body (a barrel on its side, a ball) of mass
-#: 1 rolling on what holds it up slows by this fraction of gravity -- about
-#: 64 units a second each second -- so a roll ends in seconds, not when the
-#: spin damping finally takes it. A heavier body slows less, by the square
-#: root of its mass (one of 9 a third as much), a lighter one more, up to
-#: ROLLING_LIGHTEST's. A body skidding (not yet rolling) is left to its
+#: Rolling resistance: a round body (a barrel on its side, a ball) of
+#: STANDARD_MASS (20 kg) rolling on what holds it up slows by this fraction
+#: of gravity -- about 64 units a second each second -- so a roll ends in
+#: seconds, not when the spin damping finally takes it. A heavier body slows
+#: less, by the square root of its mass over that (one of 180 kg a third as
+#: much), a lighter one more, up to ROLLING_LIGHTEST's. A body skidding (not yet rolling) is left to its
 #: friction.
 ROLLING_RESISTANCE = 0.08
 #: A ball meeting another body grips it by this share of the pair's
@@ -125,8 +126,8 @@ BALL_GRIP = 0.1
 #: The least a ball resting on another leans off its top (the sine of the
 #: angle): set there dead centre, it rolls off rather than balancing.
 BALL_LEAN = 0.01
-#: The mass under which a body slows no faster as it rolls.
-ROLLING_LIGHTEST = 0.25
+#: The mass (kilograms) under which a body slows no faster as it rolls.
+ROLLING_LIGHTEST = 5.0
 #: With each body's own gravity (:func:`step`'s *gravity_vec*): less pull
 #: than this (units a second, a second) is zero-g. A body in zero-g loses
 #: this share of its speed and spin a second, on top of its own damping (it
@@ -288,7 +289,8 @@ def _turn_small(q, spin, dt):
 # -- shapes ----------------------------------------------------------------
 
 def inertia(kind, half, mass):
-    """Principal moments ``(n, 3)`` about the body's own axes."""
+    """Principal moments ``(n, 3)`` about the body's own axes, *mass* in
+    kilograms."""
     kind = np.asarray(kind)
     half = np.asarray(half, dtype=np.float64)
     mass = np.asarray(mass, dtype=np.float64)[:, None]
@@ -301,7 +303,7 @@ def inertia(kind, half, mass):
     sphere = np.repeat((0.4 * radius * radius)[:, None], 3, axis=1)
     moments = np.where((kind == BOX)[:, None], box,
                        np.where((kind == CYLINDER)[:, None], cylinder, sphere))
-    return np.maximum(moments * mass, 1e-6)
+    return np.maximum(moments * mass, 1e-6 * STANDARD_MASS)
 
 
 def _points(kind, half, rotation, rows, up=None):
@@ -1427,7 +1429,8 @@ def _rolls_on(bodies, body, up):
 
 def _roll_resist(bodies, contacts, slowing):
     """Slow each round body rolling on something under it by *slowing*
-    (units a second, for a mass of 1; over the square root of its mass):
+    (units a second, for a body of STANDARD_MASS; over the square root of its
+    mass over that):
     its speed and its spin together, so it goes on rolling, not skidding,
     until it stops."""
     if contacts is None or not contacts.body.size or not slowing > 0.0:
@@ -1446,7 +1449,8 @@ def _roll_resist(bodies, contacts, slowing):
     if not rows.size:
         return
     speed = np.hypot(v[rows, 0], v[rows, 2])
-    slowing = slowing * np.sqrt(np.minimum(bodies.inv_mass[rows], 1.0 / ROLLING_LIGHTEST))
+    slowing = slowing * np.sqrt(STANDARD_MASS * np.minimum(bodies.inv_mass[rows],
+                                                           1.0 / ROLLING_LIGHTEST))
     keep = np.maximum(speed - slowing, 0.0) / np.maximum(speed, 1e-12)
     v[rows, 0] *= keep
     v[rows, 2] *= keep
@@ -1479,7 +1483,8 @@ def _roll_resist_up(bodies, contacts, slowing, up):
     along = _dot(v[rows], u)[:, None] * u
     across = v[rows] - along
     speed = np.linalg.norm(across, axis=1)
-    slow = slowing[rows] * np.sqrt(np.minimum(bodies.inv_mass[rows], 1.0 / ROLLING_LIGHTEST))
+    slow = slowing[rows] * np.sqrt(STANDARD_MASS * np.minimum(bodies.inv_mass[rows],
+                                                              1.0 / ROLLING_LIGHTEST))
     keep = np.maximum(speed - slow, 0.0) / np.maximum(speed, 1e-12)
     v[rows] = along + across * keep[:, None]
     w[rows] *= keep[:, None]

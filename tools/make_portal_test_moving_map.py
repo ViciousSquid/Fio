@@ -70,7 +70,8 @@ for name, pos in (("Light_Centre", (0, 420, 0)),
 
 state = EditorState()
 state.load_from_data({'brushes': [dict(b) for b in brushes],
-                      'things': [t.to_dict() for t in things]}, save_undo=False)
+                      'things': [t.to_dict() for t in things],
+                      'mass_unit': 'kg'}, save_undo=False)
 data = export_world_level(state.get_level_data())
 data.pop('created', None)
 with open(ROOT / 'maps' / 'portal_test_moving.json', 'w', encoding='utf-8') as f:

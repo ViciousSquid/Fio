@@ -21,7 +21,7 @@ from engine.effect_entity import (EFFECT_TYPES, EMITTER_NONE, EMITTER_PRESETS,
                                   PARTICLES_DEFAULT_EMITTER,
                                   PARTICLES_DEFAULT_SIZE)
 from engine.explosions import returns_after_explosion
-from engine.physics.rules import HEAVY_MASS, kg_to_mass, mass_to_kg
+from engine.physics.rules import HEAVY_MASS, MIN_MASS, STANDARD_MASS
 from engine.prop_entity import (MODEL_PRESETS, OIL_BARREL_VARIANTS, oil_barrel_variant,
                                  model_preset_name, model_settings,
                                  normalise_collect_type,
@@ -422,18 +422,18 @@ def _make_slider(parent, value: float, range0: int, range1: int, fmt: str = "{:.
 
 
 def _kg_text(mass) -> str:
-    """*mass* (the engine's unit) as kilograms for a tooltip: '200 kg'."""
-    return f"{mass_to_kg(mass):g} kg"
+    """*mass* (kilograms, as everything stores it) for a tooltip: '200 kg'."""
+    return f"{float(mass):g} kg"
 
 
 def _kg_spin(min_mass, mass) -> QDoubleSpinBox:
-    """A Mass field: shows and takes kilograms; the caller converts back."""
+    """A Mass field, in kilograms: the stored mass, shown and taken as is."""
     spin = QDoubleSpinBox()
-    spin.setRange(mass_to_kg(min_mass), mass_to_kg(999999.0))
+    spin.setRange(float(min_mass), 1.0e7)
     spin.setDecimals(1)
     spin.setSingleStep(1.0)
     spin.setSuffix(" kg")
-    spin.setValue(mass_to_kg(mass))
+    spin.setValue(float(mass))
     return spin
 
 
@@ -3049,8 +3049,8 @@ class PropertyEditor(QWidget):
             finally:
                 widget.blockSignals(previous_block)
 
-        mass = max(0.01, float(thing.properties.get('mass', 1.0)))
-        mass_spin = _kg_spin(0.01, mass)
+        mass = max(MIN_MASS, float(thing.properties.get('mass', STANDARD_MASS)))
+        mass_spin = _kg_spin(MIN_MASS, mass)
         mass_spin.setToolTip(
             "What the prop weighs, in kilograms, for pushing and other Prop "
             "physics. Heavier props are harder to move and bounce lower. From "
@@ -3058,7 +3058,7 @@ class PropertyEditor(QWidget):
             "player, and crushes a player it pins to a wall."
         )
         mass_spin.valueChanged.connect(
-            lambda kg: self.update_object_prop('mass', kg_to_mass(kg))
+            lambda kg: self.update_object_prop('mass', float(kg))
         )
         physics_form.addRow("Mass:", mass_spin)
         self._widgets['prop_mass_spin'] = mass_spin
@@ -7118,7 +7118,7 @@ class PropertyEditor(QWidget):
         mass_spin.setToolTip(
             "What the brush weighs, in kilograms. It goes with the brush's size: "
             "resize the brush and its mass follows (a 64-unit cube weighs "
-            f"{_kg_text(1.0)}). Setting it here makes the brush that much denser "
+            f"{_kg_text(brush_body.UNIT_MASS)}). Setting it here makes the brush that much denser "
             "or lighter, and it goes on following its size. From "
             f"{_kg_text(HEAVY_MASS)} the player cannot push it: it pushes the "
             "player, and crushes one it pins.")
@@ -7126,7 +7126,7 @@ class PropertyEditor(QWidget):
         def on_mass(kg):
             if not self._populating:
                 self._checkpoint_shared_edit('physics_density', [brush])
-            brush_body.set_mass(brush, kg_to_mass(kg))
+            brush_body.set_mass(brush, float(kg))
             self.editor.state.mark_world_changed([brush])
             density = self._widgets.get('physics_density_spin')
             if density is not None:
@@ -7140,14 +7140,14 @@ class PropertyEditor(QWidget):
 
         density = spin('physics_density', 0.0, 10000.0, 3, 0.1,
                        "How heavy for its size: 1 is the standard (a 64-unit cube "
-                       f"weighs {_kg_text(1.0)}). The mass above is this times "
+                       f"weighs {_kg_text(brush_body.UNIT_MASS)}). The mass above is this times "
                        "the brush's volume.")
 
         def on_density(value):
             mass = self._widgets.get('physics_mass_spin')
             if mass is not None:
                 blocked = mass.blockSignals(True)
-                mass.setValue(mass_to_kg(brush_body.mass(brush)))
+                mass.setValue(brush_body.mass(brush))
                 mass.blockSignals(blocked)
 
         density.valueChanged.connect(on_density)
@@ -8217,7 +8217,7 @@ class PropertyEditor(QWidget):
                 if spin is not None:
                     blocked = spin.blockSignals(True)
                     try:
-                        spin.setValue(mass_to_kg(obj.properties['mass']))
+                        spin.setValue(float(obj.properties['mass']))
                     finally:
                         spin.blockSignals(blocked)
 

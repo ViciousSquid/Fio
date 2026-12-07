@@ -32,7 +32,7 @@ def _prop(pos=(0.0, 0.0, 0.0), **props):
     properties = {
         'physics_enabled': True,
         'no_collision': False,
-        'mass': 1.0,
+        'mass': 20.0,                   # kg: the standard body
         'gravity': True,
         'friction': 0.55,
         'linear_damping': 0.08,
@@ -74,8 +74,8 @@ def _run(world, frames, player=None):
 
 def test_push_scales_with_player_velocity_and_mass():
     world = _world()
-    light = _prop(mass=1.0)
-    heavy = _prop((100.0, 0.0, 0.0), mass=10.0)
+    light = _prop(mass=20.0)
+    heavy = _prop((100.0, 0.0, 0.0), mass=200.0)
     world.rebuild([_drum_brush(light), _drum_brush(heavy)])
 
     world.step(1.0 / 60.0, _player())
@@ -395,11 +395,11 @@ def test_body_reports_its_shape_from_the_packed_row():
 
 def test_body_reports_its_authored_material():
     world = _world()
-    prop = _prop(mass=4.0, friction=0.25, linear_damping=0.5, gravity=False)
+    prop = _prop(mass=80.0, friction=0.25, linear_damping=0.5, gravity=False)
     world.rebuild([_drum_brush(prop)])
     body = world.get_body(prop)
 
-    assert body.mass == 4.0
+    assert body.mass == 80.0
     assert body.friction == 0.25
     assert body.linear_damping == 0.5
     assert body.gravity is False

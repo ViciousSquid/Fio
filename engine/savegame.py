@@ -84,6 +84,7 @@ from typing import Any, Dict, List, Optional
 
 from .change_journal import moved, touch
 from .fileio import write_json_atomic
+from .prop_entity import MASS_UNIT_KEY, MASS_UNIT_KG, masses_are_kg, migrate_legacy_records
 from .spatial import PARKED_DISABLED_KEY, PARKED_HIDDEN_KEY
 
 #: Bump only when the snapshot layout changes incompatibly. This is the *save
@@ -95,6 +96,30 @@ SAVE_VERSION = 3
 
 #: Marker key so a stray JSON file is never mistaken for a Fio save.
 _MAGIC = "fio_savegame"
+
+
+def migrate_masses(data: dict) -> dict:
+    """Bring a save written before mass was kilograms to kilograms, in place.
+
+    A save says its masses are kilograms by its top-level
+    :data:`engine.prop_entity.MASS_UNIT_KEY` (every snapshot
+    :func:`build_snapshot` makes has it). One without holds each thing's
+    ``mass`` in the old unit -- in its level, its delta's level and its Big
+    World cell deltas -- and has each multiplied by
+    :data:`engine.physics.rules.LEGACY_MASS_TO_KG` here, then is marked, so
+    migrating it again changes nothing. Returns *data*."""
+    if not isinstance(data, dict) or not data.get(_MAGIC) or masses_are_kg(data):
+        return data
+    levels = [data.get("level"), (data.get("delta") or {}).get("level")]
+    levels += list((data.get("cell_deltas") or {}).values())
+    for level in levels:
+        if isinstance(level, dict):
+            migrate_legacy_records(level.get("things"))
+            if "version" in level:
+                # A whole level: it now says what it holds.
+                level[MASS_UNIT_KEY] = MASS_UNIT_KG
+    data[MASS_UNIT_KEY] = MASS_UNIT_KG
+    return data
 
 #: The three save strategies. ``full`` is the default so behaviour is unchanged
 #: for anyone who never touches the setting.
@@ -528,6 +553,7 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
     return {
         _MAGIC: True,
         "save_version": SAVE_VERSION,
+        MASS_UNIT_KEY: MASS_UNIT_KG,
         "save_mode": SAVE_MODE_FULL,
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "map": map_name or "",
@@ -751,6 +777,7 @@ def build_snapshot(logic, *, map_name: str = "",
         return {
             _MAGIC: True,
             "save_version": SAVE_VERSION,
+            MASS_UNIT_KEY: MASS_UNIT_KG,
             "save_mode": SAVE_MODE_DELTA,   # forced: Big World never full-saves
             "world_mode": WORLD_MODE_BIGWORLD,
             "saved_at": full.get("saved_at"),
@@ -770,6 +797,7 @@ def build_snapshot(logic, *, map_name: str = "",
     common = {
         _MAGIC: True,
         "save_version": SAVE_VERSION,
+        MASS_UNIT_KEY: MASS_UNIT_KG,
         "saved_at": full.get("saved_at"),
         "map": map_name or "",
         "base_map": base_map,
@@ -1080,6 +1108,7 @@ def restore_snapshot(logic, data: dict) -> None:
     """
     if not isinstance(data, dict) or not data.get(_MAGIC):
         raise ValueError("not a Fio save file")
+    migrate_masses(data)
     # Live entity state first, so anything derived from it below is consistent.
     _overlay_entities(logic, data.get("level", {}) or {}, complete=True)
     _restore_runtime_and_players(logic, data)
@@ -1100,6 +1129,7 @@ def restore_delta(logic, data: dict, base_level: Optional[dict] = None) -> None:
     """
     if not isinstance(data, dict) or not data.get(_MAGIC):
         raise ValueError("not a Fio save file")
+    migrate_masses(data)
     delta_level = ((data.get("delta") or {}).get("level")) or {}
     if base_level:
         in_delta = {(t.get("properties") or {}).get("id")
@@ -1189,6 +1219,7 @@ def restore_auto(logic, data: dict, *, current_map_name: str = "",
     """
     if not isinstance(data, dict) or not data.get(_MAGIC):
         raise ValueError("not a Fio save file")
+    migrate_masses(data)
 
     # Big World delta save: a per-cell registry rather than a flat delta level.
     if data.get("world_mode") == WORLD_MODE_BIGWORLD:
@@ -1385,4 +1416,4 @@ def read(path: str) -> dict:
         validate_snapshot(data)
     except ValueError as exc:
         raise ValueError(f"'{os.path.basename(path)}' is not a valid save: {exc}") from None
-    return data
+    return migrate_masses(data)

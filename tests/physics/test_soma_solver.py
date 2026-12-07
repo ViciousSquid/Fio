@@ -110,7 +110,7 @@ def test_two_equal_crates_share_the_momentum_of_one_that_runs_into_the_other():
 
 def test_a_light_crate_barely_moves_a_heavy_one():
     mover = _prop(**SLIDES)
-    heavy = _prop((200.0, 0.0, 0.0), mass=9.0, **SLIDES)
+    heavy = _prop((200.0, 0.0, 0.0), mass=180.0, **SLIDES)       # 9 times the 20 kg mover
     world = _build(mover, heavy)
     world.wake(mover, [300.0, 0.0, 0.0])
     _run(world, 60)
@@ -459,7 +459,7 @@ def test_a_fallen_barrel_picked_up_stands_upright_again():
 def test_an_explosion_pushes_nearby_bodies_away():
     near, far = _prop((60.0, 0.0, 0.0)), _prop((1000.0, 0.0, 0.0))
     world = _build(near, far)
-    pushed = world.impulse_radial([0.0, 30.0, 0.0], 300.0, 600.0)
+    pushed = world.impulse_radial([0.0, 30.0, 0.0], 300.0, 12000.0)     # kg units/s
     _run(world, 30)
     assert pushed == [near]
     assert near.pos[0] > 60.0 and far.pos == [1000.0, 0.0, 0.0]
@@ -529,7 +529,7 @@ def test_drawing_between_steps_never_moves_the_body():
 def test_a_blast_knocks_an_upright_barrel_over_away_from_it():
     barrel = _barrel()
     world = _build(barrel, statics=[_floor(size=(40000.0, 100.0, 40000.0))])  # it is thrown far
-    pushed = world.impulse_radial([-60.0, 10.0, 0.0], 400.0, 900.0)
+    pushed = world.impulse_radial([-60.0, 10.0, 0.0], 400.0, 18000.0)   # kg units/s
     assert pushed == [barrel]
     _run(world, 30)
     assert _lying(world, barrel) == 1                    # over, the way it was blown
@@ -541,7 +541,7 @@ def test_a_blast_knocks_an_upright_barrel_over_away_from_it():
 def test_a_gentle_push_does_not_knock_a_barrel_over():
     barrel = _barrel()
     world = _build(barrel)
-    world.impulse(barrel, [100.0, 0.0, 0.0])
+    world.impulse(barrel, [2000.0, 0.0, 0.0])                  # 100 units/s on 20 kg
     assert _lying(world, barrel) == 0
 
 

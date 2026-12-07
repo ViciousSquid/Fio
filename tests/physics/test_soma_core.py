@@ -22,15 +22,18 @@ def test_the_physics_package_is_soma():
 
 
 @pytest.mark.parametrize('bounciness, mass', [
-    (0.5, 1.0), (0.8, 5.5), (1.0, 10.0), (0.3, 0.2), (1.2, 3.0), (-1.0, 2.0)])
+    (0.5, 20.0), (0.8, 110.0), (1.0, 200.0), (0.3, 4.0), (1.2, 60.0), (-1.0, 40.0)])
 def test_soma_bounces_by_the_games_restitution(bounciness, mass):
     assert float(Soma.restitution(bounciness, mass)) == pytest.approx(
         physics.restitution(bounciness, mass), abs=1e-6)
 
 
 def test_soma_uses_the_games_rules():
-    assert Soma.PUSH_SCALE == physics.PUSH_SCALE == 0.85
-    assert Soma.HEAVY_MASS == physics.HEAVY_MASS
+    assert Soma.PLAYER_MASS == physics.PLAYER_MASS == 85.0
+    assert Soma.HEAVY_MASS == physics.HEAVY_MASS == 200.0
+    assert Soma.STANDARD_MASS == physics.STANDARD_MASS == 20.0
+    assert Soma.BOUNCE_MASS == physics.rules.BOUNCE_MASS
+    assert Soma.MIN_MASS == physics.rules.MIN_MASS
     assert Soma.CRUSH_DAMAGE == physics.CRUSH_DAMAGE
     assert physics.world_gravity() == -physics.SV_GRAVITY
 

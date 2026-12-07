@@ -54,6 +54,9 @@ from engine.brush_placement import (
 # engine.constants.brush_aabb_bounds). Stripped on save/undo like the rest.
 from engine.constants import AABB_RUNTIME_KEYS
 from engine.physics.brush_body import PLAY_KEYS as _PHYSICS_BRUSH_PLAY_KEYS
+from engine.prop_entity import (
+    MASS_UNIT_KEY, MASS_UNIT_KG, masses_are_kg as _masses_are_kg,
+    migrate_legacy_mass as _migrate_legacy_mass)
 from engine.items import ITEM_IDS, ItemDefinitions
 from engine.view_filters import ViewFilters
 from engine.level_validation import validate_level
@@ -581,6 +584,9 @@ class EditorState:
             # pos; its size is a copy, re-derived from the planes on load
             # (engine.brush_placement.MAP_VERSION).
             'version': MAP_VERSION,
+            # Masses are kilograms (engine.prop_entity.MASS_UNIT_KEY): a map
+            # without this is read as the old unit and migrated on load.
+            MASS_UNIT_KEY: MASS_UNIT_KG,
             'brushes': self._serialize_brushes(),
             # Cutscene Wizard actors are live authoring entities. Their actual
             # definitions live in the cutscene JSON and must never leak into
@@ -924,6 +930,9 @@ class EditorState:
             stream = EditorCellStream.for_level(level_data)
         legacy = self.is_legacy_face_layout(level_data)
         world_planes = self.is_world_plane_layout(level_data)
+        # A map from before mass was kilograms: each stored mass is brought
+        # to kilograms once, as it is read (*level_data* is not changed).
+        legacy_mass = not _masses_are_kg(level_data)
         if stream is not None:
             # Every record of the streamed world is migrated now, resident or
             # not, so a later save writes the canonical layout throughout:
@@ -947,6 +956,11 @@ class EditorState:
                     # Filed before this ran, reading world planes as local:
                     # re-filed below from where it is.
                     replaced = True
+            if legacy_mass:
+                # The stream's own copies (EditorCellStream copies each
+                # record), resident or not: a later save writes kilograms.
+                for record in stream.records['things'].values():
+                    _migrate_legacy_mass(record.get('properties'))
             if replaced:
                 # A box saved mid-motion is back at its authored placement, an
                 # angled brush is in its local frame: file each at home.
@@ -966,6 +980,8 @@ class EditorState:
                 yield_hook()
             thing = Thing.from_dict(t_data)
             if thing is not None:
+                if legacy_mass and stream is None:
+                    _migrate_legacy_mass(getattr(thing, 'properties', None))
                 new_things.append(thing)
 
         self._dedupe_loaded_ids(new_brushes, new_things)

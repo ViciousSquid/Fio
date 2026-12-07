@@ -173,7 +173,8 @@ for name, pos, radius in (("Light_Ch_Low", (0, 200, 0), 900), ("Light_Ch_High", 
 
 state = EditorState()
 state.load_from_data({'brushes': [dict(b) for b in brushes],
-                      'things': [t.to_dict() for t in things]}, save_undo=False)
+                      'things': [t.to_dict() for t in things],
+                      'mass_unit': 'kg'}, save_undo=False)
 data = export_world_level(state.get_level_data())
 data.pop('created', None)
 out_path.write_text(json.dumps(data, indent=4) + '\n', encoding='utf-8')

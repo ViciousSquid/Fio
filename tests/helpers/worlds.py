@@ -114,8 +114,12 @@ def world(brushes=(), things=()):
 
 
 def level_data(brushes=(), things=(), **extra):
-    """A map dict in the shape ``EditorState.load_from_data`` expects."""
+    """A map dict in the shape ``EditorState.load_from_data`` expects: as
+    the editor saves one now, its masses in kilograms (the things are live
+    objects, whose masses are kilograms already)."""
+    from engine.prop_entity import MASS_UNIT_KEY, MASS_UNIT_KG
     data = {
+        MASS_UNIT_KEY: MASS_UNIT_KG,
         "brushes": [dict(b) for b in brushes],
         "things": [t.to_dict() for t in things],
     }

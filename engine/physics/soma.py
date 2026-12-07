@@ -330,7 +330,8 @@ class PhysicsBody:
 
     @property
     def mass(self):
-        return float(self._get('_mass', 1.0))
+        """What it weighs, in kilograms."""
+        return float(self._get('_mass', rules.STANDARD_MASS))
 
     @mass.setter
     def mass(self, value):
@@ -497,7 +498,7 @@ _COLUMNS = {
     '_rows.awake': ((), np.bool_, False),
     '_rows.kind': ((), np.int64, BOX),
     '_rows.half': ((3,), np.float64, 1.0),
-    '_rows.inv_mass': ((), np.float64, 1.0),
+    '_rows.inv_mass': ((), np.float64, 1.0 / rules.STANDARD_MASS),
     '_rows.inv_moments': ((3,), np.float64, 1.0),
     '_rows.restitution': ((), np.float64, 0.0),
     '_rows.falls': ((), np.bool_, True),
@@ -519,7 +520,7 @@ _COLUMNS = {
     '_drop_spin': ((3,), np.float64, 0.0),
     '_offset': ((3,), np.float64, 0.0),
     '_origin': ((3,), np.float64, 0.0),
-    '_mass': ((), np.float64, 1.0),
+    '_mass': ((), np.float64, rules.STANDARD_MASS),
     '_friction': ((), np.float64, 0.55),
     '_damping': ((), np.float64, 0.08),
     '_solid': ((), np.bool_, True),
@@ -592,7 +593,8 @@ class Soma:
     #: made what follows the hands and closes the gap to them in HOLD_TIME
     #: seconds, no faster than HOLD_SPEED and changing by at most HOLD_ACCEL
     #: a second, so it lags a swing, is stopped by a wall and shoves what
-    #: is light. Both limits fall with the square root of its mass: a heavy
+    #: is light. Both limits are for a body of STANDARD_MASS (20 kg) or
+    #: less, and fall with the square root of its mass over that: a heavy
     #: body follows the hands slower than a light one.
     HOLD_TIME = 0.1
     HOLD_SPEED = 1000.0
@@ -608,8 +610,16 @@ class Soma:
     #: bounce, and the player cannot push it -- it pushes the player instead,
     #: and crushes a player it drives into a wall.
     HEAVY_MASS = rules.HEAVY_MASS
-    #: The game's (:data:`engine.physics.PUSH_SCALE`).
-    PUSH_SCALE = rules.PUSH_SCALE
+    #: The game's (:data:`engine.physics.PLAYER_MASS`, kilograms): walking
+    #: into a light body pushes it as momentum says (:func:`rules.push_speed`).
+    PLAYER_MASS = rules.PLAYER_MASS
+    #: The game's (kilograms): bounciness is whole at this mass or under.
+    BOUNCE_MASS = rules.BOUNCE_MASS
+    #: The game's (kilograms): the standard body, the mass held bodies'
+    #: speeds are given at.
+    STANDARD_MASS = rules.STANDARD_MASS
+    #: The game's (kilograms): the lightest a body is.
+    MIN_MASS = rules.MIN_MASS
     #: The game's (:data:`engine.physics.CRUSH_DAMAGE`).
     CRUSH_DAMAGE = rules.CRUSH_DAMAGE
     #: A heavy body moving into the player faster than this (units a second)
@@ -637,7 +647,7 @@ class Soma:
         :func:`engine.physics.restitution`, vectorised."""
         bounciness = np.clip(np.asarray(bounciness, dtype=np.float64), 0.0, 1.0)
         mass = np.asarray(mass, dtype=np.float64)
-        weight = np.clip((cls.HEAVY_MASS - mass) / (cls.HEAVY_MASS - 1.0), 0.0, 1.0)
+        weight = np.clip((cls.HEAVY_MASS - mass) / (cls.HEAVY_MASS - cls.BOUNCE_MASS), 0.0, 1.0)
         return bounciness * weight
 
     def __init__(self, spatial_grid):
@@ -819,7 +829,8 @@ class Soma:
         props = getattr(entity, 'properties', None)
         props = props if isinstance(props, dict) else {}
         kind, half, offset, q = self._shape_of(entity, brush)
-        mass = max(0.01, _float(props.get('mass', 1.0), 1.0))
+        mass = max(self.MIN_MASS, _float(props.get('mass', self.STANDARD_MASS),
+                                         self.STANDARD_MASS))
         moments = rigid.inertia(np.array([kind]), half[None], np.array([mass]))[0]
         origin = _origin_of(entity)
         spin = np.radians(np.asarray(props.get('drop_angular_velocity') or (0.0, 0.0, 0.0),
@@ -930,7 +941,7 @@ class Soma:
         self._dirty = False
 
     def _set_mass(self, i, value):
-        mass = max(0.01, float(value))
+        mass = max(self.MIN_MASS, float(value))
         rows = self._rows
         self._mass[i] = mass
         rows.inv_mass[i] = 1.0 / mass
@@ -1168,7 +1179,7 @@ class Soma:
         if not dt > 0.0:
             return
         rows = self._rows
-        weight = 1.0 / np.sqrt(np.maximum(self._mass[held], 1.0))
+        weight = 1.0 / np.sqrt(np.maximum(self._mass[held] / self.STANDARD_MASS, 1.0))
         at, was = self._hold_at[held], self._hold_was[held]
         follow = np.where(np.isfinite(was), (at - np.where(np.isfinite(was), was, at)) / dt, 0.0)
         self._hold_was[held] = at
@@ -1330,8 +1341,8 @@ class Soma:
             self._wake_dependents(asleep)
 
     def impulse(self, entity, impulse, point=None):
-        """Push *entity*'s body: its velocity changes by ``impulse / mass``,
-        so the same push moves a heavy body less, and -- given the *point*
+        """Push *entity*'s body: its velocity changes by ``impulse / mass``
+        (mass in kilograms, the impulse in kg units a second), so the same push moves a heavy body less, and -- given the *point*
         it is pushed at -- it turns as well, by its inertia. It wakes, with
         whatever rests on it. Returns whether it had a body to push."""
         self._pack()
@@ -2860,7 +2871,8 @@ class Soma:
 
     def _player_push(self, player):
         """The player walks into the light bodies in front of it: each is
-        pushed toward ``PUSH_SCALE`` of the player's speed over its mass, at
+        pushed toward the speed momentum gives it (:func:`rules.push_speed`:
+        the player's speed times ``PLAYER_MASS / (PLAYER_MASS + mass)``), at
         the point the player meets it -- a ball away from where it was
         touched, by the player's speed that way."""
         pvel = getattr(player, 'push_velocity', None)
@@ -2924,7 +2936,7 @@ class Soma:
         point = com - dirs * across[:, None]
         point[:, ui] = com[:, ui]
         arm = point - com
-        target = self.PUSH_SCALE * along / self._mass[found]
+        target = along * self.PLAYER_MASS / (self.PLAYER_MASS + self._mass[found])
         spin_v = rigid._cross(rows.spin[found], arm)
         moving = np.einsum('ij,ij->i', rows.velocity[found] + spin_v, dirs)
         need = target - moving

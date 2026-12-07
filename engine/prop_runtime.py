@@ -10,7 +10,7 @@ import math
 
 import numpy as np
 
-from .physics import HEAVY_MASS, world_gravity
+from .physics import HEAVY_MASS, STANDARD_MASS, world_gravity
 from .physics import rigid
 from .gravity_volumes import AFFECTS_PHYSICS, DEFAULT_DOWN as _WORLD_DOWN
 from .prop_entity import PROP_TYPES
@@ -104,8 +104,9 @@ class PropSession:
     #: seconds slips from them.
     HOLD_BREAK = 48.0
     HOLD_BREAK_TIME = 0.2
-    #: How fast a thrown body leaves the hands, units a second, for a mass
-    #: of 1 or less; heavier, it is slower by the square root of its mass.
+    #: How fast a thrown body leaves the hands, units a second, for one of
+    #: STANDARD_MASS (20 kg) or less; heavier, it is slower by the square
+    #: root of its mass over that.
     THROW_SPEED = 750.0
 
     def __init__(self, logic):
@@ -594,7 +595,7 @@ class PropSession:
             return False
         forward = _forward(player)
         try:
-            mass = max(1.0, float(prop.properties.get("mass", 1.0)))
+            mass = max(1.0, float(prop.properties.get("mass", STANDARD_MASS)) / STANDARD_MASS)
         except (TypeError, ValueError):
             mass = 1.0
         speed = self.THROW_SPEED / math.sqrt(mass)
@@ -629,7 +630,7 @@ class PropSession:
         setting says: it is the mass at which the player cannot push it
         either (engine.physics.HEAVY_MASS)."""
         try:
-            return float(properties.get("mass", 1.0)) >= HEAVY_MASS
+            return float(properties.get("mass", STANDARD_MASS)) >= HEAVY_MASS
         except (TypeError, ValueError):
             return False
 

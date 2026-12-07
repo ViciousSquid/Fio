@@ -445,15 +445,15 @@ def test_a_migrated_spawner_spawns_what_it_spawned_before():
 
 def test_scaling_a_prop_physics_scales_its_mass_with_its_volume():
     from engine.prop_entity import rescale_mass, scaled_mass
-    body = prop_physics(pos=[0, 0, 0], properties={'mass': 2.0, 'scale': [1.0, 1.0, 1.0]})
+    body = prop_physics(pos=[0, 0, 0], properties={'mass': 40.0, 'scale': [1.0, 1.0, 1.0]})
     body.properties['scale'] = [2.0, 2.0, 2.0]
     assert rescale_mass(body, [1.0, 1.0, 1.0])
-    assert body.properties['mass'] == pytest.approx(16.0)        # twice the size, 8x
+    assert body.properties['mass'] == pytest.approx(320.0)       # twice the size, 8x
     body.properties['scale'] = [2.0, 1.0, 2.0]                   # one axis halved
     assert rescale_mass(body, [2.0, 2.0, 2.0])
-    assert body.properties['mass'] == pytest.approx(8.0)
-    assert scaled_mass(3.0, 1.0, [0.5, 0.5, 0.5]) == pytest.approx(0.375)
-    assert scaled_mass(3.0, [1, 1, 1], None) == 3.0              # not a scale: as it was
+    assert body.properties['mass'] == pytest.approx(160.0)
+    assert scaled_mass(60.0, 1.0, [0.5, 0.5, 0.5]) == pytest.approx(7.5)
+    assert scaled_mass(60.0, [1, 1, 1], None) == 60.0              # not a scale: as it was
 
 
 def test_scaling_a_plain_prop_leaves_its_mass_alone():
@@ -466,7 +466,7 @@ def test_scaling_a_plain_prop_leaves_its_mass_alone():
 def test_only_a_prop_physics_has_a_mass():
     """A plain Prop has collision and no physics, so no mass: one loaded from
     a map saved with a mass loses it, and turning physics off drops it."""
-    assert prop_physics(pos=[0, 0, 0]).properties['mass'] == 1.0
+    assert prop_physics(pos=[0, 0, 0]).properties['mass'] == 20.0     # kg
     assert 'mass' not in Prop(pos=[0, 0, 0]).properties
     old = Prop(pos=[0, 0, 0], properties={'type': 'prop', 'mass': 3.0})
     assert type(old) is Prop and 'mass' not in old.properties
@@ -474,4 +474,4 @@ def test_only_a_prop_physics_has_a_mass():
     set_physics(body, False)
     assert 'mass' not in body.properties
     set_physics(body, True)
-    assert body.properties['mass'] == 1.0
+    assert body.properties['mass'] == 20.0

@@ -66,7 +66,7 @@ def test_a_pushed_prop_stops_at_the_other_s_face(fio_session):
     a, b = _thing(session, "a"), _thing(session, "b")
     reach = world.get_body(a).half_extents[0] + world.get_body(b).half_extents[0]
 
-    world.impulse(a, (120.0, 0.0, 0.0))
+    world.impulse(a, (2400.0, 0.0, 0.0))          # 120 units/s on a 20 kg body
     closest = float("inf")
     for _ in range(200):
         session.step(1)

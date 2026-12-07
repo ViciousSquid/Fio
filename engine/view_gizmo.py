@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import QApplication
 from editor import transform_gizmo as tg
 from engine import brush_geometry, brush_placement
 from engine.change_journal import touch
+from engine.physics.rules import STANDARD_MASS
 from engine.prop_entity import is_physics_prop, scaled_mass
 
 #: Blender's active-tool blue, for the mode chips.
@@ -483,7 +484,7 @@ class ViewGizmo:
                  for obj, _, _ in things if hasattr(obj, 'get_volume_size')}
         # A prop_physics' mass goes with its volume: from the mass it had
         # when the drag began, so a drag's steps do not compound.
-        masses = {id(obj): obj.properties.get('mass', 1.0)
+        masses = {id(obj): obj.properties.get('mass', STANDARD_MASS)
                   for obj, _, _ in things if is_physics_prop(obj)}
         return {'brushes': brushes, 'things': things, 'extent': hi - lo,
                 'volume_sizes': sizes, 'masses': masses}

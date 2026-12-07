@@ -113,7 +113,7 @@ def test_a_ball_model_brings_the_ball_settings():
     assert p['physics_enabled'] and not p['no_collision']
     assert p['collision_shape'] == 'aabb'
     assert p['rolls'] and p['bounciness'] > 0.0
-    assert p['mass'] == 1.0
+    assert p['mass'] == 20.0                                   # kg: the standard body
 
 
 # -- tint ----------------------------------------------------------------------
@@ -195,15 +195,15 @@ def _bounce_peaks(mass):
 
 
 def test_a_light_ball_bounces_lower_each_time_then_rests():
-    peaks, final, awake = _bounce_peaks(1.0)
+    peaks, final, awake = _bounce_peaks(20.0)
     assert len(peaks) >= 2
     assert all(later < earlier for earlier, later in zip(peaks, peaks[1:]))
     assert final == pytest.approx(25.0) and not awake
 
 
 def test_mass_takes_the_bounce_away():
-    light, _, _ = _bounce_peaks(1.0)
-    medium, _, _ = _bounce_peaks(5.0)
+    light, _, _ = _bounce_peaks(20.0)
+    medium, _, _ = _bounce_peaks(100.0)
     heavy, final, _ = _bounce_peaks(Soma.HEAVY_MASS)
     assert medium[0] < light[0]
     # No bounce off the floor: no rise above where it comes to rest (but
@@ -312,7 +312,7 @@ def test_a_heavy_body_is_not_pushed_it_blocks_the_player(rolls):
 
 
 def test_a_rolling_heavy_ball_shoves_the_player_along():
-    world, ball = _ball_world(pos=(-200.0, 25.0, 0.0), mass=50.0)
+    world, ball = _ball_world(pos=(-200.0, 25.0, 0.0), mass=1000.0)
     _rolling(world, ball, 300.0)
     player = _player(0.0)
     for _ in range(60):
@@ -324,7 +324,7 @@ def test_a_rolling_heavy_ball_shoves_the_player_along():
 
 
 def test_a_heavy_ball_crushes_a_player_pinned_against_a_wall():
-    world, ball = _ball_world(pos=(-150.0, 25.0, 0.0), mass=50.0,
+    world, ball = _ball_world(pos=(-150.0, 25.0, 0.0), mass=1000.0,
                               statics=[_floor(), _wall()])
     world.wake(ball, [300.0, 0.0, 0.0])
     player = _player(60.0)
@@ -335,7 +335,7 @@ def test_a_heavy_ball_crushes_a_player_pinned_against_a_wall():
     assert crushed
 
 
-@pytest.mark.parametrize('mass, speed', [(5.0, 300.0), (50.0, 0.0)])
+@pytest.mark.parametrize('mass, speed', [(100.0, 300.0), (1000.0, 0.0)])
 def test_only_a_moving_heavy_ball_crushes(mass, speed):
     world, ball = _ball_world(pos=(-150.0, 25.0, 0.0), mass=mass,
                               statics=[_floor(), _wall()])

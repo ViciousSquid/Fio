@@ -12,7 +12,7 @@ from engine.prop_entity import BALL_MODEL_PATH, Prop, prop_physics
 from engine.spatial_grid import SpatialGrid
 
 FRAME = 1.0 / 60.0
-HEAVY = 50.0
+HEAVY = 1000.0                  # kg
 SIZE = 60.0                     # the crate's side, the ball's width
 WALL_FACE = 100.0               # the wall's face toward the player (x)
 HALF_WIDTH = 25.0               # the player's
@@ -104,7 +104,7 @@ def test_a_pinned_player_is_never_put_into_the_wall(kind):
 
 
 @pytest.mark.parametrize('kind', ['crate', 'ball'])
-@pytest.mark.parametrize('mass, speed', [(5.0, 300.0), (HEAVY, 0.0)],
+@pytest.mark.parametrize('mass, speed', [(100.0, 300.0), (HEAVY, 0.0)],
                          ids=['light', 'still'])
 def test_only_a_moving_heavy_body_crushes_against_a_wall(kind, mass, speed):
     world, body, statics = _driven(kind, mass, speed, start=65.0 - HALF_WIDTH - SIZE / 2.0)

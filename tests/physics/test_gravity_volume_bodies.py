@@ -49,7 +49,7 @@ def _world(*volumes, walls=None):
 
 def _prop(pos=(0.0, 0.0, 0.0), **props):
     properties = {
-        'physics_enabled': True, 'no_collision': False, 'mass': 1.0, 'gravity': True,
+        'physics_enabled': True, 'no_collision': False, 'mass': 20.0, 'gravity': True,
         'friction': 0.55, 'linear_damping': 0.08, 'rotation': [0.0, 0.0, 0.0],
         'drop_angular_velocity': [0.0, 0.0, 0.0]}
     properties.update(props)
@@ -334,7 +334,7 @@ def test_a_blast_pushes_at_the_bodys_height_along_its_own_up():
     # A blast level with the crate along its own up (x), off to one side
     # across the wall: it is pushed and turned about its up, never about an
     # axis that tips it off the wall.
-    world.impulse_radial((INNER - HALF, 1000.0, -300.0), 1200.0, 800.0)
+    world.impulse_radial((INNER - HALF, 1000.0, -300.0), 1200.0, 16000.0)
     spin = world._rows.spin[i]
     assert world._rows.velocity[i, 2] > 0.0
     assert abs(spin[1]) < 1e-9 and abs(spin[2]) < 1e-9
@@ -391,7 +391,7 @@ def test_with_no_volume_the_gravity_field_is_never_consulted(monkeypatch):
         world.step(TICK)
     world.stand(a)
     world.topple(b, (1.0, 0.0, 0.0))
-    world.impulse_radial((0.0, 0.0, 0.0), 300.0, 400.0)
+    world.impulse_radial((0.0, 0.0, 0.0), 300.0, 8000.0)
     for _ in range(30):
         world.step(TICK)
 

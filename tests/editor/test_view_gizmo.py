@@ -154,13 +154,13 @@ def test_scaling_a_prop_physics_up_scales_its_mass_with_its_volume(main_window):
     from engine.prop_entity import prop_physics
     chair = prop_physics(pos=[0.0, 0.0, 0.0], properties={
         'name': 'chair', 'model_path': 'assets/models/Retro_Dining_Chair_Cream.obj',
-        'rotation': [0.0, 0.0, 0.0], 'scale': [1.0, 1.0, 1.0], 'mass': 1.5})
+        'rotation': [0.0, 0.0, 0.0], 'scale': [1.0, 1.0, 1.0], 'mass': 30.0})
     gizmo = _setup(main_window, [chair], tg.SCALE)
     cx, cy = gizmo.layout().centre_px
     r = tg.VIEW_RING * tg.RADIUS_PX
     _drag(gizmo, (cx + r, cy), (r, 0))
     assert chair.properties['scale'] == pytest.approx([2.0, 2.0, 2.0])
-    assert chair.properties['mass'] == pytest.approx(12.0)
+    assert chair.properties['mass'] == pytest.approx(240.0)
 
 
 def test_a_press_away_from_the_handles_is_left_to_the_view(main_window):

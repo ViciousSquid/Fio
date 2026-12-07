@@ -26,7 +26,7 @@ def _bodies(*specs):
     n = len(specs)
     kind = np.array([s['kind'] for s in specs])
     half = np.array([s['half'] for s in specs], dtype=float)
-    mass = np.array([s.get('mass', 1.0) for s in specs])
+    mass = np.array([s.get('mass', 20.0) for s in specs])       # kg: the standard body
     q = np.array([s.get('q', (1.0, 0.0, 0.0, 0.0)) for s in specs], dtype=float)
     return SimpleNamespace(
         kind=kind, half=half,
@@ -133,7 +133,7 @@ def test_a_barrel_shaped_box_pushed_high_tips_and_pushed_low_slides():
         b = _bodies(dict(kind=BOX, half=BARREL, pos=(0, 33, 0)))
         rigid.step(b, _floor_grid(), DT, GRAVITY)
         arm = np.array([-23.0, height - 33.0, 0.0])
-        impulse = np.array([150.0, 0.0, 0.0])
+        impulse = np.array([3000.0, 0.0, 0.0])                  # 150 units/s on 20 kg
         b.velocity[0] += impulse * b.inv_mass[0]
         b.spin[0] += np.cross(arm, impulse) * b.inv_moments[0]     # unturned
         b.awake[0] = True
@@ -187,6 +187,6 @@ def test_a_heavier_ball_rolls_further_from_the_same_speed():
         _run(b, _floor_grid(), 12.0)
         assert not b.awake[0]
         return b.position[0, 0]
-    light, middle, heavy = roll(0.5), roll(2.0), roll(8.0)
+    light, middle, heavy = roll(10.0), roll(40.0), roll(160.0)
     assert light < middle < heavy
     assert heavy > 2.0 * light

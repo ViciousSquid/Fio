@@ -26,13 +26,13 @@ def test_the_physics_tab_is_built_when_first_shown_from_live_values(main_window)
     assert tabs.currentIndex() != index
     assert 'prop_mass_spin' not in panel._widgets, "built before it was shown"
 
-    prop.properties['mass'] = 7.5          # changed before the tab is opened
+    prop.properties['mass'] = 150.0        # changed before the tab is opened
     tabs.setCurrentIndex(index)
     spin = panel._widgets['prop_mass_spin']
-    assert spin.value() == pytest.approx(150.0)       # 7.5 at 20 kg each
+    assert spin.value() == pytest.approx(150.0)       # the stored kilograms, as they are
     assert spin.suffix() == " kg"
     spin.setValue(60.0)
-    assert prop.properties['mass'] == pytest.approx(3.0)
+    assert prop.properties['mass'] == pytest.approx(60.0)
 
     # Shown again: the same widgets, not a second build.
     tabs.setCurrentIndex(0)
@@ -63,7 +63,7 @@ def test_typing_a_scale_scales_the_mass_and_the_mass_field(main_window):
     from engine.prop_entity import prop_physics
     prop = prop_physics.for_model("assets/models/chair.obj", pos=[0, 0, 0])
     prop.properties['scale'] = [1.0, 1.0, 1.0]
-    prop.properties['mass'] = 2.0
+    prop.properties['mass'] = 40.0
     main_window.state.things.append(prop)
     main_window.set_selected_objects([prop])
     panel = main_window.property_editor
@@ -75,8 +75,8 @@ def test_typing_a_scale_scales_the_mass_and_the_mass_field(main_window):
         scale[axis] = 2.0
         panel.update_object_prop('scale', scale, component=axis)
     assert prop.properties['scale'] == pytest.approx([2.0, 2.0, 2.0])
-    assert prop.properties['mass'] == pytest.approx(16.0)
-    assert spin.value() == pytest.approx(320.0)       # 16 at 20 kg each
+    assert prop.properties['mass'] == pytest.approx(320.0)
+    assert spin.value() == pytest.approx(320.0)       # the stored kilograms
 
 
 def test_a_plain_prop_has_no_physics_settings_and_its_panel_adds_none(main_window):

@@ -323,13 +323,13 @@ class LogicCombat:
             self._spawn_blood(weapon, rows, bleeding)
         return results
 
-    #: Units a second of push a shot gives a prop_physics it hits, per point
-    #: of the weapon's damage, over the Prop's mass: a barrel jolts when it
-    #: is shot, as Doom 3's does, well short of what knocks one over. A
-    #: shotgun blast (75) starts a barrel of mass 1 at 45 units a second,
-    #: which its friction stops within a few units; one of mass 5 moves a
-    #: fifth as fast.
-    SHOT_PUSH = 0.6
+    #: The impulse (kilograms times units a second) a shot gives a
+    #: prop_physics it hits, per point of the weapon's damage; the Prop's
+    #: speed is that over its mass in kilograms: a barrel jolts when it is
+    #: shot, as Doom 3's does, well short of what knocks one over. A shotgun
+    #: blast (75) starts a 20 kg barrel at 45 units a second, which its
+    #: friction stops within a few units; a 100 kg one moves a fifth as fast.
+    SHOT_PUSH = 12.0
 
     def _jolt(self, prop, direction, damage):
         """A shot's push on the physics Prop it hit, along the shot (the

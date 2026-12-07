@@ -21,6 +21,7 @@ import math
 import time
 
 from .effect_entity import EFFECT_EXPLOSION
+from .physics.rules import STANDARD_MASS
 from .prop_entity import PROP_TYPES
 
 #: The sound every explosion makes, from where it is, at its volume.
@@ -173,7 +174,8 @@ def queue_explosion_sound(game_state, effect):
 #:   explosive Props, which may go off in turn;
 #: * ``explosion_radius`` -- world units, from the explosion's centre;
 #: * ``explosion_force`` -- the push at the centre (world units a second for
-#:   a body of mass 1), falling to nothing at the radius. Monsters, the
+#:   a body of the standard mass, 20 kg: :data:`engine.physics.rules.STANDARD_MASS`;
+#:   a heavier one is moved less), falling to nothing at the radius. Monsters, the
 #:   player and Props with physics on are shoved away; a Prop with physics
 #:   off is never moved, nor is anything when physics is off for the session.
 #:
@@ -189,7 +191,7 @@ BLAST_DEFAULTS = {
 #: a finite number (NaN, ``"inf"``) is the default instead; one above its
 #: maximum is the maximum. 4096 units of radius is eight grid cells -- far past
 #: any room -- and keeps the radius queries bounded; 20000 units a second at
-#: the centre already throws a body of mass 1 clean across a large map, so
+#: the centre already throws a 20 kg body clean across a large map, so
 #: more only feeds the physics broad phase velocities it cannot use (the cost
 #: of a swept box grows with the square of speed); and a million damage kills
 #: anything while staying a number ``int()`` can round.
@@ -1078,8 +1080,10 @@ class ExplosionRuntime:
         """Throw a husk at *strength* units a second, the way where it
         stands lets it go: up only from a barrel standing with room above
         it (less with less room), along its length when it lies, and away
-        from any wall beside it. Lighter barrels go faster."""
-        mass = max(float(getattr(body, 'mass', 1.0) or 1.0), 1.0)
+        from any wall beside it. Barrels heavier than the standard 20 kg
+        go slower."""
+        mass = max(float(getattr(body, 'mass', STANDARD_MASS) or STANDARD_MASS)
+                   / STANDARD_MASS, 1.0)
         self._serial += 1
         a, b = (math.fmod(self._serial * k, 1.0) for k in (0.61803398875, 0.75487766625))
         turn = 2.0 * math.pi * a
@@ -1167,7 +1171,7 @@ class ExplosionRuntime:
                 'no_collision': False,
                 'collision_shape': 'aabb',
                 'carry_enabled': False,
-                'mass': 1.0,
+                'mass': STANDARD_MASS,
                 'bounciness': 0.25,
                 'rotation': [0.0, math.degrees(turn), 0.0],
                 # Thin and fast, but only scenery: Soma takes it a whole step
@@ -1387,7 +1391,7 @@ class ExplosionRuntime:
                 d = (hx * hx + hy * hy + hz * hz) ** 0.5
                 if d >= radius:
                     continue
-                push = force * falloff(d)
+                push = force * falloff(d) * STANDARD_MASS     # an impulse, kg units/s
                 if d > 1e-3:
                     vec = (hx / d * push, max(hy / d, 0.25) * push, hz / d * push)
                 else:
@@ -1408,7 +1412,7 @@ class ExplosionRuntime:
                 d = (hx * hx + hy * hy + hz * hz) ** 0.5
                 if d >= radius:
                     continue
-                push = force * falloff(d)
+                push = force * falloff(d) * STANDARD_MASS     # an impulse, kg units/s
                 if d > 1e-3:
                     vec = (hx / d * push, max(hy / d, 0.25) * push, hz / d * push)
                 else:

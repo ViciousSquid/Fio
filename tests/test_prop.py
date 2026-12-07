@@ -33,7 +33,7 @@ def test_prop_has_serializable_collision_and_no_physics_defaults():
     assert type(body) is prop_physics
     assert body.properties['carry_offset'] == [0.0, -6.0, 0.0]
     assert body.properties['drop_angular_velocity'] == [0.0, 0.0, 0.0]
-    assert body.properties['mass'] == 1.0
+    assert body.properties['mass'] == 20.0                # kg: the standard body
 
 
 def test_prop_can_be_a_billboard_without_a_model():

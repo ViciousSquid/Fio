@@ -197,15 +197,16 @@ def test_a_plugin_pushes_and_finds_bodies_through_the_runtime_api(session):
     runtime, _logic, prop = session
     body = _give_body(runtime, prop)
 
-    assert runtime.impulse(prop, [80.0, 0.0, 0.0]) is True
-    assert body.velocity[0] == pytest.approx(80.0 / body.mass)
+    assert body.mass == 20.0                         # kg: the standard body
+    assert runtime.impulse(prop, [1600.0, 0.0, 0.0]) is True
+    assert body.velocity[0] == pytest.approx(1600.0 / body.mass) == pytest.approx(80.0)
     assert runtime.bodies_near(prop.pos, 100.0) == [prop]
     assert runtime.bodies_in_box([prop.pos[0] - 50, -500, prop.pos[2] - 50],
                                  [prop.pos[0] + 50, 500, prop.pos[2] + 50]) == [prop]
     entity, distance = runtime.raycast_bodies(
         [prop.pos[0] - 300.0, prop.pos[1] + 20.0, prop.pos[2]], [1.0, 0.0, 0.0])
     assert entity is prop and distance == pytest.approx(280.0)
-    pushed = runtime.explode([prop.pos[0] - 50.0, prop.pos[1] + 20.0, prop.pos[2]], 200.0, 500.0)
+    pushed = runtime.explode([prop.pos[0] - 50.0, prop.pos[1] + 20.0, prop.pos[2]], 200.0, 10000.0)
     assert pushed == [prop] and body.velocity[0] > 80.0
 
 

@@ -885,8 +885,8 @@ their true surfaces, the terrain, movers and doors where they are now, water)
 | `hold(entity, origin, turn=0.0)`, `let_go(entity, velocity=None)` | hold a body in the hands, steered each step toward *origin* (call every tick); let it go, or throw it at *velocity* |
 | `is_held(entity)`, `hold_gap(entity)` | whether a body is held, and how far it is from where it is held |
 | `sync_entity_position(entity, wake=False)` | you moved an entity: take its `pos` as the body's |
-| `impulse(entity, vector, point=None)` | push a body: its velocity changes by `impulse / mass`; given a world `point`, it is pushed there and turns too |
-| `impulse_radial(centre, radius, strength)` | push everything near away from a point: an explosion |
+| `impulse(entity, vector, point=None)` | push a body: its velocity changes by `impulse / mass` (mass in kilograms, so the impulse is kg × units a second: 2000 moves a standard 20 kg crate at 100); given a world `point`, it is pushed there and turns too |
+| `impulse_radial(centre, radius, strength)` | push everything near away from a point: an explosion (*strength* an impulse, as `impulse`'s) |
 | `on_rest(entity, callback)`, `off_rest(entity, callback)` | be told when a body comes to rest; any number may listen |
 | `bodies_in_box(lo, hi)`, `bodies_near(point, radius)`, `raycast(origin, direction, reach)` | find bodies through the engine's own index |
 | `get_body(entity)` → also | `position` (the entity's origin), `centre`, `orientation` (a quaternion `w, x, y, z`), `shape` (`'box'`, `'cylinder'`, `'sphere'`), `grounded`, `resting_on`, `toppled`; `mass`, `friction` assignable |
@@ -895,6 +895,11 @@ their true surfaces, the terrain, movers and doors where they are now, water)
 `False`, `[]` or `None`): `impulse(entity, vector)`,
 `explode(centre, radius, strength)`, `bodies_near(point, radius)`,
 `bodies_in_box(lo, hi)`, `raycast_bodies(origin, direction, reach)`.
+Mass is kilograms everywhere (maps, saves, the editor and Soma): a 64-unit
+crate of density 1 weighs `STANDARD_MASS` (20 kg), the player `PLAYER_MASS`
+(85 kg), and from `HEAVY_MASS` (200 kg) a body is too heavy to push. Before
+kilograms the standard crate weighed 1, so an impulse a plugin wrote for
+that unit moves a body a twentieth as far now: multiply it by 20.
 `set_rest_callback` is the engine's own slot (a Prop's `OnRest`); a plugin
 listens with `on_rest` or the `physics.rest` event, and replaces nothing.
 
@@ -925,7 +930,7 @@ def connect(self, host):
 
 def on_contact(self, event):
     if event.data["speed"] > 400.0:               # something hit hard
-        self.api.explode(event.data["entity"].pos, 300.0, 600.0)
+        self.api.explode(event.data["entity"].pos, 300.0, 12000.0)
 ```
 
 **Where Soma sits.** Soma is core engine code (`engine/physics/`), driven

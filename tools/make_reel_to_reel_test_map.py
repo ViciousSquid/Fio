@@ -126,7 +126,8 @@ things = [
 
 state = EditorState()
 state.load_from_data({'brushes': [dict(b) for b in brushes],
-                      'things': [t.to_dict() for t in things]}, save_undo=False)
+                      'things': [t.to_dict() for t in things],
+                      'mass_unit': 'kg'}, save_undo=False)
 
 WIRING = {
     'Toggle_Tall_Reels': ('ToggleRotate', tall_reels),

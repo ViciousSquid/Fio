@@ -5368,7 +5368,7 @@ class View2D(QWidget):
         if physics and self.main_window.properties_tab_widget:
             self._focus_properties_tab()
         self.main_window.show_toast(
-            f"Brush made a prop_physics (mass {brush_body.mass(brush):.2f})"
+            f"Brush made a prop_physics ({brush_body.mass(brush):.1f} kg)"
             if physics else "Brush made a plain brush again")
         self.update()
         view_3d = getattr(self.main_window, 'view_3d', None)

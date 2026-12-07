@@ -77,7 +77,7 @@ def test_a_heavier_body_follows_the_hands_more_slowly():
         _held(world, prop, HANDS, 60)
         _held(world, prop, HANDS + [200.0, 0.0, 0.0], 6)
         return world.hold_gap(prop)
-    assert lag(1.0) < lag(4.0) < lag(9.0)
+    assert lag(20.0) < lag(80.0) < lag(180.0)       # kg
 
 
 def test_a_wall_stops_a_held_body_and_kept_behind_it_it_slips_from_the_hands():

@@ -38,12 +38,12 @@ def _speed(world, entity):
 # -- the speed limit ----------------------------------------------------------
 
 def test_max_speed_is_far_above_anything_play_makes():
-    # A run is 300, Quake's sv_maxvelocity 2000, a default blast on a body of
-    # mass 1 throws it at 400.
+    # A run is 300, Quake's sv_maxvelocity 2000, a default blast on a 20 kg
+    # body throws it at 400.
     assert float(Soma.MAX_SPEED) >= 3 * 2000.0
 
 
-@pytest.mark.parametrize("push", [1e5, 1e7, 1e30])
+@pytest.mark.parametrize("push", [2e6, 2e8, 2e31])     # impulses on a 20 kg body
 def test_a_body_pushed_past_the_limit_moves_at_it_the_way_it_was_pushed(push):
     prop = _prop(**SLIDES)
     world = _build(prop)
@@ -66,9 +66,9 @@ def test_a_body_under_the_limit_is_untouched():
 
 
 def test_a_light_body_in_a_strong_blast_is_held_to_the_limit():
-    prop = _prop(mass=0.01, **SLIDES)
+    prop = _prop(mass=0.2, **SLIDES)
     world = _build(prop)
-    world.impulse_radial([-10.0, HEIGHT * 0.5, 0.0], 400.0, 1e6)
+    world.impulse_radial([-10.0, HEIGHT * 0.5, 0.0], 400.0, 2e7)
     world.step(STEP)
     assert _speed(world, prop) <= float(Soma.MAX_SPEED) * (1 + 1e-5)
 
@@ -210,19 +210,19 @@ def test_a_removal_does_not_hand_one_bodys_flags_to_the_next():
 
 
 def test_a_repack_puts_authored_columns_back_and_carries_the_rest():
-    light = _prop(mass=0.5, friction=0.2, gravity=False)
-    other = _prop((300.0, 0.0, 0.0), mass=3.0)
+    light = _prop(mass=10.0, friction=0.2, gravity=False)
+    other = _prop((300.0, 0.0, 0.0), mass=60.0)
     world = _build(light, other)
     world.wake(light, [40.0, 0.0, 0.0])
     _run(world, 5)
     velocity = world.get_body(light).velocity
 
-    added = _prop((-300.0, 0.0, 0.0), mass=2.0)
+    added = _prop((-300.0, 0.0, 0.0), mass=40.0)
     world.add_body(_drum_brush(added))
     world.remove_body(other)
 
     body = world.get_body(light)
-    assert (body.mass, body.friction) == pytest.approx((0.5, 0.2))
+    assert (body.mass, body.friction) == pytest.approx((10.0, 0.2))
     assert body.gravity is False
     assert body.velocity == pytest.approx(velocity)
-    assert world.get_body(added).mass == pytest.approx(2.0)
+    assert world.get_body(added).mass == pytest.approx(40.0)

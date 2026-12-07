@@ -111,12 +111,12 @@ def test_the_physics_tab_mass_sets_the_density_and_scales_on(main_window):
     mass = editor._widgets['physics_mass_spin']
     assert mass.value() == pytest.approx(20.0)            # a 64-unit cube: 20 kg
     assert mass.suffix() == " kg"
-    mass.setValue(80.0)
-    assert brush_body.mass(brush) == pytest.approx(4.0)
+    mass.setValue(80.0)                                   # typed: stored as is
+    assert brush_body.mass(brush) == pytest.approx(80.0)
     assert brush['physics_density'] == pytest.approx(4.0)
     assert editor._widgets['physics_collision_combo'].currentText().lower().startswith('mesh')
     brush['size'] = [128.0, 64.0, 64.0]
-    assert brush_body.mass(brush) == pytest.approx(8.0)
+    assert brush_body.mass(brush) == pytest.approx(160.0)
     main_window.unsaved_changes = False
 
 
@@ -135,7 +135,7 @@ def test_the_behaviours_checkbox_converts_too(main_window):
 def test_its_settings_are_saved_and_play_keys_are_not(main_window):
     brush = _scene(main_window)
     brush_body.make(brush)
-    brush_body.set_mass(brush, 3.0)
+    brush_body.set_mass(brush, 60.0)                # kg: density 3
     brush_body.prepare(brush)                       # as play leaves it
     saved = next(b for b in json.loads(main_window.state.snapshot())['brushes']
                  if b['name'] == 'crate')

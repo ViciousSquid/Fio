@@ -18,7 +18,10 @@ is read from maps as one (see :data:`LEGACY_MODEL_DEFAULTS`).
 
 from __future__ import annotations
 
+import math
+
 from engine.change_journal import TrackedAttribute
+from engine.physics.rules import LEGACY_MASS_TO_KG, MIN_MASS as _MIN_BODY_MASS, STANDARD_MASS
 from engine.model_rotate import ROTATE_DEFAULTS
 from engine.items import DEFAULT_DEFINITIONS, ITEM_IDS
 
@@ -123,8 +126,8 @@ PHYSICS_SETTING_DEFAULTS = {
     'collect_item': 'gun1',
     'collect_custom_sprite': '',
 
-    # Dynamics.
-    'mass': 1.0,
+    # Dynamics. Mass is kilograms (engine.physics.rules): a 20 kg crate.
+    'mass': STANDARD_MASS,
     'gravity': True,
     'friction': 0.55,
     'linear_damping': 0.08,
@@ -409,8 +412,53 @@ def scale_volume(scale):
     return volume if volume > 0.0 and volume == volume else None
 
 
-#: The least mass scaling leaves a prop_physics (the Mass field's least).
-MIN_MASS = 0.01
+#: The least mass (kilograms) scaling leaves a prop_physics (the Mass
+#: field's least): the lightest body Soma takes.
+MIN_MASS = _MIN_BODY_MASS
+
+
+#: The map (and save) key that says the masses it stores are kilograms. A
+#: document written before mass was kilograms has none: its masses are in
+#: the old unit (the standard body weighing 1), and loading it multiplies
+#: each by :data:`engine.physics.rules.LEGACY_MASS_TO_KG` -- once, as it is
+#: read; saved again it carries the marker.
+MASS_UNIT_KEY = 'mass_unit'
+MASS_UNIT_KG = 'kg'
+
+
+def masses_are_kg(document) -> bool:
+    """Whether the map or save *document* stores its masses in kilograms."""
+    return isinstance(document, dict) and document.get(MASS_UNIT_KEY) == MASS_UNIT_KG
+
+
+def migrate_legacy_mass(properties) -> bool:
+    """Bring the ``mass`` in *properties* -- a thing's, read from a document
+    without the kilogram marker (:func:`masses_are_kg`) -- from the old unit
+    to kilograms. The caller decides it is legacy, and calls this once per
+    record it read. Returns whether a mass was changed."""
+    if not isinstance(properties, dict) or 'mass' not in properties:
+        return False
+    value = properties['mass']
+    if isinstance(value, bool):
+        return False
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(number):
+        return False
+    properties['mass'] = number * LEGACY_MASS_TO_KG
+    return True
+
+
+def migrate_legacy_records(records) -> int:
+    """:func:`migrate_legacy_mass` on each thing record (a map's ``things``
+    dicts, changed in place). Returns how many masses changed."""
+    changed = 0
+    for record in records or ():
+        if isinstance(record, dict):
+            changed += migrate_legacy_mass(record.get('properties'))
+    return changed
 
 
 def scaled_mass(mass, old_scale, new_scale):
@@ -434,7 +482,7 @@ def rescale_mass(thing, old_scale):
     if not is_physics_prop(thing):
         return False
     props = thing.properties
-    mass = props.get('mass', 1.0)
+    mass = props.get('mass', STANDARD_MASS)
     new = scaled_mass(mass, old_scale, props.get('scale'))
     if new == mass:
         return False

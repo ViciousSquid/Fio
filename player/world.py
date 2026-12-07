@@ -153,6 +153,10 @@ class PlayerWorld:
                     brush_placement.normalise_loaded(brush)
             brush['_io_connections'] = [OutputConnection.from_dict(c) for c in brush.get('io_connections', [])]
             self.state.brushes.append(brush)
+        # A map from before mass was kilograms (no engine.prop_entity
+        # MASS_UNIT_KEY): its masses are brought to kilograms as they are read.
+        from engine.prop_entity import masses_are_kg, migrate_legacy_mass
+        legacy_mass = not masses_are_kg(data)
         for record in data.get('things', []):
             thing = Thing.from_dict(record)
             # An entity type nothing here knows is kept by the editor as an
@@ -160,6 +164,8 @@ class PlayerWorld:
             # player that is a world that would run with part of it missing.
             if thing is None or isinstance(thing, UnresolvedThing):
                 raise PackageError(f"Unknown entity type: {record.get('type')}")
+            if legacy_mass:
+                migrate_legacy_mass(thing.properties)
             thing._asset_source = package
             self.state.things.append(thing)
         self.brushes = self.state.brushes

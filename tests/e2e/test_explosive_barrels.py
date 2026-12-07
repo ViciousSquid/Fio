@@ -541,21 +541,22 @@ def test_a_shot_jolts_a_physics_barrel_along_the_shot(fio_session, clock):
     from engine.prop_entity import prop_physics
     session = _play(fio_session, clock, [make_thing(
         prop_physics, "drum", (0.0, 0.0, 0.0), model_path="Oil_Drum.obj",
-        explosive=True, explosive_health=1000, mass=2.0)])
+        explosive=True, explosive_health=1000, mass=40.0)])          # kg
     drum = _named(session, "drum")
     physics = session.logic.session_runtime.physics_world
     _shoot(session, drum, damage=10, origin=(0.0, 0.0, 300.0))     # shot along -z
     vx, _vy, vz = physics.get_body(drum).velocity
-    assert vz == pytest.approx(-LogicCombat.SHOT_PUSH * 10 / 2.0, rel=0.05)
+    assert vz == pytest.approx(-LogicCombat.SHOT_PUSH * 10 / 40.0, rel=0.05)
+    assert vz == pytest.approx(-0.6 * 10 / 2.0, rel=0.05)         # as at mass 2 before kg
     assert abs(vx) < 1e-3
     assert abs(vz) < 200.0                                           # a jolt, not a knock
 
 
-@pytest.mark.parametrize("mass", [1.0, 5.0])
+@pytest.mark.parametrize("mass", [20.0, 100.0])                     # kg
 def test_a_shotgun_blast_nudges_a_barrel_a_little_and_a_heavier_one_less(
         fio_session, clock, mass):
     """The shotgun's blast moves a barrel it does not set off a very small
-    way, by its mass: a few units at mass 1, a fifth of the push at 5."""
+    way, by its mass: a few units at 20 kg, a fifth of the push at 100."""
     from engine.items import DEFAULT_DEFINITIONS
     from engine.prop_entity import prop_physics
     damage = DEFAULT_DEFINITIONS["gun2"]["weapon"]["damage"]
@@ -567,11 +568,11 @@ def test_a_shotgun_blast_nudges_a_barrel_a_little_and_a_heavier_one_less(
     before = list(drum.pos)
     _shoot(session, drum, damage=damage, origin=(0.0, 0.0, 300.0))
     speed = -physics.get_body(drum).velocity[2]
-    assert speed == pytest.approx(0.6 * damage / mass, rel=0.05)
+    assert speed == pytest.approx(0.6 * damage / (mass / 20.0), rel=0.05)   # as before kg
     _step(session, 90)
     moved = before[2] - drum.pos[2]
     assert not physics.get_body(drum).toppled
-    if mass == 1.0:
+    if mass == 20.0:
         assert 0.5 < moved < 8.0          # a nudge along the shot
     else:
         assert 0.0 <= moved < 1.5         # barely

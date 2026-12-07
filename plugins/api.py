@@ -1529,14 +1529,15 @@ class RuntimeAPI:
         return self.physics
 
     def impulse(self, entity, impulse) -> bool:
-        """Push a physics Prop: its velocity changes by ``impulse / mass``,
+        """Push a physics Prop: its velocity changes by ``impulse / mass``
+        (mass in kilograms: 2000 moves a 20 kg crate at 100 units a second),
         so the same push moves a heavy one less, and it wakes. False if it
         has no body, is being carried, or play is not running."""
         return bool(self.physics.impulse(entity, impulse))
 
     def explode(self, centre, radius: float, strength: float) -> list:
         """Push every physics Prop within *radius* of *centre* away from it,
-        by an impulse of *strength* at the centre falling to nothing at the
+        by an impulse of *strength* (kg units a second) at the centre falling to nothing at the
         radius. Returns the entities pushed."""
         return list(self.physics.impulse_radial(centre, radius, strength))
 
