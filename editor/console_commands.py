@@ -2217,6 +2217,7 @@ class ConsoleCommandHandler:
         words = ", ".join(commands[:-1]) + (" or " if len(commands) > 1 else "") + commands[-1]
         view = self.main_window.view_3d
         view.console_pick_label = (name, uuid, words)
+        view.io_links.show_links(target, self._pick_io_links(target))
         try:
             self.main_window.set_selected_objects([target])
         except Exception:
@@ -2224,6 +2225,24 @@ class ConsoleCommandHandler:
         view.update()
         debug_log("Info", f"pick: selected {kind} '{name}' (UUID {uuid or 'none'}): "
                           f"type {words}; it happens when the console closes")
+
+    def _pick_io_links(self, target):
+        """The I/O wires into and out of *target*, resolved once, when it is
+        picked: its outputs' targets through the running I/O manager's own
+        finders (as a wire firing now would find them), the wires into it from
+        the scene's cached reverse index."""
+        from editor.io_system import resolve_entity_links
+        state = self.editor_state
+        world = getattr(self.main_window.view_3d.logic_thread, 'world_runtime', None)
+        try:
+            return resolve_entity_links(
+                target, state.brushes, state.things,
+                find_by_id=world.find_entity_by_id if world else None,
+                find_by_name=world.find_entity_by_name if world else None,
+                find_group=world.find_group_members if world else None)
+        except Exception as exc:
+            debug_log("Error", f"pick: could not resolve I/O links: {exc}")
+            return []
 
     def _queue_pick(self, verb):
         pick = self._pick_state()
@@ -2271,6 +2290,7 @@ class ConsoleCommandHandler:
         if view is None:
             return
         view.console_pick_label = None
+        view.io_links.clear()
         logic = view.logic_thread
         if logic is not None:
             logic.session_runtime.set_world_paused(self.PICK_PAUSE, False)

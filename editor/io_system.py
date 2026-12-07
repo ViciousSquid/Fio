@@ -1609,6 +1609,71 @@ def count_incoming_connections(brushes, things, target_name="", target_id="",
     return total
 
 
+def _connection_input(conn):
+    if isinstance(conn, dict):
+        return conn.get('input') or conn.get('input_name') or ''
+    return getattr(conn, 'input_name', None) or ''
+
+
+@dataclass(frozen=True)
+class IOLink:
+    """One wire between two live entities, the way it fires: *output_name*
+    on *source* calls *input_name* on *target*."""
+    source: object
+    target: object
+    output_name: str
+    input_name: str
+
+
+def _entity_uuid(entity):
+    if isinstance(entity, dict):
+        return entity.get('id') or ''
+    return (getattr(entity, 'properties', None) or {}).get('id') or ''
+
+
+def resolve_entity_links(entity, brushes, things, find_by_id=None,
+                         find_by_name=None, find_group=None):
+    """Every I/O wire into or out of *entity*, as :class:`IOLink` s.
+
+    Out of it: its own connections, each target resolved the way
+    :meth:`IOManager._execute_input` resolves it when the wire fires -- entity
+    id, group id, entity name, group name (a group yields one link per
+    member) -- through the same finders the running manager was given.
+    Into it: the cached reverse index (:func:`target_index`), which also
+    carries the legacy ``target`` property (as output ``target``).
+    Wires that resolve to nothing, or loop back to *entity*, are left out.
+    """
+    links = []
+    for conn in get_connections(entity) or ():
+        tid, tname = _connection_target(conn)
+        out_name, in_name = _connection_output(conn), _connection_input(conn)
+        targets = None
+        target = find_by_id(tid) if (tid and find_by_id) else None
+        if target is None and tid and find_group:
+            targets = find_group('', tid)
+        if target is None and targets is None and tname and find_by_name:
+            target = find_by_name(tname)
+        if target is None and targets is None and tname and find_group:
+            targets = find_group(tname, '')
+        if target is not None:
+            targets = (target,)
+        for member in targets or ():
+            if member is not None and member is not entity:
+                links.append(IOLink(entity, member, out_name, in_name))
+    name = entity.get('name') if isinstance(entity, dict) else \
+        (getattr(entity, 'properties', None) or {}).get('name')
+    for source, _label, conn in _incoming(brushes, things, name or '',
+                                           _entity_uuid(entity)):
+        if source is entity:
+            continue
+        if conn is None:            # the legacy ``target`` property
+            links.append(IOLink(source, entity, 'target', ''))
+        else:
+            links.append(IOLink(source, entity, _connection_output(conn),
+                                _connection_input(conn)))
+    return links
+
+
 def entity_names(brushes, things):
     """Every name in the scene, for existence checks without a scan."""
     names = {b.get('name') for b in brushes if b.get('name')}

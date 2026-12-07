@@ -382,6 +382,10 @@ class QtGameView(QOpenGLWidget):
         #: go below it).
         self.console_pick_label = None
         self.console_pick_label_bottom = 0
+        #: The I/O wires of what ``pick`` selected (engine.view_io_links):
+        #: empty, with no timer, until a pick selects something wired.
+        from engine.view_io_links import IOLinkOverlay
+        self.io_links = IOLinkOverlay(self)
         # The camera's draw distance and the fog that hides its far plane, in
         # one object shared with the renderer and the logic thread so the
         # editor spinbox and the r_* console commands take effect on the next
@@ -1801,6 +1805,9 @@ class QtGameView(QOpenGLWidget):
             self.hud._draw_sprites_text(painter)
         if self.play_mode and self.show_render_menu:
             self.hud._draw_render_menu(painter)
+        if self.play_mode and self.io_links.links:
+            # Under the HUD, so the pick label stays on top of the wires.
+            self.io_links.paint(painter)
         _hud_visible_override = self._hud_runtime_visible
         _hud_visible = (
             _hud_visible_override
@@ -2037,6 +2044,7 @@ class QtGameView(QOpenGLWidget):
             self._actor_pick = None
             self.actor_pick_hover = None
             self.console_pick_label = None
+            self.io_links.clear()
             if self.console_overlay_active:
                 self._console_input.hide()
                 self.console_overlay_active = False
