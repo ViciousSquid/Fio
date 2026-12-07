@@ -439,7 +439,7 @@ def canyon():
         m.walk.append((x, x, -floor_w / 2 + 120, floor_w / 2 - 120, mesa_y))
     # Boulders on the floor; arches over the canyon for sightline breaks.
     for i, (bx, bz, bs) in enumerate(((-3000, 200, 220), (-2000, -250, 180), (-900, 300, 260),
-                                      (900, -300, 260), (2000, 250, 180), (3000, -200, 220),
+                                      (600, -120, 200), (2000, 250, 180), (3000, -200, 220),
                                       (0, 0, 160))):
         m.box(f"Boulder_{i}", (bx, bs / 2, bz), (bs, bs, bs), rock)
     # Base plateaus at both ends of the canyon, lower than the mesas.
