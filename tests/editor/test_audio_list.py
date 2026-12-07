@@ -208,3 +208,64 @@ def test_right_click_copies_the_path_for_a_speaker(tab, main_window, monkeypatch
     assert path == "sounds/zap.wav" and toasts and path in toasts[0][0]
     from engine.speaker_audio import speaker_sound_path
     assert speaker_sound_path(path) == "assets/sounds/zap.wav"   # a Speaker takes it
+
+
+def test_an_unreadable_file_has_no_length_and_does_not_stop_the_others(tmp_path, monkeypatch):
+    good = tmp_path / "good.wav"
+    good.write_bytes(_wav(1.0))
+    bad = str(tmp_path / "bad.wav")
+
+    def read(path):
+        if path == bad:
+            raise PermissionError(path)
+        return good.read_bytes()
+
+    monkeypatch.setattr(audio_list, "asset_bytes", read)
+    signals = audio_list._LengthSignals()
+    got = []
+    signals.read.connect(lambda generation, found: got.extend(found))
+    audio_list._LengthJob([(bad, 1), (str(good), 2)], 0, signals).run()
+    assert [(p, s, None if l is None else round(l, 2)) for p, s, l in got] == \
+        [(bad, 1, None), (str(good), 2, 1.0)]
+
+
+def test_a_changed_file_is_measured_again(tab):
+    _wait_for_lengths(tab)
+    model = tab.model
+    assert model.index(0, LENGTH).data() == "0:02"
+    path = tab.items[0].file_path
+    with open(path, "wb") as handle:                   # now 5 s, and a new size
+        handle.write(_wav(5.0))
+    tab.load_directory(tab.current_asset_folder)
+    assert tab.model.index(0, LENGTH).data() == ""     # not the old 0:02
+    _wait_for_lengths(tab)
+    assert tab.model.index(0, LENGTH).data() == "0:05"
+
+
+def test_the_arrow_keys_move_the_selected_sound(tab):
+    from PyQt5.QtGui import QKeyEvent
+    tab.show()
+    view = tab.view
+    _click(view, 0, NAME)
+    assert tab.selected_item is tab.items[0]
+    view.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Down, Qt.NoModifier))
+    assert tab.selected_item is tab.items[1]           # what Give to Speaker uses
+    tab.load_directory(tab.current_asset_folder)       # a refresh selects nothing
+    assert tab.selected_item is None
+
+
+def test_a_loose_file_streams_from_disk(tab, music, monkeypatch):
+    sources = []
+    monkeypatch.setattr(music, "load", lambda source, hint: sources.append(source))
+    tab.show()
+    _click(tab.view, 0, PREVIEW)
+    assert sources == [tab.items[0].file_path]         # its path, not its bytes
+
+
+def test_an_unreadable_file_does_not_play(tab, music, monkeypatch):
+    def unreadable(path):
+        raise PermissionError(path)
+    monkeypatch.setattr(audio_list, "asset_source", unreadable)
+    tab.show()
+    _click(tab.view, 0, PREVIEW)
+    assert not tab.is_playing(tab.items[0]) and not music.busy

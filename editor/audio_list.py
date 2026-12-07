@@ -22,7 +22,7 @@ from PyQt5.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (QAbstractItemView, QApplication, QHeaderView, QStyle,
                              QStyledItemDelegate, QTreeView)
 
-from engine.asset_archives import asset_bytes
+from engine.asset_archives import asset_bytes, asset_source, asset_stamp
 
 NAME, LENGTH, PREVIEW = range(3)
 HEADERS = ("Path", "Length", "")
@@ -115,7 +115,10 @@ def audio_length(path, data=None):
     """Seconds of audio in *path* (a loose file or an archive member), or
     None when it cannot be told from the file."""
     if data is None:
-        data = asset_bytes(path)
+        try:
+            data = asset_bytes(path)
+        except OSError:                               # unreadable: no length
+            return None
     if not data:
         return None
     ext = os.path.splitext(path)[1].lower()
@@ -142,7 +145,7 @@ def format_length(seconds):
 
 
 class _LengthSignals(QObject):
-    read = pyqtSignal(int, object)                    # generation, [(path, seconds)]
+    read = pyqtSignal(int, object)          # generation, [(path, stamp, seconds)]
 
 
 class _LengthJob(QRunnable):
@@ -151,7 +154,7 @@ class _LengthJob(QRunnable):
         self.paths, self.generation, self.signals = paths, generation, signals
 
     def run(self):
-        found = [(path, audio_length(path)) for path in self.paths]
+        found = [(path, stamp, audio_length(path)) for path, stamp in self.paths]
         try:
             self.signals.read.emit(self.generation, found)
         except RuntimeError:                          # the browser went away
@@ -170,8 +173,10 @@ class AudioListModel(QAbstractTableModel):
         self.entries = []
         self._rows = {}
         self._paths = {}
-        #: Seconds per file path, kept across folders (a revisit reads nothing).
+        #: (stamp, seconds) per file path, kept across folders: a revisit
+        #: reads nothing unless the file changed (its stamp, from a stat).
         self.lengths = {}
+        self._stamps = {}
         self._generation = 0
         self._signals = _LengthSignals()
         self._signals.read.connect(self._lengths_read)
@@ -186,9 +191,11 @@ class AudioListModel(QAbstractTableModel):
         # which a Speaker's sound file takes as it is. Worked out once per
         # listing.
         self._paths = {item.file_path: self._asset_path(item) for item in entries}
+        self._stamps = {item.file_path: asset_stamp(item.file_path) for item in entries}
         self.endResetModel()
         self._generation += 1
-        unknown = [item.file_path for item in entries if item.file_path not in self.lengths]
+        unknown = [(path, stamp) for path, stamp in self._stamps.items()
+                   if self.lengths.get(path, (None,))[0] != stamp or stamp is None]
         if unknown:
             QThreadPool.globalInstance().start(
                 _LengthJob(unknown, self._generation, self._signals))
@@ -202,11 +209,18 @@ class AudioListModel(QAbstractTableModel):
         return item.name_text
 
     def _lengths_read(self, generation, found):
-        self.lengths.update(found)
+        for path, stamp, seconds in found:
+            self.lengths[path] = (stamp, seconds)
         if generation != self._generation:
             return
-        for path, _seconds in found:
+        for path, _stamp, _seconds in found:
             self.refresh_path(path, LENGTH)
+
+    def length(self, path):
+        """Seconds of *path* as listed now, or None (unknown, unreadable, or
+        read from a version of the file that has since changed)."""
+        stamp, seconds = self.lengths.get(path, (None, None))
+        return seconds if stamp is not None and stamp == self._stamps.get(path) else None
 
     def rowCount(self, parent=QModelIndex()):
         return 0 if parent.isValid() else len(self.entries)
@@ -228,7 +242,7 @@ class AudioListModel(QAbstractTableModel):
             if column == NAME:
                 return self._paths.get(item.file_path, item.name_text)
             if column == LENGTH:
-                return format_length(self.lengths.get(item.file_path))
+                return format_length(self.length(item.file_path))
             return None
         if role == Qt.TextAlignmentRole and column == LENGTH:
             return int(Qt.AlignRight | Qt.AlignVCenter)
@@ -355,6 +369,10 @@ class AudioListView(QTreeView):
 
     def setModel(self, model):
         super().setModel(model)
+        # The arrow keys move the current row: keep the tab's selected sound
+        # (what Give to Speaker uses) on it. A model reset leaves no current
+        # row, and selects nothing.
+        self.selectionModel().currentChanged.connect(self._current_changed)
         header = self.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(NAME, QHeaderView.Stretch)
@@ -375,6 +393,12 @@ class AudioListView(QTreeView):
         if not index.isValid():
             return None, None
         return index.data(Qt.UserRole), self.visualRect(index)
+
+    def _current_changed(self, current, _previous):
+        if current.isValid():
+            item = current.data(Qt.UserRole)
+            if item is not self.tab.selected_item:
+                self.tab.select_item(item)
 
     def mousePressEvent(self, event):
         super().mousePressEvent(event)
@@ -447,11 +471,16 @@ class SoundPreview(QObject):
         pygame = self._mixer()
         if pygame is None:
             return False
-        data = asset_bytes(path)
-        if not data:
+        # A loose file streams from disk; an archived one plays from memory.
+        try:
+            source = asset_source(path)
+        except OSError as exc:
+            print(f"[AssetBrowser] Cannot read {os.path.basename(path)}: {exc}")
+            return False
+        if source is None:
             return False
         try:
-            pygame.mixer.music.load(io.BytesIO(data), os.path.splitext(path)[1][1:].lower())
+            pygame.mixer.music.load(source, os.path.splitext(path)[1][1:].lower())
             pygame.mixer.music.play()
         except pygame.error as exc:
             print(f"[AssetBrowser] Cannot play {os.path.basename(path)}: {exc}")
