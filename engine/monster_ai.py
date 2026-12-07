@@ -991,9 +991,12 @@ all accumulated time when it runs, so simulation time is not lost.
             m = m[ok]
             direction = direction[ok]
             # The rows that may sidestep (_stuck_step): all that step, but a
-            # row whose way runs through an open portal pair holds its line
-            # on the aperture.
-            walked = m if via is None else m[via[m] < 0]
+            # row whose way runs through an open portal pair, or that stands
+            # at an open portal's wall, holds its line (_portal_hold).
+            held = None
+            if via is not None:
+                held = (via[m] >= 0) | self._at_portal_wall(p32[m])
+            walked = m if held is None else m[~held]
             if len(m):
                 # Rows stuck or sidestepping (_stuck_step's records): looked
                 # up from the records' side, so with none stuck this is one
@@ -1044,8 +1047,8 @@ all accumulated time when it runs, so simulation time is not lost.
                             + disp[:, 2] * way[:, 2])
                 progressed = moved & (progress >= MONSTER_STUCK_PROGRESS
                                       * MONSTER_MOVE_SPEED * delta[m])
-                if via is not None:
-                    progressed |= via[m] >= 0         # held on a portal: never stuck
+                if held is not None:
+                    progressed |= held                # held at a portal: never stuck
                 if stuck_recs or not progressed.all():
                     self._chase_stuck_update(t, rows, m, progressed, stuck_recs, dist_sq)
         if self._chase_stuck:
@@ -1144,6 +1147,26 @@ all accumulated time when it runs, so simulation time is not lost.
             JOURNAL.record_many(flag_changed, STATE)
 
     # -- Sidestepping in the batch: _stuck_step's rule over rows ------------
+
+    def _at_portal_wall(self, points):
+        """For each point (an ``(N, 3)`` array): whether it stands at an open
+        entrance -- within its width and the mouth's depth
+        (MONSTER_WALL_MARGIN + PORTAL_MOUTH_RISE), at any height. A monster
+        there never sidesteps: the opening is the only way through that wall
+        it may take, and only if it fits (_mouth_clear), so a sidestep must
+        not carry it along the wall round the opening. One numpy test for
+        both paths (only with a pair open), so they agree to the bit."""
+        pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+        out = np.zeros(len(pts), dtype=bool)
+        sight = self._portal_sight
+        a_pos = getattr(sight, 'a_pos', None)
+        if a_pos is None or not len(pts):
+            return out
+        depth = MONSTER_WALL_MARGIN + PORTAL_MOUTH_RISE
+        for k in range(min(sight.count, len(a_pos))):
+            local = (pts - a_pos[k]) @ sight.a_basis[k].T
+            out |= (np.abs(local[:, 0]) <= sight.w2[k]) & (np.abs(local[:, 2]) <= depth)
+        return out
 
     def _chase_stuck_rows(self, t, rows, m, walked):
         """``[(i, key, rec, sidestepping)]`` for the rows ``rows[walked]``
@@ -1615,7 +1638,10 @@ all accumulated time when it runs, so simulation time is not lost.
                     direction = direction / dir_len
                     if mtype != 'flying':
                         direction = self._flatten(direction)
-                if dir_len > 0.001 and direction is not None and via < 0:
+                hold = via >= 0 or (
+                    sight is not None and sight.count and bool(self._at_portal_wall(
+                        ((thing_pos.x, thing_pos.y, thing_pos.z),))[0]))
+                if dir_len > 0.001 and direction is not None and not hold:
                     # Sidestepping when stuck (the dense chase's rule too).
                     moved, _ = self._stuck_step(
                         self._chase_stuck, mid, thing_pos, direction,
@@ -1626,8 +1652,8 @@ all accumulated time when it runs, so simulation time is not lost.
                             moved = self._floor_clamp(thing, moved)
                         thing.pos = [moved.x, moved.y, moved.z]
                 elif dir_len > 0.001 and direction is not None:
-                    # Through an open portal pair: it holds its line on the
-                    # aperture, and is never stuck.
+                    # Through an open portal pair, or at an open portal's
+                    # wall: it holds its line, and is never stuck.
                     if self._chase_stuck:
                         self._chase_stuck.pop(mid, None)
                     moved = self._try_step(thing_pos, direction * MONSTER_MOVE_SPEED * delta)
