@@ -18,6 +18,22 @@ PUSH_SCALE = 0.85
 #: wall -- and it does not bounce.
 HEAVY_MASS = 10.0
 
+#: Kilograms in one unit of mass, for showing and typing mass in the editor.
+#: The world is about 81.5 units to the metre (SV_GRAVITY against 9.81 m/s^2),
+#: so the standard body -- a 64-unit cube, about 0.8 m across, of mass 1 -- is
+#: a 20 kg crate, and HEAVY_MASS is 200 kg. Maps and Soma keep mass in its own
+#: unit; only the editor speaks kilograms.
+KG_PER_MASS = 20.0
+
+
+def mass_to_kg(mass: float) -> float:
+    return float(mass) * KG_PER_MASS
+
+
+def kg_to_mass(kg: float) -> float:
+    return float(kg) / KG_PER_MASS
+
+
 #: Damage the engine applies when Soma raises ``player_crushed``: enough to
 #: kill through any armour. God mode still stops it.
 CRUSH_DAMAGE = 100000

@@ -29,8 +29,9 @@ def test_the_physics_tab_is_built_when_first_shown_from_live_values(main_window)
     prop.properties['mass'] = 7.5          # changed before the tab is opened
     tabs.setCurrentIndex(index)
     spin = panel._widgets['prop_mass_spin']
-    assert spin.value() == pytest.approx(7.5)
-    spin.setValue(3.0)
+    assert spin.value() == pytest.approx(150.0)       # 7.5 at 20 kg each
+    assert spin.suffix() == " kg"
+    spin.setValue(60.0)
     assert prop.properties['mass'] == pytest.approx(3.0)
 
     # Shown again: the same widgets, not a second build.
@@ -75,7 +76,7 @@ def test_typing_a_scale_scales_the_mass_and_the_mass_field(main_window):
         panel.update_object_prop('scale', scale, component=axis)
     assert prop.properties['scale'] == pytest.approx([2.0, 2.0, 2.0])
     assert prop.properties['mass'] == pytest.approx(16.0)
-    assert spin.value() == pytest.approx(16.0)
+    assert spin.value() == pytest.approx(320.0)       # 16 at 20 kg each
 
 
 def test_a_plain_prop_has_no_physics_settings_and_its_panel_adds_none(main_window):

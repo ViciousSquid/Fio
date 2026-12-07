@@ -109,8 +109,9 @@ def test_the_physics_tab_mass_sets_the_density_and_scales_on(main_window):
     editor = main_window.property_editor
     editor.set_object(brush)
     mass = editor._widgets['physics_mass_spin']
-    assert mass.value() == pytest.approx(1.0)
-    mass.setValue(4.0)
+    assert mass.value() == pytest.approx(20.0)            # a 64-unit cube: 20 kg
+    assert mass.suffix() == " kg"
+    mass.setValue(80.0)
     assert brush_body.mass(brush) == pytest.approx(4.0)
     assert brush['physics_density'] == pytest.approx(4.0)
     assert editor._widgets['physics_collision_combo'].currentText().lower().startswith('mesh')

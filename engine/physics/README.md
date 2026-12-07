@@ -80,6 +80,13 @@ physics brush behaves as a small box. A clipped brush weighs what is left of
 it. Setting the mass by hand sets the density that gives it, so the mass
 keeps scaling when the brush is resized afterwards.
 
+The editor shows and takes mass in **kilograms**: one unit of mass is
+`KG_PER_MASS` (20 kg, in `engine/physics/rules.py`), so the 64-unit cube is a
+20 kg crate and the push limit (`HEAVY_MASS`, 10) is 200 kg. The world is
+about 81.5 units to the metre (`SV_GRAVITY` against 9.81 m/s²), so that cube
+is about 0.8 m across. Maps, saves and Soma keep mass in its own unit; only
+the editor converts.
+
 Collision is **Mesh** by default: the brush's own shape. An unclipped brush is
 its box either way; a clipped one is met by the player on its own faces,
 turned with it. **AABB** makes it its box.

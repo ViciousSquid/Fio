@@ -21,6 +21,7 @@ from engine.effect_entity import (EFFECT_TYPES, EMITTER_NONE, EMITTER_PRESETS,
                                   PARTICLES_DEFAULT_EMITTER,
                                   PARTICLES_DEFAULT_SIZE)
 from engine.explosions import returns_after_explosion
+from engine.physics.rules import HEAVY_MASS, kg_to_mass, mass_to_kg
 from engine.prop_entity import (MODEL_PRESETS, OIL_BARREL_VARIANTS, oil_barrel_variant,
                                  model_preset_name, model_settings,
                                  normalise_collect_type,
@@ -418,6 +419,22 @@ def _make_slider(parent, value: float, range0: int, range1: int, fmt: str = "{:.
 
     slider.valueChanged.connect(_on_change)
     return slider, label
+
+
+def _kg_text(mass) -> str:
+    """*mass* (the engine's unit) as kilograms for a tooltip: '200 kg'."""
+    return f"{mass_to_kg(mass):g} kg"
+
+
+def _kg_spin(min_mass, mass) -> QDoubleSpinBox:
+    """A Mass field: shows and takes kilograms; the caller converts back."""
+    spin = QDoubleSpinBox()
+    spin.setRange(mass_to_kg(min_mass), mass_to_kg(999999.0))
+    spin.setDecimals(1)
+    spin.setSingleStep(1.0)
+    spin.setSuffix(" kg")
+    spin.setValue(mass_to_kg(mass))
+    return spin
 
 
 def _make_checkbox(label: str, checked: bool, callback, style=None) -> QCheckBox:
@@ -3033,18 +3050,15 @@ class PropertyEditor(QWidget):
                 widget.blockSignals(previous_block)
 
         mass = max(0.01, float(thing.properties.get('mass', 1.0)))
-        mass_spin = QDoubleSpinBox()
-        mass_spin.setRange(0.01, 999999.0)
-        mass_spin.setDecimals(2)
-        mass_spin.setSingleStep(0.1)
-        mass_spin.setValue(mass)
+        mass_spin = _kg_spin(0.01, mass)
         mass_spin.setToolTip(
-            "Mass used by pushing and other Prop physics. Higher values are harder "
-            "to move and bounce lower. From mass 10 the player cannot push it: "
-            "it pushes the player, and crushes a player it pins to a wall."
+            "What the prop weighs, in kilograms, for pushing and other Prop "
+            "physics. Heavier props are harder to move and bounce lower. From "
+            f"{_kg_text(HEAVY_MASS)} the player cannot push it: it pushes the "
+            "player, and crushes a player it pins to a wall."
         )
         mass_spin.valueChanged.connect(
-            lambda value: self.update_object_prop('mass', value)
+            lambda kg: self.update_object_prop('mass', kg_to_mass(kg))
         )
         physics_form.addRow("Mass:", mass_spin)
         self._widgets['prop_mass_spin'] = mass_spin
@@ -3159,7 +3173,8 @@ class PropertyEditor(QWidget):
         bounciness_spin.setValue(bounciness)
         bounciness_spin.setToolTip(
             "Share of its speed the prop keeps when it hits the floor or a "
-            "wall. Mass takes it away: from mass 10 it does not bounce at all."
+            "wall. Mass takes it away: from "
+            f"{_kg_text(HEAVY_MASS)} it does not bounce at all."
         )
         bounciness_spin.valueChanged.connect(
             lambda value: self.update_object_prop('bounciness', float(value))
@@ -7095,22 +7110,19 @@ class PropertyEditor(QWidget):
             self._widgets[f'{key}_cb'] = box
             return box
 
-        mass_spin = QDoubleSpinBox()
-        mass_spin.setRange(brush_body.MIN_MASS, 999999.0)
-        mass_spin.setDecimals(2)
-        mass_spin.setSingleStep(0.1)
-        mass_spin.setValue(brush_body.mass(brush))
+        mass_spin = _kg_spin(brush_body.MIN_MASS, brush_body.mass(brush))
         mass_spin.setToolTip(
-            "What the brush weighs. It goes with the brush's size: resize the "
-            "brush and its mass follows (a 64-unit cube weighs 1). Setting it "
-            "here makes the brush that much denser or lighter, and it goes on "
-            "following its size. From mass 10 the player cannot push it: it "
-            "pushes the player, and crushes one it pins.")
+            "What the brush weighs, in kilograms. It goes with the brush's size: "
+            "resize the brush and its mass follows (a 64-unit cube weighs "
+            f"{_kg_text(1.0)}). Setting it here makes the brush that much denser "
+            "or lighter, and it goes on following its size. From "
+            f"{_kg_text(HEAVY_MASS)} the player cannot push it: it pushes the "
+            "player, and crushes one it pins.")
 
-        def on_mass(value):
+        def on_mass(kg):
             if not self._populating:
                 self._checkpoint_shared_edit('physics_density', [brush])
-            brush_body.set_mass(brush, value)
+            brush_body.set_mass(brush, kg_to_mass(kg))
             self.editor.state.mark_world_changed([brush])
             density = self._widgets.get('physics_density_spin')
             if density is not None:
@@ -7124,13 +7136,14 @@ class PropertyEditor(QWidget):
 
         density = spin('physics_density', 0.0, 10000.0, 3, 0.1,
                        "How heavy for its size: 1 is the standard (a 64-unit cube "
-                       "weighs 1). The mass above is this times the brush's volume.")
+                       f"weighs {_kg_text(1.0)}). The mass above is this times "
+                       "the brush's volume.")
 
         def on_density(value):
             mass = self._widgets.get('physics_mass_spin')
             if mass is not None:
                 blocked = mass.blockSignals(True)
-                mass.setValue(brush_body.mass(brush))
+                mass.setValue(mass_to_kg(brush_body.mass(brush)))
                 mass.blockSignals(blocked)
 
         density.valueChanged.connect(on_density)
@@ -8200,7 +8213,7 @@ class PropertyEditor(QWidget):
                 if spin is not None:
                     blocked = spin.blockSignals(True)
                     try:
-                        spin.setValue(float(obj.properties['mass']))
+                        spin.setValue(mass_to_kg(obj.properties['mass']))
                     finally:
                         spin.blockSignals(blocked)
 
