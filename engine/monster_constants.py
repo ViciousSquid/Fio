@@ -217,3 +217,27 @@ ALERT_ICON_FILES = {
 }
 #: Walking home and making no progress this long: it stays where it is.
 RETURN_STUCK_SECONDS = 6.0
+
+#: How sure a monster is that the player is about (``state['awareness']``).
+AWARENESS_CALM = 0
+AWARENESS_SUSPICIOUS = 1
+AWARENESS_CERTAIN = 2
+AWARENESS_NAMES = ('calm', 'suspicious', 'certain')
+
+#: After giving up (or losing the player) a monster stays more alert this
+#: long: it hears this much further, and a new noise's "!" is shorter.
+ALERTED_SECONDS = 30.0
+ALERTED_HEARING_MULT = 1.5
+ALERTED_ALERT_SECONDS = 1.0
+
+#: Bodies: a dead monster within BODY_SPOT_RADIUS of the spot being
+#: investigated, within BODY_SIGHT_DISTANCE of the investigator and in its
+#: clear line of sight, found while it walks there or looks around, makes it
+#: look around BODY_LOOK_EXTRA_TURNS quarter turns longer and raises its time
+#: cap by BODY_CAP_EXTRA_SECONDS (each body once per investigation). Looked
+#: for every BODY_CHECK_SECONDS.
+BODY_SPOT_RADIUS = 512.0
+BODY_SIGHT_DISTANCE = 1024.0
+BODY_LOOK_EXTRA_TURNS = 4
+BODY_CAP_EXTRA_SECONDS = 10.0
+BODY_CHECK_SECONDS = 0.25
