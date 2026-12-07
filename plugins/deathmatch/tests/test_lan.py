@@ -143,6 +143,8 @@ def test_remote_shooting_and_disconnect_remove_actor(linked):
     cl.player_runtime.player.angle = 3.14159265
     # Normal client path consumes a shot and forwards it to the host.
     cl.combat_runtime.select_slot(2)
+    # The shotgun is raised (engine.logic_combat.SWITCH_TIME) before it fires.
+    wait_until(lambda: not cl.combat_runtime.switching, pump)
     cl.game_state.queue_shot()
     pump(30)
     assert hl.player_runtime.player_health == 25

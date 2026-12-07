@@ -8,6 +8,7 @@ with ``debug_log_markup`` -- markup written in Fio's own code -- keeps tags.
 """
 
 import os
+import re
 import sys
 
 import pytest
@@ -83,7 +84,8 @@ def test_a_logic_command_cannot_put_an_image_or_a_link_in_the_console(console, c
 def test_an_entity_name_is_shown_literally(console, name):
     _line, document, text = _show(console, "IO", f"[IO] Trigger '{name}' touched by player")
     assert name in text, f"expected the name as written in {text!r}"
-    assert "<img" not in document and "<table" not in document
+    # An I/O line is one card (a table); the name adds no tag of its own.
+    assert "<img" not in document and document.count("<table") == 1
     assert console.resource_loads == []
 
 
@@ -101,6 +103,8 @@ def test_the_markup_marker_cannot_be_forged_by_logged_text(console):
 
 
 def test_debug_log_markup_keeps_fios_own_colours_and_filter_links(console):
+    from tests.helpers.console_world import wire_world
+    wire_world(console, "Guard_1")
     logger = get_debug_logger()
     logger.clear_buffer()
     debug_log_markup("MonsterAI",
@@ -123,6 +127,8 @@ def test_a_hostile_name_inside_trusted_markup_is_escaped_by_the_helpers():
 
 
 def test_monster_ai_lines_keep_their_colour_but_not_a_hostile_name(console):
+    from tests.helpers.console_world import wire_world
+    wire_world(console, "Guard_1")
     # The shape engine/monster_ai.py logs, with a well-behaved name ...
     style = "color: #EF5350; font-weight: bold; text-decoration: none;"
     good = (f'[MonsterAI] <a href="filter:Guard_1" style="{style}">Guard_1</a> '
@@ -155,8 +161,9 @@ def test_only_inert_formatting_survives_in_the_legacy_categories(console, tag):
     # Escaped text holds no "<": whatever still parses as a tag is live.
     inert = re.compile(
         r'</?(?:b|i|span|a)>|<br>'
-        r'|<(?:span|b) style="color: ?#?\w+;( font-weight: bold;)?">'
-        r'|<a href="https://example\.invalid/" style="color: #26A69A; text-decoration: underline;" '
+        r'|<(?:span|b) style="color: ?#?\w+;( font-weight: bold;)? ?">'
+        r'|<span style="font-weight: 700;">'
+        r'|<a href="https://example\.invalid/" style="color: #26A69A; font-weight: bold; text-decoration: underline;" '
         r'title="Open this link in your browser">')
     live = re.findall(r'<[^>]*>', line)
     unexpected = [t for t in live if not inert.fullmatch(t)]
@@ -167,7 +174,8 @@ def test_only_inert_formatting_survives_in_the_legacy_categories(console, tag):
 
 def test_an_unclosed_tag_cannot_restyle_the_following_lines(console):
     line = console._format_message("Info", "[Info] <b>never closed <i>twice")
-    assert line.count("<b>") == line.count("</b>") == 1, line
+    # (Only links and file names are bold in the console: the <b> is a span.)
+    assert "<b>" not in line and "</b>" not in line, line
     assert line.count("<i>") == line.count("</i>") == 1, line
     stray = console._format_message("Info", "[Info] early </span> close")
     assert stray.count("</span>") == 1, f"a stray closer ended the line's own span: {stray}"
@@ -178,7 +186,9 @@ def test_help_text_markup_and_entities_still_render(console):
                  '— Load a map<br><b style="color:orange;">message</b> &quot;text&quot;')
     _line, document, text = _show(console, "Info", help_text)
     assert "map <name>" in text and 'message "text"' in text, text
-    assert "font-weight:600" in document or "font-weight:700" in document or "<b" in document
+    # Coloured, not bold: nothing that cannot be clicked is bold.
+    assert "orange" in document.lower() or "#ffa500" in document.lower(), document
+    assert "font-weight:600" not in document and "font-weight:700" not in document
 
 
 def test_usage_text_with_angle_brackets_is_readable(console):
@@ -187,6 +197,8 @@ def test_usage_text_with_angle_brackets_is_readable(console):
 
 
 def test_the_consoles_own_links_and_highlights_still_work(console):
+    from tests.helpers.console_world import wire_world
+    wire_world(console, "Door_1", "Trigger_2", "Relay_3")
     line = console._format_message("IO", "[IO] Door_1.Open -> Trigger_2 (type=trigger) 'Relay_3'")
     for name in ("Door_1", "Trigger_2", "Relay_3"):
         assert f'href="filter:{name}"' in line, f"no filter link for {name}: {line}"
@@ -206,3 +218,104 @@ def test_a_typed_command_is_echoed_as_text(console):
     assert "<img" not in console.console.toHtml()
     assert 'say <img src="/tmp/probe.png"> hi' in console.console.toPlainText()
     assert console.resource_loads == []
+
+
+def test_only_the_worlds_wired_entities_are_links(console):
+    """A word is a click-to-filter link only when it names a brush or entity
+    of the loaded world that has I/O: file names, sounds, numbers and names
+    nothing is wired to stay plain text. The Fio address stays a link."""
+    from tests.helpers.console_world import wire_world
+    brushes = wire_world(console, "Door_1", "Button_1")
+    brushes.append({'name': 'Crate_9'})                       # named, no I/O
+    line = console._format_message(
+        "Info", "[Info] sound: assets/sounds/death.mp3 -- wanted by monster 'Crate_9' "
+                "and 'Door_1'; Unknown_7.Open (type=trigger)")
+    assert 'href="filter:Door_1"' in line
+    for word in ("death", "sounds", "Crate_9", "Unknown_7", "mp3"):
+        assert f'filter:{word}' not in line, (word, line)
+    assert line.count('href="filter:') == 1, line
+    # A caller's own link to something unwired keeps its colour, loses its link.
+    style = "color: #EF5350; font-weight: bold; text-decoration: none;"
+    monster = console._format_message(
+        "MonsterAI", f'[MonsterAI] <a href="filter:Imp_4" style="{style}">Imp_4</a> DIED')
+    # (and its weight: only what can be clicked is bold)
+    assert 'filter:Imp_4' not in monster
+    assert '<span style="color: #EF5350; text-decoration: none;">Imp_4</span>' in monster, monster
+    raw = console._format_message("", "github.com/vicioussquid/Fio")
+    assert 'href="https://github.com/vicioussquid/Fio"' in raw
+
+
+def test_a_console_with_no_world_links_no_words(console):
+    line = console._format_message("IO", "[IO] Door_1.Open -> Trigger_2 (type=trigger)")
+    assert "filter:" not in line
+
+
+def test_no_connections_and_fire_output_keep_their_words(console):
+    """The highlight puts the matched words back (it once put a control
+    character in their place, shown as a box)."""
+    line = console._format_message("IO", "[IO] Speaker_1.OnSoundStarted (no connections)")
+    assert "no connections</span>" in line and "\x01" not in line, repr(line)
+    fired = console._format_message("IO", "[IO] Relay_1 fire_output OnTrigger")
+    assert "fire_output</span>" in fired and "\x01" not in fired, repr(fired)
+
+
+def test_only_links_and_file_names_are_bold(console):
+    """Clickable items are bold; a file name is bold and its folders are not;
+    nothing else is, whoever styled it."""
+    from tests.helpers.console_world import wire_world
+    wire_world(console, "Door_1")
+    line = console._format_message(
+        "Info", "[Info] Loaded maps/_SHOWCASE.json: Door_1.Open uses assets/sounds/death.mp3")
+    assert 'assets/sounds/<span style="font-weight: 700;">death.mp3</span>' in line, line
+    assert 'maps/<span style="font-weight: 700;">_SHOWCASE.json</span>' in line, line
+    assert re.search(r'<a href="filter:Door_1" style="[^"]*font-weight: bold;', line), line
+    help_line = console._format_message("Info", "[Info] Type 'help' to see all commands")
+    assert "bold" not in help_line and "700" not in help_line, help_line
+    github = console._format_message("", "github.com/vicioussquid/Fio")
+    assert re.search(r'<a href="https://github.com/vicioussquid/Fio" style="[^"]*font-weight: bold;', github)
+
+
+def test_the_version_banner_is_large_and_the_link_under_it_is_not(console):
+    banner = console._format_message("Info", "[Info] Fio version 3.6.0.0")
+    assert f"font-size: {console.VERSION_BANNER_PX}px" in banner and console.VERSION_BANNER_PX >= 24
+    assert "bold" not in banner
+    link = console._format_message("", "github.com/vicioussquid/Fio")
+    assert "font-size" not in link
+
+
+def test_a_file_named_like_an_entity_is_not_a_link(console):
+    from tests.helpers.console_world import wire_world
+    wire_world(console, "showcase")
+    line = console._format_message("Cutscene", "[Cutscene] LOADED: 'cutscenes/showcase.json' then showcase.Start")
+    assert line.count('href="filter:showcase"') == 1, line          # the entity, not the file
+    assert '<span style="font-weight: 700;">showcase.json</span>' in line, line
+
+
+def test_an_io_event_is_a_blue_toast_card_with_its_named_objects_orange(console):
+    from editor.debug_console import TOAST_STYLES
+    from tests.helpers.console_world import wire_world
+    wire_world(console, "PlayerStart_1", "Ball")
+    border, _ink, body, _icon = TOAST_STYLES['info']
+    line = console._format_message("IO", "[IO] PlayerStart_1.OnPlayerSpawn -> Ball.Hide")
+    assert line.startswith("<table") and f'bgcolor="{border}"' in line and f'bgcolor="{body}"' in line, line
+    for name in ("PlayerStart_1", "Ball"):
+        assert re.search(rf'<a href="filter:{name}" style="color: #F08000;', line), line
+    other = console._format_message("Info", "[Info] Loaded")
+    assert "<table" not in other
+
+
+def test_no_connections_stays_red_in_the_io_card(console):
+    line = console._format_message("IO", "[IO] Speaker_1.OnSoundStarted (no connections)")
+    assert line.startswith("<table") and "OnSoundStarted" in line, line
+    assert '<span style="color: #E35335;">no connections</span>' in line, line
+
+
+@pytest.mark.parametrize('category', ['Collision', 'Speaker'])
+def test_collision_and_speaker_lines_are_cards_in_their_own_colour(console, category):
+    from editor.debug_console import _tint
+    colour = console.CATEGORY_COLORS.get(category, '#FFFFFF')
+    html = console._format_message(category, "player touched crate")
+    assert html is not None and html.startswith('<table')
+    assert f'bgcolor="{colour}"' in html
+    assert f'bgcolor="{_tint(colour, 0.16)}"' in html
+    assert 'border-radius' not in html

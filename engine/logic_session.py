@@ -11,7 +11,6 @@ import threading
 import time
 
 from .change_journal import JOURNAL, STATE
-from .logic_combat import NO_PROJECTILES as _NO_PROJECTILES
 from .monster_ai import MonsterAIThread
 from .effect_table import EffectStore
 from . import player_starts as start_rules
@@ -353,8 +352,8 @@ class LogicSession:
                     ):
                         del thing._fade_nominal
 
-            logic.combat_runtime._monster_projectiles.clear()
-            logic.combat_runtime.projectile_positions = _NO_PROJECTILES
+            # The store, and the lights rockets carried (session things).
+            logic.combat_runtime.clear_projectiles()
             logic.combat_runtime._gunfire_events.clear()
 
             # Spawn I/O is deliberately before timers and AI, matching the
@@ -455,8 +454,8 @@ class LogicSession:
             logic.portal_runtime.reset_session()
 
             logic.interaction_runtime.level_complete_ui = None
-            logic.combat_runtime._monster_projectiles.clear()
-            logic.combat_runtime.projectile_positions = _NO_PROJECTILES
+            # The store, and the lights rockets carried (session things).
+            logic.combat_runtime.clear_projectiles()
             logic.combat_runtime._gunfire_events.clear()
 
             self.reset_all_monsters(clear_dead=False)

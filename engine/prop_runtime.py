@@ -757,7 +757,7 @@ class PropSession:
         item that does not resolve), so the Prop stays where it is.
         """
         if item.kind == "weapon":
-            self.logic.combat_runtime.give_weapon(item)
+            self.logic.combat_runtime.give_weapon(item, switch=True)
             return True
         pickup = item.pickup
         if pickup.effect == "health":
@@ -772,7 +772,7 @@ class PropSession:
             weapon = self.logic.combat_runtime.items.resolve(pickup.item_id)
             if weapon is None or weapon.kind != "weapon":
                 return False
-            self.logic.combat_runtime.give_weapon(weapon)
+            self.logic.combat_runtime.give_weapon(weapon, switch=True)
         return True
 
     def _collect(self, prop, *, grant=None, collector=None):

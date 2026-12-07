@@ -351,6 +351,21 @@ def _isolate_process_singletons(_plugins_loaded_before_isolation):
         things.Thing._counters.update(counters)
 
 
+@pytest.fixture(autouse=True)
+def _missing_files_start_empty():
+    """Each test starts with an empty missing-file list (engine.missing_files):
+    a path one test reported is otherwise silent in the next, which reports it
+    first. The list's console sink goes back to the default after it."""
+    module = sys.modules.get("engine.missing_files")
+    if module is not None:
+        module.clear_missing()
+    yield
+    module = sys.modules.get("engine.missing_files")
+    if module is not None:
+        module.clear_missing()
+        module.set_sink(None)
+
+
 def _application_font():
     """The QApplication's font, if Qt is loaded and an application exists."""
     widgets = sys.modules.get("PyQt5.QtWidgets")

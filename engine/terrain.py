@@ -2600,6 +2600,11 @@ class Terrain:
             image = None
             if self._texture_allowed(texture):
                 image = self._load_texture_rgba(texture)
+                if image is None:
+                    from engine.asset_archives import asset_exists
+                    if not asset_exists(texture):
+                        from engine.missing_files import report_missing
+                        report_missing(texture, 'terrain stamp texture')
             self._paint_image_cache[texture] = image
         return self._paint_image_cache[texture]
 

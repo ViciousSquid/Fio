@@ -296,10 +296,15 @@ def finish_explosions(logic, now=None):
     In a game each fires ``OnExplodeFinished``. Nothing to do -- the usual
     case -- costs one dict check."""
     store = logic.session_runtime.effect_store
-    finished = store.finish_explosions(time.perf_counter() if now is None else now)
+    now = time.perf_counter() if now is None else now
+    finished = store.finish_explosions(now)
     if finished and logic.session_runtime.play_mode and logic.io_manager is not None:
         for effect, _type in finished:
             logic.io_manager.fire_output(effect, 'OnExplodeFinished')
+    if finished:
+        runtime = getattr(logic, 'explosion_runtime', None)
+        if runtime is not None and runtime.transient:
+            runtime.spent(finished, now)
     return finished
 
 
@@ -471,6 +476,43 @@ def barrel_effect(prop, base, model_size=(0.0, 0.0)):
     return Effect(pos=[float(v) for v in base], properties=settings)
 
 
+#: A projectile's explosion (a rocket's, :mod:`engine.items` ``gun3``) is
+#: the barrel's: the same EXPLOSION Effect look, sized by its blast radius.
+#: The Effect is spawned where the projectile stopped and taken away again
+#: :data:`TRANSIENT_LINGER` seconds after it has played, so a long fight
+#: does not leave one behind per shot.
+TRANSIENT_LINGER = 1.5
+#: A projectile's fireball is this share of its blast radius across (a
+#: barrel's is BARREL_FIREBALL_FRACTION): a rocket's blast is all fireball.
+PROJECTILE_FIREBALL_FRACTION = 0.6
+
+
+def projectile_effect(centre, radius, name):
+    """The EXPLOSION Effect a projectile sets off at *centre* (the middle of
+    its fireball), sized by its blast *radius*. It carries the radius (the
+    screen shake reads it) but no damage or push: those are the blast's
+    (:meth:`ExplosionRuntime.explode_at`), which falls off with distance."""
+    from .effect_entity import Effect
+    size = max(radius * PROJECTILE_FIREBALL_FRACTION, 16.0)
+    settings = dict(BARREL_EFFECT_LOOK)
+    settings.update({
+        'name': name,
+        'width': size,
+        'height': size,
+        'explosion_skip': BARREL_SKIP,
+        'light_radius': max(radius * 3.0, 128.0),
+        'explosion_damage': 0,
+        'explosion_radius': radius,
+        'explosion_force': 0.0,
+        'explosion_volume': 1.0,
+        'explosion_shake': EXPLOSION_SHAKE,
+        'heat_haze': True,
+    })
+    # Stands on its base: the blast centre is half its height above it.
+    base = [float(centre[0]), float(centre[1]) - size * 0.5, float(centre[2])]
+    return Effect(pos=base, properties=settings)
+
+
 def _number(props, key):
     value = _finite(props.get(key, EXPLOSIVE_DEFAULTS[key]), EXPLOSIVE_DEFAULTS[key])
     if key in BLAST_MAXIMUMS:
@@ -565,6 +607,10 @@ class ExplosionRuntime:
         self._explosives = None         # (key, [props]) cache
         self.scans = 0                  # thing-list scans by explosives()
         self.sight_tests = 0            # chain-reaction line-of-sight tests
+        #: Effects a projectile's explosion spawned (explode_at), by id:
+        #: taken away once played (spent), when they are due.
+        self.transient = {}             # id(effect) -> effect
+        self.transient_due = []         # [(when, effect)]
 
     # -- session ----------------------------------------------------------
 
@@ -582,6 +628,8 @@ class ExplosionRuntime:
         self._heard = None
         self._serial = 0
         self._explosives = None
+        self.transient = {}
+        self.transient_due = []
 
     def stop(self):
         """Put the barrels back as authored (the Effects they spawned are
@@ -973,6 +1021,8 @@ class ExplosionRuntime:
             self._scald_due = None
         if self.husks or self.debris:
             self._clear_wrecks(now)
+        if self.transient_due:
+            self._clear_transient(now)
         if not self.pending:
             return
         due = [entry for entry in self.pending if entry[0] <= now]
@@ -1284,6 +1334,49 @@ class ExplosionRuntime:
                          _number(props, 'explosion_radius'), now)
         return effect
 
+    def explode_at(self, centre, damage, radius, force, now=None, source=None):
+        """An explosion at *centre* with no barrel: a projectile's (a
+        rocket's). It is the barrel's explosion -- an EXPLOSION Effect
+        (fireball, sparks, light flash, sound, shake, the noise monsters
+        hear), a scorch on the floor under it -- and its blast, whose damage
+        falls off with distance (:meth:`blast`, ``damage_falloff``) and hurts
+        whoever is in it, the one who fired it included. *source* takes the
+        blame, as for a barrel. Returns the Effect."""
+        logic = self.logic
+        now = time.perf_counter() if now is None else now
+        self._serial += 1
+        effect = projectile_effect(centre, radius, 'projectile_explosion_%d' % self._serial)
+        before = self._key()
+        logic.session_runtime.add_session_thing(effect)
+        self._after_membership(before, (effect,))
+        self.transient[id(effect)] = effect
+        explode_effect(effect, logic, now, source=source)
+        if radius > 0.0 and (damage > 0.0 or force > 0.0):
+            self.blast(tuple(centre), radius, damage, force, now, source=source,
+                       damage_falloff=True)
+        self._scorch(None, tuple(centre), radius, now)
+        return effect
+
+    def spent(self, finished, now):
+        """Of the explosions that have just played (*finished*), the
+        projectiles' Effects are due to go :data:`TRANSIENT_LINGER` later."""
+        transient = self.transient
+        for effect, _type in finished:
+            if id(effect) in transient:
+                self.transient_due.append((now + TRANSIENT_LINGER, effect))
+
+    def _clear_transient(self, now):
+        due = [effect for when, effect in self.transient_due if when <= now]
+        if not due:
+            return
+        self.transient_due = [e for e in self.transient_due if e[0] > now]
+        for effect in due:
+            self.transient.pop(id(effect), None)
+        session = self.logic.session_runtime
+        before = self._key()
+        session.drop_session_things(due)
+        self._after_membership(before, due)
+
     def _hurt_monster(self, monster, damage, source):
         """*damage* to *monster* from a blast *source* set off: it turns on
         the monster to blame, or on the player; a monster is not angry
@@ -1297,11 +1390,15 @@ class ExplosionRuntime:
             monster.properties.pop('_aggro_target', None)
             monster.properties['awake'] = True
 
-    def blast(self, centre, radius, damage, force, now=None, source=None):
+    def blast(self, centre, radius, damage, force, now=None, source=None,
+              damage_falloff=False):
         """Damage and push everything within *radius* of *centre* that the
         blast can see (walls stop it). *source* (:meth:`damage_prop`) takes
         the blame: a monster it hurts turns on whoever that was, and a
-        barrel it sets off passes the blame on."""
+        barrel it sets off passes the blame on. The push always falls off
+        to nothing at the radius; the damage does too with *damage_falloff*
+        (a projectile's blast), and is the whole *damage* everywhere in it
+        without (an Effect's, a barrel's)."""
         logic = self.logic
         cx, cy, cz = centre
         grid = logic.session_runtime.spatial_grid
@@ -1315,6 +1412,9 @@ class ExplosionRuntime:
         def falloff(d):
             return max(0.0, 1.0 - d / radius)
 
+        def hurt(d):
+            return damage * falloff(d) if damage_falloff else damage
+
         # The player.
         runtime = logic.player_runtime
         player = runtime.player
@@ -1325,9 +1425,9 @@ class ExplosionRuntime:
             ny = min(max(cy, py - half), py + half)
             d = ((px - cx) ** 2 + (ny - cy) ** 2 + (pz - cz) ** 2) ** 0.5
             if d <= radius and seen(px, ny, pz):
-                if damage > 0.0:
+                if hurt(d) > 0.0:
                     runtime.damage_source = (cx, cy, cz)
-                    logic.trigger_runtime._apply_player_damage(damage)
+                    logic.trigger_runtime._apply_player_damage(hurt(d))
                 push = force * self.ACTOR_PUSH * falloff(d)
                 if push > 0.0:
                     hx, hz = px - cx, pz - cz
@@ -1350,8 +1450,9 @@ class ExplosionRuntime:
                 d = max(((mx - cx) ** 2 + (my - cy) ** 2 + (mz - cz) ** 2) ** 0.5 - r, 0.0)
                 if d > radius or not seen(mx, my, mz):
                     continue
-                if damage > 0.0:
-                    self._hurt_monster(monster, int(round(damage)), source)
+                amount = hurt(d)
+                if amount > 0.0 and (not damage_falloff or int(round(amount)) > 0):
+                    self._hurt_monster(monster, int(round(amount)), source)
                 # By momentum, as a body is shoved: the push is the speed
                 # it gives the standard 20 kg body, so an 85 kg walker goes
                 # 20/85 as fast, a 45 kg flyer 20/45.
@@ -1381,7 +1482,7 @@ class ExplosionRuntime:
                 self.sight_tests += 1
                 if not seen(tx, ty, tz):
                     continue
-            self.damage_prop(other, damage, delay=self.CHAIN_DELAY, now=now, source=source)
+            self.damage_prop(other, hurt(d), delay=self.CHAIN_DELAY, now=now, source=source)
 
         # Physics Props are shoved -- solid or not (the physics engine's own
         # radial push reaches only the solid ones). Only those: a Prop with

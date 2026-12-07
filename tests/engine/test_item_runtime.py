@@ -267,7 +267,7 @@ def test_the_players_projectile_never_hurts_the_player(world):
     assert logic.player_runtime.player_health == 70
 
 
-# -- slots 1-4 ----------------------------------------------------------------------
+# -- slots 1-5 ----------------------------------------------------------------------
 
 def test_slot_keys_switch_only_to_weapons_the_player_has(world):
     logic = world()
@@ -283,10 +283,10 @@ def test_slot_keys_switch_only_to_weapons_the_player_has(world):
     assert combat.active_weapon == "gun1"
     assert combat.weapon_switch_serial == serial + 1
 
-    combat.select_slot(4)
+    combat.select_slot(5)               # custom2 is slot 5 (gun3 is 3)
     assert combat.active_weapon == "custom2"
     combat.select_slot(0)
-    combat.select_slot(5)
+    combat.select_slot(6)
     assert combat.active_weapon == "custom2"
     assert combat.weapon_switch_serial == serial + 2
 
@@ -458,6 +458,14 @@ def test_the_render_frame_publishes_armor_switches_and_readiness(world):
     assert published("active_weapon") == "gun2"
     assert published("weapon_switch_serial") == combat.weapon_switch_serial == 1
     assert published("player_armor") == 5
+    # Mid-switch: the pistol going down, nothing fires until the shotgun is up.
+    assert published("hud_weapon") == "gun1"
+    assert published("shot_ready") is False
+    combat.advance_switch(1.0)
+
+    logic.render_runtime.prepare_render_state()
+    assert logic.game_state.request_swap()
+    assert (published("hud_weapon"), published("weapon_offset")) == ("gun2", 0.0)
     assert published("shot_ready") is True
 
     combat.player_ammo = 0

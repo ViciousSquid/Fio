@@ -239,7 +239,7 @@ class PlayerWorld:
         return blood.frame(time.perf_counter(), combat.BLOOD_LIFETIME, combat.BLOOD_FADE_TIME)
 
     def owned_weapons(self):
-        """Weapon slots the player holds, in slot order (desktop keys 1-4)."""
+        """Weapon slots the player holds, in slot order (desktop keys 1-5)."""
         owned = self.logic.combat_runtime.weapons
         return [index + 1 for index, item in enumerate(ITEM_IDS) if item in owned]
 

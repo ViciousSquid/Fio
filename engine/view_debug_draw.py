@@ -234,7 +234,18 @@ class ViewDebugDraw:
         # this explicit post-scene billboard pass.
         gl_state.glDisable(gl.GL_DEPTH_TEST)
 
-    def _render_projectiles(self, projectiles, proj_matrix, view_matrix):
+    #: A rocket's billboard (world units): small and hot, drawn additive.
+    ROCKET_SPRITE_SIZE = (18.0, 18.0)
+
+    def _render_projectiles(self, projectiles, proj_matrix, view_matrix, rockets=()):
+        if len(rockets):
+            tex_id = self.view.sprite_textures.get('rocket')
+            if tex_id:
+                gl_state.glEnable(gl.GL_BLEND)
+                gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE)
+                self.view.renderer.draw_billboards(
+                    proj_matrix, view_matrix, rockets, self.ROCKET_SPRITE_SIZE, tex_id)
+                gl_state.glDisable(gl.GL_BLEND)
         if not len(projectiles):
             return
         tex_id = (self.view.sprite_textures.get('projectile') or

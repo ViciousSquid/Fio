@@ -236,7 +236,8 @@ class Thing:
             else:
                 print(f"Error: QPixmap failed to load image for {class_name} from {absolute_path}")
         else:
-            print(f"Warning: Sprite file not found for {class_name} at: {absolute_path}")
+            from engine.missing_files import report_missing
+            report_missing(absolute_path, 'sprite', f"{class_name} icon")
 
         cls._pixmap_cache[class_name] = pixmap
         return pixmap
@@ -1107,7 +1108,8 @@ class Monster(Thing):
             abs_custom = os.path.join(project_root, custom_path)
             if Monster._path_exists_cached(abs_custom):
                 return custom_path
-            print(f"[Monster] Custom sprite not found, using default: {custom_path}")
+            from engine.missing_files import report_missing
+            report_missing(custom_path, 'sprite', 'a monster custom sprite')
         return default_path
 
     def get_sprite_path(self) -> str:

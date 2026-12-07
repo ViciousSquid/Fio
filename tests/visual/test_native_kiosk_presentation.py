@@ -47,6 +47,24 @@ def _pump(app, until, seconds=5.0):
         time.sleep(0.002)
 
 
+def _resize_native(app, surface, width, height, seconds=5.0):
+    """Ask for *surface* at *width* x *height* until the window has that size.
+
+    On Wayland a client's resize is a request the compositor answers: sway
+    can drop one that crosses a configure still in flight (the window then
+    keeps its old size, with no resize event at all). The request is
+    repeated, not the view's checks: what the view does with the window's
+    resize event is asserted by the caller exactly as before."""
+    import time
+    deadline = time.monotonic() + seconds
+    while True:
+        surface.resize(width, height)
+        if _pump(app, lambda: (surface.width(), surface.height()) == (width, height), 0.5):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+
+
 @pytest.fixture
 def session(fio_session):
     start = make_thing(PlayerStart, "start", (0.0, 8.0, 0.0))
@@ -207,7 +225,7 @@ def test_the_view_follows_the_native_window(session):
         assert view._paint_device() is surface.paint_device()
     finally:
         view._restore_widget_framebuffer()
-    surface.resize(400, 200)
+    _resize_native(session.app, surface, 400, 200)
     # The window's resize event (not resize() itself) is what the view follows.
     _pump(session.app, lambda: view._cached_aspect_ratio == pytest.approx(400 / 200))
     assert view.width() == 400

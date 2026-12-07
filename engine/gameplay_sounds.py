@@ -27,6 +27,10 @@ PAIN_SOUNDS = (
 DEATH_SOUND = 'assets/sounds/death.mp3'
 #: A monster struck by the player (engine/logic_combat.py).
 HIT_SOUND = 'hit.wav'
+#: The player switching weapons, once as each switch starts
+#: (engine/logic_combat.py). A file the game does not have is skipped
+#: silently: the audio looks for a sound once and remembers a miss.
+WEAPON_SWITCH_SOUND = 'weaponswitch.mp3'
 
 _cache = []
 
@@ -47,7 +51,7 @@ def gameplay_sounds():
         from engine.monster_constants import (MONSTER_SHOOT_SOUNDS,
                                               MONSTER_SHOOT_SOUND_DEFAULT)
         names = [ENTER_WATER_SOUND, EXIT_WATER_SOUND, WATER_WALK_SOUND,
-                 *PAIN_SOUNDS, DEATH_SOUND, HIT_SOUND, EXPLOSION_SOUND,
+                 *PAIN_SOUNDS, DEATH_SOUND, HIT_SOUND, WEAPON_SWITCH_SOUND, EXPLOSION_SOUND,
                  MONSTER_SHOOT_SOUND_DEFAULT, *MONSTER_SHOOT_SOUNDS.values()]
         names += [definition.get('weapon', {}).get('sound')
                   for definition in DEFAULT_DEFINITIONS.values()]

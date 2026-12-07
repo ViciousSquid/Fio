@@ -381,6 +381,21 @@ class MainWindow(QMainWindow):
         # --- Connect the command_issued signal to the command handler ---
         self.console_handler = ConsoleCommandHandler(self)
         self.debug_console.command_issued.connect(self.console_handler.handle_command)
+        # Only the loaded world's wired brushes and entities (a name and I/O)
+        # are click-to-filter links in the console.
+        # The console is one for the process and outlives this window, so it
+        # holds the window weakly: a closed window's world names nothing.
+        import weakref
+        from editor.io_system import linked_entity_names
+        window = weakref.ref(self)
+
+        def wired_names():
+            owner = window()
+            state = getattr(owner, 'state', None) if owner is not None else None
+            if state is None:
+                return frozenset()
+            return linked_entity_names(state.brushes, state.things, state.world_epoch)
+        self.debug_console.set_link_names_source(wired_names)
 
         # --- Play-mode console overlay (Quake-style drop-down input) ---
         self._create_play_console_overlay()
@@ -1382,8 +1397,9 @@ class MainWindow(QMainWindow):
         ``'error'`` or ``'info'``. Anything else -- tips, hints, routine
         feedback ("Grid Size: 32", "Applied to north") -- is not toasted.
         A toast is a card in the Debug Console only (no pop-up): its level's
-        tint and accent bar, no click-to-filter links, never hidden by a
-        filter. It turns faint after a few seconds and comes back to full
+        tint and accent bar, no click-to-filter links, in the console's
+        "Toasts" filter category (shown under "All" and "Toasts"; no other
+        filter hides it). It turns faint after a few seconds and comes back to full
         colour, with a tiny close button, when hovered or clicked.
         *duration* is accepted for callers' sake and not used.
         """
@@ -3404,6 +3420,17 @@ class MainWindow(QMainWindow):
             self._reset_logic_state_stores()
         self._start_play(player_start)
 
+    def scan_missing_files(self):
+        """Report every missing file the open world and the engine name to
+        the Debug Console's Missing list (engine.missing_scan). Once per map
+        load and per Play start; returns how many were new."""
+        try:
+            from engine.missing_scan import scan_world
+            return scan_world(self.state, package=self._package)
+        except Exception as exc:                  # never stop a load or a Play
+            debug_log("Error", f"Missing-file scan failed: {exc}")
+            return 0
+
     def _restores_world_on_stop(self):
         return self.config.getboolean('Settings', 'restore_world_on_stop',
                                       fallback=False)
@@ -3455,6 +3482,9 @@ class MainWindow(QMainWindow):
             self._capture_pre_play_world()
             # Play runs on the complete authored world, not the editor's cells.
             self.state.materialize_editor_world()
+            # Every file the world and the engine name, looked for once now:
+            # some are asked for only later (a weapon-switch sound).
+            self.scan_missing_files()
             # The whole world's textures, before the first frame of play.
             self.view_3d.preload_level_textures()
             logic = self.view_3d.logic_thread
@@ -4928,7 +4958,7 @@ class MainWindow(QMainWindow):
             return
 
         # 1-5: the orange tool buttons, in toolbar order (Select, Brush,
-        # Vertex, Edge, Face). Editor only: Play's 1-4 are weapon slots and
+        # Vertex, Edge, Face). Editor only: Play's 1-5 are weapon slots and
         # never reach here.
         if not user_bound and self.select_tool_by_number(event):
             return
@@ -6057,12 +6087,18 @@ class MainWindow(QMainWindow):
                 level_data = terrain_stamp.join_level(level_data, filePath)
             except Exception as e:
                 print(f"ERROR loading level {filePath}: {e}")
+                if isinstance(e, FileNotFoundError):
+                    from engine.missing_files import report_missing
+                    report_missing(filePath, 'map', 'a level change' if from_game else 'open map')
                 self.show_toast(f"Failed to load level: {e}", is_error=True)
                 return False
             loaded = self._load_level(level_data, filePath, destination_spawn, from_game)
             if loaded:
                 self.map_minified = minified
                 if missing_paint:
+                    from engine.missing_files import report_missing
+                    report_missing(os.path.join(os.path.dirname(str(filePath)), missing_paint),
+                                   'terrain paint', f"map {os.path.basename(str(filePath))}")
                     # The map was saved with paint, and its file is gone.
                     message = terrain_stamp.missing_paint_message(missing_paint)
                     print(f"[MainWindow] WARNING: {message}")
@@ -6250,6 +6286,11 @@ class MainWindow(QMainWindow):
 
             # Keep the Logic Graph in sync
             self._refresh_logic_graph()
+            # Every file the map and the engine name, looked for now -- before
+            # the textures load, so a missing one is said with who wants it.
+            # (A Play restarted above has looked already.)
+            if not self.view_3d.play_mode:
+                self.scan_missing_files()
             # The map's textures, here rather than in its first frame.
             self.view_3d.preload_level_textures()
 

@@ -1,6 +1,7 @@
 """The Audio tab never lists the sounds the engine plays by itself.
 
-Gunshots, splashes, wading, pain and death cries, hits and explosions
+Gunshots, splashes, wading, pain and death cries, hits, explosions and
+the weapon switch
 (engine/gameplay_sounds.py, gathered from where the engine names them) are
 not for a mapper to place: every Audio view (root, folder, pack, and over an
 authoritative sounds.fiopak) leaves them out. Ambience, drones, machine hums
@@ -22,7 +23,7 @@ pytestmark = pytest.mark.qt
 
 HIDDEN = ["shoot.wav", "shoot2.wav", "shoot_flying.wav", "enterwater.wav", "exitwater.wav",
           "waterwalk.wav", "pain01.mp3", "pain02.mp3", "pain03.mp3", "death.mp3",
-          "explode.mp3", "hit.wav"]
+          "explode.mp3", "hit.wav", "weaponswitch.mp3"]
 KEPT = ["Ambient_Loop01.wav", "Drone_Loop01.wav", "engine-room.wav", "fireloop.mp3"]
 
 

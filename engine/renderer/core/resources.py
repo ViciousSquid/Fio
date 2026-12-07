@@ -378,6 +378,8 @@ class ResourcesMixin:
                 warn_refused(os.path.join(str(subfolder), str(texture_name)), 'texture')
             return self.load_texture('default.png', 'textures')
         if not asset_exists(texture_path):
+            from engine.missing_files import report_missing, texture_kind
+            report_missing(texture_path, texture_kind(subfolder))
             return self.load_texture('default.png', 'textures')
 
         try:
@@ -569,7 +571,9 @@ class ResourcesMixin:
         """
         data = self._fire_asset_bytes(asset_path)
         if not data:
-            print(f"{_RENDERER_PREFIX} FIRE texture not found: {asset_path}")
+            if project_asset_path(asset_path) is not None:   # not refused
+                from engine.missing_files import report_missing
+                report_missing(asset_path, 'effect texture')
             return [], np.empty(0, dtype=np.float32)
 
         frames = []
@@ -793,9 +797,14 @@ class ResourcesMixin:
             if full_path is None:
                 if not bare:
                     warn_refused(original_filename, 'model')
+                else:
+                    from engine.missing_files import report_missing
+                    report_missing(bare, 'model')
                 return self._model_load_failed(filename)
 
         if not asset_exists(full_path):
+            from engine.missing_files import report_missing
+            report_missing(full_path, 'model')
             return self._model_load_failed(filename)
 
         # Determine format by extension

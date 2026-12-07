@@ -582,6 +582,12 @@ class ViewHud:
         active_weapon = self.view._cached_active_weapon
         # What the item in hand is, as this session compiled it.
         held = self._session_item(active_weapon)
+        # The weapon drawn, and how far down: the one in hand at rest; while
+        # weapons are switched, the one going down or coming up
+        # (engine.logic_combat SWITCH_TIME).
+        shown_id = getattr(self.view, '_cached_hud_weapon', active_weapon)
+        drop = float(getattr(self.view, '_cached_weapon_offset', 0.0) or 0.0)
+        shown = held if shown_id == active_weapon else self._session_item(shown_id)
 
         # The entire HUD fades back in for four seconds after a LogicCamera
         # gives control back to the player. The health count has its own
@@ -600,7 +606,9 @@ class ViewHud:
 
         # Draw the weapon before the status counts so the health indicator is
         # always visually on top of any weapon sprite.
-        if active_weapon and not overhead and held is not None:
+        if (active_weapon and shown_id and not overhead and shown is not None
+                and drop < 1.0):
+            held_now, held = held, shown
             hud_pixmap = self._hud_pixmap(held.hud_sprite)
             if hud_pixmap and not hud_pixmap.isNull():
                 # The definition places the item: right-hand, centred, or
@@ -623,7 +631,8 @@ class ViewHud:
                     x = 20
                 else:
                     x = viewport_width - scaled.width() - 20
-                y = viewport_height - scaled.height()
+                # Lowered by the switch: the muzzle flash goes with it.
+                y = viewport_height - scaled.height() + int(round(drop * scaled.height()))
                 painter.save()
                 painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
                 painter.drawPixmap(x, y, scaled)
@@ -636,6 +645,7 @@ class ViewHud:
                         painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
                         painter.drawPixmap(x, y, scaled.width(), scaled.height(), flash_pixmap)
                         painter.restore()
+            held = held_now
 
         style = self.view._hud_style
         health_font, metrics, ammo_font, ammo_ascent = self._count_fonts_for(
@@ -1027,6 +1037,9 @@ class ViewHud:
         """The QPixmap of the HUD sprite at *path*, or None if there is none."""
         if path not in self.view.hud_pixmaps:
             self.view.hud_pixmaps[path] = load_pixmap(path) if path and asset_exists(path) else None
+            if path and self.view.hud_pixmaps[path] is None:
+                from engine.missing_files import report_missing
+                report_missing(path, 'HUD sprite')
         return self.view.hud_pixmaps[path]
 
     @staticmethod

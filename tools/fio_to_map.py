@@ -87,12 +87,14 @@ COLLECT_CLASSNAMES = {
     'default': 'item_health',
 }
 
-#: The Quake classnames this exporter writes for Fio's two built-in weapons.
+#: The Quake classnames this exporter writes for Fio's built-in weapons.
 #: They are the exporter's historical choices and stay here: in Fio, gun1 is
 #: the Pistol and gun2 the Shotgun (engine.items), whatever Quake calls them.
+#: gun3, the Rocket Launcher, is Quake's own.
 BUILTIN_WEAPON_CLASSNAMES = {
     'gun1': 'weapon_shotgun',
     'gun2': 'weapon_nailgun',
+    'gun3': 'weapon_rocketlauncher',
 }
 
 #: For an item Quake has no equivalent of -- a custom weapon, or an item that

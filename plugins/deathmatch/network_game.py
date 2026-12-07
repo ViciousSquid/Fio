@@ -2,6 +2,7 @@
 """Host-authoritative LAN actors and snapshots, pumped on Fio's logic thread."""
 import math
 from engine.glasses import normalize_glasses
+from engine.items import ITEM_IDS
 from engine.level_validation import finite_number
 
 from .lan import PROTOCOL, encode
@@ -105,7 +106,8 @@ MODES = ("deathmatch", "teamdeathmatch", "ctf", "fctf")
 #: The gravity downs a fighter can stand along (engine.gravity_frame).
 DOWNS = ((0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0),
          (0.0, 0.0, 1.0), (0.0, 0.0, -1.0))
-WEAPON_IDS = ("gun1", "gun2", "custom1", "custom2")
+#: Every item slot, by id (engine.items): what a snapshot may name.
+WEAPON_IDS = ITEM_IDS
 ROLES = ("bot", "remote", "player")
 
 
@@ -259,7 +261,7 @@ class HostGame:
                     self.inputs[key] = dict(keys=[k for k in keys if type(k) is int and k in allowed],
                         angle=finite(packet.get("angle")) % (2 * math.pi),
                         pitch=max(-1.5, min(1.5, finite(packet.get("pitch")))),
-                        weapon=packet.get("weapon") if packet.get("weapon") in ("gun1", "gun2", "custom1", "custom2") else "gun1",
+                        weapon=packet.get("weapon") if packet.get("weapon") in WEAPON_IDS else "gun1",
                         shoot=(old.get("shoot", False) or packet.get("shoot") is True),
                         use=packet.get("use") is True, at=s.clock)
         # The bounded event queue drops events when it is full, so membership

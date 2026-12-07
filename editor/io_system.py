@@ -1548,6 +1548,42 @@ def target_index(brushes, things):
     return _target_index_cache
 
 
+_linked_names_cache = None
+_linked_names_key = None
+
+
+def linked_entity_names(brushes, things, world_epoch=0):
+    """The names of the brushes and entities that are wired: a name, and at
+    least one I/O connection out of them or into them (the legacy ``target``
+    property included). What the debug console may turn into click-to-filter
+    links -- nothing else in a log line is an entity.
+
+    Cached against the connection revision and *world_epoch* (the editor's
+    world revision, which a rename bumps), so a console formatting thousands
+    of lines compares a key per line and scans the scene only after a change.
+    """
+    global _linked_names_cache, _linked_names_key
+    key = (_io_revision, world_epoch, len(brushes), len(things), id(brushes), id(things))
+    if _linked_names_cache is not None and _linked_names_key == key:
+        return _linked_names_cache
+    index = target_index(brushes, things)
+    names = set()
+    for brush in brushes:
+        name = brush.get('name')
+        if name and (brush.get('_io_connections') or brush.get('target')
+                     or name in index or brush.get('id') in index):
+            names.add(name)
+    for thing in things:
+        props = thing.properties
+        name = props.get('name')
+        if name and (props.get('_io_connections') or name in index
+                     or getattr(thing, 'id', None) in index or props.get('id') in index):
+            names.add(name)
+    _linked_names_cache = frozenset(names)
+    _linked_names_key = key
+    return _linked_names_cache
+
+
 def find_targeting_sources(brushes, things, target_name="", target_id=""):
     """Sources pointing at one entity, as ``[(source name, label), ...]``.
 

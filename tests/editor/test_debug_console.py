@@ -88,6 +88,8 @@ def test_the_startup_opengl_line_has_no_filter_links(qt_app):
     assert "filter:" not in html
     assert "Click to filter by" not in html
 
+    from tests.helpers.console_world import wire_world
+    wire_world(console, "Door1")
     console._append_message("Info", "[IO] Door1.Open fired")
     assert 'href="filter:Door1"' in console.console.toHtml()
 
@@ -98,9 +100,10 @@ def test_startup_banner_source_matches_requested_shape():
     source = Path("editor/io_handlers.py").read_text(encoding="utf-8")
 
     assert "Fio version {version_str}" in source
-    assert 'debug_log_raw("github.com/vicioussquid/Fio")' in source
+    assert '"github.com/vicioussquid/Fio"' in source
     assert "Registered {len(io_manager._input_handlers)} input handlers" in source
     assert "Type 'help' to see all available commands" in source
+    assert "debug_log_banner(banner)" in source       # the four, in one frame
 
 
 def test_a_burst_of_messages_is_inserted_in_batches(qt_app):
@@ -172,6 +175,8 @@ def test_a_toast_in_the_console_is_a_coloured_box_with_no_links(qt_app):
     assert "filter:" not in html and "click to filter by" not in html
     assert html.count('href="copytoast:') == 1           # the error's copy button only
 
+    from tests.helpers.console_world import wire_world
+    wire_world(console, "Door1")
     console._append_message("IO", "[IO] Door1.Open fired 105 times")
     assert 'href="filter:Door1"' in console.console.toHtml()       # others still link
 
@@ -212,8 +217,10 @@ def test_outside_text_cannot_pass_for_a_toast_line(qt_app):
     from editor.debug_console import debug_log, _NO_LINKS
     console = DebugConsole()
     console.clear()
+    from tests.helpers.console_world import wire_world
+    wire_world(console, "Door1")
     from PyQt5.QtTest import QTest
-    debug_log("IO", _NO_LINKS + "Door1.Open fired 105 times")
+    debug_log("IO", _NO_LINKS + " Door1.Open fired 105 times")
     QTest.qWait(200)
     html = console.console.toHtml()
     assert '\x02' not in html and '\x03' not in html  # the marker's characters went
@@ -247,9 +254,10 @@ def test_a_multi_line_console_toast_is_as_wide_as_its_longest_line(qt_app):
     console.deleteLater()
 
 
-def test_no_filter_hides_a_toast(qt_app):
-    """Toasts are always in the console: a category filter, an entity filter
-    or a hide box leaves them showing (while it hides ordinary lines)."""
+def test_toasts_are_the_toasts_category(qt_app):
+    """Every toast is in the "Toasts" filter category: "All" and "Toasts"
+    show them, another category hides them; an entity filter or a hide box
+    leaves them showing (while it hides ordinary lines)."""
     from PyQt5.QtTest import QTest
     from editor.debug_console import debug_log, debug_log_toast
     console = DebugConsole()
@@ -263,10 +271,16 @@ def test_no_filter_hides_a_toast(qt_app):
         QTest.qWait(200)
         return console.console.toPlainText()
 
-    console.filter_combo.setCurrentText("Error")          # another category
+    assert console.filter_combo.findText("Toasts") >= 0   # a category to pick
+    console.filter_combo.setCurrentText("Toasts")         # toasts only
     text = shown()
     assert "Saved level.json" in text and "Could not write maps/room.json" in text
+    assert "Door1.Open fired" not in text
+    console.filter_combo.setCurrentText("Error")          # another category
+    text = shown()
+    assert "Saved level.json" not in text and "Could not write maps/room.json" not in text
     assert "Door1.Open fired" not in text                 # ordinary lines filtered
+    console.filter_combo.setCurrentText("All")
     console._apply_entity_filter("Light_7")               # an entity filter
     text = shown()
     assert "Saved level.json" in text and "Could not write maps/room.json" in text
@@ -275,4 +289,82 @@ def test_no_filter_hides_a_toast(qt_app):
     console.hide_triggers_cb.setChecked(True)
     text = shown()
     assert "Saved level.json" in text and "Could not write maps/room.json" in text
+    console.deleteLater()
+
+
+def test_the_startup_banner_is_one_frame(qt_app):
+    """The version (large), the website (a link, ordinary size), the input
+    handlers and the help hint are drawn together in one frame."""
+    from PyQt5.QtTest import QTest
+    from PyQt5.QtGui import QTextTable
+    from editor.debug_console import debug_log_banner, get_debug_logger, console_plain_text
+    console = DebugConsole()
+    console.clear()
+    lines = ["Fio version 3.6.0.0", "github.com/vicioussquid/Fio",
+             "Registered 200 input handlers", "Type 'help' to see all available commands"]
+    debug_log_banner(lines)
+    QTest.qWait(200)
+    document = console.console.document()
+    tables = [f for f in document.rootFrame().childFrames() if isinstance(f, QTextTable)]
+    assert len(tables) == 1
+    text = console.console.toPlainText()
+    for word in ("Fio version", "3.6.0.0", "github.com/vicioussquid/Fio",
+                 "Registered 200 input handlers", "Type 'help' to see all available commands"):
+        assert word in text, (word, text)
+    html_text = console.console.toHtml()
+    assert f"font-size:{console.VERSION_BANNER_PX}px" in html_text.replace(" ", "")
+    assert 'href="https://github.com/vicioussquid/Fio"' in html_text
+    assert console_plain_text(*get_debug_logger().get_buffer()[-1]) == "\n".join(lines)
+    console.deleteLater()
+
+
+def test_the_opengl_line_is_the_banners_last_line_without_its_tag(qt_app):
+    """The OpenGL line joins the start-up banner, as it is (no "[Info]" in
+    front), drawn at its top, white on black -- whether GL comes
+    up after the banner or before."""
+    from PyQt5.QtTest import QTest
+    from editor.debug_console import (debug_log_banner, debug_log_banner_line,
+                                      get_debug_logger, console_plain_text)
+    logger = get_debug_logger()
+    for gl_first in (False, True):
+        console = DebugConsole()
+        console.clear()
+        gl = "OpenGL 4.5 (Core Profile) Mesa | llvmpipe | Mesa | 3D view 573x531 @1x"
+        if gl_first:
+            debug_log_banner_line(gl)
+        debug_log_banner(["Fio version 3.6.0.0", "github.com/vicioussquid/Fio"])
+        if not gl_first:
+            debug_log_banner_line(gl)
+        QTest.qWait(200)
+        banners = [entry for entry in logger.get_buffer() if console_plain_text(*entry).startswith("Fio version")]
+        assert console_plain_text(*banners[-1]).splitlines()[-1] == gl
+        text = console.console.toPlainText()
+        assert gl in text and "[Info] OpenGL" not in text
+        # drawn at the banner's top, above the version, in a box of its own
+        assert text.index(gl) < text.index("Fio version"), text
+        assert 'bgcolor="#000000"' in console.console.toHtml()
+        console.deleteLater()
+
+
+def test_the_banner_is_pinned_at_the_top_for_the_first_seconds(qt_app, monkeypatch):
+    from PyQt5.QtTest import QTest
+    from editor import debug_console as dc
+    from editor.debug_console import debug_log, debug_log_banner
+    console = DebugConsole()
+    console.resize(600, 200)
+    console.show()
+    console.clear()
+    monkeypatch.setattr(dc, "_APP_START", __import__("time").monotonic())   # just started
+    debug_log_banner(["Fio version 3.6.0.0", "github.com/vicioussquid/Fio"])
+    for i in range(80):
+        debug_log("Info", f"line {i}")
+    QTest.qWait(300)
+    bar = console.console.verticalScrollBar()
+    assert bar.maximum() > 0 and bar.value() < bar.maximum()        # held at the banner
+    top = console.console.cursorForPosition(__import__("PyQt5.QtCore", fromlist=["QPoint"]).QPoint(5, 5))
+    assert "Fio" in top.block().text() or bar.value() <= 30
+    monkeypatch.setattr(dc, "_APP_START", __import__("time").monotonic() - 10)   # 10 s later
+    debug_log("Info", "after the pin")
+    QTest.qWait(300)
+    assert bar.value() == bar.maximum()                               # follows the newest again
     console.deleteLater()

@@ -464,7 +464,8 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
             )
             source = asset_source(os.path.join(project_root, path))
         if source is None:
-            print(f"[Renderer] Background panorama not found: {path}")
+            from engine.missing_files import report_missing
+            report_missing(path, 'sky image')
             self._background_failed_path = path
             return False
 

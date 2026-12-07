@@ -871,7 +871,9 @@ class LogicThread(threading.Thread):
         # post-physics position is the one tested against portal planes.
         self.portal_runtime.update(delta)
         
-        # Weapon slot keys, then shooting with whatever is now in hand.
+        # A weapon switch under way runs on; then the weapon slot keys, then
+        # shooting with whatever is now in hand.
+        self.combat_runtime.advance_switch(delta)
         for slot in self.game_state.consume_weapon_slots():
             self.combat_runtime.select_slot(slot)
         if self.game_state.consume_shot():

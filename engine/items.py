@@ -1,6 +1,6 @@
 """Item definitions: what a pickup gives and what the player holds.
 
-Fio has four stable item slots. Their ids never change, so maps refer to them
+Fio has five stable item slots. Their ids never change, so maps refer to them
 (``Prop.collect_item``) and the player's loadout carries them; what each one
 *is* comes from its definition:
 
@@ -9,11 +9,16 @@ slot      id           default definition
 ========  ===========  ======================================================
 1         ``gun1``     Pistol -- hitscan, infinite ammo
 2         ``gun2``     Shotgun -- hitscan, 1 s cooldown, uses ammo
-3         ``custom1``  Cigarette -- held and shown, never fires
-4         ``custom2``  Wine Glass -- held and shown, never fires
+3         ``gun3``     Rocket Launcher -- rockets that explode, uses ammo
+4         ``custom1``  Cigarette -- held and shown, never fires
+5         ``custom2``  Wine Glass -- held and shown, never fires
 ========  ===========  ======================================================
 
-``gun1`` and ``gun2`` are Fio's built-in weapons. ``custom1`` and ``custom2``
+Everything that persists an item -- maps, saved games, network messages --
+names it by id, never by slot number, so the order is only the number keys
+(and the order weapons cycle in).
+
+``gun1``, ``gun2`` and ``gun3`` are Fio's built-in weapons. ``custom1`` and ``custom2``
 are user-configurable: a map can redefine either one -- its name, its world
 and HUD sprites, and whether it is a **weapon** (with a declarative weapon
 behaviour) or a **pickup** (with a declarative effect). The definitions of the
@@ -40,8 +45,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-#: The four stable item ids, in slot order (number keys 1-4).
-ITEM_IDS = ('gun1', 'gun2', 'custom1', 'custom2')
+#: The five stable item ids, in slot order (number keys 1-5).
+ITEM_IDS = ('gun1', 'gun2', 'gun3', 'custom1', 'custom2')
 #: The slots a map may redefine.
 CUSTOM_ITEM_IDS = ('custom1', 'custom2')
 
@@ -66,12 +71,35 @@ _WEAPON_DEFAULTS = {
     'projectile_speed': 900.0,
 }
 
+#: Weapon settings only the built-in slots have: what a projectile does when
+#: it stops, and the light it carries. A custom slot's weapon is authored
+#: with :data:`_WEAPON_DEFAULTS` alone (the Item editor's settings): these
+#: are unknown settings there, exactly as before they existed. Every value
+#: here leaves a weapon as it was -- no blast, no light.
+_BUILTIN_WEAPON_DEFAULTS = {
+    #: Damage at the centre of the blast a projectile sets off where it
+    #: stops, falling off to nothing at ``splash_radius`` (0: none).
+    'splash_damage': 0,
+    #: World units the blast reaches; 0 sets off no blast.
+    'splash_radius': 0.0,
+    #: The blast's push at its centre (see engine.explosions BLAST_DEFAULTS).
+    'splash_force': 0.0,
+    #: A light carried by each projectile in flight: its radius (0: none),
+    #: intensity and colour (0-255 RGB).
+    'light_radius': 0.0,
+    'light_intensity': 0.0,
+    'light_colour': [255, 255, 255],
+}
+
 #: The fastest a weapon's projectile may fly (units a second): the Item
 #: editor's own limit. A shot this fast crosses a projectile's whole 2048-unit
 #: reach in two ticks; the projectile path is swept (LogicCombat
 #: ._sweep_projectile), so speed does not let it pass through walls, but a
 #: definition past this is a typo, not a weapon.
 MAX_PROJECTILE_SPEED = 100000.0
+#: The widest blast a built-in weapon's projectile may set off: the
+#: explosion system's own limit (engine.explosions BLAST_MAXIMUMS).
+MAX_SPLASH_RADIUS = 4096.0
 
 _PICKUP_DEFAULTS = {
     'activation': 'walk_over',
@@ -85,7 +113,10 @@ _PICKUP_DEFAULTS = {
 
 
 def _definition(name, world_sprite, hud_sprite, hud_align='right',
-                hud_height=200.0, **weapon):
+                hud_height=200.0, builtin=None, **weapon):
+    weapon = {**_WEAPON_DEFAULTS, **weapon}
+    if builtin is not None:
+        weapon.update({**_BUILTIN_WEAPON_DEFAULTS, **builtin})
     return {
         'name': name,
         'kind': 'weapon',
@@ -93,21 +124,24 @@ def _definition(name, world_sprite, hud_sprite, hud_align='right',
         'hud_sprite': hud_sprite,
         'hud_align': hud_align,
         'hud_height': hud_height,
-        'weapon': {**_WEAPON_DEFAULTS, **weapon},
+        'weapon': weapon,
         'pickup': dict(_PICKUP_DEFAULTS),
     }
 
 
 #: The authoring form of every slot as Fio ships it. The values of gun1 and
-#: gun2 are the pistol's and the shotgun's gameplay exactly.
+#: gun2 are the pistol's and the shotgun's gameplay exactly. gun3 fires a
+#: rocket at 950 units a second that carries a light and explodes where it
+#: stops, its blast falling off with distance and hurting whoever is in it,
+#: the one who fired it included.
 DEFAULT_DEFINITIONS = {
     'gun1': _definition(
-        'Pistol', 'assets/sprites/gun1.png', 'assets/sprites/gun1HUD.png',
+        'Pistol', 'assets/sprites/gun1.png', 'assets/sprites/gun1HUD.png', builtin={},
         mode='hitscan', damage=25, sound='shoot.wav', noise=1.0,
         muzzle_flash='assets/sprites/gun1HUD_flash.png'),
     'gun2': _definition(
         'Shotgun', 'assets/sprites/gun2.png', 'assets/sprites/gun2HUD.png',
-        hud_align='center',
+        hud_align='center', builtin={},
         mode='hitscan', damage=75, cooldown=1.0, ammo=8, ammo_per_shot=1,
         sound='shoot2.wav', noise=1.0,
         muzzle_flash='assets/sprites/gun2HUD_flash.png'),
@@ -117,6 +151,16 @@ DEFAULT_DEFINITIONS = {
     'custom2': _definition(
         'Wine Glass', 'assets/sprites/custom2.png',
         'assets/sprites/custom2HUD.png', hud_align='left', hud_height=220.0),
+    'gun3': _definition(
+        'Rocket Launcher', 'assets/sprites/gun3.png', 'assets/sprites/gun3HUD.png',
+        hud_align='center', hud_height=280.0,
+        mode='projectile', damage=50, cooldown=0.8, ammo=10, ammo_per_shot=1,
+        sound='shoot_flying.wav', noise=1.0,
+        muzzle_flash='assets/sprites/gun3HUD_flash.png',
+        projectile_speed=950.0,
+        builtin={'splash_damage': 100, 'splash_radius': 160.0,
+                 'splash_force': 500.0, 'light_radius': 400.0,
+                 'light_intensity': 3.0, 'light_colour': [255, 170, 80]}),
 }
 
 
@@ -151,6 +195,15 @@ class WeaponSpec:
     #: HUD sprite drawn over the item while it fires; '' shows none.
     muzzle_flash: str
     projectile_speed: float
+    #: Built-in slots only (:data:`_BUILTIN_WEAPON_DEFAULTS`); the defaults
+    #: are a weapon without them.
+    splash_damage: int = 0
+    splash_radius: float = 0.0
+    splash_force: float = 0.0
+    light_radius: float = 0.0
+    light_intensity: float = 0.0
+    #: 0-255 RGB.
+    light_colour: tuple = (255, 255, 255)
 
     @property
     def fires(self):
@@ -223,6 +276,12 @@ def _flag(value, field):
     return value
 
 
+def _colour(value, field):
+    if (not isinstance(value, (list, tuple)) or len(value) != 3):
+        raise ItemDefinitionError(f"{field} must be three numbers (0-255)")
+    return tuple(_number(v, field, integer=True, maximum=255) for v in value)
+
+
 def _section(definition, key, defaults):
     section = definition.get(key, {})
     if not isinstance(section, dict):
@@ -255,7 +314,22 @@ def compile_definition(item_id, definition):
     kind = _choice(definition.get('kind', 'weapon'), 'kind', ITEM_KINDS)
     weapon = pickup = None
     if kind == 'weapon':
-        w = _section(definition, 'weapon', _WEAPON_DEFAULTS)
+        builtin = item_id not in CUSTOM_ITEM_IDS
+        w = _section(definition, 'weapon',
+                     {**_WEAPON_DEFAULTS, **_BUILTIN_WEAPON_DEFAULTS}
+                     if builtin else _WEAPON_DEFAULTS)
+        extras = {}
+        if builtin:
+            extras = dict(
+                splash_damage=_number(w['splash_damage'], 'weapon.splash_damage',
+                                      integer=True),
+                splash_radius=_number(w['splash_radius'], 'weapon.splash_radius',
+                                      maximum=MAX_SPLASH_RADIUS),
+                splash_force=_number(w['splash_force'], 'weapon.splash_force'),
+                light_radius=_number(w['light_radius'], 'weapon.light_radius'),
+                light_intensity=_number(w['light_intensity'], 'weapon.light_intensity'),
+                light_colour=_colour(w['light_colour'], 'weapon.light_colour'),
+            )
         weapon = WeaponSpec(
             mode=_choice(w['mode'], 'weapon.mode', WEAPON_MODES),
             damage=_number(w['damage'], 'weapon.damage', integer=True),
@@ -270,6 +344,7 @@ def compile_definition(item_id, definition):
             muzzle_flash=_text(w['muzzle_flash'], 'weapon.muzzle_flash'),
             projectile_speed=_number(w['projectile_speed'], 'weapon.projectile_speed',
                                      minimum=1.0, maximum=MAX_PROJECTILE_SPEED),
+            **extras,
         )
     else:
         p = _section(definition, 'pickup', _PICKUP_DEFAULTS)
@@ -306,6 +381,8 @@ def complete_definition(item):
     defaults. What an editor shows for a definition that may leave settings out.
     """
     weapon, pickup = item.weapon, item.pickup
+    weapon_keys = (tuple(_WEAPON_DEFAULTS) if item.id in CUSTOM_ITEM_IDS
+                   else (*_WEAPON_DEFAULTS, *_BUILTIN_WEAPON_DEFAULTS))
     return {
         'name': item.name,
         'kind': item.kind,
@@ -313,7 +390,9 @@ def complete_definition(item):
         'hud_sprite': item.hud_sprite,
         'hud_align': item.hud_align,
         'hud_height': item.hud_height,
-        'weapon': ({key: getattr(weapon, key) for key in _WEAPON_DEFAULTS}
+        'weapon': ({key: (list(value) if isinstance(value, tuple) else value)
+                    for key in weapon_keys
+                    for value in (getattr(weapon, key),)}
                    if weapon is not None else dict(_WEAPON_DEFAULTS)),
         'pickup': ({key: getattr(pickup, key) for key in _PICKUP_DEFAULTS}
                    if pickup is not None else dict(_PICKUP_DEFAULTS)),

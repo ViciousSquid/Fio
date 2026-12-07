@@ -42,6 +42,7 @@ one decal moved remakes that one row.
 from __future__ import annotations
 
 import math
+import os
 import weakref
 
 import numpy as np
@@ -455,8 +456,11 @@ class DecalTable:
         name = str(props.get('texture') or '')
         if name not in self._missing:
             self._missing.add(name)
-            print(f"[Decal] No image '{name}' in textures/decals: "
-                  f"{props.get('name', 'decal')} is not drawn")
+            if name:
+                from engine.missing_files import report_missing
+                report_missing(os.path.join(decal_textures.DECAL_FOLDER,
+                                            os.path.basename(name.replace('\\', '/'))),
+                               'decal image', f"decal '{props.get('name', 'decal')}'")
 
     # -- blood, and the frame ----------------------------------------------------
 

@@ -104,17 +104,25 @@ def test_place_makes_rows_and_frame_publishes_them_with_blood():
     assert len(models) == 2 and models[0][12] == pytest.approx(50.0)
 
 
-def test_hidden_or_missing_images_are_left_out_and_said_once(capsys):
-    table = DecalTable()
-    things = [_decal('shown'), _decal('hidden', hidden=True),
-              _decal('lost', texture='no_such_image.png')]
-    table.place(things)
-    assert len(table.placed_model) == 1
-    out = capsys.readouterr().out
-    assert out.count("No image 'no_such_image.png'") == 1
-    things[0].pos = [1.0, 0.0, 0.0]
-    table.place(things)
-    assert "No image" not in capsys.readouterr().out
+def test_hidden_or_missing_images_are_left_out_and_said_once():
+    from engine import missing_files
+    said = []
+    missing_files.clear_missing()
+    missing_files.set_sink(lambda category, line: said.append((category, line)))
+    try:
+        table = DecalTable()
+        things = [_decal('shown'), _decal('hidden', hidden=True),
+                  _decal('lost', texture='no_such_image.png')]
+        table.place(things)
+        assert len(table.placed_model) == 1
+        assert said == [('Missing', "decal image assets/textures/decals/no_such_image.png "
+                                    "(wanted by: decal 'lost')")]
+        things[0].pos = [1.0, 0.0, 0.0]
+        table.place(things)
+        assert len(said) == 1
+    finally:
+        missing_files.set_sink(None)
+        missing_files.clear_missing()
 
 
 def test_selection_is_drawn_only_in_the_editor():

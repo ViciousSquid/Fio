@@ -177,7 +177,7 @@ class EditorState:
         #: Which kinds of object the editor shows (the Filter menu). View
         #: state, never saved with the map; Play ignores it.
         self.view_filters = ViewFilters()
-        #: What the item slots (gun1, gun2, custom1, custom2) are in this
+        #: What the item slots (gun1, gun2, gun3, custom1, custom2) are in this
         #: world; the custom slots' definitions are saved with the map.
         self.item_definitions = ItemDefinitions()
         self.terrain_data = None

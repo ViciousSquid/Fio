@@ -29,6 +29,7 @@ from editor.things import (
 )
 from engine.sdl_runtime import init_input as init_sdl_input
 from engine.player import Player
+from engine.items import ITEM_IDS
 
 from engine.renderer import (
     DEFAULT_RENDERER, available_renderers, canonical_name, create_renderer)
@@ -117,7 +118,7 @@ class QtGameView(QOpenGLWidget):
     #: painted on publication (kiosk mode: :meth:`set_paint_on_publish`).
     _frame_published_signal = pyqtSignal()
     #: Weapon slot keys in Play: slot n holds item ITEM_IDS[n - 1].
-    _SLOT_KEYS = {Qt.Key_1: 1, Qt.Key_2: 2, Qt.Key_3: 3, Qt.Key_4: 4}
+    _SLOT_KEYS = {Qt.Key_1 + index: index + 1 for index in range(len(ITEM_IDS))}
     #: macOS: frames to wait for the capture re-centre to land before the
     #: cursor is detached anyway (about half a second).
     _MAC_CENTRE_MAX_TRIES = 30
@@ -704,10 +705,17 @@ class QtGameView(QOpenGLWidget):
                 return value.decode(errors='replace') if value else '?'
             except Exception:
                 return '?'
-        debug_log("Info", f"OpenGL {_string(gl.GL_VERSION)} | "
-                          f"{_string(gl.GL_RENDERER)} | {_string(gl.GL_VENDOR)} | "
-                          f"3D view {self.width()}x{self.height()} "
-                          f"@{self.devicePixelRatioF():g}x")
+        line = (f"OpenGL {_string(gl.GL_VERSION)} | "
+                f"{_string(gl.GL_RENDERER)} | {_string(gl.GL_VENDOR)} | "
+                f"3D view {self.width()}x{self.height()} "
+                f"@{self.devicePixelRatioF():g}x")
+        try:
+            # The bottom line of the console's start-up banner.
+            from editor.debug_console import debug_log_banner_line
+        except ImportError:
+            debug_log("Info", line)
+        else:
+            debug_log_banner_line(line)
 
     _GL_ERROR_NAMES = {
         0x0500: 'GL_INVALID_ENUM', 0x0501: 'GL_INVALID_VALUE',
@@ -1427,6 +1435,8 @@ class QtGameView(QOpenGLWidget):
             self._cached_player_armor = render_state.player_armor
             self._cached_shot_ready = render_state.shot_ready
             self._cached_active_weapon = render_state.active_weapon
+            self._cached_hud_weapon = render_state.hud_weapon
+            self._cached_weapon_offset = render_state.weapon_offset
             if render_state.weapon_switch_serial != self._weapon_switch_seen:
                 self._weapon_switch_seen = render_state.weapon_switch_serial
                 self._weapon_switch_shown_at = time.perf_counter()
@@ -1601,8 +1611,10 @@ class QtGameView(QOpenGLWidget):
 
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, self.view_matrix)
-            if render_state is not None and len(render_state.projectiles):
-                self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, self.view_matrix)
+            if render_state is not None and (len(render_state.projectiles)
+                                             or len(render_state.rockets)):
+                self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, self.view_matrix,
+                                                    rockets=render_state.rockets)
             self.debug_draw._render_alert_icons(_split_proj, self.view_matrix)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
@@ -1647,8 +1659,10 @@ class QtGameView(QOpenGLWidget):
 
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, _p2_view)
-            if render_state is not None and len(render_state.projectiles):
-                self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, _p2_view)
+            if render_state is not None and (len(render_state.projectiles)
+                                             or len(render_state.rockets)):
+                self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, _p2_view,
+                                                    rockets=render_state.rockets)
             self.debug_draw._render_alert_icons(_split_proj, _p2_view)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
@@ -1703,8 +1717,10 @@ class QtGameView(QOpenGLWidget):
                             self.projection_matrix, self.view_matrix, _lines, _runs)
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, self.projection_matrix, self.view_matrix)
-            if render_state is not None and len(render_state.projectiles):
-                self.debug_draw._render_projectiles(render_state.projectiles, self.projection_matrix, self.view_matrix)
+            if render_state is not None and (len(render_state.projectiles)
+                                             or len(render_state.rockets)):
+                self.debug_draw._render_projectiles(render_state.projectiles, self.projection_matrix, self.view_matrix,
+                                                    rockets=render_state.rockets)
             self.debug_draw._render_alert_icons(self.projection_matrix, self.view_matrix)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
@@ -1948,6 +1964,10 @@ class QtGameView(QOpenGLWidget):
         proj_tid = self.load_texture('projectile.png', 'sprites')
         if proj_tid:
             self.sprite_textures['projectile'] = proj_tid
+        # A rocket in flight (engine.items gun3): a hot glow, drawn additive.
+        rocket_tid = self.load_texture('rocket.png', 'sprites')
+        if rocket_tid:
+            self.sprite_textures['rocket'] = rocket_tid
         # The "!" / "?" over alerted monsters (engine.monster_alert).
         for icon, fname in ALERT_ICON_FILES.items():
             tid = self.load_texture(fname, 'sprites')
@@ -3160,7 +3180,7 @@ class QtGameView(QOpenGLWidget):
                 self.editor.show_toast(f"Grid Size: {new_size}")
                 return
         if self.play_mode and not self.show_render_menu and event.key() in self._SLOT_KEYS:
-            # Weapon slots 1-4 (gun1, gun2, custom1, custom2): the logic thread
+            # Weapon slots 1-5 (gun1, gun2, gun3, custom1, custom2): the logic thread
             # takes the weapon in hand if the player has it.
             self.game_state.queue_weapon_slot(self._SLOT_KEYS[event.key()])
             return

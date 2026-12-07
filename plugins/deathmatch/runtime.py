@@ -597,7 +597,7 @@ class DeathmatchSession:
         self.noises.clear()
         self.restart_requested = False
         self.game.reset()
-        self.logic.combat_runtime._monster_projectiles.clear()
+        self.logic.combat_runtime.clear_projectiles()
         for prop in self.logic.prop_runtime.props:
             if prop.properties.get("collect_collected") and not self._pickup_initial.get(id(prop), False):
                 self.logic.prop_runtime.respawn_prop(prop)
@@ -1496,9 +1496,8 @@ class DeathmatchSession:
         self.logic.game_state.queue_sound({"file": weapon.sound, "volume": 0.6,
                                             "position": tuple(origin), "radius": 1200})
         if weapon.mode == "projectile":
-            speed = weapon.projectile_speed
-            combat._add_monster_projectile(tuple(origin), tuple(direction * speed), id(shooter.entity),
-                                           weapon.damage, min(weapon.range, 2048) / speed)
+            # As the player's own: a rocket carries its light and explodes.
+            combat.launch_projectile(weapon, tuple(origin), tuple(direction), id(shooter.entity))
             return
         for pellet in range(weapon.pellets):
             ray = combat._scatter(direction, weapon.spread, pellet)

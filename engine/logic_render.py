@@ -770,6 +770,8 @@ class LogicRender:
         write_state.hud_message = logic.interaction_runtime.current_hud_message
         write_state.hud_prompt_key = logic.interaction_runtime.current_hud_key_name
         write_state.active_weapon = logic.combat_runtime.active_weapon
+        write_state.hud_weapon, write_state.weapon_offset = (
+            logic.combat_runtime.shown_weapon())
         write_state.weapon_switch_serial = logic.combat_runtime.weapon_switch_serial
         write_state.player_armor = logic.player_runtime.player_armor
         write_state.muzzle_flash_active = logic.combat_runtime.muzzle_flash_active
@@ -780,7 +782,9 @@ class LogicRender:
             logic.combat_runtime._publish_projectile_render_snapshot()
         else:
             logic.combat_runtime.projectile_positions = _NO_PROJECTILES
+            logic.combat_runtime.rocket_positions = _NO_PROJECTILES
         write_state.projectiles = logic.combat_runtime.projectile_positions
+        write_state.rockets = logic.combat_runtime.rocket_positions
         write_state.monster_debug_active = logic.monster_ai.monster_debug_active
         write_state.monster_debug_rays = list(
             logic.monster_ai._debug_rays

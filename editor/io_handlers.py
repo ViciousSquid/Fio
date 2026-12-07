@@ -2055,14 +2055,20 @@ def register_all_input_handlers(io_manager: IOManager):
     except (OSError, IOError):
         pass
 
-    # Keep the startup banner as plain text. DebugConsole renders the
-    # version components with presentation-only styling in one dedicated pass;
-    # embedding HTML here would send that markup back through the console's
-    # generic highlighter.
-    debug_log('Info', f'Fio version {version_str}')
-    debug_log_raw("github.com/vicioussquid/Fio")
-    debug_log('Info', f"Registered {len(io_manager._input_handlers)} input handlers")
-    debug_log('Info', f"Type 'help' to see all available commands")
+    # The four lines that matter at start-up, together in one frame. They
+    # are plain text: the console draws the frame, the large version and the
+    # website link itself (DebugConsole._banner_html).
+    banner = [f'Fio version {version_str}',
+              "github.com/vicioussquid/Fio",
+              f"Registered {len(io_manager._input_handlers)} input handlers",
+              "Type 'help' to see all available commands"]
+    try:
+        from editor.debug_console import debug_log_banner
+    except ImportError:            # no console (headless): plain lines
+        for line in banner:
+            debug_log('Info', line)
+    else:
+        debug_log_banner(banner)
 
 
 # =============================================================================

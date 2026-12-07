@@ -689,6 +689,8 @@ class LogicCollision:
             full_path = model_path
         package = getattr(logic, 'package', None)
         if not package and not asset_exists(full_path):
+            from engine.missing_files import model_report_path, report_missing
+            report_missing(model_report_path(model_path), 'model', 'collision')
             return None
 
         ext = os.path.splitext(model_path)[1].lower()
@@ -828,6 +830,8 @@ class LogicCollision:
             full_path = model_path
         package = getattr(logic, 'package', None)
         if not package and not asset_exists(full_path):
+            from engine.missing_files import model_report_path, report_missing
+            report_missing(model_report_path(model_path), 'model', 'collision')
             return None
 
         ext = os.path.splitext(model_path)[1].lower()

@@ -59,6 +59,7 @@ class ConsoleCommandHandler:
             'botdebug': self.cmd_botdebug,
             'monsterdebug': self.cmd_monsterdebug,
             'debugsounds': self.cmd_debugsounds,
+            'missing': self.cmd_missing,
 
             'ent': self.cmd_info,
             'info': self.cmd_info,
@@ -260,6 +261,40 @@ class ConsoleCommandHandler:
         state = "ON" if on else "OFF"
         self.main_window.show_toast(f"Debug Sounds: {state}")
         debug_log("Info", f"Sound reach display set to {state}")
+
+    def cmd_missing(self, args):
+        """missing [clear] — The files asked for and not found this session
+        (engine.missing_files), sorted by kind and path, with a total;
+        ``missing clear`` forgets them so each is reported again."""
+        from engine.missing_files import clear_missing, missing_files
+        arg = args.strip().lower()
+        if arg == 'clear':
+            count = clear_missing()
+            debug_log("Info", f"Forgot {count} missing file(s): each is reported "
+                              f"again the next time it is looked for.")
+            return
+        if arg:
+            debug_log("Error", "Usage: missing [clear]")
+            return
+        records = missing_files()
+        if not records:
+            debug_log("Info", "No missing files.")
+            return
+        lines = []
+        for record in records:
+            wanted = ', '.join(record.wanted_by) or 'unknown'
+            lines.append(f"{record.kind}: {record.path} -- wanted by {wanted} "
+                         f"(asked for {record.count}x)")
+        title = f"Missing files: {len(records)}"
+        try:
+            # One group in an outline in the Debug Console.
+            from editor.debug_console import debug_log_group
+        except ImportError:
+            debug_log("Info", title)
+            for line in lines:
+                debug_log("Info", f"  {line}")
+        else:
+            debug_log_group("Info", title, lines)
 
     def handle_command(self, cmd_string, *, from_map=False):
         """Run one console command line.
@@ -1225,6 +1260,10 @@ class ConsoleCommandHandler:
             (('buddha',), '— Toggle buddha mode (health cannot go below 2)'),
             (('noclip',), '— Toggle noclip'),
             (('notarget',), '— Toggle notarget (monsters ignore the player)'),
+            (('missing',), '[clear] — List every file asked for this session and not found '
+                           '(kind, path, who wanted it, how often); '
+                           '<b style="color:orange;">missing clear</b> forgets them, '
+                           'so each is reported again'),
         ]),
     )
 
@@ -2356,7 +2395,7 @@ class ConsoleCommandHandler:
 
         if spawn_type == "prop":
             if len(parts) < 2:
-                debug_log("Error", "Usage: spawn prop <health|ammo|gun1|gun2|custom1|custom2|key> [value]")
+                debug_log("Error", "Usage: spawn prop <health|ammo|gun1|gun2|gun3|custom1|custom2|key> [value]")
                 return
             item = parts[1]
             value = parts[2] if len(parts) > 2 else "25"

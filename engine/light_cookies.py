@@ -150,9 +150,13 @@ def project_bytes(path):
         warn_refused(path, 'cookie image')
         return None
     try:
-        return asset_bytes(safe)
+        data = asset_bytes(safe)
     except OSError:
         return None
+    if data is None:
+        from engine.missing_files import report_missing
+        report_missing(safe, 'light cookie')
+    return data
 
 
 def _tex_image_3d(gl):

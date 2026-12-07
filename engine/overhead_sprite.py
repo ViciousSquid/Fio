@@ -263,6 +263,10 @@ class OverheadSpriteRenderer:
             gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
             return int(tex)
         except Exception:
+            from engine.asset_archives import asset_exists
+            if not asset_exists(path):
+                from engine.missing_files import report_missing
+                report_missing(path, 'sprite', 'overhead player sprite')
             return 0
 
     # -- per-frame draw -----------------------------------------------------
