@@ -108,7 +108,7 @@ def test_the_audio_tab_is_a_list_with_name_length_and_preview(tab):
     _wait_for_lengths(tab)
     rows = [(model.index(r, NAME).data(), model.index(r, LENGTH).data())
             for r in range(model.rowCount())]
-    assert rows == [("assets/sounds/beep.wav", "0:02"), ("assets/sounds/zap.wav", "0.5s")]
+    assert rows == [("sounds/beep.wav", "0:02"), ("sounds/zap.wav", "0.5s")]
 
 
 class _FakeMusic:
@@ -204,5 +204,7 @@ def test_right_click_copies_the_path_for_a_speaker(tab, main_window, monkeypatch
     QApplication.clipboard().setText("")
     pos = view.visualRect(tab.model.index(1, NAME)).center()
     view.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, pos))
-    assert QApplication.clipboard().text() == "assets/sounds/zap.wav"
-    assert toasts and "assets/sounds/zap.wav" in toasts[0][0]
+    path = QApplication.clipboard().text()
+    assert path == "sounds/zap.wav" and toasts and path in toasts[0][0]
+    from engine.speaker_audio import speaker_sound_path
+    assert speaker_sound_path(path) == "assets/sounds/zap.wav"   # a Speaker takes it

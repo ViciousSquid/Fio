@@ -182,8 +182,9 @@ class AudioListModel(QAbstractTableModel):
         self._rows = {}
         for row, item in enumerate(entries):
             self._rows.setdefault(item.file_path, []).append(row)
-        # Each file as a Speaker names it, from the assets folder:
-        # 'assets/sounds/ui/click.wav'. Worked out once per listing.
+        # Each file from its sounds or music folder: 'sounds/ui/click.wav',
+        # which a Speaker's sound file takes as it is. Worked out once per
+        # listing.
         self._paths = {item.file_path: self._asset_path(item) for item in entries}
         self.endResetModel()
         self._generation += 1
@@ -197,7 +198,7 @@ class AudioListModel(QAbstractTableModel):
         if root:
             rel = os.path.relpath(item.file_path, root).replace('\\', '/')
             if rel.startswith('assets/'):
-                return rel
+                return rel[len('assets/'):]
         return item.name_text
 
     def _lengths_read(self, generation, found):
