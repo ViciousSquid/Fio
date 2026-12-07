@@ -443,7 +443,7 @@ def canyon():
             m.box(f"Ramp_{side}{i}_Join", (x + 96, mesa_y - 16, sz * (floor_w / 2 + 16)), (192, 32, 32), stone)
             m.extra_nodes.append((x + 96, mesa_y, sz * (floor_w / 2 - 96)))
     # Coverage of the canyon floor and the mesa tops.
-    m.walk.append((-L / 2 + 160, L / 2 - 160, -floor_w / 2 + 300, floor_w / 2 - 300, 0))
+    m.walk.append((-L / 2 + 160, L / 2 - 160, -floor_w / 2 + 110, floor_w / 2 - 110, 0))
     # Bridges across the canyon between the mesas.
     for i, x in enumerate((-2600, 0, 2600)):
         m.box(f"Bridge_{i}", (x, mesa_y - 16, 0), (192, 32, floor_w + 64), stone)
