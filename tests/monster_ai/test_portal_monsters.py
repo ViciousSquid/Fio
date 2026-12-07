@@ -206,11 +206,12 @@ def test_a_monster_transits_once_a_pass_though_its_exit_is_behind_another_entran
     ai._portal_transit([monster])
     assert float(monster.pos[0]) == pytest.approx(150.0, abs=1.0)    # out of B
     assert float(monster.pos[2]) == pytest.approx(-118.0, abs=1.0)
-    # Seen afresh from the exit: behind C, in front of B (whose way back
-    # leads to A); nothing of where it stood before A.
-    assert ai._portal_sides[(id(monster), id(c))] < 0.0
-    assert ai._portal_sides[(id(monster), id(b))] > 0.0
-    assert (id(monster), id(a)) not in ai._portal_sides
+    # Seen afresh from the exit -- behind C, and behind A (118 past its
+    # plane) -- nothing of where it stood before A.
+    sides = ai._portal_sides
+    assert set(sides) == {(id(monster), id(a)), (id(monster), id(c))}
+    assert sides[(id(monster), id(a))] == pytest.approx(-118.0, abs=1.0)
+    assert sides[(id(monster), id(c))] < 0.0
     ai._portal_transit([monster])                   # standing still: no C
     assert float(monster.pos[0]) == pytest.approx(150.0, abs=1.0)
 
