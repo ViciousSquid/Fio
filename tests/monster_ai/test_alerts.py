@@ -526,3 +526,196 @@ def test_a_savegame_keeps_a_showing_bang(monster_factory, ai_world, flat_ground)
     assert _icon(guard) == ALERT_ICON_HEARD
     _run(ai, ALERT_SECONDS - 0.5)
     assert _icon(guard) == ALERT_ICON_INVESTIGATING
+
+
+# ---------------------------------------------------------------------------
+# Shouts: a spotting monster alerts the monsters in earshot
+# ---------------------------------------------------------------------------
+
+#: Hides B and C from the player at (1300, 0, 0) but not A, nor the shout.
+SHOUT_WALL = box_brush("screen", (1225.0, 200.0, 450.0), (1250.0, 400.0, 32.0))
+
+
+def _shout_world(ai_world, monster_factory, flat_ground, dense, **b_props):
+    a = monster_factory("A", (2000.0, 96.0, 0.0), can_hear=True, sight=1024.0)
+    b_props.setdefault("can_hear", True)
+    b_props.setdefault("sight", 1024.0)
+    b = monster_factory("B", (2000.0, 96.0, 900.0), **b_props)
+    # In B's earshot, out of A's: a shout must not be passed on.
+    c = monster_factory("C", (2000.0, 96.0, 1800.0), can_hear=True, sight=1024.0)
+    ai, logic = ai_world(brushes=list(flat_ground) + [SHOUT_WALL], things=[a, b, c],
+                         player_pos=FAR_PLAYER)
+    ai.DENSE_UPDATE = dense
+    ai.update(TICK)
+    ai.alerts.log = []
+    return ai, logic, a, b, c
+
+
+@PATHS
+def test_a_spotting_monster_shouts_and_listeners_come_to_look(
+        monster_factory, ai_world, flat_ground, dense, monkeypatch):
+    import engine.monster_ai as monster_ai
+    lines = []
+    monkeypatch.setattr(monster_ai, "debug_log", lambda cat, line: lines.append(line))
+    ai, logic, a, b, c = _shout_world(ai_world, monster_factory, flat_ground, dense)
+    ai.monster_debug_active = dense is False      # (the debug view is per-monster)
+    logic.player_runtime.player.pos = glm.vec3(1300.0, 0.0, 0.0)
+    ai.update(TICK)
+    assert _icon(a) == ALERT_ICON_SEEN
+    assert _icon(b) == ALERT_ICON_HEARD, "B did not hear A shout"
+    assert _inv(ai, b)["target"] == pytest.approx([2000.0, 96.0, 0.0], abs=5.0)
+    assert _icon(c) == ALERT_ICON_NONE, "a shout was passed on"
+    assert [(k, m.name) for k, m, _i in ai.alerts.log] == [("seen", "A"), ("shout", "B")]
+    if not dense:
+        assert "B heard A shout" in lines and "A spotted the player" in lines
+    _run(ai, ALERT_SECONDS + TICK)
+    assert _icon(b) == ALERT_ICON_INVESTIGATING
+    before = _flat(b.pos, (2000.0, 0.0, 0.0))
+    _run(ai, 1.0)
+    assert _flat(b.pos, (2000.0, 0.0, 0.0)) < before - 50.0, "B is not coming over"
+    assert _icon(c) == ALERT_ICON_NONE
+
+
+@PATHS
+def test_a_listener_that_sees_the_player_itself_ignores_the_shout(
+        monster_factory, ai_world, flat_ground, dense):
+    ai, logic, a, b, c = _shout_world(ai_world, monster_factory, flat_ground, dense)
+    logic.player_runtime.player.pos = glm.vec3(2000.0, 0.0, 450.0)   # both see it
+    ai.update(TICK)
+    assert _icon(a) == ALERT_ICON_SEEN and _icon(b) == ALERT_ICON_SEEN
+    assert all(k == "seen" for k, _m, _i in ai.alerts.log)
+
+
+@PATHS
+def test_a_sleeping_monster_in_earshot_of_a_shout_sleeps_on(
+        monster_factory, ai_world, flat_ground, dense):
+    ai, logic, a, b, c = _shout_world(ai_world, monster_factory, flat_ground, dense,
+                                      awake=False)
+    logic.player_runtime.player.pos = glm.vec3(1300.0, 0.0, 0.0)
+    _run(ai, 0.5)
+    assert _icon(a) == ALERT_ICON_SEEN
+    assert b.properties["awake"] is False and _icon(b) == ALERT_ICON_NONE
+
+
+@PATHS
+@pytest.mark.parametrize("tier", ["DISTANT", "DORMANT"])
+def test_a_parked_monster_hears_no_shout(monster_factory, ai_world, flat_ground, dense, tier):
+    from engine import spatial
+    ai, logic, a, b, c = _shout_world(ai_world, monster_factory, flat_ground, dense)
+    b.properties[spatial.SIM_TIER_KEY] = getattr(spatial, "TIER_" + tier)
+    logic.player_runtime.player.pos = glm.vec3(1300.0, 0.0, 0.0)
+    ai.update(TICK)
+    assert _icon(a) == ALERT_ICON_SEEN
+    assert _icon(b) == ALERT_ICON_NONE and _inv(ai, b) is None
+
+
+# ---------------------------------------------------------------------------
+# Awareness, and staying more alert after giving up
+# ---------------------------------------------------------------------------
+
+@PATHS
+def test_awareness_follows_what_it_perceived_and_decays_to_calm(
+        monster_factory, ai_world, flat_ground, dense):
+    from engine.monster_constants import (
+        ALERTED_SECONDS, AWARENESS_CALM, AWARENESS_CERTAIN, AWARENESS_SUSPICIOUS)
+    ai, logic, guard = _guard(ai_world, monster_factory, flat_ground, dense)
+    ai.update(TICK)
+    state = ai.monster_states[id(guard)]
+    assert state.get("awareness", AWARENESS_CALM) == AWARENESS_CALM
+    _noise(logic, (1700.0, 96.0, 0.0))
+    ai.update(TICK)
+    assert state["awareness"] == AWARENESS_SUSPICIOUS
+    _run_until(ai, lambda: _inv(ai, guard) is None, 25.0, "investigate and go home")
+    assert state["awareness"] == AWARENESS_SUSPICIOUS, "calm straight after giving up"
+    assert state["alertness"] > ALERTED_SECONDS - 10.0
+    _run_until(ai, lambda: state["awareness"] == AWARENESS_CALM, ALERTED_SECONDS + 1.0,
+               "calm down")
+    assert "alertness" not in state
+    # Spotting the player: certain, also after the red "!" is over.
+    logic.player_runtime.player.pos = glm.vec3(guard.pos[0] - 600.0, 0.0, 0.0)
+    ai.update(TICK)
+    assert state["awareness"] == AWARENESS_CERTAIN
+    _run(ai, ALERT_SECONDS + 0.5)
+    assert state["awareness"] == AWARENESS_CERTAIN
+    # Losing it: suspicious.
+    logic.player_runtime.player.pos = glm.vec3(*FAR_PLAYER)
+    ai.update(TICK)
+    assert state["awareness"] == AWARENESS_SUSPICIOUS
+
+
+@PATHS
+def test_after_giving_up_it_hears_further_with_a_shorter_bang_for_a_while(
+        monster_factory, ai_world, flat_ground, dense):
+    from engine.monster_constants import (
+        ALERTED_ALERT_SECONDS, ALERTED_HEARING_MULT, ALERTED_SECONDS)
+    ai, logic, guard = _guard(ai_world, monster_factory, flat_ground, dense, sight=600.0)
+    _noise(logic, (1700.0, 96.0, 0.0))
+    _run_until(ai, lambda: _inv(ai, guard) is None, 25.0, "investigate and go home")
+    state = ai.monster_states[id(guard)]
+    assert state["alertness"] > 0.0
+    # 1.3x its range away: heard only while more alert.
+    reach = 600.0 * 1.3
+    assert 600.0 < reach < 600.0 * ALERTED_HEARING_MULT
+    _noise(logic, (guard.pos[0], 96.0, guard.pos[2] + reach))
+    ai.update(TICK)
+    assert _icon(guard) == ALERT_ICON_HEARD, "the boosted hearing missed it"
+    for _ in range(_ticks(ALERTED_ALERT_SECONDS) - 1):
+        ai.update(TICK)
+        assert _icon(guard) == ALERT_ICON_HEARD
+    ai.update(TICK)
+    assert _icon(guard) == ALERT_ICON_INVESTIGATING, "the '!' was not the short one"
+    # Once it has calmed down the same noise is out of range again.
+    _run_until(ai, lambda: "alertness" not in ai.monster_states[id(guard)],
+               ALERTED_SECONDS + 30.0, "calm down")
+    _run_until(ai, lambda: _inv(ai, guard) is None, 25.0, "settle")
+    logic.combat_runtime._gunfire_events.clear()
+    _noise(logic, (guard.pos[0], 96.0, guard.pos[2] + reach))
+    _run(ai, 0.2)
+    assert _icon(guard) == ALERT_ICON_NONE
+    _noise(logic, (guard.pos[0], 96.0, guard.pos[2] + 500.0))
+    ai.update(TICK)
+    assert _icon(guard) == ALERT_ICON_HEARD
+    assert ai.monster_states[id(guard)]["alert"]["left"] == pytest.approx(ALERT_SECONDS)
+
+
+# ---------------------------------------------------------------------------
+# Bodies
+# ---------------------------------------------------------------------------
+
+@PATHS
+def test_finding_a_body_keeps_it_looking_longer_counted_once(
+        monster_factory, ai_world, flat_ground, dense):
+    from engine.monster_constants import (
+        AWARENESS_SUSPICIOUS, BODY_CAP_EXTRA_SECONDS, BODY_LOOK_EXTRA_TURNS)
+    per = LOOK_AROUND_TURN_SECONDS + LOOK_AROUND_PAUSE_SECONDS
+    guard = monster_factory("Guard", GUARD_AT, can_hear=True, sight=1024.0)
+    body = monster_factory("Body", (1650.0, 96.0, 150.0), dead=True)
+    ai, logic = ai_world(brushes=flat_ground, things=[guard, body], player_pos=FAR_PLAYER)
+    ai.DENSE_UPDATE = dense
+    _noise(logic, (1700.0, 96.0, 0.0))
+    _run_until(ai, lambda: (_inv(ai, guard) or {}).get("phase") == "look", 12.0, "arrive")
+    looked = 0
+    while (_inv(ai, guard) or {}).get("phase") == "look":
+        ai.update(TICK)
+        looked += 1
+        assert looked < _ticks(30.0)
+        state = ai.monster_states[id(guard)]
+        assert state["awareness"] == AWARENESS_SUSPICIOUS
+        if _inv(ai, guard) and "bodies" in _inv(ai, guard):
+            assert _inv(ai, guard)["bodies"] == [body.properties["id"]]
+    expected = (LOOK_AROUND_TURNS + BODY_LOOK_EXTRA_TURNS) * per
+    assert looked * TICK == pytest.approx(expected, abs=2 * TICK)
+    assert BODY_CAP_EXTRA_SECONDS > 0
+
+
+@PATHS
+def test_a_body_out_of_sight_is_not_found(monster_factory, ai_world, flat_ground, dense):
+    wall = box_brush("crypt", (1700.0, 200.0, 300.0), (600.0, 400.0, 32.0))
+    guard = monster_factory("Guard", GUARD_AT, can_hear=True, sight=1024.0)
+    body = monster_factory("Body", (1700.0, 96.0, 450.0), dead=True)
+    ai, logic = ai_world(brushes=list(flat_ground) + [wall], things=[guard, body],
+                         player_pos=FAR_PLAYER)
+    ai.DENSE_UPDATE = dense
+    _noise(logic, (1700.0, 96.0, 0.0))
+    _run_until(ai, lambda: (_inv(ai, guard) or {}).get("phase") == "return", 20.0,
+               "look around and give up")
