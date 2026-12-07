@@ -317,3 +317,12 @@ def test_the_count_survives_a_rebuild_and_a_condump(main_window, console):
     entries = dc.get_debug_logger().get_buffer()
     plain = [dc.console_plain_text(c, m) for c, m in entries]
     assert "Loaded room_12.json  ×4" in plain
+
+
+def test_a_notice_is_a_yellow_card(main_window, console):
+    main_window.show_toast("Sound skipped: death.mp3 (file not found)", level='notice')
+    QTest.qWait(150)
+    assert _toasts() == [('notice', "Sound skipped: death.mp3 (file not found)")]
+    serial = dc.get_debug_logger().toasts()[-1][0]
+    assert _card_colour(console, serial) == dc.TOAST_STYLES['notice'][2]
+    assert dc.TOAST_STYLES['notice'][0] == '#e6c619'          # a yellow border

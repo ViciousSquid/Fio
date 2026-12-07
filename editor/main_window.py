@@ -1371,13 +1371,14 @@ class MainWindow(QMainWindow):
 
 
     #: Levels a toast can have (editor.debug_console.TOAST_STYLES).
-    TOAST_LEVELS = ('success', 'info', 'warning', 'error')
+    TOAST_LEVELS = ('success', 'info', 'notice', 'warning', 'error')
 
     def show_toast(self, message, is_error=False, duration=None, level=None):
         """Show a toast -- for important things only.
 
         A toast is shown when it is an error (``is_error``) or names its
-        *level*: ``'success'`` for loads and saves, ``'warning'``,
+        *level*: ``'success'`` for loads and saves, ``'notice'`` (yellow),
+        ``'warning'``,
         ``'error'`` or ``'info'``. Anything else -- tips, hints, routine
         feedback ("Grid Size: 32", "Applied to north") -- is not toasted.
         A toast is a card in the Debug Console only (no pop-up): its level's

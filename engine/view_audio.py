@@ -168,7 +168,17 @@ class ViewAudio:
             if len(self._missing_sounds) >= self.MISSING_SOUNDS_KEPT:
                 self._missing_sounds.clear()
             self._missing_sounds.add(key)
+            self._toast_skipped(key)
         return sound
+
+    def _toast_skipped(self, name):
+        """A yellow toast in the console: *name* was asked for and is not
+        there, so it is skipped. Once per name a level (the miss is
+        remembered until the next one starts)."""
+        editor = getattr(self.view, 'editor', None)
+        show_toast = getattr(editor, 'show_toast', None)
+        if show_toast is not None:
+            show_toast(f"Sound skipped: {name} (file not found)", level='notice')
 
     def begin_level(self, things):
         """A level is starting: trim the cache to it and load its sounds.

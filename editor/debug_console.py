@@ -23,11 +23,14 @@ _MARKUP = '\x02fio-markup\x03'
 _TOAST = '\x02fio-toast\x03'
 
 #: A console toast's border, text, background and icon, by level (Fio's
-#: colours: success green, warning orange; error red, info blue).
+#: colours: success green, warning orange, notice yellow; error red, info
+#: blue). A notice is something left out that the user may want to know of,
+#: such as a sound skipped because its file is missing.
 TOAST_STYLES = {
     'success': ('#4CAF50', '#8fdc98', '#14231a', '\u2714'),
     'info':    ('#3d8ee8', '#82bdf6', '#121f2d', 'i'),
     'warning': ('#F08000', '#f7b866', '#2a1e0f', '!'),
+    'notice':  ('#e6c619', '#f5e27a', '#27240f', '!'),
     'error':   ('#e5533d', '#f3836f', '#2b1613', '\u2716'),
 }
 #: The copy button's image in the console document, and its link scheme.

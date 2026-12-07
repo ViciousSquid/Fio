@@ -104,3 +104,23 @@ def test_a_sound_both_levels_use_is_not_decoded_again(audio, tmp_path):
     audio.begin_level([_speaker("assets/music/theme.ogg")])
     audio.begin_level([_speaker("music/theme.ogg")])
     assert audio.loads == ["assets/music/theme.ogg"]
+
+
+def test_a_skipped_sound_is_toasted_yellow_once_a_level(audio):
+    toasts = []
+    audio.view.editor = SimpleNamespace(
+        show_toast=lambda message, level=None: toasts.append((message, level)))
+    for _ in range(5):
+        audio._get_sound_instance("assets/sounds/death.mp3")
+    assert toasts == [("Sound skipped: assets/sounds/death.mp3 (file not found)", "notice")]
+    audio.begin_level([])
+    audio._get_sound_instance("assets/sounds/death.mp3")
+    assert len(toasts) == 2                     # a new level says so again
+
+
+def test_no_toast_while_the_mixer_is_down(audio, monkeypatch):
+    toasts = []
+    audio.view.editor = SimpleNamespace(show_toast=lambda *a, **k: toasts.append(a))
+    monkeypatch.setattr(audio, "_ensure_pygame_mixer", lambda: False)
+    audio._get_sound_instance("nope.wav")
+    assert toasts == []
