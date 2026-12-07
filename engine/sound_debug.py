@@ -39,7 +39,7 @@ SOUND_DEBUG_DEFAULT_COLOR = (1.0, 1.0, 0.3)
 SOUND_DEBUG_FILL_ALPHA = 0.35
 SOUND_DEBUG_OUTLINE_ALPHA = 0.9
 #: Height above the floor the disc is drawn at, clear of the floor's depth.
-SOUND_DEBUG_FLOOR_LIFT = 1.5
+SOUND_DEBUG_FLOOR_LIFT = 4.0
 
 
 def noise_reach(loudness, hearing_range=MONSTER_SIGHT_RANGE):
