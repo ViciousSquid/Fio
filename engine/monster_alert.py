@@ -800,7 +800,11 @@ class MonsterAlerts:
             spot = glm.vec3(float(p[0]), float(p[1]), float(p[2]))
             if not self.ai._has_line_of_sight(eye, spot):
                 continue
-            self.perceived(monster, 'body', (spot.x, spot.y, spot.z), state=st, body=body)
+            # Toward the body at its own height: a body may still be falling,
+            # and where it is within this tick depends on the order the AI
+            # runs monsters in (the dense pass and the per-monster path agree
+            # on where a falling body is over the ground, not how high).
+            self.perceived(monster, 'body', (spot.x, hy, spot.z), state=st, body=body)
             return
 
 
