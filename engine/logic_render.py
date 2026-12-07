@@ -406,7 +406,10 @@ class LogicRender:
         again when a light or a pickup has changed. A map with neither costs
         two version checks."""
         play = bool(logic.session_runtime.play_mode)
-        etable.advance_pickups(prop_runtime.pickup_clock if play else 0.0)
+        # Seen from the overhead camera an upright plate turning about its
+        # vertical axis shows its edge; there the pickups face the camera.
+        facing = play and logic.camera.is_overhead()
+        etable.advance_pickups(prop_runtime.pickup_clock if play else 0.0, facing)
         sight = None
         if play:
             grid = getattr(logic.session_runtime, 'spatial_grid', None)

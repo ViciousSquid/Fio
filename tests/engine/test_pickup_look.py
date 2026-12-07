@@ -213,6 +213,38 @@ def test_the_spin_advances_with_the_play_clock_and_freezes_on_pause(fio_session)
     assert _angle(session) != second
 
 
+def test_facing_holds_the_spinning_pickups_face_on_and_writes_them_once():
+    table = _table([_pickup("A"), _pickup("B", pos=(64.0, 24.0, 0.0))])
+    rows = table.spinning_rows()
+    table.advance_pickups(1.25, facing=True)
+    np.testing.assert_array_equal(table.pickup_angle[rows], 0.0)
+    # Unchanged rows are not written again: an angle set behind its back stays.
+    table.pickup_angle[rows[0]] = 2.0
+    table.advance_pickups(3.0, facing=True)
+    assert table.pickup_angle[rows[0]] == np.float32(2.0)
+    # Spinning again picks the play clock back up.
+    table.advance_pickups(0.5)
+    turned = (table.pickup_angle[rows] - table.pickup_phase[rows]) % (2 * math.pi)
+    np.testing.assert_allclose(turned, (0.5 * SPIN_RATE) % (2 * math.pi), atol=1e-5)
+
+
+def test_the_overhead_camera_shows_pickups_face_on_and_first_person_spins_them(fio_session):
+    session = fio_session(level_data(
+        brushes=room(),
+        things=[make_thing(PlayerStart, "spawn", (0.0, 40.0, -300.0)), _pickup()]))
+    session.start_play()
+    session.logic.camera.start_camera_transition(target_mode="overhead", duration=0.0)
+    session.step(2)
+    assert _angle(session) == 0.0
+    session.step(30)
+    assert _angle(session) == 0.0
+    session.logic.camera.start_camera_transition(target_mode="First Person", duration=0.0)
+    session.step(2)
+    first = _angle(session)
+    session.step(30)
+    assert _angle(session) != first
+
+
 # -- the light -----------------------------------------------------------------------
 
 def test_a_lit_pickup_far_from_every_light_is_dark_and_one_beside_a_light_is_not():

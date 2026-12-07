@@ -1022,7 +1022,7 @@ class EntityTable:
         'light_version', '_explosions_lit',
         'alert_version', '_alert_key', '_alert_rows',
         'pickup_look', 'pickup_version', '_pickup_neon_keys', '_pickup_rows_key',
-        '_pickup_rows', '_pickup_spin_rows', '_pickup_lit_rows',
+        '_pickup_rows', '_pickup_spin_rows', '_pickup_lit_rows', '_pickup_faced',
         '_pickup_lighting', '_pickup_light_key',
         '__weakref__'))
 
@@ -1064,6 +1064,9 @@ class EntityTable:
             _read_only(np.empty(0, dtype=np.int32)))
         self._pickup_lighting = None
         self._pickup_light_key = None
+        #: The spinning rows last turned to face the overhead camera (None
+        #: while they spin): advance_pickups writes their angle once.
+        self._pickup_faced = None
         self.count = 0
         #: slot -> the entity's stable UUID.  Never indexed in the frame loop.
         self.ids: list = []
@@ -1363,6 +1366,7 @@ class EntityTable:
         self.pickup_version += 1
         self._pickup_lighting = None
         self._pickup_light_key = None
+        self._pickup_faced = None
         self.generation += 1
         self.draw_version += 1
         self.class_version += 1
@@ -1457,13 +1461,23 @@ class EntityTable:
         """The pickups lit by the world (read-only)."""
         return self._pickup_row_sets()[2]
 
-    def advance_pickups(self, clock):
+    def advance_pickups(self, clock, facing=False):
         """Turn the spinning pickups to play-clock time *clock* (seconds): one
-        vectorised step over their rows. A table with none does nothing."""
+        vectorised step over their rows. A table with none does nothing.
+
+        *facing* (the overhead camera) holds every spinning pickup still with
+        its face to the camera (angle 0) instead: written once when the rows
+        change, not each frame."""
         rows = self._pickup_row_sets()[1]
         if len(rows):
-            self.pickup_angle[rows] = _pickup_look.spin_angles(
-                clock, self.pickup_phase[rows])
+            if facing:
+                if self._pickup_faced is not rows:
+                    self.pickup_angle[rows] = 0.0
+                    self._pickup_faced = rows
+            else:
+                self._pickup_faced = None
+                self.pickup_angle[rows] = _pickup_look.spin_angles(
+                    clock, self.pickup_phase[rows])
         return len(rows)
 
     def light_pickups(self, play_mode=False, sight=None):
