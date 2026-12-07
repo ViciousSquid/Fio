@@ -202,8 +202,13 @@ def test_the_blast_damages_and_pushes_what_it_can_see(fio_session, clock):
     assert logic.player_runtime.damage_marks                        # the HUD shows where
     assert near.properties["health"] == 60
     assert shielded.properties["health"] == 100                     # the wall stopped it
-    _step(session, 12)
-    assert near.pos[2] > start[2] + 10.0                            # pushed away from it
+    # Pushed away from it, by momentum: an 85 kg monster gets 20/85 of the
+    # speed the blast gives a 20 kg crate -- too little now to outrun its
+    # own walk at the player over 12 ticks, so the shove itself is read.
+    shove = logic.monster_ai._knockback[id(near)]
+    assert shove[2] > 30.0 and shove[2] > 10.0 * abs(shove[1])     # away from it
+    _step(session, 2)
+    assert near.pos[2] > start[2]
 
 
 def test_barrels_set_each_other_off_in_turn(fio_session, clock):
