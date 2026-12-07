@@ -12,7 +12,7 @@ renderer's interpolation) calls it directly too.
 |------|------------|
 | `soma.py` | Soma itself (`Soma`, `PhysicsBody`): bodies in and out, the fixed step, flags and tiers, events, the player, drawing between steps. |
 | `rigid.py` | The rigid-body dynamics: shapes, contacts, impulses, separation and rest. Arrays in, arrays out; it knows the world only through the grid. |
-| `rules.py` | The game's physics rules, shared with the player and monsters: `SV_GRAVITY`, `HEAVY_MASS`, `PUSH_SCALE`, `CRUSH_DAMAGE`, `restitution`, `world_gravity`, and the events Soma reports, `PHYSICS_EVENTS`. Stdlib only. |
+| `rules.py` | The game's physics rules, shared with the player and monsters: `SV_GRAVITY`, the masses (`STANDARD_MASS`, `PLAYER_MASS`, `HEAVY_MASS`, `BOUNCE_MASS`, `MIN_MASS`, all kilograms, and `LEGACY_MASS_TO_KG`), `push_speed`, `CRUSH_DAMAGE`, `restitution`, `world_gravity`, and the events Soma reports, `PHYSICS_EVENTS`. Stdlib only. |
 | `setting.py` | The Physics setting, Off or Soma (`PHYSICS_MODES`, `physics_mode_from`). Stdlib only. |
 
 `engine.physics` exports all of it. Two rules hold throughout. First, **the
@@ -39,11 +39,11 @@ properties:
 
 | Property | Default | |
 |---|---|---|
-| `mass` | 1.0 | Scales pushes and bounce. At `HEAVY_MASS` (10) or more, the player cannot push it and it pushes the player. Scaling the body in the editor scales its mass with its volume (twice the size, eight times the mass). |
+| `mass` | 20.0 | Kilograms (`STANDARD_MASS`). Scales pushes and bounce. At `HEAVY_MASS` (200 kg) or more, the player cannot push it and it pushes the player. Scaling the body in the editor scales its mass with its volume (twice the size, eight times the mass). |
 | `gravity` | on | Falls by the world's gravity. |
 | `friction` | 0.55 | Surface friction while grounded. |
 | `linear_damping` | 0.08 | Velocity lost per second. |
-| `bounciness` | 0.0 | Share of impact speed kept, faded by mass. |
+| `bounciness` | 0.0 | Share of impact speed kept, faded by mass: whole at 20 kg (`BOUNCE_MASS`) or less, nothing at `HEAVY_MASS`. |
 | `no_collision` | off | Off means solid. On, the body passes through walls and the player. |
 | `collision_shape` | `aabb` | A cheap box from the model's bounds. `mesh` uses the model's triangles, for other bodies to rest on. |
 | `rolls` | off | The body is a sphere: it rolls, like a ball. |
@@ -75,17 +75,30 @@ undoes it. Triggers, movers, doors and locked brushes are not converted.
 
 Its settings are on its **Physics** tab and saved on the brush under
 `physics_` names. **Its mass is its volume times its density**: a 64-unit
-cube of density 1 weighs 1, a 32-unit one 1/8, a 128-unit one 8, so a small
-physics brush behaves as a small box. A clipped brush weighs what is left of
+cube of density 1 weighs 20 kg, a 32-unit one 2.5 kg, a 128-unit one 160 kg,
+so a small physics brush behaves as a small box. Density is a ratio (1 is
+the standard), so brushes store no mass. A clipped brush weighs what is left of
 it. Setting the mass by hand sets the density that gives it, so the mass
 keeps scaling when the brush is resized afterwards.
 
-The editor shows and takes mass in **kilograms**: one unit of mass is
-`KG_PER_MASS` (20 kg, in `engine/physics/rules.py`), so the 64-unit cube is a
-20 kg crate and the push limit (`HEAVY_MASS`, 10) is 200 kg. The world is
-about 81.5 units to the metre (`SV_GRAVITY` against 9.81 m/s²), so that cube
-is about 0.8 m across. Maps, saves and Soma keep mass in its own unit; only
-the editor converts.
+**Mass is kilograms everywhere**: maps, saves, the editor and Soma hold the
+same number (`engine/physics/rules.py`). The 64-unit cube is a 20 kg crate
+(`STANDARD_MASS`), the player weighs `PLAYER_MASS` (85 kg) and the push limit
+(`HEAVY_MASS`) is 200 kg. The world is about 81.5 units to the metre
+(`SV_GRAVITY` against 9.81 m/s²), so that cube is about 0.8 m across.
+Speeds the engine gives bodies (a blast's `explosion_force`, a throw, a held
+body's limits, rolling resistance) are given for a 20 kg body, so content
+plays as it did when that crate weighed 1. Impulses (`impulse`,
+`impulse_radial`, `SHOT_PUSH`) are kg × units a second.
+
+Maps and saves written before kilograms held mass in a unit of its own (the
+standard crate weighing 1). A map saved now carries `"mass_unit": "kg"`
+(`engine.prop_entity.MASS_UNIT_KEY`); one without it has each stored `mass`
+multiplied by `LEGACY_MASS_TO_KG` (20) as it loads (`EditorState.load_from_data`,
+the Fio Player's `player/world.py`, every record of a streamed Big World), the
+document itself untouched, so loading it twice never multiplies twice. Saves
+carry the same top-level marker (`engine.savegame.migrate_masses`, run by
+`read` and every restore).
 
 Collision is **Mesh** by default: the brush's own shape. An unclipped brush is
 its box either way; a clipped one is met by the player on its own faces,
@@ -220,8 +233,9 @@ takes effect from the next Play.
     and one standing on a moving body is carried with it, turning with it --
     but not on a ball: round all over, it has nowhere on top to stand, and
     the player slides off it.
-  - **Pushing:** walking into a light body pushes it toward `PUSH_SCALE` of
-    the player's speed over its mass. A walk pushes low on it, so a barrel
+  - **Pushing:** walking into a light body pushes it as momentum says
+    (`push_speed`): toward the player's speed times
+    `PLAYER_MASS / (PLAYER_MASS + mass)` -- a 20 kg crate at 85/105 of it. A walk pushes low on it, so a barrel
     slides; a run pushes high, so it tips. A ball is pushed away from where
     the player touched it, by the player's speed that way: one met off its
     middle goes off to the side.
@@ -252,8 +266,8 @@ takes effect from the next Play.
   hands, never put there.
   - **Steered:** each step its velocity becomes what follows the hands and
     closes the gap in `HOLD_TIME`, no faster than `HOLD_SPEED` and changing
-    by at most `HOLD_ACCEL` a second, both falling with the square root of
-    its mass. Its turn follows the player's (stood up first, if it toppled)
+    by at most `HOLD_ACCEL` a second, both for 20 kg or less and falling
+    with the square root of its mass over that. Its turn follows the player's (stood up first, if it toppled)
     the same way. Gravity does not pull it.
   - **Still a body:** it lags a fast swing and catches up, a wall stops it,
     and it shoves light bodies. The player does not bump into it or stand
@@ -262,9 +276,9 @@ takes effect from the next Play.
     (`engine/prop_runtime.py`), it drops.
   - **Let go** (`let_go`), it keeps no more than `DROP_SPEED`. Fire throws
     it along the view with the same energy whatever its mass: at
-    `THROW_SPEED` over the square root of its mass, so a heavier body goes
-    less far (thrown up from level ground, mass 1 about 760 units, 4 about
-    220, 9 about 115).
+    `THROW_SPEED` over the square root of its mass over 20 kg, so a heavier
+    body goes less far (thrown up from level ground, 20 kg about 760 units,
+    80 kg about 220, 180 kg about 115).
 - **A fixed 30 Hz step.** `step()` is called once per 60 Hz logic tick.
   - **Fixed step:** it accumulates the time and simulates in whole `FIXED_DT`
     (1/30 s) steps, keeping the remainder.
@@ -288,8 +302,8 @@ takes effect from the next Play.
   a blast's push lands at the point nearest the blast, so a barrel near the
   floor of an explosion is kicked over and spun; a shot nudges the body it
   hits along the shot, by `SHOT_PUSH` (`engine/logic_combat.py`) per point of
-  damage over its mass: a shotgun blast moves a barrel of mass 1 a few units,
-  one of mass 5 barely. Explosions, damage, line of sight and chain
+  damage over its mass: a shotgun blast moves a 20 kg barrel a few units,
+  a 100 kg one barely. Explosions, damage, line of sight and chain
   reactions are Fio's explosion system (`engine/explosions.py`).
 
 ## Performance
