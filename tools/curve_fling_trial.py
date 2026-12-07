@@ -44,6 +44,11 @@ SECONDS = 2.5
 SCENARIOS = (
     ('ball', 'assets/models/ball.obj', True, {'bounciness': 0.5}),
     ('drum', 'assets/models/Oil_Drum_Grey.obj', True, {}),
+    # However heavy a body is, the curve stops it: a curve is world
+    # geometry, which nothing pushes aside.
+    ('heavy_drum', 'assets/models/Oil_Drum_Grey.obj', True, {'mass': 5000.0}),
+    ('heaviest_ball', 'assets/models/ball.obj', True,
+     {'bounciness': 0.5, 'mass': 1.0e7}),
     ('control', 'assets/models/ball.obj', False, {'bounciness': 0.5}),
 )
 #: The curve's texture: one that shows its shape in the screenshots.
@@ -176,10 +181,19 @@ def run_scenario(app, name, model, solid, extra, out_dir=None, render=False):
         physics.wake(prop, velocity=tuple(float(v) for v in velocity))
         entry['thrown_at'] = [round(float(v), 1) for v in velocity]
 
+        from engine import patch_geometry
+        faces, face_normals = patch_geometry.collision_triangles(curve)
+        face_centres = faces.mean(axis=1)
+
         def side_of(p):
-            """How far the centre is in front of the curved face (along the
-            normal through the aim point); negative is behind it."""
-            return float(np.dot(np.asarray(p) - target, normal))
+            """How far the centre is in front of the curved face, measured
+            from the face's own triangle nearest it (seen from above);
+            negative is behind it. Not from the plane through the aim
+            point: a body rolling round a convex curve falls behind that
+            plane while still in front of the curve."""
+            p = np.asarray(p, dtype=np.float64)
+            i = int(np.argmin(np.linalg.norm((face_centres - p)[:, [0, 2]], axis=1)))
+            return float(np.dot(p - faces[i, 0], face_normals[i]))
 
         start_side = side_of(start)
         deepest = start_side
@@ -254,7 +268,7 @@ def markdown(report):
     mark = {True: 'pass', False: '**FAIL**'}
     lines = ['# Curve fling trial: %s' % ('passed' if report['passed'] else 'FAILED'), '',
              '"In front" is how far the body\'s centre is in front of the curved '
-             'face, along its normal at the aim point; negative is behind it.', '',
+             'face (from the face\'s nearest triangle); negative is behind it.', '',
              '| throw | curve collides | starts in front | deepest | ends in front '
              '| ends at y | at rest |', '|---|---|---|---|---|---|---|']
     for e in report['scenarios']:
