@@ -1464,9 +1464,8 @@ class AssetBrowserTab(QWidget):
                 font-weight: bold;
                 font-size: 14px;
             }
-            QPushButton:checked { border: 1px solid white; }
             QPushButton:hover { background-color: #2E7D32; border-color: #1B5E20; }
-            QPushButton:checked:hover { background-color: #43A047; border-color: white; }
+            QPushButton:checked { background-color: #2E7D32; border-color: #1B5E20; }
         """)
         self.tree_toggle_btn.setCheckable(True)
         self.tree_toggle_btn.setChecked(False)  # collapsed by default
