@@ -178,6 +178,9 @@ class AudioListModel(QAbstractTableModel):
         self.lengths = {}
         self._stamps = {}
         self._generation = 0
+        # The newest measurement asked of each path: an older one that
+        # finishes later must not overwrite it.
+        self._asked = {}
         self._signals = _LengthSignals()
         self._signals.read.connect(self._lengths_read)
 
@@ -197,6 +200,8 @@ class AudioListModel(QAbstractTableModel):
         unknown = [(path, stamp) for path, stamp in self._stamps.items()
                    if self.lengths.get(path, (None,))[0] != stamp or stamp is None]
         if unknown:
+            for path, _stamp in unknown:
+                self._asked[path] = self._generation
             QThreadPool.globalInstance().start(
                 _LengthJob(unknown, self._generation, self._signals))
 
@@ -210,7 +215,10 @@ class AudioListModel(QAbstractTableModel):
 
     def _lengths_read(self, generation, found):
         for path, stamp, seconds in found:
-            self.lengths[path] = (stamp, seconds)
+            # Kept when it is the newest asked of the path (another listing's
+            # result is still worth having), dropped when superseded.
+            if generation >= self._asked.get(path, 0):
+                self.lengths[path] = (stamp, seconds)
         if generation != self._generation:
             return
         for path, _stamp, _seconds in found:

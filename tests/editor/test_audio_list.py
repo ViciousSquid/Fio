@@ -242,6 +242,23 @@ def test_a_changed_file_is_measured_again(tab):
     assert tab.model.index(0, LENGTH).data() == "0:05"
 
 
+def test_an_older_measurement_finishing_late_does_not_overwrite_a_newer_one(tab):
+    _wait_for_lengths(tab)
+    model = tab.model
+    path = tab.items[0].file_path
+    old_stamp = model._stamps[path]
+    with open(path, "wb") as handle:                   # now 5 s, and a new size
+        handle.write(_wav(5.0))
+    tab.load_directory(tab.current_asset_folder)
+    _wait_for_lengths(tab)
+    model = tab.model
+    assert model.index(0, LENGTH).data() == "0:05"
+    # A measurement asked before the file changed reports only now.
+    model._lengths_read(model._generation - 1, [(path, old_stamp, 2.0)])
+    assert model.length(path) == 5.0
+    assert model.index(0, LENGTH).data() == "0:05"
+
+
 def test_the_arrow_keys_move_the_selected_sound(tab):
     from PyQt5.QtGui import QKeyEvent
     tab.show()
