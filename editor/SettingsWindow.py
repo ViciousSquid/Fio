@@ -664,8 +664,8 @@ class SettingsWindow(QDialog):
                 border: 1px solid #333;
             }
             QCheckBox::indicator {
-                width: 25px;
-                height: 25px;
+                width: 22px;
+                height: 22px;
             }
             QCheckBox::indicator:hover {
                 border: 1px solid #555;

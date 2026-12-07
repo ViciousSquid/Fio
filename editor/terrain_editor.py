@@ -104,17 +104,17 @@ class TerrainEditorPanel(QWidget):
             }
             QCheckBox::indicator:checked {
                 background-color: #F08000;
-                border: 2px solid #333;
+                border: 1px solid #333;
                 border-radius: 3px;
             }
             QCheckBox::indicator:unchecked {
                 background-color: #555;
-                border: 2px solid #333;
+                border: 1px solid #333;
                 border-radius: 3px;
             }
             QCheckBox::indicator {
-                width: 14px;
-                height: 14px;
+                width: 22px;
+                height: 22px;
             }
             QGroupBox {
                 font-weight: bold;
