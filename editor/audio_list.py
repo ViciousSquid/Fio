@@ -18,7 +18,7 @@ import wave
 
 from PyQt5.QtCore import (QAbstractTableModel, QModelIndex, QObject, QPointF, QRect,
                           QRunnable, QThreadPool, QTimer, Qt, pyqtSignal)
-from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (QAbstractItemView, QApplication, QHeaderView, QStyle,
                              QStyledItemDelegate, QTreeView)
 
@@ -252,6 +252,40 @@ class AudioListModel(QAbstractTableModel):
             self.dataChanged.emit(self.index(row, first), self.index(row, last))
 
 
+class _PathDelegate(QStyledItemDelegate):
+    """The Path column: the folders in plain white, the file name in bold
+    orange. Too narrow, the folders give way (elided from the left)."""
+
+    FOLDER = QColor('#ffffff')
+    NAME = QColor('#F08000')
+    PAD = 6
+
+    def paint(self, painter, option, index):
+        if option.state & QStyle.State_Selected:
+            painter.fillRect(option.rect, QColor('#444'))
+        elif option.state & QStyle.State_MouseOver:
+            painter.fillRect(option.rect, QColor('#333'))
+        path = index.data() or ""
+        folder, slash, name = path.rpartition('/')
+        folder += slash
+        rect = option.rect.adjusted(self.PAD, 0, -self.PAD, 0)
+        bold = QFont(option.font)
+        bold.setBold(True)
+        name_width = QFontMetrics(bold).horizontalAdvance(name)
+        room = max(0, rect.width() - name_width)
+        folder = QFontMetrics(option.font).elidedText(folder, Qt.ElideLeft, room)
+        folder_width = QFontMetrics(option.font).horizontalAdvance(folder)
+        painter.save()
+        painter.setFont(option.font)
+        painter.setPen(self.FOLDER)
+        painter.drawText(rect, int(Qt.AlignLeft | Qt.AlignVCenter), folder)
+        painter.setFont(bold)
+        painter.setPen(self.NAME)
+        painter.drawText(rect.adjusted(folder_width, 0, 0, 0),
+                         int(Qt.AlignLeft | Qt.AlignVCenter), name)
+        painter.restore()
+
+
 class _PreviewDelegate(QStyledItemDelegate):
     """The preview column: a ▶ button, a ■ while that file plays."""
 
@@ -306,6 +340,7 @@ class AudioListView(QTreeView):
         self.setSelectionMode(QAbstractItemView.SingleSelection)
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setItemDelegateForColumn(NAME, _PathDelegate(self))
         self.setItemDelegateForColumn(PREVIEW, _PreviewDelegate(tab))
         self.setStyleSheet("""
             QTreeView { background-color: #252525; color: #ddd; border: none; }
