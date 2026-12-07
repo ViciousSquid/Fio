@@ -3,8 +3,6 @@ host's post-scene pass (engine.view_debug_draw._render_alert_icons, one
 Renderer.draw_billboards per icon shown) on both built-in renderers: the
 matching icon over the flagged monster, nothing over the other one."""
 
-from types import SimpleNamespace
-
 import numpy as np
 import pytest
 
@@ -16,6 +14,11 @@ pytestmark = [pytest.mark.gl, pytest.mark.slow]
 SIZE = 160
 #: A distinct solid colour per icon, so the picture says which was drawn.
 COLOURS = {1: (255, 255, 0), 2: (255, 0, 0), 3: (0, 255, 0), 4: (0, 0, 255)}
+
+
+@pytest.fixture
+def view_3d(main_window):
+    return main_window.view_3d
 
 
 @pytest.fixture
@@ -41,10 +44,9 @@ def _solid(rgb, size=16):
     return int(tex)
 
 
-def _draw(name, context, icon):
+def _draw(name, context, icon, view_3d, monkeypatch):
     import OpenGL.GL as gl
     from editor.things import Monster
-    from engine.view_debug_draw import ViewDebugDraw
 
     renderer = glh.make_renderer(name=name)
     try:
@@ -59,10 +61,14 @@ def _draw(name, context, icon):
         gl.glClearColor(0.0, 0.0, 0.0, 1.0)
         renderer.render_scene(projection, view, eye, None, config,
                               brush_slots=np.empty(0, dtype=np.int32))
-        host = SimpleNamespace(
-            play_mode=True, renderer=renderer, _render_config=config,
-            sprite_textures={'alert_icon_%d' % k: _solid(c) for k, c in COLOURS.items()})
-        drawn = ViewDebugDraw(host)._render_alert_icons(projection, view)
+        # The real game view, drawing with this test's renderer and icons.
+        textures = {'alert_icon_%d' % k: _solid(c) for k, c in COLOURS.items()}
+        monkeypatch.setattr(view_3d, "play_mode", True)
+        monkeypatch.setattr(view_3d, "renderer", renderer)
+        monkeypatch.setattr(view_3d, "_render_config", config)
+        monkeypatch.setattr(view_3d, "sprite_textures", textures)
+        context.bind()
+        drawn = view_3d.debug_draw._render_alert_icons(projection, view)
         gl.glFinish()
         return drawn, context.read_pixels()
     finally:
@@ -77,8 +83,9 @@ def _share(pixels, rgb, left):
 
 @pytest.mark.parametrize("name", ["Forward", "HD_High"])
 @pytest.mark.parametrize("icon", [1, 2, 3, 4])
-def test_the_matching_icon_is_drawn_over_the_flagged_monster_only(context, name, icon):
-    drawn, pixels = _draw(name, context, icon)
+def test_the_matching_icon_is_drawn_over_the_flagged_monster_only(context, view_3d, monkeypatch,
+                                                                  name, icon):
+    drawn, pixels = _draw(name, context, icon, view_3d, monkeypatch)
     assert drawn == 1
     assert _share(pixels, COLOURS[icon], left=True) > 20, "no icon over the flagged monster"
     for other, rgb in COLOURS.items():
@@ -88,8 +95,8 @@ def test_the_matching_icon_is_drawn_over_the_flagged_monster_only(context, name,
 
 
 @pytest.mark.parametrize("name", ["Forward", "HD_High"])
-def test_no_icon_no_draw(context, name):
-    drawn, pixels = _draw(name, context, 0)
+def test_no_icon_no_draw(context, view_3d, monkeypatch, name):
+    drawn, pixels = _draw(name, context, 0, view_3d, monkeypatch)
     assert drawn == 0
     for rgb in COLOURS.values():
         assert _share(pixels, rgb, left=True) == 0
