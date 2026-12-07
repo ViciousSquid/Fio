@@ -314,10 +314,17 @@ def oil_barrel_variant(model_path):
     return None
 
 
+#: Models only the engine places (an exploding barrel's debris shards,
+#: engine.explosions.DEBRIS_MODEL_PATH): the asset browser never lists them.
+ENGINE_ONLY_MODELS = frozenset(('assets/models/barrel_shard.obj',))
+
+
 def is_preset_only_model(model_path):
     """Whether *model_path* is reached only through a preset (the Oil Barrel
-    and its variants): the asset browser does not list it."""
-    return oil_barrel_variant(model_path) is not None
+    and its variants) or only by the engine (ENGINE_ONLY_MODELS): the asset
+    browser does not list it."""
+    return (oil_barrel_variant(model_path) is not None
+            or _model_key(model_path) in ENGINE_ONLY_MODELS)
 
 
 #: The type tokens of the Prop classes, as maps save them.
