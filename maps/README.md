@@ -43,3 +43,7 @@ Example game: Top down shooter
 
 Two tape mainframes from the bundled reel-to-reel pack (`assets/bundled_reel_to_reel.fiopak`). The right one's reels run from the start; use the red button to start and stop the left one's, and the blue button to reverse the right one's - _demonstrates a model Prop's **Rotate** animation (the Animation tab) and its **StartRotate/StopRotate/ToggleRotate/ReverseRotate** inputs_. Rebuilt by `tools/make_reel_to_reel_test_map.py`
 
+
+### `gravity_test.json`
+
+A normal-gravity hall opens into a cube chamber filled by one gravity volume, `GravityChamber`, which starts with gravity UP, so its crates and drums rest on the ceiling. The hall console sets DOWN, UP, ZERO-G and ON/OFF. Inside, the button on each wall makes that wall the floor, and floor and ceiling buttons set DOWN and UP. The hall portal comes out upside down by the chamber's ceiling - _demonstrates a **Gravity Volume** (its `SetGravity` and Enable/Disable inputs), physics props and monsters under it, and a rolled **Portal**_. Rebuilt by `tools/make_gravity_test_map.py`

@@ -389,3 +389,48 @@ def test_a_camera_tween_keeps_its_arc_when_the_player_turns_mid_way(session):
         turn = math.degrees(math.acos(max(-1.0, min(1.0, glm.dot(one, two)))))
         assert turn < 10.0
     assert forwards[-1].y == pytest.approx(-1.0, abs=1e-3)
+
+
+def test_a_camera_tween_stays_smooth_when_its_ends_come_to_agree(session):
+    """In north gravity, turning the head half a turn during a tween to the
+    overhead view brings both ends to the same orientation (looking down,
+    up -Z) by a path that leaves their tracked quaternions opposite in
+    sign: the camera still moves a frame at a time, never a sudden flip."""
+    import math
+    state, logic, _fired = session(
+        [*_room(gravity_direction="north"),
+         box_brush("WallN", (0, 250, 516), (1200, 500, 32))])
+    runtime = logic.player_runtime
+    player = runtime.player
+    player.pos = glm.vec3(0.0, 100.0, 300.0)
+    for _ in range(120):
+        logic.gravity_runtime.update(TICK)
+        runtime.update_primary(TICK, set(), 0.0, 0.0)
+    assert player.gravity_frame is frame_for(DIRECTIONS["north"])
+    player.angle = 0.0
+    player.pitch = 0.0
+    camera = logic.camera
+    camera.set_camera_mode("First Person")
+    camera.start_camera_transition("Overhead", duration=1.0)
+    rest = player.pos
+    views = []
+    for step in range(61):
+        elapsed = step / 60.0
+        player.pos = glm.vec3(rest)
+        player.angle = math.pi * min(1.0, elapsed / 0.5)
+        player.pitch = 0.0
+        if camera.camera_transition is None:
+            break
+        camera.camera_transition["elapsed"] = elapsed
+        logic.render_runtime.prepare_render_state()
+        view = logic.game_state.get_write_state().camera_view_matrix
+        forward = glm.normalize(-glm.vec3(view[0][2], view[1][2], view[2][2]))
+        up = glm.normalize(glm.vec3(view[0][1], view[1][1], view[2][1]))
+        views.append((forward, up))
+    assert len(views) == 61
+    for (f1, u1), (f2, u2) in zip(views, views[1:]):
+        for one, two in ((f1, f2), (u1, u2)):
+            turn = math.degrees(math.acos(max(-1.0, min(1.0, glm.dot(one, two)))))
+            assert turn < 10.0
+    assert views[-1][0].y == pytest.approx(-1.0, abs=1e-3)
+    assert views[-1][1].z == pytest.approx(-1.0, abs=1e-3)

@@ -177,6 +177,10 @@ class LogicCamera:
             u = glm.vec3(0, 0, 1) if abs(d.y) > 0.9 else glm.vec3(0, 1, 0)
         return u
 
+    # Below this quaternion dot the kept arc between a tween's ends is past
+    # about 240 degrees, on its way to a full turn where mixing is singular.
+    _TWEEN_CHASE_DOT = -0.5
+
     @classmethod
     def tween_view(cls, a_dir, a_up, b_dir, b_up, t, track=None):
         """``(direction, up)`` a fraction *t* of the way from one camera
@@ -189,7 +193,10 @@ class LogicCamera:
         frame from the live look, so near half a turn apart the shortest arc
         can swap sides when the player turns; with *track* each end keeps
         the quaternion sign it had last frame and the arc chosen on the
-        first frame is kept for the whole transition."""
+        first frame is kept for the whole transition. If turning carries
+        that arc on toward a full turn (both ends then nearly the same
+        orientation) the rest of the tween takes the short way to the ends,
+        closing in from the previous frame's view so the camera never jumps."""
         if glm.length(a_dir) < 1e-8:
             a_dir = b_dir
         if glm.length(b_dir) < 1e-8:
@@ -199,8 +206,9 @@ class LogicCamera:
         a_dir, b_dir = glm.normalize(a_dir), glm.normalize(b_dir)
         qa = glm.quatLookAt(a_dir, cls._safe_up(a_dir, a_up))
         qb = glm.quatLookAt(b_dir, cls._safe_up(b_dir, b_up))
+        t = float(t)
         if track is None:
-            q = glm.slerp(qa, qb, float(t))
+            q = glm.slerp(qa, qb, t)
         else:
             ends = track.get("slerp_ends")
             if ends is None:
@@ -211,9 +219,32 @@ class LogicCamera:
                     qa = -qa
                 if glm.dot(qb, ends[1]) < 0.0:
                     qb = -qb
+            prev = track.get("slerp_out")
+            if (prev is not None and not track.get("slerp_chase")
+                    and glm.dot(qa, qb) < cls._TWEEN_CHASE_DOT):
+                # The kept arc has grown to most of a full turn: the ends
+                # are (near) the same orientation and mixing them is
+                # singular. From here take the short way between them and
+                # close in on that from where the camera already is.
+                track["slerp_chase"] = True
+            if track.get("slerp_chase"):
+                if glm.dot(qa, qb) < 0.0:
+                    qb = -qb
+                target = glm.normalize(glm.mix(qa, qb, t))
+                q_prev, t_prev = prev
+                if t <= t_prev:
+                    q = q_prev
+                else:
+                    rest = 1.0 - t_prev
+                    step = 1.0 if rest <= 1e-9 else min(1.0, (t - t_prev) / rest)
+                    if glm.dot(q_prev, target) < 0.0:
+                        target = -target
+                    q = glm.normalize(glm.slerp(q_prev, target, step))
+            else:
+                # mix keeps the arc the signs give (slerp would re-pick it).
+                q = glm.normalize(glm.mix(qa, qb, t))
             track["slerp_ends"] = (qa, qb)
-            # mix keeps the arc the signs give (slerp would re-pick it).
-            q = glm.normalize(glm.mix(qa, qb, float(t)))
+            track["slerp_out"] = (q, t)
         return (glm.normalize(q * glm.vec3(0, 0, -1)),
                 glm.normalize(q * glm.vec3(0, 1, 0)))
 
@@ -296,6 +327,11 @@ class LogicCamera:
             if ends is not None:
                 # Turning back runs the same arc the other way.
                 self.camera_transition["slerp_ends"] = (ends[1], ends[0])
+            out = ct.get("slerp_out")
+            if out is not None:
+                self.camera_transition["slerp_out"] = (out[0], 1.0 - out[1])
+                if ct.get("slerp_chase"):
+                    self.camera_transition["slerp_chase"] = True
             self.camera_mode = new_mode
             return new_mode
 
