@@ -333,3 +333,36 @@ def test_image_is_carry_backwards():
     sight = _sight([(a, b)])
     point = (B_X + 20.0, 50.0, -30.0)
     assert sight.carry(0, sight.image(0, point)) == pytest.approx(point)
+
+
+@pytest.mark.parametrize("dense", [True, False], ids=["dense", "per-monster"])
+def test_a_flyers_projectile_flies_the_checked_entry_leg(
+        ai_world, monster_factory, dense):
+    """A flyer shooting through the pair: its projectile leaves along the
+    leg the sight check cleared -- eye to where the eye line crosses A --
+    not at the player's image's feet, which crosses A elsewhere (or
+    misses it)."""
+    import glm
+    monster = monster_factory("Flyer", MONSTER_AT, monster_type="flying")
+    ai, logic = ai_world(brushes=[STRAIGHT_WALL], things=[monster],
+                         player_pos=PLAYER_AT)
+    ai.DENSE_UPDATE = dense
+    a, b = _pair()
+    sight = _sight([(a, b)])
+    ai._portal_sight = sight
+    ai.monster_states[id(monster)] = {
+        'shoot_timer': 0.001, 'anim_timer': 0.0, 'in_sight': False,
+        'vel_y': 0.0, 'investigating_sound': None}
+    projectiles = logic.combat_runtime._monster_projectiles
+    assert len(projectiles) == 0
+    ai.update(TICK)
+    assert len(projectiles) == 1
+    start = glm.vec3(*map(float, projectiles.pos[0]))
+    vel = glm.vec3(*map(float, projectiles.vel[0]))
+    # The checked leg, from where the projectile left.
+    player = logic.player_runtime.player
+    target_eye = (PLAYER_AT[0], PLAYER_AT[1] + player.camera_height, PLAYER_AT[2])
+    crossing = sight.through(0, tuple(start), sight.image(0, target_eye))
+    assert crossing is not None
+    at_a = glm.vec3(*crossing[0])
+    assert glm.dot(glm.normalize(vel), glm.normalize(at_a - start)) > 0.9999
