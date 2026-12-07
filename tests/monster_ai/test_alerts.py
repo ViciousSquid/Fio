@@ -761,29 +761,31 @@ def test_after_giving_up_it_hears_further_with_a_shorter_bang_for_a_while(
 # ---------------------------------------------------------------------------
 
 @PATHS
-def test_finding_a_body_keeps_it_looking_longer_counted_once(
+def test_a_body_found_while_investigating_a_noise_is_a_new_bang_and_a_longer_look(
         monster_factory, ai_world, flat_ground, dense):
-    from engine.monster_constants import (
-        AWARENESS_SUSPICIOUS, BODY_CAP_EXTRA_SECONDS, BODY_LOOK_EXTRA_TURNS)
+    from engine.monster_constants import AWARENESS_SUSPICIOUS, BODY_LOOK_EXTRA_TURNS
     per = LOOK_AROUND_TURN_SECONDS + LOOK_AROUND_PAUSE_SECONDS
-    guard = monster_factory("Guard", GUARD_AT, can_hear=True, sight=1024.0)
-    body = monster_factory("Body", (1650.0, 96.0, 150.0), dead=True)
+    # Out of sight (past sight range) until it walks toward the noise.
+    guard = monster_factory("Guard", (2600.0, 96.0, 0.0), can_hear=True, sight=1024.0)
+    body = monster_factory("Body", (1400.0, 96.0, 150.0), dead=True)
     ai, logic = ai_world(brushes=flat_ground, things=[guard, body], player_pos=FAR_PLAYER)
     ai.DENSE_UPDATE = dense
+    ai.alerts.log = []
     _noise(logic, (1700.0, 96.0, 0.0))
-    _run_until(ai, lambda: (_inv(ai, guard) or {}).get("phase") == "look", 12.0, "arrive")
+    _run_until(ai, lambda: (_inv(ai, guard) or {}).get("kind") == "body", 12.0,
+               "see the body on the way")
+    assert _icon(guard) == ALERT_ICON_HEARD and _inv(ai, guard)["phase"] == "alert"
+    assert [k for k, _m, _i in ai.alerts.log] == ["heard", "body"]
+    _run_until(ai, lambda: (_inv(ai, guard) or {}).get("phase") == "look", 15.0, "arrive")
     looked = 0
     while (_inv(ai, guard) or {}).get("phase") == "look":
         ai.update(TICK)
         looked += 1
         assert looked < _ticks(30.0)
-        state = ai.monster_states[id(guard)]
-        assert state["awareness"] == AWARENESS_SUSPICIOUS
-        if _inv(ai, guard) and "bodies" in _inv(ai, guard):
-            assert _inv(ai, guard)["bodies"] == [body.properties["id"]]
+        assert ai.monster_states[id(guard)]["awareness"] == AWARENESS_SUSPICIOUS
     expected = (LOOK_AROUND_TURNS + BODY_LOOK_EXTRA_TURNS) * per
     assert looked * TICK == pytest.approx(expected, abs=2 * TICK)
-    assert BODY_CAP_EXTRA_SECONDS > 0
+    assert ai.monster_states[id(guard)]["bodies_seen"] == [body.properties["id"]]
 
 
 @PATHS
@@ -794,6 +796,8 @@ def test_a_body_out_of_sight_is_not_found(monster_factory, ai_world, flat_ground
     ai, logic = ai_world(brushes=list(flat_ground) + [wall], things=[guard, body],
                          player_pos=FAR_PLAYER)
     ai.DENSE_UPDATE = dense
+    ai.alerts.log = []
     _noise(logic, (1700.0, 96.0, 0.0))
     _run_until(ai, lambda: (_inv(ai, guard) or {}).get("phase") == "return", 20.0,
                "look around and give up")
+    assert [k for k, _m, _i in ai.alerts.log] == ["heard"]

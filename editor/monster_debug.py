@@ -40,6 +40,10 @@ def _format(value):
 _PHASE_WORDS = {'alert': 'Heard a noise', 'investigate': 'Investigating noise',
                 'look': 'Looking around', 'hunt': 'Spotted player',
                 'return': 'Returning home'}
+#: What a monster in the 'alert' phase noticed, in words (by kind).
+_NOTICED_WORDS = {'heard': 'Heard a noise', 'shout': 'Heard a shout',
+                  'body': 'Found a body', 'death': 'Saw a death',
+                  'hurt': 'Hurt from out of sight', 'shot': 'Shot landed nearby'}
 #: A 'lost' investigation (searching for the player) in words.
 _SEARCH_WORDS = {'investigate': 'Searching for player',
                  'look': 'Looking around for player'}
@@ -82,6 +86,8 @@ def _decision(props, state):
     if inv is not None:
         if inv.get('kind') == 'lost' and inv.get('phase') in _SEARCH_WORDS:
             return _SEARCH_WORDS[inv['phase']]
+        if inv.get('phase') == 'alert' and inv.get('kind') in _NOTICED_WORDS:
+            return _NOTICED_WORDS[inv['kind']]
         return _PHASE_WORDS.get(inv.get('phase'), 'Investigating noise')
     if state.get('patrol_waiting'):
         return 'Waiting at node'
@@ -101,6 +107,7 @@ def collect_monsters(owner):
     from editor.things import Monster
     from engine import monster_table
     from engine.logic_combat import LogicCombat
+    from engine.monster_alert import BODY_KINDS
     from engine.monster_constants import (AWARENESS_NAMES, BODY_CAP_EXTRA_SECONDS,
                                           INVESTIGATE_MAX_SECONDS, MONSTER_SIGHT_RANGE,
                                           monster_body_rise, monster_eye_rise)
@@ -174,7 +181,8 @@ def collect_monsters(owner):
                 'hearing_range': float(props.get('sight', MONSTER_SIGHT_RANGE)),
                 'noise': tuple(float(v) for v in sound) if sound is not None else None,
                 'noise_left': (max(0.0, INVESTIGATE_MAX_SECONDS
-                                   + BODY_CAP_EXTRA_SECONDS * len(inv.get('bodies', ()))
+                                   + (BODY_CAP_EXTRA_SECONDS
+                                      if inv.get('kind') in BODY_KINDS else 0.0)
                                    - float(inv.get('elapsed', 0.0)))
                                if sound is not None else None),
                 'eye_y': pos[1] + monster_eye_rise(props),
