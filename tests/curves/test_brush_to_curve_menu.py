@@ -93,3 +93,41 @@ def test_a_brush_menu_offers_only_what_it_can_become(main_window, monkeypatch):
     empty = _menu_texts(view, monkeypatch, (224 + 200, 224 + 200))
     for creating in ('Light', 'Effect', 'PlayerStart', 'Monster', 'Logic Entities'):
         assert creating in empty
+
+
+
+def _collision_box(host, curve):
+    host.set_selected_objects([curve])
+    host.property_editor.set_object(curve, force=True)
+    return host.property_editor._widgets['curve_collision_cb']
+
+
+def test_properties_turn_a_curves_collision_off_and_on(main_window):
+    host = main_window
+    host.placement_position = lambda: [0.0, 64.0, 0.0]
+    curve = host.create_curve('bevel')
+    box = _collision_box(host, curve)
+    assert box.isChecked()                     # solid by default
+    box.setChecked(False)
+    assert not pg.collides(curve)
+    host.undo()
+    curve = next(b for b in host.state.brushes if pg.is_curve(b))
+    assert pg.collides(curve)
+    assert _collision_box(host, curve).isChecked()
+
+
+def test_a_curves_menu_has_no_collision_item(main_window):
+    host = main_window
+    host.placement_position = lambda: [0.0, 64.0, 0.0]
+    curve = host.create_curve('bevel')
+    menu = QMenu()
+    texts = [a.text() for a in host.add_curve_menu_actions(menu, curve)]
+    assert "Collision" not in texts and "Invert" in texts
+
+
+def test_a_plain_brush_has_no_curve_settings(main_window):
+    host = main_window
+    box = _corner_box(host)
+    host.set_selected_objects([box])
+    host.property_editor.set_object(box, force=True)
+    assert 'curve_collision_cb' not in host.property_editor._widgets

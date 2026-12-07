@@ -398,9 +398,9 @@ class CurveCommands:
 
     def add_curve_menu_actions(self, menu, curve):
         """A curve's right-click actions (the 2D views, the Scene
-        Hierarchy): Add Column, Add Row, Space Columns / Rows Evenly, Bend,
-        Invert, Cap. Each acts on
-        *curve*, selecting it first."""
+        Hierarchy, a quick right-click in the 3D view): Add Column, Add Row,
+        Space Columns / Rows Evenly, Bend, Invert, Cap, each acting on
+        *curve* (selecting it first). Collision is in Properties."""
         if not patch_geometry.is_curve(curve):
             return []
 
@@ -442,6 +442,18 @@ class CurveCommands:
             action.triggered.connect(on(command))
             actions.append(action)
         return actions
+
+    def set_curves_collision(self, curves, on):
+        """Turn collision on or off for *curves*, as one undo step."""
+        curves = [c for c in curves if patch_geometry.is_curve(c)
+                  and patch_geometry.collides(c) != bool(on)]
+        if not curves:
+            return False
+        done = self.edit_curves(curves, lambda c: patch_geometry.set_solid(c, bool(on)), None)
+        if done:
+            what = "Collision on" if on else "Collision off"
+            self.show_toast(what if len(curves) == 1 else f"{what} for {len(curves)} curves")
+        return done
 
     # -- A brush's right-click: make it a curve (experiment) -------------
 

@@ -1525,6 +1525,9 @@ class PropertyEditor(QWidget):
         w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(8, 8, 8, 8)
+        from engine import patch_geometry
+        if patch_geometry.is_curve(brush):
+            layout.addWidget(self._create_curve_group(brush))
 
         type_group = QGroupBox("Brush Type")
         _Style.apply(type_group, _Style.group_box("#F08000"))
@@ -1579,6 +1582,33 @@ class PropertyEditor(QWidget):
         layout.addWidget(type_group)
         layout.addStretch()
         return w
+
+    def _create_curve_group(self, brush):
+        """A curve's own settings: Collision on or off (on: it collides as
+        a rough mesh of its surface; off: it is only seen)."""
+        from engine import patch_geometry
+        group = QGroupBox("Curve")
+        _Style.apply(group, _Style.group_box("#F08000"))
+        row = QHBoxLayout(group)
+        cb = _make_checkbox("Collision", patch_geometry.collides(brush), None,
+                            _Style.BEHAVIOUR_CHECKBOX)
+        cb.setToolTip(
+            "Whether the player, monsters, physics objects and shots collide "
+            "with the curve: a rough mesh of its surface (see it with the "
+            "collisions console command). Off: it is only seen.")
+
+        def toggled(checked):
+            if self._populating:
+                return
+            # Every selected curve, when this one is among them.
+            selected = self.editor.selected_curves()
+            targets = selected if any(c is brush for c in selected) else [brush]
+            self.editor.set_curves_collision(targets, checked)
+        cb.toggled.connect(toggled)
+        row.addWidget(cb)
+        row.addStretch()
+        self._widgets['curve_collision_cb'] = cb
+        return group
 
     def _section(self, text):
         lbl = QLabel(text)
