@@ -280,7 +280,8 @@ def new_curve(world_points, like=None, texture=None, preset='', inverted=False,
     if like is not None:
         texture = texture or pg.material_texture(like)
         subdivisions = subdivisions or pg.subdivisions(like[pg.KEY])
-    brush = {'pos': [0.0, 0.0, 0.0], 'size': [1.0, 1.0, 1.0], 'operation': 'add',
+    brush = {'id': pg.new_id(), 'pos': [0.0, 0.0, 0.0], 'size': [1.0, 1.0, 1.0],
+             'operation': 'add',
              pg.KEY: pg.make_patch(world_points, preset=preset, solid=solid,
                                    subdivisions=subdivisions, inverted=inverted,
                                    cap_texture=cap_texture)}

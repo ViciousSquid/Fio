@@ -49,6 +49,7 @@ NumPy only (no Qt, no OpenGL): headless-testable and safe on any thread.
 from __future__ import annotations
 
 import math
+import uuid
 
 import numpy as np
 
@@ -530,7 +531,8 @@ def make_curve(preset, base, texture=DEFAULT_TEXTURE, subdivisions=None):
     centre = (lo + hi) * 0.5
     local = points - centre
     pos = [float(base[0]), float(base[1]) + float(centre[1] - lo[1]), float(base[2])]
-    brush = {'pos': pos, 'size': [float(v) for v in hi - lo], 'operation': 'add',
+    brush = {'id': new_id(), 'pos': pos, 'size': [float(v) for v in hi - lo],
+             'operation': 'add',
              KEY: make_patch(local, preset=preset, solid=solid,
                              subdivisions=subdivisions)}
     if not commit(brush, texture=texture):
@@ -748,6 +750,21 @@ def fit_to_bounds(brush, new_lo, new_hi):
 # What a curve may be
 # --------------------------------------------------------------------------
 
+def new_id():
+    """A fresh UUID for a curve: every curve has its own, from the moment it
+    is made (copies, caps and thickened pieces included)."""
+    return str(uuid.uuid4())
+
+
+def has_valid_id(brush):
+    """Whether *brush* carries a well-formed UUID as its id."""
+    try:
+        uuid.UUID(str(brush.get('id')))
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return True
+
+
 def sanitise(brush):
     """Mend a loaded curve in place: a malformed patch block is dropped (the
     brush stays the convex brush its planes describe); a well-formed one is
@@ -759,10 +776,17 @@ def sanitise(brush):
     patch = sanitise_patch(brush.get(KEY))
     if patch is None:
         brush.pop(KEY, None)
-        return ['malformed curve']
+        return ['malformed curve dropped (the brush is kept)']
     brush[KEY] = patch
     if not brush_geometry.brush_has_geometry(brush):
         if not commit(brush):
             brush.pop(KEY, None)
-            return ['malformed curve']
-    return []
+            return ['malformed curve dropped (the brush is kept)']
+    problems = []
+    if not has_valid_id(brush):
+        # A curve's id is a UUID (one shared with another object is made
+        # unique by the loader, which keeps the first holder's).
+        if 'id' in brush:
+            problems.append(f"curve id {brush.get('id')!r} (not a UUID; a new one given)")
+        brush['id'] = new_id()
+    return problems

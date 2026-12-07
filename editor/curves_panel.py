@@ -30,10 +30,10 @@ from engine.asset_qt import load_icon
 
 #: The shapes the panel offers; the Curve menu has all of Radiant's
 #: (engine/patch_tools.SHAPES).
-SHAPE_ORDER = ('cylinder', 'arch')
+SHAPE_ORDER = ('cylinder', 'arch', 'mesh')
 
 def shape_icon(kind, size=64):
-    """A white line drawing of *kind* ('cylinder' or 'arch') on a clear
+    """A white line drawing of *kind* ('cylinder', 'arch' or 'mesh') on a clear
     ground, in the tool strip's white-on-black manner."""
     pix = QPixmap(size, size)
     pix.fill(Qt.transparent)
@@ -55,6 +55,32 @@ def shape_icon(kind, size=64):
         faint.setStyle(Qt.DotLine)
         p.setPen(faint)
         p.drawArc(QRectF(left, bottom, w, eh), 0, 180 * 16)
+    elif kind == 'mesh':
+        # A flat grid of control points, seen from above at a slant.
+        corners = [(s * 0.30, s * 0.20), (s * 0.90, s * 0.20),
+                   (s * 0.70, s * 0.80), (s * 0.10, s * 0.80)]
+
+        def at(u, v):
+            (ax, ay), (bx, by), (cx, cy), (dx, dy) = corners
+            top = (ax + (bx - ax) * u, ay + (by - ay) * u)
+            bottom = (dx + (cx - dx) * u, dy + (cy - dy) * u)
+            return (top[0] + (bottom[0] - top[0]) * v, top[1] + (bottom[1] - top[1]) * v)
+        thin = QPen(pen)
+        thin.setWidthF(size / 40.0)
+        p.setPen(thin)
+        for k in range(3):
+            t = k / 2.0
+            a, b = at(t, 0.0), at(t, 1.0)
+            p.drawLine(int(a[0]), int(a[1]), int(b[0]), int(b[1]))
+            a, b = at(0.0, t), at(1.0, t)
+            p.drawLine(int(a[0]), int(a[1]), int(b[0]), int(b[1]))
+        p.setPen(Qt.NoPen)
+        p.setBrush(Qt.white)
+        r = size / 18.0
+        for i in range(3):
+            for j in range(3):
+                x, y = at(i / 2.0, j / 2.0)
+                p.drawEllipse(QRectF(x - r, y - r, 2 * r, 2 * r))
     else:
         # A round arch on two legs, seen a little from the side.
         outer = QPainterPath()
@@ -169,21 +195,24 @@ class CurvesPanel(QWidget):
             btn.clicked.connect(lambda _c=False: slot())
             return btn
 
-        # -- Create Shape ---------------------------------------------------
-        shapes = QGroupBox("Create Shape")
+        # -- Type: the shapes a new curve is made as -------------------------
+        shapes = QGroupBox("Type")
         shape_grid = QGridLayout(shapes)
         self.shape_buttons = {}
         tip = ("With a brush selected, the shape fills it and replaces it "
                "(Radiant's Curve menu); otherwise it goes ahead of the camera.\n"
                "The Curve menu has the other shapes: cones, bevels, end caps...")
         for i, kind in enumerate(SHAPE_ORDER):
-            btn = button("", patch_tools.SHAPES[kind][0] + "\n" + tip,
-                         lambda k=kind: self.editor.create_curve(k))
+            label = 'Mesh' if kind == 'mesh' else patch_tools.SHAPES[kind][0]
+            text = ("Mesh\nA flat grid of control points (3 x 3; right-click "
+                    "it to add rows and columns)" if kind == 'mesh'
+                    else label + "\n" + tip)
+            btn = button("", text, lambda k=kind: self.editor.create_curve(k))
             btn.setIcon(shape_icon(kind))
             btn.setIconSize(QSize(44, 44))
             btn.setFixedHeight(56)
-            btn.setAccessibleName(patch_tools.SHAPES[kind][0])
-            shape_grid.addWidget(btn, i // 2, i % 2)
+            btn.setAccessibleName(label)
+            shape_grid.addWidget(btn, 0, i)
             self.shape_buttons[kind] = btn
         layout.addWidget(shapes)
 

@@ -1347,6 +1347,12 @@ def iter_surface_faces(brush):
     convex = get_convex(brush)
     if convex is None:
         return
+    if _is_curve(brush):
+        # A curve has one face: its whole surface (its hull's faces are not
+        # surfaces anyone sees). It is keyed as engine.patch_geometry names it.
+        if convex.faces:
+            yield 'curve', convex.faces[0]
+        return
     for face in convex.faces:
         yield face_key(face), face
 

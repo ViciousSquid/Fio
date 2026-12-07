@@ -22,6 +22,7 @@ import numpy as np
 
 from engine import brush_faces
 from engine import brush_geometry as bg
+from engine import patch_geometry
 
 
 # A face with no explicit mapping behaves as though it had these.
@@ -67,6 +68,9 @@ def face_plane(brush, face_key):
     """The plane backing ``face_key``, or ``None`` for a plain box face."""
     if not bg.brush_has_geometry(brush):
         return None
+    if patch_geometry.is_curve(brush):
+        planes = brush.get('geometry', {}).get('planes', [])
+        return planes[0] if planes else None
     index = bg.face_plane_index(brush, face_key)
     if index is None:
         return None
@@ -154,6 +158,10 @@ def face_extent(brush, face_key):
     This is what "one repeat of the texture" has to span, so it is the basis
     for both Fit and Natural.
     """
+    if patch_geometry.is_curve(brush):
+        # Along and across the surface: what its texture coordinates span.
+        mesh = patch_geometry.cached_mesh(brush)
+        return float(mesh.extent[0]), float(mesh.extent[1])
     if bg.brush_has_geometry(brush):
         convex = bg.get_convex(brush)
         if convex is not None and convex.is_valid:

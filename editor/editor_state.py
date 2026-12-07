@@ -810,7 +810,7 @@ class EditorState:
             if 'patch' in brush:
                 for problem in patch_geometry.sanitise(brush):
                     label = brush.get('name') or brush['id']
-                    print(f"[Map] Warning: brush '{label}': {problem} dropped")
+                    print(f"[Map] Warning: brush '{label}': {problem}")
 
             # Kinds that exclude each other (engine.brush_kinds) -- a gravity
             # volume that is also a trigger, a prop_physics that is water --

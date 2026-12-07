@@ -303,9 +303,17 @@ def face_keys(brush):
     return list(FACE_TAGS)
 
 
+def _is_curve(brush):
+    return isinstance(brush.get('patch'), dict)
+
+
 def _plane_for_key(brush, key):
-    """``(index, plane)`` backing a convex face key, or ``(None, None)``."""
+    """``(index, plane)`` backing a convex face key, or ``(None, None)``.
+    A curve has one face, its whole surface, whatever the key: its material
+    is on every hull plane alike, and read from the first."""
     planes = brush['geometry']['planes']
+    if _is_curve(brush):
+        return (0, planes[0]) if planes else (None, None)
     if isinstance(key, str) and key.startswith('#'):
         try:
             index = int(key[1:])
@@ -372,6 +380,17 @@ def set_face_material(brush, key, texture=_UNSET, uv_scale=_UNSET, uv_shift=_UNS
              'uv_angle': uv_angle, 'uv_natural': uv_natural}
     values = {field: _value(field, value) for field, value in given.items()
               if value is not _UNSET}
+    if has_geometry(brush) and _is_curve(brush):
+        # A curve's one material is carried by every plane of its hull.
+        planes = brush['geometry']['planes']
+        if not planes:
+            return False
+        for plane in planes:
+            for field, value in values.items():
+                _write(plane, field, value)
+        from engine import brush_geometry as bg
+        bg.invalidate_geometry_cache(brush)
+        return True
     if has_geometry(brush):
         index, plane = _plane_for_key(brush, key)
         if plane is None:

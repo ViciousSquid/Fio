@@ -197,6 +197,10 @@ class CurveCommands:
         selected brush and replacing it, or ahead of the camera."""
         from engine import brush_faces
         source, lo, hi = self._shape_box()
+        if kind == 'mesh' and source is None:
+            # A flat mesh made ahead of the camera lies a little above the
+            # floor (it lies across its box's top), facing up.
+            hi = (hi[0], lo[1] + 16.0, hi[2])
         texture = None
         if source is not None:
             textures = brush_faces.face_textures(source)
