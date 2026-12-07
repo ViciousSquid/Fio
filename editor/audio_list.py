@@ -178,8 +178,10 @@ class AudioListModel(QAbstractTableModel):
         self.lengths = {}
         self._stamps = {}
         self._generation = 0
-        # The newest measurement asked of each path: an older one that
-        # finishes later must not overwrite it.
+        # The stamp of the newest measurement asked of each path: one of an
+        # older version of the file that finishes later must not overwrite
+        # it, and a listing made again while it is still being read (a
+        # folder watcher's refresh) does not ask for it twice.
         self._asked = {}
         self._signals = _LengthSignals()
         self._signals.read.connect(self._lengths_read)
@@ -198,10 +200,11 @@ class AudioListModel(QAbstractTableModel):
         self.endResetModel()
         self._generation += 1
         unknown = [(path, stamp) for path, stamp in self._stamps.items()
-                   if self.lengths.get(path, (None,))[0] != stamp or stamp is None]
+                   if (self.lengths.get(path, (None,))[0] != stamp or stamp is None)
+                   and not (stamp is not None and self._asked.get(path) == stamp)]
         if unknown:
-            for path, _stamp in unknown:
-                self._asked[path] = self._generation
+            for path, stamp in unknown:
+                self._asked[path] = stamp
             QThreadPool.globalInstance().start(
                 _LengthJob(unknown, self._generation, self._signals))
 
@@ -215,12 +218,14 @@ class AudioListModel(QAbstractTableModel):
 
     def _lengths_read(self, generation, found):
         for path, stamp, seconds in found:
-            # Kept when it is the newest asked of the path (another listing's
-            # result is still worth having), dropped when superseded.
-            if generation >= self._asked.get(path, 0):
+            # Kept when it is of the version of the file last asked about
+            # (another listing's result is still worth having), dropped when
+            # the file has changed since.
+            if self._asked.get(path) == stamp:
+                del self._asked[path]
                 self.lengths[path] = (stamp, seconds)
-        if generation != self._generation:
-            return
+            elif path not in self._asked and stamp == self._stamps.get(path):
+                self.lengths[path] = (stamp, seconds)
         for path, _stamp, _seconds in found:
             self.refresh_path(path, LENGTH)
 

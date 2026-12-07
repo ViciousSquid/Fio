@@ -244,7 +244,8 @@ def test_add_entity_at_origin_places_the_entity(window):
 
 @pytest.mark.parametrize("view_name", ["view_top", "view_front", "view_side"])
 def test_context_menu_groups_deathmatch_entities_in_one_submenu(window, monkeypatch, view_name):
-    """Five Deathmatch entities must not produce four extra empty submenus."""
+    """The Deathmatch entities are in one top-level "Deathmatch" submenu,
+    each once, and not repeated under Plugins."""
     from PyQt5.QtCore import QPoint
     from PyQt5.QtGui import QContextMenuEvent
     from PyQt5.QtWidgets import QMenu
@@ -256,16 +257,17 @@ def test_context_menu_groups_deathmatch_entities_in_one_submenu(window, monkeypa
     inspected = []
 
     def inspect_menu(menu, *args):
-        plugins = next(action.menu() for action in menu.actions()
-                       if action.text() == "Plugins")
-        submenus = [action.menu() for action in plugins.actions()
-                    if action.text() == "deathmatch"]
+        submenus = [action.menu() for action in menu.actions()
+                    if action.text() == "Deathmatch"]
         assert len(submenus) == 1
         assert [action.text() for action in submenus[0].actions()] == [
             "Match Settings", "Bot Opponent", "Respawn Point",
             "Bot Navigation Node", "CTF Flag",
         ]
-        assert all(action.menu().actions() for action in plugins.actions())
+        plugins = [action.menu() for action in menu.actions() if action.text() == "Plugins"]
+        for sub in plugins:
+            assert "deathmatch" not in [action.text() for action in sub.actions()]
+            assert all(action.menu().actions() for action in sub.actions())
         inspected.append(True)
         return None
 

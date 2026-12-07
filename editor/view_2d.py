@@ -5154,11 +5154,20 @@ class View2D(QWidget):
             if manager.is_enabled(plugin)
         ]
         if plugin_entries:
-            plugin_menu = menu.addMenu("Plugins")
+            # A plugin whose entities make a kind of map of their own
+            # (``top_level_menu = True``: Deathmatch) gets a top-level
+            # submenu named after its category; the rest share "Plugins".
+            plugin_menu = None
             plugin_submenus = {}
             for plugin, label, cls in plugin_entries:
                 if plugin not in plugin_submenus:
-                    plugin_submenus[plugin] = plugin_menu.addMenu(plugin.name)
+                    if getattr(plugin, 'top_level_menu', False):
+                        title = getattr(plugin, 'category', None) or plugin.name
+                        plugin_submenus[plugin] = menu.addMenu(title)
+                    else:
+                        if plugin_menu is None:
+                            plugin_menu = menu.addMenu("Plugins")
+                        plugin_submenus[plugin] = plugin_menu.addMenu(plugin.name)
                 submenu = plugin_submenus[plugin]
                 action_item = submenu.addAction(label)
                 plugin_actions[action_item] = (plugin, label, cls)

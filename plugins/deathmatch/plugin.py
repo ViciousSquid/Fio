@@ -15,6 +15,9 @@ class DeathmatchPlugin(FioPlugin):
     description = "Free-for-all arena combat with tactical bot opponents."
     category = "Deathmatch"
     enabled = False
+    #: Its entities in a top-level "Deathmatch" submenu of the 2D views'
+    #: right-click menu (not under Plugins), while the plugin is enabled.
+    top_level_menu = True
 
     def __init__(self):
         self._sessions = weakref.WeakKeyDictionary()
