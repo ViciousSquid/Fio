@@ -28,6 +28,7 @@ from .monster_constants import (MONSTER_EYE_RISE, monster_body_rise,
 from .monster_facing import face_direction
 from .monster_gravity import MonsterGravity
 from .monster_alert import MonsterAlerts
+from .monster_physics import MonsterPhysics, mass_of
 from .portal_holes import HOLE_FRONT
 from .spatial import TIER_DORMANT, tier_of
 from .brush_placement import world_bounds
@@ -153,6 +154,9 @@ class MonsterAI:
         #: What each monster perceived -- the "!" / "?" over its head -- and
         #: its investigation of a noise (engine.monster_alert).
         self.alerts = MonsterAlerts(self)
+        #: Where physics bodies and monsters meet (engine.monster_physics):
+        #: run by the logic thread after each physics step.
+        self.physics = MonsterPhysics(self)
         #: Ground queries made to keep flyers out of the floor (_floor_clamp
         #: and the dense pass's batch): only for flyers that moved down.
         self.flyer_floor_checks = 0
@@ -181,6 +185,11 @@ class MonsterAI:
         else:
             entry[1] += vx
             entry[2] += vz
+
+    def mass_of(self, monster):
+        """*monster*'s mass in kilograms, from its type (its table row's,
+        resolved as the monster was set up)."""
+        return mass_of(self.table, monster)
 
     def _apply_knockback(self, delta):
         """Slide every shoved monster on by this tick's share of its shove."""
@@ -264,6 +273,7 @@ class MonsterAI:
         self._offscreen_accum = 0.0
         self._owed = {}
         self._knockback = {}
+        self.physics.forget()
         self._portal_goals = set()
         self._debug_rays.clear()
         self.gravity.forget()
@@ -2033,9 +2043,11 @@ the scalar fallback for callers that do not have the dense table.
 
         return best_victim
 
-    def _apply_monster_damage(self, victim, damage: int, attacker=None):
+    def _apply_monster_damage(self, victim, damage: int, attacker=None, source=None):
         """Deal damage to a monster from another monster (infighting).
-        Sets the victim's aggro target to the attacker so it retaliates."""
+        Sets the victim's aggro target to the attacker so it retaliates.
+        With no attacker, *source* is where the hurt came from (a physics
+        body's centre; :meth:`_hurt_source`'s answer when None)."""
         health_raw = victim.properties.get('health', 100)
         try:
             health = int(health_raw)
@@ -2070,7 +2082,7 @@ the scalar fallback for callers that do not have the dense table.
         elif attacker is None:
             # A projectile or a blast it cannot pin on a monster in sight:
             # it goes to look where it came from (engine.monster_alert).
-            self.alerts.hurt(victim, self._hurt_source())
+            self.alerts.hurt(victim, source if source is not None else self._hurt_source())
         elif attacker is not None:
             # Retaliate — set aggro toward the attacker (an investigation
             # is over: it turns on whoever shot it).

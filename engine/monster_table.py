@@ -34,7 +34,7 @@ import math
 
 import numpy as np
 
-from engine.monster_constants import MONSTER_BODY_RISE
+from engine.monster_constants import MONSTER_BODY_RISE, monster_mass
 
 #: What each row did this tick (``mode`` column; Debug Tables names them).
 MODE_SKIPPED = 0      # hidden or disabled
@@ -65,6 +65,9 @@ _COLUMNS = (
     ('can_hear', (), bool, False),
     ('flying', (), bool, False),
     ('sprite_height', (), np.float64, 128.0),
+    # Kilograms, from the monster's type (monster_constants.monster_mass):
+    # written once, when the rows change (_reconcile), never per tick.
+    ('mass', (), np.float64, 85.0),
     ('shoot_timer', (), np.float64, 0.0),
     ('anim_timer', (), np.float64, 0.0),
     ('in_sight', (), bool, False),
@@ -173,6 +176,8 @@ class MonsterTable:
                 if moved is not None:
                     column[np.flatnonzero(kept)] = moved
         self.row_of = {id(m): row for row, m in enumerate(self.monsters)}
+        if n:
+            self.mass[:n] = [monster_mass(m.properties) for m in self.monsters]
         self.slot_of_id = {}
         for row, m in enumerate(self.monsters):
             ident = m.properties.get('id')

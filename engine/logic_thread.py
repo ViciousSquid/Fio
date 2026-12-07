@@ -831,6 +831,12 @@ class LogicThread(threading.Thread):
                 # A heavy body pinned the player against a wall.
                 physics_world.player_crushed = False
                 self.trigger_runtime._apply_player_damage(CRUSH_DAMAGE)
+            meet = getattr(self.monster_ai, 'physics', None)
+            if meet is not None and self.world_runtime.monster_things:
+                # Bodies and monsters meet (engine.monster_physics): nothing
+                # at all on a map without monsters.
+                with self.session_runtime.monster_lock:
+                    meet.after_step(physics_world)
             if wanted:
                 for kind, entity, data in physics_world.drain_events():
                     self._plugin_emit('physics.' + kind, entity=entity, **data)

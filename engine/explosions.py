@@ -541,7 +541,8 @@ class ExplosionRuntime:
     #: Seconds between a barrel caught in a blast and its own explosion.
     CHAIN_DELAY = 0.15
     #: Monsters and the player are pushed by this fraction of the force;
-    #: physics bodies take all of it.
+    #: physics bodies take all of it. A monster's share is then scaled by
+    #: its mass, as a body's is (STANDARD_MASS / its mass, kilograms).
     ACTOR_PUSH = 0.8
     #: Upward share of the player's push: a blast lifts as it shoves.
     PLAYER_LIFT = 0.35
@@ -1351,7 +1352,11 @@ class ExplosionRuntime:
                     continue
                 if damage > 0.0:
                     self._hurt_monster(monster, int(round(damage)), source)
-                push = force * self.ACTOR_PUSH * falloff(d)
+                # By momentum, as a body is shoved: the push is the speed
+                # it gives the standard 20 kg body, so an 85 kg walker goes
+                # 20/85 as fast, a 45 kg flyer 20/45.
+                push = (force * self.ACTOR_PUSH * falloff(d) * STANDARD_MASS
+                        / max(monster_ai.mass_of(monster), 1e-6))
                 if push > 0.0:
                     monster_ai.knock_back(monster, mx - cx, mz - cz, push)
 
@@ -1387,6 +1392,7 @@ class ExplosionRuntime:
         session = logic.session_runtime
         physics = session.physics_world if session.physics_enabled else None
         if physics is not None and force > 0.0:
+            blame = getattr(physics, 'blame_player', None)
             for prop in logic.prop_runtime.props_within(cx, cz, radius):
                 pp = prop.properties
                 if not _flag(pp.get('physics_enabled', False), False):
@@ -1408,6 +1414,9 @@ class ExplosionRuntime:
                 lo, hi = self.box(prop)
                 near = [min(max(c, a), b) for c, a, b in zip(centre, lo, hi)]
                 physics.impulse(prop, vec, point=near)
+                if source is BLAME_PLAYER and blame is not None:
+                    # A monster it lands on is the player's doing.
+                    blame(prop)
             # Brushes made prop_physics (engine.physics.brush_body) the same.
             for brush in logic.collision_runtime._physics_brushes:
                 entity = brush.get('_physics_entity')
@@ -1428,3 +1437,5 @@ class ExplosionRuntime:
                 box = world_bounds(brush)
                 near = [min(max(c, a), b) for c, a, b in zip(centre, box[:3], box[3:])]
                 physics.impulse(entity, vec, point=near)
+                if source is BLAME_PLAYER and blame is not None:
+                    blame(entity)

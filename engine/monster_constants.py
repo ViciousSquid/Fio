@@ -29,6 +29,20 @@ MONSTER_STOP_DISTANCE = 85.0
 # independently within each type.
 MONSTER_TYPES = ('human', 'flying')
 
+# What each type weighs, in kilograms (engine.physics.rules): a human type
+# monster the player's 85, a flyer 45. Mass comes from the type alone -- it
+# is no property, and the editor neither shows nor edits it.
+from .physics.rules import FLYER_MASS, MONSTER_MASS     # noqa: E402
+
+MONSTER_MASSES = {'human': MONSTER_MASS, 'flying': FLYER_MASS}
+
+
+def monster_mass(props):
+    """A monster's mass in kilograms, from its type (*props*'
+    ``monster_type``): resolved once as the monster is set up
+    (:class:`engine.monster_table.MonsterTable` keeps it per row)."""
+    return float(MONSTER_MASSES.get(props.get('monster_type', 'human'), MONSTER_MASS))
+
 # ---------------------------------------------------------------------------
 # Sprite frame filenames (relative to assets/sprites/monsters/<type>/)
 # ---------------------------------------------------------------------------

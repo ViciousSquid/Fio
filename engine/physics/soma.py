@@ -535,6 +535,10 @@ _COLUMNS = {
     '_pending_settle': ((), np.bool_, False),
     '_was_tipped': ((), np.bool_, False),
     '_held': ((), np.bool_, False),
+    # The player set it going -- carried, threw, dropped or pushed it, or a
+    # blast the player is to blame for threw it: a monster it hurts is the
+    # player's to blame (engine.monster_physics). Forgotten when it rests.
+    '_blame': ((), np.bool_, False),
     '_hold_at': ((3,), np.float64, 0.0),
     '_hold_was': ((3,), np.float64, np.nan),
     '_hold_turn': ((4,), np.float64, 0.0),
@@ -1111,6 +1115,7 @@ class Soma:
             self._hold_turn[index] = q
             self._hold_was[index] = np.nan
             self._held[index] = True
+            self._blame[index] = True
             self._support[index] = -1
             self._wake_dependents(np.array([index]))
         try:
@@ -1142,6 +1147,7 @@ class Soma:
         if index is None or not self._held[index]:
             return
         self._held[index] = False
+        self._blame[index] = True
         rows = self._rows
         if velocity is not None:
             v = np.asarray(velocity, dtype=np.float64).reshape(3)
@@ -2245,8 +2251,11 @@ class Soma:
             self._wake_dependents(woken)
         self._stepped = np.union1d(moving, woken)
         slept = moving[was_awake[moving] & ~rows.awake[moving]]
-        if slept.size and self._recover_rows is not None:
-            self._recover_rows.update(slept.tolist())
+        if slept.size:
+            # At rest, nobody set it going any more.
+            self._blame[slept] = False
+            if self._recover_rows is not None:
+                self._recover_rows.update(slept.tolist())
         self._after_step(moving, contacts, was_awake)
         if player is not None:
             self._player_after(player)
@@ -2945,6 +2954,7 @@ class Soma:
         if not go.any():
             return
         found, arm, dirs, need, rotation = found[go], arm[go], dirs[go], need[go], rotation[go]
+        self._blame[found] = True
         turn = rigid._inv_inertia_apply(rotation, rows.inv_moments[found], rigid._cross(arm, dirs))
         k_eff = rows.inv_mass[found] + np.einsum('ij,ij->i', rigid._cross(turn, arm), dirs)
         j = need / np.maximum(k_eff, 1e-12)
@@ -3202,6 +3212,125 @@ class Soma:
         hi[0, ui] -= 8.0
         _query, row, boxes = self.spatial_grid.box_pairs(lo, hi)
         return bool(np.any(np.all((boxes.hi[row] > lo) & (boxes.lo[row] < hi), axis=1)))
+
+    # -- monsters (engine.monster_physics) ------------------------------------------
+    #
+    # Soma knows nothing of monsters: the monster side brings their boxes
+    # (from the monster table) and asks these. Each reads the rows as they
+    # stand and the boxes Soma already keeps (_world_boxes); nothing here is
+    # done for a body that is not moving or near a monster.
+
+    def has_bodies(self):
+        """Whether any body is simulated now (parked ones are not)."""
+        self._pack()
+        return bool(self._entities)
+
+    def moving_rows(self):
+        """The rows of the bodies moving now: awake, simulated, solid, and
+        in a live tier (never one parked or held far away)."""
+        self._pack()
+        rows = self._rows
+        if not self._entities or not rows.awake.any():
+            return np.empty(0, dtype=np.int64)
+        live = (rows.awake & self._physics_enabled & self._solid & ~self._kinematic
+                & ~self._inactive & (self._tier < TIER_DISTANT))
+        return np.flatnonzero(live)
+
+    def solid_rows(self):
+        """The rows of every solid, simulated body, moving or not."""
+        self._pack()
+        if not self._entities:
+            return np.empty(0, dtype=np.int64)
+        return np.flatnonzero(self._solid & self._physics_enabled & ~self._inactive)
+
+    def row_boxes(self, rows_):
+        """``(lo, hi)``: the world boxes of the rows *rows_*."""
+        lo, hi = self._world_boxes()
+        return lo[rows_], hi[rows_]
+
+    def row_state(self, rows_):
+        """``(velocity, mass, heavy, blame)`` of the rows *rows_*: heavy is
+        what a monster cannot move (as :meth:`_heavy_to_player` for the
+        player); blame, that the player set it going."""
+        rows = self._rows
+        return (rows.velocity[rows_].copy(), self._mass[rows_].copy(),
+                self._heavy_to_player(rows_), self._blame[rows_].copy())
+
+    def row_centre(self, row):
+        """The world centre of the body in *row*, a tuple."""
+        return tuple(float(v) for v in self._rows.position[row])
+
+    def meet_box(self, rows_, centre, extent):
+        """``(normal, depth)`` of the rows *rows_* against the upright box
+        *centre* +- *extent*: the normal points from each body toward the
+        box (:func:`rigid.overlap_box`), depth zero or less is apart."""
+        rows = self._rows
+        return rigid.overlap_box(rows.kind[rows_], rows.half[rows_], rows.position[rows_],
+                                 rigid.qmat(rows.orientation[rows_]),
+                                 np.asarray(centre, dtype=np.float64),
+                                 np.asarray(extent, dtype=np.float64))
+
+    def box_in_world(self, lo, hi):
+        """Whether the box *lo*..*hi* is in anything solid of the world."""
+        lo = np.asarray(lo, dtype=np.float64).reshape(1, 3)
+        hi = np.asarray(hi, dtype=np.float64).reshape(1, 3)
+        _query, row, boxes = self.spatial_grid.box_pairs(lo, hi)
+        return bool(np.any(np.all((boxes.hi[row] > lo) & (boxes.lo[row] < hi), axis=1)))
+
+    def heavy_in_box(self, lo, hi, exclude=-1):
+        """Whether a body a monster cannot move (but row *exclude*) is in
+        the box *lo*..*hi*."""
+        found = self._rows_in_box(lo, hi)
+        found = found[found != exclude]
+        return bool(found.size and self._heavy_to_player(found).any())
+
+    def meet_monster(self, row, normal, keep, depth):
+        """The body in *row* met a monster along *normal* (from the body
+        toward it): its speed along *normal* becomes *keep* (if it was
+        closing faster), and it is put back out of the monster by *depth*,
+        unless that would put it into the world."""
+        rows = self._rows
+        normal = np.asarray(normal, dtype=np.float64)
+        closing = float(rows.velocity[row] @ normal)
+        if closing > keep:
+            rows.velocity[row] -= normal * (closing - keep)
+        self._wake_index(row)
+        if depth > 0.0:
+            self._shift_rows(np.array([row]), (-normal * (depth + self.CONTACT_SKIN))[None])
+
+    def pushed_by_monster(self, row, direction, target, depth):
+        """A monster walked into the light body in *row*: it is pushed along
+        *direction* (unit, from the monster) toward *target* units a second
+        (:func:`rules.push_speed` with the monster's mass) and put out of the
+        monster by *depth*."""
+        rows = self._rows
+        direction = np.asarray(direction, dtype=np.float64)
+        moving = float(rows.velocity[row] @ direction)
+        if target > moving:
+            rows.velocity[row] += direction * (target - moving)
+        self._wake_index(row)
+        if depth > 0.0:
+            self._shift_rows(np.array([row]), (direction * (depth + self.CONTACT_SKIN))[None])
+
+    def _shift_rows(self, moved, shift):
+        """Move the rows *moved* by *shift* (one row a row), those it would
+        not put into the world."""
+        free = ~self._into_world(moved, shift)
+        moved, shift = moved[free], shift[free]
+        if not moved.size:
+            return
+        self._rows.position[moved] += shift
+        self._boxes = None
+        self._sync(moved)
+        self._publish(moved)
+
+    def blame_player(self, entity):
+        """The player is to blame for *entity*'s body moving now (a blast
+        the player set off threw it): a monster it hurts is the player's."""
+        self._pack()
+        index = self._indices.get(id(entity))
+        if index is not None:
+            self._blame[index] = True
 
     # -- portals (engine.logic_portals) -----------------------------------------------
 

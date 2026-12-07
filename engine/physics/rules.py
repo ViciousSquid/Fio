@@ -5,6 +5,8 @@ Stdlib only, so the player and the monsters can read gravity without
 importing Soma's NumPy rows.
 """
 
+import math
+
 #: Quake 2's sv_gravity, in units per second squared, pulling down: the
 #: world's gravity until something changes it.
 SV_GRAVITY = 800.0
@@ -22,6 +24,18 @@ STANDARD_MASS = 20.0
 #: What the player weighs, in kilograms. Walking into a light body pushes it
 #: as momentum says (:func:`push_speed`).
 PLAYER_MASS = 85.0
+
+#: What a walking (human type) monster weighs, in kilograms: the player's
+#: weight. A monster's mass comes from its type alone -- it is not a property
+#: and the editor neither shows nor edits it (:func:`engine.monster_constants.
+#: monster_mass`, resolved once as the monster is set up).
+MONSTER_MASS = PLAYER_MASS
+
+#: What a flying monster weighs, in kilograms. A living flyer holds itself up
+#: -- gravity never pulls it -- but its mass still says how far a blast
+#: shoves it and how a body it meets pushes it; dead, it falls as a 45 kg
+#: body would.
+FLYER_MASS = 45.0
 
 #: Mass (kilograms) at and above which a body is heavy: the player cannot
 #: push or carry it -- it pushes the player instead, and crushes a player it
@@ -41,16 +55,42 @@ MIN_MASS = 0.2
 LEGACY_MASS_TO_KG = 20.0
 
 
-def push_speed(speed: float, mass: float) -> float:
-    """The speed the player walking at *speed* gives a body of *mass* (kg) it
-    walks into: momentum shared, ``speed * PLAYER_MASS / (PLAYER_MASS +
-    mass)`` -- a 20 kg crate goes at 85/105 of the player's speed."""
-    return float(speed) * PLAYER_MASS / (PLAYER_MASS + float(mass))
+def push_speed(speed: float, mass: float, pusher: float = PLAYER_MASS) -> float:
+    """The speed the player (or a monster of mass *pusher*, kg) walking at
+    *speed* gives a body of *mass* (kg) it walks into: momentum shared,
+    ``speed * pusher / (pusher + mass)`` -- a 20 kg crate goes at 85/105 of
+    the player's speed."""
+    pusher = float(pusher)
+    return float(speed) * pusher / (pusher + float(mass))
 
 
 #: Damage the engine applies when Soma raises ``player_crushed``: enough to
 #: kill through any armour. God mode still stops it.
 CRUSH_DAMAGE = 100000
+
+
+#: A body that runs into a monster hurts it by its momentum -- its mass (kg)
+#: times how fast it closes on the monster (units a second). Up to this much
+#: it does nothing: a 20 kg crate at 300 units a second (about 3.7 m/s, a
+#: drop of some 0.7 m), so a crate nudged onto a monster's foot is harmless.
+IMPACT_SAFE_MOMENTUM = 6000.0
+
+#: Damage for each kg unit/s of momentum past :data:`IMPACT_SAFE_MOMENTUM`.
+#: A 20 kg crate dropped 1 m (about 361 units/s) does 7; a 200 kg body
+#: dropped 3 m (about 626 units/s) does about 595 -- dead, whatever the
+#: monster (a monster has 100 health by default).
+IMPACT_DAMAGE_PER_MOMENTUM = 1.0 / 200.0
+
+
+def impact_damage(mass: float, speed: float) -> int:
+    """The damage a body of *mass* (kg) closing at *speed* (units a second)
+    does to a monster it runs into (:data:`IMPACT_SAFE_MOMENTUM`,
+    :data:`IMPACT_DAMAGE_PER_MOMENTUM`): none at or under the safe momentum."""
+    momentum = float(mass) * max(0.0, float(speed))
+    over = momentum - IMPACT_SAFE_MOMENTUM
+    if not over > 0.0:
+        return 0
+    return int(math.ceil(over * IMPACT_DAMAGE_PER_MOMENTUM))
 
 
 def restitution(bounciness: float, mass: float) -> float:
