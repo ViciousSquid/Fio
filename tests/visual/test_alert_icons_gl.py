@@ -18,6 +18,9 @@ COLOURS = {1: (255, 255, 0), 2: (255, 0, 0), 3: (0, 255, 0), 4: (0, 0, 255)}
 
 @pytest.fixture
 def view_3d(main_window):
+    """The real editor's game view: the owner of the alert-icon pass. Tests
+    ask for it before ``context``, so the window's own GL context exists
+    before the test's offscreen one is made current."""
     return main_window.view_3d
 
 
@@ -83,7 +86,7 @@ def _share(pixels, rgb, left):
 
 @pytest.mark.parametrize("name", ["Forward", "HD_High"])
 @pytest.mark.parametrize("icon", [1, 2, 3, 4])
-def test_the_matching_icon_is_drawn_over_the_flagged_monster_only(context, view_3d, monkeypatch,
+def test_the_matching_icon_is_drawn_over_the_flagged_monster_only(view_3d, context, monkeypatch,
                                                                   name, icon):
     drawn, pixels = _draw(name, context, icon, view_3d, monkeypatch)
     assert drawn == 1
@@ -95,7 +98,7 @@ def test_the_matching_icon_is_drawn_over_the_flagged_monster_only(context, view_
 
 
 @pytest.mark.parametrize("name", ["Forward", "HD_High"])
-def test_no_icon_no_draw(context, view_3d, monkeypatch, name):
+def test_no_icon_no_draw(view_3d, context, monkeypatch, name):
     drawn, pixels = _draw(name, context, 0, view_3d, monkeypatch)
     assert drawn == 0
     for rgb in COLOURS.values():
