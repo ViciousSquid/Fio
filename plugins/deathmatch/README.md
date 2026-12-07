@@ -80,9 +80,10 @@ name, team, skill, health, armour, ammunition per weapon and current weapon,
 and its fuzzy state: each input with its term memberships, the rules that
 fired, the desire scores, the chosen goal and the aggression. The panel also
 shows the desired pickup, target enemy, route goal and next node, the last
-sound heard, and the stuck/sidestep state. A click on empty space says "no bot
-there" and keeps the pick armed. `pick` again, or Esc, closes the panel and
-resumes. The decision shown is the one the bot made at its last think; the
+sound heard, and the stuck/sidestep state. Before a bot is selected, a click
+on empty space says "no bot there" and keeps the pick armed. Once one is
+selected, a click on empty space closes the panel and resumes, as `pick`
+again or Esc does; a click on another bot selects that one. The decision shown is the one the bot made at its last think; the
 panel never runs the inference every frame.
 
 Lowering the limit to a score already reached ends the running match. Commands

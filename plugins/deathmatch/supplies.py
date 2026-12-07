@@ -140,6 +140,9 @@ class BotSupplies:
 
         if self.target is not None and priority(self.target) == 0:
             self.target, self.route = None, []
+        # A flyer (FCTF) goes by the flight graph, so a pickup no walker
+        # can reach is still in its reach.
+        flight = s.flight if f.fly else None
         if s.clock >= self.check_at:
             self.check_at = s.clock + 0.5
             candidates = []
@@ -152,10 +155,17 @@ class BotSupplies:
                 if not s.visible_points(s.eye(f), prop.pos):
                     continue
                 ground = grid.raycast_down(prop.pos[0], prop.pos[2], prop.pos[1] + f.actor.height)
-                if ground is None:
-                    continue
-                point = (prop.pos[0], ground, prop.pos[2])
-                route = s.nav.route(origin, point, s.walkable)
+                if flight is not None:
+                    # Its body round the pickup, just clear of the floor
+                    # under it (rays skimming a floor would not see the way).
+                    low = prop.pos[1] - f.actor.height / 2 + 16
+                    point = (prop.pos[0], low if ground is None else max(ground, low), prop.pos[2])
+                    route = flight.route(origin, point)
+                else:
+                    if ground is None:
+                        continue
+                    point = (prop.pos[0], ground, prop.pos[2])
+                    route = s.nav.route(origin, point, s.walkable)
                 if not route:
                     continue
                 length = sum(distance(a, b) for a, b in zip([origin, *route], route))
@@ -167,7 +177,10 @@ class BotSupplies:
             return None
         # Keep the final pickup approach until collection, but honour node
         # radii and safe corner transitions on every intermediate waypoint.
-        s.nav.advance(self.route, s.feet(f), s.walkable, default_radius=30, keep_final=True)
+        if flight is not None:
+            flight.advance(self.route, s.feet(f))
+        else:
+            s.nav.advance(self.route, s.feet(f), s.walkable, default_radius=30, keep_final=True)
         return self.route[0] if self.route else None
 
     def weapon(self, target_distance=400):

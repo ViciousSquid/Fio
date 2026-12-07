@@ -1146,7 +1146,7 @@ class ConsoleCommandHandler:
             (('monster_revive_all',), '— Restore every monster in the level'),
             (('pick',), '— Play: freeze and click a monster, Deathmatch bot, door or mover; then kill, '
                         'unkill, clone, debug (monsters), open, close (doors) or fire (movers). They '
-                        'happen when the console closes; pick again or Esc resumes. A picked bot '
+                        'happen when the console closes; pick again, Esc or a click on empty space resumes. A picked bot '
                         'shows its fuzzy-logic state, health, armour, ammo, desired item, target, '
                         'route, hearing and sidestep in a panel'),
         ]),
@@ -2192,6 +2192,18 @@ class ConsoleCommandHandler:
     def _pick_missed(self):
         """A click on nothing: say so; the pick stays armed."""
         debug_log("Info", "pick: no bot there -- click a bot, monster, door or mover (Esc cancels)")
+
+    def pick_clicked(self, target):
+        """A click in Play once something is selected: on empty space
+        (*target* None) the pick closes and the world resumes, as `pick`
+        again or Escape does; on another actor, door or mover, that is
+        selected instead."""
+        if self._pick_state() is None:
+            return
+        if target is None:
+            self.end_pick()
+        else:
+            self._picked(target)
 
     def _picked(self, target):
         pick = self._pick_state()

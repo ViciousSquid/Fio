@@ -171,9 +171,14 @@ class NavigationWorld:
         # Bound accidental searches across enormous worlds.
         if steps > 4096:
             return False
-        previous = tuple(start)
-        if not any(abs(p[1]-start[1]) <= 2 for p in self.surfaces(start, brushes, True)):
+        # Stood on something: a body on a stair or a slope rests up to a
+        # step off the surface under its middle, so that much is allowed,
+        # and the walk is sampled on from the surface itself.
+        support = [p for p in self.surfaces(start, brushes, True)
+                   if abs(p[1]-start[1]) <= self.step_height + 0.01]
+        if not support:
             return False
+        previous = min(support, key=lambda p: abs(p[1]-start[1]))
         for index in range(1, steps+1):
             t = index/steps
             sample = (start[0]+(end[0]-start[0])*t, previous[1], start[2]+(end[2]-start[2])*t)

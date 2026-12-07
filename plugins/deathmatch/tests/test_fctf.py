@@ -535,7 +535,24 @@ def test_pick_pauses_selects_a_bot_shows_its_state_and_resumes(fio_session, monk
     clock, decision = session.clock, bot.decision
     editor.step(5)
     assert session.clock == clock and bot.decision is decision
-    # pick again resumes.
+    # Once a bot is selected, a click on empty space closes the panel and
+    # resumes (a miss before any selection kept the pick armed, above).
+    _look_at(view, centre + glm.vec3(0, 400, 0), centre + glm.vec3(0, 4000, 1))
+    editor.publish()
+    _click(view, 160, 120)
+    assert not editor.logic.session_runtime.world_paused
+    assert handler.pick_selected is None and plugin._picked_bot(view, session) is None
+    assert view.console_pick_label is None
+    editor.step(5)
+    assert session.clock > clock
+    # pick again resumes too.
+    handler.handle_command("pick")
+    view._close_console_overlay()
+    centre = glm.vec3(*bot.entity.pos)
+    _look_at(view, centre + glm.vec3(0, 200, -300), centre)
+    editor.publish()
+    _click(view, 160, 120)
+    assert handler.pick_selected is bot.entity and editor.logic.session_runtime.world_paused
     handler.handle_command("pick")
     assert not editor.logic.session_runtime.world_paused
     assert handler.pick_selected is None and plugin._picked_bot(view, session) is None

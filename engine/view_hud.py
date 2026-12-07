@@ -105,19 +105,31 @@ class ViewHud:
         name, uuid, commands = self.view.console_pick_label
         title = QFont("Fio UI", 22)              # the HUD's own face, Fio UI
         title.setBold(True)
-        lines = ((title, str(name), 52),
-                 (self.view._hud_msg_font, f"UUID {uuid or '(none)'}", 82),
-                 (self.view._hud_msg_font,
-                  f"Selected - type {commands} in the console; "
-                  "it happens when the console closes (Esc resumes)", 108))
-        for font, text, y in lines:
-            width = QFontMetrics(font).horizontalAdvance(text)
+        msg = self.view._hud_msg_font
+        lines = ((title, str(name)),
+                 (msg, f"UUID {uuid or '(none)'}"),
+                 (msg, f"Selected - type {commands} in the console; "
+                       "it happens when the console closes (Esc resumes)"))
+        # Stacked by each font's own line spacing, so no line runs into the
+        # next whatever the fonts' sizes; a line wider than the view is cut
+        # short with an ellipsis rather than run off it.
+        y = 52
+        previous = None
+        for font, text in lines:
+            metrics = QFontMetrics(font)
+            if previous is not None:
+                y += previous.descent() + max(previous.leading(), 2) + metrics.ascent()
+            previous = metrics
+            text = metrics.elidedText(text, Qt.ElideRight, max(40, viewport_width - 24))
+            width = metrics.horizontalAdvance(text)
             x = viewport_width // 2 - width // 2
             painter.setFont(font)
             painter.setPen(self.view._hud_shadow_pen)
             painter.drawText(x + 2, y + 2, text)
             painter.setPen(self.view._hud_grey_pen)
             painter.drawText(x, y, text)
+        # Where it ends, for overlays that would sit under it.
+        self.view.console_pick_label_bottom = y + previous.descent() + 2
 
     def _text(self, painter, x, baseline, text):
         """``painter.drawText(x, baseline, text)``, from text laid out once.

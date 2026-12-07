@@ -15,6 +15,9 @@ TEAM_MODES = ("teamdeathmatch", "ctf", "fctf")
 FLAG_MODES = ("ctf", "fctf")
 FLYING_MODES = ("fctf",)
 RECOVERY_POINTS = 1
+#: A bot this near an enemy carrier (units) chases it; farther, only the
+#: defenders do.
+CHASE_RANGE = 1600.0
 CAPTURE_POINTS = 5
 
 # (touching own flag, current flag state) -> requested transition.
@@ -300,16 +303,24 @@ class TeamGame:
         enemy = next(flag for team, flag in self.flags.items() if team != fighter.team)
         if fighter.carrying:
             return "carry", (own.pos if own.state == "dropped" else own.home)
+        bots = sorted((f.key for f in self.session.fighters.values()
+                       if f.role == "bot" and not f.spectator and f.team == fighter.team))
+        defender = fighter.key in bots[2::3]
         if own.state != "home":
             thief = self.session.fighters.get(own.carrier)
-            return "chase", (self.session.feet(thief) if thief is not None else own.pos)
+            if thief is None:
+                return "chase", own.pos
+            at = self.session.feet(thief)
+            # The defenders and whoever is near go after the thief; the
+            # rest keep at their own work (a whole team turning round for
+            # one carrier leaves the other flag alone).
+            if defender or distance(self.session.feet(fighter), at) < CHASE_RANGE:
+                return "chase", at
         escort = self.session.fighters.get(enemy.carrier)
         if escort is not None and escort is not fighter:
             x, y, z = self.session.feet(escort)
             return "escort", (x + 90, y, z + 90)
-        bots = sorted((f.key for f in self.session.fighters.values()
-                       if f.role == "bot" and not f.spectator and f.team == fighter.team))
-        if fighter.key in bots[2::3]:
+        if defender:
             return "defend", own.home
         return "attack", enemy.pos
 

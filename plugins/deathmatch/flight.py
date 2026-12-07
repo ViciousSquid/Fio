@@ -187,11 +187,13 @@ def thrust_heading(velocity, wanted):
     return math.atan2(dx, dz), math.atan2(dy, math.hypot(dx, dz)), True
 
 
-def wanted_velocity(feet, target, speed=CRUISE, accel=260.0):
-    """Fly at *target*, slowing so the zero-g drag and thrust can stop there."""
+def wanted_velocity(feet, target, speed=CRUISE, accel=260.0, stop=True):
+    """Fly at *target*, slowing so the zero-g drag and thrust can stop there
+    (*stop*; a point the route only passes through is flown at speed)."""
     offset = [target[i] - feet[i] for i in range(3)]
     dist = math.sqrt(sum(v * v for v in offset))
     if dist < 1e-6:
         return (0.0, 0.0, 0.0)
-    cap = min(speed, math.sqrt(2.0 * accel * dist) * 0.8)
+    cap = min(speed, math.sqrt(2.0 * accel * dist) * 0.8) if stop else speed
     return tuple(v / dist * cap for v in offset)
+

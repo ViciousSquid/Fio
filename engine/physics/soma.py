@@ -3256,6 +3256,10 @@ class Soma:
         return (rows.velocity[rows_].copy(), self._mass[rows_].copy(),
                 self._heavy_to_player(rows_), self._blame[rows_].copy())
 
+    def row_entity(self, row):
+        """The entity whose body is in *row*."""
+        return self._entities[row]
+
     def row_centre(self, row):
         """The world centre of the body in *row*, a tuple."""
         return tuple(float(v) for v in self._rows.position[row])

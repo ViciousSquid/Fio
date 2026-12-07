@@ -7735,14 +7735,28 @@
   {
    "type": "deathmatchnode",
    "pos": [
+    -1888.0,
+    0.0,
+    0.0
+   ],
+   "properties": {
+    "type": "deathmatchnode",
+    "name": "Nav_256",
+    "id": "2c9586bf-cd3d-5659-8212-1db838b3f1ab",
+    "links": "Nav_33,Nav_65,Nav_66"
+   }
+  },
+  {
+   "type": "deathmatchnode",
+   "pos": [
     1968.0,
     0.0,
     -360.0
    ],
    "properties": {
     "type": "deathmatchnode",
-    "name": "Nav_256",
-    "id": "2c9586bf-cd3d-5659-8212-1db838b3f1ab",
+    "name": "Nav_257",
+    "id": "343ae1b3-4f5c-5485-9bd0-fde57a1c2c95",
     "links": "Nav_41,Nav_42,Nav_35"
    }
   },
@@ -7755,9 +7769,23 @@
    ],
    "properties": {
     "type": "deathmatchnode",
-    "name": "Nav_257",
-    "id": "343ae1b3-4f5c-5485-9bd0-fde57a1c2c95",
+    "name": "Nav_258",
+    "id": "8a34f61f-49f8-5d03-ba72-b37c29bfa2c6",
     "links": "Nav_35,Nav_44,Nav_36,Nav_38,Nav_47,Nav_45"
+   }
+  },
+  {
+   "type": "deathmatchnode",
+   "pos": [
+    1888.0,
+    0.0,
+    0.0
+   ],
+   "properties": {
+    "type": "deathmatchnode",
+    "name": "Nav_259",
+    "id": "cb83db94-5879-5f98-a411-f94df3daa6ed",
+    "links": "Nav_42,Nav_165,Nav_166"
    }
   },
   {
@@ -7769,8 +7797,8 @@
    ],
    "properties": {
     "type": "deathmatchnode",
-    "name": "Nav_258",
-    "id": "8a34f61f-49f8-5d03-ba72-b37c29bfa2c6",
+    "name": "Nav_260",
+    "id": "de4e332f-9ec8-5327-8715-2d15b0081a96",
     "links": "Nav_50,Nav_51"
    }
   },
@@ -7783,8 +7811,8 @@
    ],
    "properties": {
     "type": "deathmatchnode",
-    "name": "Nav_259",
-    "id": "cb83db94-5879-5f98-a411-f94df3daa6ed",
+    "name": "Nav_261",
+    "id": "4dce5154-7904-5f09-8ae3-fd14e0fbbc90",
     "links": "Nav_52,Nav_53"
    }
   },
@@ -8054,7 +8082,7 @@
     "type": "deathmatchnode",
     "name": "Air_17",
     "id": "3a42aab2-a08d-5ce1-84bd-300a6404caea",
-    "links": "Air_12,Air_16,Air_18,Air_22,Air_57,Nav_258,Nav_51,Nav_50",
+    "links": "Air_12,Air_16,Air_18,Air_22,Air_57,Nav_260,Nav_51,Nav_50",
     "air": true
    }
   },
@@ -8129,7 +8157,7 @@
     "type": "deathmatchnode",
     "name": "Air_22",
     "id": "75ffc027-cd3a-583b-bd86-fb5bad4984bb",
-    "links": "Air_17,Air_21,Air_23,Air_27,Air_62,Nav_132,Nav_259,Nav_144",
+    "links": "Air_17,Air_21,Air_23,Air_27,Air_62,Nav_132,Nav_261,Nav_144",
     "air": true
    }
   },
@@ -8654,7 +8682,7 @@
     "type": "deathmatchnode",
     "name": "Air_57",
     "id": "97676d92-57db-5d4c-8b35-c8bc8d8b4aaf",
-    "links": "Air_17,Air_52,Air_56,Air_58,Air_62,Nav_258,Nav_51,Nav_50",
+    "links": "Air_17,Air_52,Air_56,Air_58,Air_62,Nav_260,Nav_51,Nav_50",
     "air": true
    }
   },
@@ -8729,7 +8757,7 @@
     "type": "deathmatchnode",
     "name": "Air_62",
     "id": "428bfd3d-e446-5427-8836-f4048414bc4f",
-    "links": "Air_22,Air_57,Air_61,Air_63,Air_67,Nav_259,Nav_53,Nav_132",
+    "links": "Air_22,Air_57,Air_61,Air_63,Air_67,Nav_261,Nav_53,Nav_132",
     "air": true
    }
   },
@@ -8879,7 +8907,7 @@
     "type": "deathmatchnode",
     "name": "Air_72",
     "id": "72c347bc-a948-557a-865f-6e4cbee93a0a",
-    "links": "Air_32,Air_37,Air_67,Air_71,Air_73,Air_77,Nav_36,Nav_37,Nav_257",
+    "links": "Air_32,Air_37,Air_67,Air_71,Air_73,Air_77,Nav_36,Nav_37,Nav_258",
     "air": true
    }
   },

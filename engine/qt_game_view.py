@@ -377,8 +377,11 @@ class QtGameView(QOpenGLWidget):
         self.actor_pick_hover = None
         #: What the console's ``pick`` has selected, shown at the top of the
         #: view while the world waits frozen for the console to close: a
-        #: ``(name, uuid, commands)`` triple, or None.
+        #: ``(name, uuid, commands)`` triple, or None. Drawn, the label's
+        #: lowest pixel row is ``console_pick_label_bottom`` (plugins' panels
+        #: go below it).
         self.console_pick_label = None
+        self.console_pick_label_bottom = 0
         # The camera's draw distance and the fog that hides its far plane, in
         # one object shared with the renderer and the logic thread so the
         # editor spinbox and the r_* console commands take effect on the next
@@ -2303,6 +2306,15 @@ class QtGameView(QOpenGLWidget):
             elif event.button() == Qt.LeftButton:
                 self.picking._click_actor_pick(event.x(), event.y())
             return
+        # The console's pick once it has selected something: a click on
+        # empty space resumes the world, as Escape does; a click on another
+        # actor, door or mover selects that instead. (While the console is
+        # open, its closing ends the pick.)
+        if self.play_mode and event.button() == Qt.LeftButton and not self.console_overlay_active:
+            handler = getattr(self.editor, 'console_handler', None)
+            if getattr(handler, 'pick_selected', None) is not None:
+                handler.pick_clicked(self.picking.actor_at(event.x(), event.y(), brushes=True))
+                return
         if (self.play_mode and getattr(self, '_cached_level_complete_ui', None)
                 and getattr(self, '_level_complete_btn_rect', None)):
             if self._level_complete_btn_rect.contains(event.pos()):

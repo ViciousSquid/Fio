@@ -460,19 +460,20 @@ class ViewPicking:
         origin = glm.vec3(inv_view[3])
         return origin, glm.normalize(direction)
 
-    def actor_at(self, mx, my):
+    def actor_at(self, mx, my, brushes=None):
         """The actor under pixel (mx, my) in the frame last drawn, or None.
 
         Reads the published entity and render tables (borrowed only for the
         test) through :func:`engine.actor_pick.pick_actor`: brushes only
-        occlude, so the floor under an actor never wins the click.
+        occlude, so the floor under an actor never wins the click. Doors and
+        movers count as the armed pick says, or as *brushes* says when given.
         """
         ray = self._pick_ray(mx, my)
         if ray is None:
             return None
         from engine.actor_pick import NO_SLOT, pick_actor, pick_target
         pick = self.view._actor_pick
-        with_brushes = bool(pick and pick.get('brushes'))
+        with_brushes = bool(pick and pick.get('brushes')) if brushes is None else bool(brushes)
         render_state = self.view.game_state.get_render_state() if self.view.logic_thread else None
         try:
             if render_state is None:

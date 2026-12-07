@@ -377,6 +377,10 @@ def fortress():
         # Keep ground floor, under the upper floor too, clear of the stair.
         m.walk.append((min(kx - sx * 440, kx + sx * 440), max(kx - sx * 440, kx + sx * 440), -220, 440, 0))
         m.box(f"{team}_Keep_Window", (kx + sx * 512, 384, 0), (48, 64, 256), "grate01_256.jpg")
+        # A node in the front door gap: the keep's floor and the courtyard
+        # grid are too far apart to link through the door on their own, and
+        # without it a carrier walked the whole way round by the back.
+        m.extra_nodes.append((kx - sx * half, 0.0, 0.0))
     # Courtyard: cover, crates and a raised dais with stairs on both sides.
     for i, (cx, cz) in enumerate(((-1200, -900), (-1200, 900), (1200, -900), (1200, 900),
                                   (-600, 0), (600, 0), (0, -1300), (0, 1300))):

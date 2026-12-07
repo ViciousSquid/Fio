@@ -342,6 +342,15 @@ class DeathmatchPlugin(FioPlugin):
         with session.logic.session_runtime.monster_lock:
             return session.describe(fighter)
 
+    @staticmethod
+    def _below_pick_label(event):
+        """The first pixel row clear of the core `pick` label, or 0 when no
+        label is up."""
+        viewport = event.get("viewport")
+        if not getattr(viewport, "console_pick_label", None):
+            return 0
+        return int(getattr(viewport, "console_pick_label_bottom", 0) or 0) + 8
+
     def _draw_pick_panel(self, event, session, fighter):
         from PyQt5.QtGui import QColor, QFont
         lines = self.pick_text(session.logic, fighter.key)
@@ -353,7 +362,7 @@ class DeathmatchPlugin(FioPlugin):
             row = 15
             panel_w = min(620, width - 24)
             # Below the core pick label (top centre) and beside the HUD.
-            top = min(110, max(20, height // 6))
+            top = max(min(110, max(20, height // 6)), self._below_pick_label(event))
             panel_h = min(height - top - 20, 16 + row * len(lines))
             x, y = width - panel_w - 12, top
             painter.fillRect(x, y, panel_w, panel_h, QColor(8, 12, 20, 225))
@@ -391,6 +400,8 @@ class DeathmatchPlugin(FioPlugin):
         rows = state["rows"] if full else state["rows"][:3]
         panel_width = min(440, width - 24)
         x, y = (width - panel_width) // 2 if full else 12, 30
+        # Clear of the core `pick` label while one is up.
+        y = max(y, self._below_pick_label(event))
         painter.save()
         try:
             painter.setFont(QFont("Sans Serif", 11))

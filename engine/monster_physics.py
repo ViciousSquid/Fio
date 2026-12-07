@@ -33,6 +33,15 @@ if they carried, threw, dropped or pushed the body (Soma's ``_blame``);
 otherwise nobody is, and a monster that lives goes to look where it came
 from.
 
+Actors that are monster entities driven by someone else -- a plugin's bots,
+which are disabled monsters so the stock AI leaves them alone -- meet bodies
+by the same rules when their driver registers them (:meth:`MonsterPhysics.
+register_actors`, the protocol is :class:`Actors`): their rows count as
+live, with the driver's mass, flying, hull and up, and every hurt, shove
+and push goes to the driver instead of the monster paths. Nothing is
+registered on an ordinary map, and a registration with no bodies costs
+nothing (the pass returns before it looks).
+
 Cost: nothing at all without monsters or without bodies. Otherwise each pass
 (one per physics step) takes the bodies that are moving and the monsters
 that walked since the last pass, and meets them against each other's boxes:
@@ -54,6 +63,53 @@ from .physics.rules import CRUSH_DAMAGE, impact_damage, push_speed
 _UP_AXIS = np.array([k for k, _s in _AXIS], dtype=np.int64)
 
 
+class Actors:
+    """What a driver of monster entities registers with
+    :meth:`MonsterPhysics.register_actors` (a protocol; this class is its
+    documentation). *handle* is whatever :meth:`physics_actors` mapped the
+    monster to."""
+
+    def physics_actors(self):
+        """``{id(monster): handle}`` for the monsters it drives. Asked again
+        only when the monster table's rows change (a new generation) or the
+        driver calls :meth:`MonsterPhysics.actors_changed`."""
+        return {}
+
+    def physics_traits(self, handle):
+        """``(mass kg, flying, half width, half depth, half height)`` of
+        *handle*'s body (height along its up); asked with
+        :meth:`physics_actors`."""
+        raise NotImplementedError
+
+    def physics_centres(self, handles):
+        """Each handle's body centre now, ``(x, y, z)`` (asked each pass
+        that looks at bodies: the driver moves them, not the AI)."""
+        raise NotImplementedError
+
+    def physics_axes(self, handles):
+        """Each handle's up as a :data:`engine.monster_gravity.SPRITE_UPS`
+        index, or None when every one stands along the world's +y."""
+        return None
+
+    def physics_hurt(self, handle, damage, blame, body):
+        """*damage* from the body entity *body*; *blame*: the player set it
+        going. True if the actor died of it."""
+        raise NotImplementedError
+
+    def physics_shove(self, handle, offset, velocity):
+        """Move the actor by *offset* out of a heavy body, which goes on at
+        *velocity* (both world vectors, already in the actor's floor plane
+        for a walker). The way is clear of the world."""
+        raise NotImplementedError
+
+    def physics_push(self, handle, velocity):
+        """Momentum shared with a light body: add *velocity* to the actor."""
+        raise NotImplementedError
+
+    def physics_pushed(self, handle, body):
+        """The actor walked into the light body entity *body* and pushed it."""
+
+
 class MonsterPhysics:
     """Where physics bodies and monsters meet (see the module)."""
 
@@ -72,7 +128,24 @@ class MonsterPhysics:
 
     def __init__(self, ai):
         self.ai = ai
+        #: The registered driver of actor monsters (:class:`Actors`), or None.
+        self.actors = None
         self.forget()
+
+    def register_actors(self, owner):
+        """Let *owner* (:class:`Actors`) have the monsters it drives meet
+        bodies, disabled though they are. One driver at a time."""
+        self.actors = owner
+        self._claims = None
+
+    def unregister_actors(self, owner):
+        if self.actors is owner:
+            self.actors = None
+            self._claims = None
+
+    def actors_changed(self):
+        """The driver's monsters or their traits changed: ask it again."""
+        self._claims = None
 
     def forget(self):
         """Drop what a finished session left."""
@@ -84,6 +157,10 @@ class MonsterPhysics:
         #: (body row, id(monster)) pairs in contact at the last pass: a body
         #: hurts a monster as it comes into contact, not every pass after.
         self._touching = set()
+        #: (table generation, rows, handles, mass, flying, half width, half
+        #: depth, half height) of the registered actors' rows, while the
+        #: rows stand.
+        self._claims = None
         #: Passes that did any work (a spy for tests: a map with no monsters
         #: or no bodies does none).
         self.passes = 0
@@ -119,6 +196,15 @@ class MonsterPhysics:
             # this tick's.
             table.pos[:t.count] = [m.pos for m in t.monsters]
         n = t.count
+        claims = self._claimed(t) if self.actors is not None else None
+        if claims is not None:
+            # Their driver moves them, not the AI: their positions and flags
+            # as they are now (a few rows).
+            rows = claims[1]
+            mons = t.monsters
+            table.pos[rows] = self.actors.physics_centres(claims[2])
+            gone = np.fromiter((bool(mons[r].properties.get('dead') or mons[r].properties.get('hidden'))
+                                for r in rows.tolist()), dtype=bool, count=len(rows))
         pos = t.pos[:n]
         seen = self._seen
         if seen is not None and seen[0] == t.generation:
@@ -127,10 +213,26 @@ class MonsterPhysics:
             step = np.zeros((n, 3))
         self._seen = (t.generation, pos.copy())
         live = ~(t.dead[:n] | t.hidden[:n] | t.disabled[:n])
+        framed = axis = None
         if self.ai.gravity.rows_active():
             # Some rows stand along a volume's up: each one's up, from the
             # columns the table already holds (0, the world's, for the rest).
             axis = np.where(t.g_active[:n], t.g_axis[:n], 0).astype(np.int64)
+            framed = t.g_active[:n].copy()
+        if claims is not None:
+            rows = claims[1]
+            live[rows] = ~gone
+            own = self.actors.physics_axes(claims[2])
+            if own is not None:
+                if axis is None:
+                    axis = np.zeros(n, dtype=np.int64)
+                    framed = np.zeros(n, dtype=bool)
+                axis[rows] = own
+                framed[rows] = axis[rows] != 0
+            elif framed is not None:
+                axis[rows] = 0
+                framed[rows] = False
+        if axis is not None:
             ups = _UPS[axis]
             along = np.einsum('ij,ij->i', step, ups)
             walked_by = np.linalg.norm(step - along[:, None] * ups, axis=1)
@@ -144,12 +246,30 @@ class MonsterPhysics:
             return
         self.passes += 1
         half_h = t.sprite_height[:n] * 0.5
+        if claims is not None:
+            half_h = half_h.copy()
+            half_h[claims[1]] = claims[7]
         if axis is None:
             extent = np.stack((np.full(n, self.HALF_WIDTH), half_h,
                                np.full(n, self.HALF_WIDTH)), 1)
         else:
             # Tall along each row's up.
             extent = np.full((n, 3), float(self.HALF_WIDTH))
+        mass, flying = t.mass[:n], t.flying[:n]
+        handles = None
+        if claims is not None:
+            # The actors' own hulls (across), masses and flight.
+            rows = claims[1]
+            extent[rows, 0] = claims[5]
+            extent[rows, 2] = claims[6]
+            mass, flying = mass.copy(), flying.copy()
+            mass[rows] = claims[3]
+            flying[rows] = claims[4]
+            handles = dict(zip(rows.tolist(), claims[2]))
+        if axis is not None:
+            if claims is not None:
+                # Across, along y too, for an actor stood sideways.
+                extent[claims[1], 1] = claims[5]
             extent[np.arange(n), _UP_AXIS[axis]] = half_h
         mlo, mhi = pos - extent, pos + extent
         pairs = set()
@@ -171,16 +291,45 @@ class MonsterPhysics:
                 monster = t.monsters[row]
                 if monster.properties.get('dead'):
                     continue
-                up = ups[row] if ups is not None and t.g_active[row] else None
-                if self._meet(soma, body, row, monster, extent[row], velocity[row], up):
+                up = ups[row] if framed is not None and framed[row] else None
+                handle = None if handles is None else handles.get(row)
+                if self._meet(soma, body, row, monster, extent[row], velocity[row], up,
+                              float(mass[row]), bool(flying[row]), handle):
                     touching.add((body, id(monster)))
         self._touching = touching
 
-    def _meet(self, soma, body, row, monster, extent, mvel, up=None):
+    def _claimed(self, t):
+        """The registered actors' rows (see ``_claims``), or None: asked of
+        the driver only when the table's rows changed."""
+        claims = self._claims
+        if claims is not None and claims[0] == t.generation:
+            return claims if len(claims[1]) else None
+        owner = self.actors
+        found = owner.physics_actors()
+        rows, handles, traits = [], [], []
+        row_of, mons = t.row_of, t.monsters
+        for key, handle in found.items():
+            row = row_of.get(key)
+            if row is not None and row < t.count and id(mons[row]) == key:
+                rows.append(row)
+                handles.append(handle)
+                traits.append(owner.physics_traits(handle))
+        traits = np.array(traits, dtype=np.float64).reshape(len(rows), 5)
+        claims = self._claims = (t.generation, np.array(rows, dtype=np.int64), handles,
+                                 traits[:, 0], traits[:, 1] > 0.5, traits[:, 2], traits[:, 3],
+                                 traits[:, 4])
+        return claims if rows else None
+
+    def _meet(self, soma, body, row, monster, extent, mvel, up=None, mmass=None,
+              flying=None, handle=None):
         """The body in *body* and the monster in table row *row*; True if
         they are in contact. *up* is the row's up under a gravity volume
-        (None: the world's, +y)."""
-        centre = np.array([float(v) for v in monster.pos])
+        (None: the world's, +y). *mmass* and *flying* are the row's (None:
+        the table's); *handle* names a registered actor (None: a monster)."""
+        if handle is None:
+            centre = np.array([float(v) for v in monster.pos])
+        else:
+            centre = self.ai.table.pos[row].astype(np.float64)    # its driver's centre
         rows = np.array([body])
         normal, depth = soma.meet_box(rows, centre, extent)
         n, depth = normal[0], float(depth[0])
@@ -188,24 +337,40 @@ class MonsterPhysics:
             return False
         vel, mass, heavy, blame = soma.row_state(rows)
         vel, mass, heavy, blame = vel[0], float(mass[0]), bool(heavy[0]), bool(blame[0])
-        mmass = float(self.ai.table.mass[row])
+        if mmass is None:
+            mmass = float(self.ai.table.mass[row])
         closing = float((vel - mvel) @ n)
-        flying = bool(self.ai.table.flying[row])
+        if flying is None:
+            flying = bool(self.ai.table.flying[row])
         first = (body, id(monster)) not in self._touching
-        source = self._source(soma, body, blame)
+        if handle is not None:
+            def hurt(damage):
+                return self.actors.physics_hurt(handle, int(damage), blame, soma.row_entity(body))
+
+            def shove(n, depth, flying, up, velocity):
+                return self._shove_actor(soma, body, row, monster, handle, centre, extent,
+                                         n, depth, flying, up, velocity)
+        else:
+            source = self._source(soma, body, blame)
+
+            def hurt(damage):
+                return self._hurt(monster, damage, blame, source)
+
+            def shove(n, depth, flying, up, velocity):
+                return self._shove(monster, row, n, depth, flying, up)
         if first and closing > 0.0:
             damage = impact_damage(mass, closing)
-            if damage > 0 and self._hurt(monster, damage, blame, source):
+            if damage > 0 and hurt(damage):
                 return True
         speed = float(vel @ n)
         if heavy and speed > soma.CRUSH_SPEED and self._pinned(soma, body, centre, extent, n, depth):
-            self._hurt(monster, CRUSH_DAMAGE, blame, source)
+            hurt(CRUSH_DAMAGE)
             return True
         if heavy:
             if speed > 0.0 or float(mvel @ n) < 0.0:
                 # It shoves the monster out of its way -- held off it
                 # instead where the monster has nowhere to go.
-                if not self._shove(monster, row, n, depth, flying, up):
+                if not shove(n, depth, flying, up, max(speed, 0.0)):
                     soma.meet_monster(body, n, 0.0, depth)
             return True
         pinned = self._pinned(soma, body, centre, extent, n, depth)
@@ -218,8 +383,13 @@ class MonsterPhysics:
                     # From above or below (along its up): a flyer gives way
                     # (a shove is across the floor); a walker stands on its
                     # floor.
-                    if not (flying and self._shove(monster, row, n, depth, True, up)):
+                    if not (flying and shove(n, depth, True, up, shared)):
                         shared = 0.0
+                elif handle is not None:
+                    flat = n if flying else (n - rise * (_UPS[0] if up is None else up))
+                    length = float(np.linalg.norm(flat))
+                    if length > 1e-6:
+                        self.actors.physics_push(handle, flat * (shared / length))
                 elif up is None or up[1] != 0.0:
                     # Stood along y: its floor plane is x/z.
                     self.ai.knock_back(monster, float(n[0]), float(n[2]), shared)
@@ -239,6 +409,9 @@ class MonsterPhysics:
                 soma.pushed_by_monster(body, flat, push_speed(away, mass, mmass), depth)
             else:
                 soma.meet_monster(body, n, 0.0, depth)
+        if handle is not None and float(mvel @ n) < 0.0:
+            # The actor walked into the light body and set it going.
+            self.actors.physics_pushed(handle, soma.row_entity(body))
         return True
 
     def _pinned(self, soma, body, centre, extent, n, depth):
@@ -251,6 +424,24 @@ class MonsterPhysics:
         lo = centre - extent + inset + shift
         hi = centre + extent - inset + shift
         return soma.box_in_world(lo, hi) or soma.heavy_in_box(lo, hi, exclude=body)
+
+    def _shove_actor(self, soma, body, row, monster, handle, centre, extent, n, depth,
+                     flying, up, speed):
+        """:meth:`_shove` for a registered actor: out of the body along *n*
+        by *depth* (in its floor plane for a walker), going on at *speed*,
+        unless the world or another heavy body is right behind it. Its
+        driver moves it."""
+        d = np.asarray(n, dtype=np.float64)
+        if not flying:
+            u = _UPS[0] if up is None else up
+            d = d - (d @ u) * u
+        length = float(np.linalg.norm(d))
+        if length < 1e-6 or self._pinned(soma, body, centre, extent, n, depth):
+            return False
+        d = d / length
+        self.actors.physics_shove(handle, d * (depth + 1.0), d * float(speed))
+        self.ai.table.pos[row] += d * (depth + 1.0)
+        return True
 
     def _shove(self, monster, row, n, depth, flying, up=None):
         """Put *monster* out of a heavy body along *n*, by *depth*: across
