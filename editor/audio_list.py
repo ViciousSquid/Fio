@@ -1,4 +1,4 @@
-"""The Asset Browser's Audio tab as a list: file name, length, preview.
+"""The Asset Browser's Audio tab as a list: path, length, preview.
 
 Sounds have nothing to show as a thumbnail, so the Audio tab lists them in
 three columns instead of a grid: the name, the length, and a button that
@@ -19,7 +19,7 @@ import wave
 from PyQt5.QtCore import (QAbstractTableModel, QModelIndex, QObject, QPointF, QRect,
                           QRunnable, QThreadPool, QTimer, Qt, pyqtSignal)
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
-from PyQt5.QtWidgets import (QAbstractItemView, QHeaderView, QStyle,
+from PyQt5.QtWidgets import (QAbstractItemView, QApplication, QHeaderView, QStyle,
                              QStyledItemDelegate, QTreeView)
 
 from engine.asset_archives import asset_bytes
@@ -291,7 +291,8 @@ def button_rect(cell):
 
 class AudioListView(QTreeView):
     """The Audio tab's list. Click a row to select it, double-click to give
-    it to the selected Speakers, click its button to play or stop it."""
+    it to the selected Speakers, click its button to play or stop it, and
+    right-click it to copy its path."""
 
     PREVIEW_WIDTH = 40
 
@@ -350,6 +351,18 @@ class AudioListView(QTreeView):
         self.tab.select_item(item)
         if index.column() == PREVIEW and button_rect(self.visualRect(index)).contains(event.pos()):
             self.tab.toggle_sound(item)
+
+    def contextMenuEvent(self, event):
+        """Right-click a sound: its path goes on the clipboard, ready to paste
+        into a Speaker's sound file. Blank space keeps the browser's menu."""
+        index = self.indexAt(event.pos())
+        if not index.isValid():
+            return
+        path = self.model().index(index.row(), NAME).data()
+        QApplication.clipboard().setText(path)
+        toast = getattr(self.tab.editor, 'show_toast', None)
+        if toast is not None:
+            toast(f"Copied {path}", level='info')
 
     def mouseDoubleClickEvent(self, event):
         if event.button() != Qt.LeftButton:

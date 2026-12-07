@@ -192,3 +192,17 @@ def test_double_clicking_the_button_does_not_assign_to_speakers(tab, music, monk
     assert assigned == []
     _click(tab.view, 0, NAME, double=True)
     assert assigned == [tab.items[0]]
+
+
+def test_right_click_copies_the_path_for_a_speaker(tab, main_window, monkeypatch):
+    from PyQt5.QtGui import QContextMenuEvent
+    from PyQt5.QtWidgets import QApplication
+    toasts = []
+    monkeypatch.setattr(main_window, "show_toast", lambda *a, **k: toasts.append(a))
+    tab.show()
+    view = tab.view
+    QApplication.clipboard().setText("")
+    pos = view.visualRect(tab.model.index(1, NAME)).center()
+    view.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, pos))
+    assert QApplication.clipboard().text() == "assets/sounds/zap.wav"
+    assert toasts and "assets/sounds/zap.wav" in toasts[0][0]
