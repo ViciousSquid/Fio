@@ -187,8 +187,9 @@ def test_a_monster_still_walks_through_a_portal_in_its_wall(
 def test_a_monster_transits_once_a_pass_though_its_exit_is_behind_another_entrance(
         ai_world, monster_factory):
     """A takes the monster out of B just behind C, which saw it in front
-    last tick: once carried, its other entrances wait for the next pass
-    (and the side C saw before the transit is forgotten)."""
+    last tick: once carried, its other entrances wait for the next pass,
+    and the side C saw before the transit is replaced by where it stands
+    now (behind C)."""
     monster = monster_factory("Walker", (0.0, 0.0, 20.0), non_hostile=True,
                               awake=False, wake_on_sight=True)
     ai, _logic = ai_world(things=[monster], player_pos=(5000.0, 0.0, 5000.0))
@@ -205,9 +206,40 @@ def test_a_monster_transits_once_a_pass_though_its_exit_is_behind_another_entran
     ai._portal_transit([monster])
     assert float(monster.pos[0]) == pytest.approx(150.0, abs=1.0)    # out of B
     assert float(monster.pos[2]) == pytest.approx(-118.0, abs=1.0)
-    assert not any(key[0] == id(monster) for key in ai._portal_sides)
+    # Seen afresh from the exit: behind C, in front of B (whose way back
+    # leads to A); nothing of where it stood before A.
+    assert ai._portal_sides[(id(monster), id(c))] < 0.0
+    assert ai._portal_sides[(id(monster), id(b))] > 0.0
+    assert (id(monster), id(a)) not in ai._portal_sides
     ai._portal_transit([monster])                   # standing still: no C
     assert float(monster.pos[0]) == pytest.approx(150.0, abs=1.0)
+
+
+def test_a_monster_carried_out_in_front_of_another_entrance_crosses_it_next_pass(
+        ai_world, monster_factory):
+    """A takes the monster out of B in front of E: the side E sees is from
+    where it came out, so stepping through E on the very next pass takes it
+    on through E."""
+    monster = monster_factory("Walker", (0.0, 0.0, 20.0), non_hostile=True,
+                              awake=False, wake_on_sight=True)
+    ai, _logic = ai_world(things=[monster], player_pos=(5000.0, 0.0, 5000.0))
+    a = make_thing(Portal, "A", (0.0, 128.0, 0.0), portal_target="B")
+    b = make_thing(Portal, "B", (1000.0, 128.0, 0.0), portal_target="A",
+                   rotation=[180.0, 0.0, 0.0])
+    # E faces +z toward B, 40 past where the monster comes out of B.
+    e = make_thing(Portal, "E", (1000.0, 128.0, -158.0), portal_target="F")
+    f = make_thing(Portal, "F", (-3000.0, 128.0, 3000.0), portal_target="E")
+    ai._portal_sight = _sight([(a, b), (e, f)])
+    ai._portal_transit([monster])                   # in front of A
+    monster.pos = [0.0, 0.0, -10.0]                 # through A
+    ai._portal_transit([monster])
+    assert float(monster.pos[0]) == pytest.approx(1000.0, abs=1.0)    # out of B
+    assert float(monster.pos[2]) > -158.0           # in front of E
+    assert ai._portal_sides[(id(monster), id(e))] > 0.0
+    monster.pos = [1000.0, 0.0, -170.0]             # through E
+    ai._portal_transit([monster])
+    assert float(monster.pos[0]) == pytest.approx(-3000.0, abs=50.0)  # out of F
+    assert float(monster.pos[2]) > 2900.0
 
 
 def _shooter_and_victim(ai_world, monster_factory, victim_at, dense):

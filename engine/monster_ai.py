@@ -382,8 +382,18 @@ class MonsterAI:
                 continue
             sides[key] = z
         if carried:
-            # Sides seen before a monster was carried are not where it is.
+            # Sides seen before a monster was carried are not where it is:
+            # each entrance near where it stands now sees it afresh (no
+            # transit on it this pass), so the next pass finds a crossing.
             sides = {key: z for key, z in sides.items() if key[0] not in carried}
+            moved = [m for m in monsters if id(m) in carried]
+            pts = np.array([m.pos for m in moved], dtype=np.float64).reshape(-1, 3)
+            pts[:, 1] += PORTAL_MOUTH_RISE
+            rows, pairs = sight.near(pts, self.PORTAL_NEAR)
+            for i, k in zip(rows, pairs):
+                monster = moved[i]
+                sides[(id(monster), id(sight.portals[k][0]))] = float(
+                    sight.local(k, tuple(pts[i].tolist()))[2])
         self._portal_sides = sides
 
     def _carry_monster(self, monster, sight, k, centre):
