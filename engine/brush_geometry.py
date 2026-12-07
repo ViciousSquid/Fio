@@ -1522,6 +1522,9 @@ GEO_RUNTIME_KEYS = frozenset({
     '_world_planes',
     # engine.physics.soma.ball_planes: the solid a ball's player proxy is.
     '_ball_planes',
+    # engine.physics.rigid._curve_triangles: a curve proxy's triangle
+    # planes, for bodies meeting it.
+    '_curve_planes',
     # engine.patch_geometry.cached_mesh: a curve's tessellation, for picking.
     '_patch_mesh',
 })
