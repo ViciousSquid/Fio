@@ -44,17 +44,21 @@ timer of the icon's own:
   ``alert`` phase and retargets; the home is never moved. The same noise
   heard on later ticks starts nothing (``state['heard_noise']`` is the time
   of the newest noise reacted to).
-* red "!" -- the AI is certain and acting on it: its target is in sight range
-  (``in_sight``: chasing, attacking), or it glanced the player beyond sight
-  range and walks at it (phase ``hunt``). Shown exactly as long as that is
-  true. Spotting the player (the transition) makes it shout once: every
-  awake listener in its own hearing range of the shouter, not seeing the
-  player itself, perceives a ``'shout'``. Shouts do not chain.
+* red "!" -- it has just spotted its target: its target came into sight
+  range (``in_sight``: it chases, attacks), or it glanced the player beyond
+  sight range and walks at it (phase ``hunt``). Shown from that transition
+  for SEEN_ICON_SECONDS (``state['seen_icon']``, counted down with the
+  spells of alertness) while it stays certain, then no icon while it goes
+  on chasing; spotted again after losing sight, shown again. Spotting the
+  player makes it shout once: every awake listener in its own hearing range
+  of the shouter, not seeing the player itself, perceives a ``'shout'``.
+  Shouts do not chain.
 * red "?" -- it lost sight of the player it was chasing and searches for it:
   an investigation of kind ``'lost'`` that walks to where it last saw the
   player (``investigate``) and looks around there (``look``), then gives up
   as above.
-* no icon -- calm, patrolling, returning home, asleep, dead.
+* no icon -- calm, patrolling, chasing past the red "!"'s second, returning
+  home, asleep, dead.
 
 A certain monster (red "!") notices nothing else: what it hears, a body, a
 shot, a hurt from the player it is chasing change nothing.
@@ -89,6 +93,7 @@ savegame keeps it):
   was made;
 * ``heard_noise``: the time stamp of the newest noise it reacted to;
 * ``chasing``: ``'player'`` or ``'monster'`` while its target is in sight;
+* ``seen_icon``: seconds of the red "!" left since it spotted its target;
 * ``alertness``: seconds of being more alert left;
 * ``awareness``: AWARENESS_CALM / SUSPICIOUS / CERTAIN;
 * ``bodies_seen``: the bodies it has reacted to; ``body_t``: time since it
@@ -119,7 +124,8 @@ from .monster_constants import (
     INVESTIGATE_LOOK_RANGE, INVESTIGATE_MAX_SECONDS, INVESTIGATE_PROGRESS,
     INVESTIGATE_STUCK_SECONDS, LOOK_AROUND_PAUSE_SECONDS, LOOK_AROUND_TURNS,
     LOOK_AROUND_TURN_SECONDS, MONSTER_MOVE_SPEED, MONSTER_SIGHT_RANGE,
-    NOISE_HEARD_SECONDS, RETURN_STUCK_SECONDS, SHOT_NOTICE_RADIUS, SOUND_RISE,
+    NOISE_HEARD_SECONDS, RETURN_STUCK_SECONDS, SEEN_ICON_SECONDS, SHOT_NOTICE_RADIUS,
+    SOUND_RISE,
     monster_eye_rise)
 from .monster_facing import face_direction
 from .spatial import TIER_DISTANT, tier_of
@@ -153,14 +159,13 @@ def icon_of(state, props=None):
     doing: derived from its behaviour state only."""
     if props is not None and (props.get('dead') or props.get('hidden')):
         return ALERT_ICON_NONE
-    if state.get('in_sight'):
-        return ALERT_ICON_SEEN
     inv = state.get('investigation')
+    if state.get('in_sight') or (inv and inv.get('phase') == 'hunt'):
+        # Certain: the red "!" for its first second, then chasing unmarked.
+        return ALERT_ICON_SEEN if state.get('seen_icon', 0.0) > 0.0 else ALERT_ICON_NONE
     if not inv:
         return ALERT_ICON_NONE
     phase = inv.get('phase')
-    if phase == 'hunt':
-        return ALERT_ICON_SEEN
     if phase == 'alert':
         return ALERT_ICON_HEARD
     if phase in QUESTION_PHASES:
@@ -232,8 +237,9 @@ class MonsterAlerts:
 
     def __init__(self, ai):
         self.ai = ai
-        #: ``id(monster) -> monster`` for the monsters in a spell of being
-        #: more alert (the only timer this runs outside the AI's own ticks).
+        #: ``id(monster) -> monster`` for the monsters showing a red "!" or
+        #: in a spell of being more alert (the only timers this runs outside
+        #: the AI's own ticks).
         self.active = {}
         #: The ``monster_states`` dict :attr:`active` describes; a restored
         #: save replaces it, and :meth:`tick` rebuilds from the new one.
@@ -298,7 +304,9 @@ class MonsterAlerts:
                 # The sight range took over from the glance that spotted it.
                 self._show(monster, st)
                 return False
+            self._spotted(monster, st)
         elif kind == 'lost':
+            st.pop('seen_icon', None)
             if pos is None:
                 pos = self._player_before or self._player_now
             if pos is None:
@@ -344,6 +352,11 @@ class MonsterAlerts:
         if ai._portal_goals and id(monster) in ai._portal_goals:
             ai._drop_portal_goal(monster, st, 'investigating')
 
+    def _spotted(self, monster, st):
+        """It spotted its target: the red "!" for SEEN_ICON_SECONDS."""
+        st['seen_icon'] = SEEN_ICON_SECONDS
+        self.active[id(monster)] = monster
+
     def sight_changed(self, monster, gained, aggro_monster):
         """Its target came into (*gained*) or left sight range: the red "!"
         and its end are this, and a player chased out of sight is searched
@@ -356,8 +369,10 @@ class MonsterAlerts:
                 self.perceived(monster, 'seen', state=st)
             else:
                 st.pop('investigation', None)
+                self._spotted(monster, st)
                 self._show(monster, st)
             return
+        st.pop('seen_icon', None)
         chased = st.pop('chasing', None)
         if aggro_monster is None and chased == 'player':
             self.perceived(monster, 'lost', state=st)
@@ -581,8 +596,9 @@ class MonsterAlerts:
     # -- the spell of alertness, and what is looked for every tick ---------------
 
     def tick(self, delta):
-        """Count the spells of being more alert down (each from when its
-        monster has settled: no investigation); one ends -> calm. Player
+        """Count the red "!"s down, and the spells of being more alert (each
+        from when its monster has settled: no investigation; one ends ->
+        calm). Player
         projectiles in flight are noticed; old noises' line tests dropped."""
         self._tick += 1
         player = self.ai.lt.player_runtime.player
@@ -614,15 +630,23 @@ class MonsterAlerts:
             return
         for key, monster in list(self.active.items()):
             st = states.get(key)
-            if st is None or not st.get('alertness'):
+            if st is None:
                 del self.active[key]
                 continue
-            if st.get('investigation'):
-                continue
-            st['alertness'] = float(st['alertness']) - delta
-            if st['alertness'] <= 1e-9:
-                del st['alertness']
+            changed = False
+            if st.get('seen_icon'):
+                st['seen_icon'] = float(st['seen_icon']) - delta
+                if st['seen_icon'] <= 1e-9:
+                    del st['seen_icon']             # chasing on, unmarked
+                    changed = True
+            if st.get('alertness') and not st.get('investigation'):
+                st['alertness'] = float(st['alertness']) - delta
+                if st['alertness'] <= 1e-9:
+                    del st['alertness']
+                    changed = True
+            if not st.get('seen_icon') and not st.get('alertness'):
                 del self.active[key]
+            if changed:
                 self._show(monster, st)
 
     def _rebuild(self, states):
@@ -640,7 +664,7 @@ class MonsterAlerts:
             monster = by_id.get(key)
             if monster is None:
                 continue
-            if st.get('alertness'):
+            if st.get('alertness') or st.get('seen_icon'):
                 self.active[key] = monster
             self._show(monster, st)
 
@@ -660,6 +684,7 @@ class MonsterAlerts:
             st.pop('investigation', None)
             st.pop('alertness', None)
             st.pop('chasing', None)
+            st.pop('seen_icon', None)
             st['awareness'] = AWARENESS_CALM
         self.active.pop(id(monster), None)
         if monster.properties.get('alert_icon'):

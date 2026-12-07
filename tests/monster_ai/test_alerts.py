@@ -4,7 +4,8 @@ head and what a heard noise makes it do.
 ``alert_icon`` reads out what the AI is doing right now: 1 (yellow "!") in
 the investigation's 'alert' phase (it noticed something, stopped and faces
 it), 3 (yellow "?") while it walks there and looks around, 2 (red "!") while
-its target is in sight (or it walks at the player it glanced), 4 (red "?")
+it has just spotted its target (for SEEN_ICON_SECONDS; then none while it
+chases), 4 (red "?")
 while it searches where it last saw the player, 0 otherwise. Every
 test drives ``MonsterAI.update`` with an explicit delta against the
 production LogicThread and SpatialGrid (tests/monster_ai/conftest.py), on
@@ -22,7 +23,7 @@ from engine.monster_constants import (
     ALERT_ICON_HEARD, ALERT_ICON_INVESTIGATING, ALERT_ICON_LOST,
     ALERT_ICON_NONE, ALERT_ICON_SEEN, ALERT_SECONDS, HOME_ARRIVE_DISTANCE,
     INVESTIGATE_MAX_SECONDS, LOOK_AROUND_PAUSE_SECONDS, LOOK_AROUND_TURNS,
-    LOOK_AROUND_TURN_SECONDS, MONSTER_SIGHT_RANGE)
+    LOOK_AROUND_TURN_SECONDS, MONSTER_SIGHT_RANGE, SEEN_ICON_SECONDS)
 from tests.helpers.worlds import box_brush
 
 pytestmark = pytest.mark.qt
@@ -88,7 +89,7 @@ def _behaviour_icon(ai, monster):
     st = ai.monster_states.get(id(monster), {})
     inv = st.get("investigation") or {}
     if st.get("in_sight") or inv.get("phase") == "hunt":
-        return ALERT_ICON_SEEN
+        return ALERT_ICON_SEEN if st.get("seen_icon", 0.0) > 0.0 else ALERT_ICON_NONE
     if inv.get("phase") == "alert":
         return ALERT_ICON_HEARD
     if inv.get("phase") in ("investigate", "look"):
@@ -353,13 +354,18 @@ def test_spotting_the_player_shows_a_red_bang_and_the_chase_starts_that_tick(
     assert _icon(guard) == ALERT_ICON_SEEN
     assert ai.monster_states[id(guard)]["in_sight"] is True
     assert guard.pos[0] < before[0], "the chase did not start this tick"
-    # The red "!" shows exactly as long as it chases (in sight), however
-    # long, and staying in sight does not raise (or shout) it again.
+    # The red "!" shows for SEEN_ICON_SECONDS from the spotting, then none
+    # while it goes on chasing; staying in sight raises (or shouts) nothing.
+    assert SEEN_ICON_SECONDS == 1.0
+    for _ in range(_ticks(SEEN_ICON_SECONDS) - 1):
+        player.pos = glm.vec3(guard.pos[0] - 700.0, 0.0, 0.0)
+        ai.update(TICK)
+        assert _icon(guard) == ALERT_ICON_SEEN, "the red '!' ended early"
     for _ in range(_ticks(3 * ALERT_SECONDS)):
         player.pos = glm.vec3(guard.pos[0] - 700.0, 0.0, 0.0)
         ai.update(TICK)
         assert ai.monster_states[id(guard)]["in_sight"] is True
-        assert _icon(guard) == ALERT_ICON_SEEN
+        assert _icon(guard) == ALERT_ICON_NONE, "the red '!' outlived its second"
     assert [k for k, _m, _i in ai.alerts.log] == ["seen"]
     # Notarget: it no longer targets the player, and the red "!" goes.
     logic.player_runtime.notarget = True
@@ -417,6 +423,15 @@ def test_losing_and_regaining_sight_raises_the_red_bang_again(
     player.pos = glm.vec3(guard.pos[0] - 600.0, 0.0, 0.0)
     ai.update(TICK)
     assert _icon(guard) == ALERT_ICON_SEEN
+    # Again for at most SEEN_ICON_SECONDS, then it chases unmarked.
+    for _ in range(_ticks(SEEN_ICON_SECONDS) - 1):
+        player.pos = glm.vec3(guard.pos[0] - 600.0, 0.0, 0.0)
+        ai.update(TICK)
+        assert _icon(guard) == ALERT_ICON_SEEN
+    player.pos = glm.vec3(guard.pos[0] - 600.0, 0.0, 0.0)
+    ai.update(TICK)
+    assert _icon(guard) == ALERT_ICON_NONE
+    assert ai.monster_states[id(guard)]["in_sight"] is True
 
 
 @PATHS

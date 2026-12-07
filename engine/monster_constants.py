@@ -166,8 +166,8 @@ MONSTER_BITE_DAMAGE_MULT = 2.0  # bite deals 2× normal damage
 # The icon over a monster's head reads out what its AI is doing right now
 # (engine.monster_alert.icon_of): a yellow "!" while it has stopped to face
 # something it noticed (investigation phase 'alert'), a yellow "?" while it
-# goes to look and looks around, a red "!" while its target is in sight (or
-# it walks at the player it glanced), a red "?" while it searches where it
+# goes to look and looks around, a red "!" for SEEN_ICON_SECONDS when it
+# spots its target (then none while it chases), a red "?" while it searches where it
 # last saw the player. The icon is the monster's ``alert_icon`` property.
 ALERT_ICON_NONE = 0
 ALERT_ICON_HEARD = 1          # yellow "!"
@@ -179,6 +179,10 @@ ALERT_ICON_LOST = 4           # red "?"
 #: this long before it walks over to look (ALERTED_ALERT_SECONDS while more
 #: alert). The one timer of that phase, behaviour and icon alike.
 ALERT_SECONDS = 2.0
+#: The red "!" shows when a monster spots its target (sight range entered,
+#: or a glance caught the player), for at most this long; it goes on
+#: chasing without it. Spotted again after losing sight: shown again.
+SEEN_ICON_SECONDS = 1.0
 #: How old a player noise may be and still be heard.
 NOISE_HEARD_SECONDS = 2.0
 
