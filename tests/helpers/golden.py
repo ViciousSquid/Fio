@@ -123,6 +123,12 @@ def capture_frames(app, names=None, size=SIZE, renderer=None, sky=None):
                     parser.add_section("Renderer")
                 parser.set("Renderer", "renderer", renderer)
                 parser.set("Renderer", "lowpower_mode", "False")
+                # The stored set shows weapon pickups as they were drawn
+                # before the pickup look: Flat, standing still.
+                if not parser.has_section("Appearance"):
+                    parser.add_section("Appearance")
+                parser.set("Appearance", "pickup_style", "flat")
+                parser.set("Appearance", "pickup_rotates", "False")
                 with open(settings, "w") as out:
                     parser.write(out)
                 settings_isolation.use(settings)
@@ -135,6 +141,12 @@ def capture_frames(app, names=None, size=SIZE, renderer=None, sky=None):
                         start.properties.update(sky)
                         session.window.sync_sky_image_from_map()
                 view.sysmon.set_active(False)
+                # ... and full bright, not lit by the world.
+                from engine import change_journal
+                for thing in session.state.things:
+                    if thing.properties.get("collect_lit"):
+                        thing.properties["collect_lit"] = False
+                        change_journal.touch(thing)
                 # Occlusion results are read when the driver has them ready,
                 # which is a matter of timing: what is hidden would differ
                 # from run to run.

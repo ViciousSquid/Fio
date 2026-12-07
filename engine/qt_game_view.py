@@ -126,6 +126,20 @@ class QtGameView(QOpenGLWidget):
     #: second at 60 Hz): a one-off failure is survivable, a permanent one is not.
     MAX_PAINT_FAILURES_IN_PLAY = 30
 
+    @property
+    def pickup_look(self):
+        """How weapon pickups look (Settings > Appearance > Pickups)."""
+        return self._pickup_look
+
+    @pickup_look.setter
+    def pickup_look(self, look):
+        # Handed straight to the logic thread: the next frame it publishes
+        # wears it (EntityTable.set_pickup_look), not the one after a paint.
+        self._pickup_look = look
+        logic = getattr(self, 'logic_thread', None)
+        if logic is not None:
+            logic.prop_runtime.pickup_look = look
+
     def __init__(self, editor):
         super().__init__(editor)
         # The view's delegated responsibilities (engine/view_*.py), made first:
@@ -291,6 +305,10 @@ class QtGameView(QOpenGLWidget):
         self.player1_glasses = normalize_glasses(self.editor.config.get(
             'Appearance', 'glasses', fallback=DEFAULT_GLASSES
         ))
+        # How weapon pickups look (Settings > Appearance > Pickups): handed
+        # to the logic thread when it is set (and when the thread starts).
+        from engine.pickup_look import pickup_look_from
+        self.pickup_look = pickup_look_from(self.editor.config)
 
         # Qt owns native events; SDL supplies controllers and audio only.
         init_sdl_input()
@@ -780,6 +798,7 @@ class QtGameView(QOpenGLWidget):
         if self._thread_started:
             return
         self.logic_thread = LogicThread(self.game_state, self.editor.state)
+        self.logic_thread.prop_runtime.pickup_look = self.pickup_look
         self.logic_thread.player_runtime.p2_turn_sensitivity = float(
             self.editor.config.get(
                 "Controls",

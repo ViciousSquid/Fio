@@ -16,6 +16,7 @@ from .gravity_volumes import AFFECTS_PHYSICS, DEFAULT_DOWN as _WORLD_DOWN
 from .prop_entity import PROP_TYPES
 from .change_journal import touch
 from .spatial import CellIndex, cell_of_point
+from .pickup_look import DEFAULT_LOOK as DEFAULT_PICKUP_LOOK
 
 
 def _vec(p):
@@ -125,6 +126,14 @@ class PropSession:
         self._filed = {}
         self._max_reach = self.DEFAULT_CARRY_REACH
         self.drop_interceptor = None
+        #: How weapon pickups look (Settings > Appearance > Pickups), handed
+        #: in by the view; the render publication resolves the entity table
+        #: under it (engine.pickup_look).
+        self.pickup_look = DEFAULT_PICKUP_LOOK
+        #: The play clock the pickups spin on (seconds): it runs with the
+        #: world, from 0 when Play starts, and stands still while the world is
+        #: paused (a paused tick never reaches update_rotations).
+        self.pickup_clock = 0.0
         self._falling = {}
         #: The held Prop's horizontal half-width (from its physics body), and
         #: which Prop it was measured for.
@@ -319,6 +328,7 @@ class PropSession:
         self.rebuild()
         for prop in self.props:
             prop._respawn_fade_alpha = 1.0
+        self.pickup_clock = 0.0
         self._start_rotations()
 
     def stop(self):
@@ -328,6 +338,7 @@ class PropSession:
             prop._carry_sprite_yaw = None       # one still held when Play stops
             prop._carry_turn = None
         self._stop_rotations()
+        self.pickup_clock = 0.0
         self.held = None
         self.props = []
         self._by_id = {}
@@ -379,7 +390,9 @@ class PropSession:
         """Step every Rotate. Called with the movers and the light paths, at
         the head of the tick: machinery turns through a cutscene, the death
         screen and the level-complete screen, as a mover moves through them,
-        and a solid model has turned before the player moves against it."""
+        and a solid model has turned before the player moves against it.
+        The pickups' spin clock runs with them."""
+        self.pickup_clock += delta
         if not self.rotations:
             return
         turned = False

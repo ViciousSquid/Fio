@@ -2754,6 +2754,10 @@ class MainWindow(QMainWindow):
             self.view_3d.player1_glasses = normalize_glasses(self.config.get(
                 'Appearance', 'glasses', fallback=DEFAULT_GLASSES
             ))
+            # And how the weapon pickups look (Settings > Appearance >
+            # Pickups): the next frame resolves them under it.
+            from engine.pickup_look import pickup_look_from
+            self.view_3d.pickup_look = pickup_look_from(self.config)
             self.view_3d.update()
                 
             new_dpi_setting = self.config.getboolean('Display', 'high_dpi_scaling', fallback=False)

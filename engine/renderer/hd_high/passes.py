@@ -30,6 +30,7 @@ from ..core.uniform_rows import uniform_rows
 from .explosion_rows import any_haze, as_float32, explosion_rows, same_rows
 from .instancing import ModelPlan, _entity_versions
 from ..core.heat_haze import draw_heat_haze, haze_rows
+from ..core.pickup_pass import PickupPassMixin
 from ..core.raw_calls import (
     buffer_sub_data, draw_elements, draw_elements_instanced, uniform_matrix4)
 
@@ -161,7 +162,7 @@ class _SpriteBatch:
         self.textures = None
 
 
-class PassesMixin:
+class PassesMixin(PickupPassMixin):
     """HDHighRenderer's draw passes."""
 
     def _model_draw_groups(self, obj):
@@ -1120,7 +1121,16 @@ class PassesMixin:
             return 0
         if gl_ids is None:
             gl_ids = self._sprite_gl_ids(table)
-
+        # Weapon pickups that spin or are lit by the world are drawn in the
+        # same back-to-front sequence by a program of their own
+        # (core/pickup_pass.py). A frame without one goes on as below.
+        pickups = self._pickup_split(table, slots)
+        if pickups is not None:
+            slots, pickup_rows = pickups
+            batch = (self._sprite_batch(table, slots, gl_ids, camera_pos)
+                     if len(slots) else None)
+            return self._draw_sprites_with_pickups(
+                projection, view, table, batch, pickup_rows, gl_ids, camera_pos)
 
         batch = self._sprite_batch(table, slots, gl_ids, camera_pos)
         count = batch.count

@@ -12,6 +12,10 @@ import os
 
 from engine import shaders
 from editor.ui_scale import UI_SCALE_CHOICES, parse_ui_scale, read_ui_scale_setting
+from engine.pickup_look import (
+    PICKUP_STYLES, PickupLook, normalize_pickup_style, pickup_look_from,
+    store_pickup_look,
+)
 from engine.glasses import (
     DEFAULT_GLASSES, GLASSES_STYLES, glasses_path, normalize_glasses,
 )
@@ -591,7 +595,51 @@ class SettingsWindow(QDialog):
         group.setLayout(group_layout)
         layout.addWidget(group)
 
+        layout.addWidget(self._create_pickup_group())
+
         layout.addStretch()
+
+    def _create_pickup_group(self):
+        """Appearance > Pickups: how the weapon pickups look
+        (engine.pickup_look)."""
+        group = QGroupBox("Pickups")
+        group_layout = QVBoxLayout()
+        note = QLabel(
+            "How weapon pickups look in the world. Flat without Rotates is\n"
+            "the classic look.")
+        note.setStyleSheet("color: #9fb7b5;")
+        group_layout.addWidget(note)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Pickup style:"))
+        self.pickup_style_combo = QComboBox()
+        for name, label in PICKUP_STYLES:
+            self.pickup_style_combo.addItem(label, name)
+        self.pickup_style_combo.setToolTip(
+            "Neon: square glowing tiles.\n"
+            "Flat: the round badges.")
+        row.addWidget(self.pickup_style_combo)
+        row.addStretch()
+        group_layout.addLayout(row)
+
+        self.pickup_rotates_checkbox = QCheckBox("Rotates")
+        self.pickup_rotates_checkbox.setToolTip(
+            "Weapon pickups spin about their vertical axis during Play.")
+        group_layout.addWidget(self.pickup_rotates_checkbox)
+
+        group.setLayout(group_layout)
+        return group
+
+    def _set_pickup_look(self, look):
+        index = self.pickup_style_combo.findData(normalize_pickup_style(look.style))
+        self.pickup_style_combo.setCurrentIndex(max(0, index))
+        self.pickup_rotates_checkbox.setChecked(bool(look.rotates))
+
+    def selected_pickup_look(self):
+        """The pickup look currently chosen on the Appearance tab."""
+        return PickupLook(
+            normalize_pickup_style(self.pickup_style_combo.currentData()),
+            self.pickup_rotates_checkbox.isChecked())
 
     def _set_glasses(self, style):
         button = self._glasses_button_for.get(normalize_glasses(style))
@@ -703,6 +751,7 @@ class SettingsWindow(QDialog):
         )
         self._set_glasses(self.config.get(
             'Appearance', 'glasses', fallback=DEFAULT_GLASSES))
+        self._set_pickup_look(pickup_look_from(self.config))
 
         save_mode = str(self.config.get('Settings', 'save_mode', fallback='full')).strip().lower()
         idx = self.save_mode_combo.findData(save_mode)
@@ -827,6 +876,7 @@ class SettingsWindow(QDialog):
         if not self.config.has_section('Appearance'):
             self.config.add_section('Appearance')
         self.config.set('Appearance', 'glasses', self.selected_glasses())
+        store_pickup_look(self.config, self.selected_pickup_look())
         
         if not self.config.has_section('Settings'):
             self.config.add_section('Settings')

@@ -125,6 +125,9 @@ PHYSICS_SETTING_DEFAULTS = {
     'collect_key_name': DEFAULT_KEY_NAME,
     'collect_item': 'gun1',
     'collect_custom_sprite': '',
+    # Lit by world (engine.pickup_look): the pickup's sprite is shaded by
+    # the lights around it. A map saved before there was a choice gets it.
+    'collect_lit': True,
 
     # Dynamics. Mass is kilograms (engine.physics.rules): a 20 kg crate.
     'mass': STANDARD_MASS,

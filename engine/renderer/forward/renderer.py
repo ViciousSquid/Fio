@@ -1300,6 +1300,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
     def cleanup(self):
         """Release ForwardRenderer's own GL resources, then RendererCore's."""
         self._uniform_store.clear()
+        self._cleanup_pickup_pass()
         self._cleanup_background_image()
         self._cleanup_occlusion()
         if self._sprite_layers is not None:

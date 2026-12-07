@@ -397,6 +397,24 @@ class LogicRender:
             peer_epoch, through_epoch=snapshot_epoch
         )[1]
 
+    @staticmethod
+    def publish_pickups(logic, etable, prop_runtime):
+        """The pickups' share of the frame (engine.pickup_look), after every
+        position is in the table: the spinning ones turned to the play clock
+        (one column step; the clock stands still while the world is paused
+        and at 0 while editing), and the light at the lit ones worked out
+        again when a light or a pickup has changed. A map with neither costs
+        two version checks."""
+        play = bool(logic.session_runtime.play_mode)
+        etable.advance_pickups(prop_runtime.pickup_clock if play else 0.0)
+        sight = None
+        if play:
+            grid = getattr(logic.session_runtime, 'spatial_grid', None)
+            if grid is not None:
+                def sight(start, end, _los=grid.has_line_of_sight):
+                    return _los(glm.vec3(*start), glm.vec3(*end))
+        etable.light_pickups(play, sight)
+
     def cull_brushes(self, table, frustum_planes, keep):
         """The slots of *table*'s rows in *keep* (a mask over its live rows)
         whose box meets the frustum, as a read-only array.
@@ -913,6 +931,11 @@ class LogicRender:
         peer_etable = (
             peer.entity_table if peer is not write_state else None
         )
+        # The weapon pickups' look (Settings > Appearance > Pickups): a
+        # comparison while it stands, one gather over the icon rows when it
+        # changes.
+        prop_runtime = logic.prop_runtime
+        etable.set_pickup_look(prop_runtime.pickup_look)
         thing_hidden = etable.begin_frame(
             things,
             world_epoch,
@@ -940,6 +963,7 @@ class LogicRender:
                 self._body_overlays, peer=peer_etable)
             if not logic.session_runtime.play_mode:
                 self._body_overlays.clear()
+        self.publish_pickups(logic, etable, prop_runtime)
         erefs = etable.refs
         thing_count = etable.count
 

@@ -1452,6 +1452,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
     def cleanup(self):
         """Release HDHighRenderer's own GL resources, then RendererCore's."""
         self._uniform_store.clear()
+        self._cleanup_pickup_pass()
         if self._overdraw_query:
             gl.glDeleteQueries(1, [self._overdraw_query])
             self._overdraw_query = 0

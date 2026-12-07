@@ -16,6 +16,7 @@ from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon
 from PyQt5 import sip
 from engine.items import ITEM_IDS
+from engine.pickup_look import is_lit as pickup_is_lit
 from engine.effect_entity import (EFFECT_TYPES, EMITTER_NONE, EMITTER_PRESETS,
                                   EMITTER_SCALE_RANGE, EXPLOSION_DEFAULT_EMITTER,
                                   PARTICLES_DEFAULT_EMITTER,
@@ -4705,6 +4706,20 @@ class PropertyEditor(QWidget):
         respawn_row = form.rowCount()
         form.addRow("", respawn_widget)
 
+        # Lit by world (engine.pickup_look): the pickup's sprite is shaded by
+        # the lights around it rather than drawn full bright.
+        lit_cb = _make_checkbox(
+            "Lit by world",
+            pickup_is_lit(thing.properties),
+            self.on_collect_lit_toggled,
+            _Style.CHECKBOX,
+        )
+        lit_cb.setToolTip(
+            "Shade this pickup by the world's lighting, so it is dark in a\n"
+            "dark place. Off: drawn full bright, whatever the light.")
+        lit_row = form.rowCount()
+        form.addRow("", lit_cb)
+
         self._prop_collectible_cb = collectible_cb
         self._prop_collect_type_combo = type_combo
         self._prop_collect_type_values = value_for_label
@@ -4723,6 +4738,7 @@ class PropertyEditor(QWidget):
         self._prop_respawn_cb = respawn_cb
         self._prop_respawn_label = respawn_label
         self._prop_respawn_spin = respawn_spin
+        self._prop_lit_cb = lit_cb
         self._prop_collection_rows = {
             'type': type_row,
             'item': item_row,
@@ -4731,6 +4747,7 @@ class PropertyEditor(QWidget):
             'value': value_row,
             'sprite': sprite_row,
             'respawn': respawn_row,
+            'lit': lit_row,
         }
 
         self._refresh_prop_collection_ui(thing)
@@ -4819,6 +4836,12 @@ class PropertyEditor(QWidget):
             bool(thing.properties.get('collect_respawns', False))
         )
         self._prop_respawn_cb.blockSignals(False)
+
+        lit_cb = getattr(self, '_prop_lit_cb', None)
+        if self._qt_object_alive(lit_cb):
+            lit_cb.blockSignals(True)
+            lit_cb.setChecked(pickup_is_lit(thing.properties))
+            lit_cb.blockSignals(False)
 
         item_id = thing.properties.get('collect_item', 'gun1')
         labels = {value: label for label, value in self._prop_item_values.items()}
@@ -7516,6 +7539,10 @@ class PropertyEditor(QWidget):
             if btn:
                 btn.setText("▶ Preview Rotate")
             self.editor.stop_rotate_preview()
+
+    def on_collect_lit_toggled(self, state):
+        """Lit by world: whether the pickup is shaded by the world's lights."""
+        self.update_object_prop('collect_lit', bool(state))
 
     def on_respawn_toggled(self, state):
         collect_respawns = bool(state)
