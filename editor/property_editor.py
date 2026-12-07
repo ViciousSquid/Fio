@@ -1524,7 +1524,14 @@ class PropertyEditor(QWidget):
         self._widgets['lock_cb'] = lock_cb
 
         type_layout.addWidget(self._section("Behaviours"))
-        for key, label, tip, handler in (
+        # Two per row, the columns at their natural width with the spare
+        # width to their right, so each pair reads as one line.
+        behaviours = QGridLayout()
+        behaviours.setContentsMargins(0, 0, 0, 0)
+        behaviours.setHorizontalSpacing(28)
+        behaviours.setColumnStretch(2, 1)
+        type_layout.addLayout(behaviours)
+        for i, (key, label, tip, handler) in enumerate((
             ('is_trigger', "Trigger", "Activates other objects", self.on_trigger_changed),
             ('is_mover', "Mover", "Moves back and forth", self.on_mover_changed),
             ('is_door', "Door", "Opens when triggered", self.on_door_changed),
@@ -1533,10 +1540,10 @@ class PropertyEditor(QWidget):
             ('is_gravity_volume', "Gravity",
              "Changes gravity inside it in play",
              self.on_gravity_volume_changed),
-        ):
+        )):
             cb = _make_checkbox(label, brush.get(key, False), handler, _Style.BEHAVIOUR_CHECKBOX)
             cb.setToolTip(tip)
-            type_layout.addWidget(cb)
+            behaviours.addWidget(cb, i // 2, i % 2)
             self._widgets[f'{key}_cb'] = cb
         # The tabs are not added yet: only the Brush Type controls here.
         self._sync_brush_kind_widgets(brush, tabs=False)
