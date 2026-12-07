@@ -658,7 +658,6 @@ class SettingsWindow(QDialog):
             QCheckBox::indicator:checked {
                 background-color: #F08000;
                 border: 1px solid #333;
-                image: none;
             }
             QCheckBox::indicator:unchecked {
                 background-color: #425f5d;
@@ -673,8 +672,6 @@ class SettingsWindow(QDialog):
             }
             QCheckBox::indicator:checked:hover {
                 background-color: #FF8C00;
-                image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'><path fill='white' d='M6 12.5l-4-4 1.4-1.4L6 9.7l6.6-6.6L14 4.5z'/></svg>");
-                image-position: center;
             }
             QCheckBox::indicator:unchecked:hover {
                 background-color: #4A6B73;

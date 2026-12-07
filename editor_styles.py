@@ -69,7 +69,7 @@ CONTROL_STYLESHEET = """
     QCheckBox::indicator { border-radius: 2px; }
     QRadioButton::indicator { border-radius: 8px; }
     QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: #F08000; }
-    QCheckBox::indicator:checked { background: #b56812; image: url(assets/ui/controls/check.svg); }
+    QCheckBox::indicator:checked { background: #b56812; image: url(assets/ui/controls/check_tiny.svg); }
     QCheckBox::indicator:indeterminate { background: #425f5d; image: url(assets/ui/controls/minus.svg); }
     QRadioButton::indicator:checked { background: #b56812; image: url(assets/ui/controls/radio.svg); }
     QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { background-color: #333; border-color: #444; }
