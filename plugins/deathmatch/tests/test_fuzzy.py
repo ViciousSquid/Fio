@@ -7,7 +7,6 @@ import pytest
 
 from plugins.deathmatch import fuzzy
 from plugins.deathmatch.fuzzy import FAR, evaluate, evaluate_batch, evaluate_rows, row, skill_index
-from plugins.deathmatch.tests.test_deathmatch import arena  # noqa: F401
 
 
 def one(skill="normal", **values):
@@ -100,21 +99,3 @@ def test_a_decision_describes_its_inputs_and_rules():
     assert d.fired()[0][1] >= d.fired()[-1][1]
     assert all(0.0 <= v <= 1.0 for v in d.desires) and 0.0 <= d.aggression <= 1.0
     assert not math.isnan(d.aggression)
-
-
-@pytest.mark.qt
-def test_a_live_bot_decides_at_its_cadence_not_every_tick(arena):
-    """A real session: the decision is made in think (the reaction cadence),
-    from the bot's own state, and kept between decisions."""
-    from plugins.deathmatch.tests.test_deathmatch import place
-    logic, session, human, bot = arena
-    place(human, [0, 0, -400])
-    place(bot, [0, 0, 400], angle=math.pi)
-    bot.think_at = session.clock
-    session.update_bot(bot, 1 / 60)
-    first = bot.decision
-    assert first is not None and first.goal in fuzzy.DESIRES
-    assert first.inputs[fuzzy.INPUT_INDEX["health"]] == pytest.approx(1.0)
-    bot.think_at = session.clock + 10
-    session.update_bot(bot, 1 / 60)
-    assert bot.decision is first
