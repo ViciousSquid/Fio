@@ -1978,6 +1978,9 @@ class AssetBrowserTab(QWidget):
                 "Archive audio is listed across subfolders; the folder tree is unavailable."
             )
             self.tree_frame.setVisible(False)
+        elif archive_path:
+            self.tree_toggle_btn.setEnabled(True)
+            self.tree_toggle_btn.setToolTip("Toggle Folder Panel (packs)")
         if archive_path:
             project_root = os.path.abspath(self.editor.root_dir)
             prefix = f"assets/{self.audio_mode}/"

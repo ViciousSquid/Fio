@@ -55,7 +55,8 @@ def _names(tab):
 
 def test_pack_textures_models_and_sounds_are_listed(browser, project):
     textures = browser.tab_textures
-    assert _names(textures) == ["loose.png", "top.png"]
+    # The root shows everything: every folder's textures, loose and packed.
+    assert _names(textures) == ["loose.png", "top.png", "wall.png"]
     textures.load_directory(str(project / "assets/textures/Brick"))   # a pack folder
     assert _names(textures) == ["wall.png"]
     folders = [textures.dir_model.filePath(textures.dir_model.index(r, 0))
@@ -75,7 +76,7 @@ def test_a_pack_dropped_in_while_the_editor_runs_appears(browser, project):
         archive.writestr("textures/late.png", PNG)
     # What QFileSystemWatcher reports when a file lands in assets/.
     tab._on_asset_directory_changed(str(project / "assets"))
-    assert _names(tab) == ["late.png", "loose.png", "top.png"]
+    assert _names(tab) == ["late.png", "loose.png", "top.png", "wall.png"]
     (project / "assets/Later.fiopak").unlink()
     tab._on_asset_directory_changed(str(project / "assets"))
     assert _names(tab) == ["loose.png", "top.png"]
