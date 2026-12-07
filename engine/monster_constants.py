@@ -231,14 +231,21 @@ ALERTED_SECONDS = 30.0
 ALERTED_HEARING_MULT = 1.5
 ALERTED_ALERT_SECONDS = 1.0
 
-#: Bodies: a dead monster within BODY_SPOT_RADIUS of the spot being
-#: investigated, within BODY_SIGHT_DISTANCE of the investigator and in its
-#: clear line of sight, found while it walks there or looks around, makes it
-#: look around BODY_LOOK_EXTRA_TURNS quarter turns longer and raises its time
-#: cap by BODY_CAP_EXTRA_SECONDS (each body once per investigation). Looked
-#: for every BODY_CHECK_SECONDS.
-BODY_SPOT_RADIUS = 512.0
-BODY_SIGHT_DISTANCE = 1024.0
+#: Bodies: an awake monster that sees a dead one (within
+#: MONSTER_SIGHT_RANGE, in clear line of sight) while it patrols or
+#: investigates reacts once to each body: its 'alert' phase, then an
+#: investigation centred on the body that looks around BODY_LOOK_EXTRA_TURNS
+#: quarter turns longer and may last BODY_CAP_EXTRA_SECONDS longer. Looked
+#: for every BODY_CHECK_SECONDS, and only while there are bodies.
 BODY_LOOK_EXTRA_TURNS = 4
 BODY_CAP_EXTRA_SECONDS = 10.0
 BODY_CHECK_SECONDS = 0.25
+#: A monster that sees another die goes to the spot straight away: its
+#: 'alert' phase (facing it) is this short.
+DEATH_ALERT_SECONDS = 0.5
+#: A player's bullet striking, or projectile passing, within this of an awake
+#: monster makes it investigate where the shot came from.
+SHOT_NOTICE_RADIUS = 192.0
+#: A sound's line to a listener (engine.monster_alert) starts this far above
+#: where it was made, so a noise made at floor level does not graze the floor.
+SOUND_RISE = 16.0

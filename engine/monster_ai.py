@@ -1238,7 +1238,7 @@ all accumulated time when it runs, so simulation time is not lost.
         if thing.properties.pop('_kill', False):
             _set_render_flag(thing, 'dead', True)
             thing.properties.pop('is_shooting', None)
-            self.alerts.clear(thing)
+            self.alerts.died(thing)
             if self.monster_debug_active:
                 name = thing.properties.get('name', '?')
                 debug_log("MonsterAI",
@@ -2047,7 +2047,7 @@ the scalar fallback for callers that do not have the dense table.
             _set_render_flag(victim, 'dead', True)
             victim.properties.pop('is_shooting', None)
             victim.properties.pop('_aggro_target', None)
-            self.alerts.clear(victim)
+            self.alerts.died(victim)
             if self.lt.io_manager:
                 self.lt.io_manager.fire_output(victim, 'OnDeath')
             if self.monster_debug_active:
@@ -2055,6 +2055,10 @@ the scalar fallback for callers that do not have the dense table.
                 debug_log("MonsterAI",
                     f'<a href="filter:{v_name}" style="color: #EF5350; font-weight: bold; text-decoration: none;">{v_name}</a> '
                     f'<span style="color: #B71C1C; font-weight: bold;">DIED</span>')
+        elif attacker is None:
+            # A projectile or a blast it cannot pin on a monster in sight:
+            # it goes to look where it came from (engine.monster_alert).
+            self.alerts.hurt(victim, self._hurt_source())
         elif attacker is not None:
             # Retaliate — set aggro toward the attacker (an investigation
             # is over: it turns on whoever shot it).
@@ -2071,6 +2075,20 @@ the scalar fallback for callers that do not have the dense table.
                     f'<a href="filter:{a_name}" style="color: #42A5F5; font-weight: bold; text-decoration: none;">{a_name}</a> '
                     f'and has gone '
                     f'<span style="color: #FFEE58; font-weight: bold;">AGGRO</span>')
+
+    def _hurt_source(self):
+        """Where the shot that is hurting a monster now came from: the
+        monster that fired the projectile being applied, else the player."""
+        combat = self.lt.combat_runtime
+        owner = getattr(combat, 'projectile_damage_owner', None)
+        if owner:
+            shooter = self.lt.world_runtime.monster_by_id.get(owner)
+            if shooter is not None:
+                return tuple(float(v) for v in shooter.pos)
+        player = self.lt.player_runtime.player
+        if player is None:
+            return None
+        return tuple(float(v) for v in player.pos)
 
     # -------------------------------------------------------------------------
     # Projectile system (flying monsters)
@@ -2120,29 +2138,6 @@ the scalar fallback for callers that do not have the dense table.
     # -------------------------------------------------------------------------
     # Patrol system (PathNode navigation)
     # -------------------------------------------------------------------------
-
-    @staticmethod
-    def _nearest_audible_noise(thing_pos: glm.vec3, hearing_range: float, events: list):
-        """Return the closest noise event audible from thing_pos, or None.
-
-        Each event's reach is the monster's hearing range scaled by the
-        event's 'loudness' (gunfire carries further than a water splash), so
-        a quiet event has to be closer to register.
-        PERF: squared distances — only used for threshold + closest compares.
-        """
-        best_event = None
-        best_dist_sq = float('inf')
-        for event in events:
-            ex, ey, ez = event['pos']
-            dx = thing_pos.x - ex
-            dy = thing_pos.y - ey
-            dz = thing_pos.z - ez
-            dist_sq = dx * dx + dy * dy + dz * dz
-            reach = hearing_range * event.get('loudness', 1.0)
-            if dist_sq <= reach * reach and dist_sq < best_dist_sq:
-                best_dist_sq = dist_sq
-                best_event = event
-        return best_event
 
     def _update_monster_patrol(self, monster, state: Dict, mtype: str, delta: float):
         """Move monster along a chain of PathNodes when player is out of sight."""

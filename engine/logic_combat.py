@@ -286,6 +286,7 @@ class LogicCombat:
                                            centres, radii)
             killed = set()
             bleeding = []       # (the actor's centre, the ray that hit it)
+            landed = []         # where each hitscan ray struck (monsters notice)
             for (dist, point), candidates, direction, barrel in zip(
                     walls, pending, directions, barrels):
                 target = None
@@ -297,6 +298,8 @@ class LogicCombat:
                             self._wound(weapon, target)
                         break
                 if target is not None:
+                    if weapon.mode == 'hitscan':
+                        landed.append(target.pos)
                     if self._damage_monster(weapon, target):
                         killed.add(id(target))
                     results.append(True)
@@ -308,6 +311,7 @@ class LogicCombat:
                     continue
                 # A melee strike leaves no mark on the wall it meets.
                 if point is not None and weapon.mode == 'hitscan':
+                    landed.append(point)
                     self.bullet_marks.append({
                         'pos': point,
                         'time': time.perf_counter()
@@ -318,6 +322,10 @@ class LogicCombat:
                     if len(self.bullet_marks) > self.MAX_BULLET_MARKS:
                         del self.bullet_marks[:-self.MAX_BULLET_MARKS]
                 results.append(False)
+            if landed:
+                # Monsters near where the bullets struck go to look where
+                # they came from (engine.monster_alert).
+                logic.monster_ai.alerts.shot_landed(ray_origin, landed)
         if bleeding:
             # After the monsters' lock is released: only brushes are traced.
             self._spawn_blood(weapon, rows, bleeding)
@@ -613,11 +621,16 @@ class LogicCombat:
         })
         if logic.io_manager:
             logic.io_manager.fire_output(monster, 'OnDamaged')
+        alerts = logic.monster_ai.alerts
         if new_health > 0:
+            # Shot from out of its sight: it wakes and goes to look where the
+            # shot came from (engine.monster_alert; nothing if it sees you).
+            alerts.hurt(monster, logic.player_runtime.player.pos)
             return False
         monster.properties['dead'] = True
         monster.properties.pop('is_shooting', None)
         touch(monster)
+        alerts.died(monster)
         if logic.io_manager:
             logic.io_manager.fire_output(monster, 'OnDeath')
         if logic.monster_ai.monster_debug_active:
