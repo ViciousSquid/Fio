@@ -30,8 +30,8 @@ def test_the_set_is_what_the_engine_plays():
     from engine.explosions import EXPLOSION_SOUND, FIRE_LOOP_SOUND
     from engine.items import DEFAULT_DEFINITIONS
     from engine.monster_constants import MONSTER_SHOOT_SOUNDS
-    from engine.logic_triggers import TriggerRuntime
-    for name in [EXPLOSION_SOUND, TriggerRuntime.DEATH_SOUND, *MONSTER_SHOOT_SOUNDS.values(),
+    from engine.logic_triggers import LogicTriggers
+    for name in [EXPLOSION_SOUND, LogicTriggers.DEATH_SOUND, *MONSTER_SHOOT_SOUNDS.values(),
                  DEFAULT_DEFINITIONS['gun1']['weapon']['sound']]:
         assert is_gameplay_sound(name), name
     assert all(is_gameplay_sound(name) for name in HIDDEN)
