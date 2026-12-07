@@ -104,11 +104,11 @@ def _wait_for_lengths(tab):
 def test_the_audio_tab_is_a_list_with_name_length_and_preview(tab):
     assert isinstance(tab.view, AudioListView)
     model = tab.model
-    assert [model.headerData(c, Qt.Horizontal) for c in range(3)] == ["Name", "Length", ""]
+    assert [model.headerData(c, Qt.Horizontal) for c in range(3)] == ["Path", "Length", ""]
     _wait_for_lengths(tab)
     rows = [(model.index(r, NAME).data(), model.index(r, LENGTH).data())
             for r in range(model.rowCount())]
-    assert rows == [("beep.wav", "0:02"), ("zap.wav", "0.5s")]
+    assert rows == [("assets/sounds/beep.wav", "0:02"), ("assets/sounds/zap.wav", "0.5s")]
 
 
 class _FakeMusic:

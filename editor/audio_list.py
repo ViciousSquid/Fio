@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QHeaderView, QStyle,
 from engine.asset_archives import asset_bytes
 
 NAME, LENGTH, PREVIEW = range(3)
-HEADERS = ("Name", "Length", "")
+HEADERS = ("Path", "Length", "")
 
 #: Enough of a file's end to hold its last Ogg page.
 _OGG_TAIL = 65536
@@ -169,6 +169,7 @@ class AudioListModel(QAbstractTableModel):
         self.tab = tab
         self.entries = []
         self._rows = {}
+        self._paths = {}
         #: Seconds per file path, kept across folders (a revisit reads nothing).
         self.lengths = {}
         self._generation = 0
@@ -181,12 +182,23 @@ class AudioListModel(QAbstractTableModel):
         self._rows = {}
         for row, item in enumerate(entries):
             self._rows.setdefault(item.file_path, []).append(row)
+        # Each file as a Speaker names it, from the assets folder:
+        # 'assets/sounds/ui/click.wav'. Worked out once per listing.
+        self._paths = {item.file_path: self._asset_path(item) for item in entries}
         self.endResetModel()
         self._generation += 1
         unknown = [item.file_path for item in entries if item.file_path not in self.lengths]
         if unknown:
             QThreadPool.globalInstance().start(
                 _LengthJob(unknown, self._generation, self._signals))
+
+    def _asset_path(self, item):
+        root = getattr(self.tab.editor, 'root_dir', None)
+        if root:
+            rel = os.path.relpath(item.file_path, root).replace('\\', '/')
+            if rel.startswith('assets/'):
+                return rel
+        return item.name_text
 
     def _lengths_read(self, generation, found):
         self.lengths.update(found)
@@ -213,7 +225,7 @@ class AudioListModel(QAbstractTableModel):
         column = index.column()
         if role == Qt.DisplayRole:
             if column == NAME:
-                return item.name_text
+                return self._paths.get(item.file_path, item.name_text)
             if column == LENGTH:
                 return format_length(self.lengths.get(item.file_path))
             return None
