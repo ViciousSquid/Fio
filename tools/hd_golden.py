@@ -113,11 +113,19 @@ def _differences(expected, actual, *, frames=True, sources=True):
             if a.shape != b.shape:
                 found.append(("frame", key, "frame %s: %s against %s" % (key, a.shape, b.shape)))
                 continue
-            differing = int((a != b).any(axis=-1).sum())
+            mask = (a != b).any(axis=-1)
+            differing = int(mask.sum())
             if differing:
-                worst = int(np.abs(a.astype(int) - b.astype(int)).max())
+                step = np.abs(a.astype(int) - b.astype(int))
+                worst = int(step.max())
+                # Where, and how much on average: enough to tell a driver's
+                # rounding (scattered, small) from a surface drawn differently
+                # (a block) when the pictures themselves cannot be fetched.
+                ys, xs = np.nonzero(mask)
                 found.append(("frame", key, "frame %s: %d pixels differ (largest step %d)"
-                              % (key, differing, worst)))
+                              " in x %d-%d, y %d-%d, mean step %.1f"
+                              % (key, differing, worst, xs.min(), xs.max(),
+                                 ys.min(), ys.max(), float(step.max(axis=-1)[mask].mean()))))
     return found
 
 
