@@ -131,3 +131,19 @@ def test_a_plain_brush_has_no_curve_settings(main_window):
     host.set_selected_objects([box])
     host.property_editor.set_object(box, force=True)
     assert 'curve_collision_cb' not in host.property_editor._widgets
+
+
+def test_a_curve_has_no_behaviours_or_shaders(main_window):
+    host = main_window
+    host.placement_position = lambda: [0.0, 64.0, 0.0]
+    curve = host.create_curve('bevel')
+    host.set_selected_objects([curve])
+    host.property_editor.set_object(curve, force=True)
+    widgets = host.property_editor._widgets
+    for key in ('is_trigger', 'is_mover', 'is_door', 'is_physics',
+                'is_gravity_volume', 'is_light_volume'):
+        assert f'{key}_cb' not in widgets
+    assert 'shader_combo' not in widgets
+    assert 'curve_collision_cb' in widgets and 'lock_cb' in widgets
+    widgets['lock_cb'].setChecked(True)
+    assert curve.get('lock') is True

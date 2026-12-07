@@ -1269,6 +1269,7 @@ class PropertyEditor(QWidget):
         self.door_tab, self.door_tab_index = self._add_brush_tab(
             lambda: self._create_door_tab(brush), "assets/ui/controls/door.svg",
             "Door", is_door)
+        from engine import patch_geometry
         from engine.physics.brush_body import is_physics_brush
         from engine.gravity_volumes import is_gravity_volume
         is_volume = is_gravity_volume(brush)
@@ -1286,7 +1287,8 @@ class PropertyEditor(QWidget):
         self.shader_tab_index = self.tab_widget.addTab(self.shader_tab, load_icon("assets/ui/controls/shader.svg"), "Shader")
         self.tab_widget.setTabVisible(
             self.shader_tab_index,
-            shader_type not in ('<None>', None, '') and not (is_trigger or is_volume))
+            shader_type not in ('<None>', None, '') and not (is_trigger or is_volume)
+            and not patch_geometry.is_curve(brush))
 
         # A trigger or a gravity volume is never drawn in play: no colour.
         self.appearance_tab_index = self.tab_widget.addTab(
@@ -1527,7 +1529,12 @@ class PropertyEditor(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         from engine import patch_geometry
         if patch_geometry.is_curve(brush):
+            # A curve is only a surface: never a trigger, mover, door, physics
+            # object, gravity or light volume, and never shaded as glass,
+            # glow, water or fog. Its own settings and Lock are all it has.
             layout.addWidget(self._create_curve_group(brush))
+            layout.addStretch()
+            return w
 
         type_group = QGroupBox("Brush Type")
         _Style.apply(type_group, _Style.group_box("#F08000"))
@@ -1584,12 +1591,12 @@ class PropertyEditor(QWidget):
         return w
 
     def _create_curve_group(self, brush):
-        """A curve's own settings: Collision on or off (on: it collides as
-        a rough mesh of its surface; off: it is only seen)."""
+        """A curve's own settings, one row of checkboxes: Collision on or off (on: it collides as
+        a rough mesh of its surface; off: it is only seen), and Lock."""
         from engine import patch_geometry
-        group = QGroupBox("Curve")
-        _Style.apply(group, _Style.group_box("#F08000"))
+        group = QWidget()
         row = QHBoxLayout(group)
+        row.setContentsMargins(0, 0, 0, 0)
         cb = _make_checkbox("Collision", patch_geometry.collides(brush), None,
                             _Style.BEHAVIOUR_CHECKBOX)
         cb.setToolTip(
@@ -1606,8 +1613,15 @@ class PropertyEditor(QWidget):
             self.editor.set_curves_collision(targets, checked)
         cb.toggled.connect(toggled)
         row.addWidget(cb)
+        row.addSpacing(28)
+        lock_cb = _make_checkbox("Lock", brush.get('lock', False),
+                                 lambda c: self.update_object_prop('lock', c),
+                                 _Style.BEHAVIOUR_CHECKBOX)
+        lock_cb.setToolTip("Prevent selection/editing")
+        row.addWidget(lock_cb)
         row.addStretch()
         self._widgets['curve_collision_cb'] = cb
+        self._widgets['lock_cb'] = lock_cb
         return group
 
     def _section(self, text):
