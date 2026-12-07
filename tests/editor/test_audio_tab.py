@@ -1,8 +1,8 @@
 """The Asset Browser's Audio tab, and Speakers playing only from its folders.
 
-The tab shows assets/sounds or assets/music (an orange link toggles them, as
-the Maps tab toggles Maps and Packages), each with the folder panel (☰) for
-its subfolders. Double-clicking a sound gives it to the selected Speakers.
+The tab lists every sound under assets/sounds or assets/music (an orange
+link toggles them, as the Maps tab toggles Maps and Packages), subfolders
+included; the folder panel (☰) narrows it to one subfolder. Double-clicking a sound gives it to the selected Speakers.
 """
 
 import os
@@ -45,7 +45,8 @@ def test_audio_tab_shows_sounds_then_music_with_their_subfolders(browser, projec
     tabs = [browser.tabs.tabText(i) for i in range(browser.tabs.count())]
     assert tabs == ["Textures", "Models", "Maps", "Audio"]
     tab = browser.tab_audio
-    assert tab.audio_mode == "sounds" and _names(tab) == ["beep.wav"]
+    # Every sound under the folder, subfolders too: the sounds folder by default.
+    assert tab.audio_mode == "sounds" and _names(tab) == ["beep.wav", "ui/click.wav"]
     assert "Sounds" in tab.audio_header.text()
 
     tab.tree_toggle_btn.click()                          # the ☰ folder panel
@@ -57,14 +58,14 @@ def test_audio_tab_shows_sounds_then_music_with_their_subfolders(browser, projec
 
     tab.toggle_audio_folder()
     assert tab.audio_mode == "music" and "Music" in tab.audio_header.text()
-    assert _names(tab) == ["theme.ogg"]
+    assert _names(tab) == ["theme.ogg", "act1/boss.mp3"]
     root = tab.tree_view.rootIndex()
     assert os.path.samefile(tab.dir_model.filePath(root), project / "assets" / "music")
     tab.load_directory(str(project / "assets" / "music" / "act1"))
     assert _names(tab) == ["boss.mp3"]
 
     tab.toggle_audio_folder()
-    assert tab.audio_mode == "sounds" and _names(tab) == ["beep.wav"]
+    assert tab.audio_mode == "sounds" and _names(tab) == ["beep.wav", "ui/click.wav"]
 
 
 def test_a_sound_is_not_a_texture(browser):

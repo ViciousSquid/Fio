@@ -1056,6 +1056,25 @@ class AssetGridView(QAbstractItemView):
             self.tab._show_grid_menu(event.pos())
 
 
+def _audio_under(folder, extensions):
+    """The audio files under *folder* and its subfolders (loose or in the
+    archive), as '/'-joined paths relative to it, in browser order: a
+    folder's own files first, then each subfolder's."""
+    found = []
+    files, folders = [], []
+    for name in sorted(asset_listdir(folder), key=browser_order):
+        full = os.path.join(folder, name)
+        if asset_isdir(full):
+            folders.append(name)
+        elif os.path.splitext(name)[1].lower() in extensions:
+            files.append(name)
+    found.extend(files)
+    for name in folders:
+        found.extend(f"{name}/{rel}" for rel in
+                     _audio_under(os.path.join(folder, name), extensions))
+    return found
+
+
 def browser_order(name):
     """The order the browser lists a folder in: by name, except blood decal
     images (``blood_*``, gore's own) always last, after the decals you place."""
@@ -1656,8 +1675,16 @@ class AssetBrowserTab(QWidget):
             # Loose files and the category archive's members, read in place.
             # Nothing is opened here: a tile reads its file when it is shown,
             # and one that cannot be read shows "?".
-            files = sorted(asset_listdir(path), key=browser_order)
             extensions = self.extensions
+            if self.is_audio_tab:
+                # Every sound under the folder picked in the ☰ panel (the
+                # sounds or music folder itself by default), subfolders too.
+                self.items = [AssetItem(rel, os.path.join(path, *rel.split('/')),
+                                        is_audio=True)
+                              for rel in _audio_under(path, extensions)]
+                self.model.set_entries(self.items)
+                return
+            files = sorted(asset_listdir(path), key=browser_order)
             items = [AssetItem(f, os.path.join(path, f), is_model=self.is_model_tab,
                                is_audio=self.is_audio_tab)
                      for f in files if os.path.splitext(f)[1].lower() in extensions
