@@ -329,11 +329,11 @@ def test_a_detour_along_an_east_walkers_wall_is_found(world):
     assert found == "Aside"
 
 
-def _portal_room(strength, crate=False):
+def _portal_room(strength, crate=False, floor_top=0.0):
     """A floor, a wall at z = -8 with portal A (x 0) and B (x 600) in it,
     both facing +z; the floor half held by a down volume of *strength*."""
     brushes = [
-        box_brush("Floor", (0, -16, 0), (4000, 32, 4000)),
+        box_brush("Floor", (0, floor_top - 16.0, 0), (4000, 32, 4000)),
         box_brush("host", (0.0, 300.0, -8.0), (4000.0, 600.0, 16.0)),
         box_brush("Chamber", (0, 300, 500), (4000, 600, 1000),
                   is_gravity_volume=True, gravity_direction='down',
@@ -345,13 +345,13 @@ def _portal_room(strength, crate=False):
     return brushes
 
 
-def _portal_walk(world, strength, crate=False):
+def _portal_walk(world, strength, crate=False, floor_top=0.0):
     from editor.things import Portal
     from engine.portal_sight import PortalSight
     a = make_thing(Portal, "A", (0.0, 128.0, 0.0), portal_target="B")
     b = make_thing(Portal, "B", (600.0, 128.0, 0.0), portal_target="A")
-    walker = _monster("Walker", (0.0, HALF, 260.0), non_hostile=False)
-    ai, logic, grid = world(_portal_room(strength, crate), [walker],
+    walker = _monster("Walker", (0.0, floor_top + HALF, 260.0), non_hostile=False)
+    ai, logic, grid = world(_portal_room(strength, crate, floor_top), [walker],
                             player_pos=(600.0, 0.0, 300.0))
     sight = PortalSight()
     sight.rebuild([(a, b)])
@@ -376,3 +376,13 @@ def test_a_crate_in_front_of_a_portal_still_blocks_a_walker_under_gravity(world)
     assert under_gravity
     assert float(walker.pos[0]) == pytest.approx(0.0, abs=1.0)
     assert float(walker.pos[2]) >= 60.0 + 100.0 - 1.0     # held at the crate
+
+
+def test_a_walker_too_high_to_go_through_a_portal_finds_its_wall_solid(world):
+    """On a floor at y 124 a 192-high walker's middle reaches past the top
+    of the default aperture where a crossing is taken through it (the same
+    point the open mouth is tested at), so the wall the portal stands in
+    stays solid: it neither goes through nor walks through the wall."""
+    walker, under_gravity = _portal_walk(world, 0.5, floor_top=124.0)
+    assert under_gravity
+    assert float(walker.pos[2]) > 0.0                                # wall held
