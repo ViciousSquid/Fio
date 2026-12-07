@@ -540,6 +540,46 @@ def set_physics(prop, enabled):
     return changed
 
 
+def convert_prop(prop, physics):
+    """The editor's Convert To: make *prop* a prop_physics (*physics*) or a
+    plain Prop, in place -- the same object, so its name, id, transform,
+    model, look, parent and I/O connections are all kept. Returns whether
+    it changed; anything not a Prop, or already the kind asked for, is
+    left be.
+
+    Made a prop_physics, it starts as a newly placed one does
+    (:data:`PROP_PHYSICS_DEFAULTS`: solid, collides as its box, falls,
+    carryable), with the material its model brings (:func:`model_settings`:
+    the Ball rolls and bounces, a barrel topples) and the standard mass
+    scaled with its volume (:func:`scaled_mass`), as scaling a newly placed
+    one would weigh it. Made a Prop, it loses every physics setting
+    (:func:`set_physics`) -- carrying, collecting and exploding included, so
+    the record does not load back as a prop_physics (:meth:`Prop.__new__`).
+    """
+    if not isinstance(prop, Prop):
+        return False
+    physics = bool(physics)
+    if is_physics_prop(prop) == physics:
+        return False
+    if not physics:
+        return set_physics(prop, False)
+    props = prop.properties
+    model = props.get('model_path') if props.get('render_mode') == 'model' else ''
+    material = {key: value for key, value in (model_settings(model) or {}).items()
+                if is_physics_setting(key)}
+    for key, value in PROP_PHYSICS_DEFAULTS.items():
+        props[key] = list(value) if isinstance(value, list) else value
+    props.update(material)
+    if 'mass' not in material:
+        props['mass'] = scaled_mass(STANDARD_MASS, [1.0, 1.0, 1.0], props.get('scale'))
+    if 'topples' not in props:
+        props['topples'] = bool(model) and topples_by_default(model)
+    set_physics(prop, True)
+    normalise_collect_type(props)
+    prop._carry_before_collect = bool(props.get('carry_enabled', False))
+    return True
+
+
 def _physics_defaults(properties):
     """Give a prop_physics' *properties* every physics setting it lacks."""
     for key, value in PHYSICS_SETTING_DEFAULTS.items():

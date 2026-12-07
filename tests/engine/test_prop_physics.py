@@ -475,3 +475,22 @@ def test_only_a_prop_physics_has_a_mass():
     assert 'mass' not in body.properties
     set_physics(body, True)
     assert body.properties['mass'] == 20.0
+
+
+def test_convert_prop_makes_a_ball_a_rolling_body_and_back_to_scenery():
+    """The editor's Convert To: a Ball made a prop_physics rolls and bounces
+    as its preset says; made a Prop again it has none of it, so its record
+    loads back as a Prop."""
+    from engine.prop_entity import BALL_MODEL_PATH, convert_prop, is_physics_setting
+    ball = Prop.for_model(BALL_MODEL_PATH, pos=[0, 0, 0])
+    assert type(ball) is Prop and 'rolls' not in ball.properties
+    assert not convert_prop(ball, False)                  # already a Prop
+    assert convert_prop(ball, True) and type(ball) is prop_physics
+    assert ball.properties['rolls'] is True and ball.properties['bounciness'] == 0.5
+    assert ball.properties['carry_enabled'] is True
+    assert not convert_prop(ball, True)                   # already one
+    assert convert_prop(ball, False) and type(ball) is Prop
+    assert not [k for k in ball.properties if is_physics_setting(k)]
+    again = Prop(pos=[0, 0, 0], properties=json.loads(json.dumps(ball.properties)))
+    assert type(again) is Prop
+    assert not convert_prop(object(), True)

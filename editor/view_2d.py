@@ -5065,7 +5065,33 @@ class View2D(QWidget):
                     "volume says. Invisible and not solid in play; resize and "
                     "nudge it like any brush.")
             gravity_action.setData('gravity_volume')
-        if clicked_brush or gravity_targets:
+
+        # A Prop made a prop_physics, and back, both in "Convert To:": the
+        # selected Props, else the Prop under the cursor. A selection of
+        # both kinds offers both, each converting the Props it applies to.
+        prop_physics_action = None
+        plain_prop_action = None
+        prop_targets = self.prop_conversion_targets(click_pos)
+        if prop_targets:
+            from engine.prop_entity import is_physics_prop
+            if any(not is_physics_prop(p) for p in prop_targets):
+                prop_physics_action = convert_to().addAction(
+                    "Prop Physics" if physics_brush_action is None
+                    or physics_brush_action.text() != "Prop Physics"
+                    else "Prop Physics (selected props)")
+                prop_physics_action.setToolTip(
+                    "Make this Prop a prop_physics: it falls, is pushed and can "
+                    "be carried in play. Its model, look, name and connections "
+                    "are kept.")
+                prop_physics_action.setData('prop_physics')
+            if any(is_physics_prop(p) for p in prop_targets):
+                plain_prop_action = convert_to().addAction("Prop")
+                plain_prop_action.setToolTip(
+                    "Make this prop_physics a plain Prop: still scenery that "
+                    "only collides. Its physics, carrying, collecting and "
+                    "exploding settings are dropped.")
+                plain_prop_action.setData('prop')
+        if clicked_brush or gravity_targets or prop_targets:
             menu.addSeparator()
 
         # Standard Things
@@ -5158,6 +5184,14 @@ class View2D(QWidget):
 
         if gravity_action and action == gravity_action:
             self.set_brush_gravity_volume(gravity_targets)
+            return
+
+        if prop_physics_action is not None and action == prop_physics_action:
+            self.set_prop_physics(prop_targets, True)
+            return
+
+        if plain_prop_action is not None and action == plain_prop_action:
+            self.set_prop_physics(prop_targets, False)
             return
         
         plugin_choice = plugin_actions.get(action)
@@ -5435,6 +5469,66 @@ class View2D(QWidget):
             self.main_window.show_toast(
                 "Gravity volume made a plain brush again" if count == 1
                 else f"{count} gravity volumes made plain brushes again")
+        self.update()
+        view_3d = getattr(self.main_window, 'view_3d', None)
+        if view_3d is not None:
+            view_3d.update()
+        scene = getattr(self.editor, 'scene_hierarchy', None)
+        if scene is not None:
+            scene.refresh_list()
+        return True
+
+    def prop_conversion_targets(self, click_pos=None):
+        """The Props a right-click converts: the selected ones, else the one
+        under *click_pos* (screen), else none."""
+        from engine.prop_entity import Prop
+        state = self.editor.state
+        selected = getattr(state, 'selected_objects', None) or ()
+        if selected:
+            live = {id(t) for t in state.things}
+            props = [obj for obj in selected
+                     if isinstance(obj, Prop) and id(obj) in live]
+            if props:
+                return props
+        if click_pos is None:
+            return []
+        hit = self.get_object_at(click_pos)
+        return [hit] if isinstance(hit, Prop) else []
+
+    def set_prop_physics(self, props, physics):
+        """Make *props* prop_physics (*physics*) or plain Props
+        (:func:`engine.prop_entity.convert_prop`), as one undo step. Those
+        already the kind asked for are left be; all of *props* stay
+        selected. A locked Prop refuses the lot (a toast, nothing changed).
+        Returns whether anything changed."""
+        from engine.prop_entity import Prop, convert_prop, is_physics_prop
+        if isinstance(props, Prop):
+            props = [props]
+        live = {id(t) for t in self.editor.state.things}
+        props = [p for p in props if isinstance(p, Prop) and id(p) in live]
+        physics = bool(physics)
+        targets = [p for p in props if is_physics_prop(p) != physics]
+        if not targets:
+            return False
+        if any(p.properties.get('lock', False) for p in targets):
+            self.main_window.show_toast("Cannot convert a locked Prop", is_error=True)
+            return False
+        self.main_window.save_state()
+        for prop in targets:
+            convert_prop(prop, physics)
+        self.editor.state.mark_world_changed(targets)
+        self.editor.set_selected_objects(list(props))
+        if self.main_window.properties_tab_widget:
+            self._focus_properties_tab()
+        count = len(targets)
+        if physics:
+            self.main_window.show_toast(
+                "Prop made a prop_physics" if count == 1
+                else f"{count} Props made prop_physics")
+        else:
+            self.main_window.show_toast(
+                "prop_physics made a plain Prop" if count == 1
+                else f"{count} prop_physics made plain Props")
         self.update()
         view_3d = getattr(self.main_window, 'view_3d', None)
         if view_3d is not None:
