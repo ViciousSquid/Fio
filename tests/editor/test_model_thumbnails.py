@@ -402,3 +402,34 @@ def test_a_selected_glb_is_framed_white_inside_its_orange_border(qt_app, tmp_pat
         assert grab.pixelColor(cell.left() + 3, y) == QColor('white')
     finally:
         tab.close()
+
+
+def test_an_unreadable_saved_thumbnail_is_rendered_again(qt_app, tmp_path, monkeypatch):
+    calls = []
+    original = model_thumbnails.render
+    monkeypatch.setattr(model_thumbnails, 'render',
+                        lambda path, edge=EDGE: calls.append(path) or original(path, edge))
+    path = str(write_obj(tmp_path))
+    model_thumbnails.thumbnail(path)
+    assert len(calls) == 1
+    from engine.asset_archives import asset_stamp
+    saved = model_thumbnails.cache_path(path, asset_stamp(path))
+    good = open(saved, 'rb').read()
+    with open(saved, 'wb') as handle:
+        handle.write(good[:len(good) // 3])                 # truncated
+    asset_thumbnails.clear()
+    tab = _model_tab(qt_app, tmp_path)
+    try:
+        tab.finish_thumbnails()
+        assert len(calls) == 2                                # rendered again, once
+        item = _item(tab, 'crate.obj')
+        rendered = asset_thumbnails.lookup(item.file_path, variant=RENDERED)
+        assert rendered is not None and not rendered.isNull()
+        assert QImage(saved).size() == rendered.size()        # a good file again
+        drawn = _drawn(tab.tile_pixmap(item).toImage()).astype(int)
+        assert (drawn[:, 0] > drawn[:, 2] + 30).mean() > 0.5
+        tab.load_directory(str(tmp_path))
+        tab.finish_thumbnails()
+        assert len(calls) == 2
+    finally:
+        tab.close()

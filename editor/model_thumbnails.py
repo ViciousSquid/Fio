@@ -91,10 +91,17 @@ def thumbnail(path, stamp=None, edge=THUMBNAIL_EDGE):
     cached = cache_path(path, stamp, edge)
     if os.path.isfile(cached):
         image = QImage(cached)
-        stats['disk_hits'] += 1
-        if not image.isNull() and image.width() > 1:
-            return image
-        return QImage()                  # a 1x1 marker: it could not be drawn
+        size = (image.width(), image.height())
+        if not image.isNull() and size in ((edge, edge), (1, 1)):
+            stats['disk_hits'] += 1
+            # A 1x1 marker: this version of the model could not be drawn.
+            return image if size == (edge, edge) else QImage()
+        # Unreadable, truncated or the wrong size: made again.
+        print(f"[AssetBrowser] Saved thumbnail of '{path}' is unreadable; rendering it again")
+        try:
+            os.remove(cached)
+        except OSError:
+            pass
     stats['rendered'] += 1
     try:
         rgba = render(path, edge)
@@ -104,6 +111,18 @@ def thumbnail(path, stamp=None, edge=THUMBNAIL_EDGE):
     image = to_qimage(rgba) if rgba is not None else QImage()
     _write(cached, image)
     return image
+
+
+def cached_on_disk(path, stamp, edge=THUMBNAIL_EDGE):
+    """Whether *path*'s thumbnail at *stamp* is saved and looks readable
+    (its header names a picture of the size kept): reading it is then
+    about as quick as drawing a wireframe. A header read; any thread."""
+    from PyQt5.QtGui import QImageReader
+    cached = cache_path(path, stamp, edge)
+    if cached is None or not os.path.isfile(cached):
+        return False
+    size = QImageReader(cached).size()
+    return size.isValid() and (size.width(), size.height()) in ((edge, edge), (1, 1))
 
 
 def to_qimage(rgba):

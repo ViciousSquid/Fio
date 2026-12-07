@@ -807,8 +807,7 @@ class ThumbnailLoader(QObject):
                 self._render_pending.add(path)
                 self._renders.append(path)
                 self._start_render()
-            disk = model_thumbnails.cache_path(path, stamp)
-            if disk is not None and os.path.isfile(disk):
+            if model_thumbnails.cached_on_disk(path, stamp):
                 return                           # a file read: no wireframe first
         if (rendered is None or rendered.isNull()) and path not in self._pending \
                 and asset_thumbnails.lookup(path, stamp=stamp) is None:
