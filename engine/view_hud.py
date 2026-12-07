@@ -101,15 +101,14 @@ class ViewHud:
 
     def _draw_console_pick_label(self, painter, viewport_width):
         """What the console's ``pick`` selected, at the top of the view while
-        the world waits frozen: its name, its UUID, and the commands it takes."""
-        name, uuid, commands = self.view.console_pick_label
+        the world waits frozen: its name and its UUID (the commands it takes
+        are not drawn over the view)."""
+        name, uuid, _commands = self.view.console_pick_label
         title = QFont("Fio UI", 22)              # the HUD's own face, Fio UI
         title.setBold(True)
         msg = self.view._hud_msg_font
         lines = ((title, str(name)),
-                 (msg, f"UUID {uuid or '(none)'}"),
-                 (msg, f"Selected - type {commands} in the console; "
-                       "it happens when the console closes (Esc resumes)"))
+                 (msg, f"UUID {uuid or '(none)'}"))
         # Stacked by each font's own line spacing, so no line runs into the
         # next whatever the fonts' sizes; a line wider than the view is cut
         # short with an ellipsis rather than run off it.

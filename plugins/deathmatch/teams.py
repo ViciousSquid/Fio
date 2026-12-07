@@ -268,7 +268,9 @@ class TeamGame:
             self.draw(flag)
 
         def contacts():
-            for fighter in sorted(session.fighters.values(), key=lambda f: f.key):
+            # Join order (the fighters' dict): a bot added in the match has a
+            # random id, so ordering by id made a seeded match unrepeatable.
+            for fighter in list(session.fighters.values()):
                 if not fighter.alive or fighter.spectator or fighter.team not in TEAMS:
                     continue
                 for flag in self.flags.values():
@@ -303,8 +305,10 @@ class TeamGame:
         enemy = next(flag for team, flag in self.flags.items() if team != fighter.team)
         if fighter.carrying:
             return "carry", (own.pos if own.state == "dropped" else own.home)
-        bots = sorted((f.key for f in self.session.fighters.values()
-                       if f.role == "bot" and not f.spectator and f.team == fighter.team))
+        # In join order, not by id: an added bot's id is random, and the
+        # defenders must be the same ones each time a seeded match is played.
+        bots = [f.key for f in self.session.fighters.values()
+                if f.role == "bot" and not f.spectator and f.team == fighter.team]
         defender = fighter.key in bots[2::3]
         if own.state != "home":
             thief = self.session.fighters.get(own.carrier)

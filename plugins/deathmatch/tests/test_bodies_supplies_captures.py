@@ -232,16 +232,34 @@ def first_capture(logic, session, seconds):
 
 
 @pytest.mark.slow
-def test_a_seeded_4v4_fctf_bot_match_on_space_captures_within_five_minutes():
+def test_a_seeded_4v4_fctf_bot_match_on_space_captures_within_a_minute():
+    # Space's own seed: a flyer's run to the enemy flag and home again takes
+    # about a minute, and this seed's first capture is that one clean run.
     logic, session, stop = free_match("Space_Arena.json", "fctf",
                                       [("Extra Red", "red"), ("Extra Blue", "blue")])
     try:
         bots = [f for f in session.fighters.values() if f.entity is not None]
         assert len(bots) == 8 and sorted(f.team for f in bots) == ["blue"] * 4 + ["red"] * 4
         assert all(f.fly for f in bots)
-        assert first_capture(logic, session, 300) is not None, dict(session.game.scores)
+        assert first_capture(logic, session, 60) is not None, dict(session.game.scores)
     finally:
         stop()
+
+
+def test_a_seeded_match_plays_the_same_twice():
+    # Bots added in the match get random ids: roles and flag contacts go by
+    # join order, so a seed replays the same match.
+    def run():
+        logic, session, stop = free_match("Space_Arena.json", "fctf",
+                                          [("Extra Red", "red"), ("Extra Blue", "blue")])
+        try:
+            for _ in range(240):
+                logic._tick_play_mode(TICK)
+            return [(f.name, tuple(round(float(v), 3) for v in f.actor.pos))
+                    for f in session.fighters.values() if f.entity is not None]
+        finally:
+            stop()
+    assert run() == run()
 
 
 def test_a_bot_stood_on_a_wall_meets_bodies_along_its_own_up():

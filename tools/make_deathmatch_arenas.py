@@ -264,14 +264,24 @@ def team_things(m, team, base, angle, bots, skills):
 # Space
 # --------------------------------------------------------------------------
 
+#: How far each team's half of Space stands out from the middle beyond its
+#: first layout: flags 9100 apart, so a flyer's run to the enemy flag and
+#: home again takes about a minute (cruise 400/s, routes bend).
+SPACE_SPREAD = 2400.0
+#: Space's match seed: with the stock teams and two more bots (4v4), the
+#: first capture comes at 55.6 s, one clean run there and back.
+SPACE_SEED = 8
+
+
 def space():
     m = Map("Space_Arena")
+    D = SPACE_SPREAD
     deck = "sci_fi_metal_panel01.jpg"
     trim = "sci_fi_mtlwall.jpg"
     base_y, wing_y, hub_y = 384.0, 192.0, 0.0
     # Bases: high platforms at the ends, with a back wall and side rails.
     for team, sx in (("red", -1), ("blue", 1)):
-        bx = sx * 2000
+        bx = sx * (2000 + D)
         m.slab(f"{team}_Base", bx, 0, 768, 896, base_y, tex=deck, toptex="scifipnl01.jpeg")
         m.box(f"{team}_BaseWall", (bx + sx * 400, base_y + 128, 0), (32, 256, 896), trim)
         m.box(f"{team}_BaseLight", (bx + sx * 380, base_y + 200, 0), (8, 32, 512), "scifi_light_blu.png"
@@ -279,16 +289,22 @@ def space():
         m.box(f"{team}_Pillar", (bx - sx * 120, base_y + 64, 0), (96, 128, 96), trim)
         # Wing platforms a level down, north and south.
         for side, sz in (("N", 1), ("S", -1)):
-            wx, wz = sx * 1150, sz * 760
+            wx, wz = sx * (1150 + D), sz * 760
             m.slab(f"{team}_Wing{side}", wx, wz, 512, 512, wing_y, tex=deck)
             # Base -> wing: a flight down along z from the base's edge.
-            m.stairs(f"{team}_BaseStair{side}", sx * 1750, sz * (448 + 288), "z", -sz, 160, wing_y, base_y)
-            m.slab(f"{team}_BaseLanding{side}", sx * 1750, sz * (448 + 288 + 80), 192, 160, wing_y,
+            m.stairs(f"{team}_BaseStair{side}", sx * (1750 + D), sz * (448 + 288), "z", -sz, 160, wing_y, base_y)
+            m.slab(f"{team}_BaseLanding{side}", sx * (1750 + D), sz * (448 + 288 + 80), 192, 160, wing_y,
                    thick=32, tex=deck, walk=False)
-            m.box(f"{team}_WingBridge{side}", (sx * 1500, wing_y - 16, sz * 816), (320, 32, 160), deck)
-            m.extra_nodes.append((sx * 1500, wing_y, sz * 816))
+            m.box(f"{team}_WingBridge{side}", (sx * (1500 + D), wing_y - 16, sz * 816), (320, 32, 160), deck)
+            m.extra_nodes.append((sx * (1500 + D), wing_y, sz * 816))
             # Wing -> hub: a flight down along x toward the middle.
-            m.stairs(f"{team}_HubStair{side}", sx * 900 - sx * 288, sz * 760, "x", sx, 160, hub_y, wing_y)
+            m.stairs(f"{team}_HubStair{side}", sx * (900 + D) - sx * 288, sz * 760, "x", sx, 160, hub_y,
+                     wing_y)
+            # The long way in: a causeway on the hub's level from the hub's
+            # edge to the foot of that flight (walkers cross on it).
+            near, far = 640.0, 900.0 + D - 288.0
+            m.slab(f"{team}_Causeway{side}", sx * (near + far) / 2, sz * 760, far - near, 192, hub_y,
+                   thick=32, tex=deck, inset=48)
     # The hub: a wide platform in the middle, cover, and the crown deck
     # above it reached by a lift, in a low-gravity volume.
     m.slab("Hub", 0, 0, 1280, 1792, hub_y, tex=deck, toptex="foxhex.jpg")
@@ -304,38 +320,41 @@ def space():
           gravity_direction="down", gravity_strength=0.4, gravity_enabled=True, gravity_blend_time=0.5)
     # Floating debris for flyers to weave through (nothing to stand on).
     for i, (dx, dy, dz) in enumerate(((-900, 700, 0), (900, 700, 0), (0, 900, 1100), (0, 900, -1100),
-                                      (-1500, 950, 600), (1500, 950, -600))):
+                                      (-1500 - D / 2, 950, 600), (1500 + D / 2, 950, -600),
+                                      (-2200, 800, -500), (2200, 800, 500))):
         m.box(f"Debris{i}", (dx, dy, dz), (160, 96, 160), "Metal_08-512x512.png")
     # The void: falling in kills.
-    m.box("Void", (0, -1400, 0), (9000, 1200, 9000), "trigger.jpg", is_trigger=True,
+    m.box("Void", (0, -1400, 0), (9000 + 2 * D, 1200, 9000), "trigger.jpg", is_trigger=True,
           trigger_action="hurt", hurt_amount=1000, trigger_type="Multiple")
     # Air layers above and between the platforms.
-    xs = [-2000, -1400, -700, 0, 700, 1400, 2000]
+    # Columns at most ~700 apart along the long axis (air links reach 820).
+    xs = frange(-2000 - D, 2000 + D, 700)
     zs = [-1000, -400, 400, 1000]
     for y in (450, 800, 1150):
         m.air_layer(xs, zs, y)
-    m.air_layer([-2000, 2000], [0], 640)
+    m.air_layer([-2000 - D, 2000 + D], [0], 640)
     # Things.
-    m.thing("playerstart", (-2000, base_y + 50, 300), "PlayerStart_1", angle=90, primary=True,
+    m.thing("playerstart", (-2000 - D, base_y + 50, 300), "PlayerStart_1", angle=90, primary=True,
             creation_index=0, sky_image="assets/backgrounds/void-panorama-q80.webp")
     m.thing("deathmatchsettings", (0, 0, 0), "Arena_Rules", frag_limit=0, time_limit=600.0,
-            respawn_delay=3.0, spawn_protection=1.5, seed=7, show_hud=True, game_type="fctf",
+            respawn_delay=3.0, spawn_protection=1.5, seed=SPACE_SEED, show_hud=True, game_type="fctf",
             player_team="red", capture_limit=3, flag_return_time=30)
-    red, blue = (-2150, base_y, 0), (2150, base_y, 0)
+    red, blue = (-2150 - D, base_y, 0), (2150 + D, base_y, 0)
     m.thing("deathmatchflag", red, "red_flag", team="red")
     m.thing("deathmatchflag", blue, "blue_flag", team="blue")
-    team_things(m, "red", (-1950, base_y, 0), 90, ["Vega", "Rigel", "Talon"], ["normal", "hard", "easy"])
-    team_things(m, "blue", (1950, base_y, 0), 270, ["Nova", "Pulsar", "Quasar"], ["normal", "easy", "hard"])
-    for i, (x, y, z) in enumerate(((-2000, base_y + 300, 0), (2000, base_y + 300, 0), (0, 420, 0),
-                                   (-1150, 420, 760), (1150, 420, -760), (-1150, 420, -760),
-                                   (1150, 420, 760), (0, 900, 0))):
+    team_things(m, "red", (-1950 - D, base_y, 0), 90, ["Vega", "Rigel", "Talon"], ["normal", "hard", "easy"])
+    team_things(m, "blue", (1950 + D, base_y, 0), 270, ["Nova", "Pulsar", "Quasar"], ["normal", "easy", "hard"])
+    for i, (x, y, z) in enumerate(((-2000 - D, base_y + 300, 0), (2000 + D, base_y + 300, 0), (0, 420, 0),
+                                   (-1150 - D, 420, 760), (1150 + D, 420, -760), (-1150 - D, 420, -760),
+                                   (1150 + D, 420, 760), (0, 900, 0), (-D / 2 - 600, 300, 0),
+                                   (D / 2 + 600, 300, 0))):
         m.light(f"Arena_Light_{i}", (x, y, z), radius=1500, intensity=1.0,
                 colour=(170, 190, 255) if i % 2 else (230, 220, 255))
     m.pickup("Health_Hub_N", (0, 50, 640), "health", 50)
     m.pickup("Health_Hub_S", (0, 50, -640), "health", 50)
     m.pickup("Shotgun_Crown", (0, 562, 0), "item", item="gun2")
-    m.pickup("Ammo_RedWing", (-1150, wing_y + 50, 760), "ammo", 8)
-    m.pickup("Ammo_BlueWing", (1150, wing_y + 50, -760), "ammo", 8)
+    m.pickup("Ammo_RedWing", (-1150 - D, wing_y + 50, 760), "ammo", 8)
+    m.pickup("Ammo_BlueWing", (1150 + D, wing_y + 50, -760), "ammo", 8)
     finish(m, "Space_Arena.json", dict(red=red, blue=blue))
 
 
