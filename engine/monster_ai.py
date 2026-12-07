@@ -967,6 +967,7 @@ all accumulated time when it runs, so simulation time is not lost.
         # ---- Step toward the target, sliding along walls ------------------
         final = p32.copy()
         stepped = np.zeros(len(rows), dtype=bool)
+        walked = None               # the rows that tried a step (for _chase_stuck)
         mover = in_sight & (dist_sq > MONSTER_STOP_DISTANCE * MONSTER_STOP_DISTANCE)
         if mover.any():
             m = np.flatnonzero(mover)
@@ -988,7 +989,15 @@ all accumulated time when it runs, so simulation time is not lost.
             direction = np.where(flat[:, None], flattened, direction)
             m = m[ok]
             direction = direction[ok]
+            walked = m
             if len(m):
+                # Rows stuck or sidestepping (_stuck_step's records): looked
+                # up from the records' side, so with none stuck this is one
+                # truth test. A sidestepping row steps to its side instead
+                # -- the same batched wall test, nothing added.
+                stuck_recs = self._chase_stuck_rows(t, rows, m) if self._chase_stuck else ()
+                if stuck_recs:
+                    direction = self._chase_side_ways(t, rows, m, direction, stuck_recs)
                 step = (direction * np.float32(MONSTER_MOVE_SPEED)
                         * delta[m].astype(np.float32)[:, None])
                 start = p32[m]
@@ -1022,6 +1031,18 @@ all accumulated time when it runs, so simulation time is not lost.
                 moved = free_full | free_x | free_z
                 final[m[moved]] = choice[moved]
                 stepped[m[moved]] = True
+                # Progress along the way each row wanted, in doubles from the
+                # float32 positions (as _stuck_step sums it).
+                disp = choice.astype(np.float64) - start.astype(np.float64)
+                way = direction.astype(np.float64)
+                progress = (disp[:, 0] * way[:, 0] + disp[:, 1] * way[:, 1]
+                            + disp[:, 2] * way[:, 2])
+                progressed = moved & (progress >= MONSTER_STUCK_PROGRESS
+                                      * MONSTER_MOVE_SPEED * delta[m])
+                if stuck_recs or not progressed.all():
+                    self._chase_stuck_update(t, rows, m, progressed, stuck_recs)
+        if self._chase_stuck:
+            self._chase_stuck_drop(t, rows, walked)
 
         # ---- A flyer that moved down never sinks into the floor ----------
         # (one batched ground query, for those rows only: _floor_clamp's rule)
@@ -1114,6 +1135,87 @@ all accumulated time when it runs, so simulation time is not lost.
                 flag_changed.append(monsters[row])
         if flag_changed:
             JOURNAL.record_many(flag_changed, STATE)
+
+    # -- Sidestepping in the batch: _stuck_step's rule over rows ------------
+
+    def _chase_stuck_rows(self, t, rows, m):
+        """``[(i, key, rec, sidestepping)]`` for the stepping rows ``rows[m]``
+        that have a _chase_stuck record (*i* indexes *m*)."""
+        at = np.full(t.count, -1, dtype=np.int64)
+        at[rows[m]] = np.arange(len(m))
+        row_of = t.row_of
+        found = []
+        for key, rec in self._chase_stuck.items():
+            row = row_of.get(key)
+            if row is not None and row < t.count and at[row] >= 0:
+                found.append((int(at[row]), key, rec, rec[1] > 0))
+        return found
+
+    def _chase_side_ways(self, t, rows, m, direction, stuck_recs):
+        """*direction* with each sidestepping row's side way in its place:
+        the vectors _side_direction makes (no gravity row is batched), in
+        the same float32 arithmetic."""
+        side = [(i, rec[2]) for i, _key, rec, sidestepping in stuck_recs if sidestepping]
+        if not side:
+            return direction
+        idx = np.array([i for i, _ in side], dtype=np.int64)
+        which = np.array([s for _, s in side], dtype=np.int64)
+        d = direction[idx]
+        fly = t.flying[rows[m[idx]]]
+        zero = np.zeros(len(idx), dtype=np.float32)
+        lateral = np.stack((-d[:, 2], zero, d[:, 0]), axis=1)
+        length = np.sqrt(lateral[:, 0] * lateral[:, 0] + np.float32(0.0) * np.float32(0.0)
+                         + lateral[:, 2] * lateral[:, 2])
+        level = length.astype(np.float64) >= 1e-6
+        with np.errstate(divide='ignore', invalid='ignore'):
+            unit = lateral / length[:, None]
+        unit = np.where(level[:, None], unit, np.array((1.0, 0.0, 0.0), dtype=np.float32))
+        lateral = np.where(fly[:, None], unit, lateral)
+        lateral = np.where((which % 2 == 0)[:, None], lateral, -lateral)
+        vertical = np.zeros((len(idx), 3), dtype=np.float32)
+        vertical[:, 1] = np.where(which == 0, 1.0, -1.0)
+        ways = np.where((fly & (which < 2))[:, None], vertical, lateral)
+        direction = direction.copy()
+        direction[idx] = ways.astype(np.float32)
+        return direction
+
+    def _chase_stuck_update(self, t, rows, m, progressed, stuck_recs):
+        """_stuck_step's bookkeeping for the rows that stepped: only rows
+        with a record or without progress are touched."""
+        store = self._chase_stuck
+        has = np.zeros(len(m), dtype=bool)
+        for i, key, rec, sidestepping in stuck_recs:
+            has[i] = True
+            if sidestepping:
+                rec[1] -= 1
+                if not progressed[i]:
+                    rec[2] = (rec[2] + 1) % (4 if t.flying[rows[m[i]]] else 2)
+            elif progressed[i]:
+                del store[key]
+            else:
+                rec[0] += 1
+                if rec[0] >= MONSTER_SIDESTEP_AFTER:
+                    rec[0] = 0
+                    rec[1] = MONSTER_SIDESTEP_TICKS
+        monsters = t.monsters
+        for i in np.flatnonzero(~progressed & ~has).tolist():
+            rec = store[id(monsters[rows[m[i]]])] = [1, 0, 0]
+            if rec[0] >= MONSTER_SIDESTEP_AFTER:
+                rec[0] = 0
+                rec[1] = MONSTER_SIDESTEP_TICKS
+
+    def _chase_stuck_drop(self, t, rows, walked):
+        """Forget the records of batched rows that did not step this tick
+        (they stopped, lost sight, or cannot step), and of monsters no longer
+        in the table; rows run by the per-monster path keep theirs."""
+        here = np.zeros(t.count, dtype=bool)
+        here[rows] = True
+        if walked is not None and len(walked):
+            here[rows[walked]] = False
+        row_of = t.row_of
+        for key in [key for key in self._chase_stuck
+                    if (row := row_of.get(key)) is None or row >= t.count or here[row]]:
+            del self._chase_stuck[key]
 
     def _portal_shot_legs(self, sight, k, eye, target_eye):
         """The two legs ``((eye, at_a), (at_b, target_eye))`` of a clear shot
