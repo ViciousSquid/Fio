@@ -360,7 +360,7 @@ class MonsterPhysics:
                 if t.flying[row]:
                     pos = glm.vec3(*gravity.floor_clamp(row, (pos.x, pos.y, pos.z)))
                 monster.pos = [float(pos.x), float(pos.y), float(pos.z)]
-                t.pos[row] = monster.pos
+                ai.table.pos[row] = monster.pos
             entry[1] = v = v * decay
             if float(v @ v) < ai.KNOCKBACK_MIN_SPEED ** 2:
                 done.append(key)
