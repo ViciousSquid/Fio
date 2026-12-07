@@ -1238,6 +1238,8 @@ class Ui_MainWindow(object):
         bottom_widget = QWidget()
         bottom_layout = QHBoxLayout(bottom_widget)
         bottom_layout.setContentsMargins(10, 2, 10, 2)
+        # The gap between one label-and-box group and the next.
+        BAR_GAP = 8
         
         MainWindow.grid_size_spinbox = PowerOfTwoSpinBox()
         MainWindow.grid_size_spinbox.setRange(2, 128)
@@ -1254,7 +1256,7 @@ class Ui_MainWindow(object):
         MainWindow.grid_size_spinbox.setParent(bottom_widget)
         MainWindow.grid_size_spinbox.hide()
 
-        bottom_layout.addSpacing(20)
+        bottom_layout.addSpacing(BAR_GAP)
         bottom_layout.addWidget(QLabel("Grid Size:"))
         bottom_layout.addWidget(MainWindow.world_size_spinbox)
         
@@ -1264,7 +1266,7 @@ class Ui_MainWindow(object):
         MainWindow.display_mode_combobox.setCurrentText("Textured")
         MainWindow.display_mode_combobox.currentTextChanged.connect(MainWindow.set_brush_display_mode)
         
-        bottom_layout.addSpacing(20)
+        bottom_layout.addSpacing(BAR_GAP)
         bottom_layout.addWidget(QLabel("Cull Dist:"))
         MainWindow.cull_dist_spinbox = QSpinBox()
         # Range mirrors engine.view_distance's supported span so the spinbox
@@ -1281,7 +1283,7 @@ class Ui_MainWindow(object):
         MainWindow.cull_dist_spinbox.valueChanged.connect(MainWindow.set_cull_distance)
         bottom_layout.addWidget(MainWindow.cull_dist_spinbox)
 
-        bottom_layout.addSpacing(20)
+        bottom_layout.addSpacing(BAR_GAP)
         bottom_layout.addWidget(QLabel("Display:"))
         bottom_layout.addWidget(MainWindow.display_mode_combobox)
 
@@ -1293,7 +1295,7 @@ class Ui_MainWindow(object):
             "Play-mode camera. 'Overhead' is a top-down view (GTA 1 / Alien Swarm style).")
         MainWindow.camera_mode_combobox.currentTextChanged.connect(MainWindow.set_camera_mode)
 
-        bottom_layout.addSpacing(20)
+        bottom_layout.addSpacing(BAR_GAP)
         bottom_layout.addWidget(QLabel("Cam:"))
         bottom_layout.addWidget(MainWindow.camera_mode_combobox)
 
@@ -1309,7 +1311,7 @@ class Ui_MainWindow(object):
             "Changes at once. Low-power Mode always draws with Classic.")
         MainWindow.renderer_combobox.currentIndexChanged.connect(
             MainWindow.set_renderer_from_bar)
-        bottom_layout.addSpacing(20)
+        bottom_layout.addSpacing(BAR_GAP)
         bottom_layout.addWidget(QLabel("Renderer:"))
         bottom_layout.addWidget(MainWindow.renderer_combobox)
         MainWindow.sync_renderer_combobox()
