@@ -104,7 +104,7 @@ class _CellRows:
 
     __slots__ = ('keys', 'starts', 'rows', 'lo', 'hi', 'movers', 'brushes',
                  '_unpacked_cells', '_mover_rows', '_seen', '_lock', '_mover_boxes',
-                 '_mover_at', '_asleep', 'shaped', '_slices')
+                 '_mover_at', '_asleep', 'shaped', 'curves', '_slices')
 
     #: Queries from which :meth:`_pairs_filed` finds its cells with NumPy (one
     #: ``searchsorted`` for the batch); below it, a dict lookup a query. NumPy
@@ -176,6 +176,13 @@ class _CellRows:
             ('geometry' in b or bool(b.get('is_mover') or b.get('is_door'))
              or b.get('_collision_mode') == 'mesh'
              for b in brushes), dtype=np.bool_, count=count)
+        #: row -> whether it is a curve's collision mesh
+        #: (LogicCollision.build_curve_collision_brushes): a surface with no
+        #: thickness, which physics meets triangle by triangle
+        #: (engine.physics.rigid.curve_contacts), not by its columns.
+        self.curves = np.fromiter(
+            (b.get('_curve_collision') is not None for b in brushes),
+            dtype=np.bool_, count=count)
         self.movers = []
         for row, brush in enumerate(brushes):
             if ('geometry' in brush or '_mesh_bounds' in brush

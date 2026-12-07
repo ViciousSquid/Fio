@@ -799,8 +799,12 @@ class EditorState:
                 # space: re-expressed in its local frame about their own
                 # centre, which becomes its pos (a stale pos/size copy cannot
                 # misplace it). From version 5 they are local already and
-                # only the size copy (not saved) is re-derived.
-                if world_planes:
+                # only the size copy (not saved) is re-derived. A curve is
+                # never such a brush (curves came long after version 5): its
+                # planes and patch points are about its pos, whatever the
+                # file says -- re-centred, the curve would move off its
+                # points' frame (sanitise below re-derives its planes).
+                if world_planes and 'patch' not in brush:
                     _localise_legacy(brush)
                 else:
                     _normalise_placement(brush)
@@ -957,7 +961,7 @@ class EditorState:
                     record = dict(record)
                     _migrate_legacy_faces(record)
                     records[identity] = record
-                if world_planes and 'geometry' in record:
+                if world_planes and 'geometry' in record and 'patch' not in record:
                     record = dict(record)
                     _localise_legacy(record)
                     records[identity] = record

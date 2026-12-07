@@ -504,7 +504,7 @@ def _box_contacts_small(depth, normal, side_depth, side_normal, query, lo, hi,
             into_normal[index] = [_FACE_NORMALS[found[i][1]] for i in index]
 
 
-def world_contacts(grid, points, before, sides=False, centres=None):
+def world_contacts(grid, points, before, sides=False, centres=None, centres_before=None):
     """``(depth, normal)`` for each of *points* ``(m, 3)`` against the
     world, zero depth where it is clear. *before* is where each point was
     at the start of the step, which says which face of a box it came in
@@ -512,7 +512,11 @@ def world_contacts(grid, points, before, sides=False, centres=None):
 
     With *sides*, also ``(index, depth, normal)``: a second contact for each
     point whose first is a floor under it and which is also in a box's side
-    (a lower corner at the foot of a wall)."""
+    (a lower corner at the foot of a wall).
+
+    *centres_before*, where each point's body's centre was at the start of
+    the step: which side of a curve's surface the body is on
+    (:func:`curve_contacts`)."""
     m = len(points)
     depth = np.zeros(m)
     normal = np.zeros((m, 3))
@@ -570,7 +574,9 @@ def world_contacts(grid, points, before, sides=False, centres=None):
                 wall = ins & (face % 3 != 1)
                 _keep_deepest(side_depth, side_normal, q[wall], d[wall], nrm[wall])
 
-        shp = inside & shaped
+        # A curve's mesh is a surface with no thickness: its columns have
+        # none to be inside of. It is met triangle by triangle, below.
+        shp = inside & shaped & ~rows.curves[row]
         if shp.any():
             q, r = query[shp], row[shp]
             lo_s, hi_s = lo[shp], hi[shp]
@@ -630,6 +636,9 @@ def world_contacts(grid, points, before, sides=False, centres=None):
                 ok = floor | ceiling | (flat > 1e-6)
                 _keep_deepest(depth, normal, q[ok], d[ok], nrm[ok])
 
+    curve_contacts(grid, points, before, centres, depth, normal, side_depth, side_normal,
+                   centres_before=centres_before)
+
     heights = grid.terrain_heights(points[:, 0], points[:, 2])
     if heights is not None:
         heights = np.asarray(heights, dtype=np.float64)
@@ -644,6 +653,185 @@ def world_contacts(grid, points, before, sides=False, centres=None):
     if sides:
         return depth, normal, _seconds(depth, normal, side_depth, side_normal)
     return depth, normal
+
+
+#: How far behind a curve's surface a point may be and still be pushed back
+#: out of it (further is the other side of it). Deeper than a substep's move
+#: at the speeds bodies reach; a faster one is caught by :func:`sweep`.
+CURVE_REACH = 24.0
+#: Barycentric slack: a point over the shared edge of two of a curve's
+#: triangles is over both, so none slips between them.
+_CURVE_EDGE = 1e-3
+
+
+def _curve_triangles(brush):
+    """A curve proxy's triangles as arrays, prepared once and kept on it:
+    ``(a, e1, e2, n, d00, d01, d11, inv)`` -- a corner, its two edges, the
+    unit normal, and what the barycentric test needs."""
+    prepared = brush.get('_curve_planes')
+    if prepared is not None:
+        return prepared
+    arrays = brush.get('_mesh_arrays')
+    verts = np.asarray(arrays[1] if arrays else (), dtype=np.float64).reshape(-1, 3, 3)
+    a = verts[:, 0]
+    e1 = verts[:, 1] - a
+    e2 = verts[:, 2] - a
+    n = np.cross(e1, e2)
+    length = np.linalg.norm(n, axis=1)
+    keep = length > 1e-9                        # no degenerate slivers
+    a, e1, e2 = a[keep], e1[keep], e2[keep]
+    n = n[keep] / length[keep, None]
+    d00 = np.einsum('ij,ij->i', e1, e1)
+    d01 = np.einsum('ij,ij->i', e1, e2)
+    d11 = np.einsum('ij,ij->i', e2, e2)
+    inv = 1.0 / (d00 * d11 - d01 * d01)
+    prepared = brush['_curve_planes'] = (a, e1, e2, n, d00, d01, d11, inv)
+    return prepared
+
+
+def _over_triangles(tri, p):
+    """``(k, t)``: whether each of points *p* ``(k, 3)`` lies over (projects
+    into) each triangle of *tri*."""
+    a, e1, e2, _n, d00, d01, d11, inv = tri
+    v = p[:, None, :] - a[None, :, :]
+    d20 = np.einsum('ktj,tj->kt', v, e1)
+    d21 = np.einsum('ktj,tj->kt', v, e2)
+    bv = (d11 * d20 - d01 * d21) * inv
+    bw = (d00 * d21 - d01 * d20) * inv
+    return (bv >= -_CURVE_EDGE) & (bw >= -_CURVE_EDGE) & (bv + bw <= 1.0 + _CURVE_EDGE)
+
+
+def _over_each(tri, p, t):
+    """Whether each point *p[i]* lies over triangle *t[i]* of *tri*."""
+    a, e1, e2, _n, d00, d01, d11, inv = (part[t] for part in tri)
+    v = p - a
+    d20 = np.einsum('ij,ij->i', v, e1)
+    d21 = np.einsum('ij,ij->i', v, e2)
+    bv = (d11 * d20 - d01 * d21) * inv
+    bw = (d00 * d21 - d01 * d20) * inv
+    return (bv >= -_CURVE_EDGE) & (bw >= -_CURVE_EDGE) & (bv + bw <= 1.0 + _CURVE_EDGE)
+
+
+def _curve_pairs(grid, lo, hi):
+    """``(query, row, rows)`` of the curve meshes near boxes *lo*..*hi*."""
+    query, row, rows = grid.box_pairs(lo, hi)
+    if not len(query):
+        return query, row, rows
+    near = (rows.curves[row]
+            & np.all(lo[query] <= rows.hi[row] + CURVE_REACH, axis=1)
+            & np.all(rows.lo[row] - CURVE_REACH <= hi[query], axis=1))
+    return query[near], row[near], rows
+
+
+def curve_contacts(grid, points, before, centres, depth, normal,
+                   side_depth=None, side_normal=None, centres_before=None):
+    """Contacts of *points* with the curves' surfaces (a Cylinder, a Bevel,
+    any patch with Collision on), written into *depth* / *normal* where
+    deeper than what they hold.
+
+    A curve is a surface, not a solid: it has two sides and no inside. A
+    point is in it when it is behind one of its triangles -- over it, or
+    come through it this substep (from where it was, *before*), at most
+    :data:`CURVE_REACH` past its plane -- while its body's centre is in
+    front (where the centre was at the start of the step, *centres_before*,
+    when given; a lone point: where it was): it is pushed back out to its
+    body's side. A wall-like contact (not a floor) is also a side
+    contact, as a box's wall is (world_contacts' *sides*)."""
+    if grid is None or not len(points):
+        return
+    pad = np.full(3, CURVE_REACH)
+    query, row, rows = _curve_pairs(grid, points - pad, points + pad)
+    if not len(query):
+        return
+    for curve_row in np.unique(row).tolist():
+        tri = _curve_triangles(rows.brushes[curve_row])
+        if not len(tri[0]):
+            continue
+        q = np.unique(query[row == curve_row])
+        a, n = tri[0], tri[3]
+        p = points[q]
+        s_p = np.einsum('ktj,tj->kt', p[:, None, :] - a[None], n)
+        s_b = np.einsum('ktj,tj->kt', before[q][:, None, :] - a[None], n)
+        if centres is None:
+            s_ref = s_b
+        else:
+            # The side its body's centre is on -- was on, at the start of the
+            # step, when that is known: a tumbling body's centre can pass the
+            # plane of a facet its far side is still in front of within the
+            # step. (Not the side the point came from: one on its way back
+            # out of the surface came from behind it.) A centre on the plane:
+            # the side the point came from.
+            ref = centres if centres_before is None else centres_before
+            s_c = np.einsum('ktj,tj->kt', ref[q][:, None, :] - a[None], n)
+            s_ref = np.where(np.abs(s_c) < 1e-6, s_b, s_c)
+        sign = np.where(s_ref >= 0.0, 1.0, -1.0)
+        ahead = sign * s_p                         # in front: positive
+        hit = (ahead < 0.0) & (ahead > -CURVE_REACH)
+        if not hit.any():
+            continue
+        # Over the triangle: where it is now, or -- come through it this
+        # substep -- where its move went through the plane. In the inside of
+        # a fold (two facets meeting in a V that opens towards the body) a
+        # point just past the fold is behind both planes but over neither.
+        over = _over_triangles(tri, p)
+        through = hit & ~over & (sign * s_b >= 0.0)       # came in this substep
+        if through.any():
+            k, t = np.nonzero(through)
+            share = s_b[k, t] / (s_b[k, t] - s_p[k, t])
+            at = before[q][k] + (p[k] - before[q][k]) * share[:, None]
+            over[k, t] = _over_each(tri, at, t)
+        hit &= over
+        k, t = np.nonzero(hit)
+        if not len(k):
+            continue
+        d = -ahead[k, t]
+        nrm = sign[k, t, None] * n[t]
+        _keep_deepest(depth, normal, q[k], d, nrm)
+        if side_depth is not None:
+            wall = np.abs(nrm[:, 1]) <= 0.5
+            _keep_deepest(side_depth, side_normal, q[k][wall], d[wall], nrm[wall])
+
+
+def _curve_crossings(times, grid, points, before, index, seam):
+    """:func:`sweep` for the curves: each of *points* whose move from
+    *before* went through a curve's triangle further than *seam* is given
+    (in ``times[index]``) the share of its move at which it is just past
+    the surface, so the contacts meet it there."""
+    lo = np.minimum(points, before)
+    hi = np.maximum(points, before)
+    query, row, rows = _curve_pairs(grid, lo, hi)
+    if not len(query):
+        return
+    for curve_row in np.unique(row).tolist():
+        tri = _curve_triangles(rows.brushes[curve_row])
+        if not len(tri[0]):
+            continue
+        q = np.unique(query[row == curve_row])
+        a, n = tri[0], tri[3]
+        p, b = points[q], before[q]
+        s_p = np.einsum('ktj,tj->kt', p[:, None, :] - a[None], n)
+        s_b = np.einsum('ktj,tj->kt', b[:, None, :] - a[None], n)
+        crosses = (s_b * s_p < 0.0)
+        if not crosses.any():
+            continue
+        span = s_b - s_p
+        share = np.where(crosses, s_b / np.where(span == 0.0, 1.0, span), 1.0)
+        move = p - b
+        length = np.maximum(np.linalg.norm(move, axis=1), 1e-9)
+        past = (1.0 - share) * length[:, None]   # how far beyond it the move ends
+        crosses &= past > seam
+        if not crosses.any():
+            continue
+        # Where each crossing meets the plane: over the triangle?
+        k, t = np.nonzero(crosses)
+        at = b[k] + move[k] * share[k, t, None]
+        over = _over_each(tri, at, t)
+        if not over.any():
+            continue
+        k, t = k[over], t[over]
+        # Just past the surface, so the contact pushes it back out.
+        when = np.minimum(share[k, t] + SLOP / length[k], 1.0)
+        np.minimum.at(times, index[q[k]], when)
 
 
 def _seconds(depth, normal, side_depth, side_normal):
@@ -686,10 +874,14 @@ def sweep(grid, points, before, seam=SEAM):
             & np.all(np.minimum(a, b) <= hi, axis=1)
             & np.all(np.maximum(a, b) >= lo - _UNDER_BAND, axis=1))
     if not keep.any():
+        if rows.curves.any():
+            _curve_crossings(times, grid, points[fast], before[fast], fast, seam)
         return times
     query, lo, hi = query[keep], lo[keep], hi[keep]
     q = fast[query]
     start, move = before[q], travel[q]
+    if rows.curves.any():
+        _curve_crossings(times, grid, points[fast], before[fast], fast, seam)
     if len(q) < SWEEP_VECTOR_FROM:
         _crossing_small(times, q, start, move, lo, hi, seam)
         return times
@@ -1526,7 +1718,8 @@ def _substep(bodies, grid, rows, h, wake=WAKE_SPEED, up=None):
         x[back] = all_before_x[back] + (x[back] - all_before_x[back]) * when[back, None]
         world = x[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
     depth, normal, (second, s_depth, s_normal) = world_contacts(
-        grid, world, before, sides=True, centres=x[owner])
+        grid, world, before, sides=True, centres=x[owner],
+        centres_before=all_before_x[owner])
     hit = np.flatnonzero(depth > 0.0)
     h_point, h_depth, h_keep = _tangent(kind, half, x, rotation, owner[hit], local[hit],
                                         world[hit], normal[hit], depth[hit])
