@@ -948,36 +948,13 @@ class TerrainEditorPanel(QWidget):
 
         shared_layout.addLayout(mode_row)
 
-        brush_size_row = QHBoxLayout()
-        brush_size_label = QLabel("Brush Size")
-        brush_size_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        brush_size_row.addWidget(brush_size_label)
-        brush_size_row.addStretch()
-        self.sculpt_radius_value = QLabel("64")
-        self.sculpt_radius_value.setMinimumWidth(50)
-        self.sculpt_radius_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.sculpt_radius_value.setStyleSheet(
-            "color: #F08000; font-weight: bold;"
-        )
-        brush_size_row.addWidget(self.sculpt_radius_value)
-        shared_layout.addLayout(brush_size_row)
-
-        self.sculpt_radius_slider = QSlider(Qt.Horizontal)
-        self.sculpt_radius_slider.setRange(8, 512)
-        self.sculpt_radius_slider.setSingleStep(4)
-        self.sculpt_radius_slider.setPageStep(32)
-        self.sculpt_radius_slider.setValue(64)
-        self.sculpt_radius_slider.setToolTip(
-            "Shared world-space diameter of the terrain brush"
-        )
-        self.sculpt_radius_slider.valueChanged.connect(
-            self.on_sculpt_radius_slider_changed
-        )
-        shared_layout.addWidget(self.sculpt_radius_slider)
-
+        # Brush size, intensity and feather are on the brush bar across the
+        # top of the 3D view (editor/terrain_brush_bar.py), shown while
+        # this tab is open.
         shared_hint = QLabel(
             "Move the mouse over the 3D view to see the brush circle. "
-            "Left-click applies the active tool."
+            "Left-click applies the active tool. Size, intensity and feather "
+            "are on the bar at the top of the 3D view; [ and ] resize the brush."
         )
         shared_hint.setWordWrap(True)
         shared_hint.setStyleSheet("color: #aaa; font-style: italic;")
@@ -1007,29 +984,6 @@ class TerrainEditorPanel(QWidget):
             self.sculpt_mode_buttons[mode] = btn
         sculpt_mode_row.addStretch()
         sculpt_controls_layout.addLayout(sculpt_mode_row)
-
-        strength_row = QHBoxLayout()
-        strength_label = QLabel("Strength")
-        strength_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        strength_row.addWidget(strength_label)
-        strength_row.addStretch()
-        self.sculpt_strength_value = QLabel("20")
-        self.sculpt_strength_value.setMinimumWidth(50)
-        self.sculpt_strength_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.sculpt_strength_value.setStyleSheet(
-            "color: #F08000; font-weight: bold;"
-        )
-        strength_row.addWidget(self.sculpt_strength_value)
-        sculpt_controls_layout.addLayout(strength_row)
-
-        self.sculpt_strength_slider = QSlider(Qt.Horizontal)
-        self.sculpt_strength_slider.setRange(1, 200)
-        self.sculpt_strength_slider.setValue(20)
-        self.sculpt_strength_slider.setToolTip("Sculpt strength")
-        self.sculpt_strength_slider.valueChanged.connect(
-            self.on_sculpt_strength_slider_changed
-        )
-        sculpt_controls_layout.addWidget(self.sculpt_strength_slider)
 
         clear_sculpt_btn = QPushButton("Clear Sculpt")
         clear_sculpt_btn.setStyleSheet("""
@@ -1067,27 +1021,6 @@ class TerrainEditorPanel(QWidget):
         stamp_hint.setWordWrap(True)
         stamp_hint.setStyleSheet("color: #aaa; font-style: italic;")
         stamp_controls_layout.addWidget(stamp_hint)
-
-        feather_row = QHBoxLayout()
-        feather_label = QLabel("Feather")
-        feather_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        feather_row.addWidget(feather_label)
-        feather_row.addStretch()
-        self.stamp_feather_value = QLabel("25%")
-        self.stamp_feather_value.setMinimumWidth(50)
-        self.stamp_feather_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.stamp_feather_value.setStyleSheet(
-            "color: #F08000; font-weight: bold;"
-        )
-        feather_row.addWidget(self.stamp_feather_value)
-        stamp_controls_layout.addLayout(feather_row)
-
-        self.stamp_feather_slider = QSlider(Qt.Horizontal)
-        self.stamp_feather_slider.setRange(0, 100)
-        self.stamp_feather_slider.setValue(25)
-        self.stamp_feather_slider.setToolTip("Softness of the stamp edge")
-        self.stamp_feather_slider.valueChanged.connect(self.on_stamp_feather_changed)
-        stamp_controls_layout.addWidget(self.stamp_feather_slider)
 
         clear_stamps_btn = QPushButton("Clear Texture Paint")
         clear_stamps_btn.clicked.connect(self.clear_texture_stamps)
@@ -2106,14 +2039,6 @@ class TerrainEditorPanel(QWidget):
             button.setChecked(name == mode)
         self._sync_sculpt_to_viewport()
 
-    def on_sculpt_radius_slider_changed(self, value):
-        self.sculpt_radius_value.setText(str(int(value)))
-        self._sync_sculpt_to_viewport()
-
-    def on_sculpt_strength_slider_changed(self, value):
-        self.sculpt_strength_value.setText(str(int(value)))
-        self._sync_sculpt_to_viewport()
-
     def clear_sculpt(self):
         """Remove all sculpt deformations."""
         self.terrain.clear_sculpt()
@@ -2132,7 +2057,9 @@ class TerrainEditorPanel(QWidget):
             )
 
     def _sync_sculpt_to_viewport(self):
-        """Push current shared brush settings to the 3D view."""
+        """Give the 3D view's terrain brush the selected tool. Its size,
+        intensity and feather live on the brush itself (``view.terrain_brush``),
+        edited by the brush bar at the top of the 3D view."""
         view_3d = self.editor.view_3d if self.editor else None
         if view_3d is None:
             return
@@ -2140,21 +2067,6 @@ class TerrainEditorPanel(QWidget):
             'stamp' if getattr(self, 'paint_tool_mode', 'sculpt') == 'stamp'
             else self._sculpt_mode
         )
-        # The UI exposes brush size as the visible diameter. The terrain
-        # backend APIs consume radius, so convert once at the boundary.
-        view_3d.terrain_sculpt_radius = max(
-            4.0, float(self.sculpt_radius_slider.value()) * 0.5
-        )
-        view_3d.terrain_sculpt_strength = float(
-            self.sculpt_strength_slider.value()
-        )
-        view_3d.terrain_sculpt_feather = (
-            self.stamp_feather_slider.value() / 100.0
-        )
-
-    def on_stamp_feather_changed(self, value):
-        self.stamp_feather_value.setText(f"{value}%")
-        self._sync_sculpt_to_viewport()
 
     def clear_texture_stamps(self):
         """Remove every baked terrain texture paint."""

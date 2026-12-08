@@ -5447,6 +5447,9 @@ class MainWindow(CurveCommands, QMainWindow):
             self.toggle_grid(not self.grid_visible)
             return
 
+        # [  /  ] : the terrain brush's size while sculpting/stamping
+        if self.view_3d is not None and self.view_3d.terrain_brush_key(event):
+            return
         # [  /  ] : decrease / increase grid size
         if event.key() == Qt.Key_BracketLeft:
             new_size = max(2, self.view_3d.grid_size // 2)

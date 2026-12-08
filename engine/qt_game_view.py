@@ -3613,6 +3613,8 @@ class QtGameView(QOpenGLWidget):
                     self._exit_play_mode()
                     return
                 return
+        if self.terrain_brush_key(event):
+            return
         if not self.play_mode:
             if event.key() == Qt.Key_BracketLeft:
                 new_size = max(2, self.grid_size // 2)
@@ -3764,6 +3766,25 @@ class QtGameView(QOpenGLWidget):
 
     def set_terrain_sculpt_active(self, *args, **kwargs):
         return self.terrain_edit.set_terrain_sculpt_active(*args, **kwargs)
+
+    def terrain_brush_key(self, event):
+        """While sculpting or stamping, ``[`` / ``]`` size the terrain brush
+        and Shift+``[`` / Shift+``]`` (braces on most layouts) change its
+        intensity; the brush bar follows. Returns whether *event* was used."""
+        if self.play_mode or not self.terrain_sculpt_active:
+            return False
+        key = event.key()
+        if key not in (Qt.Key_BracketLeft, Qt.Key_BracketRight,
+                       Qt.Key_BraceLeft, Qt.Key_BraceRight):
+            return False
+        grow = 1 if key in (Qt.Key_BracketRight, Qt.Key_BraceRight) else -1
+        if key in (Qt.Key_BraceLeft, Qt.Key_BraceRight) or \
+                event.modifiers() & Qt.ShiftModifier:
+            self.terrain_brush.nudge_intensity(grow)
+        else:
+            self.terrain_brush.nudge_size(grow)
+        self.update()
+        return True
 
     # The terrain brush settings live on :attr:`terrain_brush`; these are
     # the names the sculpt and stamp code (and tests) have always used.
