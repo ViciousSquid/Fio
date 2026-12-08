@@ -71,6 +71,11 @@ MAX_SUBDIVISIONS = 32
 MIN_POINTS = 3
 MAX_POINTS = 31
 
+#: A frozen patch's seam with the curves it touches (:func:`frozen`): the
+#: subdivisions it is tessellated at and the shared normals of its edge
+#: vertices (``engine.patch_seams``). Runtime only, never authored or saved.
+SEAM_KEY = '_seam'
+
 #: The material a new curve takes.
 DEFAULT_TEXTURE = 'default.png'
 
@@ -107,17 +112,26 @@ def grid(patch):
     return np.asarray(patch['points'], dtype=np.float64).reshape(h, w, 3)
 
 
-def frozen(patch):
+def frozen(patch, seam=None):
     """A hashable, exact copy of a patch block, for a cache key (the render
     record's): its points as their float64 bytes -- one copy, not a tuple
-    for every number. :func:`thawed` gives a block :func:`tessellate` reads."""
+    for every number. :func:`thawed` gives a block :func:`tessellate` reads.
+
+    *seam* is the curve's seam with the curves it touches
+    (:func:`engine.patch_seams.find_seams`), when it has one: it is carried
+    as :data:`SEAM_KEY` -- never an authored key, so it is never saved -- and
+    :func:`tessellate` honours it. Without one the copy is what it was."""
     out = []
     for key, value in sorted(patch.items()):
+        if key == SEAM_KEY:
+            continue
         if key == 'points':
             value = ('f8', np.asarray(value, dtype=np.float64).tobytes())
         elif isinstance(value, list):
             value = tuple(value)
         out.append((key, value))
+    if seam is not None:
+        out.append((SEAM_KEY, seam))
     return tuple(out)
 
 
@@ -336,10 +350,32 @@ def _grid_triangles(rows, cols, inverted):
     return tris
 
 
-def tessellate(patch):
-    """The :class:`PatchMesh` of a patch block, at its own subdivisions."""
+def seam_overrides(seam):
+    """``(sub_override, edge_normals)`` from a seam value (:data:`SEAM_KEY`):
+    ``(su, sv)`` and ``(indices (k,), normals (k, 3))`` or None."""
+    if not seam:
+        return None, None
+    su, sv, idx, nrm = seam
+    edge = None
+    if idx:
+        edge = (np.frombuffer(idx, dtype=np.int64),
+                np.frombuffer(nrm, dtype=np.float64).reshape(-1, 3))
+    return (int(su), int(sv)), edge
+
+
+def tessellate(patch, sub_override=None, edge_normals=None):
+    """The :class:`PatchMesh` of a patch block, at its own subdivisions.
+
+    Where the curve touches others (``engine.patch_seams``) its seam --
+    *sub_override* ``(su, sv)`` and *edge_normals* ``(indices, normals)``,
+    or the block's :data:`SEAM_KEY` when neither is given -- tessellates it
+    at the subdivisions its neighbours share along each edge and gives those
+    edge vertices (row-major indices) the normals both sides agree on (the
+    visible side's). With neither, the mesh is exactly the lone curve's."""
+    if sub_override is None and edge_normals is None:
+        sub_override, edge_normals = seam_overrides(patch.get(SEAM_KEY))
     points = grid(patch)
-    su, sv = subdivisions(patch)
+    su, sv = sub_override if sub_override is not None else subdivisions(patch)
     pos, du, dv = _surface(points, su, sv)
     normals = _normals(points, pos, du, dv, su, sv)
     rows, cols = pos.shape[:2]
@@ -371,6 +407,9 @@ def tessellate(patch):
     tris = _grid_triangles(rows, cols, bool(patch.get('inverted')))
     if patch.get('inverted'):
         normals = -normals
+    if edge_normals is not None and len(edge_normals[0]):
+        normals = normals.reshape(-1, 3).copy()
+        normals[np.asarray(edge_normals[0], dtype=np.intp)] = edge_normals[1]
 
     mesh = PatchMesh()
     mesh.positions = pos.reshape(-1, 3)
