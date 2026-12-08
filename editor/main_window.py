@@ -1617,7 +1617,10 @@ class MainWindow(CurveCommands, QMainWindow):
                 self._current_overlay = None
                 self._overlay_close_callback = None
             size = panel.size()
-            panel.setParent(self, Qt.Window)
+            # A tool window of the editor's, as the Surface Inspector is: while
+            # it has the focus the editor's shortcuts (X, Shift+A...) still
+            # work. A window of its own (Qt.Window) took them all away.
+            panel.setParent(self, Qt.Tool)
             if self._original_properties_widget is not None and \
                     self._current_overlay is None:
                 self.properties_dock.setWidget(self._original_properties_widget)
@@ -2774,6 +2777,9 @@ class MainWindow(CurveCommands, QMainWindow):
             # So is whether a hidden light lights the editor.
             self.view_3d.hide_hidden_lights = self.config.getboolean(
                 'Display', 'hide_hidden_lights', fallback=False)
+            # And how opaque the tool brushes are drawn (ToolOpacity).
+            from engine import tool_textures
+            self.view_3d.tool_opacity = tool_textures.opacity(self.config)
             self.update_views()
             # So is player 1's choice of glasses (Settings > Appearance).
             self.view_3d.player1_glasses = normalize_glasses(self.config.get(
@@ -4737,7 +4743,7 @@ class MainWindow(CurveCommands, QMainWindow):
         # side it would become a nodraw brush, which is only ever a plain
         # solid one (engine.brush_kinds) -- and what is buried now may not
         # be once it moves. It still hides the faces of brushes it covers.
-        from engine import brush_kinds
+        from engine import brush_kinds, tool_textures
         caulkable = [b for b in brushes
                      if not brush_kinds.has_behaviour(b) and not brush_kinds.has_shader(b)]
 
@@ -4749,11 +4755,12 @@ class MainWindow(CurveCommands, QMainWindow):
             if brush_geometry.brush_has_geometry(brush):
                 continue
             for face in brush_faces.FACE_TAGS:
-                if brush_faces.box_record(brush, face).get('texture') == 'nodraw.jpg':
+                if brush_faces.is_nodraw_texture(
+                        brush_faces.box_record(brush, face).get('texture')):
                     continue   # already set
 
                 if self._is_face_occluded(brush, face, brushes):
-                    brush_faces.set_face_material(brush, face, texture='nodraw.jpg')
+                    brush_faces.set_face_material(brush, face, texture=tool_textures.NODRAW)
                     changed_brushes.append(brush)
                     caulked_faces += 1
 

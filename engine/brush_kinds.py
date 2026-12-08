@@ -41,9 +41,9 @@ from .constants import is_water_brush
 from .gravity_volumes import FLAG as GRAVITY_FLAG
 from .physics.brush_body import FLAG as PHYSICS_FLAG, unmake as _unmake_physics
 
-#: The texture a trigger's faces take (and a gravity volume's): invisible in
-#: play, and never water.
-VOLUME_TEXTURE = 'trigger.jpg'
+#: The texture a trigger's faces take, and a gravity volume's: invisible in
+#: play, and never water (engine.tool_textures).
+from .tool_textures import GRAVITY as GRAVITY_TEXTURE, TRIGGER as VOLUME_TEXTURE  # noqa: E402
 
 #: A shader's own settings: they go with the shader.
 SHADER_KEYS = (
@@ -489,6 +489,9 @@ def make_gravity_volume(brush):
     if brush.get(PHYSICS_FLAG):
         _unmake_physics(brush)
     clear_for_volume(brush)
+    from . import brush_faces
+    for face in brush_faces.face_keys(brush):
+        brush_faces.set_face_material(brush, face, texture=GRAVITY_TEXTURE)
 
 
 def unmake_gravity_volume(brush):
@@ -530,7 +533,7 @@ def settle_face_textures(brush):
         if key in stash:
             if current != stash[key]:
                 brush_faces.set_face_material(brush, key, texture=stash[key])
-        elif current == VOLUME_TEXTURE:
+        elif current in (VOLUME_TEXTURE, GRAVITY_TEXTURE):
             brush_faces.set_face_material(brush, key,
                                           texture=brush_faces.DEFAULT_TEXTURE)
 

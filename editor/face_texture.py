@@ -128,6 +128,12 @@ def set_transform(brush, face_key, shift=None, scale=None, angle=None,
     and the GPU mesh the renderer built from it, which bakes every face's
     mapping — is invalidated by the write.
     """
+    if brush_faces.is_tool_texture(
+            texture if texture is not None
+            else brush_faces.face_record(brush, face_key).get('texture')):
+        # Clip, nodraw and trigger always tile at their natural size: no
+        # scale is kept for them (the renderer would ignore it anyway).
+        scale, natural = None, None
     if scale is not None and natural is None:
         natural = False
     fields = {}
@@ -143,6 +149,13 @@ def set_transform(brush, face_key, shift=None, scale=None, angle=None,
         fields['uv_natural'] = bool(natural)
     if fields:
         brush_faces.set_face_material(brush, face_key, **fields)
+
+
+def is_tool_face(brush, face_key):
+    """Whether the face shows a tool texture (clip, nodraw, trigger), which
+    is never stretched or scaled (engine.brush_faces.is_tool_texture)."""
+    return brush_faces.is_tool_texture(
+        brush_faces.face_record(brush, face_key).get('texture'))
 
 
 def face_keys(brush):
@@ -201,7 +214,11 @@ def natural_scale(brush, face_key, texture_size=DEFAULT_TEXTURE_SIZE):
 
 
 def apply_fit(brush, face_key, repeat=(1.0, 1.0)):
-    """Fit the texture across the face, clearing any rotation or offset."""
+    """Fit the texture across the face, clearing any rotation or offset.
+    Nothing for a tool texture (clip, nodraw, trigger): those always tile
+    at their natural size."""
+    if is_tool_face(brush, face_key):
+        return
     set_transform(brush, face_key, shift=DEFAULT_SHIFT,
                   scale=fit_scale(repeat), angle=0.0)
 

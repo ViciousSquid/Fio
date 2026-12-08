@@ -61,7 +61,7 @@ def button(name, pos, colour):
 
 def use_trigger(name, pos):
     """A use-activated trigger over a button, as maps/button_test.json has."""
-    return box_brush(name, pos, (20, 20, 12), textures=tex('trigger.jpg'),
+    return box_brush(name, pos, (20, 20, 12), textures=tex('tools/trigger.jpg'),
                      is_trigger=True, trigger_type='Multiple',
                      trigger_activation='use', use_label='')
 

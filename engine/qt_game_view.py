@@ -320,6 +320,10 @@ class QtGameView(QOpenGLWidget):
         #: in the editor while it is hidden.
         self.hide_hidden_lights = self.editor.config.getboolean(
             'Display', 'hide_hidden_lights', fallback=False)
+        #: How opaque clip, trigger and gravity brushes are drawn while
+        #: editing, 0..1 (settings.ini [Display] ToolOpacity, a percentage).
+        from engine import tool_textures as _tool_textures
+        self.tool_opacity = _tool_textures.opacity(self.editor.config)
         # The glasses player 1 wears (Settings > Appearance); player 2
         # always wears the default pair.
         self.player1_glasses = normalize_glasses(self.editor.config.get(
@@ -1463,7 +1467,7 @@ class QtGameView(QOpenGLWidget):
         inside = bool(len(bounds) and np.any(np.all(
             (bounds[:, :3] - 1.0 <= eye) & (eye <= bounds[:, 3:] + 1.0), axis=1)))
         draw(self.projection_matrix, self.view_matrix, cache[1], version,
-             both_sides=inside)
+             both_sides=inside, alpha=self.tool_opacity)
 
     def _draw_selected_collision(self):
         """The selected models' collision -- AABB, Mesh or Simplified, as
@@ -1481,6 +1485,10 @@ class QtGameView(QOpenGLWidget):
         them or its collision settings changes. The 2D views draw the same
         lines."""
         editor = self.editor
+        if self.play_mode:
+            # An editing aid; building it takes the logic thread's lock,
+            # which in Play would stall the views on the running game.
+            return None
         if editor is None or not editor.config.getboolean(
                 'Display', 'show_model_collision', fallback=False):
             return None
@@ -1515,12 +1523,15 @@ class QtGameView(QOpenGLWidget):
         if not selected:
             return
         hot = tuple(getattr(self.editor, 'curve_hot_points', lambda: ())())
-        version = ('curves', hot and tuple((id(b), i) for b, i in hot)) + tuple(
+        hot_lines = getattr(self.editor, 'curve_hot_lines', None)
+        hot_lines = hot_lines() if hot_lines is not None else None
+        version = ('curves', hot and tuple((id(b), i) for b, i in hot),
+                   None if hot_lines is None else hot_lines.tobytes()) + tuple(
             (id(b), b.get('_geo_epoch'), tuple(b.get('pos') or ())) for b in selected)
         cache = getattr(self, '_curve_cage_cache', None)
         if cache is None or cache[0] != version:
             from editor.component_edit import curve_overlay
-            cache = self._curve_cage_cache = (version, curve_overlay(selected, hot))
+            cache = self._curve_cage_cache = (version, curve_overlay(selected, hot, hot_lines))
         self.renderer.draw_component_overlay(
             self.projection_matrix, self.view_matrix, cache[1], version)
 
@@ -1715,6 +1726,7 @@ class QtGameView(QOpenGLWidget):
             _display = "Textured"
         self._render_config["brush_display_mode"] = _display
         self._render_config["show_triggers_as_solid"] = self.show_triggers_as_solid
+        self._render_config["tool_opacity"] = self.tool_opacity
         self._render_config["render_mode"] = self.current_render_mode
         self._render_config["play_mode"] = self.play_mode
         # The renderer sees the selection only as this descriptor, on both
@@ -2215,6 +2227,12 @@ class QtGameView(QOpenGLWidget):
             self._last_player_start_angle = player_start_angle
             self._recentre_look_cursor()
             QApplication.setOverrideCursor(Qt.BlankCursor)
+            # Play needs its window active and this view focused before it
+            # takes the mouse. Editor look does not (it turns while a floating
+            # panel or a dialog's parent is the active window), so Play started
+            # with F5 from there began with the cursor hidden and every click
+            # landing on the 2D views under it.
+            self._activate_presentation()
             # Establish mouse capture as part of entering Play, not on the
             # next 16 ms update-loop poll. The toolbar's activating click has
             # already been handled; subsequent clicks belong to the game view.
@@ -2966,6 +2984,19 @@ class QtGameView(QOpenGLWidget):
         if not self.mouselook_active and self._holds_play_mouse_grab():
             self._set_play_mouse_grab(False)
 
+    def _activate_presentation(self):
+        """Make the window Play is shown in the active one, this view holding
+        the keys: what the game needs before it takes the mouse
+        (_look_window_active, _look_has_focus). A native kiosk surface
+        activates itself."""
+        if self._native_surface is not None:
+            return
+        window = self.window()
+        if window is not None and not window.isActiveWindow():
+            window.raise_()
+            window.activateWindow()
+        self.setFocus(Qt.OtherFocusReason)
+
     def restore_play_mouse_capture(self):
         """Reclaim the view after an enclosing UI operation has finished.
 
@@ -2974,8 +3005,11 @@ class QtGameView(QOpenGLWidget):
         be lost when it is finally hidden. This is called after the operation
         returns to the event loop, when the view can own focus and the mouse.
         """
-        if (not self.play_mode or not self._mouse_look_captured()
-                or not self._presentation_visible() or not self._presentation_active()):
+        if not self.play_mode or not self._mouse_look_captured():
+            return False
+        if self._presentation_visible() and not self._presentation_active():
+            self._activate_presentation()
+        if not self._presentation_visible() or not self._presentation_active():
             return False
         if self._native_surface is None:
             self.setFocus(Qt.OtherFocusReason)

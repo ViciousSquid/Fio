@@ -40,7 +40,7 @@ from engine.collision_simplify import SimpleMesh
 PIECE_KEY = 'collision_of'
 #: Solid and invisible in Play, drawn see-through while editing: the clip
 #: texture (engine.brush_faces.is_clip).
-PIECE_TEXTURE = 'clip.jpg'
+from engine.tool_textures import CLIP as PIECE_TEXTURE  # noqa: E402
 #: The collision file's name after the model's own, without its extension.
 SUFFIX = '.collision.json'
 VERSION = 1

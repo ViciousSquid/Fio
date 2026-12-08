@@ -40,6 +40,8 @@ from engine.brush_geometry import (
 from engine.brush_faces import (
     CANONICAL_MAP_VERSION, drop_tag_copies as _drop_tag_copies,
     migrate_legacy as _migrate_legacy_faces)
+from engine import tool_textures as _tool_textures
+from engine.tool_textures import migrate_brush as _migrate_tool_textures
 from engine.brush_placement import (
     PLAY_STATE_KEYS as _PLAY_STATE_KEYS, RUNTIME_CACHE_KEYS as _PLACEMENT_CACHE_KEYS,
     MAP_VERSION, drop_play_state as _drop_play_state, localise_legacy as _localise_legacy,
@@ -809,6 +811,11 @@ class EditorState:
                 else:
                     _normalise_placement(brush)
 
+            # The tool textures under their tools/ names, a gravity volume
+            # showing the gravity texture (engine.tool_textures): every map,
+            # whatever its version. Its own copies; *brushes_data* untouched.
+            _migrate_tool_textures(brush)
+
             # A curve's patch block (engine.patch_geometry): checked, and its
             # planes derived when a hand-written record has none.
             if 'patch' in brush:
@@ -960,6 +967,10 @@ class EditorState:
                 if legacy and 'geometry' in record:
                     record = dict(record)
                     _migrate_legacy_faces(record)
+                    records[identity] = record
+                if _tool_textures.needs_migration(record):
+                    record = dict(record)
+                    _migrate_tool_textures(record)
                     records[identity] = record
                 if world_planes and 'geometry' in record and 'patch' not in record:
                     record = dict(record)

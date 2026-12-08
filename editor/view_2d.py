@@ -1923,6 +1923,9 @@ class View2D(QWidget):
         if self._component_mode() != ce.MODE_OBJECT:
             self.draw_component_overlay(painter)
 
+        # Bend mode: where it bends, its pivot and what turns.
+        self.draw_bend_overlay(painter)
+
         # Unified group bounding box + scale/rotate handles for a multi-selection.
         if self._group_manip_active():
             self.draw_group_bbox(painter)
@@ -4280,6 +4283,47 @@ class View2D(QWidget):
             handle_rect = QRectF(handle.x() - handle_size/2, handle.y() - handle_size/2, handle_size, handle_size)
             painter.drawRect(handle_rect)
 
+    def draw_bend_overlay(self, painter):
+        """Bend mode's marks (curve_commands.bend_overlay): the bend row as
+        a thick orange line, the pivot a large square, the points that turn
+        orange; on the last step a hint that a drag here bends it."""
+        overlay_of = getattr(self.main_window, 'bend_overlay', None)
+        overlay = overlay_of() if overlay_of is not None else None
+        idx = self._axis_indices()
+        if overlay is None or idx is None:
+            return
+        a1, a2, _ = idx
+
+        def to_screen(p):
+            return self.world_to_screen(QPointF(float(p[a1]), float(p[a2])))
+
+        orange = QColor(255, 150, 30)
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        line = [to_screen(p) for p in overlay['line']]
+        painter.setPen(QPen(orange, 3))
+        for a, b in zip(line[:-1], line[1:]):
+            painter.drawLine(a, b)
+        if overlay['step'] in ('side', 'angle'):
+            painter.setPen(QPen(orange, 1))
+            painter.setBrush(QBrush(QColor(255, 170, 40, 190)))
+            for p in overlay['moving']:
+                q = to_screen(p)
+                painter.drawRect(QRectF(q.x() - 3, q.y() - 3, 6, 6))
+        if overlay['step'] != 'axis':
+            q = to_screen(overlay['pivot'])
+            painter.setPen(QPen(QColor(255, 255, 255), 2))
+            painter.setBrush(QBrush(orange))
+            painter.drawRect(QRectF(q.x() - 6, q.y() - 6, 12, 12))
+        painter.restore()
+
+    def _bend_drag_angle(self, world_pos):
+        """The cursor's angle about Bend's pivot in this view's plane."""
+        overlay = self.main_window.bend_overlay()
+        a1, a2, _ = self._axis_indices()
+        pivot = overlay['pivot']
+        return math.atan2(world_pos.y() - float(pivot[a2]), world_pos.x() - float(pivot[a1]))
+
     def draw_component_overlay(self, painter):
         """Draw the vertex/edge/face handles of the selected brushes.
 
@@ -4569,6 +4613,16 @@ class View2D(QWidget):
             return
 
         elif event.button() == Qt.LeftButton:
+            # --- Bend mode's last step: dragging here bends the curve about
+            # this view's axis through its pivot (Radiant's gesture) ---
+            bend_active = getattr(self.main_window, 'bend_active', None)
+            if (bend_active is not None and bend_active()
+                    and self._axis_indices() is not None
+                    and self.main_window.begin_bend_drag(
+                        self._rotate_axis_vec(), self._bend_drag_angle(world_pos))):
+                self.update()
+                return
+
             # --- Clone-and-place: the click drops the copies being carried ---
             if self.main_window.clone_placement_active():
                 self.main_window.finish_clone_placement()
@@ -4809,6 +4863,14 @@ class View2D(QWidget):
         world_pos = self.screen_to_world(event.pos())
         middle_click_pan_enabled = self._middle_click_pan_enabled()
 
+        dragging_bend = getattr(self.main_window, 'bend_dragging', None)
+        if dragging_bend is not None and dragging_bend():
+            if event.buttons() & Qt.LeftButton:
+                self.main_window.update_bend_drag(
+                    self._bend_drag_angle(world_pos),
+                    fine=bool(event.modifiers() & Qt.ShiftModifier))
+            return
+
         # Component drag in progress: it owns the mouse until the button is up.
         if self._components().drag is not None:
             if event.buttons() & Qt.LeftButton:
@@ -5001,6 +5063,11 @@ class View2D(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, event):
+        if (event.button() == Qt.LeftButton
+                and getattr(self.main_window, 'bend_dragging', lambda: False)()):
+            self.main_window.end_bend_drag()
+            self.update()
+            return
         if event.button() == Qt.LeftButton and self._decal_resize is not None:
             self._end_decal_resize()
             self.update()

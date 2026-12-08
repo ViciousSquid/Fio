@@ -829,7 +829,12 @@ def face_uses_natural_scale(brush, face_tag=None, plane=None):
         flags = brush.get('uv_natural')
         if isinstance(flags, dict) and flags.get(face_tag):
             return True
-    if plane is not None and plane.get('uv_natural'):
+        textures = brush.get('textures')
+        if isinstance(textures, dict) and brush_faces.is_tool_texture(
+                textures.get(face_tag)):
+            return True         # clip, nodraw, trigger: never stretched
+    if plane is not None and (plane.get('uv_natural')
+                              or brush_faces.is_tool_texture(plane.get('texture'))):
         return True
     return False
 

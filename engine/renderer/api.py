@@ -109,6 +109,7 @@ FRAME_INPUT = {
                           "as 'Textured'. The host publishes 'Textured' in "
                           "play unless Wireframe or Overlay is on",
     'show_triggers_as_solid': 'bool: draw trigger volumes filled rather than outlined',
+    'tool_opacity': 'float 0..1: how opaque trigger and gravity volumes (and clip brushes) are drawn while editing',
     'show_sprites_in_play_mode': 'bool: keep editor entity sprites visible in play',
     'grid_visible': 'bool: draw the editor grid',
     'camera_distance_cull': 'optional bool: override the main-view distance cull '
@@ -383,6 +384,16 @@ class RendererOptions(Protocol):
         """A faint highlight for the face under the cursor while another is
         selected: world-space ``triangles`` (n, 3) float32, as
         :meth:`Renderer.draw_face_highlight` takes."""
+
+    def draw_clip_faces(self, projection, view, vertices, version=None,
+                        both_sides=False, alpha=None) -> None:
+        """The editor's see-through view of clip brushes: *vertices*
+        ``(n, 5)`` float32 ``x, y, z, u, v`` rows, three per triangle wound
+        counter-clockwise from outside (``overlay_geometry.clip_triangles``),
+        textured with the clip texture, half seen, depth-tested, writing no
+        depth; the near faces only unless *both_sides* (the eye inside one).
+        *alpha*: how opaque (the editor's ToolOpacity; None: half).
+        *version* keys the uploaded buffer."""
 
     def draw_lens_water(self, drops, viewport) -> int:
         """Water on the camera's lens over the finished frame: *drops*

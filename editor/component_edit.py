@@ -1353,7 +1353,7 @@ class ComponentController:
         return self._overlay_cache
 
 
-def curve_overlay(brushes, hot=()):
+def curve_overlay(brushes, hot=(), hot_lines=None):
     """The control cage and handles of the selected curves among *brushes*,
     in the component overlay's form (``points``/``hot_points``,
     ``lines``/``hot_lines``), for Object mode: a selected curve shows the
@@ -1375,4 +1375,8 @@ def curve_overlay(brushes, hot=()):
         return (np.asarray(seq, dtype=np.float32) if seq
                 else np.zeros(shape, dtype=np.float32))
     return {'points': _arr(points, (0, 3)), 'hot_points': _arr(hot_points, (0, 3)),
-            'lines': _arr(lines, (0, 2, 3)), 'hot_lines': np.zeros((0, 2, 3), np.float32)}
+            'lines': _arr(lines, (0, 2, 3)),
+            # Lit segments (Bend's row), as the caller gives them.
+            'hot_lines': (np.asarray(hot_lines, dtype=np.float32).reshape(-1, 2, 3)
+                          if hot_lines is not None and len(hot_lines)
+                          else np.zeros((0, 2, 3), np.float32))}

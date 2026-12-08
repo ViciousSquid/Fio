@@ -13,7 +13,7 @@ import numpy as np
 import OpenGL.GL as gl
 from . import gl_state
 
-from engine import brush_geometry
+from engine import brush_faces, brush_geometry
 from engine import patch_geometry
 from engine import render_table
 from .geo_store import GeoStore
@@ -557,7 +557,7 @@ class GeometryMixin:
         bits = 0
         if name == render_table.TEX_SKIP:
             bits |= RUN_SKIP
-        elif name == render_table.TEX_NODRAW:
+        elif name == render_table.TEX_NODRAW or brush_faces.is_nodraw_texture(name):
             bits |= RUN_NODRAW
         texture = 0 if bits & RUN_SKIP else self._resolve_face_texture(name)
         if material.natural:

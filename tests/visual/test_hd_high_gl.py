@@ -395,7 +395,7 @@ class _Maps:
 
 def test_material_maps_are_found_beside_a_texture(monkeypatch):
     world = _Maps(["textures/cobblestone.jpg", "textures/Dev/512.jpg",
-                   "textures/water_normal.png", "textures/nodraw.jpg",
+                   "textures/water_normal.png", "textures/tools/nodraw.jpg",
                    "textures/terrain/rock.jpg"], monkeypatch)
     normal, material, parallax, emission = world.maps("textures/cobblestone.jpg")
     assert [os.path.basename(p) for p in world.loaded] == ["cobblestone_n.webp",
@@ -403,7 +403,7 @@ def test_material_maps_are_found_beside_a_texture(monkeypatch):
     assert normal and material and parallax >= 0.0 and emission > 0.0
     # Tool textures, and what is not a surface, have none -- on purpose, and
     # without looking for any or generating any.
-    for name in ("textures/Dev/512.jpg", "textures/water_normal.png", "textures/nodraw.jpg"):
+    for name in ("textures/Dev/512.jpg", "textures/water_normal.png", "textures/tools/nodraw.jpg"):
         assert world.maps(name) is None
     assert len(world.loaded) == 2 and world.renderer.material_stats["generated"] == 0
     assert world.maps("textures/terrain/rock.jpg") is not None

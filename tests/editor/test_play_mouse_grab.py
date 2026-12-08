@@ -186,3 +186,31 @@ def test_macos_detaches_anyway_if_the_cursor_never_arrives(playing, monkeypatch)
         view._poll_mouse_look()
     assert view._mac_cursor_detached
     view._attach_mac_cursor()
+
+
+def test_play_started_from_another_active_window_activates_its_own(
+        fio_session, monkeypatch):
+    """Editor look turns the camera while a floating panel (or a dialog's
+    parent) is the active window; Play started from there with F5 began with
+    the cursor hidden and nothing holding the mouse, so every click landed on
+    the 2D views under it. Entering Play activates the 3D view's window and
+    focuses the view, and then takes the mouse."""
+    import engine.qt_game_view as gv
+    session = fio_session(level_data(
+        brushes=room(), things=[make_thing(PlayerStart, 'start', (0, 8, 0))]))
+    cursor = FakeCursor()
+    monkeypatch.setattr(gv.QCursor, 'setPos', cursor.set_pos)
+    monkeypatch.setattr(gv.QCursor, 'pos', lambda: QPoint(cursor.pos))
+    window, view = session.window, session.view
+    view._mac_mouse = None
+    active = {'yes': False}                     # a floating panel has it
+    monkeypatch.setattr(type(window), 'isActiveWindow', lambda self: active['yes'])
+    asked = []
+
+    def activate(self):
+        asked.append(self)
+        active['yes'] = True
+    monkeypatch.setattr(type(window), 'activateWindow', activate)
+    session.start_play()
+    assert asked and asked[0] is window
+    assert view.mouseGrabber() is view

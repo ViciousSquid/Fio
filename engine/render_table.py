@@ -238,7 +238,7 @@ CUBE_FACE_KEYS = ('south', 'north', 'west', 'east', 'down', 'top')
 #: ``nodraw`` is dropped in play but kept visible while editing, so the two are
 #: interned separately and the play-mode filter is applied by the renderer.
 TEX_SKIP = 'caulk.jpg'
-TEX_NODRAW = 'nodraw.jpg'
+from .tool_textures import NODRAW as TEX_NODRAW  # noqa: E402
 TEX_DEFAULT = 'default.png'
 
 #: Interned id meaning "no texture on this face".
@@ -797,6 +797,8 @@ class RenderTable:
         """The dense id for a texture *name*, assigning one on first sight."""
         if not name:
             return TEX_NONE
+        if name != TEX_NODRAW and brush_faces.is_nodraw_texture(name):
+            name = TEX_NODRAW       # an old map's nodraw.jpg is nodraw too
         tid = self._tex_ids.get(name)
         if tid is None:
             tid = len(self._tex_names)

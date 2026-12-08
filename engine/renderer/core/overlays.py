@@ -439,18 +439,18 @@ class OverlaysMixin:
         return lens.draw(drops, viewport)
 
     def draw_clip_faces(self, projection, view, vertices, version=None,
-                        both_sides=False):
+                        both_sides=False, alpha=None):
         """Clip brushes, see-through, while editing (:mod:`.clip_pass`):
         *vertices* ``(n, 5)`` float32 ``x, y, z, u, v`` rows, three per
         triangle (``engine.overlay_geometry.clip_triangles``); the upload is
         kept while *version* is unchanged; *both_sides* when the eye is in
-        a clip brush. Optional for a renderer; the host looks it up with
-        ``getattr``."""
+        a clip brush; *alpha* its opacity (None: ``clip_pass.ALPHA``).
+        Optional for a renderer; the host looks it up with ``getattr``."""
         clip = getattr(self, '_clip_pass', None)
         if clip is None:
             from .clip_pass import ClipPass
             clip = self._clip_pass = ClipPass()
-        clip.draw(self, projection, view, vertices, version, both_sides)
+        clip.draw(self, projection, view, vertices, version, both_sides, alpha)
 
     def draw_component_overlay(self, projection, view, overlay, version=None):
         """Draw vertex/edge/face handles for the brushes being component-edited.

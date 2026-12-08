@@ -316,7 +316,7 @@ def space():
     m.box("Crown_Lift", (0, -12, -400), (192, 24, 192), deck, is_mover=True, start_on=True,
           direction=[0, 1, 0], distance=512, speed=140)
     m.box("Crown_Lift_Landing", (0, 512 - 16, -280), (256, 32, 48), deck)
-    m.box("CrownZone", (0, 768, 0), (1024, 512, 1024), "trigger.jpg", is_gravity_volume=True,
+    m.box("CrownZone", (0, 768, 0), (1024, 512, 1024), "tools/gravity.jpg", is_gravity_volume=True,
           gravity_direction="down", gravity_strength=0.4, gravity_enabled=True, gravity_blend_time=0.5)
     # Floating debris for flyers to weave through (nothing to stand on).
     for i, (dx, dy, dz) in enumerate(((-900, 700, 0), (900, 700, 0), (0, 900, 1100), (0, 900, -1100),
@@ -324,7 +324,7 @@ def space():
                                       (-2200, 800, -500), (2200, 800, 500))):
         m.box(f"Debris{i}", (dx, dy, dz), (160, 96, 160), "Metal_08-512x512.png")
     # The void: falling in kills.
-    m.box("Void", (0, -1400, 0), (9000 + 2 * D, 1200, 9000), "trigger.jpg", is_trigger=True,
+    m.box("Void", (0, -1400, 0), (9000 + 2 * D, 1200, 9000), "tools/trigger.jpg", is_trigger=True,
           trigger_action="hurt", hurt_amount=1000, trigger_type="Multiple")
     # Air layers above and between the platforms.
     # Columns at most ~700 apart along the long axis (air links reach 820).

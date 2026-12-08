@@ -222,3 +222,16 @@ def test_the_2d_views_draw_the_selected_models_collision_while_shown(main_window
     shown['wire'] = None                    # Show off: nothing
     image = _painted_2d(view, view.draw_model_collision)
     assert image.pixelColor(200, 200).green() == 0
+
+
+def test_no_model_collision_is_built_in_play(main_window, monkeypatch):
+    """Show's collision is an editing aid: in Play nothing builds it (that
+    takes the logic thread's lock from the views' paint)."""
+    view = main_window.view_3d
+    if view.logic_thread is None:
+        pytest.skip("no logic thread without a GL context")
+    if not main_window.config.has_section('Display'):
+        main_window.config.add_section('Display')
+    main_window.config.set('Display', 'show_model_collision', 'True')
+    monkeypatch.setattr(view, 'play_mode', True)
+    assert view.selected_collision_lines() is None

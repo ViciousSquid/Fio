@@ -2809,6 +2809,15 @@ class PropertyEditor(QWidget):
             is_prop = isinstance(thing, Prop)
             mode_combo = None
 
+            if _is_physics_prop(thing):
+                # A prop_physics's Interaction comes first, and Collection
+                # (shown while it is Collectible) right under it, above
+                # Representation. Built before this page's representation
+                # rows exist: a previous page's must not be refreshed.
+                self._prop_render_form = None
+                self._prop_sprite_path_row = None
+                self._build_collect_ui(form, thing)
+
             if is_prop:
                 render_mode = str(
                     thing.properties.get('render_mode', 'model')
@@ -3004,7 +3013,7 @@ class PropertyEditor(QWidget):
         if isinstance(thing, Prop):
             self._prop_form = form
         if _is_physics_prop(thing):
-            self._build_collect_ui(form, thing)
+            # Interaction and Collection were built first (above).
             self._build_explosive_ui(form, thing)
 
         # Explicit primary properties. Props have a dedicated editor above:
@@ -4828,6 +4837,8 @@ class PropertyEditor(QWidget):
         form.addRow("", _hbox(carry_cb, collectible_cb, stretch=True, spacing=18))
 
         # Collection ------------------------------------------------------
+        # Its heading too is shown only while the Prop is Collectible.
+        header_row = form.rowCount()
         form.addRow(self._section("Collection"))
 
         collect_type = normalise_collect_type(thing.properties)
@@ -4996,6 +5007,7 @@ class PropertyEditor(QWidget):
         self._prop_respawn_spin = respawn_spin
         self._prop_lit_cb = lit_cb
         self._prop_collection_rows = {
+            'header': header_row,
             'type': type_row,
             'item': item_row,
             'key': key_row,
@@ -5026,7 +5038,9 @@ class PropertyEditor(QWidget):
             row_count = form.rowCount()
             if row < 0 or row >= row_count:
                 return False
-            for role in (QFormLayout.LabelRole, QFormLayout.FieldRole):
+            # A section heading spans the row (QFormLayout.SpanningRole).
+            for role in (QFormLayout.LabelRole, QFormLayout.FieldRole,
+                         QFormLayout.SpanningRole):
                 item = form.itemAt(row, role)
                 if item is None:
                     continue

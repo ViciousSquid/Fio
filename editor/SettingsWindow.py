@@ -138,6 +138,26 @@ class SettingsWindow(QDialog):
             lambda v: self.selection_transparency_label.setText(f"{v}%"))
         selection_trans_layout.addWidget(self.selection_transparency_label)
         view_3d_layout.addLayout(selection_trans_layout)
+
+        # [Display] ToolOpacity: clip, trigger and gravity brushes are always
+        # see-through while editing (engine.tool_textures.opacity).
+        tool_opacity_layout = QHBoxLayout()
+        tool_opacity_label = QLabel("Tool Brush Opacity:")
+        tool_opacity_label.setToolTip(
+            "How opaque clip, trigger and gravity brushes are drawn in the 3D\n"
+            "view while editing, in every display mode. They are never drawn in Play.")
+        tool_opacity_layout.addWidget(tool_opacity_label)
+        self.tool_opacity_slider = QSlider(Qt.Horizontal)
+        self.tool_opacity_slider.setRange(0, 100)
+        self.tool_opacity_slider.setValue(30)
+        self.tool_opacity_slider.setTickPosition(QSlider.TicksBelow)
+        self.tool_opacity_slider.setTickInterval(10)
+        tool_opacity_layout.addWidget(self.tool_opacity_slider)
+        self.tool_opacity_label = QLabel("30%")
+        self.tool_opacity_slider.valueChanged.connect(
+            lambda v: self.tool_opacity_label.setText(f"{v}%"))
+        tool_opacity_layout.addWidget(self.tool_opacity_label)
+        view_3d_layout.addLayout(tool_opacity_layout)
         
         view_3d_group.setLayout(view_3d_layout)
         layout.addWidget(view_3d_group)
@@ -700,6 +720,10 @@ class SettingsWindow(QDialog):
         selection_trans = self.config.getint('Display', 'selection_transparency', fallback=50)
         self.selection_transparency_slider.setValue(selection_trans)
         self.selection_transparency_label.setText(f"{selection_trans}%")
+        from engine import tool_textures
+        tool_percent = int(round(tool_textures.opacity(self.config) * 100))
+        self.tool_opacity_slider.setValue(tool_percent)
+        self.tool_opacity_label.setText(f"{tool_percent}%")
         self.show_connections_checkbox.setChecked(self.config.getboolean('Display', 'show_connections', fallback=True))
         self.locked_not_selectable_checkbox.setChecked(self.config.getboolean('Display', 'locked_not_selectable_2d', fallback=True))
         
@@ -837,6 +861,8 @@ class SettingsWindow(QDialog):
         self.config.set('Display', 'hide_hidden_lights',
                         str(self.hide_hidden_lights_checkbox.isChecked()))
         self.config.set('Display', 'selection_transparency', str(self.selection_transparency_slider.value()))
+        from engine import tool_textures
+        self.config.set('Display', tool_textures.OPACITY_KEY, str(self.tool_opacity_slider.value()))
         self.config.set('Display', 'show_connections', str(self.show_connections_checkbox.isChecked()))
         self.config.set('Display', 'locked_not_selectable_2d', str(self.locked_not_selectable_checkbox.isChecked()))
         

@@ -125,7 +125,7 @@ class PlayerWorld:
         # whose planes are in world space (brush_placement.export_world_level);
         # left as they were the engine reads them as local and every angled
         # brush is drawn, culled and collided displaced by its own position.
-        from engine import brush_faces, brush_placement
+        from engine import brush_faces, brush_placement, tool_textures
         try:
             version = int(data.get('version') or 0)
         except (TypeError, ValueError):
@@ -151,6 +151,8 @@ class PlayerWorld:
                     brush_placement.localise_legacy(brush)
                 else:
                     brush_placement.normalise_loaded(brush)
+            # Old tool-texture names under tools/ (engine.tool_textures).
+            tool_textures.migrate_brush(brush)
             brush['_io_connections'] = [OutputConnection.from_dict(c) for c in brush.get('io_connections', [])]
             self.state.brushes.append(brush)
         # A map from before mass was kilograms (no engine.prop_entity

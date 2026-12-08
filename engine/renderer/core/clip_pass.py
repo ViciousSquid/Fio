@@ -26,7 +26,7 @@ from . import gl_state
 #: How opaque a clip face is drawn.
 ALPHA = 0.5
 #: The texture, from the textures folder.
-TEXTURE = 'clip.jpg'
+TEXTURE = 'tools/clip.jpg'                 # engine.tool_textures.CLIP
 
 _VERT = """#version 330 core
 layout(location = 0) in vec3 position;
@@ -85,7 +85,7 @@ class ClipPass:
         return True
 
     def draw(self, renderer, projection, view, vertices, version=None,
-             both_sides=False):
+             both_sides=False, alpha=None):
         """Draw *vertices* (``(n, 5)`` float32, see the module notes): the
         faces toward the eye alone -- one see-through layer, its lettering
         not doubled by the far side's -- or, with *both_sides* (the eye in
@@ -109,7 +109,8 @@ class ClipPass:
         gl_state.glActiveTexture(gl.GL_TEXTURE0)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, texture)
         gl_state.glUniform1i(self.locations['clipTexture'], 0)
-        gl_state.glUniform1f(self.locations['alpha'], ALPHA)
+        gl_state.glUniform1f(self.locations['alpha'],
+                             ALPHA if alpha is None else float(alpha))
         # What it changes is put back as it found it, for what draws after.
         blending = bool(gl_state.is_enabled(gl.GL_BLEND))
         blend = gl_state.blend_func()

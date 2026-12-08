@@ -180,7 +180,7 @@ def _outline_lines(corners):
 
 
 #: World units one repeat of the clip texture covers.
-CLIP_TILE = 64.0
+CLIP_TILE = 128.0
 
 
 def clip_triangles(brushes):

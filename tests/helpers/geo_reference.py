@@ -170,7 +170,8 @@ def run_is_drawn(run, play_mode):
     name = run_texture(run)
     if name == 'caulk.jpg':
         return False
-    if play_mode and name == 'nodraw.jpg':
+    from engine.brush_faces import is_nodraw_texture
+    if play_mode and is_nodraw_texture(name):
         return False
     return True
 

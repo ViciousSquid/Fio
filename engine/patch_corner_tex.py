@@ -48,7 +48,7 @@ _BOX_EXTENT = {'south': (0, 1), 'north': (0, 1), 'west': (2, 1), 'east': (2, 1),
                'down': (0, 2), 'top': (0, 2)}
 
 #: Textures a corner never lends a curve.
-_NOT_A_SURFACE = ('caulk', 'nodraw', 'skip', 'trigger', 'clip')
+_NOT_A_SURFACE = ('caulk', 'nodraw', 'skip', 'trigger', 'clip', 'gravity')
 
 #: How far (world units) a wall face may be from the Bevel's edge.
 _TOUCH = 0.5

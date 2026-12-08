@@ -204,10 +204,15 @@ def box_record(brush, tag):
 
 
 def resolve(record, tiling=False):
-    """The :class:`Material` a face with *record* is drawn with."""
+    """The :class:`Material` a face with *record* is drawn with. A tool
+    texture is always at its natural size (:func:`is_tool_texture`)."""
     scale = record.get('uv_scale')
+    texture = record.get('texture') or DEFAULT_TEXTURE
+    if is_tool_texture(texture):
+        return Material(texture, None, record.get('uv_shift') or (0.0, 0.0),
+                        record.get('uv_angle') or 0.0, True)
     return Material(
-        record.get('texture') or DEFAULT_TEXTURE,
+        texture,
         scale,
         record.get('uv_shift') or (0.0, 0.0),
         record.get('uv_angle') or 0.0,
@@ -254,7 +259,7 @@ def face_textures(brush):
 #: The clip texture: a brush with it on every face is a clip brush --
 #: solid and invisible in Play, drawn see-through while editing (a Prop's
 #: collision pieces are clip brushes, engine.collision_file).
-CLIP_TEXTURE = 'clip.jpg'
+from .tool_textures import CLIP as CLIP_TEXTURE  # noqa: E402  (tools/clip.jpg)
 
 
 def _texture_stem(name):
@@ -273,6 +278,19 @@ def is_nodraw_texture(name):
     """Whether *name* is the nodraw texture (``nodraw.jpg``, any folder,
     case or image extension)."""
     return _texture_stem(name) == 'nodraw'
+
+
+#: Tool textures (clip, nodraw, trigger, gravity): always drawn at their natural size
+#: -- one texel a world unit, tiling -- whatever scale or fit a face's record
+#: says (:func:`resolve`, ``brush_geometry.face_uses_natural_scale``); the
+#: Surface Inspector's Fit and scale leave them alone.
+TOOL_TEXTURE_STEMS = frozenset(('clip', 'nodraw', 'trigger', 'gravity'))
+
+
+def is_tool_texture(name):
+    """Whether *name* is a tool texture (:data:`TOOL_TEXTURE_STEMS`, any
+    folder, case or image extension)."""
+    return _texture_stem(name) in TOOL_TEXTURE_STEMS
 
 
 def _every_face(brush, test):

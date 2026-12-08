@@ -267,7 +267,8 @@ class AssetFolderModel(QStandardItemModel):
         packs = []
         for name, assets in pack_assets(prefix).items():
             held = tuple(a[len(prefix):] for a in assets
-                         if os.path.splitext(a)[1].lower() in self.pack_extensions)
+                         if os.path.splitext(a)[1].lower() in self.pack_extensions
+                         and not never_listed(os.path.join(self._root, *a[len(prefix):].split('/'))))
             if held:
                 packs.append((name, held))
         return tuple(packs)
@@ -1365,6 +1366,21 @@ def _hidden_sound(path):
     return member is not None and is_gameplay_sound(member)
 
 
+def never_listed(path):
+    """Whether the browser never shows the asset at *path*, in any folder,
+    pack or view: an editor tool texture made only by its own control
+    (engine.tool_textures.HIDDEN -- the gravity texture, which a gravity
+    volume gets from its checkbox, never by painting it on)."""
+    from engine.asset_archives import asset_member
+    from engine import tool_textures
+    member = asset_member(path)
+    if member is None:
+        return False
+    member = member.replace('\\', '/').casefold()
+    return any(member == ('assets/textures/' + name).casefold()
+               for name in tool_textures.HIDDEN)
+
+
 def _loose_listdir(folder):
     try:
         return os.listdir(folder)
@@ -2105,6 +2121,7 @@ class AssetBrowserTab(QWidget):
             items = [AssetItem(rel.rsplit('/', 1)[-1], os.path.join(path, *rel.split('/')),
                                is_model=self.is_model_tab)
                      for rel in rels if os.path.splitext(rel)[1].lower() in extensions
+                     and not never_listed(os.path.join(path, *rel.split('/')))
                      # The Oil Barrel's models come through its preset and
                      # Variant in the Prop panel, not from here.
                      and not (self.is_model_tab and is_preset_only_model(

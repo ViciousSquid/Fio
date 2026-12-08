@@ -15,7 +15,7 @@ from engine import render_table
 from engine.render_keys import sort_into_runs
 from ...core.diagnostics import timed_pass
 from ...core.uniform_rows import uniform_rows
-from ..instancing import (BRUSH_RUN_KEY, _GRAVITY_ROW, _OVERRIDE_COLOURS,
+from ..instancing import (BRUSH_RUN_KEY, TRIGGER_ALPHA, _GRAVITY_ROW, _OVERRIDE_COLOURS,
                           _SELECTED_ROW, _SUBTRACT_ROW, _TRIGGER_ROW)
 from ...core.raw_calls import uniform_matrix4
 
@@ -76,8 +76,11 @@ class SolidLitMixin:
         # the rows and their material are unchanged (M3.1). The selection is
         # applied to the kept payload as it is drawn, so selecting a brush
         # does not derive the pass again.
-        lit = self._pass_memo(key, table, visible, (), (),
-                              lambda: self._lit_derived(table, visible))
+        # Trigger and gravity volumes (and the clip overlay) at the
+        # editor's ToolOpacity.
+        trigger_alpha = float(config.get('tool_opacity', TRIGGER_ALPHA))
+        lit = self._pass_memo(key, table, visible, (trigger_alpha,), (),
+                              lambda: self._lit_derived(table, visible, trigger_alpha))
         bits, colours, geometry = lit['bits'], lit['colours'], lit['geometry']
         # Resolve convex meshes at the dense-table/cache boundary once for
         # the geometry rows in this pass. The draw loop stays integer-only:
@@ -118,7 +121,8 @@ class SolidLitMixin:
             # one draw for each stretch of rows that share a page and an
             # alpha, their transforms and colours read at each mesh's slot.
             rows = np.asarray(indices, dtype=np.intp)
-            payload = self.lit_instance_payload(table, visible[rows], selected_slot)
+            payload = self.lit_instance_payload(table, visible[rows], selected_slot,
+                                                trigger_alpha=trigger_alpha)
             runs = self._geo_lit_runs(table, visible, rows, payload[:, 0:3],
                                       payload[:, 3])
             if runs is not None:
@@ -154,7 +158,7 @@ class SolidLitMixin:
             if row & render_table.CLASS_TRIGGER:
                 upload_override(color_loc, _GRAVITY_ROW
                                 if row & render_table.CLASS_GRAVITY else _TRIGGER_ROW)
-                alpha = 0.3
+                alpha = trigger_alpha
             elif slot == selected_slot:
                 upload_override(color_loc, _SELECTED_ROW)
                 alpha = 1.0
@@ -339,7 +343,7 @@ class SolidLitMixin:
         gl_state.glUniform1i(location, self.GEO_TRANSFORM_UNIT)
         gl_state.glActiveTexture(gl.GL_TEXTURE0)
 
-    def _lit_derived(self, table, visible):
+    def _lit_derived(self, table, visible, trigger_alpha=TRIGGER_ALPHA):
         """The lit pass's view of *visible*: class bits and colours by row,
         which rows are angled (drawn one at a time) and, for the box rows,
         the slot each instance draws, its payload (with no selection: see
@@ -360,7 +364,8 @@ class SolidLitMixin:
         cube_rows = np.flatnonzero(~geometry).astype(np.int32)
         count = len(cube_rows)
         if count:
-            payload = self.lit_instance_payload(table, visible[cube_rows])
+            payload = self.lit_instance_payload(table, visible[cube_rows],
+                                                trigger_alpha=trigger_alpha)
             zeros = np.zeros(count, dtype=np.int64)
             keys = BRUSH_RUN_KEY.pack(texture=zeros, face=zeros)
             order, run_starts = sort_into_runs(keys)

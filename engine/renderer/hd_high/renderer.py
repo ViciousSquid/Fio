@@ -1319,12 +1319,10 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
                     projection, view, etable, sprite_slots, camera_pos=camera_pos)
             sprites_drawn.append(True)
 
-        if current_mode == RENDER_MODE_UNLIT:
-            self.draw_textured_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, _tbl)
-        elif current_mode == RENDER_MODE_LIT:
-            self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
-        else:
-            self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
+        # Trigger and gravity volumes (editing only): see-through in every
+        # mode, at the editor's ToolOpacity. Unlit drew them with the
+        # textured pass, opaque, hiding what is inside them.
+        self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
         if current_mode == RENDER_MODE_LIT and brush_display_mode == 'Solid Lit':
             pass        # water was drawn as a solid, shaded brush (above)
         elif current_mode == RENDER_MODE_LIT:
