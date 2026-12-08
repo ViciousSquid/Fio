@@ -16,6 +16,8 @@ the same job in GtkRadiant's ``radiant/pmesh.cpp``:
   open edges between the two;
 * :func:`bend` -- Bend mode (``Patch_BendToggle``): the rows (or columns) on
   one side of an axis row turn about a pivot point on it;
+* :func:`wrap_bend` -- Fio's pipe bender (Radiant has none): a pipe wraps
+  round a circle, staying round, sections added round the arc;
 * :func:`transpose`, :func:`redisperse` -- Matrix > Transpose and Redisperse.
 
 Radiant is Z-up and Fio Y-up: a Radiant point ``(x, y, z)`` is Fio's
@@ -473,6 +475,276 @@ def bend(points, line, index, pivot, upper, angle_deg, axis):
     rot = _rotation(axis, angle_deg)
     pts[rows] = (pts[rows] - origin) @ rot.T + origin
     return pts
+
+
+# --------------------------------------------------------------------------
+# Pipe bender: wrap a pipe round a circle
+# --------------------------------------------------------------------------
+
+#: The most of the circle one new section of a wrapped pipe goes round, so
+#: the quadratic sections stay round.
+_WRAP_SPAN_DEG = 45.0
+
+#: Samples per section when finding where along a pipe a distance falls.
+_WRAP_SAMPLES = 64
+
+#: Samples per section round a cross-section, for its middle and radius.
+_RING_SAMPLES = 16
+
+
+def _unit(v):
+    v = np.asarray(v, dtype=np.float64)
+    n = float(np.linalg.norm(v))
+    if n < 1e-12:
+        raise PatchError("a direction needs a length")
+    return v / n
+
+
+def _length_first(points, along):
+    """The grid with the length running down axis 0 (``grid[i]`` is the
+    i-th cross-section's control points)."""
+    pts = np.array(points, dtype=np.float64)
+    return pts if along == 'rows' else np.swapaxes(pts, 0, 1).copy()
+
+
+def _ring_means(sections, closed):
+    """The middle of each cross-section ``(..., n, 3)`` -- the mean of its
+    curve sampled evenly in its parameter (the seam once, when *closed*), so
+    a ring's off-curve controls and doubled seam point do not pull it off
+    centre. Also returns the samples ``(..., m, 3)``."""
+    sec = np.asarray(sections, dtype=np.float64)
+    lead = sec.shape[:-2]
+    flat = sec.reshape((-1,) + sec.shape[-2:])
+    k = (flat.shape[1] - 1) // 2
+    v = np.linspace(0.0, float(k), k * _RING_SAMPLES + 1)
+    if closed:
+        v = v[:-1]
+    ring = _section_points(flat, v)
+    ring = ring.reshape(lead + ring.shape[1:])
+    return ring.mean(axis=-2), ring
+
+
+def bend_frame(points, axis, along=None):
+    """Where a pipe-like grid lies, for the pipe bender (:func:`wrap_bend`),
+    seen down *axis* (a world vector: the 2D view's axis, the circle's
+    normal). Returns a dict:
+
+    * ``'along'`` -- ``'rows'`` when each row is a cross-section and the
+      pipe's length runs down the rows (a cylinder), else ``'columns'``.
+      The way whose spine (the middle of each cross-section) runs further
+      end to end, unless *along* says; a closed way (first line on the
+      last, round a tube) is never the length;
+    * ``'start'`` -- the spine's point at the first cross-section;
+    * ``'dir'`` -- the unit direction from the spine's start to its end,
+      flattened into the view (its *axis* part taken off);
+    * ``'side'`` -- ``axis x dir``: the view's perpendicular, left of dir;
+    * ``'length'`` -- how far the spine runs along dir;
+    * ``'radius'`` -- the pipe's radius: the mean distance of the on-curve
+      control points round each cross-section from the spine line (they
+      are on a cylinder's true circle; the quadratic between them bulges a
+      little), at least 1.
+
+    Raises :class:`PatchError` when the pipe points into the view (within
+    about 10 degrees of *axis*), where there is no way round to bend it."""
+    pts = np.asarray(points, dtype=np.float64)
+    a = _unit(axis)
+    if along is None:
+        best = None
+        for way, closed_len, closed_cross in (
+                ('rows', closed_rows(pts), closed_columns(pts)),
+                ('columns', closed_columns(pts), closed_rows(pts))):
+            if closed_len:
+                continue
+            sec = _length_first(pts, way)
+            if closed_cross:
+                sec = sec[:, :-1]
+            spine = sec.mean(axis=1)
+            reach = float(np.linalg.norm(spine[-1] - spine[0]))
+            if best is None or reach > best[1]:
+                best = (way, reach)
+        if best is None:
+            raise PatchError("the curve is closed both ways: it has no length to bend")
+        along = best[0]
+    elif along not in ('rows', 'columns'):
+        raise PatchError(f"no such direction {along!r}")
+    sec = _length_first(pts, along)
+    closed = closed_columns(sec)
+    centres, rings = _ring_means(sec[[0, -1]], closed)
+    start, end = centres
+    v = end - start
+    reach = float(np.linalg.norm(v))
+    flat = v - np.dot(v, a) * a
+    if reach < 1e-6 or float(np.linalg.norm(flat)) < reach * math.sin(math.radians(10.0)):
+        raise PatchError("the curve points into this view: bend it in another view")
+    d = flat / float(np.linalg.norm(flat))
+    length = float(np.dot(v, d))
+    if length < 1e-6:
+        raise PatchError("the curve points into this view: bend it in another view")
+    # The radius about the pipe's own line (the spine, tilt and all).
+    spine_dir = v / reach
+    rel = sec[:, 0::2].reshape(-1, 3) - start
+    rel = rel - np.outer(rel @ spine_dir, spine_dir)
+    radius = max(1.0, float(np.linalg.norm(rel, axis=1).mean()))
+    return {'along': along, 'start': start, 'dir': d,
+            'side': np.cross(a, d), 'length': length, 'radius': radius}
+
+
+def wrap_frame(points, axis, centre, along=None):
+    """The circle a pipe wraps round with :func:`wrap_bend`, about *axis*
+    through *centre*: everything :func:`bend_frame` gives, and
+
+    * ``'axis'`` -- the circle's unit normal;
+    * ``'touch'`` -- where the pipe starts to wrap: the foot of the
+      perpendicular from *centre* on the spine line (the pipe taken as
+      straight);
+    * ``'toward'`` -- the unit direction from the circle's centre to the
+      pipe, square to *axis* and dir;
+    * ``'bend_radius'`` -- the radius the spine wraps at: from the circle's
+      centre to the spine;
+    * ``'base'`` -- the circle's centre, moved along *axis* to the spine's
+      depth: what the pipe wraps round.
+
+    Wrapped by an angle (degrees, signed), the spine leaves the circle at
+    ``base + bend_radius * u``, ``u = cos(angle) * toward + sin(angle) *
+    dir`` -- the direction for the gizmo's handle from base (at 0, through
+    the touch point) -- and the pipe past it heads along ``cos|angle| * d'
+    - sin|angle| * toward``, d' being dir for a positive angle and -dir for
+    a negative one."""
+    frame = bend_frame(points, axis, along)
+    a = _unit(axis)
+    c = np.asarray(centre, dtype=np.float64)
+    d = frame['dir']
+    start = frame['start']
+    touch = start + d * float(np.dot(c - start, d))
+    m = touch - c
+    m = m - np.dot(m, a) * a - np.dot(m, d) * d
+    rb = float(np.linalg.norm(m))
+    if rb < 1e-6:
+        raise PatchError("the circle is on the pipe's axis")
+    m = m / rb
+    out = dict(frame)
+    out.update({'axis': a, 'touch': touch, 'toward': m, 'bend_radius': rb,
+                'base': touch - rb * m})
+    return out
+
+
+def _wrap_map(p, wf, angle):
+    """Points *p* ``(..., 3)`` wrapped *angle* radians (signed) round the
+    circle of :func:`wrap_frame` *wf*."""
+    a, m, rb = wf['axis'], wf['toward'], wf['bend_radius']
+    sign = 1.0 if angle > 0 else -1.0
+    big = abs(angle)
+    d = sign * wf['dir']
+    rel = p - wf['touch']
+    s = rel @ d
+    n = rel @ m
+    z = rel @ a
+    arc = rb * big
+    phi = np.clip(s, 0.0, arc) / rb
+    r = (rb + n)[..., None]
+    q = (wf['base'] + z[..., None] * a +
+         r * (np.cos(phi)[..., None] * m + np.sin(phi)[..., None] * d))
+    tail = np.maximum(s - arc, 0.0)[..., None]
+    q = q + tail * (-math.sin(big) * m + math.cos(big) * d)
+    return np.where((s <= 0.0)[..., None], p, q)
+
+
+def wrap_bend(points, axis, centre, angle_deg, along=None):
+    """Wrap a pipe-like grid *angle_deg* round the circle about *axis*
+    through *centre*, as copper tube round a tube bender's former (Radiant
+    has no such tool: its Bend turns rows about one point and pinches a
+    tube). Returns a new grid: ``(h', w, 3)``, or ``(h, w', 3)`` when the
+    length runs along the columns (see :func:`bend_frame`).
+
+    The pipe starts to wrap where the circle's centre is square to it
+    (``wrap_frame()['touch']``): a positive angle wraps the part beyond
+    that along the pipe's dir, a negative one the part before it; the other
+    part is left exactly as it is. Each point keeps its distance across the
+    pipe -- the outer wall goes round at the bigger radius -- and the part
+    past the end of the arc carries on straight. The cross-sections are
+    turned whole, so the pipe stays round; sections are added round the arc
+    (one for at most every 45 degrees) so the bend does too, which can
+    refuse (:class:`PatchError`) when that would be more than a curve can
+    hold. Angle 0 returns a copy of the grid."""
+    pts = np.array(points, dtype=np.float64)
+    if abs(float(angle_deg)) < 1e-9:
+        return pts
+    wf = wrap_frame(pts, axis, centre, along)
+    along = wf['along']
+    angle = math.radians(float(angle_deg))
+    sign = 1.0 if angle > 0 else -1.0
+    d = sign * wf['dir']
+    arc = wf['bend_radius'] * abs(angle)
+
+    sec = _length_first(pts, along)                 # (n_len, n_cross, 3)
+    closed = closed_columns(sec)
+    lines = np.swapaxes(sec, 0, 1)                  # one line along the length per control
+    k = (sec.shape[0] - 1) // 2
+
+    def at(u):                                      # cross-sections at u: (len(u), n_cross, 3)
+        return np.swapaxes(_section_points(lines, np.asarray(u, dtype=np.float64)), 0, 1)
+
+    # How far past the touch point (along d) the spine is, through the pipe.
+    us = np.linspace(0.0, float(k), k * _WRAP_SAMPLES + 1)
+    spine, _ring = _ring_means(at(us), closed)
+    ss = (spine - wf['touch']) @ d
+    rising = ss[-1] >= ss[0]
+    mono = np.maximum.accumulate(ss if rising else ss[::-1])
+    ux = us if rising else us[::-1]
+
+    def u_of(s):
+        return float(np.interp(s, mono, ux))
+
+    s_first, s_last = float(ss[0]), float(ss[-1])
+    lo, hi = min(s_first, s_last), max(s_first, s_last)
+    tol = 1e-3 * wf['length']
+
+    # Knots (section ends) as (s, u), first come first kept: the pipe's
+    # ends, where the arc starts and stops, its divisions, then the old
+    # section ends off the arc.
+    knots = []
+
+    def add(s, u=None):
+        if s < lo - tol or s > hi + tol:
+            return
+        if any(abs(s - s0) <= tol for s0, _u in knots):
+            return
+        knots.append((s, u_of(s) if u is None else u))
+
+    add(s_first, 0.0)
+    add(s_last, float(k))
+    add(min(max(0.0, lo), hi))
+    add(min(max(arc, lo), hi))
+    spans = max(1, int(math.ceil(abs(math.degrees(angle)) / _WRAP_SPAN_DEG - 1e-9)))
+    for i in range(1, spans):
+        add(arc * i / spans)
+    for j in range(1, k):
+        s = float((_ring_means(at([float(j)]), closed)[0][0] - wf['touch']) @ d)
+        if s <= 0.0 or s >= arc:
+            add(s, float(j))
+    knots.sort(key=lambda su: su[1])
+
+    rows = 2 * len(knots) - 1
+    if rows > pg.MAX_POINTS:
+        raise PatchError("too many rows for one bend: make the circle bigger "
+                         "or the angle smaller")
+    ku = np.array([u for _s, u in knots])
+    out = np.empty((rows,) + sec.shape[1:])
+    out[0::2] = _wrap_map(at(ku), wf, angle)
+    # Each new section passes through the wrapped pipe at its middle:
+    # P1 = 2 M - (P0 + P2) / 2. Off the arc the wrap is a rigid move, so the
+    # middle in the parameter keeps the old surface exactly; on it, the
+    # middle along the pipe keeps the turn even.
+    mids = []
+    for (s0, u0), (s1, u1) in zip(knots[:-1], knots[1:]):
+        rigid = ((s0 <= tol and s1 <= tol) or
+                 (s0 >= arc - tol and s1 >= arc - tol))
+        mids.append(0.5 * (u0 + u1) if rigid else u_of(0.5 * (s0 + s1)))
+    mid = _wrap_map(at(mids), wf, angle)
+    out[1::2] = 2.0 * mid - 0.5 * (out[0:-1:2] + out[2::2])
+    if closed:
+        out[:, -1] = out[:, 0]
+    return out if along == 'rows' else np.swapaxes(out, 0, 1).copy()
 
 
 # --------------------------------------------------------------------------

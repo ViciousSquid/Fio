@@ -806,7 +806,30 @@ class Terrain:
         min_z = self.min_chunk_z * self.chunk_size + self.offset_z
         max_z = (self.max_chunk_z + 1) * self.chunk_size + self.offset_z
         return ((min_x, max_x), (min_z, max_z))
-    
+
+    def fit_to_box(self, lo, hi):
+        """Cover the XZ footprint of the box *lo*..*hi* (world (x, y, z)
+        corners, Y up) with whole chunks, centred on it, the lowest point of
+        the surface on the box's floor: what Convert To > Terrain makes of a
+        brush. The footprint is rounded to the nearest whole number of
+        chunks a side (one at least). Returns ``(width, depth)``, the size
+        the terrain came to."""
+        lo = [float(v) for v in lo]
+        hi = [float(v) for v in hi]
+        cs = float(self.chunk_size)
+        nx = max(1, int(round((hi[0] - lo[0]) / cs)))
+        nz = max(1, int(round((hi[2] - lo[2]) / cs)))
+        self.offset_x = (lo[0] + hi[0]) * 0.5 - nx * cs * 0.5
+        self.offset_z = (lo[2] + hi[2]) * 0.5 - nz * cs * 0.5
+        self.offset_y = 0.0
+        self.set_bounds(0, nx - 1, 0, nz - 1)
+        low, _high = self._layer_height_range()
+        self.offset_y = lo[1] - low
+        self.invalidate_height_range()
+        self.cleanup()
+        self.mark_all_dirty()
+        return nx * cs, nz * cs
+
     def set_mesh_scale(self, factor: float):
         """Set uniform physical terrain scale without changing morphology."""
         factor = max(0.01, float(factor))

@@ -7,7 +7,8 @@ be done takes a checkpoint, so a refused one leaves no empty step behind.
 The commands follow GtkRadiant's Curve menu and keys where Fio has the key
 free (Help > Keys):
 
-* B -- Bend mode (the Curves panel's Bend section shows the steps);
+* B -- Bend mode, a pipe bender: drag the green handle of the circle in a
+  2D view and the curve wraps round it (Enter keeps it, Esc puts it back);
 * Shift+C -- Cap;
 * Ctrl+T -- Thicken, with only curves selected (Select Touching otherwise);
 * Ctrl+I -- Invert, with only curves selected (Select Inside otherwise);
@@ -69,8 +70,8 @@ class ThickenDialog(QDialog):
 
 
 def _signed_axis(vector):
-    """*vector* as one of Bend's X, Y, Z axes and the sign to turn by: a 2D
-    view's axis can point down an axis (``(0, 0, -1)``)."""
+    """*vector* as one of Bend's X, Y, Z axes and its sign: a 2D view's
+    axis can point down an axis (``(0, 0, -1)``)."""
     v = [float(c) for c in vector]
     at = max(range(3), key=lambda i: abs(v[i]))
     axis = [0.0, 0.0, 0.0]
@@ -180,9 +181,9 @@ class CurveCommands:
 
     def curve_hot_points(self):
         """``[(curve, index)]`` the views highlight: the panel's chosen
-        point, or in Bend mode the axis row and the points that will turn."""
+        point; none in Bend mode (the 2D views draw its circle)."""
         if self._bend is not None:
-            return self._bend_hot()
+            return []
         panel = self.curves_panel
         return panel.hot_points() if panel is not None else []
 
@@ -642,29 +643,53 @@ class CurveCommands:
         name = brush_groups.group_of(curve) or brush_groups.unique_name(scene, base)
         brush_groups.set_group([curve] + list(made), name)
 
-    # -- Bend mode ---------------------------------------------------------
+    # -- Bend mode: the pipe bender ----------------------------------------
+    #
+    # A circle (a tube bender's former) is put against the selected curve,
+    # seen down one 2D view's axis; the curve wraps round it
+    # (patch_tools.wrap_bend). The bend in progress is kept in ``_bend``:
+    #
+    # * ``original`` -- the grid as it was, every change worked out from it;
+    # * ``axis`` -- the world axis the circle is seen down (X, Y or Z, as
+    #   ``(0, 1, 0)``: the 2D view it is bent in);
+    # * ``pos`` -- where along the pipe the circle touches it, from its
+    #   start (world units along patch_tools.bend_frame's dir);
+    # * ``side`` -- +1 or -1: which side of the pipe the circle is on;
+    # * ``radius`` -- the circle's radius;
+    # * ``angle`` -- how far round it the pipe wraps, in degrees: positive
+    #   wraps the part beyond the circle (along dir), negative the part
+    #   before it.
+
+    #: Left / Right turn the bend by this much (Shift: 1 degree), and a drag
+    #: of the handle snaps to it (Shift: free).
+    BEND_ANGLE_STEP = 5.0
 
     def bend_active(self):
         return self._bend is not None
 
     def begin_bend(self):
-        """B: Radiant's Bend mode on the selected curve. One undo step for
-        the whole bend; Esc (or Cancel) puts it back."""
+        """B: bend the selected curve round a circle (a pipe bender). One
+        undo step for the whole bend; Esc (or Cancel) puts it back."""
         if self._bend is not None:
             return self.end_bend(apply=True)
         curve = self._single_curve("Bend")
         if curve is None:
             return False
         original = patch_geometry.world_points(curve).copy()
-        axes = patch_tools.bend_axes(original)
+        axis, frame = self._natural_bend_axis(original)
+        if frame is None:
+            self.show_toast("That curve has no length to bend round a circle",
+                            is_error=True)
+            return False
         self.save_state()
-        self._bend = {'curve': curve, 'original': original, 'axes': axes,
-                      'axis': 0, 'pivot': 0, 'upper': True, 'angle': 0.0,
-                      'about': (0.0, 1.0, 0.0), 'about_chosen': False,
-                      'changed': False, 'step': 0}
-        self._bend['about'] = self._natural_bend_about(self._bend)
+        self._bend = {'curve': curve, 'original': original, 'axis': axis,
+                      'along': frame['along'], 'frames': {axis: frame},
+                      'pos': frame['length'] * 0.5, 'side': 1,
+                      'radius': float(round(max(frame['radius'], 16.0))),
+                      'angle': 0.0, 'changed': False}
+        self._bend_drag = None
         self.view_3d.tips.reopen('bend')
-        # The panel shows the steps' fields, but the keyboard stays where it
+        # The panel shows the bend's fields, but the keyboard stays where it
         # was: a floating panel brought forward took it, and Enter then went
         # to the panel's fields rather than to Bend.
         focus = QApplication.focusWidget()
@@ -678,9 +703,61 @@ class CurveCommands:
         self.update_views()
         return True
 
+    def _bend_view(self):
+        """The 2D view being worked in: the one with the keyboard, or the
+        one showing in the 2D views' tabs."""
+        focus = QApplication.focusWidget()
+        if focus is not None and hasattr(focus, '_rotate_axis_vec'):
+            return focus
+        active = getattr(self, '_active_2d_view', None)
+        return active() if active is not None else None
+
+    def _bend_grid(self):
+        """The editor's grid size: Up / Down and the scroll wheel change
+        the circle by one grid step."""
+        view = self._bend_view()
+        grid = getattr(view, 'grid_size', None) or getattr(self.view_3d, 'grid_size', None)
+        return float(grid or 16)
+
+    def _natural_bend_axis(self, original):
+        """The axis a bend starts about, and its frame: the 2D view's being
+        worked in, unless the pipe points into it; then the world axis most
+        square to the pipe (the one it shows longest in). ``(axis, None)``
+        when there is none."""
+        frames = {}
+        for axis in ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)):
+            try:
+                frames[axis] = patch_tools.bend_frame(original, axis)
+            except patch_tools.PatchError:
+                pass
+        if not frames:
+            return (0.0, 0.0, 1.0), None
+        view = self._bend_view()
+        vector = view._rotate_axis_vec() if view is not None else None
+        if vector is not None:
+            axis = _signed_axis(vector)[0]
+            if axis in frames:
+                return axis, frames[axis]
+        axis = max(frames, key=lambda a: frames[a]['length'] + 1e-6)  # ties: Z, X, Y
+        return axis, frames[axis]
+
+    def _bend_frame(self, axis=None):
+        """patch_tools.bend_frame of the bend's curve seen down *axis* (the
+        bend's own by default), or None where the pipe points into it."""
+        bend = self._bend
+        axis = bend['axis'] if axis is None else axis
+        frames = bend['frames']
+        if axis not in frames:
+            try:
+                frames[axis] = patch_tools.bend_frame(bend['original'], axis,
+                                                      along=bend['along'])
+            except patch_tools.PatchError:
+                frames[axis] = None
+        return frames[axis]
+
     def _install_bend_keys(self):
         """While Bend is on, its keys reach it from every window of the
-        editor (a floating Curves panel too), as Radiant's do."""
+        editor (a floating Curves panel too)."""
         if getattr(self, '_bend_key_filter', None) is None:
             self._bend_key_filter = _BendKeys(self)
             QApplication.instance().installEventFilter(self._bend_key_filter)
@@ -705,7 +782,7 @@ class CurveCommands:
     def bend_key_event(self, event):
         """A key press from anywhere in the editor while bending: True when
         Bend took it. A text field keeps the keys it types with; a number
-        field is read first and Enter then moves on."""
+        field is read first and Enter then keeps the bend."""
         from PyQt5.QtWidgets import (QAbstractSpinBox, QComboBox, QLineEdit,
                                      QPlainTextEdit, QTextEdit)
         key = event.key()
@@ -722,95 +799,45 @@ class CurveCommands:
                 focus.interpretText()
             return self.bend_key(key, event.modifiers())
         if text or isinstance(focus, (QAbstractSpinBox, QComboBox)):
-            return False                 # arrows and Backspace edit the field
+            return False                 # the arrows change the field
         return self.bend_key(key, event.modifiers())
 
-    def _natural_bend_about(self, bend):
-        """The world axis a bend turns about unless one is chosen: the one
-        most along the bend row at its pivot and across the curve's length,
-        so the part beyond the row swings away -- a cylinder bends rather
-        than twisting about its own middle (which is what turning an upright
-        one about Y did)."""
-        pts = bend['original']
-        line, index = bend['axes'][bend['axis']]
-        if line == 'column':
-            pts = np.swapaxes(pts, 0, 1)
-        h, w = pts.shape[:2]
-        pivot = min(max(int(bend['pivot']), 0), w - 1)
-        row = pts[index]
-        tangent = row[min(pivot + 1, w - 1)] - row[max(pivot - 1, 0)]
-        if np.linalg.norm(tangent) < 1e-9 and w > 2:
-            tangent = row[-1] - row[0]
-        side = pts[index + 1:] if bend['upper'] else pts[:index]
-        length = (side.reshape(-1, 3).mean(axis=0) - row.mean(axis=0)
-                  if len(side) else np.zeros(3))
-        best, best_score = self.BEND_ABOUT[0][0], -1.0
-        for vector, _name in self.BEND_ABOUT:
-            v = np.asarray(vector)
-            t = abs(float(v @ tangent)) / (np.linalg.norm(tangent) or 1.0)
-            l = abs(float(v @ length)) / (np.linalg.norm(length) or 1.0)
-            score = t * (1.0 - l) + 0.25 * (1.0 - l)
-            if score > best_score + 1e-9:
-                best, best_score = vector, score
-        return tuple(best)
-
-    #: Bend mode's steps, as Radiant takes them: Enter moves on, Backspace
-    #: goes back, the arrow keys change the step's choice. The 3D view shows
-    #: them (bend_tip); the Curves panel has the same choices as fields.
-    BEND_STEPS = ('axis', 'pivot', 'side', 'angle')
-    BEND_ABOUT = (((0.0, 1.0, 0.0), "Y"), ((0.0, 0.0, 1.0), "Z"),
-                  ((1.0, 0.0, 0.0), "X"))
-
     def bend_key(self, key, modifiers=Qt.NoModifier):
-        """A key in Bend mode: True when it was Bend's. Enter: next step
-        (on the last, keep the bend); Backspace: the step before; Left/Right:
-        the step's choice (the angle by 15 degrees, 1 with Shift); Up/Down on
-        the angle step: the axis it turns about."""
+        """A key in Bend mode: True when it was Bend's. Enter keeps the
+        bend, Esc puts the curve back; Left / Right turn it 5 degrees less
+        or more (1 with Shift); Up / Down make the circle a grid step bigger
+        or smaller; Tab puts the circle on the pipe's other side."""
         bend = self._bend
         if bend is None:
             return False
-        step = self.BEND_STEPS[bend['step']]
-        if key in (Qt.Key_Tab, Qt.Key_Backtab):
-            # Radiant's TAB: the next choice for this step (Shift: back).
-            back = key == Qt.Key_Backtab or bool(modifiers & Qt.ShiftModifier)
-            if step == 'angle':
-                key = Qt.Key_Down if back else Qt.Key_Up
-            else:
-                key = Qt.Key_Left if back else Qt.Key_Right
         if key in (Qt.Key_Return, Qt.Key_Enter):
-            if bend['step'] + 1 < len(self.BEND_STEPS):
-                bend['step'] += 1
-                self._bend_shown()
-            else:
-                self.end_bend(apply=True)
+            self.end_bend(apply=True)
             return True
-        if key == Qt.Key_Backspace:
-            bend['step'] = max(0, bend['step'] - 1)
-            self._bend_shown()
+        if key == Qt.Key_Escape:
+            self.end_bend(apply=False)
             return True
-        arrows = {Qt.Key_Left: -1, Qt.Key_Right: 1, Qt.Key_Down: -1, Qt.Key_Up: 1}
-        if key not in arrows:
-            return False
-        delta = arrows[key]
-        h, w = bend['original'].shape[:2]
-        if step == 'angle' and key in (Qt.Key_Up, Qt.Key_Down):
-            vectors = [v for v, _name in self.BEND_ABOUT]
-            at = vectors.index(tuple(bend['about'])) if tuple(bend['about']) in vectors else 0
-            self.set_bend(about=vectors[(at + delta) % len(vectors)], about_chosen=True)
-        elif step == 'axis':
-            self.set_bend(axis=(bend['axis'] + delta) % len(bend['axes']), pivot=0)
-        elif step == 'pivot':
-            line, _index = bend['axes'][bend['axis']]
-            count = w if line == 'row' else h
-            self.set_bend(pivot=(bend['pivot'] + delta) % count)
-        elif step == 'side':
-            self.set_bend(upper=not bend['upper'])
+        if key in (Qt.Key_Tab, Qt.Key_Backtab):
+            self.set_bend(side=-bend['side'])
+        elif key in (Qt.Key_Left, Qt.Key_Right):
+            step = 1.0 if modifiers & Qt.ShiftModifier else self.BEND_ANGLE_STEP
+            self.set_bend(angle=bend['angle'] + (step if key == Qt.Key_Right else -step))
+        elif key in (Qt.Key_Up, Qt.Key_Down):
+            self.bend_resize(1 if key == Qt.Key_Up else -1)
         else:
-            turn = 1.0 if modifiers & Qt.ShiftModifier else 15.0
-            angle = max(-360.0, min(360.0, bend['angle'] + delta * turn))
-            self.set_bend(angle=angle)
+            return False
         self._bend_shown()
         return True
+
+    def bend_resize(self, steps, grid=None):
+        """The circle *steps* grid steps bigger (or smaller, at least 1):
+        Up / Down, or the scroll wheel over it in a 2D view."""
+        bend = self._bend
+        if bend is None:
+            return False
+        grid = float(grid or self._bend_grid())
+        done = self.set_bend(radius=max(1.0, bend['radius'] + steps * grid))
+        self._bend_shown()
+        return done
 
     def _bend_shown(self):
         panel = self.curves_panel
@@ -819,42 +846,20 @@ class CurveCommands:
         self.update_views()
 
     def hide_bend_tip(self):
-        """The tip's close button: hide Bend's steps in the 3D view for
-        this bend (its keys still work; the Curves panel has its fields)."""
+        """The tip's close button: hide Bend's tip in the 3D view for this
+        bend (its keys still work; the Curves panel has its fields)."""
         if self._bend is not None:
             self.view_3d.tips.close('bend')
 
     def bend_tip(self):
-        """What the 3D view shows while bending: ``(step, hint)``, the step
-        in progress alone (``"Step 2 of 4: Pivot: point 1"``) and its keys."""
+        """What the 3D view shows while bending: ``(what, hint)``, the bend
+        as it is and how to change it."""
         bend = self._bend
         if bend is None or self.view_3d.tips.is_closed('bend'):
             return None
-        line, index = bend['axes'][bend['axis']]
-        about = dict((v, n) for v, n in self.BEND_ABOUT).get(tuple(bend['about']), "?")
-        current = bend['step']
-        lines = [i for l, i in bend['axes'] if l == line]
-        which = f"{line} {lines.index(index) + 1} of {len(lines)}"
-        others = len(bend['axes']) - 1
-        h, w = bend['original'].shape[:2]
-        count = w if line == 'row' else h
-        text, keys = (
-            (f"Pick where it bends: the orange {which}",
-             ("Tab / \u2190 \u2192: another row or column   " if others
-              else "only one: add rows or columns for more   ")),
-            (f"Pick the pivot on that {line}: point {bend['pivot'] + 1} of {count} (the big one)",
-             "Tab / \u2190 \u2192: another point   "),
-            ("Pick the part that turns: the orange points ("
-             + ("after" if bend['upper'] else "before") + f" the {line})",
-             "Tab / \u2190 \u2192: the other part   "),
-            (f"Bend it: {bend['angle']:g}\u00b0 about {about}",
-             "drag in a 2D view, or \u2190 \u2192 (Shift: 1\u00b0)   "
-             "Tab / \u2191 \u2193: turn about X, Y or Z   "),
-        )[current]
-        last = current + 1 == len(self.BEND_STEPS)
-        hint = (keys + ("Enter: keep the bend" if last else "Enter: next step")
-                + ("   Backspace: back" if current else "") + "   Esc: cancel")
-        return f"Step {current + 1} of {len(self.BEND_STEPS)}: {text}", hint
+        return (f"Bend: {bend['angle']:g}° round a {bend['radius']:g}-unit circle",
+                "Drag the green handle in a 2D view   Drag the circle to slide it, "
+                "scroll to resize   Tab: other side   Enter: keep   Esc: cancel")
 
     def check_bend(self):
         """End Bend mode if its curve went away or is no longer the one
@@ -871,32 +876,81 @@ class CurveCommands:
             self.end_bend(apply=True)
 
     def bend_settings(self):
-        return None if self._bend is None else dict(self._bend)
+        """The bend in progress (see the top of this section), with the
+        pipe's ``length`` and ``pipe_radius`` seen down its axis; None when
+        not bending."""
+        if self._bend is None:
+            return None
+        settings = dict(self._bend)
+        frame = self._bend_frame()
+        settings['length'] = frame['length']
+        settings['pipe_radius'] = frame['radius']
+        return settings
+
+    def _bend_centre(self, bend, frame):
+        """The circle's centre (at the pipe's depth): *pos* along the pipe,
+        out to *side* by the circle's radius and the pipe's, so it just
+        touches the pipe."""
+        pos = min(max(float(bend['pos']), 0.0), frame['length'])
+        spine = np.asarray(frame['start']) + np.asarray(frame['dir']) * pos
+        return spine - bend['side'] * np.asarray(frame['side']) * (
+            bend['radius'] + frame['radius'])
 
     def set_bend(self, **settings):
-        """Change the bend in progress (axis, pivot, upper, angle, about) and
-        show it at once."""
+        """Change the bend in progress (axis, pos, side, radius, angle) and
+        show it at once. The curve is worked out again from the grid it had,
+        so it can gain rows round the bend and lose them again."""
         bend = self._bend
         if bend is None:
             return False
-        if 'about' in settings and 'about_chosen' not in settings:
-            settings['about_chosen'] = True      # the panel's field, a drag
-        bend.update({k: v for k, v in settings.items() if k in bend})
-        if not bend['about_chosen'] and ({'axis', 'pivot', 'upper'} & set(settings)):
-            bend['about'] = self._natural_bend_about(bend)
-        line, index = bend['axes'][bend['axis']]
+        settings = {k: v for k, v in settings.items()
+                    if k in ('axis', 'pos', 'side', 'radius', 'angle')}
+        if 'axis' in settings:
+            settings['axis'] = _signed_axis(settings['axis'])[0]
+            if self._bend_frame(settings['axis']) is None:
+                self.show_toast("The curve points into that view: bend it in "
+                                "another", is_error=True)
+                return False
+        if 'side' in settings:
+            settings['side'] = 1 if settings['side'] >= 0 else -1
+        if 'radius' in settings:
+            settings['radius'] = max(1.0, float(settings['radius']))
+        if 'angle' in settings:
+            settings['angle'] = max(-360.0, min(360.0, float(settings['angle'])))
+        keep = {k: bend[k] for k in settings}
+        bend.update(settings)
+        frame = self._bend_frame()
+        bend['pos'] = min(max(float(bend['pos']), 0.0), frame['length'])
         try:
-            points = patch_tools.bend(bend['original'], line, index, bend['pivot'],
-                                      bend['upper'], bend['angle'], bend['about'])
+            points = patch_tools.wrap_bend(
+                bend['original'], bend['axis'], self._bend_centre(bend, frame),
+                bend['angle'], along=bend['along'])
         except patch_tools.PatchError as exc:
+            bend.update(keep)
             self.show_toast(str(exc), is_error=True)
             return False
-        if not patch_geometry.set_world_points(bend['curve'], points):
+        if not self._set_bend_grid(bend['curve'], points):
+            bend.update(keep)
             self.show_toast("That bend leaves no surface", is_error=True)
             return False
-        bend['changed'] = bend['changed'] or abs(bend['angle']) > 1e-9
+        bend['changed'] = abs(bend['angle']) > 1e-9
         self._curves_changed([bend['curve']])
         return True
+
+    def _set_bend_grid(self, curve, points):
+        """Give *curve* the world grid *points*, whatever its shape (the
+        bend adds rows round the circle), keeping its other settings."""
+        patch = dict(curve[patch_geometry.KEY])
+        try:
+            patch.update(patch_geometry.make_patch(
+                np.asarray(points, dtype=np.float64) - np.asarray(curve['pos']),
+                preset=patch.get('preset', ''), solid=patch.get('solid', False),
+                subdivisions=patch_geometry.subdivisions(patch),
+                inverted=patch.get('inverted', False),
+                cap_texture=patch.get('cap_texture', False)))
+        except ValueError:
+            return False
+        return patch_geometry.set_grid(curve, patch)
 
     def end_bend(self, apply=True):
         """Leave Bend mode: keep the bend (Enter) or put it back (Esc)."""
@@ -908,64 +962,100 @@ class CurveCommands:
         self._bend_drag = None
         curve = bend['curve']
         if not apply or not bend['changed']:
-            patch_geometry.set_world_points(curve, bend['original'])
+            self._set_bend_grid(curve, bend['original'])
             self.state.discard_last_checkpoint()
             self._curves_changed([curve])
         else:
-            self.show_toast(f"Bent by {bend['angle']:g}°")
+            self.show_toast(f"Bent by {bend['angle']:g}° round a "
+                            f"{bend['radius']:g}-unit circle")
         panel = self.curves_panel
         if panel is not None:
             panel.show_bend()
         self.update_views()
         return True
 
-    def bend_overlay(self):
-        """What the views mark while bending, in world space: ``line`` the
-        bend row's control points ``(n, 3)``, ``pivot`` ``(3,)``, ``moving``
-        the points that turn ``(m, 3)`` (as they are now) and ``step``.
-        None when not bending."""
+    def bend_gizmo(self, view_axis=None):
+        """The circle as a 2D view seen down *view_axis* draws it (the
+        bend's own axis by default), in world space, or None: not bending,
+        or the pipe points into that view. A dict:
+
+        * ``axis`` -- that view's world axis; ``active`` -- whether it is
+          the bend's (the others show the circle faintly: a press on it
+          bends in that view instead);
+        * ``centre`` -- the circle's centre, at the pipe's depth;
+          ``radius`` -- the circle's; ``pipe_radius`` -- the pipe's;
+        * ``dir`` / ``side`` -- along and across the pipe (bend_frame's);
+          ``toward`` -- from the centre to the pipe;
+        * ``handle`` -- the unit direction from the centre to the angle
+          handle (``toward`` turned by the angle towards ``dir``) and
+          ``reach`` how far out it is in world units: just past the pipe's
+          far side (a view adds a few pixels);
+        * ``angle`` -- the bend's, in degrees (0 in another view)."""
         bend = self._bend
         if bend is None:
             return None
-        now = patch_geometry.world_points(bend['curve'])
-        original = bend['original']
-        line, index = bend['axes'][bend['axis']]
-        if line == 'column':
-            now, original = np.swapaxes(now, 0, 1), np.swapaxes(original, 0, 1)
-        h = original.shape[0]
-        moving = now[index + 1:h] if bend['upper'] else now[0:index]
-        return {'line': np.asarray(original[index], dtype=np.float64),
-                'pivot': np.asarray(original[index, bend['pivot']], dtype=np.float64),
-                'moving': np.asarray(moving, dtype=np.float64).reshape(-1, 3),
-                'step': self.BEND_STEPS[bend['step']]}
+        axis = bend['axis'] if view_axis is None else _signed_axis(view_axis)[0]
+        frame = self._bend_frame(axis)
+        if frame is None:
+            return None
+        import math
+        active = axis == bend['axis']
+        angle = bend['angle'] if active else 0.0
+        side = np.asarray(frame['side'], dtype=np.float64)
+        d = np.asarray(frame['dir'], dtype=np.float64)
+        toward = bend['side'] * side
+        t = math.radians(angle)
+        return {'axis': axis, 'active': active,
+                'centre': self._bend_centre(bend, frame),
+                'radius': float(bend['radius']), 'pipe_radius': float(frame['radius']),
+                'dir': d, 'side': side, 'toward': toward,
+                'handle': math.cos(t) * toward + math.sin(t) * d,
+                'reach': float(bend['radius']) + 2.0 * float(frame['radius']),
+                'angle': angle}
 
-    # -- dragging the bend (Radiant: "use the mouse to bend the patch") --
+    # -- dragging in a 2D view ---------------------------------------------
 
-    def begin_bend_drag(self, about, start_angle_rad):
-        """A press in a 2D view on Bend's last step: the bend follows the
-        cursor's angle about the pivot, turning about *about* (the view's
-        own axis)."""
-        bend = self._bend
-        if bend is None or self.BEND_STEPS[bend['step']] != 'angle':
+    def begin_bend_drag(self, kind, point):
+        """A press in a 2D view on the bend's circle: *kind* ``'angle'`` on
+        the green handle (the bend follows it round), ``'slide'`` inside the
+        circle (it slides along the pipe, and over to its other side).
+        *point* is the pointer in world space, at the circle's depth."""
+        gizmo = self.bend_gizmo()
+        if gizmo is None or kind not in ('angle', 'slide'):
             return False
-        about, sign = _signed_axis(about)
-        self._bend_drag = {'about': about, 'sign': sign, 'start': start_angle_rad,
-                           'angle0': bend['angle'] if tuple(bend['about']) == about else 0.0}
-        self.set_bend(about=about, angle=self._bend_drag['angle0'])
-        self._bend_shown()
+        self._bend_drag = {'kind': kind, 'start': np.asarray(point, dtype=np.float64),
+                           'pos': self._bend['pos'], 'free': self._bend['angle']}
         return True
 
-    def update_bend_drag(self, angle_rad, fine=False):
-        drag = getattr(self, '_bend_drag', None)
-        if drag is None or self._bend is None:
-            return False
+    def update_bend_drag(self, point, fine=False):
+        """The pointer moved to *point* (world, at the circle's depth): the
+        handle's angle (5-degree steps; *fine*, Shift: free), or the circle
+        slid along the pipe and to the side of it the pointer is on."""
         import math
-        swept = math.degrees(angle_rad - drag['start'])
-        swept = (swept + 180.0) % 360.0 - 180.0
-        angle = drag['angle0'] + drag['sign'] * swept
-        if not fine:
-            angle = round(angle / 5.0) * 5.0     # Shift: free; else 5 degree steps
-        self.set_bend(angle=max(-360.0, min(360.0, angle)))
+        drag = getattr(self, '_bend_drag', None)
+        bend = self._bend
+        if drag is None or bend is None:
+            return False
+        gizmo = self.bend_gizmo()
+        p = np.asarray(point, dtype=np.float64)
+        if drag['kind'] == 'angle':
+            v = p - gizmo['centre']
+            raw = math.degrees(math.atan2(float(v @ gizmo['dir']),
+                                          float(v @ gizmo['toward'])))
+            # Followed round, so it can pass 180 degrees (up to 360).
+            free = drag['free'] + ((raw - drag['free'] + 180.0) % 360.0 - 180.0)
+            drag['free'] = free = max(-360.0, min(360.0, free))
+            step = self.BEND_ANGLE_STEP
+            angle = free if fine else round(free / step) * step
+            if abs(angle - bend['angle']) > 1e-9:
+                self.set_bend(angle=angle)
+        else:
+            frame = self._bend_frame()
+            pos = drag['pos'] + float((p - drag['start']) @ gizmo['dir'])
+            across = float((p - np.asarray(frame['start'])) @ gizmo['side'])
+            # The circle goes to the side of the pipe the pointer is on.
+            side = bend['side'] if abs(across) < 1e-6 else (-1 if across > 0 else 1)
+            self.set_bend(pos=pos, side=side)
         self._bend_shown()
         return True
 
@@ -977,35 +1067,7 @@ class CurveCommands:
     def bend_dragging(self):
         return getattr(self, '_bend_drag', None) is not None
 
-    def _bend_hot(self):
-        """The points lit while bending, by step: the bend row's while it is
-        picked, the pivot alone while that is, then the pivot and the points
-        that turn."""
-        bend = self._bend
-        curve = bend['curve']
-        h, w = bend['original'].shape[:2]
-        line, index = bend['axes'][bend['axis']]
-        step = self.BEND_STEPS[bend['step']]
-
-        def at(along, across):           # (index along the line, the line's)
-            return across * w + along if line == 'row' else along * w + across
-
-        count = w if line == 'row' else h
-        if step == 'axis':
-            hot = [at(i, index) for i in range(count)]
-        elif step == 'pivot':
-            hot = [at(bend['pivot'], index)]
-        else:
-            total = h if line == 'row' else w
-            moving = range(index + 1, total) if bend['upper'] else range(0, index)
-            hot = [at(i, j) for j in moving for i in range(count)]
-            hot.append(at(bend['pivot'], index))
-        return [(curve, i) for i in hot]
-
     def curve_hot_lines(self):
-        """Segments ``(n, 2, 3)`` the views draw lit: Bend's row."""
-        overlay = self.bend_overlay()
-        if overlay is None:
-            return np.zeros((0, 2, 3), dtype=np.float32)
-        line = overlay['line']
-        return np.stack([line[:-1], line[1:]], axis=1).astype(np.float32)
+        """Segments ``(n, 2, 3)`` the views draw lit: none (Bend draws its
+        circle in the 2D views itself)."""
+        return np.zeros((0, 2, 3), dtype=np.float32)
