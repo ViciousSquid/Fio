@@ -1,7 +1,7 @@
 """The terrain brush lives on a bar across the top of the 3D view.
 
 Sculpting starts from a terrain's right-click menu ("Sculpt/Stamp", in the
-2D views and the Scene Hierarchy) and stops with Esc, the same item again,
+Scene Hierarchy) and stops with Esc, the same item again,
 selecting something else or another tool. The bar (shown while it is on)
 holds the mode (Sculpt / Stamp), the sculpt tool (Raise / Lower / Flatten),
 the stamp texture, the size / intensity / feather sliders and a "⋯" menu with
@@ -101,41 +101,26 @@ def _key(view, key, modifiers=Qt.NoModifier):
 # -- turning the brush on and off ------------------------------------------
 
 
-def test_the_2d_view_s_menu_on_a_terrain_starts_and_stops_sculpting(editor, qt_app, choose):
+def test_the_2d_view_s_menu_has_no_sculpt_item(editor, qt_app, choose):
+    """Sculpting starts from the Scene Hierarchy only: the 2D views' menu,
+    on the terrain or off it, never offers it."""
     window, _panel, view = editor
-    bar = view.terrain_brush_bar
     window.set_selected_objects([])
-    assert not view.terrain_sculpt_active and not bar.isVisible()
-
-    shown = choose("Sculpt/Stamp")
-    _right_click_top_view(window, qt_app)
-    assert shown[-1]["Sculpt/Stamp"] == (True, False), "offered, not checked"
-    assert view.terrain_sculpt_active
-    assert window.terrain_selected, "the terrain is selected"
-    assert bar.isVisible()
-    assert bar.geometry().top() < 40, "the bar sits at the top of the view"
-    assert view.rect().contains(bar.geometry())
-
-    # Choosing it again (it shows checked) stops.
-    _right_click_top_view(window, qt_app)
-    assert shown[-1]["Sculpt/Stamp"] == (True, True)
-    assert not view.terrain_sculpt_active
-    assert not bar.isVisible()
-
-
-def test_the_2d_menu_off_the_terrain_has_no_sculpt_item(editor, qt_app, choose):
-    window, _panel, view = editor
     shown = choose(None)
+    _right_click_top_view(window, qt_app)
     (x0, x1), (z0, z1) = window.terrain.get_terrain_bounds()
     _right_click_top_view(window, qt_app, (x1 + 500.0, z1 + 500.0))
-    assert "Sculpt/Stamp" not in (shown[-1] if shown else {})
+    assert shown, "the menu opened"
+    for menu in shown:
+        assert "Sculpt/Stamp" not in menu
+    assert not view.terrain_sculpt_active
 
 
 def test_a_locked_terrain_offers_it_disabled(editor, qt_app, choose):
     window, _panel, view = editor
     window.set_terrain_locked(True, window.terrain)
     shown = choose("Sculpt/Stamp")
-    _right_click_top_view(window, qt_app)
+    _right_click_hierarchy_terrain(window, qt_app)
     assert shown[-1]["Sculpt/Stamp"][0] is False
     assert not view.terrain_sculpt_active
     window.set_terrain_locked(False, window.terrain)

@@ -1,7 +1,7 @@
 """Terrain sculpt/stamp actions that need no Terrain Editor open.
 
-Sculpting starts from the terrain's right-click menu ("Sculpt/Stamp", in the
-2D views and the Scene Hierarchy) and its controls are on the brush bar at
+Sculpting starts from the terrain's right-click menu in the Scene Hierarchy
+("Sculpt/Stamp") and its controls are on the brush bar at
 the top of the 3D view, so what used to live on the Terrain Editor's
 Sculpt/Stamp tab -- Clear Sculpt, Clear Texture Paint, the stamp file's
 Import / Export -- lives here; the brush bar's "⋯" menu and the Terrain
