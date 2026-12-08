@@ -23,9 +23,10 @@ A branch that changes Classic on purpose records it: ``--update`` stores the
 new frames and shaders and ``--lock-sources`` the new sources. ``--base``
 reads that record from both checkouts' stored sets: a frame or shader whose
 stored copy this checkout changed is a recorded change, listed but not a
-failure. On the driver that drew the stored set, it must still be exactly
-what was recorded; on another the record is taken as it stands. Everything
-else must match the other checkout exactly.
+failure. On a machine that draws the stored set (its driver, and every frame
+nothing changed exactly as stored) it must still be exactly what was
+recorded; on another the record is taken as it stands. Everything else must
+match the other checkout exactly.
 
 The capture runs with ``PYTHONHASHSEED=0`` (this script re-executes itself to
 get it): set iteration order decides the draw order of some coplanar
@@ -154,9 +155,11 @@ def against_base(base_capture, this_capture, base_tree, this_tree):
         return [line for _w, _n, line in differences], []
     changed = {(what, name) for what, name, _ in _differences(
         base_stored if base_stored is not None else ({}, {}, None), this_stored)}
-    exact = this_stored[2] == this_capture[2]
+    same_driver = this_stored[2] == this_capture[2]
+    exact = same_driver and draws_the_stored_set(
+        this_stored, this_capture, changed, differences)
     off_record = {(what, name) for what, name, _ in _differences(
-        this_stored, this_capture, frames=exact, sources=exact)}
+        this_stored, this_capture, frames=exact, sources=same_driver)}
     problems, recorded = [], []
     for what, name, line in differences:
         if (what, name) in changed and (what, name) not in off_record:
@@ -166,6 +169,26 @@ def against_base(base_capture, this_capture, base_tree, this_tree):
         else:
             problems.append(line)
     return problems, recorded
+
+
+def draws_the_stored_set(stored, capture, changed, differences):
+    """Whether this machine draws the stored set as the machine that stored
+    it did: every frame the record leaves alone, and the two checkouts draw
+    alike, is the stored frame exactly.
+
+    The driver's name is not enough. The same llvmpipe on another machine
+    (another CPU, another image's fontconfig) rounds blending and text its
+    own way: GitHub's 24.04 runners do. There a recorded frame cannot be
+    held to its stored pixels, and the record is taken as it stands, as on
+    another driver; the two checkouts must still draw every other frame
+    alike, which they are, on one machine."""
+    excluded = ({name for what, name in changed if what == "frame"}
+                 | {name for what, name, _ in differences if what == "frame"})
+    keep = [name for name in stored[0] if name not in excluded and name in capture[0]]
+    if not keep:
+        return True
+    return not _differences(({k: stored[0][k] for k in keep}, {}, None),
+                            ({k: capture[0][k] for k in keep}, {}, None), sources=False)
 
 
 def main(argv=None):
