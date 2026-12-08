@@ -461,6 +461,12 @@ def query_result(query):
     return int(value.value)
 
 
+#: The roughest level of the frame's colour the resolve's reflections read
+#: (RESOLVE_FRAG: ``uParams.w``): its mip chain is made down to this level
+#: and no further, the levels below being read by nothing.
+REFLECTION_MAX_LOD = 6
+
+
 def _texture(internal, width, height, pixel_format, pixel_type, *, linear=True,
              mipmaps=False):
     texture = int(gl.glGenTextures(1))
@@ -474,6 +480,7 @@ def _texture(internal, width, height, pixel_format, pixel_type, *, linear=True,
     gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE)
     gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)
     if mipmaps:
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAX_LEVEL, REFLECTION_MAX_LOD)
         gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
     return texture
 
@@ -735,7 +742,8 @@ class PostFXMixin:
         probe = self._env_probe_reflections
         gl_state.glUniform4f(program['uParams'], env.ambient_occlusion if occlude else 0.0,
                        1.0 if reflect else 0.0,
-                       math.log2(512.0) - (3.0 if probe else 2.0), min(6.0, float(levels)))
+                       math.log2(512.0) - (3.0 if probe else 2.0),
+                       min(float(REFLECTION_MAX_LOD), float(levels)))
         gl_state.glUniform4f(program['uParams2'], 1.0 if probe else 0.0,
                        float(max(8, min(48, int(env.ssr_steps)))),
                        self._env_reflection_gain(), 0.0)

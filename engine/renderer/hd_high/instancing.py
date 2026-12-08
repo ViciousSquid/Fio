@@ -4,6 +4,7 @@ Instance VBO/VAO layouts matching the forward shaders' attributes, packing
 from dense table columns, render-key runs and the textured-face batches.
 """
 
+import contextlib
 import ctypes
 import weakref
 
@@ -731,6 +732,52 @@ class InstancingMixin:
             gl.glEnableVertexAttribArray(location)
             gl.glVertexAttribDivisor(location, 1)
         return vao
+
+    #: The renderer's fields that make up a sprite instance buffer: its
+    #: buffer, vertex arrays, staging rows and what it holds. A kept sprite
+    #: batch has a set of its own (_own_sprite_buffer).
+    SPRITE_BUFFER_FIELDS = ('_sprite_instance_vbo', '_sprite_instance_vao',
+                            '_sprite_instance_capacity', '_sprite_instance_data',
+                            '_sprite_buffer_holds', '_sprite_run_vaos',
+                            '_sprite_spare_vao')
+
+    @contextlib.contextmanager
+    def _own_sprite_buffer(self, key):
+        """While inside, the sprite instance buffer the renderer's sprite
+        methods fill and draw from is the one kept for *key* (a sprite
+        batch's stream key), made on first use; the shared one after."""
+        fields = self.SPRITE_BUFFER_FIELDS
+        owned = self.__dict__.setdefault('_sprite_own_buffers', {})
+        own = owned.get(key)
+        if own is None:
+            own = {'_sprite_instance_vbo': None, '_sprite_instance_vao': None,
+                   '_sprite_instance_capacity': 0,
+                   '_sprite_instance_data': np.empty(
+                       (0, self.SPRITE_INSTANCE_FLOATS), dtype=np.float32),
+                   '_sprite_buffer_holds': None}
+        shared = {name: self.__dict__[name] for name in fields if name in self.__dict__}
+        for name in fields:
+            self.__dict__.pop(name, None)
+        self.__dict__.update(own)
+        try:
+            yield
+        finally:
+            owned[key] = {name: self.__dict__[name] for name in fields
+                          if name in self.__dict__}
+            for name in fields:
+                self.__dict__.pop(name, None)
+            self.__dict__.update(shared)
+
+    def _release_own_sprite_buffers(self):
+        """Delete every kept batch's own sprite buffer and vertex arrays."""
+        for own in self.__dict__.pop('_sprite_own_buffers', {}).values():
+            arrays = list((own.get('_sprite_run_vaos') or {}).values())
+            arrays += [own.get(name) for name in ('_sprite_instance_vao', '_sprite_spare_vao')
+                       if own.get(name)]
+            if arrays:
+                gl_state.glDeleteVertexArrays(len(arrays), arrays)
+            if own.get('_sprite_instance_vbo'):
+                gl.glDeleteBuffers(1, [own['_sprite_instance_vbo']])
 
     def _release_sprite_run_vaos(self):
         """Delete the kept per-run sprite vertex arrays."""

@@ -960,7 +960,7 @@ class PassesMixin(PickupPassMixin):
                 None if layers is None
                 else (layers.texture, layers.count, layers.disabled))
 
-    def _sprite_batch(self, table, slots, gl_ids, camera_pos):
+    def _sprite_batch(self, table, slots, gl_ids, camera_pos, key=None):
         """The sprite pass's packed rows for this view and use, in the
         instance buffer.
 
@@ -972,7 +972,8 @@ class PassesMixin(PickupPassMixin):
         since -- uploads nothing. The two render buffers' tables take turns:
         each is packed once, and found to hold the same rows, both are
         known."""
-        key = self._stream_key('sprites')
+        if key is None:
+            key = self._stream_key('sprites')
         batches = self.__dict__.setdefault('_sprite_batches', {})
         batch = batches.get(key)
         versions = _entity_versions(table)
@@ -1159,18 +1160,29 @@ class PassesMixin(PickupPassMixin):
             return 0
         if gl_ids is None:
             gl_ids = self._sprite_gl_ids(table)
+        # Each kept batch (per view and use) has an instance buffer of its
+        # own: in one that flames, billboards and the other views' batches
+        # also filled, a kept batch went up again every frame.
+        key = self._stream_key('sprites')
+        with self._own_sprite_buffer(key):
+            return self._draw_sprite_batch(projection, view, table, slots, gl_ids,
+                                           camera_pos, key)
+
+    def _draw_sprite_batch(self, projection, view, table, slots, gl_ids, camera_pos, key):
+        """:meth:`draw_sprites_instanced` for the batch kept under *key*, in
+        its own instance buffer."""
         # Weapon pickups that spin or are lit by the world are drawn in the
         # same back-to-front sequence by a program of their own
         # (core/pickup_pass.py). A frame without one goes on as below.
         pickups = self._pickup_split(table, slots)
         if pickups is not None:
             slots, pickup_rows = pickups
-            batch = (self._sprite_batch(table, slots, gl_ids, camera_pos)
+            batch = (self._sprite_batch(table, slots, gl_ids, camera_pos, key)
                      if len(slots) else None)
             return self._draw_sprites_with_pickups(
                 projection, view, table, batch, pickup_rows, gl_ids, camera_pos)
 
-        batch = self._sprite_batch(table, slots, gl_ids, camera_pos)
+        batch = self._sprite_batch(table, slots, gl_ids, camera_pos, key)
         count = batch.count
         if not count:
             return 0
@@ -1866,6 +1878,7 @@ class PassesMixin(PickupPassMixin):
         cutoff = uniforms.get('alphaCutoff', -1)
         if cutoff is None or cutoff < 0:
             return
+        self._scene_depth_held = None           # depth is written below
         depth_write = gl_state.depth_mask()
         gl.glColorMask(gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE)
         gl_state.glDepthMask(gl.GL_TRUE)
@@ -1992,7 +2005,10 @@ class PassesMixin(PickupPassMixin):
         high_quality = table.water_high_quality[brushes]
         if getattr(self, 'water_quality', 'expensive') != 'expensive':
             high_quality = np.zeros_like(high_quality)
-        has_depth = bool(high_quality.any()) and self._capture_scene_depth()
+        # The decal pass's copy, when nothing has written depth since it,
+        # is the copy this would make.
+        has_depth = bool(high_quality.any()) and (
+            self._scene_depth_still_held() or self._capture_scene_depth())
         depth_unit = self._water_depth_texture_unit
         gl_state.glActiveTexture(gl.GL_TEXTURE0 + depth_unit)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D,
@@ -2401,7 +2417,23 @@ class PassesMixin(PickupPassMixin):
             self._water_depth_size = (width, height)
         gl.glCopyTexSubImage2D(gl.GL_TEXTURE_2D, 0, 0, 0, x, y, width, height)
         self._scene_depth_copies = getattr(self, '_scene_depth_copies', 0) + 1
+        # What was copied: the view's framebuffer and rectangle. The copy is
+        # its depth until a pass writes depth again (render_scene and the
+        # passes that write it set this back to None).
+        self._scene_depth_held = (getattr(self, '_frame_read_fbo', None), (x, y, width, height))
         return True
+
+    def _scene_depth_still_held(self):
+        """Whether the depth copy holds the bound view's depth as it is: made
+        this view, from its framebuffer and rectangle, with nothing writing
+        depth since."""
+        held = getattr(self, '_scene_depth_held', None)
+        viewport = getattr(self, '_frame_viewport', None)
+        if held is None or held[0] is None or viewport is None or len(viewport) < 4:
+            return False
+        return held == (getattr(self, '_frame_read_fbo', None),
+                        (int(viewport[0]), int(viewport[1]),
+                         int(viewport[2]), int(viewport[3])))
 
     @timed_pass('glass')
     def draw_glass_brushes(self, projection, view, camera_pos, brushes, lights, config,

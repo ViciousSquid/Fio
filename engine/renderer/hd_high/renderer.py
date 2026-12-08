@@ -250,6 +250,9 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         #: The scene depth copy (_capture_scene_depth) holds this frame's
         #: opaque depth: made by the decal pass, reused by the particles.
         self._scene_depth_current = False
+        #: ``(read framebuffer, viewport)`` the depth copy was made from while
+        #: nothing has written depth since, else None (_scene_depth_still_held).
+        self._scene_depth_held = None
         #: Depth copies made so far (_capture_scene_depth), to tell whether
         #: the decal pass made one.
         self._scene_depth_copies = 0
@@ -979,6 +982,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         # Set only by this frame's decal pass (and spent by the particles):
         # a portal view drawn before it must not read last frame's copy.
         self._scene_depth_current = False
+        self._scene_depth_held = None
         self.render_stats.total_brushes = len(config.get('all_brush_slots', ()))
         if not getattr(self, '_portal_scene_pass', False):
             self._stream_calls.clear()
@@ -1330,6 +1334,8 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         # Trigger and gravity volumes (editing only): see-through in every
         # mode, at the editor's ToolOpacity. Unlit drew them with the
         # textured pass, opaque, hiding what is inside them.
+        if len(transparent_brushes):
+            self._scene_depth_held = None       # these write depth
         self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
         if current_mode == RENDER_MODE_LIT and brush_display_mode == 'Solid Lit':
             pass        # water was drawn as a solid, shaded brush (above)
@@ -1423,6 +1429,11 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         if prepass:
             stats = self.render_stats
             counted = (stats.visible_brushes, stats.visible_tris)
+            # The shaded pass draws the same rows from the same tables: it
+            # takes the stream keys the prepass took, so it finds their
+            # instance buffers (and what each pass keeps derived) already
+            # filled this frame, rather than filling a second copy of each.
+            stream_calls = dict(self._stream_calls)
             gl.glColorMask(gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE)
             phase, self._env_phase = self._env_phase, 4
             try:
@@ -1438,6 +1449,8 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
                     self._overdraw_pending = True
                     measure = False
             stats.visible_brushes, stats.visible_tris = counted
+            self._stream_calls.clear()
+            self._stream_calls.update(stream_calls)
             # Same programs, same vertices: the shaded pass meets exactly the
             # depth the prepass wrote.
             gl_state.glDepthFunc(gl.GL_LEQUAL)
@@ -1542,6 +1555,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         self.__dict__.pop('_occlusion_kept', None)
         self.__dict__.pop('_portal_culls', None)
         self._release_sprite_run_vaos()
+        self._release_own_sprite_buffers()
         for vao in (self._sprite_instance_vao, self._effect_instance_vao,
                     self._particle_instance_vao):
             if vao:
