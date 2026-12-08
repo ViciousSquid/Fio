@@ -294,6 +294,10 @@ class SceneHierarchy(QWidget):
         #: True while a selection made in the tree is being applied (its
         #: rebuild keeps the list still: refresh_list).
         self._selecting_in_tree = False
+        #: True while Qt's itemSelectionChanged is being handled: the tree's
+        #: rows must not be deleted then (_defer_tree_rebuild).
+        self._in_selection_signal = False
+        self._tree_rebuild_pending = False
         #: Section titles (Brushes, Things, ...) the user has closed.
         self._collapsed_sections = set()
         # Double-clicks are read off the viewport, not itemDoubleClicked: the
@@ -822,6 +826,13 @@ class SceneHierarchy(QWidget):
             key = self._structure_key(selection_only)
             if not (self._reselect_rows(key)
                     or (self._retext_rows(key) and self._reselect_rows(key))):
+                if from_tree and self._in_selection_signal:
+                    # Inside the tree's own selection signal: clearing the
+                    # tree now deletes the row Qt is still selecting, and Qt
+                    # then writes to freed memory (an access violation on
+                    # Windows). The rows are rebuilt once Qt is done.
+                    self._defer_tree_rebuild()
+                    return
                 self._rebuild_items(key)
                 # Lay the new rows out now, so the scroll range is the rebuilt
                 # tree's (rebuilding row by row clamped the position as it went).
@@ -839,6 +850,24 @@ class SceneHierarchy(QWidget):
         first_selected = self.tree.selectedItems()
         if first_selected:
             self.tree.scrollToItem(first_selected[0], QAbstractItemView.EnsureVisible)
+
+    def _defer_tree_rebuild(self):
+        if self._tree_rebuild_pending:
+            return
+        self._tree_rebuild_pending = True
+        QTimer.singleShot(0, self._rebuild_after_tree_selection)
+
+    def _rebuild_after_tree_selection(self):
+        """The rebuild a selection made in the tree asked for, as that
+        selection's: the list does not scroll, the clicked row stays current."""
+        if not self._tree_rebuild_pending:
+            return
+        self._tree_rebuild_pending = False
+        self._selecting_in_tree = True
+        try:
+            self.refresh_list()
+        finally:
+            self._selecting_in_tree = False
 
     def _out_of_sight(self):
         """Whether the panel is hidden inside its window (its dock closed,
@@ -1714,10 +1743,12 @@ class SceneHierarchy(QWidget):
     def handle_selection_change(self):
         # The tree made this selection: its rebuild must not scroll.
         self._selecting_in_tree = True
+        self._in_selection_signal = True
         try:
             self._apply_tree_selection()
         finally:
             self._selecting_in_tree = False
+            self._in_selection_signal = False
 
     def _apply_tree_selection(self):
         selected_items = self.tree.selectedItems()

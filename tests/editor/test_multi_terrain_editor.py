@@ -340,3 +340,32 @@ def test_undo_restores_the_terrain_it_was_taken_of_not_the_one_selected(main_win
     assert not records[one.id].get('csg_subtractions')
     assert by_id[two.id].csg_subtractions == [[CS * 2 + 10, -500.0, 10.0, CS * 2 + 90, 500.0, 90.0]]
     assert records[two.id]['csg_subtractions'] == by_id[two.id].csg_subtractions
+
+
+def test_a_row_clicked_is_not_deleted_while_qt_selects_it(main_window, qt_app, monkeypatch):
+    """Picking another terrain's row rebuilds the tree (the edited terrain
+    changed), but not inside the tree's own selection signal: that deleted
+    the row Qt was still selecting (an access violation on Windows). The rows
+    are rebuilt once Qt is done, and show the new selection."""
+    host = main_window
+    one, two = _two(host)
+    host.update_all_ui()
+    hierarchy = host.scene_hierarchy
+    tree = hierarchy.tree
+    header = next(tree.topLevelItem(i) for i in range(tree.topLevelItemCount())
+                  if tree.topLevelItem(i).text(0) == 'Terrain')
+    first = header.child(0)
+    cleared = []
+    clear = tree.clear
+    monkeypatch.setattr(tree, 'clear', lambda: (cleared.append(1), clear())[1])
+    tree.clearSelection()
+
+    first.setSelected(True)                       # through itemSelectionChanged
+    assert host.terrain is one and host.terrain_selected
+    assert not cleared, "the tree was cleared inside its own selection signal"
+
+    qt_app.processEvents()
+    assert cleared, "the rows were never brought up to date"
+    header = next(tree.topLevelItem(i) for i in range(tree.topLevelItemCount())
+                  if tree.topLevelItem(i).text(0) == 'Terrain')
+    assert [header.child(i).isSelected() for i in range(header.childCount())] == [True, False]
