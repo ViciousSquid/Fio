@@ -28,6 +28,14 @@
   },
   "inconsistencies": {}
  },
+ "Elevator_Test.json": {
+  "brushes": 94,
+  "digest": "fc69e4686afac3773693a53274ddc5e8a464ec6cb5caee0ef735d8578a33d275",
+  "encodings": {
+   "box": 94
+  },
+  "inconsistencies": {}
+ },
  "Fog_Test.json": {
   "brushes": 7,
   "digest": "cf2de7f6b57cf30ceb1075df4c0d27587f70b372f09b343d2a1b47306ead74b4",

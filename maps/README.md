@@ -47,3 +47,7 @@ Two tape mainframes from the bundled reel-to-reel pack (`assets/bundled_reel_to_
 ### `gravity_test.json`
 
 A normal-gravity hall opens into a cube chamber filled by one gravity volume, `GravityChamber`, which starts with gravity UP, so its crates and drums rest on the ceiling. The hall console sets DOWN, UP, ZERO-G and ON/OFF. Inside, the button on each wall makes that wall the floor, and floor and ceiling buttons set DOWN and UP. The hall portal comes out upside down by the chamber's ceiling - _demonstrates a **Gravity Volume** (its `SetGravity` and Enable/Disable inputs), physics props and monsters under it, and a rolled **Portal**_. Rebuilt by `tools/make_gravity_test_map.py`
+
+### `Elevator_Test.json`
+
+A three-floor building with a working lift. Press the amber call button beside the shaft door on any floor to bring the lift there; inside the car, the 1/2/3 buttons on the shaft's back wall send it to a floor. The shaft doors open when it arrives (with a ding) and the indicators above them show its floor - _demonstrates a **mover** sent to a **PathNode** with `MoveToPathNode` (nodes `Floor1`-`Floor3`), a brush group riding the mover, **locked doors** opened by I/O, `OnPathNodeReached` and **LogicRelays** arming the arrival for the floor that was asked for_. Rebuilt by `tools/make_elevator_test_map.py`
