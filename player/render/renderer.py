@@ -253,6 +253,10 @@ class GLESRenderer:
             self._terrain_gl.cleanup()
         self._terrain_gl = None
         self._terrain = None
+        # The map's other terrains (engine.terrain_set) go with it.
+        for terrain_gl in self.__dict__.pop('_more_terrain_gl', {}).values():
+            if not self._context_lost:
+                terrain_gl.cleanup()
 
     def clear_scene(self):
         gl = _gl()
@@ -410,14 +414,28 @@ class GLESRenderer:
                 vertex, fragment = for_desktop(vertex), for_desktop(fragment)
             return compile_program(vertex, fragment)
         self._terrain = world.terrain
+        self._terrain_compiler = compiler
         self._terrain_gl = PlayerTerrainGL(compiler)
         self._load_terrain_textures()
         self._terrain_gl._init_shader()
         if not self._terrain_gl.shader_program:
             raise RuntimeError('Terrain shaders could not be compiled')
 
-    def _load_terrain_textures(self):
-        terrain_gl = self._terrain_gl
+    def _other_terrain_gl(self, terrain):
+        """The GL side of one of the map's terrains after the first, made
+        the first time it is drawn (as _prepare_terrain makes the first's)."""
+        from .terrain_gl import PlayerTerrainGL
+        held = self.__dict__.setdefault('_more_terrain_gl', {})
+        terrain_gl = held.get(id(terrain))
+        if terrain_gl is None:
+            terrain_gl = PlayerTerrainGL(self._terrain_compiler)
+            self._load_terrain_textures(terrain_gl)
+            terrain_gl._init_shader()
+            held[id(terrain)] = terrain_gl
+        return terrain_gl
+
+    def _load_terrain_textures(self, terrain_gl=None):
+        terrain_gl = terrain_gl or self._terrain_gl
         for attribute, name in (('grass_tex', 'grass'), ('rock_tex', 'rock'),
                                 ('sand_tex', 'sand'), ('snow_tex', 'snow')):
             setattr(terrain_gl, attribute,
@@ -625,6 +643,16 @@ class GLESRenderer:
                     world.terrain.publish(),
                     glm.mat4(*projection.T.flatten()), glm.mat4(*view.T.flatten()), camera,
                     frustum_planes=visibility.planes, env_uniforms=env)
+                # The map's other terrains (engine.terrain_set), each so.
+                for other in (getattr(world, 'terrains', None) or ())[1:]:
+                    other_gl = self._other_terrain_gl(other)
+                    if not other_gl.shader_program:
+                        continue
+                    other.advance(camera, visibility.planes)
+                    other_gl.render(
+                        other.publish(),
+                        glm.mat4(*projection.T.flatten()), glm.mat4(*view.T.flatten()),
+                        camera, frustum_planes=visibility.planes, env_uniforms=env)
             # Decals lie on everything opaque -- brushes, models, terrain --
             # and under water and the billboards drawn after it.
             if self.decals is not None:

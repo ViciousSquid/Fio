@@ -171,13 +171,16 @@ class PlayerWorld:
             thing._asset_source = package
             self.state.things.append(thing)
         self.brushes = self.state.brushes
-        self.terrain = None
-        terrain_data = data.get('terrain_data')
-        if isinstance(terrain_data, dict) and terrain_data and terrain_data.get('enabled', True):
-            from engine.terrain import Terrain
-            self.terrain = Terrain()
-            self.terrain.from_dict(terrain_data)
-            self.logic.world_runtime.terrain = self.terrain
+        # The map's terrains (engine.terrain_set): ``terrain`` the first,
+        # as when a map had one; collision asks all of them.
+        from engine import terrain_set
+        from engine.terrain import Terrain
+        self.terrains = terrain_set.build_terrains(
+            [r for r in terrain_set.level_terrains(data) if r.get('enabled', True)],
+            Terrain)
+        self.terrain = self.terrains[0] if self.terrains else None
+        if self.terrains:
+            self.logic.world_runtime.terrain = terrain_set.collision_terrain(self.terrains)
         start = resolve_start_record(data, spawn) or (None if spawn else {})
         if start is None:
             raise PackageError(f"PlayerStart not found: {spawn}")

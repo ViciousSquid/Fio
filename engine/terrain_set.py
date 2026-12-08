@@ -105,6 +105,18 @@ def build_terrains(records, make_terrain):
     return terrains
 
 
+def collision_terrain(terrains):
+    """What collision asks heights of (``world_runtime.terrain``): None for
+    no terrain, the terrain itself for one, a :class:`TerrainSet` for
+    several."""
+    terrains = [t for t in (terrains or ()) if t is not None]
+    if not terrains:
+        return None
+    if len(terrains) == 1:
+        return terrains[0]
+    return TerrainSet(terrains)
+
+
 def _rect(terrain):
     (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
     return x0, x1, z0, z1

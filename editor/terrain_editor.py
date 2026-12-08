@@ -188,6 +188,13 @@ class TerrainEditorPanel(QWidget):
 
         self.setup_ui()
 
+        # The brush bar at the top of the 3D view also picks Raise / Lower /
+        # Flatten: follow it, so these buttons show the brush's tool.
+        view_3d = getattr(self.editor, 'view_3d', None)
+        brush = getattr(view_3d, 'terrain_brush', None)
+        if brush is not None:
+            brush.changed.connect(self._follow_brush_tool)
+
         # Defer terrain-state population until the panel has been installed
         # in the Properties dock. During construction the widget hierarchy is
         # still being reparented by MainWindow._show_overlay(); touching child
@@ -2038,6 +2045,15 @@ class TerrainEditorPanel(QWidget):
         for name, button in self.sculpt_mode_buttons.items():
             button.setChecked(name == mode)
         self._sync_sculpt_to_viewport()
+
+    def _follow_brush_tool(self):
+        """The brush's tool changed (e.g. on the brush bar): check its
+        Raise/Lower/Flatten button."""
+        view_3d = self.editor.view_3d if self.editor else None
+        tool = view_3d.terrain_brush.tool if view_3d is not None else None
+        if (tool in getattr(self, 'sculpt_mode_buttons', {})
+                and tool != self._sculpt_mode):
+            self.set_sculpt_mode(tool)
 
     def clear_sculpt(self):
         """Remove all sculpt deformations."""

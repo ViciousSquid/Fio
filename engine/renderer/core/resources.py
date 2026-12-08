@@ -298,6 +298,10 @@ class ResourcesMixin:
             held = getattr(self, '_terrain_gl_state', None)
             if held is not None and hasattr(held[1], 'set_lighting'):
                 held[1].set_lighting(loader.caustics, loader.volumes)
+            # And the map's other terrains (engine.terrain_set).
+            for terrain_gl in (self.__dict__.get('_more_terrain_gl_state') or {}).values():
+                if hasattr(terrain_gl, 'set_lighting'):
+                    terrain_gl.set_lighting(loader.caustics, loader.volumes)
             # HD: the surface programs' samplers get their own units again.
             if getattr(self, 'hd', False) and hasattr(self, '_configure_surface_programs'):
                 self._configure_surface_programs()

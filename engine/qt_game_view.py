@@ -211,6 +211,9 @@ class QtGameView(QOpenGLWidget):
         #: The mixer, the sound cache and the speakers' mix (engine/view_audio.py).
         self.audio = ViewAudio(self)
         self._frame_terrain = None
+        #: The map's terrains drawn with it (engine.terrain_set): the
+        #: editor's list, the first being _frame_terrain.
+        self._frame_more_terrains = ()
 
         self.render_mode_names = {
             RENDER_MODE_LIT: "Lit",
@@ -1405,9 +1408,18 @@ class QtGameView(QOpenGLWidget):
         terrain = self._frame_terrain
         if terrain is None or not terrain.enabled:
             self._render_config["terrain"] = None
+            self._render_config["terrains"] = ()
             return
-        terrain.advance(camera_pos, frustum_planes(projection * view))
+        planes = frustum_planes(projection * view)
+        terrain.advance(camera_pos, planes)
         self._render_config["terrain"] = terrain.publish()
+        # A map's other terrains (engine.terrain_set), each the same way.
+        frames = [self._render_config["terrain"]]
+        for other in self._frame_more_terrains:
+            if other is not terrain and other.enabled:
+                other.advance(camera_pos, planes)
+                frames.append(other.publish())
+        self._render_config["terrains"] = tuple(frames)
 
     def _collect_terrain_stats(self):
         """What the renderer drew of the terrain, kept on it for the panels
@@ -1761,7 +1773,11 @@ class QtGameView(QOpenGLWidget):
         self._frame_terrain = (
             None if not self.play_mode and not _filters.shows('terrain')
             else self.editor.terrain)
+        self._frame_more_terrains = (
+            () if self._frame_terrain is None
+            else tuple(getattr(self.editor, 'terrains', None) or ()))
         self._render_config["terrain"] = None
+        self._render_config["terrains"] = ()
         # Both editor and play rendering consume the same canonical dense
         # projection published by LogicRender. There is no editor-side table.
         self._render_config["render_table"] = render_state.render_table

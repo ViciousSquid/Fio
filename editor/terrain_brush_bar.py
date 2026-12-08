@@ -4,7 +4,9 @@ Shown while a terrain sculpt or stamp tool is active (the view's
 ``terrain_sculpt_active``), hidden otherwise. It edits the view's
 :class:`engine.terrain_brush.TerrainBrushSettings` -- the same object the
 sculpt and stamp code reads -- and follows changes made elsewhere (the
-``[`` / ``]`` shortcuts, the Terrain Editor's tool buttons).
+``[`` / ``]`` shortcuts, the Terrain Editor's tool buttons). The sculpt
+tool's name ("Raise ▾") is a button: its menu (or the mouse wheel over it)
+picks Raise, Lower or Flatten, as the Terrain Editor's buttons do.
 
 None of its controls take the keyboard focus: the 3D view keeps it, so the
 sculpt shortcuts and camera keys work while the sliders are dragged.
@@ -12,11 +14,14 @@ sculpt shortcuts and camera keys work while the sliders are dragged.
 
 from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QSlider, QWidget
+from PyQt5.QtWidgets import (
+    QActionGroup, QFrame, QHBoxLayout, QLabel, QMenu, QSlider, QToolButton, QWidget,
+)
 
 from engine import terrain_brush as tb
 
 ACCENT = "#F08000"
+ACCENT_HOVER = "#FFB24D"
 #: Room kept free at each end of the view's top edge for its own readouts
 #: (the FPS box at the top right, the "Sprites" tag at the top left).
 SIDE_RESERVE = 112
@@ -25,6 +30,9 @@ TOP_MARGIN = 6
 LOW_TOP = 30
 
 ICON_PX = 18
+#: The sculpt tools the bar's tool menu offers (the Terrain Editor's buttons).
+SCULPT_MENU = ('raise', 'lower', 'flatten')
+TOOL_BUTTON_TIP = "Sculpt tool: Raise, Lower or Flatten"
 
 
 def _tool_icon(stamp, px=ICON_PX, ratio=1.0):
@@ -110,6 +118,21 @@ class _BrushSlider(QWidget):
         self._show(self.slider.value())
 
 
+class _ToolModeButton(QToolButton):
+    """The sculpt tool's name with a menu; the wheel over it steps through
+    the tools."""
+
+    def __init__(self, bar):
+        super().__init__(bar)
+        self._bar = bar
+
+    def wheelEvent(self, event):
+        dy = event.angleDelta().y()
+        if dy:
+            self._bar.step_sculpt_tool(1 if dy < 0 else -1)
+        event.accept()
+
+
 class TerrainBrushBar(QFrame):
     """The slim translucent strip of brush controls at the top of the view."""
 
@@ -137,6 +160,22 @@ class TerrainBrushBar(QFrame):
             QLabel#brushName {{ color: #c8c8c8; }}
             QLabel#brushValue {{ color: {ACCENT}; font-weight: bold; }}
             QFrame#brushSep {{ background: rgba(255, 255, 255, 40); border: none; }}
+            QToolButton#brushToolMode {{
+                color: {ACCENT}; font-weight: bold; background: transparent;
+                border: 1px solid transparent; border-radius: 4px;
+                padding: 1px 5px; margin: 0px;
+            }}
+            QToolButton#brushToolMode:hover {{
+                color: {ACCENT_HOVER}; text-decoration: underline;
+                background: rgba(240, 128, 0, 45);
+                border-color: rgba(240, 128, 0, 170);
+            }}
+            QToolButton#brushToolMode:pressed, QToolButton#brushToolMode:open {{
+                color: #ffffff; text-decoration: none;
+                background: rgba(240, 128, 0, 110);
+                border-color: {ACCENT};
+            }}
+            QToolButton#brushToolMode::menu-indicator {{ image: none; width: 0px; }}
             QFrame#terrainBrushBar QSlider {{ background: transparent; min-height: 16px; }}
             QFrame#terrainBrushBar QSlider::groove:horizontal {{
                 height: 4px; border-radius: 2px;
@@ -162,10 +201,30 @@ class TerrainBrushBar(QFrame):
         self.tool_icon.setFixedSize(ICON_PX, ICON_PX)
         self.tool_label = QLabel(self)
         self.tool_label.setObjectName("brushTool")
+        # "Raise ▾": click for Raise / Lower / Flatten (sculpt only).
+        self.tool_button = _ToolModeButton(self)
+        self.tool_button.setObjectName("brushToolMode")
+        self.tool_button.setPopupMode(QToolButton.InstantPopup)
+        self.tool_button.setAutoRaise(True)
+        self.tool_button.setCursor(Qt.PointingHandCursor)
+        self.tool_button.setToolTip(TOOL_BUTTON_TIP)
+        self.tool_menu = QMenu(self.tool_button)
+        group = QActionGroup(self.tool_menu)
+        group.setExclusive(True)
+        self.tool_actions = {}
+        for mode in SCULPT_MENU:
+            action = self.tool_menu.addAction(tb.TOOL_NAMES[mode])
+            action.setCheckable(True)
+            action.setActionGroup(group)
+            action.triggered.connect(lambda _c=False, m=mode: settings.set_tool(m))
+            self.tool_actions[mode] = action
+        self.tool_button.setMenu(self.tool_menu)
         head = QHBoxLayout()
-        head.setSpacing(6)
+        head.setSpacing(4)
         head.addWidget(self.tool_icon)
+        head.addSpacing(2)
         head.addWidget(self.tool_label)
+        head.addWidget(self.tool_button)
         layout.addLayout(head)
         layout.addWidget(self._separator())
 
@@ -217,10 +276,23 @@ class TerrainBrushBar(QFrame):
             return "Stamp"
         return f"Sculpt · {tb.TOOL_NAMES.get(tool, tool.title())}"
 
+    def step_sculpt_tool(self, step):
+        """The next (*step* 1) or previous (-1) sculpt tool, wrapping."""
+        tool = self.settings.tool
+        if tool not in SCULPT_MENU:
+            return
+        index = (SCULPT_MENU.index(tool) + step) % len(SCULPT_MENU)
+        self.settings.set_tool(SCULPT_MENU[index])
+
     def sync_from_settings(self):
         s = self.settings
         stamp = s.is_stamp
-        self.tool_label.setText(self.tool_text())
+        tool = s.tool
+        self.tool_label.setText("Stamp" if stamp else "Sculpt ·")
+        self.tool_button.setText(f"{tb.TOOL_NAMES.get(tool, tool.title())} ▾")
+        self.tool_button.setVisible(not stamp)
+        for mode, action in self.tool_actions.items():
+            action.setChecked(mode == tool)
         ratio = self.devicePixelRatioF() if self.isVisible() else \
             self.view.devicePixelRatioF()
         self.tool_icon.setPixmap(_tool_icon(stamp, ratio=ratio))

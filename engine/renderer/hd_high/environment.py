@@ -846,7 +846,8 @@ class EnvironmentMixin:
         lamps = self._env_lamps(config)
         ambient = tuple(float(v) for v in getattr(self.view_distance, 'ambient', (0, 0, 0)))
         terrain = config.get('terrain', None)
-        terrain = bool(terrain is not None and getattr(terrain, 'enabled', False))
+        terrain = bool(terrain is not None and getattr(terrain, 'enabled', False)) or any(
+            getattr(other, 'enabled', False) for other in (config.get('terrains') or ()))
         key = (self._env_map_key, ambient, self._env_lamps_key, env.exposure, terrain)
         if key != self._env_exposure_key:
             self._env_exposure_key = key

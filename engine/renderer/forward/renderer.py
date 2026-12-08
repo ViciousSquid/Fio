@@ -1105,6 +1105,14 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
             # view distance in did nothing for the terrain's cost.
             self.render_terrain(projection, view, camera_pos, terrain, lights,
                                 frustum_planes=entity_planes)
+        # A map's other terrains (engine.terrain_set), each its own GL side.
+        drawn = []
+        for other in (config.get('terrains') or ())[1:]:
+            if other is not None and other.enabled:
+                self.render_terrain(projection, view, camera_pos, other, lights,
+                                    frustum_planes=entity_planes, first=False)
+                drawn.append(other.key)
+        self._free_unseen_terrains(drawn)
         if (config.get('play_mode', False)
                 and self._portal_gl_ready):
             # Portal discovery is a numeric EntityTable selection. No Thing
@@ -1326,6 +1334,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
             except Exception:
                 pass
             self._terrain_gl_state = None
+        self._free_unseen_terrains(())
         if self._shadow_cubemaps:
             try:
                 gl_state.glDeleteTextures(self._shadow_cubemaps)

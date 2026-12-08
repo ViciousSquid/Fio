@@ -360,14 +360,17 @@ class PassesMixin(PickupPassMixin):
     # Terrain
     # --------------------------------------------------------------------------
     @timed_pass('terrain')
-    def render_terrain(self, projection, view, camera_pos, terrain, lights, frustum_planes=None):
+    def render_terrain(self, projection, view, camera_pos, terrain, lights, frustum_planes=None,
+                       first=True):
         """Draw the published terrain: *terrain* is a ``TerrainFrame`` (the
         dense table, its products and this frame's appearance), never the
         terrain object. Every GL name it is drawn with is this renderer's,
         held in a ``TerrainGL`` under the frame's key."""
         if terrain is None or not terrain.enabled:
             return
-        terrain_gl = self._terrain_gl(terrain.key)
+        # *first*: the map's first terrain; another (engine.terrain_set) has
+        # a GL side of its own, and adds to the stats.
+        terrain_gl = self._terrain_gl(terrain.key, first)
         # 'Solid Lit': the ground shaded, not textured.
         terrain_gl.untextured = bool(getattr(self, '_solid_look', False))
         # This renderer's program and ground textures, the first time it
@@ -416,26 +419,61 @@ class PassesMixin(PickupPassMixin):
         # The terrain binds its own cube-maps (or placeholders) on the shadow
         # units: the next lit pass binds the renderer's again.
         self.shadow_units_changed()
+        if not first:
+            stats.terrain_visible_chunks += terrain_gl.visible_chunks
+            stats.terrain_culled_chunks += terrain_gl.culled_chunks
+            stats.terrain_triangles += terrain_gl.total_triangles
+            return
         stats.terrain_visible_chunks = terrain_gl.visible_chunks
         stats.terrain_culled_chunks = terrain_gl.culled_chunks
         stats.terrain_triangles = terrain_gl.total_triangles
         stats.terrain_drawn_slots = terrain_gl.drawn_slots
 
-    def _terrain_gl(self, key):
+    def _terrain_gl(self, key, first=True):
         """The GL side of the terrain published under *key*. One terrain is
         drawn at a time: another key means the map's terrain was replaced,
         and what was built for the old one is freed here, with the context
         current."""
+        if not first:
+            more = self._more_terrain_gl()
+            terrain_gl = more.get(key)
+            if terrain_gl is None:
+                terrain_gl = more[key] = HDTerrainGL(self._hd_fragment_source, self._hd_program_ready)
+                terrain_gl.caustics = getattr(self.shader_loader, 'caustics', False)
+                terrain_gl.volumes = bool(getattr(self.shader_loader, 'volumes', False))
+            return terrain_gl
         held = self._terrain_gl_state
         if held is None or held[0] != key:
             if held is not None:
                 held[1].cleanup()
+            promoted = self._more_terrain_gl().pop(key, None)
+            if promoted is not None:
+                # The map's first terrain went: the next is first now.
+                held = self._terrain_gl_state = (key, promoted)
+                return promoted
             held = self._terrain_gl_state = (
                 key, HDTerrainGL(self._hd_fragment_source, self._hd_program_ready))
             # With caustics if the renderer's programs carry them.
             held[1].caustics = getattr(self.shader_loader, 'caustics', False)
             held[1].volumes = bool(getattr(self.shader_loader, 'volumes', False))
         return held[1]
+
+    def _more_terrain_gl(self):
+        """The GL sides of the map's terrains after the first, by key."""
+        held = self.__dict__.get('_more_terrain_gl_state')
+        if held is None:
+            held = self.__dict__['_more_terrain_gl_state'] = {}
+        return held
+
+    def _free_unseen_terrains(self, keys):
+        """Free the GL side of every terrain after the first not drawn this
+        frame (*keys* those drawn), with the context current."""
+        held = self._more_terrain_gl()
+        for key in [k for k in held if k not in keys]:
+            try:
+                held.pop(key).cleanup()
+            except Exception:
+                pass
 
     # --------------------------------------------------------------------------
     # Models

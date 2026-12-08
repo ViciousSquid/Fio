@@ -85,7 +85,12 @@ FRAME_INPUT = {
     'terrain': 'engine.terrain_frame.TerrainFrame or None: the published terrain '
                '(its dense TerrainTable, per-slot products, paint maps and '
                'this frame\'s appearance). Never the Terrain object; a '
-               'renderer owns every GL resource it builds from it',
+               'renderer owns every GL resource it builds from it. With '
+               'several terrains, the first of them',
+    'terrains': 'optional tuple of TerrainFrame: every terrain of the map that '
+                'is drawn this frame, the first being \'terrain\' (a map may '
+                'have several, engine.terrain_set). Absent or empty: only '
+                '\'terrain\'',
     'decals': 'projected decals, or None: (models (n, 16), params (n, 4), '
               'inverses (n, 16)) float32 from the logic thread\'s DecalTable -- '
               'each a box (the unit cube\'s model matrix, column-major), '
