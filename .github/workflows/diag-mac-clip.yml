@@ -1,0 +1,60 @@
+# TEMPORARY: finds why tests/renderer/test_clip_pass_gl.py segfaults inside
+# Apple's software renderer on the macOS runner (.github/diag/clip_mac.py).
+# Removed once the cause is found.
+name: Diagnose the macOS clip-pass crash
+
+on:
+  push:
+    branches: ["claude/relaxed-albattani-jo834r"]
+    paths:
+      - ".github/diag/**"
+      - ".github/workflows/diag-mac-clip.yml"
+      - "engine/renderer/core/clip_pass.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      SDL_AUDIODRIVER: dummy
+      PYTHONUNBUFFERED: '1'
+      PYTHONHASHSEED: '0'
+      QT_QPA_PLATFORM: cocoa
+      PYOPENGL_PLATFORM: darwin
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Each change to the clip draw, in its own process
+        continue-on-error: true
+        env:
+          PYOPENGL_ERROR_CHECKING: '0'
+        run: python .github/diag/clip_mac.py
+      - name: The clip test alone
+        continue-on-error: true
+        env:
+          PYOPENGL_ERROR_CHECKING: '0'
+        run: python -m pytest tests/renderer/test_clip_pass_gl.py -v -p no:cacheprovider
+      - name: The clip test alone, PyOpenGL error checking on
+        continue-on-error: true
+        run: python -m pytest tests/renderer/test_clip_pass_gl.py -v -p no:cacheprovider
+      - name: The renderer tests up to and through the clip test
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          PYOPENGL_ERROR_CHECKING: '0'
+        run: |
+          files=$(ls tests/renderer/test_*.py | sort | awk '$0 <= "tests/renderer/test_clip_pass_gl.py"')
+          python -m pytest $files -v -p no:cacheprovider -o faulthandler_timeout=600
