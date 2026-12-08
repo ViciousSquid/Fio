@@ -1,4 +1,4 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 # Cutscenes
 
@@ -69,7 +69,7 @@ The wizard's *Trigger* choices ("Player enters trigger radius", "Start when Play
 
 ## What happens while a cutscene plays
 
-`LogicThread._tick_play_mode` (logic thread) runs, in order: movers, doors, parented lights and portals, delayed I/O events, LogicTimers, light fades, the first-person/overhead camera transition, then `CutsceneRuntime._update_cinematic_camera(delta)`. If a cutscene is still active after that, the tick consumes and discards the mouse delta, the use key, the fire request and weapon-slot keys, and **returns**. Skipped for the duration:
+`LogicThread._tick_play_mode` (logic thread) runs, in order: movers, doors, parented lights, [light paths](https://github.com/ViciousSquid/Fio/wiki/Light), prop rotations, parented portals and decals, delayed I/O events, [gravity volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes), LogicTimers, light fades, the first-person/overhead camera transition, then `CutsceneRuntime._update_cinematic_camera(delta)`. If a cutscene is still active after that, the tick consumes and discards the mouse delta, the use key, the fire request and weapon-slot keys, and **returns**. Skipped for the duration:
 
 - player movement and physics (both players in split-screen), water sounds;
 - use-key interaction, props, the physics world step, trigger handling;
@@ -86,7 +86,7 @@ Other effects:
 
 ## JSON cutscene file
 
-Files live in `<project>/cutscenes/`. While a game package is being played (`logic.package` is set; see [.fiopak archive](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive)), `CutsceneRuntime._package_cutscene` looks the name up first as an exact member of the package under `cutscenes/` and reads it in place with `package.load_json`; nothing is extracted. Otherwise `CutsceneRuntime._cutscene_file_path` resolves `cutscene_file` against the project root and accepts it only if the real path is inside the project's `cutscenes/` directory. A file is rejected (logged under the `Cutscene` category as `FAILED: …`) when it is missing, outside `cutscenes/`, not valid JSON, not an object, or has no `camera` list. A successful load logs `LOADED: '<file>'`.
+Files live in `<project>/cutscenes/`. While a game package is being played (`logic.package` is set; see [.fiopak archive](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive)), `CutsceneRuntime._package_cutscene` looks the name up first as an exact member of the package under `cutscenes/` and reads it in place with `package.load_json`; nothing is extracted. Otherwise `CutsceneRuntime._cutscene_file_path` resolves `cutscene_file` against the project root and accepts it only if the real path is inside the project's `cutscenes/` directory. A file is rejected (logged under the `Cutscene` category as `FAILED: …`) when it is missing, outside `cutscenes/`, not valid JSON, not an object, or has no `camera` list. A successful load logs `LOADED: '<file>'`. A missing file named under `cutscenes/` is also recorded in the [Missing files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files) list.
 
 ### Top level
 

@@ -1,6 +1,10 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
-**Tools > Procedural Generator** builds a complete, playable level -- rooms, corridors, a Player Start, monsters and health -- as an ordinary Fio map that can be played at once or edited like any other. Module: `editor/procedural_generator.py`; command line: `tools/procedural_map_gen.py`.
+# Procedural level generator
+
+The **Procedural Map Generator** builds a complete, playable level -- rooms, corridors, a Player Start, monsters and health -- as an ordinary Fio map that can be played at once or edited like any other. Module: `editor/procedural_generator.py`; command line: `tools/procedural_map_gen.py`.
+
+Open it from **Tools > Procedural Map Generator…**, or from the **Procedural Tools** menu on the toolbar. It opens as a panel over the Properties dock. Each generated map loads straight away, untitled and not saved yet, and the panel stays open so you can generate again. Generating again replaces the previous generated map without asking, as long as you have not changed it; anything else unsaved gets the usual prompt. The panel's close button closes it.
 
 <img src="https://github.com/user-attachments/assets/41fe367d-34dc-4ae6-89ac-35d794f80385" width="850">
 
@@ -10,7 +14,7 @@
 2. **Rooms** are placed on the grid (`GridMap.add_room`).
 3. **Corridors** connect them with A* (`connect_rooms`, `astar`), optionally through extra waypoints.
 4. **Dead ends** are added for variation (`add_dead_ends`).
-5. **Brushes** are generated from the open cells (`generate_brushes_from_grid`): floors, walls, ceilings.
+5. **Brushes** are generated from the open cells (`generate_brushes_from_grid`): floors, walls, ceilings. Faces that can never be seen (buried in other geometry, or facing away from the play area) get the nodraw tool texture, `tools/nodraw.jpg` ([Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures)).
 6. **Upper floors** (optional): a mezzanine in some rooms, reached by steps that rise 16 units each (`STEP_RISE`, under the player's 18-unit step height).
 7. **Entities**: Player Start, lights, monsters and health, placed inside rooms away from walls (`create_map_data`).
 
