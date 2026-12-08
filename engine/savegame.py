@@ -861,6 +861,7 @@ def _overlay_entities(logic, level: dict, *, complete: bool = False) -> None:
     # rather than one call per Thing: a save restores the whole level at once.
     prop_session = logic.prop_runtime
     restored_props = []
+    placed = []
     for t_data in level.get("things", []):
         props = t_data.get("properties", {}) or {}
         tid = props.get("id", "")
@@ -870,6 +871,7 @@ def _overlay_entities(logic, level: dict, *, complete: bool = False) -> None:
         try:
             if "pos" in t_data and t_data["pos"] is not None:
                 live.pos = list(t_data["pos"])
+                placed.append(live)
                 if prop_session is not None:
                     restored_props.append(live)
             for k, v in props.items():
@@ -891,6 +893,13 @@ def _overlay_entities(logic, level: dict, *, complete: bool = False) -> None:
 
     if prop_session is not None and restored_props:
         prop_session.refile(restored_props)
+    # The physics bodies among them are where the save put them, and their
+    # rotation (a property, restored above) with them.
+    session = getattr(logic, 'session_runtime', None)
+    physics = getattr(session, 'physics_world', None)
+    restore = getattr(physics, 'restore_placements', None)
+    if restore is not None and placed:
+        restore(placed)
 
     # -- brushes: restore only genuinely gameplay-mutable state by id ------
     # Static geometry (pos/size/direction/…) comes from the freshly-loaded map

@@ -1289,6 +1289,29 @@ class Soma:
             self._rows.awake[index] = True
             self._rows.still[index] = 0.0
 
+    def restore_placements(self, entities):
+        """A saved game put *entities* back where they were saved: take
+        those placements, stopped (the live session's motion is not the
+        save's). Whatever rests on them is woken, as for any move; of them,
+        only those with nothing under them wake (as when a world is built),
+        so a body at rest stays asleep and fires no OnRest for being loaded.
+        Without this, a sleeping body kept its row where the live session
+        had it and, when woken, was written back there; an awake one was
+        on its next step."""
+        self._pack()
+        found = [self._indices.get(id(entity)) for entity in entities]
+        found = np.array([index for index in found if index is not None], dtype=np.int64)
+        if not found.size:
+            return
+        for index in found.tolist():
+            self._take_placement(index)
+        rows = self._rows
+        rows.velocity[found] = 0.0
+        rows.spin[found] = 0.0
+        self._wake_dependents(found)
+        self._boxes = None
+        self._wake_floating_near_bodies(found)
+
     def set_rest_callback(self, entity, callback):
         """The engine's own rest handler for *entity* (a Prop's OnRest). One
         slot, and the engine's: anything else listens with :meth:`on_rest`."""
