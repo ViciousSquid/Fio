@@ -147,4 +147,4 @@ def test_the_shipped_packs_holding_models(qt_app):
     model.setRootPath(os.path.join(root, "assets", "models"))
     packs = {pack: len(held) for pack, held in model._packs()}
     assert packs == {"bundled_catwalks.fiopak": 5, "bundled_furniture.fiopak": 4,
-                     "bundled_reel_to_reel.fiopak": 5}
+                     "bundled_reel_to_reel.fiopak": 5, "railings.fiopak": 3}

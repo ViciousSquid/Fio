@@ -1419,13 +1419,11 @@ class QtGameView(QOpenGLWidget):
         if not terrain.enabled and not others:
             return
         planes = frustum_planes(projection * view)
-        first = None
         if terrain.enabled:
             terrain.advance(camera_pos, planes)
-            first = terrain.publish()
-        self._render_config["terrain"] = first
+            self._render_config["terrain"] = terrain.publish()
         # A map's other terrains (engine.terrain_set), each the same way.
-        frames = [first]
+        frames = [self._render_config["terrain"]]
         for other in others:
             other.advance(camera_pos, planes)
             frames.append(other.publish())
@@ -1485,11 +1483,11 @@ class QtGameView(QOpenGLWidget):
             faces = gui_surface_gl.collect(brushes, eye)
             if not faces:
                 return
-            renderer = getattr(self, '_gui_renderer', None)
-            if renderer is None:
-                renderer = self._gui_renderer = gui_surface_gl.GuiSurfaceRenderer()
+            screens = getattr(self, '_gui_renderer', None)
+            if screens is None:
+                screens = self._gui_renderer = gui_surface_gl.GuiSurfaceRenderer()
             things = getattr(getattr(self.editor, 'state', None), 'things', ()) or ()
-            renderer.draw(projection, view, faces, gui_surface.store_lookup(things),
+            screens.draw(projection, view, faces, gui_surface.store_lookup(things),
                           getattr(render_state, 'gui_focus', None))
         except Exception as exc:
             if not getattr(self, '_gui_draw_failed', False):

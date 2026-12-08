@@ -168,6 +168,11 @@ def renderer_label(name):
     return _labels.get(canonical_name(name))
 
 
+def renderer_aliases():
+    """The renderers' other names, alias to registry key (a copy)."""
+    return dict(ALIASES)
+
+
 def canonical_name(name):
     """The registry key *name* stands for (an alias resolved; anything else
     as given)."""

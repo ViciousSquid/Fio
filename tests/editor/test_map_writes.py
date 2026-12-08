@@ -220,6 +220,8 @@ def test_progress_dialogs_are_deleted_when_they_close(main_window, qt_app, monke
         panel.deleteLater()
 
     class LightTerrain:
+        enabled = False     # off: weld_terrains welds it to nothing
+
         def __init__(self, *args, **kwargs):
             pass
 
@@ -231,6 +233,9 @@ def test_progress_dialogs_are_deleted_when_they_close(main_window, qt_app, monke
 
         def cleanup(self):
             pass
+
+        def set_weld(self, members, joins):
+            return False
 
     import engine.terrain as terrain_module
     monkeypatch.setattr(terrain_module, "Terrain", LightTerrain)

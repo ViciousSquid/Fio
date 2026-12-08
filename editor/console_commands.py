@@ -1436,7 +1436,8 @@ class ConsoleCommandHandler:
             debug_log("Info", f"Renderers: {listing}")
             return
         # A renderer's other name counts too: Classic is Forward.
-        from engine.renderer.registry import ALIASES
+        from engine.renderer import renderer_aliases
+        ALIASES = renderer_aliases()
         alias = next((name for name in ALIASES if name.lower() == wanted.lower()), None)
         if alias is not None:
             wanted = canonical_name(alias)
