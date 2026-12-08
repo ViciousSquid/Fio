@@ -15,7 +15,7 @@ import numpy as np
 import ctypes
 from typing import Optional
 from PyQt5 import sip
-from PyQt5.QtWidgets import QOpenGLWidget, QApplication, QLineEdit
+from PyQt5.QtWidgets import QOpenGLWidget, QApplication, QLineEdit, QWidget
 from PyQt5.QtCore import Qt, QTimer, QPoint, QRect, QEvent, QThread, pyqtSignal
 from PyQt5.QtGui import QOpenGLContext, QPainter, QColor, QFont, QCursor, QPen, QBrush, QKeySequence, QPixmap, QSurfaceFormat, QFontMetrics, QImage, QLinearGradient, QFontDatabase
 import OpenGL.GL as gl
@@ -2291,6 +2291,11 @@ class QtGameView(QOpenGLWidget):
             self.splitscreen_mode = False
             self._last_player_start_pos = player_start_pos
             self._last_player_start_angle = player_start_angle
+            # Nothing left over from editing may keep the mouse: a grab
+            # another widget kept, or a cursor recorded as attached that is
+            # not (editor look detaches it on macOS).
+            self._clear_stray_grabs()
+            self._mac_cursor_detached = self._mac_mouse is not None   # re-attach (macOS)
             self._recentre_look_cursor()
             QApplication.setOverrideCursor(Qt.BlankCursor)
             # Play needs its window active and this view focused before it
@@ -2781,6 +2786,14 @@ class QtGameView(QOpenGLWidget):
                     self.pause._click_pause_menu(event.x(), event.y())
                 self.update()
             return
+        if (self.play_mode and self._mouse_look_captured()
+                and not self._play_look_held()):
+            # Play lost the mouse (the keys still reach the game through the
+            # main window, so it showed as walking with no mouse look and
+            # clicks landing on editor panels): a click on the view takes it
+            # back. The click itself does not fire.
+            self.reclaim_play_look()
+            return
         if self.play_mode and self._actor_pick is not None:
             if event.button() == Qt.RightButton:
                 self.picking.cancel_actor_pick()
@@ -2959,9 +2972,10 @@ class QtGameView(QOpenGLWidget):
         it showed and the view stopped seeing the mouse. Polled, the cursor
         is back in the middle every frame and each movement counts once.
         """
-        held = (self._mouse_look_captured() and self._look_window_active()
-                and self._look_has_focus())
+        self._keep_play_focus()
+        held = self._play_look_held()
         self._report_dead_look(held)
+        self._report_dead_play_look(held)
         self._sync_play_mouse_grab(held)
         if self._mac_mouse is not None:
             self._poll_mouse_look_macos()
@@ -2981,6 +2995,90 @@ class QtGameView(QOpenGLWidget):
         if dx or dy:
             self.game_state.set_mouse_delta(float(dx), float(dy))
             QCursor.setPos(centre)
+
+    def _play_look_held(self):
+        """Whether mouse movement turns the camera now (Play or editor look)."""
+        return (self._mouse_look_captured() and self._look_window_active()
+                and self._look_has_focus())
+
+    def _keep_play_focus(self):
+        """Play: while this view's window is the active one, the keyboard is
+        this view's.
+
+        In Play the main window reads the movement keys too, so with the
+        focus left on another widget of the window -- the widget a loading
+        overlay or a closing menu handed it back to, a panel, a 2D view --
+        walking still worked but mouse look never took hold (it needs this
+        view's focus), and clicks went to the editor under the hidden
+        cursor. Another window that is active (the Debug Console, a dialog)
+        keeps the keys: that is the user's choice."""
+        if (not self.play_mode or self._native_surface is not None
+                or not self._mouse_look_captured() or self.hasFocus()
+                or not self.isVisible()):
+            return
+        window = self.window()
+        if (QApplication.applicationState() != Qt.ApplicationActive
+                or QApplication.activeModalWidget() is not None
+                or QApplication.activePopupWidget() is not None
+                or QApplication.activeWindow() is not window):
+            return
+        self.setFocus(Qt.OtherFocusReason)
+
+    def reclaim_play_look(self):
+        """Play: make this view's window active, give it the keys and the
+        mouse, and put the hidden cursor back in the middle -- everything the
+        look needs, however it was lost. Returns whether it holds the look."""
+        if not self.play_mode or not self._mouse_look_captured():
+            return False
+        self._clear_stray_grabs()
+        self._activate_presentation()
+        if self._native_surface is None:
+            self.setFocus(Qt.MouseFocusReason)
+        self._mac_cursor_detached = self._mac_mouse is not None   # re-attach (macOS)
+        self._capture_play_cursor()
+        self._sync_play_mouse_grab(self._presentation_active())
+        return self._play_look_held()
+
+    def _clear_stray_grabs(self):
+        """Let go of a mouse or keyboard grab another widget still holds (a
+        drag or a menu that ended without its release), which would keep
+        every click and key from this view."""
+        for grabber, release in ((QWidget.mouseGrabber(), 'releaseMouse'),
+                                 (QWidget.keyboardGrabber(), 'releaseKeyboard')):
+            if grabber is not None and grabber is not self:
+                try:
+                    getattr(grabber, release)()
+                except RuntimeError:
+                    pass
+
+    def _report_dead_play_look(self, held):
+        """Say once, in the console, why Play's mouse look is not turning the
+        camera while Fio is the frontmost application (a stuck capture then
+        says which condition it was)."""
+        if (not self.play_mode or held or not self._mouse_look_captured()
+                or QApplication.applicationState() != Qt.ApplicationActive):
+            self._dead_play_look_since = None
+            return
+        now = time.perf_counter()
+        since = getattr(self, '_dead_play_look_since', None)
+        if since is None:
+            self._dead_play_look_since = now
+            self._dead_play_look_reported = False
+            return
+        if now - since < 1.0 or getattr(self, '_dead_play_look_reported', False):
+            return
+        self._dead_play_look_reported = True
+        focus = QApplication.focusWidget()
+        active = QApplication.activeWindow()
+        grabber = QWidget.mouseGrabber()
+        debug_log("Input", "Play mouse look is not held: window active=%s, view focus=%s, "
+                           "focus widget=%s, active window=%s, mouse grab=%s. "
+                           "Click the 3D view to take it back." % (
+                               self._presentation_active(), self._look_has_focus(),
+                               type(focus).__name__ if focus is not None else None,
+                               (active.windowTitle() or type(active).__name__)
+                               if active is not None else None,
+                               type(grabber).__name__ if grabber is not None else None))
 
     def _look_has_focus(self):
         """Whether the look may turn the camera, as far as focus goes.
@@ -3079,6 +3177,7 @@ class QtGameView(QOpenGLWidget):
             return False
         if self._native_surface is None:
             self.setFocus(Qt.OtherFocusReason)
+        self._clear_stray_grabs()
         self._recentre_look_cursor()
         self._sync_play_mouse_grab(True)
         return self._holds_play_mouse_grab()
