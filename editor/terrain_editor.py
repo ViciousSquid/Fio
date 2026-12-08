@@ -1,11 +1,11 @@
-from engine.asset_qt import load_icon
+from engine.asset_qt import load_icon, portable_stylesheet
 import os
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox, QDoubleSpinBox,
     QComboBox, QPushButton, QGroupBox, QFormLayout, QSlider, QCheckBox,
     QTabWidget, QWidget, QFrame, QGridLayout, QScrollArea, QSizePolicy,
     QColorDialog, QMessageBox, QProgressDialog, QApplication,
-    QFileDialog, QStyledItemDelegate,
+    QFileDialog, QStyledItemDelegate, QStyle,
 )
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal, QTimer
 from PyQt5.QtGui import QIcon, QColor, QPainter, QLinearGradient, QPen
@@ -89,12 +89,9 @@ QComboBox#TerrainListCombo::drop-down {
     background: transparent;
 }
 QComboBox#TerrainListCombo::down-arrow {
-    image: none;
-    width: 0px;
-    height: 0px;
-    border-left: 5px solid transparent;
-    border-right: 5px solid transparent;
-    border-top: 7px solid white;
+    image: url(assets/ui/controls/down.svg);
+    width: 12px;
+    height: 12px;
 }
 QComboBox#TerrainListCombo QAbstractItemView {
     background-color: #2b2b2b;
@@ -119,7 +116,8 @@ class _TerrainItemDelegate(QStyledItemDelegate):
         metrics = option.fontMetrics
         x = option.rect.left() + 6 + metrics.horizontalAdvance(text) + 10
         painter.save()
-        painter.setPen(QColor('#8a8a8a'))
+        selected = option.state & QStyle.State_Selected
+        painter.setPen(QColor(255, 255, 255, 191) if selected else QColor('#9a9a9a'))
         painter.drawText(option.rect.adjusted(x - option.rect.left(), 0, 0, 0),
                          Qt.AlignVCenter | Qt.AlignLeft, str(terrain_id)[:6])
         painter.restore()
@@ -328,7 +326,7 @@ class TerrainEditorPanel(QWidget):
         self.terrain_strip = QFrame(self)
         self.terrain_strip.setObjectName("TerrainObjectStrip")
         self.terrain_strip.setAttribute(Qt.WA_StyledBackground, True)
-        self.terrain_strip.setStyleSheet(TERRAIN_STRIP_STYLE)
+        self.terrain_strip.setStyleSheet(portable_stylesheet(TERRAIN_STRIP_STYLE))
         terrain_row = QHBoxLayout(self.terrain_strip)
         terrain_row.setContentsMargins(8, 4, 8, 4)
         terrain_row.setSpacing(8)
