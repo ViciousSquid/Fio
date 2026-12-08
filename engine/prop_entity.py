@@ -335,17 +335,36 @@ PROP_TYPE = 'prop'
 PROP_PHYSICS_TYPE = 'prop_physics'
 PROP_TYPES = frozenset((PROP_TYPE, PROP_PHYSICS_TYPE))
 
+#: A prop_physics always collides as its Simplified shape
+#: (engine.collision_simplify): a few convex pieces fitted to its model --
+#: close to its real shape, far cheaper than its triangles. There is no
+#: choice to make: :func:`physics_collision_shape` holds every prop_physics
+#: to it, whatever a map, a preset or a plugin asks for. Engine-made bodies
+#: are exempt: a brush made prop_physics is its own faces or box
+#: (``brush_body``), and an explosion's shards keep their tuned box
+#: (``is_debris``).
+PROP_PHYSICS_COLLISION_SHAPE = 'simple'
+
 #: What a newly placed prop_physics starts as, beneath what it is given:
 #: after Doom 3's idMoveable -- a solid body the world's gravity pulls,
-#: colliding as its box (a cheap clip model, never the rendered triangles),
-#: and something the player can pick up. Mass, friction and bounciness are
-#: Fio's (PHYSICS_SETTING_DEFAULTS).
+#: colliding as its Simplified shape (a cheap clip model, never the rendered
+#: triangles), and something the player can pick up. Mass, friction and
+#: bounciness are Fio's (PHYSICS_SETTING_DEFAULTS).
 PROP_PHYSICS_DEFAULTS = {
     'no_collision': False,
     'gravity': True,
-    'collision_shape': 'aabb',
+    'collision_shape': PROP_PHYSICS_COLLISION_SHAPE,
     'carry_enabled': True,
 }
+
+
+def physics_collision_shape(properties):
+    """Hold a prop_physics' *properties* to its Simplified collision
+    (:data:`PROP_PHYSICS_COLLISION_SHAPE`), unless the engine made it as a
+    brush body or a shard. Returns the shape it has."""
+    if not (properties.get('brush_body') or properties.get('is_debris')):
+        properties['collision_shape'] = PROP_PHYSICS_COLLISION_SHAPE
+    return properties.get('collision_shape')
 
 
 #: What only a prop_physics does. A plain Prop is scenery: it collides (Off,
@@ -538,6 +557,7 @@ def set_physics(prop, enabled):
     _physics_defaults(props)
     props['physics_enabled'] = True
     props['type'] = PROP_PHYSICS_TYPE
+    physics_collision_shape(props)
     # Solid and the rest stay as authored: dynamics and collision are
     # separate choices (a Prop made solid is not thereby made to fall).
     return changed
@@ -573,6 +593,7 @@ def convert_prop(prop, physics):
     for key, value in PROP_PHYSICS_DEFAULTS.items():
         props[key] = list(value) if isinstance(value, list) else value
     props.update(material)
+    physics_collision_shape(props)
     if 'mass' not in material:
         props['mass'] = scaled_mass(STANDARD_MASS, [1.0, 1.0, 1.0], props.get('scale'))
     if 'topples' not in props:
@@ -855,6 +876,7 @@ class prop_physics(Prop):
         super().__init__(pos, props)
         self.properties['type'] = PROP_PHYSICS_TYPE
         self.properties['physics_enabled'] = True
+        physics_collision_shape(self.properties)
 
 
 if EDITOR_TIER:

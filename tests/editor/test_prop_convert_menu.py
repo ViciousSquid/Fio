@@ -152,7 +152,7 @@ def test_converting_gives_a_newly_placed_prop_physics_defaults(main_window):
     prop, = _scene(main_window, _model_prop('tree', no_collision=True))
     assert main_window.view_top.set_prop_physics([prop], True)
     props = prop.properties
-    assert props['no_collision'] is False and props['collision_shape'] == 'aabb'
+    assert props['no_collision'] is False and props['collision_shape'] == 'simple'
     assert props['gravity'] is True and props['carry_enabled'] is True
     # The standard body's mass, scaled with its volume (scale 2 x 1 x 1).
     assert props['mass'] == scaled_mass(STANDARD_MASS, [1, 1, 1], [2.0, 1.0, 1.0])

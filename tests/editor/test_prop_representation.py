@@ -132,7 +132,7 @@ def test_choosing_the_ball_preset_applies_the_ball_settings(panel):
     p = body.properties
     assert p['model_path'] == 'assets/models/ball.obj'
     assert p['rolls'] and p['physics_enabled'] and not p['no_collision']
-    assert p['collision_shape'] == 'aabb' and p['bounciness'] > 0.0
+    assert p['collision_shape'] == 'simple' and p['bounciness'] > 0.0
 
 
 def test_the_ball_preset_on_a_plain_prop_brings_its_look_not_its_physics(panel):

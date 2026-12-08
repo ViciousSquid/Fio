@@ -29,6 +29,8 @@ from engine.prop_entity import (MODEL_PRESETS, OIL_BARREL_VARIANTS, oil_barrel_v
                                  PHYSICS_ONLY_FLAGS as _PHYSICS_ONLY_FLAGS,
                                  is_physics_prop as _is_physics_prop,
                                  is_physics_setting as _is_physics_setting,
+                                 PROP_PHYSICS_COLLISION_SHAPE,
+                                 physics_collision_shape,
                                  rescale_mass)
 from editor.things import (Thing, Light, Effect, Prop, Monster, Speaker,
                            LogicGate, PathNode, LogicCamera, LogicSpawner, Portal,
@@ -3500,6 +3502,19 @@ class PropertyEditor(QWidget):
             self._collision_changed(thing)
 
         shape_combo.currentTextChanged.connect(on_shape_changed)
+        if _is_physics_prop(thing):
+            # A prop_physics always collides as its Simplified shape
+            # (engine.prop_entity.PROP_PHYSICS_COLLISION_SHAPE): shown, not
+            # chosen. Show and Edit below still work on it.
+            shape_combo.blockSignals(True)
+            shape_combo.setCurrentText(shape_labels['simple'])
+            shape_combo.blockSignals(False)
+            shape_combo.setEnabled(False)
+            shape_combo.setToolTip(
+                "A prop_physics always collides as its Simplified shape: a few "
+                "convex pieces fitted to its model (its collision file's, else "
+                "generated) -- close to its real shape and far cheaper than its "
+                "triangles. Show draws it; Edit changes it.")
         physics_form.addRow("Collision Shape:", shape_combo)
         self._widgets['prop_collision_shape_combo'] = shape_combo
         self._add_collision_preview_rows(physics_form, thing)
@@ -4563,9 +4578,8 @@ class PropertyEditor(QWidget):
             except (TypeError, ValueError):
                 return int(EXPLOSIVE_DEFAULTS[key])
 
-        form.addRow(self._section("Explosive"))
         explosive = bool(props.get('explosive', False))
-        explosive_cb = _make_checkbox("Explodes when damaged", explosive, None,
+        explosive_cb = _make_checkbox("Explodes", explosive, None,
                                       _Style.CHECKBOX)
         explosive_cb.setToolTip(
             "Shots, projectiles and other explosions damage it. Once it has "
@@ -4576,6 +4590,10 @@ class PropertyEditor(QWidget):
             "may go off in turn.")
         form.addRow("", explosive_cb)
 
+        # The Explosive section -- its heading and every row -- is only
+        # there while Explodes is ticked.
+        first_row = form.rowCount()
+        form.addRow(self._section("Explosive"))
         health_spin = _make_spin(value('explosive_health'), 1, 9999,
                                  tooltip="Damage it takes, in total, before it explodes.")
         form.addRow("Health:", health_spin)
@@ -4593,11 +4611,16 @@ class PropertyEditor(QWidget):
         rows = (health_spin, damage_spin, radius_spin, radius_btn, force_spin,
                 volume_slider, shake_slider, haze_check, flames.check,
                 flames.select_button, flames.combo) + wreck
+        section_rows = range(first_row, form.rowCount())
 
         def refresh():
             on = bool(thing.properties.get('explosive', False))
             for widget in rows:
                 widget.setEnabled(on)
+            for row in section_rows:
+                self._set_form_row_visible(form, row, on)
+            if on:
+                flames.refresh()    # its fire rows only while it leaves flames
             wreck_sync(on)
 
         def on_explosive(checked):
@@ -5220,9 +5243,21 @@ class PropertyEditor(QWidget):
                 self.update_object_prop('collect_activation', 'walk_over')
                 self.update_object_prop('collect_value', 8)
                 self.update_object_prop('sprite_path', 'assets/sprites/ammo.png')
-            self._refresh_prop_collection_ui(self.current_object)
-        else:
-            self._refresh_prop_collection_ui(self.current_object)
+        # A collectible is shown as its pickup's sprite; no longer one, it
+        # is a model again. Through the Representation control, so its rows,
+        # sprite and default model follow as when it is switched by hand.
+        self._set_prop_representation('Sprite' if checked else 'Model')
+        self._refresh_prop_collection_ui(self.current_object)
+
+    def _set_prop_representation(self, label):
+        """Switch the panel's Representation control to *label* ('Model'
+        or 'Sprite'), which sets the Prop's ``render_mode`` and shows the
+        rows that go with it. Nothing happens without the control."""
+        combo = self._widgets.get('prop_render_mode_combo')
+        if combo is None or not self._qt_object_alive(combo):
+            return
+        if combo.currentText() != label:
+            combo.setCurrentText(label)
 
     def _on_prop_collect_kind_changed(self, label):
         value = getattr(self, '_prop_collect_type_values', {}).get(
@@ -8548,6 +8583,10 @@ class PropertyEditor(QWidget):
                         for obj in [self.current_object] + shared
                         if isinstance(obj, Thing) and _is_physics_prop(obj)]
                        if key == 'scale' else [])
+        if key == 'collision_shape' and _is_physics_prop(self.current_object):
+            # A prop_physics always collides as its Simplified shape: a
+            # preset or a multi-selected Prop's choice does not change it.
+            value = PROP_PHYSICS_COLLISION_SHAPE
         if isinstance(self.current_object, dict):
             self.current_object[key] = value
         elif isinstance(self.current_object, Thing):
@@ -8574,6 +8613,8 @@ class PropertyEditor(QWidget):
                 continue
             self._set_prop(obj, key, copy.deepcopy(value)
                            if isinstance(value, (list, dict)) else value)
+            if key == 'collision_shape' and _is_physics_prop(obj):
+                physics_collision_shape(obj.properties)
 
         for obj, old_scale in scaled_from:
             if rescale_mass(obj, old_scale) and obj is self.current_object:

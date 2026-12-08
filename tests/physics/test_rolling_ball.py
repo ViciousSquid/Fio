@@ -111,7 +111,7 @@ def test_a_ball_model_brings_the_ball_settings():
     p = ball.properties
     assert p['render_mode'] == 'model' and p['model_path'] == BALL_MODEL_PATH
     assert p['physics_enabled'] and not p['no_collision']
-    assert p['collision_shape'] == 'aabb'
+    assert p['collision_shape'] == 'simple'          # every prop_physics
     assert p['rolls'] and p['bounciness'] > 0.0
     assert p['mass'] == 20.0                                   # kg: the standard body
 

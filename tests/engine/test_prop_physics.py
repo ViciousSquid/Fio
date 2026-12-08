@@ -44,7 +44,7 @@ def test_a_new_prop_physics_starts_as_a_solid_carryable_falling_box():
     body = prop_physics(pos=[0, 0, 0])
     p = body.properties
     assert p['no_collision'] is False and p['gravity'] is True
-    assert p['collision_shape'] == 'aabb'               # a cheap clip model
+    assert p['collision_shape'] == 'simple'             # a cheap clip model
     assert p['carry_enabled'] is True
     assert p['render_mode'] == 'model' and p['model_path']
 
@@ -175,7 +175,7 @@ def test_a_prop_physics_made_as_one_gets_a_prop_physics_defaults():
         body = prop_physics(pos=[0, 0, 0], properties=dict(props))
         p = body.properties
         assert p['no_collision'] is False and p['gravity'] is True, props
-        assert p['collision_shape'] == 'aabb', props
+        assert p['collision_shape'] == 'simple', props
     adopted = Prop(pos=[0, 0, 0], properties={'carry_enabled': True})
     assert type(adopted) is prop_physics
     assert adopted.properties['no_collision'] is True         # as the Prop said
