@@ -5,6 +5,7 @@ import sys
 import numpy as np
 import glm
 import ctypes
+import copy
 from dataclasses import dataclass, field, fields
 from typing import List, Dict, Tuple, Optional
 import math
@@ -365,6 +366,13 @@ BIOMES = {
     'coastal_cliffs': BiomeConfig(name='Coastal Cliffs', base_height=0.0, height_scale=120.0, hills_scale=0.005, hills_intensity=0.5, mountains_enabled=True, mountains_scale=0.01, mountains_intensity=0.6, mountains_sharpness=0.7, valleys_enabled=False, plateaus_enabled=True, plateaus_scale=0.008, plateaus_intensity=0.4, plateaus_flatness=0.6, color_gradient=[(0.0, (0.25, 0.45, 0.20)), (0.2, (0.35, 0.52, 0.28)), (0.4, (0.40, 0.38, 0.30)), (0.6, (0.48, 0.44, 0.38)), (0.8, (0.55, 0.50, 0.42)), (1.0, (0.62, 0.58, 0.48))], blend_weights=(0.3, 0.8, 0.2, 0.0), terrain_height_scale=1.0/180.0, trees_enabled=True, tree_density=0.1),
 }
 
+
+def preset_biome(name):
+    """A copy of the BIOMES preset *name* for one terrain: the terrain
+    editor sets a terrain's biome values in place, and those are its own --
+    never the preset's, nor another terrain's that started from it."""
+    return copy.deepcopy(BIOMES[name])
+
 def _finite_number(value, default, lo, hi):
     """*value* when it is a finite number within [lo, hi], else *default*.
 
@@ -541,7 +549,7 @@ class Terrain:
         self.name: str = ''
         self.noise = PerlinNoise(seed)
         self.features = TerrainFeatures(self.noise, seed)
-        self.biome: BiomeConfig = BIOMES[DEFAULT_BIOME]
+        self.biome: BiomeConfig = preset_biome(DEFAULT_BIOME)
         self.chunk_size: float = self.DEFAULT_CHUNK_SIZE
         self.mesh_scale: float = 1.0
         self.base_resolution: int = 48
@@ -1450,7 +1458,7 @@ class Terrain:
 
     def set_biome(self, biome_name: str):
         if biome_name in BIOMES:
-            self.biome = BIOMES[biome_name]
+            self.biome = preset_biome(biome_name)
             if not self.grass_color_custom:
                 self.grass_color = tuple(self.biome.color_gradient[0][1])
             # Each biome brings its own texture layer heights.
@@ -4491,7 +4499,7 @@ class Terrain:
         biome_name = data.get('biome')
         if not isinstance(biome_name, str):
             biome_name = 'grassy_hills'
-        if biome_name in BIOMES: self.biome = BIOMES[biome_name]
+        if biome_name in BIOMES: self.biome = preset_biome(biome_name)
         self.chunk_size = _finite_number(
             data.get('chunk_size'), self.DEFAULT_CHUNK_SIZE, 1.0, 65536.0)
         self.mesh_scale = _finite_number(

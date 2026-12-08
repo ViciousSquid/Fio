@@ -14,6 +14,8 @@ import pytest
 
 pytest.importorskip("PyQt5", reason="the logic thread pulls in editor.things")
 
+pytestmark = pytest.mark.qt
+
 from tests.helpers.paths import repo_path                           # noqa: E402
 
 MAP = 'maps/Elevator_Test.json'

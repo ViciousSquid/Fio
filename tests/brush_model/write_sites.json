@@ -12,6 +12,7 @@
  "pos": {
   "editor/component_edit.py": 1,
   "editor/curve_commands.py": 1,
+  "editor/gui_editor.py": 1,
   "editor/main_window.py": 2,
   "editor/things.py": 1,
   "editor/view_2d.py": 4,
@@ -22,10 +23,12 @@
  "size": {
   "editor/component_edit.py": 1,
   "editor/cutscene_wizard.py": 1,
+  "editor/gui_editor.py": 1,
   "editor/view_2d.py": 4,
   "engine/brush_geometry.py": 1,
   "engine/brush_placement.py": 1,
   "engine/effect_entity.py": 1,
+  "engine/gui_surface.py": 3,
   "engine/terrain_brush.py": 2
  },
  "texture_tiling": {

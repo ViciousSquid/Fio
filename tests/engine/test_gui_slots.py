@@ -75,20 +75,24 @@ def test_an_adopting_buffer_copies_the_slots():
 def test_the_gui_pass_reads_the_slots_in_row_order():
     pytest = __import__('pytest')
     pytest.importorskip('PyQt5')
-    from types import SimpleNamespace
     from engine.qt_game_view import QtGameView
+    from engine.threaded_game_state import RenderState
+
+    def published(table):
+        render_state = RenderState()
+        render_state.render_table, render_state.render_refs = table, table.refs
+        return render_state
+
     brushes = _brushes()
     for i in (7, 1, 4):
         gs.set_layout(brushes[i], 'south', gs.new_layout())
     table = RenderTable()
     table.sync(brushes, 1)
-    state = SimpleNamespace(render_table=table, render_refs=table.refs)
-    found = QtGameView._gui_brushes(None, state)
+    found = QtGameView._gui_brushes(None, published(table))
     assert [id(b) for b in found] == [id(brushes[i]) for i in (1, 4, 7)]
     empty = RenderTable()
     empty.sync(_brushes(), 1)
-    assert QtGameView._gui_brushes(
-        None, SimpleNamespace(render_table=empty, render_refs=empty.refs)) == ()
+    assert QtGameView._gui_brushes(None, published(empty)) == ()
 
 
 def test_no_layout_change_records_nothing():

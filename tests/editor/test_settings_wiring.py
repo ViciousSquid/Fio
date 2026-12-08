@@ -13,7 +13,6 @@
 import configparser
 import os
 import sys
-from types import SimpleNamespace
 
 import pytest
 
@@ -58,29 +57,29 @@ def test_the_settings_that_changed_nothing_are_gone(qt_app):
     assert not config.has_option('Display', 'selection_transparency')
 
 
-def test_the_3d_view_reads_its_settings():
-    from engine.qt_game_view import QtGameView
+def test_the_3d_view_reads_its_settings(main_window):
+    view = main_window.view_3d
     config = configparser.ConfigParser()
-    view = SimpleNamespace()
-    QtGameView.read_view_settings(view, config)
+    view.read_view_settings(config)
     assert (view.highlight_selection, view.click_select_3d, view.invert_mouse) == (
         True, False, False), "the defaults"
     config['Display'] = {'sync_selection': 'False', 'click_select_3d': 'True'}
     config['Controls'] = {'invert_mouse': 'True'}
-    QtGameView.read_view_settings(view, config)
+    view.read_view_settings(config)
     assert (view.highlight_selection, view.click_select_3d, view.invert_mouse) == (
         False, True, True)
 
 
-def test_invert_mouse_look_flips_the_vertical_movement():
-    from engine.qt_game_view import QtGameView
+def test_invert_mouse_look_flips_the_vertical_movement(main_window):
+    view = main_window.view_3d
     sent = []
-    view = SimpleNamespace(
-        invert_mouse=False,
-        game_state=SimpleNamespace(set_mouse_delta=lambda dx, dy: sent.append((dx, dy))))
-    QtGameView._look_delta(view, 3, 4)
+    view.game_state.consume_mouse_delta()
+    view.invert_mouse = False
+    view._look_delta(3, 4)
+    sent.append(view.game_state.consume_mouse_delta())
     view.invert_mouse = True
-    QtGameView._look_delta(view, 3, 4)
+    view._look_delta(3, 4)
+    sent.append(view.game_state.consume_mouse_delta())
     assert sent == [(3.0, 4.0), (3.0, -4.0)]
 
 

@@ -13,6 +13,8 @@ import pytest
 
 pytest.importorskip("PyQt5", reason="the logic thread pulls in editor.things")
 
+pytestmark = pytest.mark.qt
+
 from editor.editor_state import EditorState                       # noqa: E402
 from editor.things import Decal                                    # noqa: E402
 from engine import brush_placement as bp                           # noqa: E402

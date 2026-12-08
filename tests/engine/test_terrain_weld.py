@@ -20,8 +20,15 @@ from engine.terrain import Terrain
 from engine.terrain_table import GRID_BORDER as B
 
 
+#: What the fixtures below tune on each terrain _terrain makes (set on the
+#: terrain itself; the Terrain class is never patched).
+_TUNING = {}
+
+
 def _terrain(seed, x0, x1, z0=0, z1=1):
     terrain = Terrain(seed=seed)
+    for name, value in _TUNING.items():
+        setattr(terrain, name, value)
     terrain.set_bounds(x0, x1, z0, z1)
     terrain.enabled = terrain.solid = True
     return terrain
@@ -36,8 +43,8 @@ def narrow(monkeypatch):
     """The blend as these tests measure it: a quarter chunk each side of
     the join, not meandering (tests/engine/test_terrain_biome_blend.py has
     the wide, meandering default)."""
-    monkeypatch.setattr(Terrain, 'blend_width', 0.5)
-    monkeypatch.setattr(Terrain, 'WELD_JITTER', 0.0)
+    monkeypatch.setitem(_TUNING, 'blend_width', 0.5)
+    monkeypatch.setitem(_TUNING, 'WELD_JITTER', 0.0)
 
 
 @pytest.fixture
@@ -58,7 +65,9 @@ def test_the_shared_edge_is_one_height_the_mean_of_both(narrow, pair):
                                (edge_a + edge_b) / 2.0, atol=1e-3)
 
 
-def test_away_from_the_join_each_is_its_own(pair):
+def test_away_from_the_join_each_is_its_own(narrow, pair):
+    # Narrow: at its default width (and jitter, seeded by the terrain's id)
+    # the blend may reach 486 units in, past both points.
     a, b, (_, _, inside_a, inside_b) = pair
     np.testing.assert_array_equal(_h(a, [100.0], [200.0]), inside_a)
     np.testing.assert_array_equal(_h(b, [900.0], [200.0]), inside_b)
@@ -170,8 +179,7 @@ def test_unwelding_restores_the_own_surface(pair):
 def even_grass(monkeypatch):
     """Grass grows wherever it may (no clearings, no height layer), so how
     dense it is is the terrains' settings alone."""
-    monkeypatch.setattr(Terrain, '_grass_chance',
-                        lambda self, tx, tz, h0: np.ones(len(tx)))
+    monkeypatch.setitem(_TUNING, '_grass_chance', lambda tx, tz, h0: np.ones(len(tx)))
 
 
 def _meadows(a_grass, b_grass):

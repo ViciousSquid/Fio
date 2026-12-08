@@ -32,9 +32,16 @@ def context():
     glh.reset_texture_cache()
 
 
+#: What a test tunes on each terrain _terrain makes (set on the terrain
+#: itself; the Terrain class is never patched).
+_TUNING = {}
+
+
 def _terrain(seed, bounds, white=None):
     from engine.terrain import Terrain
     t = Terrain(seed=seed)
+    for name, value in _TUNING.items():
+        setattr(t, name, value)
     t.set_bounds(*bounds)
     t.MAX_UPDATES_PER_FRAME = 64
     t.UPDATE_BUDGET_MS = 1.0e6
@@ -174,9 +181,8 @@ def test_two_looks_blend_across_the_join_with_no_colour_line(context, b_look, mo
     the join the colour runs smoothly from one to the other, with no line
     (unwelded, the step is the whole difference, in one pixel). A narrow,
     straight blend, so the picture holds all of it."""
-    from engine.terrain import Terrain
-    monkeypatch.setattr(Terrain, 'blend_width', 0.5)
-    monkeypatch.setattr(Terrain, 'WELD_JITTER', 0.0)
+    monkeypatch.setitem(_TUNING, 'blend_width', 0.5)
+    monkeypatch.setitem(_TUNING, 'WELD_JITTER', 0.0)
     strip = _strip(context, True, b_look)
     left, right = strip[10], strip[-10]
     total = np.abs(left - right).max()

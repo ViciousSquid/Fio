@@ -26,6 +26,11 @@ EDGE = 768.0                       # the join: A is X -768..768, B 768..2304
 STEP = 8.0
 
 
+#: What a test tunes on each terrain _mountains_and_desert makes (set on
+#: the terrain itself; the Terrain class is never patched).
+_TUNING = {}
+
+
 def _mountains_and_desert(a_id='a' * 32, b_id='b' * 32, weld=True):
     a = Terrain(seed=1)
     a.set_bounds(-3, 2, -3, 2)
@@ -35,6 +40,8 @@ def _mountains_and_desert(a_id='a' * 32, b_id='b' * 32, weld=True):
     b.set_biome('desert')
     a.id, b.id = a_id, b_id
     for t in (a, b):
+        for name, value in _TUNING.items():
+            setattr(t, name, value)
         t.enabled = t.solid = True
     if weld:
         assert terrain_set.weld_terrains([a, b])
@@ -57,7 +64,7 @@ def _typical_slope(terrain, x0, x1):
 def _blend_ramp(width, jitter, monkeypatch):
     """The most slope the blend adds across the join: the welded surface's
     slope less the blend of the two biomes' own slopes there."""
-    monkeypatch.setattr(Terrain, 'WELD_JITTER', jitter)
+    monkeypatch.setitem(_TUNING, 'WELD_JITTER', jitter)
     own_a, own_b = _mountains_and_desert(weld=False)
     a, b = _mountains_and_desert()
     for t in (a, b):
@@ -206,8 +213,7 @@ def test_a_biome_edit_rebuilds_the_other_sides_band():
 
 @pytest.fixture
 def even_grass(monkeypatch):
-    monkeypatch.setattr(Terrain, '_grass_chance',
-                        lambda self, tx, tz, h0: np.ones(len(tx)))
+    monkeypatch.setitem(_TUNING, '_grass_chance', lambda tx, tz, h0: np.ones(len(tx)))
 
 
 def _blades(terrain):
@@ -254,3 +260,22 @@ def test_trees_cross_fade_over_the_band():
     assert 0.15 * inner < at < 0.85 * inner
     assert np.count_nonzero((x > EDGE) & (x < EDGE + band)) > 0   # the desert's part of the fade
     assert outer == 0
+
+
+def test_a_biome_edit_is_the_terrains_own():
+    """The terrain editor sets a terrain's biome values in place: the edit
+    is that terrain's alone -- not another's that started from the same
+    preset, nor the preset itself (it used to be shared by all of them)."""
+    from engine.terrain import BIOMES, DEFAULT_BIOME
+    preset = BIOMES['desert'].height_scale
+    a, b = Terrain(seed=1), Terrain(seed=2)
+    for t in (a, b):
+        t.set_biome('desert')
+    a.biome.height_scale = preset + 123.0
+    assert b.biome.height_scale == preset
+    assert BIOMES['desert'].height_scale == preset
+    a.set_biome('desert')                       # choosing the preset again resets it
+    assert a.biome.height_scale == preset
+    default = Terrain(seed=3)
+    default.biome.base_height += 50.0
+    assert Terrain(seed=4).biome.base_height == BIOMES[DEFAULT_BIOME].base_height
