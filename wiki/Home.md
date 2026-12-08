@@ -20,6 +20,8 @@
 - [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain) · [Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes) · [Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk)
 - [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
 - [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor)
+- [Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing) · [Curves](https://github.com/ViciousSquid/Fio/wiki/Curves) · [Brush Groups](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups)
+- [Settings Window](https://github.com/ViciousSquid/Fio/wiki/Settings-Window) · [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus) · [Missing Files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files)
 - [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console) · [Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands)
 - [System Monitor (SysMon)](https://github.com/ViciousSquid/Fio/wiki/System-Monitor-(SysMon)) · [Debug Tables](https://github.com/ViciousSquid/Fio/wiki/Debug-Tables)
 
@@ -29,6 +31,8 @@
 - [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) · [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes) · [Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)
 - [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop) · [Items](https://github.com/ViciousSquid/Fio/wiki/Items) · [Pickup](https://github.com/ViciousSquid/Fio/wiki/Pickup) (legacy)
 - [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) · [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera)
+- [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-Movers) · [Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes) · [Water](https://github.com/ViciousSquid/Fio/wiki/Water)
+- [Decals](https://github.com/ViciousSquid/Fio/wiki/Decals) · [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) · [Light Volumes and Cookies](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies) · [Reflection Probe](https://github.com/ViciousSquid/Fio/wiki/Reflection-Probe)
 - [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) · [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) · [LogicTimer](https://github.com/ViciousSquid/Fio/wiki/LogicTimer) · [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand)
 
 ## Engine
@@ -37,9 +41,12 @@
 - [Logic Thread](https://github.com/ViciousSquid/Fio/wiki/Logic-Thread) · [Monster AI Thread](https://github.com/ViciousSquid/Fio/wiki/Monster-AI-Thread) · [Physics](https://github.com/ViciousSquid/Fio/wiki/Physics)
 - [Stable UUIDs](https://github.com/ViciousSquid/Fio/wiki/Stable-UUIDs) · [Spatial Grid](https://github.com/ViciousSquid/Fio/wiki/Spatial-Grid) · [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games)
 - [Split‐Screen](https://github.com/ViciousSquid/Fio/wiki/Split%E2%80%90Screen)
+- [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures) · [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal)
 
 ## Renderer
 
+- [HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) · [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight) · [Material Maps](https://github.com/ViciousSquid/Fio/wiki/Material-Maps)
+- [Native Kiosk Presentation](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation)
 - [Renderer Technical overview](https://github.com/ViciousSquid/Fio/wiki/Renderer-Technical-overview) · [Renderer Development Guide](https://github.com/ViciousSquid/Fio/wiki/Renderer-Development-Guide)
 - [RenderTable](https://github.com/ViciousSquid/Fio/wiki/RenderTable) · [EntityTable](https://github.com/ViciousSquid/Fio/wiki/EntityTable)
 - [Cell Occlusion Culling](https://github.com/ViciousSquid/Fio/wiki/Cell-Occlusion-Culling)
@@ -49,9 +56,10 @@
 
 - [Map format (.json)](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json)) — map version 5
 - [`.fiopak` archive](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) — portable worlds
+- [settings.ini Reference](https://github.com/ViciousSquid/Fio/wiki/settings.ini-Reference) — every setting Fio reads
 
 ## Plugins and the player
 
-- [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API) — API 1.9.0
+- [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API) — API 3.0.0
 - [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) · [BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) · [Tidy Plugin](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin)
 - [Fio Player (Android)](https://github.com/ViciousSquid/Fio/wiki/Fio-Player-(Android))
