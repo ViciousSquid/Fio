@@ -2355,8 +2355,8 @@ class MainWindow(CurveCommands, QMainWindow):
         mine = terrain.get_terrain_bounds()
         rect = (mine[0][0], mine[0][1], mine[1][0], mine[1][1])
         for other in self.terrains:
-            (ox0, ox1), (oz0, oz1) = other.get_terrain_bounds()
-            if terrain_set.overlaps(rect, (ox0, ox1, oz0, oz1)):
+            # (One Big World fills over the world is still only its own.)
+            if terrain_set.overlaps(rect, terrain_set.authored_rect(other)):
                 terrain.cleanup()
                 self.show_toast("Terrains may not overlap", is_error=True)
                 return None
@@ -2532,13 +2532,17 @@ class MainWindow(CurveCommands, QMainWindow):
             and self._bigworld_truthy(settings.properties.get('enabled', True), True)
             and self._bigworld_truthy(settings.properties.get('terrain_fill', False))
         )
-        terrain = self.terrain
+        # The map's first terrain is the one filled over the world; the
+        # others are holes in it, welded to it, and stream as it does
+        # (plugins/bigworld/runtime.py, BigWorldSession._setup_terrain).
+        terrain = self.terrains[0] if self.terrains else None
         if terrain is None and fill and allow_create:
             terrain = self._ensure_terrain()
         if terrain is None:
             return
         if not fill:
             terrain.editor_unfill_world()
+            self._bigworld_terrains_unfill(terrain)
             self._refresh_terrain_editor_size_lock()
             return
         try:
@@ -2560,10 +2564,40 @@ class MainWindow(CurveCommands, QMainWindow):
             extent = self._bigworld_world_extent(pad=max(512.0, radius))
         if extent is None:
             terrain.editor_unfill_world()
+            self._bigworld_terrains_unfill(terrain)
             return
         min_wx, min_wz, max_wx, max_wz = extent
         terrain.editor_fill_world(min_wx, min_wz, max_wx, max_wz, radius)
+        self._bigworld_terrains_fill(terrain, radius)
         self._refresh_terrain_editor_size_lock()
+
+    def _bigworld_terrains_fill(self, filled, radius):
+        """The fill's holes where the map's other terrains are, and those
+        streamed as the fill is (their own streaming kept, for the unfill)."""
+        others = [t for t in self.terrains if t is not filled]
+        holes = []
+        for other in others:
+            (x0, x1), (z0, z1) = other.get_terrain_bounds()
+            holes.append((x0, x1, z0, z1))
+        held = self.__dict__.setdefault('_bigworld_streamed', {})
+        for other in others:
+            if other.id not in held:
+                held[other.id] = (other.streaming, other.stream_radius)
+            if not other.streaming or other.stream_radius != float(radius):
+                other.set_streaming(True, radius)
+        if filled.set_holes(holes):
+            self._publish_terrains()
+
+    def _bigworld_terrains_unfill(self, filled):
+        """Undo :meth:`_bigworld_terrains_fill`: no holes, every terrain's
+        own streaming back."""
+        held = self.__dict__.pop('_bigworld_streamed', None) or {}
+        for other in self.terrains:
+            if other.id in held:
+                streaming, radius = held[other.id]
+                other.set_streaming(streaming, radius)
+        if filled.set_holes(()):
+            self._publish_terrains()
 
     def _refresh_terrain_editor_size_lock(self):
         """If the Terrain Editor is open, lock/unlock its Size tab to match

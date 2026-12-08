@@ -4465,13 +4465,11 @@ class View2D(QWidget):
         terrain.mark_all_dirty()
 
     def _terrain_overlaps_another(self, terrain):
-        from engine.terrain_set import overlaps
-        (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+        from engine.terrain_set import authored_rect, overlaps
+        rect = authored_rect(terrain)
         for other in getattr(self.main_window, 'terrains', ()) or ():
-            if other is terrain:
-                continue
-            (ox0, ox1), (oz0, oz1) = other.get_terrain_bounds()
-            if overlaps((x0, x1, z0, z1), (ox0, ox1, oz0, oz1)):
+            # (One Big World fills over the world is still only its own.)
+            if other is not terrain and overlaps(rect, authored_rect(other)):
                 return True
         return False
 

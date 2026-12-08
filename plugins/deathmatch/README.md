@@ -25,10 +25,9 @@ or choose **Restart Deathmatch** in the Escape pause menu at any time.
 Install the same Fio checkout and this plugin on each computer, then open
 **Plugins → deathmatch → LAN Multiplayer…**.
 
-- **Host:** enter your player/game names, select Deathmatch, Team Deathmatch,
-  Capture the Flag or Flying Capture the Flag, choose the bundled arena, one of
-  the large Fortress arena or your current map, set the
-  appropriate score limit and click **Host game**.
+- **Host:** enter your player/game names, select Deathmatch, Team Deathmatch
+  or Capture the Flag, choose the bundled arena, the large Fortress arena or
+  your current map, set the appropriate score limit and click **Host game**.
 - **Join:** click **Refresh LAN games**, select a discovered game and click
   **Join selected game**. The list shows game type, player count and address.
   Alternatively enter the host's LAN address and click **Join address**.
@@ -126,12 +125,11 @@ Deathmatch plugin is disabled. Use `botdebug off` to close it.
 - Bots strafe, keep a preferred fighting distance and backpedal at low health.
 - **Stuck bots sidestep, then route round**, by the monster rule
   (`MonsterAI._side_direction`). After 0.6 s without progress a bot sidesteps
-  for 0.7 s, left or right for a walker, and up, down, left or right for a
-  flyer, then drops its route and plans again. Stuck again at the same spot,
-  it tries the next side.
-- **Mass.** Walkers weigh 85 kg and flyers 45 kg (`engine.physics.rules`).
+  for 0.7 s to the left or right, then drops its route and plans again.
+  Stuck again at the same spot, it tries the other side.
+- **Mass.** Bots weigh 85 kg, as walking monsters do (`engine.physics.rules`).
   Explosions damage bots with the engine's falloff and shove them by mass,
-  as they shove monsters, so a rocket throws a flyer nearly twice as far.
+  as they shove monsters.
 - Easy/normal/hard skills change reaction delay, aim error and firing interval.
   Bots start with a pistol, seek useful weapon/ammo Props, and switch weapons
   by range, ammunition and damage. Collected weapons use their compiled firing
@@ -153,6 +151,10 @@ use red and blue; set `player_team`, bot `team` (`auto` balances), and spawn
 Friendly fire is off by default. Blue bots use Fio's flying monster `variant1`,
 red bots its base flying sprite; movement still uses player physics.
 
+Maps saved with the retired Flying Capture the Flag mode (`game_type` `fctf`)
+load and play as `ctf`, and their `air` navigation nodes are ignored. A LAN
+host still playing that mode is refused with a message saying so.
+
 **Plugins → deathmatch → Load CTF map** loads a playable two-base arena with
 visible red and blue flag sprites, team spawns, navigation and pickups. To
 author CTF, place exactly one red and one blue **CTF Flag** at floor height.
@@ -171,40 +173,13 @@ then choose the shortest reachable route within that priority. Flag contacts
 use explicit home, carried and dropped states, with friendly recoveries
 resolved before captures and enemy pickups.
 
-## Flying Capture the Flag (FCTF)
-
-Choose **Flying Capture the Flag** in the LAN dialog, or set Match Settings
-`game_type` to `fctf`. Its bundled arena is Fortress (**Plugins → deathmatch →
-Load Fortress arena**, or "Bundled arena" in the LAN dialog). CTF rules apply unchanged: take the enemy flag home while
-your own flag is home; a carrier's death drops the flag; touch your dropped
-flag to return it.
-
-- **Every bot flies.** It uses Fio's flying-monster sprites and has no
-  weight while alive. It moves with the engine's own zero-g Player physics
-  (thrust along a heading, drag, collisions), the mode a player floats in
-  inside a zero-gravity volume. A dead flyer falls, and its body stays visible
-  until it respawns. Flyers weigh 45 kg.
-- **Flags fly with their carrier.** A flag dropped in mid-air falls to the
-  floor below, or along a gravity volume's down when it is in one.
-- **Bots route in 3D.** The flight graph is every navigation node. Air nodes
-  are used at their marker; ground nodes are used a hover height above their
-  floor. Authored links are checked once against the static world when the
-  match starts, and A* runs over that cost matrix. Bots take roles: the
-  carrier flies home, defenders hold the flag, attackers go for the enemy
-  flag, and everyone near chases an enemy carrier.
-- **Humans play as normal.** Players walk, jump and use jump pads and lifts,
-  and they float wherever the map has a zero-g volume. A human chasing flyers
-  across a map's open courtyards is the asymmetry the mode is built on.
-  Giving humans free flight everywhere would change every map's movement and
-  the LAN prediction for one mode.
-
 ## The large arena
 
 `tools/make_deathmatch_arenas.py` generates an original arena into this
 folder (run `python tools/make_deathmatch_arenas.py`). It is checked as it
-is built: every node has a neighbour, a walker can route from flag to flag
-both ways, and the flight graph joins the two flags. It is sized for 8–16
-players and plays DM, TDM, CTF and FCTF (choose the mode in the lobby). Load
+is built: every node has a neighbour and a walker can route from flag to
+flag both ways. It is sized for 8–16 players and plays DM, TDM and CTF
+(choose the mode in the lobby). Load
 it from **Plugins → deathmatch → Load Fortress arena**, or pick it in the LAN
 dialog.
 
@@ -217,8 +192,7 @@ Bots, human fighters (host and LAN clients, with prediction) and flags respect
 Fio's gravity volumes. Inside a sideways volume a walker stands on the wall
 and steers in its own frame. A dropped flag falls along the volume's down,
 even to a ceiling, and hangs from it. The LAN snapshot carries each actor's
-gravity frame. A flyer in FCTF has no weight anywhere, so volumes change only
-how its body falls when it dies.
+gravity frame.
 
 ## Build your own arena
 
@@ -229,7 +203,7 @@ Place entities from **Plugins → deathmatch**:
 | Match Settings | Exactly one per arena. Starts the mode. |
 | Bot Opponent | One bot per entity; edit skill, health and perception settings. |
 | Respawn Point | Shared spawn, placed at **floor/feet height**. Add more than the participant count if possible. |
-| Bot Navigation Node | Marker at any convenient height, with a unique name and arrival `radius`. Tick `air` for a node in open air: only flying bots use it. |
+| Bot Navigation Node | Marker at any convenient height, with a unique name and arrival `radius`. |
 
 Add a normal **PlayerStart** so Fio can enter Play. Deathmatch replaces its
 initial position with a shared respawn. Spawn angles use the runtime convention:
@@ -250,11 +224,6 @@ segment is safe. Live validation rejects walls, unsupported gaps and closed or
 partly open doors. Bots can wait for, board, ride and disembark active cyclic
 linear and path-driven platforms with clear, supported approaches. The mover's
 ordinary PathNodes remain distinct from the bot's teal navigation nodes.
-
-An **air** node (`air` ticked) is a point in open air for flying bots. Walkers
-never see it: the walking planner drops air nodes when the match starts.
-Link air nodes to each other in 3D, and link a few ground nodes up to them, so
-flyers can climb from the floor into the air graph.
 
 This is a waypoint planner, not an automatic navmesh bake. It does not plan
 intentional jumps, ladders, rotating/scripted movers or routes across cliffs.

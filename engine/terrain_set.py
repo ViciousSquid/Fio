@@ -118,13 +118,22 @@ def weld_terrains(terrains):
             if t.enabled and getattr(t.appearance, 'terrace_mode', 'none') != 'blocks']
     group_of = {id(t): {id(t)} for t in live}
     sides = {}
+    #: (inner, outer): *inner* sits in a hole of *outer* (Big World's fill),
+    #: its every edge on *outer*'s ground.
+    held = set()
     for i, a in enumerate(live):
         for b in live[i + 1:]:
             side = touching_side(a, b)
             if side is None:
-                continue
-            sides[(id(a), id(b))] = side
-            sides[(id(b), id(a))] = touching_side(b, a)
+                if _in_hole_of(b, a):
+                    held.add((id(b), id(a)))
+                elif _in_hole_of(a, b):
+                    held.add((id(a), id(b)))
+                else:
+                    continue
+            else:
+                sides[(id(a), id(b))] = side
+                sides[(id(b), id(a))] = touching_side(b, a)
             merged = group_of[id(a)] | group_of[id(b)]
             for key in merged:
                 group_of[key] = merged
@@ -134,6 +143,15 @@ def weld_terrains(terrains):
         members = tuple(t for t in terrains if id(t) in group) if len(group) > 1 else ()
         joins = []
         for other in members:
+            if (id(terrain), id(other)) in held:
+                # In a hole of *other*: every edge joins its ground.
+                ax0, ax1, az0, az1 = _rect(terrain)
+                bx0, bx1, bz0, bz1 = _rect(other)
+                for index in (0, 1):
+                    joins.append((index, float(max(az0, bz0)), float(min(az1, bz1))))
+                for index in (2, 3):
+                    joins.append((index, float(max(ax0, bx0)), float(min(ax1, bx1))))
+                continue
             side = sides.get((id(terrain), id(other)))
             if side is None:
                 continue
@@ -148,6 +166,12 @@ def weld_terrains(terrains):
     return changed
 
 
+def _in_hole_of(inner, outer):
+    """Whether terrain *inner* sits in one of *outer*'s holes."""
+    rect = _rect(inner)
+    return any(overlaps(hole, rect) for hole in getattr(outer, '_holes', ()))
+
+
 def collision_terrain(terrains):
     """What collision asks heights of (``world_runtime.terrain``): None for
     no terrain, the terrain itself for one, a :class:`TerrainSet` for
@@ -158,6 +182,19 @@ def collision_terrain(terrains):
     if len(terrains) == 1:
         return terrains[0]
     return TerrainSet(terrains)
+
+
+def authored_rect(terrain):
+    """``(x0, x1, z0, z1)`` of the terrain the mapper made: while Big World
+    fills it over the world (Terrain.editor_fill_world), its own bounds,
+    not the world's."""
+    held = getattr(terrain, '_authored_bounds', None)
+    if held is None:
+        return _rect(terrain)
+    cs = terrain.chunk_size
+    mnx, mxx, mnz, mxz = held
+    return (mnx * cs + terrain.offset_x, (mxx + 1) * cs + terrain.offset_x,
+            mnz * cs + terrain.offset_z, (mxz + 1) * cs + terrain.offset_z)
 
 
 def _rect(terrain):
@@ -202,8 +239,9 @@ class TerrainSet:
             if not terrain.enabled:
                 continue
             x0, x1, z0, z1 = _rect(terrain)
-            if x0 <= world_x <= x1 and z0 <= world_z <= z1:
-                return terrain
+            if x0 <= world_x <= x1 and z0 <= world_z <= z1 and not (
+                    terrain._holes and terrain._in_holes(world_x, world_z)):
+                return terrain              # (a hole: another terrain's ground)
         return None
 
     def is_solid(self):

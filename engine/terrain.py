@@ -458,6 +458,12 @@ DEFAULT_GRASS_ENABLED = True
 # MAIN TERRAIN CLASS
 # ============================================================================
 
+def overlaps_rect(a, b, tolerance=1e-6):
+    """Whether two ``(x0, x1, z0, z1)`` rectangles share area."""
+    return (min(a[1], b[1]) - max(a[0], b[0]) > tolerance
+            and min(a[3], b[3]) - max(a[2], b[2]) > tolerance)
+
+
 class Terrain:
     # Terrain inside this radius is a protected high-detail zone. A chunk is
     # never allowed to change LOD while any part of it lies within 4096 world
@@ -774,6 +780,8 @@ class Terrain:
         max_world_z = (self.max_chunk_z + 1) * self.chunk_size + self.offset_z
         if world_x < min_world_x or world_x > max_world_x: return None
         if world_z < min_world_z or world_z > max_world_z: return None
+        if self._holes and bool(self._in_holes(world_x, world_z)):
+            return None                 # another terrain is there
         return self.get_height_at(world_x, world_z)
     
     def get_heights_at_safe(self, world_x, world_z) -> np.ndarray:
@@ -797,6 +805,8 @@ class Terrain:
         max_world_z = (self.max_chunk_z + 1) * self.chunk_size + self.offset_z
         inside = ~((world_x < min_world_x) | (world_x > max_world_x)
                    | (world_z < min_world_z) | (world_z > max_world_z))
+        if self._holes:
+            inside &= ~self._in_holes(world_x, world_z)
         if not inside.any():
             return out
         x = world_x[inside]
@@ -1003,6 +1013,75 @@ class Terrain:
     #: The width of the blend, in chunks.
     WELD_BLEND_CHUNKS = 0.25
 
+    # -- holes: where another terrain is ---------------------------------
+    # A terrain Big World fills over the world (terrain_fill: the map's
+    # first) is not there where another of the map's terrains is: each of
+    # those is a hole in it, its exact world rectangle. The fill makes no
+    # chunk wholly inside a hole; a chunk the hole's edge crosses is drawn
+    # with the covered part cut away (the renderer's ``uHoles``), so a
+    # terrain need not sit on the fill's chunk grid. Collision answers
+    # nothing in a hole -- the terrain there does -- and the hole's edge is
+    # welded like any other join (engine.terrain_set.weld_terrains).
+
+    #: World rectangles ``(x0, x1, z0, z1)`` this terrain is not in.
+    _holes = ()
+
+    def set_holes(self, rects):
+        """Make *rects* this terrain's holes (``()``: none). Returns whether
+        they changed."""
+        rects = tuple(tuple(float(v) for v in r[:4]) for r in (rects or ()))
+        if rects == self._holes:
+            return False
+        self._holes = rects
+        if rects:
+            slots = self.table.live_slots()
+            if len(slots):
+                inside = self._hole_chunks(self.table.coord[slots, 0],
+                                           self.table.coord[slots, 1])
+                self._released(self.table.release(slots[inside]))
+        self.invalidate_height_range()
+        self.mark_all_dirty()
+        return True
+
+    def _hole_chunks(self, cx, cz):
+        """Which chunks (by index) lie wholly inside one of the holes."""
+        cs = float(self.chunk_size)
+        x0 = np.asarray(cx, dtype=np.float64) * cs + self.offset_x
+        z0 = np.asarray(cz, dtype=np.float64) * cs + self.offset_z
+        eps = max(1e-3, cs * 1e-5)
+        out = np.zeros(x0.shape, dtype=bool)
+        for hx0, hx1, hz0, hz1 in self._holes:
+            out |= ((x0 >= hx0 - eps) & (x0 + cs <= hx1 + eps)
+                    & (z0 >= hz0 - eps) & (z0 + cs <= hz1 + eps))
+        return out
+
+    def _in_holes(self, x, z):
+        """Which world points lie inside a hole (its edge is the terrain's)."""
+        x = np.asarray(x, dtype=np.float64)
+        z = np.asarray(z, dtype=np.float64)
+        out = np.zeros(x.shape, dtype=bool)
+        for hx0, hx1, hz0, hz1 in self._holes:
+            out |= (x > hx0) & (x < hx1) & (z > hz0) & (z < hz1)
+        return out
+
+    def covers(self, world_x, world_z):
+        """Whether the point is on this terrain: inside its bounds and not
+        in a hole."""
+        if not self.enabled:
+            return False
+        (x0, x1), (z0, z1) = self.get_terrain_bounds()
+        if not (x0 <= world_x <= x1 and z0 <= world_z <= z1):
+            return False
+        return not (self._holes and bool(self._in_holes(world_x, world_z)))
+
+    def _weld_inside(self, x, z):
+        """Signed distance of world points into this terrain (negative off
+        it): into its rectangle, and out of its holes."""
+        d = self._inside_distance(self._weld_rect(), x, z)
+        for hole in self._holes:
+            d = np.minimum(d, -self._inside_distance(hole, x, z))
+        return d
+
     def _weld_blend(self):
         return float(self.chunk_size) * self.WELD_BLEND_CHUNKS
 
@@ -1029,7 +1108,7 @@ class Terrain:
         near = np.zeros(x.shape, dtype=bool)
         for member in members:
             if member is not self:
-                near |= self._inside_distance(member._weld_rect(), x, z) > -blend
+                near |= member._weld_inside(x, z) > -blend
         if not near.any():
             return own
         x, z = x[near], z[near]
@@ -1037,17 +1116,16 @@ class Terrain:
         # of the join reads the same numbers there.
         eps = max(1e-3, 1e-5 * float(self.chunk_size))
         for member in members:
-            x0, x1, z0, z1 = member._weld_rect()
-            for line in (x0, x1):
-                x[np.abs(x - line) <= eps] = line
-            for line in (z0, z1):
-                z[np.abs(z - line) <= eps] = line
+            for x0, x1, z0, z1 in (member._weld_rect(),) + member._holes:
+                for line in (x0, x1):
+                    x[np.abs(x - line) <= eps] = line
+                for line in (z0, z1):
+                    z[np.abs(z - line) <= eps] = line
         xf, zf = x.astype(np.float32), z.astype(np.float32)
         total = np.zeros(x.shape, dtype=np.float64)
         weight = np.zeros(x.shape, dtype=np.float64)
         for member in members:
-            t = np.clip(0.5 + self._inside_distance(member._weld_rect(), x, z)
-                        / (2.0 * blend), 0.0, 1.0)
+            t = np.clip(0.5 + member._weld_inside(x, z) / (2.0 * blend), 0.0, 1.0)
             w = t * t * (3.0 - 2.0 * t)
             use = w > 0.0
             if not use.any():
@@ -1114,6 +1192,10 @@ class Terrain:
                 edge = (np.abs(cz - z0) <= eps) if side == 2 else (np.abs(cz + size - z1) <= eps)
                 span = (cx < hi) & (cx + size > lo)
             pinned |= edge & span
+        # And round each hole (another terrain, under Big World's fill).
+        for hx0, hx1, hz0, hz1 in self._holes:
+            pinned |= ((cx < hx1 + eps) & (cx + size > hx0 - eps)
+                       & (cz < hz1 + eps) & (cz + size > hz0 - eps))
         return pinned
 
     def set_mesh_scale(self, factor: float):
@@ -1414,7 +1496,8 @@ class Terrain:
         freed = self.table.stream(
             camera_pos.x, camera_pos.z, self.chunk_size, self.stream_radius,
             self.stream_evict_padding, self._chunk_bounds(),
-            self.offset_x, self.offset_z)
+            self.offset_x, self.offset_z,
+            skip=self._hole_chunks if self._holes else None)
         self._released(freed)
         self.streamed_chunks = self.table.count
 
@@ -1779,6 +1862,8 @@ class Terrain:
         if self._weld_members:
             self._weld_grass_looks(near, data, np.repeat(tuft_raw, per_tuft),
                                    np.repeat(tuft_slope, per_tuft))
+        if self._holes:
+            data = data[~self._in_holes(data[:, 0], data[:, 2])]   # another terrain's
         return data
 
     def _grass_chance(self, tx, tz, h0):
@@ -1828,8 +1913,7 @@ class Terrain:
         z = np.asarray(z, dtype=np.float64)
         out = np.empty((len(members), len(x)), dtype=np.float64)
         for i, member in enumerate(members):
-            t = np.clip(0.5 + self._inside_distance(member._weld_rect(), x, z)
-                        / (2.0 * blend), 0.0, 1.0)
+            t = np.clip(0.5 + member._weld_inside(x, z) / (2.0 * blend), 0.0, 1.0)
             out[i] = t * t * (3.0 - 2.0 * t)
         return out
 
@@ -2041,7 +2125,8 @@ class Terrain:
             max_gradient_stops=self.MAX_GRADIENT_STOPS,
             triangle_count=self.table.triangle_count(),
             skirt=self._published_skirt(),
-            weld=self._published_weld())
+            weld=self._published_weld(),
+            holes=self._published_holes())
 
     def _weld_neighbours(self):
         """The members of this terrain's weld group near enough to blend
@@ -2066,13 +2151,32 @@ class Terrain:
         neighbours = self._weld_neighbours()
         if not neighbours:
             return None
+        own = tuple(float(v) for v in self._weld_rect())
+
+        def hole_by(holes, rect):
+            # The hole (of a terrain under Big World's fill) at *rect*.
+            for hole in holes:
+                if overlaps_rect(hole, rect):
+                    return tuple(float(v) for v in hole)
+            return None
         looks = tuple(
             (tuple(float(v) for v in member._weld_rect()),
              read_only(member.appearance_uniforms()), member.gradient_uniforms(),
              bool(getattr(member, 'use_textures', True)), bool(member.flat_mode),
-             float(member.TILING_SCALE))
+             float(member.TILING_SCALE), hole_by(member._holes, own))
             for member in neighbours)
-        return (float(self._weld_blend()), tuple(float(v) for v in self._weld_rect()), looks)
+        own_holes = tuple(hole_by(self._holes, look[0]) for look in looks)
+        return (float(self._weld_blend()), own, looks, own_holes)
+
+    def _published_holes(self):
+        """``TerrainFrame.holes``: ``(inset, rects)`` cut out of the drawn
+        chunks, or None. Cut half a finest grid step in from each hole's
+        edge, under the other terrain's own edge: no crack where the two
+        grids do not line up."""
+        if not self._holes:
+            return None
+        inset = 0.5 * float(self.chunk_size) / float(self.LOD_RESOLUTIONS[0])
+        return (inset, tuple(tuple(float(v) for v in h) for h in self._holes))
 
     #: The strata wall at the terrain's edge reaches this far below the
     #: lowest ground, or this share of the terrain's height range when that
@@ -2140,7 +2244,8 @@ class Terrain:
             self._stream_chunks(camera_pos)
         else:
             self.table.ensure_bounds(self._chunk_bounds(), self.chunk_size,
-                                     self.offset_x, self.offset_z)
+                                     self.offset_x, self.offset_z,
+                                     skip=self._hole_chunks if self._holes else None)
         table = self.table
         self._collect_built()
         slots = table.live_slots()
@@ -2152,7 +2257,7 @@ class Terrain:
         # edge cannot drop LOD while it is still inside the protected radius.
         visible = table.visible(slots, frustum_planes)
         dist_sq = table.nearest_dist_sq(slots, cam_x, cam_z)
-        if self._weld_joins:
+        if self._weld_joins or self._holes:
             # Along a joined edge both sides are built at the finest detail,
             # so their edge vertices are the same ones: no crack at distance.
             pinned = self._joined_edge_slots(slots)

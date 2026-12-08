@@ -3379,13 +3379,22 @@ def _terrain_indexed_sources():
 
 #: Most terrains one terrain's weld passes blend (itself and its neighbours).
 TERRAIN_WELD_MAX = 8
+#: Most holes (other terrains, under Big World's terrain fill) one terrain's
+#: draw cuts away (``uHoles``; the nearest the camera when it has more).
+TERRAIN_HOLES_MAX = 16
 
 _WELD_MAIN_RE = re.compile(r"\bvoid\s+main\s*\(\s*\)")
 
 TERRAIN_WELD_GLSL = """
 uniform int uWeldPass;
 uniform highp vec4 uWeldRect[%(max)d];   // x0, x1, z0, z1: this terrain first
+uniform highp vec4 uWeldHole[%(max)d];   // each one's hole by the join (x0 < x1)
 uniform highp float uWeldBand;
+// Holes: where another terrain is (Big World's terrain fill), cut away
+// this far in from their edges (under the other terrain's own edge).
+uniform int uHoleCount;
+uniform highp vec4 uHoles[%(holes)d];
+uniform highp float uHoleInset;
 highp float fioWeldInside(highp vec4 r, highp vec2 p) {
     highp float dx = max(max(r.x - p.x, p.x - r.y), 0.0);
     highp float dz = max(max(r.z - p.y, p.y - r.w), 0.0);
@@ -3393,11 +3402,20 @@ highp float fioWeldInside(highp vec4 r, highp vec2 p) {
     return min(min(p.x - r.x, r.y - p.x), min(p.y - r.z, r.w - p.y));
 }
 highp float fioWeldWeight(int j, highp vec2 p) {
-    highp float t = clamp(0.5 + fioWeldInside(uWeldRect[j], p)
-                          / (2.0 * max(uWeldBand, 1e-3)), 0.0, 1.0);
+    highp float d = fioWeldInside(uWeldRect[j], p);
+    highp vec4 h = uWeldHole[j];
+    if (h.x < h.y) d = min(d, -fioWeldInside(h, p));
+    highp float t = clamp(0.5 + d / (2.0 * max(uWeldBand, 1e-3)), 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
 }
 void main() {
+    for (int i = 0; i < %(holes)d; ++i) {
+        if (i >= uHoleCount) break;
+        highp vec4 h = uHoles[i];
+        if (FragPos.x > h.x + uHoleInset && FragPos.x < h.y - uHoleInset
+                && FragPos.z > h.z + uHoleInset && FragPos.z < h.w - uHoleInset)
+            discard;
+    }
     fioWeldMain();
     if (uWeldPass > 0) {
         // Over the passes before it, this one's share: w_i / (w_0 + .. + w_i),
@@ -3414,7 +3432,7 @@ void main() {
         FragColor.a = a;
     }
 }
-""" % {'max': TERRAIN_WELD_MAX}
+""" % {'max': TERRAIN_WELD_MAX, 'holes': TERRAIN_HOLES_MAX}
 
 
 def terrain_weld_source(source):

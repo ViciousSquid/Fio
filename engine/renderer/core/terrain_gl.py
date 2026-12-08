@@ -1316,6 +1316,9 @@ class TerrainGL:
             self.total_triangles = self.draw_block_slots(drawn)
         else:
             self.set_heightfield_frame_uniforms(u, unit)
+            holes = getattr(frame, 'holes', None)
+            if holes:
+                self._set_holes(u, prog, holes, camera_pos)
             self.total_triangles = self.draw_heightfield_slots(
                 u, drawn, unit, lod_level_loc, paint_texture_unit)
             if getattr(frame, 'weld', None) and not frame.wireframe:
@@ -1323,6 +1326,9 @@ class TerrainGL:
                 self.total_triangles += self._draw_weld_passes(
                     u, prog, drawn, unit, lod_level_loc, paint_texture_unit,
                     textures_loaded, use_tex)
+            if holes:
+                # The program is shared: the next terrain has none.
+                gl_state.glUniform1i(u['uHoleCount'], 0)
         self.visible_chunks = int(len(drawn))
         #: The slots drawn this frame, in draw order (tests, Debug Tables).
         self.drawn_slots = drawn
@@ -1341,6 +1347,28 @@ class TerrainGL:
             visible_grass = candidates[table.visible(candidates, frustum_planes)]
             self._draw_grass(visible_grass, projection, view, camera_pos, env_uniforms)
 
+    def _set_holes(self, u, prog, holes, camera_pos):
+        """Cut ``TerrainFrame.holes`` out of this terrain's chunks (the
+        nearest the camera, past :data:`engine.shaders.TERRAIN_HOLES_MAX`)."""
+        for name in ('uHoleCount', 'uHoles[0]', 'uHoleInset'):
+            if name not in u:
+                u[name] = gl.glGetUniformLocation(prog, name)
+        if u['uHoleCount'] is None or u['uHoleCount'] == -1:
+            return
+        inset, rects = holes
+        rects = np.asarray(rects, dtype=np.float64).reshape(-1, 4)
+        limit = shaders.TERRAIN_HOLES_MAX
+        if len(rects) > limit:
+            cx, cz = float(camera_pos.x), float(camera_pos.z)
+            dx = np.maximum(np.maximum(rects[:, 0] - cx, cx - rects[:, 1]), 0.0)
+            dz = np.maximum(np.maximum(rects[:, 2] - cz, cz - rects[:, 3]), 0.0)
+            rects = rects[np.argsort(dx * dx + dz * dz, kind='stable')[:limit]]
+        packed = np.zeros((limit, 4), dtype=np.float32)
+        packed[:len(rects)] = rects
+        gl_state.glUniform4fv(u['uHoles[0]'], limit, packed)
+        gl_state.glUniform1f(u['uHoleInset'], float(inset))
+        gl_state.glUniform1i(u['uHoleCount'], int(len(rects)))
+
     def _draw_weld_passes(self, u, prog, drawn, unit, lod_level_loc, paint_unit,
                           textures_loaded, use_tex):
         """Blend each welded neighbour's look into this terrain's chunks
@@ -1349,8 +1377,10 @@ class TerrainGL:
         neighbour's appearance and the shader's alpha its weld weight's
         share. Returns the triangles drawn. Leaves the program as it found
         it, ``uWeldPass`` 0 and the frame's own look."""
-        band, own, neighbours = self.frame.weld
-        for name in ('uWeldPass', 'uWeldRect[0]', 'uWeldBand'):
+        weld = self.frame.weld
+        band, own, neighbours = weld[:3]
+        own_holes = weld[3] if len(weld) > 3 else ()
+        for name in ('uWeldPass', 'uWeldRect[0]', 'uWeldBand', 'uWeldHole[0]'):
             if name not in u:
                 u[name] = gl.glGetUniformLocation(prog, name)
         loc_pass = u['uWeldPass']
@@ -1362,8 +1392,12 @@ class TerrainGL:
         neighbours = neighbours[:shaders.TERRAIN_WELD_MAX - 1]
         rects = np.zeros((shaders.TERRAIN_WELD_MAX, 4), dtype=np.float32)
         rects[0] = own
+        # Each one's hole by the join (Big World's fill), none: x0 == x1.
+        holes = np.zeros((shaders.TERRAIN_WELD_MAX, 4), dtype=np.float32)
         for i, look in enumerate(neighbours, 1):
             rects[i] = look[0]
+            if len(look) > 6 and look[6] is not None:
+                holes[i] = look[6]
         gl_state.glUniform4fv(u['uWeldRect[0]'], shaders.TERRAIN_WELD_MAX, rects)
         gl_state.glUniform1f(u['uWeldBand'], float(band))
 
@@ -1388,8 +1422,8 @@ class TerrainGL:
         triangles = 0
         untextured = getattr(self, 'untextured', False)
         try:
-            for i, (rect, appearance, gradient, use_textures, flat_mode, tiling) in \
-                    enumerate(neighbours, 1):
+            for i, look in enumerate(neighbours, 1):
+                rect, appearance, gradient, use_textures, flat_mode, tiling = look[:6]
                 x0, x1, z0, z1 = rect
                 near = ((world[:, 0] < x1 + band) & (world[:, 0] + size > x0 - band)
                         & (world[:, 1] < z1 + band) & (world[:, 1] + size > z0 - band))
@@ -1403,6 +1437,11 @@ class TerrainGL:
                 self.set_heightfield_frame_uniforms(u, unit, (gradient, tiling, flat_mode))
                 gl_state.glUniform1i(u['use_textures'], 0 if (
                     flat_mode or not textures_loaded or untextured) else int(bool(use_textures)))
+                if u['uWeldHole[0]'] not in (None, -1):
+                    # This terrain's own hole by this neighbour, if it is one.
+                    own_hole = own_holes[i - 1] if i - 1 < len(own_holes) else None
+                    holes[0] = own_hole if own_hole is not None else (0.0, 0.0, 0.0, 0.0)
+                    gl_state.glUniform4fv(u['uWeldHole[0]'], shaders.TERRAIN_WELD_MAX, holes)
                 gl_state.glUniform1i(loc_pass, i)
                 triangles += self.draw_heightfield_slots(
                     u, slots, unit, lod_level_loc, paint_unit)

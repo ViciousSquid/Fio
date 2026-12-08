@@ -1,5 +1,4 @@
-"""Physics bodies meet the bots, flyers resupply through the air, and bot
-matches capture.
+"""Physics bodies meet the bots, and seeded bot matches replay.
 
 Real Fio sessions throughout: LogicThread, Soma, Player physics, the
 SpatialGrid, the bundled arenas.
@@ -9,10 +8,9 @@ import pytest
 
 from engine.physics import rules
 from engine.prop_entity import Prop
-from plugins.deathmatch.entities import (
-    DeathmatchBot, DeathmatchFlag, DeathmatchNode, DeathmatchSettings, DeathmatchSpawn)
+from plugins.deathmatch.entities import DeathmatchBot, DeathmatchSettings, DeathmatchSpawn
 from plugins.deathmatch.tests.test_deathmatch import brush, place
-from plugins.deathmatch.tests.test_fctf import WALL, quiet, start
+from plugins.deathmatch.tests.test_ctf_gravity import quiet, start
 
 pytestmark = pytest.mark.qt
 
@@ -140,49 +138,8 @@ def test_a_bot_walking_into_a_crate_pushes_it_and_is_to_blame(target):
     assert bot.frags == 1 and any(text == f"{bot.name} > Victim" for _at, text in session.feed)
 
 
-def test_a_flyer_weighs_45_kg_to_bodies(fctf_bodies):
-    logic, session, red = fctf_bodies
-    assert session.physics_traits(red)[:2] == (45.0, 1.0)
-
-
-@pytest.fixture
-def fctf_bodies():
-    from plugins.deathmatch.tests.test_fctf import fctf_things
-    logic, session, stop = start(fctf_things(), [WALL])
-    red = next(f for f in session.fighters.values() if f.name == "Red Flyer")
-    yield logic, session, red
-    stop()
-
-
 # ---------------------------------------------------------------------------
-# Flyers resupply by the flight graph
-# ---------------------------------------------------------------------------
-
-def test_a_damaged_flyer_flies_to_a_health_pickup_no_walker_can_reach(fctf_bodies):
-    from plugins.deathmatch.tests.test_deathmatch import pickup
-    logic, session, red = fctf_bodies
-    session.remove_bot("Blue Flyer")
-    # A sheer pillar, 600 high, with no way up but the air.
-    logic.editor_state.brushes.append(brush([-900, 300, 900], [240, 600, 240]))
-    logic.collision_runtime.refresh_collision_brushes_cache()
-    logic.session_runtime.spatial_grid.populate(logic.editor_state.brushes)
-    prop = pickup(logic, [-900, 650, 900], collect_type="health", collect_value=50)
-    assert not session.nav.route((-500, 0, 400), (-900, 600, 900), session.walkable)
-    place(red, [-500, 600, 400])                 # in the air, the pickup in view
-    red.entity.properties["health"] = 20
-    modes = set()
-    for _ in range(60 * 12):
-        session.step(TICK)
-        modes.add(red.mode)
-        if prop.properties.get("collect_collected"):
-            break
-    assert "resupply" in modes
-    assert prop.properties.get("collect_collected"), (session.feet(red), red.mode)
-    assert red.entity.properties["health"] == 70
-
-
-# ---------------------------------------------------------------------------
-# Free-running bot matches capture
+# Free-running bot matches
 # ---------------------------------------------------------------------------
 
 def free_match(name, game_type, extra=()):
@@ -222,34 +179,11 @@ def free_match(name, game_type, extra=()):
     return logic, session, stop
 
 
-def first_capture(logic, session, seconds):
-    """Simulated seconds to the first capture, or None within *seconds*."""
-    for _ in range(int(seconds * 60)):
-        logic._tick_play_mode(TICK)
-        if any(session.game.scores.values()):
-            return session.clock
-    return None
-
-
-@pytest.mark.slow
-def test_a_seeded_4v4_fctf_bot_match_on_fortress_captures_within_a_minute():
-    # Fortress's own seed, played as FCTF: a flyer's run to the enemy flag
-    # and home again.
-    logic, session, stop = free_match("Fortress_Arena.json", "fctf")
-    try:
-        bots = [f for f in session.fighters.values() if f.entity is not None]
-        assert len(bots) == 8 and sorted(f.team for f in bots) == ["blue"] * 4 + ["red"] * 4
-        assert all(f.fly for f in bots)
-        assert first_capture(logic, session, 60) is not None, dict(session.game.scores)
-    finally:
-        stop()
-
-
 def test_a_seeded_match_plays_the_same_twice():
     # Bots added in the match get random ids: roles and flag contacts go by
     # join order, so a seed replays the same match.
     def run():
-        logic, session, stop = free_match("Fortress_Arena.json", "fctf",
+        logic, session, stop = free_match("Fortress_Arena.json", "ctf",
                                           [("Extra Red", "red"), ("Extra Blue", "blue")])
         try:
             for _ in range(240):
@@ -262,7 +196,7 @@ def test_a_seeded_match_plays_the_same_twice():
 
 
 def test_a_bot_stood_on_a_wall_meets_bodies_along_its_own_up():
-    from plugins.deathmatch.tests.test_fctf import volume
+    from plugins.deathmatch.tests.test_ctf_gravity import volume
     things = [DeathmatchSettings(properties=dict(frag_limit=0, spawn_protection=0)),
               DeathmatchBot([250, 0, 0], {"name": "Climber"}), DeathmatchSpawn([0, 0, -2000])]
     wall = brush([420, 500, 0], [80, 1000, 2000])
