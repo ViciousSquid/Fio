@@ -24,7 +24,10 @@ def new_terrain():
 
 def test_new_terrain_is_rocky_mountains_with_textures_and_grass(new_terrain):
     assert DEFAULT_BIOME == "rocky_mountains"
-    assert new_terrain.biome is BIOMES["rocky_mountains"]
+    # The preset's settings, in the terrain's own copy: editing one terrain's
+    # biome must not change the preset other terrains start from.
+    assert new_terrain.biome == BIOMES["rocky_mountains"]
+    assert new_terrain.biome is not BIOMES["rocky_mountains"]
     assert new_terrain.use_textures is True
     assert terrain_module.DEFAULT_USE_TEXTURES is True
     assert new_terrain.grass_enabled is True

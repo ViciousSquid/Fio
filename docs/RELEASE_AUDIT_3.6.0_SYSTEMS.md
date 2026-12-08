@@ -94,4 +94,26 @@ Section 4 records how each was resolved.
 
 ## 4. Verification
 
-See the commit that closes this audit for the test tier results.
+The three pre-existing failures in section 3 are fixed: the renderer boundary
+by C-series changes to `console_commands.py` and `qt_game_view.py`, and the
+staged player terrain programs by the test applying the weld source.
+
+`tests/renderer/test_terrain_defaults.py` asserted that a new terrain's biome
+*is* the shared `BIOMES` preset. That sharing was the bug behind the
+order-dependent multi-terrain failure (one terrain's biome edit changed the
+preset every later terrain started from), so the test now asserts an equal,
+separate copy.
+
+Results, all at the commit that adds this section, Linux, Python 3.13:
+
+| Tier | Command | Result |
+|---|---|---|
+| Core + Qt (offscreen) | `python -m pytest -m "not gl and not benchmark" -n 4` | 14165 passed, 111 skipped |
+| GL (llvmpipe, Xvfb) | `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python -m pytest -m gl -n 4` | 696 passed, 11 skipped |
+| Staged player | `python -m player.tools.stage_runtime <dir>`, then `python -m pytest player/tests -n 4` inside it | 218 passed |
+
+`tests/e2e/test_renderer_hot_swap.py::test_swapping_during_play` compares
+pictures across a wall-clock gap. It failed once while the GL and core tiers
+ran at the same time (8 workers on the machine), and passed 7 of 7 runs alone
+or beside the core tier, and in the GL tier run above. Treat a failure of it
+under heavy parallel load as load, not a regression.
