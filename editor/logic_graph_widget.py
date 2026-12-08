@@ -15,6 +15,8 @@ Usage
 """
 
 from __future__ import annotations
+import math
+
 from engine.asset_qt import load_icon
 from typing import Dict, List, Optional, Tuple
 
@@ -365,6 +367,7 @@ class EntityNodeItem(QGraphicsItem):
 
         self.all_outputs = get_output_names(entity_type) if IO_AVAILABLE else []
         self.all_inputs  = get_input_names(entity_type)  if IO_AVAILABLE else []
+        self._nw = self._fit_width(m['nw'])
 
         self.out_pins: Dict[str, PinItem] = {}
         self.in_pins:  Dict[str, PinItem] = {}
@@ -389,6 +392,35 @@ class EntityNodeItem(QGraphicsItem):
         self.relayout()
 
     # -- pin layout ---------------------------------------------------------
+
+    #: Space between the longest input name and the longest output name on a
+    #: row, so the two columns never touch.
+    COLUMN_GAP = 24
+
+    def _fit_width(self, base: float) -> float:
+        """The node's width: wide enough for its longest input name and its
+        longest output name side by side on one row, and for its header.
+
+        Every node used to be one fixed width (24 average characters), and an
+        input and an output on the same row were each drawn across nearly the
+        whole node, one left-aligned and one right-aligned: a light's
+        ``TurnOn`` and ``OnPathNodeReached`` printed on top of each other. The
+        width comes from *every* declared pin, not only the shown ones, so a
+        node keeps its width when it is expanded and its wires do not jump."""
+        pr = self._pin_r
+        pins = QFontMetrics(_ui_font(delta=-1))
+        widest_in = max((pins.horizontalAdvance(n) for n in self.all_inputs), default=0)
+        widest_out = max((pins.horizontalAdvance(n) for n in self.all_outputs), default=0)
+        margin = pr * 2 + 6                  # pin and its gap, each side
+        rows = 2 * margin + widest_in + widest_out + (
+            self.COLUMN_GAP if widest_in and widest_out else 0)
+        name = QFontMetrics(_ui_font(bold=True)).horizontalAdvance(self.entity_name)
+        kind = QFontMetrics(_ui_font(delta=-2)).horizontalAdvance(self.entity_type)
+        header = 10 + name + 16 + kind + 8
+        # A few pixels' slack: a detached QFontMetrics and the painter's can
+        # disagree by a pixel or two.
+        width = max(float(base), rows + 6, header + 6)
+        return float(int(math.ceil(width / 10.0)) * 10)
 
     def connected_pins(self) -> Tuple[set, set]:
         """``(output names, input names)`` that currently carry a wire."""
@@ -525,18 +557,35 @@ class EntityNodeItem(QGraphicsItem):
         p.setPen(QPen(QColor(255, 255, 255, 25), 1))
         p.drawLine(QPointF(0, hh), QPointF(nw, hh))
 
+        # Inputs on the left, outputs on the right, each kept to its own
+        # column: the input column is as wide as the longest input shown on
+        # that row's side, the output column takes the rest, and a name that
+        # still does not fit is elided rather than printed across the other.
         p.setFont(_ui_font(delta=-1))
+        pins = p.fontMetrics()
+        margin = pr * 2 + 6
+        inner = nw - 2 * margin
+        widest_in = max((pins.horizontalAdvance(n) for n in self._rows_in), default=0)
+        widest_out = max((pins.horizontalAdvance(n) for n in self._rows_out), default=0)
+        if self._rows_in and self._rows_out:
+            in_w = min(float(widest_in) + 2.0, inner - self.COLUMN_GAP - min(
+                float(widest_out) + 2.0, inner * 0.5))
+            out_w = inner - in_w - self.COLUMN_GAP
+        else:
+            in_w = out_w = inner
         for i, name in enumerate(self._rows_out):
             y = hh + i * row
             p.setPen(QPen(C_OUT.lighter(140)))
-            p.drawText(QRectF(0, y, nw - pr * 2 - 6, row),
-                       Qt.AlignVCenter | Qt.AlignRight, name)
+            p.drawText(QRectF(nw - margin - out_w, y, out_w, row),
+                       Qt.AlignVCenter | Qt.AlignRight,
+                       pins.elidedText(name, Qt.ElideMiddle, int(out_w)))
 
         for i, name in enumerate(self._rows_in):
             y = hh + i * row
             p.setPen(QPen(C_IN.lighter(140)))
-            p.drawText(QRectF(pr * 2 + 6, y, nw - pr * 2 - 12, row),
-                       Qt.AlignVCenter | Qt.AlignLeft, name)
+            p.drawText(QRectF(margin, y, in_w, row),
+                       Qt.AlignVCenter | Qt.AlignLeft,
+                       pins.elidedText(name, Qt.ElideMiddle, int(in_w)))
 
         # The collapsed remainder, so a node never silently omits anything: it
         # says how much it is not showing, and double-click opens it.
@@ -652,8 +701,9 @@ class LogicGraphScene(QGraphicsScene):
         if not auto:
             return
 
-        metrics = _node_metrics()
-        spacing_x = metrics['nw'] + 60
+        # Nodes are as wide as their pin names need, so a column is spaced by
+        # the widest node rather than one fixed width.
+        spacing_x = max(node._nw for _key, node in auto) + 60
         per_column = max(1, int(len(auto) ** 0.5))
 
         column, cursor = 0, 0.0
@@ -733,17 +783,19 @@ class LogicGraphScene(QGraphicsScene):
             frontier = nxt
             seen_depth += 1
 
-        metrics = _node_metrics()
-        spacing_x = metrics['nw'] + 90
         by_column: Dict[int, List[EntityNodeItem]] = {}
         for node in nodes:
             by_column.setdefault(column[id(node)], []).append(node)
 
+        # Each column starts past the widest node of the one before it: nodes
+        # are as wide as their pin names need.
+        x = 0.0
         for col in sorted(by_column):
             y = 0.0
             for node in sorted(by_column[col], key=lambda n: n.entity_name.lower()):
-                node.setPos(col * spacing_x, y)
+                node.setPos(x, y)
                 y += node._h + 40
+            x += max(node._nw for node in by_column[col]) + 90
         for ci in self._connections:
             ci.refresh()
         self.store_positions()
@@ -800,11 +852,15 @@ class LogicGraphScene(QGraphicsScene):
             if name:
                 all_entities.append(b)
 
-        for entity in all_entities:
-            etype = self._entity_type(entity)
-            ename = self._entity_name(entity)
+        made = [(entity, EntityNodeItem(entity, self._entity_type(entity),
+                                        self._entity_name(entity)))
+                for entity in all_entities]
+        # The grid is spaced by the widest node: each is as wide as its pin
+        # names need (EntityNodeItem._fit_width).
+        if made:
+            spacing_x = max(spacing_x, max(node._nw for _e, node in made) + 60)
+        for entity, node in made:
             eid   = self._entity_id(entity)
-            node  = EntityNodeItem(entity, etype, ename)
 
             # Restore saved position from map file, or fall back to grid layout
             saved_positions = self.editor_state._logic_graph_positions
@@ -1461,18 +1517,23 @@ class LogicGraphWindow(QWidget):
         self._lbl_status = QLabel(
             "Drag output pins (orange) → input pins (blue) to connect.")
         self._lbl_status.setStyleSheet("color:#aaa;")
-        tb_lay.addWidget(self._lbl_status)
+        self._lbl_status.setToolTip(self._lbl_status.text())
+        # The hint gives way when the window is narrow; the buttons do not.
+        self._lbl_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._lbl_status.setMinimumWidth(0)
+        tb_lay.addWidget(self._lbl_status, 1)
 
         self._search = QLineEdit()
         self._search.setPlaceholderText("Find entity…  (Ctrl+F)")
-        self._search.setFixedWidth(220)
+        self._search.setMinimumWidth(
+            QFontMetrics(self._search.font()).horizontalAdvance(
+                "Find entity…  (Ctrl+F)") + 40)
+        self._search.setMaximumWidth(320)
         self._search.setClearButtonEnabled(True)
         self._search.textChanged.connect(self._on_search)
         self._search.returnPressed.connect(
             lambda: self.graph_view.frame_selected())
         tb_lay.addWidget(self._search)
-
-        tb_lay.addStretch()
 
         self._chk_labels = QCheckBox("Wire info")
         self._chk_labels.setChecked(True)
@@ -1518,9 +1579,12 @@ class LogicGraphWindow(QWidget):
         self._btn_apply.setObjectName("applyBtn")
         self._btn_apply.clicked.connect(self._apply)
 
-        btn_refresh.setFixedWidth(110)
-        btn_wizard.setFixedWidth(130)
-        self._btn_apply.setFixedWidth(120)
+        # Buttons are as wide as their own text and icon need: fixed widths
+        # cut "Arrange" and "Reload" short with a larger system font.
+        for w in (btn_arrange, btn_refresh, btn_wizard, self._btn_apply):
+            w.setMinimumWidth(0)
+            w.setMaximumWidth(16777215)
+            w.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
         for w in (btn_refresh, btn_wizard, self._btn_apply):
             tb_lay.addWidget(w)
 
