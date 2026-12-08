@@ -10,10 +10,9 @@ from .navigation import distance
 
 
 TEAMS = ("red", "blue")
-#: Modes with red/blue teams; the flag modes; the mode whose bots fly.
-TEAM_MODES = ("teamdeathmatch", "ctf", "fctf")
-FLAG_MODES = ("ctf", "fctf")
-FLYING_MODES = ("fctf",)
+#: Modes with red/blue teams; the flag modes.
+TEAM_MODES = ("teamdeathmatch", "ctf")
+FLAG_MODES = ("ctf",)
 RECOVERY_POINTS = 1
 #: A bot this near an enemy carrier (units) chases it; farther, only the
 #: defenders do.
@@ -75,9 +74,7 @@ class TeamGame:
         p = session.settings.properties
         self.mode = p.get("game_type", "deathmatch")
         self.enabled = self.mode in TEAM_MODES
-        # Flying CTF plays by CTF's rules; only its bots move differently.
         self.ctf = self.mode in FLAG_MODES
-        self.flying = self.mode in FLYING_MODES
         self.friendly_fire = bool(p.get("friendly_fire", False))
         self.capture_limit = max(0, int(p.get("capture_limit", 10)))
         self.return_delay = max(1, min(300, float(p.get("flag_return_time", 40))))
@@ -109,8 +106,7 @@ class TeamGame:
         fighter.team = requested
         if fighter.entity is not None:
             fighter.entity.properties["team"] = requested
-            if self.flying or self.session.settings.properties.get("team_skins", True):
-                # FCTF bots are flying monsters whatever the skin setting.
+            if self.session.settings.properties.get("team_skins", True):
                 fighter.entity.properties.update(monster_type="flying", variant="variant1" if requested == "blue" else "<None>")
 
     def allies(self, a, b):

@@ -24,12 +24,26 @@ def _terrain(seed=1, x=0):
     return terrain
 
 
-def test_a_one_terrain_record_has_no_new_keys():
-    record = _terrain().to_dict()
-    assert 'id' not in record and 'name' not in record
+def test_a_one_terrain_record_has_its_id_and_no_other_new_key():
+    """Every terrain's id is saved, a lone terrain's too; nothing else new
+    unless it is set (name, height rect, gain, bias)."""
+    terrain = _terrain()
+    record = terrain.to_dict()
+    assert record['id'] == terrain.id and len(terrain.id) == 32
+    assert 'name' not in record
     again = Terrain()
     again.from_dict(record)
+    assert again.id == terrain.id
     assert json.dumps(again.to_dict(), sort_keys=True) == json.dumps(record, sort_keys=True)
+
+
+def test_a_record_without_an_id_gets_a_new_one():
+    record = _terrain().to_dict()
+    record.pop('id')
+    a, b = Terrain(), Terrain()
+    a.from_dict(record)
+    b.from_dict(record)
+    assert len(a.id) == 32 and a.id != b.id and a.to_dict()['id'] == a.id
 
 
 def test_level_terrains_and_back():
@@ -53,7 +67,7 @@ def test_built_terrains_of_a_map_with_several_keep_their_ids():
     again = terrain_set.build_terrains(saved, Terrain)
     assert [t.id for t in again] == [t.id for t in terrains]
     one = terrain_set.build_terrains(records[:1], Terrain)
-    assert 'id' not in one[0].to_dict()
+    assert one[0].to_dict()['id'] == records[0]['id']
 
 
 def test_copied_ids_are_made_unique():
@@ -147,8 +161,9 @@ def test_an_example_maps_terrain_saves_with_no_new_keys(name):
     terrain = Terrain()
     terrain.from_dict(level['terrain_data'])
     record = terrain.to_dict()
-    new = {'id', 'name', 'height_rect', 'height_gain', 'height_bias'}
-    assert not new & set(record)
+    # Its id (new: the stock map has none) and nothing else new.
+    new = {'name', 'height_rect', 'height_gain', 'height_bias'}
+    assert not new & set(record) and len(record['id']) == 32
     state = EditorState()
     state.load_from_data(level, save_undo=False)
     saved = state.get_level_data()
