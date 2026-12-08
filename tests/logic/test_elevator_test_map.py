@@ -8,8 +8,10 @@ do the rest. (``tools/make_elevator_test_map.py`` rebuilds the map.)
 Layout: floor tops at y 0, 256 and 512; the lift (``Lift``, a 16-unit
 platform) stops at PathNodes ``Floor1``-``Floor3``, 8 units below each, so
 its top is flush with the floor. Call buttons ``FloorN_Call`` beside each
-shaft door; the floor-select panel ``F<k>_Panel_<N>`` on the shaft's back
-wall at floor k, in reach from the car stopped there.
+shaft door; the floor buttons ``Car_Panel_N`` on the car's control board,
+riding with it, their labels decals attached to the lift. The lift leaves
+only once every shaft door is shut: one closing on someone in the doorway
+opens again, and the lift waits for it.
 """
 
 import gc
@@ -40,6 +42,8 @@ LIFT_Y = {n: y - 8.0 for n, y in FLOOR_Y.items()}
 #: Floor 1 to floor 3 is 512 units at speed 110: under 5 s, plus the 1 s
 #: the doors are given to shut.
 RIDE = 8.0
+#: How long a shaft door stays open before it closes on its own.
+DOOR_OPEN_TIME = 5.0
 
 
 def _level():
@@ -70,15 +74,30 @@ def test_the_editor_loads_it_with_no_io_problems():
     assert report['io_count'] > 0
     names = {b.get('name') for b in state.brushes} | {t.name for t in state.things}
     for n in (1, 2, 3):
-        assert {'Floor%d' % n, 'Floor%d_Call' % n, 'Door_F%d' % n,
-                'Goto_Floor%d' % n, 'Arrive_Floor%d' % n} <= names
+        assert {'Floor%d' % n, 'Floor%d_Call' % n, 'Car_Panel_%d' % n, 'Door_F%d' % n,
+                'Goto_Floor%d' % n, 'Depart_Floor%d' % n, 'Arrive_Floor%d' % n} <= names
     lift = next(b for b in state.brushes if b.get('name') == 'Lift')
     assert lift.get('is_mover') and not lift.get('start_on')
     # Every button reaches a floor through MoveToPathNode in the end.
     by_name = {t.name: t for t in state.things}
-    moves = {c.parameter for c in get_connections(by_name['Goto_Floor2'])
+    moves = {c.parameter for c in get_connections(by_name['Depart_Floor2'])
              if c.input_name == 'MoveToPathNode'}
     assert moves == {'Floor2'}
+
+
+def test_the_car_panel_rides_the_car():
+    """Its board, plates, buttons and use triggers are in the car's brush
+    group, and the number labels are decals attached to the lift."""
+    state = EditorState()
+    state.load_from_data(_level(), save_undo=False)
+    group = next(b for b in state.brushes if b.get('name') == 'Lift')['brush_group']
+    for name in ['Lift_Panel_Board'] + ['Car_Panel_%d%s' % (n, part) for n in (1, 2, 3)
+                                        for part in ('', '_Plate', '_Button')]:
+        brush = next(b for b in state.brushes if b.get('name') == name)
+        assert brush.get('brush_group') == group, name
+    for n in (1, 2, 3):
+        label = next(t for t in state.things if t.name == 'Car_Panel_%d_Label' % n)
+        assert label.properties.get('parent_mover') == 'Lift'
 
 
 def test_the_player_starts_on_floor_1_facing_the_lift():
@@ -92,15 +111,14 @@ def test_the_player_starts_on_floor_1_facing_the_lift():
 
 
 def test_no_button_can_be_pressed_from_a_doorway():
-    """A shaft door closes only when a button is pressed, so it can never
-    close on the player who pressed it: from wherever a player in a doorway
-    can stand (between its jambs, the hull's half width in from them, and
-    over the door's line), every use trigger is out of reach."""
+    """From wherever a player in a doorway can stand (between its jambs,
+    the hull's half width in from them, and over the door's line), every use
+    trigger is out of reach: a press is made from the room or the car."""
     state = EditorState()
     state.load_from_data(_level(), save_undo=False)
     half = 25.0                                         # the player hull's half width
     triggers = [b for b in state.brushes if b.get('trigger_activation') == 'use']
-    assert len(triggers) == 12
+    assert len(triggers) == 6
     for door in (b for b in state.brushes if b.get('is_door')):
         (dx, dy, dz), (sx, sy, sz) = door['pos'], door['size']
         lo = (dx - sx / 2 + half, dy - sy / 2, dz - sz / 2 - half)
@@ -206,36 +224,44 @@ def test_the_call_buttons_one_after_another(building):
         assert building.y() == pytest.approx(LIFT_Y[floor]), floor
 
 
-def test_the_shaft_door_stays_open_while_the_lift_waits(building):
-    """A door shutting on its own timer would catch whoever stands in the
-    doorway; it shuts only when a button sends the lift somewhere."""
+def test_the_shaft_door_closes_on_its_own_and_the_lift_waits(building):
+    """The door shuts a few seconds after the lift arrives; the lift stays
+    where it is, doors shut, until it is called -- the door shutting does not
+    send it anywhere."""
     building.press('Floor1_Call')
     building.tick(2.0)
     assert building.door(1) == 'open'
-    building.tick(60.0)
-    assert building.door(1) == 'open'
+    building.tick(DOOR_OPEN_TIME + 1.0)
+    assert building.door(1) == 'closed'
+    reached = list(building.reached)
+    building.tick(30.0)
     assert building.y() == pytest.approx(LIFT_Y[1])
+    assert building.door(1) == 'closed'
+    assert building.reached == reached, "nothing sent it on"
 
 
 def test_the_doors_shut_before_the_lift_leaves(building):
     building.press('Floor1_Call')
     building.tick(2.0)
     assert building.door(1) == 'open'
-    building.press('F1_Panel_3')
-    building.tick(0.9)
+    building.press('Car_Panel_3')
+    # It goes the moment the door is shut (its OnFullyClosed), not before.
+    for _ in range(int(round(0.9 / DT))):
+        building.tick(DT)
+        if building.door(1) != 'closed':
+            assert building.y() == pytest.approx(LIFT_Y[1]), "gone with the door open"
     assert building.door(1) == 'closed', "shut within the departure delay"
     assert building.door(3) == 'closed'
-    assert building.y() == pytest.approx(LIFT_Y[1]), "and the lift has not gone yet"
     building.tick(RIDE)
     assert building.y() == pytest.approx(LIFT_Y[3])
 
 
 @pytest.mark.parametrize("panel_floor,target", [(1, 2), (1, 3), (2, 1), (2, 3), (3, 1), (3, 2)])
-def test_the_floor_select_panels_send_the_lift(building, panel_floor, target):
+def test_the_car_buttons_send_the_lift(building, panel_floor, target):
     building.press('Floor%d_Call' % panel_floor)
     building.tick(RIDE)
     assert building.y() == pytest.approx(LIFT_Y[panel_floor])
-    building.press('F%d_Panel_%d' % (panel_floor, target))
+    building.press('Car_Panel_%d' % target)
     building.opened.clear()
     building.tick(RIDE)
     assert building.y() == pytest.approx(LIFT_Y[target])
@@ -267,13 +293,25 @@ def test_the_car_carries_its_walls_and_light(building):
     building.press('Floor3_Call')
     building.tick(RIDE)
     rise = LIFT_Y[3] - LIFT_Y[1]
-    for name in ('Lift_Wall_W', 'Lift_Wall_E', 'Lift_Rail_W', 'Lift_Rail_E'):
+    for name in ('Lift_Wall_W', 'Lift_Wall_E', 'Lift_Rail_W', 'Lift_Rail_E',
+                 'Lift_Panel_Board', 'Car_Panel_1', 'Car_Panel_2', 'Car_Panel_3'):
         authored = building.brushes[name]['pos'][1]
         assert building.y(name) == pytest.approx(authored + rise), name
-    building.logic.parenting_runtime._init_parented_lights()
-    building.logic.parenting_runtime._update_parented_lights()
+    parenting = building.logic.parenting_runtime
+    parenting._init_parented_lights()
+    parenting._update_parented_lights()
     light = building.things['Lift_Light']
     assert light.pos[1] == pytest.approx(LIFT_Y[3] + 178.0)
+    labels = [building.things['Car_Panel_%d_Label' % n] for n in (1, 2, 3)]
+    authored = [float(label.pos[1]) for label in labels]
+    parenting._init_parented_decals()
+    building.press('Floor1_Call')
+    for _ in range(int(round(RIDE / DT))):
+        building.tick(DT)
+        parenting._update_parented_decals()
+    # Fixed in the car's frame at floor 3; carried down to floor 1 with it.
+    for label, was in zip(labels, authored):
+        assert float(label.pos[1]) == pytest.approx(was - rise), label.name
 
 
 # --- Played: the use key, and a ride ------------------------------------------
@@ -331,16 +369,17 @@ def test_played_call_the_lift_ride_it_and_walk_out(fio_session):
     assert _lift_y(session) == pytest.approx(LIFT_Y[1])
     assert _door(session, 1) in ('opening', 'open')
 
-    # Walk in through the open door, to the floor-select panel.
+    # Walk in through the open door, to the car's buttons.
     _place(session, 0.0, FLOOR_Y[1] + 50.0, 150.0)
     _face(session, 0.0, 330.0)
     session.step(45, keys={Qt.Key_W})
     session.step(10)
     assert player.pos.z > 240.0, "in the car"
     assert player.ground_object is lift
-    # Button 3 is at x -96 on the back wall: step in front of it (the car's
-    # wall is at x -120, so as near as the player's width allows) and press.
-    button = next(b for b in session.state.brushes if b.get('name') == 'F1_Panel_3')
+    # Button 3 is at x -96 on the car's board: step in front of it (the
+    # car's wall is at x -120, so as near as the player's width allows) and
+    # press.
+    button = next(b for b in session.state.brushes if b.get('name') == 'Car_Panel_3')
     _place(session, button['pos'][0] + 6.0, player.pos.y, button['pos'][2] - 36.0)
     _face(session, button['pos'][0], button['pos'][2])
     session.step(5)
@@ -370,3 +409,42 @@ def test_played_call_the_lift_ride_it_and_walk_out(fio_session):
     assert player.pos.z < 150.0, "out of the shaft"
     assert player.on_ground
     assert player.pos.y - player.height / 2 == pytest.approx(FLOOR_Y[3], abs=1.0)
+
+
+def test_played_the_lift_waits_for_someone_in_the_doorway(fio_session):
+    """A shaft door closing on a player in its doorway opens again, and the
+    lift does not leave with it open: it goes once the doorway is clear and
+    the door has shut."""
+    session = fio_session(MAP).start_play()
+    player = session.logic.player_runtime.player
+    session.step(20)
+    io = session.logic.io_manager
+    io.fire_output(next(b for b in session.state.brushes
+                        if b.get('name') == 'Floor1_Call'), 'OnTrigger')
+    session.step(150)                  # the 1 s departure, then the door opens
+    assert _door(session, 1) == 'open'
+
+    # In the doorway, on the line the door closes along.
+    _place(session, 0.0, FLOOR_Y[1] + 50.5, 208.0)
+    session.step(10)
+    floor = float(player.pos.y)
+    io.fire_output(next(b for b in session.state.brushes
+                        if b.get('name') == 'Car_Panel_3'), 'OnTrigger')
+    for _ in range(int(4.0 * 60)):
+        session.step(1)
+        assert float(player.pos.y) == pytest.approx(floor, abs=0.5), "pushed through the floor"
+    assert _door(session, 1) in ('opening', 'open'), "it opened again"
+    assert _lift_y(session) == pytest.approx(LIFT_Y[1]), "and the lift waited"
+
+    # Out of the doorway: the door shuts after its open time, then the lift goes.
+    _place(session, 0.0, FLOOR_Y[1] + 50.5, 60.0)
+    shut = moved = None
+    for tick in range(int((DOOR_OPEN_TIME + 1.0 + RIDE) * 60)):
+        session.step(1)
+        if shut is None and _door(session, 1) == 'closed':
+            shut = tick
+        if moved is None and _lift_y(session) > LIFT_Y[1] + 0.01:
+            moved = tick
+    assert shut is not None and moved is not None
+    assert moved >= shut, "it left before the door was shut"
+    assert _lift_y(session) == pytest.approx(LIFT_Y[3])

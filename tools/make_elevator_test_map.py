@@ -12,22 +12,30 @@ floor so its top is flush with it.
 
 * Beside each doorway, a call button (``FloorN_Call``) brings the lift to
   that floor.
-* Inside the car, three buttons 1/2/3 on the shaft's back wall send it to a
-  floor. A use trigger is tested where it was authored (its ``pos``), so a
-  trigger carried by the lift would stay behind on Floor 1: the floor-select
-  panel is fixed to the shaft wall at each floor instead (``F<k>_Panel_<N>``),
-  in reach from the car when it is stopped there.
+* Inside the car, a control board across its back carries three buttons
+  1/2/3 (``Car_Panel_N``) that send it to a floor. The board and buttons are
+  in the car's brush group, so they ride with it and are used where it has
+  carried them; their number labels are decals attached to ``Lift``
+  (``parent_mover``).
 * Every button goes through one relay per floor, ``Goto_FloorN``: it closes
-  the shaft doors, arms ``Arrive_FloorN`` (disarming the other two) and, once
-  the doors are shut, sends ``Lift`` -> ``MoveToPathNode`` -> ``FloorN``.
+  the shaft doors, arms ``Arrive_FloorN`` and ``Depart_FloorN`` (disarming
+  the others) and, a moment later, triggers ``Depart_FloorN``.
+* ``Depart_FloorN`` sends ``Lift`` -> ``MoveToPathNode`` -> ``FloorN`` and
+  disarms itself. Every shaft door's ``OnFullyClosed`` triggers the armed
+  one, so the lift leaves as soon as the open door is shut; the delayed
+  trigger covers a press with every door already shut.
+* A shaft door closing on someone in the doorway gives way and opens again
+  (an engine door rule). Its ``OnOpen`` cancels the ``Goto`` relays' pending
+  departure, so the lift never leaves with a door open: it goes when that
+  door does shut (``OnFullyClosed``), its open time after the doorway is
+  clear.
 * ``Lift.OnPathNodeReached`` triggers the three ``Arrive_Floor`` relays; only
   the armed one passes: it opens that floor's shaft door (``Door_FN``), plays
   its ding and sets the floor indicators above the doors to N.
-* Shaft doors are locked doors (they open only by I/O) that stay open while
-  the lift waits (``open_time`` an hour): a door closing on its own timer
-  would catch whoever stands in the doorway. They close only when a button
-  is pressed, and every button is out of reach of the doorways. Pressing the
-  button of the floor the lift is at closes and reopens them.
+* Shaft doors are locked doors (only I/O opens them, never the use key) that
+  close on their own a few seconds after the lift arrives. The lift waits,
+  doors shut, until called. Pressing the button of the floor the lift is at
+  closes and reopens them.
 """
 import json
 import sys
@@ -61,7 +69,7 @@ CAR_WALL_H = 200.0
 LIFT_SPEED = 110.0
 DOOR_SPEED = 160.0                    # 120 units of travel: 0.75 s
 DEPART_DELAY = 1.0                    # the doors are shut before it goes
-DOOR_OPEN_TIME = 3600.0               # open until a button closes them
+DOOR_OPEN_TIME = 5.0                  # then they close on their own
 
 WALL_TEX = 'sci_fi_metal_wall_panel.jpg'
 CEIL_TEX = 'concrete02.png'
@@ -164,12 +172,30 @@ for side, sx in (('W', -1.0), ('E', 1.0)):
          FLOORS[0] + CAR_WALL_H - 20.0, FLOORS[0] + CAR_WALL_H - 12.0,
          CAR_Z0 + 16.0, CAR_Z1 - 16.0, (1.0, 0.95, 0.8), brush_group='LiftCar')
 
+# The control board across the back of the car, and its floor buttons: in the
+# car's group, so they ride with it. Buttons 96 apart with a 54 reach: no spot
+# is in reach of two at once while facing both (that needs a spacing under
+# reach * sqrt(3)); and none is in reach of a doorway.
+BOARD_Z0 = CAR_Z1 - 4.0
+span('Lift_Panel_Board', -CAR_X + 4.0, CAR_X - 4.0, FLOORS[0] + 28.0, FLOORS[0] + 108.0,
+     BOARD_Z0, CAR_Z1, CAR_TEX, textures=tex(CAR_TEX, top=TRIM_TEX),
+     brush_group='LiftCar')
+PANEL_Y = FLOORS[0] + 56.0
+for k in range(3):
+    px = (1 - k) * 96.0                   # 1 on the left, seen from the car
+    span('Car_Panel_%d_Plate' % (k + 1), px - 16.0, px + 16.0, PANEL_Y - 20.0,
+         PANEL_Y + 44.0, BOARD_Z0 - 4.0, BOARD_Z0, PLATE_TEX, brush_group='LiftCar')
+    glow('Car_Panel_%d_Button' % (k + 1), px - 7.0, px + 7.0, PANEL_Y - 7.0, PANEL_Y + 7.0,
+         BOARD_Z0 - 7.0, BOARD_Z0 - 4.0, PANEL_COLOUR, brush_group='LiftCar')
+    use_trigger('Car_Panel_%d' % (k + 1), (px, PANEL_Y, BOARD_Z0 - 6.0), (20.0, 20.0, 12.0),
+                'Floor %d' % (k + 1), 54.0)['brush_group'] = 'LiftCar'
+
 # --- Each floor: shaft door, frame, call button, panel, lamps -----------------
 DOOR_Z0, DOOR_Z1 = RZ1 + 12.0, RZ1 + 20.0     # inside the north wall
 for i, f in enumerate(FLOORS):
     n = i + 1
     # The shaft door: locked (only I/O opens it), it slides east into the
-    # wall, and stays open until a button closes it.
+    # wall, and closes on its own a few seconds after it opens.
     span('Door_F%d' % n, -DOOR_W / 2, DOOR_W / 2, f, f + DOOR_H, DOOR_Z0, DOOR_Z1,
          DOOR_TEX, is_door=True, door_direction='east', door_distance=DOOR_W,
          door_lip=8.0, door_speed=DOOR_SPEED, door_locked=True,
@@ -195,18 +221,6 @@ for i, f in enumerate(FLOORS):
     use_trigger('Floor%d_Call' % n, (bx, by, RZ1 - 6.0), (20.0, 20.0, 12.0),
                 'Call lift', 64.0)
 
-    # Floor-select panel on the shaft's back wall, in reach from the car.
-    # Buttons 96 apart with a 54 reach: no spot is in reach of two at once
-    # while facing both (that needs a spacing under reach * sqrt(3)).
-    for k in range(3):
-        px, py = (1 - k) * 96.0, f + 56.0     # 1 on the left, seen from the car
-        span('F%d_Panel_%d_Plate' % (n, k + 1), px - 16.0, px + 16.0, py - 20.0, py + 44.0,
-             SZ1 - 4.0, SZ1, PLATE_TEX)
-        glow('F%d_Panel_%d_Button' % (n, k + 1), px - 7.0, px + 7.0, py - 7.0, py + 7.0,
-             SZ1 - 7.0, SZ1 - 4.0, PANEL_COLOUR)
-        use_trigger('F%d_Panel_%d' % (n, k + 1), (px, py, SZ1 - 6.0), (20.0, 20.0, 12.0),
-                    'Floor %d' % (k + 1), 54.0)
-
     # Ceiling lamps.
     for j, (lx, lz) in enumerate(((-160.0, -64.0), (160.0, -64.0), (0.0, -220.0))):
         span('F%d_Lamp_%d' % (n, j + 1), lx - 64.0, lx + 64.0, f + STOREY - SLAB - 4.0,
@@ -231,8 +245,8 @@ for i, f in enumerate(FLOORS):
     things.append(make_thing(Speaker, 'Ding_F%d' % n, (0.0, f + 120.0, RZ1 - 24.0),
                              sound_file='activate.wav', radius=700.0, volume=0.8))
     # Signs: the floor's number left of the door, the indicator above it,
-    # the floor's number on the shaft's back wall (seen from the car), and
-    # 1 2 3 over the panel's buttons.
+    # and the floor's number on the shaft's back wall (seen from the car,
+    # over its control board).
     things.append(make_thing(Decal, 'F%d_Sign' % n, (-130.0, f + 110.0, RZ1),
                              texture='', text='FLOOR\n%d' % n, font='Fio UI Bold',
                              text_colour='Black', width=72.0, height=96.0, depth=8.0,
@@ -247,16 +261,20 @@ for i, f in enumerate(FLOORS):
                              text_colour='White', width=64.0, height=64.0, depth=8.0,
                              yaw=-90.0, pitch=0.0, emissive=True,
                              emissive_intensity=0.3, emissive_radius=96.0))
-    for k in range(3):
-        things.append(make_thing(Decal, 'F%d_Panel_%d_Label' % (n, k + 1),
-                                 ((1 - k) * 96.0, f + 56.0 + 26.0, SZ1 - 4.0),
-                                 texture='', text=str(k + 1), font='Fio UI Bold',
-                                 text_colour='White', width=24.0, height=24.0, depth=6.0,
-                                 yaw=-90.0, pitch=0.0, emissive=True,
-                                 emissive_intensity=0.2, emissive_radius=48.0))
     things.append(make_thing(LogicRelay, 'Goto_Floor%d' % n, (-200.0, f + 120.0, 300.0)))
     things.append(make_thing(LogicRelay, 'Arrive_Floor%d' % n, (-240.0, f + 120.0, 300.0),
                              disabled=(n != 1)))
+    things.append(make_thing(LogicRelay, 'Depart_Floor%d' % n, (-280.0, f + 120.0, 300.0),
+                             disabled=True))
+# 1 2 3 over the car's buttons: decals that ride the lift with them.
+for k in range(3):
+    things.append(make_thing(Decal, 'Car_Panel_%d_Label' % (k + 1),
+                             ((1 - k) * 96.0, PANEL_Y + 26.0, BOARD_Z0 - 4.0),
+                             texture='', text=str(k + 1), font='Fio UI Bold',
+                             text_colour='White', width=24.0, height=24.0, depth=6.0,
+                             yaw=-90.0, pitch=0.0, emissive=True,
+                             emissive_intensity=0.2, emissive_radius=48.0,
+                             parent_mover='Lift'))
 things.append(make_thing(Light, 'Lift_Light', (0.0, FLOORS[0] + 170.0, car_cz),
                          radius=420.0, intensity=1.4, colour=[255, 240, 215],
                          parent_mover='Lift',
@@ -314,24 +332,40 @@ def wire(source, output, target, input_name, parameter='', delay=0.0):
         parameter=parameter, delay=float(delay), target_id=target_id))
 
 
-for i in range(len(FLOORS)):
-    n = i + 1
+ALL = range(1, len(FLOORS) + 1)
+for n in ALL:
     wire('Floor%d_Call' % n, 'OnTrigger', 'Goto_Floor%d' % n, 'Trigger')
-    for k in range(len(FLOORS)):
-        wire('F%d_Panel_%d' % (n, k + 1), 'OnTrigger', 'Goto_Floor%d' % (k + 1), 'Trigger')
+    wire('Car_Panel_%d' % n, 'OnTrigger', 'Goto_Floor%d' % n, 'Trigger')
 
     goto = 'Goto_Floor%d' % n
-    for m in range(1, len(FLOORS) + 1):
+    for m in ALL:
         wire(goto, 'OnTrigger', 'Door_F%d' % m, 'Close')
-    for m in range(1, len(FLOORS) + 1):
+    for m in ALL:
         wire(goto, 'OnTrigger', 'Arrive_Floor%d' % m, 'Enable' if m == n else 'Disable')
-    wire(goto, 'OnTrigger', 'Lift', 'MoveToPathNode', 'Floor%d' % n, DEPART_DELAY)
+    for m in ALL:
+        wire(goto, 'OnTrigger', 'Depart_Floor%d' % m, 'Enable' if m == n else 'Disable')
+    # Queued by the Goto relay itself, so a door reopening for a player
+    # (its OnOpen, below) can cancel it.
+    wire(goto, 'OnTrigger', 'Depart_Floor%d' % n, 'Trigger', delay=DEPART_DELAY)
+
+    depart = 'Depart_Floor%d' % n
+    wire(depart, 'OnTrigger', 'Lift', 'MoveToPathNode', 'Floor%d' % n)
+    wire(depart, 'OnTrigger', depart, 'Disable')
+
+    door = 'Door_F%d' % n
+    for m in ALL:
+        # The open door shut: the armed departure goes now.
+        wire(door, 'OnFullyClosed', 'Depart_Floor%d' % m, 'Trigger')
+    for m in ALL:
+        # A door opening -- on arrival, or for someone in the doorway --
+        # holds any departure until it shuts again.
+        wire(door, 'OnOpen', 'Goto_Floor%d' % m, 'CancelPending')
 
     arrive = 'Arrive_Floor%d' % n
     wire('Lift', 'OnPathNodeReached', arrive, 'Trigger')
-    wire(arrive, 'OnTrigger', 'Door_F%d' % n, 'Open')
+    wire(arrive, 'OnTrigger', door, 'Open')
     wire(arrive, 'OnTrigger', 'Ding_F%d' % n, 'PlaySound')
-    for m in range(1, len(FLOORS) + 1):
+    for m in ALL:
         wire(arrive, 'OnTrigger', 'F%d_Indicator' % m, 'SetText', str(n))
 
 # Saved as the editor saves a map (version 5).
