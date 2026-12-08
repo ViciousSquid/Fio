@@ -13,7 +13,7 @@ from .runtime import DeathmatchSession
 ARENAS = (
     ("Load Fortress arena", "Fortress_Arena.json", "Large fortress: floors, courtyards, long sightlines"),
 )
-FLAG_MODES = ("ctf", "fctf")
+FLAG_MODES = ("ctf",)
 
 
 class DeathmatchPlugin(FioPlugin):
@@ -39,8 +39,7 @@ class DeathmatchPlugin(FioPlugin):
             api.register_entity(cls, menu_label=label)
         api.register_singleton_entity("deathmatchsettings")
         api.register_properties("deathmatchsettings", [
-            prop("game_type", type="enum", default="deathmatch", choices=["deathmatch", "teamdeathmatch", "ctf", "fctf"],
-                 help="fctf: Flying Capture the Flag -- CTF rules, flying bots."),
+            prop("game_type", type="enum", default="deathmatch", choices=["deathmatch", "teamdeathmatch", "ctf"]),
             prop("player_team", type="enum", default="red", choices=["red", "blue"]),
             prop("friendly_fire", type="bool", default=False),
             prop("team_skins", type="bool", default=True),
@@ -80,8 +79,6 @@ class DeathmatchPlugin(FioPlugin):
                  help="Horizontal arrival radius. Marker height does not set the walking floor."),
             prop("links", type="string", default="",
                  help="Comma-separated node names; connections work in both directions."),
-            prop("air", type="bool", default=False,
-                 help="An air node: only flying bots (FCTF) route through it; walkers never do."),
         ])
         api.register_properties("deathmatchflag", [
             prop("team", type="enum", default="red", choices=["red", "blue"]),
@@ -402,7 +399,7 @@ class DeathmatchPlugin(FioPlugin):
         painter.save()
         try:
             painter.setFont(QFont("Sans Serif", 11))
-            team_mode = state["mode"] in ("ctf", "fctf", "teamdeathmatch")
+            team_mode = state["mode"] in ("ctf", "teamdeathmatch")
             extra = 48 if team_mode else 0
             painter.fillRect(x, y, panel_width, 80 + extra + len(rows) * 25, QColor(12, 18, 26, 220))
             painter.setPen(QColor(114, 225, 205))

@@ -14,9 +14,9 @@ from .lan import Discovery, LanClient, LanHost, GAME_PORT, PROTOCOL
 from .network_game import HostGame, ClientGame, check_map, handshake
 
 
-FLAG_MODES = ("ctf", "fctf")
+FLAG_MODES = ("ctf",)
 #: The arena each mode hosts on when "Bundled arena" is chosen.
-BUNDLED = {"ctf": "CTF_Arena.json", "fctf": "Fortress_Arena.json"}
+BUNDLED = {"ctf": "CTF_Arena.json"}
 #: Map choices: (label, file); None is the mode's bundled arena, "" the
 #: map open in the editor.
 MAPS = (("Bundled arena", None), ("Fortress Arena", "Fortress_Arena.json"),
@@ -67,7 +67,7 @@ class LanLobby(QDialog):
         self.game_name = QLineEdit("Fio LAN Arena"); self.game_name.setMaxLength(48)
         self.mode = QComboBox()
         for label, value in (("Deathmatch", "deathmatch"), ("Capture the Flag", "ctf"),
-                             ("Flying Capture the Flag", "fctf"), ("Team Deathmatch", "teamdeathmatch")):
+                             ("Team Deathmatch", "teamdeathmatch")):
             self.mode.addItem(label, value)
         self.map_choice = QComboBox()
         for label, filename in MAPS:

@@ -20,7 +20,6 @@ from .supplies import BotSupplies
 from .spawning import choose_spawn
 from .teams import TeamGame
 from . import fuzzy
-from .flight import is_air
 
 
 #: Footsteps: a running fighter on the ground makes a quiet noise this often
@@ -41,10 +40,6 @@ SIDESTEP_CLEAR = 160.0
 #: this often (seconds); a goal that moved, or a route that failed, is
 #: planned at the bots' usual half-second cadence.
 ROUTE_FRESH = 3.0
-#: Bots track a flying target late by this fraction of their skill's
-#: reaction time (seconds): a flyer crossing the line of sight at speed is
-#: hard to hit, the easier the bot the harder (Session.aim_point).
-TRACK_LAG = 1.5
 #: A body a bot walked into and pushed is that bot's to blame for this long
 #: (seconds) after its last push: what it then hurts credits the bot.
 PUSH_BLAME_SECONDS = 3.0
@@ -115,8 +110,6 @@ class Fighter:
     heard: dict | None = None
     #: Sidestepping: {'side', 'count', 'way'} while a stuck spell lasts.
     sidestep: dict | None = None
-    #: Flying bot (FCTF): zero-g Player physics while alive.
-    fly: bool = False
     #: Gravity-volume tracking (engine.gravity_volumes._Tracked), made on use.
     gravity_track: object = None
     hurt_at: float = 0.0
@@ -186,17 +179,9 @@ class DeathmatchSession:
         self._player_pose = (tuple(rt.player.pos), rt.player.angle, rt.player.pitch)
         self.hull = (rt.player.width / 2, rt.player.height / 2, rt.player.depth / 2)
         self.nav_world = NavigationWorld(self.logic, self.hull, rt.player.step_height)
-        nodes = [t for t in things if isinstance(t, DeathmatchNode)]
-        # Air nodes are flyers' only: walkers never route to them.
-        self.nav = Navigation([n for n in nodes if not is_air(n)],
-                              project=self.navigation_point, surfaces=self.nav_world.surfaces,
+        nodes = [t for t in things if isinstance(t, DeathmatchNode) and not legacy_air_node(t)]
+        self.nav = Navigation(nodes, project=self.navigation_point, surfaces=self.nav_world.surfaces,
                               transition=self.nav_world.transfer)
-        self.flight = None
-        if self.game.flying:
-            # Built only when a mode with flying bots runs.
-            from .flight import FlightGraph
-            self.flight = FlightGraph(nodes, self.nav_world, self.logic.session_runtime.spatial_grid,
-                                      rt.player.height / 2)
         # Hurt triggers (the void under an arena): bots take their damage
         # too. Static, so read once; most maps have none and pay nothing.
         from engine.brush_placement import world_bounds
@@ -309,8 +294,8 @@ class DeathmatchSession:
         """Explosions skip disabled monsters, and the plugin's bots are
         disabled monsters: hurt and shove them here, by the engine's own
         rule (engine.explosions: falloff, wall test, push by momentum --
-        the speed it gives the 20 kg standard body, so a 85 kg walker bot
-        goes 20/85 as fast and a 45 kg flyer 20/45)."""
+        the speed it gives the 20 kg standard body, so a 85 kg bot goes
+        20/85 as fast)."""
         result = original(centre, radius, damage, force, now=now, source=source)
         if not self._started or self.finished or (self.network is not None and self.network.is_client):
             return result
@@ -370,7 +355,7 @@ class DeathmatchSession:
 
     def physics_traits(self, fighter):
         actor = fighter.actor
-        return (self.mass(fighter), 1.0 if fighter.fly else 0.0,
+        return (self.mass(fighter), 0.0,
                 actor.width / 2.0, actor.depth / 2.0, actor.stand_height / 2.0)
 
     def physics_centres(self, fighters):
@@ -430,9 +415,9 @@ class DeathmatchSession:
         self._pushed_bodies[id(body)] = (fighter.key, self.clock + PUSH_BLAME_SECONDS)
 
     def mass(self, fighter):
-        """What a bot weighs (kg): a flyer 45, a walker 85 (engine.physics.rules)."""
-        from engine.physics.rules import FLYER_MASS, MONSTER_MASS
-        return FLYER_MASS if fighter.fly else MONSTER_MASS
+        """What a bot weighs (kg): a walking monster's 85 (engine.physics.rules)."""
+        from engine.physics.rules import MONSTER_MASS
+        return MONSTER_MASS
 
     def _player_fire(self, original):
         if self.fighters['player'].spectator:
@@ -555,8 +540,7 @@ class DeathmatchSession:
             if self.game.mode == "teamdeathmatch":
                 self.game.scores[victim.team] -= 1
         if victim.entity is not None:
-            # A flying bot's body stays in view and falls (Session.fall).
-            victim.entity.properties.update(dead=True, hidden=not victim.fly, is_shooting=False)
+            victim.entity.properties.update(dead=True, hidden=True, is_shooting=False)
         text = f"{killer.name if killer else 'World'} > {victim.name}"
         self.feed.append((self.clock + 5, text))
         self.fire_output(self.settings, "OnFrag", text)
@@ -661,8 +645,6 @@ class DeathmatchSession:
         fighter.memory_until = fighter.route_at = fighter.route_fresh = fighter.stuck = 0.0
         fighter.escape_until = 0.0
         fighter.sidestep = fighter.heard = fighter.decision = fighter.task = None
-        was_flying = fighter.fly
-        fighter.fly = self.game.flying and fighter.role == "bot" and fighter.entity is not None
         fighter.hurt_at = fighter.step_noise_at = 0.0
         fighter.traversal, fighter.navigation_reason = None, ""
         fighter.jump_held = False
@@ -682,9 +664,6 @@ class DeathmatchSession:
             fighter.entity.properties.update(
                 health=int(number(fighter.entity.properties, "max_health", 100, 1, 10000)),
                 dead=False, hidden=False, disabled=True, is_shooting=False)
-        meet = getattr(self.logic.monster_ai, "physics", None)
-        if fighter.fly != was_flying and meet is not None and getattr(meet, "actors", None) is self:
-            meet.actors_changed()           # it weighs and moves otherwise now
         self.emit("deathmatch.respawn", fighter=fighter.key)
 
     def give_loadout(self):
@@ -979,7 +958,7 @@ class DeathmatchSession:
     def footsteps(self, fighter, dt):
         """A running fighter on the ground makes a quiet noise now and then."""
         actor = fighter.actor
-        if (not actor.on_ground or fighter.fly or self.clock < fighter.step_noise_at
+        if (not actor.on_ground or self.clock < fighter.step_noise_at
                 or math.hypot(actor.velocity.x, actor.velocity.z) < 150):
             return
         fighter.step_noise_at = self.clock + FOOTSTEP_INTERVAL
