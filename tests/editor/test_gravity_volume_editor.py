@@ -414,7 +414,8 @@ def test_the_conversions_share_one_convert_to_submenu(main_window, monkeypatch):
     main_window.set_selected_objects([box])
     offered = _menu(main_window, monkeypatch)              # on the selected brush
     assert [t for t in offered if t.startswith("Convert To:/")] == [
-        "Convert To:/Light Volume", "Convert To:/Prop Physics", "Convert To:/Gravity Volume"]
+        "Convert To:/Light Volume", "Convert To:/Terrain", "Convert To:/Prop Physics",
+        "Convert To:/Gravity Volume"]
     for text in ("Light Volume", "Gravity Volume", "Convert to Prop Physics"):
         assert text not in offered                          # not on the menu itself
     main_window.unsaved_changes = False
