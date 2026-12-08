@@ -599,6 +599,12 @@ class EnvironmentMixin:
         if index != gl.GL_INVALID_INDEX:
             gl.glUniformBlockBinding(int(program), index, hdr.HDR_BLOCK_BINDING)
             self._hd_programs.append(int(program))
+            if self._hdr_state is None:
+                # A block read with no buffer at its binding point is
+                # undefined (Apple's software renderer crashes on it): until
+                # the first frame says otherwise, the block says "not an HD
+                # frame", which is what such a draw then is.
+                self._hdr_set(False)
 
     def _hdr_set(self, active):
         """Tell every classic program whether what it draws is an HD frame

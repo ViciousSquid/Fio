@@ -10,6 +10,7 @@ on:
       - ".github/diag/**"
       - ".github/workflows/diag-mac-clip.yml"
       - "engine/renderer/core/clip_pass.py"
+      - "engine/renderer/hd_high/environment.py"
   workflow_dispatch:
 
 permissions:
@@ -46,10 +47,10 @@ jobs:
         continue-on-error: true
         env:
           PYOPENGL_ERROR_CHECKING: '0'
-        run: python -m pytest tests/renderer/test_clip_pass_gl.py -v -p no:cacheprovider
+        run: python -m pytest tests/renderer/test_clip_pass_gl.py tests/renderer/test_hdr_block_before_a_frame.py -v -p no:cacheprovider
       - name: The clip test alone, PyOpenGL error checking on
         continue-on-error: true
-        run: python -m pytest tests/renderer/test_clip_pass_gl.py -v -p no:cacheprovider
+        run: python -m pytest tests/renderer/test_clip_pass_gl.py tests/renderer/test_hdr_block_before_a_frame.py -v -p no:cacheprovider
       - name: The renderer tests up to and through the clip test
         continue-on-error: true
         timeout-minutes: 40
