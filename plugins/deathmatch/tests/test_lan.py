@@ -63,9 +63,13 @@ def linked(request):
     manager = get_manager(); plugin = manager.find_plugin("deathmatch")
     was_enabled = plugin.enabled
     manager.set_enabled(plugin, True)
-    filename = {"ctf": "CTF_Arena.json", "fctf": "Space_Arena.json"}.get(
+    filename = {"ctf": "CTF_Arena.json", "fctf": "Fortress_Arena.json"}.get(
         getattr(request, "param", "dm"), "Deathmatch_Arena.json")
     data = json.loads((Path(__file__).parents[1] / filename).read_text())
+    if getattr(request, "param", "dm") == "fctf":
+        # Fortress is the bundled FCTF arena; the lobby hosts it in that mode.
+        settings = next(t for t in data["things"] if t["type"] == "deathmatchsettings")
+        settings["properties"]["game_type"] = "fctf"
     logics = []
     def build(level):
         state = EditorState(); state.load_from_data(level)

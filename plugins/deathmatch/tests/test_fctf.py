@@ -26,7 +26,7 @@ from plugins.deathmatch.tests.test_lan import linked  # noqa: F401
 pytestmark = pytest.mark.qt
 
 HERE = Path(__file__).parents[1]
-MAPS = ("Space_Arena.json", "Fortress_Arena.json")
+MAPS = ("Fortress_Arena.json",)
 
 
 def start(things, brushes=(), player=(0, 0, -1500)):
@@ -375,12 +375,12 @@ def test_arena_plays_a_bot_match_for_hundreds_of_ticks(name):
         manager.set_enabled(plugin, was)
 
 
-def test_space_air_nodes_layer_the_sky_and_join_both_flags():
-    data = load("Space_Arena.json")
+def test_fortress_air_nodes_layer_the_sky_and_join_both_flags():
+    data = load("Fortress_Arena.json")
     nodes = nodes_of(data)
     air = [t for t in nodes if t["properties"].get("air")]
     heights = sorted({round(t["pos"][1]) for t in air})
-    assert len(heights) >= 3 and heights[-1] > 1000
+    assert len(heights) >= 2
     names = {t["properties"]["name"] for t in air}
     graph = {t["properties"]["name"]: set() for t in air}
     for t in air:
@@ -402,8 +402,11 @@ def test_space_air_nodes_layer_the_sky_and_join_both_flags():
 
 
 @pytest.fixture
-def space_session():
-    data = load("Space_Arena.json")
+def fortress_fctf():
+    """Fortress, the bundled FCTF arena, played as Flying Capture the Flag."""
+    data = load("Fortress_Arena.json")
+    settings = next(t for t in data["things"] if t["type"] == "deathmatchsettings")
+    settings["properties"]["game_type"] = "fctf"
     state = EditorState()
     state.load_from_data(data)
     load_plugins()
@@ -412,7 +415,8 @@ def space_session():
     was = plugin.enabled
     manager.set_enabled(plugin, True)
     logic = LogicThread(ThreadedGameState(), state)
-    logic.player_runtime.player = Player(-2000, 300)
+    start_pos = next(t for t in data["things"] if t["type"] == "playerstart")["pos"]
+    logic.player_runtime.player = Player(start_pos[0], start_pos[2])
     logic.session_runtime.apply_play_mode(True)
     yield logic, plugin._sessions[logic], data
     logic.session_runtime.apply_play_mode(False)
@@ -420,61 +424,18 @@ def space_session():
     manager.set_enabled(plugin, was)
 
 
-def test_space_walkers_never_route_through_air_nodes_flyers_do(space_session):
-    logic, session, data = space_session
+def test_walkers_never_route_through_air_nodes_flyers_do(fortress_fctf):
+    logic, session, data = fortress_fctf
+    assert session.game.mode == "fctf"
     flags = {t["properties"]["team"]: tuple(t["pos"]) for t in data["things"] if t["type"] == "deathmatchflag"}
     air_points = {tuple(float(v) for v in t["pos"]) for t in nodes_of(data) if t["properties"].get("air")}
-    assert not any(is_air(n) for n in [t for t in logic.editor_state.things if isinstance(t, DeathmatchNode)]
-                   if n.name in session.nav.points)
     walk = session.nav.route(flags["red"], flags["blue"], session.walkable)
-    assert walk, "walkers can cross the Space arena"
+    assert walk, "walkers can cross the Fortress"
     assert all((p[0], p[1], p[2]) not in air_points for p in walk)
-    assert max(p[1] for p in walk) <= 600              # on the platforms
     fly = session.flight.route((flags["red"][0], flags["red"][1] + 400, flags["red"][2]), flags["blue"])
     names = [getattr(p, "name", "") for p in fly]
     assert any(name.startswith("Air_") for name in names), names
-    base_y = flags["red"][1]
-    assert max(p[1] for p in fly) > base_y + 200       # above the platform level
-
-
-def test_space_void_kills_bots_and_the_player(space_session):
-    logic, session, data = space_session
-    bot = next(f for f in session.fighters.values() if f.entity is not None)
-    assert session.hurt_zones
-    place(bot, [0, -1000, 3000])                        # inside the void trigger
-    bot.fly = False
-    deaths = bot.deaths
-    session.update_bot(bot, 1 / 60)
-    assert not bot.alive and bot.deaths == deaths + 1
-    human = session.fighters["player"]
-    human.protected_until = 0
-    player = logic.player_runtime.player
-    player.pos = glm.vec3(0, -1000, 3000)
-    player.velocity = glm.vec3(0)
-    for _ in range(240):
-        logic._tick_play_mode(1 / 60)
-        if not human.alive:
-            break
-    assert not human.alive and human.deaths == 1
-
-
-def test_space_loads_in_the_editor_and_enters_play_with_both_teams(fio_session):
-    editor = fio_session("plugins/deathmatch/Space_Arena.json")
-    editor.start_play().step(120)
-    plugin = get_manager().find_plugin("deathmatch")
-    session = plugin._sessions[editor.logic]
-    assert session.game.mode == "fctf"
-    teams = {f.team for f in session.fighters.values() if f.entity is not None}
-    assert teams == {"red", "blue"}
-    flags = session.game.flags
-    nodes = [t for t in editor.state.things if isinstance(t, DeathmatchNode)]
-    for team in ("red", "blue"):
-        near = [n for n in nodes if math.dist(n.pos, flags[team].home) < 900]
-        assert any(not is_air(n) for n in near) and any(is_air(n) for n in near), team
-    assert sum(is_air(n) for n in nodes) > 20
-    assert any(f.fly and session.feet(f)[1] > flags["red"].home[1] + 20
-               for f in session.fighters.values() if f.entity is not None)
-    editor.stop_play()
+    assert max(p[1] for p in fly) > flags["red"][1] + 200       # up in the air layers
 
 
 # ---------------------------------------------------------------------------

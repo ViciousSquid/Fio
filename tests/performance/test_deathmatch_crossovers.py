@@ -107,7 +107,7 @@ def test_fuzzy_crossover_benchmark():
 @pytest.mark.qt
 def test_near_crossover_benchmark():
     print()
-    for name in ("Deathmatch_Arena.json", "CTF_Arena.json", "Space_Arena.json", "Fortress_Arena.json"):
+    for name in ("Deathmatch_Arena.json", "CTF_Arena.json", "Fortress_Arena.json"):
         logic, world = _world(name)
         try:
             pairs = _segments(logic.editor_state, 100)

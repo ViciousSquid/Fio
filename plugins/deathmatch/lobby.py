@@ -16,11 +16,10 @@ from .network_game import HostGame, ClientGame, check_map, handshake
 
 FLAG_MODES = ("ctf", "fctf")
 #: The arena each mode hosts on when "Bundled arena" is chosen.
-BUNDLED = {"ctf": "CTF_Arena.json", "fctf": "Space_Arena.json"}
+BUNDLED = {"ctf": "CTF_Arena.json", "fctf": "Fortress_Arena.json"}
 #: Map choices: (label, file); None is the mode's bundled arena, "" the
 #: map open in the editor.
-MAPS = (("Bundled arena", None), ("Space Arena", "Space_Arena.json"),
-        ("Fortress Arena", "Fortress_Arena.json"),
+MAPS = (("Bundled arena", None), ("Fortress Arena", "Fortress_Arena.json"),
         ("Current map", ""))
 
 

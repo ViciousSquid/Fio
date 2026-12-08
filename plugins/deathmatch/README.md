@@ -27,7 +27,7 @@ Install the same Fio checkout and this plugin on each computer, then open
 
 - **Host:** enter your player/game names, select Deathmatch, Team Deathmatch,
   Capture the Flag or Flying Capture the Flag, choose the bundled arena, one of
-  the large arenas (Space, Fortress) or your current map, set the
+  the large Fortress arena or your current map, set the
   appropriate score limit and click **Host game**.
 - **Join:** click **Refresh LAN games**, select a discovered game and click
   **Join selected game**. The list shows game type, player count and address.
@@ -174,8 +174,8 @@ resolved before captures and enemy pickups.
 ## Flying Capture the Flag (FCTF)
 
 Choose **Flying Capture the Flag** in the LAN dialog, or set Match Settings
-`game_type` to `fctf`. **Plugins → deathmatch → Load Space map (FCTF)** loads the
-bundled FCTF arena. CTF rules apply unchanged: take the enemy flag home while
+`game_type` to `fctf`. Its bundled arena is Fortress (**Plugins → deathmatch →
+Load Fortress arena**, or "Bundled arena" in the LAN dialog). CTF rules apply unchanged: take the enemy flag home while
 your own flag is home; a carrier's death drops the flag; touch your dropped
 flag to return it.
 
@@ -194,24 +194,20 @@ flag to return it.
   flag, and everyone near chases an enemy carrier.
 - **Humans play as normal.** Players walk, jump and use jump pads and lifts,
   and they float wherever the map has a zero-g volume. A human chasing flyers
-  across the Space map's platforms is the asymmetry the mode is built on.
+  across a map's open courtyards is the asymmetry the mode is built on.
   Giving humans free flight everywhere would change every map's movement and
   the LAN prediction for one mode.
 
-## The large arenas
+## The large arena
 
-`tools/make_deathmatch_arenas.py` generates two original arenas into this
-folder (run `python tools/make_deathmatch_arenas.py`, or name `space`
-or `fortress`). Each is checked as it is built: every node has a
-neighbour, a walker can route from flag to flag both ways, and the flight
-graph joins the two flags. Each is sized for 8–16 players and plays DM, TDM
-and CTF (choose the mode in the lobby). Load them from **Plugins → deathmatch
-→ Load Space map (FCTF) / Load Fortress arena**, or pick them in the LAN dialog.
+`tools/make_deathmatch_arenas.py` generates an original arena into this
+folder (run `python tools/make_deathmatch_arenas.py`). It is checked as it
+is built: every node has a neighbour, a walker can route from flag to flag
+both ways, and the flight graph joins the two flags. It is sized for 8–16
+players and plays DM, TDM, CTF and FCTF (choose the mode in the lobby). Load
+it from **Plugins → deathmatch → Load Fortress arena**, or pick it in the LAN
+dialog.
 
-- **Space** (FCTF): floating bases and wing platforms in a void, a central
-  hub, and a raised crown deck with a lift. The crown has a low-gravity
-  volume. Debris floats for flyers to weave through. Air-node layers sit at
-  three heights. Falling into the void (a hurt trigger far below) kills.
 - **Fortress** (CTF): two keeps with upper floors, wall-walks reached by
   stairs, and a central dais.
 
