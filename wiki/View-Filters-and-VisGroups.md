@@ -1,11 +1,11 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 # View Filters and VisGroups
 
 View filters decide what the editor's views show while editing. There are three independent mechanisms, all held by one `ViewFilters` object (`engine/view_filters.py`, GL-free and Qt-free) at `EditorState.view_filters`:
 
 - **Filter groups** ("auto visgroups") — every brush and entity belongs to exactly one kind (world brushes, triggers, lights, …) and each kind can be shown or hidden.
-- **User visgroups** — named sets of brushes and entities, by stable id, each shown or hidden.
+- **User visgroups** — named sets of brushes and entities, by stable id, each shown or hidden. A visgroup has its own UUID and can also be the target of an I/O connection.
 - **The cordon** — a box; while it is on, only what reaches into it is shown.
 
 They hide objects from the 3D view, the 2D views, picking and connection lines. They never change the map's objects and they never apply in Play: Play always shows the world as it is. They are separate from the per-object `hidden` and `lock` flags, which are authored map state (see [Per-object hidden and lock flags](#per-object-hidden-and-lock-flags)).
@@ -37,11 +37,12 @@ They hide objects from the 3D view, the 2D views, picking and connection lines. 
 | `world` | World brushes | Every brush that is none of the kinds below (including Glow and subtract brushes) |
 | `movers` | Movers & doors | Brushes with `is_mover` or `is_door` |
 | `triggers` | Triggers | Brushes with `is_trigger` (unless they are water, fog, glass or glow), and `Trigger` entities |
+| `gravity` | Gravity volumes | Brushes with `is_gravity_volume` ([Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes)) |
 | `water` | Water | Water brushes (`engine.constants.is_water_brush`) |
 | `glass` | Glass | Brushes with shader `Glass` |
 | `fog` | Fog | Brushes with `is_fog` or shader `Fog` |
 | `terrain` | Terrain | The map's terrain |
-| `lights` | Lights | Light entities |
+| `lights` | Lights | Light entities. An emissive [Decal](https://github.com/ViciousSquid/Fio/wiki/Decals) is in the renderer's light list but is not counted as a light |
 | `pathnodes` | Path nodes | `PathNode` entities |
 | `monsters` | Monsters | `Monster` entities |
 | `props` | Props & models | Props and any entity with a model (not the private editor model of e.g. a player start) |
@@ -52,13 +53,13 @@ They hide objects from the 3D view, the 2D views, picking and connection lines. 
 | `player` | Player starts | `PlayerStart` entities |
 | `entities` | Other entities | Every other entity |
 
-A brush's group comes from its `RenderTable` class bits (`render_table._brush_class_bits`), tested in this order: trigger, dynamic (mover/door), water, glass, fog, else world. An entity's group comes from its `EntityTable` class bits (`entity_table._entity_class_bits`), tested in this order: effect, portal, path node, monster, light, prop/model, then by class name. Using the tables' own classification means a filter cannot disagree with what the renderer was told an object is.
+A brush's group comes from its `RenderTable` class bits (`render_table._brush_class_bits`), tested in this order: gravity volume, trigger, dynamic (mover/door), water, glass, fog, else world. An entity's group comes from its `EntityTable` class bits (`entity_table._entity_class_bits`), tested in this order: effect, portal, path node, monster, light, prop/model, then by class name. Using the tables' own classification means a filter cannot disagree with what the renderer was told an object is.
 
 Filter-group state is session state: it is not written to the map or to `settings.ini`, and loading a map does not reset it.
 
 ### The Visgroups & Cordon window
 
-`VisgroupsWindow` is a separate top-level window with three tabs. The padlock button keeps it above all other windows (`Qt.WindowStaysOnTopHint`); that choice is stored as `[Visgroups] always_on_top` in `settings.ini`.
+`VisgroupsWindow` is a separate top-level window with four tabs: **User**, **Groups**, **Auto** and **Cordon**. The padlock button keeps it above all other windows (`Qt.WindowStaysOnTopHint`); that choice is stored as `[Visgroups] always_on_top` in `settings.ini`.
 
 **User tab** — a list of visgroups with a checkbox (shown/hidden) and the number of members that still exist in the map.
 
@@ -71,7 +72,18 @@ Filter-group state is session state: it is not written to the map or to `setting
 
 Double-click a name to rename it; untick a visgroup to hide its members. An object can be in several visgroups and is hidden if any of them is hidden.
 
-**Auto tab** — the same seventeen filter groups as the Filter menu, as a checklist, plus *Show All*. It calls `MainWindow.set_view_filter`, so the menu ticks follow.
+**Groups tab** — the map's [brush groups](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups), each with its members and member count. These are groups of objects that move together, not view filters.
+
+| Button | Effect |
+|---|---|
+| Group Selection... | Opens the **Group** dialog for the selected brushes and entities |
+| Select Members | Selects every member of the current group |
+| Edit... | Opens the **Group** dialog to rename the group or add and remove members |
+| Ungroup | Dissolves the group; its members stay |
+
+Double-click a group's name to rename it; double-click a member to select it.
+
+**Auto tab** — the same eighteen filter groups as the Filter menu, as a checklist, plus *Show All*. It calls `MainWindow.set_view_filter`, so the menu ticks follow.
 
 **Cordon tab** — *Cordon on: show only what is inside the box*, Min/Max X, Y, Z (whole units, step 16, range ±1 000 000) and *Set from Selection*, which fits the box round the selected objects (brush bounds, entity positions) and turns the cordon on. The default box is −512..512 on every axis. Corners are reordered so min ≤ max.
 
@@ -105,7 +117,7 @@ An object is filtered out (`ViewFilters.hides(obj)`) when any of these holds:
 ```json
 {
   "visgroups": [
-    {"name": "Upper floor", "visible": true, "ids": ["<brush or entity id>", "…"]}
+    {"id": "<uuid>", "name": "Upper floor", "visible": true, "ids": ["<brush or entity id>", "…"]}
   ],
   "cordon": {"enabled": false, "min": [-512.0, -512.0, -512.0], "max": [512.0, 512.0, 512.0]}
 }
@@ -113,6 +125,7 @@ An object is filtered out (`ViewFilters.hides(obj)`) when any of these holds:
 
 | Key | Meaning |
 |---|---|
+| `visgroups[].id` | The visgroup's UUID, made once and kept. An I/O connection that targets the visgroup stores it, so renaming the visgroup does not break the connection. A visgroup loaded without one gets a new one, kept from the next save |
 | `visgroups[].name` | Display name; entries without a name are skipped on load |
 | `visgroups[].visible` | Shown (default true) |
 | `visgroups[].ids` | Stable ids of members, sorted. Ids of objects that no longer exist are dropped when saving |
@@ -130,7 +143,9 @@ These are map data, not view filters, but they interact with what the views show
 | `hidden` | `brush['hidden']`, `thing.properties['hidden']` | The object is hidden in the editor views and in Play. It is the same flag the I/O `Hide` / `Show` inputs write. The 2D views treat an object as hidden when it is `hidden` *or* filtered (`View2D._hidden`); 3D picking skips hidden brushes |
 | `lock` | `brush['lock']`, `thing.properties['lock']` | The object cannot be dragged or nudged in the 2D views and is skipped by 3D click-picking. With `[Display] locked_not_selectable_2d` on, locked objects also cannot be selected in the 2D views |
 
-Both are toggled from the scene hierarchy context menu (*Lock* / *Unlock*, *Hide* / *Show*; on a section header *Lock All*, *Unlock All*, *Hide All*, *Show All*) and shown there as an icon before the name (hidden takes precedence over lock). There is no tag system for objects.
+Both are toggled from the scene hierarchy context menu (*Lock* / *Unlock*, *Hide* / *Show* on one object; *Lock All*, *Unlock All*, *Hide All*, *Show All* with several brushes or several things selected) and shown there as an icon before the name (hidden takes precedence over lock).
+
+The same menu's **Tag** submenu marks a single object with a colour (None, Red, Orange, Yellow, Green, Blue, Pink, White), stored as its `color`. A tag is only a marker: it is drawn in the scene hierarchy and in the corner of the object in the 2D views, and hides nothing. See [Scene Hierarchy](https://github.com/ViciousSquid/Fio/wiki/Scene-Hierarchy).
 
 `hidden` also has keyboard shortcuts, handled in `MainWindow.keyPressEvent` and mirrored by *Edit → Hide Selected* / *Unhide All*:
 
@@ -145,13 +160,15 @@ Tests: `tests/editor/test_hide_shortcuts.py`.
 
 | Entry | Effect |
 |---|---|
-| Dock toggles | Show or hide the Scene Hierarchy, 3D view, 2D views and Properties docks |
-| Asset Browser, *Thumbnail Size* | Asset browser visibility and thumbnail size |
-| Surface Inspector (T) | Show or hide the Surface Inspector |
+| Dock toggles | Show or hide the Scene Hierarchy, 3D View, 2D Views and Properties/Console docks (`P` toggles Properties/Console) |
+| HD preview | Checkable; draws the editor's 3D view as HD_High draws Play. Enabled only with the HD_High renderer ([HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)) |
+| Asset Browser, *Thumbnail Size* | Asset browser visibility and thumbnail size (Medium, Small, Smallest) |
+| Surface Inspector (T) | Show or hide the [Surface Inspector](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing) |
 | Visgroups / Cordon | Checkable; shows or hides the Visgroups & Cordon window |
 | Connection Links | Checkable; I/O connection links in the editor views (F1 by default) |
 | Show whole world | Checkable; see below |
-| Save Layout / Restore Layout | Dock layout |
+| Save Layout / Restore Layout / Reset Layout | Dock layout (Save Layout is `Ctrl+Shift+S`); see [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus) |
+| Opaque Triggers | Checkable; draws trigger brushes solid in the 3D view |
 
 **Show whole world** applies to Big World maps that are camera-streamed in the editor (`EditorState.editor_stream`). Ticked (the default, `[Display] show_whole_world = True`), every editor cell is loaded. Cleared, only the cells around the 3D camera are resident and they follow the camera (`EditorState.stream_editor_camera`); selected objects are kept resident. `MainWindow.set_show_whole_world` stores the setting, then calls `EditorState.set_editor_whole_world`, which switches residency without replacing objects or adding undo entries. The entry is disabled in Play and has no effect on maps that are not streamed. See [BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin).
 
@@ -199,6 +216,7 @@ To add a filter group, add its `(key, label)` to `FILTERS` and return the key fr
 | File | Covers |
 |---|---|
 | `tests/editor/test_view_filters.py` | Every kind of brush and entity has a group; dense masks agree with the per-object predicates; filtered rows are not published while editing; Play ignores the filters; the Filter menu; 2D views and picking skip filtered objects; hiding path nodes hides their links |
-| `tests/editor/test_visgroups_cordon.py` | Hidden visgroups hide members by id; cordon tests; save and load with the map; the toolbar eye and View menu entry; the padlock; the window's User, Auto and Cordon tabs; the scene hierarchy *Visgroup* menu |
+| `tests/editor/test_visgroups_cordon.py` | Hidden visgroups hide members by id; cordon tests; save and load with the map; the toolbar eye and View menu entry; the padlock; the window's tabs; the scene hierarchy *Visgroup* menu |
+| `tests/logic/test_io_group_targets.py` | Visgroups and brush groups as I/O connection targets |
 
 Both are in the `qt` tier; see [Testing and CI](https://github.com/ViciousSquid/Fio/wiki/Testing-and-CI).

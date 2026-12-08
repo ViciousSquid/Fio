@@ -284,12 +284,15 @@ The in-memory `_io_connections` list of `OutputConnection` objects is written as
 | --- | --- | --- | --- |
 | `playerstart` | `PlayerStart` | `logic_relay` | `LogicRelay` |
 | `light` | `Light` | `logic_gate` | `LogicGate` |
-| `speaker` | `Speaker` | `logic_timer` | `LogicTimer` |
-| `monster` | `Monster` | `logic_command` | `LogicCommand` |
-| `prop` | `Prop` (`engine/prop_entity.py`) | `logic_camera` | `LogicCamera` |
-| `effect` | `Effect` (`engine/effect_entity.py`) | `logic_spawner` | `LogicSpawner` |
-| `levelchanger` | `LevelChanger` | `logic_state` | `LogicState` |
-| `path_node` | `PathNode` | `portal` | `Portal` |
+| `light_volume` | `LightVolume` | `logic_timer` | `LogicTimer` |
+| `speaker` | `Speaker` | `logic_command` | `LogicCommand` |
+| `monster` | `Monster` | `logic_camera` | `LogicCamera` |
+| `prop` | `Prop` (`engine/prop_entity.py`) | `logic_spawner` | `LogicSpawner` |
+| `prop_physics` | the simulated Prop (`engine/prop_entity.py`) | `logic_state` | `LogicState` |
+| `effect` | `Effect` (`engine/effect_entity.py`) | `portal` | `Portal` |
+| `levelchanger` | `LevelChanger` | `decal` | `Decal` |
+| `path_node` | `PathNode` | `shake` | `Shake` |
+| `reflectionprobe` | `ReflectionProbe` | | |
 
 The token `trigger` also resolves, to `editor.things.Trigger` (one property, `action`, default `on_enter`); that class is not in `editor.things.ENTITY_TYPES`, so the editor offers no way to place one. Trigger volumes are brushes with `is_trigger`.
 
@@ -308,7 +311,7 @@ A token that resolves to no class is not dropped. The record is kept as an `Unre
 
 The remaining properties are defined by the entity class; see the page for each entity type and [EntityTable](https://github.com/ViciousSquid/Fio/wiki/EntityTable). On save, a property value that is not a string, number, boolean, list, object or `null` is written as `str(value)`. The in-memory `_io_connections` property is never written inside `properties`.
 
-Validation of an entity record: `pos`, when present, must be a 3-vector; `properties`, when present, must be an object; any property ending in `_pos` must be a 3-vector or `null`; `name` and `id` must not be a list or object; `colour`/`color`, when present, must be a list of at least three finite numbers. For `playerstart`, `primary` must be a boolean and `creation_index` a whole number; for `levelchanger`, `destination_spawn` must be a string.
+Validation of an entity record: `pos`, when present, must be a 3-vector no more than 1e7 units out; `properties`, when present, must be an object; any property ending in `_pos` must be a 3-vector or `null`; `name` and `id` must not be a list or object; `colour`/`color`, when present, must be a list of at least three finite numbers; a property holding a number that is not finite is refused. For `prop`, `prop_physics` and `model`, `rotation` and `collision_size` must be 3-vectors within the world, `collision_size` must not cover more than 2^18 cells, `scale` must be a number or a 3-vector and `model_path` a string. For `playerstart`, `primary` must be a boolean and `creation_index` a whole number; for `levelchanger`, `destination_spawn` must be a string.
 
 ### PlayerStart invariants
 
@@ -369,18 +372,25 @@ Written from `EditorState._logic_graph_positions`, which the graph window update
 
 ## Terrain data
 
-`terrain_data` is the dictionary produced by `engine/terrain.py: Terrain.to_dict` and consumed by `Terrain.from_dict`; the editor keeps it in `EditorState.terrain_data` and writes it only when it is non-empty. The meaning of each setting is on the [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain) page; the keys are:
+`terrain_data` is the first terrain and `additional_terrains` the others, each a dictionary produced by `engine/terrain.py: Terrain.to_dict` and consumed by `Terrain.from_dict` (`engine/terrain_set.py: level_terrains`, `set_level_terrains`). A map has at most 64 terrains. The meaning of each setting is on the [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain) page; the keys are:
 
 | Keys | Written |
 | --- | --- |
 | `enabled`, `solid`, `seed`, `biome` (name), `chunk_size`, `mesh_scale`, `base_resolution`, `offset_x`, `offset_y`, `offset_z`, `min_chunk_x`, `max_chunk_x`, `min_chunk_z`, `max_chunk_z`, `use_textures`, `flat_mode` | Always |
 | `grass_enabled`, `grass_density`, `grass_height`, `grass_color`, `grass_color_custom`, `grass_tip_color` (list or `null`), `grass_height_range` (list or `null`) | Always |
-| `appearance` (object), `custom_biome` (object) | Always |
-| `sculpt_offsets` (list of `[gx, gz, offset]`), `sculpt_grid_resolution` | When the terrain has been sculpted |
+| `appearance` (object), `custom_biome` (object), `id` (string) | Always |
+| `name` | When the terrain has a name |
+| `lock` | When the terrain is locked |
+| `blend_width` | When not the default (2 chunks) |
+| `height_rect`, `height_gain`, `height_bias` | When the terrain has been resized |
+| `sculpt_tiles` (compressed tiles), `sculpt_grid_resolution` | When the terrain has been sculpted. Maps saved before tiles hold `sculpt_offsets` (list of `[gx, gz, offset]`), which is still read |
 | `csg_subtractions` (list of lists) | When terrain cuts exist |
-| `texture_paint`, `texture_paint_resolution` | When the terrain has been painted |
-| `paint_stamps` (list of objects), `texture_paint_base` | When paint stamps exist |
+| `paint_file` | `true` on `terrain_data` when the map has a paint file holding terrain paint |
 | `heightmap_blob` (base64 of a NumPy `.npy` array), `heightmap_strength`, `heightmap_blend` | When a heightmap is loaded |
+
+The paint (`texture_paint`, `texture_paint_resolution`, `paint_stamps`, `texture_paint_base`) is not written to the map: it goes to `<map name>.paint` beside it (format `terrain_paint`), the other terrains' paint keyed by terrain id. A map saved before paint moved out still carries those keys and they are read.
+
+`validate_level` refuses a terrain record whose `seed` is not a whole number from 0 to 2^32 − 2001, whose number fields are not finite numbers, whose `biome`, `heightmap_blob` or `heightmap_blend` is not a string, whose `appearance` or `custom_biome` is not an object, whose list fields (`sculpt_offsets`, `sculpt_tiles`, `csg_subtractions`, `texture_paint`, `texture_paint_base`, `paint_stamps`, `texture_stamps`) are not lists, whose custom biome's numbers are not finite, whose `sculpt_offsets` are not triples of finite numbers, or whose cuts are not six numbers within the world. In `additional_terrains` each `id`, when present, must be a string.
 
 ## Plugin data
 
@@ -414,6 +424,11 @@ For a Big World map opened with editor streaming, the same steps are applied to 
 | PlayerStarts without `primary` / `creation_index` | Settled as described above. |
 | Item pickups (`prop` with `collect_type: "item"`) | Re-synchronised with the map's item definitions (`EditorState.sync_item_props`). |
 | `created` absent | Left empty until the next save. |
+| No `mass_unit: "kg"` | Every stored `mass` is multiplied by 20 (`engine.prop_entity.migrate_legacy_mass`). The Fio Player and Big World's streamed records do the same. |
+| Tool textures named at the top of the textures folder (`nodraw.jpg`, `textures/clip.jpg`, `/assets/textures/nodraw.jpg`, any case) | Renamed to their `tools/` names; a gravity volume's faces take `tools/gravity.jpg` (`engine.tool_textures.migrate_brush`). The version stays 5. |
+| A `prop` record that is carryable, collectible, explosive or physics-enabled | Loaded as a `prop_physics`; `tools/migrate_prop_physics.py` rewrites the file itself. Every `prop_physics` collides as its Simplified shape, whatever the record saved. |
+| Brush kinds that exclude each other, or a malformed curve `patch` | Mended (`engine.brush_kinds.sanitise`, `engine.patch_geometry.sanitise`), with a console message. |
+| A paint file beside the map | Its paint is laid over the map's terrains before anything else (`engine.terrain_stamp.join_level`). |
 
 Loading also clears the selection and the undo/redo stacks, advances the entity name counters past every name in the map, and calls `PluginManager.auto_enable_for_map`.
 

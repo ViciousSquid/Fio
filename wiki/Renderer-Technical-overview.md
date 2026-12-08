@@ -533,7 +533,8 @@ Omnidirectional point-light shadows as depth cube-maps (`LightingMixin`).
 | Constant | Value |
 |---|---|
 | `MAX_SHADOW_LIGHTS` | 8 (`shaders.MAX_SHADOW_LIGHTS`) |
-| `SHADOW_MAP_SIZE` | 384 px per face (default of `[Renderer] shadow_map_size`, clamped to 256–2048) |
+| `SHADOW_MAP_SIZE` | 1024 px per face (default of `[Renderer] shadow_map_size`, clamped to 256–2048; the shipped `settings.ini` sets 1024) |
+| per-light size | a Light's own `shadow_map_size`, when set, clamped to 64–4096 (`SHADOW_MAP_SIZE_MIN` / `_MAX`) |
 | `SHADOW_TEXTURE_UNIT_BASE` | 4 (cube-maps on texture units 4–11) |
 | format | `GL_DEPTH_COMPONENT24`, nearest filtering, clamp to edge |
 
@@ -543,14 +544,14 @@ Omnidirectional point-light shadows as depth cube-maps (`LightingMixin`).
 2. Each light keeps its cube-map slot while it stays selected (`_shadow_slot_owner`).
 3. Casters per light: `CLASS_SHADOW_CASTER` rows of `all_brush_slots` whose bounding sphere the light's radius reaches, and model rows within twice the radius (`ENT_HAS_MODEL` and `ENT_MODE_MODEL`, not skipped/editor/always-sprite/hidden).
 4. A light's signature is its rounded position and radius plus the bytes of its casters' slots, bounds and rotations (and models' recipes, positions and matrices). A slot whose signature is unchanged is **not** re-rendered, so static lights cost nothing after the first frame.
-5. Rendering a light: six faces, 90° perspective, near `max(0.002 * radius, 1)`, far = radius. Box casters go out as one instanced draw per face (`depth_cube_instanced`, the shared brush instance buffer packed once per light); convex brushes and models are drawn individually with `depth_cube`. The fragment shader writes `gl_FragDepth = length(FragPos - lightPos) / far_plane`.
+5. Rendering a light: six faces, 90° perspective, near `max(0.002 * radius, 1)`, far = radius. Box casters go out as one instanced draw per face (`depth_cube_instanced`, a brush instance stream packed once per light); convex brushes and models are drawn individually with `depth_cube`. The fragment shader writes `gl_FragDepth = length(FragPos - lightPos) / far_plane`.
 6. FBO, viewport, scissor, cull, blend and program state are restored afterwards.
 
-Receivers use `SHADOW_GLSL` (`calcPointShadow`): 20-tap PCF over a disk of radius `0.004 * far * (1 + depth / far)` with a slope-scaled bias. Draws are counted in `RenderStats.shadow_draw_calls`.
+Receivers use `SHADOW_GLSL` (`calcPointShadow`): 20-tap PCF over a disk measured in cube-map texels at the fragment's distance, so a shadow is as sharp as its map resolves. The disk radius is the owning Light's `shadow_softness` (default 1.25 texels) and the slope-scaled bias is multiplied by its `shadow_bias` (default 1.0); each shadow slot's pair is uploaded as `uShadowFilter`. Draws are counted in `RenderStats.shadow_draw_calls`.
 
 ---
 
-## 12. View distance, distance fog and ambient
+## 12. View distance, distance fog, ambient and the sky
 
 `engine/view_distance.py: ViewDistance` — one instance shared by `QtGameView`, the renderer and `LogicRender` (the host adopts the logic thread's instance in `_start_logic_thread` and assigns it to each renderer in `_sync_view_distance`).
 
@@ -568,22 +569,26 @@ Receivers use `SHADOW_GLSL` (`calcPointShadow`): 20-tap PCF over a disk of radiu
 
 `resolve()` returns the `(start, end)` the shaders use and enforces: `end <= 0.98 * effective_distance` (`MAX_FOG_END_FRAC`), `end <= limit`, and `start <= end - 1` (`MIN_FOG_BAND`). Fog is therefore always opaque before the far plane; with the frame cleared to the fog colour the clip is invisible.
 
-`FOG_GLSL` is spliced into every fragment shader that draws world geometry. Uniforms (`LightingMixin.ENV_UNIFORMS`): `uFogEnabled`, `uFogColor`, `uFogStart`, `uFogEnd`, `uFogDensity`, `uFogCamPos`, `uAmbient`. Distance is radial (`length(FragPos - uFogCamPos)`), not view depth. `fogFactor` is the linear ramp, or the larger of it and `1 - exp(-(density * (d - start))²)`. `_upload_env_uniforms` writes all seven unconditionally whenever a program is prepared, which is why console and spinbox changes show on the next frame. `ViewDistance.fog_factor(dist)` is the GL-free reference implementation.
+`FOG_GLSL` is spliced into every fragment shader that draws world geometry. Uniforms (`LightingMixin.ENV_UNIFORMS`): `uFogEnabled`, `uFogColor`, `uFogStart`, `uFogEnd`, `uFogDensity`, `uFogCamPos`, `uAmbient`. Distance is radial (`length(FragPos - uFogCamPos)`), not view depth. `fogFactor` is the linear ramp, or the larger of it and `1 - exp(-(density * (d - start))²)`. `_upload_env_uniforms` compares the values with what each program was last sent every time a program is prepared and sends only what changed (the camera position separately from the rest), so console and spinbox changes show on the next frame. `ViewDistance.fog_factor(dist)` is the GL-free reference implementation.
 
-There is no sky pass. The background is the fog colour; the water shader's reflection falls back to a procedural `skyColor()`.
+### The sky panorama
+
+The primary PlayerStart's `sky_image` is the map's sky. The host passes its path to `renderer.set_background_image(path)` every frame; Classic decodes it once (loose file or `.fiopak` member), keeps the equirectangular texture (water reflects it, on unit 15) and draws it once into a cube map of `sky_cubemap_size` texels a face (`_build_sky_cube`; `[Renderer] sky_cubemap_size`, code default 384, clamped to 64–2048; the shipped `settings.ini` sets 512). The sky pass (`_draw_background_image`) draws the cube map at infinite distance with one full-screen triangle: behind the opaque world where nothing has been drawn (after the opaque and glow brushes, before the models), or over the whole frame first when the frame may draw portal views, in the line and point render modes and in the Wireframe look (see [section 6](#6-classic-passes-in-order)). It is not drawn inside portal scenes. A path that cannot be found is reported once ([Missing Files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files)); a UNC or URL path is refused.
+
+Without a sky image the background is the fog colour, and the water's reflection falls back to a procedural sky (`skyColor()`). HD_High's own skies are described on [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight).
 
 ---
 
 ## 13. Water, glass and fog volumes
 
-All three run only when `mode` is LIT, after the sprites, with blending on and depth writes off, one draw per brush, sorted far to near (water and glass).
+All three run only when `mode` is LIT and the display is not Solid Lit, after the decals and effects, with blending on and depth writes off, one draw per brush, sorted far to near (water and glass). Water is drawn before the sprites, glass and fog volumes after them.
 
 ### Scene captures
 
 | Texture | Unit | Made by | Used by |
 |---|---:|---|---|
 | scene colour, `GL_RGBA8`, viewport-sized | 2 | `_capture_glass_scene` — `glCopyTexSubImage2D` of the current framebuffer | water and glass refraction / transmission |
-| scene depth, `GL_DEPTH_COMPONENT24`, viewport-sized | 3 | `_capture_scene_depth` — only if the read framebuffer has a single-sampled depth buffer | high-quality water; the distance-colour pass |
+| scene depth, `GL_DEPTH_COMPONENT24`, viewport-sized | 3 | `_capture_scene_depth` — only if the read framebuffer has a single-sampled depth buffer | high-quality water; decals and particles (one copy made by the decal pass serves both); the distance-colour pass |
 
 Each copy is made once per pass, before any surface of that pass is drawn; textures are reallocated only when the viewport size changes.
 
@@ -628,11 +633,11 @@ Before a renderer is retired the host calls `Terrain.release_renderer_resources(
 Full detail: [Portal Rendering - Technical Overview](https://github.com/ViciousSquid/Fio/wiki/Portal-Rendering-‐-Technical-Overview). Placement in the frame:
 
 - Drawn in Play only, after terrain and **before** the main view's opaque brushes (step 12).
-- Candidates (`_portal_candidate_slots`): portal rows with a target, active or still fading (`portal_fade > 0.01`), within `PORTAL_RENDER_DISTANCE` (2048) of the camera.
-- Limits: `MAX_PORTALS = 4` apertures per frame; `MAX_PORTAL_RECURSION = 1`.
-- Per aperture (`_draw_one_portal`): scissor to the aperture's screen rectangle; write the aperture (inset by `PORTAL_APERTURE_INSET` = 4 units) into the stencil buffer; push its depth to the far plane; build the virtual camera from `EntityTable` portal columns and an oblique near-plane projection clipped at the destination; draw `_draw_portal_scene` where stencil equals the level; draw the rim and fade; then `_portal_flatten_depth` replaces the virtual scene's depth with the aperture plane's so later main-view passes depth-test against the portal, not the destination. Within `PORTAL_NEAR_STRADDLE` (24 units) of the plane the mask is drawn full-screen so the near plane cannot clip it.
+- Candidates (`_portal_candidate_slots`): portal rows with a target, active or still fading (`portal_fade > 0.01`), within the portal's own **Fade Distance** (`portal_fade_distance`; `PORTAL_RENDER_DISTANCE`, 2048, when it has none) of the camera. Over the last quarter of that distance the view fades out.
+- Limits: `MAX_PORTALS = 4` apertures per frame, counting only views actually drawn; a view named twice (two portals linked both ways) is drawn once; `MAX_PORTAL_RECURSION = 1`.
+- Per aperture (`_draw_one_portal`): scissor to the aperture's screen rectangle; write the aperture, at its authored size (`PORTAL_APERTURE_INSET` = 0), into the stencil buffer; push its depth to the far plane; build the virtual camera from `EntityTable` portal columns and an oblique near-plane projection clipped at the destination; draw `_draw_portal_scene` where stencil equals the level; draw the rim and fade; then `_portal_flatten_depth` replaces the virtual scene's depth with the aperture plane's so later main-view passes depth-test against the portal, not the destination. The aperture quads are drawn with depth clamping, so the camera's near plane cannot clip them; only an eye within `PORTAL_NEAR_STRADDLE` (0.05 units) of the plane, where the quad has no area, gets a full-screen mask. A shimmering portal is noted here and its edges are feathered after the opaque world (`core/portal_shimmer.py`, step 22).
 - The virtual scene runs the same brush, model, glow, effect, sprite, trigger, water, glass and fog passes on slots narrowed by the virtual frustum, with back-face culling on, and ends with the player glasses.
-- Portal scenes do not run shadow-map updates, terrain, the occlusion hooks or the distance-colour pass.
+- Portal scenes do not run shadow-map updates, terrain, the sky, decals, the occlusion hooks or the distance-colour pass. HD_High draws them inside its HD frame.
 
 ### Split-screen
 
@@ -644,19 +649,20 @@ Full detail: [Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Scr
 
 Two independent inputs select how brushes are drawn.
 
-**`brush_display_mode`** — the editor's **Display** box in the bottom bar (`MainWindow.display_mode_combobox`; items `Wireframe`, `Points`, `Solid Lit`, `Textured`, `Overlay`; default **`Textured`**). The console's `r_wireframe` drives the same box. In Play the host publishes `Textured` unless the box shows `Wireframe`, `Points` or `Overlay`.
+**`brush_display_mode`** — the editor's **Display** box in the bottom bar (`MainWindow.display_mode_combobox`; items `Wireframe`, `Solid Lit`, `Textured`, `Overlay`; default **`Textured`**). The console's `r_wireframe` drives the same box. In Play the host publishes `Textured` unless the box shows `Wireframe` or `Overlay`, the two debug views that carry over.
 
-| Display | ForwardRenderer (with `render_mode` LIT) |
+| Display | Classic (with `render_mode` LIT) |
 |---|---|
 | `Textured` | textured brushes through the textured pass, untextured ones through the lit pass |
-| `Solid Lit` | every opaque brush through the lit pass: flat colour, lit, no textures |
+| `Solid Lit` | every opaque brush, water included, through the lit pass: flat colour, lit, no textures (a nodraw face included); models and terrain shaded in their colours; no decals |
 | `Overlay` | `Textured`, then every opaque and glow brush triangle as a white line (polygon offset `-1, -1`, `GL_LEQUAL`, no depth writes) |
 | `Wireframe` | brushes as their true edges (12 per box; a convex brush's real edges), models and terrain as line meshes, all depth-only on black, then coloured by distance |
-| `Points` | geometry depth-only on black, then a world-anchored point cloud coloured by distance |
 
-**Distance-colour pass** (`forward/distance.py`): after the depth-only geometry, the depth buffer is copied and one full-screen triangle rebuilds each pixel's world position (`uInvViewProj`) and colours it by distance from the eye along a ramp red → orange → yellow → green → cyan → blue over `SCAN_RANGE` = 1500 units, dimming beyond. In `Points` only pixels on a scan point light up: a jittered grid with `SCAN_SPACING` 9, core radius `SCAN_POINT_RADIUS` 2 and `SCAN_DENSITY` 0.5, laid on each surface in world space. If the program or the depth copy is unavailable, brushes are drawn as edges in their own colours instead. Grid: drawn after the pass for `Wireframe`, never for `Points`.
+HD_High draws the HD frame only in `Textured`; in the other modes it draws the view with the classic shading it still carries ([section 20](#20-hd_high)).
 
-**`render_mode`** — `QtGameView.current_render_mode`, default `RENDER_MODE_LIT`. The `[Shortcuts] key_toggle_wireframe` key (default `F2`) toggles it between `RENDER_MODE_LIT` and `RENDER_MODE_WIREFRAME`.
+**Distance-colour pass** (`forward/wireframe/distance.py`): after the depth-only geometry, the depth buffer is copied and one full-screen triangle rebuilds each pixel's world position and colours it by distance from the eye along a ramp red → orange → yellow → green → cyan → blue over `DISTANCE_RANGE` = 1500 units, dimming beyond. Where nothing was hit the frame stays black (or shows the sky drawn first). If the program or the depth copy is unavailable, brushes are drawn as edges in their own colours instead. The grid is drawn after the pass.
+
+**`render_mode`** — `QtGameView.current_render_mode`, default `RENDER_MODE_LIT`. The `[Shortcuts] key_toggle_wireframe` key (default `F2`) toggles it between `RENDER_MODE_LIT` and `RENDER_MODE_WIREFRAME`, with a toast naming the mode.
 
 | `render_mode` | Effect |
 |---|---|
@@ -678,7 +684,7 @@ Drawn by the renderer inside `render_scene` (all from `core/overlays.py`, `simpl
 | grid (`set_grid`, `draw_grid`) | editing, grid visible |
 | path-node cubes | editing |
 | portal wireframes and normals | portal rows in `visible_thing_slots` with `portal_show_rim` |
-| selection (`_draw_selection_overlays`) | `primary_selection`: `outline` (or the brush's real edges for `brush_id`), `dashed_bounds`, `effect_billboard` preview box, `gizmo_pos` — depth test off |
+| selection (`_draw_selection_overlays`) | `primary_selection`: `outline` (or the brush's real edges for `brush_id`), `dashed_bounds`, `effect_billboard` preview box — depth test off. The host clears `gizmo_pos` and draws the gizmo with its 2D painter |
 
 Drawn by the host after `render_scene`, through protocol methods:
 
@@ -691,6 +697,11 @@ Drawn by the host after `render_scene`, through protocol methods:
 | `draw_face_highlight` | face mode hover |
 | `draw_component_overlay(projection, view, overlay, version)` | vertex/edge/face handles; buffer refilled only when `version` changes |
 | `draw_collision_visualization` | `showcollision` debug boxes |
+| `draw_face_hover` (optional) | the face under the cursor while another is selected |
+| `draw_clip_faces` (optional) | clip brushes, see-through, while editing (`core/clip_pass.py`) |
+| `draw_lens_water` (optional) | drops on the lens over the finished frame (`core/lens_water_gl.py`) |
+
+The optional methods belong to `RendererOptions`: the host uses them where the renderer has them and draws without them otherwise.
 
 The host's own GL (monster debug rays, the `sg` spatial-grid lines) uses a small debug program it compiles itself in `_init_debug_resources`.
 
@@ -715,16 +726,19 @@ Sources are Python strings in `engine/shaders.py` (`DEFAULT_SHADERS`), compiled 
 | `sprite` | `sprite.*` | player glasses |
 | `sprite_instanced` | `sprite` with centre/size/alpha per instance | FIRE/ORB/CUSTOM, projectiles, sprite fallback |
 | `sprite_layered` | `sprite_instanced` sampling `sampler2DArray sprite_layers` | entity sprites |
+| `sprite_pickup` | `core/pickup_pass.py`, compiled the first time a frame has a spinning or lit pickup | weapon pickups |
 | `effect_instanced` | `effect.*` | EXPLOSION |
+| `particle_instanced` | `particle.*` | particle emitters |
+| `decal` | `decal.vert` / `decal.frag` | projected decals |
 | `depth_cube`, `depth_cube_instanced` | `depth_cube.*` | shadow cube-maps |
 | `water` | `water.*` | water |
 | `glass` | `glass.*` (optional) | glass |
 | `fog` | `fog.vert` + `fog_arm.frag` | fog volumes |
 | `terrain` | `terrain.*` | terrain |
-| `distance` | `forward/distance.py` | Points / Wireframe |
+| `distance` | `forward/wireframe/distance.py` | the Wireframe display |
 | `occlusion_probe` | `forward/occlusion.py` | occlusion probes |
 
-The portal mask, rim and fade programs (`portal_mask.*`, `portal_rim.*`, `portal_fade.frag`) are held in `_portal_*_shader` attributes, not in `shaders`. `DEFAULT_SHADERS` also contains `terrain_mesh.vert` and `grass.*`, compiled by the terrain.
+The portal mask, rim and fade programs (`portal_mask.*`, `portal_rim.*`, `portal_fade.frag`) are held in `_portal_*_shader` attributes, and the sky programs (`void_background.*`, which draws the cube map, and `sky_cube.*`, which builds it) in `_background_image_program` / `_sky_cube_program`, not in `shaders`. `DEFAULT_SHADERS` also contains `terrain_mesh.vert` and `grass.*`, compiled by the terrain.
 
 Instanced variants are **derived from the base source by text rewriting** (`ShadersMixin._instanced_vertex_source` and friends), so their lighting, fog and UV maths cannot drift from the path they accelerate. A rewrite that does not find the expected lines, or a compile failure, leaves the program absent and the pass uses its per-object path. Failure of a required program sets `_shader_init_failed`, so `ready` is `False`.
 
@@ -745,6 +759,12 @@ Instanced variants are **derived from the base source by text rewriting** (`Shad
 | 2 | `sceneColor` (water, glass) |
 | 3 | `sceneDepth` (water), `uDepth` (distance pass) |
 | 4–11 | `shadowMaps[0..7]` (cube) |
+| 12–13 | terrain height and paint maps (terrain program only) |
+| 14 | the angled brushes' transform buffer texture (`GEO_TRANSFORM_UNIT`, batched convex path) |
+| 15 | the sky panorama, which water reflects |
+| 16 | the light-cookie texture array (`shaders.COOKIE_TEXTURE_UNIT`) |
+
+HD_High binds its own maps on units 17 and above (sun shadow, environment map, normal and material maps, noise, sky light volume, terrain normal maps, the Forward+ light grid; `hd_high/surface.py`).
 
 Sampler units for `shadowMaps[i]` are assigned once per program; the cube-maps (or texture 0) are bound on every lit pass because a `sampler2D` and a `samplerCube` may not share a unit at draw time.
 
@@ -758,17 +778,22 @@ Sampler units for `shadowMaps[i]` are assigned once per program; the cube-maps (
 
 | Section / key | Default | Read by | Effect |
 |---|---|---|---|
-| `[Renderer] lowpower_mode` | detected (section 1) | `ForwardRenderer.__init__` | low-power shader set and light cap |
-| `[Renderer] shadows_enabled` | `True` (`False` on low-power) | `ForwardRenderer.__init__` | initial `shadows_enabled` |
-| `[Renderer] shadow_map_size` | 384 | `ForwardRenderer.__init__` | cube-map face size, clamped 256–2048 |
+| `[Renderer] renderer` | `Classic` | `QtGameView.initializeGL`, `MainWindow.apply_renderer_setting` | the renderer the editor starts with ([section 2](#2-two-renderers-and-the-package-layout)) |
+| `[Renderer] lowpower_mode` | detected (section 1) | `ForwardRenderer.__init__`; the host when choosing a renderer | low-power shader set and light cap; forces Classic |
+| `[Renderer] shadows_enabled` | `True` (`False` on low-power) | both renderers' `__init__` | initial `shadows_enabled` (HD_High's sun shadow too) |
+| `[Renderer] shadow_map_size` | 1024 | both renderers' `__init__` | point-light cube-map face size, clamped 256–2048 |
+| `[Renderer] sky_cubemap_size` | 384 (shipped `settings.ini`: 512) | both renderers' `__init__` | sky panorama cube-map face size, clamped 64–2048 |
+| `[Renderer] geo_batching` | `elements` | both renderers' `__init__` | how angled brushes' faces are batched: `elements`, `multidraw` or `off` |
 | `[Renderer] occlusion_culling` | `True` | `OcclusionMixin._init_occlusion` | cell occlusion culling |
+| `[Kiosk] native_surface` | `False` | kiosk mode | kiosk frames on a native window of their own; follows the renderer choice ([Native Kiosk Presentation](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation)) |
 | `[Display] vsync` | `True` | `main.py` at start-up | swap interval |
 | `[Display] show_fps` | `False` if absent | `QtGameView._paint_frame` | FPS counter |
 | `[Display] show_hud` | `True` | `QtGameView._paint_frame` | HUD |
 | `[Display] show_glasses` | `True` | `QtGameView.__init__` | player glasses |
+| `[Display] ToolOpacity` | 30 | `QtGameView` (`engine.tool_textures.opacity`) | how opaque trigger and gravity volumes and clip brushes are drawn while editing (a percentage) |
 | `[Shortcuts] key_toggle_wireframe` | `F2` | `QtGameView.keyPressEvent` | LIT ↔ WIREFRAME render mode |
 
-Renderer settings are read when a `ForwardRenderer` is constructed; changing the file takes effect on the next start (or renderer swap).
+Renderer settings other than `renderer` are read when a renderer is constructed; changing the file takes effect on the next start or renderer swap. Every key is listed on [settings.ini Reference](https://github.com/ViciousSquid/Fio/wiki/settings.ini-Reference).
 
 ### Environment variables
 
@@ -776,6 +801,8 @@ Renderer settings are read when a `ForwardRenderer` is constructed; changing the
 |---|---|
 | `FIO_ARM_MODE` | force low-power detection on (`1`) or off (`0`) |
 | `FIO_GL_DEBUG=1` | keep PyOpenGL per-call error checks; wrapper uniform uploads |
+| `FIO_RENDER_ORACLE=1` | every kept result is also checked against a fresh one as it is used (`engine/change_detection.py`) |
+| `FIO_MATERIAL_CACHE` | where HD_High keeps material maps it generates ([Material Maps](https://github.com/ViciousSquid/Fio/wiki/Material-Maps)) |
 
 ### Console commands
 
@@ -784,12 +811,14 @@ Registered in `editor/console_commands.py`. All view-distance and fog commands w
 | Command (aliases) | Arguments | Effect |
 |---|---|---|
 | `r_list`, `r_info` | — | renderer name, Display mode, shadows, water quality cap, view distance and fog |
-| `r_renderer` | `[name]` | list registered renderers, or swap live (case-insensitive) |
+| `r_renderer` | `[name]` | list registered renderers by registry name (`Forward`, `HD_High`, any other), or swap live to one (case-insensitive); also sets `[Kiosk] native_surface` on for HD_High and off otherwise |
+| `r_presentation` | `[reset]` | frame interval, paint and presentation timings of whichever path presented (the 3D view or the native kiosk window), recorded the same way |
+| `r_nativekiosk` | `[on\|off\|toggle]` | `[Kiosk] native_surface`; saved; switches at once in kiosk mode; no argument says which is set |
 | `r_wireframe` (`wireframe`) | `[on\|off]` | sets the Display box to `Wireframe` / back to the previous mode; no argument toggles |
 | `r_shadows` (`shadows`) | — | toggles `renderer.shadows_enabled` |
 | `r_waterquality` (`waterquality`) | `[cheap\|expensive]` | session cap on water quality; no argument toggles |
 | `r_vsync` (`vsync`) | — | flips `[Display] vsync` in `settings.ini` (applies at next start) |
-| `r_clearcolor` | `r g b` (0–1) | sets `renderer.clear_color`; nothing reads that attribute — the frame is cleared to the fog colour (`r_fogcolor`) |
+| `r_clearcolor` | `<r> <g> <b>` | an alias of `r_fogcolor`: the frame is cleared to the fog colour |
 | `r_viewdistance` (`r_culldistance`, `r_cullfogdist`, `r_cullfogdistance`, `viewdistance`, `culldistance`, `cullfogdist`, `cullfogdistance`, `farplane`) | `[units]` | view distance through `MainWindow.set_cull_distance` (keeps the **Cull Dist** spinbox in step); clamped to 500–20000; no argument prints it |
 | `r_distancefog` (`distancefog`) | `[on\|off]` | distance fog; no argument toggles |
 | `r_fogdistance` (`fogdistance`, `fogdist`) | `<start> <end>` \| `<end>` \| `auto` | pin or release the fog band |
@@ -798,10 +827,13 @@ Registered in `editor/console_commands.py`. All view-distance and fog commands w
 | `r_fogdensity` (`fogdensity`) | `<value>` | exponential-squared coefficient; 0 = linear |
 | `r_fogcolor` (`r_fogcolour`, `fogcolor`, `fogcolour`) | `<r> <g> <b>` (0–255 or 0–1) | fog and background colour |
 | `r_ambient` (`ambient`) | `<level>` \| `<r> <g> <b>` \| `off` | global ambient light |
-| `showcollision` (`collisionvis`, `collision`) | see Console commands | collision debug boxes |
+| `reflections` | `[on\|off\|1\|0\|toggle]` | every screen-space reflection (water, wet decals) on or off; no argument toggles. They fade out with distance either way (`REFLECTION_FADE_START` 1024 to `REFLECTION_FADE_END` 1536 units) |
+| `decalfade` | `[distance]` | how far from the camera wet decals reflect: full to two thirds of it, none from it on (default 1536); 0 turns decal reflections off; no argument prints it |
+| `hitboxes` | `[on\|off\|1\|0\|toggle]` | outlines every shootable monster's hit sphere in pink (Play only) |
+| `showcollision` (`collisionvis`, `collision`, `collisions`) | see Console commands | collision debug boxes |
 | `sg` | — | spatial-grid debug lines (Play) |
 
-`r_renderer`, `r_vsync` and `vsync` are in `USER_ONLY_COMMANDS`: a map's `logic_command` entity cannot run them. The other commands can be fired from map logic (for example `r_fogcolor 40 30 60`).
+`r_renderer`, `r_nativekiosk`, `r_vsync` and `vsync` are in `USER_ONLY_COMMANDS`: a map's `logic_command` entity cannot run them. The other commands can be fired from map logic (for example `r_fogcolor 40 30 60`).
 
 The commands `r_fog`, `r_water`, `r_glass`, `r_lighting` and `r_deferred` do not exist.
 
@@ -811,16 +843,38 @@ The commands `r_fog`, `r_water`, `r_glass`, `r_lighting` and `r_deferred` do not
 |---|---|---|
 | **Display** | bottom bar | `QtGameView.brush_display_mode` → `brush_display_mode` |
 | **Cull Dist** | bottom bar; 500–20000, step 250, default 4096 | `MainWindow.set_cull_distance` → `ViewDistance.distance` |
-| Low-power Mode (reduced shaders), Enable Dynamic Shadows | Settings window | `[Renderer] lowpower_mode`, `shadows_enabled` |
+| **Renderer** | bottom bar | `[Renderer] renderer`, applied at once |
+| **Low-power Mode (reduced shaders)**, **Renderer**, **Enable Dynamic Shadows**, **Auto-Detect Best Settings** | **Settings > Display**, **Renderer Performance** group | `[Renderer] lowpower_mode`, `renderer`, `shadows_enabled` |
+| **HD preview** | **View** menu (enabled with HD_High) | `QtGameView.hd_preview` → `hd_preview` |
 | `F3` in Play | `MainWindow.keyPressEvent` | toggles `show_sprites_in_play_mode` |
 
 ---
 
-## 20. Diagnostics
+## 20. HD_High
+
+`HDHighRenderer` (`engine/renderer/hd_high/`) draws everything Classic draws, through its own copy of Classic's passes, in the same order (neither package imports the other), and replaces how surfaces are lit and how the frame is finished. The full description, with its settings and limits, is on [HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer); this is where it differs from sections 6–18.
+
+**When a frame is an HD frame** (`EnvironmentMixin._env_wanted`): `mode` is LIT, the display is `Textured`, the lit programs carry the physical path (never in low-power mode), and the view is Play or **View > HD preview** is on. Any other view, and every reflection-probe capture, is drawn with the classic shading HD_High still carries.
+
+**An HD frame**, from `_render_view`:
+
+1. `_env_begin`: bring the sky's environment map and the exposure up to date and send the frame to a floating-point target (`postfx.py`): colour, the shading normal with roughness, depth and stencil.
+2. A procedural sky is drawn by HD_High itself (`_env_draw_sky`); a panorama is drawn as in Classic.
+3. After the point-light shadow maps, `_env_light`: the **sun's shadow map** (static casters in a depth map of their own, redrawn only when one of them, the sun or the map changes; movers, doors and models over a copy of it; `HD_HIGH['shadow_size']` 2048) and the **sky light volume** (`skylight.py`: daylight that spreads through openings), then binds both.
+4. The opaque brushes, with a **depth prepass** first while the measured overdraw makes it pay (`depth_prepass = 'auto'`: on above 1.3, off below 1.15), then the physically shaded pass (`surface.py`) with material maps. With 10 or more lamps (`FORWARD_PLUS_MIN_LIGHTS`) the lamps are binned on the CPU into world-space clusters (**Forward+**: 32 x 32 over the floor plan, 4 layers, up to 32 lamps a cluster) and a fragment loops over its cluster's lamps only.
+5. After the opaque world, `_postfx_resolve`: ambient occlusion from depth and reflections (the frame where a ray finds it, else a ReflectionProbe, else the sky, else the map's ambient).
+6. Blended things as in Classic. Programs that are not physically shaded keep their Classic colours through the tone curve (`hdr.py`).
+7. `_postfx_end`: bloom, sun shafts, exposure, tone mapping (extended Reinhard), grade, vignette, grain, FXAA, into the framebuffer the view asked for.
+
+What the map asks for (sky mode, sun, atmosphere, clouds, haze, look) comes in the frame input as `hd_sky`: see [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight). Where maps come from: [Material Maps](https://github.com/ViciousSquid/Fio/wiki/Material-Maps). What is data, not GL: `engine/hd_graphics.py` (renderer names, the `hd_*` fields, `HD_HIGH`, exposure arithmetic).
+
+---
+
+## 21. Diagnostics
 
 `RenderStats` (`engine/renderer/api.py`), reset at the start of each `render_scene`:
 
-| Field | Filled by ForwardRenderer |
+| Field | Filled by Classic (HD_High fills the same fields) |
 |---|---|
 | `total_brushes` | `len(all_brush_slots)` |
 | `visible_brushes` | brushes submitted by the lit, textured and edge passes |
@@ -831,21 +885,33 @@ The commands `r_fog`, `r_water`, `r_glass`, `r_lighting` and `r_deferred` do not
 | `entity_candidates`, `culled_entities` | sprite+model rows offered to the main view, and how many its frustum rejected |
 | `pass_ms` | CPU ms per `timed_pass` name (inclusive of nested passes) |
 | `details` | `'sprite texture array'` and `'occlusion'` lines (callables, evaluated when shown); not cleared by `reset()` |
-| `culled_brushes`, `total_tris` | not filled by `ForwardRenderer` |
+| `culled_brushes`, `total_tris` | not filled by either built-in renderer |
 
 In split-screen the stats describe the last view drawn.
 
 Consumers: [SysMon](https://github.com/ViciousSquid/Fio/wiki/System-Monitor-(SysMon)) reads `draw_calls` and `visible_tris` (its brush counts come from the logic thread's frustum result). [Debug Tables](https://github.com/ViciousSquid/Fio/wiki/Debug-Tables) shows the registry name of the active renderer, the counters, `pass_ms`, the `details` lines, `prepare_ms`, `paint_ms`, publication rates and the rows each table read.
 
-Tools: `tools/bench_compare.py` (scripted end-to-end frame benchmark through the real host), `tools/occlusion_compare.py` (A/B report for occlusion), `tools/profile_uniform_uploads.py` (per-pass uniform upload cost).
+Tools:
+
+| Tool | What it does |
+|---|---|
+| `tools/bench_compare.py` | scripted end-to-end frame benchmark through the real host |
+| `tools/bench_hd.py` | what HD_High costs beside Classic, per stock map and window size |
+| `tools/occlusion_compare.py` | A/B report for occlusion |
+| `tools/profile_uniform_uploads.py` | per-pass uniform upload cost |
+| `tools/hd_golden.py` | Classic's golden frames, shader sources and source lock (`--check`, `--update`, `--base`, `--lock-sources`) |
+| `tools/verify_identical.py` | draws the stock maps from the same tables in this checkout and another (`--base`), per renderer, and reports any frame that differs |
+| `tools/frames_dump.py` | keeps one renderer's frames of the stock maps, and compares two dumps |
+| `tools/trace_play.py` | a digest of what a Play session computes, for comparing two checkouts |
+| `tools/oracle_capture.py`, `tools/oracle_diff.py` | record what Debug Tables reports at fixed ticks, and compare two captures |
 
 ---
 
-## 21. Source files and tests
+## 22. Source files and tests
 
 | File | Role |
 |---|---|
-| `engine/renderer/` | see [section 2](#2-package-layout) |
+| `engine/renderer/` | see [section 2](#2-two-renderers-and-the-package-layout) |
 | `engine/shaders.py` | shader sources, light capacities, `light_ubo_source`, `SHADOW_GLSL`, `FOG_GLSL`, low-power detection |
 | `engine/render_table.py`, `engine/entity_table.py` | dense brush and entity projections |
 | `engine/change_journal.py` | runtime change notification for the tables |
@@ -858,7 +924,10 @@ Tools: `tools/bench_compare.py` (scripted end-to-end frame benchmark through the
 | `engine/render_keys.py` | `KeyLayout`, `sort_into_runs`, `runs_in_order` |
 | `engine/cell_cull.py` | cell groups, probe book, probe governor |
 | `engine/sprite_layers.py` | sprite texture array |
-| `engine/terrain.py` | terrain rendering |
+| `engine/terrain.py`, `engine/terrain_set.py` | terrain rendering; the set of terrains a map holds |
+| `engine/gl_format.py` | the default OpenGL surface format |
+| `engine/hd_graphics.py` | renderer names, the `hd_*` sky fields, `HD_HIGH`, exposure arithmetic |
+| `engine/material_maps.py` | normal and material maps for HD_High |
 | `engine/sysmon.py`, `tools/debug_tables.py` | instrumentation |
 
 Tests (see the [Development Guide](https://github.com/ViciousSquid/Fio/wiki/Renderer-Development-Guide) for how to run each tier):
@@ -867,5 +936,8 @@ Tests (see the [Development Guide](https://github.com/ViciousSquid/Fio/wiki/Rend
 |---|---|
 | `tests/renderer/` | tables, journals, render keys, culling, light budget and fade, instance payloads, the contract and import boundary, shader portability, uniform-location rule, occlusion bookkeeping; GL-marked files for real submission and line limits |
 | `tests/visual/` | real-GL pictures: lit scene, distance fog, fog floor, opaque face culling, sprite layers, water quality, scene-capture reuse, projection equivalence, terrain |
+| `tests/visual/test_classic_golden.py`, `test_classic_lock.py`, `test_renderer_conformance.py`, `test_hd_high_gl.py` | Classic draws its golden frames and its sources match the lock; both renderers draw what the tables say; HD_High under real GL |
+| `tests/renderer/test_renderer_contract_validation.py`, `test_renderer_discovery.py`, `test_built_in_renderer_classes.py`, `test_hd_sky_light.py`, `test_hd_sky_openness.py` | contract checks, discovery of renderer packages, the two built-in classes, sky light and view openness |
+| `tests/e2e/test_renderer_fallback.py` | falling back to a renderer that paints |
 | `tests/e2e/test_renderer_hot_swap.py`, `test_renderer_gl_lifetime.py`, `test_deferred_renderer_example.py`, `test_debug_tables_oracle.py`, `test_raw_uniform_uploads.py` | the host path: live swap, GL resource lifetime, the example renderer, counters against measured GL draws, raw uniform uploads |
 | `tests/performance/test_renderer_benchmark.py` | opt-in timing report |

@@ -1,5 +1,7 @@
 > Applies to Fio 3.6.0.0.
 
+# Getting started & Basic Navigation
+
 Fio is a world editor and the engine that runs the world. You build with **brushes** (boxes of geometry) and **things** (lights, monsters, props, logic), press **Play**, and the world you are editing runs — no compile or bake step. To run Fio from source, see [Building and Running from Source](https://github.com/ViciousSquid/Fio/wiki/Building-and-Running-from-Source).
 
 This page walks you through the editor window, the toolbar and the right-click menu, then builds a first room you can walk around in.
