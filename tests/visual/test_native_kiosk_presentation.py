@@ -277,19 +277,20 @@ def test_a_failing_present_mid_game_falls_back_to_the_3d_view(session, monkeypat
     assert session.paint().std() > 1.0
 
 
-def test_off_by_default(session):
-    """The widget presents kiosk mode unless native presentation is asked
-    for: the shipped settings.ini says off, and so does a settings.ini that
-    does not mention it."""
+def test_on_by_default(session):
+    """Native presentation unless it is turned off: the shipped settings.ini
+    says on, and so does a settings.ini that does not mention it. Turned
+    off, the widget presents kiosk mode."""
     import configparser
     import os
     from tests.helpers.paths import REPO_ROOT
     shipped = configparser.ConfigParser()
     shipped.read(os.path.join(REPO_ROOT, 'settings.ini'), encoding='utf-8')
-    assert shipped.getboolean('Kiosk', 'native_surface') is False
+    assert shipped.getboolean('Kiosk', 'native_surface') is True
     window, view = session.window, session.view
     window.config.remove_option('Kiosk', 'native_surface')
-    assert window.kiosk_native_surface_enabled() is False
+    assert window.kiosk_native_surface_enabled() is True
+    window.config.set('Kiosk', 'native_surface', 'False')
     window.enter_kiosk_mode()
     assert window.is_kiosk_mode and view._native_surface is None
 

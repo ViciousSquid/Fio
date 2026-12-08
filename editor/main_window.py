@@ -3226,8 +3226,7 @@ class MainWindow(CurveCommands, QMainWindow):
             if not self.config.has_section('Renderer'):
                 self.config.add_section('Renderer')
             self.config.set('Renderer', 'renderer', active_name)
-            # Saves the settings too.
-            self.set_kiosk_native_surface(active_name == hd_graphics.HD_HIGH_NAME)
+            self.save_config()
             self.sync_renderer_combobox()
             # The view has said why (a Renderer toast); this says what stays.
             from editor.debug_console import debug_log_toast
@@ -3259,8 +3258,7 @@ class MainWindow(CurveCommands, QMainWindow):
     def set_renderer_from_bar(self, index):
         """The bottom bar's Renderer box: save it as ``[Renderer] renderer``
         (what Settings > Display > Renderer shows) and switch to it now.
-        Like choosing it in Settings, HD_High also asks for the game's own
-        window in kiosk mode and the others give it up. A renderer that
+        A renderer that
         cannot start or draw is not kept: the box, the setting and the view
         stay with the one drawing (:meth:`renderer_fell_back`)."""
         name = self.renderer_combobox.itemData(index)
@@ -3271,8 +3269,7 @@ class MainWindow(CurveCommands, QMainWindow):
         if hd_graphics.renderer_from(self.config) == name:
             return
         self.config.set('Renderer', 'renderer', name)
-        # Saves the settings too.
-        self.set_kiosk_native_surface(name == hd_graphics.HD_HIGH_NAME)
+        self.save_config()
         self.apply_renderer_setting()
 
     def set_hd_preview(self, shown):
@@ -7364,8 +7361,11 @@ class MainWindow(CurveCommands, QMainWindow):
     def kiosk_native_surface_enabled(self):
         """[Kiosk] native_surface: kiosk frames are presented on a native
         window of their own rather than composited through the editor's 3D
-        view (engine/kiosk_surface.py). Off by default."""
-        return self.config.getboolean('Kiosk', 'native_surface', fallback=False)
+        view (engine/kiosk_surface.py). On by default, whichever renderer
+        draws: the frame skips Qt's composition copy and a frame of latency.
+        Where the platform cannot present that way, kiosk mode stays on the
+        3D view."""
+        return self.config.getboolean('Kiosk', 'native_surface', fallback=True)
 
     def _begin_native_kiosk(self):
         """Present kiosk mode on a native window: the same renderer and GL

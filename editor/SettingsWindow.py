@@ -278,12 +278,6 @@ class SettingsWindow(QDialog):
             "Low-power Mode always uses Classic.")
         renderer_row.addWidget(self.renderer_combo, 1)
         renderer_layout.addLayout(renderer_row)
-        # Choosing HD_High also asks for the game's own window in kiosk mode
-        # ([Kiosk] native_surface), and choosing another renderer gives it
-        # up. The box can still be changed afterwards; loading the settings
-        # sets it from what was saved.
-        self.renderer_combo.currentIndexChanged.connect(
-            self._native_surface_follows_renderer)
 
         self.shadows_enabled_checkbox = QCheckBox("Enable Dynamic Shadows")
         self.shadows_enabled_checkbox.setToolTip(
@@ -465,12 +459,12 @@ class SettingsWindow(QDialog):
         self.res_group.setLayout(res_layout)
         layout.addWidget(self.res_group)
 
-        self.native_surface_checkbox = QCheckBox("Present the game on its own window (experimental)")
+        self.native_surface_checkbox = QCheckBox("Present the game on its own window")
         self.native_surface_checkbox.setToolTip(
             "Kiosk mode draws on a native window of its own instead of through\n"
             "the editor's 3D view, so the frame is not composited a second time.\n"
             "The same renderer draws either way; if the platform cannot, kiosk\n"
-            "mode carries on in the 3D view.")
+            "mode carries on in the 3D view. On by default, for every renderer.")
         layout.addWidget(self.native_surface_checkbox)
 
         self.launch_in_editor_checkbox = QCheckBox("Launch packages in editor mode")
@@ -802,7 +796,7 @@ class SettingsWindow(QDialog):
         self.kiosk_res_w.setValue(self.config.getint('Kiosk', 'res_width', fallback=1280))
         self.kiosk_res_h.setValue(self.config.getint('Kiosk', 'res_height', fallback=720))
         self.native_surface_checkbox.setChecked(
-            self.config.getboolean('Kiosk', 'native_surface', fallback=False))
+            self.config.getboolean('Kiosk', 'native_surface', fallback=True))
         self.launch_in_editor_checkbox.setChecked(
             self.config.getboolean('Kiosk', 'launch_in_editor', fallback=False)
         )
@@ -935,13 +929,6 @@ class SettingsWindow(QDialog):
 
         self.config.set('Display', 'place_camera_at_player_start',
                 str(self.place_camera_at_player_start_checkbox.isChecked()))
-
-    def _native_surface_follows_renderer(self, _index=None):
-        box = getattr(self, 'native_surface_checkbox', None)
-        if box is None:
-            return                  # the Kiosk tab is not built yet
-        from engine import hd_graphics
-        box.setChecked(self.renderer_combo.currentData() == hd_graphics.HD_HIGH_NAME)
 
     def _restart_application(self):
         """Close the editor through its normal shutdown, then start it again.

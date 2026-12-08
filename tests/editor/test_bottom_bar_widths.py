@@ -65,10 +65,9 @@ def test_the_renderer_box_and_settings_are_one_setting(main_window, monkeypatch)
     assert [box.itemText(i) for i in range(box.count())] == ["Classic", "HD_High"]
     assert box.currentData() == hd_graphics.renderer_from(main_window.config)
 
-    # Chosen on the bar: saved as the setting, kiosk follows, the view switches.
+    # Chosen on the bar: saved as the setting, the view switches.
     box.setCurrentIndex(box.findData("HD_High"))
     assert main_window.config.get('Renderer', 'renderer') == "HD_High"
-    assert main_window.config.getboolean('Kiosk', 'native_surface')
     assert switched == ["HD_High"]
 
     # Changed in Settings: the bar shows it, without counting as a choice.
