@@ -1,3 +1,4 @@
+<!-- On the GitHub wiki this page is Basic-concept:--Brushes.md. Stored here without the colon, which a Windows checkout cannot hold. -->
 > Applies to Fio 3.6.0.0.
 
 # Basic concept: Brushes
