@@ -718,6 +718,9 @@ class GuiEditorWindow(QDialog):
         footer.addWidget(self.status, 1)
         apply = QPushButton('Apply')
         apply.setDefault(True)
+        # Fio green, as the Surface Inspector's and Asset Browser's Apply.
+        from editor.surface_inspector import APPLY_BUTTON_STYLE
+        apply.setStyleSheet(APPLY_BUTTON_STYLE)
         apply.setToolTip('Finish: offers to reshape the brush to the GUI\'s proportions, '
                          'then closes the editor (every edit is already on the brush)')
         apply.clicked.connect(self.apply)
