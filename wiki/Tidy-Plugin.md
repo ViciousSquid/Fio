@@ -1,6 +1,8 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
-Tidy is a shipped plugin (`plugins/tidy/`, plugin name `tidy`, version 2.0.0) that adds put-it-away gameplay: the player carries ordinary Props to a receptacle, which arranges them into slots, and a goal counts progress and fires an output when the target is reached. Tidy owns no carryable object and no physics. A tidyable object is a core [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop) with a non-empty `tidy_category`; the engine's `PropSession` (`engine/prop_runtime.py`) still does the carrying, dropping and simulation, and Tidy only intercepts the drop.
+# Tidy Plugin
+
+Tidy is a shipped plugin (`plugins/tidy/`, plugin name `tidy`, version 2.0.0, `api_version = "3.0.0"`) that adds put-it-away gameplay: the player carries `prop_physics` objects to a receptacle, which arranges them into slots, and a goal counts progress and fires an output when the target is reached. Tidy owns no carryable object and no physics. A tidyable object is a core `prop_physics` (a [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop) that is simulated and can be carried; see [Soma](https://github.com/ViciousSquid/Fio/wiki/Physics)) with a non-empty `tidy_category`; the engine's `PropSession` (`engine/prop_runtime.py`) still does the carrying, dropping and simulation, and Tidy only intercepts the drop.
 
 Tidy is written against the [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API) and is the smallest complete example of a gameplay plugin in the repository.
 
@@ -12,7 +14,7 @@ Tidy is written against the [Plugin API](https://github.com/ViciousSquid/Fio/wik
 
 To build your own:
 
-1. Place a normal Prop and set `tidy_category` (the **Tidy category** field Tidy adds to the Prop panel) to any non-empty text, for example `book`.
+1. Place a `prop_physics` with carrying on (`carry_enabled`, on for a newly placed `prop_physics`) and set `tidy_category` (the **Tidy category** field Tidy adds to the Prop panel) to any non-empty text, for example `book`. A plain Prop is scenery and cannot be carried, so it cannot be put away.
 2. Place **Tidy Receptacle (shelf/bin)** where the objects should line up, usually just above a shelf or table. It is an anchor, not geometry.
 3. Optionally place a **Tidy Goal** and connect its `OnComplete` output to a door, a LevelChanger or anything else with an input.
 
@@ -21,17 +23,17 @@ To build your own:
 The plugin class sets `enabled = False`. It is switched on for a map by `PluginManager.auto_enable_for_map` when either of these is true:
 
 - the map contains a `tidyreceptacle` or `tidygoal` entity (the plugin owns those types), or
-- `TidyPlugin.map_uses_plugin(map_data)` finds a `prop` (or legacy `model`-free `prop` record) whose `properties["tidy_category"]` is non-empty after stripping.
+- `TidyPlugin.map_uses_plugin(map_data)` finds a `prop` or `prop_physics` record whose `properties["tidy_category"]` is non-empty after stripping.
 
-A map of plain Props never enables Tidy. Clearing the scene reverts the auto-enable. It can also be enabled by hand from **Plugins > Tidy > Enabled**.
+A map of Props without a `tidy_category` never enables Tidy. Clearing the scene reverts the auto-enable. It can also be enabled by hand from **Plugins > Tidy > Enabled**.
 
 ## Entities
 
-### Prop (core) with `tidy_category`
+### `prop_physics` (core) with `tidy_category`
 
 | Property | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `tidy_category` | string | `""` | Non-empty: this Prop is a Tidy object of that category. Registered with `register_extra_fields("prop", ...)` under the group **Tidy**. |
+| `tidy_category` | string | `""` | Non-empty: this Prop is a Tidy object of that category. Registered with `register_extra_fields("prop", ...)` under the group **Tidy**; a field added to `prop` also shows on `prop_physics`. |
 
 While a Prop is stowed, Tidy writes `_tidy_previous_carry_enabled` (the Prop's `carry_enabled` before stowing) and sets `carry_enabled = False`. Both are restored when the Prop is reset or Play stops.
 
@@ -77,7 +79,7 @@ The goal's category is lower-cased before it is looked up, while object categori
 
 | Entity | Inputs | Outputs |
 | --- | --- | --- |
-| `prop` (added with `extend_io`, alongside the core Prop I/O) | `Reset` — return this Tidy Prop to its authored position | `OnTidied` — fired when this Prop is put away |
+| `prop` / `prop_physics` (added to `prop` with `extend_io`, alongside the core Prop I/O; a `prop_physics` has the Prop's I/O) | `Reset` — return this Tidy Prop to its authored position | `OnTidied` — fired when this Prop is put away |
 | `tidyreceptacle` | `Reset` — send every held Prop home; `Enable`; `Disable` | `OnObjectPlaced` (int: the receptacle's new count); `OnFull` (once each time capacity is reached) |
 | `tidygoal` | `Enable`; `Disable` | `OnProgress` (string `done/need`); `OnComplete` (once per Play session) |
 
@@ -114,7 +116,7 @@ With none found the interceptor returns false and the core drop happens as usual
 
 | Path | What |
 | --- | --- |
-| `plugins/tidy/Tidy_Test.json` | The demo map: 7 brushes, 42 Props with `tidy_category = book`, one receptacle named `Shelf` (`capacity` 48, `slot_cols` 12, `slot_spacing` `[30, 44, 0]`, `slot_offset` `[0, 6, 0]`, `reach` 180), one goal (`target = all`) with one output connection, a PlayerStart and a light. |
+| `plugins/tidy/Tidy_Test.json` | The demo map: 7 brushes, 42 `prop_physics` books with `tidy_category = book`, one receptacle named `Shelf` (`capacity` 48, `slot_cols` 12, `slot_spacing` `[30, 44, 0]`, `slot_offset` `[0, 6, 0]`, `reach` 180), one goal (`target = all`) with one output connection, a PlayerStart and a light. |
 | `plugins/tidy/assets/book.obj`, `book.mtl`, `covers/cover_01.png` … `cover_12.png` | The book model and its twelve covers (`entities.py: BOOK_MODEL`, `COVERS`). |
 | `plugins/tidy/assets/tidyreceptacle.png`, `tidygoal.png` | Editor icons. |
 | `plugins/tidy/tools/make_example_map.py` | Regenerates the demo map (`QT_QPA_PLATFORM=offscreen python plugins/tidy/tools/make_example_map.py`). |

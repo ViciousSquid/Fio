@@ -1,13 +1,16 @@
+> Applies to Fio 3.6.0.0 (plugin API 3.0.0).
+
 # Fio Plugin API Reference
 
-> **Security / trust boundary:** the plugin API is an in-process Python extension API, **not a sandbox**. Code loaded from `plugins/<name>` runs with the same OS/process privileges as Fio and must therefore be treated as trusted software. Do not place untrusted Python packages in `plugins/`. `.fiopak` archives do not install plugin code; they can only declare dependencies on plugins already installed by the host.\n\n
+> **Security / trust boundary:** the plugin API is an in-process Python extension API, **not a sandbox**. Code loaded from `plugins/<name>` runs with the same OS/process privileges as Fio and must therefore be treated as trusted software. Do not place untrusted Python packages in `plugins/`. `.fiopak` archives do not install plugin code; they can only declare dependencies on plugins already installed by the host.
+
 This is the complete reference for everything a Fio plugin can call. It documents
-the public surface exported from [`plugins/api.py`](api.py) and
-[`plugins/host.py`](host.py) — the classes, methods, helpers and lifecycle a
+the public surface exported from [`plugins/api.py`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/plugins/api.py) and
+[`plugins/host.py`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/plugins/host.py) — the classes, methods, helpers and lifecycle a
 plugin builds against.
 
 For a narrative introduction ("what is a plugin, how do I write one"), start with
-[`plugins/README.md`](README.md). This document is the flat reference you keep
+[`plugins/README.md`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/plugins/README.md). This document is the flat reference you keep
 open while writing code.
 
 - [At a glance](#at-a-glance)
@@ -47,7 +50,7 @@ Import everything from `plugins.api` (and `plugins.host` for the host types):
 from plugins.api import (
     FioPlugin, EditorAPI, RuntimeAPI, TickContext,
     PropertySpec, GlobalStore, io_def, prop, key_code,
-    PlayerState, StateStore, Physics, Body,         # API 2.0
+    PlayerState, StateStore, Soma, PhysicsBody,     # API 3.0
     set_flag, clear_flag, PHYSICS_EVENTS,
     HEAVY_MASS, CRUSH_DAMAGE, SV_GRAVITY, world_gravity,
     API_VERSION, version_tuple,
@@ -64,8 +67,8 @@ implements; `API_VERSION_INFO` is the same value as an `(int, int, int)` tuple.
 
 | Value | Introduced |
 |-------|------------|
-| `API_VERSION` | `"2.0.0"` |
-| `API_VERSION_INFO` | `(2, 0, 0)` |
+| `API_VERSION` | `"3.0.0"` |
+| `API_VERSION_INFO` | `(3, 0, 0)` |
 
 History:
 
@@ -142,11 +145,9 @@ History:
     the `state_changed` event;
   - **flags** — [`set_flag` / `clear_flag`](#flags-api-200): the only way to
     change an entity's `hidden` or `disabled`;
-  - **the physics contract**, importable from `plugins.api`: `Physics`,
-    `Body`, `PHYSICS_EVENTS`, `HEAVY_MASS`, `CRUSH_DAMAGE`, `SV_GRAVITY`,
-    `world_gravity`;
-  - [`register_physics`](#register_physics-api-200) / `select_physics`: the
-    physics engine can be swapped out the way the renderer can.
+  - **the physics rules**, importable from `plugins.api`:
+    `PHYSICS_EVENTS`, `HEAVY_MASS`, `CRUSH_DAMAGE`, `SV_GRAVITY`,
+    `world_gravity`.
 
   **One thing to check in an existing plugin.** A plugin that writes
   `entity.properties['hidden']` or `['disabled']` directly still loads, but
@@ -154,9 +155,18 @@ History:
   awake body every tick in case). Use `set_flag` / `clear_flag`; the physics
   engine prints a warning naming an entity changed any other way.
 
-  `SpatialGrid` — engine core — moved to `engine.spatial_grid`;
-  `from engine.physics import SpatialGrid, PhysicsWorld` still works. The
-  shipped plugins declare `api_version = "2.0.0"`.
+  `SpatialGrid` (engine core) is in `engine.spatial_grid`.
+- **3.0.0** — **Soma is core engine functionality.** There is no physics
+  contract and no physics registry: `RuntimeAPI.physics` is the session's
+  `Soma` itself (`RuntimeAPI.soma` is the same object), and its bodies are
+  `PhysicsBody`, both importable from `plugins.api` and `engine.physics`.
+  Removed: `EditorAPI.register_physics`, `EditorAPI.select_physics`, and the
+  contract's `Physics`, `Body` and `PHYSICS_CONTRACT_VERSION`. A plugin
+  written for 2.x that used none of them loads and behaves as it did; with
+  physics off `RuntimeAPI.physics` is still `NO_PHYSICS`. Added: the
+  `physics.crossed_cell` event (`entities`: the bodies that crossed a cell
+  boundary on a play tick). The shipped plugins declare
+  `api_version = "3.0.0"`.
 
 A plugin declares the minimum it needs with `FioPlugin.api_version`. If that is
 **newer** than the host's `API_VERSION`, the manager refuses to load the plugin
@@ -190,6 +200,7 @@ methods you need, and expose an instance as your package's module-level
 | `enabled` | `bool` | `True` | Whether the plugin is active. Set `False` to ship disabled-by-default (auto-enabled when a level using its entities loads). |
 | `api_version` | `str` | `"1.0.0"` | Minimum API version this plugin needs (see [API versioning](#api-versioning)). |
 | `requires` | `List[str]` | `[]` | Names (or package names) of other plugins this one depends on. A missing requirement disables this plugin with a logged reason. |
+| `top_level_menu` | `bool` | not set | Optional, read by the 2D view but not declared on `FioPlugin`. When `True`, the plugin's entities get a submenu of their own in the 2D right-click menu, titled with `category` (Deathmatch uses it); otherwise they sit under **Plugins → *name***. |
 
 ### Lifecycle methods (override what you need)
 
@@ -390,7 +401,9 @@ def register_property_tab(self, label: str, factory, entity_type=None) -> None
 ```
 Add a custom tab to the property panel. `factory(thing)` builds and returns the
 tab's widget. With *entity_type* the tab appears only for that type; otherwise
-for every entity.
+for every entity. A `prop_physics` is a Prop, so a tab for `"prop"` also shows on
+`prop_physics`; a tab for `"prop_physics"` stays off plain Props. Sections
+(`register_property_section`) follow the same rule.
 
 ```python
 def register_singleton_entity(self, entity_type: str) -> None
@@ -410,48 +423,87 @@ def register_menu_action(self, label: str, callback, tooltip: str = "") -> None
 Add an action to the top of the plugin's editor menu. The callback is dispatched
 only while the plugin is enabled.
 
-<a id="register_physics-api-200"></a>
-```python
-def register_physics(self, name: str, cls) -> bool
-def select_physics(self, name: str) -> bool
-```
-Swap out the physics engine, the way `register_renderer` swaps the renderer
-(API 2.0). Soma is the physics engine Fio ships — a subsystem of the engine,
-as Forward is the renderer it ships — and both sit behind a contract so that
-either can be replaced without the rest of the engine knowing.
-
-`register_physics` registers *cls* under *name* (`"Soma"` is the built-in
-one); *cls* is a factory called as `cls(spatial_grid)` once per play session,
-and what it returns must satisfy the `Physics` protocol
-(`engine/physics/api.py`). `select_physics` makes a registered engine the one
-the next play session is created with (the console's `phys_engine <name>`
-does the same); a running session keeps its own. `tests/helpers/physics.py`
-has the smallest conforming implementation. See
-[the physics engine](#soma-api-200) for the contract's members and rules.
-
 ```python
 def register_renderer(self, name: str, cls) -> bool
 ```
-Register a renderer under *name* in Fio's renderer registry (`"Forward"` is
-the built-in one). This contract is API 1.6.0: a plugin that registers a
-renderer declares `api_version = "1.6.0"`. *cls* is a factory called as `cls(config)` with the
+Register a renderer under *name* in Fio's renderer registry. Two are built
+in: `"Forward"` (the default; `"Classic"` is another name for it) and
+`"HD_High"` (`engine/renderer/hd_high`). An implementation of the current renderer contract (the
+tables-only one API 1.9.0 introduced; `RENDERER_CONTRACT_VERSION` 1.0.0,
+below) requires `api_version = "1.9.0"`: a plugin that registers one
+declares it. Renderers written for 1.6-1.8 (which read the `Terrain` object
+and authored brushes) or for the 1.3-1.5 construction are not compatible.
+*cls* is a factory called as `cls(config)` with the
 viewport's GL context current — usually the renderer class itself — and what
 it returns must satisfy the `engine.renderer.Renderer` protocol:
 
+The renderer contract has a version of its own, `RENDERER_CONTRACT_VERSION`
+(`"1.0.0"`, from `engine.renderer`), apart from `API_VERSION`. A renderer says which it was written against:
+
+```python
+from engine.renderer import RENDERER_CONTRACT_VERSION
+
+class DeferredRenderer:
+    contract_version = RENDERER_CONTRACT_VERSION
+```
+
+The declaration is required. A renderer that does not say which contract it
+was written against is refused, not taken as written for this one.
+
+When the host creates a renderer, the registry checks what the factory
+returned before anything is painted with it
+(`engine.renderer.contract_violations`):
+
+- every member below is there, and reading it does not raise (a property
+  that fails is refused, with its exception);
+- each method takes the arguments the `Renderer` protocol declares: the same
+  names in the same order, with the declared defaults. A method may take
+  more, as long as they are optional;
+- each attribute holds a value of its declared type: `shadows_enabled` and
+  `ready` a `bool`, `water_quality` one of `WATER_QUALITIES`, `render_stats`
+  a `RenderStats`, `view_distance` a `ViewDistance` or `None`;
+- `contract_version` is a version string (`"1.0.0"`), not one for a newer
+  contract or another major version;
+- an optional member (`engine.renderer.RendererOptions`, below) that is
+  there takes what its declaration says.
+
+Otherwise: `RendererContractError`, naming every violation, and the object's
+`cleanup()` is called so its GL objects do not outlive it. The factory could not be imported or
+raised: `RendererInitError`, with the original exception as its cause.
+Either way the view keeps the renderer it has (`r_renderer` says why).
+
+- **the contract:** `contract_version`
 - **lifecycle:** `ready`, `cleanup()`
 - **the frame:** `render_scene(projection, view, camera_pos, primary_selection,
   config, clear=True, brush_slots=None)`. `config` is the frame input
   documented in `engine.renderer.FRAME_INPUT` (the dense `RenderTable` /
   `EntityTable`, their slots, the published terrain and the view settings);
   `primary_selection` is an `engine.renderer.SelectionOverlay` or `None`.
+  `set_background_image(path)` sets a camera-locked equirectangular panorama
+  behind the scene (an empty path removes it);
+  `invalidate_reflection_probes()` retakes the map's reflection-probe
+  snapshots on the next frame (the host calls it when a map loads and when
+  Play starts; a renderer without probe reflections does nothing).
 - **settings:** `view_distance`, `shadows_enabled`, `water_quality`,
   `set_grid(world_size, grid_size)`
 - **resources:** `load_texture`, `set_sprite_textures`, `get_loaded_model`
 - **diagnostics:** `render_stats` (an `engine.renderer.RenderStats`)
-- **optional:** `animate_textures(clock)` -- animated (GIF) textures. The host
+- **optional** (`engine.renderer.RendererOptions`): `animate_textures(clock)` -- animated (GIF) textures. The host
   calls it before each frame with the seconds of unpaused Play (0 outside
   Play); show each animated texture's frame for that time, keeping its GL
   name. `RendererCore` implements it; a renderer without it shows GIFs still.
+  `draw_face_hover(projection, view, triangles)` -- the faint highlight of
+  the face under the cursor while another is selected.
+  `draw_lens_water(drops, viewport)` -- water on the camera's lens.
+  `draw_clip_faces(projection, view, vertices, version=None, both_sides=False,
+  alpha=None)` -- the editor's see-through view of clip brushes.
+  `RendererCore` implements all four; the host uses each one a renderer has.
+  Four optional settings the editor shows or changes, each of the type given
+  when present: `hd` (`bool`: it has an HD look, for View > HD preview),
+  `lowpower_mode` (`bool`), `reflections_enabled` (`bool`; the console's
+  `reflections`), `decal_reflection_fade` (`float`; `decalfade`). The
+  viewport, the editor and plugins read nothing from a renderer that is not
+  in `Renderer` or `RendererOptions`.
 - **post-scene drawing the viewport asks for:** `draw_billboards`,
   `draw_player_glasses`, `draw_bullet_marks`, `draw_component_overlay`, and
   three that take arrays the host builds with `engine.overlay_geometry`
@@ -506,6 +558,14 @@ G-buffer — and consumes the dense tables rather than authored
 `True` if registered, `False` in a headless/player context with no viewport.
 This is how a whole new renderer ships as a plugin.
 
+A renderer can also live in the engine as a package of its own,
+`engine/renderer/<package>/`. The registry finds it without registration if
+its `__init__.py` declares `RENDERER_NAME` (the name it is listed by),
+`RENDERER_FACTORY` (`"module:callable"` inside the package) and, optionally,
+`RENDERER_LABEL` (what Settings shows). The declarations are read as text, so
+a broken package is not imported until someone chooses it
+(`engine/renderer/registry.py: discover_renderers`).
+
 **Choosing it, live.** `r_renderer` lists the registered renderers and
 `r_renderer <name>` swaps to one (`QtGameView.switch_renderer`), in the editor or
 in Play. The host creates the new renderer first; if its factory raises or it is
@@ -529,11 +589,11 @@ lifetime of the renderer that owns it.*
   earlier instance of your own, is still valid.
 
 **Display modes.** The frame input's `brush_display_mode` is the editor's
-Display box — `Textured`, `Solid Lit` (no textures), `Wireframe`, `Points`,
+Display box — `Textured`, `Solid Lit` (no textures), `Wireframe`,
 `Overlay` (Textured with the wireframe drawn over it); `r_wireframe` selects
 Wireframe. The host publishes it every frame and the renderer decides how each
-looks. In Play the host publishes `Textured` unless Wireframe, Points or Overlay
-is selected.
+looks. In Play the host publishes `Textured` unless Wireframe or Overlay is
+selected.
 
 **Diagnostics.** [Debug Tables](https://github.com/ViciousSquid/Fio/wiki/Debug-Tables)
 (**Debug → Debug Tables**) works unchanged with any renderer: it labels the
@@ -546,7 +606,7 @@ slots it is given, follows a selected object to its rows, and reports
 The contract step by step, GL state rules and a complete working
 `DeferredRenderer` are in the wiki's
 [Renderer Development Guide](https://github.com/ViciousSquid/Fio/wiki/Renderer-Development-Guide);
-the example itself is [`docs/examples/deferred_renderer/`](../docs/examples/deferred_renderer/)
+the example itself is [`docs/examples/deferred_renderer/`](https://github.com/ViciousSquid/Fio/tree/3.6.0.0_Latest/docs/examples/deferred_renderer)
 (copy it into `plugins/` and run `r_renderer Deferred`).
 
 ### Developer/editor tools (API 1.4.0)
@@ -805,25 +865,28 @@ def on_tick(self, logic, ctx):
 
 ```python
 @property
-def physics(self) -> Physics               # never None
+def physics(self) -> Soma                  # never None
 @property
 def physics_enabled(self) -> bool
 @property
-def soma(self) -> Physics
-def body(self, entity) -> Optional[Body]
+def soma(self) -> Soma
+def body(self, entity) -> Optional[PhysicsBody]
 @property
 def spatial_grid(self)
 ```
-Soma is Fio's physics engine: it simulates bodies — the Props whose
-`physics_enabled` is set. It is a subsystem of the engine, not a plugin; this
-is how a plugin communicates with it. `physics` is the play session's physics
-engine — Soma, unless another was [registered](#register_physics-api-200) and
-selected; fetch it when you use it, since each play session has its own.
-`soma` is the same object when the engine is Soma, for what is Soma's own
-rather than the contract's.
+Soma is Fio's physics engine: it simulates bodies — the `prop_physics`
+entities (a Prop is scenery and never has physics; a `prop_physics`
+always has, and is the only Prop that is carried, collected or explodes).
+*Settings > Play Modes > Physics* (or the console's `phys_mode`) turns it on
+or off. It has a contact solver that keeps bodies out of each other, recovery
+of bodies placed overlapping, and a fixed 30 Hz step drawn smoothly between
+steps. See `engine/physics/README.md`. It is core engine code, not a plugin; this
+is how a plugin communicates with it. `physics` is the play session's Soma;
+fetch it when you use it, since each play session has its own. `soma` is the
+same object.
 
 **With physics switched off, nothing fails.** When there is no physics engine
-— *Enable physics* is off in the settings, or play is not running —
+— *Physics* is *Off* in the settings, or play is not running —
 `physics` is not `None` but a stand-in (`NO_PHYSICS`) on which every member
 does nothing, quietly: a query finds no bodies, a push pushes nothing, a
 control is accepted and forgotten. A plugin need not ask first. It is falsy,
@@ -836,20 +899,27 @@ their true surfaces, the terrain, movers and doors where they are now, water)
 | Member | |
 |--------|---|
 | `gravity`, `time_scale`, `friction_scale`, `damping_scale`, `sleep_enabled` | the world controls (the console's `phys_*`); `reset_controls()` restores them |
-| `get_body(entity)` → `Body` | `velocity` (read / write), `mass`, `half_extents`, `awake`, `kinematic` |
+| `get_body(entity)` → `PhysicsBody` | `velocity`, `angular_velocity` (read / write), `mass`, `half_extents`, `awake`, `kinematic` |
 | `wake(entity, velocity=None)`, `wake_all()` | simulate a body again, optionally at a velocity |
 | `set_kinematic(entity, value)` | take a body out of the simulation (you move it) or hand it back |
+| `hold(entity, origin, turn=0.0)`, `let_go(entity, velocity=None)` | hold a body in the hands, steered each step toward *origin* (call every tick); let it go, or throw it at *velocity* |
+| `is_held(entity)`, `hold_gap(entity)` | whether a body is held, and how far it is from where it is held |
 | `sync_entity_position(entity, wake=False)` | you moved an entity: take its `pos` as the body's |
-| `impulse(entity, vector)` | push a body: its velocity changes by `impulse / mass` |
-| `impulse_radial(centre, radius, strength)` | push everything near away from a point: an explosion |
+| `impulse(entity, vector, point=None)` | push a body: its velocity changes by `impulse / mass` (mass in kilograms, so the impulse is kg × units a second: 2000 moves a standard 20 kg crate at 100); given a world `point`, it is pushed there and turns too |
+| `impulse_radial(centre, radius, strength)` | push everything near away from a point: an explosion (*strength* an impulse, as `impulse`'s) |
 | `on_rest(entity, callback)`, `off_rest(entity, callback)` | be told when a body comes to rest; any number may listen |
 | `bodies_in_box(lo, hi)`, `bodies_near(point, radius)`, `raycast(origin, direction, reach)` | find bodies through the engine's own index |
-| `get_body(entity)` → also | `position`, `grounded`, `resting_on`; `mass`, `friction` assignable |
+| `get_body(entity)` → also | `position` (the entity's origin), `centre`, `orientation` (a quaternion `w, x, y, z`), `shape` (`'box'`, `'cylinder'`, `'sphere'`), `grounded`, `resting_on`, `toppled`; `mass`, `friction` assignable |
 
 `RuntimeAPI` has the common ones directly (with physics off they answer
 `False`, `[]` or `None`): `impulse(entity, vector)`,
 `explode(centre, radius, strength)`, `bodies_near(point, radius)`,
 `bodies_in_box(lo, hi)`, `raycast_bodies(origin, direction, reach)`.
+Mass is kilograms everywhere (maps, saves, the editor and Soma): a 64-unit
+crate of density 1 weighs `STANDARD_MASS` (20 kg), the player `PLAYER_MASS`
+(85 kg), and from `HEAVY_MASS` (200 kg) a body is too heavy to push. Before
+kilograms the standard crate weighed 1, so an impulse a plugin wrote for
+that unit moves a body a twentieth as far now: multiply it by 20.
 `set_rest_callback` is the engine's own slot (a Prop's `OnRest`); a plugin
 listens with `on_rest` or the `physics.rest` event, and replaces nothing.
 
@@ -860,15 +930,19 @@ only while something is subscribed to one, so they cost nothing unused.
 |-------|---------|
 | `physics.rest` | `entity`: a body came to rest |
 | `physics.landed` | `entity`, `speed`: it came down onto the ground |
-| `physics.contact` | `entity`, `other` (the entity it met, or `None` for the world), `axis`, `speed` |
+| `physics.contact` | `entity`, `other` (the entity it met, or `None` for the world), `axis`, `normal`, `speed`: it ran into something (not a landing) |
 | `physics.toppled` | `entity`, `axis`, `sign`: a barrel went over |
+| `physics.crossed_cell` | `entities`: the bodies that crossed a cell boundary on a play tick (API 3.0). Emitted by the engine after each step; Soma records nothing extra for it. Big World listens to re-file them. |
 
-**Bodies come and go.** A physics Prop created with `spawn` during play gets
+**Bodies come and go.** A `prop_physics` created with `spawn` during play gets
 a body, and loses it when despawned; the bodies already moving carry on.
 
-**Soma's own.** `api.soma` is the same object when the engine is Soma, with
-`topple(entity, direction)` and `stand(entity)` for Props that fall over
-(barrels), and `Body.toppled`. See the wiki's *Soma* page.
+**More of Soma.** `topple(entity, direction)` and `stand(entity)` for Props
+that fall over (barrels), and `PhysicsBody.toppled`; `render_position(entity)`,
+`render_positions()` and `render_poses()`, where bodies are drawn between
+steps (`render_poses` with their orientations); `player_colliders(player)`,
+the bodies the player collides with this tick. See
+`engine/physics/README.md`.
 
 ```python
 def connect(self, host):
@@ -876,19 +950,13 @@ def connect(self, host):
 
 def on_contact(self, event):
     if event.data["speed"] > 400.0:               # something hit hard
-        self.api.explode(event.data["entity"].pos, 300.0, 600.0)
+        self.api.explode(event.data["entity"].pos, 300.0, 12000.0)
 ```
 
-**Where Soma sits.** Fio's core is modular: the renderer and the physics
-engine are each a subsystem behind a contract, and the rest of the engine
-drives them through it and nothing else, so either can be worked on -- or
-swapped out -- without the rest of the engine knowing. Soma's contract is `engine/physics/api.py`
-(stdlib-only): the `Physics` and `Body` protocols, what crosses them, and the
-game's rules Soma honours (`SV_GRAVITY`, `HEAVY_MASS`, `CRUSH_DAMAGE`). Two
-rules come with it: the world is the `SpatialGrid`'s — Soma keeps no copy —
-and a moved body is handed back by *assigning* `entity.pos`. To improve
-Soma, work in `engine/physics/soma.py`; nothing outside `engine/physics/`
-names it (`tests/physics/test_physics_contract.py` holds that line).
+**Where Soma sits.** Soma is core engine code (`engine/physics/`), driven
+directly by the play session like the spatial grid. Two rules hold: the world
+is the `SpatialGrid`'s — Soma keeps no copy — and a moved body is handed back
+by *assigning* `entity.pos`, which journals the move.
 
 **What the calls cost.** Measured on the development container with 500
 bodies (and, in brackets, 4,096) -- `rt` is a `RuntimeAPI`; the machine moves
@@ -897,7 +965,7 @@ the numbers, the proportions much less:
 | Call | Microseconds |
 | :--- | ---: |
 | `rt.physics`, `rt.player`, `rt.physics_enabled`, `rt.state(name)` | 0.03 – 0.1 |
-| `rt.body(entity)`, and reading any one thing from a `Body` or the player | 0.1 – 0.3 |
+| `rt.body(entity)`, and reading any one thing from a `PhysicsBody` or the player | 0.1 – 0.3 |
 | `StateStore.get` | 0.25 |
 | `StateStore.set` (the map's `LogicState` reacts) | 3 – 6 |
 | `set_flag` / `clear_flag` | 1 |
@@ -1145,9 +1213,20 @@ single int compare.
 Common event names include `play_start`, `tick`, `player_damage`,
 `portal_transit`, `prop_collected`, `entity_spawned`, `pause_menu_opened` /
 `pause_menu_closed`, `state_changed`, the physics events `physics.rest` /
-`physics.landed` / `physics.contact` / `physics.toppled`, and the render hooks
+`physics.landed` / `physics.contact` / `physics.toppled` /
+`physics.crossed_cell`, and the render hooks
 `render.overlay` / `render.*`. Prefer subscribing through `host.on(...)` (which
 gates on `enabled`) over the raw bus.
+
+Two events track what is in the running world:
+
+* `things_changed` (`added`, `removed`: lists of things) — some things came or
+  went while the rest stayed: a barrel's fire and debris, a plugin's `spawn` /
+  `despawn`. Only those things have been indexed (or dropped) and given (or
+  stripped of) collision; update your own bookkeeping for them alone.
+* `world_rebuilt` — the whole world was indexed again (play start, a level
+  change, a monster or portal spawned). Rebuild anything you derive from the
+  full set of things.
 
 ---
 
@@ -1168,6 +1247,7 @@ stays the storage format; the schema is metadata layered over it.
 | `min` / `max` | `float?` | Range clamp for numeric types. |
 | `choices` | `List?` | Allowed values for `enum`. |
 | `help` | `str` | Tooltip text. |
+| `group` | `str` | Section heading (default `""`: none). The property panel puts a heading above each run of consecutive specs that share a `group`; properties no spec covers then go under **Other**. |
 
 ### Methods
 
@@ -1187,7 +1267,8 @@ zero/empty), so a bad hand-edited map can't crash the editor.
 
 ```python
 def prop(name, type="string", label="", default=None,
-         min=None, max=None, choices=None, help="") -> PropertySpec
+         min=None, max=None, choices=None, help="",
+         group="") -> PropertySpec
 ```
 Terse, keyword-friendly constructor for a `PropertySpec`. Example:
 
@@ -1293,7 +1374,7 @@ def load_plugins() -> None      # discover + load every plugin sub-package (call
 def get_manager() -> PluginManager
 ```
 
-Useful `PluginManager` methods (see [`manager.py`](manager.py) for the full set):
+Useful `PluginManager` methods (see [`manager.py`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/plugins/manager.py) for the full set):
 
 | Method | Purpose |
 |--------|---------|
@@ -1311,25 +1392,27 @@ Useful `PluginManager` methods (see [`manager.py`](manager.py) for the full set)
 
 The engine wires `attach_runtime`, the play-start/stop dispatch and the cached
 per-tick dispatch **natively** from `engine.logic_thread.LogicThread`; the editor
-hooks are installed as small guarded monkey-patches in
-[`integration.py`](integration.py). See [`README.md`](README.md#integration-points-in-the-core).
+hooks are native too: `editor/__init__.py` calls `load_plugins()` once, and
+`editor/editor_state.py`, `editor/view_2d.py`, `editor/ui.py` and
+`editor/property_editor.py` call the manager directly. See
+[`plugins/README.md`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/plugins/README.md#integration-points-in-the-core).
 
 ---
 
 ## Play-session save / load (native)
 
 Saving and loading a **play session** is an engine-native capability, not part
-of the plugin API surface — adding it did **not** bump `API_VERSION` (still
-`1.4.0`). It is documented here because it builds directly on the same
+of the plugin API surface, and its file format is versioned apart from
+`API_VERSION`. It is documented here because it builds directly on the same
 serialization a plugin already relies on, and because a plugin can drive it
 through the [`PluginHost`](#pluginhost--the-open-ended-engine-seam).
 
 The editor already serializes a *level* (`EditorState.get_level_data` — brushes,
-things with their live properties, terrain). [`engine/savegame.py`](../engine/savegame.py)
+things with their live properties, terrain). [`engine/savegame.py`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/engine/savegame.py)
 builds a *saved game* on top of that: the serialized level **plus** a `runtime`
 block for the state the level format never stores — the player transform and
-stats, the cheat flags (`god` / `buddha` / `notarget`), the collected-key set,
-and the door / mover / monster animation state. Save files are JSON with a
+stats, the weapons the player has, the cheat flags (`god` / `buddha` /
+`notarget`), the collected-key set, and the door / mover / monster animation state. Save files are JSON with a
 `.fiosave` extension, written under a `saves/` directory.
 
 Restore is applied as an **overlay** onto a live, already-playing session:
@@ -1339,7 +1422,7 @@ grid all stay valid). Cached, underscore-prefixed runtime fields (e.g. a mover's
 `_direction_np`) are never persisted — the engine recomputes them on the next
 tick.
 
-**Save modes (`save_version` 2, still no `API_VERSION` bump).** A `save_mode`
+**Save modes.** Saves are `save_version` 3 (`engine.savegame.SAVE_VERSION`). A `save_mode`
 metadata key selects one of three strategies, set by the *Play-session Save
 Mode* editor setting (`[Settings] save_mode`, default `full`):
 
@@ -1355,7 +1438,9 @@ no `save_mode` loads as `full`) and, for delta/both, grades the current map
 against the stored identity (exact → apply; related → apply by UUID skipping
 missing entities; incompatible → a `both` save uses its full fallback, a
 delta-only save reports it can't). Only a delta-only save on a clearly
-incompatible map ever prompts. `save_version` remains independent of the app
+incompatible map ever prompts. A Big World map is always saved as a delta.
+Masses are saved in kilograms; `read` converts a save written before that
+(`migrate_masses`). `save_version` remains independent of the app
 and plugin versions; a save newer than the build understands is rejected by
 `read`.
 
@@ -1369,30 +1454,30 @@ requires an active play session:
 # capture the live session → path (save_mode: "full" | "delta" | "both";
 # delta/both also want base_level, the normalized original map to diff against)
 logic.session_runtime.save_session(
-    path, map_name="", save_mode="full", base_level=None
+    path, *, map_name="", save_mode="full", base_level=None
 )
 # auto-detect the save's mode and overlay it onto the running session
-logic.session_runtime.load_session(path, map_name="")
+logic.session_runtime.load_session(path, *, map_name="")
 ```
 
-Lower level, in [`engine/savegame.py`](../engine/savegame.py):
+Lower level, in [`engine/savegame.py`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/engine/savegame.py):
 
 ```python
-build_snapshot(logic, map_name="", save_mode="full", base_level=None) -> dict
+build_snapshot(logic, *, map_name="", save_mode="full", base_level=None) -> dict
 compute_delta_level(base_level, live_level) -> dict   # changed-only partial level
 normalize_base_level(raw_level) -> dict               # re-serialize an on-disk map
 restore_snapshot(logic, data) -> None                 # apply a full snapshot
-restore_delta(logic, data) -> None                    # overlay a delta onto a fresh base
-classify_base_map(data, current_level, name="") -> str  # exact | related | incompatible
-restore_auto(logic, data, current_map_name="") -> dict  # pick the path automatically
-write(path, snapshot) -> None                # JSON dump (.fiosave), NumPy/glm-safe
-read(path) -> dict                           # read + validate a Fio save
+restore_delta(logic, data, base_level=None) -> None   # overlay a delta onto a fresh base
+classify_base_map(data, current_level, current_map_name="") -> str  # exact | related | incompatible
+restore_auto(logic, data, *, current_map_name="", base_level=None) -> dict  # pick the path automatically
+write(path, snapshot) -> None                # atomic JSON dump (.fiosave), NumPy/glm-safe
+read(path) -> dict                           # read + validate a Fio save, masses brought to kg
 ```
 
 ### Console commands
 
 Driven from the editor's debug console (see
-[`editor/console_commands.py`](../editor/console_commands.py)):
+[`editor/console_commands.py`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/editor/console_commands.py)):
 
 | Command | Effect |
 |---------|--------|
@@ -1455,12 +1540,16 @@ def on_tick(self, logic, ctx):
 
 ## See also
 
-- [`plugins/README.md`](README.md) — the plugin-system overview and walkthrough.
-- [`plugins/api.py`](api.py) — the annotated source these docs mirror.
-- [`plugins/host.py`](host.py) — the `PluginHost` / `EventBus` source.
-- [`plugins/tidy/`](tidy/) — a complete worked gameplay plugin.
-- [`docs/examples/deferred_renderer/`](../docs/examples/deferred_renderer/) — a complete
+- [`plugins/README.md`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/plugins/README.md) — the plugin-system overview and walkthrough.
+- [`plugins/api.py`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/plugins/api.py) — the annotated source these docs mirror.
+- [`plugins/host.py`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/plugins/host.py) — the `PluginHost` / `EventBus` source.
+- [`plugins/tidy/`](https://github.com/ViciousSquid/Fio/tree/3.6.0.0_Latest/plugins/tidy) — a complete worked gameplay plugin.
+- [`docs/examples/deferred_renderer/`](https://github.com/ViciousSquid/Fio/tree/3.6.0.0_Latest/docs/examples/deferred_renderer) — a complete
   worked renderer plugin, and the wiki's
   [Renderer Development Guide](https://github.com/ViciousSquid/Fio/wiki/Renderer-Development-Guide).
-- [`plugins/bigworld/README.md`](bigworld/README.md) — a runtime-scalability
+- [`plugins/bigworld/README.md`](https://github.com/ViciousSquid/Fio/blob/3.6.0.0_Latest/plugins/bigworld/README.md) — a runtime-scalability
   plugin that uses the event bus, services and host wrapping.
+- The wiki's plugin pages: [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin),
+  [Deathmatch](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) and
+  [Tidy](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin); and
+  [Soma](https://github.com/ViciousSquid/Fio/wiki/Physics), the physics engine.
