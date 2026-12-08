@@ -71,6 +71,20 @@ def test_an_angled_brush_s_planes_are_renamed():
     assert planes[0]['texture'] == 'clip.jpg'
 
 
+def test_a_shape_solved_before_the_rename_is_not_drawn_with_the_old_names():
+    """The solved-shape cache's signature ignores texture names: a renamed
+    brush must not keep drawing (or loading) the old tool texture."""
+    from engine import brush_geometry
+    from tests.helpers.worlds import box_brush
+    brush = brush_geometry.box_to_geometry(box_brush("n", (0, 0, 0), (64, 64, 64)))
+    for plane in brush['geometry']['planes']:
+        plane['texture'] = 'nodraw.jpg'
+    assert brush_geometry.local_convex(brush) is not None    # solved, cached
+    tt.migrate_brush(brush)
+    after = brush_geometry.local_convex(brush)
+    assert {bf.plane_material(brush, plane).texture for plane in after.planes} == {tt.NODRAW}
+
+
 def test_a_gravity_volume_takes_the_gravity_texture():
     record = _box(is_gravity_volume=True,
                   textures={f: 'trigger.jpg' for f in FACES})

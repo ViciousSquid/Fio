@@ -128,6 +128,11 @@ def migrate_brush(brush):
         geometry['planes'] = [dict(p) if isinstance(p, dict) else p
                               for p in geometry['planes']]
         brush['geometry'] = geometry
+        # A shape solved before (engine.brush_geometry.local_convex) holds
+        # the old plane records, and its signature ignores texture names:
+        # dropped, so the renamed planes are what gets drawn.
+        for key in ('_geo_cache', '_geo_cache_sig', '_world_cache'):
+            brush.pop(key, None)
     for holder, key in _faces(brush):
         holder[key] = migrate_name(holder[key])
     stash = brush.get('plain_face_textures')       # engine.brush_kinds.STASH_KEY
