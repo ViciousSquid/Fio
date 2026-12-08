@@ -15,10 +15,11 @@ This page walks you through the editor window, the toolbar and the right-click m
 | **2D Views** | Top (XZ), Side (YZ) and Front (XY) plans, where most building happens. **Ctrl+Tab** cycles between them. |
 | **Asset Browser** | Textures, models, maps and audio ([Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser)). |
 | **Properties / Debug Console** | The selected object's settings ([Property editor](https://github.com/ViciousSquid/Fio/wiki/Property-editor)), and the console ([Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)). |
+| **Menu bar** | File, Edit, Select, View, Filter, Curve, Tools, Debug, Plugins and Help. On macOS the menus are in the system menu bar at the top of the screen. |
 | **Toolbar** (right edge) | The editing tools and the **Play** button — see below. |
-| **Bottom bar** | Grid size, world size, cull distance, display mode and camera mode. |
+| **Bottom bar** | **Grid Size** (the size of the world the 2D grid covers, 512 to 16384), **Cull Dist**, **Display** mode, **Cam** (the Play camera: First Person or Overhead) and **Renderer**. The snap step is not on the bar: **[** and **]** change it. |
 
-Every panel can be resized, closed, or floated in its own window. A floating panel stays where you put it; hold **Shift** while dragging it to dock it again. **View > Reset Layout** puts everything back.
+Every panel can be resized, closed, or floated in its own window. A floating panel stays where you put it; hold **Shift** while dragging it to dock it again. **View > Reset Layout** puts everything back. See [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus) for the menus, saved layouts and the macOS menu bar.
 
 ### Moving around
 
@@ -36,13 +37,15 @@ The toolbar sits down the right-hand edge of the window. Its buttons are grouped
 
 <img src="images/getting-started/toolbar-labelled.png" width="420" alt="The toolbar with every button labelled">
 
+The picture predates the **Curves** button, which sits between **Procedural Tools** and **Visgroups & Cordon**; the table below is current.
+
 | # | Button | What it does |
 | --- | --- | --- |
-| 1 | **Select tool** (Shift+A) | Click to select; drag a box in a 2D view to marquee-select; click empty space to deselect. |
-| 2 | **Brush tool** (Shift+B) | Drag in a 2D view to draw a new box brush. A plain click always starts a new brush; **Shift+click** selects one instead. |
-| 3 | **Vertex mode** (Shift+V) | Drag a corner of the selected brush. |
-| 4 | **Edge mode** (Shift+E) | Drag an edge of the selected brush. |
-| 5 | **Face mode** (Shift+F) | Drag a face to move its plane; Ctrl-drag shears it. Click a mode's button again to go back to moving whole objects. **Q** steps through Select, Brush, Vertex, Edge and Face. |
+| 1 | **Select tool** (1 or Shift+A) | Click to select; drag a box in a 2D view to marquee-select; click empty space to deselect. |
+| 2 | **Brush tool** (2 or Shift+B) | Drag in a 2D view to draw a new box brush. A plain click always starts a new brush; **Shift+click** selects one instead. |
+| 3 | **Vertex mode** (3 or Shift+V) | Drag a corner of the selected brush. |
+| 4 | **Edge mode** (4 or Shift+E) | Drag an edge of the selected brush. |
+| 5 | **Face mode** (5 or Shift+F) | Drag a face to move its plane; Ctrl-drag shears it. Click a mode's button again to go back to moving whole objects. **Q** steps through Select, Brush, Vertex, Edge and Face. |
 | 6 | **Room** | Turns the selected brush into a room: asks for a wall thickness, hollows it into six walls, and hangs lights from the ceiling (one for every 1024 × 1024 units of floor). |
 | 7 | **Hollow** | Turns the selected brush into a hollow shell of the thickness you choose, without lights. |
 | 8 | **Clone** (Shift+Space) | Copies the selection; click to place the copy (right-click throws it away). |
@@ -50,11 +53,12 @@ The toolbar sits down the right-hand edge of the window. Its buttons are grouped
 | 10 | **Scissor / Clip** (X) | Click two points to draw a cutting line; **Enter** cuts and keeps one side, **Shift+Enter** splits the brush in two. |
 | 11 | **Cutscenes** | Opens the cutscene wizard ([Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes)). |
 | 12 | **Procedural Tools** | A menu with the terrain editor ([Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)) and the level generator ([Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)). |
-| 13 | **Visgroups & Cordon** | Shows and hides groups of objects, and limits the view to a box ([View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). |
-| 14 | **Toggle 3D grid** (G) | Shows or hides the grid. **[** and **]** halve and double the grid size. |
-| 15 | **Play** (F5) | Drops you into the world and plays it. Press it again, or F5, to stop and return to the editor. |
+| 13 | **Curves** | Opens the Curves panel, for curved surfaces (patches) ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves)). |
+| 14 | **Visgroups & Cordon** | Shows and hides groups of objects, and limits the view to a box ([View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). |
+| 15 | **Toggle 3D grid** (G) | Shows or hides the grid. **[** and **]** halve and double the grid size. |
+| 16 | **Play** (F5) | Drops you into the world and plays it. Press it again, or F5, to stop and return to the editor. **Debug > PLAY** does the same. |
 
-Rotating has no button: **Shift+R** turns rotate mode on and off (hold and drag in a 2D view to spin the selection).
+The number keys **1** to **5** pick the five orange tools in order. Rotating has no button: **Shift+R** turns rotate mode on and off (hold and drag in a 2D view to spin the selection).
 
 ### Moving the toolbar to the top
 
@@ -66,11 +70,11 @@ The toolbar doesn't have to stay on the right. Drag it by its handle (the grip a
 
 It can also be docked along the bottom of the window, or dragged out to float on its own. Fio remembers where you left it.
 
-**Toolbar Zoom:** with **Settings > Display > Toolbar Zoom** on (or the console command `ToolbarZoom on`), the icon under the mouse swells, as the macOS Dock does.
+**Toolbar Zoom:** with **Settings > Display > Toolbar Zoom** on (or the console command `toolbarzoom on`), the icon under the mouse swells, as the macOS Dock does.
 
 ## The right-click menu
 
-Right-click (without dragging) in a 2D view to add a **thing** where you clicked:
+Right-click (without dragging) on empty space in a 2D view to add a **thing** where you clicked:
 
 <img src="images/getting-started/right-click-menu.png" width="180" alt="The 2D view's right-click menu">
 
@@ -79,19 +83,26 @@ Right-click (without dragging) in a 2D view to add a **thing** where you clicked
 | **Light** | A point light ([Light](https://github.com/ViciousSquid/Fio/wiki/Light)). |
 | **Effect** | A fire, orb, explosion or custom animated effect, with an optional light. |
 | **PlayerStart** | Where the player begins. **Play needs one** ([Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start)). |
-| **Prop** | A model or physics object ([Prop](https://github.com/ViciousSquid/Fio/wiki/Prop)). |
+| **Prop** | A model: scenery that only collides ([Prop](https://github.com/ViciousSquid/Fio/wiki/Prop)). |
+| **Prop Physics** | A Prop the physics simulates: it falls, is pushed and stacks, and can be carried, collected or explode. |
 | **Monster** | An enemy ([Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)). |
 | **Speaker** | A sound source ([Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker)). |
 | **Spawner** | Spawns things when triggered ([Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)). |
 | **LevelChanger** | Takes the player to another map ([LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger)). |
 | **Reflection Probe** | Captures reflections for nearby surfaces ([Reflection Probe](https://github.com/ViciousSquid/Fio/wiki/Reflection-Probe)). |
-| **Shaker** | Shakes the screen when its Shake input fires. |
+| **Shaker** | Shakes the screen when its Shake input fires ([Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker)). |
 | **Logic Entities ›** | LogicRelay, LogicTimer, LogicGate, LogicCommand and State Store ([Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities)). |
 | **Nodes ›** | Camera nodes and PathNodes ([PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes), [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera)). |
 | **Portal ›** | A single portal, or a linked pair ([Portal](https://github.com/ViciousSquid/Fio/wiki/Portal)). |
 | **Plugins ›** | Things added by enabled plugins (only shown when there are any). |
 
-Right-clicking **on a brush** adds two items at the top: **Select Inside** (selects everything inside that brush) and **Light Volume** (replaces the brush with a light that lights exactly its box).
+Right-clicking a **selected brush** gives that brush's own menu instead of the list above:
+
+- three buttons along the top that make it a **Cylinder**, a **Bevel** or a **Mesh** curve ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves));
+- **Convert To:** with **Light Volume** (replaces the brush with a light that lights exactly its box, see [Light Volumes and Cookies](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies)), **Terrain** (replaces it with a terrain covering its footprint), **Prop Physics** (the brush falls and tumbles in play) and **Gravity Volume** ([Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes));
+- **Select Inside**, which selects everything inside that brush.
+
+A brush that is already a prop_physics or gravity volume offers **Convert back to brush** instead. A brush that is under the cursor but not selected counts as empty space. Right-clicking a Prop offers **Convert To: Prop Physics** (or back to **Prop**).
 
 ## Your first room
 
@@ -105,13 +116,13 @@ Right-clicking **on a brush** adds two items at the top: **Select Inside** (sele
 
 **3. Add a Player Start.** Right-click inside the room in the Top view and choose **PlayerStart**. Added from the Top view, it stands at height 0; press **Ctrl+Tab** to switch to the Side view and check it stands on the floor, dragging it up if it is inside the floor brush.
 
-**4. Play.** Press **Play** (15) or **F5**. You are standing in your room: **W A S D** to move, **Space** to jump, **Esc** for the pause menu. Press **F5** again to go back to the editor.
+**4. Play.** Press **Play** (16) or **F5**. You are standing in your room: **W A S D** to move, **Space** to jump, **Esc** for the pause menu. Press **F5** again to go back to the editor.
 
 From here, try texturing the walls from the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser), cutting a doorway with **Subtract** (9), or drawing a second room next door. [Basic concept: Brushes](https://github.com/ViciousSquid/Fio/wiki/Basic-concept:--Brushes) covers brushes in depth.
 
 ## Shortcuts
 
-**Help > Keys** lists every shortcut, including any you have rebound; these are the defaults.
+**Help > Keys** lists every shortcut, including any you have rebound; these are the defaults. (Its Play-mode list calls F9 the lighting debug view; F9 toggles split-screen, as below.)
 
 ### Editing
 
@@ -131,7 +142,9 @@ From here, try texturing the walls from the [Asset Browser](https://github.com/V
 | Q | Step Select, Brush, Vertex, Edge, Face |
 | Shift+V / Shift+E / Shift+F | Vertex / Edge / Face mode |
 | X, then Enter / Shift+Enter | Clip: keep one side / keep both sides |
+| 1 2 3 4 5 | Select tool, Brush tool, Vertex, Edge, Face mode |
 | Page Up / Page Down | Rotate the selected face's texture 90° |
+| T | Surface Inspector ([Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing)) |
 
 ### View and panels
 
@@ -146,6 +159,8 @@ From here, try texturing the walls from the [Asset Browser](https://github.com/V
 | Ctrl+Shift+E | Export Game Package |
 | ` | Debug console |
 | F1 / F2 / F3 | Connection lines / wireframe / System Monitor |
+| Ctrl+P | Camera-position window |
+| Ctrl+Shift+S | Save Layout |
 | F5 | Play / Stop |
 
 ### In Play
@@ -158,14 +173,14 @@ From here, try texturing the walls from the [Asset Browser](https://github.com/V
 | Esc | Pause menu (Save, Load, Options, Exit to Editor) |
 | ` | In-game console |
 | F6 / F7 | Model collision / Monster Debug window |
-| F9 | Lighting debug view |
-| F12 | Leave kiosk (full-screen) mode |
+| F9 | Split-screen on / off ([Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen)) |
+| F12 | Kiosk (full-screen) mode on / off |
 
 Console commands can be bound to keys with `bind <key> <command>` ([Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands)).
 
 ## Saving and sharing
 
-**File > Save** writes the map as JSON ([Map format](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json))), and the editor also autosaves. **Export Game Package** (Ctrl+Shift+E) writes a self-contained [`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) that plays in another Fio install and in the [Android player](https://github.com/ViciousSquid/Fio/wiki/Fio-Player-(Android)).
+**File > Save** (Ctrl+S) writes the map as JSON ([Map format](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json))), and the editor also autosaves. **Save As** has no shortcut (Ctrl+Shift+S is **View > Save Layout**). **Export Game Package** (Ctrl+Shift+E) writes a self-contained [`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) that plays in another Fio install and in the [Android player](https://github.com/ViciousSquid/Fio/wiki/Fio-Player-(Android)).
 
 ## Where next
 

@@ -1,30 +1,70 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 # Terrain
 
-A map can carry one procedural heightfield terrain. Its shape is a pure function of world position (a seeded Perlin-noise biome, plus an optional heightmap image, sculpt offsets and box cut-outs), so nothing but the parameters is stored in the map file. At run time the terrain is cut into square chunks; each resident chunk holds one height grid that the renderer draws on the GPU and that player collision interpolates, so the player stands on exactly the surface that is on screen.
+A map can carry up to 64 procedural heightfield terrains. Each one's shape is a pure function of world position (a seeded Perlin-noise biome, plus an optional heightmap image, sculpt offsets and box cut-outs), so nothing but the parameters is stored in the map file. Terrains that touch are **welded** into one surface: no step, crease or crack where they meet, and their biomes blend into each other across the join. At run time each terrain is cut into square chunks; each resident chunk holds one height grid that the renderer draws on the GPU and that collision interpolates, so the player stands on exactly the surface that is on screen.
 
 | Concern | Owner |
 |---|---|
-| Height function, sculpt, heightmap, CSG cuts, paint, grass, LOD, drawing, save/load | `engine/terrain.py`: `Terrain`, `BiomeConfig`, `BIOMES`, `PerlinNoise`, `TerrainFeatures` |
+| Height function, sculpt, heightmap, CSG cuts, paint, grass, LOD, welding, resizing, save/load | `engine/terrain.py`: `Terrain`, `BiomeConfig`, `BIOMES`, `PerlinNoise`, `TerrainFeatures` |
+| A map's several terrains: the level keys, welding, heights across all of them | `engine/terrain_set.py`: `TerrainSet`, `weld_terrains`, `MAX_TERRAINS` |
 | Per-chunk dense state (residency, LOD, the height grid) | `engine/terrain_table.py`: `TerrainTable` |
 | Look options, presets, palettes, terracing maths, block mesh | `engine/terrain_style.py`: `TerrainAppearance` |
-| `.stamp` files | `engine/terrain_stamp.py` |
+| Paint files (`<map>.paint`) and stamp import/export | `engine/terrain_stamp.py` |
 | Editor panel | `editor/terrain_editor.py`: `TerrainEditorPanel` |
-| 3D brush (raycast, sculpt, stamp select/drag) | `engine/qt_game_view.py` (`raycast_terrain`, `_apply_sculpt_at_mouse`, `_press_terrain_stamp`, …) |
-| Lifetime in the editor, undo resync, CSG subtract, Big World preview | `editor/main_window.py` |
-| Render pass | `engine/renderer/forward/passes.py`: `render_terrain` |
+| Brush bar across the top of the 3D view | `editor/terrain_brush_bar.py`, settings in `engine/terrain_brush.py` |
+| Sculpt/Stamp menu entry, Clear Sculpt, Clear Texture Paint, Import/Export Stamp | `editor/terrain_brush_actions.py` |
+| 3D brush (raycast, sculpt, stamp select/drag) | `engine/view_terrain_edit.py` (delegated from `engine/qt_game_view.py`) |
+| 2D resize handles, Shift+click selection in the Top view | `editor/view_2d.py` |
+| Lifetime in the editor, adding/removing terrains, Convert To > Terrain, undo, CSG subtract, Big World preview | `editor/main_window.py` |
+| Render passes | `engine/renderer/forward/passes.py` and `engine/renderer/hd_high/passes.py`: `render_terrain` |
 | Shaders | `engine/shaders.py`: `terrain.vert`, `terrain_mesh.vert`, `terrain.frag`, `grass.vert`, `grass.frag` |
 
-A map has at most one terrain. `MainWindow.terrain` is the live `Terrain` (or `None`); `EditorState.terrain_data` is its serialised dict and is what the map file, the scene hierarchy and the undo history see.
+## Terrains in a map
+
+A map has no terrain, one, or several, up to `MAX_TERRAINS` = 64. Together they may cover at most `MAX_TOTAL_CHUNKS` = 65,536 chunks (each one is also held to `Terrain.MAX_BOUNDED_CHUNKS` = 128 × 128 on its own); a terrain past the budget is left out on load with a console message.
+
+- **One is edited at a time.** `MainWindow.terrains` is the list of live `Terrain` objects; `MainWindow.terrain` is the one being edited (the *active* terrain). The Terrain Editor, the brush bar, sculpting and paint all work on the active terrain. Selecting a terrain anywhere makes it the active one.
+- **Each has an id**, a 32-character hex string kept in its record. Two records with the same id (a copied record) get a new id on load. A terrain may also have a `name`; without one the editor calls it "Terrain N (Biome)" (`terrain_set.display_name`).
+- **Terrains may not overlap.** The editor refuses an addition, a resize or a move that would make two overlap ("Terrains may not overlap"). Where a hand-edited map has overlapping terrains, the first in the list wins.
+- **Touching terrains weld** (`terrain_set.weld_terrains`). Two terrains touch when an edge of one lies on an edge of the other along part of its length; a group of terrains that touch, directly or through one another, is welded. Near a join a point's height is the weighted mean of every member's own surface there, so both sides read the same surface. Height, colours, texture layers and grass cross-fade across the join along a meandering line seeded by the terrains' ids, the same every time. A terrain that is disabled, or drawn as `blocks`, is welded to none.
+- **Blend width.** How wide the cross-fade is, in chunks: the whole transition, half on each side of the join. Set it on the Biome tab's **Weld / Border > Blend Width** (0.25 to 8, default 2). Where two members disagree, the widest in the group is used on both sides.
+- **Snap to neighbour.** A terrain added, converted or resized to within an eighth of a chunk of a neighbour's edge is moved onto it, so the two weld.
+- **Collision asks all of them.** `terrain_set.collision_terrain` hands the logic thread `None`, the single terrain, or an immutable `TerrainSet` that answers `get_height_at_safe` and `is_solid` by asking the terrain whose bounds hold the point.
+
+In the map file the first terrain is `terrain_data`, as it always was, and the others are the list `additional_terrains`, written only when there are others (see [Storage in the map](#storage-in-the-map)).
 
 ## Using it
 
-- **Create / open**: *Tools → Terrain Generator…*, or the *Procedural Tools* toolbar button → *Terrain Generator…* (`MainWindow.open_terrain_editor`). If the map has no terrain a `Terrain(seed=42)` is created (loading `state.terrain_data` if present). The editor opens as an overlay in the Properties dock, not as a floating window.
-- **Scene hierarchy**: a map with terrain shows a *Terrain* section with one item, `Terrain (<biome name>)`. Double-click or right-click → *Edit Terrain...* opens the panel; right-click → *Delete Terrain* removes the terrain from the map.
-- **Hide in the editor**: the `terrain` class in the View filters (see [View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). It is always drawn in Play.
-- **2D views**: the Top view draws the terrain bounds as a brown rectangle with its chunk grid and the label `TERRAIN` (`TERRAIN (∞)` when the bounds span more than 100000 chunks); Front/Side views draw a height profile through the centre of the terrain. A solid terrain is outlined with a solid line, a non-solid one with a dashed line (`editor/view_2d.py: View2D.draw_terrain`).
-- **Cut a hole**: select a plain axis-aligned box brush and run CSG Subtract with no target brush; the box is also subtracted from the terrain (see [CSG subtraction](#csg-subtraction)).
+| Action | How |
+|---|---|
+| **Make the first terrain, or open the editor** | **Tools > Terrain Generator…**, or the **Procedural Tools** toolbar button > **Terrain Generator…** (`MainWindow.open_terrain_editor`). With no terrain a `Terrain(seed=42)` is created. The editor opens as an overlay in the Properties dock; the button at its top left pops it out into a window of its own and back |
+| **Make a terrain from a brush** | Right-click a brush in a 2D view > **Convert To > Terrain**. The new terrain covers the brush's XZ footprint in whole chunks, centred on the brush, with its lowest point on the brush's floor; the brush is removed. One undo step. Not offered for a locked brush |
+| **Add a terrain beside another** | Scene Hierarchy, right-click a terrain > **Add Terrain Beside** > **West (-X)**, **East (+X)**, **North (-Z)** or **South (+Z)**. The new terrain has the same size and look (not its sculpt, paint, cuts, heightmap or name) and is welded to the first. One undo step |
+| **Select a terrain** | Click its row in the Scene Hierarchy; **Shift+click** it in the 3D view (when it is what the ray meets first); or **Shift+click** its ground in the Top view where nothing else is under the cursor |
+| **Resize it** | Select it: the 2D views show its outline (dashed, orange) and eight handles. See [Resizing](#resizing) |
+| **Sculpt or stamp it** | Scene Hierarchy, right-click a terrain > **Sculpt/Stamp**. See [Sculpting and stamping](#sculpting-and-stamping) |
+| **Edit its settings** | Double-click its row, or right-click > **Edit Terrain...**. The **Terrain Object:** strip at the top of the editor switches between the map's terrains |
+| **Lock it** | Right-click > **Lock** / **Unlock**. A locked terrain is not picked in the 3D view, shows no resize handles, cannot be sculpted, and its editor does not open, as with a locked brush. Saved as `lock` |
+| **Name it** | Right-click > **Rename...** (up to 128 characters; empty for none) |
+| **Delete it** | Right-click > **Delete Terrain**. The others stay. One undo step |
+| **Hide it in the editor** | The `terrain` class in the View filters (see [View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). Terrains are always drawn in Play |
+| **Cut a hole** | Select a plain axis-aligned box brush and run CSG Subtract with no target brush; the box is subtracted from the active terrain (see [CSG subtraction](#csg-subtraction)) |
+
+The Scene Hierarchy has a **Terrain** section with one row per terrain. In the 2D views the Top view draws each terrain's bounds as a brown rectangle with its chunk grid and the label `TERRAIN` (`TERRAIN (∞)` when the bounds span more than 100000 chunks); Front/Side views draw a height profile through the centre of each terrain. A solid terrain is outlined with a solid line, a non-solid one with a dashed line (`editor/view_2d.py: View2D.draw_terrain`).
+
+### Resizing
+
+The selected terrain shows a brush's eight handles in each 2D view (`View2D.draw_terrain_handles`). Not while it is locked, or while Big World's "fill world with terrain" owns its bounds.
+
+| Handle | Effect | Method |
+|---|---|---|
+| An edge across the ground (X, Z) | Moves by whole chunks, to the nearest chunk line, never below one chunk a side. Existing ground stays where it is in the world; ground grown on continues the edge it grew from, flat (its sculpt included); ground shrunk away is cropped, so growing it back gives flat ground again. An edge stops at a neighbour's, and lands on one within an eighth of a chunk | `Terrain.resize_chunks(left, right, front, back)` |
+| Top edge in the Front/Side views | Scales the heights about the terrain's lowest point (snapped to the grid when snapping is on) | `Terrain.scale_heights(factor, floor)` |
+| Bottom edge in the Front/Side views | Moves the whole surface up or down | `Terrain.raise_heights(dy)` |
+
+While a handle is dragged the view shows the size in units and chunks, and the height. A whole drag is one undo step. Once resized, a terrain saves `height_rect` (the world rectangle its own surface covers), `height_gain` and `height_bias` (the surface is `height_bias + height * height_gain`); a terrain never resized writes none of them.
+
 
 ## Data model
 
@@ -138,21 +178,28 @@ Paint is baked into the terrain: each painted chunk owns one RGBA8 map of `TERRA
 
 Source images are loaded through `QImage` (`_load_texture_rgba`), so baking paint needs PyQt5; up to 64 images are cached per terrain.
 
-**Stamp files** (`engine/terrain_stamp.py`) store only the stamp records, so they can be re-applied after the map's heights changed:
+**Paint files** (`engine/terrain_stamp.py`). A saved map keeps its terrain paint beside it in `<map name>.paint` (minified JSON), not in the map's own JSON: the baked paint, the paint no stamp owns, and the placed stamps. It is a delta over the map: whoever loads the map (the editor, the engine reading a `.fiopak`, the Android player) lays the paint file over the map's terrains. A map without its paint file is the same map with unpainted ground.
 
 ```json
 {
-  "format": "terrain_stamp",
+  "format": "terrain_paint",
   "version": 1,
   "stamps": [
     {"id": "3f2c…", "texture": "assets/textures/moss.png",
      "x": 128.0, "z": -64.0, "radius": 32.0,
      "angle": 0.0, "feather": 0.25, "opacity": 1.0}
-  ]
+  ],
+  "paint": {"texture_paint_resolution": 256, "texture_paint": [...], "texture_paint_base": [...]},
+  "terrains": {"<terrain id>": {"stamps": [...], "paint": {...}}}
 }
 ```
 
-`save_stamp_file(terrain, path)` writes atomically; `load_stamp_file(path)` raises `StampError` for unreadable JSON, a wrong `format`, a `version` outside 1..`STAMP_VERSION`, or a non-list `stamps`; `apply_stamp(terrain, data)` calls `merge_paint_stamps`. The default file name is `<map path without extension>.stamp`, or `untitled.stamp` for an unsaved map.
+- `stamps` and `paint` belong to the first terrain; `terrains` holds the paint of the others, by terrain id, and is written only when one of them is painted.
+- Saving writes the paint file first, then the map. A map whose terrain has paint gets `"paint_file": true` in its `terrain_data`; loading such a map without the file beside it warns "`<name>.paint` was not found so this map will not display paint/stamps". With no paint, no file is made, and one already there is emptied so it cannot bring cleared paint back.
+- A map saved before paint moved out still carries its paint in the JSON and keeps it. A `.terrainstamps` file from an earlier build is read when no `.paint` is beside the map.
+- **Import Stamp…** lays a file's *stamps* onto the active terrain, so they can be put back on a map whose heights have changed. Importing is idempotent: stamps are matched by id, a stamp already there is left alone (or moved back to the file's position), and applying the same file twice never duplicates one. It accepts `.paint`, `.terrainstamps` and `.stamp` files (format `terrain_paint`, or `terrain_stamp` for a stamps-only file from an earlier build). `load_stamp_file(path)` raises `StampError` for unreadable JSON, a wrong `format`, a `version` outside 1..`STAMP_VERSION`, or a non-list `stamps`. Import is one undo step and reports "Stamp already applied — nothing changed" when nothing was merged.
+- **Export Stamp…** writes the active terrain's paint and stamps to a `.paint` file (default `<map path without extension>.paint`, or `untitled.paint` for an unsaved map). It needs at least one placed stamp.
+
 
 ### Appearance
 
@@ -166,6 +213,8 @@ Source images are loaded through `QImage` (`_load_texture_rgba`), so baking pain
 | `terrace_ramp` | 0.35 | 0.05..1 | Share of each step spent on the riser (`smooth`, `sharp`) |
 | `block_size` | 16.0 | 2..128 | Terrain-space footprint of a column (`blocks`) |
 | `skirt` | True | bool | `blocks`: solid side walls at the terrain edge |
+| `strata` | True | bool | Smooth terrain: cliff walls of rock strata at the terrain's edge (the edge of the world). Not drawn in `blocks` mode |
+| `strata_layers` | 24 | 4..80 | Rock beds a strata wall shows from its foot to the top of the terrain |
 | `color_mode` | `'natural'` | `natural`, `palette`, `bands` | Biome gradient / textures, palette graded by height, or strata bands |
 | `palette` | `'meadow'` | `forest_tiles`, `meadow`, `dusty_tiles`, `highland_strata`, `island_strata`, `canyon_strata`, `alpine`, `autumn`, `mono`, `custom` | Palette for `palette` / `bands` |
 | `custom_palette` | None | 2..8 RGB colours | Colours of the `custom` palette |
@@ -182,6 +231,7 @@ Source images are loaded through `QImage` (`_load_texture_rgba`), so baking pain
 | `smooth_shading` | False | bool | Light with the smooth normal instead of the flat face normal |
 | `light_steps` | 0 | 0..8 | Quantised lighting bands; 0 = continuous |
 | `dither_levels` | 0 | 0..32 | Dithered colour levels per channel; 0 = off |
+| `fixed_lighting` | False | bool | The **Sky** checkbox. On: the terrain's own fixed sun, fill and sky light. Off: lit by the map's ambient and lights, exactly as a brush is |
 
 Lengths given in terrain space (`terrace_step`, `block_size`, `band_height`, `grid_size`) are multiplied by `mesh_scale` before use.
 
@@ -191,7 +241,7 @@ Lengths given in terrain space (`terrace_step`, `block_size`, `band_height`, `gr
 
 **Terracing** (`terrain_style.terrace_heights`): for `smooth` and `sharp`, each step of height `step` is flat for `1 - ramp` of its span and climbs to the next level over the remaining `ramp` (smoothstep for `smooth`, linear for `sharp`); the result is continuous. `blocks` samples the height at the centre of the `block_size` cell containing the point and floors it to whole steps.
 
-**Texture layers**: with *Use Textures* on and `color_mode == 'natural'`, `terrain.frag` blends `sand.jpg`, `grass.jpg`, `rock.jpg` and `snow.jpg` from `assets/textures/terrain/` by normalised height (a partition of unity built from three smoothsteps, mirrored in `terrain_style.layer_weights`), with rock on steep ground. A boundary at ≤ 0.001 or ≥ 0.999 is pushed off the range so that layer never appears. The height range used for normalisation is estimated once from a 48×48 sample grid over the authored bounds (`Terrain._layer_height_range`) and cached until the whole terrain's shape changes; sculpting does not move the layers. Textures repeat every `Terrain.TILING_SCALE` = 64 world units. Without textures the ground uses the biome `color_gradient`, normalised per chunk by that chunk's own height range.
+**Texture layers**: with **Tex** (`use_textures`) on and `color_mode == 'natural'`, `terrain.frag` blends `sand.jpg`, `grass.jpg`, `rock.jpg` and `snow.jpg` from `assets/textures/terrain/` by normalised height (a partition of unity built from three smoothsteps, mirrored in `terrain_style.layer_weights`), with rock on steep ground. A boundary at ≤ 0.001 or ≥ 0.999 is pushed off the range so that layer never appears. The height range used for normalisation is estimated once from a 48×48 sample grid over the authored bounds (`Terrain._layer_height_range`) and cached until the whole terrain's shape changes; sculpting does not move the layers. Textures repeat every `Terrain.TILING_SCALE` = 64 world units. Without textures the ground uses the biome `color_gradient`, normalised per chunk by that chunk's own height range.
 
 `flat_mode` draws the terrain in uniform grey (0.7) and forces textures off; heights and collision are unchanged.
 
@@ -212,10 +262,16 @@ Fixed parameters (instance attributes of `Terrain`): 5 blades per tuft within a 
 
 ## Storage in the map
 
-The terrain is the top-level `terrain_data` object of the map file (see [Map format](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json))), written by `Terrain.to_dict()` and read by `Terrain.from_dict()`. The "default on load" column is what a map that omits the key gets, which is deliberately not always the default of a newly created terrain.
+The first terrain is the top-level `terrain_data` object of the map file and the others are the list `additional_terrains` (see [Map format](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json))); each record is written by `Terrain.to_dict()` and read by `Terrain.from_dict()`. A build from before several terrains loads only the first. The paint is not in the record: it is in the map's paint file (see [Texture paint and stamps](#texture-paint-and-stamps)). The "default on load" column is what a record that omits the key gets, which is deliberately not always the default of a newly created terrain.
 
 | Key | Type | Default on load | Meaning |
 |---|---|---|---|
+| `id` | string | a new id | The terrain's id (up to 64 characters); always written |
+| `name` | string | `""` | Written only when the terrain has a name |
+| `lock` | bool | false | Written only when locked |
+| `blend_width` | float | 2.0 | Chunks; written only when not the default. Clamped to 0.25..8 |
+| `height_rect` | `[x0, x1, z0, z1]` | none | Written once the terrain has been resized: the world rectangle its own surface covers |
+| `height_gain`, `height_bias` | float | 1.0, 0.0 | Written only when not the default (the 2D views' top and bottom handles) |
 | `enabled` | bool | true | Drawn and collidable at all |
 | `solid` | bool | true | Player collides with it |
 | `seed` | int | 42 | Noise seed |
@@ -236,39 +292,43 @@ The terrain is the top-level `terrain_data` object of the map file (see [Map for
 | `grass_tip_color` | `[r, g, b]` or null | null | |
 | `grass_height_range` | `[lo, hi]` or null | null | |
 | `appearance` | object | all defaults | `TerrainAppearance.to_dict()` |
-| `sculpt_offsets` | `[[gx, gz, offset], …]` | none | Written only when non-empty |
-| `sculpt_grid_resolution` | float | 4.0 | |
+| `sculpt_tiles` | `[{"tile": [tx, tz], "data": "<base64>"}, …]` | none | Sculpt offsets as compressed tiles of 32 × 32 grid cells, written only when there are any: `data` is base64 of zlib of the tile's cell indices (`uint16`) then their `float64` offsets byte plane by byte plane. Exact: a round trip gives the same heights |
+| `sculpt_offsets` | `[[gx, gz, offset], …]` | none | Read from maps saved before `sculpt_tiles`; never written |
+| `sculpt_grid_resolution` | float | 4.0 | Written with `sculpt_tiles` |
 | `csg_subtractions` | `[[min_x, min_y, min_z, max_x, max_y, max_z], …]` | none | Entries that are not six numbers or have no volume are dropped on load |
-| `texture_paint_resolution` | int | 128 when absent | Written as `TERRAIN_PAINT_RESOLUTION` (256). Read back on load: paint saved at another resolution is converted (stamps re-baked from their records, free paint resampled) |
-| `texture_paint` | `[{"coord": [cx, cz], "data": "<base64 of zlib of resolution·resolution·4 RGBA bytes>"}, …]` | none | Baked paint; chunks with no alpha are not written; an entry that does not decode to exactly 65536 bytes is skipped |
-| `paint_stamps` | list of stamp records | none | |
-| `texture_paint_base` | same shape as `texture_paint` | — | Written only when there are stamp records; without records the whole of `texture_paint` becomes the base layer |
+| `paint_file` | bool | — | `true` when the map has a paint file beside it holding this terrain's paint (set on the first terrain) |
+| `texture_paint_resolution`, `texture_paint`, `paint_stamps`, `texture_paint_base` | | none | The paint. Saved in the paint file, not the map; still read from the record of a map saved before paint moved out. `texture_paint` is `[{"coord": [cx, cz], "data": "<base64 of zlib of resolution·resolution·4 RGBA bytes>"}, …]`; paint saved at another resolution is converted on load |
 | `texture_stamps` | legacy list of `{texture, bounds: [min_x, min_z, max_x, max_z], angle, feather, opacity}` | — | Read-only migration: baked into the paint once on load, never written |
 | `heightmap_blob` | string | none | base64 of a `.npy` file holding the 2-D heightmap array. Loaded with `allow_pickle=False`; an unreadable, non-numeric or non-2-D blob drops the heightmap, not the map |
 | `heightmap_strength`, `heightmap_blend` | float, string | 100.0, `additive` | Written only with a heightmap |
 
 While the editor previews a Big World "fill world with terrain", `to_dict()` writes the *authored* bounds and `enabled` flag, never the widened preview.
 
-**Undo**: editor history checkpoints carry only four terrain fields — `csg_subtractions`, `texture_paint`, `paint_stamps` and `texture_paint_base` (`editor/editor_state.py`). After an undo/redo, `MainWindow._resync_terrain_after_history` reloads the live terrain with `from_dict` if any of them differ. Sculpting, biome, size, heightmap and appearance changes are not undo steps.
+**Validation** (`engine/level_validation.py`) checks `terrain_data` and every record of `additional_terrains` before a map loads: the seed, number fields, string, object and list fields, the custom biome's numbers, `sculpt_offsets` triples, `csg_subtractions`, and that `additional_terrains` is a list of at most 63 records with string ids.
+
+**Undo**: changes to the terrains themselves (Convert To > Terrain, Add Terrain Beside, Delete Terrain, Rename, a resize drag) are undo steps: each records the map's terrains as they were (`MainWindow.save_terrain_state`). Ordinary checkpoints carry four fields of the active terrain: `csg_subtractions`, `texture_paint`, `paint_stamps` and `texture_paint_base` (`editor/editor_state.py`), so paint, stamps and cuts undo. Sculpting, biome, heightmap and appearance changes are not undo steps.
 
 ## Editor panel
 
-`TerrainEditorPanel` (`editor/terrain_editor.py`) edits the live `Terrain` directly and emits `terrain_changed`; `MainWindow.on_terrain_changed` then copies `terrain.to_dict()` into `state.terrain_data` and repaints. A 500 ms timer refreshes the stats line (`Visible: N chunks | Culled: N | Triangles: N`).
+`TerrainEditorPanel` (`editor/terrain_editor.py`) edits the active `Terrain` directly and emits `terrain_changed`; `MainWindow.on_terrain_changed` then copies `terrain.to_dict()` into the map's record and repaints. A 500 ms timer refreshes the stats line (`Visible: N chunks | Culled: N | Triangles: N`).
 
-**Top row**: *Regenerate* (marks every chunk dirty), *Reset Defaults*, *Close*.
+**Top row**: the pop-out button (the panel as a window of its own, or back in the Properties dock), *Regenerate* (marks every chunk dirty), *Reset Defaults*, *Close*.
 
 *Reset Defaults* restores the default biome, textures on, grass on, bounds −2..2 and `chunk_size` 256. It also sets the seed and offset spin boxes to 42 / 0, but does so with change handling suppressed, so the terrain's `seed`, offsets and `mesh_scale` keep their previous values until one of those controls is next edited.
+
+**Terrain Object strip**: a purple strip under the top row with **Terrain Object:**, a list of the map's terrains (by display name) and the chosen terrain's short id. Choosing one makes it the active terrain; every tab, and the brush bar, is then about that one.
 
 **Option checkboxes**
 
 | Control | Writes |
 |---|---|
-| Use Textures | `Terrain.set_use_textures` |
-| Wireframe | `terrain.wireframe` (not saved) |
-| Flat Mode | `terrain.flat_mode` |
-| Solid | `terrain.solid` |
+| **Tex** | `Terrain.set_use_textures` (textured ground) |
+| **W/F** | `terrain.wireframe` (not saved) |
+| **Flat** | `terrain.flat_mode` |
+| **Solid** | `terrain.solid` |
+| **Sky** | `appearance.fixed_lighting`. On: the terrain's own sun, fill and sky light, whatever lights the map has. Off (the default): lit as brushes are, by the map's ambient and its lights |
 
-**Biome tab**: *Biome Preset* combo (`set_biome`) with a gradient preview; *Base Height* (−500..500, step 5) and *Height Scale* (10..500, step 10) write `biome.base_height` / `biome.height_scale`; *Random Seed* (0..999999) with *Randomize* (`set_seed`).
+**Biome tab**: *Biome Preset* combo (`set_biome`) with a gradient preview; *Base Height* (−500..500, step 5) and *Height Scale* (10..500, step 10) write `biome.base_height` / `biome.height_scale`; **Weld / Border** > *Blend Width* (0.25..8 chunks, step 0.25; `set_blend_width`); *Random Seed* (0..999999) with *Randomize* (`set_seed`).
 
 **Appearance tab**: one control per `TerrainAppearance` option.
 
@@ -276,10 +336,11 @@ While the editor previews a Big World "fill world with terrain", `to_dict()` wri
 |---|---|
 | Look | *Preset* (the six presets plus *Custom*) |
 | Shape | *Terracing* (Off, Smooth Terraces, Sharp Terraces, Blocks), *Step Height*, *Riser Share* (%), *Block Size*, *Solid sides at the terrain edge (Blocks)* |
+| Strata | *Strata* (cliff walls of rock strata at the terrain's edge), *Strata Layers* |
 | Colour | *Colour Source* (Natural (biome / textures), Palette by Height, Strata Bands), *Palette*, up to eight colour swatches with −/+ to change the count, *Band Height* |
 | Texture Height Layers | *Sand → Grass*, *Grass → Rock*, *Rock → Snow* (%), *Blend Width*, *Rock on Slopes*, *Biome Defaults* (sets `layer_heights` back to None) |
 | Surface Detail | *Contour Lines*, *Line Width (px)*, *Tile Grid*, *Tile Size*, *Tile Variation*, *Cliff Colour / Tint / Stripes*, *Shrub Colour / Dots*, *Patch Colour*, *Ground Patches* |
-| Shading | *Smooth shading*, *Light Bands*, *Colour Depth* |
+| Shading | *Smooth shading*, *Light Bands*, *Colour Depth* (Sky is on the options row) |
 
 **Features tab**: *Grass* (Enable Grass; Height; Density slider in steps of 0.0001 shown as a percentage of the 0.02 default; Blade Colour / Match Ground; Tip Colour / Auto; Lowest / Highest growth height; Follow Texture Layers), then *Rolling Hills* (Scale 0.001..0.05, Intensity 0..1.5), *Mountains* (enable, Scale 0.001..0.05, Intensity 0..2, Sharpness 0..1), *Valleys* (enable, Scale 0.001..0.02, Depth 0..1), *Plateaus / Mesas* (enable, Scale 0.001..0.02, Intensity 0..1.5, Flatness 0..1). These write the corresponding `BiomeConfig` fields and mark every chunk dirty.
 
@@ -295,27 +356,37 @@ While the editor previews a Big World "fill world with terrain", `to_dict()` wri
 
 **Heightmap tab**: *Load Image…* (png, jpg, jpeg, bmp, tif, tiff), *Clear*, *Strength* (1..2000), *Blend Mode* (Additive / Replace).
 
-**Sculpt/Stamp tab**. The 3D brush is active only while this tab is the visible tab of the visible panel and the editor is not in Play (`_sync_terrain_brush_activation` → `QtGameView.set_terrain_sculpt_active`). The cursor becomes a cross and an orange circle shows the brush footprint where the mouse ray hits the terrain.
+## Sculpting and stamping
+
+Sculpting and stamping start from a terrain's right-click menu in the Scene Hierarchy: **Sculpt/Stamp** (checked while on). It selects the terrain, makes it the active one and turns on the 3D brush. Choosing the entry again or selecting something else stops it; **Esc** clears a stamp selection, or with none stops it. A locked terrain cannot be sculpted. The brush is never active in Play. While it is active the cursor becomes a cross and an orange circle shows the brush footprint where the mouse ray hits the terrain.
+
+**The brush bar** runs across the top of the 3D view while the brush is active (`editor/terrain_brush_bar.py`). None of its controls take the keyboard focus, so the 3D view's keys keep working while a slider is dragged.
 
 | Control | Range / default | Effect |
 |---|---|---|
-| Mode | Sculpt / Stamp | Selects the tool |
-| Brush Size | 8..512, default 64 | World-space *diameter*; the radius passed to the terrain is `max(4, size / 2)` |
-| Tool (Sculpt) | Raise / Lower / Flatten | |
-| Strength (Sculpt) | 1..200, default 20 | Raise/Lower: `apply_sculpt_at(±strength)`. Flatten: `flatten_sculpt_at(min(strength / 20, 1))` |
-| Clear Sculpt | | `clear_sculpt()` |
-| Feather (Stamp) | 0..100 %, default 25 | Stamp edge softness |
-| Clear Texture Paint | | `clear_texture_paint()` as one undo step |
+| Mode word (**Sculpt** / **Stamp**) | | A click switches between sculpting and stamping |
+| Sculpt tool (**Raise ▾**) | Raise / Lower / Flatten | Its menu, or the mouse wheel over it, picks the tool. Sculpt mode only |
+| Stamp thumbnail | | Stamp mode only: the texture a click will stamp (the Asset Browser's selection) |
+| **Size** | 8..512, default 64 | World-space *diameter*; the radius passed to the terrain is half of it |
+| **Intensity** (Sculpt) | 1..200, default 20 | Raise/Lower: `apply_sculpt_at(±strength)`. Flatten: `flatten_sculpt_at(min(strength / 20, 1))` |
+| **Intensity** (Stamp) | 0..100 %, default 100 | Stamp opacity |
+| **Feather** (Stamp) | 0..100 %, default 25 | Stamp edge softness |
+| **⋯** | | **Clear Sculpt**, **Clear Texture Paint** (one undo step), **Import Stamp…**, **Export Stamp…** for the active terrain |
 
-Mouse and keys in the 3D view while the brush is active (`engine/qt_game_view.py`):
+| Key | Effect |
+|---|---|
+| `[` / `]` | Shrink / grow the brush by a factor of 1.25 |
+| `Shift+[` / `Shift+]` (or `{` / `}`) | Lower / raise the intensity (sculpt strength, or stamp opacity by a tenth) |
 
-- **Sculpt**: each left click applies the tool once at the hit point. Holding and dragging does not repeat it.
-- **Stamp**: left click bakes the texture selected in the Asset Browser as a new stamp (radius = brush radius, opacity 1, angle 0). The texture is stored relative to the project root when it lies inside it. With no texture selected a toast asks to select one. Each click is one undo step.
+Mouse in the 3D view while the brush is active (`engine/view_terrain_edit.py`):
+
+- **Sculpt**: pressing applies the tool at the hit point, and dragging keeps applying it along the stroke. The map's terrain record is brought up to date once, when the stroke ends.
+- **Stamp**: left click bakes the texture selected in the Asset Browser as a new stamp (radius = brush radius, the bar's opacity and feather, angle 0). The texture is stored relative to the project root when it lies inside it. With no texture selected a toast asks to select one. Each click is one undo step.
 - **Select stamps**: Shift+click a stamp adds it to the selection; Shift+click a selected stamp (without dragging) removes it; Shift+click empty ground clears the selection.
 - **Move stamps**: press on a selected stamp and drag; all selected stamps move together and the drag is one undo step. Arrow keys nudge the selection by one grid step of the active 2D view (16 units when its grid is hidden), ×5 with Shift, Up/Down along −Z/+Z, snapping the first selected stamp to the grid when the grid is visible; a run of key repeats within 350 ms is one undo step (`MainWindow._nudge_terrain_stamps`).
-- The disk button on the tab offers *Import stamp…* and *Export stamp…* (`.stamp` files). Import is one undo step and reports "Stamp already applied — nothing changed" when nothing was merged.
 
-`QtGameView.raycast_terrain` marches the mouse ray up to 5000 units (4-unit steps, 8 beyond 200, 16 beyond 500) and refines the first crossing with 12 bisection steps. The view also implements a `'smooth'` brush mode (`smooth_sculpt_at`), but no panel control selects it.
+`raycast_terrain` marches the mouse ray up to 5000 units (4-unit steps, 8 beyond 200, 16 beyond 500) and refines the first crossing with 12 bisection steps. The brush settings also know a `smooth` tool (`smooth_sculpt_at`, pulled by `strength / 20`), which the bar's tool menu does not offer.
+
 
 ## Runtime
 
@@ -348,7 +419,7 @@ Threading: the table has one writer (the thread that builds chunks, i.e. the GUI
 
 ### Residency, LOD and culling
 
-Since M5 the terrain holds no GL. Each frame the host calls `Terrain.advance(camera_pos, frustum_planes)` -- streaming, pruning, LOD hysteresis and chunk building, before the frame and without GL -- then `Terrain.publish()`, which returns an immutable `TerrainFrame` (`engine/terrain_frame.py`: the dense `TerrainTable`, per-slot grass and block-mesh products, the paint maps, the appearance as numbers). The renderer draws that frame with `engine/renderer/core/terrain_gl.py: TerrainGL`, which owns the programs, height and paint pages, index arrays and grass and block buffers:
+A terrain holds no GL. Each frame the host calls `Terrain.advance(camera_pos, frustum_planes)` -- streaming, pruning, LOD hysteresis and chunk building, before the frame and without GL -- then `Terrain.publish()`, which returns an immutable `TerrainFrame` (`engine/terrain_frame.py`: the dense `TerrainTable`, per-slot grass and block-mesh products, the paint maps, the appearance as numbers). The renderer draws that frame with `engine/renderer/core/terrain_gl.py: TerrainGL`, which owns the programs, height and paint pages, index arrays and grass and block buffers:
 
 1. **Residency.** Without streaming, `TerrainTable.ensure_bounds` makes every chunk inside the bounds resident. With `Terrain.streaming` on, `TerrainTable.stream` keeps every in-bounds chunk whose nearest point is within `stream_radius` (default 4096) of the camera in XZ and evicts chunks beyond `stream_radius + stream_evict_padding` (512).
 2. **Culling.** `TerrainTable.visible` tests each chunk's box (measured height span ± 10 for built chunks; unbounded height for unbuilt ones) against the frustum planes the renderer passes in. Those are the same planes the entity passes cull against and their far plane is the view distance. Culling decides only what is drawn; mesh upkeep runs for every resident chunk.
@@ -369,7 +440,7 @@ In the editor, a camera-streamed (Big World) map turns streaming on at load with
 
 ### Rendering path
 
-`ForwardRenderer` draws the terrain in `render_terrain` (`engine/renderer/forward/passes.py`) when `config['terrain']` is a `Terrain` with `enabled` set. The 3D view passes `None` there when the `terrain` view-filter class is hidden outside Play.
+Both renderers draw terrain with the same `render_terrain` pass: `engine/renderer/forward/passes.py` (Forward) and `engine/renderer/hd_high/passes.py` ([HD_High](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)). Each draws the published frame of the first terrain (`config['terrain']`) when it is enabled, then every other enabled terrain in `config['terrains']`, each with a `TerrainGL` of its own; a terrain no longer drawn has its GL freed. The 3D view passes no terrain when the `terrain` view-filter class is hidden outside Play.
 
 1. The renderer binds its own `terrain` program to the terrain (`setup_terrain_shader`) and loads the four ground textures. The renderer keeps one `TerrainGL` under the frame's key and frees it when the key changes or the renderer is retired.
 2. Lights: the terrain shader takes at most `shaders.MAX_LIGHTS_TERRAIN` = 8 lights; when more are in range the 8 nearest the camera are used. Up to `MAX_SHADOW_LIGHTS` = 8 shadow cube maps are bound (a 1×1 placeholder fills unused units). Fog and ambient values are handed over as `env_uniforms`.
@@ -390,9 +461,17 @@ After drawing, `terrain.visible_chunks`, `culled_chunks`, `total_triangles` and 
 | `Terrain.get_height_at(x, z)` | Height of the built surface at a world point: the table's height grid interpolated over the same two triangles per quad the renderer draws. Falls back to the height function when the chunk is not resident or not built. In `blocks` mode the point is first moved to its block centre |
 | `Terrain.get_height_at_safe(x, z)` | `None` when the terrain is disabled or the point is outside the bounds, else `get_height_at` |
 
-The only engine consumer is `engine/player.py: Player.update`, called from the logic thread with `logic.world_runtime.terrain` (`engine/logic_player.py`, for both players in split-screen). After brush collision, if the terrain `is_solid()` and the player's feet are below `get_height_at_safe(pos.x, pos.z)`, the player is placed on the surface, vertical velocity is zeroed, `on_ground` is set and `ground_object` is the terrain. This is a vertical clamp only: there is no sideways collision with steep terrain. Monsters, dynamic physics bodies, hitscan and projectiles do not test against the terrain. The Deathmatch plugin additionally samples `get_height_at_safe` for bot navigation (`plugins/deathmatch/navigation.py`).
+With several terrains the logic thread is given a `TerrainSet` (see [Terrains in a map](#terrains-in-a-map)), which answers the same calls by asking the enabled terrain whose bounds hold the point; `get_heights_at_safe(xs, zs)` answers many points at once, NaN off every terrain.
 
-The editor assigns the terrain to `logic_thread.world_runtime.terrain` whenever it creates, loads or deletes one.
+| Consumer | How it uses the terrain |
+|---|---|
+| The player (`engine/player.py: Player.update`, called from the logic thread with `logic.world_runtime.terrain`, for both players in split-screen) | After brush collision, if the terrain `is_solid()` and the player's feet are below `get_height_at_safe(pos.x, pos.z)`, the player is placed on the surface, vertical velocity is zeroed, `on_ground` is set and `ground_object` is the terrain. This is a vertical clamp only: there is no sideways collision with steep terrain |
+| Physics bodies ([Soma](https://github.com/ViciousSquid/Fio/wiki/Physics)) | Through `SpatialGrid.terrain_heights(x, z)`, the same built surface the player stands on, when the terrain is solid (see [Spatial Grid](https://github.com/ViciousSquid/Fio/wiki/Spatial-Grid)) |
+| The Deathmatch plugin | Samples `get_height_at_safe` for bot navigation (`plugins/deathmatch/navigation.py`) |
+
+Monsters, hitscan and projectiles do not test against the terrain.
+
+The editor gives the running world its terrains (`MainWindow._publish_terrains`: weld them, then set `logic_thread.world_runtime.terrain`) whenever it creates, loads, adds or removes one.
 
 ## Extending
 
@@ -422,12 +501,15 @@ The editor assigns the terrain to `logic_thread.world_runtime.terrain` whenever 
 | `tests/engine/test_terrain_csg.py` | AABB cuts |
 | `tests/engine/test_terrain_kernel_equivalence.py`, `tests/engine/test_block_mesh_equivalence.py` | Optimised kernels against frozen references (`tests/helpers/block_mesh_reference.py`) |
 | `tests/engine/test_terrain_appearance.py` | Terraced collision, grass placement, save/load |
-| `tests/engine/test_terrain_stamp.py`, `test_terrain_stamp_oracle.py` | Stamp records, `.stamp` files, an independent compositing oracle |
+| `tests/engine/test_terrain_stamp.py`, `test_terrain_stamp_oracle.py` | Stamp records, paint files, an independent compositing oracle |
+| `tests/engine/test_terrain_set_data.py`, `test_terrain_set_paint.py`, `test_terrain_weld.py`, `test_terrain_biome_blend.py` | Several terrains: level keys, per-terrain paint, welding, biome blend |
+| `tests/engine/test_terrain_strata.py`, `test_terrain_sculpt_dabs.py`, `test_terrain_sculpt_save.py` | Strata walls, sculpt dabs, `sculpt_tiles` round trip |
 | `tests/engine/test_terrain_load_hardening.py`, `test_heightmap_image_loading.py`, `test_terrain_without_context.py` | Damaged records, image import, construction without GL |
 | `tests/renderer/test_terrain_table.py` | `TerrainTable` against the frozen per-chunk pipeline in `tests/helpers/terrain_reference.py` |
 | `tests/renderer/test_terrain_defaults.py`, `test_terrain_sculpt_sampling.py`, `test_terrain_streaming_cull.py` | Defaults, batched sculpt sampling, streaming and culling (`gl`) |
 | `tests/visual/test_terrain_heightfield_parity.py`, `test_terrain_seamless_normals.py`, `test_terrain_textures.py`, `test_terrain_appearance_render.py`, `test_terrain_grass.py` | Rendered output on a real GL context |
-| `tests/editor/test_terrain_panel_layout.py`, `test_terrain_sculpt_cursor.py`, `test_terrain_stamp_editing.py`, `test_grass_controls.py`, `test_hierarchy_terrain_double_click.py` | The panel and the 3D brush |
+| `tests/editor/test_terrain_panel_layout.py`, `test_terrain_sculpt_cursor.py`, `test_terrain_stamp_editing.py`, `test_grass_controls.py`, `test_hierarchy_terrain_double_click.py`, `test_terrain_brush_bar.py` | The panel, the brush bar and the 3D brush |
+| `tests/editor/test_multi_terrain_editor.py`, `test_brush_to_terrain.py`, `test_terrain_resize.py`, `test_terrain_selection.py` | Several terrains in the editor, Convert To > Terrain, the resize handles, selection |
 | `plugins/bigworld/tests/test_bigworld_terrain_stream.py` | Big World terrain streaming |
 | `tests/performance/test_terrain_kernel_benchmark.py`, `test_block_mesh_benchmark.py`, `test_heightmap_loading_benchmark.py` | Opt-in benchmarks |
 

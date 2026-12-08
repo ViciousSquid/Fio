@@ -1,4 +1,4 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 <img width="50" height="50" alt="image" src="https://github.com/user-attachments/assets/4e08659a-720d-40af-a127-483dec2171dc" />
 
@@ -44,7 +44,7 @@
 1. If `disabled` is set, nothing happens.
 2. The command line is the connection's parameter if non-empty, otherwise the `command` property; leading and trailing whitespace is stripped.
 3. If the result is empty, `LogicCommand '<name>': no command to run.` is logged under `IO` and `OnCommand` is **not** fired.
-4. Otherwise the line is appended to the game state's console-command queue and `OnCommand` fires at once, on the logic thread, with the line as its value.
+4. Otherwise the line is appended to the game state's console-command queue and `OnCommand` fires at once, on the logic thread, with the line as its value. The queue holds at most `CONSOLE_QUEUE_LIMIT = 256` lines between frames; past that the oldest are dropped, so a timer firing every tick cannot grow it without bound.
 5. The UI thread drains the queue once per rendered frame and calls `ConsoleCommandHandler.handle_command(cmd, from_map=True)`. The command therefore runs up to one frame after the input, on the main thread, where touching Qt widgets and editor state is safe.
 
 Consequences:
@@ -55,7 +55,9 @@ Consequences:
 
 ### Commands a map may not run
 
-`ConsoleCommandHandler.USER_ONLY_COMMANDS`: `bind`, `r_renderer`, `vsync`, `r_vsync`, `quit` and `botdebug` are refused when they come from map logic (`'<cmd>' cannot be run by map logic.`). Commands that normally write `settings.ini` (`hudstyle`, `hudopacity`, `hudfade`, `fps`) apply for the session without saving the preference when a map runs them. The `map` command issued by a map is treated like a LevelChanger's level change.
+`ConsoleCommandHandler.USER_ONLY_COMMANDS`: `bind`, `r_renderer`, `phys_mode`, `vsync`, `r_vsync`, `quit`, `botdebug`, `monsterdebug`, `condump`, `r_nativekiosk`, `play`, `stop`, `toolbarzoom` and `pick` are refused when they come from map logic (`'<cmd>' cannot be run by map logic.`). Commands that normally write `settings.ini` (`hudstyle`, `hudopacity`, `hudfade`, `fps`) apply for the session without saving the preference when a map runs them. The `map` command issued by a map is treated like a LevelChanger's level change.
+
+A `save`, `quicksave`, `load` or `quickload` run by a map uses that map's own save slots, named `map-<map>-<name>` (`<name>` is `quicksave` for the quick commands), so a map's checkpoint never overwrites the user's own saves and its `load` reads only its own. A map may keep at most `MAX_MAP_SAVES = 16` slots; past that only an existing slot can be written, and the `save` is refused with an error line.
 
 ## In the map file
 

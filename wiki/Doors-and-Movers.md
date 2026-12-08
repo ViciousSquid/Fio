@@ -1,0 +1,171 @@
+> Applies to Fio 3.6.0.0.
+
+# Doors and Movers
+
+A **door** and a **mover** are brushes that move in Play. A door slides open in one of six directions, waits, and closes again; the player can open it, or it can be locked, need a key, or open only by I/O. A mover travels back and forth along a direction, spins, or follows a chain of [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes), and can be sent to a named node and stop there, which is how a lift reaches a floor. Both carry a player standing on them, carry the brushes and entities grouped with them, and are driven through the [I/O system](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System).
+
+| | |
+| :--- | :--- |
+| Make one | Select a brush; in the Property editor's **General** tab, tick **Door** or **Mover** under **Behaviours**. The **Door** or **Mover** tab appears |
+| Flags on the brush | `is_door`, `is_mover` |
+| I/O types | `door`, `mover` |
+| Runtime | `engine/logic_movers.py: LogicMovers` (set-up, path following); `engine/mover_table.py: MoverTable` (per-tick motion of every mover and door as NumPy columns) |
+| Player activation | `engine/logic_interaction.py` |
+| Groups riding movers | `engine/logic_groups.py` |
+| Input handlers | `editor/io_handlers.py` (`door_*`, `mover_*`, `brush_glow_*`) |
+| Worked example | `maps/Elevator_Test.json` |
+
+Moving brushes are never written to while they move: the mover table holds where each one is now, and rendering, collision, picking and saved games ask it. When Play stops every door and mover is back where it was built.
+
+## Doors
+
+### Door tab
+
+| Key | Editor | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `door_direction` | **Open Direction** | `up` | `up`, `down`, `north` (+Z), `south` (-Z), `east` (+X), `west` (-X) |
+| `door_distance` | **Open Distance** | `128.0` (else the brush's `distance`) | How far it travels, units |
+| `door_lip` | **Lip (stay closed)** | absent (the field shows 8) | Subtracted from the distance, so this much of the door stays in the opening. Travel never drops below 1 unit |
+| `door_speed` | **Speed** | the brush's `speed`, else `128` (the field shows 64) | Units a second |
+| `door_auto_open` | **Auto-open when player is near** | `false` | Opens by itself when the player comes near, unless it is locked or needs a key |
+| `door_locked` | **Locked (requires trigger to open)** | `false` | The player cannot open it; I/O can |
+| `door_needs_key` | **Requires key to open** | `false` | The player needs a key to open it |
+| `door_key_name` | **Key Name** (shown with **Requires key**) | `blue_key` | `blue_key`, `red_key`, `yellow_key` or `custom` |
+| `open_time` | — (map file) | `3.0` | Seconds it stays fully open before it closes |
+
+**▶ Preview Door** plays the door in the editor. With a key set, the tab says which key collectable gives it and **Select Key Prop ▸** selects that Prop.
+
+### How a door behaves
+
+A door is `closed`, `opening`, `open`, `closing` or `stopped`. Opening, it moves at a constant speed; fully open, it waits `open_time` seconds, fires `OnClose` and closes. Every door closes by itself once it has been open for its `open_time`.
+
+**The player.** When the player is within 80 units of a closed door's sides (64 above or below), Fio checks it in this order:
+
+| Door | What happens |
+| :--- | :--- |
+| **Auto-open**, not locked, no key | It opens |
+| **Locked** | Nothing is shown, unless it also needs a key, which shows `Locked`. Pressing Use fires `OnLockedUse` |
+| **Requires key**, player has the key | `[E] Use` with the key's icon; Use opens it |
+| **Requires key**, no key | `Need` with the key's icon |
+| None of these | `[E] Open`; Use opens it |
+
+The player gets a key by collecting a key collectable (`collect_type: key` with the same `collect_key_name`; see [Pickup](https://github.com/ViciousSquid/Fio/wiki/Pickup)). Locking stops only the player: the `Open` input opens a locked door. A lift's shaft doors are locked doors opened by I/O.
+
+**Doors give way to the player.** A door never moves into a player. One that is closing across a player turns back and opens again (firing `OnOpen`, as a lift's doors do); one that is opening into a player stops and waits until the way is clear. A player standing on a door is carried by it instead, and a player with physics off (noclip, a spectator) is in no door's way.
+
+### Door inputs
+
+| Input | Parameter | Effect |
+| :--- | :--- | :--- |
+| `Open` | — | Opens it from closed, closing or stopped; fires `OnOpen`. Works on a locked door |
+| `Close` | — | Closes it from open, opening or stopped; fires `OnClose` |
+| `Toggle` | — | Closed: `Open`. Open: `Close`. Moving: nothing |
+| `Stop` | — | Halts a moving door where it is |
+| `Reverse` | — | Sends it back the way it came. A stopped door goes towards the nearer end's opposite: past halfway it closes, otherwise it opens |
+| `Lock` / `Unlock` | — | Sets / clears `door_locked` |
+| `SetSpeed` | float; blank = 128 | Writes the brush's `speed`. A door reads its speed (`door_speed`, else `speed`) when Play starts, so this does not change a door already in play |
+| `GlowOn` / `GlowOff` / `ToggleGlow` | — | See [Glow](#glow) |
+| `Hide` / `Show` / `ToggleVisibility`, `SetTint` / `ClearTint` | | As any brush |
+
+### Door outputs
+
+| Output | Fired when |
+| :--- | :--- |
+| `OnOpen` | It starts opening (input, player, auto-open, or giving way) |
+| `OnClose` | It starts closing (input, or its `open_time` running out) |
+| `OnFullyOpen` | It reaches fully open |
+| `OnFullyClosed` | It reaches fully closed |
+| `OnLockedUse` | The player presses Use on a locked door |
+
+## Movers
+
+### Mover tab
+
+| Key | Editor | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `speed` | **Speed** | `64.0` | Units a second along its travel. Spinning, degrees a second (45 if the key is absent) |
+| `distance` | **Distance** | `128.0` | Length of its travel |
+| `direction` | **Direction** (X, Y, Z) | `[0, 1, 0]` | Which way it travels |
+| `path_target` | **PathNode Waypoint → Path Target** | `""` | First PathNode of a chain to follow |
+| `start_on` | **Start moving immediately** | `false` | Moving from the start of Play |
+| `rotate` | **Rotate continuously (func_rotating)** | `false` | Spins about `rot_axis` instead of travelling. Ticking it zeroes the direction |
+| `rot_axis` | X, Y, Z (shown with **Rotate**) | `[0, 1, 0]` | Spin axis |
+
+**▶ Preview Movement** plays the mover in the editor.
+
+### How a mover behaves
+
+* **Back and forth.** While `start_on` is on, a mover travels `distance` along `direction` at `speed`, easing in and out at each end, then reverses. It fires `OnFullyOpen` at the far end and `OnFullyClosed` back at the start, and keeps going until it is stopped. Stopped, it keeps where it is and which way it was going.
+* **Spinning.** With `rotate` on it turns about `rot_axis` at `speed` degrees a second. A portal or decal parented to it turns with it.
+* **Following a path.** With `path_target` set and `start_on` on (or after `FollowPath`), it glides to that PathNode, then on along each node's `next_node`. The speed of each leg is `speed` times the Speed of the node it is heading to, eased in and out at every node. It waits at a node for the node's Wait Time. At each node it fires `OnPathNodeReached` (value: the node's name) and `OnFullyOpen`; at the end of an open chain it fires `OnFullyClosed` and stops.
+* **Going to a node and stopping.** `MoveToPathNode <node>` sends it from wherever it is now straight to that node, where it stops: the node's `next_node` and Wait Time are ignored. On arrival it fires `OnPathNodeReached` (value: the node's name). A mover already on its way somewhere turns for the new node from where it has got to. An unknown node name is ignored.
+
+### Mover inputs
+
+| Input | Parameter | Effect |
+| :--- | :--- | :--- |
+| `Open` | — | Starts it moving towards its end position |
+| `Close` | — | Starts it moving towards its start position |
+| `Toggle` | — | Flips `start_on` (moving / stopped) |
+| `Stop` | — | Halts it where it is (`start_on` off), keeping its progress and direction |
+| `Reverse` | — | Reverses the direction of travel without stopping |
+| `SetPosition` | 0–1 | Jumps to that point of its travel |
+| `SetSpeed` | float; blank = 64 | `speed` (minimum 0) |
+| `Enable` / `Disable` | — | `start_on` on / off |
+| `FollowPath` | node name; blank = `path_target` | Starts following that chain |
+| `MoveToPathNode` | node name; blank = `path_target` | Goes to that node and stops there |
+| `StopPath` | — | Stops path following and holds position |
+| `SetPathTarget` | node name | Changes `path_target` |
+| `GlowOn` / `GlowOff` / `ToggleGlow` | — | See [Glow](#glow) |
+| `Hide` / `Show` / `ToggleVisibility`, `SetTint` / `ClearTint` | | As any brush |
+
+### Mover outputs
+
+| Output | Fired when |
+| :--- | :--- |
+| `OnFullyOpen` | It reaches its end position, or a PathNode on a chain |
+| `OnFullyClosed` | It reaches its start position, or the end of a chain |
+| `OnPathNodeReached` | It arrives at a PathNode (value: the node's name), including after `MoveToPathNode` |
+
+## Glow
+
+A door or mover can also have the **Glow** shader (a lit sign, a lift button, a lamp). `GlowOff` stops it glowing: it is drawn as an ordinary brush and gives no light. `GlowOn` starts it again and `ToggleGlow` switches. The state is the brush's `glow_off` key, absent while it glows. Plain brushes take the same three inputs. On a brush without the Glow shader they do nothing visible.
+
+## What rides a mover or door
+
+* **The player** standing on a mover or door is carried with it.
+* **Grouped brushes.** Brushes that share a `brush_group` name with a mover or door ride it: the moving member leads, and the others keep their offset from it, turned with its spin. A door and the glass set into it, a lift car and its walls, railings, lamps and buttons. A player standing on a carried brush is carried too. See [Brush Groups](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups).
+* **Grouped entities** (`brush_group` in their properties) are carried by position only; their facing is their own. A solid model Prop takes its collision with it.
+* **Parented entities.** A [Light](https://github.com/ViciousSquid/Fio/wiki/Light), [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) or [Decal](https://github.com/ViciousSquid/Fio/wiki/Decals) with **Attach to Mover** (`parent_mover`) follows the named mover. A light follows its position; a portal and a decal also turn with its spin.
+
+Everything carried is put back where it was authored when Play stops.
+
+## Worked example: Elevator_Test
+
+`maps/Elevator_Test.json` is a three-floor lift built from these parts:
+
+| Part | What it is |
+| :--- | :--- |
+| `Lift` | The car floor: a mover with `distance` 0, `speed` 110, `start_on` off and `brush_group` `LiftCar`. Its walls, rails, Glow lamps and button panel share the group and ride it |
+| `Floor1`, `Floor2`, `Floor3` | PathNodes at each floor's height, with no `next_node` |
+| `Door_F1` … `Door_F3` | Shaft doors: `door_locked`, `door_direction` east, `door_distance` 128, `door_lip` 8, `door_speed` 160, `open_time` 5 |
+| `Floor1_Call` … `Floor3_Call` | Use triggers beside each door ("Call lift") |
+| `Car_Panel_1` … `Car_Panel_3` | Use triggers on the car's panel ("Floor 1" …), in the `LiftCar` group so they ride with it |
+| `Goto_FloorN` | Relay: closes all three doors, enables only floor N's `Arrive` and `Depart` relays, and triggers `Depart_FloorN` after 1 s |
+| `Depart_FloorN` | Relay (starts disabled): `Lift.MoveToPathNode FloorN`, then disables itself |
+| `Arrive_FloorN` | Relay (starts disabled): `Door_FN.Open`, plays the floor's ding speaker, and sets every floor's indicator decal with `SetText N` |
+| `Lift_Light`, `Car_Panel_N_Label` | A light and glowing number decals parented to `Lift` |
+
+The sequence:
+
+1. A call button or a panel button fires `Goto_FloorN`.
+2. The doors close. Each door's `OnFullyClosed` triggers the `Depart` relays, and only floor N's is enabled. `Goto_FloorN` also triggers it after 1 s, for when the doors were already shut.
+3. `Depart_FloorN` sends `MoveToPathNode FloorN` and disables itself, so the other doors closing do not send it again.
+4. The lift's `OnPathNodeReached` triggers all three `Arrive` relays; only floor N's is enabled. It opens that floor's door, rings, and updates the indicators.
+5. A door's `OnOpen` sends `CancelPending` to the `Goto` relays, so a delayed departure does not drive the car away from an open door.
+
+Because the doors give way, a player standing in a doorway when it starts to close reopens it, and the departure waits for `OnFullyClosed`.
+
+## See also
+
+[Triggers & The I/O Logic System](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) · [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes) · [Brush Groups](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups) · [Basic concept: Brushes](https://github.com/ViciousSquid/Fio/wiki/Basic-concept:--Brushes) · [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) · [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games)

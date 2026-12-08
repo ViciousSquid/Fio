@@ -1,13 +1,18 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
-Fio's map logic is an **Input/Output (I/O) event system**: an entity fires a named **output**, the dispatcher follows the **connections** stored on that entity, and each connection calls a named **input** on a target entity, optionally after a delay and with a parameter. Brushes (triggers, doors, movers, plain brushes), [Things](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)) and [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) all take part. There is no scripting language; the connections in the map file are the program.
+# Triggers & The I/O Logic System
+
+Fio's map logic is an **Input/Output (I/O) event system**: an entity fires a named **output**, the dispatcher follows the **connections** stored on that entity, and each connection calls a named **input** on a target entity (or on every member of a group), optionally after a delay and with a parameter. Brushes (triggers, doors, movers, [gravity volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes), clip and nodraw brushes, plain brushes), [Things](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)) and [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) all take part. There is no scripting language; the connections in the map file are the program.
 
 | | |
 | :--- | :--- |
-| Declarations (what the editor offers) | `editor/io_system.py`: `IO_REGISTRY`, `register_default_io()` |
+| Declarations (what the editor offers) | `editor/io_system.py`: `IO_REGISTRY`, `register_default_io()`, `IO_TYPE_ALIASES` |
+| I/O one entity has of its own (GUI faces) | `editor/io_system.py`: `register_entity_io()`; `engine/gui_surface.py` |
 | Dispatcher | `editor/io_system.py`: `IOManager` |
 | Input implementations | `editor/io_handlers.py`: `register_all_input_handlers()` |
+| Groups as targets | `engine/io_groups.py` |
 | Trigger volumes | `engine/logic_triggers.py`: `LogicTriggers` |
+| Gravity volumes | `engine/gravity_volumes.py`: `GravityVolumes` |
 | Timers and light fades | `engine/logic_timing.py`: `LogicTiming` |
 | Use-key interactions (doors, LevelChangers) | `engine/logic_interaction.py`: `LogicInteraction` |
 | Entity lookup caches | `engine/logic_world.py`: `LogicWorld` |
@@ -17,7 +22,7 @@ Fio's map logic is an **Input/Output (I/O) event system**: an entity fires a nam
 
 All four methods edit the same `OutputConnection` records.
 
-1. **Property editor, I/O tab.** Select the source entity and open its **I/O** tab. *Add*, *Edit*, *Remove* and *Copy* (duplicate) manage rows; double-click edits; a right-click menu offers the same actions. The dialog (`editor/io_editor_widget.py: IOConnectionDialog`) has *My Output*, *Target Entity* (name or UUID, with completion and a list button), *Target Input*, *Parameter*, *Delay* (0–999 s, step 0.1) and *Only fire once per play session*. Both combo boxes are editable, so an undeclared name can be typed. Things also have an **I/O Enabled** checkbox on this tab (`io_enabled`). Brushes get the tab only when they are a trigger, door or mover. Below the table the tab lists the inputs the selected entity accepts.
+1. **Property editor, I/O tab.** Select the source entity and open its **I/O** tab. *Add*, *Edit*, *Remove* and *Copy* (duplicate) manage rows; double-click edits; a right-click menu offers the same actions. The dialog (`editor/io_editor_widget.py: IOConnectionDialog`) has *My Output*, *Target Entity* (name or UUID, with completion and a list button), *Target Input*, *Parameter*, *Delay* (0–999 s, step 0.1) and *Only fire once per play session*. Both combo boxes are editable, so an undeclared name can be typed. Things also have an **I/O Enabled** checkbox on this tab (`io_enabled`). Brushes get the tab only when they are a trigger, door, mover or gravity volume. Below the table the tab lists the inputs the selected entity accepts. The *Target Entity* list offers group names as well as entity names (see [Targeting a group](#targeting-a-group)).
 2. **[Logic Graph Editor](https://github.com/ViciousSquid/Fio/wiki/Logic-Graph-Editor)** (`Ctrl+L`, Tools → Logic Graph Editor…): drag from an output pin to an input pin, then press **Apply**.
 3. **Logic Wizard** (`Ctrl+Shift+W`, Tools → Logic Wizard…): pick a scenario, assign scene entities to its roles, set per-connection delay and fire-once, and the wizard adds the connections (`editor/logic_wizard.py`). Scenarios:
    * **Monster Encounters** — Locked Room, Alarm System, Chain Reaction, Death Trap, Kill the Lights, Timed Patrol, Ambush Swarm
@@ -41,7 +46,7 @@ All four methods edit the same `OutputConnection` records.
 
    For an I/O connection the output is the first match among `OnTrigger`, `OnTimer`, `OnPressed`, `OnUse`, `OnDamaged`, `OnDeath`, else the source type's first declared output. The input is chosen from the target's **parameter-free** inputs: `Open` for doors and movers, `Wake` for monsters, `TurnOn` for lights, `Trigger` for relays, `Enable` for timers, then `Trigger`, `Toggle`, `Enable`, `TurnOn`, `Open`, `Wake`, `Start`, `Show`, else the first one. The connection is stored with the target's UUID. An unnamed destination is given a name (`<type>_<n>`); name-based links require the destination's name to be unique. The operation is one undo step and is refused with a toast if no link is possible or it already exists.
 
-**Tools → Validate All Connections…** (`MainWindow.validate_io_connections` → `io_system.validate_all_scene_connections`) reports every connection with a missing target (`missing_target`), an input the target type does not accept (`unknown_input`) or an output the source type does not declare (`unknown_output`), plus PathNode `next_node` links that are missing or do not point at a PathNode. Types with no registry entry are not judged.
+**Tools → Validate All Connections…** (`MainWindow.validate_io_connections` → `io_system.validate_all_scene_connections`) reports every connection with a missing target (`missing_target`), an input the target type does not accept (`unknown_input`) or an output the source type does not declare (`unknown_output`), plus PathNode `next_node` links that are missing or do not point at a PathNode. Types with no registry entry are not judged. A group target is judged only when every member's type is registered; the input must then be one at least one member accepts. An entity's own I/O (a GUI face's inputs and button outputs) counts as declared.
 
 Copying and pasting an entity drops its connections (`MainWindow` paste removes `_io_connections`); `Thing.duplicate()` keeps them.
 
@@ -98,23 +103,31 @@ Every entity also carries `io_enabled` (bool, default `true`). When `false` the 
 
 `IOManager._execute_input(target_name, input_name, parameter, source_name, target_id, …)`:
 
-1. **Target resolution happens at delivery time**, never when the event was queued: by `target_id` through `LogicWorld.find_entity_by_id`, then by `target_name` through `find_entity_by_name`. In Play both read caches built by `LogicWorld.build_entity_caches()`; a name shared by several entities resolves to the last one indexed (things after brushes). Outside Play the scene is scanned (things first, newest first).
-2. A target that cannot be found logs `I/O: Target '<name>' (id=<id>) not found!` under `Error` and the event is dropped. There are no special target names (no `!activator`, `!self`, wildcards or classname targeting): a target is one entity, by UUID or exact name.
+1. **Target resolution happens at delivery time**, never when the event was queued, in this order: an entity by `target_id` (`LogicWorld.find_entity_by_id`), a group by `target_id`, an entity by `target_name` (`find_entity_by_name`), a group by `target_name`. A group never shadows an entity of the same name. In Play the entity lookups read caches built by `LogicWorld.build_entity_caches()`; a name shared by several entities resolves to the last one indexed (things after brushes). Outside Play the scene is scanned (things first, newest first).
+2. A target that cannot be found logs `I/O: Target '<name>' (id=<id>) not found!` under `Error` and the event is dropped. There are no special target names (no `!activator`, `!self`, wildcards or classname targeting): a target is one entity or one group, by UUID or exact name.
 3. A target with `io_enabled: false` drops the event silently.
-4. The handler key is `(entity type, input name)`, both lower-cased. The entity type is `properties['type']` for a Thing; for a brush it is the first set flag of `is_trigger` → `trigger`, `is_door` → `door`, `is_mover` → `mover`, `is_water` → `water`, `is_fog` → `fog`, else `brush`.
-5. With a registered handler, `handler(entity, parameter, logic_thread)` runs. An exception is caught, logged as `<type>.<input> handler failed: …` and its traceback printed; dispatch continues.
-6. Without a handler the **generic inputs** apply (below). An input that is neither is ignored without a message.
-7. Afterwards the target is journalled for the render projection (`engine.change_journal.touch`), and if a brush's authored `hidden` flag changed the collision set is marked dirty.
+4. The handler key is `(entity type, input name)`, both lower-cased. The entity type is `properties['type']` for a Thing (through `IO_TYPE_ALIASES`, so a `prop_physics` is a `prop`); for a brush it is, in order: `clip` or `nodraw` (every face the clip or nodraw texture), `gravity` (`is_gravity_volume`), `trigger` (`is_trigger`), `door` (`is_door`), `mover` (`is_mover`), `water` (`is_water`), `fog` (`is_fog`), else `brush`.
+5. A `clip` or `nodraw` brush takes `Hide` and `Show` only. Any other input is ignored with an `IO` log line; the generic inputs do not apply to it.
+6. With a registered handler, `handler(entity, parameter, logic_thread)` runs. An exception is caught, logged as `<type>.<input> handler failed: …` and its traceback printed; dispatch continues.
+7. Without a handler, the entity's own inputs are tried first (a brush with a GUI face: see [I/O one entity has of its own](#io-one-entity-has-of-its-own)), then the **generic inputs** (below). An input that is none of these is ignored without a message.
+8. Afterwards the target is journalled for the render projection (`engine.change_journal.touch`), and if a brush's authored `hidden` flag changed the collision set is marked dirty.
 
 `IOManager.update(delta)` runs once per logic tick: it records the tick thread, drains `_foreign_outputs`, advances `current_time`, then delivers every pending event whose `fire_time` has been reached, in queue order. Delays are therefore quantised to the 60 Hz tick.
 
-**Loops.** The dispatcher has no cycle detection and no depth limit. A zero-delay cycle recurses on the Python stack until `RecursionError`, which the handler wrapper catches and logs; a cycle that contains a delay re-queues itself indefinitely (which is how a repeating sequence can be built deliberately).
+**Loops.** Zero-delay deliveries nest inside one another, so a zero-delay cycle (a relay wired A → B → A, a store whose `OnValueChanged` writes itself) would never end. `IOManager.MAX_CHAIN_DEPTH = 64`: when deliveries nest deeper than that, the whole chain is abandoned (nothing further is delivered or queued on its behalf) and one `Error` line names the entities in the loop and suggests giving one connection a delay. A cycle that contains a delay is queued rather than nested, so it never reaches the limit and repeats indefinitely (which is how a repeating sequence can be built deliberately).
+
+### Targeting a group
+
+A connection's target may name a group instead of one entity. Every member then receives the input, in scene order, exactly as if it had been the target; a member that does not accept the input ignores it, so a `TurnOff` sent to a group of lights and a door turns the lights off and the door does nothing. Two kinds of group are targets:
+
+* **Visgroups** (Scene Hierarchy, *Visgroup > New Visgroup from Selection*; see [View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)): any brushes and entities. A visgroup has its own UUID, stored as the connection's `target_id`, so renaming the group keeps its connections.
+* **Brush groups**: brushes sharing a `brush_group` name, by that name (see [Brush Groups](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups)).
 
 **Source and activator.** While a handler runs, `IOManager.current_source()` / `current_source_id()` give the entity whose output is being delivered, and `current_activator()` / `current_activator_id()` the entity that began the chain. The activator is the `activator_entity` passed to `fire_output` (trigger brushes pass the player, Prop or Monster that touched them; Props pass their collector), carried across every hop including delayed ones; with none given it is the first source of the chain. Outside a handler all four are empty. [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) object-local inputs and unnamed [LogicGate](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) signals use them.
 
 ### Generic inputs
 
-`IOManager.GENERIC_INPUTS`, implemented by `_try_generic_input` for any entity whose type registers no handler for that input:
+`IOManager.GENERIC_INPUTS`, implemented by `_try_generic_input` for any entity (except a clip or nodraw brush) whose type registers no handler for that input:
 
 | Input | Parameter | Effect |
 | :--- | :--- | :--- |
@@ -122,8 +135,8 @@ Every entity also carries `io_enabled` (bool, default `true`). When `false` the 
 | `Disable` | — | `disabled = true` |
 | `Kill` | — | `hidden = true` and `disabled = true`. Nothing is deleted from the scene |
 | `Hide` | — | `hidden = true` |
-| `Show` | — | `hidden = false` |
-| `ToggleVisibility` | — | flips `hidden` |
+| `Show` | — | `hidden = false`; a physics body that was hidden is woken |
+| `ToggleVisibility` | — | flips `hidden` (waking a physics body that becomes visible) |
 | `SetTint` | `R G B` (0–255, space-separated, clamped) | `tint = [r, g, b]`; fewer than three numbers or a non-integer is ignored |
 | `ClearTint` | — | removes `tint` |
 
@@ -132,13 +145,13 @@ Every entity also carries `io_enabled` (bool, default `true`). When `false` the 
 ### Lifetime and threading
 
 * The `IOManager` is created in `LogicThread.__init__` (`engine/logic_thread.py`) and all handlers run on the **logic thread** (`LogicThread`, a daemon `threading.Thread` ticking at `TICK_RATE = 60`), under its tick lock.
-* Tick order in `LogicThread._tick_play_mode`: movers and doors → parented lights and portals → `io_manager.update(delta)` → `update_logic_timers` → `update_light_fades` → camera transition and cinematic camera → player movement → `interaction_runtime.handle` (doors, LevelChangers) → `prop_runtime.tick` → physics step → `trigger_runtime._handle_triggers` → plugin tick.
+* Tick order in `LogicThread._tick_play_mode`: movers and doors → parented lights → light paths → model rotations → parented portals and decals → `io_manager.update(delta)` → `gravity_runtime.update(delta)` (gravity volume blends) → `update_logic_timers` → `update_light_fades` → camera transition and cinematic camera → player movement → `gui_runtime.tick` (a GUI face aimed at takes the Use key) → `interaction_runtime.handle` (doors, LevelChangers) → `prop_runtime.tick` → physics step → `trigger_runtime._handle_triggers` → plugin tick. The full table is on [Logic Thread](https://github.com/ViciousSquid/Fio/wiki/Logic-Thread).
 * Delayed events, timers and light fades keep running during a cinematic, while the player is dead and while the level-complete screen is up (those return later in the tick). They stop while the world is paused (pause menu), because the paused tick returns before `io_manager.update`.
 * Handlers must not touch Qt. Work for the UI thread is queued: `game_state.queue_sound(...)` and `game_state.queue_console_command(...)`.
 * Console commands run on the UI thread; `ent_fire` takes the logic thread's tick lock before calling `_execute_input`.
 * **Play start** (`LogicSession`): `io_manager.reset()` clears pending events, foreign outputs, LogicGate signals, the clock and the source/activator context; every connection's `_fired` is cleared; entity caches are built; then `play_on_start` Speakers receive `PlaySound`, the spawn PlayerStart fires `OnPlayerSpawn`, and `start_on` timers are armed.
 * **Play stop**: `io_manager.reset()` again. By default the editor world keeps whatever Play changed (lights switched off, hidden brushes, dead monsters); *Settings → Play Modes → Restore the world when leaving Play* (`[Settings] restore_world_on_stop`) puts the pre-Play world back.
-* **Save games** (`engine/savegame.py`): the pending queue is saved as `runtime.pending_io_events` (time remaining, target name/id, input, parameter, source and activator ids) and timer countdowns as `runtime.timer_states`. LogicGate signal sets and connection `_fired` flags are not part of a save. See [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games).
+* **Save games** (`engine/savegame.py`): the pending queue is saved as `runtime.pending_io_events` (time remaining, target name/id, input, parameter, source and activator ids) and timer countdowns as `runtime.timer_states`. A gravity volume's live settings are written onto its brush and saved with it. LogicGate signal sets and connection `_fired` flags are not part of a save. See [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games).
 
 ## Triggers
 
@@ -161,7 +174,7 @@ A trigger is a brush with `is_trigger: true` (Property editor → *Is Trigger*).
 Behaviour:
 
 * **Touch triggers** fire on the *change* of occupancy. Each entering activator calls `_on_trigger_enter`; each leaving one fires `OnEndTouch`. Because occupancy is sampled, entry is noticed up to one poll interval late. Disabled Props and Monsters are not counted.
-* **Use triggers** never fire `OnStartTouch`/`OnEndTouch` from occupancy. A Use press activates one when the player is inside the sphere and the direction to its centre is within 60° of the view heading (`dot > 0.5`); the press is evaluated at the trigger's next poll. Only the player can use.
+* **Use triggers** never fire `OnStartTouch`/`OnEndTouch` from occupancy. A Use press activates one when the player is inside the sphere and the direction to its centre is within 60° of the view heading (`dot > 0.5`); the press is evaluated at the trigger's next poll. Only the player can use. The centre is the brush's `pos`, except on a trigger that is also a mover, door or physics brush: there it is the centre of the brush's current world box, so a trigger that moves is used where it has got to, not where it was placed.
 * On activation, by `trigger_action`:
   * `target` — fires `OnStartTouch`, then `OnTrigger`, with the activator as chain activator.
   * `teleport` — moves the activator to `target_node` (the player's velocity is zeroed), then fires `OnTeleport`. `OnTrigger` is **not** fired.
@@ -170,14 +183,16 @@ Behaviour:
 
 ## I/O reference by entity type
 
-Input and output names are case-insensitive at runtime. "generic" marks an input served by the generic table above. Types with their own page carry the full contract there.
+These tables list exactly what `register_default_io()` in `editor/io_system.py` declares for each type: the names the I/O tab, the Logic Graph and validation offer. Input and output names are case-insensitive at runtime. "generic" marks an input served by the generic table above rather than by a handler of the type's own. Types with their own page carry the full contract there.
+
+A Thing's type is its `properties['type']`. `IO_TYPE_ALIASES` maps one type onto another's I/O: a `prop_physics` has exactly the `prop` inputs, outputs, handlers and validation, so a map's logic works the same whichever of the two a Prop is saved as.
 
 ### `trigger` (brush)
 
 | Input | Parameter | Effect |
 | :--- | :--- | :--- |
 | `Enable` / `Disable` / `Toggle` | — | Clear / set / flip `disabled` |
-| `TouchTest` | — | Fires `OnTrigger` if the **player's** position is inside the brush AABB right now |
+| `TouchTest` | — | Fires `OnTrigger` if the **player's** position is inside the brush's current world bounds right now |
 | `Teleport` | PathNode name; blank uses `target_node` | Teleports the **player** to that node, zeroes velocity, fires `OnTeleport` |
 | `SetTargetNode` | PathNode name | Sets `target_node` (blank is ignored) |
 | `Hide` / `Show` / `ToggleVisibility` | — | Set / clear / flip `hidden`; collision is rebuilt |
@@ -186,10 +201,31 @@ Input and output names are case-insensitive at runtime. "generic" marks an input
 
 | Output | Fired when |
 | :--- | :--- |
-| `OnStartTouch` | A `target` trigger is activated (before `OnTrigger`) |
 | `OnTrigger` | A `target` trigger is activated, or `TouchTest` succeeds |
+| `OnStartTouch` | A `target` trigger is activated (before `OnTrigger`) |
 | `OnEndTouch` | A filtered activator leaves a touch trigger (any action) |
 | `OnTeleport` | A `teleport` trigger moved an activator, or the `Teleport` input ran |
+
+### `gravity` (brush)
+
+A brush with `is_gravity_volume`. Full behaviour on [Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes).
+
+| Input | Parameter | Effect |
+| :--- | :--- | :--- |
+| `Enable` / `Disable` / `Toggle` | — | Turn the volume on / off / over (`gravity_enabled`). Off, world gravity applies inside it |
+| `SetGravity` | `down`, `up`, `north`, `south`, `east`, `west` (or an alias such as `floor`, `ceiling`, `+x`), or an `x y z` vector (its nearest axis) | The way gravity pulls inside. Blends over `gravity_blend_time`; an unrecognised value is ignored |
+| `FlipGravity` | — | Reverses the way gravity pulls |
+| `SetStrength` | float, 0–8; blank = `1` | Share of world gravity inside the volume (`0` is zero-g). Ramps over `gravity_blend_time` |
+| `SetBlendTime` | float seconds, 0–30 | Sets `gravity_blend_time` for later changes |
+| `Hide`, `Show`, `ToggleVisibility`, `Kill`, `SetTint`, `ClearTint` | | generic (a hidden volume pulls nothing) |
+
+| Output | Payload | Fired when |
+| :--- | :--- | :--- |
+| `OnEnabled` | — | The volume is turned on |
+| `OnDisabled` | — | The volume is turned off |
+| `OnGravityChanged` | the new direction | Its direction or strength changes |
+| `OnPlayerEnter` | — | The player comes under the volume |
+| `OnPlayerLeave` | — | The player leaves the volume |
 
 ### `door` (brush)
 
@@ -203,6 +239,7 @@ Input and output names are case-insensitive at runtime. "generic" marks an input
 | `Lock` / `Unlock` | — | Set / clear `door_locked` |
 | `SetSpeed` | float; blank = `128` | Sets `speed` |
 | `Hide`, `Show`, `ToggleVisibility`, `SetTint`, `ClearTint` | as trigger | |
+| `GlowOn` / `GlowOff` / `ToggleGlow` | — | Start / stop / switch glowing (stored as `glow_off`, absent while it glows). Seen only on a brush with the **Glow** shader; on any other brush the input logs that it shows nothing |
 | `Enable`, `Disable`, `Kill` | — | generic |
 
 | Output | Fired when |
@@ -213,6 +250,8 @@ Input and output names are case-insensitive at runtime. "generic" marks an input
 | `OnFullyClosed` | It reaches the closed position |
 | `OnLockedUse` | The player presses Use on a closed door with `door_locked` |
 
+See also [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-Movers).
+
 ### `mover` (brush)
 
 | Input | Parameter | Effect |
@@ -220,15 +259,17 @@ Input and output names are case-insensitive at runtime. "generic" marks an input
 | `Open` | — | `start_on = true`, direction forward |
 | `Close` | — | `start_on = true`, direction backward |
 | `Toggle` | — | Flips `start_on` (runs / halts) |
-| `Enable` / `Disable` | — | `start_on = true` / `false` |
 | `Stop` | — | `start_on = false`; progress and direction are kept |
 | `Reverse` | — | Flips the direction flag |
 | `SetPosition` | float 0–1 (clamped) | Sets progress along the travel |
 | `SetSpeed` | float ≥ 0; blank = `64` | Sets `speed` |
+| `Enable` / `Disable` | — | `start_on = true` / `false` |
 | `FollowPath` | PathNode name; blank uses `path_target` | Switches to PathNode-chain movement from that node |
+| `MoveToPathNode` | PathNode name; blank uses `path_target` | Goes straight to that node from where the mover is now and stops there (an elevator floor): the node's next node and wait time are not followed. Fires `OnPathNodeReached` and `OnFullyOpen` on arrival. An unknown node is logged and ignored |
 | `StopPath` | — | Drops path following; the mover holds position |
 | `SetPathTarget` | PathNode name | Sets `path_target` (blank ignored) |
 | `Hide`, `Show`, `ToggleVisibility`, `SetTint`, `ClearTint` | as trigger | |
+| `GlowOn` / `GlowOff` / `ToggleGlow` | — | as door |
 | `Kill` | — | generic |
 
 | Output | Payload | Fired when |
@@ -241,36 +282,76 @@ Input and output names are case-insensitive at runtime. "generic" marks an input
 
 | Input | Parameter | Effect |
 | :--- | :--- | :--- |
+| `Enable` / `Disable` | — | generic: clear / set `disabled` |
 | `Toggle` | — | Flips `disabled` |
+| `Kill` | — | generic |
 | `Hide`, `Show`, `ToggleVisibility`, `SetTint`, `ClearTint` | as trigger | |
-| `Enable`, `Disable`, `Kill` | — | generic |
+| `GlowOn` / `GlowOff` / `ToggleGlow` | — | as door |
 
-No outputs. A brush with `is_fog` (set by choosing the *Fog* shader) or `is_water` resolves to the runtime type `fog` / `water`. Neither type is in `IO_REGISTRY` and neither registers handlers, so such a brush accepts the generic inputs only: `Toggle` does nothing on it even though the editor (whose `get_entity_type_for_io` classifies it as `brush`) offers it, and `Hide` / `Show` go through the generic path. The editor's *Water* shader sets `shader: "Water"` but not `is_water`, so an ordinary water brush is dispatched as `brush`.
+No outputs. A brush with `is_fog` (set by choosing the *Fog* shader) or `is_water` resolves to the runtime type `fog` / `water`. Neither type is in `IO_REGISTRY` and neither registers handlers, so such a brush accepts the generic inputs only: `Toggle` and the glow inputs do nothing on it even though the editor (whose `get_entity_type_for_io` classifies it as `brush`) offers them, and `Hide` / `Show` go through the generic path. The editor's *Water* shader sets `shader: "Water"` but not `is_water`, so an ordinary water brush is dispatched as `brush`.
+
+### `clip` and `nodraw` (brush)
+
+A brush whose every face has the clip texture, or every face nodraw, is always a plain solid brush that is not drawn in Play (see [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures)).
+
+| Input | Effect |
+| :--- | :--- |
+| `Hide` | Hides the brush: it stops being solid |
+| `Show` | Shows the brush: it is solid again |
+
+No outputs, and none of the generic inputs: anything else sent to it is ignored with a log line.
 
 ### Things
 
 | Type | Inputs | Outputs | Page |
 | :--- | :--- | :--- | :--- |
-| `light` | `TurnOn`, `TurnOff`, `Toggle`, `SetBrightness` (float 0–10), `SetColor` (`R G B`), `EnableShadows`, `DisableShadows`, `ToggleShadows`, `FadeIn` (seconds), `FadeOut` (seconds), `Hide`, `Show`, `ToggleVisibility` | `OnTurnedOn`, `OnTurnedOff`, `OnShadowsEnabled`, `OnShadowsDisabled` | [Light](https://github.com/ViciousSquid/Fio/wiki/Light) |
+| `light` | `TurnOn`, `TurnOff`, `Toggle`, `SetBrightness` (float 0–10), `SetColor` (`R G B`), `EnableShadows`, `DisableShadows`, `ToggleShadows`, `FadeIn` (seconds), `FadeOut` (seconds), `Hide`, `Show`, `ToggleVisibility`, `StartPath` (travel along its path nodes, or carry on from where it paused), `StopPath` (pause on its path), `TogglePath` | `OnPathNodeReached` (payload: node name), `OnPathEnd`, `OnTurnedOn`, `OnTurnedOff`, `OnShadowsEnabled`, `OnShadowsDisabled` | [Light](https://github.com/ViciousSquid/Fio/wiki/Light) |
 | `speaker` | `PlaySound`, `StopSound`, `Toggle`, `SetVolume` (float 0–1), `Hide`, `Show`, `ToggleVisibility` | `OnSoundStarted`, `OnSoundFinished` | [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker) |
-| `prop` | `Enable`, `Disable`, `Collect`, `Respawn`, `SetValue` (int), `Drop`, `Wake`, `Hide`, `Show`, `ToggleVisibility` | `OnCarried`, `OnDropped`, `OnRest`, `OnCollected`, `OnRespawn` | [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop) |
+| `prop` (and `prop_physics`) | `Enable`, `Disable`, `Collect`, `Respawn`, `SetValue` (int), `Drop`, `Wake`, `Hide`, `Show`, `ToggleVisibility`, `Explode` (if Explosive), `Damage` (int amount; blank = 10; an Explosive prop explodes once it has taken its Health), `StartRotate`, `StopRotate`, `ToggleRotate`, `ReverseRotate`, `SetRotateSpeed` (degrees a second, for this Play) | `OnCarried`, `OnDropped`, `OnRest`, `OnCollected`, `OnRespawn`, `OnBurn`, `OnExplode`, `OnRotateStarted`, `OnRotateStopped` | [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop), [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) |
 | `playerstart` | — | `OnPlayerSpawn`, `OnPlayerDeath` | [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start) |
 | `levelchanger` | `Trigger`, `ChangeLevel` (optional map name) | `OnUse` | [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) |
 | `monster` | `Enable`, `Disable`, `Kill`, `SetTarget` (entity name; blank = player), `Wake`, `Sleep`, `SetHealth` (int), `Respawn` (optional int health), `Hide`, `Show`, `ToggleVisibility` | `OnDeath`, `OnDamaged`, `OnSeePlayer`, `OnLostPlayer`, `OnAttack`, `OnRespawn` | [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) |
+| `decal` | `SetText` (text; `\n` starts a new line), `ClearText`, `SetFont` (font name), `SetTextColor` (`Black` or `White`; anything else is black), `SetTint` (`r g b` or `#rrggbb`; blank or anything else is white, no tint), `Hide`, `Show`, `ToggleVisibility` (generic) | — | [Decals](https://github.com/ViciousSquid/Fio/wiki/Decals) |
 | `path_node` | `Enable`, `Disable` (generic), `Toggle` | `OnMonsterArrived`, `OnMonsterLeft`, `OnWaitStart`, `OnWaitEnd`, `OnCameraArrived` | [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes) |
 | `portal` | `Enable`, `Disable`, `Toggle`, `SetColor` (`R G B`), `SetTarget` (portal name), `ShowRim`, `HideRim`, `SetWidth` (float ≥ 16), `SetHeight` (float ≥ 16) | `OnEnabled`, `OnDisabled`, `OnToggled`, `OnTeleport`, `OnPlayerEnter` | [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) |
-| `effect` | `SetType` (`FIRE`/`ORB`/`EXPLOSION`/`CUSTOM`), `SetFireTexture` (1–5), `SetOrbTexture` (1–5), `SetCustomGif` (path), `SetLoop` (bool), `Explode`, `Hide`, `Show`, `ToggleVisibility` (generic) | `OnChanged` (payload: the new value) | — |
+| `effect` | `SetType` (`FIRE`/`ORB`/`EXPLOSION`/`CUSTOM`/`PARTICLES`), `SetFireTexture` (1–5), `SetOrbTexture` (1–5), `SetCustomGif` (path), `SetLoop` (bool), `SetEmitter` (`NONE`/`SMOKE`/`STEAM`/`SPARKS`/`SPLASH`/`MIST`), `Hide`, `Show`, `ToggleVisibility` (generic), `Explode` (plays its explosion once, then returns to its own type unless its `return_after_explosion` box, **Burns again after exploding** / **Back to <type> after exploding**, is off) | `OnChanged` (payload: the new value), `OnExplode`, `OnExplodeFinished` | [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) |
+| `shake` | `Shake` (intensity 0–1; blank uses its own `intensity`; ignored while disabled), `Stop` (stops every shake now) | `OnShake` | [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) |
 | `logic_relay` | `Trigger`, `Enable`, `Disable`, `Toggle`, `Reset`, `CancelPending` | `OnTrigger` | [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) |
 | `logic_gate` | `Trigger` (signal name), `ClearInput` (signal name), `ToggleInput` (signal name), `Reset`, `Evaluate`, `Enable`, `Disable`, `Toggle` | `OnTrigger`, `OnFalse` | [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) |
 | `logic_timer` | `Enable`, `Disable`, `Toggle`, `FireTimer`, `Start`, `Stop`, `SetTime` (seconds), `ResetTimer` | `OnTimer`, `OnFinished` | [LogicTimer](https://github.com/ViciousSquid/Fio/wiki/LogicTimer) |
 | `logic_command` | `RunCommand` (command line), `Trigger` (command line), `SetCommand` (command line), `Enable`, `Disable` | `OnCommand` (payload: the command line) | [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) |
 | `logic_camera` | `Start`, `Stop`, `Pause`, `Resume`, `SetSpeed` (float ≥ 1), `LookAt` (entity name or UUID) | `OnStart`, `OnReachNode`, `OnFinished` | [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera) |
-| `logic_spawner` | `Spawn`, `Enable`, `Disable`, `SetTargetNode` (PathNode name) | `OnSpawn`, `OnMaxReached` | [Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner) |
+| `logic_spawner` | `Spawn` (spawns `spawn_count` entities), `Enable`, `Disable`, `SetTargetNode` (PathNode name) | `OnSpawn` (once per entity spawned), `OnMaxReached` | [Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner) |
 | `logic_state` | `SetValue`, `GetValue`, `ClearKey`, `ClearAll`, `CopyFrom`, `CopyValue`, `Increment`, `Decrement`, `Add`, `Subtract`, `Multiply`, `Divide`, `Min`, `Max`, `Clamp`, `Toggle`, `Compare`, `Exists`, `Missing`, `TestValue`, `SetObjectValue`, `GetObjectValue`, `ClearObjectState` | `OnValueSet`, `OnValueChanged`, `OnValueRead`, `OnValueCleared`, `OnKeyCleared`, `OnStoreFull`, `OnKeyNotFound`, `OnTrue`, `OnFalse`, `OnCompareTrue`, `OnCompareFalse` | [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) |
 
-Every type additionally accepts the generic inputs it does not handle itself (for example `Kill` on a light, `SetTint` on a speaker).
+Every type except `clip` and `nodraw` additionally accepts the generic inputs it does not handle itself (for example `Kill` on a light, `SetTint` on a speaker).
 
 Plugins register further types when loaded: the Deathmatch plugin (`deathmatchsettings`: inputs `Restart`, `EndMatch`, outputs `OnMatchStart`, `OnFrag`, `OnMatchEnd`; `deathmatchflag`: outputs `OnTaken`, `OnDrop`, `OnReturn`, `OnCapture`; `deathmatchbot`: outputs `OnDamaged`, `OnDeath`) and the Tidy plugin (`tidyreceptacle`: inputs `Reset`, `Enable`, `Disable`, outputs `OnObjectPlaced`, `OnFull`; `tidygoal`: inputs `Enable`, `Disable`, outputs `OnProgress`, `OnComplete`; and it extends `prop` with input `Reset` and output `OnTidied`). See [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) and [Tidy Plugin](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin).
+
+### I/O one entity has of its own
+
+A type's I/O is the same for every entity of that type. A brush with a [GUI face](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor) carries more, from its own authored layout, provided through `register_entity_io()` (`entity_inputs()` / `entity_outputs()` return the type's I/O followed by the entity's own). Whatever brush type it is, it gains:
+
+| Input | Parameter | Effect |
+| :--- | :--- | :--- |
+| `SetGuiText` | `element,text` (`\n`: new line) | Sets an element's text |
+| `ShowElement` / `HideElement` | element name | Shows / hides an element |
+| `EnableElement` / `DisableElement` | element name | Lets a button or list be used / greys it out |
+| `SetGuiBackground` | texture; empty for none | Image shown behind the GUI |
+| `SelectListItem` | `list,row` (row from 0, or the item's text) | Selects a list row |
+| `SetGuiParam` | `name=value` | Sets a parameter its text shows as `{param.name}` |
+| `SetGuiPage` | page name | Shows another page |
+| `GuiOn` / `GuiOff` | — | Shows the GUI / blanks it (drawn dark, not usable) |
+
+| Output | Fired when |
+| :--- | :--- |
+| `OnGuiFocus` | The player starts aiming at the GUI |
+| `OnGuiBlur` | The player stops aiming at the GUI |
+| `OnGuiPage` | The GUI shows another page (payload: its name) |
+| one `On<Name>` per button | That button is pressed |
+| one `On<Name>` per list | A row of that list is chosen (payload: the row's text) |
+
+These are offered in the I/O tab and the I/O dialog and accepted by validation. The console's `inputs` and `outputs` commands list only the type's declared I/O, not an entity's own.
 
 ## Extending the system
 
@@ -322,10 +403,11 @@ I/O activity is logged to the debug console under the `IO` category (`io_system.
 
 ## Tests
 
-`tests/io/` (`test_connections.py`, `test_io_contract.py`, `test_io_reverse_index.py`, `test_io_validation_and_dormancy.py`), `tests/logic/` (`test_io_dispatch.py`, `test_logic_primitives.py`, `test_logic_composition.py`, `test_logic_triggers.py`, `test_trigger_filters.py`, `test_logic_state.py`, `test_state_values.py`), `tests/console/test_console_undo_and_io.py`, `tests/editor/test_entity_linking.py`, `tests/persistence/test_logic_round_trip.py`.
+`tests/io/` (`test_connections.py`, `test_io_contract.py`, `test_io_reverse_index.py`, `test_io_validation_and_dormancy.py`, `test_glow_inputs.py`, `test_io_zero_delay_loops.py`, `test_clip_nodraw_io.py`, `test_gui_entity_io.py`), `tests/logic/` (`test_io_dispatch.py`, `test_io_group_targets.py`, `test_logic_primitives.py`, `test_logic_composition.py`, `test_logic_triggers.py`, `test_trigger_filters.py`, `test_use_trigger_on_mover.py`, `test_mover_move_to_path_node.py`, `test_logic_state.py`, `test_state_values.py`), `tests/engine/test_gravity_volume_runtime.py`, `tests/console/test_console_undo_and_io.py`, `tests/editor/test_entity_linking.py`, `tests/persistence/test_logic_round_trip.py`.
 
 ## See also
 
 * [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities), [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState), [LogicTimer](https://github.com/ViciousSquid/Fio/wiki/LogicTimer), [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand)
 * [Logic Graph Editor](https://github.com/ViciousSquid/Fio/wiki/Logic-Graph-Editor), [Property editor](https://github.com/ViciousSquid/Fio/wiki/Property-editor)
+* [Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes), [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor), [Brush Groups](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups), [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-Movers)
 * [Logic Thread](https://github.com/ViciousSquid/Fio/wiki/Logic-Thread), [Stable UUIDs](https://github.com/ViciousSquid/Fio/wiki/Stable-UUIDs), [Map format (.json)](https://github.com/ViciousSquid/Fio/wiki/Map-format-(.json))

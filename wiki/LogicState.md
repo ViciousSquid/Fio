@@ -1,4 +1,4 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 # LogicState
 
@@ -75,7 +75,7 @@ Parameters are split on the **first** `=` or `,`. An empty parameter makes every
 | `GetObjectValue` | `key` | `OnValueRead`, or `OnKeyNotFound` (payload: the full object key; none when the parameter or the firing entity is missing) |
 | `ClearObjectState` | — | Removes every object-local key of the firing entity. If any existed: `OnValueCleared`, then `OnKeyCleared` (payload: the entity's UUID) |
 
-**Write outputs.** A refused write fires `OnStoreFull` (payload: the key). An accepted write fires `OnValueSet` (payload `key=value`), then, only if the stored value actually changed, `OnValueChanged` (same payload). A write is refused when the key is blank, when it would add a new key to a store already at capacity, when an explicit type does not fit, or when the arithmetic is undefined (division by zero). A full store still accepts writes to keys it already holds.
+**Write outputs.** A refused write fires `OnStoreFull` (payload: the key). An accepted write fires `OnValueSet` (payload `key=value`), then, only if the stored value actually changed, `OnValueChanged` (same payload). A write is refused when the key is blank, when it would add a new key to a store already at capacity, when an explicit type does not fit, when the arithmetic is undefined (division by zero), or when the value is a number no store can hold (see *Value limits*). A full store still accepts writes to keys it already holds.
 
 **Branch outputs.** True fires `OnTrue` then `OnCompareTrue`; false fires `OnFalse` then `OnCompareFalse`.
 
@@ -119,13 +119,18 @@ The parameter is scanned for operators in the order `>=`, `<=`, `==`, `!=`, `>`,
 
 `SetObjectValue`, `GetObjectValue` and `ClearObjectState` address keys namespaced by an entity's UUID: `@<uuid>/<key>` (`LogicState.object_key`, prefix `OBJECT_KEY_PREFIX = '@'`). The UUID is the chain's **activator** (`IOManager.current_activator_id()`), falling back to the immediate source — so a monster's `OnDeath` routed through a LogicRelay still records against the monster. These are ordinary keys in the same store: they count towards capacity, appear in the editor table, and are read by `GetValue` with the full key.
 
+## Value limits
+
+A store holds only numbers it can save. Integers must lie in the signed 64-bit range (`state_values.INT_MIN` = -2^63 to `INT_MAX` = 2^63 - 1) and floats must be finite. A write whose value or arithmetic result would be `nan`, infinite or an integer outside that range (`SetValue x=1e999`, an `Increment` past `INT_MAX`) is refused and reported through `OnStoreFull`, like any other refused write. A value the parameter types explicitly as a string (`key:string=…`) is text and is not checked.
+
 ## Persistence
 
 * **The registry.** `LogicState._persistent_registry` is a class-level `dict` mapping `store_name` to its values. It lives for the life of the process and is not cleared when Play starts or stops or when a level is loaded. That is how state crosses a [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger): the next level's store of the same name is constructed, finds the registry entry and adopts it.
 * **Construction** (`_sync_from_persistent`): if the registry has `store_name`, its values are loaded; otherwise `initial_data` is copied. A registry entry therefore always wins over the designer defaults — including an entry that `ClearAll` left empty.
 * **Writes** update the entity's `_runtime_data` and, when the value changed, the registry (`_sync_to_persistent`). Entities with an empty `store_name` never touch the registry.
 * **Serialisation.** `LogicState.to_dict()` pushes the live values to the registry and writes them to the record as `runtime_data` (keys sorted, values JSON-native via `state_values.save_store`). `LogicState.from_dict()` restores `runtime_data` into the entity and the registry.
-* **What loaders do.** The level loader and the save-game restore both construct Things through `Thing.from_dict`, which instantiates the class directly and does not read `runtime_data`; `engine/savegame.py` overlays only `pos` and `properties`. Consequently a level opened in a fresh process starts from `initial_data`, and loading a save game does not roll a store's values back: within one process the store keeps whatever the registry holds. The `runtime_data` block is written to maps and saves but is only consumed by a direct `LogicState.from_dict` call.
+* **Opening a level.** The level loader constructs Things through `Thing.from_dict`, which instantiates the class directly and does not read `runtime_data`, so a level opened in a fresh process starts from `initial_data`; within one process the store adopts whatever the registry holds.
+* **Loading a save game** puts each store's saved values back: `engine/savegame.py` (`_restore_store`) loads the record's `runtime_data` (or its `initial_data` when it has none) into the live entity and into the registry, so the store holds exactly what it held when the game was saved.
 * **Plugins** share the same registry through `api.global_store` (values are returned to plugins as strings).
 
 ```json
@@ -173,7 +178,7 @@ World.OnTrue         → BossDoor.Open                 (fire once)
 
 ## Tests
 
-`tests/logic/test_logic_state.py` (every input and output, capacity, object-local state, the registry), `tests/logic/test_state_values.py` (parse, coerce, compare, arithmetic), `tests/persistence/test_logic_round_trip.py`.
+`tests/logic/test_logic_state.py` (every input and output, capacity, object-local state, the registry), `tests/logic/test_state_values.py` (parse, coerce, compare, arithmetic), `tests/logic/test_state_value_limits.py` (the integer range and non-finite values), `tests/persistence/test_logic_round_trip.py`.
 
 ## See also
 

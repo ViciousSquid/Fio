@@ -1,3 +1,7 @@
+> Applies to Fio 3.6.0.0.
+
+# Algebra and Verbs
+
 ### A compositional way to build living worlds
 
 Fio approaches gameplay from a different direction: rather than requiring developers to write a conventional gameplay codebase, it provides a vocabulary of world operations that can be connected and composed.
@@ -28,12 +32,14 @@ Consider a simple locked door:
 Switch.OnTrigger
     → LogicState.SetValue("unlocked=true")
 
-Player.Use
+DoorButton.OnTrigger
     → LogicState.Compare("unlocked==true")
 
 LogicState.OnTrue
     → Door.Open
 ```
+
+`DoorButton` is a trigger brush whose activation is set to **use**, so it fires `OnTrigger` when the player presses Use at it. A button on a [GUI face](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor) does the same job: its own output (`On<Name>`) goes to `LogicState.Compare`.
 
 There is no dedicated locked-door controller, quest manager or custom gameplay script.
 
@@ -85,3 +91,7 @@ The resulting network is the program.
 There is no separate scripting language, virtual machine or mandatory gameplay compilation stage. Fio provides the primitives and executes their connections directly within the live world.
 
 This is consistent with the wider philosophy of Fio as a world machine: the editor, simulation and renderer operate on the same world rather than requiring a separate compiled representation.
+
+## See also
+
+[Triggers & The I/O Logic System](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) · [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) · [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities)

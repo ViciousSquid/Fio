@@ -1,4 +1,6 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
+
+# Logic Entities
 
 <img width="45" height="45" alt="LogicRelay" title="LogicRelay" src="https://github.com/user-attachments/assets/5e794714-b5f9-4a05-a3a8-0af16e819a10" />
 <img width="45" height="45" alt="LogicGate" title="LogicGate" src="https://github.com/user-attachments/assets/8ceb4c08-1524-4d53-95cc-5245ce3270df" />
@@ -19,6 +21,7 @@
 | LogicState | `LogicState` | `logic_state` | Typed, persistent key/value state | [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) |
 | LogicCamera | `LogicCamera` | `logic_camera` | Cinematic camera along PathNodes, or a JSON cutscene | [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera), [Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes) |
 | LogicSpawner | `LogicSpawner` | `logic_spawner` | Create entities at runtime | [Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner) |
+| Shaker | `Shake` | `shake` | Shake the screen (camera view only) | this page, [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) |
 
 ## Placing and wiring
 
@@ -26,7 +29,7 @@ Right-click an empty spot in a 2D view (`editor/view_2d.py`):
 
 * **Logic Entities** submenu — *LogicRelay*, *LogicTimer*, *LogicGate*, *LogicCommand*, *State Store* (a LogicState).
 * **Nodes** submenu — *_Camera* (a LogicCamera) and *PathNode*.
-* **Spawner** is in the top level of the menu.
+* **Spawner** and **Shaker** are in the top level of the menu.
 
 Wire them from the Property editor's **I/O** tab, the [Logic Graph Editor](https://github.com/ViciousSquid/Fio/wiki/Logic-Graph-Editor) (`Ctrl+L`), the Logic Wizard (`Ctrl+Shift+W`) or `Ctrl+K` linking. A connection has an output, a target (name and UUID), an input, a parameter, a delay and a fire-once flag — see [Triggers & The I/O Logic System](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System).
 
@@ -199,28 +202,53 @@ Takes the view away from the player and either plays an authored JSON cutscene (
 
 ## <img width="45" height="45" alt="Camera" title="Spawner" src="https://github.com/user-attachments/assets/ba2fec59-e3cb-421e-9632-9fa09e568323" /> LogicSpawner
 
-Creates a new entity each time `Spawn` is called. Full reference: **[Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)**; demonstrated in `maps/Spawner_Test.json`.
+Creates `spawn_count` new entities each time `Spawn` is called. Full reference: **[Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)**; demonstrated in `maps/Spawner_Test.json`.
 
 | Property | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
 | `spawn_type` | string | `Monster` | A key of `editor.things.ENTITY_TYPES` (matched case-insensitively as a fallback) |
 | `target_node` | string | `""` | PathNode whose position is used; if blank or not found the spawner's own position is used |
 | `max_spawn` | int | `0` | Total spawns allowed; `0` is unlimited |
+| `spawn_count` | int | `1` | Entities created by each `Spawn` (editor range 1–64) |
+| `spawn_radius` | float | `0.0` | Spread, in world units: each entity of a batch is placed at a random distance up to this from the spawn point, evenly round a circle, at the same height. `0` puts them all on the point |
 | `spawn_properties` | object | `{}` | Properties given to each spawned entity. For `Monster`, `"random": true` picks a random monster type and variant |
 | `disabled` | bool | absent (`false`) | Set by `Enable` / `Disable`; a disabled spawner ignores `Spawn` |
 
 | Input | Parameter | Effect |
 | :--- | :--- | :--- |
-| `Spawn` | — | Spawns one entity, appends it to the world and rebuilds the entity caches |
+| `Spawn` | — | Spawns `spawn_count` entities (fewer if `max_spawn` would be passed) and indexes them into the running world |
 | `Enable` / `Disable` | — | Clear / set `disabled` |
 | `SetTargetNode` | PathNode name | Sets `target_node` (blank ignored) |
 
 | Output | Fired when |
 | :--- | :--- |
-| `OnSpawn` | An entity was spawned |
+| `OnSpawn` | An entity was spawned (once per entity) |
 | `OnMaxReached` | `Spawn` was called with the `max_spawn` limit already reached |
 
-The running count is the property `_spawn_count`. It is not reset when Play starts and is saved with the map.
+The running count is the property `_spawn_count`; it is cleared each time Play starts. Spawned entities belong to the Play session: they are removed again when Play stops, so a playtest leaves the map as authored.
+
+------------------------------------------------
+
+## Shaker
+
+Shakes the screen when its `Shake` input arrives, from any connection (a trigger's `OnTrigger`, a GUI button, a timer). It is purely visual: the camera view wobbles with a small rotation and offset that die away over `duration`, and the player, physics and the world are untouched, so aiming and collision are unaffected. Shakes overlap and add up, to a cap. Full reference: **[Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker)**.
+
+| Property | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `intensity` | float, 0–1 | `0.5` | How hard the view shakes |
+| `duration` | float, seconds | `1.0` | How long the shake takes to die away (0.05–10) |
+| `disabled` | bool | absent (`false`) | A disabled Shaker ignores `Shake` (set with the generic `Enable` / `Disable`) |
+
+| Input | Parameter | Effect |
+| :--- | :--- | :--- |
+| `Shake` | intensity 0–1 (optional) | Starts a shake at this intensity, or at the entity's own `intensity` when blank, and fires `OnShake` |
+| `Stop` | — | Stops every shake at once |
+
+| Output | Fired when |
+| :--- | :--- |
+| `OnShake` | It starts a shake |
+
+Source: `editor/things.py: Shake`, `engine/shake.py` (`ShakeRuntime`, run by the logic thread as `shake_runtime`).
 
 ------------------------------------------------
 

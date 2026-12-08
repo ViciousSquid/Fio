@@ -1,6 +1,8 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
-The **Fio Player** (`player/`) plays exported [`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) worlds on Android. Authoring and export happen in desktop Fio; the player only plays. App version: **3.5.0** (`player/buildozer.spec`, `player.__version__`).
+# Fio Player (Android)
+
+The **Fio Player** (`player/`) plays exported [`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) worlds on Android. Authoring and export happen in desktop Fio; the player only plays. The APK's version is `3.5.1` (`player/buildozer.spec`); the `player` package itself still reports `3.5.0` (`player.__version__`).
 
 ## Requirements (from `player/README.md`)
 
@@ -14,20 +16,29 @@ The **Fio Player** (`player/`) plays exported [`.fiopak`](https://github.com/Vic
 
 Python and its dependencies ship inside the APK.
 
-## Shared engine, private adapters
+## Shared engine
 
-The player runs Fio's own simulation: `player/world.py: PlayerWorld` hosts a `LogicThread` without Qt and steps it at 60 Hz, with the monster AI stepped by the same owner so nothing ticks a paused app. The APK is built from a **staged copy** of the engine (`player/tools/stage_runtime.py`): the checked-out engine is copied, the modules in `RUNTIME_MODULES` (`editor/things.py`, `io_system.py`, `io_handlers.py`, `state_values.py`, `portal_links.py`) are staged as `engine.*` with thin `editor.*` aliases, and `player/overlays/android-runtime.patch` is applied to `ENGINE_ADAPTERS` (`logic_combat`, `logic_thread`, `logic_session`, `logic_player`, `threaded_game_state`, `glb_loader`, `obj_loader`, `logic_collision`). The patch must apply with no fuzz, so an engine change that moves one of those hunks fails the build until the adapter follows. Desktop sources are never modified. The player therefore cannot be run from a plain checkout.
+The player runs Fio's own simulation: `player/world.py: PlayerWorld` hosts a `LogicThread` without Qt and steps it at 60 Hz, with the monster AI stepped by the same owner so nothing ticks a paused app.
+
+The APK is built from a **staged copy** of the checkout (`player/tools/stage_runtime.py`). Every `engine/**/*.py` is copied byte for byte; nothing is patched. What Android needs of the engine (analog movement axes, models read from a package, AI stepped on the logic thread, a level-change request) the engine provides to any host. The one thing staging arranges is where five runtime modules live: entities and their I/O are still in `editor/` on the desktop, so the modules in `RUNTIME_MODULES` (`editor/things.py` as `engine.entities`, and `io_system.py`, `io_handlers.py`, `state_values.py`, `portal_links.py`) are copied, also byte for byte, into `engine/`, with thin `editor.*` aliases.
+
+Staging fails if the staged engine has a module the checkout does not, if a source changes while it is being staged, or if any staged engine file differs from the desktop's. It writes a build receipt, `player/runtime-build.json`, with the SHA-256 of every staged source and `"same_engine": true`. Desktop sources are never modified, and the player cannot be run from a plain checkout.
 
 ## Loading a world
 
 - `engine/fiopak.py: FioPackage` reads the archive in place (the reader is shared with the desktop editor; `player.runtime.fiopak` is an alias of it). Limits: 128 MiB an asset entry, 512 MiB of cached assets, 64 MiB a map or JSON document; an import is copied to private storage with a 1 GiB limit. A package that contains plugin code is refused: plugins must be installed with the APK.
 - Assets resolve exactly, with `assets/` added or removed, in the conventional sub-folders, then by basename. `member()` and `load_json()` answer the engine's own package calls (packaged cutscenes).
-- Each brush record is brought to the engine's in-memory layout on load, as the desktop does: play state dropped, an angled face's material on its plane, and planes moved into the brush's own frame (packages carry map version 4, with world-space planes).
+- Each brush record is brought to the engine's in-memory layout on load, as the desktop does: play state dropped, an angled face's material on its plane, planes moved into the brush's own frame (packages carry map version 4, with world-space planes), and old tool-texture names renamed.
+- A map saved before masses were in kilograms has its masses converted as it is read (`engine.prop_entity.legacy_record_in_kg`). An entity type the player does not know refuses the world (`Unknown entity type`).
+- A map's terrain paint, packaged beside it as `<map>.paint`, is laid over the map as it is loaded.
+- A file the package does not hold (a sound, a world image, an asset entry, a map) is reported once to the [missing-file list](https://github.com/ViciousSquid/Fio/wiki/Missing-Files) and printed as `[Missing] ...`; a missing image is drawn as a magenta checker and a missing sound is skipped.
 - Level changes resolve inside the package (`resolve_map`), carrying the loadout.
 
 ## Renderer
 
-`player/render/renderer.py: GLESRenderer` is the player's own renderer. Desktop GLSL 3.30 sources are translated to GLSL ES 3.00 (`player/gles_shaders.py`). It reads the engine's `EntityTable` for entities and lights (`player/render/projection.py`), builds brush batches with the engine's geometry functions (`player/render/scene.py`), and draws terrain through the engine's `TerrainGL` with its programs compiled for the host (`player/render/terrain_gl.py`). Quality levels: `mobile` and `reference`, with adaptive resolution. A lost GL context drops GPU state and rebuilds it from retained data.
+`player/render/renderer.py: GLESRenderer` is the player's own renderer. Desktop GLSL 3.30 sources are translated to GLSL ES 3.00 (`player/gles_shaders.py`). It reads the engine's `EntityTable` for entities and lights (`player/render/projection.py`), builds brush batches with the engine's geometry functions (`player/render/scene.py`), and draws terrain through the engine's `TerrainGL` with its programs compiled for the host (`player/render/terrain_gl.py`). A map with several terrains draws every one of them; the terrains after the first get their own GL state the first time they are drawn (`_other_terrain_gl`). Quality levels: `mobile` and `reference`, with adaptive resolution. A lost GL context drops GPU state and rebuilds it from retained data.
+
+The player is Classic only: there is no [HD_High](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) on Android. Its dynamic-light budget is 32 lights (`engine.shaders.MAX_LIGHTS_PLAYER`), against 128 on the desktop.
 
 Not implemented (`player/VALIDATION.md`): portal virtual views and the advanced desktop water and glass passes. Shared gameplay does not imply complete visual parity.
 
@@ -41,9 +52,9 @@ Touch controls (`player/input/touch.py`) and gamepads (`player/input/gamepad.py`
 
 | Job | Proves |
 | --- | --- |
-| `validate` | Desktop export of a contract world and the showcase; staging; `player/tests`; `verify_package` (reader, every referenced asset, a simulation step); `smoke_gles` in desktop-GL, GLES and mobile-quality modes under Mesa. |
+| `validate` | Desktop export of a contract world, the showcase and `Wet_Decal_Test`; staging; `player/tests`; `verify_package` on each (reader, every referenced asset, a simulation step); `smoke_gles` in desktop-GL, GLES and mobile-quality modes under Mesa. |
 | `apk` | Debug and release APKs with Buildozer (`player/buildozer.spec`, pinned recipes in `player/p4a-recipes/`), native libraries checked. |
-| emulator | The x86_64 APK installed on an Android emulator; the showcase opened and moved through with touch input (`player/tools/test_device.py`). |
+| `emulator` | The x86_64 APK installed on an Android emulator; the showcase opened and moved through with touch input, and `Wet_Decal_Test.fiopak` opened too (`player/tools/test_device.py`). |
 
 On a development host:
 
