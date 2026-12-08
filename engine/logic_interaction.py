@@ -88,7 +88,8 @@ class LogicInteraction:
     #: Use Label (one with a label always shows it). Each is
     #: shown for as long as that first encounter lasts, and never again
     #: until Play starts afresh. "Locked", "Need <key>" and the like are not
-    #: hints: they say why something will not open, and always show.
+    #: hints: they say why something will not open, and always show -- except
+    #: that a locked door with no key shows nothing.
     HINTS = ("drop", "door", "trigger")
 
     def reset_hints(self):
@@ -162,7 +163,11 @@ class LogicInteraction:
                     key_name = found_door_brush.get("door_key_name", "")
 
                     if is_locked:
-                        self.current_hud_message = "Locked"
+                        # A locked door says nothing to a player beside it
+                        # (a lift's shaft door, opened only by I/O); one that
+                        # also takes a key says it is locked.
+                        if needs_key:
+                            self.current_hud_message = "Locked"
                         if use_key_pressed and logic.io_manager:
                             logic.io_manager.fire_output(
                                 found_door_brush,
