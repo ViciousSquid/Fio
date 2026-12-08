@@ -3365,6 +3365,73 @@ def _terrain_indexed_sources():
 
 
 # ==============================================================================
+# Welded terrains: one terrain's look blended into its neighbour's
+# ==============================================================================
+# Terrains that touch are welded (engine.terrain_set): their surfaces meet,
+# and across a band either side of the join their looks blend too. A
+# terrain's chunks near a join are drawn again, once a neighbour, with that
+# neighbour's appearance uniforms and ``uWeldPass`` its number (1 on); the
+# pass's alpha is the neighbour's share of the weld weights, the same
+# smoothstep of the distance into each terrain's rectangle the surface is
+# merged with (Terrain._weld_batch), so the two sides of a join agree. The
+# chunks' own pass has ``uWeldPass`` 0 -- the uniform's default -- and is the
+# terrain as it always was: a lone terrain's pixels do not change.
+
+#: Most terrains one terrain's weld passes blend (itself and its neighbours).
+TERRAIN_WELD_MAX = 8
+
+_WELD_MAIN_RE = re.compile(r"\bvoid\s+main\s*\(\s*\)")
+
+TERRAIN_WELD_GLSL = """
+uniform int uWeldPass;
+uniform highp vec4 uWeldRect[%(max)d];   // x0, x1, z0, z1: this terrain first
+uniform highp float uWeldBand;
+highp float fioWeldInside(highp vec4 r, highp vec2 p) {
+    highp float dx = max(max(r.x - p.x, p.x - r.y), 0.0);
+    highp float dz = max(max(r.z - p.y, p.y - r.w), 0.0);
+    if (dx > 0.0 || dz > 0.0) return -sqrt(dx * dx + dz * dz);
+    return min(min(p.x - r.x, r.y - p.x), min(p.y - r.z, r.w - p.y));
+}
+highp float fioWeldWeight(int j, highp vec2 p) {
+    highp float t = clamp(0.5 + fioWeldInside(uWeldRect[j], p)
+                          / (2.0 * max(uWeldBand, 1e-3)), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+void main() {
+    fioWeldMain();
+    if (uWeldPass > 0) {
+        // Over the passes before it, this one's share: w_i / (w_0 + .. + w_i),
+        // which composites to the weights' mean.
+        highp vec2 p = FragPos.xz;
+        highp float w = fioWeldWeight(uWeldPass, p);
+        highp float total = w;
+        for (int j = 0; j < %(max)d; ++j) {
+            if (j >= uWeldPass) break;
+            total += fioWeldWeight(j, p);
+        }
+        float a = total > 0.0 ? float(w / total) : 0.0;
+        if (a <= 0.0) discard;
+        FragColor.a = a;
+    }
+}
+""" % {'max': TERRAIN_WELD_MAX}
+
+
+def terrain_weld_source(source):
+    """The terrain fragment shader *source* (finished: every other rewrite
+    already applied) with the weld passes added (see TERRAIN_WELD_GLSL).
+    *source* itself when it has not one ``main``, or has them already."""
+    if not source or 'fioWeldMain' in source:
+        return source
+    found = list(_WELD_MAIN_RE.finditer(source))
+    if len(found) != 1 or 'FragPos' not in source:
+        return source
+    at = found[0]
+    return (source[:at.start()] + 'void fioWeldMain()' + source[at.end():]
+            + TERRAIN_WELD_GLSL)
+
+
+# ==============================================================================
 # The terrain's edge: a cliff wall of rock strata
 # ==============================================================================
 # Where the terrain ends (the edge of the world) its side is drawn as a cut

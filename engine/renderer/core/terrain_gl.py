@@ -141,6 +141,9 @@ class TerrainGL:
             fragment_code = shaders.light_ubo_source(
                 shaders.DEFAULT_SHADERS[fragment_name], caustics=self.caustics,
                 volumes=self.volumes)
+            if fragment_name == 'terrain_flat.frag':
+                # The weld passes (engine.shaders.terrain_weld_source).
+                fragment_code = shaders.terrain_weld_source(fragment_code)
             vertex_shader = compileShader(vertex_code, gl.GL_VERTEX_SHADER)
             fragment_shader = compileShader(fragment_code, gl.GL_FRAGMENT_SHADER)
             program = compileProgram(vertex_shader, fragment_shader, validate=False)
@@ -219,10 +222,17 @@ class TerrainGL:
         are (TerrainAppearance.fixed_lighting)."""
         return int(self.frame.appearance.get('uFixedLight', 0))
 
-    def _upload_appearance_uniforms(self, u):
-        for name, value in self.frame.appearance.items():
-            if name == 'uFixedLight':
-                value = self._fixed_light()
+    def _upload_appearance_uniforms(self, u, appearance=None):
+        """The frame's appearance uniforms (*appearance*: a welded
+        neighbour's, for its blend pass -- _draw_weld_passes)."""
+        own = appearance is None
+        fixed = self._fixed_light()
+        # A host that lights every terrain its own way (the player) does so
+        # for a neighbour's look as well.
+        host_light = own or fixed != int(self.frame.appearance.get('uFixedLight', 0))
+        for name, value in (self.frame.appearance if own else appearance).items():
+            if name == 'uFixedLight' and host_light:
+                value = fixed
             loc = u.get(name, -1)
             if loc is None or loc == -1:
                 continue
@@ -372,13 +382,17 @@ class TerrainGL:
         return list(zip(zip(res.tolist(), layer.tolist()),
                         cx.tolist(), cy.tolist()))
 
-    def set_heightfield_frame_uniforms(self, u, unit):
-        """Per-frame heightfield uniforms: sampler unit, tiling, gradient."""
-        count, H, C, W, D = self.frame.gradient
+    def set_heightfield_frame_uniforms(self, u, unit, look=None):
+        """Per-frame heightfield uniforms: sampler unit, tiling, gradient.
+        *look*: ``(gradient, tiling, flat_mode)`` of a welded neighbour, for
+        its blend pass (_draw_weld_passes); the frame's own by default."""
+        frame = self.frame
+        gradient, tiling, flat_mode = look or (frame.gradient, frame.tiling, frame.flat_mode)
+        count, H, C, W, D = gradient
         limit = self.frame.max_gradient_stops
         gl_state.glUniform1i(u['uHeights'], unit)
-        gl_state.glUniform1f(u['uTiling'], float(np.float32(self.frame.tiling)))
-        gl_state.glUniform1i(u['uFlatMode'], 1 if self.frame.flat_mode else 0)
+        gl_state.glUniform1f(u['uTiling'], float(np.float32(tiling)))
+        gl_state.glUniform1i(u['uFlatMode'], 1 if flat_mode else 0)
         gl_state.glUniform1i(u['uGradCount'], count)
         gl_state.glUniform1fv(u['uGradH'], limit, H)
         gl_state.glUniform3fv(u['uGradC'], limit, C)
@@ -1304,6 +1318,11 @@ class TerrainGL:
             self.set_heightfield_frame_uniforms(u, unit)
             self.total_triangles = self.draw_heightfield_slots(
                 u, drawn, unit, lod_level_loc, paint_texture_unit)
+            if getattr(frame, 'weld', None) and not frame.wireframe:
+                # Welded: the neighbours' looks blended in near the joins.
+                self.total_triangles += self._draw_weld_passes(
+                    u, prog, drawn, unit, lod_level_loc, paint_texture_unit,
+                    textures_loaded, use_tex)
         self.visible_chunks = int(len(drawn))
         #: The slots drawn this frame, in draw order (tests, Debug Tables).
         self.drawn_slots = drawn
@@ -1321,6 +1340,85 @@ class TerrainGL:
             candidates = built[self._grass_count[built] > 0]
             visible_grass = candidates[table.visible(candidates, frustum_planes)]
             self._draw_grass(visible_grass, projection, view, camera_pos, env_uniforms)
+
+    def _draw_weld_passes(self, u, prog, drawn, unit, lod_level_loc, paint_unit,
+                          textures_loaded, use_tex):
+        """Blend each welded neighbour's look into this terrain's chunks
+        near the join (``TerrainFrame.weld``; engine.shaders.
+        terrain_weld_source): the chunks drawn again, depth equal, with the
+        neighbour's appearance and the shader's alpha its weld weight's
+        share. Returns the triangles drawn. Leaves the program as it found
+        it, ``uWeldPass`` 0 and the frame's own look."""
+        band, own, neighbours = self.frame.weld
+        for name in ('uWeldPass', 'uWeldRect[0]', 'uWeldBand'):
+            if name not in u:
+                u[name] = gl.glGetUniformLocation(prog, name)
+        loc_pass = u['uWeldPass']
+        if loc_pass is None or loc_pass == -1 or not neighbours or not len(drawn):
+            return 0
+        table = self.frame.table
+        world = table.world[drawn].astype(np.float64)
+        size = table.size[drawn].astype(np.float64)
+        neighbours = neighbours[:shaders.TERRAIN_WELD_MAX - 1]
+        rects = np.zeros((shaders.TERRAIN_WELD_MAX, 4), dtype=np.float32)
+        rects[0] = own
+        for i, look in enumerate(neighbours, 1):
+            rects[i] = look[0]
+        gl_state.glUniform4fv(u['uWeldRect[0]'], shaders.TERRAIN_WELD_MAX, rects)
+        gl_state.glUniform1f(u['uWeldBand'], float(band))
+
+        blend_was = gl_state.is_enabled(gl.GL_BLEND)
+        blend_func = gl_state.blend_func()
+        mask_was = gl_state.depth_mask()
+        depth_func = int(gl.glGetIntegerv(gl.GL_DEPTH_FUNC))
+        gl_state.glEnable(gl.GL_BLEND)
+        # Colour blended by the pass's alpha; the target's own alpha kept.
+        gl_state.glBlendFuncSeparate(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA,
+                                     gl.GL_ZERO, gl.GL_ONE)
+        gl_state.glDepthFunc(gl.GL_EQUAL)
+        gl_state.glDepthMask(gl.GL_FALSE)
+        # An HD frame's other targets (normals) keep the terrain's own.
+        extra_targets = range(1, 8)
+        for index in extra_targets:
+            try:
+                gl.glColorMaski(index, False, False, False, False)
+            except Exception:
+                extra_targets = range(1, index)
+                break
+        triangles = 0
+        untextured = getattr(self, 'untextured', False)
+        try:
+            for i, (rect, appearance, gradient, use_textures, flat_mode, tiling) in \
+                    enumerate(neighbours, 1):
+                x0, x1, z0, z1 = rect
+                near = ((world[:, 0] < x1 + band) & (world[:, 0] + size > x0 - band)
+                        & (world[:, 1] < z1 + band) & (world[:, 1] + size > z0 - band))
+                slots = drawn[near]
+                if not len(slots):
+                    continue
+                for name in appearance:
+                    if name not in u:
+                        u[name] = gl.glGetUniformLocation(prog, name)
+                self._upload_appearance_uniforms(u, appearance)
+                self.set_heightfield_frame_uniforms(u, unit, (gradient, tiling, flat_mode))
+                gl_state.glUniform1i(u['use_textures'], 0 if (
+                    flat_mode or not textures_loaded or untextured) else int(bool(use_textures)))
+                gl_state.glUniform1i(loc_pass, i)
+                triangles += self.draw_heightfield_slots(
+                    u, slots, unit, lod_level_loc, paint_unit)
+        finally:
+            gl_state.glUniform1i(loc_pass, 0)
+            self._upload_appearance_uniforms(u)
+            self.set_heightfield_frame_uniforms(u, unit)
+            gl_state.glUniform1i(u['use_textures'], use_tex)
+            for index in extra_targets:
+                gl.glColorMaski(index, True, True, True, True)
+            gl_state.glDepthFunc(depth_func)
+            gl_state.glDepthMask(mask_was)
+            gl_state.glBlendFuncSeparate(*blend_func)
+            if not blend_was:
+                gl_state.glDisable(gl.GL_BLEND)
+        return triangles
 
     # -- lifetime ---------------------------------------------------------
 

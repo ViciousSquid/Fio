@@ -100,8 +100,6 @@ def build_terrains(records, make_terrain):
             import uuid
             terrain.id = uuid.uuid4().hex
         seen.add(terrain.id)
-        if len(terrains) > 1:
-            terrain.save_id = True
     weld_terrains(terrains)
     return terrains
 

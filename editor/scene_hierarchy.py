@@ -1438,6 +1438,9 @@ class SceneHierarchy(QWidget):
             edit_action = menu.addAction("Edit Terrain...")
             edit_action.setEnabled(not locked)
             lock_action = menu.addAction("Unlock" if locked else "Lock")
+            rename_action = menu.addAction("Rename...")
+            rename_action.setEnabled(row_terrain is not None
+                                     and hasattr(self.main_window, 'rename_terrain'))
             add_menu = menu.addMenu("Add Terrain Beside")
             sides = {}
             for side, label in (('-x', "West (-X)"), ('+x', "East (+X)"),
@@ -1459,6 +1462,12 @@ class SceneHierarchy(QWidget):
                 self.main_window.open_terrain_editor()
             elif action == lock_action:
                 self.main_window.set_terrain_locked(not locked, row_terrain)
+            elif action == rename_action and row_terrain is not None:
+                from PyQt5.QtWidgets import QInputDialog
+                name, ok = QInputDialog.getText(
+                    self, "Rename Terrain", "Name:", text=row_terrain.name)
+                if ok:
+                    self.main_window.rename_terrain(row_terrain, name)
             elif action == delete_action and row_terrain is not None and hasattr(
                     self.main_window, 'remove_terrain'):
                 self.main_window.remove_terrain(row_terrain)

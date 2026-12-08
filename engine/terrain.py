@@ -527,11 +527,10 @@ class Terrain:
     
     def __init__(self, texture_manager=None, seed: int = 42):
         self.seed = seed
-        #: Which terrain of the map this is (engine.terrain_set): stable
-        #: through a save and an undo. Saved only once the map has more than
-        #: one terrain (:attr:`save_id`), so a one-terrain map saves as ever.
+        #: Which terrain of the map this is (engine.terrain_set): a uuid4,
+        #: always saved, stable through a save, a load, an undo and Play. A
+        #: record without one (an older map) gets a new one when it loads.
         self.id: str = uuid.uuid4().hex
-        self.save_id: bool = False
         #: The mapper's name for it ('' -- unnamed -- is not saved).
         self.name: str = ''
         self.noise = PerlinNoise(seed)
@@ -1246,6 +1245,7 @@ class Terrain:
         elif (a.color_mode, a.layer_heights, a.layer_blend) != old_grass:
             # The grass follows the texture layers unless given its own range.
             self.table.mark_grass_dirty()
+        self._weld_grass_changed()
 
     def appearance_uniforms(self) -> Dict[str, object]:
         return terrain_style.shader_uniforms(
@@ -1318,6 +1318,21 @@ class Terrain:
             self.grass_tip_color = tuple(float(np.clip(c, 0.0, 1.0)) for c in tip_color)
         if rebuild:
             self.table.mark_grass_dirty()
+        self._weld_grass_changed()
+
+    def _grass_active(self):
+        """Whether this terrain grows grass: its own, or, welded, its
+        neighbours' reaching over the join."""
+        return bool(self.grass_enabled) or any(
+            m.grass_enabled for m in self._weld_neighbours())
+
+    def _weld_grass_changed(self):
+        """This terrain's grass or look changed: welded, the grass blended
+        from it on each side of its joins is due (its own blades carry their
+        colour then too)."""
+        if self._weld_members:
+            for member in self._weld_members:
+                member.table.mark_grass_dirty()
 
     def grass_height_bounds(self) -> Tuple[float, float]:
         """(lowest, highest) grass heights as fractions of the height range."""
@@ -1669,12 +1684,20 @@ class Terrain:
         """
         table = self.table
         size = float(table.size[slot])
+        # Welded: near a join the grass of the terrains either side blends
+        # (_weld_grass_chance); tufts are scattered at the densest of them.
+        near = self._weld_grass_near(slot)
+        if not near and not self.grass_enabled:
+            return np.empty((0, 9), dtype=np.float32)
+        density = (max([self._grass_density_now()]
+                       + [m._grass_density_now() for m in near])
+                   if near else self.grass_density)
         limit = self.GRASS_MAX_PER_CHUNK
-        if self.grass_density > LEGACY_GRASS_DENSITY_MAX:
-            limit = int(limit * (self.grass_density / LEGACY_GRASS_DENSITY_MAX))
+        if density > LEGACY_GRASS_DENSITY_MAX:
+            limit = int(limit * (density / LEGACY_GRASS_DENSITY_MAX))
         tufts = min(
             limit,
-            int(max(0.0, self.grass_density) * size * size)
+            int(max(0.0, density) * size * size)
         )
         if tufts <= 0:
             return np.empty((0, 9), dtype=np.float32)
@@ -1697,17 +1720,10 @@ class Terrain:
         gz = (self._get_raw_heights_batch(tx, tz + eps) - h0) / eps
         normal_y = 1.0 / np.sqrt(1.0 + gx * gx + gz * gz)
         keep = normal_y >= self.GRASS_MIN_NORMAL_Y
-        # Grass grows only between its lowest and highest height - by
-        # default the grass texture layer, so never on the high rock and
-        # snow nor down on the sand - thinning out across each edge.
-        low, high = self.grass_height_bounds()
-        weight = terrain_style.grass_layer_weight(
-            self._normalized_layer_height(h0), (low, high, 1.0),
-            self.appearance.layer_blend * 2.0)
-        # Broad clearings so a meadow is never an even carpet.
-        clearing = self.noise.noise2d_batch(
-            (tx - self.offset_x) * 0.0035 + 91.7, (tz - self.offset_z) * 0.0035 - 13.3)
-        weight = weight * np.clip((clearing + 0.3) / 0.45, 0.0, 1.0)
+        if near:
+            weight = self._weld_grass_chance(near, tx, tz, h0, density)
+        else:
+            weight = self._grass_chance(tx, tz, h0)
         keep &= edge_roll < weight
         tx = tx[keep]
         tz = tz[keep]
@@ -1760,7 +1776,106 @@ class Terrain:
         data[:, 6:9] = self._ground_colors(
             slot, data[:, 1], np.repeat(tuft_raw, per_tuft),
             np.repeat(tuft_slope, per_tuft))
+        if self._weld_members:
+            self._weld_grass_looks(near, data, np.repeat(tuft_raw, per_tuft),
+                                   np.repeat(tuft_slope, per_tuft))
         return data
+
+    def _grass_chance(self, tx, tz, h0):
+        """How likely a tuft at world points (raw height *h0*) is to grow,
+        0..1, by this terrain's rules alone."""
+        # Grass grows only between its lowest and highest height - by
+        # default the grass texture layer, so never on the high rock and
+        # snow nor down on the sand - thinning out across each edge.
+        low, high = self.grass_height_bounds()
+        weight = terrain_style.grass_layer_weight(
+            self._normalized_layer_height(h0), (low, high, 1.0),
+            self.appearance.layer_blend * 2.0)
+        # Broad clearings so a meadow is never an even carpet.
+        clearing = self.noise.noise2d_batch(
+            (tx - self.offset_x) * 0.0035 + 91.7, (tz - self.offset_z) * 0.0035 - 13.3)
+        return weight * np.clip((clearing + 0.3) / 0.45, 0.0, 1.0)
+
+    # -- grass across a weld ----------------------------------------------
+    # Near a join the grass is the weighted mean of the welded terrains'
+    # (the weights the surface is merged with, Terrain._weld_batch): how
+    # much grows (each one's density and rules, none where its grass is
+    # off), the blades' colour and their height. Each terrain grows its own
+    # blades, over its own ground; the two sides agree at the join.
+
+    def _grass_density_now(self):
+        return float(self.grass_density) if self.grass_enabled else 0.0
+
+    def _weld_grass_near(self, slot):
+        """The welded neighbours whose band reaches chunk *slot*."""
+        if not self._weld_members:
+            return ()
+        band = self._weld_blend()
+        x0, z0 = (float(v) for v in self.table.world[slot])
+        size = float(self.table.size[slot])
+        out = []
+        for member in self._weld_neighbours():
+            ox0, ox1, oz0, oz1 = member._weld_rect()
+            if (ox0 - band < x0 + size and ox1 + band > x0
+                    and oz0 - band < z0 + size and oz1 + band > z0):
+                out.append(member)
+        return tuple(out)
+
+    def _weld_weights(self, members, x, z):
+        """Each of *members*' weld weight at world points (rows)."""
+        blend = self._weld_blend()
+        x = np.asarray(x, dtype=np.float64)
+        z = np.asarray(z, dtype=np.float64)
+        out = np.empty((len(members), len(x)), dtype=np.float64)
+        for i, member in enumerate(members):
+            t = np.clip(0.5 + self._inside_distance(member._weld_rect(), x, z)
+                        / (2.0 * blend), 0.0, 1.0)
+            out[i] = t * t * (3.0 - 2.0 * t)
+        return out
+
+    def _weld_grass_chance(self, near, tx, tz, h0, density):
+        members = (self,) + tuple(near)
+        weights = self._weld_weights(members, tx, tz)
+        total = weights.sum(axis=0)
+        grows = np.zeros(len(tx), dtype=np.float64)
+        for member, w in zip(members, weights):
+            d = member._grass_density_now()
+            if d > 0.0:
+                grows += w * d * member._grass_chance(tx, tz, h0)
+        return grows / np.maximum(total * max(density, 1e-12), 1e-12)
+
+    def _blade_colours(self, y, raw, slope):
+        """The colour this terrain's blades have at points: its chosen blade
+        colour, else the ground's (engine shader: uMatchGround)."""
+        if self.grass_color_custom:
+            return np.broadcast_to(np.asarray(self.grass_color, dtype=np.float32),
+                                   (len(y), 3))
+        return self._ground_colors(None, y, raw, slope)
+
+    def _weld_grass_looks(self, near, data, raw, slope):
+        """Welded: each blade's colour in its record (the frame says the
+        blades take it, TerrainFrame.grass_match_ground) and, near a join,
+        colour and height blended over the terrains whose grass is on."""
+        if not near:
+            if self.grass_color_custom:
+                data[:, 6:9] = np.asarray(self.grass_color, dtype=np.float32)
+            return
+        members = [m for m in (self,) + tuple(near) if m.grass_enabled]
+        if not members or not len(data):
+            return
+        weights = self._weld_weights(members, data[:, 0], data[:, 2])
+        total = np.maximum(weights.sum(axis=0), 1e-12)
+        colour = np.zeros((len(data), 3), dtype=np.float64)
+        height = np.zeros(len(data), dtype=np.float64)
+        y = data[:, 1]
+        for member, w in zip(members, weights):
+            own = member is self
+            looks = (data[:, 6:9] if own and not self.grass_color_custom
+                     else member._blade_colours(y, raw, slope))
+            colour += w[:, None] * looks
+            height += w * float(member.grass_height)
+        data[:, 6:9] = colour / total[:, None]
+        data[:, 3] *= (height / total / max(float(self.grass_height), 1e-6)).astype(np.float32)
 
     @staticmethod
     def _grass_grow_roll(x, z):
@@ -1813,7 +1928,7 @@ class Terrain:
 
     def _paint_changed_grass(self, keys):
         """The stored paint of chunks *keys* changed: their grass is due."""
-        if not self.grass_enabled or not keys:
+        if not self._grass_active() or not keys:
             return
         table = self.table
         cap = table._capacity
@@ -1856,10 +1971,13 @@ class Terrain:
                     self._layer_heights(), a.layer_blend, a.slope_rock, averages)
                 return np.clip(out, 0.0, 1.0).astype(np.float32)
         # Biome vertex colours, normalised by the chunk's own height range as
-        # terrain.vert does.
+        # terrain.vert does (no chunk, *slot* None: the terrain's).
         table = self.table
-        lo, hi = float(table.min_y[slot]), float(table.max_y[slot])
-        if not table.built[slot] or hi <= lo:
+        if slot is None:
+            lo, hi = self._layer_height_range()
+        else:
+            lo, hi = float(table.min_y[slot]), float(table.max_y[slot])
+        if slot is not None and (not table.built[slot] or hi <= lo):
             lo, hi = self._layer_height_range()
         out = self._get_colors_batch(y, (np.asarray(y) - lo) / max(hi - lo, 1e-3)) * 1.1
         return np.clip(out, 0.0, 1.0).astype(np.float32)
@@ -1900,10 +2018,11 @@ class Terrain:
             appearance=read_only(self.appearance_uniforms()),
             gradient=self.gradient_uniforms(),
             tiling=self.TILING_SCALE,
-            grass_enabled=bool(self.grass_enabled),
+            grass_enabled=self._grass_active(),
             grass_color=tuple(self.grass_color),
             grass_tip_colour=tuple(self.grass_tip_colour()),
-            grass_match_ground=not self.grass_color_custom,
+            # Welded, every blade carries its colour (_weld_grass_looks).
+            grass_match_ground=not self.grass_color_custom or bool(self._weld_members),
             grass_tip_auto=self.grass_tip_color is None,
             grass_height=float(self.grass_height),
             grass_lod_start=self.GRASS_LOD_START,
@@ -1921,7 +2040,39 @@ class Terrain:
             height_page_layers=self.HEIGHT_PAGE_LAYERS,
             max_gradient_stops=self.MAX_GRADIENT_STOPS,
             triangle_count=self.table.triangle_count(),
-            skirt=self._published_skirt())
+            skirt=self._published_skirt(),
+            weld=self._published_weld())
+
+    def _weld_neighbours(self):
+        """The members of this terrain's weld group near enough to blend
+        into it: their rectangle within the weld band of this one's."""
+        if not self._weld_members:
+            return ()
+        band = self._weld_blend()
+        x0, x1, z0, z1 = self._weld_rect()
+        out = []
+        for member in self._weld_members:
+            if member is self:
+                continue
+            ox0, ox1, oz0, oz1 = member._weld_rect()
+            if ox0 - band < x1 and ox1 + band > x0 and oz0 - band < z1 and oz1 + band > z0:
+                out.append(member)
+        return tuple(out)
+
+    def _published_weld(self):
+        """``TerrainFrame.weld``: the looks of the welded neighbours, for the
+        renderer to blend across the band; None alone (a lone terrain's
+        frame is as it was)."""
+        neighbours = self._weld_neighbours()
+        if not neighbours:
+            return None
+        looks = tuple(
+            (tuple(float(v) for v in member._weld_rect()),
+             read_only(member.appearance_uniforms()), member.gradient_uniforms(),
+             bool(getattr(member, 'use_textures', True)), bool(member.flat_mode),
+             float(member.TILING_SCALE))
+            for member in neighbours)
+        return (float(self._weld_blend()), tuple(float(v) for v in self._weld_rect()), looks)
 
     #: The strata wall at the terrain's edge reaches this far below the
     #: lowest ground, or this share of the terrain's height range when that
@@ -2025,7 +2176,7 @@ class Terrain:
         # Grass has its own dirty queue, built in the same bounded fashion,
         # so moving the density slider cannot spike a frame by rebuilding
         # every resident chunk at once.
-        if self.grass_enabled:
+        if self._grass_active():
             grass_updates = slots[table.grass_dirty[slots] & table.built[slots]]
             for slot in grass_updates[:self.MAX_UPDATES_PER_FRAME]:
                 self._build_grass(int(slot))
@@ -3978,8 +4129,7 @@ class Terrain:
             data['height_gain'] = float(self.height_gain)
         if self.height_bias != 0.0:
             data['height_bias'] = float(self.height_bias)
-        if self.save_id:
-            data['id'] = self.id
+        data['id'] = self.id
         if self.name:
             data['name'] = self.name
         if self.locked:
@@ -4061,7 +4211,7 @@ class Terrain:
         self.enabled = _flag(data.get('enabled'), True)
         terrain_id = data.get('id')
         if isinstance(terrain_id, str) and 0 < len(terrain_id) <= 64:
-            self.id, self.save_id = terrain_id, True
+            self.id = terrain_id
         name = data.get('name')
         self.name = name[:128] if isinstance(name, str) else ''
         self.locked = bool(data.get('lock', False))

@@ -152,3 +152,84 @@ def test_unwelding_restores_the_own_surface(pair):
     terrain_set.weld_terrains([a, b])
     assert a._weld_members == ()
     np.testing.assert_array_equal(_h(a, [512.0] * 3, [10.0, 200.0, 500.0]), edge_a)
+
+
+# -- grass across the join ------------------------------------------------------
+
+@pytest.fixture
+def even_grass(monkeypatch):
+    """Grass grows wherever it may (no clearings, no height layer), so how
+    dense it is is the terrains' settings alone."""
+    monkeypatch.setattr(Terrain, '_grass_chance',
+                        lambda self, tx, tz, h0: np.ones(len(tx)))
+
+
+def _meadows(a_grass, b_grass):
+    """Two welded meadows, X 0..512 | 512..1024, every chunk built, with
+    ``set_grass`` arguments *a_grass*, *b_grass* (None: no grass)."""
+    pair = []
+    for seed, x0, x1, grass in ((3, 0, 1, a_grass), (3, 2, 3, b_grass)):
+        t = _terrain(seed, x0, x1)
+        t.flat_mode = True
+        t.grass_height_range = (0.0, 1.0)
+        t.set_grass(grass is not None, **(grass or {}))
+        pair.append(t)
+    assert terrain_set.weld_terrains(pair)
+    return pair
+
+
+def _all_blades(terrain):
+    out = []
+    for cx in range(terrain.min_chunk_x, terrain.max_chunk_x + 1):
+        for cz in range(terrain.min_chunk_z, terrain.max_chunk_z + 1):
+            slot = terrain.table.ensure(cx, cz, terrain.chunk_size,
+                                        terrain.offset_x, terrain.offset_z)
+            terrain.table.store(slot, 8, terrain.LOD_RESOLUTIONS.index(8),
+                                terrain._chunk_heights(slot, 8))
+            out.append(terrain._generate_grass_blades(slot))
+    return np.concatenate(out)
+
+
+def test_grass_density_runs_on_across_the_join(even_grass):
+    """Grass on one side only: it thins out across the band, half as dense
+    at the join, rather than stopping at it -- and the grassless terrain
+    grows the other half of the fade."""
+    a, b = _meadows(dict(density=0.05), None)
+    assert b._grass_active() and b.publish().grass_enabled
+    blades = np.concatenate([_all_blades(a), _all_blades(b)])
+    x = blades[:, 0]
+    deep = np.count_nonzero((x > 256.0) & (x < 384.0)) / 128.0
+    def per_unit(lo, hi):
+        return np.count_nonzero((x >= lo) & (x < hi)) / (hi - lo)
+    assert deep > 0
+    assert per_unit(492.0, 512.0) == pytest.approx(per_unit(512.0, 532.0), rel=0.5)
+    assert 0.25 * deep < per_unit(500.0, 524.0) < 0.75 * deep
+    assert per_unit(512.0, 580.0) > 0                       # b's half of the fade
+    assert per_unit(600.0, 1024.0) == 0                     # and none of its own
+
+
+def test_blade_colour_and_height_blend_across_the_join(even_grass):
+    a, b = _meadows(dict(density=0.05, color=(1.0, 0.0, 0.0), height=4.0),
+                    dict(density=0.05, color=(0.0, 1.0, 0.0), height=12.0))
+    assert a.publish().grass_match_ground       # every blade carries its colour
+    ba, bb = _all_blades(a), _all_blades(b)
+    for blades in (ba, bb):
+        at = np.abs(blades[:, 0] - 512.0) < 4.0
+        assert at.any()
+        np.testing.assert_allclose(blades[at, 6:9].mean(axis=0), [0.5, 0.5, 0.0], atol=0.08)
+    far_a = ba[ba[:, 0] < 300.0]
+    np.testing.assert_allclose(far_a[:, 6:9], np.tile([1.0, 0.0, 0.0], (len(far_a), 1)))
+    # Height: b's blades at the join are drawn half as tall as its own.
+    at_b = np.abs(bb[:, 0] - 512.0) < 4.0
+    far_b = bb[:, 0] > 800.0
+    ratio = bb[at_b, 3].mean() / bb[far_b, 3].mean()
+    assert ratio == pytest.approx(8.0 / 12.0, rel=0.12)
+
+
+def test_a_grass_change_on_one_side_redoes_the_others_blades():
+    a, b = _meadows(dict(density=0.05), dict(density=0.05))
+    _all_blades(b)
+    b.table.grass_dirty[:] = False
+    a.set_grass(True, color=(0.2, 0.3, 0.4))
+    cap = b.table._capacity
+    assert b.table.grass_dirty[:cap][b.table.live[:cap]].all()

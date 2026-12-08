@@ -1131,7 +1131,7 @@ class MainWindow(CurveCommands, QMainWindow):
         layout.setContentsMargins(8, 4, 8, 4)
 
         self._play_console_input = CommandInput(self._play_console_frame)
-        self._play_console_input.setPlaceholderText("Enter command...")
+        self._play_console_input.setPlaceholderText("Enter Command (or type help)")
         self._play_console_input.setFont(QFont("Fio Mono", 12))
         self._play_console_input.setStyleSheet("""
             QLineEdit {
@@ -2208,13 +2208,47 @@ class MainWindow(CurveCommands, QMainWindow):
         active = self.terrain
         state.active_terrain_index = next(
             (i for i, t in enumerate(self.terrains) if t is active), 0)
+        self._terrains_listed()
+
+    def terrain_label(self, terrain):
+        """A terrain as the editor names it: its name, or "Terrain N"."""
+        index = next((i for i, t in enumerate(self.terrains) if t is terrain), 0)
+        return getattr(terrain, 'name', '') or f"Terrain {index + 1}"
+
+    def _terrains_listed(self):
+        """The terrains, or which is edited, changed: the Terrain Editor's
+        list and the Terrain Generator action's tip follow."""
+        panel = self.__dict__.get('terrain_editor_window')
+        if panel is not None and hasattr(panel, 'refresh_terrain_list'):
+            try:
+                if self.terrain is not None and panel.terrain is not self.terrain:
+                    panel.set_terrain(self.terrain)     # the one edited now
+                else:
+                    panel.refresh_terrain_list()
+            except RuntimeError:
+                pass
+        action = self.__dict__.get('terrain_action')
+        if action is not None:
+            terrain = self.terrain
+            action.setToolTip(
+                "Open the Terrain Editor on " + (self.terrain_label(terrain)
+                                                 if terrain is not None
+                                                 else "a new terrain"))
+
+    def rename_terrain(self, terrain, name):
+        """Name *terrain* (one of the map's); '' for none."""
+        name = str(name or '').strip()[:128]
+        if terrain is None or name == terrain.name:
+            return
+        self.save_terrain_state()
+        terrain.name = name
+        self._sync_terrain_records()
+        self.mark_as_modified()
+        self.update_all_ui()
 
     def _sync_terrain_records(self):
         """The map's terrain records follow its live terrains (after one is
-        added, removed or replaced). With several, each keeps its id."""
-        several = len(self.terrains) > 1
-        for terrain in self.terrains:
-            terrain.save_id = terrain.save_id or several
+        added, removed or replaced), each with its id."""
         self.state.terrains_data = [t.to_dict() for t in self.terrains]
         self._sync_active_terrain_index()
 
@@ -2237,9 +2271,16 @@ class MainWindow(CurveCommands, QMainWindow):
             return
         if self.terrain is not None:
             self.state.terrain_data = self.terrain.to_dict()
-        self.close_terrain_editor()
         self.__dict__['_active_terrain'] = terrain
         self._sync_active_terrain_index()
+        # An open Terrain Editor follows: every tab is about this one now
+        # (one that may not be edited closes it).
+        panel = self.terrain_editor_window
+        if panel is not None:
+            if self.terrain_locked(terrain) or not hasattr(panel, 'set_terrain'):
+                self.close_terrain_editor()
+            else:
+                panel.set_terrain(terrain)
 
     def convert_brush_to_terrain(self, brush):
         """Convert To > Terrain: a terrain covering *brush*'s XZ footprint
@@ -2347,8 +2388,10 @@ class MainWindow(CurveCommands, QMainWindow):
         if terrain is None or not any(t is terrain for t in self.terrains):
             return False
         self.save_terrain_state()
-        self.close_terrain_editor()
         rest = [t for t in self.terrains if t is not terrain]
+        if not rest:
+            self.close_terrain_editor()
+        # (otherwise an open Terrain Editor follows the one edited next)
         terrain.cleanup()
         self._set_terrains(rest)
         self._sync_terrain_records()
@@ -2375,13 +2418,13 @@ class MainWindow(CurveCommands, QMainWindow):
 
     def _terrain_snapshot(self):
         """The map's terrains as data (None: none), for an undo step that
-        adds, removes or changes one: ``{'records': [(id, save_id,
+        adds, removes or changes one: ``{'records': [(id,
         record)], 'active': index}``."""
         if self.terrains:
-            return {'records': [(t.id, t.save_id, t.to_dict()) for t in self.terrains],
+            return {'records': [(t.id, t.to_dict()) for t in self.terrains],
                     'active': self.state.active_terrain_index}
         if self.state.terrains_data:
-            return {'records': [(None, False, copy.deepcopy(r))
+            return {'records': [(None, copy.deepcopy(r))
                                 for r in self.state.terrains_data], 'active': 0}
         return None
 
@@ -2394,7 +2437,7 @@ class MainWindow(CurveCommands, QMainWindow):
         if not snapshot:
             return
         terrains = []
-        for terrain_id, save_id, record in snapshot['records']:
+        for terrain_id, record in snapshot['records']:
             terrain = Terrain(seed=42)
             try:
                 terrain.from_dict(copy.deepcopy(record))
@@ -2402,7 +2445,7 @@ class MainWindow(CurveCommands, QMainWindow):
                 print(f"[Terrain] could not restore a terrain: {exc}")
                 continue
             if terrain_id is not None:
-                terrain.id, terrain.save_id = terrain_id, save_id
+                terrain.id = terrain_id
             terrains.append(terrain)
         active = next((t for t in terrains if t.id == active_id), None)
         if active is None and terrains:
@@ -6499,6 +6542,13 @@ class MainWindow(CurveCommands, QMainWindow):
         # The new map's terrains, built above
         if self.state.terrain_data and new_terrain is not None:
             self._set_terrains(new_terrains)
+            # Every terrain has an id, saved (an older map's are new now).
+            if len(terrains_data) == len(new_terrains):
+                for record, terrain in zip(terrains_data, new_terrains):
+                    if isinstance(record, dict):
+                        record['id'] = terrain.id
+            else:
+                self._sync_terrain_records()
             if self.state.editor_stream is not None:
                 # Only the terrain around the camera, like the cells.
                 for terrain in new_terrains:

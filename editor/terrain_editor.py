@@ -246,6 +246,21 @@ class TerrainEditorPanel(QWidget):
 
         main_layout.addLayout(top_button_layout)
 
+        # Which of the map's terrains (engine.terrain_set) the panel edits:
+        # choosing one makes it the editor's active terrain, and the whole
+        # panel (and the 3D view's brush bar) is then about that one.
+        terrain_row = QHBoxLayout()
+        terrain_row.setSpacing(6)
+        terrain_row.addWidget(QLabel("Terrain:"))
+        self.terrain_combo = QComboBox()
+        self.terrain_combo.setObjectName("TerrainListCombo")
+        self.terrain_combo.setToolTip("The terrain this panel edits: one of the map's terrains")
+        self.terrain_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.terrain_combo.activated.connect(self.on_terrain_chosen)
+        terrain_row.addWidget(self.terrain_combo, 1)
+        main_layout.addLayout(terrain_row)
+        self.refresh_terrain_list()
+
         # Everything below the fixed action row lives in a vertical scroll area
         # so the panel keeps its size in the dock and scrolls instead of forcing
         # the pane larger when the tabs need more room.
@@ -1314,6 +1329,61 @@ class TerrainEditorPanel(QWidget):
         self.terrain.set_use_textures(enabled)
         self.terrain_changed.emit()
     
+    # -- the map's terrains ------------------------------------------------
+
+    @staticmethod
+    def terrain_label(terrain, index):
+        """How a terrain is named in the list: its name, or "Terrain N",
+        and the start of its id."""
+        name = getattr(terrain, 'name', '') or f"Terrain {index + 1}"
+        return f"{name}  ({str(getattr(terrain, 'id', ''))[:6]})"
+
+    def _map_terrains(self):
+        terrains = tuple(getattr(self.editor, 'terrains', ()) or ())
+        return terrains or ((self.terrain,) if self.terrain is not None else ())
+
+    def refresh_terrain_list(self):
+        """Fill the terrain list from the map's terrains, the one edited
+        current (after one is added, removed, renamed or chosen elsewhere)."""
+        combo = getattr(self, 'terrain_combo', None)
+        if combo is None:
+            return
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for index, terrain in enumerate(self._map_terrains()):
+                combo.addItem(self.terrain_label(terrain, index), terrain.id)
+                if terrain is self.terrain:
+                    combo.setCurrentIndex(index)
+        finally:
+            combo.blockSignals(False)
+
+    def on_terrain_chosen(self, index):
+        terrains = self._map_terrains()
+        if not 0 <= index < len(terrains) or terrains[index] is self.terrain:
+            return
+        choose = getattr(self.editor, 'set_active_terrain', None)
+        if choose is not None:
+            choose(terrains[index])          # calls set_terrain back
+        else:
+            self.set_terrain(terrains[index])
+
+    def set_terrain(self, terrain):
+        """Edit *terrain* from now on: every tab reloads for it."""
+        if terrain is None:
+            return
+        self.terrain = terrain
+        self.load_from_terrain()
+        self._building_ui = True
+        try:
+            self.wireframe_checkbox.setChecked(bool(terrain.wireframe))
+            if hasattr(self, '_update_grass_height_ui'):
+                self._update_grass_height_ui()
+        finally:
+            self._building_ui = False
+        self.refresh_terrain_list()
+        self.update_stats()
+
     def load_from_terrain(self):
         """Load current terrain values into UI."""
         self._building_ui = True

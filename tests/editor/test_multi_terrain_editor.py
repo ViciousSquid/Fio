@@ -143,3 +143,112 @@ def test_several_terrains_save_and_load_with_their_ids(main_window, tmp_path):
     assert [t.id for t in host.terrains] == [one.id, two.id]
     assert host.terrains[1].name == 'east'
     assert all(t._weld_members for t in host.terrains)
+
+
+# -- the Terrain Editor's terrain list ------------------------------------------
+
+def _combo_texts(panel):
+    combo = panel.terrain_combo
+    return [combo.itemText(i) for i in range(combo.count())]
+
+
+def test_the_terrain_editor_lists_the_maps_terrains(main_window):
+    host = main_window
+    one, two = _two(host)
+    host.open_terrain_editor()
+    panel = host.terrain_editor_window
+    assert panel.terrain is two
+    texts = _combo_texts(panel)
+    assert texts == [f"Terrain 1  ({one.id[:6]})", f"Terrain 2  ({two.id[:6]})"]
+    assert panel.terrain_combo.currentIndex() == 1
+
+    # Choosing one: it is the active terrain and the panel is about it.
+    one.set_seed(1234)
+    panel.on_terrain_chosen(0)
+    assert host.terrain is one and panel.terrain is one
+    assert panel.seed_spin.value() == 1234
+    assert panel.terrain_combo.currentIndex() == 0
+
+
+def test_the_list_follows_the_editor(main_window):
+    host = main_window
+    one, two = _two(host)
+    host.select_terrain(one)
+    host.open_terrain_editor()
+    panel = host.terrain_editor_window
+    host.select_terrain(two)                    # the hierarchy, or the 2D view
+    assert panel.terrain is two and panel.terrain_combo.currentIndex() == 1
+    host.rename_terrain(one, 'Meadow')
+    assert _combo_texts(panel)[0] == f"Meadow  ({one.id[:6]})"
+    three = host.add_neighbour_terrain('+x', two)
+    assert three is not None and panel.terrain_combo.count() == 3
+    assert panel.terrain is three
+    host.remove_terrain(three)
+    assert panel.terrain_combo.count() == 2 and panel.terrain in host.terrains
+
+
+def test_one_terrain_is_listed_too_and_the_action_says_which(main_window):
+    host = main_window
+    brush = box_brush('a', (0, 0, 0), (CS, 32, CS))
+    host.state.brushes.append(brush)
+    one = host.convert_brush_to_terrain(brush)
+    assert "Terrain 1" in host.terrain_action.toolTip()
+    host.open_terrain_editor()
+    assert _combo_texts(host.terrain_editor_window) == [f"Terrain 1  ({one.id[:6]})"]
+    host.rename_terrain(one, 'Hills')
+    assert "Hills" in host.terrain_action.toolTip()
+
+
+# -- every terrain has an id, always saved ----------------------------------------
+
+def test_a_one_terrain_map_saves_its_terrains_id(main_window, tmp_path):
+    host = main_window
+    brush = box_brush('a', (0, 0, 0), (CS, 32, CS))
+    host.state.brushes.append(brush)
+    one = host.convert_brush_to_terrain(brush)
+    data = host.state.get_level_data()
+    assert data['terrain_data']['id'] == one.id
+    assert 'additional_terrains' not in data and data['version'] == 5
+    path = tmp_path / 'one.json'
+    path.write_text(json.dumps(data))
+    host.load_level_file(str(path))
+    assert host.terrain.id == one.id
+    host.undo() if host.state.undo_stack else None
+
+
+def test_an_older_map_gets_ids_that_then_stay(main_window, tmp_path):
+    from engine.terrain import Terrain
+    host = main_window
+    record = Terrain(seed=5).to_dict()
+    record.pop('id')
+    path = tmp_path / 'old.json'
+    path.write_text(json.dumps({'version': 5, 'brushes': [], 'things': [],
+                                'terrain_data': record}))
+    host.load_level_file(str(path))
+    given = host.terrain.id
+    assert len(given) == 32 and host.state.terrain_data['id'] == given
+    again = tmp_path / 'again.json'
+    again.write_text(json.dumps(host.state.get_level_data()))
+    host.load_level_file(str(again))
+    assert host.terrain.id == given
+
+
+def test_ids_survive_undo_and_the_world_play_builds(main_window):
+    from engine.terrain import Terrain
+    from engine.terrain_set import build_terrains, level_terrains
+    host = main_window
+    one, two = _two(host)
+    host.remove_terrain(two)
+    host.undo()
+    assert [t.id for t in host.terrains] == [one.id, two.id]
+    played = build_terrains(level_terrains(host.state.get_level_data()), Terrain)
+    assert [t.id for t in played] == [one.id, two.id]
+
+
+def test_a_copied_record_gets_a_fresh_id():
+    from engine.terrain import Terrain
+    from engine.terrain_set import build_terrains
+    record = Terrain(seed=5).to_dict()
+    copy = dict(record, offset_x=record.get('offset_x', 0.0) + 4096.0)
+    a, b = build_terrains([record, copy], Terrain)
+    assert a.id == record['id'] and b.id != a.id and len(b.id) == 32

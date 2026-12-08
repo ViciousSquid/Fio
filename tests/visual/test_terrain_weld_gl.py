@@ -129,3 +129,60 @@ def test_no_wall_is_drawn_where_terrains_join(context):
     apart, joined = walls(False), walls(True)
     # Each terrain is two chunks deep in Z: the join is two chunk sides each.
     assert [a - j for a, j in zip(apart, joined)] == [2, 2]
+
+
+# -- the looks blend across the join ------------------------------------------
+
+def _strip(context, welded, b_look):
+    """Colour along a row of pixels across the join of a red terrain and
+    one of *b_look*, seen from straight above."""
+    import glm
+    import OpenGL.GL as gl
+    from engine.terrain_set import weld_terrains
+    red = [(0.9, 0.1, 0.1)] * 2
+    left = _terrain(7, (-1, -1, -1, 0))
+    right = _terrain(7, (0, 0, -1, 0))
+    for t, look in ((left, dict(palette='custom', custom_palette=red)), (right, b_look)):
+        t.set_appearance(color_mode='palette', fixed_lighting=True, band_height=1.0e4,
+                         **look)
+    if welded:
+        weld_terrains([left, right])
+    eye = glm.vec3(0.0, 2500.0, 0.0)
+    proj = glm.ortho(-200.0, 200.0, -150.0, 150.0, 1.0, 10000.0)
+    view = glm.lookAt(eye, glm.vec3(0.0, 0.0, 0.0), glm.vec3(0, 0, 1))
+    planes = terrain_draw.frustum_planes(proj * view)
+    for _ in range(3):
+        context.bind()
+        gl.glClearColor(*SKY, 1.0)
+        gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT)
+        gl.glEnable(gl.GL_DEPTH_TEST)
+        for t in (left, right):
+            terrain_draw.draw(t, proj, view, eye, planes,
+                              env_uniforms=dict(ENV, uFogCamPos=(0.0, 2500.0, 0.0)))
+    assert glh.drain_gl_errors() == []
+    pixels = context.read_pixels().astype(np.float64)
+    # Rows in the middle of the picture; x = 0 (the join) is its middle column.
+    return pixels[H // 2 - 10:H // 2 + 10].mean(axis=0)
+
+
+@pytest.mark.parametrize('b_look', [
+    dict(palette='custom', custom_palette=[(0.1, 0.8, 0.2)] * 2),     # another colour
+    dict(palette='custom', custom_palette=[(0.2, 0.3, 0.9)] * 2),
+], ids=['green', 'blue'])
+def test_two_looks_blend_across_the_join_with_no_colour_line(context, b_look):
+    """Welded terrains of different looks: across the band either side of
+    the join the colour runs smoothly from one to the other, with no line
+    (unwelded, the step is the whole difference, in one pixel)."""
+    strip = _strip(context, True, b_look)
+    left, right = strip[10], strip[-10]
+    total = np.abs(left - right).max()
+    assert total > 100.0, "the two looks should differ"
+    steps = np.abs(np.diff(strip, axis=0)).max(axis=-1)
+    assert steps.max() < 0.12 * total, (
+        f"a colour step of {steps.max():.0f} of {total:.0f} across the join")
+    middle = strip[W // 2]
+    # Half way at the join itself.
+    assert np.abs(middle - (left + right) / 2.0).max() < 0.15 * total
+
+    apart = _strip(context, False, b_look)
+    assert np.abs(np.diff(apart, axis=0)).max() > 0.6 * total   # the line welding removes
