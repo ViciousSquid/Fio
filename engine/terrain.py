@@ -10,6 +10,7 @@ from typing import List, Dict, Tuple, Optional
 import math
 import time
 import random
+import uuid
 from . import shaders
 from . import terrain_style
 import queue
@@ -526,6 +527,13 @@ class Terrain:
     
     def __init__(self, texture_manager=None, seed: int = 42):
         self.seed = seed
+        #: Which terrain of the map this is (engine.terrain_set): stable
+        #: through a save and an undo. Saved only once the map has more than
+        #: one terrain (:attr:`save_id`), so a one-terrain map saves as ever.
+        self.id: str = uuid.uuid4().hex
+        self.save_id: bool = False
+        #: The mapper's name for it ('' -- unnamed -- is not saved).
+        self.name: str = ''
         self.noise = PerlinNoise(seed)
         self.features = TerrainFeatures(self.noise, seed)
         self.biome: BiomeConfig = BIOMES[DEFAULT_BIOME]
@@ -3805,6 +3813,10 @@ class Terrain:
             data['height_gain'] = float(self.height_gain)
         if self.height_bias != 0.0:
             data['height_bias'] = float(self.height_bias)
+        if self.save_id:
+            data['id'] = self.id
+        if self.name:
+            data['name'] = self.name
         if self.locked:
             # The editor's lock ("Prevent selection/editing"), as a brush's.
             # Written only when set, so an unlocked terrain's record is
@@ -3882,6 +3894,11 @@ class Terrain:
         if not isinstance(data, dict):
             data = {}
         self.enabled = _flag(data.get('enabled'), True)
+        terrain_id = data.get('id')
+        if isinstance(terrain_id, str) and 0 < len(terrain_id) <= 64:
+            self.id, self.save_id = terrain_id, True
+        name = data.get('name')
+        self.name = name[:128] if isinstance(name, str) else ''
         self.locked = bool(data.get('lock', False))
         self.solid = _flag(data.get('solid'), True)
         seed = _finite_number(data.get('seed'), 42, 0, self.MAX_SEED)

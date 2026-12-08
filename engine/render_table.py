@@ -904,9 +904,8 @@ class RenderTable:
 
     def _note_curves(self, brushes, slots):
         """Keep :attr:`_curve_slots` right for re-read *slots*."""
-        from engine import patch_geometry
         for slot in slots:
-            if patch_geometry.is_curve(brushes[slot]):
+            if isinstance(brushes[slot].get('patch'), dict):
                 self._curve_slots.add(slot)
             else:
                 self._curve_slots.discard(slot)
@@ -1542,11 +1541,10 @@ class RenderTable:
         self._resolve_cold_rows(fresh, brushes)
         # The curves, and their seams with each other (engine.patch_seams):
         # a surviving curve whose seam changed is made again too.
-        from engine import patch_geometry
         self._curve_slots = {
-            int(slot) for slot in np.flatnonzero(
+            slot for slot in np.flatnonzero(
                 self.class_bits[:n] & CLASS_HAS_GEOMETRY).tolist()
-            if patch_geometry.is_curve(brushes[int(slot)])}
+            if isinstance(brushes[slot].get('patch'), dict)}
         reseam = set(self._update_seams(brushes)) & survivors
         for slot in reseam:
             new_geometry_records[slot] = self._geometry_record(

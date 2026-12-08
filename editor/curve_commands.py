@@ -686,8 +686,9 @@ class CurveCommands:
         self._bend = {'curve': curve, 'original': original, 'axis': axis,
                       'along': frame['along'], 'frames': {axis: frame},
                       'pos': frame['length'] * 0.5, 'side': 1,
-                      'radius': float(round(max(frame['radius'], 16.0))),
+                      'steps': 1.0, 'radius': 1.0,
                       'angle': 0.0, 'changed': False}
+        self._bend['radius'] = self._bend_grid()
         self._bend_drag = None
         self.view_3d.tips.reopen('bend')
         # The panel shows the bend's fields, but the keyboard stays where it
@@ -829,14 +830,44 @@ class CurveCommands:
         self._bend_shown()
         return True
 
+    #: The circle is a whole number of grid steps across (its radius), or
+    #: a half, quarter or eighth of one for the tightest bends; a smaller
+    #: grid makes smaller circles for railings and fine pipework.
+    BEND_MIN_STEPS = 0.125
+
+    @classmethod
+    def _next_bend_steps(cls, steps, delta):
+        """One size up (*delta* > 0) or down from *steps* grid steps:
+        whole steps down to one, then halves."""
+        steps = float(steps)
+        for _ in range(abs(int(delta))):
+            if delta > 0:
+                steps = steps * 2.0 if steps < 1.0 else math.floor(steps + 1e-9) + 1.0
+            else:
+                steps = math.ceil(steps - 1e-9) - 1.0 if steps > 1.0 else steps / 2.0
+        return max(cls.BEND_MIN_STEPS, steps)
+
     def bend_resize(self, steps, grid=None):
-        """The circle *steps* grid steps bigger (or smaller, at least 1):
-        Up / Down, or the scroll wheel over it in a 2D view."""
+        """The circle *steps* sizes bigger (or smaller): Up / Down, or the
+        scroll wheel over it in a 2D view. Its radius stays a number of grid
+        steps, so it follows the grid when that changes."""
         bend = self._bend
         if bend is None:
             return False
         grid = float(grid or self._bend_grid())
-        done = self.set_bend(radius=max(1.0, bend['radius'] + steps * grid))
+        count = self._next_bend_steps(bend.get('steps', 1.0), steps)
+        done = self.set_bend(radius=count * grid)
+        self._bend_shown()
+        return done
+
+    def bend_grid_changed(self, grid=None):
+        """The editor's grid size changed: the circle keeps its number of
+        grid steps, so a smaller grid makes it smaller."""
+        bend = self._bend
+        if bend is None:
+            return False
+        grid = float(grid or self._bend_grid())
+        done = self.set_bend(radius=bend.get('steps', 1.0) * grid)
         self._bend_shown()
         return done
 
@@ -858,9 +889,12 @@ class CurveCommands:
         bend = self._bend
         if bend is None or self.view_3d.tips.is_closed('bend'):
             return None
-        return (f"Bend: {bend['angle']:g}° round a {bend['radius']:g}-unit circle",
+        steps = bend.get('steps', 1.0)
+        size = (f"{steps:g} grid step" + ("" if steps == 1 else "s"))
+        return (f"Bend: {bend['angle']:g}° round a {bend['radius']:g}-unit circle ({size})",
                 "Drag the green handle in a 2D view   Drag the circle to slide it, "
-                "scroll to resize   Tab: other side   Enter: keep   Esc: cancel")
+                "scroll or \u2191 \u2193 to resize (or change the grid size)   "
+                "Tab: other side   Enter: keep   Esc: cancel")
 
     def check_bend(self):
         """End Bend mode if its curve went away or is no longer the one
@@ -906,6 +940,7 @@ class CurveCommands:
             return False
         settings = {k: v for k, v in settings.items()
                     if k in ('axis', 'pos', 'side', 'radius', 'angle')}
+        bend.setdefault('steps', 1.0)
         if 'axis' in settings:
             settings['axis'] = _signed_axis(settings['axis'])[0]
             if self._bend_frame(settings['axis']) is None:
@@ -915,7 +950,10 @@ class CurveCommands:
         if 'side' in settings:
             settings['side'] = 1 if settings['side'] >= 0 else -1
         if 'radius' in settings:
-            settings['radius'] = max(1.0, float(settings['radius']))
+            grid = self._bend_grid()
+            settings['radius'] = max(self.BEND_MIN_STEPS * grid,
+                                     float(settings['radius']))
+            settings['steps'] = settings['radius'] / grid
         if 'angle' in settings:
             settings['angle'] = max(-360.0, min(360.0, float(settings['angle'])))
         keep = {k: bend[k] for k in settings}

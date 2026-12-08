@@ -554,7 +554,9 @@ def scan_world(state, *, package=None, engine=True) -> int:
     else:
         from engine.items import DEFAULT_REGISTRY
         scan.items(DEFAULT_REGISTRY)
-    scan.terrain(getattr(state, 'terrain_data', None))
+    for terrain_data in (getattr(state, 'terrains_data', None)
+                         or [getattr(state, 'terrain_data', None)]):
+        scan.terrain(terrain_data)
     if engine:
         scan.engine()
     return scan.new

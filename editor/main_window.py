@@ -4042,6 +4042,9 @@ class MainWindow(CurveCommands, QMainWindow):
             changed = getattr(view, 'grid_size_changed', None)
             if changed is not None:
                 changed()
+        # Bend's circle is a number of grid steps: it follows the grid.
+        if self.bend_active():
+            self.bend_grid_changed(snapped_size)
         self.refresh_views()
 
     def set_world_size(self, size):

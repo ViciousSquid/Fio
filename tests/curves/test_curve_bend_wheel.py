@@ -38,7 +38,7 @@ def test_a_bend_starts_straight_with_the_circle_halfway_along(bending):
     bend = host.bend_settings()
     assert bend['angle'] == 0.0 and bend['side'] == 1
     assert bend['pos'] == pytest.approx(bend['length'] * 0.5)
-    assert bend['radius'] == max(16.0, round(bend['pipe_radius']))
+    assert bend['radius'] == pytest.approx(host._bend_grid())   # one grid step
     # An upright cylinder points into the Top view: it is bent seen from
     # the front or side instead.
     assert abs(bend['axis'][1]) < 1e-9
@@ -58,7 +58,7 @@ def test_the_keys_change_the_angle_the_circle_and_its_side(bending):
     assert host.bend_settings()['radius'] == pytest.approx(radius + grid)
     host.bend_key(Qt.Key_Down)
     host.bend_key(Qt.Key_Down)
-    assert host.bend_settings()['radius'] == pytest.approx(max(1.0, radius - grid))
+    assert host.bend_settings()['radius'] == pytest.approx(grid * 0.5)   # half a step
     host.bend_key(Qt.Key_Tab)
     assert host.bend_settings()['side'] == -1
     assert not host.bend_key(Qt.Key_A)              # not Bend's key
@@ -191,8 +191,9 @@ def test_scrolling_over_the_circle_resizes_it(bending):
     from PyQt5.QtGui import QWheelEvent
     host, _curve = bending
     view = _view_for(host)
-    view.grid_size = 8
+    host.set_grid_size(8)
     radius = host.bend_settings()['radius']
+    assert radius == pytest.approx(8.0)              # one grid step
     zoom = view.zoom_factor
     centre, _r, _h = view._bend_screen(view._bend_gizmo())
     wheel = QWheelEvent(QPointF(centre), QPointF(centre), P(0, 0), P(0, 120), Qt.NoButton,
@@ -274,3 +275,42 @@ def test_the_angle_stops_where_the_pipe_runs_out(main_window):
     assert host.bend_settings()['angle'] == pytest.approx(-math.degrees(
         bend['pos'] / (bend['radius'] + bend['pipe_radius'])))
     host.end_bend(apply=False)
+
+
+def test_the_circle_follows_the_grid_size(bending):
+    """The circle is a number of grid steps: a smaller grid makes a smaller
+    circle, for tight bends in railings and fine pipework."""
+    host, _curve = bending
+    host.set_grid_size(16)
+    host.bend_key(Qt.Key_Up)                         # 2 steps
+    assert host.bend_settings()['radius'] == pytest.approx(32.0)
+    host.set_grid_size(4)
+    assert host.bend_settings()['radius'] == pytest.approx(8.0)
+    assert "2 grid steps" in host.bend_tip()[0]
+    host.set_grid_size(2)
+    for _ in range(4):
+        host.bend_key(Qt.Key_Down)                   # 2 -> 1 -> 1/2 -> 1/4 -> 1/8
+    assert host.bend_settings()['radius'] == pytest.approx(0.25)
+    host.bend_key(Qt.Key_Down)                       # no smaller than an eighth
+    assert host.bend_settings()['radius'] == pytest.approx(0.25)
+    host.end_bend(apply=False)
+
+
+def test_a_thin_pipe_bends_tightly_on_a_small_grid(main_window):
+    """A railing-thin pipe on a 2-unit grid bends round a 2-unit circle,
+    staying round."""
+    host = main_window
+    host.placement_position = lambda: [0.0, 64.0, 0.0]
+    curve = host.create_curve('cylinder')
+    pts = pg.world_points(curve).copy()
+    centre = pts.reshape(-1, 3).mean(axis=0)
+    pts[..., 0] = centre[0] + (pts[..., 0] - centre[0]) / 32.0      # radius 2
+    pts[..., 2] = centre[2] + (pts[..., 2] - centre[2]) / 32.0
+    assert pg.set_world_points(curve, pts)
+    host.set_grid_size(2)
+    assert host.begin_bend()
+    assert host.bend_settings()['radius'] == pytest.approx(2.0)
+    host.set_bend(angle=90.0)
+    assert host.bend_settings()['angle'] == pytest.approx(90.0)
+    assert pg.world_points(curve).shape[0] == 9
+    host.end_bend(apply=True)

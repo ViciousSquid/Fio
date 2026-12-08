@@ -560,6 +560,34 @@ class EditorState:
             self.mark_world_changed(changed)
         return changed
 
+    # -- Terrains ------------------------------------------------------------
+    # ``terrains_data``: the record (Terrain.to_dict) of each of the map's
+    # terrains, the first first (engine.terrain_set). ``terrain_data`` is
+    # the first, as it was when a map had one; setting it None removes them
+    # all.
+
+    @property
+    def terrain_data(self):
+        records = self.__dict__.get('terrains_data')
+        return records[0] if records else None
+
+    @terrain_data.setter
+    def terrain_data(self, value):
+        records = self.__dict__.get('terrains_data')
+        if value is None:
+            self.terrains_data = []
+        elif records:
+            records[0] = value
+        else:
+            self.terrains_data = [value]
+
+    def terrain_record(self, terrain_id):
+        """The record of the terrain with *terrain_id*, or None."""
+        for record in self.terrains_data:
+            if isinstance(record, dict) and record.get('id') == terrain_id:
+                return record
+        return None
+
     def defer_terrain_sync(self, sync):
         """*sync()* will copy the live terrain into ``terrain_data``; it is
         run before anything reads the scene to keep it (a save, an autosave,
@@ -617,9 +645,11 @@ class EditorState:
         if items:
             data['items'] = items
 
-        # Include terrain data if present
+        # Include terrain data if present: the first terrain as ever, any
+        # others beside it (engine.terrain_set).
         if self.terrain_data:
-            data['terrain_data'] = self.terrain_data
+            from engine.terrain_set import set_level_terrains
+            set_level_terrains(data, [d for d in self.terrains_data if d])
 
         # Visgroups and the cordon (Visgroups & Cordon window), when used.
         filters = self.view_filters
@@ -1029,7 +1059,8 @@ class EditorState:
         self.editor_stream = stream
         self._invalidate_entity_caches()
 
-        self.terrain_data = level_data.get('terrain_data', None)
+        from engine.terrain_set import level_terrains
+        self.terrains_data = level_terrains(level_data)
         self._terrain_sync = None           # it was the old terrain's
         self.view_filters.load_level_data(level_data)
         self.item_definitions.load(level_data.get('items'))

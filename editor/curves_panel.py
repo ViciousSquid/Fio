@@ -275,11 +275,12 @@ class CurvesPanel(QWidget):
         bend_grid.addWidget(self.bend_angle, 1, 3)
         bend_grid.addWidget(QLabel("Circle radius:"), 2, 0, 1, 2)
         self.bend_radius = QDoubleSpinBox()
-        self.bend_radius.setRange(1.0, 8192.0)
-        self.bend_radius.setDecimals(1)
+        self.bend_radius.setRange(0.25, 8192.0)
+        self.bend_radius.setDecimals(2)
         self.bend_radius.setSingleStep(8.0)
-        self.bend_radius.setToolTip("The circle the curve wraps round (Up / Down, "
-                                    "or scroll over it in a 2D view)")
+        self.bend_radius.setToolTip("The circle the curve wraps round: a number of "
+                                    "grid steps, so a smaller grid makes it smaller "
+                                    "(Up / Down, or scroll over it in a 2D view)")
         self.bend_radius.valueChanged.connect(lambda v: self._set_bend(radius=v))
         bend_grid.addWidget(self.bend_radius, 2, 2, 1, 2)
         bend_grid.addWidget(QLabel("Position along:"), 3, 0, 1, 2)
