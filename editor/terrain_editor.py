@@ -493,6 +493,29 @@ class TerrainEditorPanel(QWidget):
         
         height_group.setLayout(height_layout)
         biome_layout.addWidget(height_group)
+
+        # Where this terrain meets another (welded): how wide its biome
+        # blends into the other's. The widest of the two is used, both sides.
+        border_group = QGroupBox("Weld / Border")
+        border_layout = QFormLayout(border_group)
+        border_layout.setSpacing(10)
+        border_layout.setContentsMargins(12, 20, 12, 12)
+        self.blend_width_spin = QDoubleSpinBox()
+        self.blend_width_spin.setObjectName("BlendWidthSpin")
+        self.blend_width_spin.setRange(*Terrain.BLEND_WIDTH_RANGE)
+        self.blend_width_spin.setSingleStep(0.25)
+        self.blend_width_spin.setDecimals(2)
+        self.blend_width_spin.setSuffix(" chunks")
+        self.blend_width_spin.setToolTip(
+            "How wide this terrain's biome blends into a terrain it touches:"
+            " height, colours, textures and grass cross-fade over this width,"
+            " along a meandering line. Where two terrains disagree, the wider"
+            " is used on both sides.")
+        self.blend_width_spin.setValue(float(getattr(
+            self.terrain, 'blend_width', Terrain.DEFAULT_BLEND_WIDTH)))
+        self.blend_width_spin.valueChanged.connect(self.on_blend_width_changed)
+        border_layout.addRow("Blend Width:", self.blend_width_spin)
+        biome_layout.addWidget(border_group)
         
         # Seed controls
         seed_group = QGroupBox("Random Seed")
@@ -1532,6 +1555,8 @@ class TerrainEditorPanel(QWidget):
         # Height
         self.base_height_spin.setValue(self.terrain.biome.base_height)
         self.height_scale_spin.setValue(self.terrain.biome.height_scale)
+        self.blend_width_spin.setValue(float(getattr(
+            self.terrain, 'blend_width', Terrain.DEFAULT_BLEND_WIDTH)))
         
         # Seed
         self.seed_spin.setValue(self.terrain.seed)
@@ -1841,6 +1866,12 @@ class TerrainEditorPanel(QWidget):
         self.terrain.mark_all_dirty()
         self.terrain_changed.emit()
     
+    def on_blend_width_changed(self, value):
+        if self._building_ui:
+            return
+        if self.terrain.set_blend_width(value):
+            self.terrain_changed.emit()
+
     def on_seed_changed(self, value):
         if self._building_ui:
             return

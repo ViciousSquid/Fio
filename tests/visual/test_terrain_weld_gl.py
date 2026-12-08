@@ -190,3 +190,71 @@ def test_two_looks_blend_across_the_join_with_no_colour_line(context, b_look, mo
 
     apart = _strip(context, False, b_look)
     assert np.abs(np.diff(apart, axis=0)).max() > 0.6 * total   # the line welding removes
+
+
+def _biome_strip(context, welded):
+    """Colour across the join of Rocky Mountains (-X) and Desert (+X) seen
+    from straight above, over the whole blend: one column per pixel, the
+    picture's middle rows averaged."""
+    import glm
+    import OpenGL.GL as gl
+    from engine.terrain_set import weld_terrains
+    mountains = _terrain(1, (-4, -1, -2, 1))
+    desert = _terrain(2, (0, 3, -2, 1))
+    mountains.set_biome('rocky_mountains')
+    desert.set_biome('desert')
+    # Fixed ids: the join's meander is seeded by them.
+    mountains.id, desert.id = 'm' * 32, 'd' * 32
+    for t in (mountains, desert):
+        t.set_appearance(fixed_lighting=True)
+    if welded:
+        weld_terrains([mountains, desert])
+    eye = glm.vec3(0.0, 4000.0, 0.0)
+    proj = glm.ortho(-1000.0, 1000.0, -750.0, 750.0, 1.0, 10000.0)
+    view = glm.lookAt(eye, glm.vec3(0.0, 0.0, 0.0), glm.vec3(0, 0, 1))
+    planes = terrain_draw.frustum_planes(proj * view)
+    for _ in range(3):
+        context.bind()
+        gl.glClearColor(*SKY, 1.0)
+        gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT)
+        gl.glEnable(gl.GL_DEPTH_TEST)
+        for t in (mountains, desert):
+            terrain_draw.draw(t, proj, view, eye, planes,
+                              env_uniforms=dict(ENV, uFogCamPos=(0.0, 4000.0, 0.0)))
+    assert glh.drain_gl_errors() == []
+    pixels = context.read_pixels().astype(np.float64)
+    return pixels, mountains
+
+
+def test_two_real_biomes_blend_with_no_colour_line(context):
+    """Rocky Mountains beside Desert, welded with the default (wide,
+    meandering) blend: no colour line where they meet -- no step there
+    bigger than the ground's own texture makes -- and the change from one
+    look to the other spread over hundreds of units, not a pixel."""
+    pixels, _ = _biome_strip(context, True)
+    rows = pixels[H // 2 - 20:H // 2 + 20]
+    strip = rows.mean(axis=0)
+    # Looking down with +Z up the picture, +X (the desert) is on the left.
+    desert, mountains = strip[5:40].mean(axis=0), strip[160:195].mean(axis=0)
+    total = np.abs(desert - mountains).max()
+    assert total > 30.0, "the two biomes should look different"
+    steps = np.abs(np.diff(strip, axis=0)).max(axis=-1)
+    own = max(steps[5:50].max(), steps[150:195].max())
+    join = steps[W // 2 - 20:W // 2 + 20].max()
+    assert join <= max(1.5 * own, 0.2 * total), (
+        f"a {join:.0f} step at the join (the biomes' own: {own:.0f}, of {total:.0f})")
+    # Wide: a tenth to nine tenths of the way across more than 25 pixels
+    # (250 units) of the picture's middle rows (39; the old blend: 12).
+    axis = int(np.argmax(np.abs(desert - mountains)))
+    share = (strip[:, axis] - desert[axis]) / (mountains[axis] - desert[axis])
+    between = np.count_nonzero((share > 0.1) & (share < 0.9))
+    assert between > 25, f"the blend is only {between} pixels wide"
+    # Each picture row meets the other biome at its own place: a meander.
+    halfway = [int(np.argmin(np.abs((row[:, axis] - desert[axis])
+                                    / (mountains[axis] - desert[axis]) - 0.5)))
+               for row in pixels[30:120:8].astype(np.float64)]       # over the ground
+    assert max(halfway) - min(halfway) >= 2
+
+    apart, _ = _biome_strip(context, False)
+    apart_steps = np.abs(np.diff(apart[H // 2 - 20:H // 2 + 20].mean(axis=0), axis=0)).max(axis=-1)
+    assert apart_steps[W // 2 - 3:W // 2 + 3].max() > join      # the line welding removes

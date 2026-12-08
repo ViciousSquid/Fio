@@ -377,8 +377,12 @@ class TerrainGL:
         cx[:, :2] = table.world[slots]
         cx[:, 2] = table.size[slots] / res
         cy = np.empty((len(slots), 2), dtype=np.float32)
-        cy[:, 0] = lo
-        cy[:, 1] = np.where(hi > lo, hi - lo, 1.0)
+        fixed = getattr(self, '_gradient_range', None)
+        if fixed is not None:
+            cy[:] = fixed
+        else:
+            cy[:, 0] = lo
+            cy[:, 1] = np.where(hi > lo, hi - lo, 1.0)
         return list(zip(zip(res.tolist(), layer.tolist()),
                         cx.tolist(), cy.tolist()))
 
@@ -1310,6 +1314,11 @@ class TerrainGL:
         # The height grids live in texture units above the shadow cube-maps.
         unit = height_texture_unit
         drawn = slots[visible & table.built[slots]]
+        # Welded, the gradient is read against the terrain's own height
+        # range rather than each chunk's (Terrain._gradient_range): a look
+        # is then one colour at a point from both sides of a join.
+        weld = getattr(frame, 'weld', None)
+        self._gradient_range = weld[6] if weld is not None and len(weld) > 6 else None
         if blocks:
             for slot in self._stale(frame.products.blocks, self._block_version, drawn):
                 self._upload_block_mesh(slot)
@@ -1432,6 +1441,7 @@ class TerrainGL:
                 extra_targets = range(1, index)
                 break
         triangles = 0
+        own_range = getattr(self, '_gradient_range', None)
         untextured = getattr(self, 'untextured', False)
         try:
             for i, look in enumerate(neighbours, 1):
@@ -1455,9 +1465,12 @@ class TerrainGL:
                     holes[0] = own_hole if own_hole is not None else (0.0, 0.0, 0.0, 0.0)
                     gl_state.glUniform4fv(u['uWeldHole[0]'], shaders.TERRAIN_WELD_MAX, holes)
                 gl_state.glUniform1i(loc_pass, i)
+                # The neighbour's gradient against its own height range.
+                self._gradient_range = look[8] if len(look) > 8 else own_range
                 triangles += self.draw_heightfield_slots(
                     u, slots, unit, lod_level_loc, paint_unit)
         finally:
+            self._gradient_range = own_range
             gl_state.glUniform1i(loc_pass, 0)
             self._upload_appearance_uniforms(u)
             self.set_heightfield_frame_uniforms(u, unit)

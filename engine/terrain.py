@@ -1023,9 +1023,9 @@ class Terrain:
     #: terrains then wanders by the difference of their two fields --
     #: decided by the pair's ids, the same every time, and a function of
     #: the point alone like the rest of the weight.
-    WELD_JITTER = 0.5
+    WELD_JITTER = 0.9
     #: The jitter's waves: (wavelength in half-widths, share of the jitter).
-    WELD_WAVES = ((5.0, 0.55), (8.5, 0.3), (14.0, 0.15))
+    WELD_WAVES = ((3.5, 0.55), (6.0, 0.3), (10.0, 0.15))
 
     # -- holes: where another terrain is ---------------------------------
     # A terrain Big World fills over the world (terrain_fill: the map's
@@ -1264,12 +1264,27 @@ class Terrain:
         :meth:`_layer_height_range` when welded)."""
         if not self._weld_members:
             return self._layer_height_range()
+        if self.__dict__.get('_own_range') is not None:
+            return self._own_range
         saved = self._weld_members, self._height_range
         self._weld_members, self._height_range = (), None
         try:
-            return self._layer_height_range()
+            self._own_range = self._layer_height_range()
+            return self._own_range
         finally:
             self._weld_members, self._height_range = saved
+
+    def _gradient_range(self):
+        """``(low, span)`` the biome gradient is read against when welded:
+        the group's height range, as the texture layers are
+        (:meth:`_layer_height_range`) -- the same wherever a look is drawn,
+        on its own chunks or blended over a neighbour's, so the look at a
+        point is one colour from both sides of a join, and the low biome's
+        look climbing the band runs up its gradient rather than jumping to
+        its top. (A lone terrain reads it against each chunk's own range, as
+        it always has.)"""
+        lo, hi = self._layer_height_range()
+        return (float(lo), float(max(hi - lo, 1.0)))
 
     def _joined_edge_slots(self, slots):
         """Which of *slots* lie along a joined edge (their LOD is pinned to
@@ -1358,6 +1373,7 @@ class Terrain:
 
     def invalidate_height_range(self):
         self._height_range = None
+        self._own_range = None
 
     def set_appearance(self, **options):
         """Change any appearance options by name (see TerrainAppearance).
@@ -1439,8 +1455,7 @@ class Terrain:
                 self.grass_color = tuple(self.biome.color_gradient[0][1])
             # Each biome brings its own texture layer heights.
             self.appearance.layer_heights = None
-            self.invalidate_height_range()
-            self.table.mark_all_dirty()
+            self.mark_all_dirty()
 
     @property
     def grass_height(self) -> float:
@@ -1645,6 +1660,30 @@ class Terrain:
     def mark_all_dirty(self):
         self.invalidate_height_range()
         self.table.mark_all_dirty()
+        if self._weld_members:
+            self._weld_neighbours_dirty()
+
+    def _weld_neighbours_dirty(self):
+        """This terrain's whole surface (or look) changed: the chunks of its
+        welded neighbours its blend reaches are built again, their grass
+        too -- a biome edit shows on both sides of the join."""
+        reach = self._weld_reach()
+        x0, x1, z0, z1 = self._weld_rect()
+        for member in self._weld_members:
+            if member is self:
+                continue
+            table = member.table
+            slots = table.live_slots()
+            if len(slots):
+                size = table.size[slots]
+                wx, wz = table.world[slots, 0], table.world[slots, 1]
+                hit = ((wx < x1 + reach) & (wx + size > x0 - reach)
+                       & (wz < z1 + reach) & (wz + size > z0 - reach))
+                if hit.any():
+                    table.grass_epoch += 1
+                    table.dirty[slots[hit]] = True
+                    table.grass_dirty[slots[hit]] = True
+            member.invalidate_height_range()
 
     def _remove_out_of_bounds_chunks(self):
         self._released(self.table.prune_out_of_bounds(self._chunk_bounds()))
@@ -2264,13 +2303,15 @@ class Terrain:
              read_only(member.appearance_uniforms()), member.gradient_uniforms(),
              bool(getattr(member, 'use_textures', True)), bool(member.flat_mode),
              float(member.TILING_SCALE), hole_by(member._holes, own),
-             tuple(map(tuple, member._weld_waves(band).tolist())))
+             tuple(map(tuple, member._weld_waves(band).tolist())),
+             member._gradient_range())
             for member in neighbours)
         own_holes = tuple(hole_by(self._holes, look[0]) for look in looks)
-        # (band, own rect, looks, own holes, own jitter waves, reach)
+        # (band, own rect, looks, own holes, own jitter waves, reach,
+        #  own gradient range)
         return (band, own, looks, own_holes,
                 tuple(map(tuple, self._weld_waves(band).tolist())),
-                float(self._weld_reach()))
+                float(self._weld_reach()), self._gradient_range())
 
     def _published_holes(self):
         """``TerrainFrame.holes``: ``(inset, rects)`` cut out of the drawn
@@ -2575,13 +2616,21 @@ class Terrain:
     
     def generate_trees(self) -> List[Tuple[float, float, float]]:
         self.tree_positions = []
-        if self.biome.tree_density <= 0: return []
         data = self.generate_tree_data()
         self.tree_positions = [tuple(d['pos']) for d in data]
         return self.tree_positions
 
+    def _tree_density_now(self) -> float:
+        return float(self.biome.tree_density) if self.biome.trees_enabled else 0.0
+
     def generate_tree_data(self) -> List[Dict]:
-        if not self.biome.trees_enabled or self.biome.tree_density <= 0: return []
+        # Welded, trees cross-fade over the band as grass does: scattered at
+        # the densest of the terrains there, each kept by the blended
+        # density (a treeless terrain grows its part of a neighbour's fade).
+        near = self._weld_neighbours()
+        members = (self,) + tuple(near)
+        density = max(m._tree_density_now() for m in members)
+        if density <= 0: return []
         trees = []
         random.seed(self.seed + 12345) 
         chunk_width_units = self.chunk_size
@@ -2593,11 +2642,16 @@ class Terrain:
         depth = world_max_z - world_min_z
         area = abs(width * depth)
         if area <= 0: return []
-        count = int(area * 0.01 * self.biome.tree_density)
+        count = int(area * 0.01 * density)
         tree_options = [{"path": "assets/models/LowPoly_Tree_v1.obj", "rot": [270, 0, 0]}, {"path": "assets/models/Tree low.obj", "rot": [0, 0, 0]}]
         for _ in range(count):
             tx = random.uniform(world_min_x, world_max_x)
             tz = random.uniform(world_min_z, world_max_z)
+            if near:
+                weights = self._weld_weights(members, [tx], [tz])[:, 0]
+                share = sum(w * m._tree_density_now() for w, m in zip(weights, members))
+                if random.random() * max(weights.sum(), 1e-12) * density >= share:
+                    continue
             ty = self.get_height_at(tx, tz)
             if ty < self.biome.base_height + 2: continue
             model_def = random.choice(tree_options)

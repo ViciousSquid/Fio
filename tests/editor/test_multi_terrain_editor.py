@@ -14,6 +14,7 @@ import pytest
 from PyQt5.QtCore import QPointF
 
 from tests.helpers.worlds import box_brush
+from engine.terrain import Terrain
 
 pytestmark = pytest.mark.qt
 
@@ -287,3 +288,30 @@ def test_the_lists_label_reads_terrain_object_and_is_never_clipped(main_window, 
         qt_app.processEvents()
     assert label.width() >= label.sizeHint().width()
     assert label.fontMetrics().horizontalAdvance(label.text()) <= label.contentsRect().width()
+
+
+def test_the_blend_width_is_set_per_terrain_in_the_weld_border_group(main_window, qt_app):
+    """The Terrain Editor's Weld / Border group sets the terrain's Blend
+    Width; the wider of two welded terrains' is used on both sides, it is
+    saved with the terrain, and choosing the other terrain shows its own."""
+    from PyQt5.QtWidgets import QGroupBox
+    host = main_window
+    one, two = _two(host)
+    host.select_terrain(one)
+    host.open_terrain_editor()
+    panel = host.terrain_editor_window
+    qt_app.processEvents()
+    spin = panel.blend_width_spin
+    group = spin.parent()
+    while group is not None and not isinstance(group, QGroupBox):
+        group = group.parent()
+    assert group is not None and group.title() == "Weld / Border"
+    assert spin.value() == Terrain.DEFAULT_BLEND_WIDTH
+    spin.setValue(4.0)
+    assert one.blend_width == 4.0 and two.blend_width == Terrain.DEFAULT_BLEND_WIDTH
+    assert one._weld_blend() == two._weld_blend() == 0.5 * 4.0 * one.chunk_size
+    host.state.sync_terrain()
+    assert one.to_dict()['blend_width'] == 4.0
+    panel.on_terrain_chosen(1)
+    qt_app.processEvents()
+    assert panel.terrain is two and spin.value() == Terrain.DEFAULT_BLEND_WIDTH
