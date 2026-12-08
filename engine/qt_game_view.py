@@ -468,7 +468,7 @@ class QtGameView(QOpenGLWidget):
         self._pause_window_pos = None
         # Up repeats the last command (the history every console shares).
         self._console_input = CommandInput(self)
-        self._console_input.setPlaceholderText("Enter command…   Esc to close")
+        self._console_input.setPlaceholderText("Enter Command (or type help)   Esc to close")
         self._console_input.setFont(QFont("Fio Mono", 11))
         self._console_input.setStyleSheet("""
             QLineEdit {

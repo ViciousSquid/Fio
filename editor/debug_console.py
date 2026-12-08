@@ -1164,7 +1164,7 @@ class DebugConsole(QWidget):
         prompt_label.setStyleSheet('color: #F08000; font-weight: bold; font-family: "Fio Mono"; font-size: 14px;')
 
         self.command_input = CommandInput()
-        self.command_input.setPlaceholderText("Enter command...")
+        self.command_input.setPlaceholderText("Enter Command (or type help)")
         self.command_input.setFont(QFont("Fio Mono", self.font_size))
         self.command_input.setStyleSheet("""
             QLineEdit {
