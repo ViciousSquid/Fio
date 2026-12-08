@@ -98,7 +98,18 @@ class ViewTerrainEdit:
         bar = getattr(self.view, 'terrain_brush_bar', None)
         if bar is not None:
             bar.setVisible(active and not self.view.play_mode)
+        brush = getattr(self.view, 'terrain_brush', None)
+        if brush is not None:
+            brush.active_changed.emit(active)
         self.view.update()
+
+    def on_brush_changed(self):
+        """The terrain brush changed: leaving Stamp lets go of the stamps
+        selected for editing (as the old Sculpt button did)."""
+        tool = self.view.terrain_brush.tool
+        if tool != 'stamp' and getattr(self, '_brush_tool', None) == 'stamp':
+            self.clear_stamp_selection()
+        self._brush_tool = tool
 
     def raycast_terrain(self, mx: int, my: int):
         terrain = self.view.editor.terrain

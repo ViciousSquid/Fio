@@ -23,7 +23,7 @@ def terrain_panel(request, qt_app):
     panel = TerrainEditorPanel(Terrain())
     panel.resize(720, 450)
     panel.show()
-    panel._terrain_tabs.setCurrentIndex(panel._sculpt_stamp_tab_index)
+    panel._terrain_tabs.setCurrentIndex(panel._terrain_tabs.count() - 1)
     for _ in range(3):
         qt_app.processEvents()
     QTest.qWait(50)
@@ -40,7 +40,7 @@ def terrain_panel(request, qt_app):
 
 def test_actions_fit_the_font_without_large_empty_buttons(terrain_panel):
     panel = terrain_panel
-    actions = {"Regenerate", "Reset Defaults", "Close", "Sculpt", "Stamp"}
+    actions = {"Regenerate", "Reset Defaults", "Sculpt / Stamp", "Close"}
     buttons = [b for b in panel.findChildren(QPushButton) if b.text() in actions]
     assert len(buttons) == len(actions)
     for button in buttons:

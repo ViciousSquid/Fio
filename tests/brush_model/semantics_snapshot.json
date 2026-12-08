@@ -22,7 +22,7 @@
  },
  "DevTest.json": {
   "brushes": 4,
-  "digest": "3583076c9fde14c6641d2f87ebbf402d65259d34d0d807952b7989caf9666d8a",
+  "digest": "6d2cd3d3726212d0d6c0142076bd9034de69f88070bba63b9f19402d07fad497",
   "encodings": {
    "box": 4
   },
@@ -68,7 +68,7 @@
  },
  "MonsterTest.json": {
   "brushes": 81,
-  "digest": "2dc56066600d36dfe2a3b5ea2d0ba5b5fa95e9ddf4d5c51455b8b41e987ae30b",
+  "digest": "4a1a58a4f32bdb9acb8e454a9bbba1394a35e91f5ed9315c6bfbadb6c1df3691",
   "encodings": {
    "box": 81
   },
@@ -76,23 +76,24 @@
  },
  "Office_Corridor.json": {
   "brushes": 27,
-  "digest": "a122255881d0d5586993193eb9bfebb2c5683bc80e2562f4896233afc9cb1715",
+  "digest": "76c2379e818083991701775bc7fea255fc3dd372be80cb426e723e355fc04571",
   "encodings": {
    "box": 27
   },
   "inconsistencies": {}
  },
  "Portal_Test.json": {
-  "brushes": 15,
-  "digest": "17108d4b8561bbb9af6d722dfa00aad4aea18b8fd71b22a0ab53ff816b9acf32",
+  "brushes": 17,
+  "digest": "ab24241a4d6cde876dc7730c50b33ee3e1ac2b0aa5f31b5b6416b52438c0d65d",
   "encodings": {
-   "box": 15
+   "box": 15,
+   "convex": 2
   },
   "inconsistencies": {}
  },
  "Reel_To_Reel_Test.json": {
   "brushes": 10,
-  "digest": "fbb6efa40f5870bc13a82509a6c284a523c274c39bc5c117676eacb18594a1ab",
+  "digest": "56d730c94e1fffbbb76c4c2de85b7c410612cd7b24f8a186946de9d14556d188",
   "encodings": {
    "box": 10
   },
@@ -100,7 +101,7 @@
  },
  "Simple_Map_Test.json": {
   "brushes": 9,
-  "digest": "4c6d6b45733f3d1ba6f3218817e9cdaa3b473bf72ac9352c0f3f458c3302d6ef",
+  "digest": "a71171cc632d14dd0cb7035359654698d5fc64499b18c17025e44983c3d8c7b9",
   "encodings": {
    "box": 9
   },
@@ -108,7 +109,7 @@
  },
  "Simple_Map_Test_Extended.json": {
   "brushes": 82,
-  "digest": "08bcb446c3e4335dd85c96c3b68620940fc7325b31e1a038dcc037c82244a34a",
+  "digest": "036c0f6099b9725fcc15397dcb7716aeec7c5e2b8b21aa4c8de4929ec5c31044",
   "encodings": {
    "box": 82
   },
@@ -116,7 +117,7 @@
  },
  "Spawner_Test.json": {
   "brushes": 9,
-  "digest": "8aee61195406b3cde53ff2ceb503b4a89c9045fad3e669621249f654bb745ed1",
+  "digest": "388789dd58b7a812f5f735b4cd3b0afb3416b0e1197921deb30b09b3e1f55440",
   "encodings": {
    "box": 9
   },
@@ -171,7 +172,7 @@
  },
  "button_test.json": {
   "brushes": 11,
-  "digest": "4beef0e93b0adb61fb92cc4df40afcf8881e3d1e9b933220a9e4f591e060b022",
+  "digest": "57efad3f4e8a34cb432df605a370080ecc888eaee322157c397a8d128eb2b6e1",
   "encodings": {
    "box": 11
   },
@@ -185,7 +186,7 @@
  },
  "dLight2_Test.json": {
   "brushes": 5,
-  "digest": "53e8bbfbab6bbbd64db183ff4c387493edf8400a5b629c269e2b12126bfe41f9",
+  "digest": "8775726b06e9d584410b65490e4646bca423fccc4559a4272033769573d7e5bb",
   "encodings": {
    "box": 4,
    "convex": 1

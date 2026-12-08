@@ -740,6 +740,10 @@ class Terrain:
         base *= self.mesh_scale
         if self.height_gain != 1.0 or self.height_bias != 0.0:
             base = self.height_bias + base * self.height_gain
+        if self._weld_members:
+            base = float(self._weld_batch(
+                np.array([world_x], dtype=np.float32), np.array([world_z], dtype=np.float32),
+                np.array([base], dtype=np.float32))[0])
         return self._apply_csg_subtractions_scalar(world_x, world_z, base)
     
     def get_height_at(self, world_x: float, world_z: float) -> float:
@@ -979,6 +983,140 @@ class Terrain:
         self.mark_all_dirty()
         return True
 
+    # -- Welding: terrains that touch are one surface ---------------------
+    #
+    # engine.terrain_set.weld_terrains gives each terrain of a group that
+    # touch (edge to edge, transitively) the group, in the map's order. Near
+    # a joined edge a point's height is then the weighted mean of every
+    # member's own surface there, each weighted by how far inside it the
+    # point is (half each on the shared edge, the terrain's own alone a
+    # blend's width in). The result depends on the point alone, not on which
+    # terrain asks: both sides of a join, and the samples beyond a chunk's
+    # edge its normals are taken from, read the one surface -- no step, no
+    # crease. Terrains on their own pay nothing.
+
+    #: The touching group this terrain is welded into (itself included), in
+    #: the map's order; () when it touches none.
+    _weld_members = ()
+    #: ``(side, lo, hi)`` stretches of this terrain's edges another of the
+    #: group covers: side 0 -x, 1 +x, 2 -z, 3 +z (as TerrainGL.edge_sides).
+    _weld_joins = ()
+    #: The width of the blend, in chunks.
+    WELD_BLEND_CHUNKS = 0.25
+
+    def _weld_blend(self):
+        return float(self.chunk_size) * self.WELD_BLEND_CHUNKS
+
+    def _weld_rect(self):
+        (x0, x1), (z0, z1) = self.get_terrain_bounds()
+        return x0, x1, z0, z1
+
+    @staticmethod
+    def _inside_distance(rect, x, z):
+        """Signed distance of points into *rect* (negative outside it)."""
+        x0, x1, z0, z1 = rect
+        dx = np.maximum(np.maximum(x0 - x, x - x1), 0.0)
+        dz = np.maximum(np.maximum(z0 - z, z - z1), 0.0)
+        inside = np.minimum(np.minimum(x - x0, x1 - x), np.minimum(z - z0, z1 - z))
+        return np.where((dx > 0.0) | (dz > 0.0), -np.hypot(dx, dz), inside)
+
+    def _weld_batch(self, world_x, world_z, own):
+        """*own* (this terrain's surface at the points) merged with the
+        group's near a joined edge."""
+        members = self._weld_members
+        blend = self._weld_blend()
+        x = np.asarray(world_x, dtype=np.float64)
+        z = np.asarray(world_z, dtype=np.float64)
+        near = np.zeros(x.shape, dtype=bool)
+        for member in members:
+            if member is not self:
+                near |= self._inside_distance(member._weld_rect(), x, z) > -blend
+        if not near.any():
+            return own
+        x, z = x[near], z[near]
+        # Points on a shared edge line are put exactly on it, so each side
+        # of the join reads the same numbers there.
+        eps = max(1e-3, 1e-5 * float(self.chunk_size))
+        for member in members:
+            x0, x1, z0, z1 = member._weld_rect()
+            for line in (x0, x1):
+                x[np.abs(x - line) <= eps] = line
+            for line in (z0, z1):
+                z[np.abs(z - line) <= eps] = line
+        xf, zf = x.astype(np.float32), z.astype(np.float32)
+        total = np.zeros(x.shape, dtype=np.float64)
+        weight = np.zeros(x.shape, dtype=np.float64)
+        for member in members:
+            t = np.clip(0.5 + self._inside_distance(member._weld_rect(), x, z)
+                        / (2.0 * blend), 0.0, 1.0)
+            w = t * t * (3.0 - 2.0 * t)
+            use = w > 0.0
+            if not use.any():
+                continue
+            heights = member._surface_heights_batch(xf[use], zf[use])
+            total[use] += w[use] * heights
+            weight[use] += w[use]
+        out = np.array(own, dtype=np.float32, copy=True)
+        merged = out[near]
+        ok = weight > 0.0
+        merged[ok] = (total[ok] / weight[ok]).astype(np.float32)
+        out[near] = merged
+        return out
+
+    def set_weld(self, members, joins):
+        """Weld this terrain into *members* (engine.terrain_set), its edges
+        *joins* covered by them; ``()`` for none. Returns whether it changed
+        (every chunk is then built again)."""
+        members = tuple(members) if len(members) > 1 else ()
+        joins = tuple(joins) if members else ()
+        if members == self._weld_members and joins == self._weld_joins:
+            return False
+        self._weld_members, self._weld_joins = members, joins
+        self.invalidate_height_range()
+        self.mark_all_dirty()
+        return True
+
+    def weld_dirty_region(self, world_x, world_z, radius):
+        """This terrain's surface changed within *radius* of a point: the
+        chunks of the group's other terrains there are built again."""
+        for member in self._weld_members:
+            if member is not self:
+                member.table.mark_dirty_region(world_x, world_z,
+                                               radius + self._weld_blend())
+                member.invalidate_height_range()
+
+    def own_height_range(self):
+        """``(low, high)`` of this terrain's own surface (the group's is
+        :meth:`_layer_height_range` when welded)."""
+        if not self._weld_members:
+            return self._layer_height_range()
+        saved = self._weld_members, self._height_range
+        self._weld_members, self._height_range = (), None
+        try:
+            return self._layer_height_range()
+        finally:
+            self._weld_members, self._height_range = saved
+
+    def _joined_edge_slots(self, slots):
+        """Which of *slots* lie along a joined edge (their LOD is pinned to
+        the finest, as the other side's is: no crack where they meet)."""
+        table = self.table
+        world = table.world[slots]
+        size = table.size[slots].astype(np.float64)
+        x0, x1, z0, z1 = self._weld_rect()
+        eps = np.maximum(size * 1e-4, 1e-3)
+        cx, cz = world[:, 0].astype(np.float64), world[:, 1].astype(np.float64)
+        pinned = np.zeros(len(slots), dtype=bool)
+        for side, lo, hi in self._weld_joins:
+            if side in (0, 1):
+                edge = (np.abs(cx - x0) <= eps) if side == 0 else (np.abs(cx + size - x1) <= eps)
+                span = (cz < hi) & (cz + size > lo)
+            else:
+                edge = (np.abs(cz - z0) <= eps) if side == 2 else (np.abs(cz + size - z1) <= eps)
+                span = (cx < hi) & (cx + size > lo)
+            pinned |= edge & span
+        return pinned
+
     def set_mesh_scale(self, factor: float):
         """Set uniform physical terrain scale without changing morphology."""
         factor = max(0.01, float(factor))
@@ -1013,6 +1151,11 @@ class Terrain:
         on every chunk. Cached until the shape of the whole terrain changes;
         sculpting does not move the layers mid-stroke.
         """
+        if self._height_range is None and self._weld_members:
+            # Welded: the group's range, so the layers (and the colours
+            # and textures they choose) run on across a join.
+            ranges = [member.own_height_range() for member in self._weld_members]
+            self._height_range = (min(r[0] for r in ranges), max(r[1] for r in ranges))
         if self._height_range is None:
             if self._authored_bounds is not None:
                 min_cx, max_cx, min_cz, max_cz = self._authored_bounds
@@ -1352,6 +1495,16 @@ class Terrain:
             h, self._terrace_step_world(), a.terrace_ramp, a.terrace_mode)
 
     def _get_raw_heights_batch(self, world_x: np.ndarray, world_z: np.ndarray) -> np.ndarray:
+        """Raw surface heights: the terrain's own, merged with the terrains
+        it touches (:meth:`_weld_batch`), cut by its CSG subtractions."""
+        result = self._surface_heights_batch(world_x, world_z)
+        if self._weld_members:
+            result = self._weld_batch(world_x, world_z, result)
+        return self._apply_csg_subtractions_batch(world_x, world_z, result)
+
+    def _surface_heights_batch(self, world_x: np.ndarray, world_z: np.ndarray) -> np.ndarray:
+        """The terrain's own surface at the points: generator, heightmap,
+        sculpt, scale -- no welding, no CSG."""
         # Resized: ground past the surface's own rectangle continues its edge.
         surface_x, surface_z = self._clamp_to_height_rect(world_x, world_z)
         x = (surface_x - self.offset_x) / self.mesh_scale
@@ -1378,7 +1531,7 @@ class Terrain:
         if self.height_gain != 1.0 or self.height_bias != 0.0:
             result = (self.height_bias + result * self.height_gain).astype(
                 result.dtype, copy=False)
-        return self._apply_csg_subtractions_batch(world_x, world_z, result)
+        return result
     
     def _get_colors_batch(self, heights: np.ndarray, normalized_heights: np.ndarray) -> np.ndarray:
         colors = self.biome.color_gradient
@@ -1788,7 +1941,11 @@ class Terrain:
                     self.SKIRT_DEPTH_SHARE * (hi - lo))
         return (float(min_x), float(max_x), float(min_z), float(max_z),
                 float(lo - depth), float(lo), float(hi),
-                int(self.appearance.strata_layers))
+                int(self.appearance.strata_layers)) + (
+                    # Edges another terrain covers have no wall (TerrainGL.
+                    # edge_sides): only when welded, so a lone terrain's
+                    # frame is as it was.
+                    (self._weld_joins,) if self._weld_joins else ())
 
     def _released(self, slots):
         """Table slots were freed: their published products go with them. (A
@@ -1844,6 +2001,12 @@ class Terrain:
         # edge cannot drop LOD while it is still inside the protected radius.
         visible = table.visible(slots, frustum_planes)
         dist_sq = table.nearest_dist_sq(slots, cam_x, cam_z)
+        if self._weld_joins:
+            # Along a joined edge both sides are built at the finest detail,
+            # so their edge vertices are the same ones: no crack at distance.
+            pinned = self._joined_edge_slots(slots)
+            if pinned.any():
+                dist_sq = np.where(pinned, 0.0, dist_sq)
         queue_slots, queue_res = table.schedule(
             slots, dist_sq, visible, self._near_detail_radius(),
             self.LOD_RESOLUTIONS, self.LOD_DISTANCES_SQ,
@@ -2514,6 +2677,8 @@ class Terrain:
                                     center_gx - grid_radius, center_gz - grid_radius,
                                     center_gx + grid_radius, center_gz + grid_radius)
         self.table.mark_dirty_region(world_x, world_z, radius)
+        if self._weld_members:
+            self.weld_dirty_region(world_x, world_z, radius)
 
     def _apply_csg_subtractions_scalar(self, world_x: float, world_z: float, height: float) -> float:
         """Apply authored AABB cutters to one world-space terrain sample.

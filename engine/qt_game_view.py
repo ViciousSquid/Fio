@@ -409,6 +409,7 @@ class QtGameView(QOpenGLWidget):
         # top of this view (shown while a sculpt/stamp tool is active).
         from engine.terrain_brush import TerrainBrushSettings
         self.terrain_brush = TerrainBrushSettings(self)
+        self.terrain_brush.changed.connect(self.terrain_edit.on_brush_changed)
         from editor.terrain_brush_bar import TerrainBrushBar
         self.terrain_brush_bar = TerrainBrushBar(self, self.terrain_brush)
         # A press on a placed stamp: {'last': (x, z), 'moved', 'toggle_off'}.

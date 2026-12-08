@@ -587,6 +587,14 @@ class TerrainGL:
                 np.abs(x0 + size - max_x) <= eps,
                 np.abs(z0 - min_z) <= eps,
                 np.abs(z0 + size - max_z) <= eps)
+        # A terrain welded to others (engine.terrain_set) has no wall where
+        # one of them covers its edge: bounds[8] is ``((side, lo, hi), ...)``.
+        joins = bounds[8] if len(bounds) > 8 else ()
+        if joins:
+            hits = tuple(np.array(mask) for mask in hits)
+            for side, lo, hi in joins:
+                along = z0 if side in (0, 1) else x0
+                hits[side][(along >= lo - eps) & (along + size <= hi + eps)] = False
         pairs = []
         for side, mask in enumerate(hits):
             pairs.extend((int(i), side) for i in np.flatnonzero(mask))

@@ -39,10 +39,14 @@ class TerrainBrushSettings(QObject):
     """Tool, size, sculpt strength, stamp opacity and stamp feather."""
 
     changed = pyqtSignal()
+    #: The view's terrain brush was switched on (True) or off (False).
+    active_changed = pyqtSignal(bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.tool = 'raise'
+        #: The sculpt tool to go back to from Stamp.
+        self.sculpt_tool = 'raise'
         self.size = float(DEFAULT_SIZE)
         self.strength = float(DEFAULT_STRENGTH)
         self.opacity = float(DEFAULT_OPACITY)
@@ -80,12 +84,18 @@ class TerrainBrushSettings(QObject):
             if getattr(self, name) != value:
                 setattr(self, name, value)
                 dirty = True
+            if name == 'tool' and value in SCULPT_TOOLS:
+                self.sculpt_tool = value
         if dirty:
             self.changed.emit()
         return dirty
 
     def set_tool(self, tool):
         return self.update(tool=str(tool))
+
+    def toggle_stamp(self):
+        """Sculpt -> Stamp, or Stamp -> the sculpt tool used last."""
+        return self.set_tool(self.sculpt_tool if self.is_stamp else 'stamp')
 
     def set_size(self, size):
         return self.update(size=_clamp(float(size), *SIZE_RANGE))

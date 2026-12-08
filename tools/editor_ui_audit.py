@@ -382,9 +382,11 @@ def run_audit(audit, window, sections):
         panel = TerrainEditorPanel(window.terrain, window)
         window._show_overlay(panel)
         audit.surface("terrain", panel)
-        panel._terrain_tabs.setCurrentIndex(panel._sculpt_stamp_tab_index)
-        panel.set_paint_tool_mode("stamp")
-        audit.capture_scrolls("terrain/stamp", panel)
+        # Stamping: the brush bar at the top of the 3D view.
+        panel.set_brush_active(True)
+        window.view_3d.terrain_brush.set_tool("stamp")
+        audit.surface("terrain/stamp-bar", window.view_3d.terrain_brush_bar)
+        panel.set_brush_active(False)
         window._close_current_overlay()
 
     if enabled("dialogs"):

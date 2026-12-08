@@ -89,11 +89,37 @@ def test_only_the_named_showcase_faces_draw_differently():
         assert (texture, angle, shift, natural) == (new[0], new[2], new[3], new[4]), key
 
 
+def _stage1_box_material(brush, tag):
+    """Frozen: a box face's material as Stage 1 read it -- the per-tag dicts,
+    Natural from the per-tag flag or brush-wide tiling (a face with no
+    scale), before tool textures were always drawn at their natural size."""
+    scale = (brush.get('uv_scale') or {}).get(tag)
+    shift = (brush.get('uv_shift') or {}).get(tag) or (0.0, 0.0)
+    natural = bool((brush.get('uv_natural') or {}).get(tag))
+    if scale is None and brush.get('texture_tiling', False):
+        natural = True
+    return {
+        'texture': (brush.get('textures') or {}).get(tag, bs.DEFAULT_TEXTURE),
+        'uv_scale': None if scale is None else (float(scale[0]), float(scale[1])),
+        'uv_angle': float((brush.get('uv_angle') or {}).get(tag, 0.0)),
+        'uv_shift': (float(shift[0]), float(shift[1])),
+        'natural': natural,
+    }
+
+
 @pytest.mark.parametrize("box_map", sorted(name for name, brushes in MAPS.items()
                                            if all(bs.encoding(b) == 'box' for b in brushes)))
 def test_a_box_only_map_is_read_exactly_as_before(box_map):
-    """Box faces read the same per-tag dicts in the same way."""
+    """Box faces read the same per-tag dicts in the same way. The one change
+    since Stage 1: a tool-texture face (clip, nodraw, trigger, gravity) is
+    always Natural; nothing else about any face is read differently."""
     import json
     with open(REPO_ROOT + '/tests/brush_model/semantics_snapshot.json') as handle:
         recorded = json.load(handle)[box_map]
     assert bs.digest(MAPS[box_map]) == recorded['digest']
+    for brush in MAPS[box_map]:
+        for tag, _ring, material in bs.render_faces(brush):
+            expected = _stage1_box_material(brush, tag)
+            if bs.is_tool_texture(expected['texture']):
+                expected['natural'] = True
+            assert material == expected, (box_map, brush.get('id'), tag)

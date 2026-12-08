@@ -102,7 +102,52 @@ def build_terrains(records, make_terrain):
         seen.add(terrain.id)
         if len(terrains) > 1:
             terrain.save_id = True
+    weld_terrains(terrains)
     return terrains
+
+
+_SIDE_INDEX = {'-x': 0, '+x': 1, '-z': 2, '+z': 3}
+
+
+def weld_terrains(terrains):
+    """Weld every group of *terrains* that touch, edge to edge (directly or
+    through one another), into one surface (Terrain.set_weld): no step, no
+    crease, no wall and no crack where they meet. A terrain that is off or
+    built as blocks is welded to none. Returns whether any weld changed.
+    Call again whenever terrains are added, removed, moved or resized."""
+    terrains = [t for t in terrains if t is not None]
+    live = [t for t in terrains
+            if t.enabled and getattr(t.appearance, 'terrace_mode', 'none') != 'blocks']
+    group_of = {id(t): {id(t)} for t in live}
+    sides = {}
+    for i, a in enumerate(live):
+        for b in live[i + 1:]:
+            side = touching_side(a, b)
+            if side is None:
+                continue
+            sides[(id(a), id(b))] = side
+            sides[(id(b), id(a))] = touching_side(b, a)
+            merged = group_of[id(a)] | group_of[id(b)]
+            for key in merged:
+                group_of[key] = merged
+    changed = False
+    for terrain in terrains:
+        group = group_of.get(id(terrain), ())
+        members = tuple(t for t in terrains if id(t) in group) if len(group) > 1 else ()
+        joins = []
+        for other in members:
+            side = sides.get((id(terrain), id(other)))
+            if side is None:
+                continue
+            ax0, ax1, az0, az1 = _rect(terrain)
+            bx0, bx1, bz0, bz1 = _rect(other)
+            if side in ('-x', '+x'):
+                span = (max(az0, bz0), min(az1, bz1))
+            else:
+                span = (max(ax0, bx0), min(ax1, bx1))
+            joins.append((_SIDE_INDEX[side], float(span[0]), float(span[1])))
+        changed |= terrain.set_weld(members, tuple(sorted(joins)))
+    return changed
 
 
 def collision_terrain(terrains):

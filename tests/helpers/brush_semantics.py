@@ -79,6 +79,21 @@ TAG_FIELDS = (('textures', 'texture'), ('uv_scale', 'uv_scale'),
               ('uv_shift', 'uv_shift'), ('uv_angle', 'uv_angle'))
 
 
+#: Tool textures (clip, nodraw, trigger, gravity) by file stem -- any folder,
+#: case or image extension, so an old map's ``nodraw.jpg`` and the pack's
+#: ``tools/nodraw.jpg`` alike. A face showing one is always drawn at its
+#: natural size, whatever scale its record stores (``engine.brush_faces``).
+TOOL_TEXTURE_STEMS = ('clip', 'nodraw', 'trigger', 'gravity')
+
+
+def is_tool_texture(name):
+    """Whether *name* is a tool texture (:data:`TOOL_TEXTURE_STEMS`)."""
+    if not isinstance(name, str) or not name:
+        return False
+    stem = name.replace('\\', '/').rsplit('/', 1)[-1].rsplit('.', 1)[0]
+    return stem.lower() in TOOL_TEXTURE_STEMS
+
+
 #: Set on a record read straight from a shipped file (:func:`shipped_maps`):
 #: its planes are in world space, as every map before version 5 stores them.
 WORLD_PLANES = '_shipped_world_planes'
@@ -248,12 +263,17 @@ def _box_material(brush, tag):
     shifts = brush.get('uv_shift') or {}
     angles = brush.get('uv_angle') or {}
     scale = scales.get(tag)
+    texture = (brush.get('textures') or {}).get(tag, DEFAULT_TEXTURE)
     natural = bool(bg.face_uses_natural_scale(brush, tag))
     if scale is None and brush.get('texture_tiling', False):
         natural = True                       # brush-wide tiling: as the renderer
+    if is_tool_texture(texture):
+        # Always Natural; the box pass keeps the stored scale in its column,
+        # and Natural replaces it when drawn.
+        natural = True
     shift = shifts.get(tag) or (0.0, 0.0)
     return {
-        'texture': (brush.get('textures') or {}).get(tag, DEFAULT_TEXTURE),
+        'texture': texture,
         'uv_scale': None if scale is None else (float(scale[0]), float(scale[1])),
         'uv_angle': float(angles.get(tag, 0.0)),
         'uv_shift': (float(shift[0]), float(shift[1])),
@@ -271,14 +291,18 @@ def _tag_entry(brush, key, tag):
 def _convex_material(brush, face, plane):
     """A convex face's material at run time: its plane alone (a per-tag dict
     is never consulted for a convex face), with brush-wide tiling as for a
-    box."""
+    box. A tool texture is drawn at its natural size: Natural, and no stored
+    scale is read (:func:`is_tool_texture`)."""
+    texture = plane.get('texture') or DEFAULT_TEXTURE
     scale = plane.get('uv_scale')
     shift = plane.get('uv_shift') or (0.0, 0.0)
     natural = bool(plane.get('uv_natural'))
     if scale is None and brush.get('texture_tiling', False):
         natural = True
+    if is_tool_texture(texture):
+        scale, natural = None, True
     return {
-        'texture': plane.get('texture') or DEFAULT_TEXTURE,
+        'texture': texture,
         'uv_scale': None if scale is None else (float(scale[0]), float(scale[1])),
         'uv_angle': float(plane.get('uv_angle', 0.0)),
         'uv_shift': (float(shift[0]), float(shift[1])),
@@ -344,10 +368,36 @@ def localised(brush):
     return out
 
 
+def renamed(brush):
+    """A copy of *brush* with an old map's tool-texture names as every load
+    renames them (``engine.tool_textures``): each face's texture through the
+    loader's own name map (``tools/nodraw.jpg`` for ``nodraw.jpg``,
+    ``/assets/textures/nodraw.jpg``...), and every face of a gravity volume
+    showing the gravity texture. Nothing else about a face changes."""
+    from engine import tool_textures
+    out = copy.deepcopy(brush)
+    gravity = bool(out.get('is_gravity_volume'))
+    geometry = out.get('geometry')
+    if isinstance(geometry, dict) and geometry.get('planes'):
+        for plane in geometry['planes']:
+            if gravity:
+                plane['texture'] = tool_textures.GRAVITY
+            elif 'texture' in plane:
+                plane['texture'] = tool_textures.migrate_name(plane['texture'])
+        bg.invalidate_geometry_cache(out)
+    elif gravity:
+        out['textures'] = {tag: tool_textures.GRAVITY for tag, _a, _s in BOX_FACES}
+    elif isinstance(out.get('textures'), dict):
+        out['textures'] = {tag: tool_textures.migrate_name(name)
+                           for tag, name in out['textures'].items()}
+    return out
+
+
 def loaded(brush):
     """*brush* as the editor holds it after loading a shipped map:
-    :func:`migrated` (materials) then :func:`localised` (frame)."""
-    return localised(migrated(brush))
+    :func:`migrated` (materials), :func:`localised` (frame), then
+    :func:`renamed` (tool textures)."""
+    return renamed(localised(migrated(brush)))
 
 
 def render_faces(brush):

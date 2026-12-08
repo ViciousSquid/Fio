@@ -1,14 +1,19 @@
-"""The terrain brush's size, intensity and feather are on a bar across the top
-of the 3D view, shown while a sculpt/stamp tool is active; the Terrain Editor
-only picks the tool."""
+"""The terrain brush lives on a bar across the top of the 3D view.
+
+The Terrain Editor's "Sculpt / Stamp" button turns sculpting on and off; the
+bar (shown while it is on) holds the mode (Sculpt / Stamp), the sculpt tool
+(Raise / Lower / Flatten), the stamp texture, the size / intensity / feather
+sliders and a "⋯" menu with Clear Sculpt, Clear Texture Paint and the stamp
+file. The Terrain Editor no longer has a Sculpt/Stamp tab.
+"""
 
 import pytest
 
 pytest.importorskip("PyQt5", reason="the 3D view is editor-tier")
 
-from PyQt5.QtCore import QEvent, Qt  # noqa: E402
-from PyQt5.QtGui import QKeyEvent  # noqa: E402
-from PyQt5.QtWidgets import QSlider, QWidget  # noqa: E402
+from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PyQt5.QtGui import QKeyEvent, QWheelEvent  # noqa: E402
+from PyQt5.QtWidgets import QPushButton, QSlider, QToolButton, QWidget  # noqa: E402
 
 pytestmark = pytest.mark.qt
 
@@ -22,12 +27,15 @@ def editor(main_window, qt_app):
     window.state.terrain_data = window.terrain.to_dict()
     window._show_terrain_editor_panel()
     panel = window.terrain_editor_window
+    window.view_3d.terrain_brush.set_tool('raise')
     yield window, panel, window.view_3d
     window.view_3d.terrain_edit.set_terrain_sculpt_active(False)
 
 
-def _open_sculpt_tab(panel, qt_app):
-    panel._terrain_tabs.setCurrentIndex(panel._sculpt_stamp_tab_index)
+def _sculpt_on(panel, qt_app, tool=None):
+    panel.set_brush_active(True)
+    if tool is not None:
+        panel.editor.view_3d.terrain_brush.set_tool(tool)
     qt_app.processEvents()
 
 
@@ -35,51 +43,118 @@ def _key(view, key, modifiers=Qt.NoModifier):
     view.keyPressEvent(QKeyEvent(QEvent.KeyPress, key, modifiers))
 
 
-def test_the_bar_is_hidden_until_a_terrain_tool_is_active(editor, qt_app):
+# -- turning the brush on and off ------------------------------------------
+
+
+def test_the_bar_is_hidden_until_sculpting_is_turned_on(editor, qt_app):
     _window, panel, view = editor
     bar = view.terrain_brush_bar
     assert bar.parent() is view
-    assert not bar.isVisible()
-    _open_sculpt_tab(panel, qt_app)
+    assert not panel.brush_toggle_btn.isChecked()
+    assert not view.terrain_sculpt_active and not bar.isVisible()
+
+    panel.brush_toggle_btn.click()
+    qt_app.processEvents()
     assert view.terrain_sculpt_active
     assert bar.isVisible()
     assert bar.geometry().top() < 40, "the bar sits at the top of the view"
     assert view.rect().contains(bar.geometry())
 
-    panel._terrain_tabs.setCurrentIndex(0)
+    panel.brush_toggle_btn.click()
     qt_app.processEvents()
     assert not view.terrain_sculpt_active
     assert not bar.isVisible()
 
 
-def test_the_bar_shows_the_active_tool_s_controls(editor, qt_app):
+def test_escape_in_the_view_turns_it_off_and_the_button_follows(editor, qt_app):
+    _window, panel, view = editor
+    _sculpt_on(panel, qt_app)
+    _key(view, Qt.Key_Escape)
+    assert not view.terrain_sculpt_active
+    assert not view.terrain_brush_bar.isVisible()
+    assert not panel.brush_toggle_btn.isChecked()
+
+
+def test_hiding_the_panel_puts_the_brush_down_until_it_is_back(editor, qt_app):
+    _window, panel, view = editor
+    _sculpt_on(panel, qt_app)
+    panel.hide()
+    assert not view.terrain_sculpt_active
+    assert panel.brush_toggle_btn.isChecked(), "the button keeps its state"
+    panel.show()
+    qt_app.processEvents()
+    assert view.terrain_sculpt_active
+
+
+def test_the_sculpt_stamp_tab_is_gone(editor, qt_app):
+    _window, panel, _view = editor
+    tabs = panel._terrain_tabs
+    names = [tabs.tabText(i) for i in range(tabs.count())]
+    assert not any("Sculpt" in n or "Stamp" in n for n in names), names
+    for name in ('_sculpt_stamp_tab_index', 'stamp_file_button', 'sculpt_info_label',
+                 'stamp_texture_label', 'paint_tool_buttons', 'sculpt_mode_buttons',
+                 'sculpt_radius_slider', 'sculpt_strength_slider', 'stamp_feather_slider'):
+        assert not hasattr(panel, name), name
+    texts = {b.text() for b in panel.findChildren(QPushButton)}
+    assert not texts & {"Sculpt", "Stamp", "Raise", "Lower", "Flatten",
+                        "Clear Sculpt", "Clear Texture Paint"}, texts
+    assert "Sculpt / Stamp" in texts
+
+
+# -- the bar's controls ----------------------------------------------------
+
+
+def test_the_bar_shows_the_active_mode_s_controls(editor, qt_app):
     _window, panel, view = editor
     bar = view.terrain_brush_bar
-    _open_sculpt_tab(panel, qt_app)
-
-    panel.set_paint_tool_mode('sculpt')
-    panel.set_sculpt_mode('flatten')
+    _sculpt_on(panel, qt_app, 'flatten')
     assert bar.tool_text() == "Sculpt · Flatten"
-    assert bar.tool_label.text() == "Sculpt ·"
+    assert bar.mode_button.text() == "Sculpt"
     assert bar.tool_button.text() == "Flatten ▾"
     assert bar.tool_button.isVisibleTo(bar)
+    assert not bar.stamp_thumb.isVisibleTo(bar)
     assert bar.size_slider.isVisibleTo(bar)
     assert bar.strength_slider.isVisibleTo(bar)
     assert not bar.feather_slider.isVisibleTo(bar)
 
-    panel.set_paint_tool_mode('stamp')
-    assert bar.tool_label.text() == "Stamp"
+    view.terrain_brush.set_tool('stamp')
+    assert bar.mode_button.text() == "Stamp"
     assert not bar.tool_button.isVisibleTo(bar), "stamping has no Raise/Lower/Flatten"
+    assert bar.stamp_thumb.isVisibleTo(bar)
     assert bar.size_slider.isVisibleTo(bar)
     assert bar.opacity_slider.isVisibleTo(bar)
     assert bar.feather_slider.isVisibleTo(bar)
     assert not bar.strength_slider.isVisibleTo(bar)
 
 
+def test_clicking_the_mode_switches_sculpt_and_stamp(editor, qt_app):
+    _window, panel, view = editor
+    bar = view.terrain_brush_bar
+    _sculpt_on(panel, qt_app, 'lower')
+    assert bar.mode_button.toolTip() == "Switch to Stamp"
+    bar.mode_button.click()
+    assert view.terrain_sculpt_mode == 'stamp'
+    assert bar.mode_button.toolTip() == "Switch to Sculpt"
+    assert bar.feather_slider.isVisibleTo(bar)
+    bar.mode_button.click()
+    assert view.terrain_sculpt_mode == 'lower', "back to the sculpt tool used last"
+    assert bar.strength_slider.isVisibleTo(bar)
+
+
+def test_leaving_stamp_lets_go_of_the_selected_stamps(editor, qt_app):
+    window, panel, view = editor
+    _sculpt_on(panel, qt_app, 'stamp')
+    window.terrain.selected_stamp_ids = {'a'}
+    cleared = []
+    window.terrain.set_selected_stamps = lambda ids: cleared.append(tuple(ids))
+    view.terrain_brush_bar.mode_button.click()
+    assert cleared == [()]
+
+
 def test_slider_changes_reach_what_the_sculpt_code_reads(editor, qt_app):
     _window, panel, view = editor
     bar = view.terrain_brush_bar
-    _open_sculpt_tab(panel, qt_app)
+    _sculpt_on(panel, qt_app)
 
     bar.size_slider.slider.setValue(200)
     assert view.terrain_brush.size == 200
@@ -96,8 +171,7 @@ def test_slider_changes_reach_what_the_sculpt_code_reads(editor, qt_app):
 
 def test_a_stamp_uses_the_bar_s_size_feather_and_intensity(editor, qt_app, monkeypatch):
     window, panel, view = editor
-    _open_sculpt_tab(panel, qt_app)
-    panel.set_paint_tool_mode('stamp')
+    _sculpt_on(panel, qt_app, 'stamp')
     bar = view.terrain_brush_bar
     bar.size_slider.slider.setValue(120)
     bar.feather_slider.slider.setValue(50)
@@ -115,21 +189,137 @@ def test_a_stamp_uses_the_bar_s_size_feather_and_intensity(editor, qt_app, monke
     assert kwargs['opacity'] == pytest.approx(0.3)
 
 
+def test_the_stamp_thumbnail_shows_the_asset_browser_texture(editor, qt_app, monkeypatch):
+    window, panel, view = editor
+    bar = view.terrain_brush_bar
+    path = [None]
+    monkeypatch.setattr(window.asset_browser, 'get_selected_filepath', lambda: path[0])
+    _sculpt_on(panel, qt_app, 'stamp')
+    assert bar.stamp_thumb.text() == "?"
+    assert "No stamp texture" in bar.stamp_thumb.toolTip()
+
+    import os
+    path[0] = os.path.join(window.root_dir, 'assets', 'textures', 'cobblestone.jpg')
+    bar.refresh_stamp_thumb()
+    assert not bar.stamp_thumb.icon().isNull()
+    assert "cobblestone.jpg" in bar.stamp_thumb.toolTip()
+
+    # A click shows where stamp textures are picked: the Asset Browser.
+    browser = window.asset_browser
+    browser.tabs.setCurrentWidget(browser.tab_models)
+    bar.stamp_thumb.click()
+    assert browser.tabs.currentWidget() is browser.tab_textures
+
+
 def test_setting_the_view_s_values_moves_the_bar(editor, qt_app):
     _window, panel, view = editor
     bar = view.terrain_brush_bar
-    _open_sculpt_tab(panel, qt_app)
+    _sculpt_on(panel, qt_app)
     view.terrain_sculpt_radius = 40.0
     view.terrain_sculpt_strength = 5.0
     assert bar.size_slider.slider.value() == 80
     assert bar.strength_slider.slider.value() == 5
 
 
+# -- the sculpt tool menu --------------------------------------------------
+
+
+def test_the_tool_menu_switches_the_sculpt_tool(editor, qt_app):
+    _window, panel, view = editor
+    bar = view.terrain_brush_bar
+    _sculpt_on(panel, qt_app, 'raise')
+    assert [a.text() for a in bar.tool_menu.actions()] == ["Raise", "Lower", "Flatten"]
+    assert bar.tool_actions['raise'].isChecked()
+
+    bar.tool_actions['lower'].trigger()
+    assert view.terrain_sculpt_mode == 'lower'
+    assert bar.tool_button.text() == "Lower ▾"
+    assert bar.tool_actions['lower'].isChecked()
+    assert not bar.tool_actions['raise'].isChecked()
+
+    view.terrain_sculpt_mode = 'flatten'          # set anywhere: the bar follows
+    assert bar.tool_button.text() == "Flatten ▾"
+    assert bar.tool_actions['flatten'].isChecked()
+
+
+def test_the_wheel_over_the_tool_cycles_it(editor, qt_app):
+    _window, panel, view = editor
+    bar = view.terrain_brush_bar
+    _sculpt_on(panel, qt_app, 'raise')
+
+    def wheel(dy):
+        pos = QPointF(bar.tool_button.rect().center())
+        event = QWheelEvent(pos, pos, QPoint(0, 0), QPoint(0, dy), Qt.NoButton,
+                            Qt.NoModifier, Qt.NoScrollPhase, False)
+        bar.tool_button.wheelEvent(event)
+
+    wheel(-120)
+    assert view.terrain_sculpt_mode == 'lower'
+    wheel(-120)
+    assert view.terrain_sculpt_mode == 'flatten'
+    wheel(-120)
+    assert view.terrain_sculpt_mode == 'raise', "it wraps"
+    wheel(120)
+    assert view.terrain_sculpt_mode == 'flatten'
+
+
+def test_the_bar_s_buttons_show_they_can_be_clicked(editor, qt_app):
+    _window, _panel, view = editor
+    bar = view.terrain_brush_bar
+    assert bar.tool_button.toolTip() == "Sculpt tool: Raise, Lower or Flatten"
+    for button in (bar.mode_button, bar.tool_button, bar.stamp_thumb, bar.more_button):
+        assert button.cursor().shape() == Qt.PointingHandCursor, button.objectName()
+        assert button.focusPolicy() == Qt.NoFocus
+        assert button.property("brushLink") is True, button.objectName()
+    style = bar.styleSheet()
+    selector = 'QToolButton[brushLink="true"]'
+    hover = style.split(selector + ":hover", 1)[1].split("}", 1)[0]
+    assert "underline" in hover and "background" in hover
+    assert selector + ":pressed" in style
+
+
+# -- the overflow menu -----------------------------------------------------
+
+
+def test_the_overflow_menu_clears_sculpt_and_paint(editor, qt_app, monkeypatch):
+    window, panel, view = editor
+    bar = view.terrain_brush_bar
+    _sculpt_on(panel, qt_app)
+    labels = [a.text() for a in bar.more_menu.actions() if not a.isSeparator()]
+    assert labels[2:] == ["Import Stamp…", "Export Stamp…"]
+
+    window.terrain.sculpt_offsets.clear()
+    bar.refresh_more_menu()
+    assert not bar.clear_sculpt_action.isEnabled()
+    assert bar.clear_sculpt_action.text() == "Clear Sculpt (no sculpt deformations)"
+
+    window.terrain.apply_sculpt_at(0.0, 0.0, 64.0, 10.0)
+    bar.refresh_more_menu()
+    assert bar.clear_sculpt_action.isEnabled()
+    assert "points" in bar.clear_sculpt_action.text()
+    bar.clear_sculpt_action.trigger()
+    assert not window.terrain.sculpt_offsets
+    assert not bar.clear_sculpt_action.isEnabled()
+
+    calls = []
+    for name in ('clear_texture_stamps', 'import_stamp', 'export_stamp'):
+        monkeypatch.setattr(panel, name, lambda n=name: calls.append(n))
+    window.terrain.texture_paint_maps = {'x': object()}
+    bar.refresh_more_menu()
+    assert bar.clear_paint_action.isEnabled()
+    bar.clear_paint_action.trigger()
+    bar.import_stamp_action.trigger()
+    bar.export_stamp_action.trigger()
+    assert calls == ['clear_texture_stamps', 'import_stamp', 'export_stamp']
+
+
+# -- shortcuts, focus, lifetime --------------------------------------------
+
+
 def test_brackets_size_the_brush_and_the_bar_follows(editor, qt_app):
     window, panel, view = editor
     bar = view.terrain_brush_bar
-    _open_sculpt_tab(panel, qt_app)
-    panel.set_paint_tool_mode('sculpt')
+    _sculpt_on(panel, qt_app, 'raise')
     grid = view.grid_size
     view.terrain_brush.set_size(100)
     view.terrain_brush.set_strength(20)
@@ -156,7 +346,7 @@ def test_brackets_size_the_brush_and_the_bar_follows(editor, qt_app):
 
 
 def test_brackets_still_size_the_grid_when_not_sculpting(editor, qt_app):
-    window, _panel, view = editor
+    _window, _panel, view = editor
     assert not view.terrain_sculpt_active
     size = view.terrain_brush.size
     view.grid_size = 16
@@ -167,101 +357,34 @@ def test_brackets_still_size_the_grid_when_not_sculpting(editor, qt_app):
 
 def test_the_bar_never_takes_the_keyboard_focus(editor, qt_app):
     _window, panel, view = editor
-    _open_sculpt_tab(panel, qt_app)
+    _sculpt_on(panel, qt_app)
     bar = view.terrain_brush_bar
     for widget in [bar, *bar.findChildren(QWidget)]:
         assert widget.focusPolicy() == Qt.NoFocus, widget
     assert bar.testAttribute(Qt.WA_NoMousePropagation)
+    assert all(isinstance(b, QToolButton) for b in
+               (bar.mode_button, bar.tool_button, bar.stamp_thumb, bar.more_button))
 
 
-def test_the_panel_no_longer_has_the_brush_sliders(editor, qt_app):
-    _window, panel, view = editor
-    _open_sculpt_tab(panel, qt_app)
-    for name in ('sculpt_radius_slider', 'sculpt_strength_slider',
-                 'stamp_feather_slider', 'sculpt_radius_value',
-                 'sculpt_strength_value', 'stamp_feather_value'):
-        assert not hasattr(panel, name), name
-    sculpt_page = panel._terrain_tabs.widget(panel._sculpt_stamp_tab_index)
-    assert sculpt_page.findChildren(QSlider) == []
-    # The tool choice stays in the panel.
-    assert set(panel.paint_tool_buttons) == {'sculpt', 'stamp'}
-    assert set(panel.sculpt_mode_buttons) == {'raise', 'lower', 'flatten'}
+def test_the_panel_has_no_brush_sliders(editor, qt_app):
+    _window, panel, _view = editor
+    tabs = panel._terrain_tabs
+    for i in range(tabs.count()):
+        page = tabs.widget(i)
+        names = {s.toolTip() for s in page.findChildren(QSlider)}
+        assert not any("brush" in n.lower() for n in names), names
 
 
 def test_brush_values_outlive_the_panel(editor, qt_app):
     window, panel, view = editor
-    _open_sculpt_tab(panel, qt_app)
+    _sculpt_on(panel, qt_app)
     view.terrain_brush_bar.size_slider.slider.setValue(300)
     window.close_terrain_editor()
     qt_app.processEvents()
+    assert not view.terrain_sculpt_active
     assert not view.terrain_brush_bar.isVisible()
     window._show_terrain_editor_panel()
     panel = window.terrain_editor_window
-    _open_sculpt_tab(panel, qt_app)
+    _sculpt_on(panel, qt_app)
     assert view.terrain_brush.size == 300
     assert view.terrain_brush_bar.size_slider.slider.value() == 300
-
-
-def test_the_tool_menu_switches_the_sculpt_tool_and_the_panel_follows(editor, qt_app):
-    _window, panel, view = editor
-    bar = view.terrain_brush_bar
-    _open_sculpt_tab(panel, qt_app)
-    panel.set_paint_tool_mode('sculpt')
-    panel.set_sculpt_mode('raise')
-    assert [a.text() for a in bar.tool_menu.actions()] == ["Raise", "Lower", "Flatten"]
-    assert bar.tool_actions['raise'].isChecked()
-
-    bar.tool_actions['lower'].trigger()
-    assert view.terrain_sculpt_mode == 'lower'
-    assert panel._sculpt_mode == 'lower'
-    assert panel.sculpt_mode_buttons['lower'].isChecked()
-    assert not panel.sculpt_mode_buttons['raise'].isChecked()
-    assert bar.tool_button.text() == "Lower ▾"
-    assert bar.tool_actions['lower'].isChecked()
-    assert not bar.tool_actions['raise'].isChecked()
-
-    # ... and the other way round: the panel's buttons move the bar.
-    panel.sculpt_mode_buttons['flatten'].click()
-    assert view.terrain_sculpt_mode == 'flatten'
-    assert bar.tool_button.text() == "Flatten ▾"
-    assert bar.tool_actions['flatten'].isChecked()
-
-
-def test_the_wheel_over_the_tool_cycles_it(editor, qt_app):
-    from PyQt5.QtCore import QPoint, QPointF
-    from PyQt5.QtGui import QWheelEvent
-    _window, panel, view = editor
-    bar = view.terrain_brush_bar
-    _open_sculpt_tab(panel, qt_app)
-    panel.set_paint_tool_mode('sculpt')
-    panel.set_sculpt_mode('raise')
-
-    def wheel(dy):
-        pos = QPointF(bar.tool_button.rect().center())
-        event = QWheelEvent(pos, pos, QPoint(0, 0), QPoint(0, dy), Qt.NoButton,
-                            Qt.NoModifier, Qt.NoScrollPhase, False)
-        bar.tool_button.wheelEvent(event)
-
-    wheel(-120)
-    assert view.terrain_sculpt_mode == 'lower'
-    wheel(-120)
-    assert view.terrain_sculpt_mode == 'flatten'
-    wheel(-120)
-    assert view.terrain_sculpt_mode == 'raise', "it wraps"
-    wheel(120)
-    assert view.terrain_sculpt_mode == 'flatten'
-    assert panel.sculpt_mode_buttons['flatten'].isChecked()
-
-
-def test_the_tool_button_shows_it_can_be_clicked(editor, qt_app):
-    _window, panel, view = editor
-    bar = view.terrain_brush_bar
-    button = bar.tool_button
-    assert button.cursor().shape() == Qt.PointingHandCursor
-    assert button.toolTip() == "Sculpt tool: Raise, Lower or Flatten"
-    assert button.focusPolicy() == Qt.NoFocus
-    style = bar.styleSheet()
-    assert "QToolButton#brushToolMode:hover" in style
-    hover = style.split("QToolButton#brushToolMode:hover", 1)[1].split("}", 1)[0]
-    assert "underline" in hover and "background" in hover
-    assert "QToolButton#brushToolMode:pressed" in style

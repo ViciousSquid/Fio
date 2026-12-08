@@ -183,17 +183,18 @@ class TerrainEditorPanel(QWidget):
         """
         self.setStyleSheet(terrain_style)
         
-        self.paint_tool_mode = 'sculpt'
-        self._sculpt_mode = 'raise'
+        # Set while the panel itself puts the brush down (hidden for a
+        # moment): the Sculpt / Stamp button stays on for when it is back.
+        self._keep_brush_button = False
 
         self.setup_ui()
 
-        # The brush bar at the top of the 3D view also picks Raise / Lower /
-        # Flatten: follow it, so these buttons show the brush's tool.
+        # The 3D view's terrain brush goes off on its own too (Esc, the decal
+        # tool, Play): the Sculpt / Stamp button follows it.
         view_3d = getattr(self.editor, 'view_3d', None)
         brush = getattr(view_3d, 'terrain_brush', None)
         if brush is not None:
-            brush.changed.connect(self._follow_brush_tool)
+            brush.active_changed.connect(self._on_brush_active_changed)
 
         # Defer terrain-state population until the panel has been installed
         # in the Properties dock. During construction the widget hierarchy is
@@ -243,6 +244,24 @@ class TerrainEditorPanel(QWidget):
         reset_btn = QPushButton("Reset Defaults")
         reset_btn.clicked.connect(self.reset_to_defaults)
         top_button_layout.addWidget(reset_btn)
+
+        # Sculpting / stamping on and off. Its tool, size, intensity and
+        # feather, and Clear Sculpt / Clear Texture Paint / the stamp file,
+        # are on the brush bar at the top of the 3D view while it is on.
+        self.brush_toggle_btn = QPushButton("Sculpt / Stamp")
+        self.brush_toggle_btn.setCheckable(True)
+        self.brush_toggle_btn.setToolTip(
+            "Sculpt or stamp the terrain in the 3D view (Esc to stop).\n"
+            "The brush's tool, size, intensity and feather are on the bar at "
+            "the top of the 3D view; [ and ] resize the brush.\n"
+            "Stamp bakes the texture selected in the Asset Browser into the "
+            "terrain; Shift-click a stamp to select it, then drag it or nudge "
+            "it with the arrow keys.")
+        self.brush_toggle_btn.setStyleSheet(
+            "QPushButton:checked { background-color: #b86400; color: white;"
+            " font-weight: bold; border: 1px solid #F08000; }")
+        self.brush_toggle_btn.toggled.connect(self._sync_terrain_brush_activation)
+        top_button_layout.addWidget(self.brush_toggle_btn)
         top_button_layout.addStretch()
 
         close_btn = QPushButton("Close")
@@ -924,147 +943,6 @@ class TerrainEditorPanel(QWidget):
         hm_layout.addStretch()
         tabs.addTab(hm_tab, "Heightmap")
 
-        # === SCULPT / STAMP TAB ===
-        sculpt_tab = QWidget()
-        sculpt_tab.setMinimumWidth(320)
-        sculpt_layout = QVBoxLayout(sculpt_tab)
-        sculpt_layout.setSpacing(10)
-        sculpt_layout.setContentsMargins(10, 10, 10, 10)
-
-        # Shared brush controls: these stay visible in both modes.
-        shared_group = QGroupBox("Brush")
-        shared_layout = QVBoxLayout(shared_group)
-        shared_layout.setSpacing(8)
-        shared_layout.setContentsMargins(12, 20, 12, 12)
-
-        mode_label = QLabel("Mode")
-        mode_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        shared_layout.addWidget(mode_label)
-
-        mode_row = QHBoxLayout()
-        mode_row.setSpacing(6)
-        self.paint_tool_buttons = {}
-        for label, mode in (("Sculpt", "sculpt"), ("Stamp", "stamp")):
-            btn = QPushButton(label, shared_group)
-            btn.setCheckable(True)
-            btn.setProperty("paintTool", mode)
-            btn.clicked.connect(lambda _checked, m=mode: self.set_paint_tool_mode(m))
-            mode_row.addWidget(btn)
-            self.paint_tool_buttons[mode] = btn
-        mode_row.addStretch()
-
-        shared_layout.addLayout(mode_row)
-
-        # Brush size, intensity and feather are on the brush bar across the
-        # top of the 3D view (editor/terrain_brush_bar.py), shown while
-        # this tab is open.
-        shared_hint = QLabel(
-            "Move the mouse over the 3D view to see the brush circle. "
-            "Left-click applies the active tool. Size, intensity and feather "
-            "are on the bar at the top of the 3D view; [ and ] resize the brush."
-        )
-        shared_hint.setWordWrap(True)
-        shared_hint.setStyleSheet("color: #aaa; font-style: italic;")
-        shared_layout.addWidget(shared_hint)
-
-        sculpt_layout.addWidget(shared_group)
-
-        # Sculpt-only settings.
-        self.sculpt_controls_widget = QGroupBox("Sculpt")
-        sculpt_controls_layout = QVBoxLayout(self.sculpt_controls_widget)
-        sculpt_controls_layout.setSpacing(8)
-        sculpt_controls_layout.setContentsMargins(12, 20, 12, 12)
-
-        action_label = QLabel("Tool")
-        action_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        sculpt_controls_layout.addWidget(action_label)
-
-        sculpt_mode_row = QHBoxLayout()
-        sculpt_mode_row.setSpacing(6)
-        self.sculpt_mode_buttons = {}
-        for label, mode in (("Raise", "raise"), ("Lower", "lower"), ("Flatten", "flatten")):
-            btn = QPushButton(label, self.sculpt_controls_widget)
-            btn.setCheckable(True)
-            btn.setProperty("sculptMode", mode)
-            btn.clicked.connect(lambda _checked, m=mode: self.set_sculpt_mode(m))
-            sculpt_mode_row.addWidget(btn)
-            self.sculpt_mode_buttons[mode] = btn
-        sculpt_mode_row.addStretch()
-        sculpt_controls_layout.addLayout(sculpt_mode_row)
-
-        clear_sculpt_btn = QPushButton("Clear Sculpt")
-        clear_sculpt_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #4a3030;
-                color: #f0d0d0;
-                font-weight: bold;
-                border: 1px solid #704040;
-            }
-            QPushButton:hover { background-color: #603838; }
-            QPushButton:pressed { background-color: #8a4040; }
-        """)
-        clear_sculpt_btn.clicked.connect(self.clear_sculpt)
-        sculpt_controls_layout.addWidget(clear_sculpt_btn)
-        sculpt_layout.addWidget(self.sculpt_controls_widget)
-
-        # Stamp-only settings.
-        self.stamp_controls_widget = QGroupBox("Stamp")
-        stamp_controls_layout = QVBoxLayout(self.stamp_controls_widget)
-        stamp_controls_layout.setSpacing(8)
-        stamp_controls_layout.setContentsMargins(12, 20, 12, 12)
-
-        self.stamp_texture_label = QLabel("Texture: none selected")
-        self.stamp_texture_label.setWordWrap(True)
-        self.stamp_texture_label.setStyleSheet(
-            "color: #F08000; font-weight: bold;"
-        )
-        stamp_controls_layout.addWidget(self.stamp_texture_label)
-
-        stamp_hint = QLabel(
-            "Left-click to bake the texture selected in the Asset Browser "
-            "directly into the terrain. Shift-click a stamp to select it, then "
-            "drag it or nudge it with the arrow keys."
-        )
-        stamp_hint.setWordWrap(True)
-        stamp_hint.setStyleSheet("color: #aaa; font-style: italic;")
-        stamp_controls_layout.addWidget(stamp_hint)
-
-        clear_stamps_btn = QPushButton("Clear Texture Paint")
-        clear_stamps_btn.clicked.connect(self.clear_texture_stamps)
-        stamp_controls_layout.addWidget(clear_stamps_btn)
-
-        sculpt_layout.addWidget(self.stamp_controls_widget)
-
-        self.sculpt_info_label = QLabel("No sculpt deformations")
-        self.sculpt_info_label.setAlignment(Qt.AlignCenter)
-        self.sculpt_info_label.setStyleSheet("color: #888; padding: 4px;")
-        sculpt_layout.addWidget(self.sculpt_info_label)
-        self._update_sculpt_info()
-        sculpt_layout.addStretch()
-
-        self._sculpt_stamp_tab_index = tabs.addTab(sculpt_tab, "Sculpt/Stamp")
-        tabs.currentChanged.connect(self._on_terrain_tab_changed)
-
-        # Stamp file menu, shown beside the Sculpt/Stamp tab while it is
-        # active: saves the authored sculpt/paint layers to <map>.paint so
-        # they can be merged back after the base map changes.
-        self.stamp_file_button = QPushButton("\U0001F4BE", tabs.tabBar())
-        self.stamp_file_button.setToolTip("Import / export stamp file")
-        self.stamp_file_button.setCursor(Qt.PointingHandCursor)
-        self.stamp_file_button.setFixedSize(34, 30)
-        self.stamp_file_button.setStyleSheet(
-            f"QPushButton {{ padding: 0px; min-height: 0px; border: none;"
-            f" background: transparent; font-size: {self._base_font_size + 5}pt; }}"
-            "QPushButton:hover { background-color: rgba(255, 255, 255, 40); }"
-            "QPushButton::menu-indicator { image: none; width: 0px; }"
-        )
-        stamp_file_menu = QMenu(self.stamp_file_button)
-        stamp_file_menu.addAction("Import stamp…", self.import_stamp)
-        stamp_file_menu.addAction("Export stamp…", self.export_stamp)
-        self.stamp_file_button.setMenu(stamp_file_menu)
-        self.stamp_file_button.hide()
-        self._sync_stamp_file_button()
-
         # The tab widget must itself be inserted into the content layout.
         # Without this, all of the tab pages exist but QTabWidget is never
         # shown, leaving only the controls above and the stats label visible.
@@ -1541,10 +1419,7 @@ class TerrainEditorPanel(QWidget):
         idx = 0 if self.terrain.heightmap_blend == 'additive' else 1
         self.hm_blend_combo.setCurrentIndex(idx)
 
-        # Sculpt / stamp tool state
-        self._update_sculpt_info()
-        self.set_sculpt_mode("raise")
-        self.set_paint_tool_mode("sculpt")
+        # Sculpt / stamp: the brush keeps its own tool and settings.
         self._sync_terrain_brush_activation()
 
         self._load_appearance_ui()
@@ -1977,112 +1852,52 @@ class TerrainEditorPanel(QWidget):
     # SCULPT / STAMP
     # =========================================================================
 
-    def set_paint_tool_mode(self, mode):
-        """Switch between the sculpt and stamp tools."""
-        mode = "stamp" if mode == "stamp" else "sculpt"
-        self.paint_tool_mode = mode
-        view_3d = self.editor.view_3d if self.editor else None
-        if mode != "stamp" and view_3d is not None:
-            view_3d.clear_stamp_selection()
-
-        for name, button in self.paint_tool_buttons.items():
-            button.setChecked(name == mode)
-
-        self.sculpt_controls_widget.setVisible(mode == "sculpt")
-        self.stamp_controls_widget.setVisible(mode == "stamp")
-        self._update_stamp_texture_label()
-        self._sync_sculpt_to_viewport()
-        self._sync_terrain_brush_activation()
-
-    def _on_terrain_tab_changed(self, _index):
-        """Enable the terrain brush only while Sculpt/Stamp is the active tab."""
-        self._sync_stamp_file_button()
-        self._sync_terrain_brush_activation()
-
-    def _sync_stamp_file_button(self):
-        """Attach the stamp file button to the Sculpt/Stamp tab while active."""
-        tabs = getattr(self, '_terrain_tabs', None)
-        button = getattr(self, 'stamp_file_button', None)
-        if tabs is None or button is None:
-            return
-        index = self._sculpt_stamp_tab_index
-        active = tabs.currentIndex() == index
-        tab_bar = tabs.tabBar()
-        if active and tab_bar.tabButton(index, QTabBar.RightSide) is not button:
-            tab_bar.setTabButton(index, QTabBar.RightSide, button)
-        elif not active and tab_bar.tabButton(index, QTabBar.RightSide) is button:
-            # setTabButton hides the widget it replaces; it stays owned by
-            # the tab bar for the next time the tab is selected.
-            tab_bar.setTabButton(index, QTabBar.RightSide, None)
-
-    def _sync_terrain_brush_activation(self):
+    def _sync_terrain_brush_activation(self, *_args):
+        """The 3D view's terrain brush is on while the panel is shown and its
+        Sculpt / Stamp button is checked."""
         view_3d = self.editor.view_3d if self.editor else None
         if view_3d is None or getattr(view_3d, 'play_mode', False):
             return
-        tabs = getattr(self, '_terrain_tabs', None)
-        tab_index = getattr(self, '_sculpt_stamp_tab_index', -1)
-        tab_visible = (
-            tabs is not None
-            and tabs.isVisible()
-            and tabs.currentIndex() == tab_index
-        )
-        view_3d.set_terrain_sculpt_active(bool(self.isVisible() and tab_visible))
+        button = getattr(self, 'brush_toggle_btn', None)
+        on = bool(self.isVisible() and button is not None and button.isChecked())
+        if on != bool(view_3d.terrain_sculpt_active):
+            view_3d.set_terrain_sculpt_active(on)
 
-    def _update_stamp_texture_label(self):
-        browser = self.editor.asset_browser if self.editor else None
-        path = browser.get_selected_filepath() if browser is not None else None
-        if path:
-            self.stamp_texture_label.setText(
-                f"Texture: {os.path.basename(path)}"
-            )
-        else:
-            self.stamp_texture_label.setText("Texture: none selected")
+    def set_brush_active(self, on):
+        """Turn sculpting / stamping on or off (the Sculpt / Stamp button)."""
+        self.brush_toggle_btn.setChecked(bool(on))
 
-    def set_sculpt_mode(self, mode):
-        """Select Raise, Lower or Flatten for the active sculpt tool."""
-        mode = mode if mode in self.sculpt_mode_buttons else "raise"
-        self._sculpt_mode = mode
-        for name, button in self.sculpt_mode_buttons.items():
-            button.setChecked(name == mode)
-        self._sync_sculpt_to_viewport()
+    def _on_brush_active_changed(self, active):
+        """The view's brush went on or off (Esc, the decal tool, Play...):
+        the Sculpt / Stamp button shows it, except while the panel itself
+        puts it down for being hidden."""
+        if self._keep_brush_button:
+            return
+        button = getattr(self, 'brush_toggle_btn', None)
+        if button is None or button.isChecked() == bool(active):
+            return
+        button.blockSignals(True)
+        button.setChecked(bool(active))
+        button.blockSignals(False)
 
-    def _follow_brush_tool(self):
-        """The brush's tool changed (e.g. on the brush bar): check its
-        Raise/Lower/Flatten button."""
+    def _put_brush_down(self):
+        """Hidden or closed: no brush in the 3D view. The button keeps its
+        state, so showing the panel again picks the brush up again."""
         view_3d = self.editor.view_3d if self.editor else None
-        tool = view_3d.terrain_brush.tool if view_3d is not None else None
-        if (tool in getattr(self, 'sculpt_mode_buttons', {})
-                and tool != self._sculpt_mode):
-            self.set_sculpt_mode(tool)
+        if view_3d is None:
+            return
+        self._keep_brush_button = True
+        try:
+            view_3d.set_terrain_sculpt_active(False)
+        finally:
+            self._keep_brush_button = False
 
     def clear_sculpt(self):
         """Remove all sculpt deformations."""
         self.terrain.clear_sculpt()
-        self._update_sculpt_info()
         self.terrain_changed.emit()
         if self.editor:
             self.editor.show_toast("Sculpt data cleared")
-
-    def _update_sculpt_info(self):
-        count = len(self.terrain.sculpt_offsets)
-        if count == 0:
-            self.sculpt_info_label.setText("No sculpt deformations")
-        else:
-            self.sculpt_info_label.setText(
-                f"{count:,} deformation points stored"
-            )
-
-    def _sync_sculpt_to_viewport(self):
-        """Give the 3D view's terrain brush the selected tool. Its size,
-        intensity and feather live on the brush itself (``view.terrain_brush``),
-        edited by the brush bar at the top of the 3D view."""
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is None:
-            return
-        view_3d.terrain_sculpt_mode = (
-            'stamp' if getattr(self, 'paint_tool_mode', 'sculpt') == 'stamp'
-            else self._sculpt_mode
-        )
 
     def clear_texture_stamps(self):
         """Remove every baked terrain texture paint."""
@@ -2163,7 +1978,6 @@ class TerrainEditorPanel(QWidget):
             return
         if editor:
             editor.state.terrain_data = self.terrain.to_dict()
-        self._update_sculpt_info()
         self.terrain_changed.emit()
         if editor and editor.show_toast:
             editor.show_toast(
@@ -2209,10 +2023,9 @@ class TerrainEditorPanel(QWidget):
         super().closeEvent(event)
 
     def hideEvent(self, event):
-        """Disable the terrain brush when the panel is hidden."""
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is not None:
-            view_3d.set_terrain_sculpt_active(False)
+        """Disable the terrain brush when the panel is hidden (its Sculpt /
+        Stamp button stays on: showing the panel picks the brush up again)."""
+        self._put_brush_down()
         if hasattr(self, '_stats_timer'):
             self._stats_timer.stop()
         super().hideEvent(event)

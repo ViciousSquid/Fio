@@ -6,14 +6,22 @@ Shown while a terrain sculpt or stamp tool is active (the view's
 sculpt and stamp code reads -- and follows changes made elsewhere (the
 ``[`` / ``]`` shortcuts, the Terrain Editor's tool buttons). The sculpt
 tool's name ("Raise ▾") is a button: its menu (or the mouse wheel over it)
-picks Raise, Lower or Flatten, as the Terrain Editor's buttons do.
+picks Raise, Lower or Flatten. The mode word ("Sculpt" / "Stamp") switches
+between sculpting and stamping. In Stamp mode a thumbnail shows the texture
+that will be stamped (the Asset Browser's selection; a click shows it). The
+"⋯" button at the end holds Clear Sculpt, Clear Texture Paint and the stamp
+file's Import / Export, which run on the open Terrain Editor.
 
 None of its controls take the keyboard focus: the 3D view keeps it, so the
 sculpt shortcuts and camera keys work while the sliders are dragged.
 """
 
-from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+import os
+
+from PyQt5.QtCore import QEvent, QPoint, QPointF, QSize, Qt, QTimer
+from PyQt5.QtGui import (
+    QColor, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient,
+)
 from PyQt5.QtWidgets import (
     QActionGroup, QFrame, QHBoxLayout, QLabel, QMenu, QSlider, QToolButton, QWidget,
 )
@@ -33,6 +41,10 @@ ICON_PX = 18
 #: The sculpt tools the bar's tool menu offers (the Terrain Editor's buttons).
 SCULPT_MENU = ('raise', 'lower', 'flatten')
 TOOL_BUTTON_TIP = "Sculpt tool: Raise, Lower or Flatten"
+THUMB_PX = 22
+#: The bar's clickable words and buttons (the mode, the sculpt tool, the
+#: stamp thumbnail, the overflow menu) share one look, hover and press.
+LINK_BUTTON = 'QFrame#terrainBrushBar QToolButton[brushLink="true"]'
 
 
 def _tool_icon(stamp, px=ICON_PX, ratio=1.0):
@@ -87,7 +99,7 @@ class _BrushSlider(QWidget):
         self.slider = QSlider(Qt.Horizontal, self)
         self.slider.setRange(lo, hi)
         self.slider.setFocusPolicy(Qt.NoFocus)
-        self.slider.setMinimumWidth(70)
+        self.slider.setMinimumWidth(36)
         self.slider.setMaximumWidth(150)
         self.slider.setToolTip(tip)
         self.name.setToolTip(tip)
@@ -96,8 +108,9 @@ class _BrushSlider(QWidget):
         self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         # Wide enough for the widest readout, so the bar does not jiggle.
         widest = max((fmt(v) for v in (lo, hi)), key=len)
-        self.value.setMinimumWidth(
-            self.value.fontMetrics().horizontalAdvance(widest + "0") + 2)
+        bold = self.value.font()
+        bold.setBold(True)
+        self.value.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(widest) + 2)
         layout.addWidget(self.name)
         layout.addWidget(self.slider, 1)
         layout.addWidget(self.value)
@@ -156,26 +169,28 @@ class TerrainBrushBar(QFrame):
             QFrame#terrainBrushBar QLabel {{
                 background: transparent; border: none; color: #d8d8d8;
             }}
-            QLabel#brushTool {{ color: {ACCENT}; font-weight: bold; }}
             QLabel#brushName {{ color: #c8c8c8; }}
             QLabel#brushValue {{ color: {ACCENT}; font-weight: bold; }}
             QFrame#brushSep {{ background: rgba(255, 255, 255, 40); border: none; }}
-            QToolButton#brushToolMode {{
+            {LINK_BUTTON} {{
                 color: {ACCENT}; font-weight: bold; background: transparent;
                 border: 1px solid transparent; border-radius: 4px;
                 padding: 1px 5px; margin: 0px;
             }}
-            QToolButton#brushToolMode:hover {{
+            {LINK_BUTTON}:hover {{
                 color: {ACCENT_HOVER}; text-decoration: underline;
                 background: rgba(240, 128, 0, 45);
                 border-color: rgba(240, 128, 0, 170);
             }}
-            QToolButton#brushToolMode:pressed, QToolButton#brushToolMode:open {{
+            {LINK_BUTTON}:pressed, {LINK_BUTTON}:open {{
                 color: #ffffff; text-decoration: none;
                 background: rgba(240, 128, 0, 110);
                 border-color: {ACCENT};
             }}
-            QToolButton#brushToolMode::menu-indicator {{ image: none; width: 0px; }}
+            {LINK_BUTTON}::menu-indicator {{ image: none; width: 0px; }}
+            QToolButton#brushThumb {{ padding: 1px; }}
+            QToolButton#brushMore {{ padding: 0px 6px; }}
+            QLabel#brushDot {{ color: {ACCENT}; font-weight: bold; }}
             QFrame#terrainBrushBar QSlider {{ background: transparent; min-height: 16px; }}
             QFrame#terrainBrushBar QSlider::groove:horizontal {{
                 height: 4px; border-radius: 2px;
@@ -194,19 +209,19 @@ class TerrainBrushBar(QFrame):
         """)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 4, 12, 4)
-        layout.setSpacing(12)
+        layout.setContentsMargins(8, 3, 6, 3)
+        layout.setSpacing(9)
 
-        self.tool_icon = QLabel(self)
-        self.tool_icon.setFixedSize(ICON_PX, ICON_PX)
-        self.tool_label = QLabel(self)
-        self.tool_label.setObjectName("brushTool")
+        # "Sculpt" / "Stamp" with its glyph: a click switches the mode.
+        self.mode_button = self._link_button(QToolButton(self), "brushMode")
+        self.mode_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.mode_button.setIconSize(QSize(ICON_PX, ICON_PX))
+        self.mode_button.clicked.connect(settings.toggle_stamp)
+        self.tool_dot = QLabel("·", self)
+        self.tool_dot.setObjectName("brushDot")
         # "Raise ▾": click for Raise / Lower / Flatten (sculpt only).
-        self.tool_button = _ToolModeButton(self)
-        self.tool_button.setObjectName("brushToolMode")
+        self.tool_button = self._link_button(_ToolModeButton(self), "brushToolMode")
         self.tool_button.setPopupMode(QToolButton.InstantPopup)
-        self.tool_button.setAutoRaise(True)
-        self.tool_button.setCursor(Qt.PointingHandCursor)
         self.tool_button.setToolTip(TOOL_BUTTON_TIP)
         self.tool_menu = QMenu(self.tool_button)
         group = QActionGroup(self.tool_menu)
@@ -219,12 +234,17 @@ class TerrainBrushBar(QFrame):
             action.triggered.connect(lambda _c=False, m=mode: settings.set_tool(m))
             self.tool_actions[mode] = action
         self.tool_button.setMenu(self.tool_menu)
+        # Stamp mode: the texture a click will stamp.
+        self.stamp_thumb = self._link_button(QToolButton(self), "brushThumb")
+        self.stamp_thumb.setIconSize(QSize(THUMB_PX, THUMB_PX))
+        self.stamp_thumb.clicked.connect(self.show_stamp_texture_picker)
+        self._thumb_path = False            # nothing shown yet (None: no texture)
         head = QHBoxLayout()
-        head.setSpacing(4)
-        head.addWidget(self.tool_icon)
-        head.addSpacing(2)
-        head.addWidget(self.tool_label)
+        head.setSpacing(2)
+        head.addWidget(self.mode_button)
+        head.addWidget(self.tool_dot)
         head.addWidget(self.tool_button)
+        head.addWidget(self.stamp_thumb)
         layout.addLayout(head)
         layout.addWidget(self._separator())
 
@@ -248,6 +268,32 @@ class TerrainBrushBar(QFrame):
                   self.opacity_slider, self.feather_slider):
             layout.addWidget(w, 1)
 
+        # "⋯": Clear Sculpt, Clear Texture Paint, the stamp file.
+        self.more_button = self._link_button(QToolButton(self), "brushMore")
+        self.more_button.setText("⋯")
+        self.more_button.setToolTip("More terrain brush actions")
+        self.more_button.setPopupMode(QToolButton.InstantPopup)
+        self.more_menu = QMenu(self.more_button)
+        self.clear_sculpt_action = self.more_menu.addAction(
+            "Clear Sculpt", lambda: self._run_panel('clear_sculpt'))
+        self.clear_paint_action = self.more_menu.addAction(
+            "Clear Texture Paint", lambda: self._run_panel('clear_texture_stamps'))
+        self.more_menu.addSeparator()
+        self.import_stamp_action = self.more_menu.addAction(
+            "Import Stamp…", lambda: self._run_panel('import_stamp'))
+        self.export_stamp_action = self.more_menu.addAction(
+            "Export Stamp…", lambda: self._run_panel('export_stamp'))
+        self.more_menu.aboutToShow.connect(self.refresh_more_menu)
+        self.more_button.setMenu(self.more_menu)
+        layout.addWidget(self._separator())
+        layout.addWidget(self.more_button)
+
+        # The Asset Browser has no selection signal: look at its selection
+        # while stamping (cheap; the thumbnail reloads only when it changes).
+        self._thumb_timer = QTimer(self)
+        self._thumb_timer.setInterval(400)
+        self._thumb_timer.timeout.connect(self.refresh_stamp_thumb)
+
         self.size_slider.slider.valueChanged.connect(settings.set_size)
         self.strength_slider.slider.valueChanged.connect(settings.set_strength)
         self.opacity_slider.slider.valueChanged.connect(
@@ -261,6 +307,13 @@ class TerrainBrushBar(QFrame):
         view.installEventFilter(self)
         self.sync_from_settings()
         self.hide()
+
+    def _link_button(self, button, name):
+        button.setObjectName(name)
+        button.setProperty("brushLink", True)
+        button.setAutoRaise(True)
+        button.setCursor(Qt.PointingHandCursor)
+        return button
 
     def _separator(self):
         sep = QFrame(self)
@@ -288,14 +341,24 @@ class TerrainBrushBar(QFrame):
         s = self.settings
         stamp = s.is_stamp
         tool = s.tool
-        self.tool_label.setText("Stamp" if stamp else "Sculpt ·")
+        self.mode_button.setText("Stamp" if stamp else "Sculpt")
+        self.mode_button.setToolTip("Switch to Sculpt" if stamp else "Switch to Stamp")
         self.tool_button.setText(f"{tb.TOOL_NAMES.get(tool, tool.title())} ▾")
+        self.tool_dot.setVisible(not stamp)
         self.tool_button.setVisible(not stamp)
+        self.stamp_thumb.setVisible(stamp)
         for mode, action in self.tool_actions.items():
             action.setChecked(mode == tool)
         ratio = self.devicePixelRatioF() if self.isVisible() else \
             self.view.devicePixelRatioF()
-        self.tool_icon.setPixmap(_tool_icon(stamp, ratio=ratio))
+        if getattr(self, '_icon_key', None) != (stamp, ratio):
+            self._icon_key = (stamp, ratio)
+            self.mode_button.setIcon(QIcon(_tool_icon(stamp, ratio=ratio)))
+        if stamp and self.isVisible():
+            self.refresh_stamp_thumb()
+            self._thumb_timer.start()
+        else:
+            self._thumb_timer.stop()
         self.size_slider.set_value(s.size)
         self.strength_slider.set_value(s.strength)
         self.opacity_slider.set_value(s.opacity * 100.0)
@@ -306,6 +369,94 @@ class TerrainBrushBar(QFrame):
         self.feather_slider.setVisible(stamp)
         if self.isVisible():
             self.place()
+
+    # -- the stamp texture -------------------------------------------------
+
+    def _asset_browser(self):
+        editor = getattr(self.view, 'editor', None)
+        return getattr(editor, 'asset_browser', None)
+
+    def stamp_texture_path(self):
+        browser = self._asset_browser()
+        return browser.get_selected_filepath() if browser is not None else None
+
+    def refresh_stamp_thumb(self):
+        """Show the texture a stamp would use (the Asset Browser's choice)."""
+        path = self.stamp_texture_path()
+        if path == self._thumb_path:
+            return
+        self._thumb_path = path
+        icon = QIcon()
+        if path:
+            # Loose files and packed (.fiopak) assets alike.
+            from engine.asset_qt import load_image
+            image = load_image(path)
+            if not image.isNull():
+                px = int(round(THUMB_PX * self.devicePixelRatioF()))
+                image = image.scaled(px, px, Qt.KeepAspectRatioByExpanding,
+                                     Qt.SmoothTransformation)
+                image = image.copy((image.width() - px) // 2,
+                                   (image.height() - px) // 2, px, px)
+                pixmap = QPixmap.fromImage(image)
+                pixmap.setDevicePixelRatio(self.devicePixelRatioF())
+                icon = QIcon(pixmap)
+            self.stamp_thumb.setText("")
+            self.stamp_thumb.setToolTip(
+                f"Stamp texture: {os.path.basename(path)}\n"
+                "Click to choose another in the Asset Browser.\n"
+                "Shift-click a stamp in the view to select it, then drag it "
+                "or nudge it with the arrow keys.")
+        else:
+            self.stamp_thumb.setText("?")
+            self.stamp_thumb.setToolTip(
+                "No stamp texture: click, then pick a texture in the Asset Browser")
+        self.stamp_thumb.setIcon(icon)
+        self.stamp_thumb.setToolButtonStyle(
+            Qt.ToolButtonIconOnly if path else Qt.ToolButtonTextOnly)
+        if self.isVisible():
+            self.place()
+
+    def show_stamp_texture_picker(self):
+        """Stamp textures are picked in the Asset Browser: bring up its
+        Textures tab."""
+        editor = getattr(self.view, 'editor', None)
+        dock = getattr(editor, 'asset_browser_dock', None)
+        if dock is not None:
+            dock.show()
+            dock.raise_()
+        browser = self._asset_browser()
+        tab = getattr(browser, 'tab_textures', None)
+        if tab is not None:
+            browser.tabs.setCurrentWidget(tab)
+        if editor is not None and getattr(editor, 'show_toast', None) and \
+                not self.stamp_texture_path():
+            editor.show_toast("Pick a texture in the Asset Browser to stamp it")
+
+    # -- the overflow menu -------------------------------------------------
+
+    def _panel(self):
+        editor = getattr(self.view, 'editor', None)
+        return getattr(editor, 'terrain_editor_window', None)
+
+    def _run_panel(self, name):
+        panel = self._panel()
+        if panel is not None:
+            getattr(panel, name)()
+        self.refresh_more_menu()
+
+    def refresh_more_menu(self):
+        """Enable what applies to the Terrain Editor's terrain."""
+        panel = self._panel()
+        terrain = getattr(panel, 'terrain', None)
+        points = len(getattr(terrain, 'sculpt_offsets', ()) or ())
+        self.clear_sculpt_action.setEnabled(points > 0)
+        self.clear_sculpt_action.setText(
+            f"Clear Sculpt ({points:,} points)" if points
+            else "Clear Sculpt (no sculpt deformations)")
+        self.clear_paint_action.setEnabled(
+            bool(getattr(terrain, 'texture_paint_maps', None)))
+        self.import_stamp_action.setEnabled(panel is not None)
+        self.export_stamp_action.setEnabled(panel is not None)
 
     # -- placement ---------------------------------------------------------
 
@@ -328,6 +479,10 @@ class TerrainBrushBar(QFrame):
         super().showEvent(event)
         self.sync_from_settings()
         self.place()
+
+    def hideEvent(self, event):
+        self._thumb_timer.stop()
+        super().hideEvent(event)
 
     def eventFilter(self, obj, event):
         if obj is self.view and event.type() == QEvent.Resize and self.isVisible():
