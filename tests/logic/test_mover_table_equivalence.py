@@ -638,6 +638,10 @@ class _Side:
         player = Player(1.0, 3.0)
         player.pos = glm.vec3(1.0, 2.0, 3.0)
         player.ground_object = ground
+        # A marker the movers carry, not a body in the way: doors giving way
+        # to a player is the table's own (tests/logic/test_door_gives_way.py),
+        # which the loop never did; a noclip player is in no door's way.
+        player.physics_enabled = False
 
         self.reference = reference
         if reference:

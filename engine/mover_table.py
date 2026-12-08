@@ -110,6 +110,7 @@ MARKS_LIMIT = 512
 
 # Door states. OTHER keeps any unrecognised string as-is.
 CLOSED, OPENING, OPEN, CLOSING, STOPPED, OTHER = range(6)
+_OPENING_BYTE, _CLOSING_BYTE = bytes([OPENING]), bytes([CLOSING])
 _DOOR_CODES = {'closed': CLOSED, 'opening': OPENING, 'open': OPEN,
                'closing': CLOSING, 'stopped': STOPPED}
 _DOOR_NAMES = {code: name for name, code in _DOOR_CODES.items()}
@@ -1503,6 +1504,9 @@ class Doors(_Group):
 
     def _build_columns(self, n):
         self.code = np.zeros(n, dtype=np.int8)
+        #: Opening doors stopped for a player in the way (:meth:`give_way`),
+        #: by row: their brush.
+        self.waiting = {}
         self.other_state = [None] * n
         self.open_timer = np.zeros(n)
         self.speed = np.full(n, 128.0)
@@ -1519,6 +1523,103 @@ class Doors(_Group):
     def _authored_direction(self, row):
         raw = self.raw_direction[row]
         return _unit_direction([0, 1, 0] if raw is None else raw)
+
+    # -- a player in the way ----------------------------------------------
+
+    #: How far boxes must overlap to count: a player resting against a door's
+    #: face, or standing on it, is beside it, not in its way.
+    TOUCH = 0.01
+
+    def give_way(self, logic, delta):
+        """Doors do not move into a player. The player's collision would
+        push a player out of a door that had by the smallest overlap --
+        for one closing across a doorway, down through the floor -- so a
+        door whose next step would enter a player gives way first: a closing
+        one turns back and opens again (``OnOpen``, as a lift's doors do), and
+        an opening one waits, stopped, until the way is clear. Doors a
+        player stands on carry them instead, and a player whose own physics
+        is off (noclip, a spectator) is in no door's way."""
+        waiting = self.waiting
+        if not self.index:
+            if waiting:
+                waiting.clear()
+            return
+        code = self.code
+        # The int8 codes as bytes: a membership test is ~0.3 us at any row
+        # count, where one NumPy mask costs ~2 us; and a Python scan finds
+        # the moving rows faster than NumPy up to ~64 rows (measured).
+        flags = code.tobytes()
+        if _OPENING_BYTE not in flags and _CLOSING_BYTE not in flags:
+            if not waiting:
+                return                              # the usual tick
+            rows = []
+        elif len(flags) <= 64:
+            rows = [row for row, c in enumerate(flags) if c == OPENING or c == CLOSING]
+        else:
+            rows = np.flatnonzero((code == OPENING) | (code == CLOSING)).tolist()
+        players = []
+        runtime = getattr(logic, 'player_runtime', None)
+        for player in (getattr(runtime, 'player', None), getattr(runtime, 'player2', None)):
+            if player is None or not getattr(player, 'physics_enabled', True):
+                continue
+            pos, half = player.pos, player._half
+            players.append(((float(pos.x - half.x), float(pos.y - half.y), float(pos.z - half.z)),
+                            (float(pos.x + half.x), float(pos.y + half.y), float(pos.z + half.z)),
+                            getattr(player, 'ground_object', None)))
+        for row, brush in list(waiting.items()):
+            if (row >= len(self.brushes) or self.brushes[row] is not brush
+                    or code[row] != STOPPED):
+                del waiting[row]                    # moved on (Open, Close, a rebuild)
+            else:
+                rows.append(row)
+        if not players:
+            for row in list(waiting):
+                code[row] = OPENING
+                del waiting[row]
+            return
+        for row in rows:
+            if not self.has_state[row] or not self.dir_valid[row]:
+                continue                            # the walk resolves these first
+            brush = self.brushes[row]
+            opening = code[row] != CLOSING
+            blocked = self._in_the_way(row, brush, opening, delta, players)
+            if row in waiting:
+                if not blocked:
+                    code[row] = OPENING
+                    del waiting[row]
+            elif blocked and opening:
+                code[row] = STOPPED
+                waiting[row] = brush
+            elif blocked:
+                code[row] = OPENING
+                if logic.io_manager:
+                    logic.io_manager.fire_output(brush, 'OnOpen')
+                logic._plugin_emit('door_open', door=brush, door_idx=self.index[row])
+
+    def _in_the_way(self, row, brush, opening, delta, players):
+        """Whether row *row*'s next step (opening or closing) puts it into
+        one of *players* (``(lo, hi, ground)``)."""
+        distance = float(self.distance[row])
+        if distance <= 0:
+            return False
+        progress = float(self.progress[row])
+        step = float(self.speed[row]) * delta / distance
+        after = min(1.0, progress + step) if opening else max(0.0, progress - step)
+        if after == progress:
+            return False
+        move = distance * (after - progress)
+        dx, dy, dz = self.direction[row].tolist()
+        shift = (dx * move, dy * move, dz * move)
+        box = brush_placement.world_bounds(brush)
+        lo = (box[0] + shift[0], box[1] + shift[1], box[2] + shift[2])
+        hi = (box[3] + shift[0], box[4] + shift[1], box[5] + shift[2])
+        touch = self.TOUCH
+        for p_lo, p_hi, ground in players:
+            if ground is brush:
+                continue                            # riding it
+            if all(lo[k] < p_hi[k] - touch and hi[k] > p_lo[k] + touch for k in range(3)):
+                return True
+        return False
 
     def _reset_fields(self, row):
         self.progress[row] = 0.0
@@ -2193,6 +2294,7 @@ class MoverTable:
     def tick_doors(self, logic, delta):
         self._link(logic)
         self.sync()
+        self.doors.give_way(logic, delta)
         self.doors._walk(logic, delta, self)
 
     def _link(self, logic):
