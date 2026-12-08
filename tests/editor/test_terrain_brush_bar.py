@@ -1,10 +1,12 @@
 """The terrain brush lives on a bar across the top of the 3D view.
 
-The Terrain Editor's "Sculpt / Stamp" button turns sculpting on and off; the
-bar (shown while it is on) holds the mode (Sculpt / Stamp), the sculpt tool
-(Raise / Lower / Flatten), the stamp texture, the size / intensity / feather
-sliders and a "⋯" menu with Clear Sculpt, Clear Texture Paint and the stamp
-file. The Terrain Editor no longer has a Sculpt/Stamp tab.
+Sculpting starts from a terrain's right-click menu ("Sculpt/Stamp", in the
+2D views and the Scene Hierarchy) and stops with Esc, the same item again,
+selecting something else or another tool. The bar (shown while it is on)
+holds the mode (Sculpt / Stamp), the sculpt tool (Raise / Lower / Flatten),
+the stamp texture, the size / intensity / feather sliders and a "⋯" menu with
+Clear Sculpt, Clear Texture Paint and the stamp file. The Terrain Editor no
+longer has a Sculpt/Stamp tab, nor anything that starts sculpting.
 """
 
 import pytest
@@ -12,8 +14,12 @@ import pytest
 pytest.importorskip("PyQt5", reason="the 3D view is editor-tier")
 
 from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
-from PyQt5.QtGui import QKeyEvent, QWheelEvent  # noqa: E402
-from PyQt5.QtWidgets import QPushButton, QSlider, QToolButton, QWidget  # noqa: E402
+from PyQt5.QtGui import QContextMenuEvent, QKeyEvent, QWheelEvent  # noqa: E402
+from PyQt5.QtWidgets import (  # noqa: E402
+    QMenu, QPushButton, QSlider, QToolButton, QWidget,
+)
+
+from editor import terrain_brush_actions  # noqa: E402
 
 pytestmark = pytest.mark.qt
 
@@ -33,9 +39,58 @@ def editor(main_window, qt_app):
 
 
 def _sculpt_on(panel, qt_app, tool=None):
-    panel.set_brush_active(True)
+    assert terrain_brush_actions.set_terrain_sculpt(panel.editor, True)
     if tool is not None:
         panel.editor.view_3d.terrain_brush.set_tool(tool)
+    qt_app.processEvents()
+
+
+@pytest.fixture
+def choose(monkeypatch):
+    """Answer the next context menu with the item called *text*, as a click
+    on it would (its triggered handlers run); records the menus' items."""
+    shown = []
+    answer = {}
+
+    def exec_(menu, *args, **kwargs):
+        items = {a.text(): a for a in menu.actions() if not a.isSeparator()}
+        shown.append({t: (a.isEnabled(), a.isCheckable() and a.isChecked())
+                      for t, a in items.items()})
+        action = items.get(answer.get('text'))
+        if action is not None and action.isEnabled():
+            action.trigger()
+        return action
+
+    monkeypatch.setattr(QMenu, 'exec_', exec_)
+
+    def pick(text):
+        answer['text'] = text
+        return shown
+    return pick
+
+
+def _right_click_top_view(window, qt_app, world=(0.0, 0.0)):
+    view = window.view_top
+    pos = view.world_to_screen(QPointF(*world)).toPoint()
+    view.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, pos))
+    qt_app.processEvents()
+
+
+def _right_click_hierarchy_terrain(window, qt_app, index=0):
+    hierarchy = window.scene_hierarchy
+    hierarchy.refresh_list()
+    qt_app.processEvents()
+    tree = hierarchy.tree
+    rows = []
+    stack = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while stack:
+        item = stack.pop(0)
+        if item.data(0, Qt.UserRole) == ('terrain', index):
+            rows.append(item)
+        stack.extend(item.child(i) for i in range(item.childCount()))
+    assert rows, "no terrain row"
+    tree.scrollToItem(rows[0])
+    hierarchy.open_menu(tree.visualItemRect(rows[0]).center())
     qt_app.processEvents()
 
 
@@ -46,42 +101,94 @@ def _key(view, key, modifiers=Qt.NoModifier):
 # -- turning the brush on and off ------------------------------------------
 
 
-def test_the_bar_is_hidden_until_sculpting_is_turned_on(editor, qt_app):
-    _window, panel, view = editor
+def test_the_2d_view_s_menu_on_a_terrain_starts_and_stops_sculpting(editor, qt_app, choose):
+    window, _panel, view = editor
     bar = view.terrain_brush_bar
-    assert bar.parent() is view
-    assert not panel.brush_toggle_btn.isChecked()
+    window.set_selected_objects([])
     assert not view.terrain_sculpt_active and not bar.isVisible()
 
-    panel.brush_toggle_btn.click()
-    qt_app.processEvents()
+    shown = choose("Sculpt/Stamp")
+    _right_click_top_view(window, qt_app)
+    assert shown[-1]["Sculpt/Stamp"] == (True, False), "offered, not checked"
     assert view.terrain_sculpt_active
+    assert window.terrain_selected, "the terrain is selected"
     assert bar.isVisible()
     assert bar.geometry().top() < 40, "the bar sits at the top of the view"
     assert view.rect().contains(bar.geometry())
 
-    panel.brush_toggle_btn.click()
-    qt_app.processEvents()
+    # Choosing it again (it shows checked) stops.
+    _right_click_top_view(window, qt_app)
+    assert shown[-1]["Sculpt/Stamp"] == (True, True)
     assert not view.terrain_sculpt_active
     assert not bar.isVisible()
 
 
-def test_escape_in_the_view_turns_it_off_and_the_button_follows(editor, qt_app):
+def test_the_2d_menu_off_the_terrain_has_no_sculpt_item(editor, qt_app, choose):
+    window, _panel, view = editor
+    shown = choose(None)
+    (x0, x1), (z0, z1) = window.terrain.get_terrain_bounds()
+    _right_click_top_view(window, qt_app, (x1 + 500.0, z1 + 500.0))
+    assert "Sculpt/Stamp" not in (shown[-1] if shown else {})
+
+
+def test_a_locked_terrain_offers_it_disabled(editor, qt_app, choose):
+    window, _panel, view = editor
+    window.set_terrain_locked(True, window.terrain)
+    shown = choose("Sculpt/Stamp")
+    _right_click_top_view(window, qt_app)
+    assert shown[-1]["Sculpt/Stamp"][0] is False
+    assert not view.terrain_sculpt_active
+    window.set_terrain_locked(False, window.terrain)
+
+
+def test_the_scene_hierarchy_menu_starts_and_stops_sculpting(editor, qt_app, choose):
+    window, _panel, view = editor
+    shown = choose("Sculpt/Stamp")
+    _right_click_hierarchy_terrain(window, qt_app)
+    assert "Sculpt/Stamp" in shown[-1] and "Edit Terrain..." in shown[-1]
+    assert shown[-1]["Sculpt/Stamp"] == (True, False)
+    assert view.terrain_sculpt_active and view.terrain_brush_bar.isVisible()
+    _right_click_hierarchy_terrain(window, qt_app)
+    assert shown[-1]["Sculpt/Stamp"] == (True, True)
+    assert not view.terrain_sculpt_active
+
+
+def test_escape_in_the_view_turns_it_off(editor, qt_app):
     _window, panel, view = editor
     _sculpt_on(panel, qt_app)
     _key(view, Qt.Key_Escape)
     assert not view.terrain_sculpt_active
     assert not view.terrain_brush_bar.isVisible()
-    assert not panel.brush_toggle_btn.isChecked()
 
 
-def test_hiding_the_panel_puts_the_brush_down_until_it_is_back(editor, qt_app):
-    _window, panel, view = editor
+def test_selecting_something_else_or_another_tool_turns_it_off(editor, qt_app):
+    window, panel, view = editor
     _sculpt_on(panel, qt_app)
-    panel.hide()
+    window.select_terrain(window.terrain)       # the terrain again: stays on
+    assert view.terrain_sculpt_active
+    brush = {'pos': [0, 64, 0], 'size': [32, 32, 32]}
+    window.state.brushes.append(brush)
+    window.set_selected_objects([brush])
     assert not view.terrain_sculpt_active
-    assert panel.brush_toggle_btn.isChecked(), "the button keeps its state"
-    panel.show()
+
+    window.set_selected_objects([])
+    _sculpt_on(panel, qt_app)
+    window.set_clip_mode(True)
+    assert not view.terrain_sculpt_active
+    window.set_clip_mode(False)
+    _sculpt_on(panel, qt_app)
+    window.set_tool_mode('brush')
+    assert not view.terrain_sculpt_active
+
+
+def test_the_terrain_editor_neither_starts_nor_stops_sculpting(editor, qt_app):
+    window, panel, view = editor
+    assert not view.terrain_sculpt_active, "opening it did not start sculpting"
+    _sculpt_on(panel, qt_app)
+    window.close_terrain_editor()
+    qt_app.processEvents()
+    assert view.terrain_sculpt_active
+    window._show_terrain_editor_panel()
     qt_app.processEvents()
     assert view.terrain_sculpt_active
 
@@ -93,12 +200,12 @@ def test_the_sculpt_stamp_tab_is_gone(editor, qt_app):
     assert not any("Sculpt" in n or "Stamp" in n for n in names), names
     for name in ('_sculpt_stamp_tab_index', 'stamp_file_button', 'sculpt_info_label',
                  'stamp_texture_label', 'paint_tool_buttons', 'sculpt_mode_buttons',
-                 'sculpt_radius_slider', 'sculpt_strength_slider', 'stamp_feather_slider'):
+                 'sculpt_radius_slider', 'sculpt_strength_slider', 'stamp_feather_slider',
+                 'brush_toggle_btn'):
         assert not hasattr(panel, name), name
     texts = {b.text() for b in panel.findChildren(QPushButton)}
-    assert not texts & {"Sculpt", "Stamp", "Raise", "Lower", "Flatten",
-                        "Clear Sculpt", "Clear Texture Paint"}, texts
-    assert "Sculpt / Stamp" in texts
+    assert not texts & {"Sculpt", "Stamp", "Sculpt / Stamp", "Raise", "Lower",
+                        "Flatten", "Clear Sculpt", "Clear Texture Paint"}, texts
 
 
 # -- the bar's controls ----------------------------------------------------
@@ -302,15 +409,30 @@ def test_the_overflow_menu_clears_sculpt_and_paint(editor, qt_app, monkeypatch):
     assert not bar.clear_sculpt_action.isEnabled()
 
     calls = []
-    for name in ('clear_texture_stamps', 'import_stamp', 'export_stamp'):
-        monkeypatch.setattr(panel, name, lambda n=name: calls.append(n))
+    for name in ('clear_texture_paint', 'import_stamp', 'export_stamp'):
+        monkeypatch.setattr(terrain_brush_actions, name,
+                            lambda editor, terrain, *a, n=name: calls.append((n, terrain)))
     window.terrain.texture_paint_maps = {'x': object()}
     bar.refresh_more_menu()
     assert bar.clear_paint_action.isEnabled()
     bar.clear_paint_action.trigger()
     bar.import_stamp_action.trigger()
     bar.export_stamp_action.trigger()
-    assert calls == ['clear_texture_stamps', 'import_stamp', 'export_stamp']
+    assert calls == [(n, window.terrain) for n in
+                     ('clear_texture_paint', 'import_stamp', 'export_stamp')]
+
+
+def test_the_overflow_menu_works_with_the_terrain_editor_closed(editor, qt_app):
+    window, panel, view = editor
+    window.close_terrain_editor()
+    _sculpt_on(panel, qt_app)
+    bar = view.terrain_brush_bar
+    window.terrain.apply_sculpt_at(0.0, 0.0, 64.0, 10.0)
+    bar.refresh_more_menu()
+    assert bar.clear_sculpt_action.isEnabled()
+    assert bar.import_stamp_action.isEnabled()
+    bar.clear_sculpt_action.trigger()
+    assert not window.terrain.sculpt_offsets
 
 
 # -- shortcuts, focus, lifetime --------------------------------------------
@@ -379,9 +501,9 @@ def test_brush_values_outlive_the_panel(editor, qt_app):
     window, panel, view = editor
     _sculpt_on(panel, qt_app)
     view.terrain_brush_bar.size_slider.slider.setValue(300)
+    view.set_terrain_sculpt_active(False)
     window.close_terrain_editor()
     qt_app.processEvents()
-    assert not view.terrain_sculpt_active
     assert not view.terrain_brush_bar.isVisible()
     window._show_terrain_editor_panel()
     panel = window.terrain_editor_window

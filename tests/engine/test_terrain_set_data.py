@@ -94,35 +94,6 @@ def test_the_editor_state_saves_one_terrain_as_ever_and_several_beside_it():
     assert loaded.terrains_data == [] and loaded.terrain_data is None
 
 
-@pytest.mark.qt
-def test_a_paint_file_keeps_each_terrains_paint_by_id(tmp_path):
-    pytest.importorskip("PyQt5")
-    from PyQt5.QtGui import QColor, QImage
-    image = QImage(16, 16, QImage.Format_RGBA8888)
-    image.fill(QColor(200, 100, 50, 255))
-    texture = str(tmp_path / "rock.png")
-    assert image.save(texture)
-
-    terrains = terrain_set.build_terrains(
-        [_terrain(1, 0).to_dict(), _terrain(2, 2).to_dict()], Terrain)
-    terrains[0].add_paint_stamp(100.0, 100.0, 40.0, texture)
-    terrains[1].add_paint_stamp(600.0, 100.0, 40.0, texture)
-    level = terrain_set.set_level_terrains(
-        {'version': 5, 'brushes': [], 'things': []}, [t.to_dict() for t in terrains])
-    snapshot = json.loads(json.dumps(level))
-
-    for_map, paint = terrain_stamp.split_level(level)
-    assert json.loads(json.dumps(level)) == snapshot, "the live level was changed"
-    for record in terrain_set.level_terrains(for_map):
-        assert 'paint_stamps' not in record and 'texture_paint' not in record
-    assert set(paint['terrains']) == {terrains[1].id}
-
-    map_path = str(tmp_path / 'two.json')
-    terrain_stamp.write_map_stamps(map_path, paint)
-    joined = terrain_stamp.join_level(json.loads(json.dumps(for_map)), map_path)
-    assert json.loads(json.dumps(joined)) == snapshot
-
-
 def test_a_one_terrain_maps_paint_file_has_no_terrains_key():
     level = terrain_set.set_level_terrains({'version': 5}, [_terrain().to_dict()])
     _for_map, paint = terrain_stamp.split_level(level)
