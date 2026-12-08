@@ -410,6 +410,72 @@ class GuiCanvas(QWidget):
 # The window
 # ---------------------------------------------------------------------------
 
+class ElementsWindow(QWidget):
+    """The element list, in a small window of its own beside the editor.
+
+    It has no close button: the editor's toolbar shows and hides it, and it
+    goes with the editor. Pinned, it stays on top of every window."""
+
+    def __init__(self, editor_window):
+        super().__init__(editor_window)
+        self.editor_window = editor_window
+        self.pinned = False
+        self._apply_flags()
+        self.setWindowTitle('Elements')
+        self.resize(230, 360)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(4, 4, 4, 4)
+        top = QHBoxLayout()
+        top.addWidget(QLabel('Top of the list: drawn last'))
+        top.addStretch(1)
+        self.pin_button = QToolButton()
+        self.pin_button.setText('\U0001F4CC')
+        self.pin_button.setCheckable(True)
+        self.pin_button.setToolTip('Pin: keep this window on top of every window')
+        self.pin_button.toggled.connect(self.set_pinned)
+        top.addWidget(self.pin_button)
+        box.addLayout(top)
+        self.list = QListWidget()
+        self.list.setSelectionMode(QAbstractItemView.SingleSelection)
+        box.addWidget(self.list, 1)
+        self.screen_button = QPushButton('Screen settings')
+        box.addWidget(self.screen_button)
+
+    def _apply_flags(self):
+        flags = (Qt.Window | Qt.CustomizeWindowHint | Qt.WindowTitleHint)
+        if self.pinned:
+            flags |= Qt.WindowStaysOnTopHint
+        else:
+            # Unpinned it is the editor's tool window: above the editor only.
+            flags = (flags & ~Qt.Window) | Qt.Tool
+        self.setWindowFlags(flags)
+
+    def set_pinned(self, on):
+        if bool(on) == self.pinned:
+            return
+        self.pinned = bool(on)
+        shown = self.isVisible()
+        where = self.pos()
+        self._apply_flags()       # changing the flags hides the window
+        self.move(where)
+        if shown:
+            self.show()
+
+    def place_beside_editor(self):
+        frame = self.editor_window.frameGeometry()
+        x = frame.left() - self.frameGeometry().width() - 6
+        if x < 0:
+            x = frame.left() + 12
+        self.move(x, frame.top() + 40)
+
+    def closeEvent(self, event):
+        # Only the editor closes it (Alt+F4 and the like are refused).
+        if getattr(self.editor_window, '_closing', False):
+            event.accept()
+        else:
+            event.ignore()
+
+
 class GuiEditorWindow(QDialog):
     """The GUI Editor for face *face_key* of *brush*.
 
@@ -551,7 +617,7 @@ class GuiEditorWindow(QDialog):
             return button
 
         from PyQt5.QtWidgets import QMenu
-        self.elements_toggle = tool('\u25e7', tip='Show or hide the element list',
+        self.elements_toggle = tool('\u2630', tip='Show or hide the Elements window',
                                     checkable=True)
         add = tool('Add \u25be', tip='Add an element')
         add_menu = QMenu(add)
@@ -611,18 +677,11 @@ class GuiEditorWindow(QDialog):
 
         split = self.split = QSplitter(Qt.Horizontal)
         split.setChildrenCollapsible(True)
-        left = QWidget()
-        left_box = QVBoxLayout(left)
-        left_box.setContentsMargins(0, 0, 0, 0)
-        left_box.addWidget(QLabel('Elements (top: drawn last)'))
-        self.element_list = QListWidget()
-        self.element_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.elements_window = ElementsWindow(self)
+        self.element_list = self.elements_window.list
         self.element_list.currentRowChanged.connect(self._list_selected)
-        left_box.addWidget(self.element_list, 1)
-        self.screen_button = QPushButton('Screen settings')
+        self.screen_button = self.elements_window.screen_button
         self.screen_button.clicked.connect(lambda: self.select(None))
-        left_box.addWidget(self.screen_button)
-        split.addWidget(left)
 
         self.canvas = GuiCanvas(self)
         self.canvas.setMinimumSize(240, 200)
@@ -634,16 +693,15 @@ class GuiEditorWindow(QDialog):
         self.props_area.setWidgetResizable(True)
         self.props_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         split.addWidget(self.props_area)
-        split.setCollapsible(1, False)
-        split.setStretchFactor(0, 0)
-        split.setStretchFactor(1, 1)
-        split.setStretchFactor(2, 0)
-        split.setSizes([150, 470, 300])
+        split.setCollapsible(0, False)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 0)
+        split.setSizes([600, 300])
         split.splitterMoved.connect(lambda *_: self._sync_toggles())
         self.elements_toggle.setChecked(True)
         self.props_toggle.setChecked(True)
-        self.elements_toggle.toggled.connect(lambda on: self._show_panel(0, on, 150))
-        self.props_toggle.toggled.connect(lambda on: self._show_panel(2, on, 300))
+        self.elements_toggle.toggled.connect(self._show_elements)
+        self.props_toggle.toggled.connect(lambda on: self._show_panel(1, on, 300))
         outer.addWidget(split, 1)
 
         self.status = QLabel()
@@ -653,24 +711,39 @@ class GuiEditorWindow(QDialog):
         QShortcut(QKeySequence('Ctrl+D'), self, activated=self.duplicate_element)
 
     def _show_panel(self, index, shown, width):
-        """Collapse side panel *index* (0: elements, 2: properties) or give it
-        *width* back, taken from the canvas."""
+        """Collapse the properties panel (*index* 1) or give it *width*
+        back, taken from the canvas."""
         sizes = self.split.sizes()
         if shown and sizes[index] == 0:
-            take = min(width, max(0, sizes[1] - 240))
+            take = min(width, max(0, sizes[0] - 240))
             sizes[index] = take
-            sizes[1] -= take
+            sizes[0] -= take
         elif not shown and sizes[index]:
-            sizes[1] += sizes[index]
+            sizes[0] += sizes[index]
             sizes[index] = 0
         self.split.setSizes(sizes)
 
     def _sync_toggles(self):
-        sizes = self.split.sizes()
-        for toggle, size in ((self.elements_toggle, sizes[0]), (self.props_toggle, sizes[2])):
-            toggle.blockSignals(True)
-            toggle.setChecked(size > 0)
-            toggle.blockSignals(False)
+        toggle, size = self.props_toggle, self.split.sizes()[1]
+        toggle.blockSignals(True)
+        toggle.setChecked(size > 0)
+        toggle.blockSignals(False)
+
+    def _show_elements(self, shown):
+        self.elements_window.setVisible(bool(shown) and self.isVisible())
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        window = self.elements_window
+        if self.elements_toggle.isChecked() and not window.isVisible():
+            if not getattr(self, '_placed', False):
+                self._placed = True
+                window.place_beside_editor()
+            window.show()
+
+    def hideEvent(self, event):
+        self.elements_window.hide()
+        super().hideEvent(event)
 
     def _set_grid_step(self, step):
         self.canvas.grid = int(step)
@@ -1466,7 +1539,9 @@ class GuiEditorWindow(QDialog):
         self._build_properties()
 
     def closeEvent(self, event):
+        self._closing = True
         self.canvas._timer.stop()
+        self.elements_window.close()
         super().closeEvent(event)
 
 
