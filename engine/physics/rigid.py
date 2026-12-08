@@ -637,8 +637,10 @@ def world_contacts(grid, points, before, sides=False, centres=None, centres_befo
                 ok = floor | ceiling | (flat > 1e-6)
                 _keep_deepest(depth, normal, q[ok], d[ok], nrm[ok])
 
-    curve_contacts(grid, points, before, centres, depth, normal, side_depth, side_normal,
-                   centres_before=centres_before)
+    if getattr(rows, 'any_curves', True):
+        # A world with no curve has none to meet: its padded query is skipped.
+        curve_contacts(grid, points, before, centres, depth, normal, side_depth, side_normal,
+                       centres_before=centres_before)
 
     heights = grid.terrain_heights(points[:, 0], points[:, 2])
     if heights is not None:

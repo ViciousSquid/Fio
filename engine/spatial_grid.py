@@ -107,7 +107,7 @@ class _CellRows:
     __slots__ = ('keys', 'starts', 'rows', 'lo', 'hi', 'movers', 'brushes',
                  '_unpacked_cells', '_mover_rows', '_seen', '_lock', '_mover_boxes',
                  '_mover_at', '_asleep', 'shaped', 'curves', '_slices',
-                 'passes', 'any_passes')
+                 'passes', 'any_passes', 'any_curves')
 
     #: Queries from which :meth:`_pairs_filed` finds its cells with NumPy (one
     #: ``searchsorted`` for the batch); below it, a dict lookup a query. NumPy
@@ -186,6 +186,8 @@ class _CellRows:
         self.curves = np.fromiter(
             (b.get('_curve_collision') is not None for b in brushes),
             dtype=np.bool_, count=count)
+        #: Whether any row is a curve: a world with none asks no curve query.
+        self.any_curves = bool(count and self.curves.any())
         #: row -> what passes through it (engine.brush_kinds.PASS_*): a clip
         #: brush's actors left out of its Blocks filter. A query asked for
         #: one actor drops the rows it passes (SpatialGrid._drop_passing).

@@ -515,6 +515,26 @@ def _emissive_light(brush):
     return (intensity, radius)
 
 
+def _seam_input(brush):
+    """What :func:`engine.patch_seams.find_seams` reads of a curve: its
+    ``pos`` and control points as the float64 bytes
+    :func:`engine.patch_geometry.world_points` makes of them, and a deep copy
+    of every other patch key -- exact, and never sharing a list with it."""
+    import copy
+    from engine import patch_geometry
+    patch = brush.get(patch_geometry.KEY)
+    pos = np.asarray(brush.get('pos') or (0, 0, 0), dtype=np.float64).tobytes()
+    if not isinstance(patch, dict):
+        return (pos, None)
+    rest = []
+    for key in sorted(patch):
+        if key == 'points':
+            rest.append((key, np.asarray(patch[key], dtype=np.float64).tobytes()))
+        else:
+            rest.append((key, copy.deepcopy(patch[key])))
+    return (pos, tuple(rest))
+
+
 class RenderTable:
     """A dense projection of a brush list, kept current by change, not polling.
 
@@ -535,7 +555,7 @@ class RenderTable:
         'material_version', 'extent_version', 'transform_version',
         '_transform_log', '_writing', 'shown_version', '_row_list',
         '_brush_lights_kept', '_caustics_kept', '_aux_kept',
-        '_row_list_version', '_curve_slots', '_seam_of', '__weakref__'))
+        '_row_list_version', '_curve_slots', '_seam_of', '_seam_memo', '__weakref__'))
 
     @property
     def center(self):
@@ -670,6 +690,12 @@ class RenderTable:
         #: touching curves meet without a crack. Empty in a map with none.
         self._curve_slots: set = set()
         self._seam_of: dict = {}
+        #: What :meth:`refresh_transforms` last found the seams with: its
+        #: re-read curves' slots, identities and seam inputs
+        #: (:func:`_seam_input`). Cleared by every other seam find and by
+        #: :meth:`adopt`, so while it holds, the seams were last found from
+        #: exactly these inputs, and finding them again would change nothing.
+        self._seam_memo = None
         #: Rows whose brush dict the last :meth:`begin_frame` read (Debug
         #: Tables shows it: on a still frame it is the movers and doors).
         self.rows_read = 0
@@ -901,6 +927,7 @@ class RenderTable:
             return []
         if touched is not None and self._curve_slots.isdisjoint(touched):
             return []
+        self._seam_memo = None
         slots = sorted(self._curve_slots)
         if len(slots) < 2:
             found = {}
@@ -1441,6 +1468,7 @@ class RenderTable:
         self.geometry_serial = peer.geometry_serial.copy()
         self._curve_slots = set(peer._curve_slots)
         self._seam_of = dict(peer._seam_of)
+        self._seam_memo = None
         self.geometry_version = peer.geometry_version   # same records
         self._tex_ids = dict(peer._tex_ids)
         self._tex_names = list(peer._tex_names)
@@ -1641,7 +1669,20 @@ class RenderTable:
         self.rows_read += len(slots)
         # A curve moved: the curves it touches -- before and after -- meet
         # it along other edges now (engine.patch_seams).
-        reseam = self._update_seams(brushes, slots)
+        curves = [slot for slot in slots if slot in self._curve_slots]
+        if not curves:
+            reseam = self._update_seams(brushes, slots)
+        else:
+            # The editor re-reads its selection every frame (refresh_edited):
+            # a selected curve that has not moved since the seams were found
+            # from it would find every curve's seams again, to no change.
+            memo = tuple((int(slot), id(brushes[slot]), _seam_input(brushes[slot]))
+                         for slot in curves)
+            if memo == self._seam_memo:
+                reseam = []
+            else:
+                reseam = self._update_seams(brushes, slots)
+                self._seam_memo = memo
         if reseam and self._reseam_records(brushes, reseam):
             self.geometry_version = next(_geometry_versions)
 
