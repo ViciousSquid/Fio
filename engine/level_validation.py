@@ -46,7 +46,7 @@ _STATE_SCHEMAS = {
     'mover_states': {'progress': 'num', 'forward': 'bool'},
     'mover_path_states': {'lerp_t': 'num', 'wait_remaining': 'num',
                           'waiting': 'bool', 'current_node': 'str',
-                          'origin': 'vec'},
+                          'origin': 'vec', 'stop_here': 'bool'},
     'timer_states': {'interval': 'num', 'remaining': 'num'},
     'monster_states': {'shoot_timer': 'num', 'anim_timer': 'num',
                        'vel_y': 'num', 'in_sight': 'bool'},

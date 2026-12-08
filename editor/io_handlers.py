@@ -15,6 +15,7 @@ import glm
 import os
 import time
 
+from engine.change_journal import touch
 from engine.effect_entity import (
     EFFECT_FIRE_TEXTURES, EFFECT_ORB_TEXTURES, EFFECT_TYPES, EMITTER_IDS,
     EMITTER_NONE, PARTICLES_DEFAULT_EMITTER)
@@ -512,6 +513,32 @@ def register_all_input_handlers(io_manager: IOManager):
             }
         logic.mover_runtime.mover_states.pop(idx, None)
 
+    def mover_move_to_path_node(entity, param, logic):
+        """Go straight to the named PathNode and stop there (an elevator's
+        floor): the node's next node and wait time are not followed. From
+        where the mover is now (its runtime transform, Stage 2b), so a mover
+        already on its way somewhere turns for the new node from where it has
+        got to. Fires OnPathNodeReached (value: the node name) on arrival."""
+        idx = _get_brush_index(entity, logic)
+        target = param or entity.get('path_target', '')
+        if idx < 0 or not target:
+            return
+        if logic.world_runtime.find_path_node_by_name(target) is None:
+            debug_log('IO', f"Mover '{entity.get('name', '')}': no PathNode '{target}'")
+            return
+        runtime = logic.mover_runtime
+        entity['start_on'] = True
+        touch(entity)       # the mover table's start_on column follows
+        runtime.mover_path_states[idx] = {
+            'current_node': target,
+            'lerp_t':       0.0,
+            'origin':       list(runtime._movers().position_of(entity)),
+            'waiting':      False,
+            'wait_remaining': 0.0,
+            'stop_here':    True,
+        }
+        runtime.mover_states.pop(idx, None)
+
     def mover_stop_path(entity, param, logic):
         """Stop PathNode following and hold position."""
         idx = _get_brush_index(entity, logic)
@@ -525,6 +552,7 @@ def register_all_input_handlers(io_manager: IOManager):
             entity['path_target'] = param
 
     io_manager.register_input_handler('mover', 'followpath',    mover_follow_path)
+    io_manager.register_input_handler('mover', 'movetopathnode', mover_move_to_path_node)
     io_manager.register_input_handler('mover', 'stoppath',      mover_stop_path)
     io_manager.register_input_handler('mover', 'setpathtarget', mover_set_path_target)
 

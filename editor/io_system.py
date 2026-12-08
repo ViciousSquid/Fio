@@ -1024,6 +1024,8 @@ def register_default_io():
             IODef('Enable', 'Enable movement'),
             IODef('Disable', 'Disable movement'),
             IODef('FollowPath', 'Start following a PathNode chain (param = node name)', 'string'),
+            IODef('MoveToPathNode', 'Go to a PathNode and stop there, e.g. an elevator floor '
+                  '(param = node name)', 'string'),
             IODef('StopPath', 'Stop PathNode following and hold position'),
             IODef('SetPathTarget', 'Set PathNode name to follow', 'string'),
             IODef('Hide', 'Hide this mover'),
