@@ -47,6 +47,59 @@ HANDLE = 7          # half-size of a resize handle, screen pixels
 UNDO_IDLE_MS = 600
 
 
+def _icon(name):
+    """One of Fio's own control icons (assets/ui/controls), the same on
+    every platform; None when it cannot be loaded."""
+    try:
+        from engine.asset_qt import load_icon
+        icon = load_icon(f'assets/ui/controls/{name}.svg')
+        return icon if icon is not None and not icon.isNull() else None
+    except Exception:
+        return None
+
+
+def _drawn_icon(kind, size=32):
+    """An icon Fio has no file for, drawn here so it looks the same
+    everywhere: ``pin`` or ``panel`` (a window with its right-hand panel)."""
+    from PyQt5.QtGui import QIcon, QPolygonF
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    ink = QColor(224, 224, 224)
+    pen = QPen(ink, size / 14.0)
+    painter.setPen(pen)
+    s = float(size)
+    if kind == 'pin':
+        painter.setBrush(QBrush(ink))
+        # A push-pin: head, collar, needle.
+        painter.drawRoundedRect(QRectF(s * 0.32, s * 0.08, s * 0.36, s * 0.30), s * 0.06, s * 0.06)
+        painter.drawPolygon(QPolygonF([QPointF(s * 0.22, s * 0.52), QPointF(s * 0.78, s * 0.52),
+                                       QPointF(s * 0.64, s * 0.38), QPointF(s * 0.36, s * 0.38)]))
+        painter.drawLine(QPointF(s * 0.5, s * 0.52), QPointF(s * 0.5, s * 0.92))
+    else:
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(QRectF(s * 0.12, s * 0.18, s * 0.76, s * 0.64))
+        painter.setBrush(QBrush(ink))
+        painter.drawRect(QRectF(s * 0.58, s * 0.18, s * 0.30, s * 0.64))
+    painter.end()
+    return QIcon(pixmap)
+
+
+def _dim(label):
+    """Secondary text, in the palette's own quiet colour."""
+    from PyQt5.QtGui import QPalette
+    label.setForegroundRole(QPalette.PlaceholderText)
+    return label
+
+
+def _warn(label):
+    """Warning text, in the palette's accent colour."""
+    from PyQt5.QtGui import QPalette
+    label.setForegroundRole(QPalette.Link)
+    return label
+
+
 def pil_to_qimage(image):
     """A PIL RGBA image as a QImage (a copy: the bytes are not borrowed)."""
     data = image.convert('RGBA').tobytes('raw', 'RGBA')
@@ -429,7 +482,7 @@ class ElementsWindow(QWidget):
         top.addWidget(QLabel('Top of the list: drawn last'))
         top.addStretch(1)
         self.pin_button = QToolButton()
-        self.pin_button.setText('\U0001F4CC')
+        self.pin_button.setIcon(_drawn_icon('pin'))
         self.pin_button.setCheckable(True)
         self.pin_button.setToolTip('Pin: keep this window on top of every window')
         self.pin_button.toggled.connect(self.set_pinned)
@@ -605,8 +658,11 @@ class GuiEditorWindow(QDialog):
         bar = QHBoxLayout()
         bar.setSpacing(3)
 
-        def tool(text, slot=None, tip='', checkable=False):
+        def tool(text, slot=None, tip='', checkable=False, icon=None):
             button = QToolButton()
+            if icon is not None:
+                button.setIcon(icon)
+                button.setToolButtonStyle(Qt.ToolButtonIconOnly)
             button.setText(text)
             button.setToolTip(tip)
             button.setCheckable(checkable)
@@ -617,9 +673,10 @@ class GuiEditorWindow(QDialog):
             return button
 
         from PyQt5.QtWidgets import QMenu
-        self.elements_toggle = tool('\u2630', tip='Show or hide the Elements window',
+        self.elements_toggle = tool('Elements', icon=_icon('list'),
+                                    tip='Show or hide the Elements window',
                                     checkable=True)
-        add = tool('Add \u25be', tip='Add an element')
+        add = tool('Add', tip='Add an element')
         add_menu = QMenu(add)
         for label, kind in (('Text', 'text'), ('Button', 'button'),
                             ('Image', 'image'), ('List', 'list')):
@@ -628,10 +685,11 @@ class GuiEditorWindow(QDialog):
         add.setPopupMode(QToolButton.InstantPopup)
         tool('Dup', self.duplicate_element, 'Duplicate the element (Ctrl+D)')
         tool('Del', self.delete_element, 'Delete the element (Delete)')
-        tool('\u25b2', lambda: self.move_element(1), 'Draw it later (over the others)')
-        tool('\u25bc', lambda: self.move_element(-1), 'Draw it sooner (under the others)')
+        tool('Up', lambda: self.move_element(1), 'Draw it later (over the others)', icon=_icon('up'))
+        tool('Down', lambda: self.move_element(-1), 'Draw it sooner (under the others)',
+             icon=_icon('down'))
         bar.addSpacing(6)
-        grid = tool('Grid \u25be', tip='Snapping and the grid')
+        grid = tool('Grid', tip='Snapping and the grid')
         grid_menu = QMenu(grid)
         self.snap_action = grid_menu.addAction('Snap to grid')
         self.snap_action.setCheckable(True)
@@ -655,7 +713,7 @@ class GuiEditorWindow(QDialog):
         self.page_combo.setMinimumWidth(80)
         self.page_combo.currentTextChanged.connect(self._page_picked)
         bar.addWidget(self.page_combo)
-        page = tool('Page \u25be', tip='Pages: screens of this GUI to move between')
+        page = tool('Page', tip='Pages: screens of this GUI to move between')
         page_menu = QMenu(page)
         page_menu.addAction('Add page...', self.add_page)
         page_menu.addAction('Rename page...', self.rename_page)
@@ -665,14 +723,15 @@ class GuiEditorWindow(QDialog):
         bar.addSpacing(6)
         self.preview_button = tool('Preview', self._set_preview,
                                    'Hover and press as the player will', checkable=True)
-        gui = tool('GUI \u25be', tip='Copy this GUI to use on another face')
+        gui = tool('GUI', tip='Copy this GUI to use on another face')
         gui_menu = QMenu(gui)
         gui_menu.addAction('Copy GUI', self.copy_gui)
         gui_menu.addAction('Paste GUI', self.paste_gui)
         gui.setMenu(gui_menu)
         gui.setPopupMode(QToolButton.InstantPopup)
         bar.addStretch(1)
-        self.props_toggle = tool('\u25e8', tip='Show or hide the properties', checkable=True)
+        self.props_toggle = tool('Properties', tip='Show or hide the properties', checkable=True,
+                                 icon=_drawn_icon('panel'))
         outer.addLayout(bar)
 
         split = self.split = QSplitter(Qt.Horizontal)
@@ -705,7 +764,7 @@ class GuiEditorWindow(QDialog):
         outer.addWidget(split, 1)
 
         self.status = QLabel()
-        self.status.setStyleSheet('color: #bbb;')
+        _dim(self.status)
         outer.addWidget(self.status)
 
         QShortcut(QKeySequence('Ctrl+D'), self, activated=self.duplicate_element)
@@ -1208,7 +1267,7 @@ class GuiEditorWindow(QDialog):
             note = QLabel('Terminal: one phosphor colour; an element\'s colour sets '
                           'only how bright it is. Columns set the text size.')
             note.setWordWrap(True)
-            note.setStyleSheet('color: #999;')
+            _dim(note)
             form.addRow(note)
             form.addRow('Background image', self._combo(
                 self._texture_choices(), layout.get('background', ''),
@@ -1368,7 +1427,7 @@ class GuiEditorWindow(QDialog):
         if kind == 'list':
             hint = QLabel('A row "text => Page" opens that page when chosen.')
             hint.setWordWrap(True)
-            hint.setStyleSheet('color: #999;')
+            _dim(hint)
             form.addRow(hint)
         if terminal and kind != 'image':
             box.addWidget(group)
@@ -1430,7 +1489,7 @@ class GuiEditorWindow(QDialog):
                       'store.key == value (also != > < >= <=). {store.key} and '
                       '{param.name} in text show values.')
         hint.setWordWrap(True)
-        hint.setStyleSheet('color: #999;')
+        _dim(hint)
         sform.addRow(hint)
         box.addWidget(state)
 
@@ -1443,7 +1502,7 @@ class GuiEditorWindow(QDialog):
                                          decimals=1))
         note = QLabel('Scroll: GUI pixels a second. Blink: times a second.')
         note.setWordWrap(True)
-        note.setStyleSheet('color: #999;')
+        _dim(note)
         aform.addRow(note)
         box.addWidget(anim)
 
@@ -1500,7 +1559,7 @@ class GuiEditorWindow(QDialog):
                 gs.face_texture(self._live_brush(), self.face_key)):
             warn = QLabel('Paint this face with tools/gui to show the GUI and use its outputs.')
             warn.setWordWrap(True)
-            warn.setStyleSheet('color: #e0a040;')
+            _warn(warn)
             box.addWidget(warn)
         return group
 
