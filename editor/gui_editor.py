@@ -28,6 +28,8 @@ from __future__ import annotations
 import json
 import time
 
+import numpy as np
+
 from PyQt5.QtCore import Qt, QPointF, QRectF, QTimer, pyqtSignal
 from PyQt5.QtGui import (QColor, QImage, QKeySequence, QPainter, QPen, QBrush,
                          QPixmap)
@@ -763,9 +765,17 @@ class GuiEditorWindow(QDialog):
         self.props_toggle.toggled.connect(lambda on: self._show_panel(1, on, 300))
         outer.addWidget(split, 1)
 
+        footer = QHBoxLayout()
         self.status = QLabel()
         _dim(self.status)
-        outer.addWidget(self.status)
+        footer.addWidget(self.status, 1)
+        apply = QPushButton('Apply')
+        apply.setDefault(True)
+        apply.setToolTip('Finish: offers to reshape the brush to the GUI\'s proportions, '
+                         'then closes the editor (every edit is already on the brush)')
+        apply.clicked.connect(self.apply)
+        footer.addWidget(apply)
+        outer.addLayout(footer)
 
         QShortcut(QKeySequence('Ctrl+D'), self, activated=self.duplicate_element)
 
@@ -1597,7 +1607,75 @@ class GuiEditorWindow(QDialog):
         self._commit()
         self._build_properties()
 
+    # -- finishing ---------------------------------------------------------------
+    def offer_to_fit_brush(self):
+        """Ask, if the face is a different shape from the GUI, whether to
+        reshape the brush to match. Asked once per shape: No is remembered
+        until the GUI or the face changes shape."""
+        from PyQt5.QtWidgets import QMessageBox
+        brush, layout = self._live_brush(), self.layout
+        if brush is None or layout is None or not gs.shape_mismatch(brush, self.face_key, layout):
+            return
+        frame = gs.face_frame(brush, self.face_key, layout)
+        cw, ch = gs.canvas_size(layout)
+        asked = (cw, ch, round(frame.width, 3), round(frame.height, 3))
+        if asked == getattr(self, '_declined_shape', None):
+            return
+        fitted = gs.fitted_box(brush, self.face_key, layout)
+        if fitted is None:
+            QMessageBox.information(
+                self, 'GUI shape',
+                f'The GUI is {cw} x {ch} but the face is {frame.width:g} x {frame.height:g}, '
+                'so the GUI is stretched on it.\n\nOnly a box brush can be reshaped here; '
+                'Screen settings > Match the face\'s shape fits the GUI to the face instead.')
+            self._declined_shape = asked
+            return
+        pos, size = fitted
+        new_height = size[int(np.argmax(np.abs(frame.down)))]
+        answer = QMessageBox.question(
+            self, 'Resize the brush?',
+            f'The GUI is {cw} x {ch} but the face is {frame.width:g} x {frame.height:g}, '
+            'so the GUI is stretched on it.\n\n'
+            f'Resize the brush so the face is {frame.width:g} x {new_height:g}? '
+            '(Its width and depth stay the same.)',
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if answer != QMessageBox.Yes:
+            self._declined_shape = asked
+            return
+        self._fit_brush(brush, pos, size)
+
+    def _fit_brush(self, brush, pos, size):
+        editor = self.editor
+        if editor is not None and hasattr(editor, 'save_state'):
+            editor.save_state()
+        brush['pos'] = list(pos)
+        brush['size'] = list(size)
+        try:
+            from engine import brush_geometry
+            brush_geometry.invalidate_geometry_cache(brush)
+        except Exception:
+            pass
+        state = getattr(editor, 'state', None)
+        for name in ('mark_world_changed', 'mark_lighting_dirty'):
+            method = getattr(state, name, None)
+            if method is not None:
+                try:
+                    method([brush])
+                except Exception as exc:
+                    print(f'[GUI Editor] {name}: {exc}')
+        self._commit()
+        self.status.setText('The brush now has the GUI\'s proportions.')
+
+    def apply(self):
+        """Finish editing: the shape check, then close."""
+        self.offer_to_fit_brush()
+        self._applied = True
+        self.close()
+
     def closeEvent(self, event):
+        if not getattr(self, '_applied', False):
+            self.offer_to_fit_brush()
+        self._applied = False
         self._closing = True
         self.canvas._timer.stop()
         self.elements_window.close()

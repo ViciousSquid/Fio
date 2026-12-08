@@ -139,3 +139,27 @@ def test_terminal_text_wraps_to_its_box():
     font = gs._font(gs.TERMINAL_FONT, 20)
     lines = gs._wrap('THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG', font, 100)
     assert len(lines) > 2 and all(font.getlength(line) <= 100 for line in lines)
+
+
+def test_a_wall_brush_is_fitted_to_its_gui_keeping_width_depth_and_bottom():
+    brush, layout = _panel()                       # face 48 x 64, GUI 384 x 512: 3:4
+    assert not gs.shape_mismatch(brush, 'south', layout)
+    assert gs.fitted_box(brush, 'south', layout) is None
+    layout['size'] = [640, 480]                    # 4:3 on a 3:4 face
+    assert gs.shape_mismatch(brush, 'south', layout)
+    pos, size = gs.fitted_box(brush, 'south', layout)
+    assert size == pytest.approx([48.0, 36.0, 8.0])
+    bottom_before = brush['pos'][1] - brush['size'][1] / 2.0
+    assert pos[1] - size[1] / 2.0 == pytest.approx(bottom_before)
+    assert (pos[0], pos[2]) == pytest.approx((brush['pos'][0], brush['pos'][2]))
+
+
+def test_a_floor_screen_keeps_its_centre_and_an_angled_brush_is_left_alone():
+    brush = box_brush('Floor', pos=(0, 0, 0), size=(64, 8, 64), id='floor')
+    brush.setdefault('textures', {})['top'] = gs.GUI_TEXTURE
+    layout = gs.new_layout([640, 320])
+    gs.set_layout(brush, 'top', layout)
+    pos, size = gs.fitted_box(brush, 'top', layout)
+    assert size == pytest.approx([64.0, 8.0, 32.0]) and pos == pytest.approx([0.0, 0.0, 0.0])
+    brush['geometry'] = {'planes': []}
+    assert gs.fitted_box(brush, 'top', layout) is None

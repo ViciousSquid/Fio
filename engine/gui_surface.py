@@ -1001,6 +1001,49 @@ def face_frame(brush, key, layout=None):
                      width, height)
 
 
+#: How far a face's proportions may differ from its GUI's before the GUI
+#: Editor offers to reshape the brush (a fraction of the GUI's).
+SHAPE_TOLERANCE = 0.02
+
+
+def shape_mismatch(brush, key, layout):
+    """Whether face *key* of *brush* is a different shape from its GUI's
+    canvas (so the GUI is stretched on it)."""
+    frame = face_frame(brush, key, layout)
+    if frame is None or frame.width <= 0 or frame.height <= 0:
+        return False
+    cw, ch = canvas_size(layout)
+    wanted = cw / float(ch)
+    have = frame.width / frame.height
+    return abs(have - wanted) / wanted > SHAPE_TOLERANCE
+
+
+def fitted_box(brush, key, layout):
+    """``(pos, size)`` that give box brush *brush* a face *key* of its GUI's
+    proportions: the face keeps its width and the brush its depth; its
+    height changes. A wall keeps its bottom edge (it grows or shrinks
+    upward, never into the floor); a floor or ceiling keeps its centre.
+    None for a brush that is not a box, or a face already the right shape."""
+    if brush.get('geometry') or not shape_mismatch(brush, key, layout):
+        return None
+    pos, size = brush.get('pos'), brush.get('size')
+    if not pos or not size or len(pos) < 3 or len(size) < 3:
+        return None
+    frame = face_frame(brush, key, layout)
+    down = np.abs(np.asarray(frame.down, dtype=np.float64))
+    axis = int(np.argmax(down))
+    if down[axis] < 0.999 * float(np.linalg.norm(down)):
+        return None                      # not along an axis (a turned brush)
+    cw, ch = canvas_size(layout)
+    height = round(frame.width * ch / float(cw), 3)
+    pos, size = [float(v) for v in pos[:3]], [float(v) for v in size[:3]]
+    if axis == 1:
+        bottom = pos[1] - size[1] / 2.0
+        pos[1] = bottom + height / 2.0
+    size[axis] = height
+    return pos, size
+
+
 # ---------------------------------------------------------------------------
 # Hit testing
 # ---------------------------------------------------------------------------
