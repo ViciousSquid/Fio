@@ -1408,19 +1408,27 @@ class QtGameView(QOpenGLWidget):
         (engine/terrain_frame.py), never the terrain: streaming, LOD and
         chunk building happen here, before the scene is drawn."""
         terrain = self._frame_terrain
-        if terrain is None or not terrain.enabled:
-            self._render_config["terrain"] = None
-            self._render_config["terrains"] = ()
+        self._render_config["terrain"] = None
+        self._render_config["terrains"] = ()
+        if terrain is None:
+            return
+        # The selected terrain switched off hides only itself: the map's
+        # other terrains still draw (the renderers skip a None first frame).
+        others = [other for other in self._frame_more_terrains
+                  if other is not terrain and other.enabled]
+        if not terrain.enabled and not others:
             return
         planes = frustum_planes(projection * view)
-        terrain.advance(camera_pos, planes)
-        self._render_config["terrain"] = terrain.publish()
+        first = None
+        if terrain.enabled:
+            terrain.advance(camera_pos, planes)
+            first = terrain.publish()
+        self._render_config["terrain"] = first
         # A map's other terrains (engine.terrain_set), each the same way.
-        frames = [self._render_config["terrain"]]
-        for other in self._frame_more_terrains:
-            if other is not terrain and other.enabled:
-                other.advance(camera_pos, planes)
-                frames.append(other.publish())
+        frames = [first]
+        for other in others:
+            other.advance(camera_pos, planes)
+            frames.append(other.publish())
         self._render_config["terrains"] = tuple(frames)
 
     def _collect_terrain_stats(self):
