@@ -39,7 +39,7 @@ In the Scene Hierarchy, a group's members sit next to each other, tinted and box
 ## Rules
 
 - A group holds at most one mover or door. The Property editor refuses to make a second member a mover or door.
-- A group left with a single member is dissolved.
+- Taking members out of a group with **Ungroup** in the Scene Hierarchy dissolves any group left with a single member.
 - Copying grouped objects (clone or paste) does not add the copies to the original group. Copies of two or more members of one group become a new group, `<name> (copy)`; a lone copy is not grouped.
 - Some curve tools, such as **Thicken**, put the result in a group with the curve so they move together ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves)).
 
@@ -53,7 +53,7 @@ A group whose members include a mover or a door is carried by it. That brush is 
 
 - **Brushes** in the group follow the leader: each keeps its offset from the leader and turns with it. A player standing on one is carried, as on the mover itself.
 - **Entities** in the group are carried by position only; they keep their own facing. An entity with `parent_mover` set follows that mover instead.
-- A solid model **Prop** in the group takes its collision with it. A physics Prop (`prop_physics`) is not carried.
+- A solid model **Prop** in the group takes its collision with it. A physics Prop (`prop_physics`) is a body of its own, and the group does not move its collision.
 - When Play stops, every member is put back where it was authored.
 
 A group with no mover or door does nothing in Play.
