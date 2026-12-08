@@ -16,6 +16,7 @@ pytest.importorskip("PyQt5")
 from engine import brush_faces as bf                      # noqa: E402
 from engine import brush_kinds                            # noqa: E402
 from engine import gravity_volumes as gv                  # noqa: E402
+from engine import tool_textures                           # noqa: E402
 from engine.physics import brush_body                     # noqa: E402
 from tests.helpers.worlds import angled_brush, box_brush  # noqa: E402
 
@@ -216,7 +217,7 @@ def test_an_angled_trigger_unticked_gets_its_plane_textures_back(main_window):
     before = _plain(brush)
     editor = _panel(main_window, brush)
     _tick(editor, 'is_trigger_cb', True)
-    assert all(bf.face_record(brush, k).get('texture') == 'trigger.jpg'
+    assert all(bf.face_record(brush, k).get('texture') == tool_textures.TRIGGER
                for k in bf.face_keys(brush))
     _tick(editor, 'is_trigger_cb', False)
     assert _plain(brush) == before
@@ -252,7 +253,7 @@ def test_mover_to_door_and_back_keeps_the_trigger(main_window):
 
 def test_an_old_trigger_with_no_stash_gets_the_default_texture(main_window):
     brush = _distinct(is_trigger=True, trigger_type='Once')
-    brush['textures'] = {tag: 'trigger.jpg' for tag in bf.FACE_TAGS}
+    brush['textures'] = {tag: tool_textures.TRIGGER for tag in bf.FACE_TAGS}
     brush['textures']['top'] = 'Dev/kept.jpg'
     _scene(main_window, brush)
     editor = _panel(main_window, brush)
@@ -285,7 +286,7 @@ def test_a_volume_mended_from_water_gets_its_water_back_when_unmade():
     brush['textures']['north'] = 'water/still.jpg'
     before = _plain(brush)
     brush_kinds.make_gravity_volume(brush)
-    assert brush['textures']['north'] == 'trigger.jpg'
+    assert brush['textures']['north'] == tool_textures.GRAVITY
     brush_kinds.unmake_gravity_volume(brush)
     assert _plain(brush) == before
 
@@ -300,7 +301,7 @@ def test_making_a_trigger_is_one_undo_step(main_window):
     assert _plain(restored) == before
     main_window.redo()
     (redone,) = main_window.state.brushes
-    assert redone['is_trigger'] and set(redone['textures'].values()) == {'trigger.jpg'}
+    assert redone['is_trigger'] and set(redone['textures'].values()) == {tool_textures.TRIGGER}
 
 
 def test_the_2d_views_gravity_toggle_gives_back_the_textures(main_window):

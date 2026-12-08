@@ -87,10 +87,12 @@ def test_making_a_volume_writes_its_defaults_and_strips_its_look():
     for key in ('shader', 'glass_color', 'glass_opacity', 'colour', 'tint',
                 'glow_intensity', 'is_fog', 'is_water'):
         assert key not in brush
-    assert brush['textures']['north'] == 'bricks.png'       # its look in the editor
-    assert brush['textures']['top'] == kinds.VOLUME_TEXTURE  # never water
+    # Every face shows the gravity texture (never water); its own come back.
+    assert set(brush['textures'].values()) == {kinds.GRAVITY_TEXTURE}
     kinds.unmake_gravity_volume(brush)
     assert gv.FLAG not in brush and not any(k in brush for k in gv.DEFAULTS)
+    assert brush['textures']['north'] == 'bricks.png'
+    assert brush['textures']['top'] == 'water_a.png'
 
 
 def test_making_a_volume_keeps_settings_it_had():
