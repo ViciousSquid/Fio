@@ -1,0 +1,261 @@
+> Applies to Fio 3.6.0.0.
+
+# GUI Editor
+
+<img src="images/gui-editor/gui-face-terminal-green.png" width="600" alt="A green terminal GUI on a brush face, seen in the game, with the button under the cursor in inverse video">
+
+A **GUI face** is a brush face that works as an interactive screen, in the manner of Doom 3's in-world GUIs. It shows text, buttons, images and lists, glows with its own light, and the player uses it by aiming at it and pressing **Use** or **Fire**. Its buttons fire [I/O](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) outputs on the brush, and its text and conditions read [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) stores, so a screen can drive the world and show what the world is doing.
+
+The map is the program here, as everywhere in Fio: there are no GUI files and no new entity type. The GUI is part of the brush. Paint a face with the `tools/gui` texture, open the **GUI Editor** for it, lay the screen out, and wire its buttons with I/O as you would any other output.
+
+| | |
+| :--- | :--- |
+| Layout model, bindings, baking | `engine/gui_surface.py` (no Qt, no GL) |
+| Drawing the screens in the 3D view | `engine/gui_surface_gl.py` |
+| Aiming and pressing in play | `engine/logic_gui.py` (`LogicGui`, run by the [Logic Thread](https://github.com/ViciousSquid/Fio/wiki/Logic-Thread)) |
+| The GUI Editor window | `editor/gui_editor.py` |
+| The brush's GUI inputs and outputs | `editor/io_system.py` (entity I/O providers) |
+| Stored in the map | `brush['gui_faces'][face]`: one layout per face |
+| Open it | Surface Inspector → **Edit GUI...** (on a `tools/gui` face) |
+
+## Putting a GUI on a face
+
+1. **Make the screen's brush.** Any brush works: a thin box on a wall is the usual choice, and an angled brush's face works too. The screen covers the **whole face**, so size the face to the screen you want.
+2. **Paint the face with `tools/gui`.** In the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser)'s Textures tab, open the `tools` folder and select `gui`: the light blue texture with a white border and **GUI** written on it. Press **FACE** to switch on Face Mode, click the face in the 3D view, and apply the texture to it.
+   - The texture only marks the face as a screen. A GUI ignores the face's texture mapping, so there is no need to **FIT** it.
+   - The other faces of the brush keep their own textures. A brush can carry a GUI on several faces, each with its own layout.
+3. **Open the GUI Editor.** Press **INSPECT** (or **T**) to open the Surface Inspector for the face. On a `tools/gui` face it shows an **Edit GUI...** button. Press it. The first time, the editor gives the face an empty GUI whose canvas has the face's proportions.
+4. **Lay the screen out** (see [The GUI Editor](#the-gui-editor) below). The 3D view shows every change as you make it.
+5. **Wire its buttons.** Select a button. Its **Actions** box, at the bottom of the Properties tab, names the output it fires (`On<Name>`) and adds connections with the I/O editor's own dialog. The brush's I/O tab lists the same outputs.
+6. **Press Apply.** If the face is a different shape from the GUI, the editor offers to resize the brush (see [The shape of the face](#the-shape-of-the-face)). Then it closes.
+7. **Play**, walk up to the screen, aim at a button and press **Use** or **Fire**.
+
+## The GUI Editor
+
+<img src="images/gui-editor/gui-editor-modern.png" width="900" alt="The GUI Editor with an elevator panel: the canvas on the left, the Properties tab on the right">
+
+The GUI Editor is a window of its own. There is one per face: opening a face whose editor is already open brings that window forward. Every edit goes straight onto the brush, so the 3D view shows it as it is made. Each burst of edits, ended by a pause of 0.6 seconds, is one undo step.
+
+**It is WYSIWYG.** The canvas shows the very image the game draws on the face (`gui_surface.bake`), with animations moving and LogicState values and parameters filled in. The selection is drawn over it.
+
+### Toolbar
+
+| Control | What it does |
+| :--- | :--- |
+| **Add** | Adds a Text, Button, Image or List element in the middle of the canvas, on the page being viewed |
+| **Dup** / **Del** | Duplicates (**Ctrl+D**) or deletes (**Delete**) the selected element |
+| **Up** / **Down** arrows | Draws the element later (over the others) or sooner (under them) |
+| **Grid** | Snap to grid, show the grid, and the grid step (2, 4, 8, 16 or 32 GUI pixels) |
+| Page list | The page being viewed (see [Pages](#pages)) |
+| **Page** | Add, rename or delete a page |
+| **Preview** | Hover and press as the player will. The status line says which outputs a press fires. A button that goes to a page shows that page; this changes only what the editor shows, not the page the map starts on |
+| **GUI** | **Copy GUI** and **Paste GUI**: carry this GUI to another face (see [One GUI, many screens](#one-gui-many-screens)) |
+| Panel button (right) | Shows or hides the right-hand column. Dragging the divider does the same |
+
+### Canvas
+
+- **Click** an element to select it. **Drag** it to move it, or drag its orange handles to resize it.
+- **Arrow keys** nudge it 1 pixel; **Shift+arrows** nudge it a grid step.
+- **Double-click** an element to edit its text.
+- Click empty canvas to show the **screen settings**.
+
+### The right-hand column
+
+The column has two tabs.
+
+- **Properties**: the selected element's settings, or the screen's when nothing is selected. A click on the canvas always shows this tab.
+- **Elements**: every element, top of the list drawn last. Each row shows the element's name, type, page (`@Page`) and output (`-> OnName`); `~` marks an animated element. Click a row to select the element; double-click it to also open its Properties. **Screen settings** opens the screen's properties.
+
+<img src="images/gui-editor/gui-editor-elements-tab.png" width="700" alt="The Elements tab listing every element of a terminal GUI">
+
+### Apply
+
+**Apply**, the green button at the bottom right, finishes editing. Every edit is already on the brush, so Apply only checks the face's shape and closes the editor. Closing the window makes the same check.
+
+## Elements
+
+| Element | Shows | Used by the player |
+| :--- | :--- | :--- |
+| **Text** | Text, with `{store.key}` and `{param.name}` filled in. `\n` starts a new line | No |
+| **Button** | A labelled button. Greyed out while it is disabled | Fires `On<Name>` on the brush; may go to a page |
+| **Image** | A texture (a path under `assets/textures`) or one of Fio's symbols | No |
+| **List** | Rows of text; the selected row is lit | Choosing a row selects it and fires `On<Name>Select`, with the row's text as the value; a row may go to a page |
+
+Fio's symbols are drawn rather than loaded: `@arrow_up`, `@arrow_down`, `@arrow_left`, `@arrow_right`, `@chevron_up`, `@chevron_down`, `@dot` and `@block` (a solid block, for a terminal cursor). **Repeat** draws a symbol several times along its direction.
+
+Every element has a **Name**. It names the button's or list's output and is how the GUI inputs find the element. Every element also has a position and size (**X Y**, **W H**) in GUI pixels from the canvas's top left.
+
+### When: showing and greying out
+
+| Field | Meaning |
+| :--- | :--- |
+| **Visible** | Off hides the element. `ShowElement` / `HideElement` set it |
+| **Visible if** | A condition: the element is drawn only while it holds |
+| **Enabled** (buttons, lists) | Off greys the element out: a press fires nothing. `EnableElement` / `DisableElement` set it |
+| **Enabled if** (buttons, lists) | A condition: the element can be used only while it holds |
+
+A condition reads one LogicState key:
+
+| Condition | Holds when |
+| :--- | :--- |
+| `lift.busy` | the key's value is true: not `false`, `0`, `no`, `off`, `null` or empty |
+| `!lift.busy` | the key's value is false |
+| `lift.floor == 3` | the comparison is true. Operators: `==` `!=` `>` `<` `>=` `<=` |
+
+A condition that reads a key nobody has set does not hold. An empty condition always holds.
+
+### Showing values
+
+`{store.key}` anywhere in a text, a button's label or a list row shows that key of a LogicState store, and updates when the value changes. `FLOOR {lift.floor}` shows `FLOOR 2` while the `lift` store's `floor` is 2. In the editor, values come from the LogicState's designer defaults (`initial_data`); in play, from the running store.
+
+Two more stores are built in:
+
+- `{param.name}`: one of this face's own [parameters](#one-gui-many-screens).
+- `{gui.page}`: the page the GUI is showing.
+
+### Animation
+
+| Animation | Effect | Speed |
+| :--- | :--- | :--- |
+| `scroll_up`, `scroll_down`, `scroll_left`, `scroll_right` | The element's picture scrolls inside its box and wraps round | GUI pixels per second |
+| `blink` | The element flashes on and off | Times per second |
+
+Animations are drawn by the view's shader and never re-bake the screen. Scrolling `@arrow_up` arrows with **Visible if** `lift.busy == true` make a lift's "moving" indicator.
+
+## Pages
+
+A GUI can have several pages: screens to move between, such as a menu, a log list and a log entry. **Page** → **Add page...** adds one. The first time, it also turns the GUI so far into a page called **Main**.
+
+- Each element's **Page** is the page it is on, or **(every page)**: a header or a frame that stays on all of them. New elements go on the page being viewed.
+- A button's **Go to page** shows that page when the button is pressed (after firing its output).
+- A list row written `text => Page` shows `text` and, when chosen, goes to `Page`. For example: `Read log 0451 => Log0451`.
+- **Start page** (screen settings) is the page the map starts on.
+- Input `SetGuiPage` shows a page from I/O. Output `OnGuiPage` fires when the page changes, with its name as the value.
+
+Renaming a page updates every element, button and list row that names it. Deleting a page deletes the elements only on it.
+
+## Styles
+
+<img src="images/gui-editor/gui-editor-terminal.png" width="900" alt="The GUI Editor with a green terminal GUI">
+
+The screen settings' **Style** chooses how the whole screen looks.
+
+### Modern
+
+Colours, fonts and rounded buttons as set on each element.
+
+| Screen setting | Meaning |
+| :--- | :--- |
+| **Width**, **Height** | The canvas in GUI pixels. **Match the face's shape** sets them to the face's proportions |
+| **Background**, **Background image** | A colour, and a texture drawn over it like a decal |
+| **Border**, **Border width** | A frame round the screen |
+| **Rotation** | 0, 90, 180 or 270 degrees: which way is up on the face |
+| **Show a cursor while aimed at** | The dot that follows the player's aim |
+
+On a wall, the GUI's up is the world's up; on a floor or ceiling it is north (+Z). **Rotation** turns it.
+
+### Terminal
+
+An old CRT terminal, after the screens in *Alien* (1979):
+
+- one phosphor colour, **green** or **amber**, on dark glass;
+- one monospaced face, [VT323](https://fonts.google.com/specimen/VT323) by default, after the DEC VT320's characters;
+- thin line boxes, and inverse video for the selected list row and the button under the cursor;
+- glow, grain and scanlines;
+- a vintage plastic **bezel** round the glass.
+
+<img src="images/gui-editor/gui-face-terminal-amber.png" width="600" alt="The same terminal in amber">
+
+| Screen setting | Meaning |
+| :--- | :--- |
+| **Phosphor** | `green` or `amber` |
+| **Columns** | Characters across the canvas: the text size follows (default 48) |
+| **Font** | The terminal's typeface (default VT323) |
+| **Vintage bezel round the glass**, **Bezel colour** | The plastic surround. Elements under it are hidden by it |
+
+On a terminal, an element's colour sets only how bright it is, from a third to full. Text has three more options: **Line box round it**, **Inverse video** (a lit bar with dark text, for a title strip) and **Double size**. Lists have **Line box round it**. Long text wraps to its box; a single line sits in the middle of its box.
+
+## Wiring a GUI with I/O
+
+A brush with a GUI face gets these outputs and inputs in the I/O editor and the [Logic Graph Editor](https://github.com/ViciousSquid/Fio/wiki/Logic-Graph-Editor), besides those it already has.
+
+### Outputs
+
+| Output | Fired when | Value |
+| :--- | :--- | :--- |
+| `On<Name>` | Button *Name* is pressed (a name already starting with `On` is kept as it is) | — |
+| `On<Name>Select` | A row of list *Name* is chosen | The row's text |
+| `OnGuiFocus` | The player starts aiming at the screen | — |
+| `OnGuiBlur` | The player stops aiming at it | — |
+| `OnGuiPage` | The screen shows another page | The page's name |
+
+### Inputs
+
+| Input | Parameter | Effect |
+| :--- | :--- | :--- |
+| `SetGuiText` | `element,text` | Sets an element's text (`\n`: a new line) |
+| `ShowElement` / `HideElement` | element name | Shows or hides it |
+| `EnableElement` / `DisableElement` | element name | Lets a button or list be used, or greys it out |
+| `SetGuiBackground` | a texture, or empty | The screen's background image |
+| `SelectListItem` | `list,row` | Selects a row, by number from 0 or by its text |
+| `SetGuiParam` | `name=value` | Sets a parameter |
+| `SetGuiPage` | page name | Shows that page |
+| `GuiOn` / `GuiOff` | — | Shows the screen, or blanks it (drawn dark and not usable) |
+
+Changes made through I/O stay after Stop, as Fio's other I/O writes do.
+
+### Example: a three-floor lift
+
+A `Lift` mover with PathNodes `Floor1` to `Floor3`, and a LogicState `lift` with keys `floor` and `busy`. The panel's GUI:
+
+- Text **FLOOR {lift.floor}**.
+- Image `@arrow_up`, animation `scroll_up`, **Visible if** `lift.busy == true`.
+- Buttons `Floor1`, `Floor2` and `Floor3`, each **Enabled if** `lift.busy == false`.
+
+The wiring:
+
+| Source | Output | Target | Input | Parameter |
+| :--- | :--- | :--- | :--- | :--- |
+| panel brush | `OnFloor2` | `lift` (LogicState) | `SetValue` | `busy=true` |
+| panel brush | `OnFloor2` | `lift` (LogicState) | `SetValue` | `floor=2` |
+| panel brush | `OnFloor2` | `Lift` | `MoveToPathNode` | `Floor2` |
+| `Lift` (mover) | `OnPathNodeReached` | `lift` (LogicState) | `SetValue` | `busy=false` |
+
+`Floor1` and `Floor3` are wired the same way. While the lift moves, the buttons grey out, the arrows scroll and the panel shows the floor it is going to. When it arrives, the buttons can be used again.
+
+## In play
+
+<img src="images/gui-editor/gui-face-modern.png" width="400" alt="A modern GUI in the 3D view, with the cursor on the Floor 3 button">
+
+- A screen is **focused** while the player aims at it from within 128 units (`gui_surface.USE_REACH`) and nothing solid is in the way. Only the front of the face can be used.
+- The **cursor** follows the aim, and the button or list row under it is highlighted: lightened on a modern screen, in inverse video on a terminal.
+- **Use** or **Fire** presses what is under the cursor. The press is the screen's alone: a door or use-trigger behind the screen does not also open, and no shot is fired. A greyed-out button takes the press and fires nothing.
+- A blanked screen (`GuiOff`) cannot be focused.
+
+## One GUI, many screens
+
+GUIs are made to be reused across a map.
+
+- **Parameters.** Screen settings → **Parameters** holds `name=value` lines, one per line, which a text shows as `{param.name}`. Make the GUI once with `{param.title}` in its header, then give each face its own title.
+- **Copy GUI / Paste GUI** (the **GUI** menu) carries a whole GUI from one face to another, ready to have its parameters changed.
+- **SetGuiParam** changes a parameter from I/O.
+
+A brush that is a mover carries its screens with it: a panel inside a lift car moves and turns with the car.
+
+## The shape of the face
+
+The `tools/gui` texture is square, but a GUI can be any shape. A GUI drawn on a face of another shape is stretched to fit. When you press **Apply** (or close the editor) and the face's proportions differ from the GUI's by more than 2%, the editor asks whether to **resize the brush**:
+
+- the face keeps its width, and the brush keeps its depth: only the face's height changes;
+- a wall keeps its **bottom edge**, so it grows or shrinks upward and never sinks into the floor;
+- a floor or ceiling keeps its **centre**.
+
+The resize is one undo step. Answer **No** to leave the brush alone; the editor will not ask again until the GUI or the face changes shape. An angled brush is not reshaped: **Match the face's shape** in the screen settings fits the GUI to the face instead.
+
+## How it works
+
+- **Stored in the map.** Each face's layout is a small JSON object in the brush's `gui_faces` key, saved with the map and included in undo. A GUI is a description, not a picture: the elevator panel above is about 2 KB. Background images are saved by path, like face textures.
+- **Baked at load.** The screen's picture is drawn in memory from the layout (`gui_surface.bake`, Pillow) when the map loads, and drawn again only when the layout or a value it shows changes. It is never saved.
+- **Drawn after the scene.** `GuiSurfaceRenderer` draws each GUI face facing the camera just over its brush face, after the scene, depth-tested against it. It runs in both renderers and changes neither (Classic's shaders are locked). The hover highlight, the cursor, the scanlines and the animations are drawn by its shader, so aiming at a screen and animating it cost no bake.
+- **Aiming in the logic thread.** Each play tick, before the use key reaches doors and triggers, `LogicGui` tests the view ray against the GUI faces in reach, checks that no brush is nearer, and publishes the focused face, cursor and highlight in the render state.
+- **I/O through the brush.** A GUI brush's inputs and outputs come from an *entity I/O provider*, so they appear wherever the brush's I/O does. They are not declared per entity type.
