@@ -1,8 +1,8 @@
 > Applies to Fio 3.6.0.0.
 
-<img width="192" height="164" alt="image" src="https://github.com/user-attachments/assets/255a1fa5-cb92-4d44-8d2e-0e14ce0bca88" />
-
 # Soma
+
+<img width="192" height="164" alt="image" src="https://github.com/user-attachments/assets/255a1fa5-cb92-4d44-8d2e-0e14ce0bca88" />
 
 Soma is Fio's physics engine. *Soma* is Greek for "body", and that is the whole of its job: **Soma simulates bodies** — the `prop_physics` entities of a world, and brushes made `prop_physics`. They fall, slide, tip over, roll, bounce, stack, knock each other about, rest on slopes and terrain, and are pushed, carried and thrown by the player.
 

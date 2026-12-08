@@ -1,19 +1,19 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 # Cell Occlusion Culling
 
-Cell occlusion culling is the GPU stage of `ForwardRenderer`'s brush visibility pipeline. The frustum cull answers "is it in the view pyramid", the distance cull answers "is it in range"; neither knows that a wall stands in front. This stage asks the GPU one question per 512-unit **cell group** — *did any pixel of this cell's bounding box pass the depth test?* — with asynchronous OpenGL occlusion queries, and drops every brush of a cell whose box has been verified hidden, before the brush passes classify, sort, pack and submit them.
+Cell occlusion culling is the GPU stage of the built-in renderers' brush visibility pipeline (Classic's `ForwardRenderer` and HD_High's `HDHighRenderer`). The frustum cull answers "is it in the view pyramid", the distance cull answers "is it in range"; neither knows that a wall stands in front. This stage asks the GPU one question per 512-unit **cell group** — *did any pixel of this cell's bounding box pass the depth test?* — with asynchronous OpenGL occlusion queries, and drops every brush of a cell whose box has been verified hidden, before the brush passes classify, sort, pack and submit them.
 
 It runs in **Play mode, main view only**, changes no pixel, never blocks on the GPU, and fails open: whenever an answer is missing, late, stale or doubtful, the brushes are drawn.
 
 | | |
 |---|---|
-| GPU half | `engine/renderer/forward/occlusion.py` — `OcclusionMixin` (mixed into `ForwardRenderer`) |
+| GPU half | `engine/renderer/forward/occlusion.py` — `OcclusionMixin` (mixed into `ForwardRenderer`); `engine/renderer/hd_high/occlusion.py` is the same code for `HDHighRenderer` (only its docstring differs) |
 | GL-free half | `engine/cell_cull.py` — `group_rows_by_cell`, `CellGroupIndex`, `select_probe_groups`, `OcclusionProbeBook`, `ProbeGovernor` |
 | Change record | `engine/render_table.py` — `RenderTable.row_changes_since(serial)` / `row_change_serial`: the rows the table refreshed since the renderer last looked |
-| Thread | The GUI thread that owns the GL context (inside `ForwardRenderer.render_scene`). The logic thread only logs the rows it refreshes; the renderer writes nothing on the published table. |
+| Thread | The GUI thread that owns the GL context (inside the renderer's `render_scene`). The logic thread only logs the rows it refreshes; the renderer writes nothing on the published table. |
 | Setting | `[Renderer] occlusion_culling` in `settings.ini` (default `True`) |
-| Scope | Built-in `"Forward"` renderer only. It is not part of the `engine.renderer.Renderer` contract; another renderer sees only the `splitscreen_active` frame-input key. |
+| Scope | The two built-in renderers, `Forward` (Classic) and `HD_High`. It is not part of the `engine.renderer.Renderer` contract; another renderer sees only the `splitscreen_active` frame-input key. |
 
 Related pages: [Renderer Technical overview](https://github.com/ViciousSquid/Fio/wiki/Renderer-Technical-overview), [RenderTable](https://github.com/ViciousSquid/Fio/wiki/RenderTable), [Debug Tables](https://github.com/ViciousSquid/Fio/wiki/Debug-Tables), [Spatial Grid](https://github.com/ViciousSquid/Fio/wiki/Spatial-Grid).
 
@@ -21,19 +21,20 @@ Related pages: [Renderer Technical overview](https://github.com/ViciousSquid/Fio
 
 ## Where it sits in the frame
 
-`ForwardRenderer.render_scene` calls the mixin twice:
+`render_scene` opens a `gl_state` frame and calls `_render_view`, which calls the mixin twice:
 
 ```text
 brush_slots (logic thread's frustum result)
-   -> _distance_cull_slots            XZ distance, play mode only
+   -> _kept_distance_cull             XZ distance, play mode only
    -> _occlusion_filter_slots         HOOK 1: drop cells verified hidden
    -> _classify_brush_slots           opaque / textured / solid / water / glass / fog / glow / trigger
-   -> shadow maps, terrain, portals, opaque brushes, models, sprites, water, glass, fog
+   -> shadow maps, terrain, portals, opaque brushes, models,
+      decals, effects, trigger volumes, water, sprites, glass, fog
    -> _occlusion_end_of_frame         HOOK 2: poll last frames' queries, issue this frame's probes
    -> selection overlays
 ```
 
-Hook 1 runs before pass classification, so every brush pass (opaque, glow, water, glass, fog, trigger) receives the same narrowed slot list. Hook 2 runs after the fog volumes, when the frame's depth buffer is complete, and before `render_scene` disables the depth test for the selection overlays.
+Hook 1 runs before pass classification, so every brush pass (opaque, glow, water, glass, fog, trigger) receives the same narrowed slot list. Hook 2 runs after the fog volumes, when the frame's depth buffer is complete, and before `_render_view` disables the depth test for the selection overlays.
 
 With the feature off, unavailable or inactive, both hooks return without touching the slots or issuing GL calls (hook 2 still polls and recycles any outstanding queries while the probe pass is ready).
 
@@ -67,7 +68,7 @@ What is never reached:
 | Portal virtual views | `PortalsMixin._draw_portal_scene` builds its own slot list from `all_brush_slots` and calls the passes directly; neither hook is called. |
 | Shadow cube-maps | `render_shadow_maps` selects casters from `all_brush_slots`; a brush hidden from the camera still casts. |
 | Split-screen | Two views would share one probe history; `splitscreen_active` disables it for both. |
-| Other renderers | The hooks are `ForwardRenderer`'s own. |
+| Other renderers | The hooks belong to the two built-in renderers; a renderer added by a plugin or package has none unless it brings its own. |
 
 ---
 
@@ -154,7 +155,7 @@ Each frame hook 1 compares every active cell's signature with the one stored in 
 
 ### GL resources
 
-Created in `OcclusionMixin._init_occlusion(config)`, called at the end of `ForwardRenderer.__init__`:
+Created in `OcclusionMixin._init_occlusion(config)`, called at the end of the renderer's `__init__`:
 
 | Resource | Where it is kept | Freed by |
 |---|---|---|
@@ -163,7 +164,7 @@ Created in `OcclusionMixin._init_occlusion(config)`, called at the end of `Forwa
 | VBO, 36 vertices of a unit cube centred on the origin | `_occlusion_vbo` | `_cleanup_occlusion` |
 | query objects | `_occlusion_probes` (outstanding, by cell) and `_occlusion_query_pool` (free) | `_cleanup_occlusion` |
 
-Query objects are created lazily with `glGenQueries` when the pool is empty and are returned to the pool when their result is read. `_cleanup_occlusion` is the first step of `ForwardRenderer.cleanup` and copes with a partly initialised instance.
+Query objects are created lazily with `glGenQueries` when the pool is empty and are returned to the pool when their result is read. `_cleanup_occlusion` is the first step of the renderer's `cleanup` and copes with a partly initialised instance.
 
 If any step of initialisation raises, or the program does not link, or no query target is accepted, `_occlusion_ready` stays `False`, `[Renderer] occlusion culling unavailable: ...` is printed, and the renderer runs without the feature.
 
@@ -192,7 +193,7 @@ After polling (below), `_occlusion_end_of_frame_impl` issues this frame's probes
 
 Probe state: blend off, stencil test off, face culling off (both faces of the cube are rasterised, so the eye inside or outside the box and whatever cull state a brush pass left do not matter), depth test on with `GL_LESS`, depth writes off, colour writes off. Afterwards the pass unbinds the VAO, restores the colour and depth masks and unbinds the program. Probe draws are **not** counted in `RenderStats.draw_calls`.
 
-The probes are tested against whatever wrote depth this frame: opaque and glow brushes, terrain, opaque models, and each portal aperture (whose depth `_portal_flatten_depth` resets to the aperture plane). What `render_scene` draws after it turns depth writes off — fading models, projected decals, sprites, trigger volumes, water, glass and fog — never hides a cell. Effects are the one exception: in a frame that has high-quality water, `_write_effect_depth` writes the texels of each effect that are at least 50 % opaque into the depth buffer, and those can occlude a probe.
+The probes are tested against whatever wrote depth this frame: opaque and glow brushes, terrain, opaque models, and each portal aperture (whose depth `_portal_flatten_depth` resets to the aperture plane). What `_render_view` draws after it turns depth writes off — fading models, projected decals, sprites, trigger volumes, water, glass and fog — never hides a cell. Effects are the one exception: in a frame that has high-quality water, `_write_effect_depth` writes the texels of each effect that are at least 50 % opaque into the depth buffer, and those can occlude a probe.
 
 ### Polling results (hook 2, start)
 
@@ -216,8 +217,11 @@ Plain per-cell integers, no GL (`engine/cell_cull.py`):
 |---|---|
 | `record(coord, samples, frame)` | `samples > 0` clears the cell's streak; `samples == 0` increments it. Stores `frame` as the cell's last result. |
 | `culled(coord, frame)` | `True` only if streak `>= OCCLUDE_AFTER` (2) **and** `frame - last_result <= MAX_RESULT_AGE` (2). Unknown cells read `False`. |
+| `culled_cells(frame)` | every cell `culled` is true of at `frame`, as a list. Only cells with a streak are looked at, so it costs the handful of streaked cells rather than every visible cell |
 | `forget(coord)` | drops streak and last result for one cell |
 | `retire(coords)` | drops every cell not in `coords` |
+
+Hook 1 asks the book once per frame: `cell_cull.culled_group_mask(book, coords, near_sq, NEAR_EXEMPT_SQ, frame, index_of)` calls `book.culled_cells(frame)` and looks each named cell up among this frame's groups, skipping any group within the near exemption. `culled_group_mask_reference` asks every group in turn and is what the fast version is held to.
 
 Consequences:
 
@@ -342,8 +346,8 @@ While parked, hook 1 returns before touching the index, so neither grouping nor 
 
 | Control | Where | Default | Effect |
 |---|---|---|---|
-| `occlusion_culling` | `settings.ini`, section `[Renderer]` | `True` | Read once by `OcclusionMixin._init_occlusion` when a `ForwardRenderer` is created (start-up, or `r_renderer Forward` after another renderer). A value that does not parse as a boolean leaves it on. |
-| `renderer.occlusion_culling` | attribute of the live `ForwardRenderer` | from the setting | Read every frame; assigning it takes effect on the next frame. `tools/bench_compare.py --occlusion on\|off` sets it this way. |
+| `occlusion_culling` | `settings.ini`, section `[Renderer]` | `True` | Read once by `OcclusionMixin._init_occlusion` when a built-in renderer is created (start-up, a renderer swap, or `r_renderer Forward` / `r_renderer HD_High`). A value that does not parse as a boolean leaves it on. |
+| `renderer.occlusion_culling` | attribute of the live renderer | from the setting | Read every frame; assigning it takes effect on the next frame. `tools/bench_compare.py --occlusion on\|off` sets it this way. |
 | `FIO_ARM_MODE` | environment variable (`1`/`0`) | unset | Forces `detect_low_power_arm()`, and with it the low-power probe ceiling, thresholds and governor parameters. |
 
 There is **no console command** and **no Settings-window checkbox** for occlusion culling in this release; `settings.ini` is the only persisted switch.
@@ -370,7 +374,7 @@ It changes which brushes exist in the editor's world (and therefore in the Rende
 
 ### Debug Tables
 
-`ForwardRenderer` publishes one line under `RenderStats.details['occlusion']` (`OcclusionMixin._describe_occlusion`), shown by [Debug Tables](https://github.com/ViciousSquid/Fio/wiki/Debug-Tables) with the other renderer detail lines:
+Each built-in renderer publishes one line under `RenderStats.details['occlusion']` (`OcclusionMixin._describe_occlusion`), shown by [Debug Tables](https://github.com/ViciousSquid/Fio/wiki/Debug-Tables) with the other renderer detail lines:
 
 | State | Text |
 |---|---|
@@ -463,10 +467,10 @@ The two GL hooks themselves (`_occlusion_filter_slots_impl`, `_occlusion_end_of_
 | `MIN_PROBE_BUDGET` | 8 (class default; renderer passes 2) | `engine/cell_cull.py` |
 | `PROBE_COOLDOWN` | 180 frames | `engine/cell_cull.py` |
 | `ProbeGovernor` `window` / `strong_savings_fraction` | 32 / 0.35 | `engine/cell_cull.py` |
-| `OcclusionMixin.MAX_PROBES` | 8 (4 low-power) | `engine/renderer/forward/occlusion.py` |
-| `OcclusionMixin.NEAR_EXEMPT_SQ` | `1024.0 ** 2` | `engine/renderer/forward/occlusion.py` |
-| `OcclusionMixin.MAX_TURN_COS` | 0.8 | `engine/renderer/forward/occlusion.py` |
-| `OcclusionMixin.MIN_PROBED_ROWS` | 512 (1024 low-power) | `engine/renderer/forward/occlusion.py` |
-| `OcclusionMixin.MIN_PROBE_GROUP_ROWS` | 16 (32 low-power) | `engine/renderer/forward/occlusion.py` |
-| eye jump / drift limit | 32 world units | `engine/renderer/forward/occlusion.py` (literal) |
+| `OcclusionMixin.MAX_PROBES` | 8 (4 low-power) | `engine/renderer/forward/occlusion.py` (and `hd_high/occlusion.py`) |
+| `OcclusionMixin.NEAR_EXEMPT_SQ` | `1024.0 ** 2` | `engine/renderer/forward/occlusion.py` (and `hd_high/occlusion.py`) |
+| `OcclusionMixin.MAX_TURN_COS` | 0.8 | `engine/renderer/forward/occlusion.py` (and `hd_high/occlusion.py`) |
+| `OcclusionMixin.MIN_PROBED_ROWS` | 512 (1024 low-power) | `engine/renderer/forward/occlusion.py` (and `hd_high/occlusion.py`) |
+| `OcclusionMixin.MIN_PROBE_GROUP_ROWS` | 16 (32 low-power) | `engine/renderer/forward/occlusion.py` (and `hd_high/occlusion.py`) |
+| eye jump / drift limit | 32 world units | `engine/renderer/forward/occlusion.py` and `hd_high/occlusion.py` (literal) |
 | union-box pad | `8 * float32 eps * max(1, |coord|)` | `engine/cell_cull.py` |

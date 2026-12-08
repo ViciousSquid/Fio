@@ -1,4 +1,4 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 <img width="50" height="50" alt="image" src="https://github.com/user-attachments/assets/5bee9c20-a701-4d9a-b860-a3a6381a4e79" />
 
@@ -49,6 +49,10 @@ A `Speaker` plays one audio file from `assets/sounds` or `assets/music`, either 
 Back-slashes are accepted. Sub-folders are allowed (`assets/sounds/ambience/wind.ogg`).
 
 Where the bytes come from (`ViewAudio._get_sound_instance`): if `assets/sounds.fiopak` or `assets/music.fiopak` exists it is **authoritative** for its folder — the file is decoded from the archive in memory, nothing is extracted, and a loose file of the same name is not consulted. Loose files under `assets/sounds/` or `assets/music/` are used only when that folder's archive does not exist. Decoded sounds are cached for the life of the view (`sound_pool`). The contents of `assets/sounds.fiopak` (or the top level of `assets/sounds/`) are preloaded at start-up; music is loaded on first use.
+
+A sound file that cannot be found is recorded in the [Missing files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files) list, and its first report posts a warning toast to the Debug Console naming the file and who wanted it.
+
+The Asset Browser's **Audio** tab lists sounds in three columns: the path, the length and a preview button that plays the sound and becomes a stop button while it plays (`editor/audio_list.py`). It hides the sounds the engine plays by itself in normal gameplay (water, pain, death, hit, weapon and explosion sounds; `engine/gameplay_sounds.py`), since those are not placed on speakers.
 
 A file under `assets/music/` is *music* and is scaled by the Music volume setting; everything else by the Sound volume setting (`settings.ini` `[Audio] music_volume` / `sound_volume`, 0–100).
 
@@ -106,4 +110,4 @@ From `maps/Speaker_Test.json` (a global, looping ambience started with the level
 
 ## See also
 
-[Entities (Things)](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)) · [Triggers & The I/O Logic System](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) · [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser)
+[Entities (Things)](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)) · [Triggers & The I/O Logic System](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) · [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser) · [Missing Files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files)

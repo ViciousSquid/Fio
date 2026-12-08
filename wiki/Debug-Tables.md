@@ -1,10 +1,10 @@
-> Applies to Fio 3.5.0.1111.
-
-<img src="https://github.com/user-attachments/assets/23a671e6-624c-4900-95ae-b5cc8426c701" width="700">
+> Applies to Fio 3.6.0.0.
 
 # Debug Tables
 
-Debug Tables is a read-only instrument window (`tools/debug_tables.py: DebugTablesWindow`) that shows the dense numeric state Fio renders and simulates from: the published [RenderTable](https://github.com/ViciousSquid/Fio/wiki/RenderTable) and [EntityTable](https://github.com/ViciousSquid/Fio/wiki/EntityTable), the monster AI's `MonsterTable`, the terrain's `TerrainTable`, the render keys and runs derived from them, the change records, per-pass timings and the active renderer's own counters. It reads only the `Renderer` contract (`render_stats`) and published data, so it works unchanged with any renderer. It is also the reporter used by the oracle capture/diff tools described at the end of this page.
+<img src="https://github.com/user-attachments/assets/23a671e6-624c-4900-95ae-b5cc8426c701" width="700">
+
+Debug Tables is a read-only instrument window (`tools/debug_tables.py: DebugTablesWindow`) that shows the dense numeric state Fio renders and simulates from: the published [RenderTable](https://github.com/ViciousSquid/Fio/wiki/RenderTable) and [EntityTable](https://github.com/ViciousSquid/Fio/wiki/EntityTable), the monster AI's `MonsterTable`, the terrain's `TerrainTable`, Soma's physics rows, the gravity volumes, the portal sight table, the render keys and runs derived from them, the change records, per-pass timings and the active renderer's own counters. It reads only the `Renderer` contract (`render_stats`) and published data, so it works unchanged with any renderer. It is also the reporter used by the oracle capture/diff tools described at the end of this page.
 
 Open it with **Debug → Debug Tables**. The module is imported only when the action is first triggered; one window exists per main window (`show_debug_tables` raises the existing one).
 
@@ -13,7 +13,9 @@ Open it with **Debug → Debug Tables**. The module is imported only when the ac
 - A 250 ms `QTimer` calls `refresh()`; **Refresh** calls it immediately; a selection change (`MainWindow.selection_changed`) updates the follow views at once from the tables already copied.
 - `refresh()` leases the published frame (`ThreadedGameState.get_render_state()`), copies every non-object NumPy column of both tables into `FrozenTable` objects together with `visible_brush_slots`, `is_play_mode`, `timestamp` and `prepare_ms`, and releases the lease before doing anything else. It never keeps the frame, because a held lease stops the logic thread publishing (`tests/tools/test_debug_tables.py::test_sampling_does_not_hold_the_published_frame`).
 - `MonsterTable` is copied under the monster lock **only if the lock is free** (`acquire(blocking=False)`); when the AI holds it the previous copy is kept and its age is shown.
-- `TerrainTable` is copied from `main_window.terrain.table` on the GUI thread (which is where the terrain is advanced), with no lock. A map without an enabled terrain has no terrain table: the tab is empty and the dashboard says so.
+- `TerrainTable` is copied from `main_window.terrain.table` on the GUI thread (which is where the terrain is advanced), with no lock. `main_window.terrain` is the active terrain, so on a map with several terrains only the one selected in the editor is shown (see [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)). A map without an enabled terrain has no terrain table: the tab is empty and the dashboard says so.
+- Soma's rows (every column of its dense spec, as `SomaRows`) are copied under the logic thread's tick lock **only if the lock is free**, like the monster table; Soma repacks its rows under that lock, so the columns and the row ids are taken together. The session must have a physics world with bodies.
+- The gravity volumes (`GravityVolumes`) are built as columns from the `GravityVolumes` runtime, and the portal sight table (`PortalSight`) from `LogicPortals.sight`, the open portal pairs that monsters see, shoot and walk through. A map with no gravity volumes or no portals has none, and costs nothing.
 - Object columns (`refs`) are not copied.
 - Opening the window turns on change-detection timing (`engine.change_detection.timing(True)`), so the per-site microsecond figures are measured from then on.
 
@@ -47,18 +49,21 @@ A bar chart (logic `prepare`, GUI `paint`, and the eight most expensive passes, 
 | | one line per entry of `RenderStats.details` | renderer-published text or callables (the forward renderer publishes `sprite texture array` and `occlusion`) |
 | `CHANGE RECORDS (M4)` | RenderTable `generation` and its `transform`, `material`, `extent`, `shown` versions; per change-detection site, rows examined and microseconds per published frame since the last refresh; `oracle ON` when `FIO_RENDER_ORACLE` is set | `engine.change_detection.DETECT.sites` |
 | `MONSTER AI (MonsterTable)` | pass (`dense` or the reason for the per-monster path); rows, capacity, bytes, rows read last tick, copy age; AI update time and how much of it waited for the monster lock; row count per mode; line-of-sight rays, shots fired, rows through Python, teams; dense phase times | `MonsterTable` and the AI thread |
+| `PORTALS (PortalSight)` | every portal and its partner with `OPEN`, `on` or `off`; the number of open pairs in the sight table; physics bodies near an open aperture and the physics step they were last checked at; portals carried by movers and auto-open groups | `LogicPortals` |
+| `GRAVITY VOLUMES` | volumes, how many are enabled, zero-g and blending, the runtime's version and volumes changed this tick; the volume the player is in, its down direction, the grace left and whether the player's box is cached | the `GravityVolumes` runtime and the player's gravity frame |
+| `SOMA (physics rows)` | bodies, awake bodies, physics steps; with a gravity field active, bodies with their own pull, with a cached answer, still to ask, and leaving (counting their grace down), and the player's contact axes | Soma |
 | `TERRAIN (TerrainTable)` | residency (streaming radius or bounded), resident / built / dirty / allocated / capacity; drawn and frustum-culled chunks, triangles drawn of built, terrain pass ms; built chunks per LOD grid; build budget and textures/grass flags; CPU table bytes and GPU heightfield bytes | `TerrainTable`, the terrain's counters copied back by the host, `Terrain.UPDATE_BUDGET_MS`, `MAX_UPDATES_PER_FRAME` |
 | `PASSES (inclusive)` | every `timed_pass` name and its CPU ms, most expensive first | `RenderStats.pass_ms` |
 
 On a still frame every change-detection site should read 0 rows whatever the size of the world, and "rows read last frame" should be 0 for both tables. Pass times are inclusive: `portals (incl. their views)` and `shadow maps` include the passes they run. The `GPU heightfield` figure is computed from `_height_pages` / `_page_layers` read off the `Terrain` object; those attributes belong to the renderer's `TerrainGL`, so the line reports `0 page(s) x 0 layers = 0 bytes`.
 
-Monster modes are `skipped`, `dead`, `asleep`, `chase`, `search`, `scalar`, `waiting` (`engine.monster_table.MODE_NAMES`).
+Monster modes are `skipped`, `dead`, `asleep`, `chase`, `search`, `scalar`, `waiting` (`engine.monster_table.MODE_NAMES`). The MONSTER AI section also counts monsters aiming through a portal pair (the `portal_via` column) and monsters inside gravity volumes, by axis. A section with nothing to show says so: `(no portals on this map)`, `(none on this map — no cost)`, `(no physics bodies)`.
 
-### RENDERTABLE, ENTITYTABLE, MONSTERTABLE, TERRAINTABLE
+### RENDERTABLE, ENTITYTABLE, MONSTERTABLE, TERRAINTABLE, SOMA, GRAVITY, PORTALS
 
 Each is a raw array browser (`RawTable`): an **ARRAY** drop-down listing every non-empty ndarray field of the copied table, a header line `shape=(...) dtype=... bytes=...`, and a grid with one row per slot. Multi-dimensional columns are flattened to one grid column per element, named `name[i]`. Only live rows are listed (`[:count]`; for `TerrainTable`, whose freed slots are reused, up to `row_extent`); `bytes` is the whole allocation. Integers print as integers, floats to five significant digits, booleans as `1`/`0`. The scroll position is kept across refreshes, and the grid is only reset when the selected array changed.
 
-`RenderTable`'s `center` and `half` are views of `bounds` and are browsed through `bounds`. `MonsterTable` exists only after a dense AI tick in Play.
+`RenderTable`'s `center` and `half` are views of `bounds` and are browsed through `bounds`. `MonsterTable` exists only after a dense AI tick in Play. SOMA lists Soma's columns with the `_rows.` prefix dropped. GRAVITY has one row per volume: `lo`, `hi`, `down`, `target_down`, `enabled`, `strength`, `scale`, `blend_time`, `reorient`, `affects` (bits: 1 player, 2 monsters, 4 physics), `phase` (0 none, 1 out, 2 in, 3 ramp) and `size`. PORTALS has one row per open pair: `a_pos`, `b_pos`, `a_basis`, `b_basis`, `half_w`, `half_h` and `monsters_via` (monsters aiming through that pair).
 
 ### KEY MICROSCOPE
 
@@ -72,14 +77,14 @@ For every copied table, each ndarray field with its live shape, dtype and alloca
 
 ### SELECTION
 
-With **FOLLOW SELECTION** on, the primary selection's id (`brush['id']` or `properties['id']`) is looked up in each copied table's `slot_of_id`. The tab prints every column value of every row found, per table. The same rows are highlighted (orange) and scrolled into view in the raw tabs, and the status line shows the chain:
+With **FOLLOW SELECTION** on, the primary selection's id (`brush['id']` or `properties['id']`) is looked up in each copied table's `slot_of_id`, the SOMA, GRAVITY and PORTALS copies included (a body by its entity's id, a gravity volume by its brush's id, a portal pair by its first portal's id). The tab prints every column value of every row found, per table, or `ID NOT PRESENT IN ANY COPIED TABLE`. The same rows are highlighted (orange) and scrolled into view in the raw tabs, and the status line shows the chain:
 
 ```text
 FOLLOW id=<uuid> -> render-row=<slot> -> key=0x... -> run=<n>
 FOLLOW id=<uuid> -> entity-row=<slot> -> sprite-key=<id> -> monster-row=<row> mode=<name> -> target=player
 ```
 
-`key` and `run` appear only when the brush's row is in `visible_brush_slots` and has a drawable face (the first drawable face is used). `sprite-key` appears when `sprite_key_id >= 0`. Other outcomes: `NO SELECTION`, `SELECTION HAS NO ID`, `ID NOT PRESENT IN RENDERTABLE, ENTITYTABLE OR MONSTERTABLE`.
+`key` and `run` appear only when the brush's row is in `visible_brush_slots` and has a drawable face (the first drawable face is used). `sprite-key` appears when `sprite_key_id >= 0`. Other outcomes of the status-line chain: `NO SELECTION`, `SELECTION HAS NO ID`, `ID NOT PRESENT IN RENDERTABLE, ENTITYTABLE OR MONSTERTABLE`.
 
 ## Export
 
@@ -92,7 +97,10 @@ FOLLOW id=<uuid> -> entity-row=<slot> -> sprite-key=<id> -> monster-row=<row> mo
 | `pipeline.txt` | the PIPELINE dashboard text |
 | `RenderTable/*.npy`, `EntityTable/*.npy` | every copied ndarray field, full allocated capacity |
 | `MonsterTable/*.npy` | in Play, after a dense tick |
-| `TerrainTable/*.npy` | maps with an enabled terrain |
+| `TerrainTable/*.npy` | maps with an enabled terrain (the active terrain) |
+| `SomaRows/*.npy` | Soma's columns, when the session has physics bodies |
+| `GravityVolumes/*.npy` | maps with gravity volumes |
+| `PortalSight/*.npy` | the open portal pairs |
 | `visible_brush_slots.npy` | the frame's visible slots |
 | `KeyMicroscope/*.npy`, `key_microscope.json`, `key_microscope.txt` | `visible_cube_slots`, `row`, `face`, `texture_name_id`, `logical_keys`, `sort_order`, `run_starts`, `sorted_keys`, `unique_keys`, `key_counts`; the layout; the tab text |
 | `memory.json`, `memory.txt` | per field: `shape`, `live_shape`, `dtype`, `bytes`; the tab text |

@@ -1,4 +1,4 @@
-> Applies to Fio 3.5.0.1611.
+> Applies to Fio 3.6.0.0.
 
 <img width="50" height="50" alt="Reflection Probe" src="https://raw.githubusercontent.com/ViciousSquid/Fio/Canary_1611/assets/sprites/reflection_probe.png" />
 
@@ -13,10 +13,11 @@ Unlike Source's `env_cubemap` there is no build step: the renderer takes the sna
 | | |
 | :--- | :--- |
 | Class | `editor/things.py: ReflectionProbe` |
-| `type` in the map | `reflectionprobe` |
+| `type` in the map | `reflection_probe` (the older spelling `reflectionprobe` still loads) |
 | Table row | `engine/entity_table.py`: class bit `ENT_PROBE`, column `probe_radius` — the renderer finds probes in the [EntityTable](https://github.com/ViciousSquid/Fio/wiki/EntityTable) and never walks Things |
-| Snapshot | `engine/renderer/forward/renderer.py`: `_update_reflection_probes`, `_capture_reflection_probe`, `_probe_cube_to_equirect`; shader `probe_equirect.frag` in `engine/shaders.py` |
-| Water lookup | `engine/renderer/forward/passes.py: _water_probe_textures`, inside `draw_water_brushes` |
+| Snapshot (Classic) | `engine/renderer/forward/renderer.py`: `_update_reflection_probes`, `_capture_reflection_probe`, `_probe_cube_to_equirect`; shader `probe_equirect.frag` in `engine/shaders.py` |
+| Water lookup (Classic) | `engine/renderer/forward/passes.py: _water_probe_textures`, inside `draw_water_brushes` |
+| HD_High fallback | `engine/renderer/hd_high/environment.py: _env_update_reflections`, `_env_reflection_texture` |
 | Retaken on load / Play | `Renderer.invalidate_reflection_probes()` (`engine/renderer/api.py`), called by `QtGameView.preload_level_textures` |
 | Editor icon | `assets/sprites/reflection_probe.png` — in the 2D views, and in the 3D view while editing (`editor_sprite_path`); never in Play |
 | Place it | 2D view right-click → **Reflection Probe** (under LevelChanger), or tick a water brush's *High quality* (see *Made by High quality*) |
@@ -41,7 +42,7 @@ The probe has no inputs or outputs of its own and is not drawn in Play.
 
 ## Made by High quality
 
-Ticking a water brush's *High quality* checkbox (when it was off) places a probe over that water — centred above the brush, `WATER_PROBE_HEIGHT` (64 units, a standing player's height) above its top surface, its radius covering the brush and at least 512 — and records the brush's `id` in the probe's `water_brush`. Unticking it deletes that probe and no other. Both are one undo step with the checkbox change (`editor/property_editor.py: _set_water_high_quality`; helpers `make_water_probe`, `water_probe_of` in `editor/things.py`).
+Ticking a water brush's *High quality* checkbox (when it was off) places a probe over that water — centred above the brush, `WATER_PROBE_HEIGHT` (100 units, the height of the standing player's collision hull) above its top surface, its radius covering the brush and at least 512 — and records the brush's `id` in the probe's `water_brush`. Unticking it deletes that probe and no other. Both are one undo step with the checkbox change (`editor/property_editor.py: _set_water_high_quality`; helpers `make_water_probe`, `water_probe_of` in `editor/things.py`).
 
 ## How it works
 
@@ -64,20 +65,21 @@ The capture leaves the main view exactly as it found it: it draws into its own f
 
 - **Static.** What moves is not in the snapshot, and editor changes appear only when it is retaken (see step 4).
 - **Taken from one point.** Reflections are right near the probe and drift (parallax) further from it. Rippled water hides this, which is why the snapshot can be small.
-- **Water only.** Glass and wet decals do not use probes; wet decals reflect the screen, as before.
-- **Desktop renderer only.** The [Android player](https://github.com/ViciousSquid/Fio/wiki/Fio-Player-(Android)) has its own renderer, which ignores probes: its water reflects the sky as before.
+- **Water only in Classic.** In the Classic renderer glass and wet decals do not use probes; wet decals reflect the screen.
+- **HD_High.** The [HD_High renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) takes the same snapshots. Where the map has probes, the snapshot of the probe nearest the camera is what every reflection falls back on where the frame has no answer, in place of the environment map (the sky, or the dim indoor ambient). It is redrawn into a mip-mapped map whenever a different probe becomes the nearest.
+- **Desktop renderers only.** The [Android player](https://github.com/ViciousSquid/Fio/wiki/Fio-Player-(Android)) has its own renderer, which ignores probes: its water reflects the sky as before.
 
 ## In the map file
 
 ```json
 {
-  "type": "reflectionprobe",
+  "type": "reflection_probe",
   "pos": [0.0, 300.0, 0.0],
   "properties": {
     "name": "ReflectionProbe_1",
     "id": "3f9c2a71-0d4e-4b8a-9a52-6c1e7f0b2d18",
     "radius": 900.0,
-    "type": "reflectionprobe",
+    "type": "reflection_probe",
     "io_enabled": true,
     "show_radius": true
   },
