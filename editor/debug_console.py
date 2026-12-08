@@ -1358,8 +1358,10 @@ class DebugConsole(QWidget):
         # The close button: tiny, and shown (in the text's colour) only
         # while the card is highlighted -- otherwise drawn in the card's
         # own colour, and a click on it does nothing.
+        # No tooltip: the cross says what it does, and a tooltip popping
+        # over the toasts got in the way.
         close = (f'&nbsp;&nbsp;<a href="{_TOAST_CLOSE_LINK}{serial}" '
-                 f'title="Remove this toast" style="color: {close_ink}; '
+                 f'style="color: {close_ink}; '
                  f'text-decoration: none; font-size: small;">\u2715</a>')
         return ''.join(
             f'<p style="margin: 0; color: {ink};">'
