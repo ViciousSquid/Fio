@@ -187,9 +187,20 @@ def test_sound_and_music_volumes_are_the_settings_volumes(playing):
     assert [item.slider_value() for item in menu.page.items[:2]] == [40, 15]
 
 
-def test_video_is_the_settings_display_mode(playing):
+def _frameless(window, view):
+    """Whether the window kiosk mode shows the game in is frameless: the
+    game's own native window ([Kiosk] native_surface), else the editor's."""
+    surface = view._native_surface
+    if surface is not None:
+        return bool(surface.flags() & Qt.FramelessWindowHint)
+    return bool(window.windowFlags() & Qt.FramelessWindowHint)
+
+
+@pytest.mark.parametrize("native", [True, False], ids=["native window", "3D view"])
+def test_video_is_the_settings_display_mode(playing, native):
     from editor.SettingsWindow import SettingsWindow
     window, view = playing.window, playing.view
+    window.set_kiosk_native_surface(native)
     view.pause.open_pause_menu()
     menu = view.pause_menu
     _choose(menu, "Options")
@@ -198,13 +209,14 @@ def test_video_is_the_settings_display_mode(playing):
 
     _choose(menu, "Borderless")                         # shows the game window in it
     assert window.is_kiosk_mode
-    assert window.windowFlags() & Qt.FramelessWindowHint
+    assert _frameless(window, view)
     assert [item.checked for item in menu.page.items[:3]] == [False, True, False]
     dialog = SettingsWindow(window.config, window)
     assert dialog.kiosk_mode_combo.currentText() == "Borderless"
     dialog.deleteLater()
 
     _choose(menu, "Windowed")
+    assert not _frameless(window, view)
     assert not window.windowFlags() & Qt.FramelessWindowHint
     assert window.config.get("Kiosk", "window_mode") == "Windowed"
 
