@@ -40,8 +40,11 @@ TOUCH = 1e-3
 #: normal; a sharper join is a crease and stays hard.
 SMOOTH_DEGREES = 30.0
 
-#: Spatial-hash cell for finding edges by their first control point.
+#: Spatial-hash cell for finding edges by their first control point, and
+#: its offset: a grid-snapped point (whole, half, quarter units) lies well
+#: inside a cell, so it is looked for in one.
 _CELL = 1.0
+_CELL_SHIFT = 0.371
 
 # The four boundary lines of a ``(h, w, 3)`` control grid: row 0, the last
 # row (both along u: axis 0), column 0, the last column (along v: axis 1).
@@ -95,50 +98,111 @@ class _Union:
             self.parent[max(ra, rb)] = min(ra, rb)
 
 
-def shared_edges(brushes):
-    """The edges the curves in *brushes* share: ``(i, side_i, j, side_j,
-    reversed)`` with ``i < j``, sides numbered row 0, last row, column 0,
-    last column, and *reversed* when the two control lines run opposite
-    ways. Anything in *brushes* that is not a curve shares nothing."""
-    lines = []                  # (i, side, (n, 3) world line)
-    cells = {}
+def _cells(lo, hi):
+    """The hash cells from *lo* to *hi* (the cells a point within
+    :data:`TOUCH` of another can be in: one, unless it lies that close to a
+    cell's side)."""
+    if lo == hi:
+        return (tuple(lo),)
+    return [(x, y, z) for x in range(lo[0], hi[0] + 1)
+            for y in range(lo[1], hi[1] + 1) for z in range(lo[2], hi[2] + 1)]
+
+
+def _lines(brushes):
+    """Every curve's non-degenerate boundary lines: ``[(i, side, (n, 3))]``
+    in the world."""
+    lines = []
     for i, brush in enumerate(brushes):
         if not pg.is_curve(brush):
             continue
         points = pg.world_points(brush)
         for side in range(_SIDES):
             line = _line(points, side)
-            if float(np.max(np.ptp(line, axis=0))) <= TOUCH:
+            if float(np.max(line.max(axis=0) - line.min(axis=0))) <= TOUCH:
                 continue        # a pole: every point the same
-            k = len(lines)
             lines.append((i, side, line))
-            for end in (line[0], line[-1]):
-                key = tuple(np.floor(end / _CELL).astype(np.int64).tolist())
-                cells.setdefault(key, []).append(k)
+    return lines
 
+
+def shared_edges(brushes):
+    """The edges the curves in *brushes* share: ``(i, side_i, j, side_j,
+    reversed)`` with ``i < j``, sides numbered row 0, last row, column 0,
+    last column, and *reversed* when the two control lines run opposite
+    ways. Anything in *brushes* that is not a curve shares nothing."""
+    lines = _lines(brushes)
+    if len(lines) < 2:
+        return []
+    # Each line filed under the cell of each of its ends; looked up by the
+    # cells its first point may be in.
+    ends = np.floor((np.array([(ln[0], ln[-1]) for _i, _s, ln in lines])
+                     + _CELL_SHIFT) / _CELL).astype(np.int64).tolist()
+    cells = {}
+    for k, (first, last) in enumerate(ends):
+        cells.setdefault(tuple(first), []).append(k)
+        if last != first:
+            cells.setdefault(tuple(last), []).append(k)
+
+    firsts = np.array([ln[0] for _i, _s, ln in lines])
+    lows = np.floor((firsts + (_CELL_SHIFT - TOUCH)) / _CELL).astype(np.int64).tolist()
+    highs = np.floor((firsts + (_CELL_SHIFT + TOUCH)) / _CELL).astype(np.int64).tolist()
     found = []
-    seen = set()
     for k, (i, side, line) in enumerate(lines):
-        base = np.floor(line[0] / _CELL).astype(np.int64)
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for dz in (-1, 0, 1):
-                    key = (int(base[0]) + dx, int(base[1]) + dy, int(base[2]) + dz)
-                    for m in cells.get(key, ()):
-                        if m <= k or (k, m) in seen:
-                            continue
-                        j, side_j, other = lines[m]
-                        if j == i or len(other) != len(line):
-                            continue
-                        if float(np.max(np.abs(other - line))) <= TOUCH:
-                            rev = False
-                        elif float(np.max(np.abs(other[::-1] - line))) <= TOUCH:
-                            rev = True
-                        else:
-                            continue
-                        seen.add((k, m))
-                        found.append((i, side, j, side_j, rev))
+        candidates = set()
+        for key in _cells(lows[k], highs[k]):
+            candidates.update(cells.get(key, ()))
+        for m in sorted(candidates):
+            if m <= k:
+                continue
+            j, side_j, other = lines[m]
+            if j == i or len(other) != len(line):
+                continue
+            if float(np.max(np.abs(other - line))) <= TOUCH:
+                rev = False
+            elif float(np.max(np.abs(other[::-1] - line))) <= TOUCH:
+                rev = True
+            else:
+                continue
+            found.append((i, side, j, side_j, rev))
     return found
+
+
+#: Visible normals of a control grid at some subdivisions, by its exact
+#: inputs: while one curve is dragged, the others' are not worked out again.
+_NORMALS = {}
+_NORMALS_LIMIT = 1024
+
+
+def _visible_normals(patch, su, sv):
+    """``(rows, cols, 3)``: the normals :func:`engine.patch_geometry.tessellate`
+    gives *patch* at ``(su, sv)`` (the visible side's)."""
+    points = pg.grid(patch)
+    inverted = bool(patch.get('inverted'))
+    key = (points.shape, points.tobytes(), su, sv, inverted)
+    n = _NORMALS.get(key)
+    if n is None:
+        pos, du, dv = pg._surface(points, su, sv)
+        n = pg._normals(points, pos, du, dv, su, sv)
+        if inverted:
+            n = -n
+        n.setflags(write=False)
+        if len(_NORMALS) >= _NORMALS_LIMIT:
+            _NORMALS.clear()
+        _NORMALS[key] = n
+    return n
+
+
+def _components(a, b, count):
+    """Connected-component labels of *count* nodes joined in pairs
+    ``(a[k], b[k])``: the smallest node of each component."""
+    labels = np.arange(count)
+    while True:
+        low = np.minimum(labels[a], labels[b])
+        before = labels.copy()
+        np.minimum.at(labels, a, low)
+        np.minimum.at(labels, b, low)
+        labels = labels[labels]
+        if np.array_equal(labels, before):
+            return labels
 
 
 def find_seams(brushes):
@@ -146,7 +210,7 @@ def find_seams(brushes):
     another; a curve sharing none is left out. A seam is the hashable value
     :func:`engine.patch_geometry.frozen` carries and
     :func:`engine.patch_geometry.tessellate` honours: ``(su, sv, indices,
-    normals)``, the subdivisions to tessellate at and, as float64/int64
+    normals)``, the subdivisions to tessellate at and, as int64/float64
     bytes, the edge vertices' shared (visible-side) normals."""
     edges = shared_edges(brushes)
     if not edges:
@@ -167,61 +231,56 @@ def find_seams(brushes):
     final = {i: (finest[subs.find((i, 0))], finest[subs.find((i, 1))])
              for i in joined}
 
-    # Each joined curve's visible normals at those subdivisions.
-    normals = {}
-    shape = {}
+    # Each joined curve's visible normals at those subdivisions, numbered
+    # one after another (curve i's vertex v is node offset[i] + v).
+    shape, offset, blocks = {}, {}, []
+    total = 0
     for i in joined:
-        patch = brushes[i][pg.KEY]
-        points = pg.grid(patch)
-        su, sv = final[i]
-        pos, du, dv = pg._surface(points, su, sv)
-        n = pg._normals(points, pos, du, dv, su, sv)
-        if patch.get('inverted'):
-            n = -n
+        n = _visible_normals(brushes[i][pg.KEY], *final[i])
         shape[i] = n.shape[:2]
-        normals[i] = n.reshape(-1, 3)
+        offset[i] = total
+        total += shape[i][0] * shape[i][1]
+        blocks.append(n.reshape(-1, 3))
+    normals = np.concatenate(blocks)
 
     # Edge vertices joined smoothly share one normal: the normalised sum over
     # every vertex linked to them (a corner where several curves meet).
     smooth = math.cos(math.radians(SMOOTH_DEGREES))
-    verts = _Union()
+    pairs_a, pairs_b = [], []
     for i, side_i, j, side_j, rev in edges:
-        a = _edge_vertices(side_i, *shape[i])
-        b = _edge_vertices(side_j, *shape[j])
+        a = _edge_vertices(side_i, *shape[i]) + offset[i]
+        b = _edge_vertices(side_j, *shape[j]) + offset[j]
         if rev:
             b = b[::-1]
         if len(a) != len(b):
             continue            # cannot happen: one control line, one subdivision
-        dots = np.einsum('ij,ij->i', normals[i][a], normals[j][b])
-        for va, vb in zip(a[dots >= smooth].tolist(), b[dots >= smooth].tolist()):
-            verts.join((i, va), (j, vb))
-    groups = {}
-    for node in list(verts.parent):
-        groups.setdefault(verts.find(node), []).append(node)
-    shared = {i: ([], []) for i in joined}
-    for members in groups.values():
-        if len(members) < 2:
-            continue
-        members.sort()
-        total = np.zeros(3)
-        for i, v in members:
-            total = total + normals[i][v]
-        length = float(np.linalg.norm(total))
-        if length < 1e-12:
-            continue
-        value = total / length
-        for i, v in members:
-            shared[i][0].append(v)
-            shared[i][1].append(value)
+        keep = np.einsum('ij,ij->i', normals[a], normals[b]) >= smooth
+        pairs_a.append(a[keep])
+        pairs_b.append(b[keep])
+    a = np.concatenate(pairs_a)
+    b = np.concatenate(pairs_b)
+    shared = {i: (np.empty(0, np.int64), np.empty((0, 3))) for i in joined}
+    if len(a):
+        nodes, inverse = np.unique(np.concatenate([a, b]), return_inverse=True)
+        labels = _components(inverse[:len(a)], inverse[len(a):], len(nodes))
+        sums = np.zeros((len(nodes), 3))
+        np.add.at(sums, labels, normals[nodes])
+        length = np.sqrt(np.einsum('ij,ij->i', sums, sums))
+        ok = length[labels] > 1e-12
+        value = sums[labels] / np.where(ok, length[labels], 1.0)[:, None]
+        nodes, value = nodes[ok], value[ok]
+        # nodes is sorted, so each curve's are one run of it.
+        cuts = np.searchsorted(nodes, [offset[i] for i in joined] + [total])
+        for k, i in enumerate(joined):
+            run = slice(cuts[k], cuts[k + 1])
+            shared[i] = (nodes[run] - offset[i], value[run])
 
     out = {}
     for i in joined:
         idx, nrm = shared[i]
-        order = np.argsort(np.asarray(idx, dtype=np.int64), kind='stable')
-        idx = np.asarray(idx, dtype=np.int64)[order]
-        nrm = np.asarray(nrm, dtype=np.float64).reshape(-1, 3)[order]
         out[i] = (int(final[i][0]), int(final[i][1]),
-                  idx.tobytes(), np.ascontiguousarray(nrm).tobytes())
+                  np.ascontiguousarray(idx, dtype=np.int64).tobytes(),
+                  np.ascontiguousarray(nrm, dtype=np.float64).tobytes())
     return out
 
 

@@ -41,6 +41,9 @@ Everything else about a curve is derived and rebuilt by :func:`commit`:
   geometry path from the patch, never from the planes. As in Quake III a
   curve is one-sided: it shows the side its normals face (``du x dv``), and
   Invert (Ctrl+I, GtkRadiant's ``Patch_ToggleInverted``) shows the other.
+  Curves that touch along a whole edge stay separate patches but meet
+  without a crack or a shading seam: the render table gives each a seam
+  (``engine.patch_seams``) that :func:`tessellate` honours.
 
 A curve is only a surface: never a trigger, mover, door, prop_physics,
 gravity or light volume, and it has no shader (``engine.brush_kinds``). It may
