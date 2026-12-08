@@ -974,19 +974,8 @@ class LightingMixin:
             gl_state.glUniform3f(lightpos_loc, lx, ly, lz)
             gl_state.glUniform1f(far_loc, far_plane)
 
-            recipes = entity_table.model_recipes()
-            resolved_models = []
-            # The rows' recipes in one column read, not one element at a time.
-            model_rows = np.asarray(in_models, dtype=np.intp)
-            for slot_value, recipe_id in zip(
-                    model_rows.tolist(),
-                    entity_table.model_recipe_id[model_rows].tolist()):
-                if recipe_id < 0 or recipe_id >= len(recipes):
-                    continue
-                model_path = recipes[recipe_id][0]
-                obj = self.load_model(model_path)
-                if obj and obj.is_loaded:
-                    resolved_models.append((slot_value, obj))
+            resolved_models = self._resolved_model_casters(
+                entity_table, in_models, ('shadow', slot))
             # Each caster's model matrix, built once per light rather than
             # once per cube face: the authored base with the live position.
             model_slots = np.array([s for s, _ in resolved_models], dtype=np.intp)

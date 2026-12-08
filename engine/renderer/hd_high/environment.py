@@ -1811,16 +1811,7 @@ class EnvironmentMixin:
             model_loc = plain['model']
             gl_state.glDisable(gl.GL_CULL_FACE)
             gl.glPolygonOffset(2.5, 4.0)
-            recipes = entity_table.model_recipes()
-            resolved = []
-            # The rows' recipes in one column read, not one element at a time.
-            model_rows = np.asarray(in_models, dtype=np.intp)
-            for slot, recipe in zip(model_rows.tolist(),
-                                    entity_table.model_recipe_id[model_rows].tolist()):
-                if 0 <= recipe < len(recipes):
-                    model = self.load_model(recipes[recipe][0])
-                    if model and model.is_loaded:
-                        resolved.append((slot, model))
+            resolved = self._resolved_model_casters(entity_table, in_models, 'sun')
             if resolved and instanced is not None and self._models_instance(resolved):
                 # One draw a mesh, its casters' matrices as instance rows: the
                 # same vertices through the same transform as one draw each.
@@ -1859,12 +1850,74 @@ class EnvironmentMixin:
     #: (the path the instanced one is compared with).
     instance_model_casters = True
 
+    def _resolved_model_casters(self, entity_table, in_models, key):
+        """``[(row, model)]``: the shadow-casting rows *in_models* whose
+        recipe's model is loaded, in row order, for the light *key*.
+
+        Kept while the rows, their recipes and what each recipe's model is
+        stand: a light's casters are found again whenever anything in the
+        map moves, and resolving them row by row (a model lookup and a list
+        entry each) cost more than drawing them. A kept answer is checked by
+        asking each distinct recipe's model again -- a few lookups, not one
+        a row -- and is the same list object, so what is derived from it
+        (:meth:`_models_instance`, :meth:`_model_caster_runs`) is kept by
+        identity too."""
+        rows = np.asarray(in_models, dtype=np.intp)
+        recipe_ids = entity_table.model_recipe_id[rows]
+        recipes = entity_table.model_recipes()
+        memo = self.__dict__.setdefault('_model_caster_memo', {})
+        kept = memo.get(key)
+        rows_bytes, recipe_bytes = rows.tobytes(), recipe_ids.tobytes()
+        # Which rows have a recipe at all: every one (the two double-buffered
+        # tables each intern their own list, so it is not known by identity),
+        # or else exactly the same list length.
+        in_range = (not len(recipe_ids) or (int(recipe_ids.min()) >= 0
+                                            and int(recipe_ids.max()) < len(recipes)))
+        ranges = True if in_range else len(recipes)
+        if (kept is not None and kept[0] == ranges
+                and kept[1] == rows_bytes and kept[2] == recipe_bytes
+                and all(self._model_caster_state(recipes, recipe) == state
+                        for recipe, state in kept[3])):
+            return kept[4]
+        resolved = []
+        for slot, recipe in zip(rows.tolist(), recipe_ids.tolist()):
+            if 0 <= recipe < len(recipes):
+                model = self.load_model(recipes[recipe][0])
+                if model and model.is_loaded:
+                    resolved.append((slot, model))
+        states = tuple((recipe, self._model_caster_state(recipes, recipe))
+                       for recipe in np.unique(recipe_ids).tolist()
+                       if 0 <= recipe < len(recipes))
+        if len(memo) >= 64:
+            memo.clear()
+        memo[key] = (ranges, rows_bytes, recipe_bytes, states, resolved)
+        return resolved
+
+    def _model_caster_state(self, recipes, recipe):
+        """What decides a recipe's casters: its path, the model that path
+        loads to (by identity), whether it is loaded and has a vertex
+        buffer."""
+        path = recipes[recipe][0]
+        model = self.load_model(path)
+        loaded = bool(model and model.is_loaded)
+        return (path, id(model) if model is not None else None, loaded,
+                getattr(model, 'vbo', None) is not None)
+
     def _models_instance(self, resolved):
         """Whether the shadow-casting models *resolved* (``[(row, model)]``)
         can be drawn instanced: every one has the vertex buffer and layout
         the instance vertex arrays are made over."""
-        return self.instance_model_casters and all(
+        kept_answers = self.__dict__.setdefault('_models_instance_kept', {})
+        kept = kept_answers.get(id(resolved))
+        if (kept is not None and kept[0] is resolved
+                and kept[1] == self.instance_model_casters):
+            return kept[2]
+        answer = self.instance_model_casters and all(
             getattr(model, 'vbo', None) is not None for _row, model in resolved)
+        if len(kept_answers) >= 64:
+            kept_answers.clear()
+        kept_answers[id(resolved)] = (resolved, self.instance_model_casters, answer)
+        return answer
 
     def _draw_model_casters_instanced(self, entity_table, resolved, key):
         """Draw the shadow-casting models *resolved* with the bound instanced
@@ -1884,18 +1937,26 @@ class EnvironmentMixin:
         casters' instance rows uploaded to the stream *key*, grouped by mesh
         (``runs``: ``[(model, first instance, instances)]``). Split from the
         drawing so a point light fills its stream once for its six faces."""
-        groups = {}
-        for row, model in resolved:
-            groups.setdefault(id(model), (model, []))[1].append(row)
-        ordered = np.array([row for _model, rows in groups.values() for row in rows],
-                           dtype=np.intp)
+        kept = self.__dict__.setdefault('_model_caster_groups', {}).get(key)
+        if kept is not None and kept[0] is resolved:
+            ordered, runs = kept[1], kept[2]
+        else:
+            groups = {}
+            for row, model in resolved:
+                groups.setdefault(id(model), (model, []))[1].append(row)
+            ordered = np.array([row for _model, rows in groups.values() for row in rows],
+                               dtype=np.intp)
+            runs = []
+            base = 0
+            for model, rows in groups.values():
+                runs.append((model, base, len(rows)))
+                base += len(rows)
+            kept_groups = self._model_caster_groups
+            if len(kept_groups) >= 64:
+                kept_groups.clear()
+            kept_groups[key] = (resolved, ordered, runs)
         stream = self._model_instance_stream(key)
         self._fill_model_instance_stream(stream, entity_table, ordered)
-        runs = []
-        base = 0
-        for model, rows in groups.values():
-            runs.append((model, base, len(rows)))
-            base += len(rows)
         return stream, runs
 
     def _draw_model_caster_runs(self, stream, runs):
