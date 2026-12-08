@@ -6,6 +6,7 @@ indexed by geometry handle.
 """
 
 import ctypes
+import itertools
 import math
 import weakref
 
@@ -17,6 +18,11 @@ from engine import brush_faces, brush_geometry
 from engine import patch_geometry
 from engine import render_table
 from .geo_store import GeoStore
+
+#: Serials for what a pass's face layout stands on (:meth:`GeometryMixin.
+#: _geo_layout_key`): never reused, so a replaced arena or handle set is
+#: never mistaken for the one it replaced.
+_SERIALS = itertools.count(1)
 
 
 # Cube face order — index maps to the face's 6-vertex run in the cube VAO
@@ -263,12 +269,14 @@ class GeoHandles:
     COLUMNS = (('vao', np.int64), ('face_vao', np.int64), ('page', np.intp),
                ('start', np.intp), ('slot', np.intp), ('run_base', np.intp),
                ('run_len', np.intp), ('count', np.intp))
-    __slots__ = ('table', 'version', 'serials', 'meshes', 'used') + tuple(
+    __slots__ = ('table', 'version', 'serial', 'serials', 'meshes', 'used') + tuple(
         name for name, _ in COLUMNS)
 
     def __init__(self, table):
         self.table = weakref.ref(table)
         self.version = None
+        #: Moves whenever the columns are rewritten (a re-sync, a compaction).
+        self.serial = next(_SERIALS)
         self.serials = np.zeros(0, dtype=np.int64)
         for name, dtype in self.COLUMNS:
             setattr(self, name, np.zeros(0, dtype=dtype))
@@ -359,6 +367,7 @@ class GeometryMixin:
                 entry.run_base = np.fromiter(
                     (m.run_base if m is not None else 0 for m in held),
                     dtype=np.intp, count=len(held))
+                entry.serial = next(_SERIALS)
 
     # -- per-table handle arrays ---------------------------------------------
 
@@ -378,6 +387,21 @@ class GeometryMixin:
         if entry.version != table.geometry_version:
             self._sync_geo_handles(entry, table)
         return entry
+
+    def _geo_layout_key(self, table):
+        """What a pass's face layout for *table* stands on besides the rows
+        it draws: the table's geometry, this renderer's handle columns for
+        it, the face-run arena and the store's pages. Each part is a version
+        or a serial that moves whenever it is rewritten, so a layout derived
+        under an equal key is exactly what deriving it again would give.
+        Looked at, never made: nothing is built or synced here."""
+        entry = self._geo_by_table.get(id(table))
+        arena = self.__dict__.get('_geo_run_arena')
+        store = self.__dict__.get('_geo_shared_store')
+        return (table.geometry_version,
+                entry.serial if entry is not None and entry.table() is table else None,
+                arena.serial if arena is not None else None,
+                store.serial if store is not None else None)
 
     def _sync_geo_handles(self, entry, table):
         """Follow *table*'s geometry records to their meshes, by serial.
@@ -453,6 +477,7 @@ class GeometryMixin:
         entry.serials = serials.copy()
         entry.meshes = meshes
         entry.version = table.geometry_version
+        entry.serial = next(_SERIALS)
 
     def _prepare_geo_meshes(self, table, slots):
         """``geometry handle -> BrushGeoMesh`` for the convex rows of *slots*.
@@ -614,6 +639,8 @@ class _RunArena:
     """
 
     def __init__(self):
+        #: Moves whenever rows are appended or moved.
+        self.serial = next(_SERIALS)
         self.used = 0
         self.dead = 0
         for name, shape, dtype in _RUN_COLUMNS:
@@ -632,6 +659,7 @@ class _RunArena:
 
     def append(self, runs):
         """Store *runs* (``_resolve_face_run`` tuples); ``(base, length)``."""
+        self.serial = next(_SERIALS)
         base, length = self.used, len(runs)
         self._grow(base + length)
         rows = slice(base, base + length)
@@ -666,4 +694,5 @@ class _RunArena:
             base += mesh.run_len
         self.used = base
         self.dead = 0
+        self.serial = next(_SERIALS)
         return True
