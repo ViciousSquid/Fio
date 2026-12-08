@@ -193,9 +193,9 @@ def test_unblocked_chasers_cost_no_extra_wall_tests_and_keep_no_records():
     boxes = []
     real = ai._grid.overlaps_wall_batch
 
-    def counted(x, y, z, margin):
+    def counted(x, y, z, margin, passes=0):
         boxes.append(len(x))
-        return real(x, y, z, margin)
+        return real(x, y, z, margin, passes=passes)
 
     ai._grid.overlaps_wall_batch = counted
     for _ in range(20):

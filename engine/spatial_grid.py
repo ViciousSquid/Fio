@@ -41,6 +41,8 @@ from .brush_placement import collision_shape, shared_bulk_boxes, world_bounds
 from .mover_table import travel_range
 from .constants import is_curve_brush, is_water_brush, brush_aabb_bounds
 from .brush_kinds import playable as brush_kinds_playable
+from .actor_filters import PASS_MONSTERS, PASS_PLAYER, PASS_PROPS, PASS_SHOTS
+from .brush_kinds import mark_passes
 from .spatial import CELL_SIZE, CellIndex, authored_hidden, cell_of_point, cell_range
 
 _chain = chain.from_iterable
@@ -104,7 +106,8 @@ class _CellRows:
 
     __slots__ = ('keys', 'starts', 'rows', 'lo', 'hi', 'movers', 'brushes',
                  '_unpacked_cells', '_mover_rows', '_seen', '_lock', '_mover_boxes',
-                 '_mover_at', '_asleep', 'shaped', 'curves', '_slices')
+                 '_mover_at', '_asleep', 'shaped', 'curves', '_slices',
+                 'passes', 'any_passes')
 
     #: Queries from which :meth:`_pairs_filed` finds its cells with NumPy (one
     #: ``searchsorted`` for the batch); below it, a dict lookup a query. NumPy
@@ -183,6 +186,12 @@ class _CellRows:
         self.curves = np.fromiter(
             (b.get('_curve_collision') is not None for b in brushes),
             dtype=np.bool_, count=count)
+        #: row -> what passes through it (engine.brush_kinds.PASS_*): a clip
+        #: brush's actors left out of its Blocks filter. A query asked for
+        #: one actor drops the rows it passes (SpatialGrid._drop_passing).
+        self.passes = np.fromiter((b.get('_passes', 0) for b in brushes),
+                                  dtype=np.uint8, count=count)
+        self.any_passes = bool(count and self.passes.any())
         self.movers = []
         for row, brush in enumerate(brushes):
             if ('geometry' in brush or '_mesh_bounds' in brush
@@ -610,6 +619,9 @@ class SpatialGrid:
         self._cell_stamp = None
         # What the per-query wall and floor tests read (see _BoxRows).
         self._box_rows = _EMPTY_BOX_ROWS
+        #: engine.brush_kinds.PASS_* bit -> ids of the brushes it passes
+        #: through (clip brushes whose Blocks filter leaves that actor out).
+        self._pass_ids = {}
         # The map's terrain, or a callable giving it (see set_terrain).
         self._terrain = None
 
@@ -722,6 +734,7 @@ class SpatialGrid:
         self.cells.clear()
         self._all_solid.clear()
         self.water_brushes.clear()
+        self._pass_ids = {}
         self._los_rows = _EMPTY_LOS_ROWS
         self._cell_rows = _EMPTY_CELL_ROWS
         self._cell_stamp = None
@@ -788,10 +801,13 @@ class SpatialGrid:
         moving_by_cell = {}
         brushes_by_cell = {}
         for coord, bucket in self.cells.items():
-            brushes_by_cell[coord] = tuple(bucket)
+            brushes_by_cell[coord] = tuple(
+                b for b in bucket if not b.get('_passes', 0) & PASS_SHOTS)
             rows = []
             moving = []
             for brush in bucket:
+                if brush.get('_passes', 0) & PASS_SHOTS:
+                    continue            # a clip brush: sight goes through
                 if brush.get('is_mover') or brush.get('is_door'):
                     moving.append(brush)
                     continue
@@ -843,6 +859,10 @@ class SpatialGrid:
         self._gravity_index.clear()
         self.gravity_epoch += 1
         for brush in brushes:
+            # What passes through it, worked out once here: a clip brush's
+            # actors outside its Blocks filter, and bullets, projectiles and
+            # sight (engine.brush_kinds.passes_mask).
+            mark_passes(brush)
             # `authored_hidden` rather than `hidden`: a cell-streaming layer
             # parks out-of-range brushes by hiding them, and this grid outlives
             # that — rebuilding it mid-play (a model-collision toggle) would
@@ -941,6 +961,14 @@ class SpatialGrid:
                                   pos[0] - size[0] * 0.5, pos[2] - size[2] * 0.5,
                                   pos[0] + size[0] * 0.5, pos[2] + size[2] * 0.5)
 
+        # Brush ids each actor passes through, for the per-box queries.
+        self._pass_ids = {}
+        for brush in self._all_solid:
+            mask = brush.get('_passes', 0)
+            if mask:
+                for bit in (PASS_PLAYER, PASS_PROPS, PASS_MONSTERS, PASS_SHOTS):
+                    if mask & bit:
+                        self._pass_ids.setdefault(bit, set()).add(id(brush))
         self._los_rows = self._build_los_rows()
         # The per-query box rows are built from these when first asked for.
         self._cell_rows = _CellRows(self.cells)
@@ -1030,7 +1058,15 @@ class SpatialGrid:
                         result.append(brush)
         return result
 
-    def overlaps_wall(self, mx, my, mz, margin):
+    def _drop_passing(self, rows, query, row, passes):
+        """*query*, *row* without the rows *passes* (a PASS_* bit: the actor
+        asking) goes through."""
+        if not passes or not rows.any_passes or not len(row):
+            return query, row
+        keep = (rows.passes[row] & passes) == 0
+        return query[keep], row[keep]
+
+    def overlaps_wall(self, mx, my, mz, margin, passes=0):
         """Check if a monster-sized box at (mx, my, mz) overlaps any solid brush.
         Uses the grid to limit the search to nearby cells only.
 
@@ -1051,10 +1087,15 @@ class SpatialGrid:
 
         rows = self._boxes()
         statics, moving = rows.statics, rows.moving
+        # *passes*: the asking actor's PASS_* bit; what it goes through (a
+        # clip brush that does not block it) is not a wall to it.
+        skip = self._pass_ids.get(passes) if passes else None
         if min_cx == max_cx and min_cz == max_cz:
             # Single-cell fast path: no de-duplication set needed.
             cell = (min_cx, min_cz)
             for _bid, bx_min, by_min, bz_min, bx_max, by_max, bz_max in statics.get(cell, ()):
+                if skip and _bid in skip:
+                    continue
                 if (m_xmax > bx_min and m_xmin < bx_max and
                         m_ymax > by_min and m_ymin < by_max and
                         m_zmax > bz_min and m_zmin < bz_max):
@@ -1072,7 +1113,7 @@ class SpatialGrid:
             for cz in range(min_cz, max_cz + 1):
                 cell = (cx, cz)
                 for bid, bx_min, by_min, bz_min, bx_max, by_max, bz_max in statics.get(cell, ()):
-                    if bid in seen:
+                    if bid in seen or (skip and bid in skip):
                         continue
                     seen.add(bid)
                     if (m_xmax > bx_min and m_xmin < bx_max and
@@ -1188,7 +1229,7 @@ class SpatialGrid:
             append((cx, cz))
         return cells
 
-    def raycast_down_batch(self, x, z, start_y):
+    def raycast_down_batch(self, x, z, start_y, passes=0):
         """:meth:`raycast_down` for many points at once; NaN where it is None.
 
         The same brushes (those filed in each point's cell), the same float64
@@ -1201,6 +1242,7 @@ class SpatialGrid:
         rows = self._rows_now()
         cs = self.cell_size
         query, row = rows.pairs(np.floor(x / cs), np.floor(z / cs))
+        query, row = self._drop_passing(rows, query, row, passes)
         best = np.full(len(x), -np.inf)
         if len(query):
             lo = rows.lo[row]
@@ -1214,7 +1256,7 @@ class SpatialGrid:
         best[np.isneginf(best)] = np.nan
         return best
 
-    def overlaps_wall_batch(self, mx, my, mz, margin):
+    def overlaps_wall_batch(self, mx, my, mz, margin, passes=0):
         """:meth:`overlaps_wall` for many monster boxes at once.
 
         Each box's cells are the same ``floor`` of its corners; a box spanning
@@ -1247,6 +1289,7 @@ class SpatialGrid:
             corners.append((which[query], row))
         query = np.concatenate([q for q, _ in corners])
         row = np.concatenate([r for _, r in corners])
+        query, row = self._drop_passing(rows, query, row, passes)
         if len(query):
             lo = rows.lo[row]
             hi = rows.hi[row]
@@ -1256,7 +1299,7 @@ class SpatialGrid:
             result[query[hit]] = True
         for i in np.flatnonzero(wide):
             result[i] = self.overlaps_wall(float(mx[i]), float(my[i]),
-                                           float(mz[i]), margin)
+                                           float(mz[i]), margin, passes)
         return result
 
     #: Boxes from which :meth:`box_pairs` works out their cells with NumPy;
@@ -1317,7 +1360,7 @@ class SpatialGrid:
                 rows._resolve_asleep(row)
         return query, row
 
-    def box_pairs(self, lo, hi):
+    def box_pairs(self, lo, hi, passes=0):
         """``(query, row, rows)``: for each box ``lo[i]..hi[i]`` (``(n, 3)``),
         every brush filed in a cell its XZ footprint touches -- box ``query[k]``
         with ``rows.lo[row[k]]..rows.hi[row[k]]``, the float64 boxes every
@@ -1329,6 +1372,9 @@ class SpatialGrid:
         touches -- one lookup for a box inside one cell -- and a brush that
         shares two of them with a box is paired with it twice, which no test
         that asks "any" or "nearest" can tell.
+
+        *passes*: the asking actor's engine.brush_kinds.PASS_* bit; brushes
+        it goes through (a clip brush that does not block it) are left out.
         """
         lo = np.asarray(lo, dtype=np.float64)
         hi = np.asarray(hi, dtype=np.float64)
@@ -1340,7 +1386,8 @@ class SpatialGrid:
         if count < self.BOX_PAIRS_VECTOR_FROM:
             found = self._box_pairs_small(lo, hi, rows)
             if found is not None:
-                return found[0], found[1], rows
+                query, row = self._drop_passing(rows, found[0], found[1], passes)
+                return query, row, rows
         cs = self.cell_size
         cx0 = np.floor(lo[:, 0] / cs)
         cz0 = np.floor(lo[:, 2] / cs)
@@ -1381,9 +1428,10 @@ class SpatialGrid:
             row = np.concatenate(found)
             if _placement.asleep:
                 rows._resolve_asleep(row)
+        query, row = self._drop_passing(rows, query, row, passes)
         return query, row, rows
 
-    def raycast_down(self, x, z, start_y=10000.0):
+    def raycast_down(self, x, z, start_y=10000.0, passes=0):
         """Return Y of the highest solid brush surface below (x, z), or None.
         Uses the grid — only checks brushes in the cell containing (x, z).
         Static brushes are read as their cell's resolved boxes
@@ -1391,7 +1439,10 @@ class SpatialGrid:
         cell = (int(math.floor(x / self.cell_size)), int(math.floor(z / self.cell_size)))
         rows = self._boxes()
         best_y = None
+        skip = self._pass_ids.get(passes) if passes else None
         for _bid, bx_min, _by_min, bz_min, bx_max, by_max, bz_max in rows.statics.get(cell, ()):
+            if skip and _bid in skip:
+                continue
             if bx_min <= x <= bx_max and bz_min <= z <= bz_max:
                 if by_max <= start_y:
                     if best_y is None or by_max > best_y:

@@ -104,26 +104,11 @@ class LogicTriggers:
 
     @staticmethod
     def _trigger_filters(brush):
-        """Return configured trigger detection categories.
-
-        Missing filters are the compatibility default: player only.
-        """
-        filters = brush.get('trigger_filters', ['player'])
-        if isinstance(filters, str):
-            # Editor-authored filters historically accepted both comma- and
-            # whitespace-separated spellings (e.g. "player, props monsters").
-            filters = [
-                token
-                for part in filters.replace(",", " ").split()
-                for token in (part,)
-            ]
-        if not isinstance(filters, (list, tuple, set)):
-            filters = ['player']
-        return {
-            str(name).strip().lower()
-            for name in filters
-            if str(name).strip().lower() in ('player', 'props', 'monsters')
-        }
+        """The actors this trigger detects (engine.actor_filters): 'player',
+        'props' (physics props) and 'monsters'. Missing filters are the
+        compatibility default: player only."""
+        from .actor_filters import parse
+        return parse(brush.get('trigger_filters'), default=('player',))
 
     def _reset_trigger_state(self):
         """Create or clear all trigger occupancy and scheduler state.
@@ -447,8 +432,12 @@ class LogicTriggers:
         entity_ids = [id(self.logic.player_runtime.player)]
 
         if wanted & 2:
+            # Physics props only: a plain Prop is scenery -- it never moves,
+            # so one placed in a trigger would set it off at every start.
+            from .prop_entity import is_physics_prop
             for entity in self.logic.prop_runtime.props:
-                if not getattr(entity, 'properties', {}).get('disabled', False):
+                if (is_physics_prop(entity)
+                        and not getattr(entity, 'properties', {}).get('disabled', False)):
                     entities.append(entity)
                     entity_types.append(2)
                     entity_ids.append(id(entity))

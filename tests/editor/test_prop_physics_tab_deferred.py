@@ -53,7 +53,11 @@ def test_a_plain_prop_has_no_physics_tab_its_collision_tab_is_deferred(main_wind
     index = titles.index("Collision")
     assert 'prop_collision_combo' not in panel._widgets, "built before it was shown"
     tabs.setCurrentIndex(index)
-    assert panel._widgets['prop_collision_combo'].currentText() == 'Mesh'
+    # A new Prop's collision is the default settings.ini gives
+    # ([Physics] simplified_collision: Simplified, else Mesh).
+    expected = {'simple': 'Simplified', 'mesh': 'Mesh'}[
+        prop.properties.get('collision_shape', 'mesh')]
+    assert panel._widgets['prop_collision_combo'].currentText() == expected
     main_window.unsaved_changes = False
 
 

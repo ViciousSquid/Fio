@@ -1525,6 +1525,12 @@ GEO_RUNTIME_KEYS = frozenset({
     # engine.physics.rigid._curve_triangles: a curve proxy's triangle
     # planes, for bodies meeting it.
     '_curve_planes',
+    # engine.logic_collision: a Prop's collision record made of its
+    # simplified pieces (engine.collision_simplify).
+    '_collision_simple',
+    # engine.spatial_grid.SpatialGrid.populate: what passes through a clip
+    # brush (engine.brush_kinds.passes_mask).
+    '_passes',
     # engine.patch_geometry.cached_mesh: a curve's tessellation, for picking.
     '_patch_mesh',
 })

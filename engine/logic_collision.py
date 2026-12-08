@@ -87,6 +87,13 @@ def body_local_box(bounds, scale):
     return [float(v) for v in centre], [float(v) for v in half]
 
 
+#: Simplified collision by (model, its file stamp, its collision file's
+#: stamp): kept across collision builds and sessions (LogicCollision.
+#: simple_mesh), the oldest dropped past the limit.
+_SIMPLE_MESHES = {}
+_SIMPLE_MESH_LIMIT = 256
+
+
 COLLISION_KEYS = (
     "_collision_mode",
     "_mesh_triangles",
@@ -515,6 +522,11 @@ class LogicCollision:
             things = logic.editor_state.things
 
         physics_on = bool(getattr(logic.session_runtime, 'physics_enabled', True))
+        # Props whose collision is being edited: its pieces are brushes in
+        # the scene (engine.collision_file), which collide in its place.
+        from .collision_file import PIECE_KEY
+        edited = {b.get(PIECE_KEY) for b in (logic.editor_state.brushes or ())
+                  if isinstance(b, dict) and b.get(PIECE_KEY)}
         explosions = getattr(logic, 'explosion_runtime', None)
         exploded = explosions.exploded if explosions is not None else {}
         for thing in things:
@@ -564,8 +576,11 @@ class LogicCollision:
             collision_shape = str(
                 props.get('collision_shape', 'aabb')
             ).lower()
-            if collision_shape != 'mesh':
+            if collision_shape not in ('mesh', 'simple'):
                 collision_shape = 'aabb'
+            if (collision_shape == 'simple' and not is_physics_body
+                    and str(props.get('id') or '') in edited):
+                continue            # its pieces' brushes collide instead
 
             # A non-zero explicit collision_size always forces a custom AABB.
             collision_size = props.get('collision_size')
@@ -645,8 +660,9 @@ class LogicCollision:
             # Mesh: the model's own triangles. A model that cannot give any
             # (an unreadable file, an unsupported format) falls back to the
             # box below.
-            mesh_tris = self._placed_mesh(thing, model_path, pos, scale, rot)
-            if mesh_tris and collision_shape == 'mesh':
+            mesh_tris = self._placed_mesh(thing, model_path, pos, scale, rot,
+                                          simple=collision_shape == 'simple')
+            if mesh_tris and collision_shape in ('mesh', 'simple'):
                 brushes.append({
                     'pos': pos,
                     'size': [1, 1, 1],
@@ -664,6 +680,10 @@ class LogicCollision:
                     '_collision_mode': 'mesh',
                     '_mesh_triangles': mesh_tris,
                     '_mesh_bounds': self.compute_mesh_bounds(mesh_tris),
+                    # Simplified pieces, not the model's own triangles: the
+                    # collision overlay draws their outlines.
+                    '_collision_simple': (collision_shape == 'simple'
+                                          and self.simple_mesh(model_path) is not None),
                 })
                 built, self._built_mesh = self._built_mesh, None
                 if built is not None and built[0] is mesh_tris:
@@ -711,18 +731,78 @@ class LogicCollision:
         self._built_mesh = None
         self._placed_meshes = {}
 
-    def _placed_mesh(self, thing, model_path, pos, scale, rot):
+    def simple_mesh(self, model_path):
+        """A model's simplified collision (engine.collision_simplify) in its
+        own space: its collision file's pieces, else the generated pieces
+        when they can stand in for it (``SimpleMesh.usable``), else None --
+        a Simplified Prop then collides as its model's own triangles."""
+        return self.simple_collision(model_path)[0]
+
+    def simple_collision(self, model_path):
+        """``(mesh, source, candidate)`` for *model_path*: *mesh* as
+        :meth:`simple_mesh` gives it; *source* 'file' (its collision file),
+        'generated', 'unusable' (generated, but it would bury a walkable
+        surface: the model's own triangles collide instead) or 'none' (no
+        simpler mesh, or no model to read); *candidate* the mesh read or
+        generated even when unusable (what Edit starts from), or None.
+
+        Read or generated once per version of the model file and of its
+        collision file, whatever :meth:`forget_model_files` drops:
+        generating one is too slow to repeat on every rebuild of the
+        editor's collision."""
+        from .asset_archives import asset_stamp
+        from .collision_file import collision_path, resolved_model_path
+        if not model_path:
+            return None, 'none', None
+        key = (model_path, asset_stamp(resolved_model_path(model_path)),
+               asset_stamp(collision_path(model_path)))
+        found = _SIMPLE_MESHES.get(key)
+        if found is None:
+            found = self._read_simple_mesh(model_path)
+            if len(_SIMPLE_MESHES) >= _SIMPLE_MESH_LIMIT:
+                _SIMPLE_MESHES.pop(next(iter(_SIMPLE_MESHES)))
+            _SIMPLE_MESHES[key] = found
+        return found
+
+    def _read_simple_mesh(self, model_path):
+        from .collision_file import load_pieces, pieces_mesh
+        from .collision_simplify import simplify
+        try:
+            pieces = load_pieces(model_path)
+            if pieces:
+                mesh = pieces_mesh(pieces)
+                if mesh is not None:
+                    return mesh, 'file', mesh
+            model = self._model_file_mesh(model_path)
+            if model is None:
+                return None, 'none', None
+            simple = simplify(*model)
+            if simple is None:
+                return None, 'none', None
+            if simple.usable:
+                return simple, 'generated', simple
+            return None, 'unusable', simple
+        except Exception as exc:                     # reported, not fatal
+            debug_log("Collision", f"No simplified collision for {model_path}: {exc}")
+            return None, 'none', None
+
+    def _placed_mesh(self, thing, model_path, pos, scale, rot, simple=False):
         """:meth:`compute_model_collision_mesh` for *thing*, kept while it
         stays where it is: the rebuild that follows an entity coming or going
         (:meth:`sync_bodies` -- a barrel exploding, a plugin's spawn) makes
         new proxies for every model, but only what moved needs new triangles.
         """
-        placed = (model_path, tuple(pos), tuple(scale), tuple(rot))
+        local = self.simple_mesh(model_path) if simple else None
+        placed = (model_path, tuple(pos), tuple(scale), tuple(rot), id(local))
         kept = self._placed_meshes.get(id(thing))
         if kept is not None and kept[0] is thing and kept[1] == placed:
             self._built_mesh = kept[3]
             return kept[2]
-        mesh_tris = self.compute_model_collision_mesh(model_path, pos, scale, rot)
+        if local is None:
+            mesh_tris = self.compute_model_collision_mesh(model_path, pos, scale, rot)
+        else:
+            mesh_tris = self.compute_model_collision_mesh(model_path, pos, scale, rot,
+                                                          mesh=local)
         built = self._built_mesh
         if built is None or built[0] is not mesh_tris:
             built = None
@@ -809,18 +889,22 @@ class LogicCollision:
         triangles = triangles[((triangles >= 0) & (triangles < len(vertices))).all(axis=1)]
         return vertices, triangles
 
-    def compute_model_collision_mesh(self, model_path, world_pos, scale, rotation):
+    def compute_model_collision_mesh(self, model_path, world_pos, scale, rotation,
+                                     mesh=None):
         """A model's world-space triangles for collision:
         ``[((v0, v1, v2), normal)]``, or None when the file gives none.
 
-        The file's geometry comes from :meth:`_model_file_mesh`; here it is
-        put where this Prop is (the renderer's own transform) and each
-        triangle is given its face normal, in bulk.
+        The file's geometry comes from :meth:`_model_file_mesh` -- or is
+        *mesh* ``(vertices, triangles)`` in the model's space, when given (a
+        simplified mesh, :meth:`simple_mesh`); here it is put where this
+        Prop is (the renderer's own transform) and each triangle is given
+        its face normal, in bulk.
         """
         if not model_path:
             return None
         try:
-            mesh = self._model_file_mesh(model_path)
+            if mesh is None:
+                mesh = self._model_file_mesh(model_path)
             if mesh is None:
                 return None
             vertices, triangles = mesh

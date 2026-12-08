@@ -37,6 +37,7 @@ import math
 import numpy as np
 
 from .. import brush_placement, change_detection, mesh_columns
+from ..actor_filters import PASS_MONSTERS, PASS_PLAYER, PASS_PROPS
 from ..change_journal import (JOURNAL, OVERFLOW, STATE, VISIBILITY, moved, set_positions,
                               set_turns, touch)
 from ..spatial import SIM_TIER_KEY, TIER_DISTANT, TIER_DORMANT, TIER_NEAR, cells_of_points
@@ -1793,12 +1794,12 @@ class Soma:
         tops = np.full(len(x), -np.inf)
         batch = getattr(grid, 'raycast_down_batch', None)
         if batch is not None:
-            found = np.asarray(batch(x, z, y), dtype=np.float64)
+            found = np.asarray(batch(x, z, y, passes=PASS_PROPS), dtype=np.float64)
             tops = np.where(np.isfinite(found), found, tops)
         else:
             raycast = getattr(grid, 'raycast_down', None)
             for k in range(len(x)) if raycast is not None else ():
-                floor = raycast(float(x[k]), float(z[k]), float(y[k]))
+                floor = raycast(float(x[k]), float(z[k]), float(y[k]), passes=PASS_PROPS)
                 if floor is not None:
                     tops[k] = float(floor)
         heights = getattr(grid, 'terrain_heights', lambda _x, _z: None)(x, z)
@@ -3210,7 +3211,7 @@ class Soma:
         ui = self._paxes[0]
         lo[0, ui] += 8.0
         hi[0, ui] -= 8.0
-        _query, row, boxes = self.spatial_grid.box_pairs(lo, hi)
+        _query, row, boxes = self.spatial_grid.box_pairs(lo, hi, passes=PASS_PLAYER)
         return bool(np.any(np.all((boxes.hi[row] > lo) & (boxes.lo[row] < hi), axis=1)))
 
     # -- monsters (engine.monster_physics) ------------------------------------------
@@ -3274,11 +3275,13 @@ class Soma:
                                  np.asarray(centre, dtype=np.float64),
                                  np.asarray(extent, dtype=np.float64))
 
-    def box_in_world(self, lo, hi):
-        """Whether the box *lo*..*hi* is in anything solid of the world."""
+    def box_in_world(self, lo, hi, passes=PASS_MONSTERS):
+        """Whether the box *lo*..*hi* is in anything solid of the world --
+        to a monster, unless *passes* names another actor's
+        (engine.brush_kinds.PASS_*): a clip brush may not block it."""
         lo = np.asarray(lo, dtype=np.float64).reshape(1, 3)
         hi = np.asarray(hi, dtype=np.float64).reshape(1, 3)
-        _query, row, boxes = self.spatial_grid.box_pairs(lo, hi)
+        _query, row, boxes = self.spatial_grid.box_pairs(lo, hi, passes=passes)
         return bool(np.any(np.all((boxes.hi[row] > lo) & (boxes.lo[row] < hi), axis=1)))
 
     def heavy_in_box(self, lo, hi, exclude=-1):

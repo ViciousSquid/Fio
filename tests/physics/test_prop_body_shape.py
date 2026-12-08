@@ -99,7 +99,7 @@ def test_existing_prop_records_default_to_aabb_but_can_choose_mesh(main_window):
     combo = main_window.property_editor._widgets.get('prop_collision_shape_combo')
 
     assert isinstance(combo, QComboBox)
-    assert [combo.itemText(i) for i in range(combo.count())] == ['AABB', 'Mesh']
+    assert [combo.itemText(i) for i in range(combo.count())] == ['AABB', 'Mesh', 'Simplified']
     assert combo.currentText() == 'AABB' and prop.properties['collision_shape'] == 'aabb'
     combo.setCurrentText('Mesh')
     assert prop.properties['collision_shape'] == 'mesh'

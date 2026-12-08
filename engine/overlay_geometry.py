@@ -99,9 +99,11 @@ def connection_segments(connections):
     return segments, colours
 
 
-#: Collision wireframe colours: boxes yellow, meshes cyan.
+#: Collision wireframe colours: boxes yellow, meshes cyan, a simplified
+#: mesh (engine.collision_simplify) green.
 AABB_COLOUR = (1.0, 1.0, 0.0)
 MESH_COLOUR = (0.0, 1.0, 1.0)
+SIMPLE_COLOUR = (0.2, 1.0, 0.3)
 
 _BOX_EDGES = np.array([
     # bottom
@@ -137,9 +139,13 @@ def collision_wireframes(brushes):
                 continue
             corners = np.asarray([tri for tri, _normal in triangles],
                                  dtype=np.float32).reshape(-1, 3, 3)
-            # Each triangle's three edges: 0-1, 1-2, 2-0.
-            lines = corners[:, (0, 1, 1, 2, 2, 0), :].reshape(-1, 3)
-            colour = MESH_COLOUR
+            if brush.get('_collision_simple'):
+                # Its pieces' outlines, not the diagonals splitting their faces.
+                lines, colour = _outline_lines(corners), SIMPLE_COLOUR
+            else:
+                # Each triangle's three edges: 0-1, 1-2, 2-0.
+                lines = corners[:, (0, 1, 1, 2, 2, 0), :].reshape(-1, 3)
+                colour = MESH_COLOUR
         else:
             continue
         # A model carried by its group's mover, or turning about its own
@@ -160,3 +166,71 @@ def collision_wireframes(brushes):
     if not chunks:
         return _NO_VERTICES, ()
     return np.concatenate(chunks), tuple(runs)
+
+
+def _outline_lines(corners):
+    """GL_LINES vertices of the edges between triangles *corners* (m, 3, 3)
+    that are not in one plane (and open edges): a box's twelve."""
+    from engine.collision_simplify import SimpleMesh
+    points = np.asarray(corners, dtype=np.float64).reshape(-1, 3)
+    keys, inverse = np.unique(np.round(points, 3), axis=0, return_inverse=True)
+    mesh = SimpleMesh(keys, inverse.reshape(-1, 3))
+    edges = mesh.feature_edges()
+    return mesh.vertices[edges].reshape(-1, 3)
+
+
+#: World units one repeat of the clip texture covers.
+CLIP_TILE = 64.0
+
+
+def clip_triangles(brushes):
+    """The faces of clip brushes (``engine.brush_faces.is_clip``) as
+    ``(n, 5)`` float32 ``x, y, z, u, v`` rows, three per triangle, wound
+    counter-clockwise seen from outside (so the overlay can draw the near
+    side alone), for the renderer's clip overlay: each face textured by its
+    own plane's projection (the axis it faces most), upright and read the
+    right way round from outside, one repeat per :data:`CLIP_TILE` units."""
+    chunks = []
+    for brush in brushes:
+        rows = _clip_rows(brush)
+        if rows is not None and len(rows):
+            chunks.append(rows)
+    if not chunks:
+        return np.zeros((0, 5), dtype=np.float32)
+    return np.concatenate(chunks)
+
+
+def _clip_uv(p, axis, sign):
+    """A point's texture coordinates on a face facing *axis* (0 x, 1 y,
+    2 z) the way *sign* says: walls read upright, left to right from
+    outside; floors and ceilings along x."""
+    if axis == 1:
+        return p[0] / CLIP_TILE, (p[2] if sign > 0 else -p[2]) / CLIP_TILE
+    if axis == 0:                               # right, seen from +x, is -z
+        return (-p[2] if sign > 0 else p[2]) / CLIP_TILE, p[1] / CLIP_TILE
+    return (p[0] if sign > 0 else -p[0]) / CLIP_TILE, p[1] / CLIP_TILE
+
+
+def _clip_rows(brush):
+    shape = brush_geometry.get_shape(brush)
+    if shape is None or not shape.is_valid:
+        return None
+    verts = np.asarray(shape.verts, dtype=np.float64)
+    out = []
+    for face in shape.faces:
+        ring = list(face['indices'])
+        if len(ring) < 3:
+            continue
+        normal = np.asarray(face['normal'], dtype=np.float64)
+        axis = int(np.argmax(np.abs(normal)))
+        sign = 1.0 if normal[axis] >= 0 else -1.0
+        for k in range(1, len(ring) - 1):
+            tri = [ring[0], ring[k], ring[k + 1]]
+            a, b, c = verts[tri]
+            if np.dot(np.cross(b - a, c - a), normal) < 0:
+                tri = [tri[0], tri[2], tri[1]]           # outward: CCW outside
+            for index in tri:
+                p = verts[index]
+                u, v = _clip_uv(p, axis, sign)
+                out.append((p[0], p[1], p[2], u, v))
+    return np.asarray(out, dtype=np.float32) if out else None

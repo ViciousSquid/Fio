@@ -87,3 +87,20 @@ def test_a_pack_dropped_in_while_the_editor_runs_appears(browser, project):
     (project / "assets/Later.fiopak").unlink()
     tab._on_asset_directory_changed(str(project / "assets"))
     assert _names(tab) == ["loose.png", "top.png", "wall.png"]
+
+
+def test_the_default_texture_view_leaves_out_the_engines_own_images(browser, project):
+    """Decals and blood stains, fire, orbs and the explosion, light cookies
+    and terrain layers are not brush textures: the Textures tab's root does
+    not list them, and opening their folder does."""
+    for rel in ("decals/blood_floor_01.png", "effects/fire01.png",
+                "effects/explosion.png", "cookies/Spot.png", "terrain/grass.png",
+                "Walls/brick.png"):
+        path = project / "assets/textures" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(PNG)
+    textures = browser.tab_textures
+    textures.load_directory(textures.root_path)
+    assert _names(textures) == ["brick.png", "loose.png", "top.png", "wall.png"]
+    textures.load_directory(str(project / "assets/textures/effects"))
+    assert _names(textures) == ["explosion.png", "fire01.png"]

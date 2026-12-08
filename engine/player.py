@@ -17,6 +17,7 @@ degrees.
 
 import math
 import glm
+from .actor_filters import PASS_PLAYER
 from .constants import (
     TILE_SIZE, PLAYER_HULL_SIZE, JUMP_STRENGTH, TERMINAL_VELOCITY,
     CL_FORWARDSPEED, CL_SIDESPEED, CL_RUN_SCALE,
@@ -451,6 +452,10 @@ def _blocks_player(brush):
         # Simulated by the active physics as a dynamic body, not a static wall.
         return False
     if brush.get('disabled'):
+        return False
+    if brush.get('_passes', 0) & PASS_PLAYER:
+        # A clip brush whose Blocks filter leaves the player out
+        # (engine.brush_kinds.passes_mask).
         return False
     return is_solid_world_brush(brush)
 

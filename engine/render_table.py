@@ -219,10 +219,15 @@ CLASS_TEXTURE_TILING  = 1 << 11
 #: shadow caster -- and this bit only picks its colour (and filter group).
 CLASS_GRAVITY         = 1 << 12
 
+#: A clip brush (``engine.brush_faces.is_clip``: clip on every face): solid
+#: and invisible in play, and while editing drawn see-through by the
+#: editor's clip overlay (``core.clip_pass``) rather than by any brush pass.
+CLASS_CLIP            = 1 << 13
+
 #: The classes that make a brush something other than plain opaque geometry.
 #: A row with none of these bits set goes in the opaque pass.
 CLASS_NON_OPAQUE = (CLASS_WATER | CLASS_FOG | CLASS_GLASS |
-                    CLASS_GLOW | CLASS_TRIGGER)
+                    CLASS_GLOW | CLASS_TRIGGER | CLASS_CLIP)
 
 #: Face order of the shared cube VAO -- index *i* is the face whose six vertices
 #: start at ``i * 6``.  Mirrors ``engine.renderer.core.geometry._CUBE_FACE_KEYS``; the two must
@@ -290,6 +295,8 @@ def _brush_class_bits(brush) -> int:
     elif brush.get('is_trigger'):
         bits |= CLASS_TRIGGER
 
+    if brush_faces.is_clip(brush):
+        bits |= CLASS_CLIP
     if brush.get('operation') == 'subtract':
         bits |= CLASS_SUBTRACT
     if (brush.get('is_mover', False) or brush.get('is_door', False)
@@ -312,7 +319,8 @@ def _brush_class_bits(brush) -> int:
 
     # The shadow pass's caster filter, hoisted out of its per-frame Python walk.
     if not (bits & (CLASS_HIDDEN_AUTHORED | CLASS_TRIGGER | CLASS_FOG |
-                    CLASS_WATER | CLASS_GLASS | CLASS_GLOW | CLASS_SUBTRACT)):
+                    CLASS_WATER | CLASS_GLASS | CLASS_GLOW | CLASS_SUBTRACT |
+                    CLASS_CLIP)):
         bits |= CLASS_SHADOW_CASTER
 
     return bits

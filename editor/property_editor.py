@@ -1245,6 +1245,10 @@ class PropertyEditor(QWidget):
 
         layout.addLayout(form)
 
+        # A clip or nodraw brush (engine.brush_kinds): what it is, and for
+        # clip which actors it blocks; a collision piece's own controls.
+        self._add_solid_tool_section(layout, brush)
+
         # Tabs
         self.tab_widget = QTabWidget(content)
         _Style.apply(self.tab_widget, _Style.TAB_BAR)
@@ -1386,24 +1390,115 @@ class PropertyEditor(QWidget):
             fill(index)
         return index
 
+    #: A clip or nodraw brush's line on its page.
+    SOLID_TOOL_TEXT = {
+        'clip': ("Clip brush: solid to what it blocks, unseen in Play. Bullets, "
+                 "projectiles, sight and light pass through it. Hide and Show "
+                 "are its only inputs (hidden, it is not solid)."),
+        'nodraw': ("Nodraw brush: solid to everything and blocks bullets, sight "
+                   "and light, unseen in Play. Hide and Show are its only inputs "
+                   "(hidden, it is not solid)."),
+    }
+
+    def _add_solid_tool_section(self, layout, brush):
+        """For a clip or nodraw brush: a line saying what it is, a clip
+        brush's Blocks filter (engine.actor_filters), and -- for a piece of
+        a model's collision (editor.collision_edit) -- Save, Discard and
+        Select Model. Nothing for any other brush."""
+        from engine import actor_filters, brush_kinds
+        from engine.collision_file import PIECE_KEY
+        kind = brush_kinds.solid_tool_kind(brush)
+        if kind is None and not brush.get(PIECE_KEY):
+            return
+        box = QGroupBox("Clip" if kind == 'clip' else
+                        "Nodraw" if kind == 'nodraw' else "Collision")
+        _Style.apply(box, _Style.group_box("#E53935", "#2a1a1a"))
+        box_layout = QVBoxLayout(box)
+        box_layout.setSpacing(4)
+        box_layout.setContentsMargins(8, 8, 8, 8)
+        if kind is not None:
+            text = QLabel(self.SOLID_TOOL_TEXT[kind])
+            text.setWordWrap(True)
+            box_layout.addWidget(text)
+        if kind == 'clip':
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            row.addWidget(QLabel("Blocks:"))
+            blocks = brush_kinds.clip_blocks(brush)
+            for actor in actor_filters.ACTORS:
+                cb = _make_checkbox(
+                    actor_filters.LABELS[actor], actor in blocks,
+                    lambda checked, name=actor: self._set_actor_filter(
+                        brush_kinds.CLIP_FILTERS_KEY, actor_filters.ACTORS,
+                        name, checked),
+                    _Style.CHECKBOX)
+                cb.setToolTip({
+                    'player': "The player cannot pass through it",
+                    'props': "Physics props (prop_physics) cannot pass through it",
+                    'monsters': "Monsters cannot pass through it",
+                }[actor])
+                row.addWidget(cb)
+                self._widgets[f'clip_filter_{actor}_cb'] = cb
+            row.addStretch()
+            box_layout.addLayout(row)
+        if brush.get(PIECE_KEY):
+            self._add_collision_piece_row(box_layout, brush)
+        layout.addWidget(box)
+
+    def _add_collision_piece_row(self, layout, brush):
+        """A piece of a model's collision being edited: whose it is, and
+        Save / Discard / Select Model (editor.collision_edit)."""
+        from editor import collision_edit
+        owner = collision_edit.owner_of(self.editor, brush)
+        if owner is None:
+            note = QLabel("A piece of a model's collision whose model is gone.")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+            return
+        label = (owner.properties.get('name') or getattr(owner, 'name', '')
+                 or os.path.basename(str(owner.properties.get('model_path', ''))))
+        note = QLabel(f"A piece of the collision of {label}: edit it like any "
+                      "brush, then Save it to the model's collision file.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        for text, tip, action in (
+                ("Save", "Write every piece to the model's collision file and "
+                         "take them out of the scene", collision_edit.save),
+                ("Discard", "Take every piece out of the scene; nothing is written",
+                 collision_edit.discard),
+                ("Select Model", "Select the model these pieces belong to", None)):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            if action is None:
+                button.clicked.connect(
+                    lambda _=False, t=owner: self.editor.set_selected_objects([t]))
+            else:
+                button.clicked.connect(
+                    lambda _=False, t=owner, a=action: a(self.editor, t))
+            row.addWidget(button)
+        row.addStretch()
+        layout.addLayout(row)
+
     def _set_trigger_filter(self, filter_name, checked):
-        """Update one trigger activation filter while preserving filter order."""
+        """Update one trigger activation filter (engine.actor_filters)."""
+        self._set_actor_filter('trigger_filters', ('player',), filter_name, checked)
+
+    def _set_actor_filter(self, key, default, filter_name, checked):
+        """Turn one actor (engine.actor_filters) on or off in the brush's
+        *key* list, saved in the usual order; *default* is what a brush
+        without the key has."""
+        from engine import actor_filters
         brush = self.current_object
         if not isinstance(brush, dict):
             return
-
-        filters = brush.get('trigger_filters', ['player'])
-        if isinstance(filters, str):
-            filters = [filters]
-        filters = [f for f in filters if f in ('player', 'props', 'monsters')]
-
+        actors = set(actor_filters.parse(brush.get(key), default=default))
         if checked:
-            if filter_name not in filters:
-                filters.append(filter_name)
+            actors.add(filter_name)
         else:
-            filters = [f for f in filters if f != filter_name]
-
-        self.update_object_prop('trigger_filters', filters)
+            actors.discard(filter_name)
+        self.update_object_prop(key, actor_filters.ordered(actors))
 
     def _create_io_tab_for_brush(self, brush):
         tab = QWidget()
@@ -1736,11 +1831,16 @@ class PropertyEditor(QWidget):
         filter_layout.setSpacing(4)
         filter_layout.setContentsMargins(8, 8, 8, 8)
 
-        filters = set(brush.get('trigger_filters', ['player']))
+        from engine import actor_filters
+        filters = actor_filters.parse(brush.get('trigger_filters'), default=('player',))
         for filter_name, label, tooltip in (
-            ('player', 'Player', 'Allow the player to activate this trigger'),
-            ('props', 'Props', 'Allow Prop entities to activate this trigger'),
-            ('monsters', 'Monsters', 'Allow Monster entities to activate this trigger'),
+            ('player', actor_filters.LABELS['player'],
+             'Allow the player to activate this trigger'),
+            ('props', actor_filters.LABELS['props'],
+             'Allow physics props (prop_physics) to activate this trigger. '
+             'A plain Prop is scenery and never does.'),
+            ('monsters', actor_filters.LABELS['monsters'],
+             'Allow monsters to activate this trigger'),
         ):
             cb = _make_checkbox(
                 label,
@@ -3021,6 +3121,7 @@ class PropertyEditor(QWidget):
         ('Off', {'no_collision': True}),
         ('AABB', {'no_collision': False, 'collision_shape': 'aabb'}),
         ('Mesh', {'no_collision': False, 'collision_shape': 'mesh'}),
+        ('Simplified', {'no_collision': False, 'collision_shape': 'simple'}),
     )
 
     @staticmethod
@@ -3029,7 +3130,7 @@ class PropertyEditor(QWidget):
         if props.get('no_collision', False):
             return 'Off'
         shape = str(props.get('collision_shape', 'mesh')).lower()
-        return 'AABB' if shape != 'mesh' else 'Mesh'
+        return {'mesh': 'Mesh', 'simple': 'Simplified'}.get(shape, 'AABB')
 
     def _create_prop_collision_tab(self, thing):
         """A Prop's Collision tab: Off, AABB or Mesh (the default). A Prop is
@@ -3051,6 +3152,7 @@ class PropertyEditor(QWidget):
             for key, value in choices.get(label, {}).items():
                 self.update_object_prop(key, value, checkpoint=False)
             self._close_shared_edit_burst()
+            self._collision_changed(thing)
 
         combo = _make_combo(
             [label for label, _ in self.PROP_COLLISION_CHOICES],
@@ -3059,19 +3161,119 @@ class PropertyEditor(QWidget):
             tooltip=(
                 "Off: nothing collides with it; the player walks through.\n"
                 "AABB: it collides as a box around its model. Cheap.\n"
-                "Mesh: it collides as its model's actual shape (the default). "
-                "Costs more, in proportion to the model's triangles.\n"
+                "Mesh: it collides as its model's actual shape. Costs more, "
+                "in proportion to the model's triangles.\n"
+                "Simplified: it collides as a few convex pieces fitted to its "
+                "model -- its collision file's, else generated. Cheap and "
+                "close; the default for new models (settings.ini "
+                "simplified_collision).\n"
                 "A Prop shown as a sprite has no model, so does not collide."
             ),
         )
         form.addRow("Collision:", combo)
         self._widgets['prop_collision_combo'] = combo
+        self._add_collision_preview_rows(form, thing)
         section = CollapsibleSection("Collision", expanded=True,
                                      count=form.rowCount())
         section.addLayout(form)
         layout.addWidget(section)
         layout.addStretch()
         return w
+
+    def _add_collision_preview_rows(self, form, thing):
+        """Show (draw the selected model's collision in the views, as Play
+        builds it), a line saying where a Simplified model's collision comes
+        from, and Edit / Save / Discard (editor.collision_edit)."""
+        from editor import collision_edit
+        config = getattr(self.editor, 'config', None)
+        shown = bool(config is not None and config.getboolean(
+            'Display', 'show_model_collision', fallback=False))
+        show_cb = _make_checkbox("Show", shown, self._set_show_model_collision,
+                                 _Style.CHECKBOX)
+        show_cb.setToolTip(
+            "Draw a selected model's collision in the 2D and 3D views, as Play "
+            "would build it: green outlines for Simplified pieces, the box for "
+            "AABB, the triangles for Mesh. Changing the choice above redraws it.")
+        form.addRow("", show_cb)
+        self._widgets['prop_collision_show_cb'] = show_cb
+
+        status = QLabel("")
+        status.setWordWrap(True)
+        _Style.apply(status, _Style.TARGETED)
+        form.addRow("", status)
+        self._widgets['prop_collision_status'] = status
+
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        buttons = {}
+        for text, tip, action in (
+                ("Edit", "Put this model's collision into the scene as clip brushes "
+                         "to edit like any brush (vertices, gizmo, undo); Save writes "
+                         "the model's collision file", collision_edit.start),
+                ("Save", "Write the edited pieces to the model's collision file "
+                         "(every Prop showing this model uses it)", collision_edit.save),
+                ("Discard", "Take the edited pieces out of the scene; nothing is "
+                            "written", collision_edit.discard)):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            button.clicked.connect(
+                lambda _=False, a=action: (a(self.editor, thing),
+                                           self._refresh_collision_status(thing)))
+            row.addWidget(button)
+            buttons[text] = button
+        row.addStretch()
+        form.addRow("", row)
+        self._widgets['prop_collision_buttons'] = buttons
+        self._refresh_collision_status(thing)
+
+    def _refresh_collision_status(self, thing):
+        """The Collision rows' status line and buttons, for *thing* now."""
+        from editor import collision_edit
+        status = self._widgets.get('prop_collision_status')
+        buttons = self._widgets.get('prop_collision_buttons') or {}
+        if status is None:
+            return
+        try:
+            if not thing.properties.get('model_path'):
+                status.setText("No model: nothing to collide with.")
+                editing = False
+            else:
+                editing = bool(collision_edit.editing_pieces(self.editor, thing))
+                shape = str(thing.properties.get('collision_shape', 'mesh')).lower()
+                if editing or shape == 'simple':
+                    status.setText(collision_edit.describe(self.editor, thing))
+                else:
+                    status.setText("Simplified would use: "
+                                   + collision_edit.describe(self.editor, thing))
+        except RuntimeError:            # the label went with its page
+            return
+        has_model = bool(thing.properties.get('model_path'))
+        if 'Edit' in buttons:
+            buttons['Edit'].setEnabled(has_model)
+            buttons['Edit'].setText("Select Pieces" if editing else "Edit")
+        for name in ('Save', 'Discard'):
+            if name in buttons:
+                buttons[name].setEnabled(editing)
+
+    def _set_show_model_collision(self, checked):
+        """The Show box: ``[Display] show_model_collision``, saved, and the
+        views redrawn at once."""
+        config = getattr(self.editor, 'config', None)
+        if config is None:
+            return
+        if not config.has_section('Display'):
+            config.add_section('Display')
+        config.set('Display', 'show_model_collision', 'True' if checked else 'False')
+        save = getattr(self.editor, 'save_config', None)
+        if save is not None:
+            save()
+        self.editor.update_views()
+
+    def _collision_changed(self, thing):
+        """A collision choice changed: the views redraw it now (the Show
+        overlay follows the choice) and the status line says what it is."""
+        self._refresh_collision_status(thing)
+        self.editor.update_views()
 
     def _add_prop_solid_row(self, form, thing):
         """The Solid checkbox; returns it."""
@@ -3256,6 +3458,7 @@ class PropertyEditor(QWidget):
         shape_labels = {
             'aabb': 'AABB',
             'mesh': 'Mesh',
+            'simple': 'Simplified',
         }
         shape_combo = _make_combo(
             list(shape_labels.values()),
@@ -3267,6 +3470,8 @@ class PropertyEditor(QWidget):
                 "Mesh: collisions use the model's actual shape -- other physics "
                 "objects rest on its real surface and are stopped by its real "
                 "sides. Costs more, in proportion to the model's triangles.\n"
+                "Simplified: a few convex pieces fitted to the model (its "
+                "collision file's, else generated): close to Mesh, far cheaper.\n"
                 "Newly placed custom models use Mesh by default; the Ball and "
                 "Oil Barrel presets and older maps keep AABB."
             ),
@@ -3278,10 +3483,12 @@ class PropertyEditor(QWidget):
                 'collision_shape',
                 reverse_shape_labels.get(label, 'aabb'),
             )
+            self._collision_changed(thing)
 
         shape_combo.currentTextChanged.connect(on_shape_changed)
         physics_form.addRow("Collision Shape:", shape_combo)
         self._widgets['prop_collision_shape_combo'] = shape_combo
+        self._add_collision_preview_rows(physics_form, thing)
 
         collision_size = thing.properties.get('collision_size')
         cs_widget, cs_inputs = self._vec3_row(
@@ -7072,7 +7279,8 @@ class PropertyEditor(QWidget):
             return
         from engine import brush_kinds
         volume = brush_kinds.is_gravity_volume(brush)
-        trigger = bool(brush.get('is_trigger'))
+        # A clip or nodraw brush, like a trigger, has no shader or colour.
+        trigger = bool(brush.get('is_trigger')) or brush_kinds.is_clip(brush)
         light_box = self._widgets.get('is_light_volume_cb')
         light = light_box is not None and light_box.isChecked()
         # A box is usable when it is ticked (so the kind can be undone) or

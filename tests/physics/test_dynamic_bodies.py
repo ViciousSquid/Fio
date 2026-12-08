@@ -708,9 +708,9 @@ def test_physics_asks_the_grid_it_is_given():
     asked = []
 
     class TracingGrid(SpatialGrid):
-        def box_pairs(self, lo, hi):
+        def box_pairs(self, lo, hi, passes=0):
             asked.append(len(lo))
-            return super().box_pairs(lo, hi)
+            return super().box_pairs(lo, hi, passes=passes)
 
     grid = TracingGrid(cell_size=512.0)
     grid.populate([_floor()])
@@ -798,3 +798,27 @@ def test_a_held_body_is_never_moved_by_another():
         ends[how] = float(mover.pos[0])
     assert ends['distant'] < 80.0                   # stopped against it
     assert ends['hidden'] > 80.0 and ends['disabled'] > 80.0  # through it
+
+
+@pytest.mark.parametrize('blocks, lands', [
+    (None, True),                       # a clip brush blocks everyone
+    (['props'], True),
+    (['player', 'monsters'], False),    # physics props go through
+])
+def test_a_clip_floor_holds_a_body_its_blocks_filter_names(blocks, lands):
+    """engine.brush_kinds: a clip brush (clip on every face) is solid to
+    the actors its Blocks filter names -- physics props among them."""
+    floor = _floor()
+    floor['textures'] = {face: 'clip.jpg'
+                         for face in ('north', 'south', 'east', 'west', 'top', 'down')}
+    if blocks is not None:
+        floor['clip_filters'] = blocks
+    world = _world(floor)
+    prop = _prop(pos=(0.0, 300.0, 0.0))
+    world.rebuild([_drum_brush(prop)])
+    world.wake(prop)
+    _run(world, 240)
+    if lands:
+        assert prop.pos[1] == pytest.approx(0.0, abs=1e-3)
+    else:
+        assert prop.pos[1] < -100.0

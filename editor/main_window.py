@@ -2685,6 +2685,11 @@ class MainWindow(CurveCommands, QMainWindow):
     def load_config(self):
         from editor.settings_file import read_settings
         read_settings(self.config, self.config_path)
+        # Newly placed models collide as their simplified mesh unless
+        # [Settings] simplified_collision is False (engine.collision_simplify).
+        from engine import collision_simplify
+        collision_simplify.set_default(self.config.getboolean(
+            'Settings', 'simplified_collision', fallback=True))
         self.apply_window_colours()
 
     def save_config(self):
@@ -3034,6 +3039,8 @@ class MainWindow(CurveCommands, QMainWindow):
         if self.view_3d.terrain_sculpt_active:
             self.view_3d.set_terrain_sculpt_active(False)
             return True
+        if self._end_gesture():
+            return True                 # a gizmo drag (of components too)
         if self.components.cancel_drag():
             self.refresh_views()
             return True
@@ -3101,6 +3108,8 @@ class MainWindow(CurveCommands, QMainWindow):
             self.state.discard_last_checkpoint()
             self.show_toast("That face no longer exists", is_error=True)
             return
+        # A brush now clip on every face is a plain solid brush.
+        self.settle_clip_brushes([brush])
         # The face may only be hovered, not selected, so the checkpoint above
         # did not journal it for the render projection.
         self.state.mark_lighting_dirty([brush])
@@ -3110,6 +3119,34 @@ class MainWindow(CurveCommands, QMainWindow):
         self.face_texture_target = (brush, face_name)
         self.update_views()
         self.show_toast(f"Applied to {face_name}")
+
+    def settle_clip_brushes(self, brushes, quiet=False):
+        """Each of *brushes* that is now clip or nodraw on every face
+        becomes the plain solid brush such a brush always is
+        (engine.brush_kinds.make_clip): any behaviour, shader, colour, tint
+        or subtraction it had goes, said in a toast unless *quiet*. Part of
+        the caller's undo step. Returns the brushes that changed."""
+        from engine import brush_kinds
+        changed = []
+        for brush in brushes:
+            kind = brush_kinds.solid_tool_kind(brush)
+            if kind is None:
+                continue
+            dropped = brush_kinds.make_clip(brush)
+            if dropped:
+                changed.append(brush)
+                if not quiet:
+                    label = brush.get('name') or 'Brush'
+                    self.show_toast(f"{label} is a {kind} brush now -- always solid, "
+                                    f"unseen in Play: dropped {', '.join(dropped)}",
+                                    level='notice')
+        if changed:
+            self.state.mark_world_changed(tuple(changed))
+            panel = getattr(self, 'property_editor', None)
+            if panel is not None and any(
+                    getattr(panel, 'current_object', None) is b for b in changed):
+                panel.set_object(panel.current_object, force=True)
+        return changed
 
     ALL_FACE_KEYS = ('north', 'south', 'east', 'west', 'top', 'down')
 
@@ -3976,6 +4013,29 @@ class MainWindow(CurveCommands, QMainWindow):
             finally:
                 spin.blockSignals(False)
 
+    def delete_selected_corners(self):
+        """Delete in a component mode with corners selected: they are taken
+        out of their brushes, each the hull of what is left (the way a
+        collision piece, or any brush, loses a corner). One undo step; a
+        brush that would be left flat is kept as it was, and said so. False
+        when no corner is selected: Delete then deletes objects."""
+        components = self.components
+        if not components.is_component_mode() or not components.selection:
+            return False
+        self.save_state()
+        changed, refused = components.remove_selected()
+        if not changed:
+            self.state.discard_last_checkpoint()
+            self.show_toast("A brush needs at least four corners not in one plane",
+                            is_error=True)
+            return True
+        self.state.mark_world_changed(tuple(changed))
+        if refused:
+            self.show_toast(f"{len(refused)} brush(es) kept: too few corners left",
+                            is_error=True)
+        self.update_all_ui()
+        return True
+
     def save_state(self):
         # Put legacy sky ownership repair inside this operation's undo
         # checkpoint; undo must restore the canonical pre-edit state.
@@ -4673,10 +4733,17 @@ class MainWindow(CurveCommands, QMainWindow):
             and not b.get('is_fog', False)
             and not b.get('is_gravity_volume', False)
         ]
+        # A brush that moves or has a shader is never caulked: buried every
+        # side it would become a nodraw brush, which is only ever a plain
+        # solid one (engine.brush_kinds) -- and what is buried now may not
+        # be once it moves. It still hides the faces of brushes it covers.
+        from engine import brush_kinds
+        caulkable = [b for b in brushes
+                     if not brush_kinds.has_behaviour(b) and not brush_kinds.has_shader(b)]
 
         caulked_faces = 0
         changed_brushes = []
-        for brush in brushes:
+        for brush in caulkable:
             # The occlusion test samples the brush's AABB faces: an angled
             # brush's faces are not those, so it is never caulked here.
             if brush_geometry.brush_has_geometry(brush):
@@ -4691,6 +4758,8 @@ class MainWindow(CurveCommands, QMainWindow):
                     caulked_faces += 1
 
         if changed_brushes:
+            # Buried every side: a plain nodraw brush now (its colour goes).
+            self.settle_clip_brushes(changed_brushes, quiet=True)
             self.state.mark_lighting_dirty(changed_brushes)
             self.update_views()
             self.show_toast(f"Autocaulk applied: caulked {caulked_faces} face(s)", duration=5000)
@@ -5212,6 +5281,9 @@ class MainWindow(CurveCommands, QMainWindow):
         if (event.key() in (Qt.Key_Delete, Qt.Key_Backspace)
                 and not self.view_3d.play_mode
                 and self.view_3d.decal_tool.delete_selected()):
+            return
+        if (event.key() in (Qt.Key_Delete, Qt.Key_Backspace)
+                and not self.view_3d.play_mode and self.delete_selected_corners()):
             return
         if self.primary_selection() and event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
             self.save_state()

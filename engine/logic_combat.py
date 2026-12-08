@@ -13,6 +13,7 @@ import glm
 import numpy as np
 
 from .brush_placement import world_bounds
+from .actor_filters import PASS_SHOTS
 from .constants import (brush_aabb_bounds, is_curve_brush, is_solid_world_brush,
                         is_water_brush)
 from .change_journal import touch
@@ -65,6 +66,14 @@ SWITCH_TIME = 0.4
 SWITCH_LOWER_SHARE = 0.44
 SWITCH_LOWER_EASE = 2.0
 SWITCH_RAISE_EASE = 2.0
+
+
+
+def _stops_shots(brush):
+    """Whether *brush* stops a projectile: a solid world brush
+    (constants.is_solid_world_brush) that is not a clip brush -- bullets
+    and projectiles go through clip (engine.brush_kinds.passes_mask)."""
+    return is_solid_world_brush(brush) and not brush.get('_passes', 0) & PASS_SHOTS
 
 
 class LogicCombat:
@@ -455,12 +464,12 @@ class LogicCombat:
             hit_rows, dists = rows.ray_hits(start, direction, reach)
             table = rows.brushes
             for row, dist in zip(hit_rows.tolist(), dists.tolist()):
-                if is_solid_world_brush(table[row]):
+                if _stops_shots(table[row]):
                     return dist
             return None
         best = None
         for brush in brushes:
-            if not is_solid_world_brush(brush):
+            if not _stops_shots(brush):
                 continue
             b = world_bounds(brush)
             hit, dist = self.intersect_ray_aabb(start, direction, b[:3], b[3:], reach)
@@ -741,7 +750,9 @@ class LogicCombat:
         return not (brush.get('is_trigger') or brush.get('hidden') or
                     brush.get('is_gravity_volume') or is_curve_brush(brush) or
                     is_water_brush(brush) or brush.get('is_fog')
-                    or brush.get('_passes_through'))
+                    or brush.get('_passes_through')
+                    # A clip brush: bullets go through (engine.brush_kinds).
+                    or brush.get('_passes', 0) & PASS_SHOTS)
 
     @staticmethod
     def _skipped(brush, skip):
@@ -1183,12 +1194,12 @@ class LogicCombat:
             hit_rows, dists = rows.ray_hits((sx, sy, sz), (ux, uy, uz), best)
             brushes = rows.brushes
             for row, dist in zip(hit_rows.tolist(), dists.tolist()):
-                if is_solid_world_brush(brushes[row]):
+                if _stops_shots(brushes[row]):
                     best = min(best, dist)
                     break
         else:
             for brush in logic.collision_runtime._collision_brushes_cache:
-                if not is_solid_world_brush(brush):
+                if not _stops_shots(brush):
                     continue
                 b = world_bounds(brush)
                 hit, dist = self.intersect_ray_aabb(
@@ -1455,12 +1466,12 @@ class LogicCombat:
             if collision_rows is not None:
                 brushes = collision_rows.brushes
                 hit_wall = any(
-                    is_solid_world_brush(brushes[row])
+                    _stops_shots(brushes[row])
                     for row in collision_rows.point_hits(px, py, pz).tolist()
                 )
             else:
                 for brush in collision_brushes:
-                    if not is_solid_world_brush(brush):
+                    if not _stops_shots(brush):
                         continue
                     b = world_bounds(brush)
                     if (
@@ -1633,14 +1644,14 @@ class LogicCombat:
 
             if wall_hits is not None:
                 hit_wall = any(
-                    is_solid_world_brush(wall_brushes.brushes[r])
+                    _stops_shots(wall_brushes.brushes[r])
                     for r in wall_hits.get(i, ())
                 )
             else:
                 x, y, z = pos32[i]
                 hit_wall = False
                 for brush in all_collision_brushes:
-                    if not is_solid_world_brush(brush):
+                    if not _stops_shots(brush):
                         continue
                     b = world_bounds(brush)
                     if (

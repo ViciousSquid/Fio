@@ -16,6 +16,7 @@ from typing import List, Dict, Callable, Optional, Set
 
 from engine.brush_placement import settle as settle_parked
 from engine.change_journal import touch
+from engine.brush_faces import solid_tool_kind
 
 # Import debug logger - with fallback to print if not available
 try:
@@ -139,6 +140,12 @@ def io_type(entity_type) -> str:
 #: :meth:`IOManager.fire_output`. Memoised because that check runs per event;
 #: invalidated by :func:`register_io`, the only thing that changes the answer.
 _declared_outputs_cache: Dict[str, Set[str]] = {}
+
+
+#: Brush IO types that take Hide and Show alone (engine.brush_kinds: a clip
+#: or nodraw brush), not the generic inputs (IOManager.GENERIC_INPUTS).
+SOLID_TOOL_TYPES = frozenset({'clip', 'nodraw'})
+SOLID_TOOL_INPUTS = frozenset({'hide', 'show'})
 
 
 def register_io(entity_type: str, inputs: List[IODef], outputs: List[IODef]):
@@ -669,7 +676,14 @@ class IOManager:
             return
 
         entity_type = self._get_entity_type(target)
-        
+        if (entity_type in SOLID_TOOL_TYPES
+                and input_name.lower() not in SOLID_TOOL_INPUTS):
+            # A clip or nodraw brush takes Hide and Show alone: no Disable
+            # (it is always solid while shown), Kill, tint or anything else.
+            debug_log("IO", f"A {entity_type} brush accepts only Hide and Show, "
+                            f"not {input_name}: ignored")
+            return
+
         handler_key = (entity_type.lower(), input_name.lower())
         handler = self._input_handlers.get(handler_key)
 
@@ -848,8 +862,12 @@ class IOManager:
     def _get_entity_type(self, entity) -> str:
         """Get the type of an entity."""
         if isinstance(entity, dict):
-            # Brush types. A gravity volume is never any of the others
-            # (engine.brush_kinds), so it is asked first.
+            # Brush types. A clip or nodraw brush is never any of the others,
+            # nor is a gravity volume (engine.brush_kinds), so they are asked
+            # first.
+            kind = solid_tool_kind(entity)
+            if kind:
+                return kind
             if entity.get('is_gravity_volume'):
                 return 'gravity'
             if entity.get('is_trigger'):
@@ -1186,6 +1204,18 @@ def register_default_io():
         ],
         outputs=[]
     )
+
+    # === CLIP / NODRAW === (engine.brush_kinds): always a plain solid
+    # brush, unseen in Play. Hidden, it is not solid; shown, it is. Nothing
+    # else: none of the generic inputs every other entity takes.
+    for kind, what in (('clip', 'clip brush'), ('nodraw', 'nodraw brush')):
+        register_io(kind,
+            inputs=[
+                IODef('Hide', f'Hide this {what}: it stops being solid'),
+                IODef('Show', f'Show this {what}: it is solid again'),
+            ],
+            outputs=[]
+        )
 
     # === BRUSH (generic solid) ===
     register_io('brush',
@@ -1817,7 +1847,8 @@ def validate_connection(conn, entity, target, source_type=None):
         # input must be one at least one member accepts.
         types = [get_entity_type_for_io(m) for m in target.members]
         if types and all(is_registered_type(t) for t in types):
-            accepted = set(IOManager.GENERIC_INPUTS)
+            accepted = (set(IOManager.GENERIC_INPUTS)
+                        if any(t not in SOLID_TOOL_TYPES for t in types) else set())
             for t in types:
                 accepted |= _io_names_lower(get_input_names(t))
             if input_name.lower() not in accepted:
@@ -1829,7 +1860,8 @@ def validate_connection(conn, entity, target, source_type=None):
         target_type = get_entity_type_for_io(target)
         if is_registered_type(target_type):
             accepted = _io_names_lower(get_input_names(target_type))
-            accepted |= IOManager.GENERIC_INPUTS
+            if target_type not in SOLID_TOOL_TYPES:
+                accepted |= IOManager.GENERIC_INPUTS
             if input_name.lower() not in accepted:
                 problems.append((
                     PROBLEM_UNKNOWN_INPUT,
@@ -2200,6 +2232,9 @@ def clear_connections(entity):
 def get_entity_type_for_io(entity) -> str:
     """Get the entity type string used for I/O lookups."""
     if isinstance(entity, dict):
+        kind = solid_tool_kind(entity)
+        if kind:
+            return kind             # 'clip' or 'nodraw': Hide and Show only
         if entity.get('is_gravity_volume'):
             return 'gravity'
         if entity.get('is_trigger'):

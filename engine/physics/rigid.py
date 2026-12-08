@@ -53,6 +53,7 @@ import numpy as np
 
 from .. import mesh_columns
 from .rules import STANDARD_MASS
+from ..actor_filters import PASS_PROPS
 
 BOX, CYLINDER, SPHERE = 0, 1, 2
 
@@ -527,7 +528,7 @@ def world_contacts(grid, points, before, sides=False, centres=None, centres_befo
             return depth, normal, _seconds(depth, normal, side_depth, side_normal)
         return depth, normal
     eps = 1e-3
-    query, row, rows = grid.box_pairs(points - eps, points + eps + np.array([0.0, UNDER, 0.0]))
+    query, row, rows = grid.box_pairs(points - eps, points + eps + np.array([0.0, UNDER, 0.0]), passes=PASS_PROPS)
     if len(query):
         lo, hi = rows.lo[row], rows.hi[row]
         p, pb = points[query], before[query]
@@ -714,7 +715,7 @@ def _over_each(tri, p, t):
 
 def _curve_pairs(grid, lo, hi):
     """``(query, row, rows)`` of the curve meshes near boxes *lo*..*hi*."""
-    query, row, rows = grid.box_pairs(lo, hi)
+    query, row, rows = grid.box_pairs(lo, hi, passes=PASS_PROPS)
     if not len(query):
         return query, row, rows
     near = (rows.curves[row]
@@ -863,7 +864,7 @@ def sweep(grid, points, before, seam=SEAM):
     if not fast.size:
         return times
     query, row, rows = grid.box_pairs(np.minimum(points[fast], before[fast]),
-                                      np.maximum(points[fast], before[fast]))
+                                      np.maximum(points[fast], before[fast]), passes=PASS_PROPS)
     if not len(query):
         return times
     lo, hi = rows.lo[row], rows.hi[row]
@@ -1587,7 +1588,7 @@ def _need_near(bodies, grid, rows, need, go, own):
     reach[alone] = own[fast][alone]
     loose = np.flatnonzero(~np.isfinite(reach))
     if loose.size and grid is not None:
-        query, row, brushes = grid.box_pairs(lo[f[loose]], hi[f[loose]])
+        query, row, brushes = grid.box_pairs(lo[f[loose]], hi[f[loose]], passes=PASS_PROPS)
         if len(query):
             shaped = (brushes.shaped[row]
                       & np.all(lo[f[loose]][query] <= brushes.hi[row], axis=1)
@@ -1978,7 +1979,7 @@ def _world_edges(grid, kind, half, x, rotation, bodies_in):
     if grid is None or not bodies_in.size:
         return None
     reach = np.linalg.norm(half[bodies_in], axis=1)[:, None]
-    query, row, rows = grid.box_pairs(x[bodies_in] - reach, x[bodies_in] + reach)
+    query, row, rows = grid.box_pairs(x[bodies_in] - reach, x[bodies_in] + reach, passes=PASS_PROPS)
     if not len(query):
         return None
     # An edge is where two of a box's faces meet, so one can be in a body

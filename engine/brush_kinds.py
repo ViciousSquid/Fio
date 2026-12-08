@@ -14,7 +14,15 @@ would fight over the brush:
 * a **trigger** is never water or fog, and has no shader, colour or tint (a
   trigger may still be a mover or a door, as it always could);
 * a brush becomes a **light volume** (``editor.things.LightVolume``, which
-  replaces it) only while it has no other behaviour.
+  replaces it) only while it has no other behaviour;
+* a **clip** or **nodraw** brush (every face the clip texture, or every
+  face nodraw: :func:`engine.brush_faces.solid_tool_kind`) is always a
+  plain solid brush, solid to the player, monsters and physics objects
+  alike and never drawn in Play: it is never a trigger, mover, door,
+  prop_physics, gravity volume, light volume, water or fog, never
+  subtracts, and has no shader, colour or tint. Its only inputs are Hide
+  and Show (hidden, it is not solid). The two differ in light alone: a
+  nodraw brush blocks it (casts shadows), a clip brush does not.
 
 A brush with no behaviour left is a plain brush: its kind flags and each
 kind's own settings go, and the textures its faces had before a trigger or
@@ -88,6 +96,10 @@ NOT_WATER_FOG = "A trigger, prop_physics or gravity volume brush cannot be water
 NOT_COLOUR = "A trigger or gravity volume has no colour"
 NOT_LIGHT_VOLUME = ("A trigger, mover, door, prop_physics or gravity volume brush "
                     "cannot be a light volume")
+#: A clip or nodraw brush (engine.brush_faces.solid_tool_kind) is a plain
+#: solid brush only.
+NOT_CLIP = ("A clip or nodraw brush is always a plain solid brush: no behaviour, "
+            "shader, colour or tint")
 #: A curve (engine.patch_geometry) is a surface and nothing else.
 NOT_CURVE = "A curve is a surface: it cannot have a behaviour or a shader"
 
@@ -121,6 +133,10 @@ def refusal(brush, kind, shader=None):
         if kind == 'colour' or (kind == 'shader' and shader in _NO_SHADER):
             return None
         return NOT_CURVE
+    if is_clip(brush):
+        if kind == 'shader' and shader in _NO_SHADER:
+            return None
+        return NOT_CLIP
     if kind == 'light_volume':
         if has_behaviour(brush):
             return NOT_LIGHT_VOLUME
@@ -149,6 +165,120 @@ def refusal(brush, kind, shader=None):
         if brush.get('is_trigger') or is_gravity_volume(brush):
             return NOT_COLOUR
     return None
+
+
+def solid_tool_kind(brush):
+    """'clip', 'nodraw' or None (:func:`engine.brush_faces.solid_tool_kind`)."""
+    from .brush_faces import solid_tool_kind as _kind
+    return _kind(brush)
+
+
+def is_clip(brush):
+    """Whether *brush* is a clip or nodraw brush: a plain solid brush, never
+    drawn in Play, whose rules are the same (:func:`solid_tool_kind`)."""
+    return solid_tool_kind(brush) is not None
+
+
+#: A clip brush's Blocks filter (engine.actor_filters): which of the player,
+#: physics props and monsters it is solid to. Missing: all three. A nodraw
+#: brush is solid to everything and has none.
+CLIP_FILTERS_KEY = 'clip_filters'
+
+
+def clip_blocks(brush):
+    """The actors (engine.actor_filters tokens) *brush* is solid to, when it
+    is a clip brush: its :data:`CLIP_FILTERS_KEY`, else all three."""
+    from .actor_filters import ACTORS, parse
+    return parse(brush.get(CLIP_FILTERS_KEY), default=ACTORS)
+
+
+def blocks(brush, actor):
+    """Whether *brush* -- one the solid-world rules already call solid
+    (engine.constants.is_solid_world_brush) -- is solid to *actor* ('player',
+    'props' or 'monsters'). False only for a clip brush whose Blocks filter
+    leaves *actor* out. One dict lookup for any other brush."""
+    if CLIP_FILTERS_KEY not in brush:
+        return True
+    from .brush_faces import is_clip as _clip_faces
+    return not _clip_faces(brush) or actor in clip_blocks(brush)
+
+
+#: Bits of a solid brush's runtime ``_passes`` (:func:`passes_mask`, set by
+#: engine.spatial_grid.SpatialGrid.populate): what goes through it.
+from .actor_filters import (ACTOR_PASS, PASS_MONSTERS, PASS_PLAYER,  # noqa: E402
+                            PASS_PROPS, PASS_SHOTS, PASSES_KEY)
+
+
+def passes_mask(brush):
+    """What goes through *brush*, as :data:`PASS_PLAYER` ... bits: for a clip
+    brush, bullets, projectiles and sight always, and each actor its Blocks
+    filter leaves out; 0 for any other brush (nodraw included: it stops
+    everything). Asks the brush's faces: worked out once, when the grid is
+    built, and read from ``brush['_passes']`` after."""
+    from .brush_faces import is_clip as _clip_faces
+    if not _clip_faces(brush):
+        return 0
+    blocked = clip_blocks(brush)
+    mask = PASS_SHOTS
+    for actor, bit in ACTOR_PASS.items():
+        if actor not in blocked:
+            mask |= bit
+    return mask
+
+
+def mark_passes(brush):
+    """Write *brush*'s :func:`passes_mask` as its runtime ``_passes`` (none
+    when 0); returns it."""
+    mask = passes_mask(brush)
+    if mask:
+        brush[PASSES_KEY] = mask
+    elif PASSES_KEY in brush:
+        del brush[PASSES_KEY]
+    return mask
+
+
+def _clip_conflicts(brush):
+    found = [word for key, word in (('is_trigger', 'trigger'), ('is_mover', 'mover'),
+                                    ('is_door', 'door'), (PHYSICS_FLAG, 'prop_physics'),
+                                    (GRAVITY_FLAG, 'gravity volume'))
+             if brush.get(key)]
+    if is_fog(brush):
+        found.append('fog')
+    if brush.get('is_water'):
+        found.append('water')
+    if has_shader(brush) and brush.get('shader') not in ('Water', 'Fog'):
+        found.append(f"shader {brush.get('shader')}")
+    elif brush.get('shader') == 'Water':
+        found.append('water')
+    if any(brush.get(k) is not None for k in COLOUR_KEYS):
+        found.append('colour')
+    if brush.get('operation') == 'subtract':
+        found.append('subtract')
+    return found
+
+
+def make_clip(brush):
+    """Make a clip or nodraw brush what one is -- a plain solid brush --
+    in place: every behaviour and its settings, any shader and its
+    settings, colour, tint and subtraction go. Returns what went, as words
+    (empty if nothing). The caller has made every face clip."""
+    found = _clip_conflicts(brush)
+    if not found:
+        return []
+    for key in BEHAVIOUR_FLAGS + TRIGGER_KEYS + MOVER_KEYS + DOOR_KEYS:
+        if key == PHYSICS_FLAG and brush.get(PHYSICS_FLAG):
+            _unmake_physics(brush)
+        brush.pop(key, None)
+    from .gravity_volumes import DEFAULTS
+    for key in DEFAULTS:
+        brush.pop(key, None)
+    # Its faces are clip now: what they showed before a trigger is gone.
+    brush.pop(STASH_KEY, None)
+    clear_shader(brush)
+    clear_colour(brush)
+    if brush.get('operation') == 'subtract':
+        brush['operation'] = 'add'
+    return found
 
 
 def has_behaviour(brush):
@@ -206,6 +336,8 @@ def conflicts(brush):
     kind), else a gravity volume, else a prop_physics, else a trigger."""
     if _is_curve(brush):
         return _curve_conflicts(brush)
+    if is_clip(brush):
+        return _clip_conflicts(brush)
     found = []
     if is_gravity_volume(brush):
         for key, word in (('is_trigger', 'trigger'), ('is_mover', 'mover'),
@@ -296,6 +428,8 @@ def sanitise(brush):
     """
     if _is_curve(brush):
         return strip_from_curve(brush)
+    if is_clip(brush):
+        return make_clip(brush)
     if not (brush.get(GRAVITY_FLAG) or brush.get(PHYSICS_FLAG) or brush.get('is_trigger')):
         return []
     dropped = conflicts(brush)
@@ -329,6 +463,9 @@ def playable(brush):
     never played as a kind."""
     if _is_curve(brush):
         return not _curve_conflicts(brush)
+    if is_clip(brush):
+        # Only ever played as the plain solid brush it is: never its kinds.
+        return not has_behaviour(brush)
     if brush.get(GRAVITY_FLAG):
         return not (brush.get('is_trigger') or _mover_or_door(brush)
                     or brush.get(PHYSICS_FLAG) or is_water_or_fog(brush))

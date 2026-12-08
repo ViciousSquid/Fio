@@ -83,7 +83,7 @@ def test_perf_the_sweep_tests_candidates_not_the_product():
 
 
 def test_a_player_only_poll_never_gathers_the_props_or_monsters():
-    props = [_thing('prop', x=5 + i % 10, z=5) for i in range(300)]
+    props = [_thing('prop_physics', x=5 + i % 10, z=5) for i in range(300)]
     monsters = [_thing('monster', x=5, z=5 + i % 10) for i in range(300)]
     logic = _logic(props=props, monsters=monsters)        # default filter: player
     triggers = logic.trigger_runtime
@@ -93,7 +93,7 @@ def test_a_player_only_poll_never_gathers_the_props_or_monsters():
 
 
 def test_a_props_filter_still_sees_every_prop():
-    props = [_thing('prop', x=5 + i % 5, z=5) for i in range(30)]
+    props = [_thing('prop_physics', x=5 + i % 5, z=5) for i in range(30)]
     logic = _logic(props=props, monsters=[_thing('monster')], filters=['props'])
     logic.trigger_runtime._poll_triggers()
     assert logic._events == [('enter', 'props')] * 30

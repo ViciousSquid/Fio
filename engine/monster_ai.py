@@ -32,6 +32,7 @@ from .monster_physics import MonsterPhysics, mass_of
 from .portal_holes import HOLE_FRONT
 from .spatial import TIER_DORMANT, tier_of
 from .brush_placement import world_bounds
+from .actor_filters import PASS_MONSTERS, PASS_SHOTS
 from .constants import brush_aabb_bounds, is_solid_world_brush
 from .physics import world_gravity
 from .monster_constants import (
@@ -828,7 +829,8 @@ all accumulated time when it runs, so simulation time is not lost.
         """Dead monsters drop to the ground: the per-monster rule, batched."""
         props = t.props
         pos = t.pos[rows]
-        ground = self._grid.raycast_down_batch(pos[:, 0], pos[:, 2], pos[:, 1])
+        ground = self._grid.raycast_down_batch(pos[:, 0], pos[:, 2], pos[:, 1],
+                                               passes=PASS_MONSTERS)
         t.ground_y[rows] = ground
         vel = np.array([props[r].get('_vel_y', 0.0) for r in rows], dtype=np.float64)
         target_y = ground + t.sprite_height[rows] / 2.0
@@ -883,7 +885,7 @@ all accumulated time when it runs, so simulation time is not lost.
             x = p32[g, 0].astype(np.float64)
             y = p32[g, 1].astype(np.float64)
             z = p32[g, 2].astype(np.float64)
-            ground = self._grid.raycast_down_batch(x, z, y + 10.0)
+            ground = self._grid.raycast_down_batch(x, z, y + 10.0, passes=PASS_MONSTERS)
             t.ground_y[rows[g]] = ground
             half = t.sprite_height[rows[g]] / 2.0
             v = vel[g]
@@ -1028,7 +1030,8 @@ all accumulated time when it runs, so simulation time is not lost.
                 slide_z[:, 2] = start[:, 2] + step[:, 2]
                 boxes = np.concatenate((full, slide_x, slide_z)).astype(np.float64)
                 blocked = self._grid.overlaps_wall_batch(
-                    boxes[:, 0], boxes[:, 1], boxes[:, 2], MONSTER_WALL_MARGIN)
+                    boxes[:, 0], boxes[:, 1], boxes[:, 2], MONSTER_WALL_MARGIN,
+                    passes=PASS_MONSTERS)
                 sight = self._portal_sight
                 k = len(m)
                 refused = None              # rows whose step a mouth refused
@@ -1096,7 +1099,8 @@ all accumulated time when it runs, so simulation time is not lost.
             half = t.sprite_height[rows[f]] / 2.0
             fy = final[f, 1].astype(np.float64)
             ground = self._grid.raycast_down_batch(
-                final[f, 0].astype(np.float64), final[f, 2].astype(np.float64), fy + half)
+                final[f, 0].astype(np.float64), final[f, 2].astype(np.float64), fy + half,
+                passes=PASS_MONSTERS)
             self.flyer_floor_checks += len(f)
             low = ~np.isnan(ground) & (fy - half < ground)
             if low.any():
@@ -3112,8 +3116,9 @@ the scalar fallback for callers that do not have the dense table.
         ray_dir = ray_dir / ray_len
 
         for brush in self.lt.editor_state.brushes:
-            if not is_solid_world_brush(brush):
-                continue
+            if (not is_solid_world_brush(brush)
+                    or brush.get('_passes', 0) & PASS_SHOTS):
+                continue            # a clip brush: sight goes through
             b = brush_aabb_bounds(brush)
             b_min = glm.vec3(b[0], b[1], b[2])
             b_max = glm.vec3(b[3], b[4], b[5])
@@ -3125,12 +3130,13 @@ the scalar fallback for callers that do not have the dense table.
     def _monster_raycast_down(self, x: float, z: float, start_y: float = 10000.0) -> Optional[float]:
         """Return Y of the highest solid brush surface below (x, z), or None."""
         if self._grid:
-            return self._grid.raycast_down(x, z, start_y)
+            return self._grid.raycast_down(x, z, start_y, passes=PASS_MONSTERS)
 
         # Fallback
         best_y = None
         for brush in self.lt.editor_state.brushes:
-            if not is_solid_world_brush(brush):
+            if (not is_solid_world_brush(brush)
+                    or brush.get('_passes', 0) & PASS_MONSTERS):
                 continue
             bx_min, _by_min, bz_min, bx_max, by_max, bz_max = world_bounds(brush)
 
@@ -3170,11 +3176,12 @@ the scalar fallback for callers that do not have the dense table.
             if clear is not None:
                 return not clear    # an open portal's mouth: a way through
         if self._grid:
-            return self._grid.overlaps_wall(mx, my, mz, margin)
+            return self._grid.overlaps_wall(mx, my, mz, margin, passes=PASS_MONSTERS)
 
         # Fallback
         for brush in self.lt.editor_state.brushes:
-            if not is_solid_world_brush(brush):
+            if (not is_solid_world_brush(brush)
+                    or brush.get('_passes', 0) & PASS_MONSTERS):
                 continue
             bx_min, by_min, bz_min, bx_max, by_max, bz_max = world_bounds(brush)
 

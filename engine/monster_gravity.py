@@ -55,6 +55,7 @@ import numpy as np
 
 from .brush_placement import world_bounds
 from .change_journal import touch
+from .actor_filters import PASS_MONSTERS
 from .constants import brush_aabb_bounds, is_solid_world_brush
 from .gravity_volumes import AFFECTS_MONSTERS, GRACE_TIME, ZERO_G
 from .portal_holes import HOLE_FRONT
@@ -441,14 +442,17 @@ class MonsterGravity:
         if grid is None:
             for brush in self.ai.lt.editor_state.brushes:
                 if (not brush.get('_physics_body') and not brush.get('disabled')
-                        and is_solid_world_brush(brush)):
+                        and is_solid_world_brush(brush)
+                        and not brush.get('_passes', 0) & PASS_MONSTERS):
                     yield brush_aabb_bounds(brush), bool(brush.get('is_mover') or brush.get('is_door'))
             return
         from .spatial_grid import _off_range_filed
         size = grid.cell_size
         rows = grid._boxes()
         statics, moving = rows.statics, rows.moving
-        seen = set()
+        # What a monster goes through (a clip brush that does not block it)
+        # is never a box to it: seen already.
+        seen = set(grid._pass_ids.get(PASS_MONSTERS, ()))
         for cx in range(int(math.floor(lo[0] / size)), int(math.floor(hi[0] / size)) + 1):
             for cz in range(int(math.floor(lo[2] / size)), int(math.floor(hi[2] / size)) + 1):
                 cell = (cx, cz)

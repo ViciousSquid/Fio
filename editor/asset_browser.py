@@ -1372,6 +1372,14 @@ def _loose_listdir(folder):
         return []
 
 
+#: The Textures tab's subfolders its default (root) view leaves out: decals
+#: and blood stains (``decals``), fire, orbs and the explosion (``effects``)
+#: light cookies (``cookies``) and terrain layers (``terrain``) -- images
+#: the engine and its tools use, not a brush's texture. Each still shows
+#: when its folder is opened.
+ROOT_HIDDEN_TEXTURES = ('decals', 'effects', 'cookies', 'terrain')
+
+
 def _files_under(folder, extensions, loose=False):
     """The files of *extensions* under *folder* and its subfolders (loose or
     in an archive; with *loose* loose only), as '/'-joined paths relative to
@@ -1435,6 +1443,10 @@ class AssetBrowserTab(QWidget):
         self.current_asset_folder = root_path
         self.extensions = file_extensions
         self.is_model_tab = is_model_tab
+        #: Subfolders (first path part, any case) the root view leaves out:
+        #: shown only when their folder is opened. The Textures tab's are
+        #: the engine's own images, never put on a brush (ROOT_HIDDEN_TEXTURES).
+        self.root_hidden_folders = ()
         self.editor = editor
         self.parent_browser = parent_browser
         self.selected_item = None
@@ -2083,6 +2095,13 @@ class AssetBrowserTab(QWidget):
                                if os.path.isfile(os.path.join(path, name))), key=browser_order)
             else:
                 rels = sorted(asset_listdir(path), key=browser_order)
+            if at_root and not loose and self.root_hidden_folders:
+                # The default view: not the folders of the engine's own images
+                # (decals and blood, fire, orbs and the explosion, light
+                # cookies, terrain layers). Opening one in the folder panel shows them.
+                hidden = {name.casefold() for name in self.root_hidden_folders}
+                rels = [rel for rel in rels
+                        if '/' not in rel or rel.split('/', 1)[0].casefold() not in hidden]
             items = [AssetItem(rel.rsplit('/', 1)[-1], os.path.join(path, *rel.split('/')),
                                is_model=self.is_model_tab)
                      for rel in rels if os.path.splitext(rel)[1].lower() in extensions
@@ -2514,6 +2533,7 @@ class AssetBrowser(QWidget):
 
         # Create tabs, passing editor reference
         self.tab_textures = AssetBrowserTab(self.textures_path, ['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.gif'], editor, is_model_tab=False, parent_browser=self)
+        self.tab_textures.root_hidden_folders = ROOT_HIDDEN_TEXTURES
         self.tabs.addTab(self.tab_textures, "Textures")
         
         self.tab_models = AssetBrowserTab(self.models_path, ['.obj', '.glb'], editor, is_model_tab=True, parent_browser=self)

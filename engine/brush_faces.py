@@ -251,6 +251,66 @@ def face_textures(brush):
     return [name for name in textures.values() if isinstance(name, str) and name]
 
 
+#: The clip texture: a brush with it on every face is a clip brush --
+#: solid and invisible in Play, drawn see-through while editing (a Prop's
+#: collision pieces are clip brushes, engine.collision_file).
+CLIP_TEXTURE = 'clip.jpg'
+
+
+def _texture_stem(name):
+    if not isinstance(name, str) or not name:
+        return ''
+    return name.replace('\\', '/').rsplit('/', 1)[-1].rsplit('.', 1)[0].lower()
+
+
+def is_clip_texture(name):
+    """Whether *name* is the clip texture (``clip.jpg``, any folder, case
+    or image extension)."""
+    return _texture_stem(name) == 'clip'
+
+
+def is_nodraw_texture(name):
+    """Whether *name* is the nodraw texture (``nodraw.jpg``, any folder,
+    case or image extension)."""
+    return _texture_stem(name) == 'nodraw'
+
+
+def _every_face(brush, test):
+    if not isinstance(brush, dict) or _is_curve(brush):
+        return False
+    if has_geometry(brush):
+        planes = brush['geometry'].get('planes') or ()
+        return bool(planes) and all(test(plane_value(plane, 'texture'))
+                                    for plane in planes)
+    textures = brush.get('textures')
+    return (isinstance(textures, dict)
+            and all(test(textures.get(tag)) for tag in FACE_TAGS))
+
+
+def is_clip(brush):
+    """Whether *brush* is a clip brush: every face :data:`CLIP_TEXTURE`.
+    Always solid -- to the player, monsters and physics objects alike --
+    never drawn in Play, and casts no shadow (engine.brush_kinds)."""
+    return _every_face(brush, is_clip_texture)
+
+
+def solid_tool_kind(brush):
+    """``'clip'`` when every face of *brush* is clip, ``'nodraw'`` when
+    every face is nodraw, else None. Either is a plain solid brush never
+    drawn in Play (engine.brush_kinds); nodraw blocks light, clip does not.
+
+    Nodraw is a face's texture first: one nodraw face on any brush is that
+    face unseen in Play and nothing more (the brush stays what it is). Only
+    a brush nodraw on every face is a nodraw brush."""
+    if not isinstance(brush, dict):
+        return None
+    if is_clip(brush):
+        return 'clip'
+    if _every_face(brush, is_nodraw_texture):
+        return 'nodraw'
+    return None
+
+
 def is_textured(brush):
     """Whether any face names a real texture (the textured pass draws it;
     otherwise the solid pass draws every face in the brush colour)."""

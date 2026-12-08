@@ -14,6 +14,7 @@ from editor.things import (Thing, Light, PlayerStart, Speaker, ReflectionProbe, 
 from engine import brush_geometry as bg  # convex/angled-brush geometry
 from engine import brush_placement
 from engine import patch_geometry
+from engine.brush_faces import solid_tool_kind
 from engine import change_detection
 from engine.constants import brush_aabb_bounds, PLAYER_HULL_SIZE
 from engine.entity_models import (model_path as entity_model_path,
@@ -109,6 +110,8 @@ _BRUSH_STYLE_COLOURS = {
     'mover': ((0, 120, 255), (0, 120, 255, 50)),
     'door': ((228, 196, 164), (240, 128, 0, 22)),           # a very subtle Fio orange
     'physics': ((60, 220, 90), (40, 200, 70, 45)),          # prop_physics green
+    'clip': ((230, 60, 60, 200), (204, 32, 32, 70)),        # the clip texture's red
+    'nodraw': ((215, 200, 70, 200), (190, 175, 40, 40)),    # the nodraw texture's yellow
     'plain': ((211, 211, 211), (200, 200, 200, 30)),
 }
 
@@ -565,6 +568,32 @@ class View2D(QWidget):
         self.component_drag_start = QPointF(world_pos)
         self.component_drag_anchor = np.array(ref.position, dtype=np.float64)
         self.component_drag_kind = ref.kind
+        self.update()
+        return True
+
+    def _begin_vertex_insert(self, world_pos):
+        """Ctrl+press in Vertex mode on an edge, away from its corners, of a
+        brush being edited: a new corner there, dragged out as any corner
+        is (ComponentController.press_insert). One undo step."""
+        idx = self._axis_indices()
+        targets = self._component_targets()
+        if idx is None or not targets:
+            return False
+        a1, a2, _ = idx
+        tol = COMPONENT_GRAB_PIXELS * self._world_per_pixel()
+        near = (world_pos.x(), world_pos.y())
+        if ce.pick_component_2d(targets, ce.MODE_VERTEX, near, a1, a2, tol) is not None:
+            return False                    # on a corner: that corner's press
+        edge = ce.pick_component_2d(targets, ce.MODE_EDGE, near, a1, a2, tol)
+        if edge is None or edge.kind != ce.MODE_EDGE:
+            return False
+        point = ce.closest_on_edge(edge, near, axes=(a1, a2))
+        if self._components().press_insert(edge, point) is None:
+            return False
+        self.main_window.save_state()
+        self.component_drag_start = QPointF(world_pos)
+        self.component_drag_anchor = np.array(point, dtype=np.float64)
+        self.component_drag_kind = ce.MODE_VERTEX
         self.update()
         return True
 
@@ -1791,6 +1820,7 @@ class View2D(QWidget):
         self.draw_terrain(painter, visible_bounds)
         self.draw_brushes(painter, visible_bounds)
         self.draw_things(painter, visible_bounds)
+        self.draw_model_collision(painter)
         self.draw_light_volumes(painter)
         self.draw_decal_handles(painter)
         return visible_bounds
@@ -2525,6 +2555,38 @@ class View2D(QWidget):
             picked = np.union1d(picked, np.asarray(extra, dtype=np.intp))
         return picked.tolist()
 
+    def draw_model_collision(self, painter):
+        """The selected models' collision, as the 3D view draws it while the
+        Properties' Show is on (QtGameView.selected_collision_lines): its
+        lines flattened onto this view, in their colours."""
+        view = getattr(self.editor, 'view_3d', None)
+        lines_of = getattr(view, 'selected_collision_lines', None)
+        wire = lines_of() if lines_of is not None else None
+        if not wire or not len(wire[0]):
+            return
+        axes = self._axis_indices()
+        if axes is None:
+            return
+        a, b = axes[0], axes[1]
+        lines, runs = wire
+        # world_to_screen, for every point at once.
+        flip = -1.0 if self.view_type in ('front', 'side') else 1.0
+        zoom = self.zoom_factor
+        sx = self.width() / 2 + (lines[:, a] - self.pan_offset.x()) * zoom
+        sy = self.height() / 2 + flip * (lines[:, b] - self.pan_offset.y()) * zoom
+        painter.save()
+        try:
+            painter.setBrush(Qt.NoBrush)
+            for first, count, colour in runs:
+                pen = QPen(QColor.fromRgbF(*(float(c) for c in colour[:3])), 1)
+                pen.setCosmetic(True)
+                painter.setPen(pen)
+                end = first + count - count % 2
+                painter.drawLines([QPointF(float(x), float(y)) for x, y in
+                                   zip(sx[first:end], sy[first:end])])
+        finally:
+            painter.restore()
+
     def draw_brushes(self, painter, visible_bounds):
         ax1, ax2 = self.get_axes()
         if not ax1 or not ax2:
@@ -2559,6 +2621,8 @@ class View2D(QWidget):
             is_door = brush.get('is_door', False)
             is_physics = brush.get('is_physics', False)
             is_gravity = brush.get('is_gravity_volume', False)
+            # A brush textured clip or nodraw on every face (brush_faces).
+            solid_tool = solid_tool_kind(brush)
             
             # Check for flash effect (takes precedence over other colors).
             # The clock is read only for a brush that has been flashed: a
@@ -2577,6 +2641,8 @@ class View2D(QWidget):
                 style = 'gravity'
             elif is_trigger:
                 style = 'trigger'
+            elif solid_tool:
+                style = solid_tool
             elif is_subtractive:
                 style = 'subtract'
             elif is_fog:
@@ -2679,6 +2745,9 @@ class View2D(QWidget):
                 type_labels.append("DOOR")
             if is_physics:
                 type_labels.append("PHYSICS")
+            if solid_tool:
+                type_labels.append('COLLISION' if brush.get('collision_of')
+                                   else solid_tool.upper())
             if type_labels:
                 outline = (list(poly) if hull else
                            [screen_rect.topLeft(), screen_rect.topRight(),
@@ -4561,6 +4630,10 @@ class View2D(QWidget):
             # A press that misses every component falls through to the normal
             # object selection below, so the brush being worked on can still be
             # swapped without leaving the mode.
+            if (self._component_mode() == ce.MODE_VERTEX
+                    and event.modifiers() & Qt.ControlModifier
+                    and self._begin_vertex_insert(world_pos)):
+                return
             if self._component_mode() != ce.MODE_OBJECT:
                 ref = self._pick_component(world_pos)
                 if ref is not None:

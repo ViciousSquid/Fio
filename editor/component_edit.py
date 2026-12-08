@@ -725,6 +725,90 @@ class PointDrag(_DragBase):
         return changed
 
 
+class InsertPointDrag(PointDrag):
+    """A new corner pulled out of an edge (Ctrl+press on an edge in Vertex
+    mode): the brush's corners plus one more at the press, which the drag
+    moves as any corner moves. The hull takes it only once it is outside
+    -- a release where it was pressed adds nothing."""
+
+    def __init__(self, brush, point, label='add vertex'):
+        _DragBase.__init__(self, label)
+        points = brush_points(brush)
+        if patch_geometry.is_curve(brush) or not len(points):
+            return
+        entry = self._snapshot(brush)
+        entry['points'] = np.vstack([np.asarray(points, dtype=np.float64),
+                                     _v3(point)[None, :]])
+        entry['indices'] = np.array([len(points)], dtype=np.intp)
+        self.entries.append(entry)
+
+
+def closest_on_edge(ref, near, axes=None):
+    """The point of edge *ref* nearest *near*: a world point, or with
+    *axes* (a 2D view's two world axes) a ``(u, v)`` in them, the edge
+    then measured as the view shows it."""
+    points = brush_points(ref.brush)
+    a, b = (np.asarray(points[i], dtype=np.float64) for i in ref.indices[:2])
+    span = b - a
+    if axes is None:
+        offset, along = _v3(near) - a, span
+    else:
+        u, v = axes
+        offset = np.array([float(near[0]) - a[u], float(near[1]) - a[v]])
+        along = np.array([span[u], span[v]])
+    length = float(np.dot(along, along))
+    t = 0.5 if length < 1e-12 else min(1.0, max(0.0, float(np.dot(offset, along)) / length))
+    return a + span * t
+
+
+def closest_on_edge_to_ray(ref, ray_o, ray_d):
+    """The point of edge *ref* nearest the ray from *ray_o* along *ray_d*
+    (a 3D view's cursor ray)."""
+    points = brush_points(ref.brush)
+    a, b = (np.asarray(points[i], dtype=np.float64) for i in ref.indices[:2])
+    span, d = b - a, _v3(ray_d)
+    w = a - _v3(ray_o)
+    aa, bb, cc = float(np.dot(span, span)), float(np.dot(span, d)), float(np.dot(d, d))
+    dd, ee = float(np.dot(span, w)), float(np.dot(d, w))
+    denominator = aa * cc - bb * bb
+    if aa < 1e-12 or abs(denominator) < 1e-12:
+        t = 0.5                                  # seen end on, or along the ray
+    else:
+        t = min(1.0, max(0.0, (bb * ee - cc * dd) / denominator))
+    return a + span * t
+
+
+def remove_corners(refs):
+    """Take the corners *refs* name (a vertex's, an edge's two, a face's
+    ring) out of their brushes, each brush becoming the hull of the corners
+    left. Returns ``(changed brushes, brushes left as they were)``: one
+    that would be left with no volume (fewer than four corners, or all in a
+    plane) is refused, as a curve is."""
+    grouped, order = {}, []
+    for ref in refs:
+        if ref is None or patch_geometry.is_curve(ref.brush):
+            continue
+        key = id(ref.brush)
+        if key not in grouped:
+            grouped[key] = (ref.brush, set())
+            order.append(key)
+        grouped[key][1].update(int(i) for i in ref.indices)
+    changed, refused = [], []
+    for key in order:
+        brush, indices = grouped[key]
+        points = np.asarray(brush_points(brush), dtype=np.float64)
+        keep = np.delete(points, sorted(i for i in indices if i < len(points)), axis=0)
+        was_box = not bg.brush_has_geometry(brush)
+        if len(keep) >= 4 and bg.rebuild_brush_from_points(brush, keep):
+            if was_box and bg.is_axis_aligned_box(brush):
+                bg.drop_geometry(brush)
+            bg.sync_brush_bounds(brush)
+            changed.append(brush)
+        else:
+            refused.append(brush)
+    return changed, refused
+
+
 def begin_component_drag(refs, shear=False):
     """Build the right drag for a set of component references.
 
@@ -1138,6 +1222,32 @@ class ComponentController:
             return None
         self.begin_drag(drag)
         return drag
+
+    def press_insert(self, edge, point):
+        """A Ctrl+press on *edge* (a ComponentRef of kind edge) at world
+        *point*: a new corner there, selected alone and dragged. Returns
+        the drag, or ``None``."""
+        if edge is None or edge.kind != MODE_EDGE:
+            return None
+        drag = InsertPointDrag(edge.brush, point)
+        if drag.is_empty():
+            return None
+        n = len(drag.entries[0]['points']) - 1
+        self.set_selection([ComponentRef(edge.brush, MODE_VERTEX, (n,),
+                                         position=_v3(point))])
+        self.begin_drag(drag)
+        return drag
+
+    def remove_selected(self):
+        """Delete the selected corners (:func:`remove_corners`); the
+        selection is emptied when any brush changed. Returns
+        ``(changed, refused)``."""
+        changed, refused = remove_corners(self.selection)
+        if changed:
+            self.selection = []
+            self.hover = None
+            self.invalidate()
+        return changed, refused
 
     def begin_drag(self, drag):
         self.drag = drag

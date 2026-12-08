@@ -728,11 +728,16 @@ class Prop(_ThingBase):
         Browser and the 2D view's Add Model both come here -- so a model is
         always a Prop, never a separate kind of entity -- and never a
         prop_physics. It is solid scenery (:data:`MODEL_PROP_DEFAULTS`: Solid
-        on, Mesh collision); a model that brings settings with it
+        on, Simplified collision -- Mesh with settings.ini's [Settings]
+        simplified_collision = False); a model that brings settings with it
         (:func:`model_settings`, the Ball) brings its look, never physics,
         carrying, collecting or exploding.
         """
         props = dict(MODEL_PROP_DEFAULTS)
+        # Simplified collision for a generic model, when settings.ini asks
+        # for it (the default); a preset that names its own shape keeps it.
+        from engine.collision_simplify import default_shape
+        props['collision_shape'] = default_shape()
         props.update(model_settings(model_path) or {})
         if cls is Prop:
             # A model added from the Asset Browser is always scenery, a Ball

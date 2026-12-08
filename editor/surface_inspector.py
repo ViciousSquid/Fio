@@ -687,8 +687,16 @@ class SurfaceInspector(QDialog):
             return
         name = ft.texture_name(path)
         self._begin_undo_burst()
+        textured = []
         for brush, face_key in self.target_faces():
             ft.set_transform(brush, face_key, texture=name)
+            if not any(b is brush for b in textured):
+                textured.append(brush)
+        # A brush now clip on every face is a plain solid brush, whatever
+        # it was (engine.brush_kinds.make_clip).
+        settle = getattr(self.editor, 'settle_clip_brushes', None)
+        if settle is not None:
+            settle(textured)
         self._commit()
         self.refresh_from_face()
 

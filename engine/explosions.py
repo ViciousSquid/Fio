@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 import time
 
+from .actor_filters import PASS_SHOTS
 from .effect_entity import EFFECT_EXPLOSION
 from .physics.rules import STANDARD_MASS
 from .prop_entity import PROP_TYPES
@@ -1279,7 +1280,8 @@ class ExplosionRuntime:
             return None
         floor = base[1]
         if grid is not None:
-            found = grid.raycast_down(base[0], base[2], base[1] + 16.0)
+            found = grid.raycast_down(base[0], base[2], base[1] + 16.0,
+                                      passes=PASS_SHOTS)   # never on a clip brush
             if found is None or base[1] - found > 96.0:
                 return None             # nothing under it near enough to mark
             floor = found

@@ -113,6 +113,12 @@ def perspective_projection(fov, aspect, near, far):
     return glm.perspective(glm.radians(fov), aspect, near, far)
 
 
+#: A Prop's settings its collision is built from (_draw_selected_collision).
+_COLLISION_SETTINGS = frozenset((
+    'model_path', 'collision_shape', 'collision_size', 'no_collision', 'scale',
+    'rotation', 'render_mode', 'physics_enabled', 'type', 'id'))
+
+
 class QtGameView(QOpenGLWidget):
     _logic_tick_fault_signal = pyqtSignal(str)
     #: Emitted by whichever thread publishes a frame while frames are
@@ -1422,6 +1428,82 @@ class QtGameView(QOpenGLWidget):
             self._qt_paint_event_active = False
 
 
+    def _draw_clip_brushes(self, render_state):
+        """Clip brushes (engine.brush_faces.is_clip), see-through: every
+        brush pass leaves them out (render_table.CLASS_CLIP), and while
+        editing the renderer's clip overlay draws them. Their triangles are
+        rebuilt only when one of them changed."""
+        draw = getattr(self.renderer, 'draw_clip_faces', None)
+        if draw is None or render_state is None:
+            return
+        from engine import render_table as rt
+        table = render_state.render_table
+        slots = render_state.visible_brush_slots
+        if not len(slots) or len(table.class_bits) == 0:
+            return
+        slots = slots[slots < len(table.class_bits)]
+        slots = slots[(table.class_bits[slots] & rt.CLASS_CLIP) != 0]
+        if not len(slots):
+            return
+        refs = render_state.render_refs
+        brushes = [refs[i] for i in slots.tolist() if i < len(refs)]
+        version = tuple((id(b), b.get('_geo_epoch'), tuple(b.get('pos') or ()),
+                         tuple(b.get('size') or ())) for b in brushes)
+        cache = getattr(self, '_clip_cache', None)
+        if cache is None or cache[0] != version:
+            from .overlay_geometry import clip_triangles
+            from .constants import brush_aabb_bounds
+            bounds = np.asarray([brush_aabb_bounds(b) for b in brushes],
+                                dtype=np.float64).reshape(-1, 6)
+            cache = self._clip_cache = (version, clip_triangles(brushes), bounds)
+        # Inside one, its near faces face away: every face is drawn then.
+        eye = self.camera.pos
+        eye = np.array([eye.x, eye.y, eye.z]) if hasattr(eye, 'x') else np.asarray(eye[:3])
+        bounds = cache[2]
+        inside = bool(len(bounds) and np.any(np.all(
+            (bounds[:, :3] - 1.0 <= eye) & (eye <= bounds[:, 3:] + 1.0), axis=1)))
+        draw(self.projection_matrix, self.view_matrix, cache[1], version,
+             both_sides=inside)
+
+    def _draw_selected_collision(self):
+        """The selected models' collision -- AABB, Mesh or Simplified, as
+        Play would build it -- when the Properties' Show is on
+        (``[Display] show_model_collision``)."""
+        wire = self.selected_collision_lines()
+        if wire is not None and len(wire[0]):
+            self.renderer.draw_collision_visualization(
+                self.projection_matrix, self.view_matrix, *wire)
+
+    def selected_collision_lines(self):
+        """``(lines, runs)`` (``overlay_geometry.collision_wireframes``) of
+        the selected models' collision while the Properties' Show is on,
+        else ``None``: built for those Props alone, again whenever one of
+        them or its collision settings changes. The 2D views draw the same
+        lines."""
+        editor = self.editor
+        if editor is None or not editor.config.getboolean(
+                'Display', 'show_model_collision', fallback=False):
+            return None
+        things = [t for t in editor.state.selected_objects
+                  if not isinstance(t, dict)
+                  and getattr(t, 'properties', {}).get('model_path')]
+        logic = getattr(self, 'logic_thread', None)
+        if not things or logic is None:
+            return None
+        key = tuple((id(t), tuple(t.pos) if not hasattr(t.pos, 'x') else
+                     (t.pos.x, t.pos.y, t.pos.z),
+                     repr(sorted((k, v) for k, v in t.properties.items()
+                                 if k in _COLLISION_SETTINGS)))
+                    for t in things) + (getattr(editor.state, 'world_epoch', 0),)
+        cache = getattr(self, '_selected_collision_cache', None)
+        if cache is None or cache[0] != key:
+            runtime = logic.collision_runtime
+            with logic._tick_lock:
+                records = runtime.build_model_collision_brushes(things=things)
+            from .overlay_geometry import collision_wireframes
+            cache = self._selected_collision_cache = (key, collision_wireframes(records))
+        return cache[1]
+
     def _draw_curve_cages(self):
         """A selected curve's control cage and handles (Object mode; Vertex
         mode draws them as its components). Nothing unless a curve is
@@ -1820,6 +1902,9 @@ class QtGameView(QOpenGLWidget):
             if self.play_mode and render_state is not None:
                 self.debug_draw._render_player_glasses(_spectator_positions, self.projection_matrix, self.view_matrix,
                                             sprites=_spectator_sprites, force=True)
+            if not self.play_mode:
+                self._draw_clip_brushes(render_state)
+                self._draw_selected_collision()
             # Collision visualization
             if getattr(self, '_collision_vis_mode', 'off') != 'off':
                 # Get collision brushes from logic thread
@@ -2663,6 +2748,14 @@ class QtGameView(QOpenGLWidget):
         # Shift adds it to the component selection, Ctrl on a face shears it.
         if (not self.play_mode and event.button() == Qt.LeftButton and
                 self.components._component_mode_active()):
+            # The gizmo on the selected components first: its centre sits on
+            # them, and a press there is a move by the gizmo's handle.
+            if self.gizmo.press(event.x(), event.y()):
+                return
+            if (QApplication.keyboardModifiers() & Qt.ControlModifier
+                    and self.components._begin_vertex_insert(event.x(), event.y(),
+                                                             event.pos())):
+                return
             ref = self.components._pick_component_3d(event.x(), event.y())
             if ref is not None:
                 modifiers = QApplication.keyboardModifiers()
@@ -2960,7 +3053,8 @@ class QtGameView(QOpenGLWidget):
             return
         # A component drag owns the mouse until the button comes back up.
         controller = self.components._components()
-        if controller is not None and controller.drag is not None:
+        if (controller is not None and controller.drag is not None
+                and not self.gizmo.dragging):      # the gizmo's is its own
             if event.buttons() & Qt.LeftButton:
                 self.components._update_component_drag(event.pos())
                 return
@@ -3086,7 +3180,7 @@ class QtGameView(QOpenGLWidget):
             return
         controller = self.components._components()
         if (event.button() == Qt.LeftButton and controller is not None and
-                controller.drag is not None):
+                controller.drag is not None and not self.gizmo.dragging):
             dragged = self._face_mode_drag_face
             self._face_mode_drag_face = None
             origin = self.component_drag_origin
