@@ -1635,6 +1635,7 @@ class Terrain:
             self._authored_bounds = (self.min_chunk_x, self.max_chunk_x,
                                      self.min_chunk_z, self.max_chunk_z)
             self._authored_enabled = self.enabled
+            self.__dict__['_authored_streaming'] = (self.streaming, self.stream_radius)
         cur = (self.min_chunk_x, self.max_chunk_x,
                self.min_chunk_z, self.max_chunk_z)
         if new_bounds != cur:
@@ -1655,7 +1656,9 @@ class Terrain:
         self.set_bounds(mnx, mxx, mnz, mxz, prune=False)
         if authored_enabled is not None:
             self.enabled = authored_enabled
-        self.set_streaming(False)
+        # Its own streaming back as it was (off, at its own radius).
+        streaming, radius = self.__dict__.pop('_authored_streaming', (False, None))
+        self.set_streaming(streaming, radius)
     
     def mark_all_dirty(self):
         self.invalidate_height_range()

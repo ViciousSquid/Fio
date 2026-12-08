@@ -220,6 +220,52 @@ tick, without drawing.
 
 ---
 
+## Terrains
+
+A map may have several terrains (`engine/terrain_set.py`); each is published
+as a `TerrainFrame` of its own and drawn by its own `TerrainGL`. A renderer
+that draws terrain with the stock programs gets all of the following; one
+with its own terrain program has to do the same with the frame's fields.
+
+* **Welded.** Terrains that touch are one surface (`weld_terrains`). Across a
+  band either side of a join their heights, looks and grass blend: the band
+  is each terrain's Blend Width (Terrain Editor, Biome tab, Weld / Border;
+  2 chunks by default, the wider of two terrains' used on both sides), and
+  the line meanders, by low-frequency waves seeded by the terrains' ids.
+  Heights are blended on the CPU and are in the height grids already.
+  Looks are blended by drawing a terrain's chunks near a join again, once
+  per neighbour (`TerrainFrame.weld`): depth `EQUAL`, the neighbour's
+  appearance, gradient and tiling uploaded, and the pass's alpha the
+  neighbour's share of the weights (`TERRAIN_WELD_GLSL` in
+  `engine/shaders.py`, wrapped round the terrain fragment shader by
+  `terrain_weld_source`). Welded, the biome gradient is read against the
+  group's height range (`weld[6]`, each look's `[8]`), not each chunk's, so a
+  look is the same colour at a point from both sides of a join.
+* **Holes.** Under Big World's terrain fill the first terrain covers the
+  world and each other terrain is a hole in it (`TerrainFrame.holes`): no
+  chunk wholly inside one is made, and a chunk a hole's edge crosses has the
+  covered part discarded (`uHoles`), half a finest grid step in from the
+  edge, so a terrain need not sit on the fill's chunk grid. The hole's edge
+  is welded like any other join.
+* A lone terrain's frame has `weld` and `holes` None, and every weld uniform
+  is 0 by default: it draws exactly as it did.
+
+**Old builds.** The first terrain is saved as `terrain_data`, as always, and
+the others as `additional_terrains`. A build from before several terrains
+opens such a map with its first terrain only -- and saving it from there
+drops the others. Their records' `id`, `name` and `blend_width` are ignored
+by it.
+
+**Big World with several terrains.** `terrain_stream` streams every terrain
+round the camera, each inside its own bounds; `terrain_fill` fills the first
+terrain over the world with a hole where each other terrain is (exactly its
+rectangle, whether or not it is on the fill's chunk grid), streams them all,
+and welds each hole's edge. Collision inside a hole is the other terrain's.
+Stopping (and, in the editor, turning the fill off) restores every terrain's
+bounds, streaming and holes exactly.
+
+---
+
 ## Writing another renderer
 
 `docs/examples/deferred_renderer` is a complete renderer that shares nothing

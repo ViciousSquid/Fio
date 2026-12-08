@@ -123,3 +123,31 @@ def test_a_lone_terrain_fills_as_it_always_did():
     assert session.stats()["terrain_count"] == 1
     session.stop()
     assert (terrain.min_chunk_x, terrain.max_chunk_x) == (-2, 2)
+
+
+def test_the_editor_fills_with_holes_and_unfills_exactly(main_window, monkeypatch):
+    """The editor's fill preview (MainWindow.sync_bigworld_terrain) does as
+    the session does: the first terrain over the world with a hole where
+    the other is, that one streamed; turning the fill off restores both."""
+    from types import SimpleNamespace
+    from tests.helpers.worlds import box_brush
+    host = main_window
+    brush = box_brush('a', (0, 0, 0), (2 * CS, 32, 2 * CS))
+    host.state.brushes.append(brush)
+    first = host.convert_brush_to_terrain(brush)
+    second = host.add_neighbour_terrain('+x', first)
+    # Something to fill the world round (an empty map has no extent).
+    host.state.brushes.append(box_brush('b', (3000.0, 0.0, 3000.0), (64, 64, 64)))
+    before = [_state(t) for t in (first, second)]
+    settings = SimpleNamespace(properties={
+        'enabled': True, 'terrain_fill': True, 'terrain_stream_radius': 1024.0})
+    monkeypatch.setattr(host, '_find_bigworld_settings', lambda: settings)
+    host.sync_bigworld_terrain()
+    (x0, x1), (z0, z1) = second.get_terrain_bounds()
+    assert first._holes == ((x0, x1, z0, z1),)
+    assert first._authored_bounds is not None               # filled over the world
+    assert second.streaming and second.stream_radius == 1024.0
+    assert second in first._weld_members
+    settings.properties['terrain_fill'] = False
+    host.sync_bigworld_terrain()
+    assert [_state(t) for t in (first, second)] == before

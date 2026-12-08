@@ -2,10 +2,10 @@
 
 In the map file (version 5 still) the first terrain is ``terrain_data`` as it
 has always been, and any others are ``additional_terrains``: a list of the
-same records, written only when there are others. A map with one terrain is
-byte for byte what it was, and a build from before several terrains loads
-the first of them. Each record of a map with several carries its terrain's
-``id`` (and ``name``, when it has one).
+same records, written only when there are others. A build from before
+several terrains loads the first of them (and, saving, keeps only that
+one). Every record carries its terrain's ``id`` (and ``name``, when it has
+one, and ``blend_width`` when it is not the default).
 
 :class:`TerrainSet` answers what collision and the editor ask of "the
 terrain" -- the height at a point, whether anything is solid -- for all of
