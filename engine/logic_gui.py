@@ -179,11 +179,13 @@ class LogicGui:
         """Aim, hover and press; returns whether a use press was the
         screen's (and so is not the doors')."""
         found = self.find_focus()
-        lookup = self.lookup()
         previous = self.focus
         if found is None:
             self.focus = None
         else:
+            # Only a focused face reads the stores: store_lookup walks every
+            # thing, which every tick of every map would otherwise pay.
+            lookup = self.lookup()
             brush, face, layout, _t, u, v = found
             hit = gs.element_at(layout, u, v, lookup)
             self.focus = (brush, face, layout, u, v, hit)

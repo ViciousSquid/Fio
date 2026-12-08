@@ -65,6 +65,7 @@ No Qt and no OpenGL: the logic thread, the editor and the tests import it.
 from __future__ import annotations
 
 import copy
+import functools
 import itertools
 import math
 import re
@@ -347,6 +348,7 @@ def layout_for(brush, key):
 def set_layout(brush, key, layout):
     """Give face *key* of *brush* the GUI *layout* (None removes it)."""
     held = dict(layouts(brush))
+    had = LAYOUTS_KEY in brush
     if layout is None:
         held.pop(key, None)
     else:
@@ -355,6 +357,11 @@ def set_layout(brush, key, layout):
         brush[LAYOUTS_KEY] = held
     else:
         brush.pop(LAYOUTS_KEY, None)
+    if had != (LAYOUTS_KEY in brush):
+        # The render tables classify a brush with layouts (CLASS_GUI, read
+        # by the GUI pass as gui_slots): its row is re-read.
+        from engine import change_journal
+        change_journal.touch(brush)
     touch()
 
 
@@ -529,7 +536,14 @@ def layout_lookup(layout, lookup):
 
 def bindings(text):
     """``[(store, key)]`` that *text* reads, in order."""
-    return [(m.group(1), m.group(2).strip()) for m in _BINDING.finditer(str(text or ''))]
+    return list(_bindings_of(str(text or '')))
+
+
+@functools.lru_cache(maxsize=4096)
+def _bindings_of(text):
+    # A pure function of the text: every frame that draws a screen asks it
+    # of every element (bound_values), and the texts change only when edited.
+    return tuple((m.group(1), m.group(2).strip()) for m in _BINDING.finditer(text))
 
 
 def _formatted(value):
@@ -556,7 +570,14 @@ def format_text(text, lookup):
 
 
 def _condition_parts(expression):
-    expression = str(expression or '').strip()
+    return _condition_parts_of(str(expression or ''))
+
+
+@functools.lru_cache(maxsize=4096)
+def _condition_parts_of(expression):
+    # A pure function of the text (an immutable tuple, or None), asked of
+    # every element's conditions each frame a screen is drawn.
+    expression = expression.strip()
     negate = expression.startswith('!')
     if negate:
         expression = expression[1:].strip()
@@ -631,15 +652,20 @@ def store_lookup(things=()):
     except Exception:
         return None
     registry = LogicState._persistent_registry
-    authored = {}
-    for thing in things or ():
-        if isinstance(thing, LogicState):
-            authored.setdefault(thing.store_name, thing)
+    authored = None
 
     def lookup(store, key):
+        nonlocal authored
         data = registry.get(store)
         if isinstance(data, dict):
             return data.get(key, MISSING)
+        if authored is None:
+            # Only a store the running session does not hold reads the
+            # authored ones (the editor), so play never walks the things.
+            authored = {}
+            for thing in things or ():
+                if isinstance(thing, LogicState):
+                    authored.setdefault(thing.store_name, thing)
         thing = authored.get(store)
         if thing is None:
             return MISSING

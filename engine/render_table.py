@@ -79,6 +79,7 @@ from collections import deque
 
 from engine import brush_faces, brush_geometry, brush_placement, change_detection
 from engine.change_journal import JOURNAL, OVERFLOW, STATE
+from engine.gui_surface import LAYOUTS_KEY as _GUI_LAYOUTS_KEY
 
 #: Process-wide sources of :attr:`RenderTable.geometry_version` values (two
 #: tables never share one unless one copied the other's records) and of
@@ -224,6 +225,11 @@ CLASS_GRAVITY         = 1 << 12
 #: editor's clip overlay (``core.clip_pass``) rather than by any brush pass.
 CLASS_CLIP            = 1 << 13
 
+#: Carries GUI layouts (``engine.gui_surface.LAYOUTS_KEY``): a brush whose
+#: faces may show screens. Draws nothing differently; it lets the GUI pass
+#: read :attr:`RenderTable.gui_slots` instead of looking at every brush.
+CLASS_GUI             = 1 << 14
+
 #: The classes that make a brush something other than plain opaque geometry.
 #: A row with none of these bits set goes in the opaque pass.
 CLASS_NON_OPAQUE = (CLASS_WATER | CLASS_FOG | CLASS_GLASS |
@@ -304,6 +310,8 @@ def _brush_class_bits(brush) -> int:
         bits |= CLASS_DYNAMIC
     if brush.get('texture_tiling', False):
         bits |= CLASS_TEXTURE_TILING
+    if _GUI_LAYOUTS_KEY in brush:
+        bits |= CLASS_GUI
     if brush_geometry.brush_has_geometry(brush):
         bits |= CLASS_HAS_GEOMETRY
         # A convex brush's faces are its planes: textured if any face's one
@@ -518,7 +526,7 @@ class RenderTable:
 
     __slots__ = (tuple(name for name, *_ in _COLUMNS) + (
         'generation', 'count', 'ids', 'slot_of_id', 'brushes',
-        'dynamic_slots', 'emissive_slots', '_emissive_mask', '_emissive_of', '_emit_colour', '_emit_params', 'geometry_records', 'geometry_serial',
+        'dynamic_slots', 'gui_slots', 'emissive_slots', '_emissive_mask', '_emissive_of', '_emit_colour', '_emit_params', 'geometry_records', 'geometry_serial',
         'geometry_version',
         '_tex_ids', '_tex_names',
         '_epoch', '_row_tuple', '_slot_of_obj', 'rows_read', 'refs',
@@ -579,6 +587,10 @@ class RenderTable:
         #: re-read per frame.  Recomputed whenever the table reconciles, from
         #: :data:`CLASS_DYNAMIC`, so it cannot drift from the classification.
         self.dynamic_slots = np.empty(0, dtype=np.int32)
+        #: Slots of the brushes carrying GUI layouts (:data:`CLASS_GUI`), kept
+        #: with :attr:`dynamic_slots`. Empty in a map with no GUI, so the GUI
+        #: pass costs nothing there.
+        self.gui_slots = np.empty(0, dtype=np.int32)
         #: The emissive Glow and Water brushes -- the rows that are lights --
         #: kept apart from the per-row columns: a row pays nothing for a
         #: light it is not. ``_emissive_of`` is what the rows resolved
@@ -1420,6 +1432,7 @@ class RenderTable:
         self.brushes = list(peer.brushes)
         self.refs = peer.refs.copy()
         self.dynamic_slots = peer.dynamic_slots.copy()
+        self.gui_slots = peer.gui_slots.copy()
         self._emissive_of = dict(peer._emissive_of)
         self.emissive_slots = peer.emissive_slots.copy()
         self._emit_colour = peer._emit_colour.copy()
@@ -1596,6 +1609,8 @@ class RenderTable:
         self.count = n
         self.dynamic_slots = np.flatnonzero(
             self.class_bits[:n] & CLASS_DYNAMIC).astype(np.int32)
+        self.gui_slots = np.flatnonzero(
+            self.class_bits[:n] & CLASS_GUI).astype(np.int32)
         self._index_emissive()
         self._forget_row_changes()    # mapping or row set may have changed
         self.generation += 1
@@ -1683,6 +1698,8 @@ class RenderTable:
         if slots:
             self.dynamic_slots = np.flatnonzero(
                 self.class_bits[:self.count] & CLASS_DYNAMIC).astype(np.int32)
+            self.gui_slots = np.flatnonzero(
+                self.class_bits[:self.count] & CLASS_GUI).astype(np.int32)
             self._index_emissive()
 
     def _refresh_in_place(self, brushes, n, epoch, dirty_objects, rows_known=False):

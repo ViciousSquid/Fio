@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from engine import brush_faces
+from engine import gui_surface
 from engine import brush_geometry as bg
 from engine import render_table as rt
 from engine.render_table import RenderTable
@@ -47,7 +48,7 @@ def _brush(i, rng):
 
 def _edit(brush, rng):
     """One authored edit of the kind the editor journals."""
-    kind = rng.randrange(5)
+    kind = rng.randrange(6)
     if kind == 0:
         # Through the face's one material record, as the editor writes it (a
         # box's per-tag dict, an angled brush's plane).
@@ -63,6 +64,10 @@ def _edit(brush, rng):
         brush['tint'] = [rng.randrange(256) for _ in range(3)]
     elif kind == 3:
         brush['is_mover'] = not brush.get('is_mover', False)
+    elif kind == 5:
+        # A GUI layout given or taken (CLASS_GUI, gui_slots).
+        gui_surface.set_layout(brush, 'south', None if gui_surface.layouts(brush)
+                               else gui_surface.new_layout())
     else:
         if bg.brush_has_geometry(brush):
             bg.translate_brush(brush, (rng.uniform(-50, 50), 0.0, 0.0))
@@ -85,6 +90,7 @@ def _assert_same(live, fresh, brushes):
     # Texture ids are table-local intern ids; compare the names they mean.
     assert _texture_names(live, range(n)) == _texture_names(fresh, range(n))
     np.testing.assert_array_equal(live.dynamic_slots, fresh.dynamic_slots)
+    np.testing.assert_array_equal(live.gui_slots, fresh.gui_slots)
     assert ([r.signature for r in live.geometry_records]
             == [r.signature for r in fresh.geometry_records])
 

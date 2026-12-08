@@ -1450,20 +1450,17 @@ class QtGameView(QOpenGLWidget):
 
 
     def _gui_brushes(self, render_state):
-        """The brushes carrying GUI layouts (engine.gui_surface), found again
-        when the brush list or a layout changes, and twice a second anyway."""
-        from engine import gui_surface
-        refs = getattr(render_state, 'render_refs', None)
-        if refs is None or not len(refs):
+        """The brushes carrying GUI layouts (engine.gui_surface), in row
+        order: the published render table's ``gui_slots`` (rows classified
+        ``CLASS_GUI`` when they are read). A map with no GUI has none, and
+        this costs nothing more there."""
+        table = getattr(render_state, 'render_table', None)
+        slots = getattr(table, 'gui_slots', None)
+        if slots is None or not len(slots):
             return ()
-        now = time.perf_counter()
-        key = (id(refs), len(refs), gui_surface.revision)
-        held = getattr(self, '_gui_brush_cache', None)
-        if held is None or held[0] != key or now - held[1] > 0.5:
-            found = [b for b in refs if isinstance(b, dict)
-                     and gui_surface.LAYOUTS_KEY in b]
-            held = self._gui_brush_cache = (key, now, found)
-        return held[2]
+        refs = render_state.render_refs
+        count = len(refs)
+        return [refs[slot] for slot in slots.tolist() if slot < count]
 
     def _draw_gui_surfaces(self, render_state, projection, view, eye):
         """The GUI screens on tools/gui faces (engine.gui_surface_gl), over
