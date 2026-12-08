@@ -1,4 +1,4 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 # RenderTable
 
@@ -29,9 +29,10 @@ There are exactly two tables, one in each `RenderState` of `ThreadedGameState` (
 | `slot_of_id` | `dict` | UUID → slot. For cache boundaries only; frame code indexes columns with slot arrays |
 | `brushes` | `list` | slot → the live brush dict (a reference; never walked per frame) |
 | `refs` | object `ndarray (count,)` | the same references as an array; published as `RenderState.render_refs` for the host, never handed to a renderer |
-| `dynamic_slots` | `int32 ndarray` | slots with `CLASS_DYNAMIC` (movers and doors), recomputed whenever rows are re-resolved |
+| `dynamic_slots` | `int32 ndarray` | slots with `CLASS_DYNAMIC` (movers, doors and physics brushes), recomputed whenever rows are re-resolved |
+| `emissive_slots` | `int32 ndarray` | slots of emissive Glow and Water brushes whose amounts make light (below) |
 
-A renderer that keeps anything per slot keys it by the table's identity and `generation` (the forward renderer's kept matrices, pass memos, occlusion index and geometry handles all do).
+A renderer that keeps anything per slot keys it by the table's identity and `generation` (both built-in renderers' kept matrices, pass memos, occlusion index and geometry handles all do).
 
 ## Columns
 
@@ -71,12 +72,13 @@ Declared once in `render_table._COLUMNS` as `(name, trailing shape, dtype, fill)
 | `water_plane` | `bool` | `(N,)` | `water_plane`: draw the surface only |
 | `water_wave_spread` | `float32` | `(N,)` | "Wave Spacing", `water_wave_spread` clamped to 0..1, default 1.0 (0 tight and choppy, 1 broad) |
 | `water_high_quality` | `bool` | `(N,)` | the brush's "High quality" flag (`engine.constants.water_high_quality`) |
+| `water_flow` | `float32` | `(N, 2)` | "Direction": the surface's velocity in world (x, z) units a second, its direction times its Flow Speed (`engine.constants.water_flow_velocity`); `(0, 0)` is still water |
 | `glass_color` | `float32` | `(N, 3)` | `glass_color`, default `[0.7, 0.85, 0.95]` |
 | `glass_params` | `float32` | `(N, 5)` | `glass_opacity` (0.3), `glass_distortion` (0.5), `glass_refraction` (1.5), `glass_roughness` (0.0), `glass_fresnel` (0.5) |
 | `fog_color` | `float32` | `(N, 3)` | `fog_color`, default `[0.5, 0.6, 0.7]` |
 | `fog_params` | `float32` | `(N, 2)` | `fog_density` (0.01), `fog_noise_scale` (0.01) |
 
-The nine water/glass/fog columns (`_SPECIAL_COLUMNS`) are zero for rows of no special class. Non-finite or non-numeric authored numbers fall back to the default (`_num`).
+The ten water/glass/fog columns (`_SPECIAL_COLUMNS`) are zero for rows of no special class. Non-finite or non-numeric authored numbers fall back to the default (`_num`).
 
 ### `class_bits`
 
@@ -88,16 +90,18 @@ Resolved by `_brush_class_bits(brush)` once per edit.
 | `CLASS_WATER` | `1 << 1` | `engine.constants.is_water_brush(brush)` |
 | `CLASS_FOG` | `1 << 2` | `is_fog` or `shader == 'Fog'` |
 | `CLASS_GLASS` | `1 << 3` | `shader == 'Glass'` |
-| `CLASS_GLOW` | `1 << 4` | `shader == 'Glow'` |
-| `CLASS_TRIGGER` | `1 << 5` | `is_trigger` |
+| `CLASS_GLOW` | `1 << 4` | `shader == 'Glow'` and not `glow_off` (a switched-off Glow brush is an ordinary solid in its own colour: no glow, no light, casts a shadow) |
+| `CLASS_TRIGGER` | `1 << 5` | `is_trigger`; also set on every gravity volume |
 | `CLASS_SUBTRACT` | `1 << 6` | `operation == 'subtract'` |
 | `CLASS_HAS_GEOMETRY` | `1 << 7` | `brush_geometry.brush_has_geometry(brush)`: a convex plane set, drawn from its own mesh |
 | `CLASS_TEXTURED` | `1 << 8` | box: any face texture other than `default.png` / `caulk.jpg`; convex: `brush_faces.is_textured(brush)` |
-| `CLASS_SHADOW_CASTER` | `1 << 9` | none of hidden-authored, trigger, fog, water, glass, glow, subtract |
-| `CLASS_DYNAMIC` | `1 << 10` | `is_mover` or `is_door` |
+| `CLASS_SHADOW_CASTER` | `1 << 9` | none of hidden-authored, trigger, fog, water, glass, glow, subtract, clip |
+| `CLASS_DYNAMIC` | `1 << 10` | `is_mover`, `is_door` or `is_physics` |
 | `CLASS_TEXTURE_TILING` | `1 << 11` | `texture_tiling`: faces without an explicit scale keep a constant texel size |
+| `CLASS_GRAVITY` | `1 << 12` | `is_gravity_volume` ([Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes)). Set together with `CLASS_TRIGGER`, so the volume is drawn exactly as a trigger is; this bit only picks its colour and filter group |
+| `CLASS_CLIP` | `1 << 13` | `engine.brush_faces.is_clip(brush)`: clip on every face. Solid and invisible in Play; while editing drawn see-through by the editor's clip overlay (`core/clip_pass.py`), not by a brush pass ([Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures)) |
 
-Water, fog, glass, glow and trigger are tested in that order and are mutually exclusive. `CLASS_NON_OPAQUE` is their union; a row with none of them is opaque.
+Gravity volume, water, fog, glass, glow and trigger are tested in that order and are mutually exclusive. `CLASS_NON_OPAQUE` is water, fog, glass, glow, trigger and clip; a row with none of them is opaque.
 
 ### Texture names
 
@@ -107,7 +111,7 @@ Names are interned per table (`intern_texture`, `texture_names()`); ids are loca
 |---|---:|---|---|
 | `TEX_ID_DEFAULT` | 0 | `default.png` | — |
 | `TEX_ID_SKIP` | 1 | `caulk.jpg` | face never drawn |
-| `TEX_ID_NODRAW` | 2 | `nodraw.jpg` | drawn while editing, dropped in Play |
+| `TEX_ID_NODRAW` | 2 | `tools/nodraw.jpg` | drawn while editing, dropped in Play |
 | `TEX_NONE` | -1 | — | no texture |
 
 Only the logic thread interns. A renderer maps name ids to its own GL names on its thread (`TablesMixin._gl_texture_ids`), walking `texture_names()` once per new name.
@@ -178,7 +182,7 @@ A reader never compares columns to learn what changed; the table says.
 |---|---|---|---|
 | `generation` | reconcile, adopt | compare | everything keyed per slot |
 | `transform_version` | any write to `bounds` / `rot` | `transforms_since(version)` → slot array (possibly repeated), empty when current, `None` when the log (`TRANSFORM_LOG` = 64 writes) does not reach back | `SlotTransforms` (kept matrices), `LogicRender.cull_brushes`, the distance cull |
-| `row_change_serial` | each `refresh_transforms` / `refresh_rows` batch | `row_changes_since(serial)` → slot array, empty, or `None` (log of `ROW_CHANGE_LOG` = 128 batches, halved when full; cleared by a reconcile or adopt) | the forward renderer's occlusion cell index |
+| `row_change_serial` | each `refresh_transforms` / `refresh_rows` batch | `row_changes_since(serial)` → slot array, empty, or `None` (log of `ROW_CHANGE_LOG` = 128 batches, halved when full; cleared by a reconcile or adopt) | each renderer's occlusion cell index |
 | `material_version` | a refresh actually changed a classification/material column; reconcile; adopt | compare | `TablesMixin._pass_memo` (pass groups, payloads, face batches) |
 | `extent_version` | a half-extent actually changed; reconcile; adopt | compare | `_pass_memo` |
 | `shown_version` | `shown()` recomputed | compare; or identity of the arrays `shown()` returns | the logic-thread cull |
@@ -193,6 +197,18 @@ A reader never compares columns to learn what changed; the table says.
 
 - `model_matrices(table, slots, out_model=None, out_normal=None)` → `(models (V, 16), normals (V, 9))`, float32, column-major: `M = T(centre) · R(axis, angle) · S(size)`; the normal matrix is `R · S⁻¹` (zero where an extent is zero). Unrotated rows are filled vectorised; rotated rows on top.
 - `rotation_matrices` — re-exported from `engine.brush_placement`.
+
+### Brush lights
+
+An emissive Glow or Water brush (`emissive` set, with `emissive_intensity` default 1.0 and `emissive_radius` default 256 both above zero) is a light as well as a surface:
+
+| Method | Returns |
+|---|---|
+| `brush_lights()` | `(positions (k, 3), colours (k, 3), params (k, 2), on (k,), sizes (k,))` or `None`. A light stands at the brush's centre (a water brush's at its top), where the brush is now, off while it is hidden; its size is half the brush's longest side, so it fades in over the length of the tube. The colour is the tint or colour (Water Tint for water); `params` is intensity and radius. The same tuple is handed back while nothing it depends on changed |
+| `caustic_lights()` | the water caustics' lights (`engine/water_caustics.py`), or `None` |
+| `aux_lights()` | the two joined (a sixth array marks the caustics), or `brush_lights()` alone; handed to `EntityTable.set_aux_lights`, so they join the frame's light list |
+
+`emissive_brushes(brushes)` and `brush_lights_of(emissive)` give the same arrays for a host that draws without a `RenderTable`.
 
 ## Reading the table in a renderer
 

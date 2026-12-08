@@ -1,4 +1,4 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 # Fio Runtime Architecture
 
@@ -6,7 +6,7 @@ Fio edits and plays one world. The editor's `EditorState` (`editor/editor_state.
 
 ## Process requirements
 
-`python_runtime.py: require_supported_python()` is called first by `main.py` and aborts unless the interpreter is CPython 3.13 or newer (`MINIMUM_PYTHON = (3, 14)`) with the GIL enabled. A free-threaded build (`Py_GIL_DISABLED`, or `sys._is_gil_enabled()` false) is refused: several lock-free fast paths in the runtime rely on single dict/deque operations being atomic under the GIL.
+`python_runtime.py: require_supported_python()` is called first by `main.py` and aborts unless the interpreter is CPython 3.13 or newer (`MINIMUM_PYTHON = (3, 13)`) with the GIL enabled. A free-threaded build (`Py_GIL_DISABLED`, or `sys._is_gil_enabled()` false) is refused: several lock-free fast paths in the runtime rely on single dict/deque operations being atomic under the GIL.
 
 `main.py` then sets, before anything else is imported:
 
@@ -22,11 +22,15 @@ With `ANDROID_ARGUMENT` or `FIO_PLAYER` set, `main.py` starts `player.main.main`
 
 | Thread | Created as | Lifetime | Rate | Owns |
 | --- | --- | --- | --- | --- |
-| GUI / render (main) | Qt main thread | process | `QTimer` 16 ms → `QtGameView.update_loop` | All Qt widgets, the GL context and every renderer object, audio playback, the terrain object (`Terrain.advance`/`publish`), console command execution, editor edits, map load/save. |
+| GUI / render (main) | Qt main thread | process | `QTimer` 16 ms → `QtGameView.update_loop` | All Qt widgets, the GL context and every renderer object, audio playback, the map's terrains (`Terrain.advance`/`publish` for each, in `QtGameView._publish_terrain`), console command execution, editor edits, map load/save. |
 | Logic | `engine/logic_thread.py: LogicThread(threading.Thread)`, `daemon=True`, default thread name | From `QtGameView.initializeGL` (`_start_logic_thread`) to `closeEvent` (`_stop_logic_thread`, `join(timeout=1.0)`) | 60 Hz fixed step (`TICK_RATE = 60`) | The simulation: every `Logic*` runtime, the play session, the editor camera, and the write side of the render-state double buffer. |
 | Monster AI | `engine/monster_ai.py: MonsterAIThread`, `daemon=True`, `name="MonsterAIThread"` | One per play session: `LogicSession.start_monster_ai` at Play, `stop_monster_ai` at Stop (`join(timeout=2.0)`) | 30 Hz fixed step (`tick_rate=30`) | `MonsterAI.update`: the dense monster table, `monster_states`, monster positions and flags. |
 | Terrain builder | `threading.Thread(target=Terrain._builder_loop, name='TerrainBuilder', daemon=True)` in `engine/terrain.py` | Started lazily by `Terrain.advance` when chunks are queued; stopped by `Terrain.stop_builder` | Job queue (`BUILD_QUEUE_LIMIT = 8` in flight) | Height-grid generation for queued chunks. It writes no terrain table: results are collected on the GUI thread by `Terrain._collect_built`. |
-| Terrain paint packers | `ThreadPoolExecutor(max_workers=min(4, cpu_count), thread_name_prefix='TerrainPaintPack')` in `engine/terrain.py: _compress_paint` | Created on the first save that has two or more paint arrays | On demand | zlib + base64 of terrain paint arrays during a map save. The arrays are never written after they are stored. |
+| Terrain paint packers | `ThreadPoolExecutor(max_workers=min(4, cpu_count), thread_name_prefix='TerrainPaintPack')` in `engine/terrain.py: _compress_paint` | Created the first time two or more changed paint arrays are packed together | On demand | zlib + base64 of terrain paint arrays when they are serialised. The arrays are never written after they are stored. |
+| Autosave | `ThreadPoolExecutor(max_workers=1, thread_name_prefix="fio-autosave")` in `editor/main_window.py` | Made on the first autosave | Autosave timer | Writing the autosave file; the result comes back to the GUI thread through the `_autosave_finished` signal. Map files are written under one lock, so an autosave and a save never interleave. |
+| Export | `threading.Thread(name="fio-export", daemon=True)` in `editor/export_job.py: ExportJob` | One export | Once | Running the exporter off the GUI thread; errors are reported when the job finishes. |
+| Material maps | `ThreadPoolExecutor(max_workers=2, thread_name_prefix='fio-materials')` in `engine/renderer/hd_high/environment.py` | Made on first use by the HD_High renderer | On demand | Decoding a texture's normal and material maps; the GUI thread uploads at most `MATERIAL_UPLOADS_PER_FRAME` = 2 textures' maps a frame. |
+| Decal decode | `ThreadPoolExecutor(max_workers=min(4, cpu_count), thread_name_prefix='DecalDecode')` in each renderer's `decals.py` | Only while four or more decal textures are loaded at once | Once per load | Decoding decal images. |
 | LAN (Deathmatch plugin only) | Unnamed daemon threads in `plugins/deathmatch/lan.py` (`_accept`, `_discover`, `_connect`, per-connection readers) | While a LAN game is hosted or joined | Socket-driven | Network I/O only. |
 
 The logic thread runs for the whole life of the 3D view, in the editor as well as in Play. Outside Play its tick only moves the editor camera (`LogicEditor.tick`); it still projects and publishes a render frame every iteration, which is how the editor viewport is drawn.
@@ -34,7 +38,7 @@ The logic thread runs for the whole life of the 3D view, in the editor as well a
 ## Ownership of the world
 
 * **Authoring state** — `EditorState.brushes` (list of dicts) and `EditorState.things` (list of `Thing`) — is the single source of truth. Brushes and entities carry a stable UUID ([Stable UUIDs](https://github.com/ViciousSquid/Fio/wiki/Stable-UUIDs)).
-* **Play-session state** lives in the runtimes `LogicThread` constructs: `LogicSession` (play flag, world pause, `PhysicsWorld`, `SpatialGrid`, effect store), `LogicPlayer`, `LogicCombat`, `LogicMovers` (which owns the `MoverTable`), `LogicTriggers`, `LogicTiming`, `LogicPortals`, `LogicParenting`, `LogicCollision`, `LogicWorld`, `LogicInteraction`, `PropSession`, `CutsceneRuntime`, `LogicCamera`, `LogicRender`, `LogicEditor`, plus `MonsterAI` and the `IOManager`.
+* **Play-session state** lives in the runtimes `LogicThread` constructs: `LogicSession` (play flag, world pause, the Soma physics world `physics_world`, `SpatialGrid`, effect store), `LogicPlayer`, `LogicCombat`, `LogicMovers` (which owns the `MoverTable`), `LogicTriggers`, `LogicTiming`, `LogicPortals`, `LogicParenting`, `LogicCollision`, `LogicWorld`, `LogicInteraction`, `PropSession`, `LogicGui` (aiming at and pressing GUI faces), `GravityVolumes` (gravity volumes' live state), `LightPaths` (lights travelling along path-node chains), `ExplosionRuntime` (explosive Props), `ShakeRuntime` (screen shakes), `CutsceneRuntime`, `LogicCamera`, `LogicRender`, `LogicEditor`, plus `MonsterAI` and the `IOManager`.
 * **Play writes into the authored objects.** Monster health, `dead`, `hidden`, entity positions, collected flags and so on are written to the same `properties` dicts the editor shows. After Stop the editor shows the played state unless *Settings > Play Modes > "Restore the world when leaving Play"* (`[Settings] restore_world_on_stop`, default `False`) is on, in which case `MainWindow._capture_pre_play_world` snapshots the world, undo and redo stacks and the unsaved flag at Play and `_restore_pre_play_world` puts them back at Stop.
 * **A mover's or door's live position is not written to its brush.** `brush['pos']` is always the authored placement; the live transform is owned by the `MoverTable` and read through `engine.brush_placement` ([Physics](https://github.com/ViciousSquid/Fio/wiki/Physics)).
 
@@ -46,12 +50,12 @@ The logic thread runs for the whole life of the 3D view, in the editor as well a
 | `EntityTable` (entity rows) | `engine/entity_table.py` | Logic thread, same call | Renderer |
 | `MoverTable` (movers and doors) | `engine/mover_table.py` | Logic thread, `LogicMovers._update_movers/_update_doors` | Logic thread; published into the `RenderTable` by `MoverTable.publish`; every other reader through `engine.brush_placement` |
 | `MonsterTable` | `engine/monster_table.py` | AI thread, `MonsterAI._update_dense` | AI thread; Debug Tables |
-| `PhysicsWorld` SoA buffers | `engine/physics.py` | Logic thread, `PhysicsWorld.step` | Logic thread |
-| `SpatialGrid`, `CollisionRows` | `engine/physics.py`, `engine/logic_collision.py` | Logic thread at Play start and on collision invalidation | Logic thread (player, hitscan, projectiles) and AI thread (ground, wall and line-of-sight queries) |
-| `DecalTable` (blood) | `engine/decal_table.py` | Logic thread, `LogicCombat._spawn_blood` | Copied into `RenderState.decals` each frame |
-| `TerrainFrame` | `engine/terrain_frame.py` | GUI thread, `Terrain.publish()` in `QtGameView._publish_terrain` | Renderer, same thread |
+| Soma body buffers | `engine/physics/soma.py` | Logic thread, `Soma.step` | Logic thread |
+| `SpatialGrid`, `CollisionRows` | `engine/spatial_grid.py`, `engine/logic_collision.py` | Logic thread at Play start and on collision invalidation | Logic thread (player, hitscan, projectiles) and AI thread (ground, wall and line-of-sight queries) |
+| `DecalTable` (blood and placed decals) | `engine/decal_table.py` | Logic thread, `LogicCombat._spawn_blood` | Copied into `RenderState.decals` each frame |
+| `TerrainFrame` (one per terrain) | `engine/terrain_frame.py` | GUI thread, `Terrain.publish()` in `QtGameView._publish_terrain` | Renderer, same thread |
 
-Each `RenderState` owns its own persistent `RenderTable` and `EntityTable`; the logic thread refreshes the write-side pair incrementally from the change journal (`engine/change_journal.py: JOURNAL`) and from `EditorState`'s render-dirty set.
+Each `RenderState` owns its own persistent `RenderTable` and `EntityTable`; the logic thread refreshes the write-side pair incrementally from the change journal (`engine/change_journal.py: JOURNAL`; see [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal)) and from `EditorState`'s render-dirty set.
 
 ## GUI → logic: input
 
@@ -96,10 +100,10 @@ UI event handlers that need one fact about the game (is the player dead, is a sh
 | `ThreadedGameState._render_state_lock` | `_OwnedLock` | The read/write buffer pair, lease count, publication flags. | Logic and GUI threads. |
 | `ThreadedGameState._keys_lock`, `_mouse_lock`, `_shot_lock`, `_use_key_lock`, `_slot_lock`, `_p2_lock`, `_sound_lock`, `_console_cmd_lock` | `Lock` | One input or output channel each. | Producer and consumer of that channel. |
 | `EditorState._render_dirty_lock` | `RLock` | The render-dirty object set, its epochs and `world_epoch` bookkeeping. | GUI thread (edits) and logic thread (`render_dirty_snapshot`, `render_dirty_since`, `clear_render_dirty`). |
-| `ChangeJournal._lock` | `Lock` | Per-subscriber pending change sets. | Any writer (`touch`, `moved`, `set_positions`) and each draining table. |
+| `ChangeJournal._lock` | `Lock` | Per-subscriber pending change sets. | Any writer (`touch`, `moved`, `set_positions`, `set_turns`) and each draining table. |
 | `engine/terrain_frame.py: TerrainProducts.lock` | `Lock` | Published per-slot terrain grass/block arrays when a tool reads them from another thread. | GUI thread; tools. |
 | `engine/asset_archives._lock` | `Lock` | The asset archive index. | Any thread loading an asset. |
-| `engine/physics.py: _CellRows._lock` | `Lock` | Re-deriving the spatial grid's mover rows (`refresh_movers`, `_resolve_asleep`) when a placement stamp moved. | Any thread querying the grid (logic and AI). |
+| `engine/spatial_grid.py: _CellRows._lock` | `Lock` | Re-deriving the spatial grid's mover rows (`refresh_movers`, `_resolve_asleep`) when a placement stamp moved. | Any thread querying the grid (logic and AI). |
 
 Where two locks are held together the order used throughout the code is `_tick_lock` then `monster_lock` (for example `plugins/deathmatch/plugin.py`). The AI thread holds `monster_lock` and never takes `_tick_lock`.
 
@@ -110,9 +114,9 @@ Where two locks are held together the order used throughout the code is `_tick_l
 3. **Never touch Qt or GL from the logic or AI thread.** Ask for a sound with `queue_sound`, a console command with `queue_console_command`. Tick-fault teardown is marshalled through a Qt signal for the same reason.
 4. **I/O outputs fired off the tick thread are deferred.** `IOManager.fire_output` compares the caller with the thread that last ran `IOManager.update` (`_tick_thread`); outputs fired by the AI thread (`OnDeath`, `OnSeePlayer`, `OnAttack`, PathNode patrol outputs) go to `_foreign_outputs` and are delivered, in order, at the start of the next `update()` on the logic thread.
 5. **Borrow a render frame for one paint only.** Hold `get_render_state()` no longer than a paint; for a scalar use `published()`.
-6. **Assign positions, do not mutate them.** `Thing.pos` is a `TrackedPosition` descriptor: assigning a new list journals a move for the render projection. For property changes that affect rendering call `engine.change_journal.touch(obj)`.
+6. **Assign positions, do not mutate them.** `Thing.pos` is a `TrackedPosition` descriptor: assigning a new list journals a move for every table that keeps one. For other property changes that a table keeps call `engine.change_journal.touch(obj)`.
 7. **Runtime sources replace, never mutate.** A source registered with `brush_placement.register_runtime` changes `runtime_entries` only by single dict operations or by replacing the dict, then calls `note_runtime_change()`, because line of sight reads it from the AI thread.
-8. **`hidden` and `disabled` are written through `engine.spatial.set_authored_flag`**, so a Big World-parked object keeps the change when its cell returns.
+8. **`hidden` and `disabled` are written through `engine.spatial.set_live_flag`** (the flag as it is in effect now) **or `set_authored_flag`** (what the map means, such as an I/O Hide or a restored save, so a Big World-parked object keeps the change when its cell returns). Both journal the change; a value written straight into the property dict is not heard by physics or the render projection. `tests/regression/test_flags_are_journalled.py` enforces this.
 
 ## World pause
 
@@ -132,7 +136,7 @@ Every play-mode change clears all pause owners. Tested in `tests/engine/test_wor
 2. `state.materialize_editor_world()` — a Big World map plays on the complete authored world, not the editor's resident cells.
 3. `view_3d.preload_level_textures()`.
 4. `logic.package = self._package` (a played `.fiopak`'s cutscenes are read from it).
-5. `QtGameView.toggle_play_mode(player_start, physics_enabled)`: creates the `Player` at the start (`player_angle = radians(90 - start_angle) + pi`), forces split-screen off, hides the cursor, sets `logic.player_runtime.player`, then calls `logic.session_runtime.apply_play_mode(True, spawn_start=player_start)`. `physics_enabled` is `[Settings] physics` (default `True`).
+5. `QtGameView.toggle_play_mode(player_start, physics_enabled)`: creates the `Player` at the start (`player_angle = radians(90 - start_angle) + pi`), forces split-screen off, hides the cursor, sets `logic.player_runtime.player`, then calls `logic.session_runtime.apply_play_mode(True, spawn_start=player_start)`. The physics mode is *Settings > Play Modes > Physics*, `[Settings] physics_mode` (`off` or `soma`, default `soma`), read by `engine.physics.physics_mode_from`; a settings file with only the older `physics` switch is still read (off is Off, on is Soma). With `off` the session has no physics world and a `prop_physics` is scenery.
 6. `apply_gore_setting()` and `gc_policy.settle()`.
 
 `LogicSession.apply_play_mode` holds `_tick_lock` for its whole duration, so no tick sees a half-built session. Its order is given on [Logic Thread](https://github.com/ViciousSquid/Fio/wiki/Logic-Thread#play-session-start-and-stop).
@@ -167,7 +171,7 @@ Tests: `tests/e2e/test_tick_fault.py`, `tests/threading/test_logic_thread_lifecy
 
 ## Plugins in the runtime
 
-`LogicThread.__init__` loads plugins once (`plugins.manager.load_plugins`), attaches their I/O handlers (`attach_runtime`) and binds the host (`bind_host(self, kind="engine")`). `FIO_NO_PLUGINS=1` (also `true`, `yes`, `on`) leaves `logic.plugins` as `None` and every per-frame plugin guard short-circuits. Engine events reach plugins through `LogicThread._plugin_emit(event, **data)`, always on the thread that raised them; the events the engine emits are `play_start`, `play_stop`, `player_spawn`, `player_damage`, `player_death`, `player_shoot`, `noise`, `door_open`, `portal_transit`, `trigger_enter`, `trigger_exit`, `world_rebuilt`, `pause_menu_opened` and `pause_menu_closed` (see [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API)).
+`LogicThread.__init__` loads plugins once (`plugins.manager.load_plugins`), attaches their I/O handlers (`attach_runtime`) and binds the host (`bind_host(self, kind="engine")`). `FIO_NO_PLUGINS=1` (also `true`, `yes`, `on`) leaves `logic.plugins` as `None` and every per-frame plugin guard short-circuits. Engine events reach plugins through `LogicThread._plugin_emit(event, **data)`, on the thread that raised them, except `player_damage` and `player_death` raised on the AI thread: those are queued and delivered at the start of the next logic tick, so a listener that takes the tick lock cannot deadlock. The events the engine emits are `play_start`, `play_stop`, `player_spawn`, `player_damage`, `player_death`, `player_shoot`, `noise`, `door_open`, `portal_transit`, `portal_body_transit`, `portal_exit_push`, `portal_monster_transit`, `trigger_enter`, `trigger_exit`, `world_rebuilt`, `things_changed`, `pause_menu_opened` and `pause_menu_closed`, plus Soma's `physics.rest`, `physics.landed`, `physics.contact` and `physics.toppled` (recorded only while something listens) and `physics.crossed_cell` (see [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API)).
 
 ## Tests
 

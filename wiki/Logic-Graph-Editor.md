@@ -1,4 +1,4 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
 
 # Logic Graph Editor
 
@@ -15,7 +15,7 @@ Open it with **Ctrl+L** or **Tools → Logic Graph Editor…**. It is a separate
 | Action | How |
 | :--- | :--- |
 | Create a connection | Drag from an **output pin** (orange, right side of a node) to an **input pin** (blue, left side) of another node |
-| Create a connection without aiming at a pin | Drag from an output pin and release anywhere on another node: a menu lists that node's inputs (`●` marks inputs already wired; tooltips show the input's description) |
+| Create a connection without aiming at a pin | Drag from an output pin and release anywhere on another node: a menu lists that node's inputs (`●` marks inputs already wired; tooltips show the description of inputs registered for the type) |
 | Edit parameter, delay, fire-once | Right-click the wire → **Edit delay / parameter…** (Delay 0–999 s, step 0.1, 2 decimals; *Fire once*) |
 | Delete a connection | Right-click the wire → **Delete connection**, or select the wire and press **Delete** |
 | Remove every wire touching a node | Right-click the node → **Clear all connections from this node** (incoming and outgoing) |
@@ -47,9 +47,9 @@ Closing the window with unapplied changes asks **Apply / Discard / Cancel**.
 
 ## What is shown
 
-* **Nodes.** One per Thing or brush that has a non-empty `name`. Unnamed entities have no node. The header colour follows the I/O type: `monster` red, `light` yellow, `door` and `mover` blue, `speaker` and `portal` and `logic_camera` purple, `trigger` orange, `logic_relay` / `logic_gate` / `logic_timer` / `prop` / `logic_spawner` green, `playerstart` and `path_node` teal, `levelchanger` pink, `logic_state` ochre, plain `brush` grey-blue; any other type (plugin entities, `effect`, `logic_command`) grey.
-* **Pins.** The names registered for the entity's type in `io_system.IO_REGISTRY` (`get_output_names` / `get_input_names`). A collapsed node shows only pins that carry a wire, plus an "N more…" row; all other nodes' inputs are revealed while a wire is being dragged so there is always somewhere to drop it. The [generic inputs](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) (`Kill`, `SetTint` on a Thing, and so on) are not pins unless the type declares them.
-* **Wires.** Resolved by `target_id` first, then by `target_name` (first node with that name).
+* **Nodes.** One per Thing or brush that has a non-empty `name`. Each node is as wide as its longest input and output names need side by side, counted over every pin, so it keeps its width when expanded. Unnamed entities have no node. The header colour follows the I/O type: `monster` red, `light` yellow, `door` and `mover` blue, `speaker` and `portal` and `logic_camera` purple, `trigger` orange, `logic_relay` / `logic_gate` / `logic_timer` / `prop` / `logic_spawner` green, `playerstart` and `path_node` teal, `levelchanger` pink, `logic_state` ochre, plain `brush` grey-blue; any other type (plugin entities, `effect`, `logic_command`) grey.
+* **Pins.** The entity's inputs and outputs (`io_system.entity_input_names` / `entity_output_names`): the names registered for its type in `io_system.IO_REGISTRY`, then any the entity has of its own. A brush with a [GUI](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor) face, for example, has the GUI inputs and an output per button and list on its faces. A collapsed node shows only pins that carry a wire, plus an "N more…" row; all other nodes' inputs are revealed while a wire is being dragged so there is always somewhere to drop it. The [generic inputs](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) (`Kill`, `SetTint` on a Thing, and so on) are not pins unless the type declares them.
+* **Wires.** Resolved by `target_id` first, then by `target_name` (first node with that name). A group is not a node, so a connection that targets a [visgroup or brush group](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups) has no wire.
 * **Connections that cannot be drawn.** A connection whose target is not in the map, whose output or input name is not a declared pin of the type, that lives on an unnamed entity, or that is still a raw dict from an old map has no wire. The status bar reports the count (`N connections cannot be shown … click for details`) and clicking it lists them. They are preserved: **Apply** writes them back unchanged after the drawn ones.
 
 ## Layout and what is saved

@@ -1,4 +1,6 @@
-> Applies to Fio 3.5.0.1111.
+> Applies to Fio 3.6.0.0.
+
+# Debug console
 
 The Debug Console is Fio's log viewer and command line. It shows every message the engine, the I/O system, the AI and the plugins log through `editor.debug_console.debug_log`, and it accepts the commands listed on the [Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands) page. It is a tab in the Properties/Console dock in the editor and a one-line overlay at the bottom of the 3D view during Play.
 
@@ -32,10 +34,12 @@ During Play, `QtGameView.keyPressEvent` additionally honours a key named by `[Sh
 
 ### Entering commands
 
-* Type a command at the `]` prompt and press Enter. Empty lines are ignored.
+* Type a command at the `]` prompt (the empty line reads "Enter Command (or type help)") and press Enter. Empty lines are ignored.
+* The command is echoed into the log as `] command` in bold orange, so the reply below it can be read against it.
 * **Up / Down** walk the command history. Down past the newest entry clears the line.
 * History is one list, `editor.debug_console.COMMAND_HISTORY`, shared by the console tab and the in-play command line, so a command typed in one can be recalled in the other. A command identical to the previous entry is not added again. History is held in memory only and is not saved between sessions.
 * There is no tab completion. `help` prints the command summary.
+* `condump` writes the console history to a text file ([Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands)).
 
 ### Reading the output
 
@@ -55,8 +59,17 @@ Every message has a category, shown as a `[Category]` prefix and used for colour
 | `Error` | red | Errors, including unhandled exceptions |
 | `Warning` | yellow | Warnings |
 | `Info` | white | Command replies and general messages |
+| `Toasts` | orange | Every toast the editor shows (loads, saves, warnings, missing files), drawn as a card |
+| `Renderer` | lavender | Renderer switches and failures; these are toasts, so they also show under `Toasts` |
 
 A message logged under any other category name is shown in white and appears only under the **All** filter.
+
+Other things you see in the log:
+
+* **The start-up banner** (Fio's version, the website and the lines that go with them) is drawn in one frame and stays pinned at the top for 5 seconds after start-up. Then the console follows the newest line again.
+* **Toasts** are cards in their level's colour (red errors, green successes and so on): a tinted body with an accent bar. The same toast again within 2 seconds adds a `×N` count to its card instead of a new card. An error card has a copy button that puts its text on the clipboard.
+* **File names** in a message are drawn bold; the folders in front of them are not. Links are bold too, and nothing else is.
+* **Groups**: the `missing` command's listing is drawn as one group in an outline.
 
 Toolbar controls:
 
@@ -114,7 +127,9 @@ debug_log("Error", "something failed")
 
 `debug_log` may be called from any thread. The logger emits a Qt signal, which is delivered to the widget on the UI thread as a queued connection. The message is kept in the logger's 1000-entry buffer whether or not a console widget exists, and a console created later loads the buffer.
 
-Message text is inserted as HTML. Tags already in the message are preserved, so a caller can colour part of a line or include its own `<a href="filter:Name">` link. To get an entity name highlighted and clickable automatically, write it as `Name.Something`, `Name (type=...)` or `'Name'`; names are matched as `[a-zA-Z0-9_]+`.
+Message text from `debug_log` is shown as text, never as HTML, because entity names and a LogicCommand's command come from the map. Only the `Info` and `MonsterAI` categories keep a small set of formatting tags (`<b>`, `<i>`, `<u>`, `<br>`, coloured spans and `filter:` links); any other tag is shown as text. Markup written in Fio's own code goes through `debug_log_markup(category, markup)`, with every value inside it passed through `console_escape()`; `console_entity_link(name)` builds a clickable entity link. To get an entity name highlighted and clickable automatically, write it as `Name.Something`, `Name (type=...)` or `'Name'`; names are matched as `[a-zA-Z0-9_]+`.
+
+Other entry points: `debug_log_toast(message, level, category=None)` logs a toast card, `debug_log_banner(lines)` sets the start-up banner, and `debug_log_group(category, title, lines)` logs an outlined group.
 
 ### Registering commands
 
@@ -139,4 +154,4 @@ Closing the widget hides it instead of destroying it (`closeEvent`).
 
 ### Tests
 
-`tests/editor/test_debug_console.py` (widget, filters, batching, singleton rebuild), `tests/editor/test_console_history.py` (shared history), `tests/editor/test_console_key.py` (per-platform key detection and the event filter), and `tests/console/` for the commands.
+`tests/editor/test_debug_console.py` (widget, filters, batching, singleton rebuild), `tests/editor/test_debug_console_html_injection.py` (map text shown as text), `tests/editor/test_console_history.py` (shared history), `tests/editor/test_console_key.py` (per-platform key detection and the event filter), and `tests/console/` for the commands.
