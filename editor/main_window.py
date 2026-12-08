@@ -4505,6 +4505,13 @@ class MainWindow(CurveCommands, QMainWindow):
         """Reload live terrain when an undo/redo changed authored terrain data."""
         terrain = self.terrain
         terrain_data = self.state.terrain_data
+        restored = getattr(self.state, 'history_terrain_id', None)
+        if restored is not None and (terrain_data is None
+                                     or terrain_data.get('id') != restored):
+            # The step was taken of another terrain than the one selected:
+            # it is that terrain's fields that came back.
+            terrain = self.terrain_by_id(restored)
+            terrain_data = self.state.terrain_record(restored)
         if terrain is None or not isinstance(terrain_data, dict):
             return
 

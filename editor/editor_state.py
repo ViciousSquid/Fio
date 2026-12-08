@@ -569,6 +569,9 @@ class EditorState:
     #: Which of ``terrains_data`` ``terrain_data`` is: the terrain being
     #: edited (MainWindow.terrain), kept by the editor.
     active_terrain_index = 0
+    #: The id of the terrain the last undo/redo restored terrain fields
+    #: into (``None``: none, or a record without an id).
+    history_terrain_id = None
 
     def _active_index(self, records):
         index = self.active_terrain_index
@@ -1339,6 +1342,10 @@ class EditorState:
             'terrain_texture_paint': terrain_texture_paint,
             'terrain_paint_stamps': terrain_paint_stamps,
             'terrain_texture_paint_base': terrain_paint_base,
+            # Whose terrain fields these are: restored into that terrain,
+            # whichever is being edited when the step is undone.
+            'terrain_id': (self.terrain_data.get('id')
+                           if isinstance(self.terrain_data, dict) else None),
             'items': self.item_definitions.to_level_data(),
         }
         if streaming:
@@ -1505,30 +1512,40 @@ class EditorState:
 
         # Terrain CSG and baked texture paint are the terrain fields included
         # in lightweight editor history. Heightmaps remain outside checkpoints
-        # because their full blobs are much larger.
-        if 'terrain_csg_subtractions' in state and isinstance(self.terrain_data, dict):
+        # because their full blobs are much larger. They are the fields of
+        # the terrain the checkpoint was taken of: written into another (the
+        # one selected since) they wiped its paint and gave it the first's.
+        # A record with no id (or an entry from before ids were kept) is
+        # the selected terrain's, as it always was; one with an id is that
+        # terrain's, and nobody's if that terrain is gone.
+        record = self.terrain_data
+        if state.get('terrain_id') is not None:
+            record = self.terrain_record(state['terrain_id'])
+        self.history_terrain_id = (record.get('id')
+                                   if isinstance(record, dict) else None)
+        if 'terrain_csg_subtractions' in state and isinstance(record, dict):
             cuts = state.get('terrain_csg_subtractions') or []
             if cuts:
-                self.terrain_data['csg_subtractions'] = [list(cut) for cut in cuts]
+                record['csg_subtractions'] = [list(cut) for cut in cuts]
             else:
-                self.terrain_data.pop('csg_subtractions', None)
+                record.pop('csg_subtractions', None)
 
-        if 'terrain_texture_paint' in state and isinstance(self.terrain_data, dict):
+        if 'terrain_texture_paint' in state and isinstance(record, dict):
             paint = state.get('terrain_texture_paint') or []
             if paint:
-                self.terrain_data['texture_paint'] = [dict(entry) for entry in paint]
+                record['texture_paint'] = [dict(entry) for entry in paint]
             else:
-                self.terrain_data.pop('texture_paint', None)
+                record.pop('texture_paint', None)
 
         # Placed stamps and the paint under them travel with the paint.
         for key, field in (('terrain_paint_stamps', 'paint_stamps'),
                            ('terrain_texture_paint_base', 'texture_paint_base')):
-            if key in state and isinstance(self.terrain_data, dict):
+            if key in state and isinstance(record, dict):
                 values = state.get(key) or []
                 if values:
-                    self.terrain_data[field] = [dict(v) for v in values]
+                    record[field] = [dict(v) for v in values]
                 else:
-                    self.terrain_data.pop(field, None)
+                    record.pop(field, None)
 
     def undo(self):
         """Step back one operation, making the current scene redoable.

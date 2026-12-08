@@ -315,3 +315,28 @@ def test_the_blend_width_is_set_per_terrain_in_the_weld_border_group(main_window
     panel.on_terrain_chosen(1)
     qt_app.processEvents()
     assert panel.terrain is two and spin.value() == Terrain.DEFAULT_BLEND_WIDTH
+
+
+def test_undo_restores_the_terrain_it_was_taken_of_not_the_one_selected(main_window):
+    """A checkpoint's terrain fields (CSG, paint, stamps) are its terrain's:
+    undone after another terrain is selected, they go back into the first,
+    and the selected one keeps its own (they used to wipe it and give it the
+    first's)."""
+    host = main_window
+    one, two = _two(host)
+    host.set_active_terrain(two)
+    assert two.subtract_aabb((CS * 2 + 10, -500.0, 10.0), (CS * 2 + 90, 500.0, 90.0))
+    host.state.terrain_data = two.to_dict()
+    host.set_active_terrain(one)
+    host.state.save_state()                     # before the cut on one
+    assert one.subtract_aabb((10.0, -500.0, 10.0), (90.0, 500.0, 90.0))
+    host.state.terrain_data = one.to_dict()
+    host.set_active_terrain(two)                # select the other, then undo
+
+    host.undo()
+    by_id = {t.id: t for t in host.terrains}
+    records = {r['id']: r for r in host.state.terrains_data}
+    assert by_id[one.id].csg_subtractions == []
+    assert not records[one.id].get('csg_subtractions')
+    assert by_id[two.id].csg_subtractions == [[CS * 2 + 10, -500.0, 10.0, CS * 2 + 90, 500.0, 90.0]]
+    assert records[two.id]['csg_subtractions'] == by_id[two.id].csg_subtractions
