@@ -18,7 +18,8 @@
 - [Property editor](https://github.com/ViciousSquid/Fio/wiki/Property-editor) · [Scene Hierarchy](https://github.com/ViciousSquid/Fio/wiki/Scene-Hierarchy) · [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser)
 - [Logic Graph Editor](https://github.com/ViciousSquid/Fio/wiki/Logic-Graph-Editor) · [View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)
 - [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain) · [Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes) · [Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk)
-- [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator) · [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor)
+- [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
+- [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor)
 - [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console) · [Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands)
 - [System Monitor (SysMon)](https://github.com/ViciousSquid/Fio/wiki/System-Monitor-(SysMon)) · [Debug Tables](https://github.com/ViciousSquid/Fio/wiki/Debug-Tables)
 
