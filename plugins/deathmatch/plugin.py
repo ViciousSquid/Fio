@@ -14,7 +14,6 @@ ARENAS = (
     ("Load Space map (FCTF)", "Space_Arena.json",
      "Floating platforms over the void; starts Flying Capture the Flag"),
     ("Load Fortress arena", "Fortress_Arena.json", "Large fortress: floors, courtyards, long sightlines"),
-    ("Load Canyon arena", "Canyon_Arena.json", "Large canyon with mesas, ramps and bridges"),
 )
 FLAG_MODES = ("ctf", "fctf")
 

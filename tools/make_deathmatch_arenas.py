@@ -1,9 +1,9 @@
-"""Build the Deathmatch plugin's large arenas: Space, Fortress and Canyon.
+"""Build the Deathmatch plugin's large arenas: Space and Fortress.
 
-    python tools/make_deathmatch_arenas.py [space|fortress|canyon ...]
+    python tools/make_deathmatch_arenas.py [space|fortress ...]
 
-Writes plugins/deathmatch/Space_Arena.json, Fortress_Arena.json and
-Canyon_Arena.json (all three when no name is given). Original layouts, built
+Writes plugins/deathmatch/Space_Arena.json and Fortress_Arena.json (both
+when no name is given). Original layouts, built
 from Fio's own textures and sky panorama.
 
 * **Space** (Flying Capture the Flag): floating platforms over an open void
@@ -15,9 +15,6 @@ from Fio's own textures and sky panorama.
 * **Fortress** (CTF): a walled compound, two two-storey keeps facing each
   other across a long courtyard, wall-walks on the perimeter reached by
   stairs, cover and a raised dais in the middle.
-* **Canyon** (team deathmatch, CTF-ready): a long canyon floor between high
-  mesas, end plateaus for the bases, ramps of steps up the mesa sides and
-  bridges across the canyon.
 
 Every map gets Bot Navigation Nodes (``deathmatchnode``) exactly as the
 bundled CTF/Deathmatch arenas have them -- ``type``, ``name``, ``id``,
@@ -443,75 +440,7 @@ def fortress():
     finish(m, "Fortress_Arena.json", dict(red=red, blue=blue))
 
 
-# --------------------------------------------------------------------------
-# Canyon
-# --------------------------------------------------------------------------
-
-def canyon():
-    m = Map("Canyon_Arena")
-    rock, sand, stone = "concrete02.png", "Tile_03-512x512.png", "Stone_09-512x512.png"
-    L, floor_w = 7200.0, 1200.0
-    m.slab("Canyon_Floor", 0, 0, L, floor_w, 0, thick=64, tex=sand, walk=False)
-    mesa_y = 384.0
-    # Mesas along both sides, the full length, as stepped cliffs.
-    for side, sz in (("N", 1), ("S", -1)):
-        m.slab(f"Mesa_{side}", 0, sz * (floor_w / 2 + 600), L, 1200, mesa_y, thick=mesa_y + 64, tex=rock)
-        m.box(f"Cliff_{side}", (0, mesa_y + 192, sz * (floor_w / 2 + 1240)), (L, 384, 80), rock)
-        # Step ramps up the cliff faces: two per side.
-        for i, x in enumerate((-1600, 1600)):
-            m.stairs(f"Ramp_{side}{i}", x - 288 * 2, sz * (floor_w / 2 - 96), "x", 1, 160, 0, mesa_y)
-            # The flight runs along the cliff foot; it ends beside the mesa.
-            m.slab(f"Ramp_{side}{i}_Top", x + 96, sz * (floor_w / 2 - 96), 192, 192, mesa_y,
-                   thick=32, tex=stone, walk=False)
-            m.box(f"Ramp_{side}{i}_Join", (x + 96, mesa_y - 16, sz * (floor_w / 2 + 16)), (192, 32, 32), stone)
-            m.extra_nodes.append((x + 96, mesa_y, sz * (floor_w / 2 - 96)))
-    # Coverage of the canyon floor and the mesa tops.
-    m.walk.append((-L / 2 + 160, L / 2 - 160, -floor_w / 2 + 110, floor_w / 2 - 110, 0))
-    # Bridges across the canyon between the mesas.
-    for i, x in enumerate((-2600, 0, 2600)):
-        m.box(f"Bridge_{i}", (x, mesa_y - 16, 0), (192, 32, floor_w + 64), stone)
-        m.box(f"Bridge_{i}_RailE", (x + 104, mesa_y + 24, 0), (16, 48, floor_w), stone)
-        m.box(f"Bridge_{i}_RailW", (x - 104, mesa_y + 24, 0), (16, 48, floor_w), stone)
-        m.walk.append((x, x, -floor_w / 2 + 120, floor_w / 2 - 120, mesa_y))
-    # Boulders on the floor; arches over the canyon for sightline breaks.
-    for i, (bx, bz, bs) in enumerate(((-3000, 200, 220), (-2000, -250, 180), (-900, 300, 260),
-                                      (600, -120, 200), (2000, 250, 180), (3000, -200, 220),
-                                      (0, 0, 160))):
-        m.box(f"Boulder_{i}", (bx, bs / 2, bz), (bs, bs, bs), rock)
-    # Base plateaus at both ends of the canyon, lower than the mesas.
-    base_y = 192.0
-    for team, sx in (("red", -1), ("blue", 1)):
-        px = sx * (L / 2 - 400)
-        m.slab(f"{team}_Plateau", px, 0, 640, floor_w - 160, base_y, thick=base_y + 64, tex=stone)
-        m.stairs(f"{team}_PlateauStair", px - sx * (320 + 288), 0, "x", sx, 192, 0, base_y)
-        m.box(f"{team}_Banner", (px + sx * 300, base_y + 160, 0), (24, 320, 320), stone)
-    m.walk.extend(((-L / 2 + 140, L / 2 - 140, floor_w / 2 + 160, floor_w / 2 + 1080, mesa_y),
-                   (-L / 2 + 140, L / 2 - 140, -floor_w / 2 - 1080, -floor_w / 2 - 160, mesa_y)))
-    for y in (560, 900):
-        m.air_layer([-3200, -2400, -1600, -800, 0, 800, 1600, 2400, 3200], [-900, 0, 900], y)
-    m.thing("playerstart", (-(L / 2 - 400), base_y + 50, 200), "PlayerStart_1", angle=90, primary=True,
-            creation_index=0, sky_image="assets/backgrounds/cloudy-sky-panorama.webp")
-    m.thing("deathmatchsettings", (0, 0, 0), "Arena_Rules", frag_limit=60, time_limit=900.0,
-            respawn_delay=3.0, spawn_protection=1.5, seed=23, show_hud=True,
-            game_type="teamdeathmatch", player_team="red", capture_limit=3, flag_return_time=40)
-    red, blue = (-(L / 2 - 300), base_y, 0), ((L / 2 - 300), base_y, 0)
-    m.thing("deathmatchflag", red, "red_flag", team="red")
-    m.thing("deathmatchflag", blue, "blue_flag", team="blue")
-    team_things(m, "red", (-(L / 2 - 420), base_y, 0), 90, ["Mesa", "Arroyo", "Butte", "Gulch"],
-                ["normal", "hard", "easy", "normal"])
-    team_things(m, "blue", ((L / 2 - 420), base_y, 0), 270, ["Ravine", "Bluff", "Gorge", "Ridge"],
-                ["normal", "easy", "hard", "normal"])
-    for i, x in enumerate((-3000, -1500, 0, 1500, 3000)):
-        m.light(f"Arena_Light_{i}", (x, 700, 0), radius=2200, intensity=1.2, colour=(255, 236, 210))
-    m.pickup("Health_W", (-1600, 50, 0), "health", 50)
-    m.pickup("Health_E", (1600, 50, 0), "health", 50)
-    m.pickup("Shotgun_Bridge", (0, mesa_y + 50, 0), "item", item="gun2")
-    m.pickup("Ammo_N", (0, mesa_y + 50, floor_w / 2 + 600), "ammo", 8)
-    m.pickup("Ammo_S", (0, mesa_y + 50, -(floor_w / 2 + 600)), "ammo", 8)
-    finish(m, "Canyon_Arena.json", dict(red=red, blue=blue))
-
-
-BUILDERS = dict(space=space, fortress=fortress, canyon=canyon)
+BUILDERS = dict(space=space, fortress=fortress)
 
 if __name__ == "__main__":
     for name in [a for a in sys.argv[1:] if not a.startswith("--")] or list(BUILDERS):

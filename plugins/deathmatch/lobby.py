@@ -20,7 +20,7 @@ BUNDLED = {"ctf": "CTF_Arena.json", "fctf": "Space_Arena.json"}
 #: Map choices: (label, file); None is the mode's bundled arena, "" the
 #: map open in the editor.
 MAPS = (("Bundled arena", None), ("Space Arena", "Space_Arena.json"),
-        ("Fortress Arena", "Fortress_Arena.json"), ("Canyon Arena", "Canyon_Arena.json"),
+        ("Fortress Arena", "Fortress_Arena.json"),
         ("Current map", ""))
 
 

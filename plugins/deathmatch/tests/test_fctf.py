@@ -26,7 +26,7 @@ from plugins.deathmatch.tests.test_lan import linked  # noqa: F401
 pytestmark = pytest.mark.qt
 
 HERE = Path(__file__).parents[1]
-MAPS = ("Space_Arena.json", "Fortress_Arena.json", "Canyon_Arena.json")
+MAPS = ("Space_Arena.json", "Fortress_Arena.json")
 
 
 def start(things, brushes=(), player=(0, 0, -1500)):

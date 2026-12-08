@@ -27,7 +27,7 @@ Install the same Fio checkout and this plugin on each computer, then open
 
 - **Host:** enter your player/game names, select Deathmatch, Team Deathmatch,
   Capture the Flag or Flying Capture the Flag, choose the bundled arena, one of
-  the large arenas (Space, Fortress, Canyon) or your current map, set the
+  the large arenas (Space, Fortress) or your current map, set the
   appropriate score limit and click **Host game**.
 - **Join:** click **Refresh LAN games**, select a discovered game and click
   **Join selected game**. The list shows game type, player count and address.
@@ -200,13 +200,13 @@ flag to return it.
 
 ## The large arenas
 
-`tools/make_deathmatch_arenas.py` generates three original arenas into this
-folder (run `python tools/make_deathmatch_arenas.py`, or name `space`,
-`fortress` or `canyon`). Each is checked as it is built: every node has a
+`tools/make_deathmatch_arenas.py` generates two original arenas into this
+folder (run `python tools/make_deathmatch_arenas.py`, or name `space`
+or `fortress`). Each is checked as it is built: every node has a
 neighbour, a walker can route from flag to flag both ways, and the flight
 graph joins the two flags. Each is sized for 8–16 players and plays DM, TDM
 and CTF (choose the mode in the lobby). Load them from **Plugins → deathmatch
-→ Load Space map (FCTF) / Load Fortress arena / Load Canyon arena**, or pick them in the LAN dialog.
+→ Load Space map (FCTF) / Load Fortress arena**, or pick them in the LAN dialog.
 
 - **Space** (FCTF): floating bases and wing platforms in a void, a central
   hub, and a raised crown deck with a lift. The crown has a low-gravity
@@ -214,8 +214,6 @@ and CTF (choose the mode in the lobby). Load them from **Plugins → deathmatch
   three heights. Falling into the void (a hurt trigger far below) kills.
 - **Fortress** (CTF): two keeps with upper floors, wall-walks reached by
   stairs, and a central dais.
-- **Canyon** (TDM): a long canyon floor between mesas with step ramps,
-  bridges, boulders and plateaus, with air layers above for flyers.
 
 ## Gravity volumes
 
