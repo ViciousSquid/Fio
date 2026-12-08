@@ -336,8 +336,10 @@ class TerrainEditorPanel(QWidget):
         self.terrain_list_label.setObjectName("TerrainObjectLabel")
         self.terrain_list_label.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self.terrain_list_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
-        self.terrain_list_label.setMinimumWidth(self.terrain_list_label.sizeHint().width())
         terrain_row.addWidget(self.terrain_list_label)
+        # Measured once the strip's (bold) style is applied.
+        self.terrain_list_label.ensurePolished()
+        self.terrain_list_label.setMinimumWidth(self.terrain_list_label.sizeHint().width())
         self.terrain_combo = QComboBox()
         self.terrain_combo.setObjectName("TerrainListCombo")
         self.terrain_combo.setToolTip("The terrain this panel edits: one of the map's terrains")
