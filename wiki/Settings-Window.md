@@ -18,27 +18,26 @@
 
 | Control | Range | Key |
 |---|---|---|
-| **Enable Autosave** | | see note |
-| **Interval (min):** | 5–60 | see note |
+| **Enable Autosave** | | `[Editor] autosave_enabled` |
+| **Interval (min):** | 5–60 | `[Editor] autosave_interval` |
 
-These two controls are not connected to `settings.ini`: they always open unticked and at 10, and changing them does nothing. Autosave is set in `settings.ini` with `[Editor] autosave_enabled` and `[Editor] autosave_interval`.
+Autosave writes the open map to an autosave file on this timer, only when it has unsaved changes and never during Play. A new interval starts counting when you press **OK**.
 
 ### 3D View
 
 | Control | What it does | Key |
 |---|---|---|
-| **Highlight selected brushes** | Saved, but nothing in Fio reads it. | `[Display] sync_selection` |
-| **Click to select in 3D view** | Saved, but nothing in Fio reads it. | `[Display] click_select_3d` |
+| **Highlight selected brushes** | The selected brush is tinted and outlined in yellow in the 3D view. Off, the selection shows only by its transform gizmo (and a selected Thing's dashed bounds). | `[Display] sync_selection` |
+| **Click to select in 3D view** | A plain left click selects in the 3D view, as `Shift`+click does. A press on the gizmo's handles still drags them. Off, only `Shift`+click selects (`Shift`+`Alt`+click cycles through what lies behind). | `[Display] click_select_3d` |
 | **Hidden lights give no light** | A light hidden with `H` stops lighting the 3D view until it is shown again. Off, a hidden light still lights the editor. In Play a hidden light never lights. | `[Display] hide_hidden_lights` |
 | **Focus Player_Start on load** | Loading a map moves the 3D camera to the Player Start and centres the 2D views on it. | `[Display] place_camera_at_player_start` |
-| **Selection Transparency:** (0–100%) | Saved, but nothing in Fio reads it. | `[Display] selection_transparency` |
 | **Tool Brush Opacity:** (0–100%) | How opaque clip, trigger and gravity brushes are drawn in the 3D view while editing, in every display mode. They are never drawn in Play. | `[Display] ToolOpacity` |
 
 ### 2D Views
 
 | Control | What it does | Key |
 |---|---|---|
-| **Show connection lines** | Saved, but nothing in Fio reads it. Connection links are shown with **View > Connection Links** (`F1`). | `[Display] show_connections` |
+| **Show connection lines** | I/O connection lines between entities, in the 2D and 3D views. **View > Connection Links** (`F1`) switches the same setting while you work, and Fio remembers it for the next start. | `[Display] show_connections` |
 | **Locked items not selectable** | Locked objects cannot be selected in the 2D views. | `[Display] locked_not_selectable_2d` |
 
 ### Tooltips
@@ -121,7 +120,7 @@ How kiosk mode (`F12` in Play) shows the game.
 
 | Control | What it does | Key |
 |---|---|---|
-| **Invert Mouse Look** | Saved, but nothing in Fio reads it. | `[Controls] invert_mouse` |
+| **Invert Mouse Look** | Moving the mouse forward looks down, in Play and in the editor's right-mouse look. | `[Controls] invert_mouse` |
 | **Middle Click to Drag in 2D Views** | The middle mouse button pans the 2D views. | `[Controls] middle_click_drag` |
 
 ## Split Screen tab
@@ -152,9 +151,10 @@ How weapon pickups look in the world. Flat without Rotates is the classic look.
 After **OK**, these apply at once:
 
 - Gore, tooltips, the UI font size and the audio volumes.
-- Autosave timing, if its `settings.ini` keys changed.
+- Autosave, if it was switched or its interval changed.
 - The kiosk window mode, if kiosk mode is running.
 - Glasses, hidden lights, Tool Brush Opacity and the pickup look.
+- Highlight selected brushes, Click to select in 3D view, Invert Mouse Look and Show connection lines.
 - The renderer.
 - Toolbar Zoom and the toolbar button size.
 - The Restore Layout and Reset Layout shortcuts (`[Controls] restore_layout`, `reset_layout`); see [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus).

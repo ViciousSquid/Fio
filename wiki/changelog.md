@@ -85,7 +85,7 @@ See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Colli
 - **Biome blending.** Where terrains touch, height, colours, textures and grass cross-fade along a meandering line, over the Terrain Editor's **Blend Width**.
 - **Terrain from a brush.** Right-click a brush and choose **Convert To: > Terrain** for a terrain covering its footprint.
 - **Resize.** A selected terrain has resize handles in the 2D views. Its edges move by whole chunks across the ground. In the side views the top edge scales its heights and the bottom edge lifts it.
-- **Terrain brush bar.** Sculpt and stamp settings sit on a bar across the top of the 3D view while sculpting. Sculpting starts from **Sculpt/Stamp** on the terrain's Scene Hierarchy menu.
+- **Terrain brush bar.** Sculpt and stamp settings sit on a bar across the top of the 3D view while sculpting. Its tool menu offers Raise, Lower, Flatten and Smooth. Sculpting starts from **Sculpt/Stamp** on the terrain's Scene Hierarchy menu.
 - **Fixed Lighting.** Terrain is lit as brushes are in Classic unless the Terrain Editor's **Sky** option is on, which gives it its own sun and sky light. Maps saved before keep their old look.
 
 ## GUI SURFACES
@@ -124,6 +124,7 @@ See [Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes).
 - **Alerts.** Monsters notice gunfire, explosions, splashes, portal transits, bodies, deaths, near misses and other monsters' shouts, then stop, walk to the spot, look around and return. A yellow or red `!` or `?` over a monster shows what it is doing. Sound does not travel through walls.
 - **Gravity.** Monsters follow gravity volumes, walking on walls and ceilings.
 - **Noises.** `debugsounds` draws each noise in Play as a fading disc, as far as monsters can hear it.
+- **Non-hostile and Projectile Sprite work.** A **Non-hostile** monster never chases or attacks the player. A flying monster's **Projectile Sprite** is drawn for its shots. The AI's **Range** is now labelled **Hearing range**, which is what it sets.
 
 See [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster).
 
@@ -184,6 +185,8 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 - **Cutscene images.** The cutscene wizard has image events, taking images from the `assets/` folder only.
 - **Asset Browser.** The Audio tab is a list of path, length and a play/stop button, and hides the sounds the engine plays by itself. Model tiles show a shaded, textured thumbnail, cached on disk (`[AssetBrowser] WireframePreviews = True` brings back the wireframes).
 - **Play HUD prompts.** How-to prompts show once a session, the throw prompt is gone, and a use trigger's own **Use Label** always shows.
+- **Settings that work.** **Autosave** on Settings > Editor is saved and loaded. **Highlight selected brushes**, **Click to select in 3D view**, **Show connection lines** (also remembered from `F1`) and **Invert Mouse Look** now do what they say. Show Caulk and Selection Transparency, which did nothing, are gone.
+- **Console.** `r_renderer Classic` switches to Classic, as `r_renderer Forward` does. **Help > Keys** lists `F9` in Play as split-screen.
 
 ## FROM THE 3.5.2 UPDATES
 

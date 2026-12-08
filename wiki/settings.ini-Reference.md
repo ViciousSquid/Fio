@@ -31,14 +31,14 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 
 | Key | Type | Shipped | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `show_caulk` | bool | `True` | `True` | — | Written by the Settings window (its checkbox is not shown). Changing it only refreshes the views |
-| `sync_selection` | bool | `True` | `True` | Settings > Editor > **Highlight selected brushes** | Stored; nothing else reads it |
-| `click_select_3d` | bool | `True` | `False` | Settings > Editor > **Click to select in 3D view** | Stored; nothing else reads it |
+| `show_caulk` | bool | `True` | — | — | Obsolete: nothing reads it, and Fio no longer writes it |
+| `sync_selection` | bool | `True` | `True` | Settings > Editor > **Highlight selected brushes** | The selected brush is tinted and outlined in the 3D view; off, only its gizmo shows it |
+| `click_select_3d` | bool | `True` | `False` | Settings > Editor > **Click to select in 3D view** | A plain left click selects in the 3D view, as `Shift`+click does (a press on the gizmo still drags it) |
 | `hide_hidden_lights` | bool | | `False` | Settings > Editor > **Hidden lights give no light** | A light hidden with `H` stops lighting the editor's 3D view until shown again. In Play a hidden light never lights |
 | `place_camera_at_player_start` | bool | `True` | `True` | Settings > Editor > **Focus Player_Start on load** | Loading a map moves the 3D camera to the Player Start and centres the 2D views on it |
-| `selection_transparency` | int 0–100 | `50` | `50` | Settings > Editor > **Selection Transparency** | Stored; nothing else reads it |
+| `selection_transparency` | int 0–100 | `50` | — | — | Obsolete: nothing reads it, and Fio no longer writes it |
 | `ToolOpacity` | int 0–100 | `30` | `30` | Settings > Editor > **Tool Brush Opacity** | How opaque clip, trigger and gravity brushes are drawn in the 3D view while editing (never drawn in Play). Out-of-range values are clamped. See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures) |
-| `show_connections` | bool | `True` | `True` | Settings > Editor > **Show connection lines** | Stored; the connection lines themselves are switched with `F1` (`[Shortcuts] key_show_connections`) |
+| `show_connections` | bool | `True` | `True` | Settings > Editor > **Show connection lines**, `F1`, **View > Connection Links** | I/O connection lines in the 2D and 3D views. `F1` (`[Shortcuts] key_show_connections`) switches it and saves the choice |
 | `locked_not_selectable_2d` | bool | `True` | `False` | Settings > Editor > **Locked items not selectable** | Locked brushes and entities cannot be selected in the 2D views |
 | `show_fps` | bool | `True` | `False` | Settings > Display > **Show FPS Counter**; console `fps` | FPS counter in the 3D view |
 | `always_show_sysmon` | bool | `False` | `False` | Settings > Display > **Always Show System Monitor (F3)** | Opens the [System Monitor](https://github.com/ViciousSquid/Fio/wiki/System-Monitor-(SysMon)) expanded at start-up |
@@ -76,7 +76,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | Key | Type | Shipped | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `middle_click_drag` | bool | `True` | value of `MiddleClickDrag`, else `False` | Settings > Mouse > **Middle Click to Drag in 2D Views** | Middle mouse button pans the 2D views. `MiddleClickDrag` (written `middleclickdrag` in the shipped file) is the older name, used only when `middle_click_drag` is absent |
-| `invert_mouse` | bool | `False` | `False` | Settings > Mouse > **Invert Mouse Look** | Stored; nothing else reads it |
+| `invert_mouse` | bool | `False` | `False` | Settings > Mouse > **Invert Mouse Look** | Moving the mouse forward looks down, in Play and in the editor's right-mouse look |
 | `p2_turn_sensitivity` | int, °/s | `30` | `10` | Settings > Split Screen > **Turn Sensitivity** (30–500) | How fast player 2 turns with the arrow keys or the right stick |
 | `save_layout` | key sequence | | `Ctrl+Shift+S` | By hand | Shortcut of **View > Save Layout** |
 | `restore_layout` | key sequence | | `Ctrl+Shift+L` | By hand | Shortcut of **View > Restore Layout** |
@@ -151,11 +151,9 @@ Kiosk mode is Play in the game window, with all editor chrome hidden (`F12` in P
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `property_editor_tooltips` | bool | `True` | `True` | Settings > Editor > Tooltips > **Property Editor** | Tooltips on the Property Editor |
 | `toolbar_tooltips` | bool | `True` | `True` | Settings > Editor > Tooltips > **Toolbar** | Tooltips on the toolbar |
-| `autosave_enabled` | bool | | `True` | By hand | Autosave the open map on a timer |
-| `autosave_interval` | int, minutes | | `10` | By hand | Autosave interval, clamped to 1–60 |
+| `autosave_enabled` | bool | | `True` | Settings > Editor > **Enable Autosave** | Autosave the open map on a timer |
+| `autosave_interval` | int, minutes | | `10` | Settings > Editor > **Interval (min)** (5–60) | Autosave interval. A hand-set value is clamped to 1–60; the Settings window shows (and saves) one below 5 as 5 |
 | `curve_convert_menu` | `buttons` / `items` / `icon_items` | | `buttons` | By hand | How a brush's right-click menu offers to make it a curve: three small buttons in a row, a menu item each, or a menu item each with its icon. See [Curves](https://github.com/ViciousSquid/Fio/wiki/Curves) |
-
-The **Autosave** box on Settings > Editor is not connected to `autosave_enabled` or `autosave_interval`: set them in the file.
 
 ## [Layout]
 

@@ -99,12 +99,12 @@ Play, where these brushes are never drawn.
 
 A Prop's **Collision** can be Off, AABB, Mesh or **Simplified**. Simplified
 collides as a few convex pieces rather than the model's triangles: cheaper,
-and it does not catch on small details. A prop_physics has the same choice
-in its Physics tab. New Props start Simplified. To make Mesh the default,
-set this in `settings.ini`:
+and it does not catch on small details. A prop_physics always collides as
+its Simplified shape (its Collision row shows it, greyed). New Props start
+Simplified. To make Mesh the default for Props, set this in `settings.ini`:
 
 ```ini
-[Physics]
+[Settings]
 simplified_collision = False
 ```
 

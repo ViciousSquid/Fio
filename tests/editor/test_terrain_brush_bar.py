@@ -3,7 +3,7 @@
 Sculpting starts from a terrain's right-click menu ("Sculpt/Stamp", in the
 Scene Hierarchy) and stops with Esc, the same item again,
 selecting something else or another tool. The bar (shown while it is on)
-holds the mode (Sculpt / Stamp), the sculpt tool (Raise / Lower / Flatten),
+holds the mode (Sculpt / Stamp), the sculpt tool (Raise / Lower / Flatten / Smooth),
 the stamp texture, the size / intensity / feather sliders and a "⋯" menu with
 Clear Sculpt, Clear Texture Paint and the stamp file. The Terrain Editor no
 longer has a Sculpt/Stamp tab, nor anything that starts sculpting.
@@ -320,7 +320,7 @@ def test_the_tool_menu_switches_the_sculpt_tool(editor, qt_app):
     _window, panel, view = editor
     bar = view.terrain_brush_bar
     _sculpt_on(panel, qt_app, 'raise')
-    assert [a.text() for a in bar.tool_menu.actions()] == ["Raise", "Lower", "Flatten"]
+    assert [a.text() for a in bar.tool_menu.actions()] == ["Raise", "Lower", "Flatten", "Smooth"]
     assert bar.tool_actions['raise'].isChecked()
 
     bar.tool_actions['lower'].trigger()
@@ -350,15 +350,17 @@ def test_the_wheel_over_the_tool_cycles_it(editor, qt_app):
     wheel(-120)
     assert view.terrain_sculpt_mode == 'flatten'
     wheel(-120)
+    assert view.terrain_sculpt_mode == 'smooth'
+    wheel(-120)
     assert view.terrain_sculpt_mode == 'raise', "it wraps"
     wheel(120)
-    assert view.terrain_sculpt_mode == 'flatten'
+    assert view.terrain_sculpt_mode == 'smooth'
 
 
 def test_the_bar_s_buttons_show_they_can_be_clicked(editor, qt_app):
     _window, _panel, view = editor
     bar = view.terrain_brush_bar
-    assert bar.tool_button.toolTip() == "Sculpt tool: Raise, Lower or Flatten"
+    assert bar.tool_button.toolTip() == "Sculpt tool: Raise, Lower, Flatten or Smooth"
     for button in (bar.mode_button, bar.tool_button, bar.stamp_thumb, bar.more_button):
         assert button.cursor().shape() == Qt.PointingHandCursor, button.objectName()
         assert button.focusPolicy() == Qt.NoFocus

@@ -719,7 +719,10 @@ all accumulated time when it runs, so simulation time is not lost.
         row_of = t.row_of
         for row in awake_rows:
             p = props[row]
-            if p.get('_kill', False) or p.get('target_name', None) is not None:
+            if (p.get('_kill', False) or p.get('target_name', None) is not None
+                    or p.get('non_hostile', False)):
+                # Non-hostile monsters take the per-monster path, which
+                # keeps them off the player (see _update_monster).
                 scalar[row] = True
                 continue
             aggro_id = p.get('_aggro_target', None)
@@ -1474,7 +1477,8 @@ all accumulated time when it runs, so simulation time is not lost.
 
         # ---- Notarget: skip all player-targeting when cheat is active ----
         #      Monsters still gravity-fall and patrol, just don't chase/attack.
-        if self.lt.player_runtime.notarget:
+        #      A Non-hostile monster (its property) is always like this.
+        if self.lt.player_runtime.notarget or thing.properties.get('non_hostile', False):
             _set_render_flag(thing, 'is_shooting', False)
             if mid in self.monster_states:
                 self.monster_states[mid]['anim_timer'] = 0.0
@@ -2332,6 +2336,9 @@ the scalar fallback for callers that do not have the dense table.
         direction = direction / dir_len
 
         lifetime = MONSTER_PROJECTILE_MAX_DIST / MONSTER_PROJECTILE_SPEED
+        # The monster's own Projectile Sprite, when it has one.
+        self.lt.combat_runtime.note_projectile_sprite(
+            owner_id, thing.properties.get('projectile_sprite', ''))
         self.lt.combat_runtime._add_monster_projectile(
             (start_pos.x, start_pos.y, start_pos.z),
             (direction.x * MONSTER_PROJECTILE_SPEED,

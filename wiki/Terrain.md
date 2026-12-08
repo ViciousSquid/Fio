@@ -365,10 +365,10 @@ Sculpting and stamping start from a terrain's right-click menu in the Scene Hier
 | Control | Range / default | Effect |
 |---|---|---|
 | Mode word (**Sculpt** / **Stamp**) | | A click switches between sculpting and stamping |
-| Sculpt tool (**Raise ▾**) | Raise / Lower / Flatten | Its menu, or the mouse wheel over it, picks the tool. Sculpt mode only |
+| Sculpt tool (**Raise ▾**) | Raise / Lower / Flatten / Smooth | Its menu, or the mouse wheel over it, picks the tool. Sculpt mode only |
 | Stamp thumbnail | | Stamp mode only: the texture a click will stamp (the Asset Browser's selection) |
 | **Size** | 8..512, default 64 | World-space *diameter*; the radius passed to the terrain is half of it |
-| **Intensity** (Sculpt) | 1..200, default 20 | Raise/Lower: `apply_sculpt_at(±strength)`. Flatten: `flatten_sculpt_at(min(strength / 20, 1))` |
+| **Intensity** (Sculpt) | 1..200, default 20 | Raise/Lower: `apply_sculpt_at(±strength)`. Flatten: `flatten_sculpt_at(min(strength / 20, 1))`. Smooth: `smooth_sculpt_at(min(strength / 20, 1))` |
 | **Intensity** (Stamp) | 0..100 %, default 100 | Stamp opacity |
 | **Feather** (Stamp) | 0..100 %, default 25 | Stamp edge softness |
 | **⋯** | | **Clear Sculpt**, **Clear Texture Paint** (one undo step), **Import Stamp…**, **Export Stamp…** for the active terrain |

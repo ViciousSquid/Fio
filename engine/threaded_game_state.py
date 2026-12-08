@@ -138,6 +138,9 @@ class RenderState:
         self.damage_marks = ()
         #: Live monster projectiles, as an ``(N, 3)`` float32 array of positions.
         self.projectiles = np.empty((0, 3), dtype=np.float32)
+        #: ``((sprite path, positions), ...)``: projectiles of monsters with
+        #: their own Projectile Sprite (LogicCombat.projectile_sprite_batches).
+        self.projectile_sprite_batches = ()
         #: Rockets in flight (armed projectiles), drawn as rockets.
         self.rockets = np.empty((0, 3), dtype=np.float32)
 
@@ -255,6 +258,7 @@ class RenderState:
         self.damage_marks = ()
         #: Live monster projectiles, as an ``(N, 3)`` float32 array of positions.
         self.projectiles = _NO_POSITIONS
+        self.projectile_sprite_batches = ()
         #: Rockets in flight (armed projectiles), drawn as rockets.
         self.rockets = _NO_POSITIONS
         self.muzzle_flash_active = False

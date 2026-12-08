@@ -13,7 +13,7 @@ from editor.portal_links import set_group_active, sync_group_to
 from engine.change_journal import touch
 from engine.items import ITEM_IDS
 from engine.spatial import set_authored_flag
-from engine.renderer import WATER_QUALITIES, available_renderers
+from engine.renderer import WATER_QUALITIES, available_renderers, canonical_name
 
 # Try to import I/O system (available in both editor and play mode)
 try:
@@ -1435,9 +1435,16 @@ class ConsoleCommandHandler:
                 for name in names)
             debug_log("Info", f"Renderers: {listing}")
             return
+        # A renderer's other name counts too: Classic is Forward.
+        from engine.renderer.registry import ALIASES
+        alias = next((name for name in ALIASES if name.lower() == wanted.lower()), None)
+        if alias is not None:
+            wanted = canonical_name(alias)
         match = next((name for name in names if name.lower() == wanted.lower()), None)
         if match is None:
-            debug_log("Warning", f"No renderer '{wanted}'. Registered: {', '.join(names)}")
+            others = ", ".join(f"{a} ({n})" for a, n in ALIASES.items())
+            debug_log("Warning", f"No renderer '{wanted}'. Registered: {', '.join(names)}"
+                                 + (f"; also {others}" if others else ""))
             return
         was = view.renderer_mode
         if view.switch_renderer(match):

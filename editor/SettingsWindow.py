@@ -101,14 +101,16 @@ class SettingsWindow(QDialog):
         view_3d_group = QGroupBox("3D View")
         view_3d_layout = QVBoxLayout()
         
-        self.show_caulk_checkbox = QCheckBox("Show Caulk textures")
-        #view_3d_layout.addWidget(self.show_caulk_checkbox)
-        
         self.sync_selection_checkbox = QCheckBox("Highlight selected brushes")
+        self.sync_selection_checkbox.setToolTip(
+            "Tint the selected brush and outline it in yellow in the 3D view.\n"
+            "Off: the selection shows only by its transform gizmo.")
         view_3d_layout.addWidget(self.sync_selection_checkbox)
         
         self.click_select_3d_checkbox = QCheckBox("Click to select in 3D view")
-        self.click_select_3d_checkbox.setToolTip("Allow selecting brushes/things by clicking in the 3D view (without Shift)")
+        self.click_select_3d_checkbox.setToolTip(
+            "Select brushes and things with a plain left click in the 3D view.\n"
+            "Off: Shift+click selects (Shift+Alt+click cycles through what is behind).")
         view_3d_layout.addWidget(self.click_select_3d_checkbox)
 
         self.hide_hidden_lights_checkbox = QCheckBox("Hidden lights give no light")
@@ -125,19 +127,6 @@ class SettingsWindow(QDialog):
         )
         view_3d_layout.addWidget(self.place_camera_at_player_start_checkbox)
         
-        selection_trans_layout = QHBoxLayout()
-        selection_trans_layout.addWidget(QLabel("Selection Transparency:"))
-        self.selection_transparency_slider = QSlider(Qt.Horizontal)
-        self.selection_transparency_slider.setRange(0, 100)
-        self.selection_transparency_slider.setValue(50)
-        self.selection_transparency_slider.setTickPosition(QSlider.TicksBelow)
-        self.selection_transparency_slider.setTickInterval(10)
-        selection_trans_layout.addWidget(self.selection_transparency_slider)
-        self.selection_transparency_label = QLabel("50%")
-        self.selection_transparency_slider.valueChanged.connect(
-            lambda v: self.selection_transparency_label.setText(f"{v}%"))
-        selection_trans_layout.addWidget(self.selection_transparency_label)
-        view_3d_layout.addLayout(selection_trans_layout)
 
         # [Display] ToolOpacity: clip, trigger and gravity brushes are always
         # see-through while editing (engine.tool_textures.opacity).
@@ -166,6 +155,10 @@ class SettingsWindow(QDialog):
         view_2d_layout = QVBoxLayout()
         
         self.show_connections_checkbox = QCheckBox("Show connection lines")
+        self.show_connections_checkbox.setToolTip(
+            "Draw I/O connection lines between entities in the 2D and 3D views.\n"
+            "F1 (or View > Connection Links) switches them while you work, and\n"
+            "Fio remembers the choice.")
         view_2d_layout.addWidget(self.show_connections_checkbox)
         
         self.locked_not_selectable_checkbox = QCheckBox("Locked items not selectable")
@@ -530,6 +523,8 @@ class SettingsWindow(QDialog):
         mouse_layout = QVBoxLayout()
         
         self.invert_mouse_checkbox = QCheckBox("Invert Mouse Look")
+        self.invert_mouse_checkbox.setToolTip(
+            "Moving the mouse forward looks down, in Play and in editor mouse look.")
         mouse_layout.addWidget(self.invert_mouse_checkbox)
         
         self.middle_click_drag_checkbox = QCheckBox("Middle Click to Drag in 2D Views")
@@ -712,14 +707,14 @@ class SettingsWindow(QDialog):
         """)
 
     def load_settings(self):
-        self.show_caulk_checkbox.setChecked(self.config.getboolean('Display', 'show_caulk', fallback=True))
+        self.autosave_checkbox.setChecked(
+            self.config.getboolean('Editor', 'autosave_enabled', fallback=True))
+        self.autosave_interval_spin.setValue(max(5, min(60, self.config.getint(
+            'Editor', 'autosave_interval', fallback=10))))
         self.sync_selection_checkbox.setChecked(self.config.getboolean('Display', 'sync_selection', fallback=True))
         self.click_select_3d_checkbox.setChecked(self.config.getboolean('Display', 'click_select_3d', fallback=False))
         self.hide_hidden_lights_checkbox.setChecked(
             self.config.getboolean('Display', 'hide_hidden_lights', fallback=False))
-        selection_trans = self.config.getint('Display', 'selection_transparency', fallback=50)
-        self.selection_transparency_slider.setValue(selection_trans)
-        self.selection_transparency_label.setText(f"{selection_trans}%")
         from engine import tool_textures
         tool_percent = int(round(tool_textures.opacity(self.config) * 100))
         self.tool_opacity_slider.setValue(tool_percent)
@@ -854,13 +849,15 @@ class SettingsWindow(QDialog):
     def _save_settings(self):
         if not self.config.has_section('Display'): 
             self.config.add_section('Display')
+        if not self.config.has_section('Editor'):
+            self.config.add_section('Editor')
+        self.config.set('Editor', 'autosave_enabled', str(self.autosave_checkbox.isChecked()))
+        self.config.set('Editor', 'autosave_interval', str(self.autosave_interval_spin.value()))
         
-        self.config.set('Display', 'show_caulk', str(self.show_caulk_checkbox.isChecked()))
         self.config.set('Display', 'sync_selection', str(self.sync_selection_checkbox.isChecked()))
         self.config.set('Display', 'click_select_3d', str(self.click_select_3d_checkbox.isChecked()))
         self.config.set('Display', 'hide_hidden_lights',
                         str(self.hide_hidden_lights_checkbox.isChecked()))
-        self.config.set('Display', 'selection_transparency', str(self.selection_transparency_slider.value()))
         from engine import tool_textures
         self.config.set('Display', tool_textures.OPACITY_KEY, str(self.tool_opacity_slider.value()))
         self.config.set('Display', 'show_connections', str(self.show_connections_checkbox.isChecked()))

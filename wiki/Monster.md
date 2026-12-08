@@ -17,7 +17,7 @@ A **Monster** (`type: "monster"`, class `editor.things.Monster`) is a hostile ac
 | `health` | | int | `100` | Hit points. |
 | `damage` | | int | `10` | Damage per attack. |
 | `sprite_width`, `sprite_height` | | int | `128`, `192` (human); `160`, `160` (flying) | Sprite size in world units. |
-| `sight` | **Range** | int | `512` (set when the AI group is first shown) | How far the monster hears noises. The eye button previews the radius in the viewports. |
+| `sight` | **Hearing range** | int | `512` (set when the AI group is first shown) | How far the monster hears noises (further while it is alerted). Sight is the fixed `MONSTER_SIGHT_RANGE`, below. The eye button previews the radius in the viewports. |
 | `can_hear` | **Can hear gunfire** | bool | `false` | Lets the monster hear player noises (see below). |
 | `team` | **Team** | string | empty | Monsters on different teams are enemies and fight each other. A monster with no team takes no side. |
 | `wake_on_sight` | **Wake when sees player** | bool | `true` | Wakes when the player comes within sight range. |
@@ -29,7 +29,12 @@ A **Monster** (`type: "monster"`, class `editor.things.Monster`) is a hostile ac
 | `patrol_mode` | **Patrol Mode** | `loop` / `ping_pong` / `once` | `loop` | `loop` wraps back to the first node, `ping_pong` reverses at each end, `once` holds at the last node. |
 | `portal_aware` | **Portal awareness** | bool | `false` | A PathNode the monster sees only through an open [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) pair is walked to through that pair. |
 
-**Range**, **Can hear gunfire**, **Team**, **Patrol** and its rows are in the **AI** group. **Trigger**, **Wake when sees player**, **Dead**, **Non-hostile** and **Portal awareness** are in the **Behaviour Flags** group. **Non-hostile** and the flying monster's **Projectile Sprite** field are saved with the map, but the game does not read them.
+**Hearing range**, **Can hear gunfire**, **Team**, **Projectile Sprite** (flying monsters), **Patrol** and its rows are in the **AI** group. **Trigger**, **Wake when sees player**, **Dead**, **Non-hostile** and **Portal awareness** are in the **Behaviour Flags** group.
+
+| Key | Label | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| `non_hostile` | **Non-hostile** | bool | `false` | Never chases or attacks the player. It still falls, patrols, wakes and investigates noises, as every monster does under the `notarget` cheat. |
+| `projectile_sprite` | **Projectile Sprite** | string (path) | empty | A flying monster's shots are drawn with this image (a path under `assets/`) instead of the default `assets/sprites/projectile.png`, at the same size. **✕** clears it. |
 
 **Customise Sprites…** opens the Customise dialog (`editor/monster_customise_dialog.py`), which sets custom sprites (`custom_idle`, `custom_shoot`, `custom_dead`) as paths relative to the project folder.
 
@@ -51,7 +56,7 @@ An awake monster reacts to what it notices, and an icon over its head shows what
 
 Things that start an investigation:
 
-- a player noise (gunfire, a splash, a portal transit, an explosion), if **Can hear gunfire** is ticked and the noise is within its hearing range (the **Range** value, scaled by how loud the noise is) along a clear line;
+- a player noise (gunfire, a splash, a portal transit, an explosion), if **Can hear gunfire** is ticked and the noise is within its hearing range (the **Hearing range** value, scaled by how loud the noise is) along a clear line;
 - a shout from a monster that has just spotted the player (shouts do not chain);
 - a dead monster seen while patrolling or investigating (once per body; the look-around lasts longer);
 - another monster dying in view;

@@ -2,7 +2,7 @@
 
 # Fio Player (Android)
 
-The **Fio Player** (`player/`) plays exported [`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) worlds on Android. Authoring and export happen in desktop Fio; the player only plays. The APK's version is `3.5.1` (`player/buildozer.spec`); the `player` package itself still reports `3.5.0` (`player.__version__`).
+The **Fio Player** (`player/`) plays exported [`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) worlds on Android. Authoring and export happen in desktop Fio; the player only plays. The APK and the `player` package are both version `3.6.0` (`player/buildozer.spec` and `player.__version__`).
 
 ## Requirements (from `player/README.md`)
 

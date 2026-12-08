@@ -807,7 +807,9 @@ class LogicRender:
         else:
             logic.combat_runtime.projectile_positions = _NO_PROJECTILES
             logic.combat_runtime.rocket_positions = _NO_PROJECTILES
+            logic.combat_runtime.projectile_sprite_batches = ()
         write_state.projectiles = logic.combat_runtime.projectile_positions
+        write_state.projectile_sprite_batches = logic.combat_runtime.projectile_sprite_batches
         write_state.rockets = logic.combat_runtime.rocket_positions
         write_state.monster_debug_active = logic.monster_ai.monster_debug_active
         write_state.monster_debug_rays = list(

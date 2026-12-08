@@ -6802,7 +6802,9 @@ class PropertyEditor(QWidget):
         aform.setContentsMargins(8, 8, 8, 8)
 
         sight_spin = _make_spin(thing.properties.get('sight', 512), 0, 9999, suffix=" u")
-        sight_spin.setToolTip("Distance at which this monster detects the player")
+        sight_spin.setToolTip(
+            "Hearing range: how far away this monster hears gunfire and other\n"
+            "noise (further while it is alerted). Sight is a fixed 1024 units.")
         sight_btn = QToolButton()
         sight_btn.setIcon(load_icon("assets/ui/controls/eye.svg"))
         sight_btn.setCheckable(True)
@@ -6812,7 +6814,7 @@ class PropertyEditor(QWidget):
             QToolButton:checked { background-color: #F08000; border-color: #F08000; }
             QToolButton:hover { background-color: #5a7a82; }
         """)
-        aform.addRow("Range:", _hbox(sight_spin, sight_btn, stretch=False))
+        aform.addRow("Hearing range:", _hbox(sight_spin, sight_btn, stretch=False))
 
         def _on_sight(v):
             thing.properties['sight'] = v
@@ -6855,7 +6857,7 @@ class PropertyEditor(QWidget):
         proj_h.setContentsMargins(0, 0, 0, 0)
         proj_path = QLineEdit()
         proj_path.setReadOnly(True)
-        proj_path.setPlaceholderText("Default: assets/sprites/monsters/projectile.png")
+        proj_path.setPlaceholderText("Default: assets/sprites/projectile.png")
         cur_proj = thing.properties.get('projectile_sprite', '')
         if cur_proj:
             proj_path.setText(cur_proj)
@@ -6981,7 +6983,9 @@ class PropertyEditor(QWidget):
             ('triggered', 'Trigger', 'Monster starts dormant — must be woken via I/O'),
             ('wake_on_sight', 'Wake when sees player', 'Auto-wakes when player enters sight range'),
             ('dead', 'Dead', 'Placed in dead/inactive state at level start'),
-            ('non_hostile', 'Non-hostile', 'Will not attack the player'),
+            ('non_hostile', 'Non-hostile',
+             'Never chases or attacks the player: it patrols and\n'
+             'investigates noises, as monsters do under notarget'),
             ('portal_aware', 'Portal awareness', 'Follows path nodes it sees through portals'),
         ):
             cb = _make_checkbox(label_text, thing.properties.get(prop_key, False),

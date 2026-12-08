@@ -124,7 +124,7 @@ From here, try texturing the walls from the [Asset Browser](https://github.com/V
 
 ## Shortcuts
 
-**Help > Keys** lists every shortcut, including any you have rebound; these are the defaults. (Its Play-mode list calls F9 the lighting debug view; F9 toggles split-screen, as below.)
+**Help > Keys** lists every shortcut, including any you have rebound; these are the defaults.
 
 ### Editing
 

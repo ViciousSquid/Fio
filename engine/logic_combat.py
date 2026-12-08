@@ -92,6 +92,12 @@ class LogicCombat:
         #: the 3D view to outline (LogicRender, view_debug_draw).
         self.show_hitboxes = False
         self._monster_projectiles = ProjectileStore()
+        #: Monster id -> its Projectile Sprite (an assets path), for the
+        #: monsters that set one (MonsterAI._spawn_monster_projectile).
+        self._projectile_sprites = {}
+        #: ``((sprite path, positions), ...)``: projectiles drawn with their
+        #: monster's own sprite; ``projectile_positions`` holds the rest.
+        self.projectile_sprite_batches = ()
         #: Projectile paths swept this session (_sweep_projectile): a work count.
         self.projectile_sweeps = 0
         self.bullet_marks = []
@@ -402,6 +408,8 @@ class LogicCombat:
         self._monster_projectiles.clear()
         self.projectile_positions = NO_PROJECTILES
         self.rocket_positions = NO_PROJECTILES
+        self._projectile_sprites.clear()
+        self.projectile_sprite_batches = ()
         self._blasts = []
         lights = list(self._projectile_lights.values())
         self._projectile_lights.clear()
@@ -1015,6 +1023,16 @@ class LogicCombat:
     # MONSTER PROJECTILES (flying monster ranged attacks)
     # =========================================================================
 
+    def note_projectile_sprite(self, owner_id, sprite):
+        """Monster *owner_id*'s projectiles are drawn with *sprite* (an
+        assets path such as ``assets/sprites/monsters/fireball.png``);
+        empty: the default projectile sprite."""
+        owner_id = int(owner_id)
+        if sprite:
+            self._projectile_sprites[owner_id] = str(sprite)
+        else:
+            self._projectile_sprites.pop(owner_id, None)
+
     def _add_monster_projectile(self, pos, vel, owner_id, damage, lifetime,
                                 blast=None, light=-1):
         """Add one projectile directly to the dense numeric store."""
@@ -1275,22 +1293,43 @@ class LogicCombat:
             projectiles = self._monster_projectiles
             count = len(projectiles)
             self.rocket_positions = NO_PROJECTILES
-            if count and projectiles.armed:
-                pos = projectiles.pos[:count]
+            self.projectile_sprite_batches = ()
+            if not count:
+                self.projectile_positions = NO_PROJECTILES
+                return self.projectile_positions
+            pos = projectiles.pos[:count]
+            plain = None                  # rows drawn with the default sprite
+            if projectiles.armed:
                 armed = ((projectiles.blast[:count, 1] > 0.0)
                          | (projectiles.light[:count] >= 0))
-                self.projectile_positions = pos[~armed].astype(np.float32, copy=True)
+                plain = ~armed
                 # A rocket just out of the barrel is not drawn: the muzzle
                 # flash is, and a billboard at the eye would fill the view.
                 shown = armed & (projectiles.distance[:count] >= self.ROCKET_HIDDEN_NEAR)
                 if shown.any():
                     self.rocket_positions = pos[shown].astype(np.float32, copy=True)
-            elif count:
-                self.projectile_positions = projectiles.pos[:count].astype(
-                    np.float32, copy=True
-                )
+            if self._projectile_sprites:
+                owners = projectiles.owner_id[:count]
+                by_sprite = {}
+                for owner, sprite in self._projectile_sprites.items():
+                    rows = owners == owner
+                    if plain is not None:
+                        rows &= plain
+                    if rows.any():
+                        mask = by_sprite.get(sprite)
+                        by_sprite[sprite] = rows if mask is None else (mask | rows)
+                if by_sprite:
+                    custom = np.zeros(count, dtype=bool)
+                    for mask in by_sprite.values():
+                        custom |= mask
+                    plain = ~custom if plain is None else (plain & ~custom)
+                    self.projectile_sprite_batches = tuple(
+                        (sprite, pos[mask].astype(np.float32, copy=True))
+                        for sprite, mask in by_sprite.items())
+            if plain is None:
+                self.projectile_positions = pos.astype(np.float32, copy=True)
             else:
-                self.projectile_positions = NO_PROJECTILES
+                self.projectile_positions = pos[plain].astype(np.float32, copy=True)
             return self.projectile_positions
 
 
@@ -1302,6 +1341,7 @@ class LogicCombat:
             projectiles = self._monster_projectiles
             if not projectiles:
                 self.projectile_positions = NO_PROJECTILES
+                self.projectile_sprite_batches = ()
                 return
 
             if len(projectiles) < self.PROJECTILE_DENSE_THRESHOLD:

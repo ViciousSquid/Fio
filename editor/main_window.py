@@ -422,7 +422,10 @@ class MainWindow(CurveCommands, QMainWindow):
             if hasattr(self, 'system_monitor_action'):
                 self.system_monitor_action.setChecked(True)
 
-        self.show_logic_links = True
+        #: I/O connection lines in the views (F1, View > Connection Links,
+        #: Settings > Editor > Show connection lines).
+        self.show_logic_links = self.config.getboolean(
+            'Display', 'show_connections', fallback=True)
         
         # Tooltips
         self.camera_movement_learned = self.config.getboolean('Tooltips', 'camera_movement_learned', fallback=False)
@@ -3104,7 +3107,6 @@ class MainWindow(CurveCommands, QMainWindow):
         old_dpi_setting = self.config.getboolean('Display', 'high_dpi_scaling', fallback=False)
         old_ui_scale = read_ui_scale_setting(self.config)
         old_font_size = self.config.getint('Display', 'font_size', fallback=10)
-        old_show_caulk = self.config.getboolean('Display', 'show_caulk', fallback=True)
         old_big_toolbar_buttons = self.config.getboolean('Display', 'big_toolbar_buttons', fallback=False)
         
         # New: Autosave setting check
@@ -3132,9 +3134,6 @@ class MainWindow(CurveCommands, QMainWindow):
             if old_font_size != new_font_size:
                 self.update_global_font()
                 
-            new_show_caulk = self.config.getboolean('Display', 'show_caulk', fallback=True)
-            if old_show_caulk != new_show_caulk:
-                self.update_views()
 
             self._apply_audio_volumes()
             if getattr(self, 'is_kiosk_mode', False):
@@ -3150,6 +3149,12 @@ class MainWindow(CurveCommands, QMainWindow):
             # And how opaque the tool brushes are drawn (ToolOpacity).
             from engine import tool_textures
             self.view_3d.tool_opacity = tool_textures.opacity(self.config)
+            # Selection highlight, click-to-select and inverted look.
+            self.view_3d.read_view_settings(self.config)
+            # Connection lines: the Settings checkbox is their state.
+            show_links = self.config.getboolean('Display', 'show_connections', fallback=True)
+            if show_links != self.show_logic_links:
+                self.set_connection_links_enabled(show_links)
             self.update_views()
             # So is player 1's choice of glasses (Settings > Appearance).
             self.view_3d.player1_glasses = normalize_glasses(self.config.get(
@@ -5834,6 +5839,12 @@ class MainWindow(CurveCommands, QMainWindow):
     def set_connection_links_enabled(self, enabled):
         """Set visibility of editor I/O connection links in all views."""
         self.show_logic_links = bool(enabled)
+        # Remembered: the Settings checkbox shows it, the next start uses it.
+        if not self.config.has_section('Display'):
+            self.config.add_section('Display')
+        if self.config.get('Display', 'show_connections', fallback=None) != str(self.show_logic_links):
+            self.config.set('Display', 'show_connections', str(self.show_logic_links))
+            self.save_config()
 
         action = getattr(self, 'connection_links_action', None)
         if action is not None and action.isChecked() != self.show_logic_links:

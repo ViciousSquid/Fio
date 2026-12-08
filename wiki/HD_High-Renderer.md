@@ -12,7 +12,7 @@ What a map looks like under HD_High is set per map, on the primary PlayerStart: 
 |---|---|
 | **Renderer** box on the bottom bar | Lists Classic, HD_High and any other renderer added to Fio. Changes at once and saves the choice as `[Renderer] renderer`. |
 | **Settings > Display > Renderer Performance > Renderer** | The same choice, with a description of each renderer. |
-| `r_renderer [name]` (console) | With no name, lists the registered renderers by their registry names: `Forward` (Classic) and `HD_High`. `r_renderer HD_High` or `r_renderer Forward` swaps live, in the editor or in Play, for this session only. User-only: map logic cannot run it. |
+| `r_renderer [name]` (console) | With no name, lists the registered renderers by their registry names: `Forward` (Classic) and `HD_High`. `r_renderer HD_High` or `r_renderer Classic` (or `Forward`) swaps live, in the editor or in Play, for this session only. User-only: map logic cannot run it. |
 
 The swap happens while Fio runs; nothing needs a restart. Shadows and water quality carry over.
 

@@ -237,7 +237,24 @@ class ViewDebugDraw:
     #: A rocket's billboard (world units): small and hot, drawn additive.
     ROCKET_SPRITE_SIZE = (18.0, 18.0)
 
-    def _render_projectiles(self, projectiles, proj_matrix, view_matrix, rockets=()):
+    def _projectile_sprite_texture(self, sprite):
+        """The GL texture of a monster's Projectile Sprite (an assets path
+        such as ``assets/sprites/monsters/fireball.png``), loaded once;
+        0 when it cannot be."""
+        textures = self.view.sprite_textures
+        key = 'projectile:' + sprite
+        tex_id = textures.get(key)
+        if tex_id is None:
+            path = sprite.replace('\\', '/')
+            if path.startswith('assets/'):
+                path = path[len('assets/'):]
+            folder, _sep, name = path.rpartition('/')
+            tex_id = self.view.load_texture(name, folder) if name else 0
+            textures[key] = tex_id or 0
+        return tex_id
+
+    def _render_projectiles(self, projectiles, proj_matrix, view_matrix, rockets=(),
+                            sprite_batches=()):
         if len(rockets):
             tex_id = self.view.sprite_textures.get('rocket')
             if tex_id:
@@ -246,20 +263,28 @@ class ViewDebugDraw:
                 self.view.renderer.draw_billboards(
                     proj_matrix, view_matrix, rockets, self.ROCKET_SPRITE_SIZE, tex_id)
                 gl_state.glDisable(gl.GL_BLEND)
-        if not len(projectiles):
+        if not len(projectiles) and not sprite_batches:
             return
-        tex_id = (self.view.sprite_textures.get('projectile') or
-                  self.view.sprite_textures.get('Monster'))
-        if not tex_id:
+        default_tex = (self.view.sprite_textures.get('projectile') or
+                       self.view.sprite_textures.get('Monster'))
+        # One instanced draw per texture: the default sprite's projectiles,
+        # then each Projectile Sprite a monster set.
+        draws = []
+        if len(projectiles) and default_tex:
+            draws.append((projectiles, default_tex))
+        for sprite, positions in sprite_batches:
+            if len(positions):
+                draws.append((positions, self._projectile_sprite_texture(sprite) or default_tex))
+        draws = [(positions, tex) for positions, tex in draws if tex]
+        if not draws:
             return
         from engine.monster_constants import MONSTER_PROJECTILE_SPRITE_SIZE
-        # Every projectile shares one texture and size, so the lot is one
-        # instanced draw of the published position array.
         gl_state.glEnable(gl.GL_BLEND)
         gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-        self.view.renderer.draw_billboards(
-            proj_matrix, view_matrix, projectiles, MONSTER_PROJECTILE_SPRITE_SIZE,
-            tex_id)
+        for positions, tex_id in draws:
+            self.view.renderer.draw_billboards(
+                proj_matrix, view_matrix, positions, MONSTER_PROJECTILE_SPRITE_SIZE,
+                tex_id)
         gl_state.glDisable(gl.GL_BLEND)
 
     def _render_alert_icons(self, proj_matrix, view_matrix):

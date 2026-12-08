@@ -50,9 +50,9 @@ def build_hd_sky_section(panel, form, thing, section_class):
     settings = hd_graphics.sky_settings(stored, editor.sky_image_path_from_map())
     authored = bool(stored)
     section = section_class("HD Sky", expanded=authored)
-    note = QLabel("Shown in the HD graphics tiers (Settings > Display > Graphics: "
-                  "Medium, High or Ultra). At Low these are kept with the map "
-                  "and change nothing.")
+    note = QLabel("Drawn by the HD_High renderer (the Renderer box on the bottom bar). "
+                  "Classic keeps these with the map and changes nothing: it "
+                  "draws the Sky image only.")
     note.setWordWrap(True)
     note.setStyleSheet("color: #9aa0a6;")
     section.addWidget(note)

@@ -323,6 +323,7 @@ class QtGameView(QOpenGLWidget):
         #: in the editor while it is hidden.
         self.hide_hidden_lights = self.editor.config.getboolean(
             'Display', 'hide_hidden_lights', fallback=False)
+        self.read_view_settings(self.editor.config)
         #: How opaque clip, trigger and gravity brushes are drawn while
         #: editing, 0..1 (settings.ini [Display] ToolOpacity, a percentage).
         from engine import tool_textures as _tool_textures
@@ -1790,6 +1791,9 @@ class QtGameView(QOpenGLWidget):
         # The renderer sees the selection only as this descriptor, on both
         # channels: render_scene's argument and the frame input.
         _selection = describe_selection(self.editor.primary_selection())
+        if _selection is not None and not getattr(self, 'highlight_selection', True):
+            # Settings > Highlight selected brushes off: no tint, no outline.
+            _selection = dataclasses.replace(_selection, brush_id=None, outline=None)
         if _selection is not None and _selection.gizmo_pos is not None:
             # The gizmo is drawn by self.gizmo with the 2D painter instead.
             _selection = dataclasses.replace(_selection, gizmo_pos=None)
@@ -1891,9 +1895,11 @@ class QtGameView(QOpenGLWidget):
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, self.view_matrix)
             if render_state is not None and (len(render_state.projectiles)
-                                             or len(render_state.rockets)):
+                                             or len(render_state.rockets)
+                                             or render_state.projectile_sprite_batches):
                 self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, self.view_matrix,
-                                                    rockets=render_state.rockets)
+                                                    rockets=render_state.rockets,
+                                                    sprite_batches=render_state.projectile_sprite_batches)
             self.debug_draw._render_alert_icons(_split_proj, self.view_matrix)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
@@ -1940,9 +1946,11 @@ class QtGameView(QOpenGLWidget):
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, _p2_view)
             if render_state is not None and (len(render_state.projectiles)
-                                             or len(render_state.rockets)):
+                                             or len(render_state.rockets)
+                                             or render_state.projectile_sprite_batches):
                 self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, _p2_view,
-                                                    rockets=render_state.rockets)
+                                                    rockets=render_state.rockets,
+                                                    sprite_batches=render_state.projectile_sprite_batches)
             self.debug_draw._render_alert_icons(_split_proj, _p2_view)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
@@ -2003,9 +2011,11 @@ class QtGameView(QOpenGLWidget):
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, self.projection_matrix, self.view_matrix)
             if render_state is not None and (len(render_state.projectiles)
-                                             or len(render_state.rockets)):
+                                             or len(render_state.rockets)
+                                             or render_state.projectile_sprite_batches):
                 self.debug_draw._render_projectiles(render_state.projectiles, self.projection_matrix, self.view_matrix,
-                                                    rockets=render_state.rockets)
+                                                    rockets=render_state.rockets,
+                                                    sprite_batches=render_state.projectile_sprite_batches)
             self.debug_draw._render_alert_icons(self.projection_matrix, self.view_matrix)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
@@ -2902,8 +2912,16 @@ class QtGameView(QOpenGLWidget):
                     self.game_state.queue_shot()
                 return
         _shift_select = (Qt.ShiftModifier, Qt.ShiftModifier | Qt.AltModifier)
+        _modifiers = QApplication.keyboardModifiers()
+        # Settings > Click to select in 3D view: a plain click selects too,
+        # once the gizmo has had it (a press on a handle still drags).
+        _plain_select = (event.button() == Qt.LeftButton and not self.play_mode
+                         and _modifiers == Qt.NoModifier
+                         and getattr(self, 'click_select_3d', False))
+        if _plain_select and self.gizmo.press(event.x(), event.y()):
+            return
         if (event.button() == Qt.LeftButton and not self.play_mode and
-                QApplication.keyboardModifiers() in _shift_select):
+                (_modifiers in _shift_select or _plain_select)):
             # Shift+click selects; adding Alt cycles down through whatever else
             # the ray passes through, so buried geometry stays reachable.
             cycle = bool(QApplication.keyboardModifiers() & Qt.AltModifier)
@@ -2944,6 +2962,24 @@ class QtGameView(QOpenGLWidget):
                 self.setFocus(Qt.MouseFocusReason)      # WASD comes here
             self._sync_editor_mouselook()
         super().mousePressEvent(event)
+
+    def read_view_settings(self, config):
+        """Settings > Editor and Mouse that this view applies itself."""
+        #: [Display] sync_selection: the selected brush is tinted and outlined.
+        self.highlight_selection = config.getboolean(
+            'Display', 'sync_selection', fallback=True)
+        #: [Display] click_select_3d: a plain left click selects, as Shift does.
+        self.click_select_3d = config.getboolean(
+            'Display', 'click_select_3d', fallback=False)
+        #: [Controls] invert_mouse: forward looks down (Play and editor look).
+        self.invert_mouse = config.getboolean(
+            'Controls', 'invert_mouse', fallback=False)
+
+    def _look_delta(self, dx, dy):
+        """Hand a mouse-look movement to the game, inverted if asked."""
+        if getattr(self, 'invert_mouse', False):
+            dy = -dy
+        self.game_state.set_mouse_delta(float(dx), float(dy))
 
     def _recentre_look_cursor(self):
         """Put the hidden mouse-look cursor in the middle of the view."""
@@ -2993,7 +3029,7 @@ class QtGameView(QOpenGLWidget):
         cursor = QCursor.pos()
         dx, dy = cursor.x() - centre.x(), cursor.y() - centre.y()
         if dx or dy:
-            self.game_state.set_mouse_delta(float(dx), float(dy))
+            self._look_delta(dx, dy)
             QCursor.setPos(centre)
 
     def _play_look_held(self):
@@ -3233,7 +3269,7 @@ class QtGameView(QOpenGLWidget):
             return
         dx, dy = mouse.take()
         if dx or dy:
-            self.game_state.set_mouse_delta(dx, dy)
+            self._look_delta(dx, dy)
 
     def mouseMoveEvent(self, event):
         self.tips.hover(event.pos())

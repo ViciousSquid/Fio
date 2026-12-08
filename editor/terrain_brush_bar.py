@@ -7,7 +7,7 @@ sculpt and stamp code reads -- and follows changes made elsewhere (the
 ``[`` / ``]`` shortcuts). Sculpting starts from a terrain's right-click
 menu ("Sculpt/Stamp", editor/terrain_brush_actions.py). The sculpt
 tool's name ("Raise ▾") is a button: its menu (or the mouse wheel over it)
-picks Raise, Lower or Flatten. The mode word ("Sculpt" / "Stamp") switches
+picks Raise, Lower, Flatten or Smooth. The mode word ("Sculpt" / "Stamp") switches
 between sculpting and stamping. In Stamp mode a thumbnail shows the texture
 that will be stamped (the Asset Browser's selection; a click shows it). The
 "⋯" button at the end holds Clear Sculpt, Clear Texture Paint and the stamp
@@ -41,8 +41,8 @@ LOW_TOP = 30
 
 ICON_PX = 18
 #: The sculpt tools the bar's tool menu offers.
-SCULPT_MENU = ('raise', 'lower', 'flatten')
-TOOL_BUTTON_TIP = "Sculpt tool: Raise, Lower or Flatten"
+SCULPT_MENU = ('raise', 'lower', 'flatten', 'smooth')
+TOOL_BUTTON_TIP = "Sculpt tool: Raise, Lower, Flatten or Smooth"
 THUMB_PX = 22
 #: The bar's clickable words and buttons (the mode, the sculpt tool, the
 #: stamp thumbnail, the overflow menu) share one look, hover and press.
@@ -221,7 +221,7 @@ class TerrainBrushBar(QFrame):
         self.mode_button.clicked.connect(settings.toggle_stamp)
         self.tool_dot = QLabel("·", self)
         self.tool_dot.setObjectName("brushDot")
-        # "Raise ▾": click for Raise / Lower / Flatten (sculpt only).
+        # "Raise ▾": click for Raise / Lower / Flatten / Smooth (sculpt only).
         self.tool_button = self._link_button(_ToolModeButton(self), "brushToolMode")
         self.tool_button.setPopupMode(QToolButton.InstantPopup)
         self.tool_button.setToolTip(TOOL_BUTTON_TIP)
