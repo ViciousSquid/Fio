@@ -2,9 +2,37 @@
 
 ## Clip and nodraw
 
-Clip (`clip.jpg`, red with "Clip" in white) and nodraw (`nodraw.jpg`) are
-tool textures. What a brush does depends on whether a tool texture is on
-**every** face of the brush or only on some faces.
+Clip (`tools/clip.jpg`, red with "Clip" in white) and nodraw
+(`tools/nodraw.jpg`) are tool textures. What a brush does depends on whether
+a tool texture is on **every** face of the brush or only on some faces.
+
+### Where the tool textures live
+
+The four tool textures are `tools/clip.jpg`, `tools/nodraw.jpg`,
+`tools/trigger.jpg` and `tools/gravity.jpg`, under `assets/textures/tools/`
+inside `assets/editor_tools.fiopak` (read in place like any other pack). There
+are no loose `assets/textures/clip.jpg`, `nodraw.jpg` or `trigger.jpg` any
+more. `python tools/make_editor_tools_pack.py` rebuilds the pack: it copies
+clip, nodraw and trigger from the pack as it is and draws the gravity texture
+(white "Gravity" on purple, in the style of clip).
+
+The asset browser lists clip and nodraw. It never lists the trigger and
+gravity textures: a brush gets them automatically when it becomes a trigger
+or a gravity volume, and its earlier textures come back when it stops being
+one.
+
+Tool textures always tile at their natural size and are never drawn in Play.
+For material maps, everything under `tools/` and `dev/` counts as a tool
+texture, so it gets flat values and no generated maps.
+
+### Old maps
+
+Older maps name tool textures at the top of the textures folder, for example
+`nodraw.jpg`, `textures/clip.jpg` or `/assets/textures/nodraw.jpg`, and give
+a gravity volume the trigger texture. Every map is checked as it loads, in
+the editor and in Play, whatever its version. Those names become the `tools/`
+names, and a gravity volume's faces take `tools/gravity.jpg`. The next save
+writes the new names. Nothing else changes, and the map version stays 5.
 
 ### Nodraw on some faces
 
@@ -23,8 +51,8 @@ brush with nodraw on every face is a **nodraw brush**. Both are always a plain
 solid brush:
 
 * They are invisible in Play. In the editor a clip brush is drawn
-  see-through. In the 2D views both are filled in their texture's colour and
-  labelled CLIP or NODRAW.
+  semi-opaque (see *Tool brush opacity* below). In the 2D views both are
+  filled in their texture's colour and labelled CLIP or NODRAW.
 * They cannot be tinted, have a shader, or be a trigger, gravity volume,
   light volume, mover, door or physics brush. When the last face is
   textured, anything else the brush had is removed in the same undo step, and
@@ -51,6 +79,21 @@ Triggers use the same three activators: **Player**, **Physics Props** and
 **Monsters**. In `trigger_filters`, `props` means **physics props**
 (`prop_physics`). Scenery Props never set a trigger off. In older maps,
 `prop`, `prop_physics` and `physics` are read as `props`.
+
+### Tool brush opacity
+
+In the editor's 3D view, clip, trigger and gravity brushes are always drawn
+semi-opaque, in every display mode, so you can see what is inside them. Set
+how opaque with **Tool Brush Opacity** in Settings (0-100%, default 30%), or
+in `settings.ini`:
+
+```ini
+[Display]
+ToolOpacity = 30
+```
+
+The key is case-sensitive: write `ToolOpacity`. The setting has no effect in
+Play, where these brushes are never drawn.
 
 ## Simplified collision for models
 
