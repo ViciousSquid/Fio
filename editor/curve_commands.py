@@ -738,7 +738,7 @@ class CurveCommands:
             axis = _signed_axis(vector)[0]
             if axis in frames:
                 return axis, frames[axis]
-        axis = max(frames, key=lambda a: frames[a]['length'] + 1e-6)  # ties: Z, X, Y
+        axis = max(frames, key=lambda a: round(frames[a]['length'], 3))   # ties: Z, X, Y
         return axis, frames[axis]
 
     def _bend_frame(self, axis=None):

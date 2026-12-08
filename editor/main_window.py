@@ -2146,6 +2146,106 @@ class MainWindow(CurveCommands, QMainWindow):
         self._editor_world_extent_cache = (cache_key, result)
         return result
 
+    def convert_brush_to_terrain(self, brush):
+        """Convert To > Terrain: a terrain covering *brush*'s XZ footprint
+        (Terrain.fit_to_box: whole chunks, centred on the brush, the
+        surface's lowest point on the brush's floor) replaces the brush, as
+        one undo step. A map has one terrain for now: with one already, the
+        mapper is asked whether to replace it. Returns the terrain, or None.
+
+        The one place a brush becomes a terrain: with several terrains a
+        map (planned), this adds one instead of replacing.
+        """
+        from engine.brush_placement import world_box
+        state = self.state
+        if not isinstance(brush, dict) or brush not in state.brushes:
+            return None
+        if brush.get('lock', False):
+            self.show_toast("Cannot convert a locked brush", is_error=True)
+            return None
+        had_terrain = self.terrain is not None or bool(state.terrain_data)
+        if had_terrain and not self._confirm_replace_terrain():
+            return None
+        cx, cy, cz, hx, hy, hz = (float(v) for v in world_box(brush))
+        before = self._terrain_snapshot()
+        self.save_state()
+        checkpoint = state.undo_stack[-1] if state.undo_stack else None
+        if had_terrain:
+            self._clear_terrain(refresh=False)
+        terrain = self._ensure_terrain()
+        if terrain is None:
+            state.discard_last_checkpoint()
+            self._apply_terrain_snapshot(before)
+            self.show_toast("Could not make a terrain", is_error=True)
+            return None
+        width, depth = terrain.fit_to_box((cx - hx, cy - hy, cz - hz),
+                                          (cx + hx, cy + hy, cz + hz))
+        state.terrain_data = terrain.to_dict()
+        # The checkpoint holds brushes, not terrains: what the terrain was
+        # rides on it, for undo (see _terrain_history_step).
+        try:
+            checkpoint.terrain_snapshot = before
+        except AttributeError:
+            pass
+        state.brushes.remove(brush)
+        state.mark_world_changed()
+        self.set_selected_objects([o for o in state.selected_objects
+                                   if o is not brush])
+        self.mark_as_modified()
+        self.update_all_ui()
+        self.show_toast(f"Terrain {width:g} x {depth:g} made from the brush "
+                        f"(whole chunks of {terrain.chunk_size:g})")
+        return terrain
+
+    def _confirm_replace_terrain(self):
+        """Ask whether a brush may replace the map's terrain."""
+        answer = QMessageBox.question(
+            self, "Replace Terrain?",
+            "This map already has a terrain, and a map has one terrain.\n"
+            "Replace it with a terrain made from this brush?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
+
+    def _terrain_snapshot(self):
+        """The map's terrain as data (None: no terrain), for an undo step
+        that adds, removes or replaces it."""
+        if self.terrain is not None:
+            return self.terrain.to_dict()
+        if isinstance(self.state.terrain_data, dict):
+            return copy.deepcopy(self.state.terrain_data)
+        return None
+
+    def _apply_terrain_snapshot(self, snapshot):
+        """Make the map's terrain *snapshot* (see _terrain_snapshot)."""
+        if self.terrain is not None or self.state.terrain_data:
+            self._clear_terrain(refresh=False)
+        if snapshot is None:
+            return
+        self.state.terrain_data = copy.deepcopy(snapshot)
+        self._ensure_terrain()
+
+    def _terrain_history_step(self, stack):
+        """Before an undo (redo): the terrain the step restores, when the
+        entry it pops carries one, and the terrain now -- None for a step
+        that leaves the terrain alone."""
+        entry = stack[-1] if stack else None
+        if not hasattr(entry, 'terrain_snapshot'):
+            return None
+        return entry.terrain_snapshot, self._terrain_snapshot()
+
+    def _finish_terrain_history_step(self, step, other_stack):
+        """After an undo (redo): put the terrain *step* restores in place,
+        and the terrain it replaced on the entry that steps back again."""
+        if step is None:
+            return
+        wanted, current = step
+        if other_stack:
+            try:
+                other_stack[-1].terrain_snapshot = current
+            except AttributeError:
+                pass
+        self._apply_terrain_snapshot(wanted)
+
     def _ensure_terrain(self):
         """Create a procedural Terrain if the map has none, and return it.
 
@@ -4076,7 +4176,10 @@ class MainWindow(CurveCommands, QMainWindow):
         # Undo rebuilds the world from its checkpoint: no collection walking
         # the rest of it part way through (engine/gc_policy.py).
         with gc_policy.paused():
+            terrain_step = self._terrain_history_step(self.state.undo_stack)
             if self.state.undo():
+                self._finish_terrain_history_step(terrain_step,
+                                                  self.state.redo_stack)
                 self._resync_components_after_history()
                 self.mark_as_modified() # Undo changes state
                 self.update_all_ui()
@@ -4086,7 +4189,10 @@ class MainWindow(CurveCommands, QMainWindow):
             return
         self.stop_mover_preview()
         with gc_policy.paused():
+            terrain_step = self._terrain_history_step(self.state.redo_stack)
             if self.state.redo():
+                self._finish_terrain_history_step(terrain_step,
+                                                  self.state.undo_stack)
                 self._resync_components_after_history()
                 self.mark_as_modified() # Redo changes state
                 self.update_all_ui()

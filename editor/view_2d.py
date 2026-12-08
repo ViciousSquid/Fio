@@ -1362,7 +1362,7 @@ class View2D(QWidget):
             self.main_window.properties_tab_widget.setCurrentIndex(0)
 
     def keyPressEvent(self, event):
-        # Bend mode's steps (shown in the 3D view) take their keys first.
+        # Bend mode takes its keys first (Enter, arrows, Tab...).
         if (self.main_window.bend_active()
                 and self.main_window.bend_key(event.key(), event.modifiers())):
             return
@@ -1923,8 +1923,8 @@ class View2D(QWidget):
         if self._component_mode() != ce.MODE_OBJECT:
             self.draw_component_overlay(painter)
 
-        # Bend mode: where it bends, its pivot and what turns.
-        self.draw_bend_overlay(painter)
+        # Bend mode: the circle the curve wraps round, and its handle.
+        self.draw_bend_gizmo(painter)
 
         # Unified group bounding box + scale/rotate handles for a multi-selection.
         if self._group_manip_active():
@@ -4283,46 +4283,147 @@ class View2D(QWidget):
             handle_rect = QRectF(handle.x() - handle_size/2, handle.y() - handle_size/2, handle_size, handle_size)
             painter.drawRect(handle_rect)
 
-    def draw_bend_overlay(self, painter):
-        """Bend mode's marks (curve_commands.bend_overlay): the bend row as
-        a thick orange line, the pivot a large square, the points that turn
-        orange; on the last step a hint that a drag here bends it."""
-        overlay_of = getattr(self.main_window, 'bend_overlay', None)
-        overlay = overlay_of() if overlay_of is not None else None
-        idx = self._axis_indices()
-        if overlay is None or idx is None:
-            return
-        a1, a2, _ = idx
+    # -- Bend mode's pipe bender (curve_commands.bend_gizmo) ---------------
+
+    #: Screen pixels from the pipe's far side out to the green angle handle.
+    BEND_HANDLE_GAP = 48.0
+    #: The handle's radius as drawn, and how near a press must be to take it.
+    BEND_HANDLE_SIZE = 9.0
+    BEND_HANDLE_PICK = 12.0
+
+    def _bend_gizmo(self):
+        """Bend's circle as this view shows it, or None: not bending, or the
+        curve points into this view. ``active`` is False in a view other
+        than the one the bend is seen in (the circle is drawn faintly)."""
+        mw = self.main_window
+        gizmo_of = getattr(mw, 'bend_gizmo', None)
+        if gizmo_of is None or not mw.bend_active() or self._axis_indices() is None:
+            return None
+        return gizmo_of(self._rotate_axis_vec())
+
+    def _bend_screen(self, gizmo):
+        """``(centre, radius, handle)`` of *gizmo* on screen: the circle's
+        centre and radius in pixels, and the green handle's point."""
+        a1, a2, _ = self._axis_indices()
 
         def to_screen(p):
             return self.world_to_screen(QPointF(float(p[a1]), float(p[a2])))
 
-        orange = QColor(255, 150, 30)
+        zoom = max(float(self.zoom_factor), 1e-6)
+        reach = gizmo['reach'] + self.BEND_HANDLE_GAP / zoom
+        return (to_screen(gizmo['centre']), gizmo['radius'] * zoom,
+                to_screen(gizmo['centre'] + gizmo['handle'] * reach))
+
+    def _bend_hit(self, pos):
+        """What of Bend's circle is under the screen point *pos*:
+        ``('angle', gizmo)`` on the handle, ``('slide', gizmo)`` inside the
+        circle, or None."""
+        gizmo = self._bend_gizmo()
+        if gizmo is None:
+            return None
+        centre, radius, handle = self._bend_screen(gizmo)
+        p = QPointF(pos)
+        if math.hypot(p.x() - handle.x(), p.y() - handle.y()) <= self.BEND_HANDLE_PICK:
+            return 'angle', gizmo
+        if math.hypot(p.x() - centre.x(), p.y() - centre.y()) <= max(radius, 8.0):
+            return 'slide', gizmo
+        return None
+
+    def _bend_point(self, pos, gizmo):
+        """The screen point *pos* in world space, at the circle's depth."""
+        a1, a2, _ = self._axis_indices()
+        w = self.screen_to_world(QPointF(pos))
+        p = np.array(gizmo['centre'], dtype=np.float64)
+        p[a1], p[a2] = w.x(), w.y()
+        return p
+
+    def draw_bend_gizmo(self, painter):
+        """Bend mode's circle: a thin light-blue outline with a cross at its
+        centre, against the curve; a dashed line from the centre to the
+        green handle that turns the bend, its angle beside it. In a view the
+        bend is not seen in, the circle is drawn faintly (a press on it
+        bends in this view instead)."""
+        gizmo = self._bend_gizmo()
+        if gizmo is None:
+            return
+        centre, radius, handle = self._bend_screen(gizmo)
+        blue = QColor(124, 196, 255)
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
-        line = [to_screen(p) for p in overlay['line']]
-        painter.setPen(QPen(orange, 3))
-        for a, b in zip(line[:-1], line[1:]):
-            painter.drawLine(a, b)
-        if overlay['step'] in ('side', 'angle'):
-            painter.setPen(QPen(orange, 1))
-            painter.setBrush(QBrush(QColor(255, 170, 40, 190)))
-            for p in overlay['moving']:
-                q = to_screen(p)
-                painter.drawRect(QRectF(q.x() - 3, q.y() - 3, 6, 6))
-        if overlay['step'] != 'axis':
-            q = to_screen(overlay['pivot'])
-            painter.setPen(QPen(QColor(255, 255, 255), 2))
-            painter.setBrush(QBrush(orange))
-            painter.drawRect(QRectF(q.x() - 6, q.y() - 6, 12, 12))
+        if not gizmo['active']:
+            faint = QColor(124, 196, 255, 110)
+            pen = QPen(faint, 1.2, Qt.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(centre, radius, radius)
+            painter.drawLine(centre, handle)
+            painter.setBrush(QBrush(QColor(79, 209, 58, 70)))
+            painter.drawEllipse(handle, self.BEND_HANDLE_SIZE - 2, self.BEND_HANDLE_SIZE - 2)
+            font = QFont(painter.font())
+            font.setPointSizeF(8.0)
+            painter.setFont(font)
+            painter.setPen(QPen(faint))
+            painter.drawText(QRectF(centre.x() - 80, centre.y() + radius + 4, 160, 16),
+                             Qt.AlignHCenter | Qt.AlignTop, "click to bend in this view")
+            painter.restore()
+            return
+        # The circle, faintly filled, and its centre.
+        painter.setPen(QPen(blue, 1.5))
+        painter.setBrush(QBrush(QColor(124, 196, 255, 28)))
+        painter.drawEllipse(centre, radius, radius)
+        cross = 5.0
+        painter.setPen(QPen(blue, 1.2))
+        painter.drawLine(QPointF(centre.x() - cross, centre.y()),
+                         QPointF(centre.x() + cross, centre.y()))
+        painter.drawLine(QPointF(centre.x(), centre.y() - cross),
+                         QPointF(centre.x(), centre.y() + cross))
+        # The dashed line out to the handle.
+        pen = QPen(QColor(124, 196, 255, 220), 1.2)
+        pen.setDashPattern([5.0, 4.0])
+        painter.setPen(pen)
+        painter.drawLine(centre, handle)
+        # The handle: a green dot with a dark edge.
+        size = self.BEND_HANDLE_SIZE
+        painter.setPen(QPen(QColor(18, 40, 14), 1.5))
+        painter.setBrush(QBrush(QColor(79, 209, 58)))
+        painter.drawEllipse(handle, size, size)
+        # The angle just beyond it, along the line.
+        text = f"{gizmo['angle']:g}°"
+        font = QFont(painter.font())
+        font.setBold(True)
+        font.setPointSizeF(10.0)
+        painter.setFont(font)
+        metrics = QFontMetrics(font)
+        tw, th = metrics.horizontalAdvance(text), metrics.height()
+        dx, dy = handle.x() - centre.x(), handle.y() - centre.y()
+        length = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / length, dy / length
+        out = size + 6.0 + abs(ux) * tw * 0.5 + abs(uy) * th * 0.5
+        at = QPointF(handle.x() + ux * out, handle.y() + uy * out)
+        box = QRectF(at.x() - tw * 0.5 - 2, at.y() - th * 0.5, tw + 4, th)
+        painter.setPen(QPen(QColor(0, 0, 0, 160)))
+        painter.drawText(box.translated(1, 1), Qt.AlignCenter, text)
+        painter.setPen(QPen(QColor(255, 255, 255)))
+        painter.drawText(box, Qt.AlignCenter, text)
         painter.restore()
 
-    def _bend_drag_angle(self, world_pos):
-        """The cursor's angle about Bend's pivot in this view's plane."""
-        overlay = self.main_window.bend_overlay()
-        a1, a2, _ = self._axis_indices()
-        pivot = overlay['pivot']
-        return math.atan2(world_pos.y() - float(pivot[a2]), world_pos.x() - float(pivot[a1]))
+    def _bend_press(self, event):
+        """A left press while bending: on the handle it starts turning the
+        bend, inside the circle sliding it; on the faint circle of another
+        view, the bend moves to this view (from straight). Elsewhere it
+        does nothing: the bend has the mouse until Enter or Esc."""
+        mw = self.main_window
+        hit = self._bend_hit(event.pos())
+        if hit is not None:
+            kind, gizmo = hit
+            if not gizmo['active']:
+                if not mw.set_bend(axis=gizmo['axis'], angle=0.0):
+                    return
+                gizmo = self._bend_gizmo()
+                if gizmo is None:
+                    return
+            mw.begin_bend_drag(kind, self._bend_point(event.pos(), gizmo))
+            mw.update_views()
 
     def draw_component_overlay(self, painter):
         """Draw the vertex/edge/face handles of the selected brushes.
@@ -4613,13 +4714,12 @@ class View2D(QWidget):
             return
 
         elif event.button() == Qt.LeftButton:
-            # --- Bend mode's last step: dragging here bends the curve about
-            # this view's axis through its pivot (Radiant's gesture) ---
+            # --- Bend mode: the circle's handle turns the bend, the circle
+            # slides; a press elsewhere does nothing while bending ---
             bend_active = getattr(self.main_window, 'bend_active', None)
             if (bend_active is not None and bend_active()
-                    and self._axis_indices() is not None
-                    and self.main_window.begin_bend_drag(
-                        self._rotate_axis_vec(), self._bend_drag_angle(world_pos))):
+                    and self._axis_indices() is not None):
+                self._bend_press(event)
                 self.update()
                 return
 
@@ -4865,10 +4965,13 @@ class View2D(QWidget):
 
         dragging_bend = getattr(self.main_window, 'bend_dragging', None)
         if dragging_bend is not None and dragging_bend():
-            if event.buttons() & Qt.LeftButton:
+            gizmo = self._bend_gizmo()
+            if event.buttons() & Qt.LeftButton and gizmo is not None:
                 self.main_window.update_bend_drag(
-                    self._bend_drag_angle(world_pos),
+                    self._bend_point(event.pos(), gizmo),
                     fine=bool(event.modifiers() & Qt.ShiftModifier))
+            elif not event.buttons() & Qt.LeftButton:
+                self.main_window.end_bend_drag()     # released elsewhere
             return
 
         # Component drag in progress: it owns the mouse until the button is up.
@@ -5255,6 +5358,7 @@ class View2D(QWidget):
             clicked_brush = None
         select_inside_action = None
         add_light_volume_action = None
+        terrain_action = None
         physics_brush_action = None
         
         # Conversions offered: the brush under the cursor made a light volume
@@ -5285,6 +5389,12 @@ class View2D(QWidget):
             add_light_volume_action = convert_to().addAction("Light Volume")
             add_light_volume_action.setToolTip(
                 "Replace this brush with a light that lights exactly its box")
+            # A terrain covering the brush's footprint, on its floor.
+            if not clicked_brush.get('lock'):
+                terrain_action = convert_to().addAction("Terrain")
+                terrain_action.setToolTip(
+                    "Replace this brush with a terrain covering its footprint "
+                    "(whole chunks), its lowest point on the brush's floor")
             # The brush itself made a prop_physics, and back: it stays a
             # brush to edit, and is simulated in play.
             from engine.physics.brush_body import is_physics_brush
@@ -5453,6 +5563,10 @@ class View2D(QWidget):
         # Handle Select Inside
         if select_inside_action and action == select_inside_action:
             self.select_brushes_inside(clicked_brush)
+            return
+
+        if terrain_action is not None and action == terrain_action:
+            self.main_window.convert_brush_to_terrain(clicked_brush)
             return
 
         if add_light_volume_action and action == add_light_volume_action:
@@ -6095,6 +6209,15 @@ class View2D(QWidget):
     def wheelEvent(self, event):
         modifiers = event.modifiers()
         delta = event.angleDelta().y()
+
+        # Bend mode: the wheel over its circle makes it a grid step bigger
+        # or smaller (elsewhere the view zooms, as ever).
+        if delta and getattr(self.main_window, 'bend_active', lambda: False)():
+            hit = self._bend_hit(event.pos())
+            if hit is not None and hit[1]['active']:
+                self.main_window.bend_resize(1 if delta > 0 else -1, grid=self.grid_size)
+                event.accept()
+                return
         
         # Check if a Light thing is selected
         selected = self.editor.primary_selection()
