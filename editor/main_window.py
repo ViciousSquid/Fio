@@ -1216,8 +1216,7 @@ class MainWindow(CurveCommands, QMainWindow):
         # --- Arrow key nudging: works from any widget focus ---
         if event.type() == QEvent.KeyPress:
             key = event.key()
-            # Bend mode's steps (shown in the 3D view) take Enter,
-            # Backspace and the arrows first.
+            # Bend mode takes Enter, Tab and the arrows first.
             if (self.bend_active() and not self._typing_focus()
                     and self.bend_key(key, event.modifiers())):
                 return True
@@ -5212,8 +5211,8 @@ class MainWindow(CurveCommands, QMainWindow):
         # EDITOR MODE HANDLING (including bindings)
         # ------------------------------------------------------------------
 
-        # Bend mode (B): Esc puts the curve back; Enter, Backspace and the
-        # arrows walk its steps (bend_key).
+        # Bend mode (B): Esc puts the curve back; Enter keeps the bend, the
+        # arrows and Tab change it (bend_key).
         if self.bend_active():
             if event.key() == Qt.Key_Escape:
                 self.end_bend(apply=False)

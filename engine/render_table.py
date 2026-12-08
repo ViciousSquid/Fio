@@ -527,7 +527,7 @@ class RenderTable:
         'material_version', 'extent_version', 'transform_version',
         '_transform_log', '_writing', 'shown_version', '_row_list',
         '_brush_lights_kept', '_caustics_kept', '_aux_kept',
-        '_row_list_version', '__weakref__'))
+        '_row_list_version', '_curve_slots', '_seam_of', '__weakref__'))
 
     @property
     def center(self):
@@ -652,6 +652,12 @@ class RenderTable:
         self._row_list_version = None
         #: ``id(brush)`` -> slot, for applying the change journals.
         self._slot_of_obj: dict = {}
+        #: The slots of the curves (engine.patch_geometry), and the seam each
+        #: one that touches another has (``id(brush)`` -> seam,
+        #: engine.patch_seams): a curve's record is tessellated with it, so
+        #: touching curves meet without a crack. Empty in a map with none.
+        self._curve_slots: set = set()
+        self._seam_of: dict = {}
         #: Rows whose brush dict the last :meth:`begin_frame` read (Debug
         #: Tables shows it: on a still frame it is the movers and doors).
         self.rows_read = 0
@@ -861,7 +867,7 @@ class RenderTable:
         patch = brush.get('patch')
         if isinstance(patch, dict):
             from engine import patch_geometry
-            patch = patch_geometry.frozen(patch)
+            patch = patch_geometry.frozen(patch, self._seam_of.get(id(brush)))
         else:
             patch = None
         if previous is not None and previous.describes(signature, convex, materials,
@@ -869,6 +875,57 @@ class RenderTable:
             return previous
         return GeometryRecord(signature, convex, origin, scale, materials, owner,
                               patch)
+
+    # -- curve seams (engine.patch_seams) ------------------------------------
+
+    def _update_seams(self, brushes, touched=None):
+        """Find the curves' seams again; return the curve slots whose seam
+        changed (their records must be made again).
+
+        *touched* names the slots just re-read: when it holds no curve,
+        nothing a seam is found from changed, and nothing is done. A map with
+        no curves pays one set test."""
+        if not self._curve_slots and not self._seam_of:
+            return []
+        if touched is not None and self._curve_slots.isdisjoint(touched):
+            return []
+        slots = sorted(self._curve_slots)
+        if len(slots) < 2:
+            found = {}
+        else:
+            from engine import patch_seams
+            found = patch_seams.find_seams([brushes[s] for s in slots])
+        seam_of = {id(brushes[slots[k]]): seam for k, seam in found.items()}
+        old = self._seam_of
+        changed = [s for s in slots
+                   if seam_of.get(id(brushes[s])) != old.get(id(brushes[s]))]
+        self._seam_of = seam_of
+        return changed
+
+    def _note_curves(self, brushes, slots):
+        """Keep :attr:`_curve_slots` right for re-read *slots*."""
+        from engine import patch_geometry
+        for slot in slots:
+            if patch_geometry.is_curve(brushes[slot]):
+                self._curve_slots.add(slot)
+            else:
+                self._curve_slots.discard(slot)
+
+    def _reseam_records(self, brushes, slots):
+        """Make the records of the curves at *slots* again (their seam
+        changed); return whether any was replaced."""
+        replaced = False
+        for slot in slots:
+            gid = int(self.geometry_id[slot])
+            if gid < 0 or gid >= len(self.geometry_records):
+                continue
+            previous = self.geometry_records[gid]
+            record = self._geometry_record(slot, brushes[slot], previous)
+            if record is not None and record is not previous:
+                self.geometry_records[gid] = record
+                self.geometry_serial[gid] = record.serial
+                replaced = True
+        return replaced
 
     # -- row resolution ----------------------------------------------------
 
@@ -1370,6 +1427,8 @@ class RenderTable:
         self._emit_params = peer._emit_params.copy()
         self.geometry_records = list(peer.geometry_records)
         self.geometry_serial = peer.geometry_serial.copy()
+        self._curve_slots = set(peer._curve_slots)
+        self._seam_of = dict(peer._seam_of)
         self.geometry_version = peer.geometry_version   # same records
         self._tex_ids = dict(peer._tex_ids)
         self._tex_names = list(peer._tex_names)
@@ -1481,6 +1540,17 @@ class RenderTable:
         self._resolve_warm_rows(range(n), brushes)
         fresh = [slot for slot in range(n) if slot not in survivors]
         self._resolve_cold_rows(fresh, brushes)
+        # The curves, and their seams with each other (engine.patch_seams):
+        # a surviving curve whose seam changed is made again too.
+        from engine import patch_geometry
+        self._curve_slots = {
+            int(slot) for slot in np.flatnonzero(
+                self.class_bits[:n] & CLASS_HAS_GEOMETRY).tolist()
+            if patch_geometry.is_curve(brushes[int(slot)])}
+        reseam = set(self._update_seams(brushes)) & survivors
+        for slot in reseam:
+            new_geometry_records[slot] = self._geometry_record(
+                slot, brushes[slot], new_geometry_records[slot])
         for slot in fresh:
             # The same brush re-resolved because it is in the dirty journal:
             # its old record may still describe its surface exactly.
@@ -1556,6 +1626,11 @@ class RenderTable:
             self.extent_version += 1
         self._note_transforms(idx)
         self.rows_read += len(slots)
+        # A curve moved: the curves it touches -- before and after -- meet
+        # it along other edges now (engine.patch_seams).
+        reseam = self._update_seams(brushes, slots)
+        if reseam and self._reseam_records(brushes, reseam):
+            self.geometry_version = next(_geometry_versions)
 
     @_writes
     def refresh_rows(self, brushes, slots):
@@ -1580,6 +1655,15 @@ class RenderTable:
         if not all(np.array_equal(getattr(self, name)[slots], was)
                    for name, was in zip(_MATERIAL_COLUMNS, before)):
             self.material_version += 1
+        # Curve seams first (engine.patch_seams): a re-read curve's record is
+        # made with its new seam, and a neighbour whose seam it changed --
+        # one it touched before or touches now -- is made again below.
+        slots_set = set(slots)
+        was_curve = not self._curve_slots.isdisjoint(slots_set)
+        self._note_curves(brushes, slots)
+        reseam = self._update_seams(
+            brushes, None if was_curve else slots)
+        reseam = [slot for slot in reseam if slot not in slots_set]
         replaced = False
         for slot in slots:
             brush = brushes[slot]
@@ -1594,6 +1678,8 @@ class RenderTable:
                 self.geometry_records[gid] = record
                 self.geometry_serial[gid] = record.serial
                 replaced = True
+        if reseam and self._reseam_records(brushes, reseam):
+            replaced = True
         if replaced:
             self.geometry_version = next(_geometry_versions)
         if slots:

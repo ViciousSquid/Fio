@@ -150,7 +150,8 @@ def test_replacing_the_maps_terrain_asks_first(main_window, monkeypatch):
 
     host.undo()                         # the first terrain comes back
     assert host.terrain is not None
-    assert host.terrain.get_terrain_bounds() == pytest.approx(old_bounds)
+    (x0, x1), (z0, z1) = host.terrain.get_terrain_bounds()
+    assert (x0, x1, z0, z1) == pytest.approx(old_bounds[0] + old_bounds[1])
     assert any(b.get('name') == 'b' for b in host.state.brushes)
 
 

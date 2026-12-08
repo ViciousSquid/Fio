@@ -706,8 +706,10 @@ class Terrain:
         return self._terrace_scalar(self._get_raw_height_scalar(world_x, world_z))
 
     def _get_raw_height_scalar(self, world_x: float, world_z: float) -> float:
-        x = (world_x - self.offset_x) / self.mesh_scale
-        z = (world_z - self.offset_z) / self.mesh_scale
+        # Resized: ground past the surface's own rectangle continues its edge.
+        surface_x, surface_z = self._clamp_to_height_rect(world_x, world_z)
+        x = (surface_x - self.offset_x) / self.mesh_scale
+        z = (surface_z - self.offset_z) / self.mesh_scale
         height = self.features.get_rolling_hills_scalar(x, z, self.biome.hills_scale)
         height = height * self.biome.hills_intensity
         if self.biome.mountains_enabled:
@@ -725,9 +727,11 @@ class Terrain:
         # All height sources are authored in terrain-space. Apply physical
         # scale once at the representation boundary so horizontal enlargement
         # preserves the same vertical proportions.
-        base += self._sample_heightmap_scalar(world_x, world_z, base)
+        base += self._sample_heightmap_scalar(surface_x, surface_z, base)
         base += self._sample_sculpt_scalar(world_x, world_z)
         base *= self.mesh_scale
+        if self.height_gain != 1.0 or self.height_bias != 0.0:
+            base = self.height_bias + base * self.height_gain
         return self._apply_csg_subtractions_scalar(world_x, world_z, base)
     
     def get_height_at(self, world_x: float, world_z: float) -> float:
@@ -829,6 +833,143 @@ class Terrain:
         self.cleanup()
         self.mark_all_dirty()
         return nx * cs, nz * cs
+
+    # -- Resizing (the 2D views' terrain handles) -------------------------
+    #: Once resized, the world rectangle ``(x0, x1, z0, z1)`` the terrain's
+    #: own surface (generator, heightmap) covers: ground grown past it
+    #: continues its edge flat. None: never resized, the bounds themselves.
+    height_rect = None
+    #: Vertical scale and lift of the whole surface (scale_heights,
+    #: raise_heights): ``height_bias + height * height_gain``.
+    height_gain = 1.0
+    height_bias = 0.0
+
+    def _clamp_to_height_rect(self, world_x, world_z):
+        """Where the surface is read for a world point: the point itself, or
+        once resized the nearest point of :attr:`height_rect`."""
+        rect = self.height_rect
+        if rect is None:
+            return world_x, world_z
+        if isinstance(world_x, np.ndarray):
+            return (np.clip(world_x, rect[0], rect[1]).astype(world_x.dtype, copy=False),
+                    np.clip(world_z, rect[2], rect[3]).astype(world_z.dtype, copy=False))
+        return (min(max(world_x, rect[0]), rect[1]),
+                min(max(world_z, rect[2]), rect[3]))
+
+    def _heightmap_bounds(self):
+        """The world rectangle a heightmap is stretched over: the bounds, or
+        once resized the surface's own rectangle (so it stays in place)."""
+        rect = self.height_rect
+        if rect is None:
+            return self.get_terrain_bounds()
+        return (rect[0], rect[1]), (rect[2], rect[3])
+
+    def resize_chunks(self, left=0, right=0, front=0, back=0):
+        """Grow (positive) or shrink (negative) the terrain by whole chunks
+        on its -X (*left*), +X (*right*), -Z (*front*) and +Z (*back*) sides,
+        never below one chunk a side. Existing ground stays where it is in
+        the world; ground grown on continues the edge it grew from, flat
+        (its sculpt included); ground shrunk away is cropped, so growing it
+        back gives flat ground again. Returns whether the bounds changed.
+
+        Refused (False) while a Big World fill widens the live bounds.
+        """
+        if self._authored_bounds is not None:
+            return False
+        old = self._chunk_bounds()
+        mnx, mxx = old[0] - int(left), old[1] + int(right)
+        mnz, mxz = old[2] - int(front), old[3] + int(back)
+        # One chunk a side at least: the side being dragged gives way.
+        if mxx < mnx:
+            if int(left) != 0:
+                mnx = mxx
+            else:
+                mxx = mnx
+        if mxz < mnz:
+            if int(front) != 0:
+                mnz = mxz
+            else:
+                mxz = mnz
+        span = (mxx - mnx + 1) * (mxz - mnz + 1)
+        if (mnx, mxx, mnz, mxz) == old or span > self.MAX_BOUNDED_CHUNKS:
+            return False
+        (ox0, ox1), (oz0, oz1) = self.get_terrain_bounds()
+        rect = self.height_rect or (ox0, ox1, oz0, oz1)
+        self.set_bounds(mnx, mxx, mnz, mxz)
+        (nx0, nx1), (nz0, nz1) = self.get_terrain_bounds()
+
+        def keep(a0, a1, b0, b1):
+            # The part of surface span a0..a1 left inside bounds b0..b1, or
+            # its point nearest them: what the remaining ground reads.
+            lo = min(max(a0, b0), a1)
+            return lo, max(min(a1, b1), lo)
+        x0, x1 = keep(rect[0], rect[1], nx0, nx1)
+        z0, z1 = keep(rect[2], rect[3], nz0, nz1)
+        self.height_rect = (x0, x1, z0, z1)
+        self._resize_sculpt((ox0, ox1, oz0, oz1), (nx0, nx1, nz0, nz1))
+        self.invalidate_height_range()
+        self.cleanup()
+        self.mark_all_dirty()
+        return True
+
+    def _resize_sculpt(self, old, new):
+        """Sculpt after a resize from world rect *old* to *new* (x0, x1, z0,
+        z1): cells past the new bounds dropped, and the sculpt along an edge
+        grown from carried out over the new ground, as the surface is."""
+        offsets = self.sculpt_offsets
+        if not offsets:
+            return
+        res = float(self.sculpt_grid_resolution)
+        # A cell reaches one cell's width into the ground beside it.
+        reach = (new[0] - res, new[1] + res, new[2] - res, new[3] + res)
+        for key in [k for k in offsets
+                    if not (reach[0] < k[0] * res < reach[1]
+                            and reach[2] < k[1] * res < reach[3])]:
+            del offsets[key]
+        # The grown ground: cells that touch nothing of the old ground.
+        gx = np.arange(math.floor(new[0] / res), math.ceil(new[1] / res) + 1)
+        gz = np.arange(math.floor(new[2] / res), math.ceil(new[3] / res) + 1)
+        cx, cz = np.meshgrid(gx, gz, indexing='ij')
+        wx = (cx * res).ravel()
+        wz = (cz * res).ravel()
+        grown = ((wx <= old[0] - res) | (wx >= old[1] + res)
+                 | (wz <= old[2] - res) | (wz >= old[3] + res))
+        if offsets and grown.any():
+            wx, wz = wx[grown], wz[grown]
+            cx, cz = cx.ravel()[grown], cz.ravel()[grown]
+            self._touch_sculpt()
+            values = self._sample_sculpt_batch(
+                np.clip(wx, old[0], old[1]).astype(np.float32),
+                np.clip(wz, old[2], old[3]).astype(np.float32))
+            for i in np.flatnonzero(values):
+                offsets[(int(cx[i]), int(cz[i]))] = float(values[i])
+        self._touch_sculpt()
+
+    def scale_heights(self, factor, floor=None):
+        """Scale the surface's height about *floor* (world Y; default its
+        lowest point) by *factor* (> 0). Returns whether it changed."""
+        factor = float(factor)
+        if not math.isfinite(factor) or factor <= 0.0 or abs(factor - 1.0) < 1e-9:
+            return False
+        if floor is None:
+            floor = self._layer_height_range()[0]
+        floor = float(floor)
+        # bias + h*gain  ->  floor + (bias + h*gain - floor) * factor
+        self.height_bias = floor + (self.height_bias - floor) * factor
+        self.height_gain = self.height_gain * factor
+        self.invalidate_height_range()
+        self.mark_all_dirty()
+        return True
+
+    def raise_heights(self, dy):
+        """Move the whole surface up (down) by *dy*. Returns whether it moved."""
+        dy = float(dy)
+        if not math.isfinite(dy) or abs(dy) < 1e-9:
+            return False
+        self.height_bias += dy
+        self.invalidate_height_range()
+        self.mark_all_dirty()
+        return True
 
     def set_mesh_scale(self, factor: float):
         """Set uniform physical terrain scale without changing morphology."""
@@ -1203,8 +1344,10 @@ class Terrain:
             h, self._terrace_step_world(), a.terrace_ramp, a.terrace_mode)
 
     def _get_raw_heights_batch(self, world_x: np.ndarray, world_z: np.ndarray) -> np.ndarray:
-        x = (world_x - self.offset_x) / self.mesh_scale
-        z = (world_z - self.offset_z) / self.mesh_scale
+        # Resized: ground past the surface's own rectangle continues its edge.
+        surface_x, surface_z = self._clamp_to_height_rect(world_x, world_z)
+        x = (surface_x - self.offset_x) / self.mesh_scale
+        z = (surface_z - self.offset_z) / self.mesh_scale
         height = self.features.get_rolling_hills_batch(x, z, self.biome.hills_scale)
         height = height * self.biome.hills_intensity
         if self.biome.mountains_enabled:
@@ -1221,9 +1364,12 @@ class Terrain:
         result = self.biome.base_height + height * self.biome.height_scale + self.offset_y
         # Keep the generator in terrain-space; physical scaling is applied once
         # after all height sources have been combined.
-        result = result + self._sample_heightmap_batch(world_x, world_z, result)
+        result = result + self._sample_heightmap_batch(surface_x, surface_z, result)
         result = result + self._sample_sculpt_batch(world_x, world_z)
         result = result * self.mesh_scale
+        if self.height_gain != 1.0 or self.height_bias != 0.0:
+            result = (self.height_bias + result * self.height_gain).astype(
+                result.dtype, copy=False)
         return self._apply_csg_subtractions_batch(world_x, world_z, result)
     
     def _get_colors_batch(self, heights: np.ndarray, normalized_heights: np.ndarray) -> np.ndarray:
@@ -2508,7 +2654,7 @@ class Terrain:
 
     def _world_to_heightmap_uv(self, world_x: float, world_z: float) -> Tuple[float, float]:
         """Map world XZ to heightmap UV (0..1) based on terrain bounds."""
-        bounds = self.get_terrain_bounds()
+        bounds = self._heightmap_bounds()
         min_x, max_x = bounds[0]
         min_z, max_z = bounds[1]
         range_x = max_x - min_x
@@ -2520,7 +2666,7 @@ class Terrain:
         return (u, v)
 
     def _world_to_heightmap_uv_batch(self, world_x: np.ndarray, world_z: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        bounds = self.get_terrain_bounds()
+        bounds = self._heightmap_bounds()
         min_x, max_x = bounds[0]
         min_z, max_z = bounds[1]
         range_x = max_x - min_x
@@ -3651,6 +3797,14 @@ class Terrain:
             'appearance': self.appearance.to_dict(),
             'custom_biome': self.biome.to_dict()
         }
+        # Resized (resize_chunks / scale_heights / raise_heights): written
+        # only once used, so a terrain never resized saves as it always has.
+        if self.height_rect is not None:
+            data['height_rect'] = [float(v) for v in self.height_rect]
+        if self.height_gain != 1.0:
+            data['height_gain'] = float(self.height_gain)
+        if self.height_bias != 0.0:
+            data['height_bias'] = float(self.height_bias)
         if self.locked:
             # The editor's lock ("Prevent selection/editing"), as a brush's.
             # Written only when set, so an unlocked terrain's record is
@@ -3748,6 +3902,14 @@ class Terrain:
         self.offset_x = _finite_number(data.get('offset_x'), 0.0, -1e7, 1e7)
         self.offset_z = _finite_number(data.get('offset_z'), 0.0, -1e7, 1e7)
         self.offset_y = _finite_number(data.get('offset_y'), 0.0, -1e7, 1e7)
+        rect = data.get('height_rect')
+        self.height_rect = None
+        if isinstance(rect, (list, tuple)) and len(rect) == 4:
+            rect = [_finite_number(v, 0.0, -1e9, 1e9) for v in rect]
+            if rect[0] <= rect[1] and rect[2] <= rect[3]:
+                self.height_rect = tuple(rect)
+        self.height_gain = _finite_number(data.get('height_gain'), 1.0, 1e-3, 1e3)
+        self.height_bias = _finite_number(data.get('height_bias'), 0.0, -1e7, 1e7)
         bounds = [_chunk_index(data.get(key), default) for key, default in (
             ('min_chunk_x', -2), ('max_chunk_x', 2),
             ('min_chunk_z', -2), ('max_chunk_z', 2))]

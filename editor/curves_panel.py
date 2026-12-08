@@ -251,57 +251,61 @@ class CurvesPanel(QWidget):
         # -- Bend -----------------------------------------------------------
         bend = QGroupBox("Bend")
         bend_grid = QGridLayout(bend)
-        bend_note = QLabel("Right-click a curve and choose Bend (or press B): "
-                           "the 3D view shows the steps. Enter moves on and "
+        bend_note = QLabel("Right-click a curve and choose Bend (or press B). "
+                           "Drag the green handle in a 2D view to wrap the curve "
+                           "round the circle; drag the circle to move it. Enter "
                            "keeps the bend; Esc puts the curve back.")
         bend_note.setObjectName("CurvesHint")
         bend_note.setWordWrap(True)
         bend_grid.addWidget(bend_note, 0, 0, 1, 4)
-        bend_grid.addWidget(QLabel("1. Axis:"), 1, 0)
-        self.bend_axis = QComboBox()
-        self.bend_axis.currentIndexChanged.connect(self._bend_axis_chosen)
-        bend_grid.addWidget(self.bend_axis, 1, 1, 1, 3)
-        bend_grid.addWidget(QLabel("2. Pivot:"), 2, 0)
-        self.bend_pivot = QComboBox()
-        self.bend_pivot.currentIndexChanged.connect(
-            lambda i: self._set_bend(pivot=max(i, 0)))
-        bend_grid.addWidget(self.bend_pivot, 2, 1, 1, 3)
-        bend_grid.addWidget(QLabel("3. Side:"), 3, 0)
-        self.bend_side = QComboBox()
-        self.bend_side.addItems(["After the axis", "Before the axis"])
-        self.bend_side.currentIndexChanged.connect(
-            lambda i: self._set_bend(upper=(i == 0)))
-        bend_grid.addWidget(self.bend_side, 3, 1, 1, 3)
-        bend_grid.addWidget(QLabel("4. Turn about:"), 4, 0)
-        self.bend_about = QComboBox()
-        for label, vec in (("Y (Top view)", (0.0, 1.0, 0.0)),
-                           ("Z (Front view)", (0.0, 0.0, 1.0)),
-                           ("X (Side view)", (1.0, 0.0, 0.0))):
-            self.bend_about.addItem(label, vec)
-        self.bend_about.currentIndexChanged.connect(
-            lambda _i: self._set_bend(about=self.bend_about.currentData()))
-        bend_grid.addWidget(self.bend_about, 4, 1, 1, 3)
-        bend_grid.addWidget(QLabel("Angle:"), 5, 0)
+        bend_grid.addWidget(QLabel("Angle:"), 1, 0)
         self.bend_slider = QSlider(Qt.Horizontal)
         self.bend_slider.setRange(-180, 180)
+        self.bend_slider.setToolTip("How far round the circle the curve wraps "
+                                    "(negative: the other end)")
         self.bend_slider.valueChanged.connect(
             lambda v: None if self._updating else self.bend_angle.setValue(float(v)))
-        bend_grid.addWidget(self.bend_slider, 5, 1, 1, 2)
+        bend_grid.addWidget(self.bend_slider, 1, 1, 1, 2)
         self.bend_angle = QDoubleSpinBox()
         self.bend_angle.setRange(-360.0, 360.0)
         self.bend_angle.setDecimals(1)
-        self.bend_angle.setSingleStep(15.0)
+        self.bend_angle.setSingleStep(5.0)
         self.bend_angle.setSuffix("\u00b0")
         self.bend_angle.valueChanged.connect(lambda v: self._set_bend(angle=v))
-        bend_grid.addWidget(self.bend_angle, 5, 3)
+        bend_grid.addWidget(self.bend_angle, 1, 3)
+        bend_grid.addWidget(QLabel("Circle radius:"), 2, 0, 1, 2)
+        self.bend_radius = QDoubleSpinBox()
+        self.bend_radius.setRange(1.0, 8192.0)
+        self.bend_radius.setDecimals(1)
+        self.bend_radius.setSingleStep(8.0)
+        self.bend_radius.setToolTip("The circle the curve wraps round (Up / Down, "
+                                    "or scroll over it in a 2D view)")
+        self.bend_radius.valueChanged.connect(lambda v: self._set_bend(radius=v))
+        bend_grid.addWidget(self.bend_radius, 2, 2, 1, 2)
+        bend_grid.addWidget(QLabel("Position along:"), 3, 0, 1, 2)
+        self.bend_pos = QDoubleSpinBox()
+        self.bend_pos.setDecimals(1)
+        self.bend_pos.setSingleStep(8.0)
+        self.bend_pos.setToolTip("Where along the curve the circle touches it, "
+                                 "from its start (drag the circle in a 2D view)")
+        self.bend_pos.valueChanged.connect(lambda v: self._set_bend(pos=v))
+        bend_grid.addWidget(self.bend_pos, 3, 2, 1, 2)
+        bend_grid.addWidget(QLabel("Side:"), 4, 0, 1, 2)
+        self.bend_side = QComboBox()
+        self.bend_side.addItems(["This side", "Other side"])
+        self.bend_side.setToolTip("Which side of the curve the circle is on: "
+                                  "it bends the other way (Tab)")
+        self.bend_side.currentIndexChanged.connect(
+            lambda i: self._set_bend(side=1 if i <= 0 else -1))
+        bend_grid.addWidget(self.bend_side, 4, 2, 1, 2)
         self.bend_apply = button("Apply (Enter)", "Keep the bend",
                                  lambda: self.editor.end_bend(apply=True))
         self.bend_cancel = button("Cancel (Esc)", "Put the curve back",
                                   lambda: self.editor.end_bend(apply=False))
-        bend_grid.addWidget(self.bend_apply, 6, 0, 1, 2)
-        bend_grid.addWidget(self.bend_cancel, 6, 2, 1, 2)
-        self.bend_controls = (self.bend_axis, self.bend_pivot, self.bend_side,
-                              self.bend_about, self.bend_slider, self.bend_angle,
+        bend_grid.addWidget(self.bend_apply, 5, 0, 1, 2)
+        bend_grid.addWidget(self.bend_cancel, 5, 2, 1, 2)
+        self.bend_controls = (self.bend_slider, self.bend_angle, self.bend_radius,
+                              self.bend_pos, self.bend_side,
                               self.bend_apply, self.bend_cancel)
         self.bend_box = bend
         layout.addWidget(bend)
@@ -574,50 +578,25 @@ class CurvesPanel(QWidget):
     # -- Bend --------------------------------------------------------------
 
     def show_bend(self):
-        """Show Bend mode's state: its steps enabled only while it is on."""
+        """Show Bend mode's state: its fields are shown only while it is on."""
         bend = self.editor.bend_settings()
         active = bend is not None
-        # The steps are shown only while a bend is in progress (it is
-        # started from a curve's right-click menu or with B).
+        # Shown only while a bend is in progress (it is started from a
+        # curve's right-click menu or with B).
         self.bend_box.setVisible(active)
         if not active:
             return
         was = self._updating
         self._updating = True
         try:
-            self.bend_axis.clear()
-            for line, index in bend['axes']:
-                self.bend_axis.addItem(f"{line.title()} {index}")
-            self.bend_axis.setCurrentIndex(bend['axis'])
-            self._fill_pivots(bend)
-            self.bend_side.setCurrentIndex(0 if bend['upper'] else 1)
-            for i in range(self.bend_about.count()):
-                if tuple(self.bend_about.itemData(i)) == tuple(bend['about']):
-                    self.bend_about.setCurrentIndex(i)
             self.bend_angle.setValue(bend['angle'])
-            self.bend_slider.setValue(int(round(bend['angle'])))
+            self.bend_slider.setValue(int(round(max(-180.0, min(180.0, bend['angle'])))))
+            self.bend_radius.setValue(bend['radius'])
+            self.bend_pos.setRange(0.0, max(0.0, float(bend['length'])))
+            self.bend_pos.setValue(bend['pos'])
+            self.bend_side.setCurrentIndex(0 if bend['side'] > 0 else 1)
         finally:
             self._updating = was
-
-    def _fill_pivots(self, bend):
-        h, w = bend['original'].shape[:2]
-        line, _index = bend['axes'][bend['axis']]
-        count = w if line == 'row' else h
-        self.bend_pivot.clear()
-        self.bend_pivot.addItems([f"Point {i}" for i in range(count)])
-        self.bend_pivot.setCurrentIndex(min(bend['pivot'], count - 1))
-
-    def _bend_axis_chosen(self, index):
-        if self._updating or index < 0:
-            return
-        bend = self.editor.bend_settings()
-        if bend is None:
-            return
-        self._set_bend(axis=index, pivot=0)
-        was = self._updating
-        self._updating = True
-        self._fill_pivots(self.editor.bend_settings())
-        self._updating = was
 
     def _set_bend(self, **settings):
         if self._updating or not self.editor.bend_active():
@@ -625,9 +604,10 @@ class CurvesPanel(QWidget):
         if 'angle' in settings:
             was = self._updating
             self._updating = True
-            self.bend_slider.setValue(int(round(settings['angle'])))
+            self.bend_slider.setValue(int(round(max(-180.0, min(180.0, settings['angle'])))))
             self._updating = was
         self.editor.set_bend(**settings)
+        self.editor.update_views()
 
     def enter_vertex_mode(self):
         from editor import component_edit
