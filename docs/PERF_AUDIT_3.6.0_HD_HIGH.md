@@ -35,8 +35,13 @@ shared code it calls each frame. Rules for any change:
 |---|---|---|---|
 | P1 | Sun and point-light shadow redraws keep each light's resolved model casters (the recipe → model lookup, the instancing check and the per-mesh grouping) while the rows in reach, their recipes and what each recipe loads to are unchanged. The memo is checked by bytes plus one lookup per distinct recipe, so it hits across the double-buffered tables. | b5037fe7 | Resolve plus group, per light per redraw: 50 models 31 → 6 µs; 200 models 111 → 6 µs; 800 models 452 → 7 µs. Below 4 models the difference is within 0.6 µs. Sun map draw at 800 props: 1.13 → 0.55 ms. |
 | P2 | `water_joins.frame_joins` / `water_bodies` (used by both renderers and the caustics) keep their last answer, keyed on the water rows' own numbers. A kept answer is exactly what recomputing gives. When water flows, the seam flow is still worked out from the time every frame. | dc93cf2e | Static water (old → new): 2 rows 131 → 24 µs; 32 rows 860 → 24 µs; 128 rows 2.0 ms → 19 µs; 512 rows 19.8 ms → 49 µs. Flowing: 495 → 64 µs at 32 rows; 22.8 → 1.3 ms at 512 rows. Water moving every frame misses every time and costs 7–30 µs more (2–9 %). |
+| P3 | Angled-brush face runs are kept between frames, in both renderers. The geometry arena, its handles and the shared store carry a serial that moves when a run is placed, released or compacted, and the face layout is keyed on it (core relocked). | aebd6d78, 668f2de3 | 3,000 angled brushes: Classic 3.1–3.9 → 0.9–1.4 ms, HD 3.8–4.1 → 1.5–1.7 ms. |
+| P4 | The sun's moving layer copies and redraws only the texels a changed mover covers, where it was and where it is, under a scissor. A point light's cube map redraws only the faces a changed caster reaches. An Environment change keeps the static sun layer unless its light matrix changed. Fixed alongside: making the sun layers' framebuffers left the static one bound. | d98d7e33 | llvmpipe, sun pass: 4.2 → 1.3 ms (1 prop), 7.2 → 2.0 ms (40), 16.5 → 4.5 ms (200); frame 36 → 27 ms. Cube maps 8.5 → 5.0 ms and 12.4 → 6.6 ms (2–3 faces drawn of 6). |
+| P5 | The shaded opaque pass reuses the prepass's instance streams; HQ water reuses the decal pass's depth copy while nothing has written depth; each kept sprite batch has its own buffer; the frame colour's mip chain stops at level 6. | 05a68d61 | Brush streams 1.20 → 0.73 ms (500 brushes), 3.48 → 2.03 ms (3,000). Sprite pass at 2,000 sprites 1.55 → 0.67–0.80 ms (30 → 0 re-uploads over 30 frames). Water: one depth copy fewer per frame (GPU, not measured here). |
+| P6 | GL state the frame knows is not asked: cull face, front face and current program from `gl_state` (both renderers, terrain skirts, clip faces); the HDR target's framebuffer and viewport for the shadow passes' restores and the colour copies (`_postfx_bound`); the clear colour from the view (`clear_colour`). | 428d22a7 | A glGet costs 7.4–8.6 µs here before any driver sync. 3 HD frames with sun and point shadows, glass and decals: viewport 10 → 4, framebuffer 13 → 5, read framebuffer 7 → 2, read buffer 3 → 0, clear colour 3 → 0. |
+| P7 | `native_surface` is on by default for every renderer. | a581381d | Saves Qt's full-screen copy per frame. |
 
-How P1 and P2 were shown identical:
+How P1 to P6 were shown identical:
 
 - **P1.** 24 stepped frames of a scene with a mover, static props (one moved
   now and then) and a shadow-casting lamp. The pictures, sun depth maps and
@@ -47,8 +52,19 @@ How P1 and P2 were shown identical:
   - changes to wave, spread and flow settings;
   - zero, negative, NaN and large times;
   - layouts where nothing joins.
+- **P3–P6.** `tools/verify_identical.py` against the build before them
+  (HD_High with the default and the procedural sky, and Forward; the render
+  oracle on): identical, 30 shots each. The Classic goldens and
+  `tools/hd_golden.py --base` are identical. Tests pin each one against a
+  whole redraw or a fresh copy (`test_hd_sun_layers.py`,
+  `test_hd_water_depth_reuse.py`, `test_hd_known_state.py`). The kept GL
+  state answers are checked against GL by the oracle
+  (`FIO_RENDER_ORACLE`).
 
 ## Found, not changed
+
+Items 1–7 and 10 below were done after the audit (P3–P6). Item 8 and part of
+the state queries were left, for the reasons given with them.
 
 Ranked by expected gain. "Est." means read from code, not measured.
 
@@ -112,11 +128,19 @@ Ranked by expected gain. "Est." means read from code, not measured.
      or a minimum depth. It needs `invariant gl_Position` and a pixel diff
      to prove.
    - Est. 25–50 ms at 5k brushes, in those modes only.
+   - **Not done:** the model matrix would come from an instance attribute
+     instead of a uniform, in a new vertex shader. `invariant` only binds
+     the same expression in both programs, and the existing `simple`
+     shader is shared and locked, so the lines' rasterisation cannot be
+     shown identical. Editor display modes only.
 9. **The scene's data attachment (RGBA16F) stays a draw buffer after its
    last reader, the resolve.**
    - Fix: switch to one draw buffer after the resolve, and for the whole
      frame when reflections are off.
    - The gain depends on the driver, so measure on target hardware.
+   - **Not done:** not provably identical. Programs that write no second
+     output leave that attachment undefined, and a frame that clears only
+     depth keeps stale data there. The gain depends on the driver.
 10. **`glGenerateMipmap` builds the full chain, but at most level 6 is
     read.**
     - Fix: set `GL_TEXTURE_MAX_LEVEL` to 6. That saves 4–6 tiny dependent
@@ -136,10 +160,14 @@ Ranked by expected gain. "Est." means read from code, not measured.
 
   On a single-threaded driver each costs a few µs. On a threaded driver
   (NVIDIA threaded optimisation, Mesa glthread, and possibly Adreno on
-  Windows) each may force a sync. A Mesa glthread A/B here was
-  inconclusive, so nothing was changed. The every-frame ones read state Qt
-  owns, so a fix means the view passing that state in
-  (`qt_game_view.py`). Worth measuring on the SQ3 first.
+  Windows) each may force a sync.
+
+  **Done (P6):** the clear colour (the view passes the colour it set), the
+  shadow passes' framebuffer and viewport restores, `_read_buffer_is_float`
+  and the cull face, front face and program reads. **Left:** the viewport,
+  draw framebuffer and scissor that `_postfx_begin` asks once a frame, and
+  the scissor box the shadow passes restore. Qt sets those before the
+  frame, and the view cannot prove what it left without asking.
 - **`openness.sky_share`** builds N×3 temporaries before its cheap prefilter.
   0.1–0.3 ms at 10–20k casters, every 4th frame while moving.
 - **The reflection-probe memo keys on `draw_version`**, so it never hits in
@@ -185,7 +213,15 @@ frame straight to the window's back buffer, which saves Qt's full-screen copy
 and about a frame of latency.
 
 Classic draws far fewer full-screen passes, so on a tile-based Adreno GPU
-that saved copy is a larger share of its frame. Today, choosing HD_High turns
-native_surface on and choosing Classic turns it off. On the SQ3 that may be
-the wrong way round. To decide, run `tools/bench_kiosk_presentation.py` on
-that machine.
+that saved copy is a larger share of its frame. `native_surface` is now on
+by default for every renderer (P7). `tools/bench_kiosk_presentation.py`
+measures the difference on a given machine.
+
+## Found while doing these: a missed shadow caster (not changed)
+
+`core/visibility.py:381` and `:506` count a brush as a shadow caster of a
+point light when the light's reach meets a sphere of radius
+`max(half)`. A box's bounding sphere has radius `|half|`, up to √3 times
+that. So a brush whose corner is within reach, but whose centre is farther
+than `reach + max(half)`, casts no shadow from that light. Fixing it adds
+casters and so changes frames; it is left for the owner to decide.
