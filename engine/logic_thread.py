@@ -35,8 +35,9 @@ from .prop_runtime import PropSession
 # Import Thing subclasses for type checking
 try:
     from editor.things import (Light, Monster as MonsterThing, PathNode,
-                               LogicTimer, Portal, LevelChanger)
+                               LogicTimer, Portal, LevelChanger, Decal)
 except ImportError:
+    Decal = None
     Light = None
     MonsterThing = None
     PathNode = None
@@ -355,9 +356,9 @@ class LogicThread(threading.Thread):
         #: are is the session's spatial grid's. Inert on a map with none.
         from .gravity_volumes import GravityVolumes
         self.gravity_runtime = GravityVolumes(self)
-        # LogicParenting owns mover-parented light and portal transforms.
+        # LogicParenting owns mover-parented light, portal and decal transforms.
         self.parenting_runtime = LogicParenting(
-            self, light_type=Light, portal_type=Portal
+            self, light_type=Light, portal_type=Portal, decal_type=Decal
         )
         #: Lights travelling along path-node chains (engine.light_paths).
         from .light_paths import LightPaths
@@ -754,6 +755,7 @@ class LogicThread(threading.Thread):
         self.light_path_runtime.update(delta)
         self.prop_runtime.update_rotations(delta)
         self.parenting_runtime._update_parented_portals()
+        self.parenting_runtime._update_parented_decals()
         
         # Update I/O system (delayed events)
         if self.io_manager:

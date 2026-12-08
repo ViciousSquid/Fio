@@ -3001,6 +3001,11 @@ class PropertyEditor(QWidget):
             self._build_attach_to_mover(form, thing)
             self._build_follow_path(form, thing)
 
+        if isinstance(thing, Decal):
+            # Rides the mover in play: slid and turned with it (a sign on a
+            # lift's wall, a mark on a turning door).
+            self._build_attach_to_mover(form, thing, prefix='decal_')
+
         if isinstance(thing, Portal):
             self._build_attach_to_mover(form, thing, prefix='portal_')
             form.addRow(QLabel(""))  # spacer
@@ -4084,7 +4089,7 @@ class PropertyEditor(QWidget):
         refresh_emitter()
 
     def _build_attach_to_mover(self, form, thing, prefix=''):
-        """Shared attach-to-mover logic for Light and Portal."""
+        """Shared attach-to-mover logic for Light, Portal and Decal."""
         current = thing.properties.get('parent_mover', '')
         is_attached = bool(current)
 

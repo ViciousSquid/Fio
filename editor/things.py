@@ -877,6 +877,11 @@ class Decal(Thing):
     emissive_intensity, emissive_radius
                 How bright that light is and how far it reaches, as a
                 Light's intensity and radius. Read only while emissive.
+    parent_mover
+                A mover's name (Attach to Mover): in play the decal rides
+                it rigidly -- slid with it and turned with its spin -- as a
+                parented portal does (engine.logic_parenting). Absent or
+                empty for none.
     """
     #: No sprite in the 3D view: what the decal paints is how it shows there
     #: (placed, selected, dragged and nudged with the Decal tool). The 2D

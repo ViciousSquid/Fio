@@ -198,6 +198,7 @@ class LogicSession:
             logic.parenting_runtime._init_parented_lights()
             logic.light_path_runtime.start()
             logic.parenting_runtime._init_parented_portals()
+            logic.parenting_runtime._init_parented_decals()
 
             # Bake swept-mesh collision for angled (clipped/convex) brushes so
             # they collide as real slopes/wedges. Must run before the spatial
@@ -411,6 +412,7 @@ class LogicSession:
             logic.parenting_runtime._reset_parented_lights()
             logic.light_path_runtime.stop()
             logic.parenting_runtime._reset_parented_portals()
+            logic.parenting_runtime._reset_parented_decals()
             logic.collision_runtime.clear_angled_brush_collision()
             logic.collision_runtime.forget_model_files()
             logic.interaction_runtime.current_hud_message = ""
