@@ -57,6 +57,55 @@ class GradientPreview(QWidget):
         painter.drawRect(rect.adjusted(1, 1, -1, -1))
 
 
+#: The Terrain Editor's terrain strip: royal purple, white text; the list
+#: lighter on hover or focus, its popup kept dark and readable.
+TERRAIN_STRIP_STYLE = """
+QFrame#TerrainObjectStrip {
+    background-color: #7851A9;
+    border-radius: 6px;
+}
+QLabel#TerrainObjectLabel {
+    color: white;
+    background: transparent;
+    font-weight: bold;
+}
+QLabel#TerrainIdLabel {
+    color: rgba(255, 255, 255, 191);
+    background: transparent;
+}
+QComboBox#TerrainListCombo {
+    background-color: #7851A9;
+    color: white;
+    border: 1px solid #A688CF;
+    border-radius: 4px;
+    padding: 2px 26px 2px 6px;
+}
+QComboBox#TerrainListCombo:hover, QComboBox#TerrainListCombo:focus {
+    background-color: #8E68C0;
+}
+QComboBox#TerrainListCombo::drop-down {
+    width: 22px;
+    border: none;
+    background: transparent;
+}
+QComboBox#TerrainListCombo::down-arrow {
+    image: none;
+    width: 0px;
+    height: 0px;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 7px solid white;
+}
+QComboBox#TerrainListCombo QAbstractItemView {
+    background-color: #2b2b2b;
+    color: #f0f0f0;
+    selection-background-color: #7851A9;
+    selection-color: white;
+    border: 1px solid #7851A9;
+}
+"""
+
+
 class _TerrainItemDelegate(QStyledItemDelegate):
     """The terrain list's rows: the terrain's name, then its short id in
     grey (engine.terrain_set.short_id)."""
@@ -273,15 +322,18 @@ class TerrainEditorPanel(QWidget):
         # Which of the map's terrains (engine.terrain_set) the panel edits:
         # choosing one makes it the editor's active terrain, and the whole
         # panel (and the 3D view's brush bar) is then about that one.
-        terrain_row = QHBoxLayout()
-        terrain_row.setSpacing(6)
-        # "Terrain Object:" filled royal purple, white text, as tall as the
-        # combo beside it, never squeezed (the combo gives way instead).
+        # One royal purple strip the panel's width: "Terrain Object:", the
+        # list, and the chosen terrain's short id. The label never squeezes
+        # (the list gives way instead).
+        self.terrain_strip = QFrame(self)
+        self.terrain_strip.setObjectName("TerrainObjectStrip")
+        self.terrain_strip.setAttribute(Qt.WA_StyledBackground, True)
+        self.terrain_strip.setStyleSheet(TERRAIN_STRIP_STYLE)
+        terrain_row = QHBoxLayout(self.terrain_strip)
+        terrain_row.setContentsMargins(8, 4, 8, 4)
+        terrain_row.setSpacing(8)
         self.terrain_list_label = QLabel("Terrain Object:")
         self.terrain_list_label.setObjectName("TerrainObjectLabel")
-        self.terrain_list_label.setStyleSheet(
-            "QLabel#TerrainObjectLabel { background-color: #7851A9; color: white;"
-            " padding: 2px 8px; border-radius: 4px; }")
         self.terrain_list_label.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self.terrain_list_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         self.terrain_list_label.setMinimumWidth(self.terrain_list_label.sizeHint().width())
@@ -296,14 +348,12 @@ class TerrainEditorPanel(QWidget):
         self.terrain_combo.activated.connect(self.on_terrain_chosen)
         self.terrain_combo.setItemDelegate(_TerrainItemDelegate(self.terrain_combo))
         terrain_row.addWidget(self.terrain_combo, 1)
-        # The chosen terrain's short id, greyed (two of one name told apart).
+        # The chosen terrain's short id: white, faded, secondary.
         self.terrain_id_label = QLabel()
         self.terrain_id_label.setObjectName("TerrainIdLabel")
-        self.terrain_id_label.setStyleSheet("color: #8a8a8a;")
+        self.terrain_id_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         terrain_row.addWidget(self.terrain_id_label)
-        main_layout.addLayout(terrain_row)
-        # The label as tall as the combo.
-        self.terrain_list_label.setFixedHeight(self.terrain_combo.sizeHint().height())
+        main_layout.addWidget(self.terrain_strip)
         self.refresh_terrain_list()
 
         # Everything below the fixed action row lives in a vertical scroll area

@@ -268,8 +268,19 @@ def test_the_lists_label_reads_terrain_object_and_is_never_clipped(main_window, 
     panel = host.terrain_editor_window
     label = panel.terrain_list_label
     assert label.text() == "Terrain Object:"
-    assert '#7851A9' in label.styleSheet() and 'white' in label.styleSheet()
-    assert label.height() == panel.terrain_combo.sizeHint().height()
+    strip = panel.terrain_strip
+    # The whole strip (label, list, id) is royal purple with white text.
+    for child in (label, panel.terrain_combo, panel.terrain_id_label):
+        assert strip.isAncestorOf(child)
+    qt_app.processEvents()
+    pixel = strip.grab().toImage().pixelColor(2, strip.height() // 2)
+    assert pixel.name().lower() == '#7851a9'
+    assert label.palette().color(label.foregroundRole()).name() == '#ffffff'
+    combo = panel.terrain_combo
+    assert combo.palette().color(combo.foregroundRole()).name() == '#ffffff'
+    idc = panel.terrain_id_label.palette().color(panel.terrain_id_label.foregroundRole())
+    assert idc.name() == '#ffffff' and 150 <= idc.alpha() < 255
+    assert strip.width() >= panel.width() - 40  # fills the panel's width
     host.set_terrain_editor_floating(True)
     panel.resize(260, 600)
     for _ in range(5):
