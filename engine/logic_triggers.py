@@ -56,6 +56,19 @@ def _trigger_save(brush):
 
 
 
+
+def _use_centre(brush):
+    """Where a use trigger is now: its authored ``pos``, or -- one that moves
+    (a mover or door, or a brush riding its group's mover: a lift's car
+    buttons) -- the centre of its derived world box, so it is used where it
+    has been carried to, not where it was placed."""
+    if brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics'):
+        from .brush_placement import world_bounds
+        lo_x, lo_y, lo_z, hi_x, hi_y, hi_z = world_bounds(brush)
+        return ((lo_x + hi_x) * 0.5, (lo_y + hi_y) * 0.5, (lo_z + hi_z) * 0.5)
+    centre = brush.get('pos', (0.0, 0.0, 0.0))
+    return (float(centre[0]), float(centre[1]), float(centre[2]))
+
 class LogicTriggers:
     """Trigger subsystem for a single LogicThread host."""
 
@@ -204,9 +217,7 @@ class LogicTriggers:
             # this case and the rewrite dropped the check.
             if _trigger_is_once(brush) and bid in self.fired_once_triggers:
                 continue
-            centre = brush.get('pos', (0.0, 0.0, 0.0))
-            yield (bid, brush,
-                   (float(centre[0]), float(centre[1]), float(centre[2])),
+            yield (bid, brush, _use_centre(brush),
                    float(brush.get('use_radius', 96.0)))
 
     def _sample_use_prompt(self):
@@ -371,7 +382,7 @@ class LogicTriggers:
 
             activation = _trigger_activation(brush)
             if activation == 'use':
-                center = brush.get('pos', (0.0, 0.0, 0.0))
+                center = _use_centre(brush)
                 radius = float(brush.get('use_radius', 96.0))
                 bounds = (
                     float(center[0]) - radius,
@@ -589,10 +600,7 @@ class LogicTriggers:
             if not use_edge:
                 continue
 
-            center = np.asarray(
-                brush.get('pos', (0.0, 0.0, 0.0)),
-                dtype=np.float32,
-            )
+            center = np.asarray(_use_centre(brush), dtype=np.float32)
             offset = center - positions[0]
             distance_sq = float(np.dot(offset, offset))
             # The sphere is what decides; the broad-phase box only nominated
