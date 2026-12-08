@@ -275,11 +275,24 @@ class TerrainEditorPanel(QWidget):
         # panel (and the 3D view's brush bar) is then about that one.
         terrain_row = QHBoxLayout()
         terrain_row.setSpacing(6)
-        terrain_row.addWidget(QLabel("Terrain:"))
+        # "Terrain Object:" filled royal purple, white text, as tall as the
+        # combo beside it, never squeezed (the combo gives way instead).
+        self.terrain_list_label = QLabel("Terrain Object:")
+        self.terrain_list_label.setObjectName("TerrainObjectLabel")
+        self.terrain_list_label.setStyleSheet(
+            "QLabel#TerrainObjectLabel { background-color: #7851A9; color: white;"
+            " padding: 2px 8px; border-radius: 4px; }")
+        self.terrain_list_label.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.terrain_list_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        self.terrain_list_label.setMinimumWidth(self.terrain_list_label.sizeHint().width())
+        terrain_row.addWidget(self.terrain_list_label)
         self.terrain_combo = QComboBox()
         self.terrain_combo.setObjectName("TerrainListCombo")
         self.terrain_combo.setToolTip("The terrain this panel edits: one of the map's terrains")
         self.terrain_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.terrain_combo.setMinimumContentsLength(6)
+        self.terrain_combo.setSizeAdjustPolicy(
+            QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.terrain_combo.activated.connect(self.on_terrain_chosen)
         self.terrain_combo.setItemDelegate(_TerrainItemDelegate(self.terrain_combo))
         terrain_row.addWidget(self.terrain_combo, 1)
@@ -289,6 +302,8 @@ class TerrainEditorPanel(QWidget):
         self.terrain_id_label.setStyleSheet("color: #8a8a8a;")
         terrain_row.addWidget(self.terrain_id_label)
         main_layout.addLayout(terrain_row)
+        # The label as tall as the combo.
+        self.terrain_list_label.setFixedHeight(self.terrain_combo.sizeHint().height())
         self.refresh_terrain_list()
 
         # Everything below the fixed action row lives in a vertical scroll area

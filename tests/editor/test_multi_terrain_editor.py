@@ -259,3 +259,20 @@ def test_a_copied_record_gets_a_fresh_id():
     copy = dict(record, offset_x=record.get('offset_x', 0.0) + 4096.0)
     a, b = build_terrains([record, copy], Terrain)
     assert a.id == record['id'] and b.id != a.id and len(b.id) == 32
+
+
+def test_the_lists_label_reads_terrain_object_and_is_never_clipped(main_window, qt_app):
+    host = main_window
+    _two(host)
+    host.open_terrain_editor()
+    panel = host.terrain_editor_window
+    label = panel.terrain_list_label
+    assert label.text() == "Terrain Object:"
+    assert '#7851A9' in label.styleSheet() and 'white' in label.styleSheet()
+    assert label.height() == panel.terrain_combo.sizeHint().height()
+    host.set_terrain_editor_floating(True)
+    panel.resize(260, 600)
+    for _ in range(5):
+        qt_app.processEvents()
+    assert label.width() >= label.sizeHint().width()
+    assert label.fontMetrics().horizontalAdvance(label.text()) <= label.contentsRect().width()
