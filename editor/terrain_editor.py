@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import (
     QComboBox, QPushButton, QGroupBox, QFormLayout, QSlider, QCheckBox,
     QTabWidget, QWidget, QFrame, QGridLayout, QScrollArea, QSizePolicy,
     QColorDialog, QMessageBox, QProgressDialog, QApplication,
-    QFileDialog,
+    QFileDialog, QStyledItemDelegate,
 )
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal, QTimer
 from PyQt5.QtGui import QIcon, QColor, QPainter, QLinearGradient, QPen
@@ -55,6 +55,30 @@ class GradientPreview(QWidget):
         # Draw border
         painter.setPen(QPen(QColor(80, 80, 80), 2))
         painter.drawRect(rect.adjusted(1, 1, -1, -1))
+
+
+class _TerrainItemDelegate(QStyledItemDelegate):
+    """The terrain list's rows: the terrain's name, then its short id in
+    grey (engine.terrain_set.short_id)."""
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        terrain_id = index.data(Qt.UserRole)
+        if not terrain_id:
+            return
+        text = str(index.data(Qt.DisplayRole) or '')
+        metrics = option.fontMetrics
+        x = option.rect.left() + 6 + metrics.horizontalAdvance(text) + 10
+        painter.save()
+        painter.setPen(QColor('#8a8a8a'))
+        painter.drawText(option.rect.adjusted(x - option.rect.left(), 0, 0, 0),
+                         Qt.AlignVCenter | Qt.AlignLeft, str(terrain_id)[:6])
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        hint = super().sizeHint(option, index)
+        hint.setWidth(hint.width() + option.fontMetrics.horizontalAdvance('0' * 8) + 10)
+        return hint
 
 
 class TerrainEditorPanel(QWidget):
@@ -257,7 +281,13 @@ class TerrainEditorPanel(QWidget):
         self.terrain_combo.setToolTip("The terrain this panel edits: one of the map's terrains")
         self.terrain_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.terrain_combo.activated.connect(self.on_terrain_chosen)
+        self.terrain_combo.setItemDelegate(_TerrainItemDelegate(self.terrain_combo))
         terrain_row.addWidget(self.terrain_combo, 1)
+        # The chosen terrain's short id, greyed (two of one name told apart).
+        self.terrain_id_label = QLabel()
+        self.terrain_id_label.setObjectName("TerrainIdLabel")
+        self.terrain_id_label.setStyleSheet("color: #8a8a8a;")
+        terrain_row.addWidget(self.terrain_id_label)
         main_layout.addLayout(terrain_row)
         self.refresh_terrain_list()
 
@@ -1331,12 +1361,15 @@ class TerrainEditorPanel(QWidget):
     
     # -- the map's terrains ------------------------------------------------
 
-    @staticmethod
-    def terrain_label(terrain, index):
-        """How a terrain is named in the list: its name, or "Terrain N",
-        and the start of its id."""
-        name = getattr(terrain, 'name', '') or f"Terrain {index + 1}"
-        return f"{name}  ({str(getattr(terrain, 'id', ''))[:6]})"
+    def terrain_label(self, terrain, index):
+        """How a terrain is named in the list: as everywhere in the editor
+        (engine.terrain_set.display_name)."""
+        label = getattr(self.editor, 'terrain_label', None)
+        if label is not None and any(t is terrain for t in
+                                     getattr(self.editor, 'terrains', ()) or ()):
+            return label(terrain)
+        from engine.terrain_set import display_name
+        return display_name(terrain, index)
 
     def _map_terrains(self):
         terrains = tuple(getattr(self.editor, 'terrains', ()) or ())
@@ -1353,10 +1386,16 @@ class TerrainEditorPanel(QWidget):
             combo.clear()
             for index, terrain in enumerate(self._map_terrains()):
                 combo.addItem(self.terrain_label(terrain, index), terrain.id)
+                combo.setItemData(index, terrain.id, Qt.ToolTipRole)
                 if terrain is self.terrain:
                     combo.setCurrentIndex(index)
         finally:
             combo.blockSignals(False)
+        label = getattr(self, 'terrain_id_label', None)
+        if label is not None and self.terrain is not None:
+            from engine.terrain_set import short_id
+            label.setText(short_id(self.terrain))
+            label.setToolTip(f"Terrain id {self.terrain.id}")
 
     def on_terrain_chosen(self, index):
         terrains = self._map_terrains()

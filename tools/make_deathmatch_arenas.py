@@ -14,13 +14,10 @@ bundled CTF/Deathmatch arenas have them -- ``type``, ``name``, ``id``,
 ``links`` -- placed on a dense grid over every walkable top and at each end of
 every stair flight, and linked as the editor links a placed node
 (plugins/deathmatch/authoring.py ``connect_neighbours``, one node at a time).
-On top of those come *air* nodes (``air: true``), several layers of them in
-the open air: they link to each other and down to the ground nodes wherever a
-flying bot's body fits along the line, so flyers can route in 3D from base to
-base. Walkers never route through an air node.
 
-The script checks that every node has a neighbour and that the ground graph
-and the air graph each connect the two flags, and stops if not.
+The script checks that every node has a neighbour, that the node graph
+connects the two flags and that a bot can walk from flag to flag, and stops
+if not.
 """
 import json
 import math
@@ -36,7 +33,6 @@ from editor.editor_state import EditorState  # noqa: E402
 from engine.constants import PLAYER_HULL_SIZE  # noqa: E402
 from plugins.deathmatch.authoring import connect_neighbours  # noqa: E402
 from plugins.deathmatch.entities import DeathmatchNode  # noqa: E402
-from plugins.deathmatch.flight import HOVER  # noqa: E402
 from plugins.deathmatch.moving_navigation import NavigationWorld  # noqa: E402
 
 OUT = ROOT / "plugins" / "deathmatch"
@@ -52,7 +48,6 @@ class Map:
         self.things = []
         self.walk = []          # (x0, x1, z0, z1, top) rectangles to cover with nodes
         self.extra_nodes = []   # explicit ground node markers (stair ends)
-        self.air = []           # air node markers
 
     def uid(self, name):
         return str(uuid.uuid5(NAMESPACE, self.title + "/" + name))
@@ -114,11 +109,6 @@ class Map:
             props["collect_item"] = item
         self.thing("prop_physics", pos, name, **props)
 
-    def air_layer(self, xs, zs, y):
-        for x in xs:
-            for z in zs:
-                self.air.append((x, y, z))
-
 
 def frange(lo, hi, step):
     count = max(0, int(math.floor((hi - lo) / step + 1e-6)))
@@ -131,7 +121,7 @@ def frange(lo, hi, step):
 
 def build_nodes(m, spacing=320.0):
     """Ground nodes over every walk rectangle and stair end, linked as the
-    editor links placed nodes; then the air nodes and their links."""
+    editor links placed nodes."""
     state = EditorState()
     state.brushes = [dict(b) for b in m.brushes]
     world = NavigationWorld(SimpleNamespace(editor_state=state),
@@ -161,30 +151,7 @@ def build_nodes(m, spacing=320.0):
             if other in names:
                 edges[n.name].add(other)
                 edges[other].add(n.name)
-    # Air: several layers; each links to air neighbours and ground nodes it
-    # can fly to (the flyer's body fits along the line).
-    air = []
-    for i, (x, y, z) in enumerate(m.air):
-        feet = (x, y - HALF_H, z)
-        if not world.clear(feet, feet, static):
-            continue
-        air.append((f"Air_{len(air)}", (x, y, z), feet))
-    ground_feet = {n.name: (n.pos[0], n.pos[1] + HOVER, n.pos[2]) for n in nodes}
-    air_links = {name: [] for name, _, _ in air}
-    for a, (name, marker, feet) in enumerate(air):
-        for other, omarker, ofeet in air[a + 1:]:
-            if math.dist(feet, ofeet) <= 820 and world.clear(feet, ofeet, static):
-                air_links[name].append(other)
-                air_links[other].append(name)
-        near = sorted(ground_feet.items(), key=lambda item: math.dist(feet, item[1]))
-        linked = 0
-        for gname, gfeet in near:
-            if math.dist(feet, gfeet) > 700 or linked >= 3:
-                break
-            if world.clear(feet, gfeet, static):
-                air_links[name].append(gname)
-                linked += 1
-    return nodes, edges, air, air_links
+    return nodes, edges
 
 
 def connected(edges, a, b):
@@ -199,26 +166,13 @@ def connected(edges, a, b):
 
 
 def finish(m, filename, flags):
-    nodes, edges, air, air_links = build_nodes(m)
+    nodes, edges = build_nodes(m)
     for n in nodes:
         assert edges[n.name], f"{m.title}: {n.name} at {n.pos} has no neighbour"
     nearest = {}
     for team, pos in flags.items():
         nearest[team] = min(nodes, key=lambda n: math.dist(n.pos, pos)).name
     assert connected(edges, nearest["red"], nearest["blue"]), f"{m.title}: ground graph splits the bases"
-    flight = {name: set(links) for name, links in air_links.items()}
-    for name, links in air_links.items():
-        for other in links:
-            flight.setdefault(other, set()).add(name)
-    for n in nodes:
-        flight.setdefault(n.name, set()).update(edges[n.name])
-    for name, _, _ in air:
-        assert air_links[name], f"{m.title}: {name} has no neighbour"
-    assert connected(flight, nearest["red"], nearest["blue"]), f"{m.title}: flight graph splits the bases"
-    # The air graph alone joins the airspace over both flags.
-    air_only = {name: {o for o in links if o.startswith("Air_")} for name, links in air_links.items()}
-    over = {team: min(air, key=lambda a: math.dist(a[1], pos))[0] for team, pos in flags.items()}
-    assert connected(air_only, over["red"], over["blue"]), f"{m.title}: air graph splits the bases"
     # What the bots will do: route over the nodes, through the live walk
     # test, from flag to flag both ways.
     from plugins.deathmatch.navigation import Navigation
@@ -233,11 +187,9 @@ def finish(m, filename, flags):
             assert route, f"{m.title}: no walking route from the {a} flag to the {b} flag"
     for n in nodes:
         m.thing("deathmatchnode", n.pos, n.name, links=n.properties["links"])
-    for name, marker, _ in air:
-        m.thing("deathmatchnode", marker, name, links=",".join(air_links[name]), air=True)
     data = dict(version=3, brushes=m.brushes, things=m.things)
     (OUT / filename).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-    print(f"{filename}: {len(m.brushes)} brushes, {len(nodes)} ground nodes, {len(air)} air nodes")
+    print(f"{filename}: {len(m.brushes)} brushes, {len(nodes)} navigation nodes")
 
 
 def team_things(m, team, base, angle, bots, skills):
@@ -309,8 +261,6 @@ def fortress():
     m.walk.append((-2850, -1950, 600, 1850, 0))
     m.walk.append((1950, 2850, -1850, -600, 0))
     m.walk.append((1950, 2850, 600, 1850, 0))
-    for y in (420, 760):
-        m.air_layer([-2600, -1800, -1000, -200, 600, 1400, 2200, 2600], [-1500, -700, 100, 900, 1600], y)
     m.thing("playerstart", (-2700, 50, 0), "PlayerStart_1", angle=90, primary=True, creation_index=0)
     m.thing("deathmatchsettings", (0, 0, 0), "Arena_Rules", frag_limit=0, time_limit=900.0,
             respawn_delay=3.0, spawn_protection=1.5, seed=11, show_hud=True, game_type="ctf",

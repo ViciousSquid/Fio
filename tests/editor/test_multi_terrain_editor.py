@@ -89,6 +89,9 @@ def test_the_hierarchy_has_a_row_a_terrain(main_window):
                   if tree.topLevelItem(i).text(0) == 'Terrain')
     rows = [header.child(i) for i in range(header.childCount())]
     assert [r.data(0, 0x0100) for r in rows] == [('terrain', 0), ('terrain', 1)]
+    # One name everywhere: the row's is the editor's.
+    assert [r.text(0) for r in rows] == [host.terrain_label(one), host.terrain_label(two)]
+    assert rows[0].text(0) == f"Terrain 1 ({one.biome.name})"
     assert host.terrain is two
     tree.clearSelection()
     rows[0].setSelected(True)
@@ -159,7 +162,10 @@ def test_the_terrain_editor_lists_the_maps_terrains(main_window):
     panel = host.terrain_editor_window
     assert panel.terrain is two
     texts = _combo_texts(panel)
-    assert texts == [f"Terrain 1  ({one.id[:6]})", f"Terrain 2  ({two.id[:6]})"]
+    biome = one.biome.name
+    assert texts == [f"Terrain 1 ({biome})", f"Terrain 2 ({two.biome.name})"]
+    assert panel.terrain_combo.itemData(0) == one.id
+    assert panel.terrain_id_label.text() == two.id[:6]
     assert panel.terrain_combo.currentIndex() == 1
 
     # Choosing one: it is the active terrain and the panel is about it.
@@ -179,7 +185,7 @@ def test_the_list_follows_the_editor(main_window):
     host.select_terrain(two)                    # the hierarchy, or the 2D view
     assert panel.terrain is two and panel.terrain_combo.currentIndex() == 1
     host.rename_terrain(one, 'Meadow')
-    assert _combo_texts(panel)[0] == f"Meadow  ({one.id[:6]})"
+    assert _combo_texts(panel)[0] == "Meadow"
     three = host.add_neighbour_terrain('+x', two)
     assert three is not None and panel.terrain_combo.count() == 3
     assert panel.terrain is three
@@ -192,9 +198,10 @@ def test_one_terrain_is_listed_too_and_the_action_says_which(main_window):
     brush = box_brush('a', (0, 0, 0), (CS, 32, CS))
     host.state.brushes.append(brush)
     one = host.convert_brush_to_terrain(brush)
-    assert "Terrain 1" in host.terrain_action.toolTip()
+    label = f"Terrain 1 ({one.biome.name})"
+    assert label in host.terrain_action.toolTip()
     host.open_terrain_editor()
-    assert _combo_texts(host.terrain_editor_window) == [f"Terrain 1  ({one.id[:6]})"]
+    assert _combo_texts(host.terrain_editor_window) == [label]
     host.rename_terrain(one, 'Hills')
     assert "Hills" in host.terrain_action.toolTip()
 

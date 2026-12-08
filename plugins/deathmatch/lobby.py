@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFormLayout,
     QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from .lan import Discovery, LanClient, LanHost, GAME_PORT, PROTOCOL
-from .network_game import HostGame, ClientGame, check_map, handshake
+from .network_game import HostGame, ClientGame, check_map, handshake, refuse_retired_mode
 
 
 FLAG_MODES = ("ctf",)
@@ -150,6 +150,10 @@ class LanLobby(QDialog):
         if row < 0:
             self.status.setText("Select a LAN game first."); return
         address, port = self.games.item(row, 0).data(Qt.UserRole)
+        try:
+            refuse_retired_mode(self.offers.get((address, port), {}).get("mode"))
+        except ValueError as error:
+            self.status.setText("Could not join: " + str(error)); return
         self.connect_to(address, port)
 
     def connect_to(self, address, port):

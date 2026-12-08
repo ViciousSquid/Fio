@@ -769,19 +769,14 @@ class SceneHierarchy(QWidget):
     def _get_terrain_display_name(self, index=0):
         """Get a display name for a terrain (*index*: which of the map's)
         based on its data."""
+        from engine.terrain_set import display_name
         records = self._terrain_records()
         terrain_data = records[index] if index < len(records) else None
-        label = 'Terrain'
-        if terrain_data:
-            name = terrain_data.get('name', '')
-            biome = terrain_data.get('biome', '')
-            if name:
-                label = str(name)
-            elif biome:
-                label = f'Terrain ({biome})'
-        if len(records) > 1 and not (terrain_data or {}).get('name'):
-            label = f'{label} {index + 1}'
-        return label
+        # One name everywhere: the editor's for a live terrain, else its record's.
+        terrain = self._row_terrain(index)
+        if terrain is not None and hasattr(self.main_window, 'terrain_label'):
+            return self.main_window.terrain_label(terrain)
+        return display_name(terrain_data or {}, index)
 
     def _has_terrain(self):
         """Check if terrain data exists in the current scene."""

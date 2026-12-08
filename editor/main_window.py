@@ -2211,9 +2211,11 @@ class MainWindow(CurveCommands, QMainWindow):
         self._terrains_listed()
 
     def terrain_label(self, terrain):
-        """A terrain as the editor names it: its name, or "Terrain N"."""
+        """A terrain as the editor names it everywhere
+        (engine.terrain_set.display_name)."""
+        from engine.terrain_set import display_name
         index = next((i for i, t in enumerate(self.terrains) if t is terrain), 0)
-        return getattr(terrain, 'name', '') or f"Terrain {index + 1}"
+        return display_name(terrain, index)
 
     def _terrains_listed(self):
         """The terrains, or which is edited, changed: the Terrain Editor's

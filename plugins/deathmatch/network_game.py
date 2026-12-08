@@ -32,7 +32,33 @@ def handshake(welcome):
     you = welcome.get("you")
     if not isinstance(you, str) or not 0 < len(you) <= 128:
         raise ValueError("Incompatible arena handshake")
+    refuse_retired_mode(map_mode(welcome.get("map")))
     return you, clean_name(welcome.get("name", "You"), "You")
+
+
+#: Modes an older Fio could host that this one no longer plays.
+RETIRED_MODES = {"fctf": "Flying Capture the Flag"}
+
+
+def map_mode(map_data):
+    """The ``game_type`` of *map_data*'s Match Settings, or None."""
+    things = map_data.get("things") if isinstance(map_data, dict) else None
+    for thing in things if isinstance(things, list) else ():
+        if isinstance(thing, dict) and thing.get("type") == "deathmatchsettings":
+            properties = thing.get("properties")
+            return properties.get("game_type") if isinstance(properties, dict) else None
+    return None
+
+
+class RetiredMode(ValueError):
+    """The host plays a mode this Fio no longer has; the message says which."""
+
+
+def refuse_retired_mode(mode):
+    """Raise RetiredMode, saying why, for a mode this Fio no longer has."""
+    if isinstance(mode, str) and mode in RETIRED_MODES:
+        raise RetiredMode(f"The host is playing {RETIRED_MODES[mode]}, which this version of Fio "
+                         "no longer has.")
 
 
 def check_map(map_data):
@@ -102,7 +128,7 @@ def _items(value, limit):
 
 
 TEAM_NAMES = ("red", "blue")
-MODES = ("deathmatch", "teamdeathmatch", "ctf", "fctf")
+MODES = ("deathmatch", "teamdeathmatch", "ctf")
 #: The gravity downs a fighter can stand along (engine.gravity_frame).
 DOWNS = ((0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0),
          (0.0, 0.0, 1.0), (0.0, 0.0, -1.0))
@@ -167,6 +193,7 @@ def clean_snapshot(packet):
             raise _Bad("scores")
         winner = packet.get("winner")
         mode = packet.get("mode")
+        refuse_retired_mode(mode)
         if mode is not None and mode not in MODES:
             raise _Bad("mode")
         return dict(mode=mode,
@@ -228,7 +255,6 @@ class HostGame:
                     s.add_bot(name, "normal", team)
                     fighter = next(f for f in s.fighters.values() if f.name == name)
                     fighter.role, fighter.peer = "remote", key
-                    fighter.fly = False             # Remote humans walk.
                     fighter.glasses_style = normalize_glasses(packet.get('glasses'))
                     fighter.fire_at = s.clock
                     fighter.supplies.weapons = {"gun1", "gun2"}
@@ -374,10 +400,11 @@ class ClientGame:
             if packet.get("type") == "snapshot":
                 try:
                     self.apply(packet)
-                except (ValueError, KeyError, TypeError, OverflowError):
+                except (ValueError, KeyError, TypeError, OverflowError) as error:
                     self.disconnected = True
                     self.transport.close()
-                    s.finished, s.reason, s.result_winner = True, "Invalid host snapshot", "Disconnected"
+                    reason = str(error) if isinstance(error, RetiredMode) else "Invalid host snapshot"
+                    s.finished, s.reason, s.result_winner = True, reason, "Disconnected"
                     s.publish()
             elif packet.get("type") in ("error", "disconnected"):
                 self.disconnected = True

@@ -75,6 +75,14 @@ def distance(a, b):
     return math.sqrt(sum((float(a[i]) - float(b[i])) ** 2 for i in range(3)))
 
 
+def legacy_air_node(node):
+    """A node saved with ``air`` ticked: a point in open air for the flying
+    bots of the removed Flying Capture the Flag mode. No walker can use one,
+    so the walking graph leaves it out (old maps still load and play)."""
+    value = node.properties.get("air", False)
+    return value is True or str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
 class Navigation:
     def __init__(self, nodes, project=None, surfaces=None, transition=None):
         nodes = list(nodes)

@@ -14,7 +14,7 @@ import random
 from plugins.api import set_flag
 
 from .entities import DeathmatchBot, DeathmatchNode, DeathmatchSettings, DeathmatchSpawn
-from .navigation import Navigation, MoverTraversal, distance
+from .navigation import Navigation, MoverTraversal, distance, legacy_air_node
 from .moving_navigation import NavigationWorld, live_centre
 from .supplies import BotSupplies
 from .spawning import choose_spawn
@@ -355,7 +355,7 @@ class DeathmatchSession:
 
     def physics_traits(self, fighter):
         actor = fighter.actor
-        return (self.mass(fighter), 0.0,
+        return (self.mass(fighter), 0.0,             # a walker: not flying
                 actor.width / 2.0, actor.depth / 2.0, actor.stand_height / 2.0)
 
     def physics_centres(self, fighters):
@@ -1021,18 +1021,6 @@ class DeathmatchSession:
         if self.rng.random() < 0.12:
             fighter.strafe *= -1
 
-    def aim_point(self, fighter, target):
-        """Where *fighter* aims at *target*: its eye -- or, for a flying
-        target, where its eye was the bot's reaction time ago, as tracking
-        lags a flyer's 3D flight (TRACK_LAG of the skill's reaction). A
-        walking target is aimed at as it stands."""
-        eye = self.eye(target)
-        if not target.fly:
-            return eye
-        lag = self.skill(fighter)[0] * TRACK_LAG
-        v = target.actor.velocity
-        return (eye[0] - float(v.x) * lag, eye[1] - float(v.y) * lag, eye[2] - float(v.z) * lag)
-
     def aggression(self, fighter):
         return fighter.decision.aggression if fighter.decision is not None else 0.5
 
@@ -1041,7 +1029,7 @@ class DeathmatchSession:
 
     # -- movement -------------------------------------------------------------
 
-    def move_actor(self, fighter, dt, move, jump=False, crouch=False, zero_g=False, gravity=None,
+    def move_actor(self, fighter, dt, move, jump=False, crouch=False, gravity=None,
                    sprint=False):
         """One Player physics tick for a bot's controller: in a gravity
         volume through the engine's own framed step (engine.gravity_frame:
@@ -1055,7 +1043,7 @@ class DeathmatchSession:
         volumes = getattr(logic, "gravity_runtime", None)
         if volumes is None or not volumes.active:
             if actor.gravity_frame is None:
-                actor.update(*args, zero_g=zero_g, gravity=gravity, **kwargs)
+                actor.update(*args, gravity=gravity, **kwargs)
                 return
         from engine.gravity_frame import step_player
         from engine.gravity_volumes import AFFECTS_PLAYER, WORLD, _Tracked
@@ -1071,7 +1059,7 @@ class DeathmatchSession:
         base = world_gravity(logic.session_runtime.physics_world) if gravity is None else gravity
 
         def update(frame, floating, scaled):
-            actor.update(*args, gravity=scaled, frame=frame, zero_g=floating or zero_g, **kwargs)
+            actor.update(*args, gravity=scaled, frame=frame, zero_g=floating, **kwargs)
 
         moving = tuple(logic.mover_runtime._mover_brush_list or ()) + tuple(
             logic.mover_runtime._door_brush_list or ())
@@ -1110,9 +1098,6 @@ class DeathmatchSession:
         if self.clock >= fighter.think_at:
             self.think(fighter)
             self.decide([fighter])
-        if fighter.fly:
-            self.update_flyer(fighter, dt)
-            return
         if fighter.actor.gravity_frame is not None:
             self.update_framed(fighter, dt)
             return
@@ -1179,7 +1164,7 @@ class DeathmatchSession:
             move = glm.vec3(0)
             if waypoint is not None:
                 if visible:
-                    offset = glm.vec3(self.aim_point(fighter, target)) - glm.vec3(self.eye(fighter))
+                    offset = glm.vec3(self.eye(target)) - glm.vec3(self.eye(fighter))
                     fighter.actor.angle = math.atan2(offset.x, offset.z) + fighter.aim_error[0]
                     fighter.actor.pitch = math.atan2(offset.y, math.hypot(offset.x, offset.z)) + fighter.aim_error[1]
                     if self.clock >= fighter.fire_at:
@@ -1192,7 +1177,7 @@ class DeathmatchSession:
         elif visible:
             goal = self.feet(target)
             # Face the opponent while strafing/backpedalling.
-            offset = glm.vec3(self.aim_point(fighter, target)) - glm.vec3(self.eye(fighter))
+            offset = glm.vec3(self.eye(target)) - glm.vec3(self.eye(fighter))
             yaw = math.atan2(offset.x, offset.z) + fighter.aim_error[0]
             turn = (yaw - fighter.actor.angle + math.pi) % (2 * math.pi) - math.pi
             fighter.actor.angle += max(-dt * 6, min(dt * 6, turn))
@@ -1243,16 +1228,15 @@ class DeathmatchSession:
         self.move_actor(fighter, dt, move, jump)
         fighter.jump_held = jump
         travelled = math.hypot(fighter.actor.pos.x - old.x, fighter.actor.pos.z - old.z)
-        self.track_stuck(fighter, dt, glm.length(move) > 0.1 and travelled < dt * 15, flyer=False)
+        self.track_stuck(fighter, dt, glm.length(move) > 0.1 and travelled < dt * 15)
         self.after_move(fighter, dt)
 
-    def track_stuck(self, fighter, dt, blocked, flyer):
+    def track_stuck(self, fighter, dt, blocked):
         """Sidestep when stuck, then route around (engine.monster_ai's rule
         for monsters, timed for the bots' tick): SIDESTEP_AFTER seconds
         without progress start a sidestep of SIDESTEP_SECONDS to one side
-        (MonsterAI._side_direction: a walker left/right, a flyer up, down,
-        left, right); a sidestep that is itself blocked turns to the next
-        side. Each sidestep drops the route so the planner finds a way round."""
+        (MonsterAI._side_direction for a walker: left or right); a sidestep
+        that is itself blocked turns to the other side. Each sidestep drops the route so the planner finds a way round."""
         import glm
         fighter.stuck = fighter.stuck + dt if blocked else 0
         rec = fighter.sidestep
@@ -1270,17 +1254,17 @@ class DeathmatchSession:
         rec = fighter.sidestep
         if rec is None:
             rec = dict(side=0 if fighter.strafe > 0 else 1, count=0, way=(0.0, 0.0, 1.0))
-            a, p = fighter.actor.angle, (fighter.actor.pitch if flyer else 0.0)
-            rec["wanted"] = (math.sin(a) * math.cos(p), math.sin(p), math.cos(a) * math.cos(p))
+            a = fighter.actor.angle
+            rec["wanted"] = (math.sin(a), 0.0, math.cos(a))
         else:
-            rec["side"] = (rec["side"] + 1) % (4 if flyer else 2)
+            rec["side"] = (rec["side"] + 1) % 2
         rec["count"] += 1
         p = fighter.actor.pos
         rec["at"] = (p.x, p.y, p.z)
         wanted = glm.vec3(*rec["wanted"])
         side_of = getattr(getattr(self.logic, "monster_ai", None), "_side_direction", None)
         if side_of is not None:
-            way = side_of(wanted, rec["side"], flyer)
+            way = side_of(wanted, rec["side"], False)
         else:
             lateral = glm.normalize(glm.vec3(-wanted.z, 0, wanted.x))
             way = lateral if rec["side"] % 2 == 0 else -lateral
@@ -1337,111 +1321,8 @@ class DeathmatchSession:
             self.fire_bot(fighter)
         old = glm.vec3(fighter.actor.pos)
         self.move_actor(fighter, dt, move)
-        self.track_stuck(fighter, dt, glm.length(move) > 0.1 and glm.length(fighter.actor.pos - old) < dt * 15,
-                         flyer=False)
+        self.track_stuck(fighter, dt, glm.length(move) > 0.1 and glm.length(fighter.actor.pos - old) < dt * 15)
         self.after_move(fighter, dt)
-
-    # -- flying bots (FCTF) ---------------------------------------------------
-
-    def flight_goal(self, fighter, visible, target, supply=None):
-        """Where a flyer wants its feet, and its mode. *supply* is the next
-        point of its route to a pickup it needs (BotSupplies.goal), if any."""
-        decision = fighter.decision
-        choice = decision.goal if decision is not None else None
-        task = self.game.task(fighter)
-        role = task[0] if task is not None else None
-        if supply is not None and role != "carry" and choice in ("retreat", "resupply"):
-            # Health, armour or ammo it wants, by the flight graph.
-            fighter.mode = "resupply"
-            return supply
-        # A carrier flies home and an attacker for the enemy flag whatever
-        # they see: both shoot what they see on the way (update_flyer aims
-        # at a visible enemy whatever the route) rather than stopping to
-        # hover over it, which in open sky only made a target of them.
-        committed = role in ("carry", "attack")
-        if task is not None and (committed or not visible
-                                 or choice in (None, "objective", "chase", "roam", "investigate", "resupply")):
-            role, pos = task
-            fighter.mode = {"carry": "flag carrier", "chase": "chasing carrier", "escort": "escort",
-                            "defend": "defend", "attack": "attack flag"}[role]
-            return (pos[0], pos[1] + 8, pos[2])
-        if visible:
-            fighter.mode = "fight"
-            p = self.feet(target)
-            return (p[0], p[1] + 96, p[2])
-        if fighter.last_seen is not None:
-            fighter.mode = "search"
-            return fighter.last_seen
-        fighter.mode = "roam"
-        if not fighter.route and len(self.flight):
-            i = self.rng.randrange(len(self.flight))
-            return tuple(self.flight.pos[i].tolist())
-        return fighter.route[-1] if fighter.route else None
-
-    def update_flyer(self, fighter, dt):
-        """Fly in 3D: an A* route over the flight graph, steered with Fio's
-        zero-g Player physics, aiming and firing at what it sees."""
-        import glm
-        target = self.fighters.get(fighter.target)
-        visible = (fighter.visible and target is not None and target.alive
-                   and self.visible_points(self.eye(fighter), self.eye(target)))
-        here = self.feet(fighter)
-        supply = fighter.supplies.goal(visible) if self.flight is not None else None
-        goal = self.flight_goal(fighter, visible, target, supply)
-        if fighter.mode == "resupply":
-            # BotSupplies planned this route by the flight graph and keeps it.
-            waypoint = supply
-            last = len(fighter.supplies.route) <= 1
-        else:
-            if goal is not None and (self.clock >= fighter.route_at or not fighter.route):
-                fighter.route = self.flight.route(here, goal) if self.flight is not None else [goal]
-                fighter.route_at = self.clock + 0.75
-                fighter.navigation_reason = "" if fighter.route else "No flight route"
-            if fighter.route:
-                self.flight.advance(fighter.route, here)
-            waypoint = fighter.route[0] if fighter.route else goal
-            last = len(fighter.route) <= 1
-        if self.clock < fighter.escape_until and fighter.sidestep:
-            way = fighter.sidestep["way"]
-            waypoint = (here[0] + way[0] * 96, here[1] + way[1] * 96, here[2] + way[2] * 96)
-            last = True
-        from .flight import thrust_heading, wanted_velocity
-        if visible:
-            offset = glm.vec3(self.aim_point(fighter, target)) - glm.vec3(self.eye(fighter))
-            aim = (math.atan2(offset.x, offset.z) + fighter.aim_error[0],
-                   math.atan2(offset.y, math.hypot(offset.x, offset.z)) + fighter.aim_error[1])
-        elif waypoint is not None:
-            aim = (math.atan2(waypoint[0] - here[0], waypoint[2] - here[2]), 0.0)
-        else:
-            aim = (fighter.actor.angle, 0.0)
-        heading = None
-        if waypoint is not None:
-            v = fighter.actor.velocity
-            # Through the route's points at speed; slowing only for the last.
-            heading = thrust_heading((v.x, v.y, v.z), wanted_velocity(here, waypoint, stop=last))
-        old = glm.vec3(fighter.actor.pos)
-        if heading is not None:
-            fighter.actor.angle, fighter.actor.pitch = heading[0], heading[1]
-            self.move_actor(fighter, dt, glm.vec3(0, 0, 1), zero_g=True)
-        else:
-            self.move_actor(fighter, dt, glm.vec3(0), zero_g=True)
-        fighter.actor.angle, fighter.actor.pitch = aim
-        if visible and self.clock >= fighter.fire_at:
-            self.fire_bot(fighter)
-        moved = glm.length(fighter.actor.pos - old)
-        wanted = heading is not None and waypoint is not None and math.dist(here, waypoint) > 48
-        self.track_stuck(fighter, dt, wanted and moved < dt * 20 and glm.length(fighter.actor.velocity) < 40,
-                         flyer=True)
-        self.after_move(fighter, dt)
-
-    def fall(self, fighter, dt):
-        """A dead flyer has no lift: its body falls (along a volume's
-        gravity in one) until it lands or respawns."""
-        import glm
-        if fighter.entity is None or fighter.actor.on_ground:
-            return
-        self.move_actor(fighter, dt, glm.vec3(0))
-        self.sync_entity_position(fighter)
 
     def fire_bot(self, shooter, selected=None, cadence=None):
         import glm
@@ -1536,8 +1417,6 @@ class DeathmatchSession:
                 if not fighter.alive:
                     if self.clock >= fighter.respawn_at:
                         self.respawn(fighter)
-                    elif fighter.fly:
-                        self.fall(fighter, dt)
                 elif fighter.entity is not None:
                     if fighter.entity.properties.get("dead") or fighter.entity.properties.get("health", 1) <= 0:
                         self.kill(fighter)
@@ -1575,7 +1454,7 @@ class DeathmatchSession:
         props = fighter.entity.properties
         supplies = fighter.supplies
         lines = [f"{fighter.name}   team {fighter.team or '-'}   skill {props.get('skill', 'normal')}"
-                 f"   {'flying' if fighter.fly else 'walking'} ({self.mass(fighter):.0f} kg)",
+                 f"   ({self.mass(fighter):.0f} kg)",
                  f"Health {self.health(fighter)}   Armour {supplies.armor if supplies else 0}"
                  f"   {'alive' if fighter.alive else 'dead'}   mode {fighter.mode}"]
         if supplies is not None:

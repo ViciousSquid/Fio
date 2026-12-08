@@ -261,6 +261,28 @@ class TerrainSet:
         return pairs
 
 
+def display_name(terrain, index):
+    """A terrain as the editor names it everywhere (Scene Hierarchy row,
+    Terrain Editor list, tooltips, toasts): its name if it has one, else
+    "Terrain N (Biome)". *terrain* is a Terrain or its record; *index* its
+    place among the map's terrains."""
+    if isinstance(terrain, dict):
+        name, biome = terrain.get('name', ''), terrain.get('biome', '')
+    else:
+        name = getattr(terrain, 'name', '')
+        biome = getattr(getattr(terrain, 'biome', None), 'name', '')
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    label = f"Terrain {int(index) + 1}"
+    return f"{label} ({biome})" if isinstance(biome, str) and biome else label
+
+
+def short_id(terrain):
+    """The start of a terrain's id, to tell two of the same name apart."""
+    value = terrain.get('id', '') if isinstance(terrain, dict) else getattr(terrain, 'id', '')
+    return str(value or '')[:6]
+
+
 def touching_side(a, b, tolerance=None):
     """The side of terrain *a* that terrain *b* touches along part of an
     edge ('-x', '+x', '-z', '+z'), or None."""
