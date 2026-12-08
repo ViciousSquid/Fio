@@ -392,18 +392,20 @@ class TerrainEditorPanel(QWidget):
         controls_layout.setContentsMargins(0, 0, 0, 0)
         controls_layout.setSpacing(10)
         
-        self.textures_checkbox = QCheckBox("Use Textures")
+        self.textures_checkbox = QCheckBox("Tex")
+        self.textures_checkbox.setToolTip("Textured: draw the terrain with its textures")
         self.textures_checkbox.setChecked(DEFAULT_USE_TEXTURES)
         self.textures_checkbox.toggled.connect(self.on_textures_changed)
         controls_layout.addWidget(self.textures_checkbox, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
         
-        self.wireframe_checkbox = QCheckBox("Wireframe")
+        self.wireframe_checkbox = QCheckBox("W/F")
+        self.wireframe_checkbox.setToolTip("Wireframe: draw the terrain as lines")
         self.wireframe_checkbox.setChecked(self.terrain.wireframe)
         self.wireframe_checkbox.toggled.connect(self.on_wireframe_changed)
         controls_layout.addWidget(self.wireframe_checkbox, 0, 1, Qt.AlignLeft | Qt.AlignVCenter)
         
         # Flat Mode Checkbox
-        self.flat_checkbox = QCheckBox("Flat Mode")
+        self.flat_checkbox = QCheckBox("Flat")
         self.flat_checkbox.setChecked(self.terrain.flat_mode)
         self.flat_checkbox.setToolTip("Disable height and colors (Greyscale Flat)")
         self.flat_checkbox.toggled.connect(self.on_flat_changed)
@@ -414,12 +416,22 @@ class TerrainEditorPanel(QWidget):
         self.solid_checkbox.setToolTip("Enable collision - player can walk on terrain")
         self.solid_checkbox.toggled.connect(self.on_solid_changed)
         controls_layout.addWidget(self.solid_checkbox, 0, 3, Qt.AlignLeft | Qt.AlignVCenter)
-        
-        controls_layout.setColumnStretch(4, 1)
+
+        # The terrain's own fixed sun and sky (TerrainAppearance.fixed_lighting);
+        # the Appearance tab registers it with the other look options.
+        self.sky_lighting_checkbox = QCheckBox("Sky")
+        self.sky_lighting_checkbox.setToolTip(
+            "Sky lighting. On: the terrain's own sun, fill and sky light, whatever lights\n"
+            "the map has (its look before). Off: lit as brushes are, by the\n"
+            "map's ambient and its lights.")
+        controls_layout.addWidget(self.sky_lighting_checkbox, 0, 4, Qt.AlignLeft | Qt.AlignVCenter)
+
+        controls_layout.setColumnStretch(5, 1)
         self._option_grid = controls_layout
         self._option_checks = [self.textures_checkbox, self.wireframe_checkbox,
-                               self.flat_checkbox, self.solid_checkbox]
-        self._option_columns = 4
+                               self.flat_checkbox, self.solid_checkbox,
+                               self.sky_lighting_checkbox]
+        self._option_columns = len(self._option_checks)
         self._controls_viewport = scroll_area.viewport()
         self._controls_viewport.installEventFilter(self)
         content_layout.addWidget(controls_widget)
@@ -1073,13 +1085,21 @@ class TerrainEditorPanel(QWidget):
 
     def _layout_options(self, width=None):
         width = self._controls_viewport.width() if width is None else width
-        required = sum(check.sizeHint().width() for check in self._option_checks) + 30
-        columns = 4 if width >= required else 2
+        checks = self._option_checks
+        widths = [check.sizeHint().width() for check in checks]
+        spacing = self._option_grid.horizontalSpacing()
+        # As many to a row as fit (each column as wide as its widest check).
+        columns = 2
+        for n in range(len(checks), 2, -1):
+            cols = [max(widths[c::n]) for c in range(n)]
+            if width >= sum(cols) + spacing * (n - 1) + 20:
+                columns = n
+                break
         if columns == self._option_columns:
             return
-        for check in self._option_checks:
+        for check in checks:
             self._option_grid.removeWidget(check)
-        for column in range(5):
+        for column in range(len(checks) + 1):
             self._option_grid.setColumnStretch(column, 0)
         for index, check in enumerate(self._option_checks):
             self._option_grid.addWidget(check, index // columns, index % columns,
@@ -1302,11 +1322,10 @@ class TerrainEditorPanel(QWidget):
         # -- Shading -------------------------------------------------------
         form = group("Shading")
         form.addRow(check('smooth_shading', "Smooth shading"))
-        fixed = check('fixed_lighting', "Fixed sun && sky lighting")
-        fixed.setToolTip("On: the terrain's own sun, fill and sky light, whatever lights\n"
-                         "the map has (its look before). Off: lit as brushes are, by the\n"
-                         "map's ambient and its lights.")
-        form.addRow(fixed)
+        # Sky (fixed_lighting) is on the options row at the top.
+        sky = self.sky_lighting_checkbox
+        sky.toggled.connect(lambda v: self._set_appearance('fixed_lighting', bool(v)))
+        self._appearance_widgets['fixed_lighting'] = (sky, 'check')
         form.addRow("Light Bands:", spin('light_steps', 0, 8, 1, integer=True,
                                          tip="0 = continuous lighting"))
         form.addRow("Colour Depth:", spin('dither_levels', 0, 32, 1, integer=True,
