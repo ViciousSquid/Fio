@@ -125,7 +125,7 @@ class PlayerWorld:
         # whose planes are in world space (brush_placement.export_world_level);
         # left as they were the engine reads them as local and every angled
         # brush is drawn, culled and collided displaced by its own position.
-        from engine import brush_faces, brush_placement, tool_textures
+        from engine import brush_faces, brush_kinds, brush_placement, patch_geometry, tool_textures
         try:
             version = int(data.get('version') or 0)
         except (TypeError, ValueError):
@@ -153,6 +153,19 @@ class PlayerWorld:
                     brush_placement.normalise_loaded(brush)
             # Old tool-texture names under tools/ (engine.tool_textures).
             tool_textures.migrate_brush(brush)
+            # As the desktop mends a loaded brush (EditorState's load): a
+            # curve's patch checked -- its size caps, point count and finite
+            # numbers -- and kinds that exclude each other dropped. A package
+            # is untrusted: a malformed curve otherwise raised in the render
+            # table's seam pass on every frame, and an oversized one
+            # tessellated to hundreds of megabytes.
+            if 'patch' in brush:
+                for problem in patch_geometry.sanitise(brush):
+                    print(f"[Map] Warning: brush '{brush.get('name') or brush.get('id')}': {problem}")
+            dropped = brush_kinds.sanitise(brush)
+            if dropped:
+                print(f"[Map] Warning: brush '{brush.get('name') or brush.get('id')}' cannot "
+                      f"also be {', '.join(dropped)}: dropped")
             brush['_io_connections'] = [OutputConnection.from_dict(c) for c in brush.get('io_connections', [])]
             self.state.brushes.append(brush)
         # A map from before mass was kilograms (no engine.prop_entity
