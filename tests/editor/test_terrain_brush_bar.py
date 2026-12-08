@@ -281,6 +281,29 @@ def test_a_stamp_uses_the_bar_s_size_feather_and_intensity(editor, qt_app, monke
     assert kwargs['opacity'] == pytest.approx(0.3)
 
 
+def test_a_stamp_texture_on_another_drive_is_kept_by_its_full_path(
+        editor, qt_app, monkeypatch):
+    """On Windows a texture on another drive than Fio has no relative path
+    (os.path.relpath raises); the stamp keeps its absolute path instead."""
+    import os
+    from engine import view_terrain_edit
+    window, panel, view = editor
+    _sculpt_on(panel, qt_app, 'stamp')
+    placed = []
+    texture = os.path.abspath('elsewhere/cobblestone.jpg')
+    monkeypatch.setattr(view.terrain_edit, 'raycast_terrain', lambda mx, my: (5.0, 0.0, 7.0))
+    monkeypatch.setattr(window.asset_browser, 'get_selected_filepath', lambda: texture)
+    monkeypatch.setattr(window.terrain, 'add_paint_stamp',
+                        lambda *a, **kw: placed.append((a, kw)) or None)
+
+    def other_drive(path, start=None):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+    monkeypatch.setattr(view_terrain_edit.os.path, 'relpath', other_drive)
+    view.terrain_edit._apply_sculpt_at_mouse(10, 10)
+    (args, _kwargs), = placed
+    assert args[3] == texture.replace(os.sep, '/')
+
+
 def test_the_stamp_thumbnail_shows_the_asset_browser_texture(editor, qt_app, monkeypatch):
     window, panel, view = editor
     bar = view.terrain_brush_bar

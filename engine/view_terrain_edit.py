@@ -297,8 +297,12 @@ class ViewTerrainEdit:
                 return
 
             abs_texture = os.path.abspath(texture_path)
-            rel_texture = os.path.relpath(
-                abs_texture, self.view.editor.root_dir).replace(os.sep, '/')
+            try:
+                rel_texture = os.path.relpath(
+                    abs_texture, self.view.editor.root_dir).replace(os.sep, '/')
+            except ValueError:
+                # On another Windows drive: no relative path; kept absolute.
+                rel_texture = '..'
             texture_name = (
                 rel_texture
                 if rel_texture != '..' and not rel_texture.startswith('../')
