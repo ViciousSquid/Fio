@@ -5,6 +5,8 @@
 
 Fio 3.6.0.0 introduces a **second renderer**. Alongside Classic, the new **HD_High** renderer brings physically based shading, sky light that comes in through windows and doors, Forward+ lighting, shadows and post-processing. Both draw the same world from the same tables and can be swapped live. This release also carries a deep efficiency pass through both renderers, the logic thread and the editor, a long list of editor and simulation fixes, and harder map validation. The changes from the 3.5.2 updates are included.
 
+Physics is now **Soma**, a rigid-body engine in the core of Fio. The world also gains **curves**, **clip and nodraw brushes** with simplified model collision, **several terrains per map** that blend into each other, **GUI faces** with their own editor, **gravity volumes**, working **elevators**, portals that monsters and physics objects use, and monsters that notice and investigate. Saving now keeps user data out of the install folder and leaves a backup behind.
+
 The underlying philosophy remains unchanged: **the map is the program, the editor is the engine, and the world is executable without a compile or bake stage.**
 
 ## TWO RENDERERS: CLASSIC AND HD_HIGH
@@ -19,7 +21,11 @@ The underlying philosophy remains unchanged: **the map is the program, the edito
 - **Shadows.** A sun shadow map split into static and moving layers, plus point-light shadows in one depth array. All shadow programs fit OpenGL 3.3's 16-sampler limit, so HD_High links on macOS.
 - **Post-processing.** Screen-space reflections on smooth surfaces, ambient occlusion, bloom, sun shafts, anti-aliasing in the tone-mapping pass, parallax mapping on hand-made height maps, cloud shadows and map fog.
 - **Performance.** Repeated optimisation passes, including an adaptive depth prepass, 16-bit point shadows, a quarter-size bloom chain and cheaper occlusion, reflection and shadow filtering. Measured on the software rasteriser at 1280x720, HD_High's frame went from 263 ms to 148 ms on the showcase map.
-- **Native surface.** Choosing HD_High turns on `[Kiosk] native_surface`, and choosing Classic turns it off.
+- **Native surface.** Choosing HD_High turns on `[Kiosk] native_surface`, and choosing Classic turns it off. See [Native Kiosk Presentation](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation).
+- **Renderer box.** The bottom bar has a **Renderer** box beside Settings > Display > Renderer. Both list every renderer the registry holds, including any added later by a package in `engine/renderer` or a plugin's `register_renderer`, and are refilled each time they open.
+- **Switching never breaks Fio.** A renderer that cannot start leaves the current one drawing. One that fails three frames in a row is given up, with a toast saying so: back to the renderer before it if it never drew a frame, otherwise to Classic.
+
+See [HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer), [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight) and [Material Maps](https://github.com/ViciousSquid/Fio/wiki/Material-Maps).
 
 ## RENDERER EFFICIENCY (BOTH RENDERERS)
 
@@ -32,11 +38,113 @@ The underlying philosophy remains unchanged: **the map is the program, the edito
 - **Occlusion culling.** The occlusion book is asked once a frame rather than once per cell (2.4 ms to 0.27 ms on the 3,604-brush streaming map).
 - **Renderer contract.** The registry now validates every method signature, attribute type and value, and a declared contract version. The settings the editor reads from a renderer are declared and checked, and `r_clearcolor` now actually sets the background.
 - **Sprites after water.** Sprites are drawn after water in both renderers, so a monster standing over a pool no longer loses its legs to the water behind it.
+- **Bullet marks.** At most 128 marks, drawn in one call from a buffer that is only uploaded when a mark is made or expires. Their alpha is now always set, so marks no longer vanish when no other overlay has run.
+- **Fewer GL queries.** The effect, particle, heat-haze, decal and lens passes answer active texture, depth mask and blend function from the tracked state instead of six `glGet*` calls each a frame.
+- **Parented lights and portals.** They are written only when their mover moves, so a still mover no longer throws away the visible-entity, shadow and probe caches every frame.
+- **Shader cache.** Default shaders in `assets/shaders` are written only when missing or different, and atomically, instead of on every launch.
+
+## SOMA PHYSICS
+
+- **Soma.** Fio's physics engine is now Soma, a rigid-body engine in the engine's core rather than a plugin. Bodies step at a fixed 30 Hz and are drawn smoothly between steps. Sleeping bodies cost nothing, and a world at rest costs nothing.
+- **One setting.** Settings > Play Modes > **Physics** is **Off** or **Soma** (the default), saved as `[Settings] physics_mode`. The console's `phys_mode [off|soma]` sets the same thing from the next Play. Basic mode is gone.
+- **Prop and prop_physics.** A **Prop** is scenery: it collides and does nothing else, and has no physics settings. A **`prop_physics`** is simulated and is the only kind that can be carried, collected or explode. Right-click a Prop or a brush in a 2D view and choose **Convert To: > Prop Physics**. A brush made `prop_physics` stays a brush to edit, and its mass follows its volume.
+- **Shapes.** A body is a box, an upright cylinder that topples (`topples`, on for barrels) or a sphere that rolls (`rolls`). Balls meet balls as balls, and the player slides off them rather than standing on them.
+- **Rolling and throwing.** Round bodies roll on slopes and slow by rolling resistance. A throw goes less far the heavier the body. A carried body is held in the player's hands.
+- **Weight.** Heavy bodies (200 kg or more) push the player and crush from above. Masses are in kilograms everywhere (see the upgrade notes).
+- **Barrels and explosions.** Doom 3-style barrel wrecks, a fuse that damage hurries along, upright flames that burn what touches them, and a fire that always ends in an explosion. Heat haze shimmers over fires and blasts, explosions shake the screen (`explosion_shake`) and shots jolt physics barrels. An exploding barrel no longer rebuilds the world: with 3,000 props, explosion plus one tick went from 584 ms to about 67 ms.
+- **Monsters and bodies.** Monsters and physics bodies meet by momentum, as the player does: a body that hits a monster hurts it, a heavy one crushes it against a wall, and light ones are pushed about.
+- **Bodies and curves.** Physics bodies collide with curves instead of passing through them.
+
+See [Physics](https://github.com/ViciousSquid/Fio/wiki/Physics) and [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker).
+
+## CURVES
+
+- **Curved surfaces.** Bézier patches in the manner of GtkRadiant, made from the **Curve** menu or the **Curves** panel on the tool strip. A selected brush can be turned into a **Cylinder**, **Bevel** or **Mesh** from its right-click menu.
+- **Editing.** Add or remove rows and columns, space them evenly, Invert (`Ctrl+I`), Cap (`Shift+C`), Thicken (`Ctrl+T`) and Matrix > Transpose (`Ctrl+Shift+M`), each one undo step.
+- **Bend.** **Bend Mode** (`B`) works as a pipe bender: drag the green handle of the circle in a 2D view and the curve wraps round it. The circle is a number of grid steps, and Enter keeps the bend.
+- **Seams.** Curves that share an edge meet without a crack or a shading seam.
+- **Corner textures.** A Bevel made in a corner takes the corner's texture, lined up, and **Match Corner Texture** (`Shift+6`) matches it again.
+- **Collision.** A curve's Properties show only Collision and Lock. The player and physics bodies collide with curves that have Collision on.
+
+See [Curves](https://github.com/ViciousSquid/Fio/wiki/Curves).
+
+## COLLISION AND TOOL TEXTURES
+
+- **Clip and nodraw brushes.** A brush with `tools/clip` on every face is a clip brush, solid to the actors ticked under **Blocks** (Player, Physics Props, Monsters) and transparent to bullets, sight and light. A brush with `tools/nodraw` on every face blocks everything. Both are invisible in Play, and their only inputs are **Hide** and **Show**. Nodraw on some faces hides just those faces.
+- **Tool textures pack.** Clip, nodraw, trigger and the new gravity texture live under `tools/` in `assets/editor_tools.fiopak`. Trigger and gravity textures are applied automatically and are not listed in the Asset Browser.
+- **Tool brush opacity.** Clip, trigger and gravity brushes are drawn see-through in the editor's 3D view in every display mode, at Settings > Display > **Tool Brush Opacity** (`[Display] ToolOpacity`, default 30).
+- **Simplified model collision.** A Prop's **Collision** can now be **Simplified**: a few convex pieces from the model's `<model>.collision.json`, or generated from the model. New Props start Simplified; set `[Settings] simplified_collision = False` to make Mesh the default. A `prop_physics` always collides as its Simplified shape.
+- **Seeing and editing collision.** **Show** on the Collision tab draws a model's collision as Play builds it. **Edit** turns the pieces into clip brushes to reshape, and **Save** writes them back to the collision file.
+- **Component editing.** Deleting corners leaves the hull of those left, Ctrl+drag on an edge pulls out a new corner, and the 3D gizmo moves selected corners, edges or faces. This works on any brush.
+
+See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures).
+
+## TERRAIN
+
+- **Several terrains.** A map can hold up to 64 terrains. Add one from a terrain's right-click menu in the Scene Hierarchy (**Add Terrain Beside**), where each terrain can also be renamed, locked or deleted. Big World streams every terrain.
+- **Biome blending.** Where terrains touch, height, colours, textures and grass cross-fade along a meandering line, over the Terrain Editor's **Blend Width**.
+- **Terrain from a brush.** Right-click a brush and choose **Convert To: > Terrain** for a terrain covering its footprint.
+- **Resize.** A selected terrain has resize handles in the 2D views. Its edges move by whole chunks across the ground. In the side views the top edge scales its heights and the bottom edge lifts it.
+- **Terrain brush bar.** Sculpt and stamp settings sit on a bar across the top of the 3D view while sculpting. Sculpting starts from **Sculpt/Stamp** on the terrain's Scene Hierarchy menu.
+- **Fixed Lighting.** Terrain is lit as brushes are in Classic unless the Terrain Editor's **Sky** option is on, which gives it its own sun and sky light. Maps saved before keep their old look.
+
+## GUI SURFACES
+
+- **GUI faces.** A face painted with `tools/gui` becomes an interactive, glowing screen in the manner of Doom 3: text, buttons, images and lists that the player uses by aiming and pressing Use or Fire. Buttons fire outputs on the brush, and text and conditions read [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) stores. The GUI is stored on the brush, with no separate files.
+- **GUI Editor.** Opened from the Surface Inspector's **Edit GUI...** button. It lays out elements on a canvas, with Properties and Elements as tabs, and **Apply** offers to reshape the brush to the GUI's proportions.
+
+See [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor).
+
+## DOORS, MOVERS AND ELEVATORS
+
+- **MoveToPathNode.** A new mover input that sends it to a named PathNode and stops it there, for elevator floors.
+- **Riding movers.** Use triggers in a mover's group are used where the mover has carried them, and decals can be attached to a mover (**Attach to Mover**, `parent_mover`) as lights and portals already could.
+- **Doors give way.** A closing door that would enter the player opens again, and an opening one waits, instead of pushing the player through the floor.
+- **Locked hint.** A locked door shows the Locked hint only when it takes a key.
+
+See [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-Movers) and [Decals](https://github.com/ViciousSquid/Fio/wiki/Decals).
+
+## GRAVITY VOLUMES
+
+- **Gravity volumes.** Select brushes and choose **Convert To: > Gravity Volume**. Inside, the player, monsters and physics bodies fall along one of six directions at a set strength, zero-g included. A change of direction fades through zero over the blend time.
+- **I/O.** Enable, Disable, Toggle, SetGravity, FlipGravity, SetStrength and SetBlendTime, with OnEnabled, OnDisabled, OnGravityChanged, OnPlayerEnter and OnPlayerLeave. The smallest volume holding a point wins.
+- **Cost.** A map without gravity volumes pays nothing.
+
+See [Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes).
+
+## PORTALS
+
+- **Portal holes.** An active, linked portal cuts a hole for the player in the wall it stands on, so a portal set on a wall can be walked into.
+- **Shimmer.** A portal's **Shimmer** (Off, Feather or Rim; Feather by default) feathers its aperture's edges into what is around it.
+- **Through portals.** Monsters see, shoot and chase through a portal when it is the shorter way to their target. Physics bodies go through open portals with their turn, velocity and spin, and a player's transit is heard at both ends.
+- **Safe exit.** A player or body that would not fit at the exit comes out just in front of the portal instead.
+
+## MONSTERS
+
+- **Alerts.** Monsters notice gunfire, explosions, splashes, portal transits, bodies, deaths, near misses and other monsters' shouts, then stop, walk to the spot, look around and return. A yellow or red `!` or `?` over a monster shows what it is doing. Sound does not travel through walls.
+- **Gravity.** Monsters follow gravity volumes, walking on walls and ceilings.
+- **Noises.** `debugsounds` draws each noise in Play as a fading disc, as far as monsters can hear it.
+
+See [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster).
+
+## DEATHMATCH
+
+- **Fuzzy bots.** Bots choose between retreating, the objective, resupplying, attacking, chasing, investigating and roaming with a small fuzzy rule base, and hear as monsters do.
+- **Fortress arena.** A large arena of two keeps for 8 to 16 players, playing Deathmatch, Team Deathmatch or CTF, from **Plugins > deathmatch > Load Fortress arena** or the LAN dialog.
+- **Gravity volumes.** Bots, human fighters and flags respect gravity volumes, over LAN too.
+- **pick reads bots.** The console's `pick` opens a panel with a bot's state and its fuzzy decisions.
+
+See [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin).
 
 ## WORLD & RENDERING FEATURES
 
 - **Terrain strata walls.** Where the terrain ends, its sides are drawn as a cliff cut through the ground: topsoil in the terrain's own colour, subsoil with roots, folded sedimentary beds with fossils and ore, a metamorphic band and a crystalline basement. Set in Terrain > Appearance > Strata.
 - **Glow I/O.** `GlowOn`, `GlowOff` and `ToggleGlow` are inputs of brushes, doors and movers. A Glow brush switched off leaves the glow pass, gives no light and casts a shadow. Stop restores the authored state.
+- **Water caustics.** Water brushes can cast moving caustic light: **Caustics** Off, Top, Side or Both, with **Caustic Reach** (16 to 4096) and **Caustic Strength**, in the light of the water's tint, on brushes and terrain, in both renderers.
+- **Seamless water.** Touching water brushes meet without a seam and share one reflection probe chosen for the body of water they make.
+- **Light volumes.** An idTech 4-style light that lights exactly a box from a source point that can be anywhere. Right-click a brush and choose **Convert To: > Light Volume**. See [Light Volumes and Cookies](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies).
+- **Light budgets.** Low-power GPUs keep 48 lights and the Android player 32.
+- **Pickup look.** Settings > Appearance > **Pickups** draws the weapon pickups as **Neon** tiles (the default) or the **Flat** badges, with **Rotates** for their spin. Collectible Props are lit by the world unless **Lit by world** is off.
 - **Showcase map.** Updated showcase map.
 
 ## ENGINE & SIMULATION
@@ -50,6 +158,10 @@ The underlying philosophy remains unchanged: **the map is the program, the edito
 - **Player against meshes.** The player's mesh passes only walk triangles near the capsule (6.3 ms to 0.43 ms a tick against a 1,924-triangle model). A mesh contact over a floor box no longer throws the player to the floor's edge and into the void.
 - **Rotate.** Rotations keep turning through cutscenes and death, are saved with the game, and a carried model's facing is restored after Stop.
 - **Light paths.** A looping light path can no longer fire `OnPathNodeReached` 64 times a tick.
+- **Monster thread timing.** The monster thread sleeps until its next tick is due, as the logic thread does, so monsters no longer judder from uneven updates.
+- **Gameplay sounds.** The sounds the engine plays by itself (water, pain, death, hits, shots, explosions) are named in one place, `engine/gameplay_sounds.py`.
+
+See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 
 ## EDITOR
 
@@ -65,6 +177,35 @@ The underlying philosophy remains unchanged: **the map is the program, the edito
 - **Scene Hierarchy.** Renaming an object updates its row in place instead of rebuilding the tree.
 - **Selection.** The selection's centre is computed with arrays (Select All on 3,604 brushes: 12.1 ms to 2.9 ms per paint).
 - **Big World.** Unloading a cell copies only its changed records, and loading a Big World save no longer builds a base level it never reads.
+- **Transform gizmo.** A Blender-style Move / Rotate / Scale gizmo in the 3D view.
+- **pick.** In Play, the console's `pick` freezes the world; click a monster, Deathmatch bot, door or mover and act on it (kill, unkill, clone, debug, open, close or fire).
+- **spawn playerstart.** The console's `spawn` can now place a PlayerStart, and a new PlayerStart never stands in the ground.
+- **2D door and mover labels.** Labels turn with the brush, doors are tinted orange, and a small arrow shows a brush's travel.
+- **Cutscene images.** The cutscene wizard has image events, taking images from the `assets/` folder only.
+- **Asset Browser.** The Audio tab is a list of path, length and a play/stop button, and hides the sounds the engine plays by itself. Model tiles show a shaded, textured thumbnail, cached on disk (`[AssetBrowser] WireframePreviews = True` brings back the wireframes).
+- **Play HUD prompts.** How-to prompts show once a session, the throw prompt is gone, and a use trigger's own **Use Label** always shows.
+
+## FROM THE 3.5.2 UPDATES
+
+- **Rotate.** Every model Prop can rotate, set on its **Animation** tab with three modes and a Preview, and driven by `StartRotate`, `StopRotate`, `ToggleRotate` and `ReverseRotate`.
+- **Lights on paths.** A Light whose `path_target` names a PathNode travels along the chain during Play.
+- **Reel-to-reel pack.** The bundled `assets/bundled_reel_to_reel.fiopak` model pack and the `Reel_To_Reel_Test` map.
+
+## MAPS AND ASSETS
+
+- **Elevator_Test.** A three-floor building with a working lift: call buttons, car buttons, shaft doors that close themselves and give way, and floor indicators.
+- **gravity_test.** A gravity chamber whose walls can each be made the floor, with physics props, monsters and an upside-down portal exit.
+- **portal_test_moving.** A portal riding a rotating turntable, linked to a fixed one.
+- **physics_test.** A tower of crate brushes knocked down by a burning, exploding oil barrel.
+- **Retro office desk.** A new bundled desk model with a walnut texture, at the dining chair's scale.
+
+## SAVING AND USER DATA
+
+- **Out of the install folder.** A built Fio always keeps settings.ini, autosaves, saves, logs and exported packages in the user folder, copying an earlier build's files across the first time. Save As starts in `Documents/Fio/maps`, and saving a shipped map makes a copy there. A source checkout is unchanged.
+- **Backups.** An explicit save keeps the files it replaced as `<map>.json.bak` and `<map>.paint.bak`, and writes the paint file before the map.
+- **Map logic's own save slots.** A map's `save`, `quicksave`, `load` and `quickload` use its own slots, `map-<map>-<name>.fiosave`, at most 16 per map, instead of the player's.
+- **Autosave names.** Autosaves are named `<basename>-<path hash>_autosave.json`, so two maps with the same name, or two untitled maps, no longer share one.
+- **Logic Graph Apply.** If the undo checkpoint fails, Fio asks before applying.
 
 ## RELIABILITY & DATA INTEGRITY
 
@@ -74,6 +215,12 @@ The underlying philosophy remains unchanged: **the map is the program, the edito
 - **Asset archives.** A backslash in an archive member name is now caught on Windows as well.
 - **Wide lines.** Line widths above 1.0 are no longer requested in forward-compatible OpenGL contexts (macOS, Mesa), which refuse them.
 - **Android player.** The strata-wall shader is built by the player's own GLES compiler.
+- **Missing files.** Every file Fio is asked for and cannot find goes into one list. The first report of each posts one warning to the Debug Console, maps and the engine's own assets are checked on load and when Play starts, and the console's `missing` lists them (`missing clear` forgets them). See [Missing Files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files).
+- **Untrusted maps and assets.** Terrain paint is limited to 4096 chunks per layer, a glTF reads each external buffer once within a size cap, OBJ files are capped at 6 million vertex records, map-chosen sprites and HUD images are size-checked before decoding, a corrupt package sound no longer ends the game, and an export only collects linked maps from `maps/`.
+- **Read-only installs.** On Windows a folder's writability is tested by writing to it, so Program Files installs and Controlled Folder Access no longer break every settings save, autosave and crash log.
+- **Settings saves.** A settings file that cannot be written is reported once per session instead of raising errors, and Apply & Restart stops if settings could not be saved.
+- **Crash log first.** The crash log is installed before the PyQt5, NumPy and OpenGL imports, so a broken install no longer exits silently in windowed builds.
+- **Exports.** Closing the editor waits for a package export to finish, and an export with warnings says "Exported with N warning(s)" and lists them.
 
 ## TESTING & QUALITY ASSURANCE
 
@@ -83,6 +230,18 @@ The underlying philosophy remains unchanged: **the map is the program, the edito
 - **CI coverage.** Tests that ran in no job now run, a GL tier without a context fails instead of skipping, Windows test jobs can fail the workflow, and the release build is gated on both the Linux and Windows suites.
 - **Benchmarks.** `tools/bench_hd.py` and `tools/bench_entity_rows.py`, plus registered and benchmarked small-N crossovers.
 - **Cross-platform UI parity.** The editor's layout is compared control by control on Windows, macOS, Linux X11 and Wayland.
+
+## COMPATIBILITY AND UPGRADE NOTES
+
+- **Masses in kilograms.** A map or save without `"mass_unit": "kg"` has each stored `mass` multiplied by 20 as it loads, so a standard crate weighs 20 kg. The file itself is untouched until it is saved again.
+- **Tool texture names.** Old names for tool textures, such as `nodraw.jpg`, `textures/clip.jpg` or `/assets/textures/nodraw.jpg`, become the `tools/` names as a map loads, and a gravity volume's faces take `tools/gravity.jpg`. The next save writes the new names; the map version stays 5.
+- **Prop and prop_physics.** A `prop` record with physics, or carryable, collectible or explosive, loads as a `prop_physics`. `tools/migrate_prop_physics.py` rewrites map files once (`--check` for CI). Trigger filters read `prop`, `prop_physics` and `physics` as physics props.
+- **Physics setting.** Basic mode is gone: physics is Off or Soma.
+- **Flying CTF.** Maps saved with `game_type` `fctf` load and play as `ctf`, and their `air` navigation nodes are ignored.
+- **Several terrains and .paint files.** The first terrain is still `terrain_data`; the others are `additional_terrains`, and their paint goes in the map's `.paint` file under `terrains`, by terrain id. A build from before several terrains loads only the first terrain and keeps only that one when it saves.
+- **Simplified collision.** New Props start with Simplified collision, and plain Props keep the collision their map saved. Every `prop_physics` collides as its Simplified shape, whatever its map saved.
+- **Plugin API 3.0.0.** The API moves from 1.9.0 to 3.0.0. Version 2.0.0 exposes Soma, the player and LogicState to plugins without changing 1.9. Version 3.0.0 makes Soma core: `RuntimeAPI.physics` is the session's `Soma` itself, and `EditorAPI.register_physics`, `EditorAPI.select_physics` and the contract's `Physics`, `Body` and `PHYSICS_CONTRACT_VERSION` are removed. A plugin that used none of them loads as before. The `things_changed` and `physics.crossed_cell` events are new. See [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API).
+- **Settings.** New settings.ini keys include `[Settings] physics_mode`, `[Settings] simplified_collision` and `[Display] ToolOpacity`. See [settings.ini Reference](https://github.com/ViciousSquid/Fio/wiki/settings.ini-Reference).
 
 ---
 
