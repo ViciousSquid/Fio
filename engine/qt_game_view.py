@@ -401,10 +401,13 @@ class QtGameView(QOpenGLWidget):
         self._terrain_brush_mouse_pos = QPoint(-1, -1)
         self._terrain_brush_hit = None
         self.terrain_sculpt_painting = False
-        self.terrain_sculpt_mode = 'raise'
-        self.terrain_sculpt_radius = 50.0
-        self.terrain_sculpt_strength = 20.0
-        self.terrain_sculpt_feather = 0.25
+        # The terrain brush's tool, size, intensity and feather: read through
+        # the terrain_sculpt_* properties, edited by the brush bar across the
+        # top of this view (shown while a sculpt/stamp tool is active).
+        from engine.terrain_brush import TerrainBrushSettings
+        self.terrain_brush = TerrainBrushSettings(self)
+        from editor.terrain_brush_bar import TerrainBrushBar
+        self.terrain_brush_bar = TerrainBrushBar(self, self.terrain_brush)
         # A press on a placed stamp: {'last': (x, z), 'moved', 'toggle_off'}.
         self._stamp_drag = None
         # Decals: placed, selected, dragged and nudged as stamps are.
@@ -3761,6 +3764,21 @@ class QtGameView(QOpenGLWidget):
 
     def set_terrain_sculpt_active(self, *args, **kwargs):
         return self.terrain_edit.set_terrain_sculpt_active(*args, **kwargs)
+
+    # The terrain brush settings live on :attr:`terrain_brush`; these are
+    # the names the sculpt and stamp code (and tests) have always used.
+    terrain_sculpt_mode = property(
+        lambda self: self.terrain_brush.tool,
+        lambda self, value: self.terrain_brush.set_tool(value))
+    terrain_sculpt_radius = property(
+        lambda self: self.terrain_brush.radius,
+        lambda self, value: self.terrain_brush.set_radius(value))
+    terrain_sculpt_strength = property(
+        lambda self: self.terrain_brush.strength,
+        lambda self, value: self.terrain_brush.set_strength(value))
+    terrain_sculpt_feather = property(
+        lambda self: self.terrain_brush.feather,
+        lambda self, value: self.terrain_brush.set_feather(value))
 
     def show_pos_window(self, *_signal_args):
         # Debug > Position (P) is connected here, and QAction.triggered

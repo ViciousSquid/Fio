@@ -339,6 +339,9 @@ class View2D(QWidget):
         #: (light_volume_handles): the volume, what is dragged, and whether
         #: its undo step is saved yet.
         self._light_volume_drag = None
+        #: The selected terrain's resize handle being dragged
+        #: (_begin_terrain_resize): which sides, and its undo step.
+        self._terrain_drag = None
 
         # --- Component editing (face / edge / vertex / side stretch) ---
         # The mode, hover and selection live on the main window's shared
@@ -422,7 +425,7 @@ class View2D(QWidget):
             return True
         return bool(self.rotate_dragging or self.is_group_rotating or
                     self.is_group_resizing or self.is_resizing_brush or
-                    self.is_dragging_object)
+                    self.is_dragging_object or self._terrain_drag is not None)
 
     # ======================================================================
     # Clip / slice tool
@@ -1830,6 +1833,7 @@ class View2D(QWidget):
         clip and rotate tools' overlays -- what moves with the 3D camera or
         the cursor, drawn on every frame instead of kept in the scene."""
         self.draw_camera(painter)
+        self.draw_terrain_handles(painter)
         if self._clip_active():
             self.draw_clip_overlay(painter)
         if self._rotate_active():
@@ -4274,6 +4278,168 @@ class View2D(QWidget):
         if editor is not None and editor.current_object is volume:
             editor.set_object(volume)
 
+    # -- The selected terrain's resize handles ----------------------------
+    #
+    # A brush's eight handles around the terrain: across the ground (X, Z)
+    # an edge moves by whole chunks (Terrain.resize_chunks); up the side
+    # views' Y the top edge scales the heights about the floor and the
+    # bottom edge lifts the whole terrain (scale_heights, raise_heights).
+
+    TERRAIN_HANDLE_PICK = 10.0
+
+    def _handle_terrain(self):
+        """The terrain whose handles show: selected, unlocked, not filling
+        a Big World."""
+        mw = self.main_window
+        terrain = getattr(mw, 'terrain', None)
+        if (terrain is None or not getattr(mw, 'terrain_selected', False)
+                or getattr(terrain, 'locked', False)
+                or getattr(terrain, '_authored_bounds', None) is not None
+                or self._axis_indices() is None):
+            return None
+        return terrain
+
+    @staticmethod
+    def _terrain_span(terrain, axis):
+        """``(lo, hi)`` of *terrain* along world *axis*: its bounds across
+        the ground, its surface's lowest and highest point up Y."""
+        if axis == 1:
+            return terrain._layer_height_range()
+        (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+        return (x0, x1) if axis == 0 else (z0, z1)
+
+    def _terrain_handles(self, terrain):
+        """``[((s1, s2), screen point)]``: each handle, *s1*/*s2* the side
+        it moves along the view's axes (-1 the low edge, 1 the high, 0
+        neither)."""
+        i1, i2, _ = self._axis_indices()
+        u0, u1 = self._terrain_span(terrain, i1)
+        v0, v1 = self._terrain_span(terrain, i2)
+        us = {-1: u0, 0: (u0 + u1) * 0.5, 1: u1}
+        vs = {-1: v0, 0: (v0 + v1) * 0.5, 1: v1}
+        return [((s1, s2), self.world_to_screen(QPointF(us[s1], vs[s2])))
+                for s1 in (-1, 0, 1) for s2 in (-1, 0, 1) if s1 or s2]
+
+    def draw_terrain_handles(self, painter):
+        """The selected terrain's outline and handles; while one is dragged,
+        its size."""
+        terrain = self._handle_terrain()
+        if terrain is None:
+            return
+        painter.save()
+        handles = self._terrain_handles(terrain)
+        corners = [p for (s1, s2), p in handles if s1 and s2]
+        outline = QRectF(corners[0], corners[-1]).normalized()
+        painter.setPen(QPen(QColor(255, 200, 80), 1, Qt.DashLine))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(outline)
+        self.draw_resize_handles(painter, outline)
+        if self._terrain_drag is not None:
+            (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+            cs = terrain.chunk_size
+            low, high = terrain._layer_height_range()
+            text = (f"{x1 - x0:g} x {z1 - z0:g}  ({round((x1 - x0) / cs)} x "
+                    f"{round((z1 - z0) / cs)} chunks)  height {high - low:.0f}")
+            font = QFont(painter.font())
+            font.setPointSize(9)
+            font.setBold(True)
+            painter.setFont(font)
+            at = outline.topLeft() + QPointF(0, -6)
+            painter.setPen(QPen(QColor(0, 0, 0, 160)))
+            painter.drawText(at + QPointF(1, 1), text)
+            painter.setPen(QPen(QColor(255, 230, 160)))
+            painter.drawText(at, text)
+        painter.restore()
+
+    def _begin_terrain_resize(self, screen_pos):
+        """A press on one of the selected terrain's handles starts resizing
+        it. True when it did."""
+        terrain = self._handle_terrain()
+        if terrain is None:
+            return False
+        pos = QPointF(screen_pos)
+        best = None
+        for sides, point in self._terrain_handles(terrain):
+            distance = (pos - point).manhattanLength()
+            if distance < self.TERRAIN_HANDLE_PICK and (best is None or distance < best[0]):
+                best = (distance, sides)
+        if best is None:
+            return False
+        self._terrain_drag = {'terrain': terrain, 'sides': best[1], 'saved': False}
+        return True
+
+    def _update_terrain_resize(self, world_pos):
+        """Move the dragged edges to the cursor: across the ground to the
+        nearest chunk line (one chunk a side at least), up Y to the grid."""
+        drag = self._terrain_drag
+        idx = self._axis_indices()
+        if drag is None or idx is None:
+            return
+        terrain = drag['terrain']
+        if terrain is not self.main_window.terrain:
+            self._terrain_drag = None
+            return
+        changes = []
+        for axis, side, value in ((idx[0], drag['sides'][0], world_pos.x()),
+                                  (idx[1], drag['sides'][1], world_pos.y())):
+            if side:
+                changes.append((axis, side, float(value)))
+        moves = {}
+        for axis, side, value in changes:
+            if axis == 1:
+                continue
+            cs = terrain.chunk_size
+            offset = terrain.offset_x if axis == 0 else terrain.offset_z
+            lo_ix, hi_ix = ((terrain.min_chunk_x, terrain.max_chunk_x) if axis == 0
+                            else (terrain.min_chunk_z, terrain.max_chunk_z))
+            line = int(round((value - offset) / cs))
+            if side < 0:
+                count = lo_ix - min(line, hi_ix)        # chunks added on the low side
+            else:
+                count = max(line - 1, lo_ix) - hi_ix
+            key = {(0, -1): 'left', (0, 1): 'right',
+                   (2, -1): 'front', (2, 1): 'back'}[(axis, side)]
+            if count:
+                moves[key] = count
+        vertical = [(side, value) for axis, side, value in changes if axis == 1]
+        if vertical:
+            side, value = vertical[0]
+            if self.snap_to_grid_enabled:
+                value = round(value / self.grid_size) * self.grid_size
+            low, high = terrain._layer_height_range()
+            if side > 0:
+                target = max(value, low + 1.0)
+                vertical = ('scale', (target - low) / max(high - low, 1e-6), low)
+            else:
+                vertical = ('raise', value - low)
+            if (vertical[0] == 'scale' and abs(vertical[1] - 1.0) < 1e-6) or (
+                    vertical[0] == 'raise' and abs(vertical[1]) < 1e-6):
+                vertical = None
+        if not moves and not vertical:
+            return
+        if not drag['saved']:
+            self.main_window.save_terrain_state()
+            drag['saved'] = True
+        if moves:
+            terrain.resize_chunks(**moves)
+        if vertical:
+            if vertical[0] == 'scale':
+                terrain.scale_heights(vertical[1], vertical[2])
+            else:
+                terrain.raise_heights(vertical[1])
+        self.main_window.refresh_views()
+
+    def _end_terrain_resize(self):
+        """The drag is over: the map's terrain data follows the terrain."""
+        drag, self._terrain_drag = self._terrain_drag, None
+        if drag is None or not drag['saved']:
+            return
+        mw = self.main_window
+        if drag['terrain'] is mw.terrain:
+            mw.state.terrain_data = drag['terrain'].to_dict()
+        mw.mark_as_modified()
+        mw.update_all_ui()
+
     def draw_resize_handles(self, painter, rect):
         painter.setPen(QPen(QColor(255, 255, 255), 1))
         painter.setBrush(QBrush(QColor(255, 255, 255)))
@@ -4822,6 +4988,11 @@ class View2D(QWidget):
                 self.update()
                 return
 
+            # --- The selected terrain's resize handles ---
+            if self._begin_terrain_resize(event.pos()):
+                self.update()
+                return
+
             # --- Group bounding-box handles (multi-selection) take priority ---
             g_handle = self._group_handle_at(event.pos())
             if g_handle != -1:
@@ -4995,6 +5166,14 @@ class View2D(QWidget):
                 self._update_light_volume_drag(world_pos)
                 return
             self._end_light_volume_drag()
+            self.update()
+
+        # And the terrain's resize handles.
+        if self._terrain_drag is not None:
+            if event.buttons() & Qt.LeftButton:
+                self._update_terrain_resize(world_pos)
+                return
+            self._end_terrain_resize()
             self.update()
 
         # Clone-and-place: the copies ride the cursor until a click drops them.
@@ -5173,6 +5352,10 @@ class View2D(QWidget):
             return
         if event.button() == Qt.LeftButton and self._decal_resize is not None:
             self._end_decal_resize()
+            self.update()
+            return
+        if event.button() == Qt.LeftButton and self._terrain_drag is not None:
+            self._end_terrain_resize()
             self.update()
             return
         if event.button() == Qt.LeftButton and self._light_volume_drag is not None:

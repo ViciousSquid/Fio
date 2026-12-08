@@ -2166,9 +2166,7 @@ class MainWindow(CurveCommands, QMainWindow):
         if had_terrain and not self._confirm_replace_terrain():
             return None
         cx, cy, cz, hx, hy, hz = (float(v) for v in world_box(brush))
-        before = self._terrain_snapshot()
-        self.save_state()
-        checkpoint = state.undo_stack[-1] if state.undo_stack else None
+        before = self.save_terrain_state()
         if had_terrain:
             self._clear_terrain(refresh=False)
         terrain = self._ensure_terrain()
@@ -2180,12 +2178,6 @@ class MainWindow(CurveCommands, QMainWindow):
         width, depth = terrain.fit_to_box((cx - hx, cy - hy, cz - hz),
                                           (cx + hx, cy + hy, cz + hz))
         state.terrain_data = terrain.to_dict()
-        # The checkpoint holds brushes, not terrains: what the terrain was
-        # rides on it, for undo (see _terrain_history_step).
-        try:
-            checkpoint.terrain_snapshot = before
-        except AttributeError:
-            pass
         state.brushes.remove(brush)
         state.mark_world_changed()
         self.set_selected_objects([o for o in state.selected_objects
@@ -2195,6 +2187,20 @@ class MainWindow(CurveCommands, QMainWindow):
         self.show_toast(f"Terrain {width:g} x {depth:g} made from the brush "
                         f"(whole chunks of {terrain.chunk_size:g})")
         return terrain
+
+    def save_terrain_state(self):
+        """:meth:`save_state` for an operation that changes the terrain
+        itself (makes, replaces, resizes it): the checkpoint holds brushes
+        and things, not terrains, so what the terrain was rides on it for
+        undo (see _terrain_history_step). Returns that snapshot."""
+        before = self._terrain_snapshot()
+        self.save_state()
+        stack = self.state.undo_stack
+        try:
+            stack[-1].terrain_snapshot = before
+        except (AttributeError, IndexError):
+            pass
+        return before
 
     def _confirm_replace_terrain(self):
         """Ask whether a brush may replace the map's terrain."""

@@ -18,6 +18,12 @@ def bending(main_window):
     host = main_window
     host.placement_position = lambda: [0.0, 64.0, 0.0]
     curve = host.create_curve('cylinder')
+    # A pipe four times the stock cylinder's height, so there is pipe
+    # enough beyond the circle for the bends below.
+    pts = pg.world_points(curve).copy()
+    low = pts[..., 1].min()
+    pts[..., 1] = low + (pts[..., 1] - low) * 4.0
+    assert pg.set_world_points(curve, pts)
     assert host.begin_bend()
     return host, curve
 
@@ -163,6 +169,23 @@ def test_dragging_inside_the_circle_slides_it_along_the_pipe(bending):
     assert host.bend_settings()['side'] == 1          # still on its side
 
 
+def test_a_press_on_the_faint_circle_of_another_view_bends_there(bending):
+    host, _curve = bending
+    host.set_bend(angle=30.0)
+    axis = host.bend_settings()['axis']
+    other = next(v for v in (host.view_front, host.view_side)
+                 if tuple(abs(c) for c in v._rotate_axis_vec()) != axis)
+    other.resize(800, 600)
+    gizmo = other._bend_gizmo()
+    assert gizmo is not None and not gizmo['active']
+    centre, _radius, _handle = other._bend_screen(gizmo)
+    other.mousePressEvent(_mouse(QEvent.MouseButtonPress, centre))
+    other.mouseReleaseEvent(_mouse(QEvent.MouseButtonRelease, centre, Qt.NoButton))
+    bend = host.bend_settings()
+    assert bend['axis'] != axis and bend['angle'] == 0.0
+    assert other._bend_gizmo()['active']
+
+
 def test_scrolling_over_the_circle_resizes_it(bending):
     from PyQt5.QtCore import QPoint as P
     from PyQt5.QtGui import QWheelEvent
@@ -232,3 +255,22 @@ def test_a_quick_right_click_on_a_curve_in_the_3d_view_opens_its_menu(main_windo
     view.mousePressEvent(press)
     view.mouseReleaseEvent(release)
     assert shown and "Invert" in shown[0] and "Add Column" in shown[0]
+
+
+def test_the_angle_stops_where_the_pipe_runs_out(main_window):
+    """The handle never reads more than the pipe bends: past the angle at
+    which the end beyond the circle lies on it, turning does nothing."""
+    import math
+    host = main_window
+    host.placement_position = lambda: [0.0, 64.0, 0.0]
+    host.create_curve('cylinder')                # 128 tall, radius 64
+    assert host.begin_bend()
+    bend = host.bend_settings()
+    free = bend['length'] - bend['pos']
+    most = math.degrees(free / (bend['radius'] + bend['pipe_radius']))
+    host.set_bend(angle=90.0)
+    assert host.bend_settings()['angle'] == pytest.approx(most)
+    host.set_bend(angle=-90.0)
+    assert host.bend_settings()['angle'] == pytest.approx(-math.degrees(
+        bend['pos'] / (bend['radius'] + bend['pipe_radius'])))
+    host.end_bend(apply=False)

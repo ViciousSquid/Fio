@@ -20,6 +20,7 @@ free (Help > Keys):
 
 from __future__ import annotations
 
+import math
 import uuid
 
 import numpy as np
@@ -921,6 +922,7 @@ class CurveCommands:
         bend.update(settings)
         frame = self._bend_frame()
         bend['pos'] = min(max(float(bend['pos']), 0.0), frame['length'])
+        bend['angle'] = self._bend_angle_limit(bend, frame, bend['angle'])
         try:
             points = patch_tools.wrap_bend(
                 bend['original'], bend['axis'], self._bend_centre(bend, frame),
@@ -936,6 +938,23 @@ class CurveCommands:
         bend['changed'] = abs(bend['angle']) > 1e-9
         self._curves_changed([bend['curve']])
         return True
+
+    def _bend_angle_limit(self, bend, frame, angle):
+        """*angle* held to what the pipe can wrap: once the end beyond the
+        circle lies on it, turning further bends nothing, and the handle
+        would read more than the pipe shows."""
+        try:
+            wrap = patch_tools.wrap_frame(bend['original'], bend['axis'],
+                                          self._bend_centre(bend, frame),
+                                          along=bend['along'])
+        except patch_tools.PatchError:
+            return angle
+        s0 = float(np.dot(np.asarray(wrap['touch']) - np.asarray(wrap['start']),
+                          np.asarray(wrap['dir'])))
+        free = (wrap['length'] - s0) if angle >= 0 else s0
+        most = math.degrees(max(0.0, free) / max(float(wrap['bend_radius']), 1e-6))
+        most = min(360.0, most)
+        return max(-most, min(most, float(angle)))
 
     def _set_bend_grid(self, curve, points):
         """Give *curve* the world grid *points*, whatever its shape (the

@@ -95,6 +95,9 @@ class ViewTerrainEdit:
             self.view._terrain_brush_mouse_pos = QPoint(-1, -1)
             self.view._terrain_brush_hit = None
             self.view.setCursor(Qt.ArrowCursor)
+        bar = getattr(self.view, 'terrain_brush_bar', None)
+        if bar is not None:
+            bar.setVisible(active and not self.view.play_mode)
         self.view.update()
 
     def raycast_terrain(self, mx: int, my: int):
@@ -283,6 +286,7 @@ class ViewTerrainEdit:
             added = terrain.add_paint_stamp(
                 wx, wz, radius, texture_name,
                 feather=self.view.terrain_sculpt_feather,
+                opacity=self.view.terrain_brush.opacity,
             )
             if added is None:
                 self.view.editor.state.discard_last_checkpoint()
