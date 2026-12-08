@@ -250,13 +250,51 @@ class ViewPicking:
         None: no terrain there, or one that is locked or hidden -- a locked
         terrain is skipped as a locked brush is."""
         editor = self.view.editor
+        #: The terrain that answered, of the map's several (engine.terrain_set).
+        self.last_terrain_pick = None
+        terrains = [t for t in getattr(editor, 'terrains', ()) or ()
+                    if t.enabled and not t.locked]
+        if len(getattr(editor, 'terrains', ()) or ()) > 1:
+            return self._terrains_pick_distance(mx, my, terrains)
         if editor.state.terrain_data is None or editor.terrain_locked():
             return None
         hit = self.view.terrain_edit.raycast_terrain(mx, my)
         if hit is None:
             return None
+        self.last_terrain_pick = editor.terrain
         ray_o, _ = self.get_ray_from_mouse(mx, my)
         return float(glm.length(glm.vec3(*hit) - ray_o))
+
+    def _terrains_pick_distance(self, mx, my, terrains, step=4.0, reach=5000.0):
+        """:meth:`terrain_pick_distance` over several terrains: march the ray
+        until it goes under one, then bisect."""
+        from engine.terrain_set import TerrainSet
+        if not terrains:
+            return None
+        ground = TerrainSet(terrains)
+        ray_o, ray_d = self.get_ray_from_mouse(mx, my)
+
+        def below(t):
+            x, y, z = (float(ray_o.x + ray_d.x * t), float(ray_o.y + ray_d.y * t),
+                       float(ray_o.z + ray_d.z * t))
+            h = ground.get_height_at_safe(x, z)
+            return h is not None and y < h
+
+        t, prev = 1.0, False
+        while t < reach:
+            now = below(t)
+            if now and not prev:
+                lo, hi = t - step, t
+                for _ in range(12):
+                    mid = (lo + hi) * 0.5
+                    lo, hi = (lo, mid) if below(mid) else (mid, hi)
+                t = (lo + hi) * 0.5
+                self.last_terrain_pick = ground.terrain_at(
+                    float(ray_o.x + ray_d.x * t), float(ray_o.z + ray_d.z * t))
+                return float(t * glm.length(ray_d))
+            prev = now
+            t += step
+        return None
 
     def intersect_ray_with_axis(self, ray_o, ray_d, obj_pos, axis_vec):
         perp = glm.cross(ray_d, axis_vec)

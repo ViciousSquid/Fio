@@ -3748,15 +3748,19 @@ class View2D(QWidget):
             painter.restore()
 
     def draw_terrain(self, painter, visible_bounds):
+        """Draw every terrain of the map (engine.terrain_set) in 2D view."""
+        terrains = getattr(self.editor, 'terrains', None) or (
+            (self.editor.terrain,) if self.editor.terrain else ())
+        for terrain in terrains:
+            self._draw_terrain(painter, visible_bounds, terrain)
+
+    def _draw_terrain(self, painter, visible_bounds, terrain):
         """Draw terrain outline/profile in 2D view."""
-        # Check if terrain exists and is enabled
-        if not self.editor.terrain:
-            return
-        terrain = self.editor.terrain
         # Keep the Big World "fill world with terrain" preview live as the view
         # pans (the top view is the world map). Cheap + idempotent; expands the
         # terrain to the world and streams it around the editor camera.
-        if self.view_type == 'top' and hasattr(self.editor, 'sync_bigworld_terrain'):
+        if (terrain is self.editor.terrain and self.view_type == 'top'
+                and hasattr(self.editor, 'sync_bigworld_terrain')):
             self.editor.sync_bigworld_terrain()
         if not terrain.enabled:
             return
@@ -4320,6 +4324,15 @@ class View2D(QWidget):
         return [((s1, s2), self.world_to_screen(QPointF(us[s1], vs[s2])))
                 for s1 in (-1, 0, 1) for s2 in (-1, 0, 1) if s1 or s2]
 
+    def _terrain_at_point(self, world_pos):
+        """The unlocked terrain whose ground holds Top-view point *world_pos*."""
+        for terrain in getattr(self.main_window, 'terrains', ()) or ():
+            (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+            if (not terrain.locked and terrain.enabled
+                    and x0 <= world_pos.x() <= x1 and z0 <= world_pos.y() <= z1):
+                return terrain
+        return None
+
     def draw_terrain_handles(self, painter):
         """The selected terrain's outline and handles; while one is dragged,
         its size."""
@@ -4420,8 +4433,12 @@ class View2D(QWidget):
         if not drag['saved']:
             self.main_window.save_terrain_state()
             drag['saved'] = True
-        if moves:
-            terrain.resize_chunks(**moves)
+        if moves and terrain.resize_chunks(**moves):
+            # Terrains may not overlap: an edge stops at a neighbour's.
+            if self._terrain_overlaps_another(terrain):
+                terrain.resize_chunks(**{k: -v for k, v in moves.items()})
+            else:
+                self._snap_terrain_to_neighbour(terrain)
         if vertical:
             if vertical[0] == 'scale':
                 terrain.scale_heights(vertical[1], vertical[2])
@@ -4429,14 +4446,47 @@ class View2D(QWidget):
                 terrain.raise_heights(vertical[1])
         self.main_window.refresh_views()
 
+    def _snap_terrain_to_neighbour(self, terrain):
+        """An edge resized to within an eighth of a chunk of a neighbour's
+        lands on it (engine.terrain_set.snap_offset), so the two weld."""
+        from engine.terrain_set import snap_offset
+        others = [t for t in getattr(self.main_window, 'terrains', ()) or ()
+                  if t is not terrain]
+        dx, dz = snap_offset(terrain, others)
+        if not dx and not dz:
+            return
+        terrain.offset_x += dx
+        terrain.offset_z += dz
+        if self._terrain_overlaps_another(terrain):
+            terrain.offset_x -= dx
+            terrain.offset_z -= dz
+            return
+        terrain.invalidate_height_range()
+        terrain.mark_all_dirty()
+
+    def _terrain_overlaps_another(self, terrain):
+        from engine.terrain_set import overlaps
+        (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+        for other in getattr(self.main_window, 'terrains', ()) or ():
+            if other is terrain:
+                continue
+            (ox0, ox1), (oz0, oz1) = other.get_terrain_bounds()
+            if overlaps((x0, x1, z0, z1), (ox0, ox1, oz0, oz1)):
+                return True
+        return False
+
     def _end_terrain_resize(self):
-        """The drag is over: the map's terrain data follows the terrain."""
+        """The drag is over: the map's terrain data follows the terrain, and
+        the terrains it now touches (or no longer does) are welded anew."""
         drag, self._terrain_drag = self._terrain_drag, None
         if drag is None or not drag['saved']:
             return
         mw = self.main_window
         if drag['terrain'] is mw.terrain:
             mw.state.terrain_data = drag['terrain'].to_dict()
+        publish = getattr(mw, '_publish_terrains', None)
+        if publish is not None:
+            publish()
         mw.mark_as_modified()
         mw.update_all_ui()
 
@@ -5052,6 +5102,16 @@ class View2D(QWidget):
             # A second plain click inside an existing group (without dragging)
             # flips the group handles between scale and rotate — decided on release.
             self._maybe_toggle_manip = False
+
+            # Shift+click on a terrain, nothing else under the cursor, in the
+            # Top view: that terrain is selected (one of the map's several).
+            if (event.modifiers() & Qt.ShiftModifier and not clicked_object
+                    and self.view_type == 'top'):
+                picked = self._terrain_at_point(world_pos)
+                if picked is not None:
+                    self.editor.select_terrain(picked)
+                    self.update()
+                    return
 
             # Handle shift-click for multi-selection
             if event.modifiers() & Qt.ShiftModifier and clicked_object:

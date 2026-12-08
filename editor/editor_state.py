@@ -566,18 +566,27 @@ class EditorState:
     # the first, as it was when a map had one; setting it None removes them
     # all.
 
+    #: Which of ``terrains_data`` ``terrain_data`` is: the terrain being
+    #: edited (MainWindow.terrain), kept by the editor.
+    active_terrain_index = 0
+
+    def _active_index(self, records):
+        index = self.active_terrain_index
+        return index if 0 <= index < len(records) else 0
+
     @property
     def terrain_data(self):
         records = self.__dict__.get('terrains_data')
-        return records[0] if records else None
+        return records[self._active_index(records)] if records else None
 
     @terrain_data.setter
     def terrain_data(self, value):
         records = self.__dict__.get('terrains_data')
         if value is None:
             self.terrains_data = []
+            self.active_terrain_index = 0
         elif records:
-            records[0] = value
+            records[self._active_index(records)] = value
         else:
             self.terrains_data = [value]
 
@@ -1061,6 +1070,7 @@ class EditorState:
 
         from engine.terrain_set import level_terrains
         self.terrains_data = level_terrains(level_data)
+        self.active_terrain_index = 0
         self._terrain_sync = None           # it was the old terrain's
         self.view_filters.load_level_data(level_data)
         self.item_definitions.load(level_data.get('items'))

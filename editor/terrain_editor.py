@@ -4,8 +4,8 @@ from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox, QDoubleSpinBox,
     QComboBox, QPushButton, QGroupBox, QFormLayout, QSlider, QCheckBox,
     QTabWidget, QWidget, QFrame, QGridLayout, QScrollArea, QSizePolicy,
-    QColorDialog, QMessageBox, QProgressDialog, QApplication, QMenu,
-    QFileDialog, QTabBar
+    QColorDialog, QMessageBox, QProgressDialog, QApplication,
+    QFileDialog,
 )
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal, QTimer
 from PyQt5.QtGui import QIcon, QColor, QPainter, QLinearGradient, QPen
@@ -259,7 +259,7 @@ class TerrainEditorPanel(QWidget):
             "it with the arrow keys.")
         self.brush_toggle_btn.setStyleSheet(
             "QPushButton:checked { background-color: #b86400; color: white;"
-            " font-weight: bold; border: 1px solid #F08000; }")
+            " border: 1px solid #F08000; }")
         self.brush_toggle_btn.toggled.connect(self._sync_terrain_brush_activation)
         top_button_layout.addWidget(self.brush_toggle_btn)
         top_button_layout.addStretch()

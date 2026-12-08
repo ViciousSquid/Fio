@@ -2855,7 +2855,7 @@ class QtGameView(QOpenGLWidget):
             nearest = self.picking.last_pick_distance
             if ground is not None and (obj is None or (
                     not cycle and nearest is not None and ground < nearest)):
-                self.editor.select_terrain()
+                self.editor.select_terrain(getattr(self.picking, 'last_terrain_pick', None))
                 self.update()
             elif obj:
                 # A selection changes nothing in the map: no undo checkpoint

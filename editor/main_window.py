@@ -1086,11 +1086,11 @@ class MainWindow(CurveCommands, QMainWindow):
                 tab.setCurrentIndex(index)
 
     def _clear_terrain(self, refresh=True):
-        """Remove the terrain object and clear all references."""
-        # Destroy the live terrain object
-        if self.terrain is not None:
-            self.terrain.cleanup()
-            self.terrain = None
+        """Remove the map's terrains and clear all references."""
+        # Destroy the live terrain objects
+        for terrain in self.terrains:
+            terrain.cleanup()
+        self._set_terrains([])
 
         # Clear terrain data from editor state
         self.state.terrain_data = None
@@ -1541,9 +1541,9 @@ class MainWindow(CurveCommands, QMainWindow):
                 if self.state.terrain_data:
                     self.terrain.from_dict(self.state.terrain_data)
                 
-                # Wire up terrain to logic thread for collision
-                if self.view_3d is not None and self.view_3d.logic_thread:
-                    self.view_3d.logic_thread.world_runtime.terrain = self.terrain
+                # Wire up terrain to logic thread for collision (with the
+                # map's other terrains, welded)
+                self._publish_terrains()
             finally:
                 # Always close the progress dialog, and delete it: a closed
                 # dialog is still this window's child, one more per terrain.
@@ -2036,9 +2036,11 @@ class MainWindow(CurveCommands, QMainWindow):
             self.terrain_selected = False
         return self.primary_selection()
 
-    def select_terrain(self):
-        """Select the map's terrain in place of any objects. False when the
-        map has none."""
+    def select_terrain(self, terrain=None):
+        """Select the map's terrain -- *terrain*, one of several, made the
+        one edited -- in place of any objects. False when the map has none."""
+        if terrain is not None:
+            self.set_active_terrain(terrain)
         if self.state.terrain_data is None:
             return False
         self.components.clear()
@@ -2145,16 +2147,94 @@ class MainWindow(CurveCommands, QMainWindow):
         self._editor_world_extent_cache = (cache_key, result)
         return result
 
+    # -- The map's terrains (engine.terrain_set) ---------------------------
+    #
+    # ``terrains`` is every live terrain of the map, in the map's order;
+    # ``terrain`` is the one being edited -- what the terrain editor, sculpt
+    # and paint work on -- and ``state.terrain_data`` is its record
+    # (EditorState.active_terrain_index). Terrains that touch are welded.
+
+    @property
+    def terrain(self):
+        return self.__dict__.get('_active_terrain')
+
+    @terrain.setter
+    def terrain(self, value):
+        terrains = self.__dict__.setdefault('_terrains', [])
+        active = self.__dict__.get('_active_terrain')
+        index = next((i for i, t in enumerate(terrains) if t is active), None)
+        if value is None:
+            if index is not None:
+                del terrains[index]
+        elif not any(t is value for t in terrains):
+            if index is not None:
+                terrains[index] = value
+            else:
+                terrains.append(value)
+        self.__dict__['_active_terrain'] = value
+        self._sync_active_terrain_index()
+
+    @property
+    def terrains(self):
+        return tuple(self.__dict__.get('_terrains', ()))
+
+    def _set_terrains(self, terrains, active=None):
+        """Make *terrains* the map's live terrains, *active* (default the
+        first) the one being edited. Records are left to the caller."""
+        terrains = list(terrains)
+        self.__dict__['_terrains'] = terrains
+        if active is None or not any(t is active for t in terrains):
+            active = terrains[0] if terrains else None
+        self.__dict__['_active_terrain'] = active
+        self._sync_active_terrain_index()
+
+    def _sync_active_terrain_index(self):
+        state = getattr(self, 'state', None)
+        if state is None:
+            return
+        active = self.terrain
+        state.active_terrain_index = next(
+            (i for i, t in enumerate(self.terrains) if t is active), 0)
+
+    def _sync_terrain_records(self):
+        """The map's terrain records follow its live terrains (after one is
+        added, removed or replaced). With several, each keeps its id."""
+        several = len(self.terrains) > 1
+        for terrain in self.terrains:
+            terrain.save_id = terrain.save_id or several
+        self.state.terrains_data = [t.to_dict() for t in self.terrains]
+        self._sync_active_terrain_index()
+
+    def _publish_terrains(self):
+        """Weld the terrains that touch and give the running world all of
+        them to collide with."""
+        from engine.terrain_set import collision_terrain, weld_terrains
+        weld_terrains(self.terrains)
+        if self.view_3d is not None and self.view_3d.logic_thread:
+            self.view_3d.logic_thread.world_runtime.terrain = collision_terrain(self.terrains)
+
+    def terrain_by_id(self, terrain_id):
+        return next((t for t in self.terrains if t.id == terrain_id), None)
+
+    def set_active_terrain(self, terrain):
+        """Edit *terrain* (one of the map's): the terrain editor, sculpt and
+        paint work on it from now on."""
+        if terrain is None or terrain is self.terrain or not any(
+                t is terrain for t in self.terrains):
+            return
+        if self.terrain is not None:
+            self.state.terrain_data = self.terrain.to_dict()
+        self.close_terrain_editor()
+        self.__dict__['_active_terrain'] = terrain
+        self._sync_active_terrain_index()
+
     def convert_brush_to_terrain(self, brush):
         """Convert To > Terrain: a terrain covering *brush*'s XZ footprint
         (Terrain.fit_to_box: whole chunks, centred on the brush, the
         surface's lowest point on the brush's floor) replaces the brush, as
-        one undo step. A map has one terrain for now: with one already, the
-        mapper is asked whether to replace it. Returns the terrain, or None.
-
-        The one place a brush becomes a terrain: with several terrains a
-        map (planned), this adds one instead of replacing.
-        """
+        one undo step. It is added to the map's terrains, put against a
+        neighbour it nearly touches ("Snap to neighbour") and welded to any
+        it touches. Returns the terrain, or None."""
         from engine.brush_placement import world_box
         state = self.state
         if not isinstance(brush, dict) or brush not in state.brushes:
@@ -2162,36 +2242,114 @@ class MainWindow(CurveCommands, QMainWindow):
         if brush.get('lock', False):
             self.show_toast("Cannot convert a locked brush", is_error=True)
             return None
-        had_terrain = self.terrain is not None or bool(state.terrain_data)
-        if had_terrain and not self._confirm_replace_terrain():
-            return None
         cx, cy, cz, hx, hy, hz = (float(v) for v in world_box(brush))
-        before = self.save_terrain_state()
-        if had_terrain:
-            self._clear_terrain(refresh=False)
-        terrain = self._ensure_terrain()
+        self.save_terrain_state()
+        terrain = self.add_terrain(fit=((cx - hx, cy - hy, cz - hz),
+                                        (cx + hx, cy + hy, cz + hz)))
         if terrain is None:
             state.discard_last_checkpoint()
-            self._apply_terrain_snapshot(before)
             self.show_toast("Could not make a terrain", is_error=True)
             return None
-        width, depth = terrain.fit_to_box((cx - hx, cy - hy, cz - hz),
-                                          (cx + hx, cy + hy, cz + hz))
-        state.terrain_data = terrain.to_dict()
         state.brushes.remove(brush)
         state.mark_world_changed()
         self.set_selected_objects([o for o in state.selected_objects
                                    if o is not brush])
         self.mark_as_modified()
         self.update_all_ui()
-        self.show_toast(f"Terrain {width:g} x {depth:g} made from the brush "
+        (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+        self.show_toast(f"Terrain {x1 - x0:g} x {z1 - z0:g} made from the brush "
                         f"(whole chunks of {terrain.chunk_size:g})")
         return terrain
 
+    def add_terrain(self, fit=None, beside=None, side=None):
+        """Add a terrain to the map (no undo step of its own: callers take
+        one with save_terrain_state) and make it the one edited. *fit*:
+        ``(lo, hi)`` corners it covers (Terrain.fit_to_box); *beside*,
+        *side*: a terrain and the side ('-x', '+x', '-z', '+z') to put a
+        copy of its size and look against. Refused (None) where it would
+        overlap another terrain or pass the map's limits."""
+        from engine.terrain import Terrain
+        from engine import terrain_set
+        if len(self.terrains) >= terrain_set.MAX_TERRAINS:
+            self.show_toast(f"A map has at most {terrain_set.MAX_TERRAINS} terrains",
+                            is_error=True)
+            return None
+        try:
+            terrain = Terrain(seed=42)
+            if beside is not None:
+                record = beside.to_dict()
+                for key in ('id', 'name', 'sculpt_tiles', 'sculpt_offsets', 'csg_subtractions',
+                            'texture_paint', 'texture_paint_base', 'paint_stamps',
+                            'texture_stamps', 'heightmap_blob', 'height_rect', 'lock'):
+                    record.pop(key, None)
+                terrain.from_dict(record)
+                (x0, x1), (z0, z1) = beside.get_terrain_bounds()
+                shift = {'-x': (-(x1 - x0), 0.0), '+x': (x1 - x0, 0.0),
+                         '-z': (0.0, -(z1 - z0)), '+z': (0.0, z1 - z0)}[side]
+                terrain.offset_x += shift[0]
+                terrain.offset_z += shift[1]
+            elif fit is not None:
+                terrain.fit_to_box(*fit)
+                dx, dz = terrain_set.snap_offset(terrain, self.terrains)
+                terrain.offset_x += dx
+                terrain.offset_z += dz
+        except Exception as exc:
+            print(f"[Terrain] could not make a terrain: {exc}")
+            return None
+        mine = terrain.get_terrain_bounds()
+        rect = (mine[0][0], mine[0][1], mine[1][0], mine[1][1])
+        for other in self.terrains:
+            (ox0, ox1), (oz0, oz1) = other.get_terrain_bounds()
+            if terrain_set.overlaps(rect, (ox0, ox1, oz0, oz1)):
+                terrain.cleanup()
+                self.show_toast("Terrains may not overlap", is_error=True)
+                return None
+        if self.terrain is not None:
+            self.state.terrain_data = self.terrain.to_dict()
+        self._set_terrains(list(self.terrains) + [terrain], active=terrain)
+        self._sync_terrain_records()
+        self._publish_terrains()
+        return terrain
+
+    def add_neighbour_terrain(self, side, terrain=None):
+        """A terrain like *terrain* (default the edited one) added against
+        its *side* ('-x', '+x', '-z', '+z') and welded to it, as one undo
+        step. Returns it, or None."""
+        terrain = terrain or self.terrain
+        if terrain is None:
+            return None
+        self.save_terrain_state()
+        added = self.add_terrain(beside=terrain, side=side)
+        if added is None:
+            self.state.discard_last_checkpoint()
+            return None
+        self.mark_as_modified()
+        self.select_terrain(added)
+        return added
+
+    def remove_terrain(self, terrain=None):
+        """Remove *terrain* (default the edited one) from the map, as one
+        undo step. The others stay."""
+        terrain = terrain or self.terrain
+        if terrain is None or not any(t is terrain for t in self.terrains):
+            return False
+        self.save_terrain_state()
+        self.close_terrain_editor()
+        rest = [t for t in self.terrains if t is not terrain]
+        terrain.cleanup()
+        self._set_terrains(rest)
+        self._sync_terrain_records()
+        self._publish_terrains()
+        if not rest:
+            self.terrain_selected = False
+        self.mark_as_modified()
+        self.update_all_ui()
+        return True
+
     def save_terrain_state(self):
-        """:meth:`save_state` for an operation that changes the terrain
-        itself (makes, replaces, resizes it): the checkpoint holds brushes
-        and things, not terrains, so what the terrain was rides on it for
+        """:meth:`save_state` for an operation that changes the terrains
+        themselves (makes, removes, resizes one): the checkpoint holds
+        brushes and things, not terrains, so what they were rides on it for
         undo (see _terrain_history_step). Returns that snapshot."""
         before = self._terrain_snapshot()
         self.save_state()
@@ -2202,45 +2360,61 @@ class MainWindow(CurveCommands, QMainWindow):
             pass
         return before
 
-    def _confirm_replace_terrain(self):
-        """Ask whether a brush may replace the map's terrain."""
-        answer = QMessageBox.question(
-            self, "Replace Terrain?",
-            "This map already has a terrain, and a map has one terrain.\n"
-            "Replace it with a terrain made from this brush?",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        return answer == QMessageBox.Yes
-
     def _terrain_snapshot(self):
-        """The map's terrain as data (None: no terrain), for an undo step
-        that adds, removes or replaces it."""
-        if self.terrain is not None:
-            return self.terrain.to_dict()
-        if isinstance(self.state.terrain_data, dict):
-            return copy.deepcopy(self.state.terrain_data)
+        """The map's terrains as data (None: none), for an undo step that
+        adds, removes or changes one: ``{'records': [(id, save_id,
+        record)], 'active': index}``."""
+        if self.terrains:
+            return {'records': [(t.id, t.save_id, t.to_dict()) for t in self.terrains],
+                    'active': self.state.active_terrain_index}
+        if self.state.terrains_data:
+            return {'records': [(None, False, copy.deepcopy(r))
+                                for r in self.state.terrains_data], 'active': 0}
         return None
 
     def _apply_terrain_snapshot(self, snapshot):
-        """Make the map's terrain *snapshot* (see _terrain_snapshot)."""
-        if self.terrain is not None or self.state.terrain_data:
+        """Make the map's terrains *snapshot* (see _terrain_snapshot)."""
+        from engine.terrain import Terrain
+        active_id = self.terrain.id if self.terrain is not None else None
+        if self.terrains or self.state.terrain_data:
             self._clear_terrain(refresh=False)
-        if snapshot is None:
+        if not snapshot:
             return
-        self.state.terrain_data = copy.deepcopy(snapshot)
-        self._ensure_terrain()
+        terrains = []
+        for terrain_id, save_id, record in snapshot['records']:
+            terrain = Terrain(seed=42)
+            try:
+                terrain.from_dict(copy.deepcopy(record))
+            except Exception as exc:
+                print(f"[Terrain] could not restore a terrain: {exc}")
+                continue
+            if terrain_id is not None:
+                terrain.id, terrain.save_id = terrain_id, save_id
+            terrains.append(terrain)
+        active = next((t for t in terrains if t.id == active_id), None)
+        if active is None and terrains:
+            active = terrains[min(snapshot.get('active', 0), len(terrains) - 1)]
+        self._set_terrains(terrains, active)
+        self._sync_terrain_records()
+        self._publish_terrains()
+        if hasattr(self, 'scene_hierarchy'):
+            try:
+                self.scene_hierarchy.refresh_list()
+            except Exception:
+                pass
 
     def _terrain_history_step(self, stack):
-        """Before an undo (redo): the terrain the step restores, when the
-        entry it pops carries one, and the terrain now -- None for a step
-        that leaves the terrain alone."""
+        """Before an undo (redo): the terrains the step restores, when the
+        entry it pops carries them, and the terrains now -- None for a step
+        that leaves the terrains alone."""
         entry = stack[-1] if stack else None
         if not hasattr(entry, 'terrain_snapshot'):
             return None
         return entry.terrain_snapshot, self._terrain_snapshot()
 
     def _finish_terrain_history_step(self, step, other_stack):
-        """After an undo (redo): put the terrain *step* restores in place,
-        and the terrain it replaced on the entry that steps back again."""
+        """After an undo (redo): put the terrains *step* restores in place,
+        and the ones they replaced on the entry that steps back again."""
         if step is None:
             return
         wanted, current = step
@@ -2266,8 +2440,7 @@ class MainWindow(CurveCommands, QMainWindow):
             self.terrain = Terrain(seed=42)
             if self.state.terrain_data:
                 self.terrain.from_dict(self.state.terrain_data)
-            if self.view_3d is not None and self.view_3d.logic_thread:
-                self.view_3d.logic_thread.world_runtime.terrain = self.terrain
+            self._publish_terrains()
             self.state.terrain_data = self.terrain.to_dict()
             if hasattr(self, 'scene_hierarchy'):
                 try:
@@ -4276,8 +4449,7 @@ class MainWindow(CurveCommands, QMainWindow):
             return
 
         terrain.from_dict(terrain_data)
-        if self.view_3d is not None and self.view_3d.logic_thread:
-            self.view_3d.logic_thread.world_runtime.terrain = terrain
+        self._publish_terrains()
 
     def _rebind_face_targets(self):
         """Re-point the face-texturing targets at the live scene.
@@ -6258,46 +6430,55 @@ class MainWindow(CurveCommands, QMainWindow):
             self.state.validate_level_data(level_data)
             validated = True
         new_terrain = None
+        new_terrains = []
         if level_data.get('terrain_data'):
             from engine.terrain import Terrain
+            from engine.terrain_set import build_terrains, level_terrains
             _loading_step(self, "Building terrain", 35)
-            new_terrain = Terrain()
+            built = []
+
+            def make():
+                built.append(Terrain())
+                return built[-1]
             try:
-                new_terrain.from_dict(level_data['terrain_data'])
+                # Every terrain of the map (engine.terrain_set), welded.
+                new_terrains = build_terrains(level_terrains(level_data), make)
             except Exception as e:
-                try:
-                    new_terrain.cleanup()
-                except Exception:
-                    pass
+                for terrain in built:
+                    try:
+                        terrain.cleanup()
+                    except Exception:
+                        pass
                 raise ValueError(f"the map's terrain could not be built: {e}") from e
+            new_terrain = new_terrains[0] if new_terrains else None
         try:
             self.state.load_from_data(level_data, validated=validated, stream_editor=True)
         except Exception:
-            if new_terrain is not None:
-                new_terrain.cleanup()
+            for terrain in new_terrains:
+                terrain.cleanup()
             raise
         self.state.set_editor_whole_world(
             self.config.getboolean('Display', 'show_whole_world', fallback=True),
             self.view_3d.camera.pos)
         self.state.mark_lighting_dirty()
 
-        # Drop the previous map's terrain; this also clears terrain_data,
-        # so keep the one the new map just brought.
-        terrain_data = self.state.terrain_data
+        # Drop the previous map's terrains; this also clears terrains_data,
+        # so keep the ones the new map just brought.
+        terrains_data = list(self.state.terrains_data)
         self._clear_terrain(refresh=False)
         self.view_3d.terrain = None
-        self.state.terrain_data = terrain_data
+        self.state.terrains_data = terrains_data
 
-        # The new map's terrain, built above
+        # The new map's terrains, built above
         if self.state.terrain_data and new_terrain is not None:
-            self.terrain = new_terrain
+            self._set_terrains(new_terrains)
             if self.state.editor_stream is not None:
                 # Only the terrain around the camera, like the cells.
-                self.terrain.set_streaming(True, self.state.editor_stream.config['activation_radius'])
+                for terrain in new_terrains:
+                    terrain.set_streaming(
+                        True, self.state.editor_stream.config['activation_radius'])
             _loading_step(self, "Preparing terrain", 65)
-
-            if self.view_3d is not None and self.view_3d.logic_thread:
-                self.view_3d.logic_thread.world_runtime.terrain = self.terrain
+            self._publish_terrains()
 
     def _on_level_change_requested(self, filePath, destination_spawn=''):
         """A LevelChanger asked for *filePath*: the game, not the user."""

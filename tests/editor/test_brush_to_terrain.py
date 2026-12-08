@@ -127,32 +127,32 @@ def test_convert_a_brush_to_a_terrain_in_one_undo_step(main_window):
     assert any(b.get('name') == 'ground' for b in host.state.brushes)
 
 
-def test_replacing_the_maps_terrain_asks_first(main_window, monkeypatch):
+def test_a_second_conversion_adds_a_second_terrain(main_window):
+    """A map holds several terrains (engine.terrain_set): converting a brush
+    while one exists adds another, and one undo takes just that one away."""
     host = main_window
     first = _ground(host, 'a', (0, 0, 0), (CS, 32, CS))
     second = _ground(host, 'b', (2000, 100, 0), (2 * CS, 32, 3 * CS))
-    assert host.convert_brush_to_terrain(first) is not None
-    old_bounds = host.terrain.get_terrain_bounds()
+    one = host.convert_brush_to_terrain(first)
+    assert one is not None
+    old_bounds = one.get_terrain_bounds()
 
-    asked = []
-    monkeypatch.setattr(host, '_confirm_replace_terrain',
-                        lambda: asked.append(True) or False)
-    depth = len(host.state.undo_stack)
-    assert host.convert_brush_to_terrain(second) is None
-    assert asked and second in host.state.brushes
-    assert len(host.state.undo_stack) == depth
-
-    monkeypatch.setattr(host, '_confirm_replace_terrain', lambda: True)
-    terrain = host.convert_brush_to_terrain(second)
-    assert terrain is not None and second not in host.state.brushes
-    (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+    two = host.convert_brush_to_terrain(second)
+    assert two is not None and two is not one
+    assert second not in host.state.brushes
+    assert len(host.terrains) == 2 and host.terrain is two
+    (x0, x1), (z0, z1) = two.get_terrain_bounds()
     assert (x1 - x0, z1 - z0) == (2 * CS, 3 * CS)
+    assert len(host.state.terrains_data) == 2
 
-    host.undo()                         # the first terrain comes back
-    assert host.terrain is not None
+    host.undo()                         # only the first terrain is left
+    assert len(host.terrains) == 1
     (x0, x1), (z0, z1) = host.terrain.get_terrain_bounds()
     assert (x0, x1, z0, z1) == pytest.approx(old_bounds[0] + old_bounds[1])
     assert any(b.get('name') == 'b' for b in host.state.brushes)
+
+    host.redo()
+    assert len(host.terrains) == 2
 
 
 def test_a_locked_brush_is_not_converted(main_window):
