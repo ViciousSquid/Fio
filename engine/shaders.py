@@ -3372,13 +3372,16 @@ def _terrain_indexed_sources():
 # terrain's chunks near a join are drawn again, once a neighbour, with that
 # neighbour's appearance uniforms and ``uWeldPass`` its number (1 on); the
 # pass's alpha is the neighbour's share of the weld weights, the same
-# smoothstep of the distance into each terrain's rectangle the surface is
-# merged with (Terrain._weld_batch), so the two sides of a join agree. The
+# smoothstep of the (jittered) distance into each terrain's rectangle the
+# surface is merged with (Terrain._weld_weight), so the two sides of a join
+# agree. The
 # chunks' own pass has ``uWeldPass`` 0 -- the uniform's default -- and is the
 # terrain as it always was: a lone terrain's pixels do not change.
 
 #: Most terrains one terrain's weld passes blend (itself and its neighbours).
 TERRAIN_WELD_MAX = 8
+#: Jitter waves per terrain (Terrain.WELD_WAVES): the join meanders.
+TERRAIN_WELD_WAVES = 3
 #: Most holes (other terrains, under Big World's terrain fill) one terrain's
 #: draw cuts away (``uHoles``; the nearest the camera when it has more).
 TERRAIN_HOLES_MAX = 16
@@ -3390,6 +3393,8 @@ uniform int uWeldPass;
 uniform highp vec4 uWeldRect[%(max)d];   // x0, x1, z0, z1: this terrain first
 uniform highp vec4 uWeldHole[%(max)d];   // each one's hole by the join (x0 < x1)
 uniform highp float uWeldBand;
+// Each one's jitter waves (kx, kz, phase, amplitude): Terrain._weld_waves.
+uniform highp vec4 uWeldWave[%(waves_all)d];
 // Holes: where another terrain is (Big World's terrain fill), cut away
 // this far in from their edges (under the other terrain's own edge).
 uniform int uHoleCount;
@@ -3405,6 +3410,10 @@ highp float fioWeldWeight(int j, highp vec2 p) {
     highp float d = fioWeldInside(uWeldRect[j], p);
     highp vec4 h = uWeldHole[j];
     if (h.x < h.y) d = min(d, -fioWeldInside(h, p));
+    for (int k = 0; k < %(waves)d; ++k) {
+        highp vec4 wave = uWeldWave[j * %(waves)d + k];
+        d += wave.w * sin(wave.x * p.x + wave.y * p.y + wave.z);
+    }
     highp float t = clamp(0.5 + d / (2.0 * max(uWeldBand, 1e-3)), 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
 }
@@ -3432,7 +3441,8 @@ void main() {
         FragColor.a = a;
     }
 }
-""" % {'max': TERRAIN_WELD_MAX, 'holes': TERRAIN_HOLES_MAX}
+""" % {'max': TERRAIN_WELD_MAX, 'holes': TERRAIN_HOLES_MAX,
+       'waves': TERRAIN_WELD_WAVES, 'waves_all': TERRAIN_WELD_MAX * TERRAIN_WELD_WAVES}
 
 
 def terrain_weld_source(source):

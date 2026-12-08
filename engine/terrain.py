@@ -1010,8 +1010,22 @@ class Terrain:
     #: ``(side, lo, hi)`` stretches of this terrain's edges another of the
     #: group covers: side 0 -x, 1 +x, 2 -z, 3 +z (as TerrainGL.edge_sides).
     _weld_joins = ()
-    #: The width of the blend, in chunks.
-    WELD_BLEND_CHUNKS = 0.25
+    #: How wide the blend between welded terrains is, in chunks: the whole
+    #: transition, half on each side of the join (:attr:`blend_width`, the
+    #: Terrain Editor's Blend Width). A group blends over the widest of its
+    #: members', so both sides of a join agree and the surface stays one.
+    DEFAULT_BLEND_WIDTH = 2.0
+    BLEND_WIDTH_RANGE = (0.25, 8.0)
+    blend_width = DEFAULT_BLEND_WIDTH
+    #: The join meanders: each member's distance into it is jittered by
+    #: low-frequency waves of up to this share of the blend's half-width,
+    #: seeded by the member's id (:meth:`_weld_waves`). A join between two
+    #: terrains then wanders by the difference of their two fields --
+    #: decided by the pair's ids, the same every time, and a function of
+    #: the point alone like the rest of the weight.
+    WELD_JITTER = 0.5
+    #: The jitter's waves: (wavelength in half-widths, share of the jitter).
+    WELD_WAVES = ((5.0, 0.55), (8.5, 0.3), (14.0, 0.15))
 
     # -- holes: where another terrain is ---------------------------------
     # A terrain Big World fills over the world (terrain_fill: the map's
@@ -1083,7 +1097,83 @@ class Terrain:
         return d
 
     def _weld_blend(self):
-        return float(self.chunk_size) * self.WELD_BLEND_CHUNKS
+        """Half the blend's width in world units: the widest of the group's
+        (:attr:`blend_width`), the same for every member."""
+        members = self._weld_members or (self,)
+        return max(0.5 * float(m.blend_width) * float(m.chunk_size) for m in members)
+
+    def _weld_reach(self):
+        """How far past a member's edge its weight can reach: the blend's
+        half-width and the most the jitter moves it."""
+        return self._weld_blend() * (1.0 + self.WELD_JITTER)
+
+    def set_blend_width(self, chunks):
+        """Set :attr:`blend_width` (chunks, clamped to
+        :attr:`BLEND_WIDTH_RANGE`). Welded, every member is built again.
+        Returns whether it changed."""
+        lo, hi = self.BLEND_WIDTH_RANGE
+        chunks = min(max(float(chunks), lo), hi)
+        if chunks == self.blend_width:
+            return False
+        self.blend_width = chunks
+        for member in self._weld_members:
+            member.invalidate_height_range()
+            member.mark_all_dirty()
+        self._weld_grass_changed()
+        return True
+
+    def _weld_waves(self, band):
+        """``(n, 4)`` float64 ``(kx, kz, phase, amplitude)``: this terrain's
+        jitter waves (:attr:`WELD_WAVES`) for a blend of half-width *band*,
+        from its id alone. The renderer is handed the same numbers."""
+        key = (str(self.id), float(band), float(self.WELD_JITTER))
+        cached = self.__dict__.get('_weld_waves_cache')
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        import zlib
+        rng = np.random.default_rng(zlib.crc32(key[0].encode('utf-8')))
+        waves = np.zeros((len(self.WELD_WAVES), 4), dtype=np.float64)
+        jitter = self.WELD_JITTER * float(band)
+        for i, (length, share) in enumerate(self.WELD_WAVES):
+            angle = rng.uniform(0.0, 2.0 * np.pi)
+            k = 2.0 * np.pi / (length * float(band) * rng.uniform(0.85, 1.15))
+            waves[i] = (k * np.cos(angle), k * np.sin(angle),
+                        rng.uniform(0.0, 2.0 * np.pi), jitter * share)
+        self.__dict__['_weld_waves_cache'] = (key, waves)
+        return waves
+
+    def _weld_jitter(self, x, z, band):
+        """This member's jitter (world units) at world points."""
+        out = np.zeros(np.shape(x), dtype=np.float64)
+        for kx, kz, phase, amplitude in self._weld_waves(band):
+            out += amplitude * np.sin(kx * x + kz * z + phase)
+        return out
+
+    def _weld_weight(self, x, z, band):
+        """This member's weld weight at world points: a smoothstep of its
+        jittered distance into it, across a blend of half-width *band*."""
+        x = np.asarray(x, dtype=np.float64)
+        z = np.asarray(z, dtype=np.float64)
+        d = self._weld_inside(x, z) + self._weld_jitter(x, z, band)
+        t = np.clip(0.5 + d / (2.0 * band), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    def _sculpt_reach(self, x, z, band):
+        """How much of this member's sculpt the welded surface takes at
+        world points: all of it on the terrain (and its weight's jitter
+        does not touch it), fading out a half-width past its edge. A
+        sculpt is the mapper's own shaping, not the biome's: near a join
+        it stands at full height rather than blended away."""
+        t = np.clip(1.0 + self._weld_inside(x, z) / band, 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    def _sculpt_heights_batch(self, world_x, world_z):
+        """The sculpt's part of the surface at the points (world units):
+        :meth:`_surface_heights_batch` is the rest of it plus this."""
+        out = self._sample_sculpt_batch(world_x, world_z).astype(np.float64) * self.mesh_scale
+        if self.height_gain != 1.0:
+            out = out * self.height_gain
+        return out
 
     def _weld_rect(self):
         (x0, x1), (z0, z1) = self.get_terrain_bounds()
@@ -1102,13 +1192,14 @@ class Terrain:
         """*own* (this terrain's surface at the points) merged with the
         group's near a joined edge."""
         members = self._weld_members
-        blend = self._weld_blend()
+        band = self._weld_blend()
+        reach = self._weld_reach()
         x = np.asarray(world_x, dtype=np.float64)
         z = np.asarray(world_z, dtype=np.float64)
         near = np.zeros(x.shape, dtype=bool)
         for member in members:
             if member is not self:
-                near |= member._weld_inside(x, z) > -blend
+                near |= member._weld_inside(x, z) > -reach
         if not near.any():
             return own
         x, z = x[near], z[near]
@@ -1124,19 +1215,25 @@ class Terrain:
         xf, zf = x.astype(np.float32), z.astype(np.float32)
         total = np.zeros(x.shape, dtype=np.float64)
         weight = np.zeros(x.shape, dtype=np.float64)
+        sculpt = np.zeros(x.shape, dtype=np.float64)
         for member in members:
-            t = np.clip(0.5 + member._weld_inside(x, z) / (2.0 * blend), 0.0, 1.0)
-            w = t * t * (3.0 - 2.0 * t)
+            # The biomes (generator, heightmap) blend by the weights...
+            w = member._weld_weight(x, z, band)
             use = w > 0.0
-            if not use.any():
-                continue
-            heights = member._surface_heights_batch(xf[use], zf[use])
-            total[use] += w[use] * heights
-            weight[use] += w[use]
+            if use.any():
+                heights = member._surface_heights_batch(xf[use], zf[use], sculpt=False)
+                total[use] += w[use] * heights
+                weight[use] += w[use]
+            # ... and each sculpt stands at its full height on top.
+            if member.sculpt_offsets:
+                r = member._sculpt_reach(x, z, band)
+                on = r > 0.0
+                if on.any():
+                    sculpt[on] += r[on] * member._sculpt_heights_batch(xf[on], zf[on])
         out = np.array(own, dtype=np.float32, copy=True)
         merged = out[near]
         ok = weight > 0.0
-        merged[ok] = (total[ok] / weight[ok]).astype(np.float32)
+        merged[ok] = (total[ok] / weight[ok] + sculpt[ok]).astype(np.float32)
         out[near] = merged
         return out
 
@@ -1159,7 +1256,7 @@ class Terrain:
         for member in self._weld_members:
             if member is not self:
                 member.table.mark_dirty_region(world_x, world_z,
-                                               radius + self._weld_blend())
+                                               radius + self._weld_reach())
                 member.invalidate_height_range()
 
     def own_height_range(self):
@@ -1600,9 +1697,11 @@ class Terrain:
             result = self._weld_batch(world_x, world_z, result)
         return self._apply_csg_subtractions_batch(world_x, world_z, result)
 
-    def _surface_heights_batch(self, world_x: np.ndarray, world_z: np.ndarray) -> np.ndarray:
+    def _surface_heights_batch(self, world_x: np.ndarray, world_z: np.ndarray,
+                               sculpt: bool = True) -> np.ndarray:
         """The terrain's own surface at the points: generator, heightmap,
-        sculpt, scale -- no welding, no CSG."""
+        sculpt (unless *sculpt* is false: :meth:`_sculpt_heights_batch`),
+        scale -- no welding, no CSG."""
         # Resized: ground past the surface's own rectangle continues its edge.
         surface_x, surface_z = self._clamp_to_height_rect(world_x, world_z)
         x = (surface_x - self.offset_x) / self.mesh_scale
@@ -1624,7 +1723,8 @@ class Terrain:
         # Keep the generator in terrain-space; physical scaling is applied once
         # after all height sources have been combined.
         result = result + self._sample_heightmap_batch(surface_x, surface_z, result)
-        result = result + self._sample_sculpt_batch(world_x, world_z)
+        if sculpt:
+            result = result + self._sample_sculpt_batch(world_x, world_z)
         result = result * self.mesh_scale
         if self.height_gain != 1.0 or self.height_bias != 0.0:
             result = (self.height_bias + result * self.height_gain).astype(
@@ -1895,7 +1995,7 @@ class Terrain:
         """The welded neighbours whose band reaches chunk *slot*."""
         if not self._weld_members:
             return ()
-        band = self._weld_blend()
+        band = self._weld_reach()
         x0, z0 = (float(v) for v in self.table.world[slot])
         size = float(self.table.size[slot])
         out = []
@@ -1908,13 +2008,12 @@ class Terrain:
 
     def _weld_weights(self, members, x, z):
         """Each of *members*' weld weight at world points (rows)."""
-        blend = self._weld_blend()
+        band = self._weld_blend()
         x = np.asarray(x, dtype=np.float64)
         z = np.asarray(z, dtype=np.float64)
         out = np.empty((len(members), len(x)), dtype=np.float64)
         for i, member in enumerate(members):
-            t = np.clip(0.5 + member._weld_inside(x, z) / (2.0 * blend), 0.0, 1.0)
-            out[i] = t * t * (3.0 - 2.0 * t)
+            out[i] = member._weld_weight(x, z, band)
         return out
 
     def _weld_grass_chance(self, near, tx, tz, h0, density):
@@ -2133,7 +2232,7 @@ class Terrain:
         into it: their rectangle within the weld band of this one's."""
         if not self._weld_members:
             return ()
-        band = self._weld_blend()
+        band = self._weld_reach()
         x0, x1, z0, z1 = self._weld_rect()
         out = []
         for member in self._weld_members:
@@ -2159,14 +2258,19 @@ class Terrain:
                 if overlaps_rect(hole, rect):
                     return tuple(float(v) for v in hole)
             return None
+        band = float(self._weld_blend())
         looks = tuple(
             (tuple(float(v) for v in member._weld_rect()),
              read_only(member.appearance_uniforms()), member.gradient_uniforms(),
              bool(getattr(member, 'use_textures', True)), bool(member.flat_mode),
-             float(member.TILING_SCALE), hole_by(member._holes, own))
+             float(member.TILING_SCALE), hole_by(member._holes, own),
+             tuple(map(tuple, member._weld_waves(band).tolist())))
             for member in neighbours)
         own_holes = tuple(hole_by(self._holes, look[0]) for look in looks)
-        return (float(self._weld_blend()), own, looks, own_holes)
+        # (band, own rect, looks, own holes, own jitter waves, reach)
+        return (band, own, looks, own_holes,
+                tuple(map(tuple, self._weld_waves(band).tolist())),
+                float(self._weld_reach()))
 
     def _published_holes(self):
         """``TerrainFrame.holes``: ``(inset, rects)`` cut out of the drawn
@@ -4234,6 +4338,8 @@ class Terrain:
             data['height_gain'] = float(self.height_gain)
         if self.height_bias != 0.0:
             data['height_bias'] = float(self.height_bias)
+        if self.blend_width != self.DEFAULT_BLEND_WIDTH:
+            data['blend_width'] = float(self.blend_width)
         data['id'] = self.id
         if self.name:
             data['name'] = self.name
@@ -4347,6 +4453,9 @@ class Terrain:
                 self.height_rect = tuple(rect)
         self.height_gain = _finite_number(data.get('height_gain'), 1.0, 1e-3, 1e3)
         self.height_bias = _finite_number(data.get('height_bias'), 0.0, -1e7, 1e7)
+        # How wide its biome blends into welded neighbours (chunks).
+        self.blend_width = _finite_number(
+            data.get('blend_width'), self.DEFAULT_BLEND_WIDTH, *self.BLEND_WIDTH_RANGE)
         bounds = [_chunk_index(data.get(key), default) for key, default in (
             ('min_chunk_x', -2), ('max_chunk_x', 2),
             ('min_chunk_z', -2), ('max_chunk_z', 2))]

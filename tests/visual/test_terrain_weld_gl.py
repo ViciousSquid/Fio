@@ -169,10 +169,14 @@ def _strip(context, welded, b_look):
     dict(palette='custom', custom_palette=[(0.1, 0.8, 0.2)] * 2),     # another colour
     dict(palette='custom', custom_palette=[(0.2, 0.3, 0.9)] * 2),
 ], ids=['green', 'blue'])
-def test_two_looks_blend_across_the_join_with_no_colour_line(context, b_look):
+def test_two_looks_blend_across_the_join_with_no_colour_line(context, b_look, monkeypatch):
     """Welded terrains of different looks: across the band either side of
     the join the colour runs smoothly from one to the other, with no line
-    (unwelded, the step is the whole difference, in one pixel)."""
+    (unwelded, the step is the whole difference, in one pixel). A narrow,
+    straight blend, so the picture holds all of it."""
+    from engine.terrain import Terrain
+    monkeypatch.setattr(Terrain, 'blend_width', 0.5)
+    monkeypatch.setattr(Terrain, 'WELD_JITTER', 0.0)
     strip = _strip(context, True, b_look)
     left, right = strip[10], strip[-10]
     total = np.abs(left - right).max()

@@ -1380,7 +1380,10 @@ class TerrainGL:
         weld = self.frame.weld
         band, own, neighbours = weld[:3]
         own_holes = weld[3] if len(weld) > 3 else ()
-        for name in ('uWeldPass', 'uWeldRect[0]', 'uWeldBand', 'uWeldHole[0]'):
+        own_waves = weld[4] if len(weld) > 4 else ()
+        reach = float(weld[5]) if len(weld) > 5 else float(band)
+        for name in ('uWeldPass', 'uWeldRect[0]', 'uWeldBand', 'uWeldHole[0]',
+                     'uWeldWave[0]'):
             if name not in u:
                 u[name] = gl.glGetUniformLocation(prog, name)
         loc_pass = u['uWeldPass']
@@ -1394,12 +1397,21 @@ class TerrainGL:
         rects[0] = own
         # Each one's hole by the join (Big World's fill), none: x0 == x1.
         holes = np.zeros((shaders.TERRAIN_WELD_MAX, 4), dtype=np.float32)
+        # Each one's jitter waves (Terrain._weld_waves), none: amplitude 0.
+        count = shaders.TERRAIN_WELD_WAVES
+        waves = np.zeros((shaders.TERRAIN_WELD_MAX * count, 4), dtype=np.float32)
+        if len(own_waves):
+            waves[:count] = np.asarray(own_waves, dtype=np.float32)[:count]
         for i, look in enumerate(neighbours, 1):
             rects[i] = look[0]
             if len(look) > 6 and look[6] is not None:
                 holes[i] = look[6]
+            if len(look) > 7 and len(look[7]):
+                waves[i * count:(i + 1) * count] = np.asarray(look[7], dtype=np.float32)[:count]
         gl_state.glUniform4fv(u['uWeldRect[0]'], shaders.TERRAIN_WELD_MAX, rects)
         gl_state.glUniform1f(u['uWeldBand'], float(band))
+        if u['uWeldWave[0]'] not in (None, -1):
+            gl_state.glUniform4fv(u['uWeldWave[0]'], len(waves), waves)
 
         blend_was = gl_state.is_enabled(gl.GL_BLEND)
         blend_func = gl_state.blend_func()
@@ -1425,8 +1437,8 @@ class TerrainGL:
             for i, look in enumerate(neighbours, 1):
                 rect, appearance, gradient, use_textures, flat_mode, tiling = look[:6]
                 x0, x1, z0, z1 = rect
-                near = ((world[:, 0] < x1 + band) & (world[:, 0] + size > x0 - band)
-                        & (world[:, 1] < z1 + band) & (world[:, 1] + size > z0 - band))
+                near = ((world[:, 0] < x1 + reach) & (world[:, 0] + size > x0 - reach)
+                        & (world[:, 1] < z1 + reach) & (world[:, 1] + size > z0 - reach))
                 slots = drawn[near]
                 if not len(slots):
                     continue

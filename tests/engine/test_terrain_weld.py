@@ -1,7 +1,8 @@
 """Terrains that touch are one surface (engine.terrain_set.weld_terrains).
 
-* On a shared edge both terrains have the same height: the mean of their
-  own surfaces there. A blend's width in, each is its own again.
+* On a shared edge both terrains have the same height: (with the join's
+  meander off) the mean of their own surfaces there. A blend's width in,
+  each is its own again.
 * Four meeting at a corner, or one edge only partly shared: still one
   surface, the same from whichever terrain it is asked.
 * The samples beyond a chunk's edge (its normals) read the same surface.
@@ -31,6 +32,15 @@ def _h(terrain, xs, zs):
 
 
 @pytest.fixture
+def narrow(monkeypatch):
+    """The blend as these tests measure it: a quarter chunk each side of
+    the join, not meandering (tests/engine/test_terrain_biome_blend.py has
+    the wide, meandering default)."""
+    monkeypatch.setattr(Terrain, 'blend_width', 0.5)
+    monkeypatch.setattr(Terrain, 'WELD_JITTER', 0.0)
+
+
+@pytest.fixture
 def pair():
     a, b = _terrain(1, 0, 1), _terrain(9, 2, 3)     # X 0..512 | 512..1024
     own = (_h(a, [512.0] * 3, [10.0, 200.0, 500.0]), _h(b, [512.0] * 3, [10.0, 200.0, 500.0]),
@@ -39,7 +49,7 @@ def pair():
     return a, b, own
 
 
-def test_the_shared_edge_is_one_height_the_mean_of_both(pair):
+def test_the_shared_edge_is_one_height_the_mean_of_both(narrow, pair):
     a, b, (edge_a, edge_b, _, _) = pair
     zs = np.linspace(0.0, 512.0, 193)
     xs = np.full_like(zs, 512.0)
@@ -104,7 +114,7 @@ def test_the_join_is_built_at_the_finest_detail(pair):
     assert pinned.sum() == 2 and (xs[pinned] == 256.0).all()
 
 
-def test_a_sculpt_near_the_join_rebuilds_the_other_side(pair):
+def test_a_sculpt_near_the_join_rebuilds_the_other_side(narrow, pair):
     a, b, _ = pair
     for t in (a, b):
         t.table.ensure_bounds(t._chunk_bounds(), t.chunk_size, t.offset_x, t.offset_z)
@@ -190,7 +200,7 @@ def _all_blades(terrain):
     return np.concatenate(out)
 
 
-def test_grass_density_runs_on_across_the_join(even_grass):
+def test_grass_density_runs_on_across_the_join(narrow, even_grass):
     """Grass on one side only: it thins out across the band, half as dense
     at the join, rather than stopping at it -- and the grassless terrain
     grows the other half of the fade."""
@@ -208,7 +218,7 @@ def test_grass_density_runs_on_across_the_join(even_grass):
     assert per_unit(600.0, 1024.0) == 0                     # and none of its own
 
 
-def test_blade_colour_and_height_blend_across_the_join(even_grass):
+def test_blade_colour_and_height_blend_across_the_join(narrow, even_grass):
     a, b = _meadows(dict(density=0.05, color=(1.0, 0.0, 0.0), height=4.0),
                     dict(density=0.05, color=(0.0, 1.0, 0.0), height=12.0))
     assert a.publish().grass_match_ground       # every blade carries its colour
