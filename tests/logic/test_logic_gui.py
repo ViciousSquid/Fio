@@ -1,10 +1,13 @@
 """Aiming at a GUI face and pressing it in play (engine.logic_gui)."""
 
 import glm
+import pytest
 
 from engine import gui_surface as gs
 from engine.logic_gui import LogicGui
 from tests.helpers.worlds import box_brush
+
+pytestmark = pytest.mark.qt         # editor.things (LogicState) needs PyQt5
 
 
 class _Bag:

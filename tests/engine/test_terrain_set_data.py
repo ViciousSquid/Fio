@@ -84,6 +84,7 @@ def test_terrains_past_the_chunk_budget_are_left_out():
     assert len(terrains) == terrain_set.MAX_TOTAL_CHUNKS // (128 * 128)
 
 
+@pytest.mark.qt                     # editor.editor_state is the editor's (PyQt5)
 def test_the_editor_state_saves_one_terrain_as_ever_and_several_beside_it():
     from editor.editor_state import EditorState
     state = EditorState()
@@ -152,6 +153,7 @@ def test_snap_to_neighbour():
     assert terrain_set.snap_offset(b, [a])[0] == 0.0
 
 
+@pytest.mark.qt                     # editor.editor_state is the editor's (PyQt5)
 @pytest.mark.parametrize('name', ['Terrain_Test_small.json', 'Topdown_example.json'])
 def test_an_example_maps_terrain_saves_with_no_new_keys(name):
     import pathlib

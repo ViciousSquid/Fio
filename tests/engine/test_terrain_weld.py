@@ -101,6 +101,7 @@ def test_an_edge_shared_in_part():
     np.testing.assert_array_equal(_h(a, [512.0] * 65, zs), _h(b, [512.0] * 65, zs))
 
 
+@pytest.mark.qt                     # terrain_gl imports PyOpenGL (not called)
 def test_no_wall_on_a_joined_side_and_a_lone_terrains_frame_is_as_it_was(pair):
     from engine.renderer.core.terrain_gl import TerrainGL
     a, b, _ = pair
