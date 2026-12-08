@@ -771,12 +771,12 @@ class TerrainGL:
         # Every strip is wound counter-clockwise seen from outside
         # (terrain_skirt.vert): a wall seen from behind -- from the world's
         # far side, past ground too distant to be drawn -- is culled.
-        cull = gl.glIsEnabled(gl.GL_CULL_FACE)
-        cull_mode = int(np.asarray(gl.glGetIntegerv(gl.GL_CULL_FACE_MODE)).ravel()[0])
-        front = int(np.asarray(gl.glGetIntegerv(gl.GL_FRONT_FACE)).ravel()[0])
+        cull = gl_state.is_enabled(gl.GL_CULL_FACE)
+        cull_mode = gl_state.cull_face()
+        front = gl_state.front_face()
         gl_state.glEnable(gl.GL_CULL_FACE)
         gl_state.glCullFace(gl.GL_BACK)
-        gl.glFrontFace(gl.GL_CCW)
+        gl_state.glFrontFace(gl.GL_CCW)
         uniforms = {slot: entry for slot, entry in
                     zip(edge_slots.tolist(), self.chunk_uniforms(edge_slots))}
         page_layers = self._page_layers
@@ -813,7 +813,7 @@ class TerrainGL:
             gl.glDrawArrays(gl.GL_TRIANGLE_STRIP, 0, 2 * (res + 1))
             drawn += 1
         gl_state.glCullFace(cull_mode)
-        gl.glFrontFace(front)
+        gl_state.glFrontFace(front)
         if not cull:
             gl_state.glDisable(gl.GL_CULL_FACE)
         gl_state.glBindVertexArray(0)

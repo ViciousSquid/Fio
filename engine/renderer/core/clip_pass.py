@@ -118,21 +118,21 @@ class ClipPass:
         writing = bool(gl_state.depth_mask())
         gl_state.glEnable(gl.GL_BLEND)
         gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-        cull_mode = int(gl.glGetIntegerv(gl.GL_CULL_FACE_MODE))
-        front = int(gl.glGetIntegerv(gl.GL_FRONT_FACE))
+        cull_mode = gl_state.cull_face()
+        front = gl_state.front_face()
         if both_sides:
             gl_state.glDisable(gl.GL_CULL_FACE)
         else:
             gl_state.glEnable(gl.GL_CULL_FACE)
             gl_state.glCullFace(gl.GL_BACK)
-            gl.glFrontFace(gl.GL_CCW)
+            gl_state.glFrontFace(gl.GL_CCW)
         gl_state.glDepthMask(False)
         gl_state.glBindVertexArray(self.vao)
         gl.glDrawArrays(gl.GL_TRIANGLES, 0, self.count)
         gl_state.glBindVertexArray(0)
         gl_state.glDepthMask(writing)
         gl_state.glCullFace(cull_mode)
-        gl.glFrontFace(front)
+        gl_state.glFrontFace(front)
         if culling:
             gl_state.glEnable(gl.GL_CULL_FACE)
         else:

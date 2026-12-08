@@ -29,7 +29,7 @@ from ..core.raw_calls import uniform_matrix4
 # depth-stencil pixel type, and these allocations pass no pixels anyway.
 from OpenGL.raw.GL.VERSION.GL_1_1 import glTexImage2D as _raw_tex_image
 
-from engine import hd_graphics
+from engine import change_detection, hd_graphics
 from engine.renderer.hd_high import surface
 from engine.renderer.hd_high.environment import FULLSCREEN_VERT, _Program
 
@@ -638,6 +638,25 @@ class PostFXMixin:
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self._postfx_fbos['scene'])
         gl.glViewport(0, 0, width, height)
         return True
+
+    def _postfx_bound(self):
+        """``(framebuffer, viewport)`` the frame draws into while it is an HD
+        frame -- the HDR target :meth:`_postfx_begin` bound and its whole
+        size, which every pass that binds another framebuffer or sets another
+        viewport inside the frame puts back -- else None (not known: ask
+        GL). Asking costs a glGet each, which on a threaded driver waits for
+        the GL thread."""
+        if not self._env_active:
+            return None
+        bound = (int(self._postfx_fbos['scene']), (0, 0) + tuple(self._postfx_size))
+        if change_detection.ORACLE:
+            asked = (int(gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING)),
+                     int(gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING)),
+                     tuple(int(v) for v in gl.glGetIntegerv(gl.GL_VIEWPORT)))
+            if asked != (bound[0], bound[0], bound[1]):
+                change_detection.missed(
+                    f"HD frame target: kept {bound}, bound {asked}")
+        return bound
 
     def _postfx_pass_state(self):
         gl_state.glDisable(gl.GL_DEPTH_TEST)

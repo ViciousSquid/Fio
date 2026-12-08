@@ -22,6 +22,7 @@ had. Switched on, a Lit frame is drawn like this (``render_scene`` calls in):
 import json
 import math
 import os
+import struct
 import time
 import weakref
 
@@ -42,6 +43,9 @@ from ..core.raw_calls import (
     buffer_data, buffer_sub_data, draw_elements_instanced, uniform_matrix4)
 
 ENV_MAP_SIZE = (512, 256)
+
+#: Four values as GL holds them: 32-bit floats (the clear colour).
+_FOUR_FLOATS = struct.Struct('4f')
 #: Frames between redraws of a procedural sky's environment map while its
 #: clouds drift, and how far (in cloud features) they must have drifted.
 ENV_DRIFT_FRAMES = 90
@@ -798,11 +802,25 @@ class EnvironmentMixin:
         self._hdr_set(True)
         self._env_frame_fog()
         # The clear colour is a display colour too.
-        clear = [float(v) for v in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
+        clear = self._view_clear_colour(config)
         self._env_clear_colour = clear
         scene = hdr.display_to_scene(clear[:3], self._env_base_exposure)
         gl.glClearColor(*[max(c, 0.0) ** (1.0 / 2.2) for c in scene], clear[3])
         return True
+
+    def _view_clear_colour(self, config):
+        """The clear colour GL holds: the one the view set, when it says
+        (``clear_colour``: as given to glClearColor, held by GL as 32-bit
+        floats), else asked."""
+        given = config.get('clear_colour')
+        if given is None or self._probe_capture_pass:
+            return [float(v) for v in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
+        clear = list(_FOUR_FLOATS.unpack(_FOUR_FLOATS.pack(*given)))
+        if change_detection.ORACLE:
+            asked = [float(v) for v in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
+            if asked != clear:
+                change_detection.missed(f"clear colour: given {clear}, held {asked}")
+        return clear
 
     def _env_end_portal(self):
         """A portal's view inside an HD frame is finished: back to the phase
@@ -1235,7 +1253,7 @@ class EnvironmentMixin:
             gl.glColorMask(gl.GL_TRUE, gl.GL_TRUE, gl.GL_TRUE, gl.GL_TRUE)
             gl_state.glPolygonMode(gl.GL_FRONT_AND_BACK, gl.GL_FILL)
             if mode == hd_graphics.SKY_NONE:
-                previous_clear = [float(v) for v in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
+                previous_clear = self._view_clear_colour(config)
                 gl.glClearColor(*self._env_ground, 1.0)
                 gl.glClear(gl.GL_COLOR_BUFFER_BIT)
                 gl.glClearColor(*previous_clear)
@@ -1954,8 +1972,12 @@ class EnvironmentMixin:
         (``(x0, y0, x1, y1)`` texels, or None for none), outside which the
         moving layer is the static copy already."""
         plain, instanced = self._env_depth_programs()
-        previous_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
-        previous_viewport = [int(v) for v in gl.glGetIntegerv(gl.GL_VIEWPORT)]
+        bound = self._postfx_bound()
+        if bound is not None:
+            previous_fbo, previous_viewport = bound
+        else:
+            previous_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
+            previous_viewport = [int(v) for v in gl.glGetIntegerv(gl.GL_VIEWPORT)]
         scissor = gl_state.is_enabled(gl.GL_SCISSOR_TEST)
         cull = gl_state.is_enabled(gl.GL_CULL_FACE)
         matrix_ptr = glm.value_ptr(matrix)

@@ -2326,7 +2326,17 @@ class PassesMixin(PickupPassMixin):
 
     def _read_buffer_is_float(self):
         """Whether the colour the bound read framebuffer reads is floating
-        point: asked once per framebuffer and attachment."""
+        point: asked once per framebuffer and attachment. In an HD frame it
+        is the HDR target, whose one colour attachment is RGBA16F."""
+        hd_frame = self._postfx_bound() is not None
+        if hd_frame and not change_detection.ORACLE:
+            return True
+        is_float = self._ask_read_buffer_is_float()
+        if hd_frame and not is_float:
+            change_detection.missed("HD frame target read as not floating point")
+        return is_float
+
+    def _ask_read_buffer_is_float(self):
         fbo = int(gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING))
         if not fbo:
             return False

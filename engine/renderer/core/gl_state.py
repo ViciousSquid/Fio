@@ -11,8 +11,9 @@ same name and make the call only when it changes something:
 
 * **bindings and switches** (program, active unit, texture per unit and
   target, vertex array, ``glEnable`` / ``glDisable``, depth mask and
-  function, cull face, polygon mode, blend function) are known only inside
-  a renderer's frame -- between :func:`begin_frame` and :func:`end_frame`.
+  function, cull face, front face, polygon mode, blend function) are known
+  only inside a renderer's frame -- between :func:`begin_frame` and
+  :func:`end_frame`.
   Outside one, anything (Qt's painter, an overlay, a loader) may have
   changed them, so every call goes to GL and nothing is remembered.
 * **uniforms** are a program's own state and outlive the frame: a sampler's
@@ -208,6 +209,38 @@ def depth_mask():
     return bool(gl.glGetBooleanv(gl.GL_DEPTH_WRITEMASK))
 
 
+def cull_face():
+    """``glGetIntegerv(GL_CULL_FACE_MODE)``, answered from this frame's
+    :func:`glCullFace` when it is known (asked once otherwise); see
+    :func:`active_texture`."""
+    if _live:
+        known = _misc.get('glCullFace')
+        if known is None:
+            known = _misc['glCullFace'] = int(gl.glGetIntegerv(gl.GL_CULL_FACE_MODE))
+        return int(known)
+    return int(gl.glGetIntegerv(gl.GL_CULL_FACE_MODE))
+
+
+def front_face():
+    """``glGetIntegerv(GL_FRONT_FACE)``, answered from this frame's
+    :func:`glFrontFace` when it is known (asked once otherwise); see
+    :func:`active_texture`."""
+    if _live:
+        known = _misc.get('glFrontFace')
+        if known is None:
+            known = _misc['glFrontFace'] = int(gl.glGetIntegerv(gl.GL_FRONT_FACE))
+        return int(known)
+    return int(gl.glGetIntegerv(gl.GL_FRONT_FACE))
+
+
+def current_program():
+    """``glGetIntegerv(GL_CURRENT_PROGRAM)``: the program this frame's
+    :func:`glUseProgram` made current, when it is known (asked otherwise)."""
+    if _live and _program is not None:
+        return int(_program)
+    return int(gl.glGetIntegerv(gl.GL_CURRENT_PROGRAM))
+
+
 def _query_blend_func():
     return tuple(int(gl.glGetIntegerv(name)) for name in (
         gl.GL_BLEND_SRC_RGB, gl.GL_BLEND_DST_RGB,
@@ -248,6 +281,14 @@ def glCullFace(mode):
             return
         _misc['glCullFace'] = mode
     gl.glCullFace(mode)
+
+
+def glFrontFace(mode):
+    if _live:
+        if 'glFrontFace' in _misc and _misc['glFrontFace'] == mode:
+            return
+        _misc['glFrontFace'] = mode
+    gl.glFrontFace(mode)
 
 
 def glPolygonMode(face, mode):

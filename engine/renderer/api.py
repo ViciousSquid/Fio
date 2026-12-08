@@ -128,6 +128,10 @@ FRAME_INPUT = {
     'hd_preview': 'optional bool: whether the editor view is drawn with the HD '
                   'look by a renderer that has one (View > HD preview; default '
                   'True). Play is always drawn with it',
+    'clear_colour': 'optional (r, g, b, a): the colour the host gave '
+                    'glClearColor just before this view, for a renderer that '
+                    'reads it back instead of asking GL; None (or absent) when '
+                    'something may have set another since',
     # Player presentation
     'show_glasses': 'bool: draw player glasses (portals mirror them)',
     'spectator_glasses_active': 'bool: spectator appearances remain visible independently of normal player glasses',

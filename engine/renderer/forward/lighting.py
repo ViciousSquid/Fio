@@ -720,7 +720,7 @@ class LightingMixin:
         scissor_was = gl_state.is_enabled(gl.GL_SCISSOR_TEST)
         cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
         blend_was = gl_state.is_enabled(gl.GL_BLEND)
-        prev_program = int(gl.glGetIntegerv(gl.GL_CURRENT_PROGRAM))
+        prev_program = gl_state.current_program()
         prev_shader = self._current_shader
         shader = self.shaders['depth_cube']
         u = self.uniforms['depth_cube']

@@ -1863,7 +1863,11 @@ class QtGameView(QOpenGLWidget):
         # renderer is told: plain data, for a renderer that lights from it.
         self._render_config["hd_sky"] = self.hd_sky_settings
         self._render_config["hd_preview"] = self.hd_preview
+        # The clear colour just set, for a renderer that reads it back (an
+        # HD frame) instead of asking GL; a pre_scene listener may set another.
+        self._render_config["clear_colour"] = (_bg[0], _bg[1], _bg[2], 1.0)
         if _pmgr is not None and _pmgr.has_listeners("render.pre_scene"):
+            self._render_config["clear_colour"] = None
             _pmgr.emit("render.pre_scene", viewport=self, renderer=self.renderer,
                        projection=self.projection_matrix, view=self.view_matrix,
                        camera_pos=camera_pos, play_mode=self.play_mode)
@@ -1939,6 +1943,8 @@ class QtGameView(QOpenGLWidget):
             # would incorrectly hide geometry that only P2 can see.
             _p2_brush_slots = self._render_config.get("all_brush_slots")
             self._publish_terrain(_split_proj, _p2_view, _p2_cam_pos)
+            # What drew after the first view may have set another.
+            self._render_config["clear_colour"] = None
             self.renderer.render_scene(
                 _split_proj, _p2_view, _p2_cam_pos,
                 _selection, self._render_config,

@@ -948,12 +948,16 @@ class LightingMixin:
             # save and restore either (six queries, which stall a driver).
             return
 
-        prev_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
-        prev_vp = gl.glGetIntegerv(gl.GL_VIEWPORT)
+        bound = self._postfx_bound()
+        if bound is not None:
+            prev_fbo, prev_vp = bound
+        else:
+            prev_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
+            prev_vp = gl.glGetIntegerv(gl.GL_VIEWPORT)
         scissor_was = gl_state.is_enabled(gl.GL_SCISSOR_TEST)
         cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
         blend_was = gl_state.is_enabled(gl.GL_BLEND)
-        prev_program = int(gl.glGetIntegerv(gl.GL_CURRENT_PROGRAM))
+        prev_program = gl_state.current_program()
         prev_shader = self._current_shader
         shader = self.shaders['depth_cube']
         u = self.uniforms['depth_cube']
