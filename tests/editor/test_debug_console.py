@@ -399,3 +399,28 @@ def test_the_banner_is_pinned_at_the_top_for_the_first_seconds(qt_app, monkeypat
     QTest.qWait(300)
     assert bar.value() == bar.maximum()                               # follows the newest again
     console.deleteLater()
+
+
+def test_a_card_whose_table_has_gone_is_no_card(qt_app):
+    """A toast table removed from the document leaves a dead wrapper behind;
+    looking a card up by it finds none instead of raising inside the
+    toast-repeated callback (which Qt cannot report)."""
+    from PyQt5 import sip
+    from PyQt5.QtGui import QTextCursor
+    from PyQt5.QtTest import QTest
+    from editor.debug_console import debug_log_toast
+    console = DebugConsole()
+    console.clear()
+    debug_log_toast("A card that is about to go", 'info')
+    QTest.qWait(200)
+    serial = next(iter(console._toast_levels))
+    table = console._toast_table(serial)
+    assert table is not None and console._toast_serial_of(table) == serial
+
+    cursor = QTextCursor(console.console.document())
+    cursor.select(QTextCursor.Document)
+    cursor.removeSelectedText()
+    assert sip.isdeleted(table)
+    assert console._toast_serial_of(table) is None
+    console._on_toast_repeated(serial, 2)               # no card: nothing to count
+    console.deleteLater()

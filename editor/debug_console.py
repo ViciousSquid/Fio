@@ -1434,7 +1434,9 @@ class DebugConsole(QWidget):
         return found
 
     def _toast_serial_of(self, table):
-        if table is None or table.columns() < 2:
+        # A wrapper whose table has gone (PyQt can hand one back from the
+        # document's frame list while it is being changed) draws no card.
+        if table is None or sip.isdeleted(table) or table.columns() < 2:
             return None
         block = table.cellAt(0, 1).firstCursorPosition().block()
         it = block.begin()
