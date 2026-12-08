@@ -286,23 +286,25 @@ class TexturedMixin:
         a driver without the program -- takes the per-mesh path.
 
         What is drawn -- which faces, in which groups, ranges, pages and
-        VAOs -- is kept for pass *key* (:meth:`_geo_face_layout`) while the
-        rows, the table's geometry and this renderer's face runs and pages
-        stand; a frame writes the transforms and issues the draws.
+        meshes -- is kept for pass *key* (:meth:`_geo_face_layout`) while
+        the rows, the table's geometry and this renderer's face runs and
+        pages stand; a frame writes the transforms, reads the VAOs (GL names,
+        this renderer's own) and issues the draws.
         """
         layout = self._geo_face_layout(key, table, slots, is_play)
+        geo = None
         if layout['touched']:
             # What finding the faces does to the handle arrays: mark them used
             # this frame. They are current -- the layout's key says so -- so
             # this is a lookup and a compare.
-            self._geo_handles(table)
+            geo = self._geo_handles(table)
         batched = layout['batched']
         if batched is not None:
             current_tex = self._draw_geo_batched(
                 projection, view, lights, batched, models, normals, current_tex)
         per_mesh = layout['per_mesh']
         if per_mesh is not None:
-            self._draw_geo_per_mesh(projection, view, lights, per_mesh, models,
+            self._draw_geo_per_mesh(projection, view, lights, per_mesh, geo, models,
                                     normals, uniforms, current_tex)
 
     def _geo_face_layout(self, key, table, slots, is_play):
@@ -390,7 +392,6 @@ class TexturedMixin:
         return {
             'slots': geo.slot[unique_handles], 'rows': rows[first_face],
             'tex': texture[heads].tolist(), 'page': group_page,
-            'vao': [store.page_vao(p) for p in group_page],
             'first': [first[begin:end] for begin, end in zip(begins, ends)],
             'count': group_count,
             'indices': [int(c.sum()) for c in group_count],
@@ -418,7 +419,6 @@ class TexturedMixin:
         gl_state.glActiveTexture(gl.GL_TEXTURE0)
         group_tex = layout['tex']
         group_page = layout['page']
-        group_vao = layout['vao']
         group_first = layout['first']
         group_count = layout['count']
         group_indices = layout['indices']
@@ -430,7 +430,7 @@ class TexturedMixin:
             if tex_id != current_tex:
                 gl_state.glBindTexture(gl.GL_TEXTURE_2D, tex_id)
                 current_tex = tex_id
-            vao = group_vao[group]
+            vao = store.page_vao(group_page[group])
             if vao != bound_vao:
                 gl_state.glBindVertexArray(vao)
                 bound_vao = vao
@@ -452,7 +452,7 @@ class TexturedMixin:
 
     def _geo_per_mesh_layout(self, geo, runs, rows, handles, groups):
         """The per-mesh path's draws, from faces sorted into (texture, mesh)
-        *groups*: per group its texture, VAO and transform row, and the
+        *groups*: per group its texture, mesh handle and transform row, and the
         draws' vertex ranges. With ``geo_textured`` (the usual case) a face's
         UV state is in its mesh's vertex data, so faces of one mesh that
         share a texture and sit next to each other in its buffer are one
@@ -464,7 +464,6 @@ class TexturedMixin:
         per_vertex = 'geo_textured' in self.shaders
         layout = {'per_vertex': per_vertex}
         if per_vertex:
-            vaos = geo.face_vao[handles]
             # A draw continues the one before it when both are in the same
             # group and its range starts where that one's ended: merge them.
             follows = np.zeros(len(first), dtype=bool)
@@ -475,7 +474,6 @@ class TexturedMixin:
             count = np.add.reduceat(count, starts)
             draw_groups = np.searchsorted(starts, groups)
         else:
-            vaos = geo.vao[handles]
             draw_groups = groups
             layout['scale'] = arena.scale[runs]
             layout['angle'] = arena.angle[runs]
@@ -483,13 +481,13 @@ class TexturedMixin:
         heads = groups[:-1]
         count_list = count.tolist()
         layout.update(
-            tex=texture[heads].tolist(), vao=vaos[heads].tolist(),
+            tex=texture[heads].tolist(), handle=handles[heads],
             row=rows[heads].tolist(), ends=draw_groups[1:].tolist(),
             first=first.tolist(), count=count_list,
             tris=sum(count_list) // 3)
         return layout
 
-    def _draw_geo_per_mesh(self, projection, view, lights, layout, models,
+    def _draw_geo_per_mesh(self, projection, view, lights, layout, geo, models,
                            normals, uniforms, current_tex):
         """The per-mesh path: per (texture, mesh) group of the kept *layout*
         (:meth:`_geo_per_mesh_layout`) a VAO bind and a transform upload,
@@ -513,7 +511,9 @@ class TexturedMixin:
         upload_model = uniform_rows('mat4', models)
         upload_normal = uniform_rows('mat3', normals)
         group_tex = layout['tex']
-        group_vao = layout['vao']
+        # The meshes' VAOs, read from the handles (*geo*) as drawn: GL names
+        # are this renderer's, not the tables', so the layout keeps handles.
+        group_vao = (geo.face_vao if per_vertex else geo.vao)[layout['handle']].tolist()
         group_row = layout['row']
         ends = layout['ends']
         first_list = layout['first']
