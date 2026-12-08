@@ -294,6 +294,9 @@ class LogicThread(threading.Thread):
             path_node_type=PathNode,
         )
         self.prop_runtime = PropSession(self)
+        # GUI faces (engine.gui_surface): aiming at a screen, pressing it.
+        from .logic_gui import LogicGui
+        self.gui_runtime = LogicGui(self)
         
         # Player stats
 
@@ -812,7 +815,9 @@ class LogicThread(threading.Thread):
         player_runtime.update_primary(delta, keys, mouse_dx, mouse_dy)
         player_runtime.update_water_sounds(delta)
 
-        # Gameplay
+        # Gameplay. A screen aimed at takes the use key before doors do.
+        if self.gui_runtime.tick(use_key):
+            use_key = False
         self.interaction_runtime.handle(use_key)
         self.prop_runtime.tick(delta, use_key)
         physics_world = self.session_runtime.physics_world
@@ -879,8 +884,11 @@ class LogicThread(threading.Thread):
         for slot in self.game_state.consume_weapon_slots():
             self.combat_runtime.select_slot(slot)
         if self.game_state.consume_shot():
-            # Holding a body, the fire button throws it.
-            if not self.prop_runtime.throw():
+            # Aimed at a screen, the fire button presses it (no shot); holding
+            # a body, it throws it.
+            if self.gui_runtime.press():
+                pass
+            elif not self.prop_runtime.throw():
                 self.combat_runtime._handle_shooting()
             
         combat_runtime = self.combat_runtime

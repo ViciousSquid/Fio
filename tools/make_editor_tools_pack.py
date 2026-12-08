@@ -1,11 +1,13 @@
 """Build ``assets/editor_tools.fiopak``: the editor's tool textures.
 
-Clip, nodraw, trigger and gravity (engine.tool_textures) under
+Clip, nodraw, trigger, gravity and gui (engine.tool_textures) under
 ``assets/textures/tools/`` in one archive, which engine.asset_archives
 reads in place as a user pack. The gravity texture is drawn here (white
 "Gravity" in the editor's bold face on purple, as clip.jpg is "Clip" on
-red); the other three are taken from the pack as it is, or from the loose
-``assets/textures/<name>.jpg`` of an older checkout.
+red), and so is the GUI texture (light blue, a white border, "GUI":
+engine.gui_surface.draw_placeholder); the other three are taken from the
+pack as it is, or from the loose ``assets/textures/<name>.jpg`` of an older
+checkout.
 
     python tools/make_editor_tools_pack.py
 """
@@ -69,10 +71,19 @@ def draw_gravity():
     return out.getvalue()
 
 
+def draw_gui():
+    """``gui.png``'s bytes (engine.gui_surface.draw_placeholder)."""
+    from engine.gui_surface import draw_placeholder
+    out = io.BytesIO()
+    draw_placeholder(SIZE).save(out, 'PNG', optimize=True)
+    return out.getvalue()
+
+
 def build():
     data = {name: _existing(name) for name in
             (tool_textures.CLIP, tool_textures.NODRAW, tool_textures.TRIGGER)}
     data[tool_textures.GRAVITY] = draw_gravity()
+    data[tool_textures.GUI] = draw_gui()
     temporary = PACK + '.tmp'
     with zipfile.ZipFile(temporary, 'w', zipfile.ZIP_STORED) as pack:
         for name in tool_textures.ALL:

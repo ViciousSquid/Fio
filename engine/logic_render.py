@@ -790,6 +790,9 @@ class LogicRender:
         write_state.collected_keys = set(logic.player_runtime.collected_keys)
         write_state.hud_message = logic.interaction_runtime.current_hud_message
         write_state.hud_prompt_key = logic.interaction_runtime.current_hud_key_name
+        gui = getattr(logic, 'gui_runtime', None)
+        write_state.gui_focus = (gui.published_focus()
+                                 if gui is not None and logic.session_runtime.play_mode else None)
         write_state.active_weapon = logic.combat_runtime.active_weapon
         write_state.hud_weapon, write_state.weapon_offset = (
             logic.combat_runtime.shown_weapon())

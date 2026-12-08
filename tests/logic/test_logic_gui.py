@@ -1,0 +1,76 @@
+"""Aiming at a GUI face and pressing it in play (engine.logic_gui)."""
+
+import glm
+
+from engine import gui_surface as gs
+from engine.logic_gui import LogicGui
+from tests.helpers.worlds import box_brush
+
+
+class _Bag:
+    pass
+
+
+def _world(monkeypatch):
+    from editor.things import LogicState
+    brush = box_brush('Panel', pos=(0, 48, 0), size=(48, 64, 8), id='panel')
+    brush.setdefault('textures', {})['south'] = gs.GUI_TEXTURE
+    layout = gs.new_layout([384, 512])
+    layout['elements'].append(gs.new_element('button', 'Floor3', [40, 170, 304, 64],
+                                             enabled_if='lift.busy == false'))
+    layout['elements'].append(gs.new_element('list', 'Logs', [40, 300, 304, 160],
+                                             items=['one', 'two', 'three']))
+    gs.set_layout(brush, 'south', layout)
+    values = {'busy': False}
+    monkeypatch.setitem(LogicState._persistent_registry, 'lift', values)
+    fired = []
+    logic = _Bag()
+    logic.editor_state = _Bag()
+    logic.editor_state.brushes = [brush]
+    logic.editor_state.things = []
+    logic.combat_runtime = _Bag()
+    logic.collision_runtime = _Bag()
+    logic.collision_runtime.collision_rows = lambda: None
+    logic.io_manager = _Bag()
+    logic.io_manager.fire_output = (
+        lambda entity, name, value=None, activator_entity=None: fired.append((name, value)))
+    logic.player_runtime = _Bag()
+    logic.player_runtime.player = None
+    gui = LogicGui(logic)
+    frame = gs.face_frame(brush, 'south', layout)
+
+    def look(x, y):
+        point = frame.point(x / 384, y / 512)
+        eye = point + frame.normal * 40
+        logic.combat_runtime._aim = lambda: (glm.vec3(*eye), glm.normalize(glm.vec3(*(point - eye))))
+
+    return gui, layout, values, fired, look
+
+
+def test_use_on_a_screen_presses_the_button_and_is_the_screens_alone(monkeypatch):
+    gui, _layout, _values, fired, look = _world(monkeypatch)
+    look(190, 200)
+    assert gui.tick(use_pressed=True) is True
+    assert fired == [('OnGuiFocus', None), ('OnFloor3', None)]
+    key, _u, _v, hit, pressed = gui.published_focus()
+    assert key == ('panel', 'south') and hit == (0, -1) and pressed
+
+
+def test_a_greyed_out_button_fires_nothing_and_a_list_row_sends_its_text(monkeypatch):
+    gui, layout, values, fired, look = _world(monkeypatch)
+    values['busy'] = True
+    look(190, 200)
+    gui.tick(use_pressed=True)
+    look(190, 300 + gs.list_row_height(layout['elements'][1], layout) * 1.5)
+    gui.tick(use_pressed=True)
+    assert fired == [('OnGuiFocus', None), ('OnLogsSelect', 'two')]
+    assert layout['elements'][1]['selected'] == 1
+
+
+def test_looking_away_blurs_the_screen_and_frees_the_use_key(monkeypatch):
+    gui, _layout, _values, fired, look = _world(monkeypatch)
+    look(190, 200)
+    gui.tick()
+    look(3000, 3000)
+    assert gui.tick(use_pressed=True) is False
+    assert gui.published_focus() is None and fired[-1] == ('OnGuiBlur', None)

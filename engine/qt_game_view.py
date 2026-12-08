@@ -1448,6 +1448,48 @@ class QtGameView(QOpenGLWidget):
             self._qt_paint_event_active = False
 
 
+    def _gui_brushes(self, render_state):
+        """The brushes carrying GUI layouts (engine.gui_surface), found again
+        when the brush list or a layout changes, and twice a second anyway."""
+        from engine import gui_surface
+        refs = getattr(render_state, 'render_refs', None)
+        if refs is None or not len(refs):
+            return ()
+        now = time.perf_counter()
+        key = (id(refs), len(refs), gui_surface.revision)
+        held = getattr(self, '_gui_brush_cache', None)
+        if held is None or held[0] != key or now - held[1] > 0.5:
+            found = [b for b in refs if isinstance(b, dict)
+                     and gui_surface.LAYOUTS_KEY in b]
+            held = self._gui_brush_cache = (key, now, found)
+        return held[2]
+
+    def _draw_gui_surfaces(self, render_state, projection, view, eye):
+        """The GUI screens on tools/gui faces (engine.gui_surface_gl), over
+        the scene and depth-tested against it."""
+        if render_state is None:
+            return
+        brushes = self._gui_brushes(render_state)
+        if not brushes:
+            return
+        try:
+            from engine import gui_surface, gui_surface_gl
+            if hasattr(eye, 'x'):
+                eye = (float(eye.x), float(eye.y), float(eye.z))
+            faces = gui_surface_gl.collect(brushes, eye)
+            if not faces:
+                return
+            renderer = getattr(self, '_gui_renderer', None)
+            if renderer is None:
+                renderer = self._gui_renderer = gui_surface_gl.GuiSurfaceRenderer()
+            things = getattr(getattr(self.editor, 'state', None), 'things', ()) or ()
+            renderer.draw(projection, view, faces, gui_surface.store_lookup(things),
+                          getattr(render_state, 'gui_focus', None))
+        except Exception as exc:
+            if not getattr(self, '_gui_draw_failed', False):
+                self._gui_draw_failed = True
+                print(f'[GUI] drawing screens failed: {exc}')
+
     def _draw_clip_brushes(self, render_state):
         """Clip brushes (engine.brush_faces.is_clip), see-through: every
         brush pass leaves them out (render_table.CLASS_CLIP), and while
@@ -1845,6 +1887,7 @@ class QtGameView(QOpenGLWidget):
                 clear=False, brush_slots=_main_brush_slots,
             )
 
+            self._draw_gui_surfaces(render_state, _split_proj, self.view_matrix, camera_pos)
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, self.view_matrix)
             if render_state is not None and (len(render_state.projectiles)
@@ -1893,6 +1936,7 @@ class QtGameView(QOpenGLWidget):
                 clear=False, brush_slots=_p2_brush_slots
             )
 
+            self._draw_gui_surfaces(render_state, _split_proj, _p2_view, _p2_cam_pos)
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, _p2_view)
             if render_state is not None and (len(render_state.projectiles)
@@ -1931,6 +1975,8 @@ class QtGameView(QOpenGLWidget):
             # Native overhead player sprite (top-down mode), depth-tested so
             # walls occlude it correctly.
             self._draw_overhead_sprite(render_state)
+            self._draw_gui_surfaces(render_state, self.projection_matrix,
+                                    self.view_matrix, camera_pos)
             if self.play_mode and render_state is not None:
                 self.debug_draw._render_player_glasses(_spectator_positions, self.projection_matrix, self.view_matrix,
                                             sprites=_spectator_sprites, force=True)

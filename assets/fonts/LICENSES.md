@@ -58,3 +58,13 @@ separate licence file; where the author publishes terms, the address is given.
   its designer; all rights remain with the designer. If you are the designer
   and want it credited differently or removed, please open an issue.
 - Unmodified.
+
+### VT323 — `VT323-Regular.ttf`
+
+- Author: Peter Hull (The VT323 Project Authors), after the DEC VT320
+  terminal's character set
+- Embedded copyright: "Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)"
+- Licence: SIL Open Font License 1.1 — full text in `VT323-OFL.txt`. Free for
+  any use, commercial included.
+- Used by the GUI faces' terminal style (`engine/gui_surface.py`).
+- Unmodified (version 2.000, from Google Fonts).

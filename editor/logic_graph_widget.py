@@ -38,7 +38,8 @@ from PyQt5.QtGui   import (
 try:
     from .io_system import (
         OutputConnection, get_input_names, get_output_names,
-        get_entity_type_for_io, IO_REGISTRY
+        get_entity_type_for_io, IO_REGISTRY,
+        entity_input_names, entity_output_names,
     )
     IO_AVAILABLE = True
 except ImportError:
@@ -365,8 +366,9 @@ class EntityNodeItem(QGraphicsItem):
         self._nh_pin = m['nh_pin']
         self._nh_pad = m['nh_pad']
 
-        self.all_outputs = get_output_names(entity_type) if IO_AVAILABLE else []
-        self.all_inputs  = get_input_names(entity_type)  if IO_AVAILABLE else []
+        # The entity's own I/O too (a GUI's buttons: engine.gui_surface).
+        self.all_outputs = entity_output_names(entity) if IO_AVAILABLE else []
+        self.all_inputs  = entity_input_names(entity)  if IO_AVAILABLE else []
         self._nw = self._fit_width(m['nw'])
 
         self.out_pins: Dict[str, PinItem] = {}

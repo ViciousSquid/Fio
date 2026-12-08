@@ -1,0 +1,1488 @@
+"""The GUI Editor: lays out the GUI on one ``tools/gui`` face (engine.gui_surface).
+
+Fio's answer to Doom 3's GUI editor, working on the map itself. Its own Qt
+window, opened from the Surface Inspector (Edit GUI...) for the face it is
+inspecting. What the canvas shows is the GUI exactly as the game draws it --
+the same bake (:func:`engine.gui_surface.bake`), the animations moving, LogicState
+values and parameters filled in -- with the selection drawn over it, so it is
+WYSIWYG; Preview lets the pointer hover and press as the player's aim will.
+
+Every edit is made to the face's layout on the brush straight away, so the
+3D view shows it as it is made, and one pause-delimited burst of edits is one
+undo step (as in the Surface Inspector).
+
+* Elements: Text, Button, Image (a texture, or one of Fio's symbols such as
+  ``@arrow_up``) and List. Drag to move, the handles to resize; arrows nudge
+  (Shift: a grid step), Delete removes, Ctrl+D duplicates.
+* Each element can be shown only while a condition holds (``visible_if``)
+  and animated (scroll, blink); buttons and lists can be greyed out by one
+  (``enabled_if``).
+* A button fires ``On<Name>`` on the brush and a list ``On<Name>Select``:
+  the Actions box wires them with the I/O editor's own dialog.
+* Parameters (``{param.name}``) let one GUI serve many screens: Copy GUI and
+  Paste GUI carry a GUI from face to face, and each face keeps its own values.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+
+from PyQt5.QtCore import Qt, QPointF, QRectF, QTimer, pyqtSignal
+from PyQt5.QtGui import (QColor, QImage, QKeySequence, QPainter, QPen, QBrush,
+                         QPixmap)
+from PyQt5.QtWidgets import (
+    QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox,
+    QDialog, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+    QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
+    QScrollArea, QShortcut, QSizePolicy, QSpinBox, QSplitter, QToolButton,
+    QVBoxLayout, QWidget)
+
+from engine import gui_surface as gs
+
+#: The clipboard Copy GUI / Paste GUI share (a JSON string of a layout).
+_CLIPBOARD = {'layout': None}
+
+HANDLE = 7          # half-size of a resize handle, screen pixels
+UNDO_IDLE_MS = 600
+
+
+def pil_to_qimage(image):
+    """A PIL RGBA image as a QImage (a copy: the bytes are not borrowed)."""
+    data = image.convert('RGBA').tobytes('raw', 'RGBA')
+    q = QImage(data, image.width, image.height, image.width * 4, QImage.Format_RGBA8888)
+    return q.copy()
+
+
+def _qcolour(value):
+    r, g, b = gs._colour(value, (255, 255, 255))
+    return QColor(r, g, b)
+
+
+class ColourButton(QPushButton):
+    """A swatch that opens a colour picker; ``changed(list)`` on a pick."""
+
+    changed = pyqtSignal(list)
+
+    def __init__(self, value, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(64)
+        self._value = gs._colour(value, (255, 255, 255))
+        self._paint()
+        self.clicked.connect(self._pick)
+
+    def _paint(self):
+        r, g, b = self._value
+        self.setStyleSheet(f"background: rgb({r},{g},{b}); border: 1px solid #888;")
+        self.setText('')
+        self.setToolTip(f'{r} {g} {b}')
+
+    def _pick(self):
+        colour = QColorDialog.getColor(QColor(*self._value), self, 'Colour')
+        if colour.isValid():
+            self._value = [colour.red(), colour.green(), colour.blue()]
+            self._paint()
+            self.changed.emit(list(self._value))
+
+
+# ---------------------------------------------------------------------------
+# The canvas
+# ---------------------------------------------------------------------------
+
+class GuiCanvas(QWidget):
+    """The GUI as the game draws it, with the selection over it."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setMinimumSize(360, 300)
+        self._bake_key = None
+        self._bake = None
+        self._anim = {}                 # element index -> (key, QImage)
+        self._drag = None               # (mode, start canvas point, rect at start)
+        self._hover = None              # preview: element_at result
+        self._pressed = None
+        self._started = time.perf_counter()
+        self.grid = 8
+        self.snap = True
+        self.show_grid = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(33)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
+
+    # -- geometry ------------------------------------------------------------
+    def _view(self):
+        """``(scale, ox, oy)``: canvas pixel -> widget pixel."""
+        cw, ch = gs.canvas_size(self.window.view_layout())
+        margin = 24
+        scale = min((self.width() - 2 * margin) / cw, (self.height() - 2 * margin) / ch)
+        scale = max(scale, 0.05)
+        ox = (self.width() - cw * scale) / 2.0
+        oy = (self.height() - ch * scale) / 2.0
+        return scale, ox, oy
+
+    def to_canvas(self, point):
+        scale, ox, oy = self._view()
+        return (point.x() - ox) / scale, (point.y() - oy) / scale
+
+    def to_widget(self, x, y):
+        scale, ox, oy = self._view()
+        return QPointF(ox + x * scale, oy + y * scale)
+
+    def _widget_rect(self, rect):
+        x, y, w, h = rect
+        scale, ox, oy = self._view()
+        return QRectF(ox + x * scale, oy + y * scale, w * scale, h * scale)
+
+    # -- baking --------------------------------------------------------------
+    def _current_bake(self):
+        layout = self.window.view_layout()
+        lookup = self.window.lookup()
+        key = (json.dumps(layout, sort_keys=True, default=str),
+               gs.bound_values(layout, lookup))
+        if key != self._bake_key:
+            self._bake_key = key
+            self._bake = pil_to_qimage(gs.bake(layout, lookup, scale=1.0))
+            self._anim = {}
+        return self._bake
+
+    def _anim_image(self, index, element, lookup):
+        key = json.dumps(element, sort_keys=True, default=str)
+        held = self._anim.get(index)
+        if held is None or held[0] != key:
+            picture = gs.bake_element(self.window.view_layout(), element, lookup, scale=1.0)
+            held = (key, pil_to_qimage(picture) if picture is not None else None)
+            self._anim[index] = held
+        return held[1]
+
+    def _tick(self):
+        if self.window.view_layout() and gs.animated_elements(self.window.view_layout(), self.window.lookup()):
+            self.update()
+
+    # -- painting ------------------------------------------------------------
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(38, 40, 44))
+        layout = self.window.view_layout()
+        if layout is None:
+            painter.setPen(QColor(200, 200, 200))
+            painter.drawText(self.rect(), Qt.AlignCenter, 'No GUI')
+            return
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        cw, ch = gs.canvas_size(layout)
+        target = self._widget_rect((0, 0, cw, ch))
+        painter.drawImage(target, self._current_bake())
+        lookup = self.window.lookup()
+        seconds = time.perf_counter() - self._started
+        if layout.get('enabled', True):
+            for index, element in gs.animated_elements(layout, lookup):
+                self._paint_animated(painter, index, element, lookup, seconds)
+        if gs.is_terminal(layout):
+            self._paint_scanlines(painter, layout)
+        if self.show_grid:
+            self._paint_grid(painter, cw, ch)
+        if self.window.preview:
+            self._paint_preview(painter, layout)
+        else:
+            self._paint_outlines(painter, layout)
+        painter.setPen(QPen(QColor(120, 120, 130), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(target)
+
+    def _paint_animated(self, painter, index, element, lookup, seconds):
+        picture = self._anim_image(index, element, lookup)
+        if picture is None:
+            return
+        du, dv, alpha = gs.animation_offset(element, seconds)
+        if alpha <= 0.0:
+            return
+        rect = self._widget_rect(gs.element_rect(element))
+        painter.save()
+        painter.setClipRect(rect)
+        painter.setOpacity(alpha)
+        w, h = rect.width(), rect.height()
+        # Scrolled by (du, dv) of its own size, wrapping round.
+        x0 = rect.x() - du * w
+        y0 = rect.y() - dv * h
+        for dx in (-w, 0.0, w):
+            for dy in (-h, 0.0, h):
+                painter.drawImage(QRectF(x0 + dx, y0 + dy, w, h), picture)
+        painter.restore()
+
+    def _paint_scanlines(self, painter, layout):
+        """The scanlines the view's shader draws on a terminal's glass."""
+        gx, gy, gw, gh = gs.glass_rect(layout)
+        scale, _ox, _oy = self._view()
+        period = gs.SCANLINE_PERIOD
+        painter.save()
+        painter.setClipRect(self._widget_rect((gx, gy, gw, gh)))
+        if period * scale >= 2.0:
+            y = gy
+            while y < gy + gh:
+                painter.fillRect(self._widget_rect((gx, y + period * 0.5, gw, period * 0.5)),
+                                 QColor(0, 0, 0, 44))
+                y += period
+        else:
+            painter.fillRect(self._widget_rect((gx, gy, gw, gh)), QColor(0, 0, 0, 40))
+        painter.restore()
+
+    def _paint_grid(self, painter, cw, ch):
+        painter.setPen(QPen(QColor(255, 255, 255, 28), 1))
+        step = max(2, int(self.grid))
+        for x in range(0, cw + 1, step):
+            painter.drawLine(self.to_widget(x, 0), self.to_widget(x, ch))
+        for y in range(0, ch + 1, step):
+            painter.drawLine(self.to_widget(0, y), self.to_widget(cw, y))
+
+    def _paint_outlines(self, painter, layout):
+        selected = self.window.selected_row()
+        for index, element in enumerate(gs.elements(layout)):
+            rect = self._widget_rect(gs.element_rect(element))
+            if index == selected or not self.window.on_view_page(element):
+                continue
+            painter.setPen(QPen(QColor(255, 255, 255, 70), 1, Qt.DashLine))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(rect)
+        element = self.window.selected_element()
+        if element is not None:
+            rect = self._widget_rect(gs.element_rect(element))
+            painter.setPen(QPen(QColor(255, 170, 40), 2))
+            painter.drawRect(rect)
+            painter.setBrush(QBrush(QColor(255, 170, 40)))
+            for point in self._handles(rect).values():
+                painter.drawRect(QRectF(point.x() - HANDLE / 2, point.y() - HANDLE / 2,
+                                        HANDLE, HANDLE))
+
+    def _paint_preview(self, painter, layout):
+        rect = gs.highlight_rect(layout, self._hover, self.window.lookup())
+        if rect is None:
+            return
+        if gs.is_terminal(layout):
+            # Inverse video, as the view's shader draws it.
+            ink, _glass = gs.phosphor(layout)
+            painter.save()
+            painter.setCompositionMode(QPainter.CompositionMode_Difference)
+            painter.fillRect(self._widget_rect(rect), QColor(*ink))
+            painter.restore()
+            if self._pressed is not None:
+                painter.fillRect(self._widget_rect(rect), QColor(0, 0, 0, 90))
+            return
+        colour = QColor(0, 0, 0, 70) if self._pressed is not None else QColor(255, 255, 255, 46)
+        painter.fillRect(self._widget_rect(rect), colour)
+
+    @staticmethod
+    def _handles(rect):
+        l, t, r, b = rect.left(), rect.top(), rect.right(), rect.bottom()
+        mx, my = (l + r) / 2, (t + b) / 2
+        return {'nw': QPointF(l, t), 'n': QPointF(mx, t), 'ne': QPointF(r, t),
+                'e': QPointF(r, my), 'se': QPointF(r, b), 's': QPointF(mx, b),
+                'sw': QPointF(l, b), 'w': QPointF(l, my)}
+
+    # -- mouse ---------------------------------------------------------------
+    def _snap(self, value):
+        if not self.snap or self.grid <= 1:
+            return round(value)
+        return round(value / self.grid) * self.grid
+
+    def _element_under(self, point):
+        x, y = self.to_canvas(point)
+        items = gs.elements(self.window.view_layout())
+        for index in range(len(items) - 1, -1, -1):
+            if not self.window.on_view_page(items[index]):
+                continue
+            ex, ey, ew, eh = gs.element_rect(items[index])
+            if ex <= x <= ex + ew and ey <= y <= ey + eh:
+                return index
+        return None
+
+    def mousePressEvent(self, event):
+        self.setFocus()
+        layout = self.window.view_layout()
+        if layout is None or event.button() != Qt.LeftButton:
+            return
+        if self.window.preview:
+            self._preview_press(event)
+            return
+        element = self.window.selected_element()
+        if element is not None:
+            rect = self._widget_rect(gs.element_rect(element))
+            for name, point in self._handles(rect).items():
+                if abs(point.x() - event.x()) <= HANDLE and abs(point.y() - event.y()) <= HANDLE:
+                    self.window.begin_change()
+                    self._drag = (name, self.to_canvas(event.pos()), gs.element_rect(element))
+                    return
+        index = self._element_under(event.pos())
+        self.window.select(index)
+        if index is not None:
+            self.window.begin_change()
+            self._drag = ('move', self.to_canvas(event.pos()),
+                          gs.element_rect(gs.elements(layout)[index]))
+
+    def mouseMoveEvent(self, event):
+        layout = self.window.view_layout()
+        if layout is None:
+            return
+        if self.window.preview:
+            x, y = self.to_canvas(event.pos())
+            cw, ch = gs.canvas_size(layout)
+            hit = gs.element_at(layout, x / cw, y / ch, self.window.lookup())
+            if hit != self._hover:
+                self._hover = hit
+                self.update()
+            return
+        if self._drag is None:
+            element = self.window.selected_element()
+            cursor = Qt.ArrowCursor
+            if element is not None:
+                rect = self._widget_rect(gs.element_rect(element))
+                for name, point in self._handles(rect).items():
+                    if abs(point.x() - event.x()) <= HANDLE and abs(point.y() - event.y()) <= HANDLE:
+                        cursor = (Qt.SizeFDiagCursor if name in ('nw', 'se') else
+                                  Qt.SizeBDiagCursor if name in ('ne', 'sw') else
+                                  Qt.SizeHorCursor if name in ('e', 'w') else Qt.SizeVerCursor)
+                        break
+                else:
+                    if rect.contains(event.pos()):
+                        cursor = Qt.SizeAllCursor
+            self.setCursor(cursor)
+            return
+        mode, (sx, sy), (x, y, w, h) = self._drag
+        cx, cy = self.to_canvas(event.pos())
+        dx, dy = cx - sx, cy - sy
+        if mode == 'move':
+            rect = [self._snap(x + dx), self._snap(y + dy), w, h]
+        else:
+            left, top, right, bottom = x, y, x + w, y + h
+            if 'w' in mode:
+                left = min(self._snap(x + dx), right - 4)
+            if 'e' in mode:
+                right = max(self._snap(x + w + dx), left + 4)
+            if 'n' in mode:
+                top = min(self._snap(y + dy), bottom - 4)
+            if mode in ('s', 'se', 'sw'):
+                bottom = max(self._snap(y + h + dy), top + 4)
+            rect = [left, top, right - left, bottom - top]
+        self.window.set_rect(rect)
+
+    def mouseReleaseEvent(self, event):
+        if self.window.preview and self._pressed is not None:
+            hit, self._pressed = self._pressed, None
+            self.update()
+            if hit == self._hover:
+                self.window.preview_activate(hit)
+            return
+        self._drag = None
+
+    def _preview_press(self, event):
+        layout = self.window.view_layout()
+        x, y = self.to_canvas(event.pos())
+        cw, ch = gs.canvas_size(layout)
+        self._hover = gs.element_at(layout, x / cw, y / ch, self.window.lookup())
+        self._pressed = self._hover
+        self.update()
+
+    def mouseDoubleClickEvent(self, event):
+        if not self.window.preview and self._element_under(event.pos()) is not None:
+            self.window.focus_text()
+
+    def keyPressEvent(self, event):
+        if self.window.preview or self.window.selected_element() is None:
+            return super().keyPressEvent(event)
+        step = self.grid if event.modifiers() & Qt.ShiftModifier else 1
+        moves = {Qt.Key_Left: (-step, 0), Qt.Key_Right: (step, 0),
+                 Qt.Key_Up: (0, -step), Qt.Key_Down: (0, step)}
+        if event.key() in moves:
+            dx, dy = moves[event.key()]
+            x, y, w, h = gs.element_rect(self.window.selected_element())
+            self.window.begin_change()
+            self.window.set_rect([x + dx, y + dy, w, h])
+            return
+        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+            self.window.delete_element()
+            return
+        super().keyPressEvent(event)
+
+
+# ---------------------------------------------------------------------------
+# The window
+# ---------------------------------------------------------------------------
+
+class GuiEditorWindow(QDialog):
+    """The GUI Editor for face *face_key* of *brush*.
+
+    *editor* is Fio's main window (undo, the map's LogicStates, the I/O
+    dialog); None edits the layout alone (tools, tests)."""
+
+    def __init__(self, editor, brush, face_key, parent=None):
+        super().__init__(parent)
+        self.editor = editor
+        self.brush = brush
+        self.face_key = face_key
+        self.preview = False
+        self.view_page = None           # the page looked at (None: the start page)
+        self._selected = None
+        self._loading = False
+        self._undo_open = False
+        self._undo_idle = QTimer(self)
+        self._undo_idle.setSingleShot(True)
+        self._undo_idle.setInterval(UNDO_IDLE_MS)
+        self._undo_idle.timeout.connect(self._close_undo)
+        self.setWindowFlags(Qt.Window | Qt.WindowCloseButtonHint
+                            | Qt.WindowMinMaxButtonsHint)
+        self.resize(940, 600)
+        self._ensure_layout()
+        self._build()
+        self._refresh_all()
+
+    # -- the layout being edited ---------------------------------------------
+    @property
+    def layout(self):
+        brush = self._live_brush()
+        return gs.layout_for(brush, self.face_key) if brush is not None else None
+
+    def _live_brush(self):
+        """The brush, found again by id after an undo replaced its dict."""
+        brush = self.brush
+        state = getattr(self.editor, 'state', None)
+        if state is None:
+            return brush
+        brushes = getattr(state, 'brushes', None) or []
+        if any(b is brush for b in brushes):
+            return brush
+        wanted = brush.get('id') if isinstance(brush, dict) else None
+        for candidate in brushes:
+            if wanted and candidate.get('id') == wanted:
+                self.brush = candidate
+                return candidate
+        return None
+
+    def _ensure_layout(self):
+        brush = self._live_brush()
+        if brush is None or gs.layout_for(brush, self.face_key) is not None:
+            return
+        frame = gs.face_frame(brush, self.face_key)
+        size = gs.canvas_for(frame.width, frame.height) if frame else None
+        if self.editor is not None and hasattr(self.editor, 'save_state'):
+            self.editor.save_state()
+        gs.set_layout(brush, self.face_key, gs.new_layout(size))
+        self._commit()
+
+    def current_view_page(self):
+        layout = self.layout
+        pages = gs.pages_of(layout) if layout else []
+        if not pages:
+            return ''
+        if self.view_page:
+            for page in pages:
+                if page.lower() == str(self.view_page).lower():
+                    return page
+        return gs.current_page(layout)
+
+    def view_layout(self):
+        """The layout as the page being looked at shows it (a shallow copy
+        when that is not its start page: the elements are the same)."""
+        layout = self.layout
+        if layout is None:
+            return None
+        page = self.current_view_page()
+        if page and page != gs.current_page(layout):
+            shown = dict(layout)
+            shown['page'] = page
+            return shown
+        return layout
+
+    def on_view_page(self, element):
+        page = str(element.get('page', '') or '')
+        return not page or page.lower() == self.current_view_page().lower()
+
+    def lookup(self):
+        things = getattr(getattr(self.editor, 'state', None), 'things', ()) or ()
+        return gs.store_lookup(things)
+
+    # -- undo and commit -------------------------------------------------------
+    def begin_change(self):
+        """Open one undo step for a run of edits (closed after a pause)."""
+        if not self._undo_open and self.editor is not None and hasattr(self.editor, 'save_state'):
+            self.editor.save_state()
+            self._undo_open = True
+        self._undo_idle.start()
+
+    def _close_undo(self):
+        self._undo_open = False
+
+    def _commit(self, rebuild_list=False):
+        gs.touch()
+        editor = self.editor
+        if editor is not None:
+            try:
+                editor.unsaved_changes = True
+                if hasattr(editor, 'update_views'):
+                    editor.update_views()
+            except Exception as exc:
+                print(f'[GUI Editor] commit: {exc}')
+        if rebuild_list:
+            self._refresh_list()
+        self.canvas.update()
+        self._refresh_status()
+
+    # -- building ------------------------------------------------------------
+    def _build(self):
+        brush = self._live_brush() or {}
+        name = brush.get('name') or 'brush'
+        self.setWindowTitle(f'GUI Editor - {name} / {self.face_key}')
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(6, 6, 6, 6)
+
+        bar = QHBoxLayout()
+        bar.setSpacing(3)
+
+        def tool(text, slot=None, tip='', checkable=False):
+            button = QToolButton()
+            button.setText(text)
+            button.setToolTip(tip)
+            button.setCheckable(checkable)
+            button.setAutoRaise(False)
+            if slot is not None:
+                (button.toggled if checkable else button.clicked).connect(slot)
+            bar.addWidget(button)
+            return button
+
+        from PyQt5.QtWidgets import QMenu
+        self.elements_toggle = tool('\u25e7', tip='Show or hide the element list',
+                                    checkable=True)
+        add = tool('Add \u25be', tip='Add an element')
+        add_menu = QMenu(add)
+        for label, kind in (('Text', 'text'), ('Button', 'button'),
+                            ('Image', 'image'), ('List', 'list')):
+            add_menu.addAction(label, lambda k=kind: self.add_element(k))
+        add.setMenu(add_menu)
+        add.setPopupMode(QToolButton.InstantPopup)
+        tool('Dup', self.duplicate_element, 'Duplicate the element (Ctrl+D)')
+        tool('Del', self.delete_element, 'Delete the element (Delete)')
+        tool('\u25b2', lambda: self.move_element(1), 'Draw it later (over the others)')
+        tool('\u25bc', lambda: self.move_element(-1), 'Draw it sooner (under the others)')
+        bar.addSpacing(6)
+        grid = tool('Grid \u25be', tip='Snapping and the grid')
+        grid_menu = QMenu(grid)
+        self.snap_action = grid_menu.addAction('Snap to grid')
+        self.snap_action.setCheckable(True)
+        self.snap_action.setChecked(True)
+        self.show_grid_action = grid_menu.addAction('Show grid')
+        self.show_grid_action.setCheckable(True)
+        grid_menu.addSeparator()
+        from PyQt5.QtWidgets import QActionGroup
+        steps = QActionGroup(grid_menu)
+        for step in (2, 4, 8, 16, 32):
+            action = grid_menu.addAction(f'Step {step}')
+            action.setCheckable(True)
+            action.setChecked(step == 8)
+            action.triggered.connect(lambda _=False, v=step: self._set_grid_step(v))
+            steps.addAction(action)
+        grid.setMenu(grid_menu)
+        grid.setPopupMode(QToolButton.InstantPopup)
+        bar.addSpacing(6)
+        self.page_combo = QComboBox()
+        self.page_combo.setToolTip('The page you are looking at')
+        self.page_combo.setMinimumWidth(80)
+        self.page_combo.currentTextChanged.connect(self._page_picked)
+        bar.addWidget(self.page_combo)
+        page = tool('Page \u25be', tip='Pages: screens of this GUI to move between')
+        page_menu = QMenu(page)
+        page_menu.addAction('Add page...', self.add_page)
+        page_menu.addAction('Rename page...', self.rename_page)
+        page_menu.addAction('Delete page', self.delete_page)
+        page.setMenu(page_menu)
+        page.setPopupMode(QToolButton.InstantPopup)
+        bar.addSpacing(6)
+        self.preview_button = tool('Preview', self._set_preview,
+                                   'Hover and press as the player will', checkable=True)
+        gui = tool('GUI \u25be', tip='Copy this GUI to use on another face')
+        gui_menu = QMenu(gui)
+        gui_menu.addAction('Copy GUI', self.copy_gui)
+        gui_menu.addAction('Paste GUI', self.paste_gui)
+        gui.setMenu(gui_menu)
+        gui.setPopupMode(QToolButton.InstantPopup)
+        bar.addStretch(1)
+        self.props_toggle = tool('\u25e8', tip='Show or hide the properties', checkable=True)
+        outer.addLayout(bar)
+
+        split = self.split = QSplitter(Qt.Horizontal)
+        split.setChildrenCollapsible(True)
+        left = QWidget()
+        left_box = QVBoxLayout(left)
+        left_box.setContentsMargins(0, 0, 0, 0)
+        left_box.addWidget(QLabel('Elements (top: drawn last)'))
+        self.element_list = QListWidget()
+        self.element_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.element_list.currentRowChanged.connect(self._list_selected)
+        left_box.addWidget(self.element_list, 1)
+        self.screen_button = QPushButton('Screen settings')
+        self.screen_button.clicked.connect(lambda: self.select(None))
+        left_box.addWidget(self.screen_button)
+        split.addWidget(left)
+
+        self.canvas = GuiCanvas(self)
+        self.canvas.setMinimumSize(240, 200)
+        split.addWidget(self.canvas)
+        self.snap_action.toggled.connect(lambda on: setattr(self.canvas, 'snap', on))
+        self.show_grid_action.toggled.connect(self._show_grid)
+
+        self.props_area = QScrollArea()
+        self.props_area.setWidgetResizable(True)
+        self.props_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        split.addWidget(self.props_area)
+        split.setCollapsible(1, False)
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 1)
+        split.setStretchFactor(2, 0)
+        split.setSizes([150, 470, 300])
+        split.splitterMoved.connect(lambda *_: self._sync_toggles())
+        self.elements_toggle.setChecked(True)
+        self.props_toggle.setChecked(True)
+        self.elements_toggle.toggled.connect(lambda on: self._show_panel(0, on, 150))
+        self.props_toggle.toggled.connect(lambda on: self._show_panel(2, on, 300))
+        outer.addWidget(split, 1)
+
+        self.status = QLabel()
+        self.status.setStyleSheet('color: #bbb;')
+        outer.addWidget(self.status)
+
+        QShortcut(QKeySequence('Ctrl+D'), self, activated=self.duplicate_element)
+
+    def _show_panel(self, index, shown, width):
+        """Collapse side panel *index* (0: elements, 2: properties) or give it
+        *width* back, taken from the canvas."""
+        sizes = self.split.sizes()
+        if shown and sizes[index] == 0:
+            take = min(width, max(0, sizes[1] - 240))
+            sizes[index] = take
+            sizes[1] -= take
+        elif not shown and sizes[index]:
+            sizes[1] += sizes[index]
+            sizes[index] = 0
+        self.split.setSizes(sizes)
+
+    def _sync_toggles(self):
+        sizes = self.split.sizes()
+        for toggle, size in ((self.elements_toggle, sizes[0]), (self.props_toggle, sizes[2])):
+            toggle.blockSignals(True)
+            toggle.setChecked(size > 0)
+            toggle.blockSignals(False)
+
+    def _set_grid_step(self, step):
+        self.canvas.grid = int(step)
+        self.canvas.update()
+
+    def _show_grid(self, on):
+        self.canvas.show_grid = on
+        self.canvas.update()
+
+    def _set_preview(self, on):
+        self.preview = bool(on)
+        self.canvas._hover = None
+        self.canvas._pressed = None
+        self.canvas.update()
+        self._refresh_status()
+
+    # -- selection -------------------------------------------------------------
+    def selected_row(self):
+        items = gs.elements(self.layout)
+        if self._selected is not None and 0 <= self._selected < len(items):
+            return self._selected
+        return None
+
+    def selected_element(self):
+        index = self.selected_row()
+        return gs.elements(self.layout)[index] if index is not None else None
+
+    def select(self, index):
+        self._selected = index
+        if index is not None:
+            element = gs.elements(self.layout)[index]
+            if not self.on_view_page(element):
+                self.view_page = element.get('page')
+                self._refresh_pages()
+        self._loading = True
+        try:
+            row = -1
+            if index is not None:
+                row = len(gs.elements(self.layout)) - 1 - index
+            self.element_list.setCurrentRow(row)
+        finally:
+            self._loading = False
+        self._build_properties()
+        self.canvas.update()
+        self._refresh_status()
+
+    def _list_selected(self, row):
+        if self._loading:
+            return
+        count = len(gs.elements(self.layout))
+        self.select(count - 1 - row if 0 <= row < count else None)
+
+    # -- element operations ----------------------------------------------------
+    def add_element(self, kind):
+        layout = self.layout
+        if layout is None:
+            return
+        cw, ch = gs.canvas_size(layout)
+        sizes = {'text': (cw * 0.6, ch * 0.12), 'button': (cw * 0.35, ch * 0.12),
+                 'image': (cw * 0.25, cw * 0.25), 'list': (cw * 0.6, ch * 0.3)}
+        w, h = sizes.get(kind, (cw * 0.3, ch * 0.1))
+        base = {'text': 'Text', 'button': 'Button', 'image': 'Image', 'list': 'List'}[kind]
+        name = gs.unique_name(layout, base + '1')
+        rect = [round((cw - w) / 2), round((ch - h) / 2), round(w), round(h)]
+        element = gs.new_element(kind, name, rect)
+        element['page'] = self.current_view_page()
+        if kind == 'image':
+            element['image'] = '@arrow_up'
+        self.begin_change()
+        layout.setdefault('elements', []).append(element)
+        self._close_undo()
+        self._commit(rebuild_list=True)
+        self.select(len(gs.elements(layout)) - 1)
+
+    def duplicate_element(self):
+        element = self.selected_element()
+        layout = self.layout
+        if element is None or layout is None:
+            return
+        copy = json.loads(json.dumps(element))
+        copy['name'] = gs.unique_name(layout, element.get('name', 'Element'))
+        x, y, w, h = gs.element_rect(element)
+        copy['rect'] = [x + self.canvas.grid * 2, y + self.canvas.grid * 2, w, h]
+        self.begin_change()
+        layout['elements'].append(copy)
+        self._close_undo()
+        self._commit(rebuild_list=True)
+        self.select(len(layout['elements']) - 1)
+
+    def delete_element(self):
+        index = self.selected_row()
+        layout = self.layout
+        if index is None or layout is None:
+            return
+        self.begin_change()
+        del layout['elements'][index]
+        self._close_undo()
+        self._commit(rebuild_list=True)
+        self.select(None)
+
+    def move_element(self, step):
+        index = self.selected_row()
+        layout = self.layout
+        if index is None:
+            return
+        other = index + step
+        items = layout['elements']
+        if not 0 <= other < len(items):
+            return
+        self.begin_change()
+        items[index], items[other] = items[other], items[index]
+        self._commit(rebuild_list=True)
+        self.select(other)
+
+    def set_rect(self, rect):
+        element = self.selected_element()
+        if element is None:
+            return
+        element['rect'] = [float(v) for v in rect]
+        self._commit()
+        self._sync_rect_fields()
+
+    def set_field(self, field, value, element=None, rebuild=False):
+        """Write *field* of the selected element (or the screen, for
+        ``element='screen'``)."""
+        if self._loading:
+            return
+        target = self.layout if element == 'screen' else (element or self.selected_element())
+        if target is None:
+            return
+        if target.get(field) == value:
+            return
+        self.begin_change()
+        target[field] = value
+        self._commit(rebuild_list=(field == 'name'))
+        if rebuild:
+            self._build_properties()
+
+    def focus_text(self):
+        widget = getattr(self, '_text_field', None)
+        if widget is not None:
+            widget.setFocus()
+            if hasattr(widget, 'selectAll'):
+                widget.selectAll()
+
+    # -- pages -------------------------------------------------------------------
+    def _refresh_pages(self):
+        self._loading = True
+        try:
+            self.page_combo.clear()
+            pages = gs.pages_of(self.layout) if self.layout else []
+            if not pages:
+                self.page_combo.addItem('(one page)')
+                self.page_combo.setEnabled(False)
+            else:
+                self.page_combo.setEnabled(True)
+                self.page_combo.addItems(pages)
+                self.page_combo.setCurrentText(self.current_view_page())
+        finally:
+            self._loading = False
+
+    def _page_picked(self, page):
+        if self._loading or not page or page == '(one page)':
+            return
+        self.view_page = page
+        element = self.selected_element()
+        if element is not None and not self.on_view_page(element):
+            self.select(None)
+        self.canvas.update()
+        self._refresh_status()
+
+    def _ask_page_name(self, title, text=''):
+        from PyQt5.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getText(self, title, 'Page name:', text=text)
+        name = gs.unique_name({'elements': []}, name.strip()) if ok and name.strip() else ''
+        return name
+
+    def add_page(self):
+        layout = self.layout
+        if layout is None:
+            return
+        pages = gs.pages_of(layout)
+        name = self._ask_page_name('Add page', f'Page{len(pages) + 1 if pages else 2}')
+        if not name or name.lower() in (p.lower() for p in pages):
+            return
+        self.begin_change()
+        if not pages:
+            # The GUI so far becomes the first page; what is on it stays on
+            # every page until it is moved.
+            pages = ['Main']
+            layout['page'] = 'Main'
+        layout['pages'] = pages + [name]
+        self._close_undo()
+        self.view_page = name
+        self._commit(rebuild_list=True)
+        self._refresh_pages()
+        self.select(None)
+
+    def rename_page(self):
+        layout = self.layout
+        old = self.current_view_page()
+        if layout is None or not old:
+            return
+        name = self._ask_page_name('Rename page', old)
+        if not name or name == old:
+            return
+        self.begin_change()
+        layout['pages'] = [name if p == old else p for p in gs.pages_of(layout)]
+        if str(layout.get('page', '')).lower() == old.lower():
+            layout['page'] = name
+        for element in gs.elements(layout):
+            if str(element.get('page', '')).lower() == old.lower():
+                element['page'] = name
+            if str(element.get('goto', '')).lower() == old.lower():
+                element['goto'] = name
+            if element.get('type') == 'list':
+                element['items'] = [gs.row_text(i) + ' => ' + name
+                                    if gs.row_page(i).lower() == old.lower() else i
+                                    for i in element.get('items') or ()]
+        self._close_undo()
+        self.view_page = name
+        self._commit(rebuild_list=True)
+        self._refresh_pages()
+        self._build_properties()
+
+    def delete_page(self):
+        from PyQt5.QtWidgets import QMessageBox
+        layout = self.layout
+        page = self.current_view_page()
+        if layout is None or not page:
+            return
+        on_it = [e for e in gs.elements(layout) if str(e.get('page', '')).lower() == page.lower()]
+        if QMessageBox.question(
+                self, 'Delete page',
+                f"Delete page '{page}' and the {len(on_it)} element(s) only on it?") != QMessageBox.Yes:
+            return
+        self.begin_change()
+        layout['elements'] = [e for e in gs.elements(layout) if e not in on_it]
+        pages = [p for p in gs.pages_of(layout) if p != page]
+        layout['pages'] = pages if len(pages) > 1 else []
+        if len(pages) <= 1:
+            for element in gs.elements(layout):
+                element['page'] = ''
+        layout['page'] = pages[0] if len(pages) > 1 else ''
+        self._close_undo()
+        self.view_page = None
+        self._commit(rebuild_list=True)
+        self._refresh_pages()
+        self.select(None)
+
+    # -- copy and paste ----------------------------------------------------------
+    def copy_gui(self):
+        if self.layout is not None:
+            _CLIPBOARD['layout'] = json.dumps(self.layout)
+            self.status.setText('GUI copied: Paste GUI on another face to use it there.')
+
+    def paste_gui(self):
+        text = _CLIPBOARD.get('layout')
+        brush = self._live_brush()
+        if not text or brush is None:
+            self.status.setText('Nothing to paste: Copy GUI on a face first.')
+            return
+        if self.editor is not None and hasattr(self.editor, 'save_state'):
+            self.editor.save_state()
+        gs.set_layout(brush, self.face_key, json.loads(text))
+        self.view_page = None
+        self._commit(rebuild_list=True)
+        self._refresh_pages()
+        self.select(None)
+
+    # -- preview -----------------------------------------------------------------
+    def preview_activate(self, hit):
+        if hit is None:
+            return
+        shown = self.view_layout()
+        element = gs.elements(shown)[hit[0]]
+        if not gs.element_enabled(element, gs.layout_lookup(shown, self.lookup())):
+            self.status.setText(f"'{element.get('name')}' is greyed out: pressing it fires nothing.")
+            return
+        before = gs.current_page(shown)
+        fired = gs.press_element(shown, hit[0], hit[1], self.lookup())
+        after = gs.current_page(shown)
+        if after != before:
+            # Preview moves the view, not the page the map starts on.
+            if shown is self.layout:
+                shown['page'] = before
+                gs.touch()
+            self.view_page = after
+            self._refresh_pages()
+        self.canvas.update()
+        words = []
+        for output, value in fired:
+            words.append(f"{output} ('{value}')" if value not in (None, '') else output)
+        self.status.setText(('Fires ' + ', '.join(words)) if words else 'Fires nothing.')
+
+    # -- refreshing ----------------------------------------------------------------
+    def _refresh_all(self):
+        self._refresh_pages()
+        self._refresh_list()
+        self.select(None)
+
+    def _refresh_list(self):
+        self._loading = True
+        try:
+            self.element_list.clear()
+            for element in reversed(gs.elements(self.layout)):
+                kind = element.get('type', '?')
+                extra = gs.element_output(element)
+                text = f"{element.get('name', '')}   [{kind}]"
+                if element.get('page'):
+                    text += f"  @{element.get('page')}"
+                if extra:
+                    text += f'  -> {extra}'
+                if gs.is_animated(element):
+                    text += '  ~'
+                QListWidgetItem(text, self.element_list)
+            index = self.selected_row()
+            if index is not None:
+                self.element_list.setCurrentRow(len(gs.elements(self.layout)) - 1 - index)
+        finally:
+            self._loading = False
+
+    def _refresh_status(self):
+        if self.preview:
+            self.status.setText('Preview: hover and press as the player will. '
+                                'Buttons show what they fire.')
+            return
+        layout = self.layout
+        if layout is None:
+            self.status.setText('This face has no GUI.')
+            return
+        cw, ch = gs.canvas_size(layout)
+        element = self.selected_element()
+        if element is None:
+            self.status.setText(f'Canvas {cw} x {ch}. Click an element to edit it, '
+                                'or add one above.')
+        else:
+            x, y, w, h = gs.element_rect(element)
+            self.status.setText(f"{element.get('name')}: {int(x)}, {int(y)}  "
+                                f"{int(w)} x {int(h)}   Arrows nudge (Shift: a grid step), "
+                                "Delete removes, Ctrl+D duplicates.")
+
+    # -- the properties panel ------------------------------------------------------
+    def _sync_rect_fields(self):
+        fields = getattr(self, '_rect_fields', None)
+        element = self.selected_element()
+        if not fields or element is None:
+            return
+        self._loading = True
+        try:
+            for spin, value in zip(fields, gs.element_rect(element)):
+                spin.setValue(value)
+        finally:
+            self._loading = False
+
+    def _build_properties(self):
+        panel = QWidget()
+        box = QVBoxLayout(panel)
+        box.setContentsMargins(4, 4, 4, 4)
+        self._text_field = None
+        self._rect_fields = None
+        self._loading = True
+        try:
+            element = self.selected_element()
+            if element is None:
+                self._screen_properties(box)
+            else:
+                self._element_properties(box, element)
+        finally:
+            self._loading = False
+        box.addStretch(1)
+        self.props_area.setWidget(panel)
+
+
+    def _text_edit(self, value, on_change, multiline=False):
+        if multiline:
+            field = QPlainTextEdit(str(value))
+            field.setFixedHeight(64)
+            field.textChanged.connect(lambda: on_change(field.toPlainText()))
+        else:
+            field = QLineEdit(str(value))
+            field.textChanged.connect(on_change)
+        return field
+
+    def _spin(self, value, low, high, on_change, decimals=0, step=1.0):
+        spin = QDoubleSpinBox()
+        spin.setDecimals(decimals)
+        spin.setRange(low, high)
+        spin.setSingleStep(step)
+        spin.setValue(float(value))
+        spin.valueChanged.connect(on_change)
+        return spin
+
+    def _colour(self, value, on_change):
+        button = ColourButton(value)
+        button.changed.connect(on_change)
+        return button
+
+    def _combo(self, options, value, on_change, editable=False):
+        combo = QComboBox()
+        combo.setEditable(editable)
+        combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(6)
+        combo.addItems(list(options))
+        index = combo.findText(str(value))
+        if index >= 0:
+            combo.setCurrentIndex(index)
+        elif editable:
+            combo.setEditText(str(value))
+        if editable:
+            combo.editTextChanged.connect(on_change)
+        else:
+            combo.currentTextChanged.connect(on_change)
+        return combo
+
+    def _screen_properties(self, box):
+        layout = self.layout
+        if layout is None:
+            return
+        group = QGroupBox('Screen')
+        form = QFormLayout(group)
+        cw, ch = gs.canvas_size(layout)
+
+        def set_size(axis, value):
+            size = list(gs.canvas_size(layout))
+            size[axis] = int(value)
+            self.set_field('size', size, element='screen')
+
+        form.addRow('Width', self._spin(cw, 16, 4096, lambda v: set_size(0, v)))
+        form.addRow('Height', self._spin(ch, 16, 4096, lambda v: set_size(1, v)))
+        fit = QPushButton('Match the face\'s shape')
+        fit.clicked.connect(self._match_face)
+        form.addRow('', fit)
+        form.addRow('Style', self._combo(
+            ('modern', 'terminal'), gs.style_of(layout),
+            lambda v: self.set_field('style', v, element='screen', rebuild=True)))
+        terminal = gs.is_terminal(layout)
+        if terminal:
+            form.addRow('Phosphor', self._combo(
+                tuple(gs.PHOSPHORS), gs.phosphor_name(layout),
+                lambda v: self.set_field('phosphor', v, element='screen')))
+            form.addRow('Columns', self._spin(
+                layout.get('columns', gs.DEFAULT_COLUMNS), 8, 200,
+                lambda v: self.set_field('columns', int(v), element='screen')))
+            from engine import decal_text
+            form.addRow('Font', self._combo(
+                decal_text.font_names(), layout.get('terminal_font', '') or gs.TERMINAL_FONT,
+                lambda v: self.set_field('terminal_font', v, element='screen')))
+            bezel = QCheckBox('Vintage bezel round the glass')
+            bezel.setChecked(bool(layout.get('bezel', True)))
+            bezel.toggled.connect(lambda on: self.set_field('bezel', bool(on), element='screen'))
+            form.addRow('', bezel)
+            form.addRow('Bezel colour', self._colour(
+                layout.get('bezel_colour', gs.DEFAULT_BEZEL_COLOUR),
+                lambda v: self.set_field('bezel_colour', v, element='screen')))
+        pages = gs.pages_of(layout)
+        if pages:
+            form.addRow('Start page', self._combo(
+                pages, gs.current_page(layout),
+                lambda v: self.set_field('page', v, element='screen')))
+        if terminal:
+            note = QLabel('Terminal: one phosphor colour; an element\'s colour sets '
+                          'only how bright it is. Columns set the text size.')
+            note.setWordWrap(True)
+            note.setStyleSheet('color: #999;')
+            form.addRow(note)
+            form.addRow('Background image', self._combo(
+                self._texture_choices(), layout.get('background', ''),
+                lambda v: self.set_field('background', v.strip(), element='screen'),
+                editable=True))
+            box.addWidget(group)
+            self._screen_extras(box, layout)
+            return
+        form.addRow('Background', self._colour(
+            layout.get('background_colour', gs.DEFAULT_BACKGROUND),
+            lambda v: self.set_field('background_colour', v, element='screen')))
+        form.addRow('Background image', self._combo(
+            self._texture_choices(), layout.get('background', ''),
+            lambda v: self.set_field('background', v.strip(), element='screen'), editable=True))
+        form.addRow('Border', self._colour(
+            layout.get('border', [90, 160, 210]),
+            lambda v: self.set_field('border', v, element='screen')))
+        form.addRow('Border width', self._spin(
+            layout.get('border_width', 0), 0, 64,
+            lambda v: self.set_field('border_width', int(v), element='screen')))
+        form.addRow('Rotation', self._combo(
+            ('0', '90', '180', '270'), str(int(gs._number(layout.get('rotation', 0), 0))),
+            lambda v: self.set_field('rotation', int(v), element='screen')))
+        box.addWidget(group)
+        self._screen_extras(box, layout)
+
+    def _screen_extras(self, box, layout):
+        group = QGroupBox('Use')
+        form = QFormLayout(group)
+        cursor = QCheckBox('Show a cursor while aimed at')
+        cursor.setChecked(bool(layout.get('cursor', True)))
+        cursor.toggled.connect(lambda on: self.set_field('cursor', bool(on), element='screen'))
+        form.addRow('', cursor)
+        box.addWidget(group)
+
+        params = QGroupBox('Parameters: {param.name} in any text')
+        pform = QVBoxLayout(params)
+        note = QLabel('One per line, name=value. Copy this GUI to other faces '
+                      'and give each its own values.')
+        note.setWordWrap(True)
+        pform.addWidget(note)
+        text = '\n'.join(f'{k}={v}' for k, v in gs.params_of(layout).items())
+        field = QPlainTextEdit(text)
+        field.setFixedHeight(90)
+
+        def set_params():
+            held = {}
+            for line in field.toPlainText().splitlines():
+                key, sep, value = line.partition('=')
+                if sep and key.strip():
+                    held[key.strip()] = value.strip()
+            self.set_field('params', held, element='screen')
+
+        field.textChanged.connect(set_params)
+        pform.addWidget(field)
+        box.addWidget(params)
+
+        io = QGroupBox('I/O')
+        iform = QVBoxLayout(io)
+        outputs = [name for name, _ in gs.brush_outputs(self._live_brush() or {})]
+        label = QLabel('Outputs: ' + (', '.join(outputs) if outputs else
+                                     '(add a button or a list; paint the face with tools/gui)'))
+        label.setWordWrap(True)
+        iform.addWidget(label)
+        inputs = QLabel('Inputs: ' + ', '.join(name for name, *_ in gs.GUI_INPUTS))
+        inputs.setWordWrap(True)
+        iform.addWidget(inputs)
+        box.addWidget(io)
+
+    def _match_face(self):
+        brush = self._live_brush()
+        frame = gs.face_frame(brush, self.face_key, self.layout) if brush else None
+        if frame is None:
+            return
+        cw, ch = gs.canvas_size(self.layout)
+        self.set_field('size', gs.canvas_for(frame.width, frame.height, max(cw, ch)),
+                       element='screen', rebuild=True)
+
+    def _texture_choices(self):
+        choices = ['']
+        brush = self._live_brush() or {}
+        try:
+            from engine import brush_faces
+            for name in brush_faces.face_textures(brush):
+                if name not in choices and not gs.is_gui_texture(name):
+                    choices.append(name)
+        except Exception:
+            pass
+        return choices
+
+    def _element_properties(self, box, element):
+        kind = element.get('type')
+        group = QGroupBox(f'{kind.title()}')
+        form = QFormLayout(group)
+        form.addRow('Name', self._text_edit(
+            element.get('name', ''), lambda v: self.set_field('name', v.strip())))
+        self._rect_fields = []
+        rows = []
+        for pair in ((0, 1), (2, 3)):
+            holder = QWidget()
+            row_box = QHBoxLayout(holder)
+            row_box.setContentsMargins(0, 0, 0, 0)
+            for i in pair:
+                value = gs.element_rect(element)[i]
+                spin = self._spin(value, -4096 if i < 2 else 1, 8192,
+                                  lambda v, i=i: self._rect_edited(i, v))
+                spin.setFixedWidth(56)
+                spin.setButtonSymbols(QSpinBox.NoButtons)
+                row_box.addWidget(spin)
+                self._rect_fields.append(spin)
+            row_box.addStretch(1)
+            rows.append(holder)
+        form.addRow('X  Y', rows[0])
+        form.addRow('W  H', rows[1])
+        layout = self.layout
+        terminal = gs.is_terminal(layout)
+        pages = gs.pages_of(layout)
+        if pages:
+            every = '(every page)'
+            form.addRow('Page', self._combo(
+                [every] + pages, element.get('page', '') or every,
+                lambda v: self.set_field('page', '' if v == every else v, rebuild=True)))
+
+        if kind in ('text', 'button'):
+            self._text_field = self._text_edit(
+                element.get('text', ''), lambda v: self.set_field('text', v), multiline=True)
+            form.addRow('Text', self._text_field)
+        if kind == 'list':
+            items = QPlainTextEdit('\n'.join(str(i) for i in element.get('items') or ()))
+            items.setFixedHeight(90)
+            items.textChanged.connect(
+                lambda: self.set_field('items', [line for line in items.toPlainText().splitlines()]))
+            form.addRow('Rows', items)
+            form.addRow('Selected row', self._spin(
+                element.get('selected', -1), -1, 999,
+                lambda v: self.set_field('selected', int(v))))
+        if terminal and kind in ('text', 'button', 'list'):
+            form.addRow('Brightness', self._colour(
+                element.get('colour', gs.DEFAULT_TEXT_COLOUR), lambda v: self.set_field('colour', v)))
+            if kind in ('text', 'button'):
+                form.addRow('Align', self._combo(('left', 'center', 'right'),
+                                                 element.get('align', 'left' if kind == 'text' else 'center'),
+                                                 lambda v: self.set_field('align', v)))
+            checks = (('frame', 'Line box round it'), ('inverse', 'Inverse video (a lit bar)'),
+                      ('large', 'Double size')) if kind == 'text' else (
+                     (('frame', 'Line box round it'),) if kind == 'list' else ())
+            for field, label in checks:
+                box_ = QCheckBox(label)
+                box_.setChecked(bool(element.get(field)))
+                box_.toggled.connect(lambda on, f=field: self.set_field(f, bool(on)))
+                form.addRow('', box_)
+        if kind == 'button' and pages:
+            none = '(stay)'
+            form.addRow('Go to page', self._combo(
+                [none] + pages, element.get('goto', '') or none,
+                lambda v: self.set_field('goto', '' if v == none else v)))
+        if kind == 'list':
+            hint = QLabel('A row "text => Page" opens that page when chosen.')
+            hint.setWordWrap(True)
+            hint.setStyleSheet('color: #999;')
+            form.addRow(hint)
+        if terminal and kind != 'image':
+            box.addWidget(group)
+            self._element_rules(box, element, kind)
+            return
+        if kind in ('text', 'button', 'list'):
+            from engine import decal_text
+            form.addRow('Font', self._combo(decal_text.font_names(), element.get('font', 'Fio UI'),
+                                            lambda v: self.set_field('font', v)))
+            form.addRow('Size', self._spin(element.get('size', 24), 4, 512,
+                                           lambda v: self.set_field('size', int(v))))
+            form.addRow('Colour', self._colour(element.get('colour', gs.DEFAULT_TEXT_COLOUR),
+                                               lambda v: self.set_field('colour', v)))
+        if kind == 'text':
+            form.addRow('Align', self._combo(('left', 'center', 'right'),
+                                             element.get('align', 'center'),
+                                             lambda v: self.set_field('align', v)))
+        if kind in ('button', 'list'):
+            form.addRow('Fill', self._colour(element.get('fill', gs.DEFAULT_BUTTON_FILL),
+                                             lambda v: self.set_field('fill', v)))
+            form.addRow('Border', self._colour(element.get('border', gs.DEFAULT_BUTTON_BORDER),
+                                               lambda v: self.set_field('border', v)))
+        if kind == 'list':
+            form.addRow('Selected fill', self._colour(element.get('highlight', gs.DEFAULT_HIGHLIGHT),
+                                                      lambda v: self.set_field('highlight', v)))
+        if kind == 'image':
+            choices = list(gs.SYMBOLS) + self._texture_choices()[1:]
+            form.addRow('Image', self._combo(choices, element.get('image', ''),
+                                             lambda v: self.set_field('image', v.strip()),
+                                             editable=True))
+            form.addRow('Colour', self._colour(element.get('tint', [255, 255, 255]),
+                                               lambda v: self.set_field('tint', v)))
+            form.addRow('Repeat (symbols)', self._spin(element.get('count', 1), 1, 32,
+                                                       lambda v: self.set_field('count', int(v))))
+        box.addWidget(group)
+        self._element_rules(box, element, kind)
+
+    def _element_rules(self, box, element, kind):
+        state = QGroupBox('When')
+        sform = QFormLayout(state)
+        visible = QCheckBox('Visible')
+        visible.setChecked(bool(element.get('visible', True)))
+        visible.toggled.connect(lambda on: self.set_field('visible', bool(on)))
+        sform.addRow('', visible)
+        visible_if = self._text_edit(element.get('visible_if', ''),
+                                     lambda v: self.set_field('visible_if', v.strip()))
+        visible_if.setPlaceholderText('e.g. lift.busy == true')
+        sform.addRow('Visible if', visible_if)
+        if kind in ('button', 'list'):
+            enabled = QCheckBox('Enabled')
+            enabled.setChecked(bool(element.get('enabled', True)))
+            enabled.toggled.connect(lambda on: self.set_field('enabled', bool(on)))
+            sform.addRow('', enabled)
+            enabled_if = self._text_edit(element.get('enabled_if', ''),
+                                         lambda v: self.set_field('enabled_if', v.strip()))
+            enabled_if.setPlaceholderText('e.g. lift.busy == false')
+            sform.addRow('Enabled if', enabled_if)
+        hint = QLabel('Conditions read LogicState: store.key, !store.key, or '
+                      'store.key == value (also != > < >= <=). {store.key} and '
+                      '{param.name} in text show values.')
+        hint.setWordWrap(True)
+        hint.setStyleSheet('color: #999;')
+        sform.addRow(hint)
+        box.addWidget(state)
+
+        anim = QGroupBox('Animation')
+        aform = QFormLayout(anim)
+        aform.addRow('Animation', self._combo(gs.ANIMATIONS, gs.animation_of(element),
+                                              lambda v: self.set_field('animation', v)))
+        aform.addRow('Speed', self._spin(element.get('anim_speed', 60.0), 0, 5000,
+                                         lambda v: self.set_field('anim_speed', float(v)),
+                                         decimals=1))
+        note = QLabel('Scroll: GUI pixels a second. Blink: times a second.')
+        note.setWordWrap(True)
+        note.setStyleSheet('color: #999;')
+        aform.addRow(note)
+        box.addWidget(anim)
+
+        if kind in ('button', 'list'):
+            box.addWidget(self._actions_box(element))
+
+    def _rect_edited(self, axis, value):
+        element = self.selected_element()
+        if element is None or self._loading:
+            return
+        rect = list(gs.element_rect(element))
+        rect[axis] = float(value)
+        self.begin_change()
+        element['rect'] = rect
+        self._commit()
+
+    # -- actions: the element's output and its connections ---------------------------
+    def _actions_box(self, element):
+        group = QGroupBox('Actions')
+        box = QVBoxLayout(group)
+        output = gs.element_output(element)
+        fires = QLabel(f'Fires <b>{output}</b> on the brush'
+                       + (" (value: the row's text)" if element.get('type') == 'list' else ''))
+        fires.setWordWrap(True)
+        box.addWidget(fires)
+        brush = self._live_brush()
+        connections = []
+        try:
+            from editor.io_system import get_connections
+            connections = [c for c in get_connections(brush)
+                           if c.output_name.lower() == output.lower()] if brush else []
+        except Exception:
+            pass
+        listing = QListWidget()
+        listing.setFixedHeight(90)
+        for conn in connections:
+            text = f'{conn.target_name}.{conn.input_name}'
+            if conn.parameter:
+                text += f' ({conn.parameter})'
+            if conn.delay:
+                text += f'  after {conn.delay:g}s'
+            QListWidgetItem(text, listing)
+        box.addWidget(listing)
+        buttons = QHBoxLayout()
+        add = QPushButton('Add...')
+        add.clicked.connect(lambda: self._add_connection(output))
+        remove = QPushButton('Remove')
+        remove.clicked.connect(lambda: self._remove_connection(connections, listing.currentRow()))
+        buttons.addWidget(add)
+        buttons.addWidget(remove)
+        buttons.addStretch(1)
+        box.addLayout(buttons)
+        if self._live_brush() is not None and not gs.is_gui_texture(
+                gs.face_texture(self._live_brush(), self.face_key)):
+            warn = QLabel('Paint this face with tools/gui to show the GUI and use its outputs.')
+            warn.setWordWrap(True)
+            warn.setStyleSheet('color: #e0a040;')
+            box.addWidget(warn)
+        return group
+
+    def _add_connection(self, output):
+        brush = self._live_brush()
+        if brush is None or self.editor is None:
+            return
+        try:
+            from editor.io_editor_widget import IOConnectionDialog
+            from editor.io_system import add_connection
+        except Exception:
+            return
+        dialog = IOConnectionDialog(self, entity=brush, editor_state=self.editor.state)
+        index = dialog.output_combo.findText(output)
+        if index >= 0:
+            dialog.output_combo.setCurrentIndex(index)
+        else:
+            dialog.output_combo.setEditText(output)
+        if dialog.exec_() == QDialog.Accepted:
+            connection = dialog.get_connection() if hasattr(dialog, 'get_connection') else None
+            if connection is not None:
+                self.editor.save_state()
+                add_connection(brush, connection)
+                self._commit()
+                self._build_properties()
+
+    def _remove_connection(self, connections, row):
+        brush = self._live_brush()
+        if brush is None or not 0 <= row < len(connections):
+            return
+        from editor.io_system import remove_connection
+        if self.editor is not None:
+            self.editor.save_state()
+        remove_connection(brush, connections[row])
+        self._commit()
+        self._build_properties()
+
+    def closeEvent(self, event):
+        self.canvas._timer.stop()
+        super().closeEvent(event)
+
+
+def open_gui_editor(editor, brush, face_key):
+    """Open (or raise) the GUI Editor for one face; the window is kept on
+    the editor so there is one per face."""
+    windows = getattr(editor, '_gui_editors', None)
+    if windows is None:
+        windows = editor._gui_editors = {}
+    key = (brush.get('id') or id(brush), face_key)
+    window = windows.get(key)
+    if window is not None and window.isVisible():
+        window.raise_()
+        window.activateWindow()
+        return window
+    window = GuiEditorWindow(editor, brush, face_key, parent=editor)
+    windows[key] = window
+    window.show()
+    return window

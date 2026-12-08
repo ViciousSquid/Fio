@@ -27,7 +27,10 @@ CLIP = 'tools/clip.jpg'
 NODRAW = 'tools/nodraw.jpg'
 TRIGGER = 'tools/trigger.jpg'
 GRAVITY = 'tools/gravity.jpg'
-ALL = (CLIP, NODRAW, TRIGGER, GRAVITY)
+#: A GUI surface (engine.gui_surface): unlike the others a face texture
+#: that is drawn -- the GUI the brush holds for the face shows over it.
+GUI = 'tools/gui.png'
+ALL = (CLIP, NODRAW, TRIGGER, GRAVITY, GUI)
 
 #: Never listed by the asset browser: a trigger or gravity volume is made by
 #: its checkbox or menu, which gives it its texture (engine.brush_kinds), not

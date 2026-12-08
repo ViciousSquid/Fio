@@ -24,6 +24,7 @@ try:
         get_entity_type_for_io, IO_REGISTRY,
         validate_connection, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT,
         GroupTarget, resolve_group_target, group_input_names,
+        entity_input_names, entity_output_names,
     )
     IO_AVAILABLE = True
 except ImportError:
@@ -179,8 +180,8 @@ class IOConnectionDialog(QDialog):
         
         # Output selector
         self.output_combo = QComboBox()
-        entity_type = get_entity_type_for_io(self.entity)
-        outputs = get_output_names(entity_type)
+        # The entity's own outputs too (a GUI's buttons: engine.gui_surface).
+        outputs = entity_output_names(self.entity)
         self.output_combo.addItems(outputs)
         self.output_combo.setEditable(True)
         form_layout.addRow("My Output:", self.output_combo)
@@ -319,7 +320,7 @@ class IOConnectionDialog(QDialog):
         target_type = get_entity_type_for_io(target_entity) if target_entity is not None else None
 
         if target_type:
-            inputs = get_input_names(target_type)
+            inputs = entity_input_names(target_entity)
             self.input_combo.addItems(inputs)
         elif target_entity is None:
             # A group: every input some member accepts (the others ignore it).
@@ -1145,11 +1146,12 @@ class IOInputsWidget(QWidget):
             self._show(None, (), "I/O system not available")
             return
 
+        from .io_system import entity_input_names
         entity_type = get_entity_type_for_io(entity)
-        if entity_type == self._shown_type:
-            return
-        inputs = get_input_names(entity_type)
-        self._show(entity_type, inputs, None if inputs else "No inputs defined")
+        # The entity's own inputs too (a GUI's: engine.gui_surface).
+        inputs = entity_input_names(entity)
+        self._show((entity_type, tuple(inputs)), inputs,
+                   None if inputs else "No inputs defined")
 
     def set_io_enabled(self, enabled):
         """

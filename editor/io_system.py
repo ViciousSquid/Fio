@@ -212,6 +212,76 @@ def get_output_names(entity_type: str) -> List[str]:
 
 
 # =============================================================================
+# I/O ONE ENTITY HAS OF ITS OWN
+# =============================================================================
+#
+# A type's I/O is the same for every entity of the type. A few entities carry
+# more, from their own authored data: a brush with a GUI face
+# (engine.gui_surface) has an output for each of its GUI's buttons -- named in
+# the map, so no table can list them -- and the GUI inputs. A *provider* says
+# what one entity adds: ``provider(entity) -> (inputs, outputs)`` as IODef
+# lists, or None. An *input handler* runs one of those inputs:
+# ``handler(entity, input_lower, parameter, logic) -> bool`` (True: handled),
+# tried before the generic inputs for an input the entity's type has no
+# handler for. Neither touches the type registry, so a type's declared I/O and
+# its handlers are reconciled exactly as before (audit_io_coverage).
+
+ENTITY_IO_PROVIDERS: List[Callable] = []
+ENTITY_INPUT_HANDLERS: List[Callable] = []
+
+
+def register_entity_io(provider, input_handler=None):
+    """Add an entity I/O *provider* (and the *input_handler* that runs what
+    it adds). Registering the same callables again does nothing."""
+    if provider is not None and provider not in ENTITY_IO_PROVIDERS:
+        ENTITY_IO_PROVIDERS.append(provider)
+    if input_handler is not None and input_handler not in ENTITY_INPUT_HANDLERS:
+        ENTITY_INPUT_HANDLERS.append(input_handler)
+
+
+def _entity_extras(entity):
+    inputs, outputs = [], []
+    if entity is None:
+        return inputs, outputs
+    for provider in ENTITY_IO_PROVIDERS:
+        try:
+            found = provider(entity)
+        except Exception as exc:
+            io_log(f"entity I/O provider failed: {exc}")
+            continue
+        if found:
+            inputs.extend(found[0] or ())
+            outputs.extend(found[1] or ())
+    return inputs, outputs
+
+
+def entity_inputs(entity) -> List[IODef]:
+    """The inputs *entity* takes: its type's, then any of its own."""
+    own = _entity_extras(entity)[0]
+    declared = list(get_inputs(get_entity_type_for_io(entity)))
+    seen = {io.name.lower() for io in declared}
+    return declared + [io for io in own if io.name.lower() not in seen]
+
+
+def entity_outputs(entity) -> List[IODef]:
+    """The outputs *entity* has: its type's, then any of its own."""
+    own = _entity_extras(entity)[1]
+    declared = list(get_outputs(get_entity_type_for_io(entity)))
+    seen = {io.name.lower() for io in declared}
+    return declared + [io for io in own if io.name.lower() not in seen]
+
+
+def entity_input_names(entity) -> List[str]:
+    """Names of :func:`entity_inputs`."""
+    return [io.name for io in entity_inputs(entity)]
+
+
+def entity_output_names(entity) -> List[str]:
+    """Names of :func:`entity_outputs`."""
+    return [io.name for io in entity_outputs(entity)]
+
+
+# =============================================================================
 # OUTPUT CONNECTION
 # =============================================================================
 
@@ -518,7 +588,9 @@ class IOManager:
         if IO_DEBUG_ENABLED:
             source_type = self._get_entity_type(source_entity)
             if (is_registered_type(source_type)
-                    and output_name.lower() not in declared_outputs(source_type)):
+                    and output_name.lower() not in declared_outputs(source_type)
+                    and output_name.lower() not in {
+                        io.name.lower() for io in _entity_extras(source_entity)[1]}):
                 debug_log("Error",
                           "I/O: %s fired '%s', which %s entities do not declare — "
                           "no designer can wire it"
@@ -765,7 +837,16 @@ class IOManager:
         event lands whether the entity is live or dormant.
         """
         input_lower = input_name.lower()
-        
+
+        # An input the entity has of its own (ENTITY_INPUT_HANDLERS).
+        for own_handler in ENTITY_INPUT_HANDLERS:
+            try:
+                if own_handler(entity, input_lower, parameter, self._logic_thread):
+                    return
+            except Exception as e:
+                debug_log("Error", f"{input_name} handler failed: {e}")
+                return
+
         # Generic enable/disable
         if input_lower == 'enable':
             set_authored_flag(entity, 'disabled', False)
@@ -1861,7 +1942,7 @@ def validate_connection(conn, entity, target, source_type=None):
     else:
         target_type = get_entity_type_for_io(target)
         if is_registered_type(target_type):
-            accepted = _io_names_lower(get_input_names(target_type))
+            accepted = _io_names_lower(entity_input_names(target))
             if target_type not in SOLID_TOOL_TYPES:
                 accepted |= IOManager.GENERIC_INPUTS
             if input_name.lower() not in accepted:
@@ -1874,6 +1955,8 @@ def validate_connection(conn, entity, target, source_type=None):
         source_type = get_entity_type_for_io(entity)
     if source_type and is_registered_type(source_type):
         declared = _io_names_lower(get_output_names(source_type))
+        if entity is not None:
+            declared |= _io_names_lower(io.name for io in _entity_extras(entity)[1])
         if output_name.lower() not in declared:
             problems.append((
                 PROBLEM_UNKNOWN_OUTPUT,
@@ -2275,3 +2358,36 @@ def reset_all_connections(entities):
 
 # Initialize default I/O definitions when module is imported
 register_default_io()
+
+
+# =============================================================================
+# GUI SURFACES (engine.gui_surface)
+# =============================================================================
+
+def _gui_entity_io(entity):
+    """A brush's GUI I/O: the GUI inputs, and an output per button and list
+    of the GUIs on its faces (named in the map)."""
+    if not isinstance(entity, dict) or 'gui_faces' not in entity:
+        return None
+    from engine import gui_surface
+    if not gui_surface.has_gui(entity):
+        return None
+    inputs = [IODef(name, description, *param)
+              for name, description, *param in gui_surface.GUI_INPUTS]
+    outputs = [IODef(name, description)
+               for name, description in gui_surface.brush_outputs(entity)]
+    return inputs, outputs
+
+
+def _gui_entity_input(entity, input_lower, parameter, logic):
+    """Run a GUI input on a brush with a GUI face (True: it was one)."""
+    if not isinstance(entity, dict) or 'gui_faces' not in entity:
+        return False
+    from engine import gui_surface
+    if input_lower not in {name.lower() for name, *_ in gui_surface.GUI_INPUTS}:
+        return False
+    gui_surface.apply_input(entity, input_lower, parameter)
+    return True
+
+
+register_entity_io(_gui_entity_io, _gui_entity_input)

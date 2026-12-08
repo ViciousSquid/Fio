@@ -122,6 +122,9 @@ class RenderState:
         self.collected_keys = set()
         self.hud_message = ""
         self.hud_prompt_key = None
+        #: The GUI face aimed at: (key, u, v, hit, pressed), or None
+        #: (engine.logic_gui.LogicGui.published_focus).
+        self.gui_focus = None
         
         # Visual FX
         #: Bullet marks' positions, (n, 3) float32 (LogicCombat.mark_positions).
@@ -242,6 +245,9 @@ class RenderState:
         self.collected_keys = _NO_KEYS
         self.hud_message = ""
         self.hud_prompt_key = None
+        #: The GUI face aimed at: (key, u, v, hit, pressed), or None
+        #: (engine.logic_gui.LogicGui.published_focus).
+        self.gui_focus = None
         self.bullet_marks = ()
         self.decals = None
         #: Directional damage for the HUD: ((x, y, z, strength 0..1), ...) --
