@@ -2051,25 +2051,38 @@ class MainWindow(CurveCommands, QMainWindow):
         self.selection_changed.emit()
         return True
 
-    def terrain_locked(self):
-        """Whether the terrain is locked ("Prevent selection/editing")."""
-        data = self.state.terrain_data
+    def _terrain_record(self, terrain=None):
+        """The map's record of *terrain* (default the edited one)."""
+        if terrain is None or terrain is self.terrain:
+            return self.state.terrain_data
+        index = next((i for i, t in enumerate(self.terrains) if t is terrain), None)
+        records = self.state.terrains_data or []
+        return records[index] if index is not None and index < len(records) else None
+
+    def terrain_locked(self, terrain=None):
+        """Whether the terrain (*terrain*, default the edited one) is locked
+        ("Prevent selection/editing")."""
+        data = self._terrain_record(terrain)
         return bool(isinstance(data, dict) and data.get('lock', False))
 
-    def set_terrain_locked(self, locked):
-        """Lock or unlock the terrain, as a brush's lock: locked, it is not
-        picked in the 3D view and its editor does not open."""
-        data = self.state.terrain_data
+    def set_terrain_locked(self, locked, terrain=None):
+        """Lock or unlock the terrain (*terrain*, default the edited one), as
+        a brush's lock: locked, it is not picked in the 3D view and its
+        editor does not open."""
+        data = self._terrain_record(terrain)
         if not isinstance(data, dict) or bool(data.get('lock', False)) == bool(locked):
             return
+        edited = terrain is None or terrain is self.terrain
         if locked:
             data['lock'] = True
             # An editor open on a terrain that may not be edited.
-            self.close_terrain_editor()
+            if edited:
+                self.close_terrain_editor()
         else:
             data.pop('lock', None)
-        if self.terrain is not None:
-            self.terrain.locked = bool(locked)
+        live = self.terrain if edited else terrain
+        if live is not None:
+            live.locked = bool(locked)
         self.mark_as_modified()
         self.update_all_ui()
 
@@ -5758,6 +5771,13 @@ class MainWindow(CurveCommands, QMainWindow):
     # Base 2D tool: Select (marquee) vs Brush (draw geometry), Hammer-style
     # ======================================================================
 
+    def _stop_terrain_sculpt(self):
+        """Starting another tool puts the terrain brush down (it is started
+        from a terrain's right-click menu: editor/terrain_brush_actions.py)."""
+        view = getattr(self, 'view_3d', None)
+        if view is not None and view.terrain_sculpt_active:
+            view.set_terrain_sculpt_active(False)
+
     def set_tool_mode(self, mode):
         """Switch the base 2D interaction tool between 'select' and 'brush'.
 
@@ -5767,6 +5787,7 @@ class MainWindow(CurveCommands, QMainWindow):
         view cursors.
         """
         mode = 'brush' if mode == 'brush' else 'select'
+        self._stop_terrain_sculpt()         # another tool ends sculpting
         self.tool_mode = mode
 
         # Leaving to a base tool cancels the special drag tools.
@@ -5807,6 +5828,8 @@ class MainWindow(CurveCommands, QMainWindow):
         """
         if mode not in COMPONENT_MODES:
             return
+        if mode != MODE_OBJECT:
+            self._stop_terrain_sculpt()
         if not self.components.set_mode(mode):
             return
         # Component work always happens on the current object selection, so
@@ -6046,6 +6069,8 @@ class MainWindow(CurveCommands, QMainWindow):
     def set_clip_mode(self, active):
         """Enable/disable the clip tool and sync the toolbar button + cursors."""
         active = bool(active)
+        if active:
+            self._stop_terrain_sculpt()
         if active and self.rotate_mode:
             self.set_rotate_mode(False)  # the two drag tools are exclusive
         self.clip_mode = active
@@ -6092,6 +6117,8 @@ class MainWindow(CurveCommands, QMainWindow):
         increment while grid snap is on (free/continuous when it is off).
         """
         active = bool(active)
+        if active:
+            self._stop_terrain_sculpt()
         if active and self.clip_mode:
             self.set_clip_mode(False)  # the two drag tools are exclusive
         self.rotate_mode = active

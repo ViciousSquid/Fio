@@ -15,7 +15,7 @@ from engine.terrain import (Terrain, BIOMES, DEFAULT_BIOME, DEFAULT_USE_TEXTURES
                             GRASS_MAX_DENSITY, GRASS_HEIGHT_LIMITS,
                             biome_key_for_name)
 from engine import terrain_style
-from engine import terrain_stamp
+from editor import terrain_brush_actions
 
 GRASS_DENSITY_STEP = 0.0001
 GRASS_DEFAULT_DENSITY = 0.02
@@ -183,18 +183,11 @@ class TerrainEditorPanel(QWidget):
         """
         self.setStyleSheet(terrain_style)
         
-        # Set while the panel itself puts the brush down (hidden for a
-        # moment): the Sculpt / Stamp button stays on for when it is back.
-        self._keep_brush_button = False
-
+        # Sculpting / stamping is not this panel's: it starts from the
+        # terrain's right-click menu ("Sculpt/Stamp") and its controls are on
+        # the brush bar at the top of the 3D view (editor/terrain_brush_bar.py,
+        # editor/terrain_brush_actions.py).
         self.setup_ui()
-
-        # The 3D view's terrain brush goes off on its own too (Esc, the decal
-        # tool, Play): the Sculpt / Stamp button follows it.
-        view_3d = getattr(self.editor, 'view_3d', None)
-        brush = getattr(view_3d, 'terrain_brush', None)
-        if brush is not None:
-            brush.active_changed.connect(self._on_brush_active_changed)
 
         # Defer terrain-state population until the panel has been installed
         # in the Properties dock. During construction the widget hierarchy is
@@ -244,24 +237,6 @@ class TerrainEditorPanel(QWidget):
         reset_btn = QPushButton("Reset Defaults")
         reset_btn.clicked.connect(self.reset_to_defaults)
         top_button_layout.addWidget(reset_btn)
-
-        # Sculpting / stamping on and off. Its tool, size, intensity and
-        # feather, and Clear Sculpt / Clear Texture Paint / the stamp file,
-        # are on the brush bar at the top of the 3D view while it is on.
-        self.brush_toggle_btn = QPushButton("Sculpt / Stamp")
-        self.brush_toggle_btn.setCheckable(True)
-        self.brush_toggle_btn.setToolTip(
-            "Sculpt or stamp the terrain in the 3D view (Esc to stop).\n"
-            "The brush's tool, size, intensity and feather are on the bar at "
-            "the top of the 3D view; [ and ] resize the brush.\n"
-            "Stamp bakes the texture selected in the Asset Browser into the "
-            "terrain; Shift-click a stamp to select it, then drag it or nudge "
-            "it with the arrow keys.")
-        self.brush_toggle_btn.setStyleSheet(
-            "QPushButton:checked { background-color: #b86400; color: white;"
-            " border: 1px solid #F08000; }")
-        self.brush_toggle_btn.toggled.connect(self._sync_terrain_brush_activation)
-        top_button_layout.addWidget(self.brush_toggle_btn)
         top_button_layout.addStretch()
 
         close_btn = QPushButton("Close")
@@ -1419,8 +1394,6 @@ class TerrainEditorPanel(QWidget):
         idx = 0 if self.terrain.heightmap_blend == 'additive' else 1
         self.hm_blend_combo.setCurrentIndex(idx)
 
-        # Sculpt / stamp: the brush keeps its own tool and settings.
-        self._sync_terrain_brush_activation()
 
         self._load_appearance_ui()
 
@@ -1852,136 +1825,27 @@ class TerrainEditorPanel(QWidget):
     # SCULPT / STAMP
     # =========================================================================
 
-    def _sync_terrain_brush_activation(self, *_args):
-        """The 3D view's terrain brush is on while the panel is shown and its
-        Sculpt / Stamp button is checked."""
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is None or getattr(view_3d, 'play_mode', False):
-            return
-        button = getattr(self, 'brush_toggle_btn', None)
-        on = bool(self.isVisible() and button is not None and button.isChecked())
-        if on != bool(view_3d.terrain_sculpt_active):
-            view_3d.set_terrain_sculpt_active(on)
-
-    def set_brush_active(self, on):
-        """Turn sculpting / stamping on or off (the Sculpt / Stamp button)."""
-        self.brush_toggle_btn.setChecked(bool(on))
-
-    def _on_brush_active_changed(self, active):
-        """The view's brush went on or off (Esc, the decal tool, Play...):
-        the Sculpt / Stamp button shows it, except while the panel itself
-        puts it down for being hidden."""
-        if self._keep_brush_button:
-            return
-        button = getattr(self, 'brush_toggle_btn', None)
-        if button is None or button.isChecked() == bool(active):
-            return
-        button.blockSignals(True)
-        button.setChecked(bool(active))
-        button.blockSignals(False)
-
-    def _put_brush_down(self):
-        """Hidden or closed: no brush in the 3D view. The button keeps its
-        state, so showing the panel again picks the brush up again."""
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is None:
-            return
-        self._keep_brush_button = True
-        try:
-            view_3d.set_terrain_sculpt_active(False)
-        finally:
-            self._keep_brush_button = False
+    # Sculpting / stamping is started from the terrain's right-click menu;
+    # these stay for callers of the panel and run on its terrain.
 
     def clear_sculpt(self):
         """Remove all sculpt deformations."""
-        self.terrain.clear_sculpt()
-        self.terrain_changed.emit()
-        if self.editor:
-            self.editor.show_toast("Sculpt data cleared")
+        terrain_brush_actions.clear_sculpt(
+            self.editor, self.terrain, self.terrain_changed.emit)
 
     def clear_texture_stamps(self):
         """Remove every baked terrain texture paint."""
-        if not self.terrain.texture_paint_maps:
-            return
-        if self.editor:
-            self.editor.state.terrain_data = self.terrain.to_dict()
-            self.editor.save_state()
-        self.terrain.clear_texture_paint()
-        if self.editor:
-            self.editor.state.terrain_data = self.terrain.to_dict()
-        self.terrain_changed.emit()
-        if self.editor and self.editor.show_toast:
-            self.editor.show_toast("Terrain texture paint cleared")
-
-    def _default_stamp_path(self):
-        editor = self.editor
-        map_path = getattr(editor, 'file_path', None) if editor else None
-        fallback = ''
-        if editor is not None and getattr(editor, 'root_dir', None):
-            fallback = os.path.join(editor.root_dir, 'maps')
-            if not os.path.isdir(fallback):
-                fallback = editor.root_dir
-        return terrain_stamp.default_stamp_path(map_path, fallback)
+        terrain_brush_actions.clear_texture_paint(
+            self.editor, self.terrain, self.terrain_changed.emit)
 
     def export_stamp(self):
         """Save the terrain's paint and placed stamps to a .paint file."""
-        if not self.terrain.paint_stamps:
-            QMessageBox.information(
-                self, "Export Stamp",
-                "This terrain has no placed stamps to export.")
-            return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export Stamp", self._default_stamp_path(),
-            "Terrain Paint (*.paint);;All Files (*)")
-        if not path:
-            return
-        if not os.path.splitext(path)[1]:
-            path += terrain_stamp.STAMP_EXTENSION
-        try:
-            terrain_stamp.save_stamp_file(self.terrain, path)
-        except OSError as exc:
-            QMessageBox.warning(self, "Export Stamp", f"Could not save stamp:\n{exc}")
-            return
-        if self.editor and self.editor.show_toast:
-            self.editor.show_toast(f"Stamp exported to {os.path.basename(path)}", level='success')
+        terrain_brush_actions.export_stamp(self.editor, self.terrain, self)
 
     def import_stamp(self):
         """Merge a .paint file's stamps into the current terrain."""
-        default = self._default_stamp_path()
-        start = default if os.path.exists(default) else os.path.dirname(default)
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Import Stamp", start,
-            "Terrain Paint (*.paint *.terrainstamps *.stamp);;All Files (*)")
-        if not path:
-            return
-        try:
-            stamp = terrain_stamp.load_stamp_file(path)
-        except terrain_stamp.StampError as exc:
-            QMessageBox.warning(self, "Import Stamp", str(exc))
-            return
-
-        editor = self.editor
-        if editor:
-            # One import is one undo step.
-            editor.state.terrain_data = self.terrain.to_dict()
-            editor.save_state()
-        self.show_progress("Applying stamp…")
-        try:
-            changed = terrain_stamp.apply_stamp(self.terrain, stamp)
-        finally:
-            self.hide_progress()
-
-        if not changed:
-            if editor:
-                editor.state.discard_last_checkpoint()
-                editor.show_toast("Stamp already applied — nothing changed")
-            return
-        if editor:
-            editor.state.terrain_data = self.terrain.to_dict()
-        self.terrain_changed.emit()
-        if editor and editor.show_toast:
-            editor.show_toast(
-                f"{os.path.basename(path)}: {changed} stamp(s) placed")
+        terrain_brush_actions.import_stamp(
+            self.editor, self.terrain, self, self.terrain_changed.emit)
 
     def toggle_floating(self):
         """Pop out into a floating window, or dock again."""
@@ -1999,10 +1863,7 @@ class TerrainEditorPanel(QWidget):
             else "Open the Terrain Editor in a floating window")
 
     def request_close(self):
-        """Close the panel and disable its 3D brush."""
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is not None:
-            view_3d.set_terrain_sculpt_active(False)
+        """Close the panel."""
         if self.editor:
             if hasattr(self.editor, 'close_terrain_editor'):
                 self.editor.close_terrain_editor()
@@ -2010,22 +1871,16 @@ class TerrainEditorPanel(QWidget):
                 self.editor._close_current_overlay()
 
     def closeEvent(self, event):
-        """Disable the terrain brush when the panel is closed. The close box
-        of the floating window puts the panel back in its dock."""
+        """The close box of the floating window puts the panel back in its
+        dock."""
         if self.isWindow() and self.editor is not None and \
                 getattr(self.editor, 'terrain_editor_window', None) is self:
             event.ignore()
             self.editor.set_terrain_editor_floating(False)
             return
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is not None:
-            view_3d.set_terrain_sculpt_active(False)
         super().closeEvent(event)
 
     def hideEvent(self, event):
-        """Disable the terrain brush when the panel is hidden (its Sculpt /
-        Stamp button stays on: showing the panel picks the brush up again)."""
-        self._put_brush_down()
         if hasattr(self, '_stats_timer'):
             self._stats_timer.stop()
         super().hideEvent(event)
@@ -2065,7 +1920,6 @@ class TerrainEditorPanel(QWidget):
     
     def showEvent(self, event):
         super().showEvent(event)
-        self._sync_terrain_brush_activation()
         self.update_stats()
         if not hasattr(self, '_stats_timer'):
             self._stats_timer = QTimer(self)

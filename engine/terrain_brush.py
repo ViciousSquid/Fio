@@ -2,10 +2,10 @@
 
 The 3D view owns one :class:`TerrainBrushSettings` (``view.terrain_brush``).
 The sculpt and stamp code reads it through the view's ``terrain_sculpt_*``
-attributes, the brush bar across the top of the 3D view edits it, and the
-Terrain Editor only picks the tool. Every change emits :attr:`changed`, so
-whatever shows the values (the bar) follows edits made anywhere else (the
-``[`` / ``]`` shortcuts, tests, the panel's tool buttons).
+attributes and the brush bar across the top of the 3D view edits it (tool
+included). Every change emits :attr:`changed`, so whatever shows the values
+(the bar) follows edits made anywhere else (the ``[`` / ``]`` shortcuts,
+tests).
 """
 
 from PyQt5.QtCore import QObject, pyqtSignal

@@ -4,13 +4,15 @@ Shown while a terrain sculpt or stamp tool is active (the view's
 ``terrain_sculpt_active``), hidden otherwise. It edits the view's
 :class:`engine.terrain_brush.TerrainBrushSettings` -- the same object the
 sculpt and stamp code reads -- and follows changes made elsewhere (the
-``[`` / ``]`` shortcuts, the Terrain Editor's tool buttons). The sculpt
+``[`` / ``]`` shortcuts). Sculpting starts from a terrain's right-click
+menu ("Sculpt/Stamp", editor/terrain_brush_actions.py). The sculpt
 tool's name ("Raise ▾") is a button: its menu (or the mouse wheel over it)
 picks Raise, Lower or Flatten. The mode word ("Sculpt" / "Stamp") switches
 between sculpting and stamping. In Stamp mode a thumbnail shows the texture
 that will be stamped (the Asset Browser's selection; a click shows it). The
 "⋯" button at the end holds Clear Sculpt, Clear Texture Paint and the stamp
-file's Import / Export, which run on the open Terrain Editor.
+file's Import / Export (editor/terrain_brush_actions.py), for the terrain
+being sculpted.
 
 None of its controls take the keyboard focus: the 3D view keeps it, so the
 sculpt shortcuts and camera keys work while the sliders are dragged.
@@ -38,7 +40,7 @@ TOP_MARGIN = 6
 LOW_TOP = 30
 
 ICON_PX = 18
-#: The sculpt tools the bar's tool menu offers (the Terrain Editor's buttons).
+#: The sculpt tools the bar's tool menu offers.
 SCULPT_MENU = ('raise', 'lower', 'flatten')
 TOOL_BUTTON_TIP = "Sculpt tool: Raise, Lower or Flatten"
 THUMB_PX = 22
@@ -275,14 +277,14 @@ class TerrainBrushBar(QFrame):
         self.more_button.setPopupMode(QToolButton.InstantPopup)
         self.more_menu = QMenu(self.more_button)
         self.clear_sculpt_action = self.more_menu.addAction(
-            "Clear Sculpt", lambda: self._run_panel('clear_sculpt'))
+            "Clear Sculpt", lambda: self._run('clear_sculpt'))
         self.clear_paint_action = self.more_menu.addAction(
-            "Clear Texture Paint", lambda: self._run_panel('clear_texture_stamps'))
+            "Clear Texture Paint", lambda: self._run('clear_texture_paint'))
         self.more_menu.addSeparator()
         self.import_stamp_action = self.more_menu.addAction(
-            "Import Stamp…", lambda: self._run_panel('import_stamp'))
+            "Import Stamp…", lambda: self._run('import_stamp', True))
         self.export_stamp_action = self.more_menu.addAction(
-            "Export Stamp…", lambda: self._run_panel('export_stamp'))
+            "Export Stamp…", lambda: self._run('export_stamp', True))
         self.more_menu.aboutToShow.connect(self.refresh_more_menu)
         self.more_button.setMenu(self.more_menu)
         layout.addWidget(self._separator())
@@ -434,20 +436,23 @@ class TerrainBrushBar(QFrame):
 
     # -- the overflow menu -------------------------------------------------
 
-    def _panel(self):
-        editor = getattr(self.view, 'editor', None)
-        return getattr(editor, 'terrain_editor_window', None)
+    def _terrain(self):
+        """The terrain being sculpted: the edited (selected) one."""
+        return getattr(getattr(self.view, 'editor', None), 'terrain', None)
 
-    def _run_panel(self, name):
-        panel = self._panel()
-        if panel is not None:
-            getattr(panel, name)()
+    def _run(self, name, dialog=False):
+        """Run :mod:`editor.terrain_brush_actions` *name* on the terrain."""
+        from editor import terrain_brush_actions
+        editor = getattr(self.view, 'editor', None)
+        terrain = self._terrain()
+        if terrain is not None:
+            args = (editor, terrain, self.window()) if dialog else (editor, terrain)
+            getattr(terrain_brush_actions, name)(*args)
         self.refresh_more_menu()
 
     def refresh_more_menu(self):
-        """Enable what applies to the Terrain Editor's terrain."""
-        panel = self._panel()
-        terrain = getattr(panel, 'terrain', None)
+        """Enable what applies to the terrain being sculpted."""
+        terrain = self._terrain()
         points = len(getattr(terrain, 'sculpt_offsets', ()) or ())
         self.clear_sculpt_action.setEnabled(points > 0)
         self.clear_sculpt_action.setText(
@@ -455,8 +460,8 @@ class TerrainBrushBar(QFrame):
             else "Clear Sculpt (no sculpt deformations)")
         self.clear_paint_action.setEnabled(
             bool(getattr(terrain, 'texture_paint_maps', None)))
-        self.import_stamp_action.setEnabled(panel is not None)
-        self.export_stamp_action.setEnabled(panel is not None)
+        self.import_stamp_action.setEnabled(terrain is not None)
+        self.export_stamp_action.setEnabled(terrain is not None)
 
     # -- placement ---------------------------------------------------------
 

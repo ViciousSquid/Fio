@@ -16,6 +16,7 @@ pytest.importorskip("PyQt5", reason="Qt is not available in this environment")
 from editor import face_texture as ft  # noqa: E402
 from engine import brush_faces as bf  # noqa: E402
 from engine import brush_geometry as bg  # noqa: E402
+from engine import tool_textures  # noqa: E402
 from tests.helpers.worlds import angled_brush, box_brush  # noqa: E402
 
 pytestmark = pytest.mark.qt
@@ -141,8 +142,8 @@ def test_autocaulk_writes_box_records_and_leaves_angled_brushes(main_window):
     angled_before = _records(angled)
     host.state.brushes.extend([box, neighbour, angled])
     host.autocaulk()
-    assert bf.face_material(box, 'east').texture == 'nodraw.jpg'
-    assert bf.face_material(neighbour, 'west').texture == 'nodraw.jpg'
+    assert bf.face_material(box, 'east').texture == tool_textures.NODRAW
+    assert bf.face_material(neighbour, 'west').texture == tool_textures.NODRAW
     assert _records(angled) == angled_before
     assert 'textures' not in angled
 
@@ -160,7 +161,7 @@ def test_the_trigger_toggle_textures_every_face(qt_app):
             editor.set_object(brush)
             editor.on_trigger_changed(True)
             materials = _records(brush)
-            assert {m.texture for m in materials.values()} == {'trigger.jpg'}, brush['name']
+            assert {m.texture for m in materials.values()} == {tool_textures.TRIGGER}, brush['name']
             assert len(materials) == len(bf.face_keys(brush))
     finally:
         editor.deleteLater()

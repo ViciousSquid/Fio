@@ -4333,6 +4333,24 @@ class View2D(QWidget):
                 return terrain
         return None
 
+    def _terrain_under(self, screen_pos):
+        """The terrain under *screen_pos* in this view (locked ones too): its
+        ground in the Top view, its side (bounds by height range) in the
+        others."""
+        axes = self._axis_indices()
+        if axes is None:
+            return None
+        world = self.screen_to_world(screen_pos)
+        for terrain in getattr(self.main_window, 'terrains', ()) or ():
+            if not terrain.enabled:
+                continue
+            (u0, u1), (v0, v1) = (self._terrain_span(terrain, axes[0]),
+                                  self._terrain_span(terrain, axes[1]))
+            if (min(u0, u1) <= world.x() <= max(u0, u1)
+                    and min(v0, v1) <= world.y() <= max(v0, v1)):
+                return terrain
+        return None
+
     def draw_terrain_handles(self, painter):
         """The selected terrain's outline and handles; while one is dragged,
         its size."""
@@ -5718,6 +5736,18 @@ class View2D(QWidget):
         add_logic_relay_action = add_logic_timer_action = add_logic_gate_action = add_logic_command_action = None
         add_logic_state_action = add_logic_camera_action = add_path_node_action = add_portal_action = None
         add_portal_pair_action = None
+        # A terrain under the cursor: sculpt / stamp it (the brush bar at
+        # the top of the 3D view; checked while on, choosing it again stops).
+        sculpt_terrain = None if on_object else self._terrain_under(click_pos)
+        if sculpt_terrain is not None:
+            from editor import terrain_brush_actions
+            sculpt_action = terrain_brush_actions.add_sculpt_action(
+                menu, self.main_window, sculpt_terrain)
+            locked = getattr(self.main_window, 'terrain_locked', None)
+            if locked is not None and locked(sculpt_terrain):
+                sculpt_action.setEnabled(False)
+                sculpt_action.setToolTip("The terrain is locked: unlock it to sculpt it")
+            menu.addSeparator()
         if not on_object:
             # Standard Things
             add_light_action = menu.addAction("Light")
@@ -5802,6 +5832,8 @@ class View2D(QWidget):
         
         if action is None:
             return
+        if action.data() == 'terrain_sculpt':
+            return                          # its own triggered handler ran
         
         # Handle Select Inside
         if select_inside_action and action == select_inside_action:

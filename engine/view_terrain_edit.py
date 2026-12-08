@@ -91,6 +91,7 @@ class ViewTerrainEdit:
             if tool is not None:
                 tool.set_active(False)              # one placing tool at a time
             self.view.setCursor(Qt.CrossCursor)
+            self._watch_selection()
         else:
             self.view._terrain_brush_mouse_pos = QPoint(-1, -1)
             self.view._terrain_brush_hit = None
@@ -102,6 +103,22 @@ class ViewTerrainEdit:
         if brush is not None:
             brush.active_changed.emit(active)
         self.view.update()
+
+    def _watch_selection(self):
+        """Selecting something else (brushes, Things) puts the brush down;
+        selecting a terrain -- another of the map's -- does not."""
+        if getattr(self, '_watching_selection', False):
+            return
+        signal = getattr(self.view.editor, 'selection_changed', None)
+        if signal is not None:
+            signal.connect(self._on_editor_selection_changed)
+            self._watching_selection = True
+
+    def _on_editor_selection_changed(self):
+        state = getattr(self.view.editor, 'state', None)
+        if (self.view.terrain_sculpt_active
+                and any(o is not None for o in getattr(state, 'selected_objects', ()) or ())):
+            self.set_terrain_sculpt_active(False)
 
     def on_brush_changed(self):
         """The terrain brush changed: leaving Stamp lets go of the stamps

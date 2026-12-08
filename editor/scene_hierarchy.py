@@ -758,19 +758,39 @@ class SceneHierarchy(QWidget):
         
         return things
 
-    def _get_terrain_display_name(self):
-        """Get a display name for the terrain based on its data."""
-        terrain_data = self.main_window.state.terrain_data
+    def _terrain_records(self):
+        """The record of each of the map's terrains (engine.terrain_set)."""
+        state = self.main_window.state
+        records = [r for r in (getattr(state, 'terrains_data', None) or []) if r]
+        if not records and state.terrain_data is not None:
+            records = [state.terrain_data]
+        return records
+
+    def _get_terrain_display_name(self, index=0):
+        """Get a display name for a terrain (*index*: which of the map's)
+        based on its data."""
+        records = self._terrain_records()
+        terrain_data = records[index] if index < len(records) else None
+        label = 'Terrain'
         if terrain_data:
+            name = terrain_data.get('name', '')
             biome = terrain_data.get('biome', '')
-            if biome:
-                return f'Terrain ({biome})'
-        return 'Terrain'
+            if name:
+                label = str(name)
+            elif biome:
+                label = f'Terrain ({biome})'
+        if len(records) > 1 and not (terrain_data or {}).get('name'):
+            label = f'{label} {index + 1}'
+        return label
 
     def _has_terrain(self):
         """Check if terrain data exists in the current scene."""
-        terrain_data = self.main_window.state.terrain_data
-        return terrain_data is not None
+        return bool(self._terrain_records())
+
+    def _row_terrain(self, index):
+        """The live terrain of terrain row *index* (None: not built yet)."""
+        terrains = getattr(self.main_window, 'terrains', ()) or ()
+        return terrains[index] if 0 <= index < len(terrains) else None
 
     def refresh_list(self, selection_only=False):
         """Rebuild the tree (every selection change does, through the editor's
@@ -878,8 +898,11 @@ class SceneHierarchy(QWidget):
         """
         terrain = None
         if self._has_terrain():
-            terrain = (self._get_terrain_display_name(),
-                       bool(self.main_window.terrain_locked()))
+            records = self._terrain_records()
+            terrain = (tuple((self._get_terrain_display_name(i),
+                              bool(isinstance(r, dict) and r.get('lock', False)))
+                             for i, r in enumerate(records)),
+                       getattr(self.main_window.state, 'active_terrain_index', 0))
         return (self.sort_mode, terrain, frozenset(self._search_matches),
                 self._objects_key(reuse=selection_only))
 
@@ -1130,15 +1153,20 @@ class SceneHierarchy(QWidget):
             self._expand_section(terrain_header)
             headers.append(terrain_header)
 
-            terrain_name = self._get_terrain_display_name()
-            terrain_item = QTreeWidgetItem(terrain_header, [terrain_name, ""])
-            terrain_item.setTextAlignment(0, Qt.AlignLeft | Qt.AlignVCenter)
-            terrain_item.setData(0, Qt.UserRole, ('terrain', 0))
-            terrain_item.setForeground(0, QBrush(QColor("#8FBC8F")))  # Earthy green
-            if self.main_window.terrain_locked():
-                terrain_item.setIcon(0, self.lock_icon)
-            if getattr(self.main_window, 'terrain_selected', False):
-                terrain_item.setSelected(True)
+            # One row a terrain; the edited one's is the row selected.
+            active = getattr(self.main_window.state, 'active_terrain_index', 0)
+            for index, record in enumerate(self._terrain_records()):
+                row = QTreeWidgetItem(terrain_header,
+                                      [self._get_terrain_display_name(index), ""])
+                row.setTextAlignment(0, Qt.AlignLeft | Qt.AlignVCenter)
+                row.setData(0, Qt.UserRole, ('terrain', index))
+                row.setForeground(0, QBrush(QColor("#8FBC8F")))  # Earthy green
+                if isinstance(record, dict) and record.get('lock', False):
+                    row.setIcon(0, self.lock_icon)
+                if index == active:
+                    terrain_item = row
+                    if getattr(self.main_window, 'terrain_selected', False):
+                        row.setSelected(True)
 
         # =====================================================================
         # BRUSHES SECTION
@@ -1398,19 +1426,43 @@ class SceneHierarchy(QWidget):
         # Terrain context menu
         # -----------------------------------------------------------------
         if terrain_items and not brush_items and not thing_items:
-            locked = self.main_window.terrain_locked()
+            # The row's own terrain (one of the map's several).
+            row_terrain = self._row_terrain(terrain_items[0][1])
+            locked = self.main_window.terrain_locked(row_terrain)
+            # Sculpt / stamp it in the 3D view (checked while on; choosing
+            # it again stops).
+            from editor import terrain_brush_actions
+            sculpt_action = terrain_brush_actions.add_sculpt_action(
+                menu, self.main_window, row_terrain)
+            sculpt_action.setEnabled(not locked and row_terrain is not None)
             edit_action = menu.addAction("Edit Terrain...")
             edit_action.setEnabled(not locked)
             lock_action = menu.addAction("Unlock" if locked else "Lock")
+            add_menu = menu.addMenu("Add Terrain Beside")
+            sides = {}
+            for side, label in (('-x', "West (-X)"), ('+x', "East (+X)"),
+                                ('-z', "North (-Z)"), ('+z', "South (+Z)")):
+                sides[add_menu.addAction(label)] = side
+            add_menu.setEnabled(row_terrain is not None
+                                and hasattr(self.main_window, 'add_neighbour_terrain'))
             menu.addSeparator()
             delete_action = menu.addAction("Delete Terrain")
 
             action = menu.exec_(self.tree.viewport().mapToGlobal(position))
 
-            if action == edit_action:
+            if action is not None and action in sides:
+                self.main_window.add_neighbour_terrain(sides[action], row_terrain)
+                self.main_window.update_all_ui()
+            elif action == edit_action:
+                if row_terrain is not None:
+                    self.main_window.set_active_terrain(row_terrain)
                 self.main_window.open_terrain_editor()
             elif action == lock_action:
-                self.main_window.set_terrain_locked(not locked)
+                self.main_window.set_terrain_locked(not locked, row_terrain)
+            elif action == delete_action and row_terrain is not None and hasattr(
+                    self.main_window, 'remove_terrain'):
+                self.main_window.remove_terrain(row_terrain)
+                self.main_window.set_selected_objects([])
             elif action == delete_action:
                 self.main_window.save_state()
                 self.main_window.state.terrain_data = None
@@ -1671,6 +1723,7 @@ class SceneHierarchy(QWidget):
 
         selected_objects = []
         terrain_selected = False
+        terrain_row = None
         for item in selected_items:
             data = item.data(0, Qt.UserRole)
             if data:
@@ -1681,11 +1734,12 @@ class SceneHierarchy(QWidget):
                     selected_objects.append(self.main_window.state.things[obj_index])
                 elif obj_type == 'terrain':
                     terrain_selected = True
+                    terrain_row = obj_index
         
         if terrain_selected and not selected_objects:
             # The terrain's row: selected as such, locked or not (the row is
             # how a locked terrain is reached to unlock it).
-            self.main_window.select_terrain()
+            self.main_window.select_terrain(self._row_terrain(terrain_row))
             return
 
         self.main_window.set_selected_objects(selected_objects)
@@ -1757,6 +1811,9 @@ class SceneHierarchy(QWidget):
         """
         data = item.data(0, Qt.UserRole)
         if data and data[0] == 'terrain':
+            row_terrain = self._row_terrain(data[1])
+            if row_terrain is not None:
+                self.main_window.set_active_terrain(row_terrain)
             self.main_window.open_terrain_editor()
             return True
         return False
