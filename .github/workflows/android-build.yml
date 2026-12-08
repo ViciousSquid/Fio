@@ -150,7 +150,7 @@ jobs:
         run: bash .github/gradle/prefetch-wrapper.sh https://services.gradle.org/distributions/gradle-8.14.3-all.zip
       - name: Build debug APK
         working-directory: player
-        run: buildozer -v android debug
+        run: python tools/buildozer_stable.py -v android debug
       - name: Verify and replace the player debug APK
         run: |
           python - <<'PY'
@@ -191,7 +191,7 @@ jobs:
         # Native dependency outputs from the debug build are reused. No signing
         # credentials are passed to Buildozer, which can dump its environment.
         working-directory: player
-        run: buildozer -v android release
+        run: python tools/buildozer_stable.py -v android release
       - name: Stage release APK and locate Android signing tools
         run: |
           python - <<'PY'
@@ -281,7 +281,7 @@ jobs:
         run: bash .github/gradle/prefetch-wrapper.sh https://services.gradle.org/distributions/gradle-8.14.3-all.zip
       - name: Build emulator debug APK
         working-directory: player
-        run: buildozer -v android debug
+        run: python tools/buildozer_stable.py -v android debug
       - name: Validate emulator native libraries
         run: python -m player.tools.check_apk --abi x86_64 player/bin/*debug*.apk
       - name: Release build memory before starting Android
