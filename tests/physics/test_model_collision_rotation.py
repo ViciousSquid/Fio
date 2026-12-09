@@ -129,7 +129,7 @@ def test_world_box_of_a_diagonal_model_grows_to_enclose_it():
 
 @pytest.mark.parametrize("yaw", [90.0, 270.0])
 def test_bundled_catwalk_stairs_collide_as_drawn(yaw):
-    """The shipped staircase (bundled_catwalks.fiopak), turned a quarter."""
+    """The shipped staircase (models_catwalks.fiopak), turned a quarter."""
     from engine.asset_archives import asset_exists
     path = 'catwalk_straight_stairs_320.obj'
     if not asset_exists('assets/models/' + path):

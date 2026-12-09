@@ -3,7 +3,7 @@
     python tools/make_reel_to_reel_test_map.py
 
 A small machine room with the two mainframes of
-``assets/bundled_reel_to_reel.fiopak`` against its back wall, two tape reels
+``assets/models_reel2reel.fiopak`` against its back wall, two tape reels
 on each. The wide machine's reels run from the start of Play; the button left
 of the tall machine starts and stops its reels (ToggleRotate), the button right
 of the wide machine reverses that machine's reels (ReverseRotate).
