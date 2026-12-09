@@ -942,7 +942,7 @@ def paint_menu(image, page):
             draw.text((x + w / 2, y + h / 2), label, font=small, anchor='mm', fill=(200, 210, 220))
             continue
         if style == 'link':
-            colour = (110, 180, 255)
+            colour = (240, 128, 0)      # Fio orange
             draw.text((x + w / 2, y + h / 2), label, font=font, anchor='mm', fill=colour)
             left, _top, right, bottom = draw.textbbox((x + w / 2, y + h / 2), label, font=font,
                                                       anchor='mm')
