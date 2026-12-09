@@ -26,6 +26,15 @@ from __future__ import annotations
 import os
 import sys
 
+
+def _scale_lines(name):
+    """The model's ``# fio:scale=`` line (tools/make_office_pack.SCALES), as
+    a list: empty when it has none."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import make_office_pack
+    line = make_office_pack.scale_line(name)
+    return [line] if line else []
+
 FOLDER = 'ibm360/'
 
 #: The order the six faces of a box are written in, as in the other
@@ -36,7 +45,8 @@ _FACES = ((1, 4, 3, 2), (5, 6, 7, 8), (1, 5, 8, 4),
 
 def obj_text(name, comment, boxes):
     """An OBJ of axis-aligned *boxes* ``[(material, (x0, y0, z0), (x1, y1, z1))]``."""
-    lines = [f'# {comment}', '# fio:up=y', 'mtllib ibm_system360.mtl', f'o {name}']
+    lines = [f'# {comment}', '# fio:up=y'] + _scale_lines(FOLDER + name + '.obj') + [
+        'mtllib ibm_system360.mtl', f'o {name}']
     for _material, (x0, y0, z0), (x1, y1, z1) in boxes:
         for x, y, z in ((x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
                         (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)):

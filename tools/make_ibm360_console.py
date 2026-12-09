@@ -31,6 +31,15 @@ import math
 import os
 import sys
 
+
+def _scale_lines(name):
+    """The model's ``# fio:scale=`` line (tools/make_office_pack.SCALES), as
+    a list: empty when it has none."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import make_office_pack
+    line = make_office_pack.scale_line(name)
+    return [line] if line else []
+
 NAME = 'ibm360_control_console'
 FOLDER = 'ibm360/'
 
@@ -262,7 +271,8 @@ class Mesh:
         name = name or NAME
         header = header or 'System/360-era system control console -- built by tools/make_ibm360_console.py'
         sign = -1.0 if mirror else 1.0
-        lines = [f'# {header}', '# fio:up=y', f'mtllib {name}.mtl', f'o {name}']
+        lines = [f'# {header}', '# fio:up=y'] + _scale_lines(name + '.obj') + [
+            f'mtllib {name}.mtl', f'o {name}']
         # Laid out as seen from the front (-Z), where +x is on the left: so
         # mirror x, and turn every face round to keep it facing out.
         lines += ['v %s %s %s' % (_fmt(sign * x), _fmt(y), _fmt(z)) for x, y, z in self.vertices]

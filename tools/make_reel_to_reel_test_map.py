@@ -32,15 +32,20 @@ TALL = 'assets/models/reel_mainframe_tall.glb'
 WIDE = 'assets/models/reel_mainframe_wide.glb'
 REEL = 'assets/models/tape_reel_%s.glb'
 
+#: The models load at the player's scale (tools/make_office_pack.TAPE, their
+#: ``fio_scale``: a tape unit 168 cm tall): the numbers read from their
+#: files below are scaled by it.
+S = 0.464
+
 #: Each mainframe's hub centres (model x, y) and the front of its hub collar
 #: (model z), read from the GLB: the 98-vertex turntable discs, 66-vertex
 #: collars and 50-vertex spindles on the front face.
 HUBS = {
-    TALL: {'hubs': ((-22.0, 151.0), (22.0, 151.0)), 'collar_front': 33.7},
-    WIDE: {'hubs': ((-27.0, 142.0), (27.0, 142.0)), 'collar_front': 32.5},
+    TALL: {'hubs': ((-22.0 * S, 151.0 * S), (22.0 * S, 151.0 * S)), 'collar_front': 33.7 * S},
+    WIDE: {'hubs': ((-27.0 * S, 142.0 * S), (27.0 * S, 142.0 * S)), 'collar_front': 32.5 * S},
 }
 #: The reel model's back face, local z (its thin axis, the rotate axis).
-REEL_BACK = -3.35
+REEL_BACK = -3.35 * S
 
 #: Clockwise from the room (+Z looks back at the viewer): negative about +Z.
 SUPPLY_SPEED, TAKEUP_SPEED = -150.0, -210.0
@@ -111,9 +116,10 @@ def reels(frame, colours, names, autostart):
     return out
 
 
-# Model bounds: tall z -30.5..36.2, y -0.5..200.5; wide z -28.5..35, y -1..193.5.
-tall = mainframe('Mainframe_Tall', TALL, -120.0, -30.5, -0.5)
-wide = mainframe('Mainframe_Wide', WIDE, 120.0, -28.5, -1.0)
+# Model bounds (as modelled): tall z -30.5..36.2, y -0.5..200.5; wide z
+# -28.5..35, y -1..193.5.
+tall = mainframe('Mainframe_Tall', TALL, -120.0, -30.5 * S, -0.5 * S)
+wide = mainframe('Mainframe_Wide', WIDE, 120.0, -28.5 * S, -1.0 * S)
 tall_reels = reels(tall, ('blue', 'orange'), ('Tall_Reel_Supply', 'Tall_Reel_Takeup'), False)
 wide_reels = reels(wide, ('cream', 'blue'), ('Wide_Reel_Supply', 'Wide_Reel_Takeup'), True)
 

@@ -79,7 +79,8 @@ def test_a_reel_spins_about_its_hub():
     assert loader.load(path)
     verts = np.asarray(loader.get_flattened_vertices(), dtype=float).reshape(-1, 3)
     lo, hi = verts.min(axis=0), verts.max(axis=0)
-    assert hi - lo == pytest.approx((40.0, 40.0, 9.35), abs=0.01)
+    # Loaded at the player's scale (make_office_pack.TAPE).
+    assert hi - lo == pytest.approx((40.0 * 0.464, 40.0 * 0.464, 9.35 * 0.464), abs=0.01)
     assert axis_index("auto", (lo, hi)) == 2
 
 
@@ -108,9 +109,11 @@ def test_every_reel_spins_and_one_machine_starts_running(state):
 
 def test_the_reels_sit_on_their_mainframes_hubs(state):
     """Hub centres read from the GLBs: tall (+-22, 151), wide (+-27, 142);
-    the reel's back (local z -3.35) on the collar's front."""
-    hubs = {"Mainframe_Tall": (TALL_REELS, 22.0, 151.0, 33.7),
-            "Mainframe_Wide": (WIDE_REELS, 27.0, 142.0, 32.5)}
+    the reel's back (local z -3.35) on the collar's front -- as modelled, in
+    centimetres, scaled to the player."""
+    s = 0.464           # loaded at the player's scale (make_office_pack.TAPE)
+    hubs = {"Mainframe_Tall": (TALL_REELS, 22.0 * s, 151.0 * s, 33.7 * s),
+            "Mainframe_Wide": (WIDE_REELS, 27.0 * s, 142.0 * s, 32.5 * s)}
     for frame_name, (reels, dx, dy, collar) in hubs.items():
         frame = _named(state, frame_name)
         assert frame.properties["rotation"] == [0, 0, 0]
@@ -118,7 +121,8 @@ def test_the_reels_sit_on_their_mainframes_hubs(state):
             thing = _named(state, reel)
             assert thing.properties["rotation"] == [0, 0, 0]
             assert thing.pos == pytest.approx(
-                [frame.pos[0] + side * dx, frame.pos[1] + dy, frame.pos[2] + collar + 3.35])
+                [frame.pos[0] + side * dx, frame.pos[1] + dy, frame.pos[2] + collar + 3.35 * s],
+                abs=1e-3)
 
 
 def test_the_buttons_toggle_one_machine_and_reverse_the_other(state):

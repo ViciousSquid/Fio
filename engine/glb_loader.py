@@ -219,10 +219,24 @@ class GLBLoader:
             if not isinstance(self.json_data, dict):
                 raise ValueError("the glTF document is not a JSON object")
             self._parse_json_structure()
+            self._apply_scale_tag()
             return True
         except Exception as e:
             print(f"[GLBLoader] Parse error: {e}")
             return False
+
+    def _apply_scale_tag(self):
+        """A model made in other units carries its factor to Fio's (a player
+        is 100 units tall) as ``asset.extras.fio_scale``, as an OBJ carries
+        ``# fio:scale=``: its positions load scaled, the file as modelled."""
+        extras = self.json_data.get('asset', {}).get('extras')
+        factor = _finite_float(extras.get('fio_scale', 1.0), 1.0) if isinstance(extras, dict) else 1.0
+        self.scale = factor if 0.0 < factor < 1e6 else 1.0
+        if self.scale == 1.0:
+            return
+        for prim in self._primitives():
+            if prim.get('positions') is not None:
+                prim['positions'] = np.asarray(prim['positions'], dtype=np.float32) * np.float32(self.scale)
 
     def _read_file(self, filepath: str) -> Optional[bytes]:
         """The file's bytes, or None when it is missing, unreadable or too large."""

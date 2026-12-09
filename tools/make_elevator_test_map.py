@@ -339,17 +339,26 @@ def prop(name, path, x, floor, z, yaw=0.0, foot=0.0):
         'rotation': [0.0, float(yaw), 0.0]}))
 
 
+#: The models load at the player's scale (tools/make_office_pack.SCALES):
+#: a chair's lowest y, -0.3 as modelled, is -0.2; the desk's 0.1 is 0.06.
+CHAIR_FOOT, DESK_FOOT = -0.3 * 0.68, 0.1 * 0.57
+#: Chairs pushed in: the dining table is 74 deep and a chair 27, its seat
+#: front 15 ahead of its centre and low enough to go under the apron.
+TUCK = 44.0
+
+
 def dining(prefix, x, floor, z, colour):
     prop(prefix + '_Table', TABLE, x, floor, z)
-    for j, (dx, dz, yaw) in enumerate(((0.0, -62.0, 0.0), (0.0, 62.0, 180.0),
-                                       (-40.0, -62.0, 0.0), (40.0, 62.0, 180.0))):
+    for j, (dx, dz, yaw) in enumerate(((0.0, -TUCK, 0.0), (0.0, TUCK, 180.0),
+                                       (-36.0, -TUCK, 0.0), (36.0, TUCK, 180.0))):
         prop('%s_Chair_%d' % (prefix, j + 1), CHAIR % colour, x + dx, floor, z + dz,
-             yaw, foot=-0.3)
+             yaw, foot=CHAIR_FOOT)
 
 
 f1, f2, f3 = FLOORS
-prop('F1_Desk', DESK, -200.0, f1, -230.0, foot=0.1)
-prop('F1_Desk_Chair', CHAIR % 'Orange', -200.0, f1, -282.0, 0.0, foot=-0.3)
+# The desk is 34 deep: its chair pushed in under it.
+prop('F1_Desk', DESK, -200.0, f1, -230.0, foot=DESK_FOOT)
+prop('F1_Desk_Chair', CHAIR % 'Orange', -200.0, f1, -254.0, 0.0, foot=CHAIR_FOOT)
 prop('F1_Plant_W', PLANT, -270.0, f1, 140.0)
 prop('F1_Plant_E', PLANT, 270.0, f1, 140.0)
 dining('F2_Dining', 180.0, f2, -170.0, 'Cream')
