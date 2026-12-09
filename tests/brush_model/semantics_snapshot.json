@@ -225,6 +225,14 @@
   },
   "inconsistencies": {}
  },
+ "gui_control_test.json": {
+  "brushes": 12,
+  "digest": "03318d84f7db691af4ce91fcd0b2772f6a6b5de9ab5f2dc003f38b00f0662e61",
+  "encodings": {
+   "box": 12
+  },
+  "inconsistencies": {}
+ },
  "physics_test.json": {
   "brushes": 14,
   "digest": "5b395c0ee527502c418d9dd23f547484a7fef1f5468bed9eea709908f1dda794",

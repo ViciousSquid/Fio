@@ -24,11 +24,18 @@ A **LogicSpawner** (`type: "logic_spawner"`, class `editor.things.LogicSpawner`)
 | `Spawn` | Create `spawn_count` entities (unless the limit is reached). A disabled spawner does nothing. |
 | `Enable` / `Disable` | Allow / refuse spawning. |
 | `SetTargetNode` (string) | Change `target_node`. |
+| `Toggle` | Enable if disabled, disable if enabled. |
+| `SetSpawnType` (string) | Change `spawn_type` (case-insensitive; an unknown type is ignored). |
+| `SetSpawnCount` (int) | Change `spawn_count` (at least 1). |
+| `SetMaxSpawn` (int) | Change `max_spawn` (0: unlimited). |
+| `ResetCount` | Forget how many have been spawned, so the limit starts again. |
 
 | Output | Fired |
 | --- | --- |
 | `OnSpawn` | Once for each entity created. |
 | `OnMaxReached` | A `Spawn` arrived with `max_spawn` already reached. |
+
+A [GUI](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor) shows a spawner's state as `{Spawner.spawned}`, `{Spawner.max}`, `{Spawner.remaining}` and `{Spawner.full}`, so a SPAWN button can grey itself out with **Enabled if** `!Spawner.full`.
 
 Spawned entities are session things: they exist for the play session and are removed when Play stops. The count is kept in the runtime property `_spawn_count`.
 

@@ -159,13 +159,28 @@ GUI_INPUTS = (
     ('SetGuiPage', 'Show another page of the GUI (param: the page\'s name)', 'string'),
     ('GuiOn', 'Show the GUI'),
     ('GuiOff', 'Blank the GUI: drawn dark and not usable'),
+    ('ToggleGui', 'Blank the GUI if it is on, show it if it is blanked'),
+    ('ToggleElement', 'Show an element if it is hidden, hide it if it is shown '
+                      '(param: element name)', 'string'),
+    ('PressElement', 'Press a button, or choose a list row, as the player '
+                     'would: its outputs fire (param: "element", or '
+                     '"list,row")', 'string'),
+    ('SetListItems', 'Replace a list\'s rows (param: "list,row|row|row"; a row '
+                     'may end "=> Page")', 'string'),
+    ('AddListItem', 'Add a row to the end of a list (param: "list,text")', 'string'),
+    ('ClearList', 'Remove every row of a list (param: list name)', 'string'),
 )
+
+#: The separator between rows in SetListItems' parameter.
+LIST_ITEM_SEPARATOR = '|'
 
 #: Outputs every brush with a GUI face has, besides one per button and list.
 GUI_COMMON_OUTPUTS = (
     ('OnGuiFocus', 'Fired when the player starts aiming at the GUI'),
     ('OnGuiBlur', 'Fired when the player stops aiming at the GUI'),
     ('OnGuiPage', 'Fired when the GUI shows another page (value: its name)'),
+    ('OnGuiPress', 'Fired when any button is pressed or list row chosen, by '
+                   'the player or PressElement (value: the element\'s name)'),
 )
 
 #: Moves on with every change made to any GUI outside an undo or a load
@@ -538,6 +553,9 @@ def press_element(layout, index, row=-1, lookup=None):
             touch()
         fired.append((list_output(element.get('name', '')), row_text(values[row])))
         goto = row_page(values[row])
+    else:
+        return []
+    fired.append(('OnGuiPress', str(element.get('name', '') or '')))
     if goto and set_page(layout, goto):
         fired.append(('OnGuiPage', current_page(layout)))
     return fired
@@ -724,19 +742,22 @@ def bound_values(layout, lookup):
     return tuple(out)
 
 
-def store_lookup(things=()):
-    """A *lookup(store, key)* reading Fio's LogicState stores: the running
+def store_lookup(things=(), brushes=()):
+    """A *lookup(store, key)* reading Fio's LogicState stores -- the running
     session's values, else (in the editor) a LogicState's authored
-    ``initial_data``."""
+    ``initial_data`` -- and then everything else a GUI can read: the player,
+    a plugin's sources and any named entity (engine.gui_bindings). A
+    LogicState store wins over an entity of the same name."""
     try:
         from editor.things import LogicState
     except Exception:
-        return None
-    registry = LogicState._persistent_registry
+        LogicState = None
+    registry = LogicState._persistent_registry if LogicState is not None else {}
     authored = None
+    world = None
 
     def lookup(store, key):
-        nonlocal authored
+        nonlocal authored, world
         data = registry.get(store)
         if isinstance(data, dict):
             return data.get(key, MISSING)
@@ -744,13 +765,17 @@ def store_lookup(things=()):
             # Only a store the running session does not hold reads the
             # authored ones (the editor), so play never walks the things.
             authored = {}
-            for thing in things or ():
-                if isinstance(thing, LogicState):
-                    authored.setdefault(thing.store_name, thing)
+            if LogicState is not None:
+                for thing in things or ():
+                    if isinstance(thing, LogicState):
+                        authored.setdefault(thing.store_name, thing)
         thing = authored.get(store)
-        if thing is None:
-            return MISSING
-        return thing.get_value(key, MISSING)
+        if thing is not None:
+            return thing.get_value(key, MISSING)
+        if world is None:
+            from engine import gui_bindings
+            world = gui_bindings.world_lookup(things, brushes)
+        return world(store, key)
 
     return lookup
 
@@ -932,6 +957,30 @@ def apply_input(brush, input_name, param):
             if element is not None and element.get('type') == 'list':
                 element['selected'] = list_row(element, row)
                 changed = True
+        elif name == 'togglegui':
+            layout['enabled'] = not layout.get('enabled', True)
+            changed = True
+        elif name == 'toggleelement':
+            element = find_element(layout, param)
+            if element is not None:
+                element['visible'] = not element.get('visible', True)
+                changed = True
+        elif name in ('setlistitems', 'addlistitem', 'clearlist'):
+            target, text = _split_param(param)
+            element = find_element(layout, target)
+            if element is None or element.get('type') != 'list':
+                continue
+            if name == 'clearlist':
+                rows = []
+            elif name == 'addlistitem':
+                rows = list(element.get('items') or ()) + [text.replace('\\n', ' ')]
+            else:
+                rows = [row.strip() for row in text.split(LIST_ITEM_SEPARATOR)]
+                rows = [row for row in rows if row]
+            element['items'] = rows
+            if not -1 <= int(element.get('selected', -1)) < len(rows):
+                element['selected'] = -1
+            changed = True
     if changed:
         touch()
     return changed
@@ -948,6 +997,89 @@ def list_row(element, row):
         lowered = [item.lower() for item in items]
         return lowered.index(text.lower()) if text.lower() in lowered else -1
     return index if 0 <= index < len(items) else -1
+
+
+def press_named(brush, param, lookup=None):
+    """PressElement: press the element *param* names (``"name"``, or
+    ``"list,row"`` with the row by number or text) on every GUI of *brush*
+    that has it, as the player would. Returns ``[(output, value)]`` to fire
+    on the brush."""
+    target, row = _split_param(param)
+    fired = []
+    for _key, layout in gui_faces(brush):
+        items = elements(layout)
+        for index, element in enumerate(items):
+            if str(element.get('name', '')).lower() != target.lower():
+                continue
+            chosen = list_row(element, row) if element.get('type') == 'list' else -1
+            fired += press_element(layout, index, chosen, lookup)
+            break
+    if fired:
+        touch()
+    return fired
+
+
+# ---------------------------------------------------------------------------
+# Runtime state: what play changes, for save games
+# ---------------------------------------------------------------------------
+
+#: What play changes in a layout (I/O, presses), and so what a save keeps.
+RUNTIME_LAYOUT_KEYS = ('enabled', 'page', 'params', 'background')
+#: What play changes in an element.
+RUNTIME_ELEMENT_KEYS = ('text', 'visible', 'enabled', 'selected', 'items')
+
+
+def runtime_state(faces):
+    """The part of each GUI that play changes, from a brush's ``gui_faces``
+    mapping: ``{face: {layout keys..., 'elements': {name: {...}}}}`` (plain
+    JSON, by element name). None when there is no GUI."""
+    if not isinstance(faces, dict) or not faces:
+        return None
+    out = {}
+    for key, layout in faces.items():
+        if not isinstance(layout, dict):
+            continue
+        entry = {name: copy.deepcopy(layout[name])
+                 for name in RUNTIME_LAYOUT_KEYS if name in layout}
+        named = {}
+        for element in elements(layout):
+            name = str(element.get('name', '') or '')
+            if not name or name in named:
+                continue
+            named[name] = {field: copy.deepcopy(element[field])
+                           for field in RUNTIME_ELEMENT_KEYS if field in element}
+        entry['elements'] = named
+        out[str(key)] = entry
+    return out or None
+
+
+def restore_runtime_state(brush, state):
+    """Put a saved :func:`runtime_state` back on *brush*'s GUIs: only
+    faces and elements both still have (a map changed since the save keeps
+    what it changed). Returns whether anything was restored."""
+    if not isinstance(state, dict):
+        return False
+    held = layouts(brush)
+    restored = False
+    for key, entry in state.items():
+        layout = held.get(key)
+        if not isinstance(layout, dict) or not isinstance(entry, dict):
+            continue
+        for name in RUNTIME_LAYOUT_KEYS:
+            if name in entry:
+                layout[name] = copy.deepcopy(entry[name])
+        saved = entry.get('elements') or {}
+        for element in elements(layout):
+            values = saved.get(str(element.get('name', '') or ''))
+            if not isinstance(values, dict):
+                continue
+            for field in RUNTIME_ELEMENT_KEYS:
+                if field in values:
+                    element[field] = copy.deepcopy(values[field])
+        restored = True
+    if restored:
+        touch()
+    return restored
 
 
 # ---------------------------------------------------------------------------

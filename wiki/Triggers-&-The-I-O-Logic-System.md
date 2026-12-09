@@ -98,7 +98,7 @@ Every entity also carries `io_enabled` (bool, default `true`). When `false` the 
 3. With `IO_DEBUG_ENABLED` (default `True`), firing an output the source's registered type does not declare logs an `Error` line; it is still dispatched.
 4. The source's connections are walked **in stored order**. Output names match case-insensitively.
 5. A connection with `fire_once` whose `_fired` is already set is skipped (logged `SKIPPED (fire_once)`). Otherwise `_fired` is set — at this moment, not when a delayed event is later delivered.
-6. **Parameter**: the connection's own `parameter` if it is non-empty; otherwise the `value` the output was fired with, if any (pass-through). An authored parameter always wins.
+6. **Parameter**: the connection's own `parameter` if it is non-empty; otherwise the `value` the output was fired with, if any (pass-through). An authored parameter always wins, but `{value}` in it is replaced by the fired value (empty when there is none): `Status,You chose {value}`.
 7. `delay > 0`: a `PendingEvent` with `fire_time = current_time + delay` is appended to `pending_events`. Otherwise the input is executed **synchronously**, inside the `fire_output` call. Chains are therefore depth-first: everything a zero-delay connection causes finishes before the next connection of the same output is considered.
 
 `IOManager._execute_input(target_name, input_name, parameter, source_name, target_id, …)`:

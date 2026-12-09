@@ -16,10 +16,15 @@ floor so its top is flush with it.
   west wall (``Lift_Tablet``, in the car's brush group, so it rides with the
   lift) has buttons 1/2/3 and shows the floor the lift is at, and "Waiting
   for doors to close" from a press until the lift moves off. Every button
-  greys out while the lift is on its way, and the button for the floor it is
-  at stays grey. Each screen lights its surroundings with a soft blue light
+  greys out while the lift is on its way, and the tablet's button for the
+  floor it is at stays grey. A floor's CALL works while the lift waits there:
+  it opens that floor's shaft door. Each screen lights its surroundings with a soft blue light
   (``Lift_Tablet_Glow`` rides the lift).
-* Every press goes through one relay per floor, ``Goto_FloorN``: it closes
+* A CALL goes through two relays: ``Call_FloorN`` (off while the lift is at
+  N) triggers ``Goto_FloorN``; ``Open_FloorN`` (on only while the lift is at
+  N) opens ``Door_FN``. Arriving at N turns them round; any ``Goto`` turns
+  every ``Call`` relay on and every ``Open`` relay off.
+* Every ride goes through one relay per floor, ``Goto_FloorN``: it closes
   the shaft doors, arms ``Arrive_FloorN`` and ``Depart_FloorN`` (disarming
   the others) and, a moment later, triggers ``Depart_FloorN``.
 * ``Depart_FloorN`` sends ``Lift`` -> ``MoveToPathNode`` -> ``FloorN`` and
@@ -197,7 +202,7 @@ def call_gui(n):
     layout['border_width'] = 6
     layout['elements'] = [
         gs.new_element('button', 'Call', [32, 32, 320, 448], text='CALL', size=96,
-                       font='Fio UI Bold', enabled=(n != 1), cut_corner='top_left'),
+                       font='Fio UI Bold', cut_corner='top_left'),
     ]
     return layout
 
@@ -277,6 +282,11 @@ for i, f in enumerate(FLOORS):
                              disabled=(n != 1)))
     things.append(make_thing(LogicRelay, 'Depart_Floor%d' % n, (-280.0, f + 120.0, 300.0),
                              disabled=True))
+    # A CALL: a ride from elsewhere, or the door where the lift waits.
+    things.append(make_thing(LogicRelay, 'Call_Floor%d' % n, (-320.0, f + 120.0, 300.0),
+                             disabled=(n == 1)))
+    things.append(make_thing(LogicRelay, 'Open_Floor%d' % n, (-360.0, f + 120.0, 300.0),
+                             disabled=(n != 1)))
 things.append(make_thing(Light, 'Lift_Light', (0.0, FLOORS[0] + 170.0, car_cz),
                          radius=420.0, intensity=1.4, colour=[255, 240, 215],
                          parent_mover='Lift',
@@ -346,7 +356,11 @@ def wire(source, output, target, input_name, parameter='', delay=0.0):
 ALL = range(1, len(FLOORS) + 1)
 for n in ALL:
     # The only controls: each floor's CALL, and the tablet's floor buttons.
-    wire('Floor%d_Panel' % n, 'OnCall', 'Goto_Floor%d' % n, 'Trigger')
+    # CALL sends for the lift, or, while it waits at this floor, opens its door.
+    wire('Floor%d_Panel' % n, 'OnCall', 'Call_Floor%d' % n, 'Trigger')
+    wire('Floor%d_Panel' % n, 'OnCall', 'Open_Floor%d' % n, 'Trigger')
+    wire('Call_Floor%d' % n, 'OnTrigger', 'Goto_Floor%d' % n, 'Trigger')
+    wire('Open_Floor%d' % n, 'OnTrigger', 'Door_F%d' % n, 'Open')
     wire('Lift_Tablet', 'OnFloor%d' % n, 'Goto_Floor%d' % n, 'Trigger')
 
     goto = 'Goto_Floor%d' % n
@@ -356,6 +370,10 @@ for n in ALL:
         wire(goto, 'OnTrigger', 'Arrive_Floor%d' % m, 'Enable' if m == n else 'Disable')
     for m in ALL:
         wire(goto, 'OnTrigger', 'Depart_Floor%d' % m, 'Enable' if m == n else 'Disable')
+    # Leaving: no floor has the lift waiting at it.
+    for m in ALL:
+        wire(goto, 'OnTrigger', 'Call_Floor%d' % m, 'Enable')
+        wire(goto, 'OnTrigger', 'Open_Floor%d' % m, 'Disable')
     # Queued by the Goto relay itself, so a door reopening for a player
     # (its OnOpen, below) can cancel it.
     wire(goto, 'OnTrigger', 'Depart_Floor%d' % n, 'Trigger', delay=DEPART_DELAY)
@@ -388,11 +406,14 @@ for n in ALL:
     for m in ALL:
         wire(arrive, 'OnTrigger', 'F%d_Indicator' % m, 'SetText', str(n))
     wire(arrive, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,FLOOR %d' % n)
-    # Arrived: the other floors' buttons come back; this floor's stay grey.
+    # Arrived: every CALL comes back (this floor's now opens the door), and
+    # the tablet's other floors; its button for this floor stays grey.
+    wire(arrive, 'OnTrigger', 'Call_Floor%d' % n, 'Disable')
+    wire(arrive, 'OnTrigger', 'Open_Floor%d' % n, 'Enable')
     for m in ALL:
+        wire(arrive, 'OnTrigger', 'Floor%d_Panel' % m, 'EnableElement', 'Call')
         if m != n:
             wire(arrive, 'OnTrigger', 'Lift_Tablet', 'EnableElement', 'Floor%d' % m)
-            wire(arrive, 'OnTrigger', 'Floor%d_Panel' % m, 'EnableElement', 'Call')
 
 # Saved as the editor saves a map (version 5).
 data = state.get_level_data()

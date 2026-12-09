@@ -740,6 +740,43 @@ class EditorAPI:
             [d for d in inputs if d is not None],
             [d for d in outputs if d is not None])
 
+    # -- GUI faces ------------------------------------------------------------
+    def register_gui_source(self, name: str, reader: Callable) -> None:
+        """Let GUI screens show and test this plugin's values: ``{name.key}``
+        in a GUI's text, and ``name.key`` in its Visible if / Enabled if,
+        read ``reader(key)`` (a value; None for a key it does not have).
+
+        A LogicState store of the same name still wins. The reader is asked
+        only while this plugin is enabled, from the logic thread and the
+        render thread both: keep it a quick, read-only lookup
+        (engine.gui_bindings).
+        """
+        from engine import gui_bindings
+        manager, plugin = self._manager, self._plugin
+
+        def gated(key):
+            if not manager.is_enabled(plugin):
+                return None
+            return reader(key)
+
+        gui_bindings.register_source(name, gated)
+
+    def register_gui_entity_reader(self, entity_type: str, reader: Callable) -> None:
+        """Let GUI screens show what an entity of *entity_type* is doing:
+        ``{Name.key}`` of an entity of the type reads ``reader(entity, key)``
+        first (None: Fio's own answer -- its properties, ``enabled``,
+        ``hidden``, ``x`` ``y`` ``z`` -- instead). Asked only while this
+        plugin is enabled."""
+        from engine import gui_bindings
+        manager, plugin = self._manager, self._plugin
+
+        def gated(entity, key):
+            if not manager.is_enabled(plugin):
+                return None
+            return reader(entity, key)
+
+        gui_bindings.register_entity_reader(entity_type, gated)
+
     # -- property schema ----------------------------------------------------
     def register_properties(self, entity_type: str, specs: List[PropertySpec]):
         """Declare the editable-property schema for *entity_type*.
@@ -1442,6 +1479,42 @@ class RuntimeAPI:
         """Fire an output from *entity* through the I/O system (if available)."""
         if self.io_manager is not None:
             self.io_manager.fire_output(entity, output_name, value)
+
+    # -- GUI faces ------------------------------------------------------------
+    def gui_press(self, brush, element: str) -> list:
+        """Press a GUI's button, or choose a list row (``"list,row"``), on
+        *brush* (a brush dict with GUI faces) as the player would: its
+        outputs fire on the brush. Returns ``[(output, value)]`` fired."""
+        try:
+            from editor.io_system import _gui_press
+        except Exception:
+            return []
+        return _gui_press(brush, element, self.logic)
+
+    def gui_input(self, brush, input_name: str, parameter: str = '') -> bool:
+        """Run a GUI input (``SetGuiText``, ``SetGuiPage``, ``SetListItems``
+        ... engine.gui_surface.GUI_INPUTS) on *brush*'s GUIs; returns
+        whether anything changed."""
+        from engine import gui_surface
+        if input_name.lower() == 'presselement':
+            return bool(self.gui_press(brush, parameter))
+        return gui_surface.apply_input(brush, input_name, parameter)
+
+    def gui_focus(self):
+        """``(brush, face, element name or '')`` of the GUI the player is
+        aiming at -- face to face or through a portal -- or None."""
+        gui = getattr(self.logic, 'gui_runtime', None)
+        focus = getattr(gui, 'focus', None)
+        if focus is None:
+            return None
+        from engine import gui_surface
+        brush, face, layout, _u, _v, hit = focus
+        name = ''
+        if hit is not None:
+            items = gui_surface.elements(layout)
+            if 0 <= hit[0] < len(items):
+                name = str(items[hit[0]].get('name', '') or '')
+        return brush, face, name
 
     # -- scene queries ------------------------------------------------------
     def _things(self):

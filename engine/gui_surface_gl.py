@@ -287,9 +287,13 @@ class GuiSurfaceRenderer:
         gl.glBufferData(gl.GL_ARRAY_BUFFER, vertices.nbytes, vertices, gl.GL_DYNAMIC_DRAW)
         gl.glDrawArrays(gl.GL_TRIANGLE_FAN, 0, len(vertices))
 
-    def draw(self, projection, view, faces, lookup=None, focus=None, seconds=None):
+    def draw(self, projection, view, faces, lookup=None, focus=None, seconds=None,
+             forget=True):
         """Draw *faces*. *focus*: the aimed-at face's ``(key, u, v, hit,
-        pressed)`` (see engine.logic_gui), or None."""
+        pressed)`` (see engine.logic_gui), or None. *forget*: drop the
+        pictures of faces not drawn -- the frame's last pass (the main
+        view's); a portal view's pass keeps them, and its faces are kept by
+        the next pass that forgets."""
         from engine.renderer.core import gl_state
         if self._ok is False:
             return
@@ -327,7 +331,13 @@ class GuiSurfaceRenderer:
             gl_state.glDepthFunc(gl.GL_LESS)
             gl_state.glDisable(gl.GL_BLEND)
             gl_state.glUseProgram(0)
-            self.forget(keep=[f.key for f in faces])
+            drawn = getattr(self, '_kept', None)
+            if drawn is None:
+                drawn = self._kept = set()
+            drawn.update(f.key for f in faces)
+            if forget:
+                self.forget(keep=list(drawn))
+                drawn.clear()
         except Exception as exc:
             print(f'[GUI] screens disabled: {exc}')
             self._ok = False

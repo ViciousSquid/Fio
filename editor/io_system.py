@@ -93,6 +93,12 @@ def io_log(message: str):
         debug_log("IO", message)
 
 
+#: In a connection's parameter, replaced by the value its output was fired
+#: with ('' for none): ``chosen={value}``, ``Status,FLOOR {value}``. A blank
+#: parameter takes the value whole, as it always has.
+VALUE_TOKEN = '{value}'
+
+
 # =============================================================================
 # INPUT/OUTPUT DEFINITIONS
 # =============================================================================
@@ -618,6 +624,11 @@ class IOManager:
             effective_param = conn.parameter
             if not effective_param and value is not None:
                 effective_param = value
+            elif VALUE_TOKEN in effective_param:
+                # A parameter that names the value takes it in place:
+                # "chosen={value}" writes a GUI list's row into a store.
+                effective_param = effective_param.replace(
+                    VALUE_TOKEN, '' if value is None else str(value))
             
             delay_str = f" (delay {conn.delay}s)" if conn.delay > 0 else ""
             io_log(f"{source_name}.{output_name} -> {conn.target_name}.{conn.input_name}{delay_str}")
@@ -1458,6 +1469,15 @@ def register_default_io():
             IODef('Enable',        'Allow spawning'),
             IODef('Disable',       'Prevent spawning'),
             IODef('SetTargetNode', 'Change spawn location to a different PathNode', 'string'),
+            IODef('Toggle',        'Allow spawning if prevented, prevent it if allowed'),
+            IODef('SetSpawnType',  'Spawn this kind of entity from now on (param: an '
+                                   'entity class, e.g. Monster, Prop; a GUI list row '
+                                   'passes its text)', 'string'),
+            IODef('SetSpawnCount', 'Entities made by each Spawn (param: a number)', 'int'),
+            IODef('SetMaxSpawn',   'The most it will ever make (param: a number; 0 '
+                                   'for no limit)', 'int'),
+            IODef('ResetCount',    'Forget how many it has made, so max_spawn counts '
+                                   'from 0 again'),
         ],
         outputs=[
             IODef('OnSpawn',       'Fired each time an entity is spawned'),
@@ -2386,8 +2406,29 @@ def _gui_entity_input(entity, input_lower, parameter, logic):
     from engine import gui_surface
     if input_lower not in {name.lower() for name, *_ in gui_surface.GUI_INPUTS}:
         return False
+    if input_lower == 'presselement':
+        _gui_press(entity, parameter, logic)
+        return True
     gui_surface.apply_input(entity, input_lower, parameter)
     return True
+
+
+def _gui_press(entity, parameter, logic):
+    """PressElement: press a GUI's button or list row from I/O, and fire
+    what the press fires on the brush, in this chain (so its activator is
+    whatever began the chain)."""
+    from engine import gui_surface
+    state = getattr(logic, 'editor_state', None)
+    lookup = gui_surface.store_lookup(getattr(state, 'things', ()) or (),
+                                      getattr(state, 'brushes', ()) or ())
+    fired = gui_surface.press_named(entity, parameter, lookup)
+    manager = getattr(logic, 'io_manager', None)
+    if manager is None:
+        return fired
+    for output, value in fired:
+        if output:
+            manager.fire_output(entity, output, value=value)
+    return fired
 
 
 register_entity_io(_gui_entity_io, _gui_entity_input)

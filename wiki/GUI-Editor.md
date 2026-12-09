@@ -122,6 +122,29 @@ Two more stores are built in:
 - `{param.name}`: one of this face's own [parameters](#one-gui-many-screens).
 - `{gui.page}`: the page the GUI is showing.
 
+### Reading the world
+
+A store name that is no LogicState reads the map itself, so a screen can show and grey out by anything without a LogicState written for it (`engine/gui_bindings.py`). `store` is looked for in this order:
+
+1. `param` and `gui`: the face's own parameters and page.
+2. A **LogicState** of that name.
+3. **`player`**, or a source a plugin adds ([Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API)).
+4. An **entity** of that name: any Thing or brush.
+
+In play the entity is the live one; in the editor, the authored one, so the GUI Editor shows what the map starts with.
+
+| Entity | Keys |
+| :--- | :--- |
+| Any | `name`, `type`, `enabled` / `disabled`, `hidden` / `visible`, `x` `y` `z`, and any of its properties (`{Gravity_Zone.gravity_direction}`) |
+| Portal | `active` (also `open`, `enabled`), `target` |
+| Spawner | `spawned` (also `count`), `max`, `remaining` (missing when unlimited), `full`, `spawn_type` |
+| Door | `state` (`open`, `closed`, `opening`, `closing`), `open`, `closed`, `moving` |
+| Mover | `node` (the PathNode it last reached), `waiting`, `moving` |
+| Monster | `health`, `dead`, `alive` |
+| `player` | `health`, `max_health`, `armor`, `dead`, `alive`, `keys`, `key_count`, `has_<key>`, `x` `y` `z` |
+
+So **Enabled if** `!Spawner.full` greys out a SPAWN button once the spawner has made its last, and a text `PORTALS {Portal_A.active}` follows the portal however it is opened.
+
 ### Animation
 
 | Animation | Effect | Speed |
@@ -197,6 +220,7 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `OnGuiFocus` | The player starts aiming at the screen | — |
 | `OnGuiBlur` | The player stops aiming at it | — |
 | `OnGuiPage` | The screen shows another page | The page's name |
+| `OnGuiPress` | Any button is pressed or list row chosen | The element's name |
 
 ### Inputs
 
@@ -209,7 +233,14 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `SelectListItem` | `list,row` | Selects a row, by number from 0 or by its text |
 | `SetGuiParam` | `name=value` | Sets a parameter |
 | `SetGuiPage` | page name | Shows that page |
-| `GuiOn` / `GuiOff` | — | Shows the screen, or blanks it (drawn dark and not usable) |
+| `GuiOn` / `GuiOff` / `ToggleGui` | — | Shows the screen, or blanks it (drawn dark and not usable) |
+| `ToggleElement` | element name | Shows it if hidden, hides it if shown |
+| `PressElement` | element name, or `list,row` | Presses the button, or chooses the row, as the player would: its outputs fire |
+| `SetListItems` | `list,row\|row\|row` | Replaces a list's rows |
+| `AddListItem` | `list,row` | Adds a row at the end |
+| `ClearList` | list name | Empties the list |
+
+A parameter can carry the value of the output that fires it: `{value}` in it is replaced by that value. `OnLogsSelect` → `SetGuiText` with `Status,You chose {value}` shows the row chosen.
 
 Changes made through I/O stay after Stop, as Fio's other I/O writes do.
 
@@ -232,6 +263,19 @@ The wiring:
 
 `Floor1` and `Floor3` are wired the same way. While the lift moves, the buttons grey out, the arrows scroll and the panel shows the floor it is going to. When it arrives, the buttons can be used again.
 
+### Example: a control room
+
+`maps/gui_control_test.json` (built by `tools/make_gui_control_test_map.py`) has one panel, `Control_Panel`, that works the room with plain I/O, and shows what it has done by [reading the world](#reading-the-world):
+
+| Button | Output | Target | Input | The panel shows |
+| :--- | :--- | :--- | :--- | :--- |
+| PORTALS | `OnPortals` | `Portal_A` | `Toggle` | OPEN or CLOSED, by `Portal_A.active` |
+| SPAWN | `OnSpawn` | `Spawner` | `Spawn` | `{Spawner.spawned} / {Spawner.max}`; greyed out by `!Spawner.full` |
+| GRAVITY | `OnGravity` | `Gravity_Zone` | `FlipGravity` | `PULL {Gravity_Zone.gravity_direction}` |
+| DOOR | `OnDoor` | `door` | `Toggle` | `{door.state}` |
+
+No LogicState is needed. Any input of any entity can be wired this way: a portal's `Enable`, a spawner's `SetSpawnType`, a gravity volume's `SetGravity`, a light's or a mover's inputs.
+
 ## In play
 
 <img src="images/gui-editor/gui-face-modern.png" width="400" alt="A modern GUI in the 3D view, with the cursor on the Floor 3 button">
@@ -240,6 +284,8 @@ The wiring:
 - The **cursor** follows the aim, and the button or list row under it is highlighted: lightened on a modern screen, in inverse video on a terminal. Coming onto a button that can be pressed plays a gentle beep (`assets/sounds/gui_beep.wav`); a greyed-out one stays silent.
 - **Use** or **Fire** presses what is under the cursor. The press is the screen's alone: a door or use-trigger behind the screen does not also open, and no shot is fired. A greyed-out button takes the press and fires nothing.
 - A blanked screen (`GuiOff`) cannot be focused.
+- **Through portals.** A screen seen through an open portal is drawn there, and can be aimed at and used through it; the reach counts the way to the portal and on from its partner.
+- **Save games** keep what I/O did to a screen: its page, parameters, texts, lists, what is shown and greyed out, and whether it is on.
 
 ## One GUI, many screens
 

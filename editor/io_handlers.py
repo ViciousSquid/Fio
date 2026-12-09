@@ -1629,6 +1629,43 @@ def register_all_input_handlers(io_manager: IOManager):
         if param:
             entity.properties['target_node'] = param
 
+    def spawner_toggle(entity, param, logic):
+        set_authored_flag(entity, 'disabled', not authored_flag(entity, 'disabled'))
+
+    def _spawn_class_name(text):
+        wanted = str(text or '').strip()
+        for key in ENTITY_TYPES:
+            if key.lower() == wanted.lower().replace(' ', ''):
+                return key
+        return None
+
+    def spawner_set_type(entity, param, logic):
+        """Spawn another kind of entity (a GUI list row's text, say)."""
+        name = _spawn_class_name(param)
+        if name is None:
+            debug_log("IO", f"LogicSpawner '{entity.name}': SetSpawnType "
+                            f"'{param}' is not an entity class: ignored")
+            return
+        entity.properties['spawn_type'] = name
+
+    def _spawner_int(entity, param, key, low):
+        try:
+            value = int(float(str(param).strip()))
+        except (TypeError, ValueError):
+            debug_log("IO", f"LogicSpawner '{entity.name}': {key} needs a "
+                            f"number, not '{param}'")
+            return
+        entity.properties[key] = max(low, value)
+
+    def spawner_set_count(entity, param, logic):
+        _spawner_int(entity, param, 'spawn_count', 1)
+
+    def spawner_set_max(entity, param, logic):
+        _spawner_int(entity, param, 'max_spawn', 0)
+
+    def spawner_reset_count(entity, param, logic):
+        entity.properties.pop('_spawn_count', None)
+
     # ==========================================================================
     # SHAKE INPUTS (purely visual: engine.shake)
     # ==========================================================================
@@ -1657,6 +1694,11 @@ def register_all_input_handlers(io_manager: IOManager):
     io_manager.register_input_handler('logic_spawner', 'enable',        spawner_enable)
     io_manager.register_input_handler('logic_spawner', 'disable',       spawner_disable)
     io_manager.register_input_handler('logic_spawner', 'settargetnode', spawner_set_target)
+    io_manager.register_input_handler('logic_spawner', 'toggle',        spawner_toggle)
+    io_manager.register_input_handler('logic_spawner', 'setspawntype',  spawner_set_type)
+    io_manager.register_input_handler('logic_spawner', 'setspawncount', spawner_set_count)
+    io_manager.register_input_handler('logic_spawner', 'setmaxspawn',   spawner_set_max)
+    io_manager.register_input_handler('logic_spawner', 'resetcount',    spawner_reset_count)
 
     # ==========================================================================
     # LOGIC STATE INPUTS

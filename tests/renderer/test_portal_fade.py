@@ -94,3 +94,36 @@ def test_a_faded_out_inactive_portal_is_not_drawn(ctx):
     table.portal_active[:] = False
     table.portal_fade[:] = 0.0
     assert not len(renderer._portal_candidate_slots(table, table.portal_slots, glm.vec3(0, 0, 150)))
+
+
+def test_the_scene_overlay_is_drawn_in_the_portals_view_under_its_stencil(ctx):
+    """What the host draws over the scene (the GUI screens) is drawn in the
+    portal's view too: inside the aperture only, after the view's scene,
+    with the virtual camera's eye."""
+    import OpenGL.GL as gl
+    _context, renderer = ctx
+    eyes = []
+
+    def overlay(projection, view, eye):                # over everything: green
+        eyes.append((float(eye.x), float(eye.y), float(eye.z)))
+        renderer._portal_upload_quad([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)])
+        gl.glDisable(gl.GL_DEPTH_TEST)
+        gl.glUseProgram(renderer._portal_rim_shader)
+        identity = glm.mat4(1.0)
+        ident = glm.value_ptr(identity)
+        gl.glUniformMatrix4fv(renderer._portal_rim_proj_loc, 1, gl.GL_FALSE, ident)
+        gl.glUniformMatrix4fv(renderer._portal_rim_view_loc, 1, gl.GL_FALSE, ident)
+        gl.glUniform4f(renderer._portal_rim_color_loc, 0.0, 1.0, 0.0, 1.0)
+        gl.glBindVertexArray(renderer._portal_quad_vao)
+        gl.glDrawArrays(gl.GL_TRIANGLE_FAN, 0, 4)
+        gl.glEnable(gl.GL_DEPTH_TEST)
+
+    renderer.portal_scene_overlay = overlay
+    try:
+        pixel = _render(ctx, 1.0)
+    finally:
+        renderer.portal_scene_overlay = None
+    assert len(eyes) == 1
+    # The virtual camera looks out of B, 2000 along x from A.
+    assert eyes[0][0] == pytest.approx(2000.0, abs=200.0)
+    assert np.abs(pixel - np.array([0, 255, 0])).max() <= 3, pixel

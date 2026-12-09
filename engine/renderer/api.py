@@ -381,6 +381,12 @@ class RendererOptions(Protocol):
     #: How far from the camera wet decals reflect, in world units; 0 for
     #: none. The console's ``decalfade`` sets it.
     decal_reflection_fade: float
+    #: Drawn into each portal's view after that view's scene, under its
+    #: stencil: ``overlay(projection, view, eye)``, or None. The host sets
+    #: it each frame for what it draws over the scene itself -- the GUI
+    #: screens (engine.play_passes.GuiScreens.attach_portals) -- so a
+    #: screen seen through a portal is there as it is face to face.
+    portal_scene_overlay: object
 
     # -- drawing the host asks for when it is there -------------------------------
 

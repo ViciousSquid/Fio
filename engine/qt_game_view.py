@@ -1460,14 +1460,31 @@ class QtGameView(QOpenGLWidget):
         """The brushes carrying GUI layouts (engine.play_passes.gui_brushes)."""
         return play_passes.gui_brushes(render_state)
 
-    def _draw_gui_surfaces(self, render_state, projection, view, eye):
-        """The GUI screens on tools/gui faces (engine.play_passes.GuiScreens),
-        over the scene and depth-tested against it."""
+    def _gui_screens_pass(self):
         screens = getattr(self, '_gui_screens', None)
         if screens is None:
             screens = self._gui_screens = play_passes.GuiScreens()
-        things = getattr(getattr(self.editor, 'state', None), 'things', ()) or ()
-        screens.draw(render_state, projection, view, eye, things)
+        return screens
+
+    def _attach_gui_portals(self, render_state):
+        """Hand the renderer this frame's GUI screens for its portal views
+        (engine.play_passes.GuiScreens.attach_portals)."""
+        renderer = getattr(self, 'renderer', None)
+        if renderer is None:
+            return
+        state = getattr(self.editor, 'state', None)
+        self._gui_screens_pass().attach_portals(
+            renderer, render_state, getattr(state, 'things', ()) or (),
+            getattr(state, 'brushes', ()) or ())
+
+    def _draw_gui_surfaces(self, render_state, projection, view, eye):
+        """The GUI screens on tools/gui faces (engine.play_passes.GuiScreens),
+        over the scene and depth-tested against it."""
+        screens = self._gui_screens_pass()
+        state = getattr(self.editor, 'state', None)
+        things = getattr(state, 'things', ()) or ()
+        brushes = getattr(state, 'brushes', ()) or ()
+        screens.draw(render_state, projection, view, eye, things, brushes)
 
     def _draw_clip_brushes(self, render_state):
         """Clip brushes (engine.brush_faces.is_clip), see-through: every
@@ -1846,6 +1863,9 @@ class QtGameView(QOpenGLWidget):
             _pmgr.emit("render.pre_scene", viewport=self, renderer=self.renderer,
                        projection=self.projection_matrix, view=self.view_matrix,
                        camera_pos=camera_pos, play_mode=self.play_mode)
+
+        # GUI screens seen through a portal are drawn in its view too.
+        self._attach_gui_portals(render_state)
 
         if _splitscreen:
             _w, _h = self.width(), self.height()

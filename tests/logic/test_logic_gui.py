@@ -54,7 +54,7 @@ def test_use_on_a_screen_presses_the_button_and_is_the_screens_alone(monkeypatch
     gui, _layout, _values, fired, look = _world(monkeypatch)
     look(190, 200)
     assert gui.tick(use_pressed=True) is True
-    assert fired == [('OnGuiFocus', None), ('OnFloor3', None)]
+    assert fired == [('OnGuiFocus', None), ('OnFloor3', None), ('OnGuiPress', 'Floor3')]
     key, _u, _v, hit, pressed = gui.published_focus()
     assert key == ('panel', 'south') and hit == (0, -1) and pressed
 
@@ -66,7 +66,7 @@ def test_a_greyed_out_button_fires_nothing_and_a_list_row_sends_its_text(monkeyp
     gui.tick(use_pressed=True)
     look(190, 300 + gs.list_row_height(layout['elements'][1], layout) * 1.5)
     gui.tick(use_pressed=True)
-    assert fired == [('OnGuiFocus', None), ('OnLogsSelect', 'two')]
+    assert fired == [('OnGuiFocus', None), ('OnLogsSelect', 'two'), ('OnGuiPress', 'Logs')]
     assert layout['elements'][1]['selected'] == 1
 
 
@@ -127,3 +127,62 @@ def test_the_beep_is_a_short_quiet_sound_the_game_has():
         assert beep.getnframes() / beep.getframerate() < 0.2
     # The engine's own: kept off the Asset Browser's Audio tab.
     assert is_gameplay_sound(GUI_BEEP_SOUND)
+
+
+# --- Through a portal ------------------------------------------------------------
+
+def _through_portal_world(monkeypatch, *, active=True):
+    """The panel of _world, and an open portal pair: A at x=500 facing +z,
+    and its partner B 56 units in front of the panel, facing it."""
+    from editor.things import Portal
+    from engine import portal_transform as pt
+    from tests.helpers.worlds import make_thing
+    gui, layout, values, fired, _look = _world(monkeypatch)
+    a = make_thing(Portal, 'A', (500.0, 48.0, 0.0), portal_target='B',
+                   rotation=[0.0, 0.0, 0.0], active=active)
+    b = make_thing(Portal, 'B', (0.0, 48.0, -60.0), portal_target='A',
+                   rotation=[0.0, 0.0, 0.0], active=active)
+    portals = _Bag()
+    portals.portal_things = [a, b]
+    portals.portal_target_things = [b, a]
+    gui.logic.portal_runtime = portals
+    brush = gui.logic.editor_state.brushes[0]
+    frame = gs.face_frame(brush, 'south', layout)
+
+    def look(x, y):
+        point = frame.point(x / 384, y / 512)
+        on_b = (float(point[0]), float(point[1]), -60.0)
+        on_a = pt.map_point(b.pos, b.get_basis(), a.pos, a.get_basis(), on_b)
+        eye = (on_a[0], on_a[1], on_a[2] + 40.0)
+        gui.logic.combat_runtime._aim = lambda: (
+            glm.vec3(*eye), glm.normalize(glm.vec3(on_a[0] - eye[0], on_a[1] - eye[1],
+                                                   on_a[2] - eye[2])))
+
+    return gui, layout, fired, look
+
+
+def test_a_screen_seen_through_an_open_portal_is_aimed_at_and_pressed(monkeypatch):
+    gui, _layout, fired, look = _through_portal_world(monkeypatch)
+    look(190, 200)
+    assert gui.tick(use_pressed=True) is True
+    assert fired == [('OnGuiFocus', None), ('OnFloor3', None), ('OnGuiPress', 'Floor3')]
+    _key, u, v, hit, _pressed = gui.published_focus()
+    assert hit == (0, -1)
+    assert u == pytest.approx(190 / 384, abs=0.01) and v == pytest.approx(200 / 512, abs=0.01)
+
+
+def test_a_closed_portal_shows_no_screen_behind_it(monkeypatch):
+    gui, _layout, fired, look = _through_portal_world(monkeypatch, active=False)
+    look(190, 200)
+    assert gui.tick(use_pressed=True) is False
+    assert fired == []
+
+
+def test_the_reach_counts_the_way_to_the_portal_too(monkeypatch):
+    gui, _layout, fired, look = _through_portal_world(monkeypatch)
+    look(190, 200)
+    # Stand back from A until the whole way is out of reach.
+    origin, direction = gui.logic.combat_runtime._aim()
+    far = origin - direction * (gs.USE_REACH - 60.0)
+    gui.logic.combat_runtime._aim = lambda: (far, direction)
+    assert gui.tick(use_pressed=True) is False

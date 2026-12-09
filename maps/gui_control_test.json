@@ -1,0 +1,850 @@
+{
+    "version": 5,
+    "mass_unit": "kg",
+    "brushes": [
+        {
+            "id": "636e01dd-3a74-5893-9951-16c4e9c7a38b",
+            "name": "Floor",
+            "pos": [
+                0.0,
+                -56.0,
+                0.0
+            ],
+            "size": [
+                1056.0,
+                16.0,
+                1056.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "2ee2b80d-4cc1-5b21-b8cf-775dbe3c098e",
+            "name": "Ceiling",
+            "pos": [
+                0.0,
+                448.0,
+                0.0
+            ],
+            "size": [
+                1056.0,
+                16.0,
+                1056.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "ffd5ab0c-0ef4-5ee1-899d-42ad9717cdbe",
+            "name": "West",
+            "pos": [
+                -520.0,
+                192.0,
+                0.0
+            ],
+            "size": [
+                16.0,
+                496.0,
+                1056.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "eb8a7580-e3c6-58b9-ace2-009c2e9a5da4",
+            "name": "East",
+            "pos": [
+                520.0,
+                192.0,
+                0.0
+            ],
+            "size": [
+                16.0,
+                496.0,
+                1056.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "b038a389-c18a-506f-97f9-6b3047978085",
+            "name": "North",
+            "pos": [
+                0.0,
+                192.0,
+                520.0
+            ],
+            "size": [
+                1056.0,
+                496.0,
+                16.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "52d7a3fa-c651-5834-8d0a-8f7b5ae01642",
+            "name": "South",
+            "pos": [
+                0.0,
+                192.0,
+                -520.0
+            ],
+            "size": [
+                1056.0,
+                496.0,
+                16.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "c7060abe-d583-56dc-a0f9-f6ee39166d12",
+            "name": "Divider_West",
+            "pos": [
+                -288.0,
+                192.0,
+                -128.0
+            ],
+            "size": [
+                448.0,
+                480.0,
+                32.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "341c2851-20b2-505b-b257-3cc9f165ee21",
+            "name": "Divider_East",
+            "pos": [
+                288.0,
+                192.0,
+                -128.0
+            ],
+            "size": [
+                448.0,
+                480.0,
+                32.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "8905feee-513e-5c25-a83a-323a7a7150dc",
+            "name": "door",
+            "pos": [
+                0.0,
+                192.0,
+                -128.0
+            ],
+            "size": [
+                128.0,
+                480.0,
+                24.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            },
+            "is_door": true,
+            "door_direction": "up",
+            "door_distance": 200.0,
+            "door_lip": 8.0,
+            "door_speed": 200.0
+        },
+        {
+            "id": "b10ddeed-0b30-5552-9e8f-c73c1300c6e7",
+            "name": "Pillar",
+            "pos": [
+                0.0,
+                192.0,
+                128.0
+            ],
+            "size": [
+                192.0,
+                480.0,
+                32.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "71890627-f2bc-5675-928b-ccc7a752ccf7",
+            "name": "Control_Panel",
+            "pos": [
+                0.0,
+                40.0,
+                145.5
+            ],
+            "size": [
+                160.0,
+                120.0,
+                3.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "tools/gui.png",
+                "south": "Metal_08-512x512.png"
+            },
+            "gui_faces": {
+                "north": {
+                    "size": [
+                        512,
+                        384
+                    ],
+                    "background": "",
+                    "background_colour": [
+                        16,
+                        22,
+                        30
+                    ],
+                    "border": [
+                        90,
+                        160,
+                        210
+                    ],
+                    "border_width": 0,
+                    "rotation": 0,
+                    "cursor": true,
+                    "enabled": true,
+                    "params": {},
+                    "style": "modern",
+                    "phosphor": "green",
+                    "columns": 48,
+                    "bezel": true,
+                    "bezel_colour": [
+                        40,
+                        38,
+                        35
+                    ],
+                    "pages": [],
+                    "page": "",
+                    "elements": [
+                        {
+                            "type": "text",
+                            "name": "Title",
+                            "visible": true,
+                            "rect": [
+                                0.0,
+                                0.0,
+                                512.0,
+                                52.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "CONTROL ROOM",
+                            "font": "Fio UI Bold",
+                            "size": 30,
+                            "colour": [
+                                230,
+                                240,
+                                250
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false,
+                            "strip": true
+                        },
+                        {
+                            "type": "button",
+                            "name": "Portals",
+                            "visible": true,
+                            "rect": [
+                                16.0,
+                                66.0,
+                                236.0,
+                                64.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "PORTALS",
+                            "font": "Fio UI Bold",
+                            "size": 24,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Spawn",
+                            "visible": true,
+                            "rect": [
+                                16.0,
+                                144.0,
+                                236.0,
+                                64.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "SPAWN",
+                            "font": "Fio UI Bold",
+                            "size": 24,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "!Spawner.full",
+                            "goto": "",
+                            "align": "center"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Gravity",
+                            "visible": true,
+                            "rect": [
+                                16.0,
+                                222.0,
+                                236.0,
+                                64.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "FLIP GRAVITY",
+                            "font": "Fio UI Bold",
+                            "size": 24,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Door",
+                            "visible": true,
+                            "rect": [
+                                16.0,
+                                300.0,
+                                236.0,
+                                64.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "DOOR",
+                            "font": "Fio UI Bold",
+                            "size": 24,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center"
+                        },
+                        {
+                            "type": "text",
+                            "name": "Portals_Open",
+                            "visible": true,
+                            "rect": [
+                                264.0,
+                                66.0,
+                                232.0,
+                                64.0
+                            ],
+                            "visible_if": "Portal_A.active",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "OPEN",
+                            "font": "Fio UI",
+                            "size": 26,
+                            "colour": [
+                                150,
+                                230,
+                                170
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        },
+                        {
+                            "type": "text",
+                            "name": "Portals_Closed",
+                            "visible": true,
+                            "rect": [
+                                264.0,
+                                66.0,
+                                232.0,
+                                64.0
+                            ],
+                            "visible_if": "!Portal_A.active",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "CLOSED",
+                            "font": "Fio UI",
+                            "size": 26,
+                            "colour": [
+                                240,
+                                120,
+                                110
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        },
+                        {
+                            "type": "text",
+                            "name": "Spawned",
+                            "visible": true,
+                            "rect": [
+                                264.0,
+                                144.0,
+                                232.0,
+                                64.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "{Spawner.spawned} / {Spawner.max}",
+                            "font": "Fio UI",
+                            "size": 26,
+                            "colour": [
+                                150,
+                                230,
+                                170
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        },
+                        {
+                            "type": "text",
+                            "name": "Pull",
+                            "visible": true,
+                            "rect": [
+                                264.0,
+                                222.0,
+                                232.0,
+                                64.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "PULL {Gravity_Zone.gravity_direction}",
+                            "font": "Fio UI",
+                            "size": 26,
+                            "colour": [
+                                150,
+                                230,
+                                170
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        },
+                        {
+                            "type": "text",
+                            "name": "Door_State",
+                            "visible": true,
+                            "rect": [
+                                264.0,
+                                300.0,
+                                232.0,
+                                64.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "{door.state}",
+                            "font": "Fio UI",
+                            "size": 26,
+                            "colour": [
+                                150,
+                                230,
+                                170
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        }
+                    ]
+                }
+            },
+            "io_connections": [
+                {
+                    "output": "OnPortals",
+                    "target": "Portal_A",
+                    "input": "Toggle",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "540ef5db-c9fe-50cc-be2b-7b5e671d43c3"
+                },
+                {
+                    "output": "OnSpawn",
+                    "target": "Spawner",
+                    "input": "Spawn",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "9bd9a61c-8852-5c69-8ccb-cdc1b3ef853b"
+                },
+                {
+                    "output": "OnGravity",
+                    "target": "Gravity_Zone",
+                    "input": "FlipGravity",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "f75180c7-aa4f-523d-aec5-c90a8a5dfc34"
+                },
+                {
+                    "output": "OnDoor",
+                    "target": "door",
+                    "input": "Toggle",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "8905feee-513e-5c25-a83a-323a7a7150dc"
+                }
+            ]
+        },
+        {
+            "id": "f75180c7-aa4f-523d-aec5-c90a8a5dfc34",
+            "name": "Gravity_Zone",
+            "pos": [
+                0.0,
+                192.0,
+                -320.0
+            ],
+            "size": [
+                1024.0,
+                480.0,
+                352.0
+            ],
+            "textures": {
+                "east": "tools/gravity.jpg",
+                "west": "tools/gravity.jpg",
+                "top": "tools/gravity.jpg",
+                "down": "tools/gravity.jpg",
+                "north": "tools/gravity.jpg",
+                "south": "tools/gravity.jpg"
+            },
+            "is_gravity_volume": true,
+            "gravity_direction": "down",
+            "gravity_strength": 1.0,
+            "gravity_enabled": true,
+            "gravity_blend_time": 0.4,
+            "plain_face_textures": {
+                "south": "default.png",
+                "north": "default.png",
+                "west": "default.png",
+                "east": "default.png",
+                "down": "default.png",
+                "top": "default.png"
+            }
+        }
+    ],
+    "things": [
+        {
+            "type": "light",
+            "pos": [
+                0,
+                300,
+                200
+            ],
+            "properties": {
+                "type": "light",
+                "name": "Light_1",
+                "id": "10287e37-592d-55cd-8709-a8d362f24108",
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "intensity": 1.0,
+                "radius": 4096.0,
+                "state": "on",
+                "io_enabled": true,
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "playerstart",
+            "pos": [
+                0,
+                32,
+                400
+            ],
+            "properties": {
+                "type": "playerstart",
+                "name": "PlayerStart_1",
+                "id": "82f87dbb-e816-5405-855b-fe0fa5504f25",
+                "angle": 0.0,
+                "io_enabled": true,
+                "primary": true,
+                "creation_index": 0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "portal",
+            "pos": [
+                -511,
+                48.0,
+                300
+            ],
+            "properties": {
+                "type": "portal",
+                "name": "Portal_A",
+                "id": "540ef5db-c9fe-50cc-be2b-7b5e671d43c3",
+                "portal_target": "Portal_B",
+                "width": 128,
+                "height": 192,
+                "rotation": [
+                    90,
+                    0,
+                    0
+                ],
+                "active": false,
+                "color": [
+                    120,
+                    200,
+                    255
+                ],
+                "show_rim": true,
+                "io_enabled": true,
+                "fade_distance": 2048.0,
+                "angle": 0.0,
+                "portal_direction": "both",
+                "glasses": false,
+                "transit_sound": "",
+                "auto_open": false,
+                "auto_open_distance": 512.0,
+                "shimmer": "feather",
+                "shimmer_pulse": true,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "parent_local_pos": null,
+                "parent_local_yaw": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "portal",
+            "pos": [
+                511,
+                48.0,
+                300
+            ],
+            "properties": {
+                "type": "portal",
+                "name": "Portal_B",
+                "id": "3dc91516-06ad-5894-a3f2-6e7a161c51d9",
+                "portal_target": "Portal_A",
+                "width": 128,
+                "height": 192,
+                "rotation": [
+                    -90,
+                    0,
+                    0
+                ],
+                "active": false,
+                "color": [
+                    255,
+                    170,
+                    90
+                ],
+                "show_rim": true,
+                "io_enabled": true,
+                "fade_distance": 2048.0,
+                "angle": 0.0,
+                "portal_direction": "both",
+                "glasses": false,
+                "transit_sound": "",
+                "auto_open": false,
+                "auto_open_distance": 512.0,
+                "shimmer": "feather",
+                "shimmer_pulse": true,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "parent_local_pos": null,
+                "parent_local_yaw": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "logic_spawner",
+            "pos": [
+                380,
+                -32.0,
+                380
+            ],
+            "properties": {
+                "type": "logic_spawner",
+                "name": "Spawner",
+                "id": "9bd9a61c-8852-5c69-8ccb-cdc1b3ef853b",
+                "spawn_type": "Prop",
+                "max_spawn": 3,
+                "spawn_count": 1,
+                "spawn_radius": 32.0,
+                "target_node": "",
+                "spawn_properties": {},
+                "io_enabled": true
+            },
+            "io_connections": []
+        }
+    ],
+    "created": "2026-12-09T00:00:00"
+}

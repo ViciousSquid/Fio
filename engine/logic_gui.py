@@ -6,6 +6,9 @@ player's view ray is tested against every GUI face within reach
 meets is *focused*: the renderer draws its cursor and the hover highlight of
 the button or list row under it (published as ``RenderState.gui_focus``).
 
+A screen seen through an open portal pair is aimed at through it, within
+the same reach: the ray goes into one portal and on out of its partner.
+
 Pressing Use or Fire on a focused screen presses what is under the cursor,
 and the press is the screen's alone (no door behind it opens, no shot is
 fired): a button fires ``On<Name>`` on the brush, a list row selects the row
@@ -64,7 +67,8 @@ class LogicGui:
 
     def lookup(self):
         state = getattr(self.logic, 'editor_state', None)
-        return gs.store_lookup(getattr(state, 'things', ()) or ())
+        return gs.store_lookup(getattr(state, 'things', ()) or (),
+                               getattr(state, 'brushes', ()) or ())
 
     # -- aiming --------------------------------------------------------------------
     def _aim(self):
@@ -145,24 +149,18 @@ class LogicGui:
                 return False
         return True
 
-    def find_focus(self):
-        """``(brush, face, layout, t, u, v)`` of the GUI face aimed at, or None."""
-        brushes = self.brushes()
-        if not brushes:
-            return None
-        aim = self._aim()
-        if aim is None:
-            return None
-        origin, direction = aim
+    def _nearest(self, origin, direction, reach):
+        """``(brush, face, layout, t, u, v)`` of the nearest GUI face the
+        ray meets within *reach*, unblocked, or None."""
         best = None
-        for brush in brushes:
+        for brush in self.brushes():
             for face, layout in gs.gui_faces(brush):
                 if not layout.get('enabled', True):
                     continue
                 frame = gs.face_frame(brush, face, layout)
                 if frame is None:
                     continue
-                hit = frame.ray_uv(origin, direction, gs.USE_REACH)
+                hit = frame.ray_uv(origin, direction, reach)
                 if hit is None:
                     continue
                 t, u, v = hit
@@ -173,6 +171,87 @@ class LogicGui:
         if self._blocked(best[0], origin, direction, best[3]):
             return None
         return best
+
+    def _portal_pairs(self):
+        """``(portal, its open partner)`` for every open portal pair."""
+        portals = getattr(self.logic, 'portal_runtime', None)
+        things = getattr(portals, 'portal_things', None) or ()
+        targets = getattr(portals, 'portal_target_things', None) or ()
+        pairs = []
+        for portal, target in zip(things, targets):
+            if target is None:
+                continue
+            try:
+                if portal.is_active() and target.is_active():
+                    pairs.append((portal, target))
+            except Exception:
+                continue
+        return pairs
+
+    def _through_portal(self, origin, direction, reach, nearer_than):
+        """The GUI face seen through a portal: the ray goes into an open
+        portal's aperture, front to back, nearer than *nearer_than* and
+        within *reach*, and comes out of its partner with the reach left
+        (engine.portal_transform). ``(brush, face, layout, t, u, v)`` with
+        *t* the whole distance, or None."""
+        pairs = self._portal_pairs()
+        if not pairs:
+            return None
+        from engine import portal_transform as pt
+        best = None
+        for portal, target in pairs:
+            try:
+                normal = np.asarray(portal.get_normal(), dtype=np.float64)
+                pos = np.asarray(portal.pos, dtype=np.float64)
+            except Exception:
+                continue
+            denom = float(direction @ normal)
+            ahead = float((origin - pos) @ normal)
+            if denom >= -1e-9 or ahead <= 0.0:
+                continue
+            t = ahead / -denom
+            if t > reach or (nearer_than is not None and t >= nearer_than):
+                continue
+            hit = origin + direction * t
+            try:
+                inside = portal.contains_point(float(hit[0]), float(hit[1]),
+                                               float(hit[2]), margin=0.01)
+            except Exception:
+                inside = False
+            if not inside:
+                continue
+            if self._blocked({}, origin, direction, t):
+                continue
+            basis_a, basis_b = portal.get_basis(), target.get_basis()
+            out_origin = np.asarray(pt.map_point(portal.pos, basis_a, target.pos,
+                                                 basis_b, hit), dtype=np.float64)
+            out_dir = np.asarray(pt.map_direction(basis_a, basis_b, direction),
+                                 dtype=np.float64)
+            length = float(np.linalg.norm(out_dir))
+            if length <= 1e-9:
+                continue
+            out_dir /= length
+            found = self._nearest(out_origin, out_dir, reach - t)
+            if found is None:
+                continue
+            total = t + found[3]
+            if best is None or total < best[3]:
+                best = found[:3] + (total,) + found[4:]
+        return best
+
+    def find_focus(self):
+        """``(brush, face, layout, t, u, v)`` of the GUI face aimed at --
+        face to face, or through an open portal -- or None."""
+        if not self.brushes():
+            return None
+        aim = self._aim()
+        if aim is None:
+            return None
+        origin, direction = aim
+        direct = self._nearest(origin, direction, gs.USE_REACH)
+        through = self._through_portal(origin, direction, gs.USE_REACH,
+                                       None if direct is None else direct[3])
+        return through if through is not None else direct
 
     # -- the tick ----------------------------------------------------------------------
     def tick(self, use_pressed=False):

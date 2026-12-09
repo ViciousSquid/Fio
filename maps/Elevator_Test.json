@@ -1128,7 +1128,7 @@
                                 200,
                                 240
                             ],
-                            "enabled": false,
+                            "enabled": true,
                             "enabled_if": "",
                             "goto": "",
                             "align": "center",
@@ -1140,12 +1140,21 @@
             "io_connections": [
                 {
                     "output": "OnCall",
-                    "target": "Goto_Floor1",
+                    "target": "Call_Floor1",
                     "input": "Trigger",
                     "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "f95a2ba3-1d7e-54a8-a9b5-4be0fe4b1de5"
+                    "target_id": "cad7d7e7-efc3-5bdf-8c7f-37ad971bf0fc"
+                },
+                {
+                    "output": "OnCall",
+                    "target": "Open_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "0d518b90-3064-5eab-873d-6a03d6d1014e"
                 }
             ]
         },
@@ -1553,12 +1562,21 @@
             "io_connections": [
                 {
                     "output": "OnCall",
-                    "target": "Goto_Floor2",
+                    "target": "Call_Floor2",
                     "input": "Trigger",
                     "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "26e4d8a9-4d8e-57b2-a82e-0a854ae4e512"
+                    "target_id": "ac33fcbb-a58e-510e-8158-ac981e4ad123"
+                },
+                {
+                    "output": "OnCall",
+                    "target": "Open_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "d62ec05e-3f71-5aed-b4f7-586ce91253ea"
                 }
             ]
         },
@@ -1966,12 +1984,21 @@
             "io_connections": [
                 {
                     "output": "OnCall",
-                    "target": "Goto_Floor3",
+                    "target": "Call_Floor3",
                     "input": "Trigger",
                     "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "219386d6-b8e4-5b82-a65d-41a96eb8c1f7"
+                    "target_id": "ad45fe9a-a4ad-5607-b578-a96a5dcbd8f9"
+                },
+                {
+                    "output": "OnCall",
+                    "target": "Open_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "19e15549-3ab7-5feb-9a5b-03795402e3fb"
                 }
             ]
         },
@@ -2584,6 +2611,60 @@
                 },
                 {
                     "output": "OnTrigger",
+                    "target": "Call_Floor1",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "cad7d7e7-efc3-5bdf-8c7f-37ad971bf0fc"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor1",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "0d518b90-3064-5eab-873d-6a03d6d1014e"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Call_Floor2",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "ac33fcbb-a58e-510e-8158-ac981e4ad123"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor2",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "d62ec05e-3f71-5aed-b4f7-586ce91253ea"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Call_Floor3",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "ad45fe9a-a4ad-5607-b578-a96a5dcbd8f9"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor3",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "19e15549-3ab7-5feb-9a5b-03795402e3fb"
+                },
+                {
+                    "output": "OnTrigger",
                     "target": "Depart_Floor1",
                     "input": "Trigger",
                     "parameter": "",
@@ -2728,12 +2809,30 @@
                 },
                 {
                     "output": "OnTrigger",
-                    "target": "Lift_Tablet",
-                    "input": "EnableElement",
-                    "parameter": "Floor2",
+                    "target": "Call_Floor1",
+                    "input": "Disable",
+                    "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                    "target_id": "cad7d7e7-efc3-5bdf-8c7f-37ad971bf0fc"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor1",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "0d518b90-3064-5eab-873d-6a03d6d1014e"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Floor1_Panel",
+                    "input": "EnableElement",
+                    "parameter": "Call",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "ba2403f3-7cfe-5df6-b6b0-a0a7a0a0ce21"
                 },
                 {
                     "output": "OnTrigger",
@@ -2748,7 +2847,7 @@
                     "output": "OnTrigger",
                     "target": "Lift_Tablet",
                     "input": "EnableElement",
-                    "parameter": "Floor3",
+                    "parameter": "Floor2",
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
@@ -2761,6 +2860,15 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "6822399c-783d-5736-8192-972fe6f06859"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "EnableElement",
+                    "parameter": "Floor3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -2815,6 +2923,60 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -320.0,
+                120.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": true,
+                "name": "Call_Floor1",
+                "id": "cad7d7e7-efc3-5bdf-8c7f-37ad971bf0fc",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Goto_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "f95a2ba3-1d7e-54a8-a9b5-4be0fe4b1de5"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -360.0,
+                120.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": false,
+                "name": "Open_Floor1",
+                "id": "0d518b90-3064-5eab-873d-6a03d6d1014e",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F1",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba"
                 }
             ]
         },
@@ -3275,6 +3437,60 @@
                 },
                 {
                     "output": "OnTrigger",
+                    "target": "Call_Floor1",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "cad7d7e7-efc3-5bdf-8c7f-37ad971bf0fc"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor1",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "0d518b90-3064-5eab-873d-6a03d6d1014e"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Call_Floor2",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "ac33fcbb-a58e-510e-8158-ac981e4ad123"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor2",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "d62ec05e-3f71-5aed-b4f7-586ce91253ea"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Call_Floor3",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "ad45fe9a-a4ad-5607-b578-a96a5dcbd8f9"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor3",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "19e15549-3ab7-5feb-9a5b-03795402e3fb"
+                },
+                {
+                    "output": "OnTrigger",
                     "target": "Depart_Floor2",
                     "input": "Trigger",
                     "parameter": "",
@@ -3419,12 +3635,21 @@
                 },
                 {
                     "output": "OnTrigger",
-                    "target": "Lift_Tablet",
-                    "input": "EnableElement",
-                    "parameter": "Floor1",
+                    "target": "Call_Floor2",
+                    "input": "Disable",
+                    "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                    "target_id": "ac33fcbb-a58e-510e-8158-ac981e4ad123"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor2",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "d62ec05e-3f71-5aed-b4f7-586ce91253ea"
                 },
                 {
                     "output": "OnTrigger",
@@ -3439,10 +3664,19 @@
                     "output": "OnTrigger",
                     "target": "Lift_Tablet",
                     "input": "EnableElement",
-                    "parameter": "Floor3",
+                    "parameter": "Floor1",
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Floor2_Panel",
+                    "input": "EnableElement",
+                    "parameter": "Call",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "4c1e3f09-bc7b-5e0f-b97d-81e33d9ef598"
                 },
                 {
                     "output": "OnTrigger",
@@ -3452,6 +3686,15 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "6822399c-783d-5736-8192-972fe6f06859"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "EnableElement",
+                    "parameter": "Floor3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -3506,6 +3749,60 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -320.0,
+                376.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": false,
+                "name": "Call_Floor2",
+                "id": "ac33fcbb-a58e-510e-8158-ac981e4ad123",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Goto_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "26e4d8a9-4d8e-57b2-a82e-0a854ae4e512"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -360.0,
+                376.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": true,
+                "name": "Open_Floor2",
+                "id": "d62ec05e-3f71-5aed-b4f7-586ce91253ea",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F2",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "90e88a57-3b5b-5542-84ba-f89fc1b11fb3"
                 }
             ]
         },
@@ -3966,6 +4263,60 @@
                 },
                 {
                     "output": "OnTrigger",
+                    "target": "Call_Floor1",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "cad7d7e7-efc3-5bdf-8c7f-37ad971bf0fc"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor1",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "0d518b90-3064-5eab-873d-6a03d6d1014e"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Call_Floor2",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "ac33fcbb-a58e-510e-8158-ac981e4ad123"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor2",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "d62ec05e-3f71-5aed-b4f7-586ce91253ea"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Call_Floor3",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "ad45fe9a-a4ad-5607-b578-a96a5dcbd8f9"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor3",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "19e15549-3ab7-5feb-9a5b-03795402e3fb"
+                },
+                {
+                    "output": "OnTrigger",
                     "target": "Depart_Floor3",
                     "input": "Trigger",
                     "parameter": "",
@@ -4110,12 +4461,21 @@
                 },
                 {
                     "output": "OnTrigger",
-                    "target": "Lift_Tablet",
-                    "input": "EnableElement",
-                    "parameter": "Floor1",
+                    "target": "Call_Floor3",
+                    "input": "Disable",
+                    "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                    "target_id": "ad45fe9a-a4ad-5607-b578-a96a5dcbd8f9"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Open_Floor3",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "19e15549-3ab7-5feb-9a5b-03795402e3fb"
                 },
                 {
                     "output": "OnTrigger",
@@ -4130,7 +4490,7 @@
                     "output": "OnTrigger",
                     "target": "Lift_Tablet",
                     "input": "EnableElement",
-                    "parameter": "Floor2",
+                    "parameter": "Floor1",
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
@@ -4143,6 +4503,24 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "4c1e3f09-bc7b-5e0f-b97d-81e33d9ef598"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "EnableElement",
+                    "parameter": "Floor2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Floor3_Panel",
+                    "input": "EnableElement",
+                    "parameter": "Call",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "6822399c-783d-5736-8192-972fe6f06859"
                 }
             ]
         },
@@ -4197,6 +4575,60 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -320.0,
+                632.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": false,
+                "name": "Call_Floor3",
+                "id": "ad45fe9a-a4ad-5607-b578-a96a5dcbd8f9",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Goto_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "219386d6-b8e4-5b82-a65d-41a96eb8c1f7"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -360.0,
+                632.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": true,
+                "name": "Open_Floor3",
+                "id": "19e15549-3ab7-5feb-9a5b-03795402e3fb",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F3",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1d0c814b-bc0d-560f-a92c-45bf03f8f8fe"
                 }
             ]
         },

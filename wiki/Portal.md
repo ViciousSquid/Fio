@@ -36,6 +36,7 @@ Place a portal on a wall, flush with it or a little in front, as Portal 2's link
 Walking through A puts the player at B with position, velocity and view turned by the rotation between the two portals. There is no transit cooldown: coming out of B the player moves away from it, and walking straight back in takes them back to A. Gravity stays world-down.
 
 * **Physics bodies** (`prop_physics` and physics brushes) go through an open pair as the player does; a body bigger than the aperture does not.
+* **Carried props.** A `prop_physics` the player is carrying goes through with them: once its leading face is into the aperture it comes out of the partner, still in the player's hands, turned as the player is. One too wide or tall for the aperture cannot go through: pushed up against the portal it is let go of, and stays on this side.
 * **Projectiles** go through.
 * **Monsters** hear a player's transit at both ends, and see, shoot and chase through an open pair when it is the shorter way to their target (`engine/portal_sight.py`). A monster's `portal_aware` setting also lets it use a PathNode seen only through a portal ([Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)).
 
@@ -46,6 +47,8 @@ With **Attach to Mover**, a portal rides its mover rigidly in Play: its place an
 ## Linked portals share one active state
 
 Portals linked by `portal_target` -- either way round, and through chains of links -- are always all active or all inactive (`editor/portal_links.py`). `Enable`, `Disable` and `Toggle` on one switch them all, as do the console commands, the property panel and linking (the newly linked portal takes the edited portal's state). Only the portal that was sent the input fires its output. A map or save whose linked portals disagree loads with all of them inactive.
+
+A [GUI](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor) can open and close a portal with plain I/O (a button's output → `Toggle`), show whether it is open as `{Portal_A.active}`, and be seen and used through one.
 
 ## Inputs
 

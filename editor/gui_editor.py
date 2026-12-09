@@ -572,8 +572,10 @@ class GuiEditorWindow(QDialog):
         return not page or page.lower() == self.current_view_page().lower()
 
     def lookup(self):
-        things = getattr(getattr(self.editor, 'state', None), 'things', ()) or ()
-        return gs.store_lookup(things)
+        state = getattr(self.editor, 'state', None)
+        things = getattr(state, 'things', ()) or ()
+        brushes = getattr(state, 'brushes', ()) or ()
+        return gs.store_lookup(things, brushes)
 
     # -- undo and commit -------------------------------------------------------
     def begin_change(self):

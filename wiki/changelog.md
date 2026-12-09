@@ -95,6 +95,12 @@ See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Colli
 - **GUI look and feel.** Modern buttons have square corners. A text element can sit on a strip (a banner), a button can have a corner cut off, and coming onto a usable button plays a gentle beep. In the GUI Editor, a bar under the tabs holds **+** and **−** (add and delete an element) and **Apply**.
 - **GUI files.** **New GUI** starts a blank GUI on the face. `assets/gui` has fourteen example GUIs to start from: call, door and light panels, modern and retro keypads, a lock screen, signs, a paged menu, a green readout on an old monitor, and green and amber terminals with mail and notes.
 - **Keypads.** A button's **Action** makes it a keypad key that types, clears or enters. The keypad checks the screen's `code` itself, shows what is typed and fires `OnCodeCorrect` or `OnCodeWrong`, so a keypad door needs one wire. **Save GUI As...** and **Load GUI...** keep a GUI as a `.fiogui` file in `assets/gui`, to use again on any face.
+- **GUIs read the world.** `{Name.key}` reads any entity by name as well as LogicStates: whether a portal is open, how many a spawner has made and whether it is full, a door's state, a mover's node, a monster's health, any property. `{player.key}` reads the player's health, armour and keys. A screen shows and greys out by these with no LogicState written for it.
+- **GUIs drive the world.** One panel can open portals, spawn things, change gravity and open doors through the existing I/O: `maps/gui_control_test.json` does all four. New GUI inputs `PressElement`, `ToggleElement`, `ToggleGui`, `SetListItems`, `AddListItem` and `ClearList`, and the output `OnGuiPress` on every press. `{value}` in a connection's parameter is replaced by the value the output fired with.
+- **GUIs through portals.** A screen seen through an open portal is drawn there, in both renderers, and can be aimed at and used through it.
+- **GUIs in save games.** A save keeps what I/O did to a screen: its page, parameters, texts, lists and what is shown, greyed out or blanked.
+- **Spawner inputs.** `Toggle`, `SetSpawnType`, `SetSpawnCount`, `SetMaxSpawn` and `ResetCount`.
+- **Plugins.** `register_gui_source` and `register_gui_entity_reader` let a plugin's values and entities be shown on screens; `gui_press`, `gui_input` and `gui_focus` work screens from a plugin.
 
 See [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor).
 
@@ -121,6 +127,7 @@ See [Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes).
 - **Shimmer.** A portal's **Shimmer** (Off, Feather or Rim; Feather by default) feathers its aperture's edges into what is around it.
 - **Through portals.** Monsters see, shoot and chase through a portal when it is the shorter way to their target. Physics bodies go through open portals with their turn, velocity and spin, and a player's transit is heard at both ends.
 - **Safe exit.** A player or body that would not fit at the exit comes out just in front of the portal instead.
+- **Carrying through portals.** A `prop_physics` the player is carrying goes through a portal with them, still in their hands. One wider or taller than the aperture is let go of when pushed up against it, and stays behind.
 
 ## MONSTERS
 
@@ -199,7 +206,8 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 ## MAPS AND ASSETS
 
 - **button_test.** The red button is replaced by a keypad: type 1234 to open the locked door, and the lock screen beside it turns from LOCKED to UNLOCKED.
-- **Elevator_Test.** A three-floor building with a working lift, worked only by GUIs: a CALL panel beside each shaft door and a tablet that rides in the car, both greyed out while the lift moves. Shaft doors close themselves and give way, and floor indicators show where the lift is.
+- **gui_control_test.** One GUI panel opens portals, spawns props, flips gravity and opens a door through plain I/O, and shows what it has done without a LogicState.
+- **Elevator_Test.** A three-floor building with a working lift, worked only by GUIs: a CALL panel beside each shaft door and a tablet that rides in the car, both greyed out while the lift moves. CALL where the lift waits opens its door, so the lift can be entered from the start and after its door has shut. Shaft doors close themselves and give way, and floor indicators show where the lift is.
 - **gravity_test.** A gravity chamber whose walls can each be made the floor, with physics props, monsters and an upside-down portal exit.
 - **portal_test_moving.** A portal riding a rotating turntable, linked to a fixed one.
 - **physics_test.** A tower of crate brushes knocked down by a burning, exploding oil barrel.

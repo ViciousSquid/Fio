@@ -955,6 +955,7 @@ class LogicPortals:
             return
 
         p = player.pos
+        before = (float(p.x), float(p.y), float(p.z))
         tx, ty, tz = portal_map_point(
             portal_a.pos,
             portal_a.get_basis(),
@@ -1019,8 +1020,144 @@ class LogicPortals:
         half = _player_half(player)
         if half is not None:
             self._push_from_exit(portal_b, mapped, half)
+        self._carry_held_through(portal_a, portal_b, delta, before, mapped)
         self._alert_monsters(portal_a, mapped)
         self._play_transit_sound(portal_a, portal_b)
+
+    # -- what the player carries --------------------------------------------------
+
+    def held_box(self, entity, turn=None):
+        """The world half size of *entity*'s physics body, turned by the 3x3
+        *turn* when given, or None for an entity with no body."""
+        session = getattr(self.logic, 'session_runtime', None)
+        world = getattr(session, 'physics_world', None)
+        body = world.get_body(entity) if world is not None else None
+        if body is None:
+            return None
+        size = body.half_extents
+        if body.shape == 'sphere':
+            return (float(size[0]),) * 3
+        q = tuple(body.orientation)
+        if turn is not None:
+            q = _qmul(_quat_from_matrix(turn), q)
+        rot = _qmat(q)
+        return tuple(abs(rot[i][0]) * size[0] + abs(rot[i][1]) * size[1]
+                     + abs(rot[i][2]) * size[2] for i in range(3))
+
+    def fits_aperture(self, portal, entity):
+        """Whether *entity* (a carried Prop) goes through *portal*'s
+        aperture as it is turned now: its body no wider and no taller than
+        the aperture. One with no body always fits."""
+        box = self.held_box(entity)
+        if box is None:
+            return True
+        right, up, _normal = portal.get_basis()
+        return (_reach(right, box) <= portal.get_width() * 0.5 + _BODY_EDGE_TOLERANCE
+                and _reach(up, box) <= portal.get_height() * 0.5 + _BODY_EDGE_TOLERANCE)
+
+    def segment_through(self, start, end):
+        """The open aperture the segment *start* -> *end* goes into, front
+        to back: ``(portal, partner, t)`` with *t* the fraction of the way
+        where it crosses, or None. The nearest, when it crosses several."""
+        best = None
+        for portal, target in self._open_pairs():
+            nx, ny, nz = portal.get_normal()
+            ox, oy, oz = portal.pos
+            s0 = ((start[0] - ox) * nx + (start[1] - oy) * ny + (start[2] - oz) * nz)
+            s1 = ((end[0] - ox) * nx + (end[1] - oy) * ny + (end[2] - oz) * nz)
+            if not (s0 >= 0.0 and s1 < 0.0):
+                continue
+            t = s0 / (s0 - s1) if s0 - s1 > 1e-9 else 0.0
+            hit = tuple(start[i] + (end[i] - start[i]) * t for i in range(3))
+            local = portal_to_local(portal.pos, portal.get_basis(), hit)
+            if (abs(local[0]) > portal.get_width() * 0.5
+                    or abs(local[1]) > portal.get_height() * 0.5):
+                continue
+            if best is None or t < best[2]:
+                best = (portal, target, t)
+        return best
+
+    def take_held_through(self, entity, portal_a, portal_b, delta=None):
+        """Take a held body (a Prop the player carries) through the pair
+        once its leading face has gone into *portal_a*'s aperture, front to
+        back, wholly inside it. The physics leaves held bodies out of the
+        portals' own crossing test (the hands put them where they are), so
+        the hands ask here. Returns whether it went."""
+        session = getattr(self.logic, 'session_runtime', None)
+        world = getattr(session, 'physics_world', None)
+        body = world.get_body(entity) if world is not None else None
+        if body is None or not (portal_a.is_active() and portal_b.is_active()):
+            return False
+        box = self.held_box(entity)
+        right, up, normal = portal_a.get_basis()
+        local = portal_to_local(portal_a.pos, (right, up, normal),
+                                tuple(float(v) for v in body.centre))
+        reach_n = _reach(normal, box)
+        face = local[2] - reach_n + _BODY_FACE_TOLERANCE
+        if local[2] < 0.0 or face >= 0.0:
+            return False          # wholly behind it, or not into it yet
+        w2, h2 = portal_a.get_width() * 0.5, portal_a.get_height() * 0.5
+        ext_r, ext_u = _reach(right, box), _reach(up, box)
+        if (abs(local[0]) + ext_r > w2 + _BODY_EDGE_TOLERANCE
+                or abs(local[1]) + ext_u > h2 + _BODY_EDGE_TOLERANCE):
+            return False
+        return self._transit_body(world, entity, portal_a, portal_b, delta, reach_n)
+
+    def map_through(self, portal_a, portal_b, point):
+        """*point* carried through the pair."""
+        return portal_map_point(portal_a.pos, portal_a.get_basis(),
+                                portal_b.pos, portal_b.get_basis(), point)
+
+    @staticmethod
+    def yaw_turn(portal_a, portal_b):
+        """How far a facing turns about the vertical going through the
+        pair, in radians (as the player's view does)."""
+        a_basis, b_basis = portal_a.get_basis(), portal_b.get_basis()
+        normal = a_basis[2]
+        into = (-normal[0], -normal[1], -normal[2])
+        out = portal_map_direction(a_basis, b_basis, into)
+        if abs(into[0]) + abs(into[2]) < 1e-6 or abs(out[0]) + abs(out[2]) < 1e-6:
+            return 0.0
+        return math.atan2(out[0], out[2]) - math.atan2(into[0], into[2])
+
+    def _carry_held_through(self, portal_a, portal_b, delta, before, after):
+        """The player has just gone through *portal_a*, from *before* to
+        *after*: what they carry goes with them. A body still on the
+        entrance side (nearer where the player was than where they are: the
+        player backed in, or it had not reached the aperture yet) is taken
+        through if it fits the aperture, and dropped where it is if it is
+        wider or taller; one already through stays. Its hold turns no
+        further for the view's turn through the pair, which its body has
+        already been given."""
+        props = getattr(self.logic, 'prop_runtime', None)
+        prop = getattr(props, 'held', None)
+        if prop is None:
+            return
+        session = getattr(self.logic, 'session_runtime', None)
+        world = getattr(session, 'physics_world', None)
+        body = world.get_body(prop) if world is not None else None
+        if body is not None:
+            centre = tuple(float(v) for v in body.centre)
+            local = portal_to_local(portal_a.pos, portal_a.get_basis(), centre)
+            near_old = sum((centre[i] - before[i]) ** 2 for i in range(3))
+            near_new = sum((centre[i] - after[i]) ** 2 for i in range(3))
+            if near_old < near_new and local[2] >= -_BODY_FACE_TOLERANCE:
+                if not self.fits_aperture(portal_a, prop):
+                    props.drop_held()
+                    debug_log("Portal", "The carried prop is too big for "
+                              f"'{portal_a.properties.get('name')}': dropped")
+                    return
+                reach_n = _reach(portal_a.get_basis()[2], self.held_box(prop))
+                if not self._transit_body(world, prop, portal_a, portal_b,
+                                          delta, reach_n):
+                    props.drop_held()
+                    return
+        player = self.logic.player_runtime.player
+        if getattr(prop, '_hold_yaw', None) is not None:
+            try:
+                prop._hold_yaw = float(player.angle)
+            except (TypeError, ValueError, AttributeError):
+                pass
 
     def _map_player_view(self, portal_a, portal_b):
         """Turn the player's view through the pair: the facing goes through

@@ -103,8 +103,9 @@ def test_the_lift_is_worked_by_guis_alone():
         # Too small for words: it is just one CALL button.
         assert [(e['type'], e['name']) for e in layout['elements']] == [('button', 'Call')]
         assert gs.find_element(layout, 'Call')['text'] == 'CALL'
-        # The lift starts at floor 1: that floor's CALL is grey.
-        assert gs.find_element(layout, 'Call')['enabled'] == (n != 1)
+        # Every CALL can be pressed from the start: floor 1's, where the
+        # lift waits, opens its door.
+        assert gs.find_element(layout, 'Call')['enabled'] is True
         assert list(gs.face_frame(panel, 'south').normal) == [0.0, 0.0, -1.0]
         assert panel.get('brush_group') in (None, '')
     # The tablet: its floor, a status line and the three buttons; no title.
@@ -216,7 +217,7 @@ def test_the_lift_waits_at_floor_1_with_every_door_shut(building):
     assert [building.door(n) for n in (1, 2, 3)] == ['closed'] * 3
 
 
-@pytest.mark.parametrize("floor", [3, 2, 1])
+@pytest.mark.parametrize("floor", [3, 2])
 def test_each_call_button_brings_the_lift_flush_to_its_floor(building, floor):
     building.call(floor)
     building.tick(RIDE)
@@ -230,6 +231,46 @@ def test_each_call_button_brings_the_lift_flush_to_its_floor(building, floor):
     # The indicators above the doors say where it is.
     for n in (1, 2, 3):
         assert building.things['F%d_Indicator' % n].properties['text'] == str(floor)
+
+
+def test_call_where_the_lift_waits_opens_its_door(building):
+    """The lift starts at floor 1, door shut: its CALL opens the door
+    there, with no ride, and again once the door has shut on its own."""
+    from engine import gui_surface as gs
+    for _ in range(2):
+        building.tick(1.0)
+        assert building.door(1) == 'closed'
+        call = gs.find_element(gs.layout_for(building.brushes['Floor1_Panel'], 'south'),
+                               'Call')
+        assert call['enabled']
+        building.call(1)
+        building.tick(1.0)
+        assert building.door(1) in ('opening', 'open')
+        assert building.reached == [] and building.y() == pytest.approx(LIFT_Y[1])
+        building.tick(10.0)                     # it shuts on its own
+    assert building.opened == ['Door_F1', 'Door_F1']
+    assert all(building.door(n) == 'closed' for n in (2, 3))
+
+
+def test_call_opens_the_door_wherever_the_lift_has_come_to(building):
+    """Called to floor 3, the lift waits there with the door shut after a
+    while; floor 3's CALL opens it again, and floor 1's sends for it."""
+    from engine import gui_surface as gs
+    building.call(3)
+    building.tick(RIDE + 10.0)
+    assert building.y() == pytest.approx(LIFT_Y[3]) and building.door(3) == 'closed'
+    for n in (1, 2, 3):
+        layout = gs.layout_for(building.brushes['Floor%d_Panel' % n], 'south')
+        assert gs.find_element(layout, 'Call')['enabled'], n
+    reached = len(building.reached)
+    building.call(3)
+    building.tick(1.0)
+    assert building.door(3) in ('opening', 'open') and len(building.reached) == reached
+    building.tick(10.0)
+    building.call(1)
+    building.tick(RIDE)
+    assert building.y() == pytest.approx(LIFT_Y[1])
+    assert building.door(1) in ('opening', 'open')
 
 
 def test_the_call_buttons_one_after_another(building):
@@ -425,6 +466,28 @@ def test_played_call_the_lift_ride_it_and_walk_out(fio_session):
     assert player.pos.z < 150.0, "out of the shaft"
     assert player.on_ground
     assert player.pos.y - player.height / 2 == pytest.approx(FLOOR_Y[3], abs=1.0)
+
+
+def test_played_call_on_the_first_floor_lets_the_player_in(fio_session):
+    """From the start, where the lift waits at floor 1 behind a shut door:
+    CALL, aimed at and used, opens the door, and the player walks in."""
+    from PyQt5.QtCore import Qt
+
+    session = fio_session(MAP).start_play()
+    player = session.logic.player_runtime.player
+    lift = next(b for b in session.state.brushes if b.get('name') == 'Lift')
+    session.step(20)
+    assert _door(session, 1) == 'closed'
+    _press_gui(session, 'Floor1_Panel', 'south', 'Call', back=80.0)
+    session.step(60)
+    assert _door(session, 1) in ('opening', 'open')
+    assert _lift_y(session) == pytest.approx(LIFT_Y[1])
+    _place(session, 0.0, FLOOR_Y[1] + 50.0, 150.0)
+    _face(session, 0.0, 330.0)
+    session.step(45, keys={Qt.Key_W})
+    session.step(10)
+    assert player.pos.z > 240.0, "in the car"
+    assert player.ground_object is lift
 
 
 def test_played_the_lift_waits_for_someone_in_the_doorway(fio_session):

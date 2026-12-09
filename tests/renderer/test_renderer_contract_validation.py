@@ -324,7 +324,9 @@ def test_the_optional_members_are_the_ones_declared():
     assert set(methods) == {"animate_textures", "draw_clip_faces", "draw_face_hover",
                             "draw_lens_water"}
     assert attributes == {"hd": bool, "lowpower_mode": bool,
-                          "reflections_enabled": bool, "decal_reflection_fade": float}
+                          "reflections_enabled": bool, "decal_reflection_fade": float,
+                          # A callable, or None (engine.play_passes.GuiScreens).
+                          "portal_scene_overlay": object}
 
 
 def test_a_renderer_without_the_optional_members_conforms():

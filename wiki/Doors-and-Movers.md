@@ -149,16 +149,17 @@ Everything carried is put back where it was authored when Play stops.
 | `Lift` | The car floor: a mover with `distance` 0, `speed` 110, `start_on` off and `brush_group` `LiftCar`. Its walls, rails, Glow lamps and tablet share the group and ride it |
 | `Floor1`, `Floor2`, `Floor3` | PathNodes at each floor's height, with no `next_node` |
 | `Door_F1` … `Door_F3` | Shaft doors: `door_locked`, `door_direction` east, `door_distance` 128, `door_lip` 8, `door_speed` 160, `open_time` 5 |
-| `Floor1_Panel` … `Floor3_Panel` | A small GUI face beside each door: one **CALL** button (`OnCall`), grey while the lift moves and while it is at that floor |
+| `Floor1_Panel` … `Floor3_Panel` | A small GUI face beside each door: one **CALL** button (`OnCall`), grey while the lift moves. While the lift waits at that floor it opens that floor's door |
 | `Lift_Tablet` | A GUI face on the car's west wall, in the `LiftCar` group so it rides with it and is used where it is: buttons 1/2/3 (`OnFloorN`), the floor it is at (IN MOTION on the way) and "Waiting for doors to close" from a press until it moves off. Also saved as `assets/gui/lift_tablet.fiogui` |
-| `Goto_FloorN` | Relay: closes all three doors, enables only floor N's `Arrive` and `Depart` relays, greys out every GUI button (`DisableElement`), puts "Waiting for doors to close" on the tablet and triggers `Depart_FloorN` after 1 s |
+| `Call_FloorN`, `Open_FloorN` | Relays between floor N's CALL and the lift. `Call_FloorN` triggers `Goto_FloorN` and is off while the lift is at N; `Open_FloorN` opens `Door_FN` and is on only while it is at N. Arriving at N turns them round; any `Goto` turns every `Call` relay on and every `Open` relay off |
+| `Goto_FloorN` | Relay: closes all three doors, enables only floor N's `Arrive` and `Depart` relays, enables every `Call` relay and disables every `Open` relay, greys out every GUI button (`DisableElement`), puts "Waiting for doors to close" on the tablet and triggers `Depart_FloorN` after 1 s |
 | `Depart_FloorN` | Relay (starts disabled): `Lift.MoveToPathNode FloorN`, sets the tablet to IN MOTION and clears its status line (`SetGuiText`), then disables itself |
-| `Arrive_FloorN` | Relay (starts disabled): `Door_FN.Open`, plays the floor's ding speaker, sets every floor's indicator decal with `SetText N`, the tablet's floor with `SetGuiText`, and re-enables the other floors' buttons (`EnableElement`) |
+| `Arrive_FloorN` | Relay (starts disabled): `Door_FN.Open`, plays the floor's ding speaker, sets every floor's indicator decal with `SetText N`, the tablet's floor with `SetGuiText`, disables `Call_FloorN` and enables `Open_FloorN`, and re-enables every CALL and the tablet's other floors (`EnableElement`) |
 | `Lift_Light`, `Lift_Tablet_Glow` | Lights parented to `Lift`; each call panel has its own `FloorN_Panel_Glow` |
 
 The sequence:
 
-1. A call panel's CALL or a tablet button fires `Goto_FloorN`. There is no other control: the GUIs are the only way to work the lift.
+1. A tablet button, or a call panel's CALL through `Call_FloorN`, fires `Goto_FloorN`. There is no other control: the GUIs are the only way to work the lift. A CALL on the floor where the lift already waits goes to `Open_FloorN` instead and just opens that floor's door.
 2. The doors close. Each door's `OnFullyClosed` triggers the `Depart` relays, and only floor N's is enabled. `Goto_FloorN` also triggers it after 1 s, for when the doors were already shut.
 3. `Depart_FloorN` sends `MoveToPathNode FloorN` and disables itself, so the other doors closing do not send it again.
 4. The lift's `OnPathNodeReached` triggers all three `Arrive` relays; only floor N's is enabled. It opens that floor's door, rings, and updates the indicators.

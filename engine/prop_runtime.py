@@ -1180,15 +1180,17 @@ class PropSession:
             prop._hold_yaw = yaw
         return False
 
-    def _turn_with_player(self, prop):
+    def _turn_with_player(self, prop, extra=0.0):
         """Keep a carried model's facing relative to the player: its yaw
-        follows how far the player has turned since picking it up."""
+        follows how far the player has turned since picking it up (and
+        *extra* radians: the turn of a portal it is held through)."""
         turn = getattr(prop, "_carry_turn", None)
         if turn is None:
             return
         yaw0, rotation0 = turn
         try:
-            delta = math.degrees(float(self.logic.player_runtime.player.angle) - yaw0)
+            delta = math.degrees(float(self.logic.player_runtime.player.angle)
+                                 - yaw0 + extra)
         except (TypeError, ValueError, AttributeError):
             return
         rotation = list(rotation0) + [0.0] * (3 - len(rotation0))
@@ -1197,71 +1199,67 @@ class PropSession:
             prop.properties["rotation"] = rotation
             touch(prop)
 
-    def _carry(self, eye, forward, use_pressed, delta=0.0):
-        prop = self.held
-        p = prop.properties
-        offset = p.get("carry_offset", [0.0, -6.0, 0.0])
-        if self._held_measured is not prop:
-            self._held_extent = self._carry_extent(prop)
-            self._held_measured = prop
-        # carry_distance is the gap from the eye to the held body's near side:
-        # its own half-width goes on top, so a body is held as clear of the
-        # face at any size or scale. Without a physics body there is no size
-        # to measure, and it is the distance to the Prop's origin.
-        gap = float(p.get("carry_distance", 55.0))
-        if self._held_extent > 0.0:
-            gap = max(gap, self.MIN_CARRY_GAP)
-        distance = gap + self._held_extent
+    def _hands_through_portal(self, eye, hands, prop):
+        """Where the hands are when the reach from *eye* to *hands* goes
+        into an open portal: on through it, out of its partner, so what the
+        player carries goes through ahead of them (a held body is steered to
+        the aperture and the portal takes it, engine.logic_portals). A Prop
+        wider or taller than the aperture is held short of it instead, let
+        go of when the player presses it up to the aperture, and left
+        behind. Returns ``(hands, yaw
+        turn through the portal in radians)``."""
+        portals = getattr(self.logic, 'portal_runtime', None)
+        if portals is None or not getattr(portals, 'portal_things', None):
+            return hands, 0.0
+        try:
+            crossing = portals.segment_through(eye, hands)
+        except Exception:
+            return hands, 0.0
+        if crossing is None:
+            return hands, 0.0
+        portal_a, portal_b, t = crossing
+        if portals.fits_aperture(portal_a, prop):
+            through = list(portals.map_through(portal_a, portal_b, hands))
+            body = self.physics.get_body(prop) if self._holds(prop) else None
+            if body is not None:
+                # Held bodies are left out of the portals' own crossing test:
+                # once this one is into the aperture, it is taken through.
+                portals.take_held_through(prop, portal_a, portal_b)
+                # A body is steered to the hands, not put there: until it is
+                # through, the hands straight ahead take it into the aperture
+                # (and the portal takes it through); then the hands through.
+                centre = [float(v) for v in body.centre]
+                ahead = sum((centre[i] - hands[i]) ** 2 for i in range(3))
+                beyond = sum((centre[i] - through[i]) ** 2 for i in range(3))
+                if ahead < beyond:
+                    return hands, 0.0
+            return through, portals.yaw_turn(portal_a, portal_b)
+        reach = _length([hands[i] - eye[i] for i in range(3)])
+        if reach <= 1e-6:
+            return hands, 0.0
+        room = t * reach - self._held_extent - 1.0
+        if room < self.MIN_CARRY_GAP:
+            # Pressed up against an aperture it cannot go through: the
+            # player lets go of it there, and goes on without it.
+            prop.properties['_drop_requested'] = True
+        short = max(1.0, room) / reach
+        return [eye[i] + (hands[i] - eye[i]) * short for i in range(3)], 0.0
 
-        hands = [
-            eye[0] + forward[0] * distance + float(offset[0]),
-            eye[1] + forward[1] * distance + float(offset[1]),
-            eye[2] + forward[2] * distance + float(offset[2]),
-        ]
+    def drop_held(self):
+        """Let go of what the player carries, where it is (a portal it is
+        too big for, say). Nothing when nothing is carried."""
+        prop = self.held
+        if prop is None:
+            return
         if self._holds(prop):
-            # A body in the hands: steered to them, never put there, so a
-            # wall stops it. Kept from them too long, it slips.
-            if self._hold(prop, hands):
-                return
-            gap = self.physics.hold_gap(prop)
-            if gap is not None and gap > self.HOLD_BREAK:
-                self._held_stuck += float(delta)
-            else:
-                self._held_stuck = 0.0
-            if self._held_stuck >= self.HOLD_BREAK_TIME:
-                self._let_go(prop)
-                return
-            if not (use_pressed or p.pop("_drop_requested", False)):
-                # Attack throws, unprompted; the drop hint shows the first
-                # hold of the session only.
-                self.logic.interaction_runtime.hint("drop", "[E] Drop")
-                return
-            interceptor = self.drop_interceptor
-            if interceptor is not None:
-                try:
-                    if interceptor(prop):
-                        return
-                except Exception as exc:
-                    print(f"[PropSession] drop interceptor failed: {exc!r}")
             self._let_go(prop)
             return
+        self._put_down(prop)
 
-        prop.pos = hands
-        self.moved(prop)
-        self._turn_with_player(prop)
-
-        if not (use_pressed or p.pop("_drop_requested", False)):
-            self.logic.interaction_runtime.hint("drop", "[E] Drop")
-            return
-
-        interceptor = self.drop_interceptor
-        if interceptor is not None:
-            try:
-                if interceptor(prop):
-                    return
-            except Exception as exc:
-                print(f"[PropSession] drop interceptor failed: {exc!r}")
-
+    def _put_down(self, prop):
+        """Let go of a Prop carried in place (not as a body in the hands):
+        it falls from where it is."""
+        p = prop.properties
         self.held = None
         physics_body = (
             self.physics.get_body(prop)
@@ -1292,3 +1290,71 @@ class PropSession:
         prop._carry_sprite_yaw = None
         prop._carry_turn = None              # it keeps the facing it was carried at
         self._fire(prop, "OnDropped")
+
+    def _carry(self, eye, forward, use_pressed, delta=0.0):
+        prop = self.held
+        p = prop.properties
+        offset = p.get("carry_offset", [0.0, -6.0, 0.0])
+        if self._held_measured is not prop:
+            self._held_extent = self._carry_extent(prop)
+            self._held_measured = prop
+        # carry_distance is the gap from the eye to the held body's near side:
+        # its own half-width goes on top, so a body is held as clear of the
+        # face at any size or scale. Without a physics body there is no size
+        # to measure, and it is the distance to the Prop's origin.
+        gap = float(p.get("carry_distance", 55.0))
+        if self._held_extent > 0.0:
+            gap = max(gap, self.MIN_CARRY_GAP)
+        distance = gap + self._held_extent
+
+        hands = [
+            eye[0] + forward[0] * distance + float(offset[0]),
+            eye[1] + forward[1] * distance + float(offset[1]),
+            eye[2] + forward[2] * distance + float(offset[2]),
+        ]
+        hands, yaw_through = self._hands_through_portal(eye, hands, prop)
+        if self._holds(prop):
+            # A body in the hands: steered to them, never put there, so a
+            # wall stops it. Kept from them too long, it slips.
+            if self._hold(prop, hands):
+                return
+            gap = self.physics.hold_gap(prop)
+            if gap is not None and gap > self.HOLD_BREAK:
+                self._held_stuck += float(delta)
+            else:
+                self._held_stuck = 0.0
+            if self._held_stuck >= self.HOLD_BREAK_TIME:
+                self._let_go(prop)
+                return
+            if not (use_pressed or p.pop("_drop_requested", False)):
+                # Attack throws, unprompted; the drop hint shows the first
+                # hold of the session only.
+                self.logic.interaction_runtime.hint("drop", "[E] Drop")
+                return
+            interceptor = self.drop_interceptor
+            if interceptor is not None:
+                try:
+                    if interceptor(prop):
+                        return
+                except Exception as exc:
+                    print(f"[PropSession] drop interceptor failed: {exc!r}")
+            self._let_go(prop)
+            return
+
+        prop.pos = hands
+        self.moved(prop)
+        self._turn_with_player(prop, yaw_through)
+
+        if not (use_pressed or p.pop("_drop_requested", False)):
+            self.logic.interaction_runtime.hint("drop", "[E] Drop")
+            return
+
+        interceptor = self.drop_interceptor
+        if interceptor is not None:
+            try:
+                if interceptor(prop):
+                    return
+            except Exception as exc:
+                print(f"[PropSession] drop interceptor failed: {exc!r}")
+
+        self._put_down(prop)

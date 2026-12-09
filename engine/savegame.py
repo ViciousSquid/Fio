@@ -167,6 +167,13 @@ _BRUSH_OVERLAY_KEYS = frozenset({"hidden", "tint", "gravity_enabled",
                                  "gravity_direction", "gravity_strength",
                                  "gravity_blend_time"})
 
+#: A brush's GUI screens as play left them: page, parameters (a keypad's
+#: entry), text set by I/O, shown and greyed-out elements, list rows and
+#: their selection (engine.gui_surface.runtime_state). Restored only when a
+#: record has it -- never taken away -- so a save from before GUIs keeps them
+#: as the map authors them.
+GUI_STATE_KEY = "gui_state"
+
 #: The overlay keys a gravity volume's I/O changes in play
 #: (engine.gravity_volumes.Volume.write_back). A record that lacks one says
 #: nothing about it -- a delta (or a save from before they were saved) holds
@@ -623,9 +630,26 @@ def _restore_store(live, t_data: dict) -> None:
     live._sync_to_persistent()
 
 
+def _gui_state(b_data: dict):
+    """What play changed in a serialized brush's GUIs (engine.gui_surface
+    .runtime_state): its own ``gui_state`` (a delta record), else read from
+    its ``gui_faces`` (a whole record); None for a brush with no GUI."""
+    if GUI_STATE_KEY in b_data:
+        return b_data[GUI_STATE_KEY]
+    faces = b_data.get("gui_faces")
+    if not faces:
+        return None
+    from engine.gui_surface import runtime_state
+    return runtime_state(faces)
+
+
 def _brush_overlay(b_data: dict) -> dict:
     """The gameplay-mutable overlay slice of a serialized brush (by value)."""
-    return {k: b_data[k] for k in _BRUSH_OVERLAY_KEYS if k in b_data}
+    out = {k: b_data[k] for k in _BRUSH_OVERLAY_KEYS if k in b_data}
+    gui = _gui_state(b_data)
+    if gui is not None:
+        out[GUI_STATE_KEY] = gui
+    return out
 
 
 def _brushes_by_id(brushes) -> dict:
@@ -918,6 +942,10 @@ def _overlay_entities(logic, level: dict, *, complete: bool = False) -> None:
                 live[k] = b_data[k]
             elif k not in _BRUSH_GRAVITY_KEYS or whole:
                 live.pop(k, None)
+        gui = _gui_state(b_data)
+        if gui is not None and live.get("gui_faces"):
+            from engine.gui_surface import restore_runtime_state
+            restore_runtime_state(live, gui)
         touch(live)
 
 
