@@ -1,6 +1,7 @@
 from array import array
 from typing import List, Tuple, Optional
 import io
+import re
 import os
 import math
 import numpy as np
@@ -71,6 +72,38 @@ def up_axis_tag(comment):
         if value in ('y', 'z'):
             return value
     return None
+
+
+# ---------------------------------------------------------------------------
+# Scale
+# ---------------------------------------------------------------------------
+# A model modelled in other units carries its scale to Fio's: a player is 100
+# units tall (1.8 m), so a model made in centimetres says
+#     # fio:scale=0.5556
+# and loads at that size everywhere -- drawn, collided, framed for GUIs --
+# while the file's own coordinates stay as they were modelled.
+
+SCALE_TAG = 'fio:scale='
+_SCALE_NUMBER = re.compile(r'[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?')
+
+
+def scale_tag(comment):
+    """The factor from a ``# fio:scale=...`` comment line, else None."""
+    text = comment.lstrip('#').strip().lower().replace(' ', '')
+    if not text.startswith(SCALE_TAG):
+        return None
+    match = _SCALE_NUMBER.match(text[len(SCALE_TAG):])
+    if not match:
+        return None
+    value = float(match.group())
+    return value if 0.0 < value < 1e6 and math.isfinite(value) else None
+
+
+def scaled(vertices, factor):
+    """*vertices* scaled by *factor* (None or 1 leaves them as they are)."""
+    if not factor or factor == 1.0:
+        return vertices
+    return [(x * factor, y * factor, z * factor) for x, y, z in vertices]
 
 
 def detect_up_axis(vertices, tag=None):
@@ -222,6 +255,7 @@ class OBJLoader:
         self.materials: dict = {}
         #: The up axis the file was authored in; a 'z' file was turned Y-up.
         self.up_axis = 'y'
+        self.scale = 1.0
 
     @property
     def faces(self) -> _FaceList:
@@ -284,6 +318,7 @@ class OBJLoader:
         current_material = None
         mtl_lib_name = None
         up_tag = None
+        scale = None
         triangles = 0
         faces = self._faces
         add_corner = faces.corners.extend
@@ -296,6 +331,7 @@ class OBJLoader:
                 continue
             if line.startswith('#'):
                 up_tag = up_axis_tag(line) or up_tag
+                scale = scale_tag(line) or scale
                 continue
             
             parts = line.split()
@@ -363,6 +399,8 @@ class OBJLoader:
             self.vertices = [z_up_to_y_up(v) for v in self.vertices]
             self.normals = [z_up_to_y_up(n) for n in self.normals]
             print(f"[OBJLoader] {os.path.basename(filepath)} is Z-up; turned to Fio's Y-up")
+        self.vertices = scaled(self.vertices, scale)
+        self.scale = scale or 1.0
 
         if mtl_lib_name:
             self._load_mtl(filepath, mtl_lib_name)
