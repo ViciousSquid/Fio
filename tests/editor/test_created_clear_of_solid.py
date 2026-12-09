@@ -5,6 +5,10 @@ import pytest
 
 from editor.placement import POINT_HALF, clear_of_solid, thing_half_extents
 
+# The menu test imports PyQt5, so the headless tier leaves this module out:
+# the Qt tier runs all of it (tests/test_suite_integrity.py).
+pytestmark = pytest.mark.qt
+
 
 def box(pos, size, **extra):
     brush = {'pos': list(pos), 'size': list(size)}
