@@ -220,9 +220,6 @@ class SurfaceInspector(QDialog):
         face_row.addWidget(self.face_combo, 1)
         face_row.addWidget(self.pick_btn)
         head.addLayout(face_row, 1, 1)
-        self.size_label = QLabel("")
-        self.size_label.setStyleSheet("color: #888;")
-        head.addWidget(self.size_label, 1, 2)
         outer.addLayout(head)
 
         # --- Scope: this face, or every face of the selection ---
@@ -506,7 +503,6 @@ class SurfaceInspector(QDialog):
             self._loading = True
             try:
                 self.tex_label.setText('(none)')
-                self.size_label.setText('')
                 for spin in (self.hshift, self.vshift, self.rotate):
                     spin.setValue(0.0)
                 for spin in (self.hstretch, self.vstretch):
@@ -525,8 +521,6 @@ class SurfaceInspector(QDialog):
         try:
             self.tex_label.setText(transform['texture'] or '(none)')
             self._fill_face_combo()
-            width, height = ft.face_extent(brush, face_key)
-            self.size_label.setText("%.0f x %.0f" % (width, height))
             self.hshift.setValue(transform['shift'][0])
             self.vshift.setValue(transform['shift'][1])
             self.hstretch.setValue(transform['scale'][0])

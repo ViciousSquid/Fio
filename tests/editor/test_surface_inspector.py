@@ -84,7 +84,7 @@ def test_it_shows_the_bound_face(inspector):
     assert panel.face_combo.currentData() == 'north'
     assert panel.face_combo.currentText() == 'north'
     assert panel.tex_label.text() == 'tex_north.png'
-    assert panel.size_label.text() == '512 x 128'
+    assert not hasattr(panel, 'size_label')     # no "512 x 128" readout
 
 
 def test_it_labels_a_cut_face_as_one(main_window):
@@ -1178,7 +1178,6 @@ def test_an_untargeted_panel_shows_no_stale_values(inspector):
     panel.set_target(None, None)
 
     assert panel.tex_label.text() == '(none)'
-    assert panel.size_label.text() == ''
     assert panel.face_combo.count() == 0
     assert panel.hstretch.value() == pytest.approx(1.0)
     assert panel.rotate.value() == pytest.approx(0.0)
