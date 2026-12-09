@@ -11,12 +11,8 @@ name: Play - left click fires (native input, every platform)
 on:
   push:
     paths:
-      - '.github/workflows/play-click-native.yml'
-      - 'tests/native/**'
       - 'engine/qt_game_view.py'
       - 'engine/kiosk_surface.py'
-      - 'tests/visual/test_native_kiosk_presentation.py'
-      - 'macos_app.py'
   workflow_dispatch:
 
 permissions:

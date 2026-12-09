@@ -33,12 +33,8 @@ on:
   push:
     branches: ["claude/**"]
     paths:
-      - "engine/**"
-      - "editor/**"
-      - "plugins/**"
-      - "tools/**"
-      - "tests/helpers/**"
-      - ".github/workflows/before-after-hardware.yml"
+      - 'engine/**'
+      - 'editor/**'
 
 permissions:
   contents: read

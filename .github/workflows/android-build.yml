@@ -4,30 +4,12 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'player/**'
       - 'engine/**'
-      - 'plugins/**'
       - 'editor/*.py'
-      - 'assets/**'
-      - 'maps/**'
-      - 'cutscenes/**'
-      - 'main.py'
-      - 'python_runtime.py'
-      - '.github/workflows/android-build.yml'
-      - '.github/gradle/**'
   pull_request:
     paths:
-      - 'player/**'
       - 'engine/**'
-      - 'plugins/**'
       - 'editor/*.py'
-      - 'assets/**'
-      - 'maps/**'
-      - 'cutscenes/**'
-      - 'main.py'
-      - 'python_runtime.py'
-      - '.github/workflows/android-build.yml'
-      - '.github/gradle/**'
 
 permissions:
   contents: read

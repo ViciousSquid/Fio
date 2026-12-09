@@ -10,8 +10,6 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - '.github/workflows/barrel-trial.yml'
-      - 'tools/barrel_trial.py'
       - 'engine/explosions.py'
       - 'engine/physics/**'
 

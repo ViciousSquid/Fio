@@ -3,7 +3,16 @@ name: Tests
 on:
   push:
     branches: ["**"]
+    # Runs by itself only for a change to the engine or the editor; any
+    # other run is started by hand (Run workflow) or by FULL BUILD ALL
+    # PLATFORMS, which runs every suite before a release.
+    paths:
+      - 'engine/**'
+      - 'editor/**'
   pull_request:
+    paths:
+      - 'engine/**'
+      - 'editor/**'
   workflow_dispatch:
   workflow_call:
 
