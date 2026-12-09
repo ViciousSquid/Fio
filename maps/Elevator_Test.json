@@ -214,12 +214,38 @@
                 512.0
             ],
             "textures": {
-                "east": "concrete02.png",
-                "west": "concrete02.png",
-                "top": "Tile_03-512x512.png",
-                "down": "concrete02.png",
-                "north": "concrete02.png",
-                "south": "concrete02.png"
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            },
+            "uv_scale": {
+                "east": [
+                    8.0,
+                    8.0
+                ],
+                "west": [
+                    8.0,
+                    8.0
+                ],
+                "top": [
+                    8.0,
+                    8.0
+                ],
+                "down": [
+                    8.0,
+                    8.0
+                ],
+                "north": [
+                    8.0,
+                    8.0
+                ],
+                "south": [
+                    8.0,
+                    8.0
+                ]
             }
         },
         {
@@ -238,10 +264,36 @@
             "textures": {
                 "east": "concrete02.png",
                 "west": "concrete02.png",
-                "top": "Metal_08-512x512.png",
+                "top": "Tile_03-512x512.png",
                 "down": "concrete02.png",
                 "north": "concrete02.png",
                 "south": "concrete02.png"
+            },
+            "uv_scale": {
+                "east": [
+                    12.0,
+                    12.0
+                ],
+                "west": [
+                    12.0,
+                    12.0
+                ],
+                "top": [
+                    12.0,
+                    12.0
+                ],
+                "down": [
+                    12.0,
+                    12.0
+                ],
+                "north": [
+                    12.0,
+                    12.0
+                ],
+                "south": [
+                    12.0,
+                    12.0
+                ]
             }
         },
         {
@@ -260,10 +312,36 @@
             "textures": {
                 "east": "concrete02.png",
                 "west": "concrete02.png",
-                "top": "BlackLodgeFloor.png",
+                "top": "concrete02.png",
                 "down": "concrete02.png",
                 "north": "concrete02.png",
                 "south": "concrete02.png"
+            },
+            "uv_scale": {
+                "east": [
+                    7.0,
+                    7.0
+                ],
+                "west": [
+                    7.0,
+                    7.0
+                ],
+                "top": [
+                    7.0,
+                    7.0
+                ],
+                "down": [
+                    7.0,
+                    7.0
+                ],
+                "north": [
+                    7.0,
+                    7.0
+                ],
+                "south": [
+                    7.0,
+                    7.0
+                ]
             }
         },
         {
@@ -551,7 +629,8 @@
                 "north": "scifipnl01.jpeg",
                 "south": "scifipnl01.jpeg"
             },
-            "brush_group": "LiftCar"
+            "brush_group": "LiftCar",
+            "hidden": false
         },
         {
             "id": "2734490c-4a39-554e-9129-8f39525b5d1e",
@@ -2374,14 +2453,14 @@
         {
             "type": "decal",
             "pos": [
-                -130.0,
-                110.0,
+                -144.0,
+                112.0,
                 192.0
             ],
             "properties": {
                 "texture": "",
-                "text": "FLOOR\n1",
-                "font": "Fio UI Bold",
+                "text": "1",
+                "font": "O.K. Retro",
                 "text_colour": "Black",
                 "width": 72.0,
                 "height": 96.0,
@@ -3071,8 +3150,8 @@
             ],
             "properties": {
                 "texture": "",
-                "text": "FLOOR\n2",
-                "font": "Fio UI Bold",
+                "text": "2",
+                "font": "O.K. Retro",
                 "text_colour": "Black",
                 "width": 72.0,
                 "height": 96.0,
@@ -3756,14 +3835,14 @@
         {
             "type": "decal",
             "pos": [
-                -130.0,
-                622.0,
+                -192.0,
+                640.0,
                 192.0
             ],
             "properties": {
                 "texture": "",
-                "text": "FLOOR\n3",
-                "font": "Fio UI Bold",
+                "text": "3",
+                "font": "O.K. Retro",
                 "text_colour": "Black",
                 "width": 72.0,
                 "height": 96.0,
