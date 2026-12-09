@@ -537,11 +537,9 @@ class GuiEditorWindow(QDialog):
         brush = self._live_brush()
         if brush is None or gs.layout_for(brush, self.face_key) is not None:
             return
-        frame = gs.face_frame(brush, self.face_key)
-        size = gs.canvas_for(frame.width, frame.height) if frame else None
         if self.editor is not None and hasattr(self.editor, 'save_state'):
             self.editor.save_state()
-        gs.set_layout(brush, self.face_key, gs.new_layout(size))
+        gs.set_layout(brush, self.face_key, self._blank_layout(brush))
         # Before the window is built: the map changed, nothing to repaint yet.
         self._note_change()
 
@@ -673,9 +671,11 @@ class GuiEditorWindow(QDialog):
         bar.addSpacing(6)
         self.preview_button = tool('Preview', self._set_preview,
                                    'Hover and press as the player will', checkable=True)
-        gui = tool('GUI', tip='Copy this GUI to another face, or save it as a .fiogui '
-                              'file to reuse')
+        gui = tool('GUI', tip='Start a new blank GUI, copy this GUI to another face, or '
+                              'save it as a .fiogui file to reuse')
         gui_menu = QMenu(gui)
+        gui_menu.addAction('New GUI', self.new_gui)
+        gui_menu.addSeparator()
         gui_menu.addAction('Copy GUI', self.copy_gui)
         gui_menu.addAction('Paste GUI', self.paste_gui)
         gui_menu.addSeparator()
@@ -1047,6 +1047,27 @@ class GuiEditorWindow(QDialog):
         if self.layout is not None:
             _CLIPBOARD['layout'] = json.dumps(self.layout)
             self.status.setText('GUI copied: Paste GUI on another face to use it there.')
+
+    def _blank_layout(self, brush):
+        """A new empty layout, its canvas shaped like the face."""
+        frame = gs.face_frame(brush, self.face_key)
+        size = gs.canvas_for(frame.width, frame.height) if frame else None
+        return gs.new_layout(size)
+
+    def new_gui(self):
+        """Replace this face's GUI with a new blank one, its canvas shaped
+        like the face (one undo step)."""
+        brush = self._live_brush()
+        if brush is None:
+            return
+        if self.editor is not None and hasattr(self.editor, 'save_state'):
+            self.editor.save_state()
+        gs.set_layout(brush, self.face_key, self._blank_layout(brush))
+        self.view_page = None
+        self._commit(rebuild_list=True)
+        self._refresh_pages()
+        self.select(None)
+        self.status.setText('New blank GUI. Undo brings the old one back.')
 
     def paste_gui(self):
         text = _CLIPBOARD.get('layout')

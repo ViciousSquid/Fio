@@ -75,3 +75,37 @@ def test_plus_minus_sit_far_left_and_apply_far_right_under_both_tabs(editor):
     assert 'border-radius: 0px' in editor.apply_button.styleSheet()
     assert [b for b in editor.findChildren(QPushButton) if b.text() == 'Apply'] == [
         editor.apply_button]
+
+
+def test_new_gui_starts_a_blank_gui_shaped_like_the_face(qt_app):
+    import json
+    from PyQt5.QtWidgets import QToolButton
+    from editor import gui_editor
+    from engine import gui_surface as gs
+
+    with open('maps/Elevator_Test.json') as handle:
+        brush = next(b for b in json.load(handle)['brushes']
+                     if b.get('name') == 'Lift_Tablet')
+
+    class Host:
+        saves = 0
+
+        def save_state(self):
+            Host.saves += 1
+
+    window = gui_editor.GuiEditorWindow(Host(), brush, 'east')
+    try:
+        gui = next(b for b in window.findChildren(QToolButton) if b.text() == 'GUI')
+        actions = [a for a in gui.menu().actions() if not a.isSeparator()]
+        assert actions[0].text() == 'New GUI'
+        assert gs.elements(window.layout)
+        actions[0].trigger()
+        layout = gs.layout_for(brush, 'east')
+        assert gs.elements(layout) == []
+        frame = gs.face_frame(brush, 'east')
+        assert gs.canvas_size(layout) == tuple(gs.canvas_for(frame.width, frame.height))
+        assert Host.saves == 1, "one undo step"
+        assert window.element_list.count() == 0
+    finally:
+        window.close()
+        window.deleteLater()

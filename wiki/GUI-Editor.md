@@ -48,7 +48,7 @@ The GUI Editor is a window of its own. There is one per face: opening a face who
 | Page list | The page being viewed (see [Pages](#pages)) |
 | **Page** | Add, rename or delete a page |
 | **Preview** | Hover and press as the player will. The status line says which outputs a press fires. A button that goes to a page shows that page; this changes only what the editor shows, not the page the map starts on |
-| **GUI** | **Copy GUI** and **Paste GUI**: carry this GUI to another face. **Save GUI As...** and **Load GUI...**: keep it as a `.fiogui` file in `assets/gui` and put it on any face, in any map (see [One GUI, many screens](#one-gui-many-screens)) |
+| **GUI** | **New GUI**: replace this face's GUI with a blank one shaped like the face (one undo step). **Copy GUI** and **Paste GUI**: carry this GUI to another face. **Save GUI As...** and **Load GUI...**: keep it as a `.fiogui` file in `assets/gui` and put it on any face, in any map (see [One GUI, many screens](#one-gui-many-screens)) |
 | Panel button (right) | Shows or hides the right-hand column. Dragging the divider does the same |
 
 ### Canvas
