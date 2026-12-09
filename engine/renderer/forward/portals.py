@@ -19,7 +19,7 @@ from engine.shaders import DEFAULT_SHADERS
 from ..core.diagnostics import timed_pass
 from ..core.visibility import RenderView
 from ..core.raw_calls import uniform_matrix4
-from ..core import portal_shimmer
+from ..core import portal_overlay, portal_shimmer
 
 
 def _clip_polygon(polygon, distance):
@@ -360,6 +360,9 @@ class PortalsMixin:
                 ),
                 config,
             )
+            # What is drawn over the scene in the main view (the GUI
+            # screens) is drawn in the portal's view too, under its stencil.
+            portal_overlay.draw(self, clip_proj, virtual_view, virtual_cam)
         finally:
             self._portal_scene_pass=False
             self._instance_view = outer_view

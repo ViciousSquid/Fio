@@ -455,6 +455,14 @@ def _surface():
     return {'module': sorted(module), 'classes': classes}
 
 
+#: Methods added to 3.0 after its release (additive: no new version), which
+#: the 2.0 -> 3.0 change did not bring: GUIs that read and drive the world.
+ADDED_SINCE_3_0 = {
+    'EditorAPI.register_gui_source', 'EditorAPI.register_gui_entity_reader',
+    'RuntimeAPI.gui_press', 'RuntimeAPI.gui_input', 'RuntimeAPI.gui_focus',
+}
+
+
 def _differences(locked, now):
     removed = sorted(set(locked['module']) - set(now['module']))
     added = sorted(set(now['module']) - set(locked['module']))
@@ -473,7 +481,8 @@ def test_3_0_removed_the_physics_contract_and_nothing_else():
     removed, added = _differences(locked, _surface())
     assert removed == ['Body', 'PHYSICS_CONTRACT_VERSION', 'Physics',
                        'EditorAPI.register_physics', 'EditorAPI.select_physics']
-    assert set(added) <= {'Soma', 'PhysicsBody', 'NoPhysics', 'NO_PHYSICS'} | {
+    added = set(added) - ADDED_SINCE_3_0
+    assert added <= {'Soma', 'PhysicsBody', 'NoPhysics', 'NO_PHYSICS'} | {
         f'NoPhysics.{m}' for m in _surface()['classes'].get('NoPhysics', ())}
 
 

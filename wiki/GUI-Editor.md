@@ -15,8 +15,9 @@ The map is the program here, as everywhere in Fio: there are no GUI files and no
 | Aiming and pressing in play | `engine/logic_gui.py` (`LogicGui`, run by the [Logic Thread](https://github.com/ViciousSquid/Fio/wiki/Logic-Thread)) |
 | The GUI Editor window | `editor/gui_editor.py` |
 | The brush's GUI inputs and outputs | `editor/io_system.py` (entity I/O providers) |
-| Stored in the map | `brush['gui_faces'][face]`: one layout per face |
-| Open it | Surface Inspector → **GUI** (beside **Pick**, on a `tools/gui` face) |
+| Stored in the map | `brush['gui_faces'][face]`: one layout per face (a Prop's in `properties['gui_faces'][material]`) |
+| Open it | Surface Inspector → **GUI** (beside **Pick**, on a `tools/gui` face); a Prop's Properties → **Edit GUI...** for a [model's screen](#guis-on-models) |
+| Screens on models | `engine/gui_models.py` |
 
 ## Putting a GUI on a face
 
@@ -29,6 +30,44 @@ The map is the program here, as everywhere in Fio: there are no GUI files and no
 5. **Wire its buttons.** Select a button. Its **Actions** box, at the bottom of the Properties tab, names the output it fires (`On<Name>`) and adds connections with the I/O editor's own dialog. The brush's I/O tab lists the same outputs.
 6. **Press Apply.** If the face is a different shape from the GUI, the editor offers to resize the brush (see [The shape of the face](#the-shape-of-the-face)). Then it closes.
 7. **Play**, walk up to the screen, aim at a button and press **Use** or **Fire**.
+
+## GUIs on models
+
+A model can carry a screen too. A [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop) whose OBJ model has a material drawn with the GUI texture is a GUI screen, exactly as a `tools/gui` brush face is (`engine/gui_models.py`).
+
+<img src="images/gui-editor/gui-screen-models.png" width="600" alt="The three screen models: a beige CRT with a brown bezel, a black flat panel on a stand and a standing information kiosk">
+
+`assets/models` has three ready to place (front +Z, at scale `[1, 1, 1]`):
+
+| Model | Looks like | Screen |
+| :--- | :--- | :--- |
+| `Retro_CRT_Monitor.obj` | A low-poly beige desk CRT with a bezel round the screen, on a stand | 4:3, 30 x 22.5 |
+| `Flat_Panel_Monitor.obj` | A black flat panel on a metal stand (built by `tools/make_gui_screen_models.py`) | 16:9, 53.2 x 29.9 |
+| `Info_Kiosk.obj` | A low-poly black standing information display, the player's height, on a pedestal | 9:16 portrait, 34 x 60.4, at eye level, leaning back a little |
+
+To use one, place it (Asset Browser → Models, or a Prop's **Model** row), then press **Edit GUI...** on the **GUI Screen** row of its Properties. The GUI Editor opens on the screen, with a new GUI whose canvas is the screen's shape, and everything else is as for a face: its buttons fire `On<Name>` on the **Prop**, the Prop's I/O tab lists them, the GUI inputs (`SetGuiText`, `GuiOff`, `ToggleGui`...) reach it, and it is aimed at, used through portals and kept by save games in the same way.
+
+**No second bezel.** The model is the monitor, with its own bezel round the screen, so a GUI put on a model's screen (new, pasted or loaded) has the terminal style's bezel switched off: the glass reaches the model's bezel. The screen settings' **Bezel** box puts it back for a model with none.
+
+**A screen with no GUI is dark in Play.** Leave a model's screen without a GUI and it shows the `tools/gui` texture while you edit, and a dark, switched-off screen in Play. A GUI switched off with `GuiOff` looks the same.
+
+**Making your own.** Give the screen its own material in the MTL with the GUI texture, white so the GUI shows as it is:
+
+```
+newmtl screen
+Kd 1.00 1.00 1.00
+map_Kd tools/gui.png
+```
+
+(A material *named* `tools/gui` works too.) Then:
+
+- **Map the whole texture onto the screen**: texture (0, 1) at the screen's top left, (1, 0) at its bottom right. The texture coordinates place the GUI, so the GUI reads the right way up however the model is turned; mapping only part of the texture shows only that part of the GUI.
+- **Keep the screen flat.** The GUI is drawn on the screen's plane; its outline is the outline of its texture coordinates. Model a curved CRT's glass as a flat screen set into the bezel.
+- **Face it the way it is seen.** The screen's front is the side its triangles wind counter-clockwise, as for any model face; only the front can be used.
+
+The screen moves, turns and scales with the Prop (its `rotation`, `scale` and a [Rotate](https://github.com/ViciousSquid/Fio/wiki/Prop) animation's turn), and the Prop's own collision never hides its screen from the player's aim. OBJ models only; a model can have several screens, each its own material, and **Edit GUI...** then offers a list of them.
+
+`maps/gui_screens_test.json` has all three, and a fourth screen left without a GUI.
 
 ## The GUI Editor
 
@@ -122,6 +161,30 @@ Two more stores are built in:
 - `{param.name}`: one of this face's own [parameters](#one-gui-many-screens).
 - `{gui.page}`: the page the GUI is showing.
 
+### Reading the world
+
+A store name that is no LogicState reads the map itself, so a screen can show and grey out by anything without a LogicState written for it (`engine/gui_bindings.py`). `store` is looked for in this order:
+
+1. `param` and `gui`: the face's own parameters and page.
+2. A **LogicState** of that name.
+3. **`player`**, or a source a plugin adds ([Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API)).
+4. An **entity** of that name: any Thing or brush.
+
+In play the entity is the live one; in the editor, the authored one, so the GUI Editor shows what the map starts with.
+
+| Entity | Keys |
+| :--- | :--- |
+| Any | `name`, `type`, `enabled` / `disabled`, `hidden` / `visible`, `x` `y` `z`, and any of its properties (`{Gravity_Zone.gravity_direction}`) |
+| Portal | `active` (also `open`, `enabled`), `target` |
+| Spawner | `spawned` (also `count`), `max`, `remaining` (missing when unlimited), `full`, `spawn_type` |
+| Door | `state` (`open`, `closed`, `opening`, `closing`), `open`, `closed`, `moving` |
+| Mover | `node` (the PathNode it last reached), `target` (the one it is heading for, while it moves), `waiting`, `moving` |
+| Monster | `health`, `dead`, `alive` |
+| A brush or Prop with GUIs | `gui_on` (its screen is switched on), `gui_page` (the page it shows) |
+| `player` | `health`, `max_health`, `armor`, `dead`, `alive`, `keys`, `key_count`, `has_<key>`, `x` `y` `z` |
+
+So **Enabled if** `!Spawner.full` greys out a SPAWN button once the spawner has made its last, and a text `PORTALS {Portal_A.active}` follows the portal however it is opened.
+
 ### Animation
 
 | Animation | Effect | Speed |
@@ -197,6 +260,7 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `OnGuiFocus` | The player starts aiming at the screen | — |
 | `OnGuiBlur` | The player stops aiming at it | — |
 | `OnGuiPage` | The screen shows another page | The page's name |
+| `OnGuiPress` | Any button is pressed or list row chosen | The element's name |
 
 ### Inputs
 
@@ -209,7 +273,14 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `SelectListItem` | `list,row` | Selects a row, by number from 0 or by its text |
 | `SetGuiParam` | `name=value` | Sets a parameter |
 | `SetGuiPage` | page name | Shows that page |
-| `GuiOn` / `GuiOff` | — | Shows the screen, or blanks it (drawn dark and not usable) |
+| `GuiOn` / `GuiOff` / `ToggleGui` | — | Shows the screen, or blanks it (drawn dark and not usable) |
+| `ToggleElement` | element name | Shows it if hidden, hides it if shown |
+| `PressElement` | element name, or `list,row` | Presses the button, or chooses the row, as the player would: its outputs fire |
+| `SetListItems` | `list,row\|row\|row` | Replaces a list's rows |
+| `AddListItem` | `list,row` | Adds a row at the end |
+| `ClearList` | list name | Empties the list |
+
+A parameter can carry the value of the output that fires it: `{value}` in it is replaced by that value. `OnLogsSelect` → `SetGuiText` with `Status,You chose {value}` shows the row chosen.
 
 Changes made through I/O stay after Stop, as Fio's other I/O writes do.
 
@@ -232,6 +303,19 @@ The wiring:
 
 `Floor1` and `Floor3` are wired the same way. While the lift moves, the buttons grey out, the arrows scroll and the panel shows the floor it is going to. When it arrives, the buttons can be used again.
 
+### Example: a control room
+
+`maps/gui_control_test.json` (built by `tools/make_gui_control_test_map.py`) has one panel, `Control_Panel`, that works the room with plain I/O, and shows what it has done by [reading the world](#reading-the-world):
+
+| Button | Output | Target | Input | The panel shows |
+| :--- | :--- | :--- | :--- | :--- |
+| PORTALS | `OnPortals` | `Portal_A` | `Toggle` | OPEN or CLOSED, by `Portal_A.active` |
+| SPAWN | `OnSpawn` | `Spawner` | `Spawn` | `{Spawner.spawned} / {Spawner.max}`; greyed out by `!Spawner.full` |
+| GRAVITY | `OnGravity` | `Gravity_Zone` | `FlipGravity` | `PULL {Gravity_Zone.gravity_direction}` |
+| DOOR | `OnDoor` | `door` | `Toggle` | `{door.state}` |
+
+No LogicState is needed. Any input of any entity can be wired this way: a portal's `Enable`, a spawner's `SetSpawnType`, a gravity volume's `SetGravity`, a light's or a mover's inputs.
+
 ## In play
 
 <img src="images/gui-editor/gui-face-modern.png" width="400" alt="A modern GUI in the 3D view, with the cursor on the Floor 3 button">
@@ -240,6 +324,8 @@ The wiring:
 - The **cursor** follows the aim, and the button or list row under it is highlighted: lightened on a modern screen, in inverse video on a terminal. Coming onto a button that can be pressed plays a gentle beep (`assets/sounds/gui_beep.wav`); a greyed-out one stays silent.
 - **Use** or **Fire** presses what is under the cursor. The press is the screen's alone: a door or use-trigger behind the screen does not also open, and no shot is fired. A greyed-out button takes the press and fires nothing.
 - A blanked screen (`GuiOff`) cannot be focused.
+- **Through portals.** A screen seen through an open portal is drawn there, and can be aimed at and used through it; the reach counts the way to the portal and on from its partner.
+- **Save games** keep what I/O did to a screen: its page, parameters, texts, lists, what is shown and greyed out, and whether it is on.
 
 ## One GUI, many screens
 
@@ -270,12 +356,12 @@ A brush that is a mover carries its screens with it: a panel inside a lift car m
 | `counter` | A number between - and + | `OnDecrease`, `OnIncrease` | `{param.label}`; `SetGuiText "Value,..."` |
 | `info_sign` | A banner and a paragraph | | `{param.title}`, `{param.text}` (`\n` for a new line) |
 | `warning_sign` | A blinking WARNING banner | | `{param.text}` |
-| `menu` | Pages: STATUS and LOGS from a main page, each with BACK | `OnLogsSelect` (the row's text) | `{param.title}`; `SetGuiText "Status,..."` |
+| `menu` | Pages: STATUS and LOGS from a main page, each with BACK | `OnLogsSelect` (the row's text) | `{param.title}`; `SetGuiText "Status,..."`; `SetListItems "Logs,..."`, `AddListItem "Logs,..."` |
 | `crt_status` | A green systems readout on the old monitor, with ACK | `OnAcknowledge` | `{param.title}`, `{param.status}` |
 | `terminal_mail` | A green terminal: an inbox, each message on its own page | `OnItemsSelect` | Edit the rows and pages in the GUI Editor |
 | `terminal_notes` | An amber terminal: notes, the same way | `OnItemsSelect` | Edit the rows and pages in the GUI Editor |
 
-`lift_tablet` is the tablet from `Elevator_Test`.
+`lift_tablet` is the tablet from `Elevator_Test`: buttons `Floor1`-`Floor3` (`OnFloor1`-`OnFloor3`) under a `Floor` banner and a `Status` line. Its buttons' **Enabled if** is `!Lift_Ride.enabled`, so they grey out while that map's `Lift_Ride` relay is on; change it to your own relay, or leave it, and on a map with no `Lift_Ride` the buttons are always usable.
 
 The old monitor (`decals/compscreen01`) is only used for green screens, and only for some: `terminal_mail` keeps the terminal look. Everything on it stays inside the monitor's glass.
 
@@ -303,4 +389,5 @@ The resize is one undo step. Answer **No** to leave the brush alone; the editor 
 - **Baked at load.** The screen's picture is drawn in memory from the layout (`gui_surface.bake`, Pillow) when the map loads, and drawn again only when the layout or a value it shows changes. It is never saved.
 - **Drawn after the scene.** `GuiSurfaceRenderer` draws each GUI face facing the camera just over its brush face, after the scene, depth-tested against it. It runs in both renderers and changes neither (Classic's shaders are locked). The hover highlight, the cursor, the scanlines and the animations are drawn by its shader, so aiming at a screen and animating it cost no bake.
 - **Aiming in the logic thread.** Each play tick, before the use key reaches doors and triggers, `LogicGui` tests the view ray against the GUI faces in reach, checks that no brush is nearer, and publishes the focused face, cursor and highlight in the render state.
+- **Screens on models.** A model's screens are read once per model file (`gui_models.screens`): the `tools/gui` material's triangles, fitted to their texture coordinates. Each frame the screen is placed with the Prop's model matrix, and the GUI pass draws it over the model's own screen triangles, as over a brush face.
 - **I/O through the brush.** A GUI brush's inputs and outputs come from an *entity I/O provider*, so they appear wherever the brush's I/O does. They are not declared per entity type.

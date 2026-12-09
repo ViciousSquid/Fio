@@ -135,6 +135,8 @@ class ClassicView:
         gl.glClearColor(background[0], background[1], background[2], 1.0)
         config['clear_colour'] = (background[0], background[1], background[2], 1.0)
         gl.glViewport(0, 0, width, height)
+        self._screens.attach_portals(renderer, state, world.state.things,
+                                     getattr(world.state, 'brushes', ()) or ())
         renderer.render_scene(projection, view, eye, None, config,
                               brush_slots=state.visible_brush_slots)
 

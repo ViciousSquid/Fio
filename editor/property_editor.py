@@ -2112,6 +2112,17 @@ class PropertyEditor(QWidget):
             form.addRow(label, inp)
             self._widgets[f'{key}_input'] = inp
 
+        # Doors with the same link name give way together (a double door's
+        # leaves): one that reopens for a player takes the others with it.
+        link_inp = QLineEdit(str(brush.get('door_link', '') or ''))
+        link_inp.setPlaceholderText("e.g. lobby_doors")
+        link_inp.setToolTip("Doors with the same link give way together: when one "
+                            "reopens for a player, every closing door of the link does.")
+        link_inp.editingFinished.connect(
+            lambda le=link_inp: self.update_object_prop('door_link', le.text().strip()))
+        form.addRow("Linked Doors:", link_inp)
+        self._widgets['door_link_input'] = link_inp
+
         layout.addLayout(form)
 
         opt_group = QGroupBox("Door Options")
@@ -2848,6 +2859,7 @@ class PropertyEditor(QWidget):
             self.add_vector3_widget(form, thing, 'rotation')
             tint_before = form.rowCount()
             self._add_tint_widget(form, thing)
+            self._add_gui_screen_widget(form, thing)
 
             if is_prop:
                 sprite_widget = QWidget(w)
@@ -8368,6 +8380,46 @@ class PropertyEditor(QWidget):
         h.addWidget(swatch)
         form_layout.addRow(label, widget)
         return widget
+
+    def _add_gui_screen_widget(self, form_layout, thing):
+        """GUI Screen: for a Prop whose model has a ``tools/gui`` material
+        (engine.gui_models), Edit GUI... opens the GUI Editor on it (one
+        entry per screen of the model). No row for a model without one."""
+        try:
+            from engine import gui_models
+            names = gui_models.screen_names(thing)
+        except Exception:
+            names = []
+        if not names:
+            return None
+        from engine import gui_surface
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        combo = None
+        if len(names) > 1:
+            combo = QComboBox()
+            combo.addItems(names)
+            layout.addWidget(combo)
+        has = [name for name in names if gui_surface.layout_for(thing, name) is not None]
+        button = QPushButton('Edit GUI...')
+        button.setToolTip('Lay out the GUI shown on the model\'s screen (its tools/gui '
+                          'material). A screen with no GUI is dark in Play.')
+        state = QLabel('GUI' if has else 'none (dark in Play)')
+
+        def edit():
+            name = combo.currentText() if combo is not None else names[0]
+            from editor.gui_editor import open_gui_editor
+            open_gui_editor(self.editor, thing, name)
+            state.setText('GUI')
+
+        button.clicked.connect(edit)
+        layout.addWidget(button)
+        layout.addWidget(state)
+        layout.addStretch(1)
+        form_layout.addRow('GUI Screen:', row)
+        self._widgets['prop_gui_screen_button'] = button
+        return row
 
     def _add_tint_widget(self, form_layout, thing, key='prop_tint_button',
                          tooltip="Multiplies the model's colour. White leaves it as it is."):

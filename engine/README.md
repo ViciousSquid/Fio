@@ -23,6 +23,8 @@
 | `floating_windows.py` | Draggable, collapsible overlay windows drawn in the 3D view (SysMon style). |
 | `glasses.py` | Player glasses styles and their sprite paths. |
 | `glb_loader.py` | GLB/glTF model loader. |
+| `gui_bindings.py` | What a GUI's `{store.key}` reads beyond LogicState: any named entity (portal, spawner, door, mover, monster, properties), the player, and plugin sources. |
+| `gui_models.py` | GUI screens on models: finds a Prop model's `tools/gui` material, fits its flat screen from the texture coordinates and places it with the Prop. |
 | `hd_graphics.py` | Which renderer the settings ask for (Classic or HD_High), the PlayerStart's HD sky properties, HD_High's configuration and exposure arithmetic. No OpenGL. |
 | `items.py` | Item definitions for the four item slots (`gun1`, `gun2`, `custom1`, `custom2`). |
 | `level_validation.py` | Checks the structure of maps and save games before loading them. |

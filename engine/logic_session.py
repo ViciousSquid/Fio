@@ -175,6 +175,14 @@ class LogicSession:
         self.play_mode = enabled
         self.spawn_start = (spawn_start or self._primary_start()) if enabled else None
 
+        # GUIs read the live world while a session runs (engine.gui_bindings:
+        # {Name.key} of any entity, {player.key}); the authored one otherwise.
+        from engine import gui_bindings
+        if enabled:
+            gui_bindings.bind_world(logic)
+        else:
+            gui_bindings.unbind_world(logic)
+
         # A pause belongs to the session that took it: a new session, or the
         # editor after one, never starts frozen by a request nobody released.
         with self._world_pause_lock:

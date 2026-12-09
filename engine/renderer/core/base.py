@@ -54,6 +54,10 @@ class RendererCore(ResourcesMixin, GeometryMixin, TablesMixin, VisibilityMixin,
         self._identity_mat4 = glm.mat4(1.0)
         self._identity_mat3 = glm.mat3(1.0)
         self.render_stats = RenderStats()
+        #: Drawn into each portal's view after its scene, under its stencil:
+        #: ``overlay(projection, view, eye)`` (the GUI screens,
+        #: engine.play_passes.GuiScreens.attach_portals), or None.
+        self.portal_scene_overlay = None
 
         # How far this camera draws, and the fog that hides its far plane.
         # A renderer/camera setting, never a world-streaming one: it changes

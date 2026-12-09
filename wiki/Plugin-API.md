@@ -741,6 +741,25 @@ def connect(self, host):
     host.on("pause_menu_closed", lambda ev: self.unmute_radio())
 ```
 
+### GUIs (API 3.0)
+
+```python
+def register_gui_source(self, name: str, reader) -> None
+def register_gui_entity_reader(self, entity_type: str, reader) -> None
+```
+`register_gui_source` lets [GUI](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor) screens show and test the plugin's
+own values: `{name.key}` in a text and `name.key` in **Visible if** / **Enabled
+if** read `reader(key)` (a value; `None` for a key it does not have). A
+LogicState store of the same name still wins.
+
+`register_gui_entity_reader` lets a screen show what an entity of the plugin's
+type is doing: `{Name.key}` of such an entity asks `reader(entity, key)` first;
+`None` falls back to Fio's own answer (its properties, `enabled`, `hidden`,
+`x` `y` `z`).
+
+Both are asked only while the plugin is enabled, from the logic and render
+threads: keep them quick and read-only (`engine/gui_bindings.py`).
+
 ### Global store & logging
 
 ```python
@@ -781,6 +800,20 @@ immediately) while a disabled plugin's inputs stay inert without a re-attach.
 def fire_output(self, entity, output_name: str, value=None) -> None
 ```
 Fire an output from *entity* through the I/O system (no-op if unavailable).
+
+### GUIs
+
+```python
+def gui_press(self, brush, element: str) -> list
+def gui_input(self, brush, input_name: str, parameter: str = '') -> bool
+def gui_focus(self)
+```
+`gui_press` presses a GUI's button, or chooses a list row (`"list,row"`), on a
+brush with GUI faces as the player would; its outputs fire on the brush, and it
+returns the `(output, value)` pairs fired. `gui_input` runs a GUI input
+(`SetGuiText`, `SetGuiPage`, `SetListItems`, `PressElement`, …) and returns
+whether anything changed. `gui_focus` is `(brush, face, element name or '')` of
+the screen the player is aiming at, face to face or through a portal, or `None`.
 
 ### Scene queries
 

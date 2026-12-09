@@ -185,36 +185,74 @@ def gui_brushes(render_state):
     return [refs[slot] for slot in slots.tolist() if slot < count]
 
 
+def model_screens(things):
+    """The Props among *things* showing a model with a GUI screen
+    (engine.gui_models): a dict lookup for each thing once its model has
+    been read."""
+    if not things:
+        return ()
+    from engine import gui_models
+    return gui_models.screen_things(things)
+
+
 class GuiScreens:
     """The GUI screens on tools/gui faces (engine.gui_surface_gl), drawn over
-    the scene and depth-tested against it. Holds the screens' GL pass,
+    the scene and depth-tested against it -- in the main view, and in each
+    portal's view (:meth:`attach_portals`). Holds the screens' GL pass,
     made on the first frame that has a screen."""
 
     def __init__(self):
         self._renderer = None
         self._reported = False
 
-    def draw(self, render_state, projection, view, eye, things):
+    def draw(self, render_state, projection, view, eye, things, brushes=(), portal=False,
+             play=True):
+        """Draw the screens *eye* sees: on brush faces, and on the screens
+        of models (engine.gui_models) among *things*. *brushes*: the world's
+        (the editor's named brushes a GUI may read); *portal*: this is a
+        portal's view, drawn inside the frame's main one (its screens'
+        pictures are kept for the main view's pass); *play*: a model screen
+        with no GUI is drawn dark (in the editor it shows the GUI texture)."""
         if render_state is None:
             return
-        brushes = gui_brushes(render_state)
-        if not brushes:
+        gui = gui_brushes(render_state)
+        models = model_screens(things)
+        if not gui and not models:
             return
         try:
             from engine import gui_surface, gui_surface_gl
             if hasattr(eye, 'x'):
                 eye = (float(eye.x), float(eye.y), float(eye.z))
-            faces = gui_surface_gl.collect(brushes, eye)
+            faces = gui_surface_gl.collect(gui, eye, models, dark=play)
             if not faces:
                 return
             if self._renderer is None:
                 self._renderer = gui_surface_gl.GuiSurfaceRenderer()
-            self._renderer.draw(projection, view, faces, gui_surface.store_lookup(things or ()),
-                                getattr(render_state, 'gui_focus', None))
+            self._renderer.draw(projection, view, faces,
+                                gui_surface.store_lookup(things or (), brushes or ()),
+                                getattr(render_state, 'gui_focus', None),
+                                forget=not portal)
         except Exception as exc:
             if not self._reported:
                 self._reported = True
                 print(f'[GUI] drawing screens failed: {exc}')
+
+    def attach_portals(self, renderer, render_state, things, brushes=(), play=True):
+        """Have *renderer* draw the screens in every portal's view this frame
+        (its ``portal_scene_overlay``, engine.renderer.api), so a screen seen
+        through a portal is there, lit and animated, as it is face to face.
+        A frame without screens hands it nothing."""
+        if renderer is None:
+            return
+        if render_state is None or not (gui_brushes(render_state) or model_screens(things)):
+            renderer.portal_scene_overlay = None
+            return
+
+        def overlay(projection, view, eye):
+            self.draw(render_state, projection, view, eye, things, brushes, portal=True,
+                      play=play)
+
+        renderer.portal_scene_overlay = overlay
 
     def release(self):
         """Forget the GL pass: its context is gone (a lost surface on

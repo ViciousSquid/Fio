@@ -61,7 +61,7 @@ def test_pressing_a_button_fires_its_output_unless_greyed_out():
     _brush, layout = _panel()
     layout['elements'].append(gs.new_element('button', 'Floor2', [0, 0, 50, 50],
                                              enabled_if='lift.busy == false'))
-    assert gs.press_element(layout, 0, -1, _lookup({'lift': {'busy': False}})) == [('OnFloor2', None)]
+    assert gs.press_element(layout, 0, -1, _lookup({'lift': {'busy': False}})) == [('OnFloor2', None), ('OnGuiPress', 'Floor2')]
     assert gs.press_element(layout, 0, -1, _lookup({'lift': {'busy': True}})) == []
 
 
@@ -74,12 +74,12 @@ def test_pages_buttons_and_list_rows_move_between_screens():
     layout['elements'] += [open_log, rows, header]
     lookup = gs.layout_lookup(layout, None)
     assert gs.element_shown(open_log, lookup) and not gs.element_shown(rows, lookup)
-    assert gs.press_element(layout, 0) == [('OnOpen', None), ('OnGuiPage', 'Log')]
+    assert gs.press_element(layout, 0) == [('OnOpen', None), ('OnGuiPress', 'Open'), ('OnGuiPage', 'Log')]
     lookup = gs.layout_lookup(layout, None)
     assert gs.element_shown(rows, lookup) and gs.element_shown(header, lookup)
     assert not gs.element_shown(open_log, lookup)
     fired = gs.press_element(layout, 1, 0)
-    assert fired == [('OnLogsSelect', 'Back'), ('OnGuiPage', 'Main')]
+    assert fired == [('OnLogsSelect', 'Back'), ('OnGuiPress', 'Logs'), ('OnGuiPage', 'Main')]
     assert gs.current_page(layout) == 'Main'
 
 
@@ -224,7 +224,7 @@ def _key(layout, name):
 def test_keypad_types_up_to_its_code_length_and_masks():
     _brush, layout = _keypad(code='42', mask='yes')
     for name in ('Key4', 'Key2', 'Key7'):
-        assert _key(layout, name) == [('On' + name, None)]
+        assert _key(layout, name) == [('On' + name, None), ('OnGuiPress', name)]
     held = gs.params_of(layout)
     assert held['typed'] == '42' and held['entry'] == '**'
 
@@ -261,5 +261,5 @@ def test_keypad_without_a_code_is_always_wrong_and_clear_and_reset_forget():
 def test_a_plain_button_does_not_touch_the_keypad():
     _brush, layout = _panel(params={'code': '1'})
     layout['elements'].append(gs.new_element('button', 'Go', [0, 0, 1, 1]))
-    assert _key(layout, 'Go') == [('OnGo', None)]
+    assert _key(layout, 'Go') == [('OnGo', None), ('OnGuiPress', 'Go')]
     assert 'typed' not in gs.params_of(layout)

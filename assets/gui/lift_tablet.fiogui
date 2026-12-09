@@ -125,8 +125,8 @@
           200,
           240
         ],
-        "enabled": false,
-        "enabled_if": "",
+        "enabled": true,
+        "enabled_if": "!Lift_Ride.enabled",
         "goto": "",
         "align": "center",
         "cut_corner": "top_left"
@@ -164,7 +164,7 @@
           240
         ],
         "enabled": true,
-        "enabled_if": "",
+        "enabled_if": "!Lift_Ride.enabled",
         "goto": "",
         "align": "center",
         "cut_corner": "top_left"
@@ -202,7 +202,7 @@
           240
         ],
         "enabled": true,
-        "enabled_if": "",
+        "enabled_if": "!Lift_Ride.enabled",
         "goto": "",
         "align": "center",
         "cut_corner": "top_left"

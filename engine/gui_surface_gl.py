@@ -132,23 +132,52 @@ class GuiFace:
         self.frame = frame
 
 
-def collect(brushes, eye=None):
-    """The GUI faces of *brushes* facing *eye* (an (x, y, z), or None for
-    all): a list of :class:`GuiFace`."""
+def collect(brushes, eye=None, things=(), dark=False):
+    """The GUI faces of *brushes* -- and of the screens of the Props in
+    *things* (engine.gui_models) -- facing *eye* (an (x, y, z), or None for
+    all): a list of :class:`GuiFace`. *dark*: a model screen with no GUI is
+    drawn as a screen switched off (Play); otherwise it is left as the model
+    draws it, the GUI texture (the editor)."""
     faces = []
+    eye = None if eye is None else np.asarray(eye, dtype=np.float64)
+
+    def add(carrier, face, layout):
+        frame = gs.face_frame(carrier, face, layout)
+        if frame is None:
+            return
+        if eye is not None and float(np.dot(eye - frame.origin, frame.normal)) <= 0.0:
+            return
+        faces.append(GuiFace((gs.carrier_id(carrier), face), carrier, face, layout, frame))
+
     for brush in brushes:
         if not isinstance(brush, dict) or gs.LAYOUTS_KEY not in brush:
             continue
         for face, layout in gs.gui_faces(brush):
-            frame = gs.face_frame(brush, face, layout)
-            if frame is None:
-                continue
-            if eye is not None and float(np.dot(np.asarray(eye, dtype=np.float64)
-                                                - frame.origin, frame.normal)) <= 0.0:
-                continue
-            key = (brush.get('id') or id(brush), face)
-            faces.append(GuiFace(key, brush, face, layout, frame))
+            add(brush, face, layout)
+    if things:
+        from engine import gui_models
+        for thing in things:
+            held = gs.layouts(thing)
+            for material in gui_models.screen_names(thing):
+                layout = held.get(material)
+                if not isinstance(layout, dict):
+                    if not dark:
+                        continue
+                    layout = _dark()
+                add(thing, material, layout)
     return faces
+
+
+#: The layout a model screen with no GUI shows in Play (engine.gui_models).
+_DARK = None
+
+
+def _dark():
+    global _DARK
+    if _DARK is None:
+        from engine import gui_models
+        _DARK = gui_models.dark_layout()
+    return _DARK
 
 
 class GuiSurfaceRenderer:
@@ -287,9 +316,13 @@ class GuiSurfaceRenderer:
         gl.glBufferData(gl.GL_ARRAY_BUFFER, vertices.nbytes, vertices, gl.GL_DYNAMIC_DRAW)
         gl.glDrawArrays(gl.GL_TRIANGLE_FAN, 0, len(vertices))
 
-    def draw(self, projection, view, faces, lookup=None, focus=None, seconds=None):
+    def draw(self, projection, view, faces, lookup=None, focus=None, seconds=None,
+             forget=True):
         """Draw *faces*. *focus*: the aimed-at face's ``(key, u, v, hit,
-        pressed)`` (see engine.logic_gui), or None."""
+        pressed)`` (see engine.logic_gui), or None. *forget*: drop the
+        pictures of faces not drawn -- the frame's last pass (the main
+        view's); a portal view's pass keeps them, and its faces are kept by
+        the next pass that forgets."""
         from engine.renderer.core import gl_state
         if self._ok is False:
             return
@@ -327,7 +360,13 @@ class GuiSurfaceRenderer:
             gl_state.glDepthFunc(gl.GL_LESS)
             gl_state.glDisable(gl.GL_BLEND)
             gl_state.glUseProgram(0)
-            self.forget(keep=[f.key for f in faces])
+            drawn = getattr(self, '_kept', None)
+            if drawn is None:
+                drawn = self._kept = set()
+            drawn.update(f.key for f in faces)
+            if forget:
+                self.forget(keep=list(drawn))
+                drawn.clear()
         except Exception as exc:
             print(f'[GUI] screens disabled: {exc}')
             self._ok = False

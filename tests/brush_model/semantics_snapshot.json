@@ -30,10 +30,10 @@
   "inconsistencies": {}
  },
  "Elevator_Test.json": {
-  "brushes": 62,
-  "digest": "e779e97e9893a18996cb0a551943fdc899e71eea9700fa87e8971cad76d72bb0",
+  "brushes": 65,
+  "digest": "60410cc36ad4e712613ae6889fde514250793ecc183bb8f896af146fad0244fa",
   "encodings": {
-   "box": 62
+   "box": 65
   },
   "inconsistencies": {}
  },
@@ -222,6 +222,22 @@
   "digest": "378caab7fc22b78d7aca8faf85bc084aeab3596b48163ba8ef600d52e1206a08",
   "encodings": {
    "box": 44
+  },
+  "inconsistencies": {}
+ },
+ "gui_control_test.json": {
+  "brushes": 12,
+  "digest": "03318d84f7db691af4ce91fcd0b2772f6a6b5de9ab5f2dc003f38b00f0662e61",
+  "encodings": {
+   "box": 12
+  },
+  "inconsistencies": {}
+ },
+ "gui_screens_test.json": {
+  "brushes": 9,
+  "digest": "66c3083fc959bc3d4ba2c79ecde6f490896fce4228008a437a3b98eec18bfaef",
+  "encodings": {
+   "box": 9
   },
   "inconsistencies": {}
  },

@@ -7,6 +7,10 @@ the same bake (:func:`engine.gui_surface.bake`), the animations moving, LogicSta
 values and parameters filled in -- with the selection drawn over it, so it is
 WYSIWYG; Preview lets the pointer hover and press as the player's aim will.
 
+It edits a model's screen the same way: a Prop whose model has a
+``tools/gui`` material (engine.gui_models), opened from the Prop's Properties
+(Edit GUI...), the material standing in for the face.
+
 Every edit is made to the face's layout on the brush straight away, so the
 3D view shows it as it is made, and one pause-delimited burst of edits is one
 undo step (as in the Surface Inspector).
@@ -518,20 +522,29 @@ class GuiEditorWindow(QDialog):
         return gs.layout_for(brush, self.face_key) if brush is not None else None
 
     def _live_brush(self):
-        """The brush, found again by id after an undo replaced its dict."""
+        """The brush -- or the Prop, for a screen of its model -- found
+        again by id after an undo replaced it."""
         brush = self.brush
         state = getattr(self.editor, 'state', None)
         if state is None:
             return brush
-        brushes = getattr(state, 'brushes', None) or []
-        if any(b is brush for b in brushes):
+        thing = gs.is_thing(brush)
+        pool = getattr(state, 'things' if thing else 'brushes', None) or []
+        if any(b is brush for b in pool):
             return brush
-        wanted = brush.get('id') if isinstance(brush, dict) else None
-        for candidate in brushes:
-            if wanted and candidate.get('id') == wanted:
+        wanted = gs.carrier_id(brush)
+        if isinstance(wanted, int):
+            wanted = None                       # no map id: only itself will do
+        for candidate in pool:
+            if wanted and (gs.is_thing(candidate) == thing) and gs.carrier_id(candidate) == wanted:
                 self.brush = candidate
                 return candidate
         return None
+
+    @property
+    def is_model(self):
+        """Whether the GUI is on a screen of a Prop's model, not a brush face."""
+        return gs.is_thing(self.brush)
 
     def _ensure_layout(self):
         brush = self._live_brush()
@@ -572,8 +585,10 @@ class GuiEditorWindow(QDialog):
         return not page or page.lower() == self.current_view_page().lower()
 
     def lookup(self):
-        things = getattr(getattr(self.editor, 'state', None), 'things', ()) or ()
-        return gs.store_lookup(things)
+        state = getattr(self.editor, 'state', None)
+        things = getattr(state, 'things', ()) or ()
+        brushes = getattr(state, 'brushes', ()) or ()
+        return gs.store_lookup(things, brushes)
 
     # -- undo and commit -------------------------------------------------------
     def begin_change(self):
@@ -608,7 +623,7 @@ class GuiEditorWindow(QDialog):
     # -- building ------------------------------------------------------------
     def _build(self):
         brush = self._live_brush() or {}
-        name = brush.get('name') or 'brush'
+        name = gs.carrier_name(brush) or ('prop' if self.is_model else 'brush')
         self.setWindowTitle(f'GUI Editor - {name} / {self.face_key}')
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
@@ -1055,7 +1070,15 @@ class GuiEditorWindow(QDialog):
         """A new empty layout, its canvas shaped like the face."""
         frame = gs.face_frame(brush, self.face_key)
         size = gs.canvas_for(frame.width, frame.height) if frame else None
-        return gs.new_layout(size)
+        return self._for_carrier(gs.new_layout(size))
+
+    def _for_carrier(self, layout):
+        """*layout* as it goes onto this face: on a model's screen, without
+        a terminal bezel of its own (the model has one round the screen)."""
+        if self.is_model:
+            from engine import gui_models
+            gui_models.for_model_screen(layout)
+        return layout
 
     def new_gui(self):
         """Replace this face's GUI with a new blank one, its canvas shaped
@@ -1080,7 +1103,7 @@ class GuiEditorWindow(QDialog):
             return
         if self.editor is not None and hasattr(self.editor, 'save_state'):
             self.editor.save_state()
-        gs.set_layout(brush, self.face_key, json.loads(text))
+        gs.set_layout(brush, self.face_key, self._for_carrier(json.loads(text)))
         self.view_page = None
         self._commit(rebuild_list=True)
         self._refresh_pages()
@@ -1099,7 +1122,7 @@ class GuiEditorWindow(QDialog):
             return
         brush = self._live_brush() or {}
         name = ''.join(c if c.isalnum() or c in '-_' else '_'
-                       for c in str(brush.get('name') or 'gui')).strip('_') or 'gui'
+                       for c in str(gs.carrier_name(brush) or 'gui')).strip('_') or 'gui'
         folder = self.gui_folder()
         path, _filter = QFileDialog.getSaveFileName(
             self, 'Save GUI', os.path.join(folder, name + gs.GUI_FILE_EXTENSION),
@@ -1135,7 +1158,7 @@ class GuiEditorWindow(QDialog):
             return
         if self.editor is not None and hasattr(self.editor, 'save_state'):
             self.editor.save_state()
-        gs.set_layout(brush, self.face_key, layout)
+        gs.set_layout(brush, self.face_key, self._for_carrier(layout))
         self.view_page = None
         self._commit(rebuild_list=True)
         self._refresh_pages()
@@ -1418,6 +1441,8 @@ class GuiEditorWindow(QDialog):
     def _texture_choices(self):
         choices = ['']
         brush = self._live_brush() or {}
+        if not isinstance(brush, dict):
+            return choices
         try:
             from engine import brush_faces
             for name in brush_faces.face_textures(brush):
@@ -1620,7 +1645,7 @@ class GuiEditorWindow(QDialog):
         group = QGroupBox('Actions')
         box = QVBoxLayout(group)
         output = gs.element_output(element)
-        fires = QLabel(f'Fires <b>{output}</b> on the brush'
+        fires = QLabel(f'Fires <b>{output}</b> on the {"Prop" if self.is_model else "brush"}'
                        + (" (value: the row's text)" if element.get('type') == 'list' else ''))
         fires.setWordWrap(True)
         box.addWidget(fires)
@@ -1653,7 +1678,9 @@ class GuiEditorWindow(QDialog):
         box.addLayout(buttons)
         if self._live_brush() is not None and not gs.is_gui_texture(
                 gs.face_texture(self._live_brush(), self.face_key)):
-            warn = QLabel('Paint this face with tools/gui to show the GUI and use its outputs.')
+            warn = QLabel('The model has no tools/gui screen called this any more.'
+                          if self.is_model else
+                          'Paint this face with tools/gui to show the GUI and use its outputs.')
             warn.setWordWrap(True)
             _warn(warn)
             box.addWidget(warn)
@@ -1700,6 +1727,8 @@ class GuiEditorWindow(QDialog):
         until the GUI or the face changes shape."""
         from PyQt5.QtWidgets import QMessageBox
         brush, layout = self._live_brush(), self.layout
+        if self.is_model:
+            return          # a model's screen is its own shape (Match the face's shape)
         if brush is None or layout is None or not gs.shape_mismatch(brush, self.face_key, layout):
             return
         frame = gs.face_frame(brush, self.face_key, layout)
@@ -1773,7 +1802,7 @@ def open_gui_editor(editor, brush, face_key):
     windows = getattr(editor, '_gui_editors', None)
     if windows is None:
         windows = editor._gui_editors = {}
-    key = (brush.get('id') or id(brush), face_key)
+    key = (gs.carrier_id(brush), face_key)
     window = windows.get(key)
     if window is not None and window.isVisible():
         window.raise_()

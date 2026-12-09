@@ -30,7 +30,8 @@ Modern screens:
   ``{param.text}``); nothing to press.
 * ``warning_sign``   -- a blinking WARNING banner over ``{param.text}``.
 * ``menu``           -- pages: a main menu whose buttons go to a status
-  page and a log page (``OnLogsSelect``), each with BACK.
+  page and a log page (``OnLogsSelect``), each with BACK. ``SetListItems
+  "Logs,a|b"`` and ``AddListItem "Logs,c"`` change the log's rows.
 
 Green screens on an old monitor (compscreen01; green only):
 

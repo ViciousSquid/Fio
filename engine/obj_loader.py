@@ -545,6 +545,19 @@ class OBJLoader:
 
 
 
+def import_origin_offset(vertices):
+    """What :meth:`OBJ._repair_import_origin` takes off every vertex of
+    *vertices* ``(n, 3)``: on each axis whose bounding-box centre is clearly
+    detached from the mesh, that centre; 0 on the others."""
+    vertices = np.asarray(vertices, dtype=np.float32).reshape(-1, 3)
+    if not len(vertices):
+        return np.zeros(3, dtype=np.float32)
+    low, high = vertices.min(axis=0), vertices.max(axis=0)
+    centre = (low + high) * 0.5
+    threshold = np.maximum((high - low) * 0.5 * 4.0, 2.0)
+    return np.where(np.abs(centre) > threshold, centre, 0.0).astype(np.float32)
+
+
 class OBJ:
     """
     OpenGL-ready OBJ model that wraps OBJLoader.
@@ -587,27 +600,14 @@ class OBJ:
         """
         if not loader.vertices:
             return None
-
         source_vertices = np.asarray(loader.vertices, dtype=np.float32)
-        source_min = source_vertices.min(axis=0)
-        source_max = source_vertices.max(axis=0)
-        source_centre = (source_min + source_max) * 0.5
-        half_extent = (source_max - source_min) * 0.5
-
-        threshold = np.maximum(half_extent * 4.0, 2.0)
-        offset = np.where(
-            np.abs(source_centre) > threshold,
-            source_centre,
-            0.0,
-        ).astype(np.float32)
-
+        offset = import_origin_offset(source_vertices)
         if np.any(np.abs(offset) > 0.0):
             corrected = source_vertices - offset
             loader.vertices = [tuple(vertex) for vertex in corrected]
             self.origin_offset = offset
             self.centered_for_import = True
-
-        return source_min, source_max
+        return source_vertices.min(axis=0), source_vertices.max(axis=0)
 
     def _build_gl_buffers(self, loader: OBJLoader):
         """Build OpenGL VAO/VBO from parsed OBJ data."""

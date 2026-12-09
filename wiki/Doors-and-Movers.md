@@ -31,6 +31,7 @@ Moving brushes are never written to while they move: the mover table holds where
 | `door_locked` | **Locked (requires trigger to open)** | `false` | The player cannot open it; I/O can |
 | `door_needs_key` | **Requires key to open** | `false` | The player needs a key to open it |
 | `door_key_name` | **Key Name** (shown with **Requires key**) | `blue_key` | `blue_key`, `red_key`, `yellow_key` or `custom` |
+| `door_link` | **Linked Doors** | `""` | A name shared by doors that give way together: a double door's leaves (see below) |
 | `open_time` | — (map file) | `3.0` | Seconds it stays fully open before it closes |
 
 **▶ Preview Door** plays the door in the editor. With a key set, the tab says which key collectable gives it and **Select Key Prop ▸** selects that Prop.
@@ -52,6 +53,8 @@ A door is `closed`, `opening`, `open`, `closing` or `stopped`. Opening, it moves
 The player gets a key by collecting a key collectable (`collect_type: key` with the same `collect_key_name`; see [Pickup](https://github.com/ViciousSquid/Fio/wiki/Pickup)). Locking stops only the player: the `Open` input opens a locked door. A lift's shaft doors are locked doors opened by I/O.
 
 **Doors give way to the player.** A door never moves into a player. One that is closing across a player turns back and opens again (firing `OnOpen`, as a lift's doors do); one that is opening into a player stops and waits until the way is clear. A player standing on a door is carried by it instead, and a player with physics off (noclip, a spectator) is in no door's way.
+
+**Double doors.** Give each leaf its own `door_direction` (`west` and `east` to part from the middle) and the same **Linked Doors** name (`door_link`). Wire `Open` and `Close` to both leaves. When one leaf turns back for a player, every closing leaf of its link turns back with it, firing `OnOpen` too. The leaves then stay in step, and none shuts while another has opened again. Without the link, a player in front of one leaf stops only that leaf, and the other one shuts.
 
 ### Door inputs
 
@@ -142,29 +145,29 @@ Everything carried is put back where it was authored when Play stops.
 
 ## Worked example: Elevator_Test
 
-`maps/Elevator_Test.json` is a three-floor lift built from these parts:
+`maps/Elevator_Test.json` is a three-floor lift built from these parts. Its logic is two relays: everything else is a button, a door or a PathNode wired straight to what it does.
 
 | Part | What it is |
 | :--- | :--- |
-| `Lift` | The car floor: a mover with `distance` 0, `speed` 110, `start_on` off and `brush_group` `LiftCar`. Its walls, rails, Glow lamps and tablet share the group and ride it |
-| `Floor1`, `Floor2`, `Floor3` | PathNodes at each floor's height, with no `next_node` |
-| `Door_F1` … `Door_F3` | Shaft doors: `door_locked`, `door_direction` east, `door_distance` 128, `door_lip` 8, `door_speed` 160, `open_time` 5 |
-| `Floor1_Panel` … `Floor3_Panel` | A small GUI face beside each door: one **CALL** button (`OnCall`), grey while the lift moves and while it is at that floor |
+| `Lift` | The car floor of a cargo lift, about 432 × 344 inside behind a 256-wide shaft door: a mover with `distance` 0, `speed` 110, `start_on` off and `brush_group` `LiftCar`. Its walls, rails, Glow lamps and tablet share the group and ride it |
+| `Floor1`, `Floor2`, `Floor3` | PathNodes at each floor's height, with no `next_node`. Each fires `OnMoverArrived` when the lift gets there |
+| `Door_F1_W`, `Door_F1_E` … `Door_F3_W`, `Door_F3_E` | Shaft doors, two leaves per floor that part from the middle: `door_direction` west and east, `door_link` `Doors_FN` (they give way together), `door_locked`, `door_distance` 128, `door_lip` 8, `door_speed` 160, `open_time` 5. Brushed steel (`elevator_door_steel.png`, with a metal material for HD_High): each leaf's faces show half the texture (`uv_scale` 0.5 × 1, the east leaf's `uv_shift` 0.5), so the seam falls where the leaves meet |
+| `Floor1_Panel` … `Floor3_Panel` | A small GUI face beside each door: one **CALL** button (`OnCall`) |
 | `Lift_Tablet` | A GUI face on the car's west wall, in the `LiftCar` group so it rides with it and is used where it is: buttons 1/2/3 (`OnFloorN`), the floor it is at (IN MOTION on the way) and "Waiting for doors to close" from a press until it moves off. Also saved as `assets/gui/lift_tablet.fiogui` |
-| `Goto_FloorN` | Relay: closes all three doors, enables only floor N's `Arrive` and `Depart` relays, greys out every GUI button (`DisableElement`), puts "Waiting for doors to close" on the tablet and triggers `Depart_FloorN` after 1 s |
-| `Depart_FloorN` | Relay (starts disabled): `Lift.MoveToPathNode FloorN`, sets the tablet to IN MOTION and clears its status line (`SetGuiText`), then disables itself |
-| `Arrive_FloorN` | Relay (starts disabled): `Door_FN.Open`, plays the floor's ding speaker, sets every floor's indicator decal with `SetText N`, the tablet's floor with `SetGuiText`, and re-enables the other floors' buttons (`EnableElement`) |
+| `Lift_Go` | Relay: closes all three doors, enables `Lift_Ride`, puts "Waiting for doors to close" on the tablet and triggers `Lift_Ride` after 1 s |
+| `Lift_Ride` | Relay, disabled except during a ride: `Lift.MoveToPathNode` with no parameter (to the lift's `path_target`), and IN MOTION on the tablet |
 | `Lift_Light`, `Lift_Tablet_Glow` | Lights parented to `Lift`; each call panel has its own `FloorN_Panel_Glow` |
 
 The sequence:
 
-1. A call panel's CALL or a tablet button fires `Goto_FloorN`. There is no other control: the GUIs are the only way to work the lift.
-2. The doors close. Each door's `OnFullyClosed` triggers the `Depart` relays, and only floor N's is enabled. `Goto_FloorN` also triggers it after 1 s, for when the doors were already shut.
-3. `Depart_FloorN` sends `MoveToPathNode FloorN` and disables itself, so the other doors closing do not send it again.
-4. The lift's `OnPathNodeReached` triggers all three `Arrive` relays; only floor N's is enabled. It opens that floor's door, rings, and updates the indicators.
-5. A door's `OnOpen` sends `CancelPending` to the `Goto` relays, so a delayed departure does not drive the car away from an open door.
+1. **A button** (a CALL, or the tablet's 1/2/3) sends `Lift.SetPathTarget FloorN` and triggers `Lift_Go`. There is no other control: the GUIs are the only way to work the lift.
+2. **`Lift_Go`** closes the doors and enables `Lift_Ride`. Each leaf's `OnFullyClosed` triggers `Lift_Ride`, so the lift leaves as soon as the open doors are shut; `Lift_Go` also triggers it after 1 s, for when the doors were already shut.
+3. **`Lift_Ride`** sends `MoveToPathNode` to the lift's path target.
+4. **The PathNode** `FloorN` fires `OnMoverArrived`: it opens that floor's two leaves, rings, sets the indicators and the tablet to N, and disables `Lift_Ride`.
 
-Because the doors give way, a player standing in a doorway when it starts to close reopens it, and the departure waits for `OnFullyClosed`.
+Every button's **Enabled if** is `!Lift_Ride.enabled`: a GUI reads the relay's state itself, so the buttons grey out during a ride with no wiring. A CALL on the floor where the lift already waits is a ride of no distance: it opens that floor's door.
+
+A leaf's `OnOpen` sends `CancelPending` to `Lift_Go`, so its delayed trigger does not drive the car away from doors that opened again. Because the doors give way, a player standing in a doorway when they start to close reopens them, and the ride waits for `OnFullyClosed`. A player in front of only one leaf reopens both, because the leaves are linked: otherwise the other leaf would shut and send the lift away from an open doorway.
 
 ## See also
 
