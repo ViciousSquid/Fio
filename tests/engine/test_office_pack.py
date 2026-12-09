@@ -132,8 +132,8 @@ def test_the_built_models_are_the_ones_their_tools_write(tmp_path, tool, pack, f
 
 
 def test_the_control_console_faces_front_with_its_panel_laid_out_from_the_left():
-    """Front -Z like the other machines; the power section (red lamps) is on
-    the left as you face it, which is +x."""
+    """Front -Z like the other machines; the power section is on the left as
+    you face it, which is +x."""
     from engine.asset_archives import prepare_asset_archives
     from engine.obj_loader import OBJLoader
     prepare_asset_archives(REPO_ROOT)
@@ -143,7 +143,7 @@ def test_the_control_console_faces_front_with_its_panel_laid_out_from_the_left()
     ys = [v[1] for v in loader.vertices]
     zs = [v[2] for v in loader.vertices]
     assert min(ys) == pytest.approx(0.0, abs=1e-6)
-    assert 190.0 < max(ys) < 200.0 and 160.0 < max(xs) - min(xs) < 175.0
+    assert 180.0 < max(ys) < 190.0 and 160.0 < max(xs) - min(xs) < 175.0
     assert loader.materials['lamp_on'].get('hd_emissive')
     corners, materials = loader._faces.triangles()
     names = loader._faces.material_names
@@ -154,8 +154,14 @@ def test_the_control_console_faces_front_with_its_panel_laid_out_from_the_left()
         return [sum(p[k] for p in pts) / len(pts) for k in range(3)]
     # The panel leans back: its lamps are in front of the base's middle.
     assert centre('lamp_on')[2] < 0.0
-    # The name plate's posts stand over the left half, seen from the front.
-    assert centre('sign')[0] > 0.0
+    # The power and marginal-check section, the one with red lamps among
+    # amber ones low on the panel, is on the left seen from the front.
+    index = names.index('lamp_red_on')
+    low = [loader.vertices[c[0]] for tri, mat in zip(corners, materials) if mat == index
+           for c in tri if loader.vertices[c[0]][1] < 130.0]
+    assert low and sum(p[0] for p in low) / len(low) > 30.0
+    # No wheels and no name plate: it stands on its base.
+    assert 'sign' not in loader.materials and 'steel' not in loader.materials
 
 
 def test_the_reel_rack_is_mostly_cream_reels():

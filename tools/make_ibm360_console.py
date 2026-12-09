@@ -1,8 +1,8 @@
 """Build ``assets/models/ibm360/ibm360_control_console.obj``: a System/360-era
 system control console, in detail.
 
-Modelled after the large-system consoles of the period: a black base on four
-swivel casters carries a sloped housing with aluminium sides faced in clear
+Modelled after the large-system consoles of the period: a black base standing
+on the floor carries a sloped housing with aluminium sides faced in clear
 acrylic. The sloped front is the control panel:
 
 * the upper three quarters are lamp fields on separate grey plates -- a top
@@ -14,11 +14,11 @@ acrylic. The sloped front is the control panel:
   the coloured operator buttons; to the right three banks of data-entry
   toggles with their lamps, and the interrupt/load buttons and selectors.
 
-A name plate stands above the housing on two chrome posts. Every lamp is lit
-or dark by a fixed pattern, so the model is the same each time it is built.
+Every lamp is lit or dark by a fixed pattern, so the model is the same each
+time it is built.
 
-Y-up, centimetres (Fio units), the front -Z like the other machines, the
-casters on y = 0. Its materials are in ``ibm360_control_console.mtl`` (PBR
+Y-up, centimetres (Fio units), the front -Z like the other machines, the base
+on y = 0. Its materials are in ``ibm360_control_console.mtl`` (PBR
 roughness/metalness and lamp emission for HD_High; Classic reads the colours).
 
     python tools/make_ibm360_console.py [OUT_DIR]
@@ -136,17 +136,6 @@ newmtl rubber
 Ka 0.01 0.01 0.01
 Kd 0.12 0.12 0.12
 Pr 0.90
-newmtl steel
-Ka 0.12 0.12 0.12
-Kd 0.55 0.56 0.57
-Ks 0.50 0.50 0.50
-Pr 0.40
-Pm 0.90
-newmtl sign
-Ka 0.01 0.01 0.01
-Kd 0.07 0.07 0.07
-Ks 0.30 0.30 0.30
-Pr 0.40
 '''
 
 
@@ -319,7 +308,7 @@ FRONT_BOTTOM_Z = -34.0
 FRONT_TOP_Z = -4.0
 BACK_TOP_Z = 12.0
 BACK_BOTTOM_Z = 34.0
-CASTER = 12.0            # caster height: the base stands on them
+KICK = 1.0               # the recessed black kick strip along the floor
 
 # The sloped panel: u across (x), v up the slope, w into the panel.
 _SLOPE = _unit((0.0, HOUSING_TOP - BASE_TOP, FRONT_TOP_Z - FRONT_BOTTOM_Z))
@@ -546,58 +535,11 @@ def housing(m):
 def base(m):
     m.part('Base')
     x = HALF - 6.0
-    m.box('base', (-x, CASTER, -30.0), (x, BASE_TOP - 1.2, 30.0), back=True)
-    # A shallow plinth and a seam where the front panel meets the top rail.
+    m.box('base', (-x, KICK, -30.0), (x, BASE_TOP - 1.2, 30.0), back=True)
+    # A shallow top rail where the base meets the housing, and a kick strip
+    # set back a little along the floor.
     m.box('base', (-x - 0.4, BASE_TOP - 6.0, -30.4), (x + 0.4, BASE_TOP - 1.2, 30.4), back=True)
-    m.box('rubber', (-x + 0.5, CASTER, -30.2), (x - 0.5, CASTER + 1.0, 30.2), back=True)
-    m.part('Casters')
-    for cx in (-x + 6.0, x - 6.0):
-        for cz in (-24.0, 24.0):
-            m.box('steel', (cx - 4.0, CASTER - 0.8, cz - 4.0), (cx + 4.0, CASTER, cz + 4.0), back=True)
-            m.cylinder('steel', Frame((cx, CASTER - 0.8, cz), (1, 0, 0), (0, 0, -1), (0, 1, 0)),
-                       1.6, 0.0, 1.6, sides=12, back=True)
-            for side in (-1.0, 1.0):
-                m.box('steel', (cx + side * 2.2 - 0.3, 3.2, cz - 1.6),
-                      (cx + side * 2.2 + 0.3, CASTER - 2.4, cz + 1.6), back=True)
-            wheel = Frame((cx, 3.6, cz + 0.8), (0, 0, 1), (0, 1, 0), (1, 0, 0))
-            m.cylinder('rubber', wheel, 3.6, -1.6, 1.6, sides=16, back=True)
-            m.cylinder('steel', wheel, 1.2, -2.0, 2.0, sides=10, back=True)
-            # The brake tab.
-            m.box('steel', (cx - 1.0, CASTER - 3.2, cz - 5.2), (cx + 1.0, CASTER - 2.6, cz - 1.6),
-                  back=True)
-
-
-def name_plate(m):
-    """A name plate on two chrome posts: SYSTEM 360 in block figures."""
-    m.part('Name plate')
-    z = FRONT_TOP_Z + 2.0
-    x0, x1 = -66.0, -2.0
-    for px in (x0 + 26.0, x0 + 48.0):
-        m.cylinder('chrome', Frame((px, HOUSING_TOP, z), (1, 0, 0), (0, 0, -1), (0, 1, 0)),
-                   0.4, -9.0, 0.0, sides=8, back=True)
-    m.box('sign', (x0, HOUSING_TOP + 9.0, z - 0.6), (x1, HOUSING_TOP + 16.0, z + 0.6), back=True)
-    face = z - 0.6
-    # SYSTEM, small, then 360 in seven-segment block figures.
-    u = x1 - 25.0
-    for i in range(6):
-        m.box('legend', (u + i * 1.15, HOUSING_TOP + 10.2, face - 0.15),
-              (u + i * 1.15 + 0.85, HOUSING_TOP + 11.3, face), back=True)
-    segments = {'3': 'abcdg', '6': 'acdefg', '0': 'abcdef'}
-    w, h, t = 3.4, 5.4, 0.7
-    for k, digit in enumerate('360'):
-        ox, oy = x1 - 13.0 + k * 4.0, HOUSING_TOP + 10.0
-        bars = {'a': (0, h - t, w, h), 'b': (w - t, h / 2, w, h), 'c': (w - t, 0, w, h / 2),
-                'd': (0, 0, w, t), 'e': (0, 0, t, h / 2), 'f': (0, h / 2, t, h),
-                'g': (0, h / 2 - t / 2, w, h / 2 + t / 2)}
-        for s in segments[digit]:
-            a0, b0, a1, b1 = bars[s]
-            m.box('legend', (ox + a0, oy + b0, face - 0.2), (ox + a1, oy + b1, face), back=True)
-    # A rule along the plate's bottom edge, and the plate's outline stripe.
-    m.box('legend', (x0 + 2.0, HOUSING_TOP + 9.5, face - 0.1), (x1 - 15.0, HOUSING_TOP + 9.8, face),
-          back=True)
-    for i in range(7):
-        m.box('legend', (x0 + 2.0, HOUSING_TOP + 11.0 + i * 0.66, face - 0.1),
-              (x0 + 12.0, HOUSING_TOP + 11.36 + i * 0.66, face), back=True)
+    m.box('rubber', (-x + 1.0, 0.0, -29.0), (x - 1.0, KICK, 29.0), back=True)
 
 
 def build_mesh():
@@ -606,7 +548,6 @@ def build_mesh():
     housing(m)
     lamp_fields(m)
     controls(m)
-    name_plate(m)
     return m
 
 
