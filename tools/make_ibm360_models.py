@@ -1,7 +1,7 @@
 """Rebuild the two IBM System/360-era models that arrived damaged.
 
 The IBM System/360-era models (``assets/models/ibm360/`` in
-``assets/models_office.fiopak``) were uploaded as a zip in which two members
+``assets/models_IBM360.fiopak``) were uploaded as a zip in which two members
 were corrupt:
 
 * ``ibm360_operator_console.obj`` lost the end of its compressed data. Every
@@ -18,7 +18,7 @@ Both are written as the other machines are: Y-up boxes in ``ibm_system360.mtl``
 materials, front -Z, Fio units (the player is 100 tall), no textures.
 
     python tools/make_ibm360_models.py [OUT_DIR]
-    (default: into assets/models_office.fiopak; with OUT_DIR, loose files there)
+    (default: into assets/models_IBM360.fiopak; with OUT_DIR, loose files there)
 """
 
 from __future__ import annotations

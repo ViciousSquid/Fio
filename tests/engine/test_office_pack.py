@@ -1,5 +1,7 @@
-"""assets/models_office.fiopak: the office furniture, chairs and computer
-equipment in one user pack (tools/make_office_pack.py)."""
+"""The shipped model packs (tools/make_office_pack.py):
+assets/models_office.fiopak, the office furniture, chairs, keyboards and
+computer equipment, and assets/models_IBM360.fiopak, the IBM
+System/360-era machines."""
 
 import os
 import subprocess
@@ -12,28 +14,29 @@ import pytest
 from tests.helpers.paths import REPO_ROOT, repo_path
 
 PACK = repo_path('assets', 'models_office.fiopak')
+IBM_PACK = repo_path('assets', 'models_IBM360.fiopak')
 
 OBJS = ('Retro_Office_Desk', 'Retro_Chocolate_Swivel_Chair', 'Retro_Office_Filing_Cabinet',
         'Retro_Dining_Chair_Cream', 'Retro_Dining_Chair_Orange', 'Retro_Simple_Dining_Table',
         'Retro_Rubber_Plant', 'Retro_CRT_Monitor', 'Retro_CRT_Keyboard',
-        'Flat_Panel_Monitor', 'Info_Kiosk',
-        'ibm360/ibm360_mainframe_cabinet', 'ibm360/ibm360_peripheral_control_cabinet',
+        'Flat_Panel_Monitor', 'Info_Kiosk', 'IBM_1052_IO_Printer_Keyboard')
+IBM_OBJS = ('ibm360/ibm360_mainframe_cabinet', 'ibm360/ibm360_peripheral_control_cabinet',
         'ibm360/ibm360_magnetic_tape_drive', 'ibm360/ibm360_line_printer',
         'ibm360/ibm360_card_reader', 'ibm360/ibm360_disk_storage_unit',
-        'ibm360/ibm360_operator_console', 'ibm360/IBM_1052_IO_Printer_Keyboard')
+        'ibm360/ibm360_operator_console')
 GLBS = ('reel_mainframe_tall', 'reel_mainframe_wide',
         'tape_reel_blue', 'tape_reel_cream', 'tape_reel_orange')
 
 
-def _names():
-    with zipfile.ZipFile(PACK) as pack:
+def _names(path=PACK):
+    with zipfile.ZipFile(path) as pack:
         return pack.namelist()
 
 
 def test_the_pack_replaces_the_old_packs_and_loose_files():
     assert not os.path.exists(repo_path('assets', 'models_furniture.fiopak'))
     assert not os.path.exists(repo_path('assets', 'models_reel2reel.fiopak'))
-    for name in OBJS:
+    for name in OBJS + IBM_OBJS:
         assert not os.path.exists(repo_path('assets', 'models', name + '.obj')), name
 
 
@@ -42,15 +45,23 @@ def test_every_member_is_at_its_project_path():
     assert all(name.startswith('assets/models/') for name in names)
     assert {'assets/models/%s.obj' % n for n in OBJS} <= names
     assert {'assets/models/%s.glb' % n for n in GLBS} <= names
+    assert not any(name.startswith('assets/models/ibm360/') for name in names)
 
 
-@pytest.mark.parametrize('name', OBJS)
+def test_the_ibm_pack_holds_every_system_360_machine():
+    names = set(_names(IBM_PACK))
+    assert names == {'assets/models/%s.obj' % n for n in IBM_OBJS} | {
+        'assets/models/ibm360/ibm_system360.mtl', 'assets/models/ibm360/README.md'}
+
+
+@pytest.mark.parametrize('name', OBJS + IBM_OBJS)
 def test_each_model_loads_through_the_asset_reader(name):
     from engine.asset_archives import asset_archive_name, prepare_asset_archives
     from engine.obj_loader import OBJLoader
     prepare_asset_archives(REPO_ROOT)
     path = 'assets/models/%s.obj' % name
-    assert asset_archive_name(path) == 'models_office.fiopak'
+    assert asset_archive_name(path) == ('models_IBM360.fiopak' if name.startswith('ibm360/')
+                                        else 'models_office.fiopak')
     loader = OBJLoader()
     assert loader.load(path)
     assert loader.vertices
@@ -88,7 +99,7 @@ def test_the_crt_keyboard_keys_are_laid_out_under_their_legends():
 def test_the_operator_console_is_the_original_file():
     """It arrived with a damaged stream; tools/make_ibm360_models.py writes
     it again byte for byte (the CRC-32 and size the uploaded zip recorded)."""
-    with zipfile.ZipFile(PACK) as pack:
+    with zipfile.ZipFile(IBM_PACK) as pack:
         data = pack.read('assets/models/ibm360/ibm360_operator_console.obj')
     assert (zlib.crc32(data), len(data)) == (0xeb29857d, 12834)
 
@@ -96,18 +107,19 @@ def test_the_operator_console_is_the_original_file():
 def test_the_repaired_ibm_models_are_the_ones_the_tool_writes(tmp_path):
     subprocess.run([sys.executable, repo_path('tools', 'make_ibm360_models.py'), str(tmp_path)],
                    check=True, cwd=REPO_ROOT, capture_output=True)
-    with zipfile.ZipFile(PACK) as pack:
+    with zipfile.ZipFile(IBM_PACK) as pack:
         for path in sorted(tmp_path.iterdir()):
             assert path.read_bytes() == pack.read('assets/models/ibm360/' + path.name)
 
 
-def test_rebuilding_the_pack_changes_nothing(tmp_path):
+@pytest.mark.parametrize('shipped', (PACK, IBM_PACK))
+def test_rebuilding_a_pack_changes_nothing(tmp_path, shipped):
     sys.path.insert(0, repo_path('tools'))
     try:
         import make_office_pack
     finally:
         sys.path.remove(repo_path('tools'))
-    copy = tmp_path / 'models_office.fiopak'
-    make_office_pack.write(make_office_pack.current(), str(copy))
-    with open(PACK, 'rb') as shipped:
-        assert copy.read_bytes() == shipped.read()
+    copy = tmp_path / os.path.basename(shipped)
+    make_office_pack.write(make_office_pack.current(shipped), str(copy))
+    with open(shipped, 'rb') as handle:
+        assert copy.read_bytes() == handle.read()
