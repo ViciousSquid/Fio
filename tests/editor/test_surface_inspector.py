@@ -295,12 +295,27 @@ def test_pick_sits_right_of_the_face_list(inspector):
                - combo.mapTo(panel, combo.rect().center()).y()) <= 4
 
 
+def test_gui_shows_only_on_a_tools_gui_face(inspector):
+    host, panel, brush = inspector
+    panel.show()
+    assert not panel.gui_btn.isVisible()                # tex_north.png
+    ft.set_transform(brush, 'north', texture='tools/gui.png')
+    panel.refresh_from_face()
+    assert panel.gui_btn.isVisible()
+    panel.set_target(brush, 'south')                    # another texture
+    assert not panel.gui_btn.isVisible()
+    panel.set_target(None, None)
+    assert not panel.gui_btn.isVisible()
+
+
 def test_gui_sits_beside_pick_and_opens_the_gui_editor(inspector, monkeypatch):
     host, panel, brush = inspector
     from editor import gui_editor
     opened = []
     monkeypatch.setattr(gui_editor, 'open_gui_editor',
                         lambda editor, b, face: opened.append((editor, b, face)))
+    ft.set_transform(brush, 'north', texture='tools/gui.png')
+    panel.refresh_from_face()
     panel.show()
     gui, pick = panel.gui_btn, panel.pick_btn
     assert gui.text() == 'GUI' and gui.isVisible() and gui.isEnabled()
@@ -310,10 +325,14 @@ def test_gui_sits_beside_pick_and_opens_the_gui_editor(inspector, monkeypatch):
     assert opened == [(host, brush, 'north')]
 
 
-def test_gui_waits_for_a_face(inspector):
+def test_apply_sits_right_of_whole_brush(inspector):
     _, panel, _ = inspector
-    panel.set_target(None, None)
-    assert not panel.gui_btn.isEnabled()
+    panel.show()
+    apply_btn, brush_radio = panel.apply_tex_btn, panel.scope_brush
+    assert apply_btn.mapTo(panel, apply_btn.rect().topLeft()).x() > \
+        brush_radio.mapTo(panel, brush_radio.rect().topRight()).x()
+    assert abs(apply_btn.mapTo(panel, apply_btn.rect().center()).y()
+               - brush_radio.mapTo(panel, brush_radio.rect().center()).y()) <= 6
 
 
 def test_pick_stays_live_with_no_face(inspector):

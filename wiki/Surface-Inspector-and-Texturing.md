@@ -45,7 +45,7 @@ The inspector is a small window of its own that stays above the editor. Closing 
 | Control | What it does |
 |---|---|
 | **Texture** | The texture on the face. |
-| **Apply** | Puts the texture selected in the Asset Browser on the target faces. |
+| **Apply** | Right of **Whole brush**. Puts the texture selected in the Asset Browser on the target faces. |
 | **Face** | The face being edited. Pick another face of the same brush here; cut faces of an angled brush are listed as `cut face N`. The face's size is shown beside it as `W x H`. |
 | **Apply to** | **This face** (the default) or **Whole brush**: every face of every selected brush. Every control below follows this choice. |
 
@@ -72,7 +72,7 @@ The Step field beside each value sets how far its arrows move it.
 | **Axial** | Goes back to a plain world-axis projection at natural size, dropping any rotation the face picked up when its brush was turned. |
 | **Match Grid** | Snaps every value to its Step. |
 | **Flip H** / **Flip V** | Mirrors the texture horizontally or vertically. |
-| **GUI** | Beside **Pick**. Opens the GUI Editor for the face, which lays out the interactive screen on a `tools/gui` face; see [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor). |
+| **GUI** | Beside **Pick**, shown only on a `tools/gui` face. Opens the GUI Editor for the face, which lays out the interactive screen on a `tools/gui` face; see [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor). |
 
 ### Behaviour worth knowing
 

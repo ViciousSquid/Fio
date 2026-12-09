@@ -188,7 +188,6 @@ class SurfaceInspector(QDialog):
         self.apply_tex_btn.setToolTip(
             "Put the texture selected in the Asset Browser on the target")
         self.apply_tex_btn.clicked.connect(self._apply_selected_texture)
-        head.addWidget(self.apply_tex_btn, 0, 2)
 
         # The face being edited, as a picker: every face keeps its own
         # projection, so getting from one to the next has to be quicker than
@@ -219,8 +218,8 @@ class SurfaceInspector(QDialog):
         face_row.setContentsMargins(0, 0, 0, 0)
         face_row.addWidget(self.face_combo, 1)
         face_row.addWidget(self.pick_btn)
-        # GUI: the GUI Editor for this face (a face painted with tools/gui
-        # shows it; any other face is told to be painted first).
+        # GUI: the GUI Editor for this face -- shown only while the face is
+        # painted with tools/gui (_sync_gui_button).
         self.gui_btn = QPushButton("GUI")
         self.gui_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
         self.gui_btn.setMinimumHeight(26)
@@ -229,6 +228,7 @@ class SurfaceInspector(QDialog):
             "tools/gui face -- text, buttons, images and lists, wired to I/O\n"
             "and LogicState")
         self.gui_btn.clicked.connect(self._edit_gui)
+        self.gui_btn.hide()
         face_row.addWidget(self.gui_btn)
         head.addLayout(face_row, 1, 1)
         outer.addLayout(head)
@@ -244,6 +244,9 @@ class SurfaceInspector(QDialog):
         self.scope_group.addButton(self.scope_brush)
         scope_row.addWidget(self.scope_face)
         scope_row.addWidget(self.scope_brush)
+        # Apply: the texture selected in the Asset Browser put on the target
+        # -- this face or the whole brush, as the buttons beside it say.
+        scope_row.addWidget(self.apply_tex_btn)
         scope_row.addStretch(1)
         outer.addLayout(scope_row)
 
@@ -513,6 +516,7 @@ class SurfaceInspector(QDialog):
                 self.natural_btn.setChecked(False)
             finally:
                 self._loading = False
+            self._sync_gui_button()
             return
         brush, face_key = self.target
         transform = ft.get_transform(
@@ -531,6 +535,16 @@ class SurfaceInspector(QDialog):
             self.natural_btn.setChecked(transform['natural'])
         finally:
             self._loading = False
+        self._sync_gui_button()
+
+    def _sync_gui_button(self):
+        """GUI shows only while the face is painted with tools/gui."""
+        from engine import gui_surface
+        shown = False
+        if self.target:
+            brush, face_key = self.target
+            shown = gui_surface.is_gui_texture(gui_surface.face_texture(brush, face_key))
+        self.gui_btn.setVisible(shown)
 
     def _edit_gui(self):
         if not self.target:
