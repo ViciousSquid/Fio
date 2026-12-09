@@ -18,15 +18,15 @@ the rooms from the map as the user left it otherwise.
 
     python3 tools/make_office_corridor_rooms.py
 
-Lighting comes in two versions. ``points`` (the default): point lights over
-the room, the corridor's own point lights on. ``volumes``: light volumes
-(editor.things.LightVolume) instead, flat boxes tiling the room and the
-corridors, each lit from the ceiling above its middle -- a more even light;
-the corridor's point lights are switched off (not removed, so ``points``
-turns them back on). ``--out`` writes the result to another map:
+Lighting comes in two versions. ``volumes`` (the default): light volumes
+(editor.things.LightVolume), flat boxes tiling the room and the corridors,
+each lit from above its middle -- an even light, like the photographs'; the
+corridor's own point lights are switched off (not removed). ``points``:
+point lights over the room, the corridor's point lights on. ``--out``
+writes the result to another map:
 
-    python3 tools/make_office_corridor_rooms.py --lighting volumes \
-        --out maps/Office_Corridor_LightVolumes.json
+    python3 tools/make_office_corridor_rooms.py --lighting points \
+        --out maps/Office_Corridor_Points.json
 """
 import argparse
 import copy
@@ -372,7 +372,7 @@ DESK_YAW = 180.0
 FILES_YAW = -90.0
 
 
-def build(lighting='points', out=MAP):
+def build(lighting='volumes', out=MAP):
     with open(MAP) as handle:
         data = json.load(handle)
     prop, light = load_templates(data)
@@ -411,7 +411,7 @@ def build(lighting='points', out=MAP):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--lighting', choices=('points', 'volumes'), default='points')
+    parser.add_argument('--lighting', choices=('volumes', 'points'), default='volumes')
     parser.add_argument('--out', default=MAP, help='the map to write (default: in place)')
     args = parser.parse_args()
     build(args.lighting, os.path.abspath(args.out))
