@@ -3145,15 +3145,22 @@ void main() {
     bool wetRow = Params.z > 2.5;
     // Flag 8: an emissive decal. Its own draw (wetPass 2), painted as it is.
     bool glow = !wetRow && Params.w > 7.5;
+    // A per-instance test: every pixel of a 2x2 quad shares it.
     if ((wetRow ? 1 : (glow ? 2 : 0)) != wetPass) discard;   // another draw's rows
+    // From here to the texture read below there is no discard. The facing
+    // (dFdx/dFdy) and the texture's mip level (texture()'s own derivatives)
+    // read the neighbouring pixels of the 2x2 quad, which GLSL leaves
+    // undefined once one of them has discarded. Mesa computes a discarded
+    // pixel on regardless, so it never showed there; Apple's GPUs do not,
+    // and at the box's edge sampled a tiny, averaged mip level -- a dark
+    // frame round every sign. So every value is worked out first, as Mesa
+    // did, and the surface tests below drop the pixel afterwards.
     vec2 uv = (gl_FragCoord.xy - viewport.xy) / viewport.zw;
     float depth = texture(sceneDepth, uv).r;
-    if (depth >= 0.99999) discard;                      // sky: no surface
     vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     vec4 world = invViewProjection * clip;
     world /= world.w;
     vec3 local = (WorldToBox * world).xyz;              // -0.5..0.5 inside
-    if (any(greaterThan(abs(local), vec3(0.5)))) discard;
 
     // The surface's facing, from how the world position changes across the
     // pixel, in the box's space. The box's z is the way the decal was
@@ -3162,7 +3169,6 @@ void main() {
     vec3 normal = normalize(cross(dFdx(world.xyz), dFdy(world.xyz)));
     if (dot(normal, viewPos - world.xyz) < 0.0) normal = -normal;
     vec3 facing = normalize(mat3(WorldToBox) * normal);
-    if (facing.z > 0.35) discard;
 
     // Across a surface square to the throw the texture lies on the box's
     // x and y. On one that turns away -- the floor under a wall, a side
@@ -3171,7 +3177,6 @@ void main() {
     // reaches the foot of a wall goes on across the floor and nothing is
     // smeared along the throw.
     vec2 at = local.xy + facing.xy * local.z;
-    if (any(greaterThan(abs(at), vec2(0.5)))) discard;
     float layer;
     if (Params.z > 1.5) {
         layer = Params.x;                               // a placed decal's image
@@ -3195,6 +3200,12 @@ void main() {
         if (index < 64) st *= imageLayerScale[index];
     }
     vec4 texel = texture(decalTextures, vec3(st, layer));
+
+    if (depth >= 0.99999) discard;                      // sky: no surface
+    if (any(greaterThan(abs(local), vec3(0.5)))) discard;
+    if (facing.z > 0.35) discard;
+    if (any(greaterThan(abs(at), vec2(0.5)))) discard;
+
     // A placed decal's tint, less one, rides in the bottom row of its box's
     // inverse -- (0, 0, 0, 1) for any box, and read by nothing above -- so
     // an untinted decal, and blood, multiply by white.

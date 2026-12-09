@@ -2112,7 +2112,11 @@ class QtGameView(QOpenGLWidget):
         gl_state.glDisable(gl.GL_STENCIL_TEST)
         gl_state.glDisable(gl.GL_BLEND)
         gl_state.glDisable(gl.GL_CULL_FACE)
-        gl.glViewport(0, 0, max(1, int(self.width())), max(1, int(self.height())))
+        # In device pixels, as the framebuffer is: on a 2x (Retina) screen
+        # the logical size covered a quarter of it.
+        _ratio = self.devicePixelRatioF()
+        gl.glViewport(0, 0, max(1, int(round(self.width() * _ratio))),
+                      max(1, int(round(self.height() * _ratio))))
         painter.endNativePainting()
         self._native_painting = False
         # Do not let native rendering leak QPainter state into the first 2D
