@@ -125,3 +125,32 @@ def test_the_gui_editor_finds_the_prop_again_after_an_undo(main_window):
     finally:
         window.close()
         window.deleteLater()
+
+
+def test_a_list_offers_an_output_per_row_and_lists_each_rows_connections(qt_app):
+    from PyQt5.QtWidgets import QCheckBox, QComboBox
+    from editor import gui_editor
+    brush = {'id': 'face', 'name': 'Screen', 'pos': [0.0, 0.0, 0.0],
+             'size': [64.0, 48.0, 4.0], 'textures': {'north': 'tools/gui.png'}}
+    window = gui_editor.GuiEditorWindow(None, brush, 'north')
+    try:
+        layout = window.layout
+        layout['elements'].append(gs.new_element('list', 'Floors', [0, 0, 100, 100],
+                                                 items=['Lobby', 'Roof']))
+        window.select(len(layout['elements']) - 1)
+        panel = window.props_area.widget()
+        box = next(b for b in panel.findChildren(QCheckBox) if b.text() == 'Output per row')
+        assert not box.isChecked()
+        box.setChecked(True)
+        qt_app.processEvents()
+        assert window.selected_element()['row_outputs'] is True
+        panel = window.props_area.widget()
+        combos = [c for c in panel.findChildren(QComboBox)
+                  if c.count() and c.itemData(0) == 'OnFloorsSelect']
+        assert combos and [combos[0].itemData(i) for i in range(combos[0].count())] == [
+            'OnFloorsSelect', 'OnFloorsLobby', 'OnFloorsRoof']
+        combos[0].setCurrentIndex(2)
+        assert window._actions_output == 'OnFloorsRoof'
+    finally:
+        window.close()
+        window.deleteLater()

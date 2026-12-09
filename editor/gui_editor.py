@@ -1208,6 +1208,9 @@ class GuiEditorWindow(QDialog):
                     text += f"  @{element.get('page')}"
                 if extra:
                     text += f'  -> {extra}'
+                    rows = gs.row_outputs(element)
+                    if rows:
+                        text += f' (+{len(rows)} row outputs)'
                 if gs.is_animated(element):
                     text += '  ~'
                 QListWidgetItem(text, self.element_list)
@@ -1498,6 +1501,16 @@ class GuiEditorWindow(QDialog):
             form.addRow('Selected row', self._spin(
                 element.get('selected', -1), -1, 999,
                 lambda v: self.set_field('selected', int(v))))
+            per_row = QCheckBox('Output per row')
+            per_row.setToolTip('Each row also fires an output of its own, as well as '
+                               f'{gs.list_output(element.get("name", ""))}, so each row '
+                               'can be wired to do something different.')
+            per_row.setChecked(bool(element.get('row_outputs')))
+            # Rebuild once the toggle has returned: the rebuild deletes this box.
+            per_row.toggled.connect(lambda on: (
+                self.set_field('row_outputs', bool(on)),
+                QTimer.singleShot(0, self._build_properties)))
+            form.addRow('', per_row)
         if terminal and kind in ('text', 'button', 'list'):
             form.addRow('Brightness', self._colour(
                 element.get('colour', gs.DEFAULT_TEXT_COLOUR), lambda v: self.set_field('colour', v)))
@@ -1645,31 +1658,62 @@ class GuiEditorWindow(QDialog):
         group = QGroupBox('Actions')
         box = QVBoxLayout(group)
         output = gs.element_output(element)
-        fires = QLabel(f'Fires <b>{output}</b> on the {"Prop" if self.is_model else "brush"}'
-                       + (" (value: the row's text)" if element.get('type') == 'list' else ''))
+        thing = "Prop" if self.is_model else "brush"
+        rows = gs.row_outputs(element)
+        if rows:
+            fires = QLabel(f"Fires <b>{output}</b> on the {thing} for any row (value: the "
+                           "row's text), and each row's own output as well:")
+        else:
+            fires = QLabel(f'Fires <b>{output}</b> on the {thing}'
+                           + (" (value: the row's text)" if element.get('type') == 'list' else ''))
         fires.setWordWrap(True)
         box.addWidget(fires)
+        # With an output per row, choose which output's connections to show.
+        choices = [output] + [name for _row, name, _text in rows]
+        current = getattr(self, '_actions_output', '')
+        if current not in choices:
+            current = output
+        self._actions_output = current
+        chooser = None
+        if rows:
+            chooser = QComboBox()
+            chooser.addItem(f'{output}  (any row)', output)
+            for _row, name, text in rows:
+                chooser.addItem(f'{name}  (row "{text}")', name)
+            chooser.setCurrentIndex(choices.index(current))
+            box.addWidget(chooser)
         brush = self._live_brush()
         connections = []
-        try:
-            from editor.io_system import get_connections
-            connections = [c for c in get_connections(brush)
-                           if c.output_name.lower() == output.lower()] if brush else []
-        except Exception:
-            pass
         listing = QListWidget()
         listing.setFixedHeight(90)
-        for conn in connections:
-            text = f'{conn.target_name}.{conn.input_name}'
-            if conn.parameter:
-                text += f' ({conn.parameter})'
-            if conn.delay:
-                text += f'  after {conn.delay:g}s'
-            QListWidgetItem(text, listing)
+
+        def show(name):
+            self._actions_output = name
+            connections[:] = []
+            if brush is not None:
+                try:
+                    from editor.io_system import get_connections
+                    connections.extend(c for c in get_connections(brush)
+                                       if c.output_name.lower() == name.lower())
+                except Exception:
+                    pass
+            listing.clear()
+            for conn in connections:
+                text = f'{conn.target_name}.{conn.input_name}'
+                if conn.parameter:
+                    text += f' ({conn.parameter})'
+                if conn.delay:
+                    text += f'  after {conn.delay:g}s'
+                QListWidgetItem(text, listing)
+
+        show(current)
+        if chooser is not None:
+            chooser.currentIndexChanged.connect(lambda i: show(choices[i]))
+        self._actions_listing = listing
         box.addWidget(listing)
         buttons = QHBoxLayout()
         add = QPushButton('Add...')
-        add.clicked.connect(lambda: self._add_connection(output))
+        add.clicked.connect(lambda: self._add_connection(self._actions_output))
         remove = QPushButton('Remove')
         remove.clicked.connect(lambda: self._remove_connection(connections, listing.currentRow()))
         buttons.addWidget(add)

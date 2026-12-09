@@ -258,7 +258,8 @@
         ],
         "enabled": true,
         "enabled_if": "",
-        "frame": false
+        "frame": false,
+        "row_outputs": false
       },
       {
         "type": "button",

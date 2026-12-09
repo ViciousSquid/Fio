@@ -36,7 +36,9 @@ What it does
   brush's ``OnFloor2`` (:func:`button_output`). ``enabled_if`` (``lift.busy
   == false``) greys one out while it is false (:func:`condition_holds`).
 * **Lists** fire ``On<Name>Select`` with the item's text, and keep the
-  selected row.
+  selected row. A list with ``row_outputs`` also gives every row an output
+  of its own, ``On<Name><Row>`` (:func:`row_output`), so each row can do
+  something different without a filter on the value.
 * Any element can be shown only while a condition holds (``visible_if``,
   ``lift.busy == true``) and can be animated (``animation``: scroll up, down,
   left or right, or blink, at ``anim_speed``). An image may be one of Fio's
@@ -310,7 +312,7 @@ def new_element(kind, name, rect, **values):
                        fill=list(DEFAULT_LIST_FILL),
                        border=list(DEFAULT_BUTTON_BORDER),
                        highlight=list(DEFAULT_HIGHLIGHT),
-                       enabled=True, enabled_if='', frame=False)
+                       enabled=True, enabled_if='', frame=False, row_outputs=False)
     element.update(values)
     return element
 
@@ -597,6 +599,8 @@ def press_element(layout, index, row=-1, lookup=None):
             element['selected'] = row
             touch()
         fired.append((list_output(element.get('name', '')), row_text(values[row])))
+        if element.get('row_outputs'):
+            fired.append((row_output(element, row), row_text(values[row])))
         goto = row_page(values[row])
     else:
         return []
@@ -909,6 +913,47 @@ def list_output(name):
     return f'On{word}Select' if word else ''
 
 
+def row_outputs(element):
+    """``[(row, output, text)]``: the output each row of list *element* fires
+    when it is chosen, with ``row_outputs`` on (else ``[]``).
+
+    A row's output is ``On<List><Row>``, ``<Row>`` its text's letters and
+    digits (``Floors`` row ``Lobby`` fires ``OnFloorsLobby``, row ``Floor 2``
+    ``OnFloorsFloor2``). A row with no letters or digits, or with the same
+    name as a row above it, is ``On<List>Row<n>`` (from 1)."""
+    if element.get('type') != 'list' or not element.get('row_outputs'):
+        return []
+    base = list_output(element.get('name'))
+    if not base:
+        return []
+    stem = base[:-len('Select')]
+    out, seen = [], {base.lower()}
+    for row, item in enumerate(element.get('items') or ()):
+        text = row_text(item)
+        word = re.sub(r'[^A-Za-z0-9_]', '', text)
+        name = stem + word[:1].upper() + word[1:] if word else ''
+        if not word or name.lower() in seen:
+            name = f'{stem}Row{row + 1}'
+        seen.add(name.lower())
+        out.append((row, name, text))
+    return out
+
+
+def row_output(element, row):
+    """The output row *row* of list *element* fires (:func:`row_outputs`),
+    or ''."""
+    for index, name, _text in row_outputs(element):
+        if index == row:
+            return name
+    return ''
+
+
+def element_outputs(element):
+    """Every output *element* can fire: its own, then its rows'."""
+    own = element_output(element)
+    return ([own] if own else []) + [name for _row, name, _text in row_outputs(element)]
+
+
 def element_output(element):
     """The output *element* fires when used, or '' (text and images)."""
     kind = element.get('type')
@@ -935,6 +980,12 @@ def brush_outputs(brush):
             if element.get('type') == 'list':
                 out.append((name, f"Fired when a row of list '{element.get('name')}' "
                                   "is chosen (value: the row's text)"))
+                for _row, row_name, text in row_outputs(element):
+                    if row_name.lower() in seen:
+                        continue
+                    seen.add(row_name.lower())
+                    out.append((row_name, f"Fired when row '{text}' of list "
+                                          f"'{element.get('name')}' is chosen"))
             else:
                 out.append((name, f"Fired when button '{element.get('name')}' is pressed"))
         if (any(str(e.get('action', '')).lower() == 'enter' for e in elements(layout))
