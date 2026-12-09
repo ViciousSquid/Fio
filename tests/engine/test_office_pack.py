@@ -19,7 +19,7 @@ IBM_PACK = repo_path('assets', 'models_IBM360.fiopak')
 OBJS = ('Retro_Office_Desk', 'Retro_Chocolate_Swivel_Chair', 'Retro_Office_Filing_Cabinet',
         'Retro_Dining_Chair_Cream', 'Retro_Dining_Chair_Orange', 'Retro_Simple_Dining_Table',
         'Retro_Rubber_Plant', 'Retro_CRT_Monitor', 'Retro_CRT_Keyboard',
-        'Flat_Panel_Monitor', 'Info_Kiosk', 'IBM_1052_IO_Printer_Keyboard')
+        'Flat_Panel_Monitor', 'Info_Kiosk', 'IBM_1052_IO_Printer_Keyboard', 'IBM_1052_Desktop')
 IBM_OBJS = ('ibm360/ibm360_mainframe_cabinet', 'ibm360/ibm360_peripheral_control_cabinet',
         'ibm360/ibm360_magnetic_tape_drive', 'ibm360/ibm360_line_printer',
         'ibm360/ibm360_card_reader', 'ibm360/ibm360_disk_storage_unit',
@@ -94,6 +94,27 @@ def test_the_crt_keyboard_keys_are_laid_out_under_their_legends():
     key_z = [loader.vertices[c[0]][2] for tri, mat in zip(corners, materials)
              if names[mat].startswith('key_') for c in tri]
     assert (max(depths) - max(key_z)) < 1.5 * (min(key_z) - min(depths))
+
+
+def test_the_desktop_1052_stands_on_the_desk_without_its_pedestal(tmp_path):
+    from engine.asset_archives import prepare_asset_archives
+    from engine.obj_loader import OBJLoader
+    prepare_asset_archives(REPO_ROOT)
+    floor, desk = OBJLoader(), OBJLoader()
+    assert floor.load('assets/models/IBM_1052_IO_Printer_Keyboard.obj')
+    assert desk.load('assets/models/IBM_1052_Desktop.obj')
+    floor_y = [v[1] for v in floor.vertices]
+    desk_y = [v[1] for v in desk.vertices]
+    assert min(desk_y) == pytest.approx(0.0, abs=1e-6)
+    # About 57 lower: the pedestal's height, less the feet.
+    assert max(floor_y) - max(desk_y) == pytest.approx(57.0, abs=0.01)
+    assert set(desk.materials) == set(floor.materials)
+    # The pack holds what the tool writes.
+    subprocess.run([sys.executable, repo_path('tools', 'make_ibm1052_desktop.py'), str(tmp_path)],
+                   check=True, cwd=REPO_ROOT, capture_output=True)
+    with zipfile.ZipFile(PACK) as pack:
+        assert (tmp_path / 'IBM_1052_Desktop.obj').read_bytes() == \
+            pack.read('assets/models/IBM_1052_Desktop.obj')
 
 
 def test_the_operator_console_is_the_original_file():
