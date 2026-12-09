@@ -126,7 +126,7 @@ def dolly_trigger():
     make_trigger(b)
     b.update({'trigger_type': 'Once', 'trigger_poll_interval': 0.1,
               'trigger_activation': 'touch', 'trigger_action': 'target',
-              'dolly_zoom': True, 'dolly_strength': 1.4, 'dolly_max_fov': 150.0,
+              'dolly_zoom': True, 'dolly_strength': 1.4, 'dolly_max_fov': 130.0, 'dolly_direction': 'east',
               'dolly_ease_in': 96.0, 'dolly_return_time': 0.8})
     return b
 

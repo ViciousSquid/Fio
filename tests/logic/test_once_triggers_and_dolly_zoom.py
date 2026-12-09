@@ -226,3 +226,71 @@ def test_a_multiple_dolly_trigger_plays_every_walk():
 def test_dolly_settings_go_with_the_trigger_kind():
     from engine.brush_kinds import TRIGGER_KEYS
     assert set(dolly_zoom.DOLLY_KEYS) <= set(TRIGGER_KEYS)
+
+
+def _widened(logic, x, seconds=1.0):
+    logic.player_runtime.player.pos = glm.vec3(float(x), 0.0, 0.0)
+    return _view_fov(logic, seconds)
+
+
+def test_a_set_direction_decides_the_walk_whatever_the_player_faces_on_entry():
+    # Entering facing backwards (-x): auto would take the walk to run west,
+    # towards no wall. Set east, it runs at the wall at x = 1000.
+    logic, _ = _logic('Once', dolly=True, dolly_direction='east', dolly_ease_in=0.0,
+                      trigger_poll_interval=0.05)
+    logic.camera.frustum_fov = 90.0
+    player = logic.player_runtime.player
+    player.angle = -math.pi / 2.0
+    _widened(logic, IN, 0.3)
+    walk = next(iter(logic.trigger_runtime.dolly.passes.values()))
+    assert (walk.axis, walk.sign) == (0, 1.0)
+    assert walk.focus == pytest.approx(1000.0)
+
+
+def test_looking_away_fades_the_effect_and_looking_back_brings_it_back():
+    logic, _ = _logic('Once', dolly=True, dolly_direction='east', dolly_ease_in=0.0,
+                      dolly_max_fov=170.0, trigger_poll_interval=0.05)
+    logic.camera.frustum_fov = 90.0
+    player = logic.player_runtime.player
+    _widened(logic, IN, 0.3)
+    ahead = _widened(logic, 500.0)
+    assert ahead > 120.0
+    player.angle = 0.0                          # at the side wall (+z)
+    assert _view_fov(logic, 2.5) == 0.0         # a normal lens
+    player.angle = math.pi / 2.0                # down the corridor again
+    assert _view_fov(logic, 2.5) == pytest.approx(ahead, abs=0.5)
+    player.angle = math.pi / 2.0
+    player.pitch = -1.3                         # at the floor
+    assert _view_fov(logic, 2.5) == 0.0
+
+
+def test_a_glance_does_not_pump_the_lens():
+    logic, _ = _logic('Once', dolly=True, dolly_direction='east', dolly_ease_in=0.0,
+                      dolly_max_fov=170.0, trigger_poll_interval=0.05)
+    logic.camera.frustum_fov = 90.0
+    player = logic.player_runtime.player
+    _widened(logic, IN, 0.3)
+    ahead = _widened(logic, 500.0)
+    player.angle = 0.0
+    glance = _view_fov(logic, 0.1)              # a tenth of a second away
+    assert glance > 90.0 + 0.5 * (ahead - 90.0)
+
+
+def test_look_weight_is_full_ahead_none_aside_and_behind():
+    w = dolly_zoom.look_weight
+    assert w((1.0, 0.0, 0.0), 0, 1.0) == 1.0
+    assert w((math.cos(math.radians(20)), 0.0, math.sin(math.radians(20))), 0, 1.0) == 1.0
+    assert 0.0 < w((math.cos(math.radians(45)), 0.0, math.sin(math.radians(45))), 0, 1.0) < 1.0
+    assert w((0.0, 0.0, 1.0), 0, 1.0) == 0.0
+    assert w((-1.0, 0.0, 0.0), 0, 1.0) == 0.0
+    assert w((0.0, 0.0, -1.0), 2, -1.0) == 1.0     # south is -z
+
+
+def test_the_2d_views_draw_a_set_direction_as_arrows():
+    from editor.view_2d import dolly_view_mark
+    brush = {'is_trigger': True, 'dolly_zoom': True, 'dolly_direction': 'east'}
+    assert dolly_view_mark(brush, 'top') == ('arrow', 1.0, 0.0)
+    assert dolly_view_mark(brush, 'side')[0] == 'cross'
+    assert dolly_view_mark(dict(brush, dolly_direction='west'), 'front') == ('arrow', -1.0, 0.0)
+    assert dolly_view_mark(dict(brush, dolly_direction='auto'), 'top') is None
+    assert dolly_view_mark(dict(brush, dolly_zoom=False), 'top') is None

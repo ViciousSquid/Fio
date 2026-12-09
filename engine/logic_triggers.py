@@ -729,7 +729,11 @@ class LogicTriggers:
             player = self.logic.player_runtime.player
             if player is not None:
                 position = (float(player.pos.x), float(player.pos.y), float(player.pos.z))
-                self.dolly.update(step, position, self.logic.camera.frustum_fov)
+                yaw = float(player.angle)
+                pitch = float(getattr(player, 'pitch', 0.0) or 0.0)
+                forward = (math.sin(yaw) * math.cos(pitch), math.sin(pitch),
+                           math.cos(yaw) * math.cos(pitch))
+                self.dolly.update(step, position, self.logic.camera.frustum_fov, forward)
 
     #: Played from the player when a blow kills them.
     DEATH_SOUND = _gameplay_sounds.DEATH_SOUND
@@ -946,7 +950,8 @@ class LogicTriggers:
                                    getattr(player, 'camera_height', 0.0)) or 0.0)
         eye = (float(player.pos.x), float(player.pos.y) + eye_height, float(player.pos.z))
         self.dolly.begin(trigger_id, brush, eye, float(player.angle),
-                         self.logic.editor_state.brushes)
+                         self.logic.editor_state.brushes,
+                         float(getattr(player, 'pitch', 0.0) or 0.0))
 
     def _on_trigger_exit(
         self,
