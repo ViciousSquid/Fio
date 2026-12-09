@@ -125,7 +125,7 @@ Under both tabs is a bar:
 | **Text** | Text, with `{store.key}` and `{param.name}` filled in. `\n` starts a new line. **Strip behind it** puts it on a solid strip of its own colour, the size of the element: a banner across the top, white on black | No |
 | **Button** | A labelled button. Darkened while it is disabled, so it plainly cannot be pressed. **Cut corner** cuts one corner off at 45 degrees and squares the other three; the cut-off corner is neither lit nor pressed. **Action** makes it a keypad key (see [Keypads](#keypads)) | Fires `On<Name>` on the brush; may go to a page; a keypad key types, clears or enters |
 | **Image** | A texture (a path under `assets/textures`) or one of Fio's symbols | No |
-| **List** | Rows of text; the selected row is lit | Choosing a row selects it and fires `On<Name>Select`, with the row's text as the value; a row may go to a page |
+| **List** | Rows of text; the selected row is lit | Choosing a row selects it and fires `On<Name>Select`, with the row's text as the value; a row may go to a page. With **Output per row** ticked, each row also fires an output of its own (see below) |
 
 Fio's symbols are drawn rather than loaded: `@arrow_up`, `@arrow_down`, `@arrow_left`, `@arrow_right`, `@chevron_up`, `@chevron_down`, `@dot` and `@block` (a solid block, for a terminal cursor). **Repeat** draws a symbol several times along its direction.
 
@@ -257,6 +257,7 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | :--- | :--- | :--- |
 | `On<Name>` | Button *Name* is pressed (a name already starting with `On` is kept as it is) | — |
 | `On<Name>Select` | A row of list *Name* is chosen | The row's text |
+| `On<Name><Row>` | Row *Row* of list *Name* is chosen (with **Output per row** ticked) | The row's text |
 | `OnGuiFocus` | The player starts aiming at the screen | — |
 | `OnGuiBlur` | The player stops aiming at it | — |
 | `OnGuiPage` | The screen shows another page | The page's name |
@@ -279,6 +280,8 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `SetListItems` | `list,row\|row\|row` | Replaces a list's rows |
 | `AddListItem` | `list,row` | Adds a row at the end |
 | `ClearList` | list name | Empties the list |
+
+**An output per row.** Tick **Output per row** in a list's properties and each row fires an output of its own as well as `On<Name>Select`, so each row can be wired to something different without testing the value. A row's output is named from its text's letters and digits: in list `Floors`, row `Lobby` fires `OnFloorsLobby` and row `Floor 2` fires `OnFloorsFloor2`. A row with no letters or digits, or with the same name as a row above it, fires `On<Name>Row<n>`, counting from 1. The **Actions** box then has a chooser: pick the list's own output or a row's to see and add its connections. Renaming a row renames its output, so wire it once the rows are settled.
 
 A parameter can carry the value of the output that fires it: `{value}` in it is replaced by that value. `OnLogsSelect` → `SetGuiText` with `Status,You chose {value}` shows the row chosen.
 

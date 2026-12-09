@@ -137,7 +137,8 @@
         ],
         "enabled": true,
         "enabled_if": "",
-        "frame": true
+        "frame": true,
+        "row_outputs": false
       },
       {
         "type": "text",

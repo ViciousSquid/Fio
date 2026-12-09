@@ -263,3 +263,27 @@ def test_a_plain_button_does_not_touch_the_keypad():
     layout['elements'].append(gs.new_element('button', 'Go', [0, 0, 1, 1]))
     assert _key(layout, 'Go') == [('OnGo', None), ('OnGuiPress', 'Go')]
     assert 'typed' not in gs.params_of(layout)
+
+
+def test_a_list_can_fire_an_output_per_row():
+    brush, layout = _panel()
+    floors = gs.new_element('list', 'Floors', [0, 0, 200, 200],
+                            items=['Lobby', 'Floor 2 => Upper', '!!', 'Lobby'])
+    layout['pages'] = ['Main', 'Upper']
+    layout['elements'].append(floors)
+    # Off by default: one output for every row, as before.
+    assert gs.row_outputs(floors) == [] and gs.row_output(floors, 0) == ''
+    assert gs.press_element(layout, 0, 0)[0] == ('OnFloorsSelect', 'Lobby')
+    floors['row_outputs'] = True
+    # Named from the row's text; a row with no word, or a repeated one, by number.
+    assert gs.row_outputs(floors) == [(0, 'OnFloorsLobby', 'Lobby'),
+                                      (1, 'OnFloorsFloor2', 'Floor 2'),
+                                      (2, 'OnFloorsRow3', '!!'),
+                                      (3, 'OnFloorsRow4', 'Lobby')]
+    fired = gs.press_element(layout, 0, 1)
+    assert fired[:2] == [('OnFloorsSelect', 'Floor 2'), ('OnFloorsFloor2', 'Floor 2')]
+    assert ('OnGuiPage', 'Upper') in fired
+    names = [name for name, _ in gs.brush_outputs(brush)]
+    assert names.index('OnFloorsSelect') < names.index('OnFloorsLobby')
+    assert {'OnFloorsFloor2', 'OnFloorsRow3', 'OnFloorsRow4'} <= set(names)
+    assert gs.element_outputs(floors)[0] == 'OnFloorsSelect'
