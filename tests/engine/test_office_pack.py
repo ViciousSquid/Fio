@@ -76,6 +76,13 @@ def test_the_crt_keyboard_keys_are_laid_out_under_their_legends():
     legends = xs('key_legend')
     assert max(keys) - min(keys) > 30.0
     assert min(keys) < min(legends) and max(legends) < max(keys)
+    # No empty strip in front of the keys: the key well ends as close to
+    # the front row as to the back one.
+    depths = [loader.vertices[c[0]][2] for tri, mat in zip(corners, materials)
+              if names[mat] == 'keywell' for c in tri]
+    key_z = [loader.vertices[c[0]][2] for tri, mat in zip(corners, materials)
+             if names[mat].startswith('key_') for c in tri]
+    assert (max(depths) - max(key_z)) < 1.5 * (min(key_z) - min(depths))
 
 
 def test_the_operator_console_is_the_original_file():
