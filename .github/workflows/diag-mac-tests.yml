@@ -1,12 +1,12 @@
-# TEMPORARY: the macOS before/after job ran out of time in its "Physics, AI,
-# movers and the tables" step, and kept no log. This runs that step alone,
-# verbosely, to find the test that is slow or hangs. Removed once found.
-name: Diagnose the macOS test step
+# TEMPORARY: what the macOS runner draws with, and why the HUD corner test
+# sees no HUD there (.github/diag/mac_probe.py). Removed once read.
+name: Diagnose the macOS runner
 
 on:
   push:
     branches: ["claude/relaxed-albattani-jo834r"]
     paths:
+      - ".github/diag/**"
       - ".github/workflows/diag-mac-tests.yml"
   workflow_dispatch:
 
@@ -16,11 +16,10 @@ permissions:
 jobs:
   diagnose:
     runs-on: macos-latest
-    timeout-minutes: 55
+    timeout-minutes: 30
     env:
       SDL_AUDIODRIVER: dummy
       PYTHONUNBUFFERED: '1'
-      PYTHONHASHSEED: '0'
       PYOPENGL_ERROR_CHECKING: '0'
       QT_QPA_PLATFORM: cocoa
       PYOPENGL_PLATFORM: darwin
@@ -36,9 +35,23 @@ jobs:
           python-version: '3.14'
           cache: pip
       - run: python -m pip install -r requirements.txt pytest
-      - name: The before/after job's test step, verbose
-        timeout-minutes: 45
+      - name: The GPUs the machine has
+        continue-on-error: true
+        run: system_profiler SPDisplaysDataType
+      - name: OpenGL renderers and the HUD corner scene
+        continue-on-error: true
+        run: python .github/diag/mac_probe.py
+      - name: The macOS-only failures, after the fixes
+        continue-on-error: true
         run: |
-          python -m pytest tests/physics tests/monster_ai tests/brush_model \
-            tests/logic tests/renderer tests/e2e -v -p no:cacheprovider \
-            -o faulthandler_timeout=240 --durations=40
+          python -m pytest -v -p no:cacheprovider \
+            tests/renderer/test_renderer_line_limits.py \
+            tests/renderer/test_portal_shimmer_gl.py \
+            tests/e2e/test_raw_uniform_uploads.py \
+            tests/renderer/test_portal_visibility.py \
+            tests/e2e/test_hud_corner_pixels.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-probe
+          path: probe_out
+          if-no-files-found: warn
