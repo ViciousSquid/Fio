@@ -10,7 +10,7 @@
  "engine/renderer/core/heat_haze.py": "e0f69bbaebd8f8c92ba53bcaec84935221b6fff6fffaace512df595a7ec8f828",
  "engine/renderer/core/lens_water_gl.py": "4d4a180b72c86bb7286e8bc57cca1c946343733add7b3914cbe877198b23214a",
  "engine/renderer/core/light_stream.py": "5556784426a654577bacf5f36e7a41f51fe545bfae5c95bdfadefa172a836f33",
- "engine/renderer/core/overlays.py": "04ac6e452548bbee8f67e7c9706d14c8552c63f0230fe0923f0b988a52841b93",
+ "engine/renderer/core/overlays.py": "fe03f994412fb4ea738d276d106a8d9712a7d9b63cf73e534e8a277940157284",
  "engine/renderer/core/pickup_pass.py": "83b43d6e116f5328fbf24f99daf8d809868facc1ef23d84199f83fa0eb590bf6",
  "engine/renderer/core/portal_shimmer.py": "7f4b6790c4ac9cc97d787a712dfcaf53c95a63928ec3cf6ea449417b8c3f1b04",
  "engine/renderer/core/raw_calls.py": "1694123497aa218839bea697a53d864ba3180c100e02558095320bbf2327e0a4",

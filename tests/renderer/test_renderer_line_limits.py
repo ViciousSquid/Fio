@@ -29,6 +29,13 @@ def _driver_range(enum):
     values = (gl.GLfloat * 2)()
     gl.glGetFloatv(enum, values)
     low, high = float(values[0]), float(values[1])
+    if enum == gl.GL_ALIASED_POINT_SIZE_RANGE and not high >= low > 0.0:
+        # A strict core profile (macOS) does not know the aliased point
+        # range; it keeps GL_POINT_SIZE_RANGE.
+        gl.glGetError()
+        return _driver_range(gl.GL_POINT_SIZE_RANGE)
+    if enum == gl.GL_POINT_SIZE_RANGE and not high >= low > 0.0:
+        return 1.0, 1.0
     if enum == gl.GL_ALIASED_LINE_WIDTH_RANGE:
         # A forward-compatible context refuses any width above 1.0, whatever
         # range it reports.
@@ -186,3 +193,28 @@ def test_a_failed_real_point_range_query_falls_back_to_one(renderer, monkeypatch
 
     assert obj._set_point_size(6.0) == 1.0
     assert obj._point_size_range == (1.0, 1.0)
+
+
+def test_a_core_profile_without_the_aliased_point_range_uses_the_core_one(
+        renderer, monkeypatch):
+    """macOS's core profile answers the aliased point range with
+    INVALID_ENUM and writes nothing: the range is then GL_POINT_SIZE_RANGE's,
+    not a 1-pixel fallback (component handles were drawn 1 pixel wide)."""
+    import OpenGL.GL as gl
+
+    obj, _ = renderer
+    obj._point_size_range = None
+    real = gl.glGetFloatv
+
+    def strict_core(enum, out):
+        if enum == gl.GL_ALIASED_POINT_SIZE_RANGE:
+            return None                       # refused: nothing written
+        if enum == gl.GL_POINT_SIZE_RANGE:
+            out[0], out[1] = 1.0, 64.0
+            return None
+        return real(enum, out)
+
+    monkeypatch.setattr(gl, "glGetFloatv", strict_core)
+
+    assert obj._set_point_size(9.0) == 9.0
+    assert obj._point_size_range == (1.0, 64.0)
