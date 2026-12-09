@@ -198,7 +198,9 @@ def test_hd_capture_of_a_float_frame_keeps_its_bright_values(hd):
                                                    gl.GL_TEXTURE_INTERNAL_FORMAT))
         data = np.asarray(gl.glGetTexImage(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, gl.GL_FLOAT),
                           dtype=np.float32).reshape(SIZE, SIZE, 4)
-        assert internal == gl.GL_RGBA16F
+        # Half floats as asked; Apple's software renderer keeps them as full
+        # floats. Either holds a value above 1, which is what this is about.
+        assert internal in (gl.GL_RGBA16F, gl.GL_RGBA32F)
         assert abs(float(data[SIZE // 2, SIZE // 2, 0]) - 4.0) < 1e-2
     finally:
         gl.glBindTexture(gl.GL_TEXTURE_2D, 0)

@@ -62,7 +62,8 @@ def test_raw_rows_hold_exactly_what_the_wrappers_sent(monkeypatch):
     with glh.GLTestContext(16, 16):
         program = shaders.compileProgram(
             shaders.compileShader(_VERTEX, gl.GL_VERTEX_SHADER),
-            shaders.compileShader(_FRAGMENT, gl.GL_FRAGMENT_SHADER))
+            shaders.compileShader(_FRAGMENT, gl.GL_FRAGMENT_SHADER),
+            validate=False)    # a core profile validates only with a VAO bound (macOS)
         gl.glUseProgram(program)
         rng = np.random.default_rng(7)
         # A grown scratch buffer's view, a gathered column, and a row slice
@@ -140,7 +141,8 @@ def test_a_raw_upload_that_does_not_read_back_falls_back_to_the_wrapper(
     with glh.GLTestContext(16, 16):
         program = shaders.compileProgram(
             shaders.compileShader(_VERTEX, gl.GL_VERTEX_SHADER),
-            shaders.compileShader(_FRAGMENT, gl.GL_FRAGMENT_SHADER))
+            shaders.compileShader(_FRAGMENT, gl.GL_FRAGMENT_SHADER),
+            validate=False)    # a core profile validates only with a VAO bound (macOS)
         gl.glUseProgram(program)
         try:
             location = gl.glGetUniformLocation(program, "model")
