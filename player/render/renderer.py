@@ -894,6 +894,33 @@ def _set_environment(gl, program, values):
             _set_vec3(gl, program, name, value)
 
 
+def _logo_path():
+    """The Fio logo: staged beside the player in the APK
+    (player/tools/stage_runtime.py), else the checkout's own."""
+    from pathlib import Path
+    player = Path(__file__).resolve().parents[1]
+    for path in (player / 'runtime' / 'logo.png', player.parent / 'assets' / 'logo.png'):
+        if path.is_file():
+            return path
+    return None
+
+
+def _paint_logo(image, height):
+    """The Fio logo, centred in the start page's logo band."""
+    from PIL import Image
+    from ..menu import LOGO_BAND
+    path = _logo_path()
+    if path is None:
+        return
+    with Image.open(path) as source:
+        logo = source.convert('RGBA')
+    top, bottom = height * LOGO_BAND[0], height * LOGO_BAND[1]
+    scale = (bottom - top) / logo.height
+    logo = logo.resize((max(1, round(logo.width * scale)), max(1, round(logo.height * scale))),
+                       Image.LANCZOS)
+    image.alpha_composite(logo, (round((image.width - logo.width) / 2), round(top)))
+
+
 def paint_menu(image, page):
     """Draw a pause-menu page; the same layout resolves taps (player.menu)."""
     from PIL import ImageDraw, ImageFont
@@ -905,6 +932,8 @@ def paint_menu(image, page):
     draw.rectangle((0, 0, width, height), fill=(10, 14, 22, 215))
     placed = layout(page, width, height)
     title_y = (placed[0][2][1] if placed else height * .3) - max(28, height * .06)
+    if getattr(page, 'logo', False):
+        _paint_logo(image, height)
     draw.text((width / 2, title_y), page.title, font=font, anchor='mm', fill='white')
     fills = {'button': (45, 65, 90, 255), 'selected': (40, 120, 110, 255),
              'field': (25, 32, 44, 255), 'disabled': (35, 40, 48, 255)}

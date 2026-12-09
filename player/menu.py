@@ -13,6 +13,9 @@ from dataclasses import dataclass, field
 from typing import List, Tuple
 
 TAPPABLE = ('button', 'selected', 'field')
+#: Where the start page's logo sits, as fractions of the screen height:
+#: its top and bottom.
+LOGO_BAND = (.05, .27)
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,8 @@ class Page:
     items: Tuple[Item, ...] = ()
     status: str = ''
     columns: int = 1
+    #: Show the Fio logo above the title (the start page).
+    logo: bool = False
 
 
 #: What the player is, on its start page (no world open yet).
@@ -43,7 +48,7 @@ def root_page(has_world=True, extra=()):
         items = [Item('', line, 'label') for line in WELCOME]
         items += list(extra)
         items += [Item('open', 'Open a world (.fiopak)'), Item('exit', 'Exit')]
-        return Page('Fio Player', tuple(items))
+        return Page('Fio Player', tuple(items), logo=True)
     items = [Item('resume', 'Resume')]
     items += list(extra)
     items += [Item('open', 'Open world'), Item('exit', 'Exit')]
@@ -58,6 +63,9 @@ def layout(page, width, height):
     gap = 14 if rows < 6 else 10
     top = height * (.30 if rows <= 4 else .17)
     bottom = height * .90
+    if page.logo:
+        # Room above the title for the logo (LOGO_BAND).
+        top, bottom = height * LOGO_BAND[1] + max(28, height * .06) * 2, height * .95
     button_height = max(36, min(72, height * .11, (bottom - top - gap * (rows - 1)) / rows))
     total = min(columns * 400 + (columns - 1) * 16, width * (.7 if columns == 1 else .92))
     button_width = (total - (columns - 1) * 16) / columns

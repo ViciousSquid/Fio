@@ -51,3 +51,13 @@ def test_the_app_does_not_open_the_picker_by_itself():
     app._on_gl_ready(Host())
     assert app.documents.opened == 0
     assert app._paused
+
+
+def test_the_start_page_shows_the_fio_logo_above_its_title():
+    from player.menu import LOGO_BAND
+    from player.render.renderer import _logo_path
+    page = root_page(False)
+    assert page.logo and not root_page(True).logo
+    first_top = layout(page, 2400, 1080)[0][2][1]
+    assert 1080 * LOGO_BAND[1] < first_top
+    assert _logo_path() is not None
