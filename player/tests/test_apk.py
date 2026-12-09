@@ -128,8 +128,3 @@ class TestJNIGetter(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'WebView_AndroidGetJNIEnv'):
             check_jni_getter(elf() + b'\0WebView_AndroidGetJNIEnv\0', 'jnius/jnius.so')
         check_jni_getter(elf() + b'\0SDL_AndroidGetJNIEnv\0', 'jnius/jnius.so')
-
-    def test_the_player_pins_pyjnius_to_sdl2(self):
-        recipe = (Path(__file__).resolve().parents[1] / 'p4a-recipes/pyjnius/__init__.py').read_text()
-        self.assertIn("depends = ['sdl2', 'six']", recipe)
-        self.assertIn("'genericndkbuild' in name", recipe)

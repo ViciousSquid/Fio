@@ -90,6 +90,21 @@ class DeviceTest:
         except ET.ParseError:
             return []
 
+    def open_picker(self):
+        """Tap the start page's Open button: the player explains itself
+        first and opens the picker only when asked."""
+        from player.menu import layout, root_page
+        time.sleep(2 * self.timeout_scale)
+        width, height = self.screenshot('start-page.png')
+        if height > width:
+            # The player runs landscape; a portrait capture is mid-rotation.
+            time.sleep(2 * self.timeout_scale)
+            width, height = self.screenshot('start-page.png')
+        rect = next(rect for key, _label, rect, _style in layout(root_page(False), width, height)
+                    if key == 'open')
+        x, y, w, h = rect
+        self.adb('shell', 'input', 'tap', str(int(x + w / 2)), str(int(y + h / 2)))
+
     def select_world(self, name):
         deadline = time.monotonic() + 60 * self.timeout_scale
         opened_roots = False
@@ -260,6 +275,7 @@ class DeviceTest:
             self.screenshot('startup-failed.png')
             raise RuntimeError('SDL/renderer startup did not complete; inspect fio-logcat.txt / startup-failed.png')
         print('Renderer ready; opening the world through Android\'s picker.', flush=True)
+        self.open_picker()
         self.select_world(Path(world).name)
         self.validate_world(pid, world)
 

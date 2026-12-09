@@ -30,12 +30,24 @@ class Page:
     columns: int = 1
 
 
+#: What the player is, on its start page (no world open yet).
+WELCOME = ('Plays worlds made in the Fio editor.',
+           'Export a world as a .fiopak file, copy it to this device,',
+           'then open it here.')
+
+
 def root_page(has_world=True, extra=()):
-    """The top pause page: Resume, any extra pages, Open world, Exit."""
-    items = [Item('resume', 'Resume')] if has_world else []
+    """The top pause page: Resume, any extra pages, Open world, Exit.
+    With no world open it is the start page: what the player plays, first."""
+    if not has_world:
+        items = [Item('', line, 'label') for line in WELCOME]
+        items += list(extra)
+        items += [Item('open', 'Open a world (.fiopak)'), Item('exit', 'Exit')]
+        return Page('Fio Player', tuple(items))
+    items = [Item('resume', 'Resume')]
     items += list(extra)
     items += [Item('open', 'Open world'), Item('exit', 'Exit')]
-    return Page('Fio Player - Paused' if has_world else 'Fio Player', tuple(items))
+    return Page('Fio Player - Paused', tuple(items))
 
 
 def layout(page, width, height):

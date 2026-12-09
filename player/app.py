@@ -27,7 +27,6 @@ class FioPlayerApp:
         self.cam_yaw, self.cam_pitch = -90., 0.
         self._paused = package is None
         self.audio = None
-        self._picker_opened = False
         self._pending_open = None
         self._validation = validation
         self._validation_elapsed = 1.
@@ -80,9 +79,6 @@ class FioPlayerApp:
         self.renderer.resize(host.width, host.height)
         if self.package is not None and self.world is None:
             self._load_level(self.package.start_map_path())
-        if self.package is None and self.documents is not None and not self._picker_opened:
-            self._picker_opened = True
-            self.documents.open_world()
 
     def open_package(self, path):
         package = FioPackage.open(path)
@@ -319,7 +315,8 @@ class FioPlayerApp:
             if self._paused and self.menus.page != 'root':
                 # Android Back steps out of a plugin page first.
                 self.menus.back()
-            else:
+            elif self.world is not None:
+                # With no world open the start page stays up.
                 self._paused = not self._paused
                 self.menus.reset()
         if self.host:
