@@ -1,32 +1,35 @@
-"""Build ``assets/models_office.fiopak``: the office and computer-room models.
+"""Build the shipped model packs: ``assets/models_office.fiopak`` and
+``assets/models_IBM360.fiopak``.
 
-One user pack (engine.asset_archives reads it in place) for the office
-furniture, chairs and computer equipment:
+User packs (engine.asset_archives reads them in place):
 
-* furniture: the retro office desk, swivel chair, filing cabinet, the two
-  dining chairs, the dining table and the rubber plant;
-* computers: the retro CRT monitor and keyboard, the flat-panel monitor and
-  the information kiosk (all three carry a GUI ``screen`` material), the two
-  tape mainframes and three tape reels, and the IBM System/360-era equipment
-  under ``assets/models/ibm360/`` (the IBM 1052 printer-keyboard among them;
-  the others were unpacked once from the uploaded
-  ``tools/ibm360_system360_source.zip``; it lives only in the pack now).
+* ``models_office.fiopak``, the office furniture, chairs and computer
+  equipment: the retro office desk, swivel chair, filing cabinet, the two
+  dining chairs, the dining table and the rubber plant; the retro CRT monitor
+  and keyboard, the flat-panel monitor and the information kiosk (all three
+  carry a GUI ``screen`` material), the IBM 1052 printer-keyboard, and the
+  two tape mainframes and three tape reels;
+* ``models_IBM360.fiopak``, the IBM System/360-era machines under
+  ``assets/models/ibm360/`` (unpacked once from the uploaded
+  ``tools/ibm360_system360_source.zip``, which lives only in the pack now;
+  tools/make_ibm360_models.py rewrote the two that arrived damaged).
 
 Every member is stored at its project path (``assets/models/...``), so a
 map that names ``assets/models/Retro_Office_Desk.obj`` finds it in the pack
 just as it found the loose file.
 
-The pack is the source of truth: running the tool starts from the pack as it
-is, lays over it the members of the packs it replaced
+The packs are the source of truth: running the tool starts from them as they
+are, lays over them the members of the packs they replaced
 (``models_furniture.fiopak``, ``models_reel2reel.fiopak``) and the loose
-office models in ``assets/models/`` when any are still there, and writes the
-result deterministically. A loose file therefore updates its member; delete
-the loose copy afterwards (``--remove-sources`` does that, and removes the
-replaced packs).
+office models in ``assets/models/`` when any are still there, sorts every
+member into its pack, and writes both deterministically. A loose file
+therefore updates its member; delete the loose copy afterwards
+(``--remove-sources`` does that, and removes the replaced packs).
 
     python tools/make_office_pack.py [--remove-sources]
 
-tools/make_gui_screen_models.py writes the flat-panel monitor into the pack
+tools/make_gui_screen_models.py writes the flat-panel monitor into the
+office pack, and tools/make_ibm360_models.py its models into the IBM pack,
 with :func:`update`.
 """
 
@@ -41,6 +44,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, 'assets')
 PACK_NAME = 'models_office.fiopak'
 PACK = os.path.join(ASSETS, PACK_NAME)
+IBM_PACK_NAME = 'models_IBM360.fiopak'
+IBM_PACK = os.path.join(ASSETS, IBM_PACK_NAME)
 
 #: The packs whose members moved into this one.
 REPLACED_PACKS = ('models_furniture.fiopak', 'models_reel2reel.fiopak')
@@ -56,16 +61,12 @@ LOOSE = (
     'Retro_CRT_Keyboard.obj', 'Retro_CRT_Keyboard.mtl',
     'Flat_Panel_Monitor.obj', 'Flat_Panel_Monitor.mtl',
     'Info_Kiosk.obj', 'Info_Kiosk.mtl',
-)
-
-#: Loose IBM System/360-era models (relative to assets/models) and where in
-#: the pack they go, beside the others in ibm360/.
-LOOSE_IBM = (
     'IBM_1052_IO_Printer_Keyboard.obj', 'IBM_1052_IO_Printer_Keyboard.mtl',
     'IBM_1052_IO_Printer_Keyboard_README.md',
 )
 
-#: Where the IBM System/360-era models sit in the pack.
+#: Where the IBM System/360-era models sit: every member under it is in the
+#: IBM pack, every other in the office pack.
 IBM_FOLDER = 'assets/models/ibm360/'
 
 _DATE = (1980, 1, 1, 0, 0, 0)
@@ -91,9 +92,14 @@ def _read_pack(path):
                 for info in pack.infolist() if not info.is_dir()}
 
 
-def current():
-    """``{project path: bytes}`` of the pack as it is on disk."""
-    return _read_pack(PACK)
+def current(path=PACK):
+    """``{project path: bytes}`` of a pack as it is on disk."""
+    return _read_pack(path)
+
+
+def pack_for(name):
+    """The pack the member *name* (a project path) belongs in."""
+    return IBM_PACK if name.startswith(IBM_FOLDER) else PACK
 
 
 def write(data, path=PACK):
@@ -114,34 +120,34 @@ def write(data, path=PACK):
 
 
 def update(changes):
-    """Replace or add members (``{project path: bytes}``) in the pack."""
-    data = current()
-    data.update(changes)
-    write(data)
+    """Replace or add members (``{project path: bytes}``), each in its pack."""
+    for path in sorted({pack_for(name) for name in changes}):
+        data = current(path)
+        data.update({name: payload for name, payload in changes.items()
+                     if pack_for(name) == path})
+        write(data, path)
 
 
 def build(remove_sources=False):
-    data = current()
-    for name in REPLACED_PACKS:
-        data.update(_read_pack(os.path.join(ASSETS, name)))
+    found = {}
+    for path in (PACK, IBM_PACK) + tuple(os.path.join(ASSETS, name) for name in REPLACED_PACKS):
+        found.update(_read_pack(path))
+    # The 1052 printer-keyboard was once packed with the System/360 machines;
+    # as a keyboard it belongs with the office models, at its own path.
+    for name in [n for n in found if n.startswith(IBM_FOLDER + 'IBM_1052_')]:
+        found[member(name[len(IBM_FOLDER):])] = found.pop(name)
     loose = [os.path.join(ASSETS, 'models', name) for name in LOOSE]
     for name, path in zip(LOOSE, loose):
         if os.path.isfile(path):
             with open(path, 'rb') as handle:
-                data[member(name)] = handle.read()
-    loose_ibm = [os.path.join(ASSETS, 'models', name) for name in LOOSE_IBM]
-    for name, path in zip(LOOSE_IBM, loose_ibm):
-        if os.path.isfile(path):
-            with open(path, 'rb') as handle:
-                data[member('ibm360/' + name)] = handle.read()
-    loose += loose_ibm
-    missing = [member(name) for name in LOOSE if member(name) not in data]
-    missing += [member('ibm360/' + name) for name in LOOSE_IBM
-                if member('ibm360/' + name) not in data]
+                found[member(name)] = handle.read()
+    missing = [member(name) for name in LOOSE if member(name) not in found]
     if missing:
         raise SystemExit('missing: ' + ', '.join(missing))
-    write(data)
-    print(f'{PACK}: {len(data)} files')
+    for path in (PACK, IBM_PACK):
+        data = {name: payload for name, payload in found.items() if pack_for(name) == path}
+        write(data, path)
+        print(f'{path}: {len(data)} files')
     if remove_sources:
         for path in loose + [os.path.join(ASSETS, name) for name in REPLACED_PACKS]:
             if os.path.isfile(path):
