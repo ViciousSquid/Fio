@@ -24,7 +24,6 @@ The Scene Hierarchy can also collapse to a narrow strip; see [Scene Hierarchy](h
 
 The tool toolbar can be docked at the top, the bottom or the right of the window, or float. On the right it turns vertical. It cannot be docked on the left.
 
-**Toolbar Zoom** makes the toolbar's icons swell under the cursor. Turn it on in **File > Settings… > Display** or with the `toolbarzoom` console command (`[Display] ToolbarZoom`). The Play button keeps its size, and its label grows instead.
 
 ## Layouts
 
@@ -170,6 +169,5 @@ One submenu per loaded plugin: the plugin's own actions (shown only while it is 
 | Menus and toolbars | `editor/ui.py` |
 | Floating and docking | `editor/dock_floating.py` (`FloatingDockGuard`) |
 | Layouts | `editor/main_window.py` (`save_layout`, `restore_layout`, `reset_layout`, `load_layout`) |
-| Toolbar Zoom | `editor/toolbar_zoom.py` |
 | macOS menu bar | `editor/desktop_style.py`, `main.py` |
 | Help > Keys | `editor/shortcuts.py`, `editor/shortcuts_window.py` |

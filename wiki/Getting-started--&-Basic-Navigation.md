@@ -72,7 +72,6 @@ The toolbar doesn't have to stay on the right. Drag it by its handle (the grip a
 
 It can also be docked along the bottom of the window, or dragged out to float on its own. Fio remembers where you left it.
 
-**Toolbar Zoom:** with **Settings > Display > Toolbar Zoom** on (or the console command `toolbarzoom on`), the icon under the mouse swells, as the macOS Dock does.
 
 ## The right-click menu
 

@@ -78,16 +78,6 @@ class RotatablePlayButton(QPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._vertical = False
-        #: How much larger than itself the label (icon and text) is drawn:
-        #: 1 normally; more under the cursor when the toolbar behaves like
-        #: the macOS Dock (editor/toolbar_zoom.py). The button keeps its size.
-        self._label_scale = 1.0
-
-    def set_label_scale(self, scale):
-        scale = float(scale)
-        if scale != self._label_scale:
-            self._label_scale = scale
-            self.update()
 
     def set_vertical(self, vertical):
         vertical = bool(vertical)
@@ -97,7 +87,7 @@ class RotatablePlayButton(QPushButton):
             self.update()
 
     def paintEvent(self, event):
-        if not self._vertical and self._label_scale == 1.0:
+        if not self._vertical:
             super().paintEvent(event)
             return
 
@@ -113,16 +103,7 @@ class RotatablePlayButton(QPushButton):
             painter.translate(self.width(), 0)
             painter.rotate(90)
             option.rect = QRect(0, 0, self.height(), self.width())
-        if self._label_scale == 1.0:
-            self.style().drawControl(QStyle.CE_PushButton, option, painter, self)
-        else:
-            # The button as it is, and its label larger about its middle.
-            self.style().drawControl(QStyle.CE_PushButtonBevel, option, painter, self)
-            centre = option.rect.center()
-            painter.translate(centre)
-            painter.scale(self._label_scale, self._label_scale)
-            painter.translate(-centre)
-            self.style().drawControl(QStyle.CE_PushButtonLabel, option, painter, self)
+        self.style().drawControl(QStyle.CE_PushButton, option, painter, self)
         painter.end()
 
 
@@ -1301,12 +1282,6 @@ class Ui_MainWindow(object):
         # Capture this exact arrangement once.  View > Reset Layout restores
         # this Qt state instead of trying to reconstruct a nested dock tree
         # after the user has moved/floated panels around.
-        # The tool strip as a Dock, when [Display] ToolbarZoom asks.
-        from editor.toolbar_zoom import ToolbarZoom, wanted as zoom_wanted
-        MainWindow.toolbar_zoom = ToolbarZoom(
-            MainWindow, MainWindow.tool_toolbar, MainWindow.play_button)
-        MainWindow.toolbar_zoom.set_enabled(zoom_wanted(MainWindow.config))
-
         # A floating panel docks only while Shift is held, so it stays where
         # it is put (editor/dock_floating.py).
         from editor.dock_floating import FloatingDockGuard

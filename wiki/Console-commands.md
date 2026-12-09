@@ -22,7 +22,7 @@ All handlers run on the Qt UI thread. Handlers that touch a running play session
 
 A `logic_command` entity's `RunCommand` input calls `ThreadedGameState.queue_console_command`; `QtGameView._process_console_command_queue` drains the queue on the UI thread and calls `handle_command(cmd, from_map=True)`. Two rules apply to those calls:
 
-* The names in `ConsoleCommandHandler.USER_ONLY_COMMANDS` are refused with `'<name>' cannot be run by map logic.`: `bind`, `botdebug`, `condump`, `monsterdebug`, `phys_mode`, `pick`, `play`, `quit`, `r_nativekiosk`, `r_renderer`, `r_vsync`, `stop`, `toolbarzoom`, `vsync`.
+* The names in `ConsoleCommandHandler.USER_ONLY_COMMANDS` are refused with `'<name>' cannot be run by map logic.`: `bind`, `botdebug`, `condump`, `monsterdebug`, `phys_mode`, `pick`, `play`, `quit`, `r_nativekiosk`, `r_renderer`, `r_vsync`, `stop`, `vsync`.
 * Commands that normally persist a setting to `settings.ini` (`hudopacity`, `hudfade`, `fps`) apply it for the session only.
 
 ### Argument conventions
@@ -32,7 +32,7 @@ A `logic_command` entity's `RunCommand` input calls `ThreadedGameState.queue_con
 | Switch | `r_distancefog` | `on 1 true yes enable enabled` / `off 0 false no disable disabled`; anything else (or nothing) toggles |
 | Switch | `physics`, `phys_sleep`, `showglasses` | `on 1 true` / `off 0 false`; no argument toggles |
 | Switch | `r_wireframe` | `on 1 true yes` / `off 0 false no`; no argument toggles |
-| Switch | `hitboxes`, `reflections`, `toolbarzoom` | `on 1 true` / `off 0 false`; no argument (or `toggle` for the first two) toggles |
+| Switch | `hitboxes`, `reflections` | `on 1 true` / `off 0 false`; no argument or `toggle` toggles |
 | Switch | `monsterdebug`, `debugsounds` | `on 1` / `off 0`; for `debugsounds` no argument toggles, for `monsterdebug` it opens the window |
 | Colour, 0-255 integers | `tint`, `portal_color` | Three integers, each clamped to 0..255 |
 | Colour, either form | `r_fogcolor`, `ambient` (three-value form) | Three numbers. If any component is above 1.0 all three are treated as 0-255 bytes and divided by 255; otherwise they are 0.0-1.0 floats. Clamped to 0..1 |
@@ -48,7 +48,6 @@ A `logic_command` entity's `RunCommand` input calls `ThreadedGameState.queue_con
 | `play` | none | Starts Play, as the Play button does. Prints a note if Play is already running. User-only. |
 | `stop` | none | Stops Play and returns to the editor; in kiosk mode it also leaves kiosk mode. Prints a note if Play is not running. User-only. |
 | `condump` | `[N]` | Writes the console history, or only its last `N` messages, as plain text to `logs/console.txt`. If that file exists the name becomes `console_1.txt`, `console_2.txt` and so on: a file is never overwritten. The history is the logger's buffer of the newest 1000 messages, without the `condump` line itself. User-only. |
-| `toolbarzoom` | `[on\|off]` | Turns Toolbar Zoom on or off (the toolbar's icons swell under the cursor); no argument switches it over. Saved as `[Display] ToolbarZoom`. User-only. |
 | `clear` | none | Clears the Debug Console view **and** the logger's message buffer (`DebugConsole.clear`). |
 | `bind` | `<key> <command...>` | Binds a key to a console command line. The binding is stored in `MainWindow.key_bindings` and written to the `[KeyBindings]` section of `settings.ini`. If the key is already bound a confirmation dialog asks before overwriting. User-only. |
 | `bind` | none | Opens the "Bind Key" dialog (a key-sequence field and a command field). |

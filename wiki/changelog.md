@@ -167,7 +167,6 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 ## EDITOR
 
 - **Floating panels stay floating.** A floating panel now only docks while **Shift** is held. Its float button, a double click on its title bar, saved layouts and Reset Layout dock it as before.
-- **Toolbar Zoom.** The toolbar's icons swell under the cursor, as the macOS Dock does (Settings > Display > Toolbar Zoom, or the `ToolbarZoom` console command).
 - **macOS system menu bar.** On macOS, Fio's menus go in the system menu bar. Set `[Display] macos_native_menu_bar = False` to keep the in-window bar.
 - **Play from the menu and console.** **Debug > PLAY** starts a Play and becomes STOP while one runs. The console gains `play` and `stop`.
 - **Asset Browser.** FACE now sits beside INSPECT, and both wear the Play button's green. The toolbar no longer has a Rotate button (Shift+R remains).

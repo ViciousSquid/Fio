@@ -229,12 +229,6 @@ class SettingsWindow(QDialog):
         self.big_toolbar_buttons_checkbox = QCheckBox("Large Toolbar Buttons")
         layout.addWidget(self.big_toolbar_buttons_checkbox)
 
-        self.toolbar_zoom_checkbox = QCheckBox("Toolbar Zoom")
-        self.toolbar_zoom_checkbox.setToolTip(
-            "The toolbar's icons swell under the cursor, as the macOS Dock's do\n"
-            "(and the Play button's label). [Display] ToolbarZoom;\n"
-            "the console's ToolbarZoom switches it too.")
-        layout.addWidget(self.toolbar_zoom_checkbox)
         
         conn_group = QGroupBox("Connection Visualization")
         conn_layout = QVBoxLayout()
@@ -734,8 +728,6 @@ class SettingsWindow(QDialog):
         self.vsync_checkbox.setChecked(self.config.getboolean('Display', 'vsync', fallback=False))
         self.dpi_scaling_checkbox.setChecked(self.config.getboolean('Display', 'high_dpi_scaling', fallback=False))
         self.big_toolbar_buttons_checkbox.setChecked(self.config.getboolean('Display', 'big_toolbar_buttons', fallback=False))
-        self.toolbar_zoom_checkbox.setChecked(
-            self.config.getboolean('Display', 'ToolbarZoom', fallback=False))
         self.animate_connections_checkbox.setChecked(self.config.getboolean('Display', 'animate_connections', fallback=False))
         
         is_low_power, _ = self._detect_lowpower_platform()
@@ -865,8 +857,9 @@ class SettingsWindow(QDialog):
         self.config.set('Display', 'vsync', str(self.vsync_checkbox.isChecked()))
         self.config.set('Display', 'high_dpi_scaling', str(self.dpi_scaling_checkbox.isChecked()))
         self.config.set('Display', 'big_toolbar_buttons', str(self.big_toolbar_buttons_checkbox.isChecked()))
-        self.config.set('Display', 'ToolbarZoom',
-                        str(self.toolbar_zoom_checkbox.isChecked()))
+        # Toolbar Zoom is gone: drop its old key so it stops lingering.
+        if self.config.has_option('Display', 'ToolbarZoom'):
+            self.config.remove_option('Display', 'ToolbarZoom')
         self.config.set('Display', 'animate_connections', str(self.animate_connections_checkbox.isChecked()))
         
         if not self.config.has_section('Editor'):

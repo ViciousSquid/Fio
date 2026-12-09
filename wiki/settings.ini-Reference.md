@@ -17,7 +17,7 @@ The per-user folder is `~/Library/Application Support/Fio` on macOS, `%APPDATA%\
 ## How it is read and written
 
 - `main.py` reads it before the `QApplication` exists (for V-Sync, the UI scale, high-DPI scaling, the macOS menu bar and the font size); `MainWindow` reads it again when it is built.
-- It is a standard INI file read by `editor/settings_file.py: SettingsParser`, a `ConfigParser`. Section names are case-sensitive; key names are not (`ToolbarZoom` and `toolbarzoom` are the same key). `%` is interpolation syntax, so a literal `%` is written `%%`.
+- It is a standard INI file read by `editor/settings_file.py: SettingsParser`, a `ConfigParser`. Section names are case-sensitive; key names are not (`big_toolbar_buttons` and `Big_Toolbar_Buttons` are the same key). `%` is interpolation syntax, so a literal `%` is written `%%`.
 - A duplicated section or key does not stop the file loading: the last one wins.
 - A value that cannot be converted (`font_size = big`) is replaced by the code's default, and a warning is written to the [Debug Console](https://github.com/ViciousSquid/Fio/wiki/Debug-console) once the window exists.
 - A file that cannot be parsed is retried as UTF-8 with a byte-order mark (what Notepad's "UTF-8 with BOM" writes). If that fails too it is renamed `settings.ini.corrupt`, the defaults apply, and the Debug Console says so. The next save writes a clean file, and your old values are still in the `.corrupt` file to copy back by hand.
@@ -49,7 +49,6 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `high_dpi_scaling` | bool | `True` | `True` | Settings > Display > **Enable High DPI Scaling** | *Restart.* Qt's high-DPI scaling (never on macOS, where Cocoa handles Retina itself) |
 | `macos_native_menu_bar` | bool | | `True` | By hand | macOS only: menus in the system menu bar at the top of the screen. `False` keeps a menu bar inside the window, as on Windows and Linux |
 | `big_toolbar_buttons` | bool | `False` | `False` | Settings > Display > **Large Toolbar Buttons** | Larger toolbar icons |
-| `ToolbarZoom` | bool | `True` | `False` | Settings > Display > **Toolbar Zoom**; console `ToolbarZoom [on\|off]` | Toolbar icons swell under the cursor, like the macOS Dock |
 | `animate_connections` | bool | `False` | `False` | Settings > Display > **Animate Connection Lines** | Moving arrows on I/O connection lines in the 2D views |
 | `show_hud` | bool | `True` | `True` | Settings > Play Modes > **Show HUD** | The Play HUD |
 | `hudopacity` | float 0–100 | `100` | `100` | Console `hudopacity` | HUD opacity in percent |

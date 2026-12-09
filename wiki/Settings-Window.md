@@ -59,7 +59,6 @@ Autosave writes the open map to an autosave file on this timer, only when it has
 | **Enable V-Sync** | Syncs drawing to the display. | `[Display] vsync` |
 | **Enable High DPI Scaling** | Qt's scaling for high-density screens. | `[Display] high_dpi_scaling` |
 | **Large Toolbar Buttons** | Bigger toolbar buttons. | `[Display] big_toolbar_buttons` |
-| **Toolbar Zoom** | The toolbar's icons swell under the cursor. Also the `toolbarzoom` console command. | `[Display] ToolbarZoom` |
 
 ### Connection Visualization
 
@@ -156,7 +155,7 @@ After **OK**, these apply at once:
 - Glasses, hidden lights, Tool Brush Opacity and the pickup look.
 - Highlight selected brushes, Click to select in 3D view, Invert Mouse Look and Show connection lines.
 - The renderer.
-- Toolbar Zoom and the toolbar button size.
+- The toolbar button size.
 - The Restore Layout and Reset Layout shortcuts (`[Controls] restore_layout`, `reset_layout`); see [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus).
 
 Physics takes effect the next time Play starts.
