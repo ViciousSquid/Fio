@@ -215,7 +215,7 @@ def test_effects_apply_in_pellet_scatter_order(world, monkeypatch):
         "each pellet must hit its own monster for this test to say anything")
     assert fired == [("pellet%d" % p, "OnDamaged") for p in range(PELLETS)]
     hits = [s.get("entity_id") for s in logic.game_state.consume_sounds()
-            if s.get("file") == "hit.wav"]
+            if s.get("file") == "hit.mp3"]
     assert hits == [id(m) for m in monsters]
 
 

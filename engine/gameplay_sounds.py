@@ -26,7 +26,7 @@ PAIN_SOUNDS = (
 )
 DEATH_SOUND = 'assets/sounds/death.mp3'
 #: A monster struck by the player (engine/logic_combat.py).
-HIT_SOUND = 'hit.wav'
+HIT_SOUND = 'hit.mp3'
 #: The player switching weapons, once as each switch starts
 #: (engine/logic_combat.py). A file the game does not have is skipped
 #: silently: the audio looks for a sound once and remembers a miss.

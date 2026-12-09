@@ -23,7 +23,7 @@ pytestmark = pytest.mark.qt
 
 HIDDEN = ["shoot.wav", "shoot2.wav", "shoot_flying.wav", "RPG.mp3", "enterwater.wav", "exitwater.wav",
           "waterwalk.wav", "pain01.mp3", "pain02.mp3", "pain03.mp3", "death.mp3",
-          "explode.mp3", "hit.wav", "weaponswitch.mp3"]
+          "explode.mp3", "hit.mp3", "weaponswitch.mp3"]
 KEPT = ["Ambient_Loop01.wav", "Drone_Loop01.wav", "engine-room.wav", "fireloop.mp3"]
 
 
@@ -59,7 +59,7 @@ def _project(tmp_path, archive):
         pack.writestr("sounds/Drone_Loop01.wav", b"")
     if archive:
         with zipfile.ZipFile(tmp_path / "assets/sounds.fiopak", "w") as cat:
-            for name in ["exitwater.wav", "waterwalk.wav", "pain02.mp3", "hit.wav",
+            for name in ["exitwater.wav", "waterwalk.wav", "pain02.mp3", "hit.mp3",
                          "fireloop.mp3", "engine-room.wav", "Ambient/Ambient_Loop01.wav"]:
                 cat.writestr(f"assets/sounds/{name}", b"")
     return tmp_path

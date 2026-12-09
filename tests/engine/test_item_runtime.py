@@ -180,7 +180,7 @@ def test_a_custom_hitscan_weapon_uses_its_own_damage_ammo_sound_and_cooldown(wor
 
     assert _health(target) == 70
     assert combat.player_ammo == 2
-    assert _sounds(logic) == ["shoot2.wav", "hit.wav"]
+    assert _sounds(logic) == ["shoot2.wav", "hit.mp3"]
     assert combat.shot_ready(float("inf"))
 
 
