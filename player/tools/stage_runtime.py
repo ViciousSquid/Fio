@@ -54,8 +54,12 @@ CLASSIC_FONTS = ('assets/fonts/editor/FioUI-Regular.ttf', 'assets/fonts/editor/F
 def classic_assets(project):
     """The engine's own assets Classic and its host passes load by project
     path in Play, relative to the checkout: what no world package carries."""
-    from engine.play_passes import sprite_files
+    import sys
     project = Path(project).resolve()
+    if str(project) not in sys.path:
+        # The build's staging hook runs outside the checkout.
+        sys.path.insert(0, str(project))
+    from engine.play_passes import sprite_files
     files = ['assets/noise_3d.bin', 'assets/textures/water_normal.png']
     files += sorted(f'assets/textures/decals/{path.name}'
                     for path in (project / 'assets/textures/decals').glob('blood_*.png'))
