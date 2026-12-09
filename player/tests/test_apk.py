@@ -118,3 +118,18 @@ class TestAPK(unittest.TestCase):
                 apk.writestr('assets/private.tar', data.getvalue())
             with self.assertRaisesRegex(ValueError, 'must import world assets'):
                 check_apk(path)
+
+
+class TestJNIGetter(unittest.TestCase):
+    def test_jnius_built_for_another_bootstrap_is_refused(self):
+        # A real arm64 build linked jnius to genericndkbuild's getter: on a
+        # Pixel 8a "import jnius" failed and the player quit as it started.
+        from player.tools.check_apk import check_jni_getter
+        with self.assertRaisesRegex(ValueError, 'WebView_AndroidGetJNIEnv'):
+            check_jni_getter(elf() + b'\0WebView_AndroidGetJNIEnv\0', 'jnius/jnius.so')
+        check_jni_getter(elf() + b'\0SDL_AndroidGetJNIEnv\0', 'jnius/jnius.so')
+
+    def test_the_player_pins_pyjnius_to_sdl2(self):
+        recipe = (Path(__file__).resolve().parents[1] / 'p4a-recipes/pyjnius/__init__.py').read_text()
+        self.assertIn("depends = ['sdl2', 'six']", recipe)
+        self.assertIn("'genericndkbuild' in name", recipe)

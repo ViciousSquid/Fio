@@ -38,6 +38,20 @@ def check_elf(header: bytes, name: str, *, abi='arm64-v8a') -> None:
         raise ValueError(f"{name}: no loadable ELF segments")
 
 
+#: The JNI getter of a bootstrap the player does not use: jnius built for
+#: it cannot load in the SDL2 app (p4a's genericndkbuild patch).
+FOREIGN_JNI_GETTERS = (b"WebView_AndroidGetJNIEnv",)
+
+
+def check_jni_getter(data: bytes, name: str) -> None:
+    """A library calling another bootstrap's JNI getter fails to load on
+    the device (``cannot locate symbol``), so the player quits at start."""
+    for symbol in FOREIGN_JNI_GETTERS:
+        if symbol in data:
+            raise ValueError(f"{name}: needs {symbol.decode()}, which the SDL2 player "
+                             "does not have (pyjnius built for genericndkbuild)")
+
+
 def check_apk(path, *, abi='arm64-v8a') -> int:
     checked = 0
     bundled = 0
@@ -61,7 +75,9 @@ def check_apk(path, *, abi='arm64-v8a') -> int:
                         for member in bundle:
                             if member.isfile() and member.name.endswith(".so"):
                                 with bundle.extractfile(member) as extension:
-                                    check_elf(extension.read(1024 * 1024), member.name, abi=abi)
+                                    data = extension.read()
+                                check_elf(data[:1024 * 1024], member.name, abi=abi)
+                                check_jni_getter(data, member.name)
                                 checked += 1
                                 bundled += 1
                     continue
