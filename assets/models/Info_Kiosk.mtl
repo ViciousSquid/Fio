@@ -1,32 +1,53 @@
-# Fio / Wavefront materials -- Info_Kiosk
+# Contemporary public-information touchscreen terminal.
 newmtl kiosk_body
-Ka 0.008 0.008 0.009
-Kd 0.040 0.040 0.045
-Ks 0.200 0.200 0.200
-Pr 0.45
-Pm 0.00
+Ka 0.020 0.022 0.025
+Kd 0.100 0.112 0.125
+Ks 0.320 0.340 0.360
+Pr 0.44
+Pm 0.28
 
 newmtl kiosk_front
-Ka 0.004 0.004 0.005
-Kd 0.020 0.020 0.025
-Ks 0.350 0.350 0.350
-Pr 0.25
-Pm 0.00
+Ka 0.006 0.007 0.009
+Kd 0.030 0.035 0.045
+Ks 0.420 0.440 0.470
+Pr 0.24
+Pm 0.22
 
 newmtl kiosk_base
-Ka 0.020 0.020 0.022
-Kd 0.100 0.100 0.110
-Ks 0.300 0.300 0.300
-Pr 0.40
-Pm 0.40
+Ka 0.015 0.016 0.018
+Kd 0.075 0.082 0.092
+Ks 0.320 0.340 0.360
+Pr 0.55
+Pm 0.38
 
 newmtl kiosk_trim
-Ka 0.124 0.126 0.130
-Kd 0.620 0.630 0.650
-Ks 0.700 0.700 0.700
-Pr 0.25
-Pm 0.90
+Ka 0.125 0.132 0.140
+Kd 0.625 0.660 0.700
+Ks 0.760 0.780 0.800
+Pr 0.24
+Pm 0.82
 
+newmtl kiosk_speaker
+Ka 0.008 0.009 0.011
+Kd 0.040 0.045 0.055
+Ks 0.150 0.160 0.175
+Pr 0.78
+Pm 0.08
+
+newmtl kiosk_reader
+Ka 0.018 0.022 0.028
+Kd 0.090 0.110 0.140
+Ks 0.450 0.480 0.520
+Pr 0.28
+Pm 0.25
+
+newmtl kiosk_indicator
+Ka 0.025 0.090 0.150
+Kd 0.120 0.450 0.750
+Ks 0.150 0.200 0.300
+Pr 0.25
+Pm 0.00
+Ke 0.060 0.220 0.420
 
 newmtl screen
 Ka 0.00 0.00 0.00
