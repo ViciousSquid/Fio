@@ -236,7 +236,7 @@ class LoadingOverlay(QWidget):
         panel = self.panel_rect().adjusted(0.5, 0.5, -0.5, -0.5)
         p.setPen(QPen(QColor(85, 85, 90), 1.0))
         p.setBrush(QColor(24, 24, 28, 245))
-        p.drawRoundedRect(panel, 6.0, 6.0)
+        p.drawRect(panel)
 
         track = self.throbber_track()
         left, width = panel.left() + 10, panel.width() - 20
@@ -250,11 +250,11 @@ class LoadingOverlay(QWidget):
         # The track, and the line where the clock has carried it.
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(70, 70, 76))
-        p.drawRoundedRect(track, 1.0, 1.0)
+        p.drawRect(track)
         start, end = throbber_span(self.clock() - self._started, track.width())
         p.setBrush(FIO_ORANGE)
-        p.drawRoundedRect(QRectF(track.left() + start, track.top() - 0.5,
-                                 end - start, track.height() + 1.0), 1.5, 1.5)
+        p.drawRect(QRectF(track.left() + start, track.top() - 0.5,
+                          end - start, track.height() + 1.0))
 
         p.setPen(QColor(190, 188, 184))
         p.setFont(self.font())

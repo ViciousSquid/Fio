@@ -296,7 +296,7 @@ class ConnectionItem(QGraphicsPathItem):
 
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(QColor(20, 20, 24, 215)))
-        p.drawRoundedRect(box, 3, 3)
+        p.drawRect(box)
         p.setPen(QPen(QColor(255, 210, 140)))
         p.drawText(box, Qt.AlignCenter, text)
 
@@ -500,7 +500,6 @@ class EntityNodeItem(QGraphicsItem):
         sel  = self.isSelected()
         bg   = C_BODY_SEL   if sel else C_BODY
         bord = C_BORDER_SEL if sel else C_BORDER
-        r    = 7.0
         nw   = self._nw
         nh   = self._h
         hh   = self._nh_hdr
@@ -509,11 +508,11 @@ class EntityNodeItem(QGraphicsItem):
 
         p.setBrush(QBrush(QColor(0, 0, 0, 50)))
         p.setPen(Qt.NoPen)
-        p.drawRoundedRect(QRectF(4, 4, nw, nh), r, r)
+        p.drawRect(QRectF(4, 4, nw, nh))
 
         p.setBrush(QBrush(bg))
         p.setPen(QPen(bord, 1.5))
-        p.drawRoundedRect(QRectF(0, 0, nw, nh), r, r)
+        p.drawRect(QRectF(0, 0, nw, nh))
 
         hdr  = QRectF(0, 0, nw, hh)
         grad = QLinearGradient(hdr.topLeft(), hdr.bottomLeft())
@@ -521,8 +520,7 @@ class EntityNodeItem(QGraphicsItem):
         grad.setColorAt(1, self._hdr_col)
         p.setBrush(QBrush(grad))
         p.setPen(Qt.NoPen)
-        p.drawRoundedRect(hdr, r, r)
-        p.drawRect(QRectF(0, hh - r, nw, r))
+        p.drawRect(hdr)
 
         # The type is drawn first and its width reserved, so a long entity name
         # is elided rather than printed straight through it. Both used to be
@@ -1387,7 +1385,7 @@ class LogicGraphView(QGraphicsView):
                 QPushButton {
                     background: #333338;
                     border: 1px solid #555;
-                    border-radius: 4px;
+                    border-radius: 0px;
                     font-size: 18px;
                     font-weight: bold;
                     color: white;
@@ -1671,7 +1669,7 @@ class LogicGraphWindow(QWidget):
             QPushButton {
                 background: #3a3a44;
                 border: 1px solid #555;
-                border-radius: 4px;
+                border-radius: 0px;
                 padding: 4px 10px;
                 color: #ddd;
             }

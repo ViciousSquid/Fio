@@ -349,7 +349,7 @@ class MonsterCustomiseDialog(QDialog):
                 font-weight: bold;
                 color: #F08000;
                 border: 1px solid #F08000;
-                border-radius: 4px;
+                border-radius: 0px;
                 margin-top: 12px;
                 padding-top: 8px;
             }

@@ -20,9 +20,6 @@ from PyQt5.QtGui import (QPixmap, QColor, QPainter, QFont, QFontMetrics, QPen, Q
                          QStandardItemModel)
 from engine.glb_loader import render_glb_thumbnail
 from engine.prop_entity import is_preset_only_model
-# Fio green, as the Surface Inspector defines it: the FACE and FIT
-# buttons wear it (FACE brighter, with a white rim, while it is on).
-from editor.surface_inspector import FACE_BUTTON_STYLE as INSPECTOR_BUTTON_STYLE
 from editor.surface_inspector import FIO_GREEN
 from editor.loading_overlay import FIO_ORANGE
 from engine.gameplay_sounds import is_gameplay_sound
@@ -1422,16 +1419,31 @@ def browser_order(name):
     return (name.lower().startswith('blood_'), name.casefold())
 
 
-#: The Surface Inspector (magnifying glass) button: the folder toggle's dark
-#: grey, so it sits in the action bar rather than on a light native button.
-INSPECTOR_ICON_BUTTON_STYLE = """
+#: Every action bar button: dark grey, a shade off the bar itself, with Fio
+#: orange for its highlights -- an orange rim on hover, and an orange face
+#: while pressed or on (FACE in Face Mode, DECAL while its window is open,
+#: the folder toggle while the folder panel shows). Square corners.
+ACTION_BUTTON_STYLE = """
     QPushButton {
-        background-color: #4A4A4A;
-        border: 1px solid #3A3A3A;
-        border-radius: 4px;
+        background-color: #3A3A3A;
+        color: white;
+        font: 9pt;
+        font-weight: bold;
+        padding: 0px;
+        border: 1px solid #505050;
+        border-radius: 0px;
     }
-    QPushButton:hover { background-color: #5A5A5A; border-color: #6A6A6A; }
-    QPushButton:pressed { background-color: #3A3A3A; }
+    QPushButton:hover { background-color: #444444; border-color: #F08000; }
+    QPushButton:pressed { background-color: #B35F00; border-color: #F08000; }
+    QPushButton:checked { background-color: #F08000; border-color: #FFB060; }
+    QPushButton:checked:hover { background-color: #FF8C00; }
+    QPushButton:disabled { background-color: #333333; color: #777777; border-color: #444444; }
+"""
+
+#: The same for the buttons with words on them (FACE, FIT, Add to Scene,
+#: Give to Speaker): room either side of the words.
+ACTION_TEXT_BUTTON_STYLE = ACTION_BUTTON_STYLE + """
+    QPushButton { padding: 0px 12px; }
 """
 
 
@@ -1462,6 +1474,16 @@ def magnifier_icon(color=FIO_ORANGE):
         painter.end()
         icon.addPixmap(pixmap)
     return icon
+
+
+def tint_icon():
+    """assets/tint.png without the pale line along its bottom and right
+    edges, which drew a light outline round the Tint button."""
+    from engine.asset_qt import load_pixmap
+    pixmap = load_pixmap("assets/tint.png")
+    if pixmap is None or pixmap.isNull() or min(pixmap.width(), pixmap.height()) < 8:
+        return load_icon("assets/tint.png")
+    return QIcon(pixmap.copy(0, 0, pixmap.width() - 1, pixmap.height() - 1))
 
 
 def side_button_metrics(size_name):
@@ -1560,39 +1582,13 @@ class AssetBrowserTab(QWidget):
         # Tree panel toggle button (collapsible left column)
         self.tree_toggle_btn = QPushButton("☰")
         self.tree_toggle_btn.setToolTip("Toggle Folder Panel")
-        self.tree_toggle_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #4A4A4A;
-                color: white;
-                border: 1px solid #3A3A3A;
-                border-radius: 4px;
-                font-weight: bold;
-                font-size: 14px;
-            }
-            QPushButton:hover { background-color: #2E7D32; border-color: #1B5E20; }
-            QPushButton:checked { background-color: #2E7D32; border-color: #1B5E20; }
-        """)
+        self.tree_toggle_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
         self.tree_toggle_btn.setCheckable(True)
         self.tree_toggle_btn.setChecked(False)  # collapsed by default
         self.tree_toggle_btn.clicked.connect(self.toggle_tree_panel)
         banner_layout.addWidget(self.tree_toggle_btn)
         banner_layout.addSpacing(8)
 
-        # Button style (DPI‑aware 9pt font, expanding size policy)
-        button_style = """
-            QPushButton {
-                background-color: #2E7D32; 
-                color: white; 
-                font: 9pt;
-                font-weight: bold;
-                padding: 6px 12px; 
-                border: 1px solid #1B5E20; 
-                border-radius: 5px; 
-            }
-            QPushButton:hover { background-color: #388E3C; }
-            QPushButton:pressed { background-color: #1B5E20; }
-            QPushButton:disabled { background-color: #444; color: #888; border: 1px solid #555; }
-        """
         self.add_btn = None
         self.inspector_btn = None
         self.face_btn = None
@@ -1621,7 +1617,7 @@ class AssetBrowserTab(QWidget):
             button_layout.addStretch()
             self.assign_btn = QPushButton("Give to Speaker")
             self.assign_btn.setEnabled(False)
-            self.assign_btn.setStyleSheet(button_style)
+            self.assign_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
             self.assign_btn.setToolTip(
                 "Set the selected sound as the sound file of every selected Speaker\n"
                 "(double-click a sound does the same). Speakers play only from\n"
@@ -1632,7 +1628,7 @@ class AssetBrowserTab(QWidget):
         elif self.is_model_tab:
             self.add_btn = QPushButton("Add to Scene")
             self.add_btn.setEnabled(False)
-            self.add_btn.setStyleSheet(button_style)
+            self.add_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
             self.add_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
             self.add_btn.clicked.connect(self.on_add_clicked)
             button_layout.addWidget(self.add_btn)
@@ -1643,7 +1639,7 @@ class AssetBrowserTab(QWidget):
             # picked face is edited in.
             self.face_btn = QPushButton("FACE")
             self.face_btn.setCheckable(True)
-            self.face_btn.setStyleSheet(INSPECTOR_BUTTON_STYLE)
+            self.face_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
             self.face_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.face_btn.setToolTip(
                 "Toggle Face Selection Mode\n"
@@ -1658,7 +1654,7 @@ class AssetBrowserTab(QWidget):
             # -- the picked face, or every face of the selected brushes,
             # spanned the Inspector's W x H times.
             self.fit_btn = QPushButton("FIT")
-            self.fit_btn.setStyleSheet(INSPECTOR_BUTTON_STYLE)
+            self.fit_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
             self.fit_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.fit_btn.setToolTip(
                 "Fit (Shift+5)\n"
@@ -1670,9 +1666,7 @@ class AssetBrowserTab(QWidget):
 
             # The Surface Inspector: an orange magnifying glass.
             self.inspector_btn = QPushButton(magnifier_icon(), "")
-            # Dark, like the folder toggle and the bar itself, so the orange
-            # glass is what stands out.
-            self.inspector_btn.setStyleSheet(INSPECTOR_ICON_BUTTON_STYLE)
+            self.inspector_btn.setStyleSheet(ACTION_BUTTON_STYLE)
             self.inspector_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.inspector_btn.setToolTip(
                 "Open the Surface Inspector (T)\n"
@@ -1682,7 +1676,8 @@ class AssetBrowserTab(QWidget):
             button_layout.addWidget(self.inspector_btn)
 
             # Tint and DECAL are one size, side by side (apply_side_button_size).
-            self.tint_btn = QPushButton(load_icon("assets/tint.png"), "")
+            self.tint_btn = QPushButton(tint_icon(), "")
+            self.tint_btn.setStyleSheet(ACTION_BUTTON_STYLE)
             self.tint_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.tint_btn.setToolTip("Tint the selected brush")
             self.tint_btn.clicked.connect(self.on_tint_clicked)
@@ -1696,6 +1691,7 @@ class AssetBrowserTab(QWidget):
             # The Decal tool: shows textures/decals while it is on, and goes
             # back to the folder you were in when it is turned off.
             self.decal_btn = QPushButton(load_icon("assets/decal_button.png"), "")
+            self.decal_btn.setStyleSheet(ACTION_BUTTON_STYLE)
             self.decal_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.decal_btn.setCheckable(True)
             self.decal_btn.setToolTip(

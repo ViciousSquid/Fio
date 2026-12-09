@@ -1020,7 +1020,7 @@ class Ui_MainWindow(object):
                 color: white;
                 font-weight: bold;
                 border: 1px solid #1a8f3d;
-                border-radius: 4px;
+                border-radius: 0px;
                 padding: 5px 15px;
                 min-width: 0px;
             }
@@ -1425,7 +1425,7 @@ class Ui_MainWindow(object):
                 background-color: transparent; /* Becomes yellow/red via main_window logic */
                 color: black;
                 font-weight: bold;
-                border-radius: 3px;
+                border-radius: 0px;
                 padding: 2px 10px;
                 font-size: 14px;
             }

@@ -206,7 +206,7 @@ class IOLinkOverlay:
         box = QRectF(mid.x() - width * 0.5, mid.y() - height * 0.5, width, height)
         painter.setPen(QPen(colour, 1.0))
         painter.setBrush(LABEL_BACK)
-        painter.drawRoundedRect(box, 4.0, 4.0)
+        painter.drawRect(box)
         painter.setBrush(Qt.NoBrush)
         painter.setPen(colour.lighter(130))
         y = box.top() + pad * 0.5 + metrics.ascent()

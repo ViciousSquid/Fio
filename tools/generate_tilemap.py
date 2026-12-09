@@ -534,7 +534,7 @@ class TilemapVisualizationWindow(QMainWindow):
             "QPushButton {"
             "   background-color: #2196F3;"  # Blue color
             "   color: white;"
-            "   border-radius: 5px;"
+            "   border-radius: 0px;"
             "   padding: 10px;"
             "}"
             "QPushButton:hover {"

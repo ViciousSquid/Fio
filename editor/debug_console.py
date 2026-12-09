@@ -812,7 +812,7 @@ class DebugConsole(QWidget):
             background-color: #2E7D32;
             color: white;
             border: 1px solid #1B5E20;
-            border-radius: 3px;
+            border-radius: 0px;
             padding: 3px 6px;
             font-weight: bold;
         }
@@ -826,7 +826,7 @@ class DebugConsole(QWidget):
             background-color: #43A047;
             color: white;
             border: 1px solid white;
-            border-radius: 3px;
+            border-radius: 0px;
             padding: 3px 6px;
             font-weight: bold;
         }
@@ -932,7 +932,7 @@ class DebugConsole(QWidget):
                 background-color: #444;
                 color: #ccc;
                 border: 1px solid #555;
-                border-radius: 3px;
+                border-radius: 0px;
                 padding: 3px 6px;
                 font-weight: bold;
             }
@@ -971,7 +971,7 @@ class DebugConsole(QWidget):
                 background-color: #444;
                 color: #ccc;
                 border: 1px solid #555;
-                border-radius: 3px;
+                border-radius: 0px;
                 padding: 3px 8px;
             }
             QPushButton:hover {
@@ -1079,7 +1079,7 @@ class DebugConsole(QWidget):
             QFrame {
                 background-color: #252525;
                 border: 1px solid #333;
-                border-radius: 3px;
+                border-radius: 0px;
             }
         """)
         fp_layout = QVBoxLayout(filter_panel)
@@ -1193,7 +1193,7 @@ class DebugConsole(QWidget):
                 color: #ddd;
                 border: 1px solid #555;
                 padding: 3px;
-                border-radius: 3px;
+                border-radius: 0px;
             }
             QComboBox:hover {
                 border-color: #F08000;

@@ -427,8 +427,9 @@ def test_the_asset_browser_has_an_inspector_button(qt_app, tmp_path):
     assert tab.inspector_btn is not None
     assert tab.inspector_btn.text() == ''
     assert not tab.inspector_btn.icon().isNull()      # the magnifying glass
-    # on a dark button, as the rest of the action bar is
-    assert '#4A4A4A' in tab.inspector_btn.styleSheet()
+    # on a dark button, as the rest of the action bar is -- and Tint with it
+    assert '#3A3A3A' in tab.inspector_btn.styleSheet()
+    assert tab.tint_btn.styleSheet() == tab.inspector_btn.styleSheet()
     tab.on_inspector_clicked()
     assert calls == [True]
 
@@ -507,11 +508,30 @@ def test_the_fit_button_moved_out_of_the_inspector(inspector):
     assert not hasattr(panel, 'fit_btn')
 
 
-def test_the_inspector_button_shares_the_face_toggle_colour(qt_app):
-    from editor.asset_browser import INSPECTOR_BUTTON_STYLE
-    from editor.surface_inspector import FACE_BUTTON_STYLE
+def test_every_action_bar_button_is_dark_grey_with_orange_highlights(qt_app, tmp_path):
+    from PyQt5.QtWidgets import QPushButton
 
-    assert INSPECTOR_BUTTON_STYLE is FACE_BUTTON_STYLE
+    from editor.asset_browser import (ACTION_BUTTON_STYLE,
+                                      ACTION_TEXT_BUTTON_STYLE, AssetBrowserTab)
+
+    assert '#3A3A3A' in ACTION_BUTTON_STYLE and '#F08000' in ACTION_BUTTON_STYLE
+    assert 'border-radius: 0px' in ACTION_BUTTON_STYLE
+    for kwargs in ({}, {'is_model_tab': True},
+                   {'audio_folders': {'sounds': str(tmp_path), 'music': str(tmp_path)}}):
+        tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=None, **kwargs)
+        for button in tab.action_bar.findChildren(QPushButton):
+            assert button.styleSheet() in (ACTION_BUTTON_STYLE,
+                                           ACTION_TEXT_BUTTON_STYLE), button.text()
+
+
+def test_the_decal_button_stays_lit_while_its_window_is_open(main_window):
+    host = main_window
+    tab = host.asset_browser.tab_textures
+    tool = host.view_3d.decal_tool
+    tab.decal_btn.click()
+    assert tool.active and tool.panel().isVisible() and tab.decal_btn.isChecked()
+    tool.panel().close()
+    assert not tool.active and not tab.decal_btn.isChecked()
 
 
 def test_the_asset_browser_owns_the_face_toggle(main_window):

@@ -166,7 +166,7 @@ class TerrainBrushBar(QFrame):
             QFrame#terrainBrushBar {{
                 background-color: rgba(18, 20, 26, 205);
                 border: 1px solid rgba(255, 255, 255, 38);
-                border-radius: 6px;
+                border-radius: 0px;
             }}
             QFrame#terrainBrushBar QLabel {{
                 background: transparent; border: none; color: #d8d8d8;
@@ -176,7 +176,7 @@ class TerrainBrushBar(QFrame):
             QFrame#brushSep {{ background: rgba(255, 255, 255, 40); border: none; }}
             {LINK_BUTTON} {{
                 color: {ACCENT}; font-weight: bold; background: transparent;
-                border: 1px solid transparent; border-radius: 4px;
+                border: 1px solid transparent; border-radius: 0px;
                 padding: 1px 5px; margin: 0px;
             }}
             {LINK_BUTTON}:hover {{
@@ -195,11 +195,11 @@ class TerrainBrushBar(QFrame):
             QLabel#brushDot {{ color: {ACCENT}; font-weight: bold; }}
             QFrame#terrainBrushBar QSlider {{ background: transparent; min-height: 16px; }}
             QFrame#terrainBrushBar QSlider::groove:horizontal {{
-                height: 4px; border-radius: 2px;
+                height: 4px; border-radius: 0px;
                 background: rgba(255, 255, 255, 50);
             }}
             QFrame#terrainBrushBar QSlider::sub-page:horizontal {{
-                height: 4px; border-radius: 2px; background: #b86400;
+                height: 4px; border-radius: 0px; background: #b86400;
             }}
             QFrame#terrainBrushBar QSlider::handle:horizontal {{
                 width: 12px; height: 12px; margin: -4px 0; border-radius: 6px;

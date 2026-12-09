@@ -476,7 +476,7 @@ class DebugTablesWindow(QMainWindow):
                 color: white;
                 font-weight: bold;
                 border: 1px solid #d06000;
-                border-radius: 4px;
+                border-radius: 0px;
                 padding: 5px 12px;
             }
             QPushButton:hover {
@@ -497,7 +497,7 @@ class DebugTablesWindow(QMainWindow):
                 color: white;
                 font-weight: bold;
                 border: 1px solid #1a8f3d;
-                border-radius: 4px;
+                border-radius: 0px;
                 padding: 5px 12px;
             }
             QPushButton:hover {

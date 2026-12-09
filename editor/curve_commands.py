@@ -564,7 +564,7 @@ class CurveCommands:
                 button.setAutoRaise(True)
                 button.setStyleSheet(
                     "QToolButton { background: #3a3a3a; border: 1px solid #555;"
-                    " border-radius: 3px; }"
+                    " border-radius: 0px; }"
                     "QToolButton:hover { background: #2f6fbf; border-color: #4a90e2; }")
                 button.clicked.connect(convert(kind))
                 layout.addWidget(button)

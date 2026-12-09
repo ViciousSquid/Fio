@@ -333,7 +333,7 @@ class _PreviewDelegate(QStyledItemDelegate):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(QPen(QColor('#F08000' if playing else '#5a5a5a'), 1))
         painter.setBrush(QColor('#4a3418' if playing else '#3a3a3a'))
-        painter.drawRoundedRect(box, 3, 3)
+        painter.drawRect(box)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor('#F08000' if playing else '#e0e0e0'))
         c = box.center()

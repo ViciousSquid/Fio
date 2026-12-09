@@ -112,7 +112,7 @@ def paint_tip(painter, title, text, hint, viewport_width, anchor=TOP_LEFT,
         painter.setRenderHint(painter.Antialiasing, True)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(20, 20, 20, 210))
-        painter.drawRoundedRect(box, 4.0, 4.0)
+        painter.drawRect(box)
 
         x, y = left + PAD_X, top + PAD_Y
         font.setBold(True)
@@ -134,7 +134,7 @@ def paint_tip(painter, title, text, hint, viewport_width, anchor=TOP_LEFT,
                        CLOSE, CLOSE)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(70, 70, 70, 230) if close_hot else QColor(40, 40, 40, 230))
-        painter.drawRoundedRect(close, 2.0, 2.0)
+        painter.drawRect(close)
         pen = QPen(QColor(230, 230, 230) if close_hot else QColor(140, 140, 140), 1.2)
         pen.setCapStyle(Qt.RoundCap)
         painter.setPen(pen)

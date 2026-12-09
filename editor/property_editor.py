@@ -296,7 +296,7 @@ class _Style:
     """
     SCROLL_V = """
         QScrollBar:vertical { width: 12px; background: #2b2b2b; border: none; margin: 0px; }
-        QScrollBar::handle:vertical { background: #4b4d4d; min-height: 20px; border-radius: 4px; }
+        QScrollBar::handle:vertical { background: #4b4d4d; min-height: 20px; border-radius: 0px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
     """
     CHECKBOX = """
@@ -310,26 +310,26 @@ class _Style:
         QCheckBox:disabled { color: #6a6a6a; }
         QCheckBox::indicator:disabled { background-color: #2e3837; border: 1px solid #3a3a3a; }
     """
-    HEADER = "QLabel {{ background-color: {color}; color: white; font-weight: bold; padding: 8px 12px; border-radius: 4px; font-size: 12px; }}"
+    HEADER = "QLabel {{ background-color: {color}; color: white; font-weight: bold; padding: 8px 12px; border-radius: 0px; font-size: 12px; }}"
     SECTION = "QLabel { color: #F08000; font-weight: bold; padding: 4px 0px; border-bottom: 1px solid #F08000; margin-top: 8px; }"
     NAME_LBL = "QLabel { color: #e0e0e0; font-weight: bold; padding: 3px 0; border: none; }"
     NAME_INP = ("QLineEdit { background-color: #3c3f41; color: white; padding: 3px; "
-                "border: 2px solid #8B5AC2; border-radius: 3px; } "
+                "border: 2px solid #8B5AC2; border-radius: 0px; } "
                 "QLineEdit:focus { border: 2px solid #A875D6; background-color: #7B4AB9; }")
     TARGETED = ("QLabel { color: #00FF00; font-weight: bold; padding: 2px; "
-                "background-color: #1a3d1a; border: 1px solid #00AA00; border-radius: 3px; }")
+                "background-color: #1a3d1a; border: 1px solid #00AA00; border-radius: 0px; }")
     ID_BTN = ("QPushButton { background-color: #3c3f41; color: white; min-width: 0px; padding: 3px; "
-              "border: 2px solid #8B5AC2; border-radius: 3px; } "
+              "border: 2px solid #8B5AC2; border-radius: 0px; } "
               "QPushButton:hover { background-color: #7B4AB9; border: 2px solid #A875D6; } "
               "QPushButton:pressed { background-color: #5A2E96; }")
     ID_FIELD = ("QLineEdit { background-color: #6C3BAA; color: white; font-weight: bold; padding: 6px; "
-                "border: 2px solid #8B5AC2; border-radius: 3px; font-family: 'Fio Mono'; } "
+                "border: 2px solid #8B5AC2; border-radius: 0px; font-family: 'Fio Mono'; } "
                 "QLineEdit:focus { border: 2px solid #A875D6; background-color: #7B4AB9; }")
 
     @staticmethod
     def group_box(color: str, title_bg: str = "#2b3d3b") -> str:
         return (f"QGroupBox {{ font-weight: bold; color: {color}; border: 1px solid {color}; "
-                f"border-radius: 4px; margin-top: 12px; padding-top: 8px; }}"
+                f"border-radius: 0px; margin-top: 12px; padding-top: 8px; }}"
                 f"QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 8px; "
                 f"padding: 0 4px; background-color: {title_bg}; }}")
 
@@ -582,7 +582,7 @@ class CollapsibleSection(QWidget):
     # Palette matches the application-wide dark theme (main.dark_stylesheet:
     # #3c3f41 controls, #555 borders, #e0e0e0 text) so the panel reads as one.
     HEADER = ("QToolButton { background:#3c3f41; color:#e0e0e0; font-weight:bold; "
-              "border:1px solid #555; border-radius:4px; padding:6px 8px; text-align:left; }"
+              "border:1px solid #555; border-radius: 0px; padding:6px 8px; text-align:left; }"
               "QToolButton:hover { background:#4b4d4d; }")
 
     def __init__(self, title, expanded=True, count=0, parent=None):
@@ -2148,7 +2148,7 @@ class PropertyEditor(QWidget):
         sel_btn = QPushButton("Select Key Prop ▸")
         sel_btn.setStyleSheet("""
             QPushButton { background-color: #2a5a2a; color: #88FF88; border: 1px solid #44AA44;
-                          border-radius: 3px; padding: 4px 8px; font-size: 11px; }
+                          border-radius: 0px; padding: 4px 8px; font-size: 11px; }
             QPushButton:hover { background-color: #3a6a3a; }
         """)
         sel_btn.setVisible(False)
@@ -4796,7 +4796,7 @@ class PropertyEditor(QWidget):
         radius_btn.setToolTip("Show the blast radius in the 2D views")
         radius_btn.setChecked(getattr(self.editor, '_explosion_preview_thing', None) is thing)
         radius_btn.setStyleSheet("""
-            QToolButton { background-color: #425f5d; color: white; border-radius: 4px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
+            QToolButton { background-color: #425f5d; color: white; border-radius: 0px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
             QToolButton:checked { background-color: #B34700; border-color: #B34700; }
             QToolButton:hover { background-color: #5a7a82; }
         """)
@@ -6091,7 +6091,7 @@ class PropertyEditor(QWidget):
         show_btn.setCheckable(True)
         show_btn.setChecked(bool(thing.properties.get('show_radius', False)))
         show_btn.setStyleSheet("""
-            QToolButton { background-color: #425f5d; color: white; border-radius: 4px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
+            QToolButton { background-color: #425f5d; color: white; border-radius: 0px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
             QToolButton:checked { background-color: #26A69A; border-color: #26A69A; }
             QToolButton:hover { background-color: #5a7a82; }
         """)
@@ -6557,7 +6557,7 @@ class PropertyEditor(QWidget):
         refresh_btn.setIcon(load_icon("assets/ui/controls/refresh.svg"))
         refresh_btn.setStyleSheet("""
             QPushButton { background-color: #2a5a5a; color: white; border: 1px solid #26A69A;
-                          border-radius: 3px; padding: 4px 8px; }
+                          border-radius: 0px; padding: 4px 8px; }
             QPushButton:hover { background-color: #3a7a7a; }
         """)
         refresh_btn.setToolTip("Reload values from runtime storage")
@@ -6690,7 +6690,7 @@ class PropertyEditor(QWidget):
         for b in (add_btn, rem_btn):
             b.setStyleSheet("""
                 QPushButton { background-color: #2a5a5a; color: white; border: 1px solid #26A69A;
-                              border-radius: 3px; padding: 3px 8px; }
+                              border-radius: 0px; padding: 3px 8px; }
                 QPushButton:hover { background-color: #3a7a7a; }
             """)
 
@@ -6810,7 +6810,7 @@ class PropertyEditor(QWidget):
         sight_btn.setCheckable(True)
         sight_btn.setChecked(getattr(self.editor, '_sight_preview_thing', None) is thing)
         sight_btn.setStyleSheet("""
-            QToolButton { background-color: #425f5d; color: white; border-radius: 4px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
+            QToolButton { background-color: #425f5d; color: white; border-radius: 0px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
             QToolButton:checked { background-color: #F08000; border-color: #F08000; }
             QToolButton:hover { background-color: #5a7a82; }
         """)
@@ -7085,13 +7085,13 @@ class PropertyEditor(QWidget):
                 r, g, b = int(color_rgb[0]), int(color_rgb[1]), int(color_rgb[2])
             else:
                 r, g, b = int(color_rgb[0] * 255), int(color_rgb[1] * 255), int(color_rgb[2] * 255)
-            btn.setStyleSheet(f"background-color: rgb({r}, {g}, {b}); border: 2px solid #555; border-radius: 4px;")
+            btn.setStyleSheet(f"background-color: rgb({r}, {g}, {b}); border: 2px solid #555; border-radius: 0px;")
 
     def _preview_button(self, text, callback):
         btn = QPushButton(text)
         btn.setCheckable(True)
         btn.setStyleSheet("""
-            QPushButton { background-color: #425F5D; color: white; border-radius: 4px; padding: 8px; font-weight: bold; }
+            QPushButton { background-color: #425F5D; color: white; border-radius: 0px; padding: 8px; font-weight: bold; }
             QPushButton:checked { background-color: #0056b3; }
             QPushButton:hover { background-color: #5a7a82; }
         """)

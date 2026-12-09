@@ -902,7 +902,7 @@ QCheckBox { color: #ccc; spacing: 6px; }
 QGroupBox {
     color: #bbb;
     border: 1px solid #444;
-    border-radius: 5px;
+    border-radius: 0px;
     margin-top: 10px;
     padding-top: 8px;
 }
@@ -931,7 +931,7 @@ QListWidget::item:hover { background: #2a2a38; }
 QPushButton {
     background: #3a3a44;
     border: 1px solid #555;
-    border-radius: 4px;
+    border-radius: 0px;
     padding: 6px 14px;
     color: #ddd;
 }
@@ -1360,7 +1360,7 @@ class SummaryPage(QWizardPage):
         self._summary_lbl.setStyleSheet("""
             background: #1a1a22;
             border: 1px solid #3a3a50;
-            border-radius: 4px;
+            border-radius: 0px;
             padding: 14px;
             color: #b0e0ff;
         """)

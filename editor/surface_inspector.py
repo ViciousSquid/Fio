@@ -30,27 +30,9 @@ from PyQt5.QtGui import QImageReader
 from editor import face_texture as ft
 
 
-#: Fio green: the Play button's, the Asset Browser's FACE / FIT / apply
-#: buttons' and its OBJ model tiles' border.
+#: Fio green: the Play button's, the apply button's and the Asset Browser's
+#: OBJ model tiles' border.
 FIO_GREEN = '#2E7D32'
-
-# The look of the Asset Browser's FACE and FIT buttons: Fio green (the
-# Play button's), brighter with a white rim while checked (Face Mode on).
-FACE_BUTTON_STYLE = """
-    QPushButton {
-        background-color: #2E7D32;
-        color: white;
-        font: 9pt;
-        font-weight: bold;
-        padding: 6px 12px;
-        border: 1px solid #1B5E20;
-        border-radius: 5px;
-    }
-    QPushButton:hover { background-color: #388E3C; }
-    QPushButton:pressed { background-color: #1B5E20; }
-    QPushButton:checked { background-color: #43A047; border: 1px solid white; }
-    QPushButton:disabled { background-color: #444; color: #888; border: 1px solid #555; }
-"""
 
 # Fio's accent orange, as the Settings window and the Asset Browser use it.
 ACCENT_BUTTON_STYLE = """
@@ -61,7 +43,7 @@ ACCENT_BUTTON_STYLE = """
         font-weight: bold;
         padding: 6px 12px;
         border: 1px solid #B35F00;
-        border-radius: 5px;
+        border-radius: 0px;
     }
     QPushButton:hover { background-color: #FF8C00; }
     QPushButton:pressed { background-color: #B35F00; }
@@ -77,7 +59,7 @@ APPLY_BUTTON_STYLE = """
         font-weight: bold;
         padding: 6px 12px;
         border: 1px solid #1B5E20;
-        border-radius: 5px;
+        border-radius: 0px;
     }
     QPushButton:hover { background-color: #388E3C; }
     QPushButton:pressed { background-color: #1B5E20; }

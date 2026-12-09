@@ -987,7 +987,7 @@ class ViewHud:
         btn_y = h // 2
         painter.setPen(QPen(QColor(200, 200, 200), 2))
         painter.setBrush(QBrush(QColor(60, 60, 60, 220)))
-        painter.drawRoundedRect(btn_x, btn_y, btn_w, btn_h, 8, 8)
+        painter.drawRect(btn_x, btn_y, btn_w, btn_h)
 
         painter.setFont(QFont("Fio UI", 16, QFont.Bold))
         painter.setPen(QColor(255, 255, 255))

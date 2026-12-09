@@ -161,7 +161,7 @@ def build_hd_sky_section(panel, form, thing, section_class):
                     button.setText("")
                     button.setStyleSheet(
                         "background-color: rgb(%d, %d, %d); border: 2px solid #555; "
-                        "border-radius: 4px;" % tuple(rgb))
+                        "border-radius: 0px;" % tuple(rgb))
 
             def choose(_checked=False, field=field, key=key, paint=paint):
                 rgb = _display_rgb(field, editor.hd_sky_properties_from_map().get(key))

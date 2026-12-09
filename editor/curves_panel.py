@@ -142,13 +142,13 @@ _STYLE = """
     QSpinBox, QDoubleSpinBox, QComboBox {
         padding: 2px 4px; background-color: #444; color: #f0f0f0;
         border: 1px solid #666; }
-    QGroupBox { font-weight: bold; border: 2px solid #555; border-radius: 6px;
+    QGroupBox { font-weight: bold; border: 2px solid #555; border-radius: 0px;
                 margin-top: 18px; padding-top: 14px; }
     QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left;
                        left: 10px; top: 2px; padding: 0 8px;
                        background-color: #2d3d3b; color: #00A2E8; }
     QPushButton { padding: 4px 10px; min-width: 0px; background-color: #555;
-                  color: #f0f0f0; border: 1px solid #666; border-radius: 4px; }
+                  color: #f0f0f0; border: 1px solid #666; border-radius: 0px; }
     QPushButton:hover { background-color: #00A2E8; }
     QPushButton:pressed { background-color: #0080b8; }
     QPushButton:disabled { color: #888; background-color: #3a3a3a; }
@@ -247,6 +247,29 @@ class CurvesPanel(QWidget):
             shape_grid.addWidget(btn, 0, i)
             self.shape_buttons[kind] = btn
         layout.addWidget(shapes)
+
+        # -- Operations -----------------------------------------------------
+        ops = QGroupBox("Operations")
+        ops_grid = QGridLayout(ops)
+        self.thicken_btn = button("Thicken... (Ctrl+T)", "Give the curve a thickness: a "
+                                  "copy behind it and seams along its open edges",
+                                  self.editor.thicken_selected_curve)
+        self.transpose_btn = button("Transpose (Ctrl+Shift+M)", "Rows become columns",
+                                    self.editor.transpose_selected_curves)
+        ops_grid.addWidget(self.thicken_btn, 0, 0)
+        ops_grid.addWidget(self.transpose_btn, 0, 1)
+        self.redisperse_combo = QComboBox()
+        for mode, label in (('rows', 'Rows'), ('columns', 'Columns'),
+                            ('intermediate_rows', 'Rows (Intermediate)'),
+                            ('intermediate_columns', 'Columns (Intermediate)')):
+            self.redisperse_combo.addItem(label, mode)
+        ops_grid.addWidget(button("Redisperse", "Space the control points evenly "
+                                  "(Rows: Ctrl+E)",
+                                  lambda: self.editor.redisperse_selected_curves(
+                                      self.redisperse_combo.currentData())), 1, 0)
+        ops_grid.addWidget(self.redisperse_combo, 1, 1)
+        self.ops_box = ops
+        layout.addWidget(ops)
 
         # -- Bend -----------------------------------------------------------
         bend = QGroupBox("Bend")
@@ -379,29 +402,6 @@ class CurvesPanel(QWidget):
         form.addWidget(note, 3, 0, 1, 2)
         self.settings_box = settings
         layout.addWidget(settings)
-
-        # -- Operations -----------------------------------------------------
-        ops = QGroupBox("Operations")
-        ops_grid = QGridLayout(ops)
-        self.thicken_btn = button("Thicken... (Ctrl+T)", "Give the curve a thickness: a "
-                                  "copy behind it and seams along its open edges",
-                                  self.editor.thicken_selected_curve)
-        self.transpose_btn = button("Transpose (Ctrl+Shift+M)", "Rows become columns",
-                                    self.editor.transpose_selected_curves)
-        ops_grid.addWidget(self.thicken_btn, 0, 0)
-        ops_grid.addWidget(self.transpose_btn, 0, 1)
-        self.redisperse_combo = QComboBox()
-        for mode, label in (('rows', 'Rows'), ('columns', 'Columns'),
-                            ('intermediate_rows', 'Rows (Intermediate)'),
-                            ('intermediate_columns', 'Columns (Intermediate)')):
-            self.redisperse_combo.addItem(label, mode)
-        ops_grid.addWidget(button("Redisperse", "Space the control points evenly "
-                                  "(Rows: Ctrl+E)",
-                                  lambda: self.editor.redisperse_selected_curves(
-                                      self.redisperse_combo.currentData())), 1, 0)
-        ops_grid.addWidget(self.redisperse_combo, 1, 1)
-        self.ops_box = ops
-        layout.addWidget(ops)
 
         layout.addStretch()
         for combo in body.findChildren(QComboBox):

@@ -49,7 +49,7 @@ _SHEET = """
     }
     QTreeWidget QScrollBar:vertical { background: %(bg)s; width: 12px; border: none; }
     QTreeWidget QScrollBar::handle:vertical {
-        background: #4b4d4d; min-height: 20px; border-radius: 6px;
+        background: #4b4d4d; min-height: 20px; border-radius: 0px;
     }
     QTreeWidget QScrollBar::add-line:vertical,
     QTreeWidget QScrollBar::sub-line:vertical { height: 0px; }

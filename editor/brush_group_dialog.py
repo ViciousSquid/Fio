@@ -20,9 +20,9 @@ from editor import brush_groups
 _STYLE = """
     QDialog, QLabel { background-color: #2b2b2b; color: #ddd; }
     QComboBox, QListWidget { background-color: #333; color: #ddd;
-                             border: 1px solid #555; border-radius: 4px; padding: 3px; }
+                             border: 1px solid #555; border-radius: 0px; padding: 3px; }
     QPushButton { background-color: #333; color: #ddd; border: 1px solid #555;
-                  border-radius: 4px; padding: 5px 12px; }
+                  border-radius: 0px; padding: 5px 12px; }
     QPushButton:hover { background-color: #444; }
 """
 

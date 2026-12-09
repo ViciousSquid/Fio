@@ -618,7 +618,7 @@ class IOEditorWidget(QWidget):
                 color: white;
                 font-weight: bold;
                 padding: 6px 8px;
-                border-radius: 3px;
+                border-radius: 0px;
             }
         """)
         layout.addWidget(self.header)
@@ -764,7 +764,7 @@ class IOEditorWidget(QWidget):
                     color: white;
                     font-weight: bold;
                     padding: 6px 8px;
-                    border-radius: 3px;
+                    border-radius: 0px;
                 }
             """)
         else:
@@ -774,7 +774,7 @@ class IOEditorWidget(QWidget):
                     color: #777777;
                     font-weight: bold;
                     padding: 6px 8px;
-                    border-radius: 3px;
+                    border-radius: 0px;
                 }
             """)
 
@@ -1086,7 +1086,7 @@ class IOInputsWidget(QWidget):
                 color: white;
                 font-weight: bold;
                 padding: 6px 8px;
-                border-radius: 3px;
+                border-radius: 0px;
             }
         """)
         layout.addWidget(self.header)
@@ -1095,7 +1095,7 @@ class IOInputsWidget(QWidget):
         self.inputs_list = QWidget()
         self.inputs_list.setObjectName('io_inputs_pills')
         self.inputs_list.setStyleSheet(
-            "#io_inputs_pills { background-color: #2A2A2A; border-radius: 3px; }")
+            "#io_inputs_pills { background-color: #2A2A2A; border-radius: 0px; }")
         self._pills = FlowLayout(self.inputs_list, spacing=6)
         self._pills.setContentsMargins(8, 8, 8, 8)
         self._shown_type = object()          # nothing shown yet
@@ -1109,7 +1109,7 @@ class IOInputsWidget(QWidget):
             color: #6ea8fe;
             font-weight: bold;
             padding: 4px 12px;
-            border-radius: 12px;
+            border-radius: 0px;
         }
     """
     NOTE_STYLE = "QLabel { color: #f0f0f0; font-style: italic; background: transparent; }"
@@ -1166,7 +1166,7 @@ class IOInputsWidget(QWidget):
                     color: white;
                     font-weight: bold;
                     padding: 6px 8px;
-                    border-radius: 3px;
+                    border-radius: 0px;
                 }
             """)
         else:
@@ -1176,6 +1176,6 @@ class IOInputsWidget(QWidget):
                     color: #777777;
                     font-weight: bold;
                     padding: 6px 8px;
-                    border-radius: 3px;
+                    border-radius: 0px;
                 }
             """)

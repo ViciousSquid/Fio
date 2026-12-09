@@ -62,7 +62,7 @@ class GradientPreview(QWidget):
 TERRAIN_STRIP_STYLE = """
 QFrame#TerrainObjectStrip {
     background-color: #7851A9;
-    border-radius: 6px;
+    border-radius: 0px;
 }
 QLabel#TerrainObjectLabel {
     color: white;
@@ -77,7 +77,7 @@ QComboBox#TerrainListCombo {
     background-color: #7851A9;
     color: white;
     border: 1px solid #A688CF;
-    border-radius: 4px;
+    border-radius: 0px;
     padding: 2px 26px 2px 6px;
 }
 QComboBox#TerrainListCombo:hover, QComboBox#TerrainListCombo:focus {
@@ -176,12 +176,12 @@ class TerrainEditorPanel(QWidget):
             QCheckBox::indicator:checked {
                 background-color: #F08000;
                 border: 1px solid #333;
-                border-radius: 3px;
+                border-radius: 0px;
             }
             QCheckBox::indicator:unchecked {
                 background-color: #555;
                 border: 1px solid #333;
-                border-radius: 3px;
+                border-radius: 0px;
             }
             QCheckBox::indicator {
                 width: 22px;
@@ -190,7 +190,7 @@ class TerrainEditorPanel(QWidget):
             QGroupBox {
                 font-weight: bold;
                 border: 2px solid #555;
-                border-radius: 6px;
+                border-radius: 0px;
                 margin-top: 18px;
                 padding-top: 14px;
             }
@@ -209,7 +209,7 @@ class TerrainEditorPanel(QWidget):
                 background-color: #555;
                 color: #f0f0f0;
                 border: 1px solid #666;
-                border-radius: 4px;
+                border-radius: 0px;
             }
             QPushButton:hover {
                 background-color: #6a6a6a;
@@ -244,7 +244,7 @@ class TerrainEditorPanel(QWidget):
             }
             QTabWidget::pane {
                 border: 2px solid #555;
-                border-radius: 6px;
+                border-radius: 0px;
                 padding: 8px;
             }
             QLabel {
@@ -374,7 +374,7 @@ class TerrainEditorPanel(QWidget):
             QScrollBar::handle:vertical {
                 background: #555;
                 min-height: 28px;
-                border-radius: 5px;
+                border-radius: 0px;
             }
             QScrollBar::add-line:vertical,
             QScrollBar::sub-line:vertical {
@@ -874,7 +874,7 @@ class TerrainEditorPanel(QWidget):
         self._bigworld_size_note.setWordWrap(True)
         self._bigworld_size_note.setStyleSheet(
             "QLabel { background-color: #2a2340; color: #cbb8f0; padding: 10px;"
-            " border: 1px solid #6a5aa0; border-radius: 6px; }")
+            " border: 1px solid #6a5aa0; border-radius: 0px; }")
         self._bigworld_size_note.setVisible(False)
         size_layout.addWidget(self._bigworld_size_note)
         
@@ -885,7 +885,7 @@ class TerrainEditorPanel(QWidget):
             QLabel {
                 background-color: #2a3a38;
                 padding: 12px;
-                border-radius: 6px;
+                border-radius: 0px;
             }
         """)
         size_layout.addWidget(self.size_info_label)
@@ -1074,7 +1074,7 @@ class TerrainEditorPanel(QWidget):
             QLabel {
                 background-color: #1a2a28;
                 padding: 10px;
-                border-radius: 4px;
+                border-radius: 0px;
                 color: #888;
             }
         """)

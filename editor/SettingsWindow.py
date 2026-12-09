@@ -54,7 +54,7 @@ class SettingsWindow(QDialog):
                 font-weight: bold;
                 padding: 8px 16px;
                 border: 1px solid #333;
-                border-radius: 4px;
+                border-radius: 0px;
             }
             QPushButton:hover {
                 background-color: #4A6B73;
@@ -592,7 +592,7 @@ class SettingsWindow(QDialog):
                     background-color: #d8e2e1;
                     color: #1e2b2a;
                     border: 2px solid #555;
-                    border-radius: 6px;
+                    border-radius: 0px;
                     padding: 6px;
                 }
                 QToolButton:hover { border: 2px solid #4A6B73; }
@@ -689,7 +689,7 @@ class SettingsWindow(QDialog):
             QGroupBox {
                 font-weight: bold;
                 border: 1px solid #555;
-                border-radius: 4px;
+                border-radius: 0px;
                 margin-top: 8px;
                 padding-top: 8px;
             }

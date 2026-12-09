@@ -111,7 +111,7 @@ class Toast(QLabel):
                 background-color: {bg_color};
                 color: white;
                 padding: 10px 20px;
-                border-radius: 5px;
+                border-radius: 0px;
                 font-weight: bold;
                 font-size: 14px;
             }}
@@ -2713,7 +2713,7 @@ class MainWindow(CurveCommands, QMainWindow):
                         background-color: #C62828;
                         color: white;
                         border: 1px solid #B71C1C;
-                        border-radius: 3px;
+                        border-radius: 0px;
                         padding: 5px 15px;
                         font-weight: bold;
                         min-width: 0px;
@@ -2733,7 +2733,7 @@ class MainWindow(CurveCommands, QMainWindow):
                         background-color: #2E7D32;
                         color: white;
                         border: 1px solid #1B5E20;
-                        border-radius: 3px;
+                        border-radius: 0px;
                         padding: 5px 15px;
                         font-weight: bold;
                         min-width: 0px;
@@ -3982,7 +3982,7 @@ class MainWindow(CurveCommands, QMainWindow):
                     background-color: #2E7D32;
                     color: white;
                     padding: 5px 10px;
-                    border-radius: 4px;
+                    border-radius: 0px;
                     font-weight: bold;
                     font-size: 14px;
                     border: 1px solid #1B5E20;
@@ -4231,7 +4231,7 @@ class MainWindow(CurveCommands, QMainWindow):
                     background-color: #333333;
                     color: #888888;
                     padding: 5px 10px;
-                    border-radius: 4px;
+                    border-radius: 0px;
                     font-weight: bold;
                     font-size: 14px;
                     border: 1px solid #444;
