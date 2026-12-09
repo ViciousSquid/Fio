@@ -129,6 +129,11 @@ USE_REACH = 128.0
 DEFAULT_BACKGROUND = [22, 26, 32]
 DEFAULT_TEXT_COLOUR = [235, 240, 245]
 DEFAULT_BUTTON_FILL = [52, 86, 120]
+#: A button's ``cut_corner``: the corner cut off at 45 degrees (the others
+#: square), or ``none`` for the plain button.
+CUT_CORNERS = ('none', 'top_left', 'top_right', 'bottom_left', 'bottom_right')
+#: How much of a button's shorter side its cut corner takes.
+CUT_CORNER_FRACTION = 0.28
 DEFAULT_BUTTON_BORDER = [150, 200, 240]
 DEFAULT_LIST_FILL = [30, 36, 44]
 DEFAULT_HIGHLIGHT = [70, 130, 190]
@@ -1114,12 +1119,38 @@ def element_at(layout, u, v, lookup=None):
         ex, ey, ew, eh = element_rect(element)
         if not (ex <= x <= ex + ew and ey <= y <= ey + eh):
             continue
+        if _in_cut_corner(element, x, y):
+            continue
         if element.get('type') == 'list':
             row = int((y - ey - _list_top(element, layout)) // list_row_height(element, layout))
             count = len(element.get('items') or ())
             return (index, row) if 0 <= row < count else (index, -1)
         return index, -1
     return None
+
+
+def cut_corner_size(element):
+    """``(code, size)``: a button's cut corner, as its index in
+    :data:`CUT_CORNERS` (0 for none), and how far it cuts along each edge in
+    canvas pixels."""
+    if element.get('type') != 'button':
+        return 0, 0.0
+    corner = str(element.get('cut_corner') or 'none').lower()
+    if corner not in CUT_CORNERS or corner == 'none':
+        return 0, 0.0
+    _x, _y, w, h = element_rect(element)
+    return CUT_CORNERS.index(corner), max(1.0, min(w, h) * CUT_CORNER_FRACTION)
+
+
+def _in_cut_corner(element, x, y):
+    """Whether canvas point ``(x, y)`` is in the corner cut off *element*."""
+    code, size = cut_corner_size(element)
+    if not code:
+        return False
+    ex, ey, ew, eh = element_rect(element)
+    across = x - ex if code in (1, 3) else ex + ew - x
+    down = y - ey if code in (1, 2) else ey + eh - y
+    return across + down < size
 
 
 def highlight_rect(layout, hit, lookup=None):
@@ -1338,6 +1369,24 @@ def bake_element(layout, element, lookup=None, scale=None):
     return image
 
 
+def cut_corner_outline(corner, box):
+    """The outline of box ``(x0, y0, x1, y1)`` with *corner* (one of
+    :data:`CUT_CORNERS`) cut off at 45 degrees, its other corners square; None
+    for ``none`` or anything else."""
+    corner = str(corner or 'none').lower()
+    if corner not in CUT_CORNERS or corner == 'none':
+        return None
+    x0, y0, x1, y1 = box
+    c = max(1.0, min(x1 - x0, y1 - y0) * CUT_CORNER_FRACTION)
+    points = {
+        'top_left': [(x0 + c, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0 + c)],
+        'top_right': [(x0, y0), (x1 - c, y0), (x1, y0 + c), (x1, y1), (x0, y1)],
+        'bottom_right': [(x0, y0), (x1, y0), (x1, y1 - c), (x1 - c, y1), (x0, y1)],
+        'bottom_left': [(x0, y0), (x1, y0), (x1, y1), (x0 + c, y1), (x0, y1 - c)],
+    }
+    return points[corner]
+
+
 def _draw_element(image, element, lookup, scale, rect, layout=None):
     """Draw *element* into *image* over *rect* ``(x0, y0, x1, y1)``."""
     from PIL import Image, ImageDraw
@@ -1369,6 +1418,11 @@ def _draw_element(image, element, lookup, scale, rect, layout=None):
         layer.paste(fitted, (int(round(x0)), int(round(y0))))
         image.alpha_composite(layer)
     elif kind == 'text':
+        strip = element.get('fill')
+        if isinstance(strip, (list, tuple)) and len(strip) >= 3:
+            # A strip behind the text (a banner): square, the element's rect.
+            draw.rectangle((x0, y0, x1 - 1, y1 - 1),
+                           fill=tuple(_colour(strip, (0, 0, 0))) + (255,))
         text = format_text(element.get('text', ''), lookup)
         _draw_text(draw, (x0, y0, x1, y1), text, _font(element.get('font'), size),
                    _rgba(element.get('colour')), element.get('align', 'center'))
@@ -1381,11 +1435,16 @@ def _draw_element(image, element, lookup, scale, rect, layout=None):
             fill = _mix(fill, DISABLED_GREY, DISABLED_MIX)
             border = _mix(border, DISABLED_GREY, DISABLED_MIX)
             colour = list(DISABLED_TEXT)
-        radius = max(0.0, min(x1 - x0, y1 - y0) * 0.15)
         line = max(1, int(round(2 * scale)))
-        draw.rounded_rectangle((x0, y0, x1 - 1, y1 - 1), radius=radius,
-                               fill=tuple(fill) + (255,), outline=tuple(border) + (255,),
-                               width=line)
+        outline = cut_corner_outline(element.get('cut_corner'), (x0, y0, x1 - 1, y1 - 1))
+        if outline is not None:
+            draw.polygon(outline, fill=tuple(fill) + (255,),
+                         outline=tuple(border) + (255,), width=line)
+        else:
+            radius = max(0.0, min(x1 - x0, y1 - y0) * 0.15)
+            draw.rounded_rectangle((x0, y0, x1 - 1, y1 - 1), radius=radius,
+                                   fill=tuple(fill) + (255,),
+                                   outline=tuple(border) + (255,), width=line)
         text = format_text(element.get('text', ''), lookup)
         _draw_text(draw, (x0, y0, x1, y1), text, _font(element.get('font'), size),
                    tuple(colour) + (255,), 'center')

@@ -31,6 +31,10 @@ HIT_SOUND = 'hit.mp3'
 #: (engine/logic_combat.py). A file the game does not have is skipped
 #: silently: the audio looks for a sound once and remembers a miss.
 WEAPON_SWITCH_SOUND = 'weaponswitch.mp3'
+#: A gentle beep as the cursor comes onto a usable GUI button
+#: (engine/logic_gui.py), quiet: GUI_BEEP_VOLUME.
+GUI_BEEP_SOUND = 'gui_beep.wav'
+GUI_BEEP_VOLUME = 0.5
 
 _cache = []
 
@@ -51,7 +55,8 @@ def gameplay_sounds():
         from engine.monster_constants import (MONSTER_SHOOT_SOUNDS,
                                               MONSTER_SHOOT_SOUND_DEFAULT)
         names = [ENTER_WATER_SOUND, EXIT_WATER_SOUND, WATER_WALK_SOUND,
-                 *PAIN_SOUNDS, DEATH_SOUND, HIT_SOUND, WEAPON_SWITCH_SOUND, EXPLOSION_SOUND,
+                 *PAIN_SOUNDS, DEATH_SOUND, HIT_SOUND, WEAPON_SWITCH_SOUND, GUI_BEEP_SOUND,
+                 EXPLOSION_SOUND,
                  MONSTER_SHOOT_SOUND_DEFAULT, *MONSTER_SHOOT_SOUNDS.values()]
         names += [definition.get('weapon', {}).get('sound')
                   for definition in DEFAULT_DEFINITIONS.values()]

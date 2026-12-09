@@ -77,3 +77,53 @@ def test_looking_away_blurs_the_screen_and_frees_the_use_key(monkeypatch):
     look(3000, 3000)
     assert gui.tick(use_pressed=True) is False
     assert gui.published_focus() is None and fired[-1] == ('OnGuiBlur', None)
+
+
+def _sounds(gui):
+    sounds = []
+    gui.logic.game_state = _Bag()
+    gui.logic.game_state.queue_sound = sounds.append
+    return sounds
+
+
+def test_coming_onto_a_button_beeps_once_gently(monkeypatch):
+    from engine.gameplay_sounds import GUI_BEEP_SOUND, GUI_BEEP_VOLUME
+    gui, _layout, _values, _fired, look = _world(monkeypatch)
+    sounds = _sounds(gui)
+    look(190, 120)                      # the screen, but no button
+    gui.tick()
+    assert sounds == []
+    look(190, 200)                      # onto the button: one beep
+    gui.tick()
+    look(200, 205)                      # still on it: no more
+    gui.tick()
+    assert sounds == [{'file': GUI_BEEP_SOUND, 'volume': GUI_BEEP_VOLUME}]
+    assert GUI_BEEP_VOLUME < 1.0
+    look(190, 120)                      # off it and back on: beeps again
+    gui.tick()
+    look(190, 200)
+    gui.tick()
+    assert len(sounds) == 2
+
+
+def test_a_greyed_out_button_and_a_list_stay_silent(monkeypatch):
+    gui, layout, values, _fired, look = _world(monkeypatch)
+    sounds = _sounds(gui)
+    values['busy'] = True
+    look(190, 200)
+    gui.tick()
+    look(190, 300 + gs.list_row_height(layout['elements'][1], layout) * 1.5)
+    gui.tick()
+    assert sounds == []
+
+
+def test_the_beep_is_a_short_quiet_sound_the_game_has():
+    import os
+    import wave
+    from engine.gameplay_sounds import GUI_BEEP_SOUND, is_gameplay_sound
+    path = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'sounds',
+                        GUI_BEEP_SOUND)
+    with wave.open(path) as beep:
+        assert beep.getnframes() / beep.getframerate() < 0.2
+    # The engine's own: kept off the Asset Browser's Audio tab.
+    assert is_gameplay_sound(GUI_BEEP_SOUND)

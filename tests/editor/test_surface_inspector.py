@@ -593,8 +593,8 @@ def test_the_inspector_fit_button_fits_the_picked_face(inspector):
 def test_every_action_bar_button_is_dark_grey_with_orange_highlights(qt_app, tmp_path):
     from PyQt5.QtWidgets import QPushButton
 
-    from editor.asset_browser import (ACTION_BUTTON_STYLE,
-                                      ACTION_TEXT_BUTTON_STYLE, AssetBrowserTab)
+    from editor.asset_browser import (ACTION_BUTTON_STYLE, ACTION_TEXT_BUTTON_STYLE,
+                                      ADD_BUTTON_STYLE, AssetBrowserTab)
 
     assert '#3A3A3A' in ACTION_BUTTON_STYLE and '#F08000' in ACTION_BUTTON_STYLE
     assert 'border-radius: 0px' in ACTION_BUTTON_STYLE
@@ -602,8 +602,11 @@ def test_every_action_bar_button_is_dark_grey_with_orange_highlights(qt_app, tmp
                    {'audio_folders': {'sounds': str(tmp_path), 'music': str(tmp_path)}}):
         tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=None, **kwargs)
         for button in tab.action_bar.findChildren(QPushButton):
-            assert button.styleSheet() in (ACTION_BUTTON_STYLE,
-                                           ACTION_TEXT_BUTTON_STYLE), button.text()
+            assert button.styleSheet() in (ACTION_BUTTON_STYLE, ACTION_TEXT_BUTTON_STYLE,
+                                           ADD_BUTTON_STYLE), button.text()
+            # The Models tab's +: the same grey, its highlights green.
+            if button.styleSheet() == ADD_BUTTON_STYLE:
+                assert button is tab.add_btn and kwargs.get('is_model_tab')
 
 
 def test_the_decal_button_stays_lit_while_its_window_is_open(main_window):
@@ -683,7 +686,7 @@ def test_the_asset_browser_owns_no_texture_controls(qt_app, tmp_path):
 
 def test_the_asset_browser_action_bar_keeps_only_the_expected_buttons(qt_app, tmp_path):
     """The hamburger folder toggle, FACE, FIT, and the Inspector, Tint and
-    Decal icon buttons are the action bar."""
+    Decal icon buttons are the action bar (all but FACE and FIT are icons)."""
     from PyQt5.QtWidgets import QPushButton
 
     from editor.asset_browser import AssetBrowserTab
@@ -692,9 +695,9 @@ def test_the_asset_browser_action_bar_keeps_only_the_expected_buttons(qt_app, tm
     buttons = tab.action_bar.findChildren(QPushButton)
     labels = [b.text() for b in buttons]
 
-    assert sorted(labels) == sorted(['\u2630', 'FACE', 'FIT', '', '', ''])
+    assert sorted(labels) == sorted(['FACE', 'FIT', '', '', '', ''])
     assert ({b for b in buttons if not b.text()}
-            == {tab.inspector_btn, tab.tint_btn, tab.decal_btn})
+            == {tab.tree_toggle_btn, tab.inspector_btn, tab.tint_btn, tab.decal_btn})
 
 
 def test_face_and_fit_sit_left_and_the_inspector_right(qt_app, tmp_path):

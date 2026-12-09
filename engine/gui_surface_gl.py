@@ -38,6 +38,8 @@ void main() {
 # v_uv: 0..1 over what is drawn (the face's GUI, or one element).
 # offset/alpha: an animated element's scroll and fade.
 # hover: the highlighted rectangle in v_uv (x0, y0, x1, y1), z < 0 for none.
+# hover_cut: its button's cut corner (gui_surface.CUT_CORNERS index, 0 for
+# none) and the cut's size in canvas pixels: that corner is not lit.
 # cursor: (u, v, on) in v_uv; canvas: the GUI's size in its own pixels.
 _FRAG = """#version 330 core
 in vec2 v_uv;
@@ -45,6 +47,7 @@ uniform sampler2D tex;
 uniform vec2 offset;
 uniform float alpha;
 uniform vec4 hover;
+uniform vec2 hover_cut;
 uniform float pressed;
 uniform vec3 cursor;
 uniform vec2 canvas;
@@ -61,8 +64,17 @@ void main() {
     vec4 c = texture(tex, v_uv + offset);
     c.a *= alpha;
     vec2 f = quad.xy + v_uv * quad.zw;
-    if (hover.z >= 0.0 && f.x >= hover.x && f.x <= hover.z
-            && f.y >= hover.y && f.y <= hover.w) {
+    bool lit = hover.z >= 0.0 && f.x >= hover.x && f.x <= hover.z
+            && f.y >= hover.y && f.y <= hover.w;
+    if (lit && hover_cut.x > 0.5) {
+        vec2 p = f * canvas;
+        vec4 h = hover * vec4(canvas, canvas);
+        int corner = int(hover_cut.x + 0.5);
+        float across = (corner == 1 || corner == 3) ? p.x - h.x : h.z - p.x;
+        float down = (corner == 1 || corner == 2) ? p.y - h.y : h.w - p.y;
+        lit = across + down >= hover_cut.y;
+    }
+    if (lit) {
         if (term.a > 0.5) {
             // Inverse video.
             c.rgb = abs(term.rgb - c.rgb);
@@ -186,7 +198,7 @@ class GuiSurfaceRenderer:
             gl.glDeleteShader(vs)
             gl.glDeleteShader(fs)
             self._prog = prog
-            for name in ('mvp', 'tex', 'offset', 'alpha', 'hover', 'pressed',
+            for name in ('mvp', 'tex', 'offset', 'alpha', 'hover', 'hover_cut', 'pressed',
                          'cursor', 'canvas', 'brightness', 'term', 'glass',
                          'lines', 'quad'):
                 self._loc[name] = gl.glGetUniformLocation(prog, name)
@@ -328,6 +340,7 @@ class GuiSurfaceRenderer:
         cw, ch = gs.canvas_size(layout)
         full = gs.layout_lookup(layout, lookup)
         hover = (-1.0, -1.0, -1.0, -1.0)
+        hover_cut = (0.0, 0.0)
         pressed = 0.0
         cursor = (0.0, 0.0, 0.0)
         on = layout.get('enabled', True)
@@ -337,6 +350,9 @@ class GuiSurfaceRenderer:
             if rect is not None:
                 x, y, w, h = rect
                 hover = (x / cw, y / ch, (x + w) / cw, (y + h) / ch)
+                if hit[1] < 0:
+                    code, size = gs.cut_corner_size(gs.elements(layout)[hit[0]])
+                    hover_cut = (float(code), float(size))
                 pressed = 1.0 if is_pressed else 0.0
             if layout.get('cursor', True):
                 cursor = (u, v, 1.0)
@@ -344,6 +360,7 @@ class GuiSurfaceRenderer:
         gl.glUniform2f(loc['offset'], 0.0, 0.0)
         gl.glUniform1f(loc['alpha'], 1.0)
         gl.glUniform4f(loc['hover'], *hover)
+        gl.glUniform2f(loc['hover_cut'], *hover_cut)
         gl.glUniform1f(loc['pressed'], pressed)
         gl.glUniform3f(loc['cursor'], 0.0, 0.0, 0.0)
         gl.glUniform2f(loc['canvas'], float(cw), float(ch))

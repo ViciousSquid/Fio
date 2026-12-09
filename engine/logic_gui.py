@@ -190,6 +190,7 @@ class LogicGui:
             hit = gs.element_at(layout, u, v, lookup)
             self.focus = (brush, face, layout, u, v, hit)
         self._announce(previous, self.focus)
+        self._beep_on_new_button(previous, self.focus)
         if use_pressed and self.focus is not None:
             self.press()
             return True
@@ -220,6 +221,25 @@ class LogicGui:
             self._fire(before[0], 'OnGuiBlur')
         if after is not None:
             self._fire(after[0], 'OnGuiFocus')
+
+    def _beep_on_new_button(self, previous, current):
+        """A gentle beep as the cursor comes onto a usable button: one it
+        was not on the tick before (a greyed-out button stays silent)."""
+        if current is None or current[5] is None or current[5][1] >= 0:
+            return
+        brush, face, layout, _u, _v, hit = current
+        if (previous is not None and previous[0] is brush and previous[1] == face
+                and previous[5] is not None and previous[5][0] == hit[0]):
+            return
+        items = gs.elements(layout)
+        if not 0 <= hit[0] < len(items) or items[hit[0]].get('type') != 'button':
+            return
+        if not gs.element_enabled(items[hit[0]], gs.layout_lookup(layout, self.lookup())):
+            return
+        game_state = getattr(self.logic, 'game_state', None)
+        if game_state is not None:
+            from .gameplay_sounds import GUI_BEEP_SOUND, GUI_BEEP_VOLUME
+            game_state.queue_sound({'file': GUI_BEEP_SOUND, 'volume': GUI_BEEP_VOLUME})
 
     def _fire(self, brush, output, value=None):
         manager = getattr(self.logic, 'io_manager', None)

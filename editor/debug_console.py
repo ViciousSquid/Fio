@@ -3,7 +3,7 @@ from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTextBrowser, QPushButton, 
     QLabel, QCheckBox, QComboBox, QFrame, QLineEdit, QSplitter, QScrollArea, QApplication
 )
-from PyQt5.QtCore import Qt, pyqtSignal, QObject, QUrl, QTimer, QEvent
+from PyQt5.QtCore import Qt, pyqtSignal, QObject, QUrl, QTimer, QEvent, QSize
 from PyQt5 import sip
 from PyQt5.QtGui import QFont, QTextCursor, QPainter, QPixmap, QDesktopServices
 from collections import deque
@@ -981,8 +981,18 @@ class DebugConsole(QWidget):
         toolbar.addWidget(clear_btn)
 
         # Toggle filter-panel button (far right)
+        from editor.menu_icons import hamburger_icon
         self._filter_btn = QPushButton("☰")
         self._filter_btn.setFixedWidth(self.TOOLBAR_BUTTON_WIDTH)
+        # A larger, drawn hamburger in the button's own height: the button
+        # keeps the size the "☰" character gave it.
+        self._filter_btn.setStyleSheet(self.FILTER_BUTTON_STYLE)
+        height = self._filter_btn.sizeHint().height()
+        self._filter_btn.setFixedHeight(height)
+        self._filter_btn.setText("")
+        self._filter_btn.setIcon(hamburger_icon())
+        mark = max(12, height - 8)
+        self._filter_btn.setIconSize(QSize(mark, mark))
         self._filter_btn.setToolTip("Show / hide entity filters")
         self._filter_btn.clicked.connect(self._toggle_filter_panel)
         self._filter_btn.setStyleSheet(self.FILTER_BUTTON_STYLE)

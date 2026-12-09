@@ -76,12 +76,14 @@ The column has two tabs.
 
 | Element | Shows | Used by the player |
 | :--- | :--- | :--- |
-| **Text** | Text, with `{store.key}` and `{param.name}` filled in. `\n` starts a new line | No |
-| **Button** | A labelled button. Darkened while it is disabled, so it plainly cannot be pressed | Fires `On<Name>` on the brush; may go to a page |
+| **Text** | Text, with `{store.key}` and `{param.name}` filled in. `\n` starts a new line. **Strip behind it** puts it on a solid strip of its own colour, the size of the element: a banner across the top, white on black | No |
+| **Button** | A labelled button. Darkened while it is disabled, so it plainly cannot be pressed. **Cut corner** cuts one corner off at 45 degrees and squares the other three; the cut-off corner is neither lit nor pressed | Fires `On<Name>` on the brush; may go to a page |
 | **Image** | A texture (a path under `assets/textures`) or one of Fio's symbols | No |
 | **List** | Rows of text; the selected row is lit | Choosing a row selects it and fires `On<Name>Select`, with the row's text as the value; a row may go to a page |
 
 Fio's symbols are drawn rather than loaded: `@arrow_up`, `@arrow_down`, `@arrow_left`, `@arrow_right`, `@chevron_up`, `@chevron_down`, `@dot` and `@block` (a solid block, for a terminal cursor). **Repeat** draws a symbol several times along its direction.
+
+Text, buttons and lists on a modern screen pick their **Font** from the fonts decals use: Fio UI, Fio UI Bold, Rushford Clean, O.K. Retro, Hornet Display, LCD AT&T Phone Time/Date, VT323, and any other font put in `assets/fonts`. A terminal draws everything in its own font.
 
 Every element has a **Name**. It names the button's or list's output and is how the GUI inputs find the element. Every element also has a position and size (**X Y**, **W H**) in GUI pixels from the canvas's top left.
 
@@ -228,7 +230,7 @@ The wiring:
 <img src="images/gui-editor/gui-face-modern.png" width="400" alt="A modern GUI in the 3D view, with the cursor on the Floor 3 button">
 
 - A screen is **focused** while the player aims at it from within 128 units (`gui_surface.USE_REACH`) and nothing solid is in the way. Only the front of the face can be used.
-- The **cursor** follows the aim, and the button or list row under it is highlighted: lightened on a modern screen, in inverse video on a terminal.
+- The **cursor** follows the aim, and the button or list row under it is highlighted: lightened on a modern screen, in inverse video on a terminal. Coming onto a button that can be pressed plays a gentle beep (`assets/sounds/gui_beep.wav`); a greyed-out one stays silent.
 - **Use** or **Fire** presses what is under the cursor. The press is the screen's alone: a door or use-trigger behind the screen does not also open, and no shot is fired. A greyed-out button takes the press and fires nothing.
 - A blanked screen (`GuiOff`) cannot be focused.
 

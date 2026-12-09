@@ -23,7 +23,7 @@ pytestmark = pytest.mark.qt
 
 HIDDEN = ["shoot.wav", "shoot2.wav", "shoot_flying.wav", "RPG.mp3", "enterwater.wav", "exitwater.wav",
           "waterwalk.wav", "pain01.mp3", "pain02.mp3", "pain03.mp3", "death.mp3",
-          "explode.mp3", "hit.mp3", "weaponswitch.mp3"]
+          "explode.mp3", "hit.mp3", "weaponswitch.mp3", "gui_beep.wav"]
 KEPT = ["Ambient_Loop01.wav", "Drone_Loop01.wav", "engine-room.wav", "fireloop.mp3"]
 
 

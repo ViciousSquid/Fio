@@ -90,8 +90,10 @@ See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Colli
 
 ## GUI SURFACES
 
-- **GUI faces.** A face painted with `tools/gui` becomes an interactive, glowing screen in the manner of Doom 3: text, buttons, images and lists that the player uses by aiming and pressing Use or Fire. Buttons fire outputs on the brush, and text and conditions read [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) stores. The GUI is stored on the brush, with no separate files.
+- **GUI faces.** A face painted with `tools/gui` becomes an interactive, glowing screen in the manner of Doom 3: text, buttons, images and lists that the player uses by aiming and pressing Use or Fire. Buttons fire outputs on the brush, and text and conditions read [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) stores. The GUI is stored on the brush.
 - **GUI Editor.** Opened from the Surface Inspector's **GUI** button. It lays out elements on a canvas, with Properties and Elements as tabs, and **Apply** offers to reshape the brush to the GUI's proportions.
+- **GUI look and feel.** A text element can sit on a strip (a banner), a button can have a corner cut off, and coming onto a usable button plays a gentle beep.
+- **GUI files.** **Save GUI As...** and **Load GUI...** keep a GUI as a `.fiogui` file in `assets/gui`, to use again on any face.
 
 See [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor).
 
@@ -195,7 +197,7 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 
 ## MAPS AND ASSETS
 
-- **Elevator_Test.** A three-floor building with a working lift: call buttons, car buttons, shaft doors that close themselves and give way, and floor indicators.
+- **Elevator_Test.** A three-floor building with a working lift, worked only by GUIs: a CALL panel beside each shaft door and a tablet that rides in the car, both greyed out while the lift moves. Shaft doors close themselves and give way, and floor indicators show where the lift is.
 - **gravity_test.** A gravity chamber whose walls can each be made the floor, with physics props, monsters and an upside-down portal exit.
 - **portal_test_moving.** A portal riding a rotating turntable, linked to a fixed one.
 - **physics_test.** A tower of crate brushes knocked down by a burning, exploding oil barrel.

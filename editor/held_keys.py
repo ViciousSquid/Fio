@@ -30,7 +30,9 @@ class HeldKeyInputMethodFilter(QObject):
         if (event.type() != QEvent.InputMethodQuery
                 or not event.queries() & Qt.ImEnabled
                 or not isinstance(obj, QWidget) or isinstance(obj, TEXT_INPUTS)
-                or obj.window() is not self.window
+                # QWidget.window, not obj.window: a widget may keep its own
+                # ``window`` attribute (the GUI Editor's canvas did).
+                or QWidget.window(obj) is not self.window
                 or not keyboard_drives_view(getattr(self.window, "view_3d", None))):
             return False
         event.setValue(Qt.ImEnabled, False)

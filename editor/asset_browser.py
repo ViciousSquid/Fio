@@ -1450,6 +1450,35 @@ def magnifier_icon(color=FIO_ORANGE):
     return icon
 
 
+#: The Models tab's "+" (add to the scene): the action bar's dark grey, with
+#: Fio green for its highlights -- a green rim on hover, a green face while
+#: pressed. Square corners.
+ADD_BUTTON_STYLE = ACTION_BUTTON_STYLE + f"""
+    QPushButton:hover {{ background-color: #444444; border-color: {FIO_GREEN}; }}
+    QPushButton:pressed {{ background-color: {FIO_GREEN}; border-color: #4CAF50; }}
+"""
+
+
+def plus_icon(color='#E6E6E6'):
+    """The "+" of the Models tab's add button, drawn (at several sizes) so it
+    stays crisp at the Small and Large button sizes."""
+    icon = QIcon()
+    for size in (24, 32, 48, 64, 96):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pen = QPen(QColor(color), size * 0.14)
+        pen.setCapStyle(Qt.FlatCap)
+        painter.setPen(pen)
+        low, high, mid = size * 0.18, size * 0.82, size * 0.5
+        painter.drawLine(QPointF(low, mid), QPointF(high, mid))
+        painter.drawLine(QPointF(mid, low), QPointF(mid, high))
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
+
+
 def tint_icon():
     """assets/tint.png without the pale line along its bottom and right
     edges, which drew a light outline round the Tint button."""
@@ -1554,7 +1583,8 @@ class AssetBrowserTab(QWidget):
         banner_layout.setSpacing(12)
 
         # Tree panel toggle button (collapsible left column)
-        self.tree_toggle_btn = QPushButton("☰")
+        from editor.menu_icons import hamburger_icon
+        self.tree_toggle_btn = QPushButton(hamburger_icon(), "")
         self.tree_toggle_btn.setToolTip("Toggle Folder Panel")
         self.tree_toggle_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
         self.tree_toggle_btn.setCheckable(True)
@@ -1600,10 +1630,15 @@ class AssetBrowserTab(QWidget):
             button_layout.addWidget(self.assign_btn)
             self._update_audio_header()
         elif self.is_model_tab:
-            self.add_btn = QPushButton("Add to Scene")
+            # "+": add the selected model to the scene. At the far right, the
+            # size of the Textures tab's DECAL button (its Small / Large).
+            button_layout.addStretch()
+            self.add_btn = QPushButton(plus_icon(), "")
             self.add_btn.setEnabled(False)
-            self.add_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
-            self.add_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+            self.add_btn.setStyleSheet(ADD_BUTTON_STYLE)
+            self.add_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            self.add_btn.setToolTip("Add the selected model to the scene\n"
+                                    "(double-clicking a model does the same)")
             self.add_btn.clicked.connect(self.on_add_clicked)
             button_layout.addWidget(self.add_btn)
         else:
@@ -1683,18 +1718,15 @@ class AssetBrowserTab(QWidget):
             button_container.setContextMenuPolicy(Qt.CustomContextMenu)
             button_container.customContextMenuRequested.connect(self._side_button_menu)
 
-        if self.is_model_tab:
-            # "Add to Scene" is this tab's primary action and stays centred.
-            banner_layout.addStretch()
-            banner_layout.addWidget(button_container, stretch=1)
-            banner_layout.addStretch()
-        else:
-            # The container's stretch (after FIT) fills the bar, so the
-            # Inspector, Tint and Decal sit together at the right at their
-            # natural widths: nothing centres them and nothing stretches them.
-            banner_layout.addWidget(button_container, stretch=1)
+        # The container's stretch fills the bar, so the buttons after it sit
+        # together at the right at their natural widths (the Textures tab's
+        # Inspector, Tint and Decal; the Models tab's "+"): nothing centres
+        # them and nothing stretches them.
+        banner_layout.addWidget(button_container, stretch=1)
 
-        if self.tint_btn is None:
+        if self.is_model_tab:
+            self.apply_add_button_size(self.side_button_size())
+        elif self.tint_btn is None:
             # Tabs without Tint / DECAL: their buttons at the small size.
             self.match_action_bar_heights(side_button_metrics('small')[0].height())
 
@@ -2322,6 +2354,17 @@ class AssetBrowserTab(QWidget):
         self.action_bar.setFixedHeight(max(
             self.ACTION_BAR_HEIGHT, button.height() + margins.top() + margins.bottom() + 4))
 
+    def apply_add_button_size(self, size_name):
+        """The Models tab's "+" at the DECAL button's size (Small / Large),
+        its "+" filling it as DECAL's picture fills that."""
+        button, _tint, decal_icon = side_button_metrics(size_name)
+        self.add_btn.setFixedSize(button)
+        self.add_btn.setIconSize(decal_icon)
+        self.match_action_bar_heights(button.height())
+        margins = self.action_bar.layout().contentsMargins()
+        self.action_bar.setFixedHeight(max(
+            self.ACTION_BAR_HEIGHT, button.height() + margins.top() + margins.bottom() + 4))
+
     def match_action_bar_heights(self, height):
         """Every button in the action bar one height: Tint and DECAL's (the
         Small / Large setting). The folder toggle and the Inspector's
@@ -2332,8 +2375,10 @@ class AssetBrowserTab(QWidget):
         if self.inspector_btn is not None:
             glyph = height - 10
             self.inspector_btn.setIconSize(QSize(glyph, glyph))
-        for text_button in (self.face_btn, self.fit_btn, self.add_btn,
-                            self.assign_btn):
+        # The hamburger fills its button as the magnifying glass does.
+        menu = height - 10
+        self.tree_toggle_btn.setIconSize(QSize(menu, menu))
+        for text_button in (self.face_btn, self.fit_btn, self.assign_btn):
             if text_button is not None:
                 text_button.setFixedHeight(height)
 
@@ -2341,6 +2386,10 @@ class AssetBrowserTab(QWidget):
         """Resize the Tint and DECAL buttons and keep it in settings.ini."""
         size_name = size_name if size_name in self.SIDE_BUTTON_SIZES else 'small'
         self.apply_side_button_size(size_name)
+        # The Models tab's "+" is DECAL's size: it follows.
+        models = getattr(self.parent_browser, 'tab_models', None)
+        if models is not None and models.add_btn is not None:
+            models.apply_add_button_size(size_name)
         config = self._config()
         if config is not None:
             section, key = self.SIDE_BUTTON_SETTING

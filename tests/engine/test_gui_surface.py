@@ -163,3 +163,44 @@ def test_a_floor_screen_keeps_its_centre_and_an_angled_brush_is_left_alone():
     assert size == pytest.approx([64.0, 8.0, 32.0]) and pos == pytest.approx([0.0, 0.0, 0.0])
     brush['geometry'] = {'planes': []}
     assert gs.fitted_box(brush, 'top', layout) is None
+
+
+def test_a_cut_corner_button_is_drawn_and_pressed_without_that_corner():
+    layout = gs.new_layout([384, 512])
+    layout['background_colour'] = [10, 10, 10]
+    layout['border_width'] = 0
+    layout['elements'] = [gs.new_element('button', 'Go', [100, 100, 200, 200], text='',
+                                         fill=[200, 0, 0], cut_corner='top_left')]
+    image = gs.bake(layout, scale=1.0)
+    cut = gs.CUT_CORNER_FRACTION * 200
+    # The cut-off corner shows what is behind; the other corners are square.
+    assert image.getpixel((103, 103))[:3] != (200, 0, 0)
+    assert image.getpixel((100 + cut + 8, 104))[:3] == (200, 0, 0)
+    for x, y in ((296, 104), (296, 296), (104, 296)):
+        assert image.getpixel((x, y))[:3] == (200, 0, 0), (x, y)
+    # Pressing the cut-off corner presses nothing; inside it, the button.
+    assert gs.element_at(layout, 103 / 384, 103 / 512) is None
+    assert gs.element_at(layout, 200 / 384, 200 / 512) == (0, -1)
+    assert gs.cut_corner_size(layout['elements'][0]) == (1, pytest.approx(cut))
+
+
+@pytest.mark.parametrize('corner', ['top_right', 'bottom_left', 'bottom_right'])
+def test_every_corner_can_be_cut(corner):
+    outline = gs.cut_corner_outline(corner, (0, 0, 100, 100))
+    assert len(outline) == 5
+    gone = {'top_right': (100, 0), 'bottom_left': (0, 100), 'bottom_right': (100, 100)}
+    assert gone[corner] not in outline
+    assert gs.cut_corner_outline('none', (0, 0, 100, 100)) is None
+
+
+def test_a_text_can_sit_on_a_strip():
+    layout = gs.new_layout([384, 512])
+    layout['border_width'] = 0
+    layout['elements'] = [gs.new_element('text', 'Banner', [0, 0, 384, 80], text='',
+                                         fill=[0, 0, 0])]
+    image = gs.bake(layout, scale=1.0)
+    assert image.getpixel((10, 10))[:3] == (0, 0, 0)
+    assert image.getpixel((10, 200))[:3] != (0, 0, 0)
+    # No fill: no strip.
+    layout['elements'][0].pop('fill')
+    assert gs.bake(layout, scale=1.0).getpixel((10, 10))[:3] != (0, 0, 0)

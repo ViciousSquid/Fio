@@ -150,7 +150,7 @@ class GuiCanvas(QWidget):
 
     def __init__(self, window):
         super().__init__(window)
-        self.window = window
+        self.gui_window = window
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMinimumSize(360, 300)
@@ -172,7 +172,7 @@ class GuiCanvas(QWidget):
     # -- geometry ------------------------------------------------------------
     def _view(self):
         """``(scale, ox, oy)``: canvas pixel -> widget pixel."""
-        cw, ch = gs.canvas_size(self.window.view_layout())
+        cw, ch = gs.canvas_size(self.gui_window.view_layout())
         margin = 24
         scale = min((self.width() - 2 * margin) / cw, (self.height() - 2 * margin) / ch)
         scale = max(scale, 0.05)
@@ -195,8 +195,8 @@ class GuiCanvas(QWidget):
 
     # -- baking --------------------------------------------------------------
     def _current_bake(self):
-        layout = self.window.view_layout()
-        lookup = self.window.lookup()
+        layout = self.gui_window.view_layout()
+        lookup = self.gui_window.lookup()
         key = (json.dumps(layout, sort_keys=True, default=str),
                gs.bound_values(layout, lookup))
         if key != self._bake_key:
@@ -209,20 +209,20 @@ class GuiCanvas(QWidget):
         key = json.dumps(element, sort_keys=True, default=str)
         held = self._anim.get(index)
         if held is None or held[0] != key:
-            picture = gs.bake_element(self.window.view_layout(), element, lookup, scale=1.0)
+            picture = gs.bake_element(self.gui_window.view_layout(), element, lookup, scale=1.0)
             held = (key, pil_to_qimage(picture) if picture is not None else None)
             self._anim[index] = held
         return held[1]
 
     def _tick(self):
-        if self.window.view_layout() and gs.animated_elements(self.window.view_layout(), self.window.lookup()):
+        if self.gui_window.view_layout() and gs.animated_elements(self.gui_window.view_layout(), self.gui_window.lookup()):
             self.update()
 
     # -- painting ------------------------------------------------------------
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(38, 40, 44))
-        layout = self.window.view_layout()
+        layout = self.gui_window.view_layout()
         if layout is None:
             painter.setPen(QColor(200, 200, 200))
             painter.drawText(self.rect(), Qt.AlignCenter, 'No GUI')
@@ -231,7 +231,7 @@ class GuiCanvas(QWidget):
         cw, ch = gs.canvas_size(layout)
         target = self._widget_rect((0, 0, cw, ch))
         painter.drawImage(target, self._current_bake())
-        lookup = self.window.lookup()
+        lookup = self.gui_window.lookup()
         seconds = time.perf_counter() - self._started
         if layout.get('enabled', True):
             for index, element in gs.animated_elements(layout, lookup):
@@ -240,7 +240,7 @@ class GuiCanvas(QWidget):
             self._paint_scanlines(painter, layout)
         if self.show_grid:
             self._paint_grid(painter, cw, ch)
-        if self.window.preview:
+        if self.gui_window.preview:
             self._paint_preview(painter, layout)
         else:
             self._paint_outlines(painter, layout)
@@ -294,15 +294,15 @@ class GuiCanvas(QWidget):
             painter.drawLine(self.to_widget(0, y), self.to_widget(cw, y))
 
     def _paint_outlines(self, painter, layout):
-        selected = self.window.selected_row()
+        selected = self.gui_window.selected_row()
         for index, element in enumerate(gs.elements(layout)):
             rect = self._widget_rect(gs.element_rect(element))
-            if index == selected or not self.window.on_view_page(element):
+            if index == selected or not self.gui_window.on_view_page(element):
                 continue
             painter.setPen(QPen(QColor(255, 255, 255, 70), 1, Qt.DashLine))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(rect)
-        element = self.window.selected_element()
+        element = self.gui_window.selected_element()
         if element is not None:
             rect = self._widget_rect(gs.element_rect(element))
             painter.setPen(QPen(QColor(255, 170, 40), 2))
@@ -313,7 +313,7 @@ class GuiCanvas(QWidget):
                                         HANDLE, HANDLE))
 
     def _paint_preview(self, painter, layout):
-        rect = gs.highlight_rect(layout, self._hover, self.window.lookup())
+        rect = gs.highlight_rect(layout, self._hover, self.gui_window.lookup())
         if rect is None:
             return
         if gs.is_terminal(layout):
@@ -345,9 +345,9 @@ class GuiCanvas(QWidget):
 
     def _element_under(self, point):
         x, y = self.to_canvas(point)
-        items = gs.elements(self.window.view_layout())
+        items = gs.elements(self.gui_window.view_layout())
         for index in range(len(items) - 1, -1, -1):
-            if not self.window.on_view_page(items[index]):
+            if not self.gui_window.on_view_page(items[index]):
                 continue
             ex, ey, ew, eh = gs.element_rect(items[index])
             if ex <= x <= ex + ew and ey <= y <= ey + eh:
@@ -356,43 +356,43 @@ class GuiCanvas(QWidget):
 
     def mousePressEvent(self, event):
         self.setFocus()
-        layout = self.window.view_layout()
+        layout = self.gui_window.view_layout()
         if layout is None or event.button() != Qt.LeftButton:
             return
-        if self.window.preview:
+        if self.gui_window.preview:
             self._preview_press(event)
             return
-        element = self.window.selected_element()
+        element = self.gui_window.selected_element()
         if element is not None:
             rect = self._widget_rect(gs.element_rect(element))
             for name, point in self._handles(rect).items():
                 if abs(point.x() - event.x()) <= HANDLE and abs(point.y() - event.y()) <= HANDLE:
-                    self.window.begin_change()
+                    self.gui_window.begin_change()
                     self._drag = (name, self.to_canvas(event.pos()), gs.element_rect(element))
                     return
         index = self._element_under(event.pos())
-        self.window.select(index)
+        self.gui_window.select(index)
         # A click on the canvas shows what was clicked (or the screen).
-        self.window.tabs.setCurrentWidget(self.window.props_area)
+        self.gui_window.tabs.setCurrentWidget(self.gui_window.props_area)
         if index is not None:
-            self.window.begin_change()
+            self.gui_window.begin_change()
             self._drag = ('move', self.to_canvas(event.pos()),
                           gs.element_rect(gs.elements(layout)[index]))
 
     def mouseMoveEvent(self, event):
-        layout = self.window.view_layout()
+        layout = self.gui_window.view_layout()
         if layout is None:
             return
-        if self.window.preview:
+        if self.gui_window.preview:
             x, y = self.to_canvas(event.pos())
             cw, ch = gs.canvas_size(layout)
-            hit = gs.element_at(layout, x / cw, y / ch, self.window.lookup())
+            hit = gs.element_at(layout, x / cw, y / ch, self.gui_window.lookup())
             if hit != self._hover:
                 self._hover = hit
                 self.update()
             return
         if self._drag is None:
-            element = self.window.selected_element()
+            element = self.gui_window.selected_element()
             cursor = Qt.ArrowCursor
             if element is not None:
                 rect = self._widget_rect(gs.element_rect(element))
@@ -423,43 +423,43 @@ class GuiCanvas(QWidget):
             if mode in ('s', 'se', 'sw'):
                 bottom = max(self._snap(y + h + dy), top + 4)
             rect = [left, top, right - left, bottom - top]
-        self.window.set_rect(rect)
+        self.gui_window.set_rect(rect)
 
     def mouseReleaseEvent(self, event):
-        if self.window.preview and self._pressed is not None:
+        if self.gui_window.preview and self._pressed is not None:
             hit, self._pressed = self._pressed, None
             self.update()
             if hit == self._hover:
-                self.window.preview_activate(hit)
+                self.gui_window.preview_activate(hit)
             return
         self._drag = None
 
     def _preview_press(self, event):
-        layout = self.window.view_layout()
+        layout = self.gui_window.view_layout()
         x, y = self.to_canvas(event.pos())
         cw, ch = gs.canvas_size(layout)
-        self._hover = gs.element_at(layout, x / cw, y / ch, self.window.lookup())
+        self._hover = gs.element_at(layout, x / cw, y / ch, self.gui_window.lookup())
         self._pressed = self._hover
         self.update()
 
     def mouseDoubleClickEvent(self, event):
-        if not self.window.preview and self._element_under(event.pos()) is not None:
-            self.window.focus_text()
+        if not self.gui_window.preview and self._element_under(event.pos()) is not None:
+            self.gui_window.focus_text()
 
     def keyPressEvent(self, event):
-        if self.window.preview or self.window.selected_element() is None:
+        if self.gui_window.preview or self.gui_window.selected_element() is None:
             return super().keyPressEvent(event)
         step = self.grid if event.modifiers() & Qt.ShiftModifier else 1
         moves = {Qt.Key_Left: (-step, 0), Qt.Key_Right: (step, 0),
                  Qt.Key_Up: (0, -step), Qt.Key_Down: (0, step)}
         if event.key() in moves:
             dx, dy = moves[event.key()]
-            x, y, w, h = gs.element_rect(self.window.selected_element())
-            self.window.begin_change()
-            self.window.set_rect([x + dx, y + dy, w, h])
+            x, y, w, h = gs.element_rect(self.gui_window.selected_element())
+            self.gui_window.begin_change()
+            self.gui_window.set_rect([x + dx, y + dy, w, h])
             return
         if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
-            self.window.delete_element()
+            self.gui_window.delete_element()
             return
         super().keyPressEvent(event)
 
@@ -1459,6 +1459,21 @@ class GuiEditorWindow(QDialog):
             form.addRow('Align', self._combo(('left', 'center', 'right'),
                                              element.get('align', 'center'),
                                              lambda v: self.set_field('align', v)))
+            # A strip behind the text (a banner): its colour, or none.
+            strip = element.get('fill')
+            has_strip = isinstance(strip, (list, tuple)) and len(strip) >= 3
+            strip_box = QCheckBox('Strip behind it')
+            strip_box.setChecked(has_strip)
+            strip_box.toggled.connect(lambda on: self.set_field(
+                'fill', [0, 0, 0] if on else None, rebuild=True))
+            form.addRow('', strip_box)
+            if has_strip:
+                form.addRow('Strip', self._colour(list(strip),
+                                                  lambda v: self.set_field('fill', v)))
+        if kind == 'button':
+            form.addRow('Cut corner', self._combo(
+                gs.CUT_CORNERS, str(element.get('cut_corner') or 'none'),
+                lambda v: self.set_field('cut_corner', v)))
         if kind in ('button', 'list'):
             form.addRow('Fill', self._colour(element.get('fill', gs.DEFAULT_BUTTON_FILL),
                                              lambda v: self.set_field('fill', v)))

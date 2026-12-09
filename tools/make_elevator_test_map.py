@@ -5,26 +5,21 @@
 Three rooms stacked 256 units apart (floor tops at y 0, 256 and 512; 224
 units floor to ceiling, a 32-unit slab between), each with a doorway in its
 north wall onto one lift shaft. The lift, ``Lift``, is a mover: a platform
-that fills the shaft, carrying its side walls and handrails (brush group
-``LiftCar``) and a light (``parent_mover``). PathNodes ``Floor1``,
+that fills the shaft, carrying its side walls, handrails and tablet (brush
+group ``LiftCar``) and a light (``parent_mover``). PathNodes ``Floor1``,
 ``Floor2`` and ``Floor3`` are where its centre stops, 8 units below each
 floor so its top is flush with it.
 
-* Beside each doorway, a call button (``FloorN_Call``) brings the lift to
-  that floor.
-* Inside the car, a control board across its back carries three buttons
-  1/2/3 (``Car_Panel_N``) that send it to a floor. The board and buttons are
-  in the car's brush group, so they ride with it and are used where it has
-  carried them; their number labels are decals attached to ``Lift``
-  (``parent_mover``).
-* A tablet on the car's west wall (``Lift_Tablet``, a ``tools/gui`` face in
-  the car's group, so it rides with the lift) has buttons 1/2/3 that do
-  what the board's buttons do, and shows the floor the lift is at (IN
-  MOTION while it moves) and lights the cab with its glow (``Lift_Tablet_Glow``,
-  a soft blue light riding the lift). Its
-  buttons grey out while the lift is on its way; the button of the floor it
-  is at stays grey.
-* Every button goes through one relay per floor, ``Goto_FloorN``: it closes
+* The lift is worked by GUIs alone (``tools/gui`` faces). Beside each doorway,
+  a small call panel (``FloorN_Panel``) is one CALL button, nothing else.
+  Inside the car, a tablet on its
+  west wall (``Lift_Tablet``, in the car's brush group, so it rides with the
+  lift) has buttons 1/2/3 and shows the floor the lift is at, and "Waiting
+  for doors to close" from a press until the lift moves off. Every button
+  greys out while the lift is on its way, and the button for the floor it is
+  at stays grey. Each screen lights its surroundings with a soft blue light
+  (``Lift_Tablet_Glow`` rides the lift).
+* Every press goes through one relay per floor, ``Goto_FloorN``: it closes
   the shaft doors, arms ``Arrive_FloorN`` and ``Depart_FloorN`` (disarming
   the others) and, a moment later, triggers ``Depart_FloorN``.
 * ``Depart_FloorN`` sends ``Lift`` -> ``MoveToPathNode`` -> ``FloorN`` and
@@ -41,8 +36,7 @@ floor so its top is flush with it.
   its ding and sets the floor indicators above the doors to N.
 * Shaft doors are locked doors (only I/O opens them, never the use key) that
   close on their own a few seconds after the lift arrives. The lift waits,
-  doors shut, until called. Pressing the button of the floor the lift is at
-  closes and reopens them.
+  doors shut, until called.
 """
 import json
 import sys
@@ -87,14 +81,11 @@ CAR_FLOOR_TEX = 'mtlgrate.jpeg'
 CAR_TEX = 'scifipnl01.jpeg'
 DOOR_TEX = 'foxhex.jpg'
 TRIM_TEX = 'Metal_08-512x512.png'
-PLATE_TEX = 'sci_fi_metal_panel01.jpg'
 LAMP_TEX = 'scifi_light_wht.png'
 SCREEN_TEX = 'black.jpeg'
-TRIGGER_TEX = 'tools/trigger.jpg'
 GUI_TEX = 'tools/gui.png'
+SCREEN_LIGHT = [140, 185, 235]        # a screen's soft blue glow
 
-CALL_COLOUR = [1.0, 0.55, 0.08]       # amber
-PANEL_COLOUR = [0.25, 0.85, 1.0]      # cyan
 
 brushes = []
 
@@ -118,18 +109,6 @@ def glow(name, x0, x1, y0, y1, z0, z1, colour, **kw):
     """A glowing brush (the Glow shader, in *colour*): a lit button."""
     return span(name, x0, x1, y0, y1, z0, z1, 'default.png', shader='Glow',
                 colour=list(colour), glow_intensity=3.0, **kw)
-
-
-def use_trigger(name, centre, size, label, radius):
-    """A use-activated button trigger, as maps/button_test.json has, usable
-    again and again, polled every quarter second so a press is answered
-    at once."""
-    b = box_brush(name, centre, size, textures=tex(TRIGGER_TEX),
-                  is_trigger=True, trigger_type='Multiple',
-                  trigger_activation='use', use_label=label,
-                  use_radius=float(radius), trigger_poll_interval=0.25)
-    brushes.append(b)
-    return b
 
 
 # --- Outer walls (full height) ----------------------------------------------
@@ -181,27 +160,10 @@ for side, sx in (('W', -1.0), ('E', 1.0)):
          FLOORS[0] + CAR_WALL_H - 20.0, FLOORS[0] + CAR_WALL_H - 12.0,
          CAR_Z0 + 16.0, CAR_Z1 - 16.0, (1.0, 0.95, 0.8), brush_group='LiftCar')
 
-# The control board across the back of the car, and its floor buttons: in the
-# car's group, so they ride with it. Buttons 96 apart with a 54 reach: no spot
-# is in reach of two at once while facing both (that needs a spacing under
-# reach * sqrt(3)); and none is in reach of a doorway.
-BOARD_Z0 = CAR_Z1 - 4.0
-span('Lift_Panel_Board', -CAR_X + 4.0, CAR_X - 4.0, FLOORS[0] + 28.0, FLOORS[0] + 108.0,
-     BOARD_Z0, CAR_Z1, CAR_TEX, textures=tex(CAR_TEX, top=TRIM_TEX),
-     brush_group='LiftCar')
-PANEL_Y = FLOORS[0] + 56.0
-for k in range(3):
-    px = (1 - k) * 96.0                   # 1 on the left, seen from the car
-    span('Car_Panel_%d_Plate' % (k + 1), px - 16.0, px + 16.0, PANEL_Y - 20.0,
-         PANEL_Y + 44.0, BOARD_Z0 - 4.0, BOARD_Z0, PLATE_TEX, brush_group='LiftCar')
-    glow('Car_Panel_%d_Button' % (k + 1), px - 7.0, px + 7.0, PANEL_Y - 7.0, PANEL_Y + 7.0,
-         BOARD_Z0 - 7.0, BOARD_Z0 - 4.0, PANEL_COLOUR, brush_group='LiftCar')
-    use_trigger('Car_Panel_%d' % (k + 1), (px, PANEL_Y, BOARD_Z0 - 6.0), (20.0, 20.0, 12.0),
-                'Floor %d' % (k + 1), 54.0)['brush_group'] = 'LiftCar'
-
 # A tablet on the car's west wall, above the handrail, facing into the car: a
 # GUI face (tools/gui) with a button per floor and the floor the lift is at.
 # In the car's group, so it rides with the lift and is used where it is.
+WAITING_TEXT = 'Waiting for doors to close'
 TABLET_X0 = -CAR_X + 4.0                  # on the wall's inner side
 TABLET_Y0, TABLET_H, TABLET_W = FLOORS[0] + 96.0, 60.0, 96.0
 tablet = span('Lift_Tablet', TABLET_X0, TABLET_X0 + 3.0, TABLET_Y0, TABLET_Y0 + TABLET_H,
@@ -210,18 +172,37 @@ tablet = span('Lift_Tablet', TABLET_X0, TABLET_X0 + 3.0, TABLET_Y0, TABLET_Y0 + 
 tablet_gui = gs.new_layout(gs.canvas_for(TABLET_W, TABLET_H))   # 512 x 320
 tablet_gui['border_width'] = 6
 tablet_gui['elements'] = [
-    gs.new_element('text', 'Title', [16, 14, 480, 50], text='LIFT', size=34),
-    gs.new_element('text', 'Floor', [16, 70, 480, 70], text='FLOOR 1', size=48,
-                   font='Fio UI Bold'),
-] + [gs.new_element('button', 'Floor%d' % n, [24 + (n - 1) * 160, 176, 144, 112],
-                    text=str(n), size=56, enabled=(n != 1)) for n in (1, 2, 3)]
+    # The floor: a banner across the top, white on a black strip.
+    gs.new_element('text', 'Floor', [6, 6, 500, 80], text='FLOOR 1', size=52,
+                   font='Fio UI Bold', colour=[255, 255, 255], fill=[0, 0, 0]),
+    # Empty, but for "Waiting for doors to close" between a press and the lift
+    # moving off.
+    gs.new_element('text', 'Status', [16, 96, 480, 40], text='', size=28),
+] + [gs.new_element('button', 'Floor%d' % n, [24 + (n - 1) * 160, 156, 144, 136],
+                    text=str(n), size=56, enabled=(n != 1), cut_corner='top_left')
+     for n in (1, 2, 3)]
 # Greyed out: every button while the lift is on its way, and the button of the
 # floor it is at (floor 1 to begin with). See the wiring below.
 gs.set_layout(tablet, 'east', tablet_gui)
 # Also kept as a GUI file, to load onto any face (GUI Editor > GUI > Load GUI).
 gs.save_gui_file(tablet_gui, str(ROOT / 'assets' / 'gui' / 'lift_tablet.fiogui'))
 
-# --- Each floor: shaft door, frame, call button, panel, lamps -----------------
+# Each floor's call panel: a small GUI beside the shaft door that is just one
+# CALL button, greyed out while the lift moves and while it is at this floor.
+PANEL_X, PANEL_W, PANEL_H, PANEL_Y0 = 112.0, 36.0, 48.0, 44.0
+
+
+def call_gui(n):
+    layout = gs.new_layout(gs.canvas_for(PANEL_W, PANEL_H))       # 384 x 512
+    layout['border_width'] = 6
+    layout['elements'] = [
+        gs.new_element('button', 'Call', [32, 32, 320, 448], text='CALL', size=96,
+                       font='Fio UI Bold', enabled=(n != 1), cut_corner='top_left'),
+    ]
+    return layout
+
+
+# --- Each floor: shaft door, frame, call panel, lamps -------------------------
 DOOR_Z0, DOOR_Z1 = RZ1 + 12.0, RZ1 + 20.0     # inside the north wall
 for i, f in enumerate(FLOORS):
     n = i + 1
@@ -243,14 +224,11 @@ for i, f in enumerate(FLOORS):
     span('F%d_Indicator_Screen' % n, -32.0, 32.0, f + DOOR_H + 20.0, f + DOOR_H + 48.0,
          RZ1 - 3.0, RZ1, SCREEN_TEX)
 
-    # Call button, right of the door.
-    bx, by = 112.0, f + 64.0
-    span('Floor%d_Call_Plate' % n, bx - 12.0, bx + 12.0, by - 20.0, by + 20.0,
-         RZ1 - 4.0, RZ1, PLATE_TEX)
-    glow('Floor%d_Call_Button' % n, bx - 6.0, bx + 6.0, by - 6.0, by + 6.0,
-         RZ1 - 7.0, RZ1 - 4.0, CALL_COLOUR)
-    use_trigger('Floor%d_Call' % n, (bx, by, RZ1 - 6.0), (20.0, 20.0, 12.0),
-                'Call lift', 64.0)
+    # The call panel, right of the door: a GUI facing into the room.
+    panel = span('Floor%d_Panel' % n, PANEL_X - PANEL_W / 2, PANEL_X + PANEL_W / 2,
+                 f + PANEL_Y0, f + PANEL_Y0 + PANEL_H, RZ1 - 3.0, RZ1, TRIM_TEX,
+                 textures=tex(TRIM_TEX, south=GUI_TEX))
+    gs.set_layout(panel, 'south', call_gui(n))
 
     # Ceiling lamps.
     for j, (lx, lz) in enumerate(((-160.0, -64.0), (160.0, -64.0), (0.0, -220.0))):
@@ -273,11 +251,13 @@ for i, f in enumerate(FLOORS):
                                  (lx, f + 176.0, lz), radius=520.0, intensity=0.9))
     things.append(make_thing(Light, 'F%d_Light_Shaft' % n, (0.0, f + 150.0, SZ1 - 40.0),
                              radius=360.0, intensity=1.0, colour=[200, 230, 255]))
+    things.append(make_thing(Light, 'Floor%d_Panel_Glow' % n,
+                             (PANEL_X, f + PANEL_Y0 + PANEL_H / 2, RZ1 - 12.0),
+                             radius=110.0, intensity=0.5, colour=list(SCREEN_LIGHT)))
     things.append(make_thing(Speaker, 'Ding_F%d' % n, (0.0, f + 120.0, RZ1 - 24.0),
                              sound_file='activate.wav', radius=700.0, volume=0.8))
     # Signs: the floor's number left of the door, the indicator above it,
-    # and the floor's number on the shaft's back wall (seen from the car,
-    # over its control board).
+    # and the floor's number on the shaft's back wall (seen from the car).
     things.append(make_thing(Decal, 'F%d_Sign' % n, (-130.0, f + 110.0, RZ1),
                              texture='', text='FLOOR\n%d' % n, font='Fio UI Bold',
                              text_colour='Black', width=72.0, height=96.0, depth=8.0,
@@ -297,15 +277,6 @@ for i, f in enumerate(FLOORS):
                              disabled=(n != 1)))
     things.append(make_thing(LogicRelay, 'Depart_Floor%d' % n, (-280.0, f + 120.0, 300.0),
                              disabled=True))
-# 1 2 3 over the car's buttons: decals that ride the lift with them.
-for k in range(3):
-    things.append(make_thing(Decal, 'Car_Panel_%d_Label' % (k + 1),
-                             ((1 - k) * 96.0, PANEL_Y + 26.0, BOARD_Z0 - 4.0),
-                             texture='', text=str(k + 1), font='Fio UI Bold',
-                             text_colour='White', width=24.0, height=24.0, depth=6.0,
-                             yaw=-90.0, pitch=0.0, emissive=True,
-                             emissive_intensity=0.2, emissive_radius=48.0,
-                             parent_mover='Lift'))
 things.append(make_thing(Light, 'Lift_Light', (0.0, FLOORS[0] + 170.0, car_cz),
                          radius=420.0, intensity=1.4, colour=[255, 240, 215],
                          parent_mover='Lift',
@@ -315,7 +286,7 @@ things.append(make_thing(Light, 'Lift_Light', (0.0, FLOORS[0] + 170.0, car_cz),
 # into the cab, fading across it.
 SCREEN_GLOW = (TABLET_X0 + 3.0 + 10.0, TABLET_Y0 + TABLET_H / 2, car_cz)
 things.append(make_thing(Light, 'Lift_Tablet_Glow', SCREEN_GLOW,
-                         radius=200.0, intensity=0.8, colour=[140, 185, 235],
+                         radius=200.0, intensity=0.8, colour=list(SCREEN_LIGHT),
                          parent_mover='Lift',
                          parent_offset=[SCREEN_GLOW[0], SCREEN_GLOW[1] - (FLOORS[0] - CAR_T / 2),
                                         0.0]))
@@ -374,9 +345,8 @@ def wire(source, output, target, input_name, parameter='', delay=0.0):
 
 ALL = range(1, len(FLOORS) + 1)
 for n in ALL:
-    wire('Floor%d_Call' % n, 'OnTrigger', 'Goto_Floor%d' % n, 'Trigger')
-    wire('Car_Panel_%d' % n, 'OnTrigger', 'Goto_Floor%d' % n, 'Trigger')
-    # The tablet's buttons do what the car's buttons do.
+    # The only controls: each floor's CALL, and the tablet's floor buttons.
+    wire('Floor%d_Panel' % n, 'OnCall', 'Goto_Floor%d' % n, 'Trigger')
     wire('Lift_Tablet', 'OnFloor%d' % n, 'Goto_Floor%d' % n, 'Trigger')
 
     goto = 'Goto_Floor%d' % n
@@ -389,14 +359,18 @@ for n in ALL:
     # Queued by the Goto relay itself, so a door reopening for a player
     # (its OnOpen, below) can cancel it.
     wire(goto, 'OnTrigger', 'Depart_Floor%d' % n, 'Trigger', delay=DEPART_DELAY)
-    # On its way: the tablet's buttons grey out until it arrives.
+    # On its way: every button greys out until it arrives.
     for m in ALL:
         wire(goto, 'OnTrigger', 'Lift_Tablet', 'DisableElement', 'Floor%d' % m)
+        wire(goto, 'OnTrigger', 'Floor%d_Panel' % m, 'DisableElement', 'Call')
+    # Until the doors are shut and it moves off, the tablet says why it waits.
+    wire(goto, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Status,' + WAITING_TEXT)
 
     depart = 'Depart_Floor%d' % n
     wire(depart, 'OnTrigger', 'Lift', 'MoveToPathNode', 'Floor%d' % n)
     wire(depart, 'OnTrigger', depart, 'Disable')
     wire(depart, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,IN MOTION')
+    wire(depart, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Status,')
 
     door = 'Door_F%d' % n
     for m in ALL:
@@ -414,10 +388,11 @@ for n in ALL:
     for m in ALL:
         wire(arrive, 'OnTrigger', 'F%d_Indicator' % m, 'SetText', str(n))
     wire(arrive, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,FLOOR %d' % n)
-    # Arrived: the other floors' buttons come back; this floor's stays grey.
+    # Arrived: the other floors' buttons come back; this floor's stay grey.
     for m in ALL:
         if m != n:
             wire(arrive, 'OnTrigger', 'Lift_Tablet', 'EnableElement', 'Floor%d' % m)
+            wire(arrive, 'OnTrigger', 'Floor%d_Panel' % m, 'EnableElement', 'Call')
 
 # Saved as the editor saves a map (version 5).
 data = state.get_level_data()

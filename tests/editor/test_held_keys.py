@@ -40,3 +40,22 @@ def test_only_text_fields_take_text_while_keys_drive_the_view(widgets, mode):
     assert not _ime_enabled(tree)
     # The consoles still type, accents included.
     assert _ime_enabled(text)
+
+
+def test_the_gui_editor_canvas_answers_the_query(main_window):
+    """The GUI Editor's canvas once kept its window in a ``window`` attribute,
+    hiding QWidget.window(): the query macOS sends it raised a TypeError."""
+    from editor import gui_editor
+    brush = {'id': 'gui-held-keys', 'name': 'Screen', 'pos': [0.0, 0.0, 0.0],
+             'size': [64.0, 64.0, 4.0], 'textures': {'north': 'tools/gui.png'}}
+    dialog = gui_editor.GuiEditorWindow(None, brush, 'north', parent=main_window)
+    try:
+        assert dialog.canvas.window() is dialog
+        main_window.view_3d.play_mode = True
+        query = QInputMethodQueryEvent(Qt.ImEnabled | Qt.ImHints)
+        # Another window than the editor's: left alone, and no TypeError.
+        assert main_window._held_key_filter.eventFilter(dialog.canvas, query) is False
+    finally:
+        main_window.view_3d.play_mode = False
+        dialog.close()
+        dialog.deleteLater()
