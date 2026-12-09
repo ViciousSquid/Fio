@@ -87,7 +87,7 @@ GUI_TEXTURE = tool_textures.GUI
 LAYOUTS_KEY = 'gui_faces'
 
 #: The element types the GUI editor makes.
-ELEMENT_TYPES = ('text', 'button', 'image', 'list')
+ELEMENT_TYPES = ('text', 'button', 'image', 'list', 'flapboard')
 
 #: How an element can move: drawn by the view's shader, never re-baked.
 ANIMATIONS = ('none', 'scroll_up', 'scroll_down', 'scroll_left', 'scroll_right', 'blink')
@@ -313,6 +313,14 @@ def new_element(kind, name, rect, **values):
                        border=list(DEFAULT_BUTTON_BORDER),
                        highlight=list(DEFAULT_HIGHLIGHT),
                        enabled=True, enabled_if='', frame=False, row_outputs=False)
+    elif kind == 'flapboard':
+        from engine import splitflap
+        element.update(text='FIO|SPLIT FLAP', rows=splitflap.DEFAULT_ROWS,
+                       cols=splitflap.DEFAULT_COLUMNS, align='left',
+                       flap_colour=list(splitflap.DEFAULT_FLAP),
+                       ink=list(splitflap.DEFAULT_INK),
+                       housing=list(splitflap.DEFAULT_HOUSING),
+                       flip_rate=splitflap.FLIP_RATE, sound=True)
     element.update(values)
     return element
 
@@ -1777,6 +1785,35 @@ def _draw_element(image, element, lookup, scale, rect, layout=None):
                                fill=tuple(highlight) + (255,))
             _draw_text(draw, (x0 + 10 * scale, top, x1 - 8 * scale, top + row_h),
                        format_text(row_text(item), lookup), font, tuple(colour) + (255,), 'left')
+    elif kind == 'flapboard':
+        _draw_flapboard(image, element, lookup, rect)
+
+
+def flapboard_cells(element, lookup=None):
+    """The characters a flapboard element is to show: its text, with its
+    bindings filled in, laid out on its grid (engine.splitflap)."""
+    from engine import splitflap
+    rows, cols, align = splitflap.element_values(element)[:3]
+    return splitflap.board_cells(format_text(str(element.get('text', '')), lookup),
+                                 rows, cols, align)
+
+
+def _draw_flapboard(image, element, lookup, rect):
+    """A flapboard at rest, showing its text: its housing and each cell's
+    flaps (the view draws the cells over it, turning)."""
+    from PIL import ImageDraw
+    from engine import splitflap
+    rows, cols, _align, flap, ink, housing, _rate = splitflap.element_values(element)
+    x0, y0, x1, y1 = rect
+    ImageDraw.Draw(image).rectangle((x0, y0, x1 - 1, y1 - 1), fill=tuple(housing) + (255,))
+    cells = flapboard_cells(element, lookup)
+    for char, (x, y, w, h) in zip(cells, splitflap.cell_rects((x0, y0, x1 - x0, y1 - y0),
+                                                               rows, cols)):
+        if w < 2 or h < 2:
+            continue
+        tile = splitflap.glyph_tile(char, flap, ink).resize(
+            (max(1, int(round(w))), max(1, int(round(h)))))
+        image.alpha_composite(tile, (int(round(x)), int(round(y))))
 
 
 # ---------------------------------------------------------------------------

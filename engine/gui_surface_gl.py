@@ -18,6 +18,7 @@ pass for the session rather than breaking the frame.
 
 from __future__ import annotations
 
+import math
 import time
 
 import numpy as np
@@ -100,6 +101,38 @@ void main() {
 """
 
 
+# Split-flap boards (engine.splitflap): each cell's flaps, the falling ones
+# turning on their axles in the face's 3D space, shaded by how they face the
+# light above.
+_FLAP_VERT = """#version 330 core
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec2 a_uv;
+layout(location = 2) in float a_shade;
+uniform mat4 mvp;
+out vec2 v_uv;
+out float v_shade;
+void main() {
+    v_uv = a_uv;
+    v_shade = a_shade;
+    gl_Position = mvp * vec4(a_pos, 1.0);
+}
+"""
+
+_FLAP_FRAG = """#version 330 core
+in vec2 v_uv;
+in float v_shade;
+uniform sampler2D tex;
+out vec4 frag;
+void main() {
+    vec4 c = texture(tex, v_uv);
+    if (c.a < 0.02) discard;
+    // A glint on a flap that turns up into the light.
+    vec3 lit = c.rgb * v_shade + max(v_shade - 1.0, 0.0) * 0.10;
+    frag = vec4(lit, c.a);
+}
+"""
+
+
 def _upload(gl, gl_state, image, texture=None, repeat=False):
     """Upload a PIL image into *texture* (made if None); returns its id."""
     data = np.asarray(image.convert('RGBA'), dtype=np.uint8)
@@ -117,6 +150,16 @@ def _upload(gl, gl_state, image, texture=None, repeat=False):
     gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
     gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
     return texture
+
+
+def _quad(out, corners, uv, shade):
+    """Two triangles of quad *corners* (top left, top right, bottom right,
+    bottom left) over atlas rectangle *uv* (u0, v0, u1, v1), into *out*."""
+    u0, v0, u1, v1 = uv
+    a, b, c, d = corners
+    ta, tb, tc, td = (u0, v0), (u1, v0), (u1, v1), (u0, v1)
+    for p, t in ((a, ta), (b, tb), (c, tc), (a, ta), (c, tc), (d, td)):
+        out.append((p[0], p[1], p[2], t[0], t[1], shade))
 
 
 class GuiFace:
@@ -196,6 +239,11 @@ class GuiSurfaceRenderer:
         self._loc = {}
         self._faces = {}           # key -> (bake key, texture)
         self._elements = {}        # (key, index) -> (element json, texture)
+        self._boards = {}          # (key, index) -> splitflap.BoardMotion
+        self._atlases = {}         # (flap, ink) -> texture
+        self._flap_prog = None
+        self._flap_vao = None
+        self._flap_vbo = None
         self._started = time.perf_counter()
 
     # -- setup -------------------------------------------------------------------
@@ -242,10 +290,39 @@ class GuiSurfaceRenderer:
             import ctypes
             gl.glVertexAttribPointer(1, 2, gl.GL_FLOAT, gl.GL_FALSE, 20, ctypes.c_void_p(12))
             gl_state.glBindVertexArray(0)
+            self._init_flaps(compile_shader)
             return True
         except Exception as exc:
             print(f'[GUI] screens disabled: {exc}')
             return False
+
+    def _init_flaps(self, compile_shader):
+        from engine.renderer.core import gl_state
+        import ctypes
+        gl = self._gl
+        vs = compile_shader(_FLAP_VERT, gl.GL_VERTEX_SHADER)
+        fs = compile_shader(_FLAP_FRAG, gl.GL_FRAGMENT_SHADER)
+        prog = gl.glCreateProgram()
+        gl.glAttachShader(prog, vs)
+        gl.glAttachShader(prog, fs)
+        gl.glLinkProgram(prog)
+        if not gl.glGetProgramiv(prog, gl.GL_LINK_STATUS):
+            raise RuntimeError(gl.glGetProgramInfoLog(prog))
+        gl.glDeleteShader(vs)
+        gl.glDeleteShader(fs)
+        self._flap_prog = prog
+        self._loc['flap_mvp'] = gl.glGetUniformLocation(prog, 'mvp')
+        self._loc['flap_tex'] = gl.glGetUniformLocation(prog, 'tex')
+        self._flap_vao = gl.glGenVertexArrays(1)
+        self._flap_vbo = gl.glGenBuffers(1)
+        gl_state.glBindVertexArray(self._flap_vao)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._flap_vbo)
+        gl.glBufferData(gl.GL_ARRAY_BUFFER, 4 * 6 * 1024, None, gl.GL_DYNAMIC_DRAW)
+        for index, (count, offset) in enumerate(((3, 0), (2, 12), (1, 20))):
+            gl.glEnableVertexAttribArray(index)
+            gl.glVertexAttribPointer(index, count, gl.GL_FLOAT, gl.GL_FALSE, 24,
+                                     ctypes.c_void_p(offset) if offset else None)
+        gl_state.glBindVertexArray(0)
 
     # -- textures ------------------------------------------------------------------
     def _face_texture(self, face, lookup):
@@ -352,6 +429,7 @@ class GuiSurfaceRenderer:
             gl_state.glEnable(gl.GL_BLEND)
             gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
             gl_state.glBindVertexArray(self._vao)
+            self._mvp = mvp
             for face in faces:
                 self._draw_face(face, lookup, focus, seconds)
             gl_state.glBindVertexArray(0)
@@ -432,6 +510,8 @@ class GuiSurfaceRenderer:
             gl.glUniform2f(loc['offset'], 0.0, 0.0)
             gl.glUniform1f(loc['alpha'], 1.0)
             gl.glUniform4f(loc['quad'], 0.0, 0.0, 1.0, 1.0)
+        if on:
+            self._draw_boards(face, full, seconds)
         if cursor[2] > 0.5:
             # The cursor over everything, the animations included: a clear
             # pass over the whole face with only the cursor drawn.
@@ -439,6 +519,115 @@ class GuiSurfaceRenderer:
             gl.glUniform3f(loc['cursor'], *cursor)
             self._fan(self._polygon(face.frame))
             gl.glUniform3f(loc['cursor'], 0.0, 0.0, 0.0)
+
+    # -- split-flap boards -----------------------------------------------------------
+    def _atlas_texture(self, flap, ink):
+        from engine import splitflap
+        from engine.renderer.core import gl_state
+        key = (flap, ink)
+        texture = self._atlases.get(key)
+        if texture is None:
+            texture = self._atlases[key] = _upload(self._gl, gl_state,
+                                                   splitflap.atlas(flap, ink))
+        return texture
+
+    def _draw_boards(self, face, lookup, seconds):
+        """Every flapboard element of *face* shown now: its cells, the
+        falling flaps turning (engine.splitflap)."""
+        boards = [(i, e) for i, e in enumerate(gs.elements(face.layout))
+                  if e.get('type') == 'flapboard' and gs.element_shown(e, lookup)]
+        if not boards or self._flap_prog is None:
+            return
+        from engine import splitflap
+        from engine.renderer.core import gl_state
+        import glm
+        gl = self._gl
+        gl_state.glUseProgram(self._flap_prog)
+        gl.glUniformMatrix4fv(self._loc['flap_mvp'], 1, gl.GL_FALSE, glm.value_ptr(self._mvp))
+        gl_state.glUniform1i(self._loc['flap_tex'], 0)
+        gl_state.glBindVertexArray(self._flap_vao)
+        # The flaps write depth among themselves, so a falling flap hides
+        # what is behind it and is hidden by what is in front.
+        gl_state.glDepthMask(gl.GL_TRUE)
+        try:
+            for index, element in boards:
+                vertices = self._board_vertices(face, index, element, lookup, seconds)
+                if vertices is None or not len(vertices):
+                    continue
+                rows, cols, _a, flap, ink, _h, _r = splitflap.element_values(element)
+                gl_state.glBindTexture(gl.GL_TEXTURE_2D, self._atlas_texture(flap, ink))
+                gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._flap_vbo)
+                gl.glBufferData(gl.GL_ARRAY_BUFFER, vertices.nbytes, vertices, gl.GL_DYNAMIC_DRAW)
+                gl.glDrawArrays(gl.GL_TRIANGLES, 0, len(vertices))
+        finally:
+            gl_state.glDepthMask(gl.GL_FALSE)
+            gl_state.glBindVertexArray(self._vao)
+            gl_state.glUseProgram(self._prog)
+
+    def _board_vertices(self, face, index, element, lookup, seconds):
+        """The triangles (x, y, z, u, v, shade) of one board's cells now."""
+        from engine import splitflap
+        rows, cols, _align, _flap, _ink, _housing, rate = splitflap.element_values(element)
+        target = gs.flapboard_cells(element, lookup)
+        key = (face.key, index)
+        motion = self._boards.get(key)
+        if motion is None or motion.size != len(target):
+            motion = self._boards[key] = splitflap.BoardMotion(target, seconds)
+        else:
+            motion.update(target, seconds, rate=rate, seed=str(key))
+        cw, ch = gs.canvas_size(face.layout)
+        frame = face.frame
+        normal = np.asarray(frame.normal, dtype=np.float64)
+        lift = normal * (self.LIFT * 3.0)
+        light = None
+        out = []
+        for (shown, coming, phase), (x, y, w, h) in zip(
+                motion.cells(seconds),
+                splitflap.cell_rects(gs.element_rect(element), rows, cols)):
+            u0, u1 = x / cw, (x + w) / cw
+            v0, v1, vm = y / ch, (y + h) / ch, (y + h / 2.0) / ch
+            tl = np.asarray(frame.point(u0, v0)) + lift
+            tr = np.asarray(frame.point(u1, v0)) + lift
+            ml = np.asarray(frame.point(u0, vm)) + lift
+            mr = np.asarray(frame.point(u1, vm)) + lift
+            bl = np.asarray(frame.point(u0, v1)) + lift
+            br = np.asarray(frame.point(u1, v1)) + lift
+            up = tl - ml
+            half = float(np.linalg.norm(up))
+            if half <= 1e-9:
+                continue
+            up /= half
+            if light is None:
+                light = normal * 0.35 + up * 0.94
+                light /= np.linalg.norm(light)
+                rest = 0.5 + 0.5 * max(0.0, float(normal @ light))
+            if phase is None:
+                a0, b0, a1, b1 = splitflap.atlas_uv(shown)
+                am = (b0 + b1) / 2.0
+                _quad(out, (tl, tr, mr, ml), (a0, b0, a1, am), 1.0)
+                _quad(out, (ml, mr, br, bl), (a0, am, a1, b1), 1.0)
+                continue
+            angle = math.radians(splitflap.flap_angle(phase))
+            sin, cos = math.sin(angle), math.cos(angle)
+            # Behind the falling flap: the coming character's top half, in
+            # the flap's shadow at first; below it, the shown character's
+            # bottom half until the flap lands on it.
+            n0, n1, n2, n3 = splitflap.atlas_uv(coming)
+            nm = (n1 + n3) / 2.0
+            s0, s1, s2, s3 = splitflap.atlas_uv(shown)
+            sm = (s1 + s3) / 2.0
+            _quad(out, (tl, tr, mr, ml), (n0, n1, n2, nm), 1.0 - 0.45 * max(0.0, cos))
+            _quad(out, (ml, mr, br, bl), (s0, sm, s2, s3), 1.0 - 0.4 * sin)
+            edge = (cos * up + sin * normal) * half
+            fl, fr = ml + edge, mr + edge
+            facing = cos * normal - sin * up
+            if cos >= 0.0:
+                shade = (0.5 + 0.5 * max(0.0, float(facing @ light))) / rest
+                _quad(out, (fl, fr, mr, ml), (s0, s1, s2, sm), min(1.6, shade))
+            else:
+                shade = (0.5 + 0.5 * max(0.0, float(-facing @ light))) / rest
+                _quad(out, (ml, mr, fr, fl), (n0, nm, n2, n3), min(1.6, shade))
+        return np.asarray(out, dtype=np.float32) if out else None
 
     def _clear_texture(self):
         texture = getattr(self, '_clear', None)

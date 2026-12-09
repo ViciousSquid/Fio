@@ -752,7 +752,8 @@ class GuiEditorWindow(QDialog):
         self.add_button.setStyleSheet(_ADD_STYLE)
         add_menu = QMenu(self.add_button)
         for label, kind in (('Text', 'text'), ('Button', 'button'),
-                            ('Image', 'image'), ('List', 'list')):
+                            ('Image', 'image'), ('List', 'list'),
+                            ('Split-flap board', 'flapboard')):
             add_menu.addAction(label, lambda k=kind: self.add_element(k))
         self.add_button.setMenu(add_menu)
         self.add_button.setPopupMode(QToolButton.InstantPopup)
@@ -869,9 +870,11 @@ class GuiEditorWindow(QDialog):
             return
         cw, ch = gs.canvas_size(layout)
         sizes = {'text': (cw * 0.6, ch * 0.12), 'button': (cw * 0.35, ch * 0.12),
-                 'image': (cw * 0.25, cw * 0.25), 'list': (cw * 0.6, ch * 0.3)}
+                 'image': (cw * 0.25, cw * 0.25), 'list': (cw * 0.6, ch * 0.3),
+                 'flapboard': (cw * 0.9, ch * 0.6)}
         w, h = sizes.get(kind, (cw * 0.3, ch * 0.1))
-        base = {'text': 'Text', 'button': 'Button', 'image': 'Image', 'list': 'List'}[kind]
+        base = {'text': 'Text', 'button': 'Button', 'image': 'Image', 'list': 'List',
+                'flapboard': 'Board'}[kind]
         name = gs.unique_name(layout, base + '1')
         rect = [round((cw - w) / 2), round((ch - h) / 2), round(w), round(h)]
         element = gs.new_element(kind, name, rect)
@@ -1511,6 +1514,36 @@ class GuiEditorWindow(QDialog):
                 self.set_field('row_outputs', bool(on)),
                 QTimer.singleShot(0, self._build_properties)))
             form.addRow('', per_row)
+        if kind == 'flapboard':
+            from engine import splitflap
+            board = QPlainTextEdit(str(element.get('text', '')).replace('|', '\n'))
+            board.setFixedHeight(110)
+            board.setToolTip('One line a row. In play, SetGuiText "<name>,<text>" changes it '
+                             '(rows split by |): every cell turns round its drum to its '
+                             'new letter. Shows: ' + splitflap.DRUM.strip())
+            board.textChanged.connect(
+                lambda: self.set_field('text', '|'.join(board.toPlainText().splitlines())))
+            form.addRow('Board text', board)
+            form.addRow('Rows', self._spin(element.get('rows', splitflap.DEFAULT_ROWS), 1, 32,
+                                           lambda v: self.set_field('rows', int(v))))
+            form.addRow('Columns', self._spin(element.get('cols', splitflap.DEFAULT_COLUMNS), 1, 96,
+                                              lambda v: self.set_field('cols', int(v))))
+            form.addRow('Align', self._combo(('left', 'center', 'right'),
+                                             element.get('align', 'left'),
+                                             lambda v: self.set_field('align', v)))
+            form.addRow('Flaps a second', self._spin(
+                element.get('flip_rate', splitflap.FLIP_RATE), 2, 60,
+                lambda v: self.set_field('flip_rate', float(v)), decimals=1, step=0.5))
+            form.addRow('Flaps', self._colour(element.get('flap_colour', splitflap.DEFAULT_FLAP),
+                                              lambda v: self.set_field('flap_colour', v)))
+            form.addRow('Letters', self._colour(element.get('ink', splitflap.DEFAULT_INK),
+                                                lambda v: self.set_field('ink', v)))
+            form.addRow('Case', self._colour(element.get('housing', splitflap.DEFAULT_HOUSING),
+                                             lambda v: self.set_field('housing', v)))
+            clatter = QCheckBox('Clatter as it turns')
+            clatter.setChecked(bool(element.get('sound', True)))
+            clatter.toggled.connect(lambda on: self.set_field('sound', bool(on)))
+            form.addRow('', clatter)
         if terminal and kind in ('text', 'button', 'list'):
             form.addRow('Brightness', self._colour(
                 element.get('colour', gs.DEFAULT_TEXT_COLOUR), lambda v: self.set_field('colour', v)))

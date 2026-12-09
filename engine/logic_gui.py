@@ -43,6 +43,7 @@ class LogicGui:
         self.focus = None          # (brush, face, layout, u, v, hit) or None
         self._pressed_until = 0.0
         self._pressed_hit = None
+        self._boards = {}          # (key, index) -> [BoardMotion, next sound time]
 
     def reset(self):
         self._index_key = None
@@ -50,6 +51,7 @@ class LogicGui:
         self.focus = None
         self._pressed_until = 0.0
         self._pressed_hit = None
+        self._boards = {}
 
     # -- the GUI brushes ---------------------------------------------------------
     def brushes(self):
@@ -267,6 +269,7 @@ class LogicGui:
     def tick(self, use_pressed=False):
         """Aim, hover and press; returns whether a use press was the
         screen's (and so is not the doors')."""
+        self._tick_boards()
         found = self.find_focus()
         previous = self.focus
         if found is None:
@@ -329,6 +332,68 @@ class LogicGui:
         if game_state is not None:
             from .gameplay_sounds import GUI_BEEP_SOUND, GUI_BEEP_VOLUME
             game_state.queue_sound({'file': GUI_BEEP_SOUND, 'volume': GUI_BEEP_VOLUME})
+
+    # -- split-flap boards ----------------------------------------------------------
+    #: Seconds between the clatter's bursts while a board turns.
+    BOARD_SOUND_STEP = 0.22
+
+    def _tick_boards(self):
+        """Follow every split-flap board (engine.splitflap) as the view
+        does, and clatter while its flaps fall: a burst every
+        :data:`BOARD_SOUND_STEP`, from the board, as busy and as loud as the
+        number of flaps falling."""
+        carriers = self.brushes()
+        if not carriers:
+            return
+        boards = []
+        for carrier in carriers:
+            for face, layout in gs.layouts(carrier).items():
+                if not isinstance(layout, dict) or not layout.get('enabled', True):
+                    continue
+                for index, element in enumerate(gs.elements(layout)):
+                    if element.get('type') == 'flapboard':
+                        boards.append((carrier, face, layout, index, element))
+        if not boards:
+            if self._boards:
+                self._boards = {}
+            return
+        from engine import splitflap
+        now = time.perf_counter()
+        lookup = None
+        game_state = getattr(self.logic, 'game_state', None)
+        for carrier, face, layout, index, element in boards:
+            # Only a board whose text has a {binding} reads the stores: the
+            # lookup walks every thing.
+            if lookup is None and '{' in str(element.get('text', '')):
+                lookup = self.lookup()
+            key = (_key(carrier, face), index)
+            target = gs.flapboard_cells(element, gs.layout_lookup(layout, lookup))
+            rate = splitflap.element_values(element)[6]
+            held = self._boards.get(key)
+            if held is None or held[0].size != len(target):
+                self._boards[key] = [splitflap.BoardMotion(target, now), 0.0]
+                continue
+            motion = held[0]
+            motion.update(target, now, rate=rate, seed=str(key))
+            if game_state is None or not element.get('sound', True) or now < held[1]:
+                continue
+            count = motion.falling(now)
+            if not count:
+                continue
+            held[1] = now + self.BOARD_SOUND_STEP
+            density = 'few' if count <= 4 else 'some' if count <= 18 else 'many'
+            take = 1 + int(now * 37.0) % 3
+            volume = min(1.0, 0.35 + 0.65 * min(1.0, count / 60.0))
+            position = None
+            frame = gs.face_frame(carrier, face, layout)
+            if frame is not None:
+                x, y, w, h = gs.element_rect(element)
+                cw, ch = gs.canvas_size(layout)
+                position = tuple(float(v) for v in frame.point((x + w / 2) / cw, (y + h / 2) / ch))
+            request = {'file': f'splitflap_{density}_{take}.wav', 'volume': volume}
+            if position is not None:
+                request.update(position=position, radius=1400.0)
+            game_state.queue_sound(request)
 
     def _fire(self, brush, output, value=None):
         manager = getattr(self.logic, 'io_manager', None)
