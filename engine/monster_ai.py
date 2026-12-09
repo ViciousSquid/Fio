@@ -28,6 +28,7 @@ from .monster_constants import (MONSTER_EYE_RISE, monster_body_rise,
 from .monster_facing import face_direction
 from .monster_gravity import MonsterGravity
 from .monster_alert import MonsterAlerts
+from .monster_doors import MonsterDoors
 from .monster_physics import MonsterPhysics, mass_of
 from .portal_holes import HOLE_FRONT
 from .spatial import TIER_DORMANT, tier_of
@@ -159,6 +160,9 @@ class MonsterAI:
         #: What each monster perceived -- the "!" / "?" over its head -- and
         #: its investigation of a noise (engine.monster_alert).
         self.alerts = MonsterAlerts(self)
+        #: Human type monsters opening doors, and their way back through
+        #: them (engine.monster_doors).
+        self.doors = MonsterDoors(self)
         #: Where physics bodies and monsters meet (engine.monster_physics):
         #: run by the logic thread after each physics step.
         self.physics = MonsterPhysics(self)
@@ -298,6 +302,7 @@ class MonsterAI:
         self._portal_goals = set()
         self._debug_rays.clear()
         self.gravity.forget()
+        self.doors.forget()
 
     # -------------------------------------------------------------------------
     # Main update entry point
@@ -2564,6 +2569,13 @@ the scalar fallback for callers that do not have the dense table.
                 return      # the node is directly overhead; no way to walk to it
 
         face_direction(monster, direction)
+        # A human type monster opens the doors in its way, and waits for them
+        # (engine.monster_doors): waiting is not being blocked.
+        door_work = self.doors.wanted(monster)
+        if door_work and self.doors.before_step(monster, state, m_pos, direction,
+                                                float(dist_to_node), delta):
+            state['patrol_blocked_count'] = 0
+            return
         # A step that gets the monster on its way resets the stuck count; a
         # slide that does not (a wall nearly across its way, a pillar met
         # head on) counts as blocked, and after MONSTER_SIDESTEP_AFTER such
@@ -2580,6 +2592,8 @@ the scalar fallback for callers that do not have the dense table.
             if mtype == 'flying' and moved.y < m_pos.y:
                 moved = self._floor_clamp(monster, moved)
             monster.pos = [moved.x, moved.y, moved.z]
+            if door_work:
+                self.doors.after_step(monster, state, m_pos, moved)
         if free:
             state['patrol_blocked_count'] = 0
         else:
@@ -3130,6 +3144,28 @@ the scalar fallback for callers that do not have the dense table.
             b_min = glm.vec3(b[0], b[1], b[2])
             b_max = glm.vec3(b[3], b[4], b[5])
             hit, dist = self.lt.combat_runtime.intersect_ray_aabb(start, ray_dir, b_min, b_max)
+            if hit and dist < ray_len - 0.1:
+                return False
+        return True
+
+    def _has_line_of_sound(self, start: glm.vec3, end: glm.vec3) -> bool:
+        """Whether a sound made at *start* reaches *end*: line of sight's
+        test with doors left out (a sound goes through a door, open or
+        shut; walls and movers stop it)."""
+        if self._grid:
+            return self._grid.has_line_of_sound(start, end)
+        ray_dir = end - start
+        ray_len = glm.length(ray_dir)
+        if ray_len < 0.001:
+            return True
+        ray_dir = ray_dir / ray_len
+        for brush in self.lt.editor_state.brushes:
+            if (not is_solid_world_brush(brush) or brush.get('is_door')
+                    or brush.get('_passes', 0) & PASS_SHOTS):
+                continue
+            b = brush_aabb_bounds(brush)
+            hit, dist = self.lt.combat_runtime.intersect_ray_aabb(
+                start, ray_dir, glm.vec3(b[0], b[1], b[2]), glm.vec3(b[3], b[4], b[5]))
             if hit and dist < ray_len - 0.1:
                 return False
         return True

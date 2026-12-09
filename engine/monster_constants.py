@@ -43,6 +43,18 @@ def monster_mass(props):
     (:class:`engine.monster_table.MonsterTable` keeps it per row)."""
     return float(MONSTER_MASSES.get(props.get('monster_type', 'human'), MONSTER_MASS))
 
+
+# Which types are "human type": walkers with hands, which know doors and
+# open them (engine.monster_doors). A flyer (or any type added later and not
+# listed here) bumps into a closed door as into a wall. Like mass, this comes
+# from the type alone; it is no property.
+MONSTER_OPENS_DOORS = {'human': True, 'flying': False}
+
+
+def monster_opens_doors(props):
+    """Whether *props*' monster is of a human type: one that opens doors."""
+    return bool(MONSTER_OPENS_DOORS.get(props.get('monster_type', 'human'), False))
+
 # ---------------------------------------------------------------------------
 # Sprite frame filenames (relative to assets/sprites/monsters/<type>/)
 # ---------------------------------------------------------------------------
@@ -285,3 +297,23 @@ SHOT_NOTICE_RADIUS = 192.0
 #: this far above where it was made: a noise made at floor level lies on the
 #: floor's top face, which would block every line from it.
 SOUND_RISE = 16.0
+
+# ---------------------------------------------------------------------------
+# Doors (engine.monster_doors): human type monsters open them
+# ---------------------------------------------------------------------------
+#: How far ahead along its walk (beyond its own box) a walking monster looks
+#: for a door in its way: a door met within this is opened, and waited for.
+DOOR_REACH = 64.0
+#: Waiting at a door that does not open (it is held, or stuck) this long,
+#: the monster stops waiting for it and walks on as if it were a wall.
+DOOR_WAIT_SECONDS = 6.0
+#: A door a monster is in or about to pass through is kept open at least
+#: this much longer (its open timer topped up) so it does not shut on it.
+DOOR_HOLD_SECONDS = 1.0
+#: How many doors a monster remembers having gone through (its way back).
+DOOR_TRAIL_MAX = 8
+#: The points remembered either side of a door it went through stand this
+#: far beyond its box's reach of the door's plane: clear of the leaf.
+DOOR_TRAIL_CLEAR = 32.0
+#: Near enough one of those points to go on to the next.
+DOOR_TRAIL_ARRIVE = 32.0

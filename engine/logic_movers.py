@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import weakref
+from collections import deque
 
 import glm
 import numpy as np
@@ -18,6 +19,10 @@ from . import brush_placement
 from .gameplay_sounds import (DOOR_SLIDE_SOUND, DOOR_SOUND_RADIUS, DOOR_SOUND_VOLUME,
                               DOOR_SWING_SOUND)
 from .mover_table import CLOSED, CLOSING, OPEN, OPENING, MoverTable, swing_settings
+
+#: Most monster door requests held between two door ticks (a paused world
+#: keeps them): the oldest go first.
+MONSTER_DOOR_REQUESTS = 256
 
 try:
     from editor.debug_console import debug_log
@@ -57,6 +62,10 @@ class LogicMovers:
         self._door_brush_list = []
         #: The doors' state codes at the end of the last tick (_door_sounds).
         self._door_codes = None
+        #: Doors monsters asked to have open (:meth:`request_monster_open`),
+        #: appended by the monster AI thread and drained by this one at its
+        #: door tick: ``(door index, id(brush), (x, y, z), hold seconds)``.
+        self.monster_door_requests = deque(maxlen=MONSTER_DOOR_REQUESTS)
         from engine.logic_groups import LogicGroups
         self.groups = LogicGroups(logic)
 
@@ -130,6 +139,7 @@ class LogicMovers:
         logic = self.logic
         self.doors = []
         self._door_codes = None
+        self.monster_door_requests.clear()
         states = {}
         for i, brush in enumerate(logic.editor_state.brushes):
             if brush.get("is_door"):
@@ -173,6 +183,7 @@ class LogicMovers:
         logic = self.logic
         self.doors = []
         self._door_codes = None
+        self.monster_door_requests.clear()
         self.door_states = {}
         self._door_brush_list = []
         self._movers().reset()
@@ -180,18 +191,59 @@ class LogicMovers:
             if brush.get("is_door"):
                 moved(brush)
 
-    def _trigger_door_open(self, door_idx: int, brush: dict):
-        """Start opening a door if it is currently closed or closing."""
+    def _trigger_door_open(self, door_idx: int, brush: dict, at=None):
+        """Start opening a door if it is currently closed or closing. A
+        swinging one opens away from *at* (x, y, z; by default the player)."""
         logic = self.logic
         if door_idx not in self.door_states:
             return
         state = self.door_states[door_idx]
         if state["state"] in ("closed", "closing"):
-            self.aim_door_swing(door_idx)
+            self.aim_door_swing(door_idx, at)
             state["state"] = "opening"
             if logic.io_manager:
                 logic.io_manager.fire_output(brush, "OnOpen")
             logic._plugin_emit("door_open", door=brush, door_idx=door_idx)
+
+    def request_monster_open(self, door_idx, brush, at, hold=0.0):
+        """A monster at *at* (x, y, z) wants door *door_idx* (*brush*) open:
+        called from the monster AI thread, which never touches door state.
+        Queued, and done by this thread at its next door tick
+        (:meth:`_open_for_monsters`)."""
+        self.monster_door_requests.append((door_idx, id(brush), at, hold))
+
+    def _open_for_monsters(self):
+        """The doors monsters asked for (engine.monster_doors): each one
+        still the brush asked about, neither locked nor needing a key, is
+        opened away from its monster if shut or shutting (as if used, so
+        ``OnOpen`` fires), and one already open is kept open at least the
+        *hold* asked (its open timer topped up), so it does not shut on a
+        monster in its doorway. Nothing at all when none asked."""
+        requests = self.monster_door_requests
+        if not requests:
+            return
+        doors = self._movers().doors
+        held = set()
+        while requests:
+            try:
+                door_idx, brush_id, at, hold = requests.popleft()
+            except IndexError:
+                break
+            row = doors.row_of_index.get(door_idx)
+            if row is None or row >= len(doors.brushes):
+                continue
+            brush = doors.brushes[row]
+            if (id(brush) != brush_id or brush.get("door_locked", False)
+                    or brush.get("door_needs_key", False)):
+                continue
+            code = int(doors.code[row])
+            if code in (CLOSED, CLOSING):
+                self._trigger_door_open(door_idx, brush, at=at)
+            elif code == OPEN and hold > 0.0 and row not in held:
+                held.add(row)
+                state = self.door_states[door_idx]
+                if float(state["open_timer"]) < hold:
+                    state["open_timer"] = float(hold)
 
     def aim_door_swing(self, door_idx: int, at=None):
         """A swinging door about to open: it opens away from *at* (x, y, z),
@@ -402,7 +454,10 @@ class LogicMovers:
                 )
 
     def _update_doors(self, delta: float):
-        """Advance every door one tick."""
+        """Advance every door one tick (first opening those monsters asked
+        for)."""
+        if self.monster_door_requests:
+            self._open_for_monsters()
         self._movers().tick_doors(self.logic, delta)
         self._door_sounds()
         # Movers and doors are where this tick put them: carry what is
