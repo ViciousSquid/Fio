@@ -5941,6 +5941,7 @@ class View2D(QWidget):
             # Name pa first, then add pb to state so its name uniqueness check
             # correctly avoids colliding with pa's name.
             self._ensure_object_name(pa)
+            self.place_clear_of_solid(pb)
             self.editor.state.things.append(pb)
             self._ensure_object_name(pb)
 
@@ -5970,6 +5971,9 @@ class View2D(QWidget):
 
         # Finalize Creation
         if new_thing:
+            # Never created inside solid geometry: pushed the shortest way
+            # out of any solid brush (or the terrain) it would sit in.
+            self.place_clear_of_solid(new_thing)
             self.main_window.save_state()
             self.editor.state.things.append(new_thing)
             self.editor.set_selected_objects([new_thing])
@@ -6180,6 +6184,23 @@ class View2D(QWidget):
             scene.refresh_list()
         return True
 
+    def place_clear_of_solid(self, thing):
+        """Move a Thing made from this view's menu out of any solid brush or
+        terrain it would be created inside (editor/placement.py): the
+        shortest way out, along this view's unseen axis when that is as
+        short, so it stays under the cursor. Returns whether it moved."""
+        from editor.placement import place_thing_clear
+        ax_map = {'x': 0, 'y': 1, 'z': 2}
+        shown = {ax_map[a] for a in self.get_axes()}
+        depth = next(i for i in (0, 1, 2) if i not in shown)
+        try:
+            return place_thing_clear(
+                thing, self.main_window.state.brushes,
+                terrain=getattr(self.main_window, 'terrain', None),
+                depth_axis=depth)
+        except Exception:
+            return False                # never let placement stop creation
+
     def _place_plugin_entity(self, plugin, cls, label, pos_3d):
         """Place a plugin entity from this view's native context-menu path."""
         from plugins.manager import get_manager
@@ -6207,6 +6228,7 @@ class View2D(QWidget):
             else:
                 thing = probe
 
+            self.place_clear_of_solid(thing)
             self.main_window.save_state()
             self.editor.state.things.append(thing)
             placed = getattr(thing, 'on_editor_placed', None)
