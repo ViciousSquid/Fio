@@ -113,7 +113,8 @@ TRIGGER_KEYS = ('trigger_type', 'trigger_filters', 'trigger_poll_interval',
 MOVER_KEYS = ('speed', 'distance', 'direction', 'path_target', 'start_on',
               'rotate', 'rot_axis')
 DOOR_KEYS = ('door_direction', 'door_distance', 'door_lip', 'door_speed',
-             'door_auto_open', 'door_locked', 'door_needs_key', 'door_key_name')
+             'door_auto_open', 'door_locked', 'door_needs_key', 'door_key_name',
+             'door_link')
 
 #: ``{face key: texture or None}``: what each face showed before the brush
 #: became a trigger or gravity volume, put back when it is neither again.

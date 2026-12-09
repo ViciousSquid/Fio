@@ -74,7 +74,8 @@ def test_the_editor_loads_it_with_no_io_problems():
     assert report['io_count'] > 0
     names = {b.get('name') for b in state.brushes} | {t.name for t in state.things}
     for n in (1, 2, 3):
-        assert {'Floor%d' % n, 'Floor%d_Panel' % n, 'Door_F%d' % n} <= names
+        assert {'Floor%d' % n, 'Floor%d_Panel' % n,
+                'Door_F%d_W' % n, 'Door_F%d_E' % n} <= names
     lift = next(b for b in state.brushes if b.get('name') == 'Lift')
     assert lift.get('is_mover') and not lift.get('start_on')
     # The logic is two relays, and nothing else.
@@ -93,7 +94,17 @@ def test_the_editor_loads_it_with_no_io_problems():
     # Each floor's PathNode opens its own door when the lift arrives.
     arrived = {(c.output_name, c.target_name, c.input_name)
                for c in get_connections(by_name['Floor2'])}
-    assert ('OnMoverArrived', 'Door_F2', 'Open') in arrived
+    assert {('OnMoverArrived', 'Door_F2_W', 'Open'),
+            ('OnMoverArrived', 'Door_F2_E', 'Open')} <= arrived
+    # Two leaves per floor, parting west and east, linked to move together.
+    west, east = (next(b for b in state.brushes if b.get('name') == 'Door_F2_' + side)
+                  for side in 'WE')
+    assert (west['door_direction'], east['door_direction']) == ('west', 'east')
+    assert west['door_link'] == east['door_link'] == 'Doors_F2'
+    # Brushed steel, each leaf showing its half: the seam where they meet.
+    assert west['textures']['south'] == east['textures']['south'] == 'elevator_door_steel.png'
+    assert west['uv_scale']['south'] == east['uv_scale']['south'] == [0.5, 1.0]
+    assert (west['uv_shift']['south'], east['uv_shift']['south']) == ([0.0, 0.0], [0.5, 0.0])
 
 
 def test_the_lift_is_worked_by_guis_alone():
@@ -174,7 +185,9 @@ class _Building:
             if output == 'OnPathNodeReached':
                 self.reached.append(kwargs.get('value'))
             elif output == 'OnOpen' and isinstance(entity, dict):
-                self.opened.append(entity.get('name'))
+                name = str(entity.get('name', ''))
+                if name.endswith('_W'):       # a floor's doors: once, by its west leaf
+                    self.opened.append(name[:-2])
             return real(entity, output, *args, **kwargs)
 
         logic.io_manager.fire_output = fire
@@ -211,9 +224,14 @@ class _Building:
         return float(self.runtime._movers().position_of(self.brushes[name])[1])
 
     def door(self, n):
-        brush = self.brushes['Door_F%d' % n]
-        i = next(i for i, b in self.runtime.doors if b is brush)
-        return self.runtime.door_states[i]['state']
+        """Floor *n*'s doors' state: its two leaves move together."""
+        states = []
+        for side in 'WE':
+            brush = self.brushes['Door_F%d_%s' % (n, side)]
+            i = next(i for i, b in self.runtime.doors if b is brush)
+            states.append(self.runtime.door_states.get(i, {}).get('state', 'closed'))
+        assert states[0] == states[1], states
+        return states[0]
 
     def stop(self):
         self.runtime._reset_movers()
@@ -416,10 +434,16 @@ def _lift_y(session):
 
 
 def _door(session, n):
+    """Floor *n*'s doors' state: its two leaves move together."""
     runtime = session.logic.mover_runtime
-    brush = next(b for b in session.state.brushes if b.get('name') == 'Door_F%d' % n)
-    i = next(i for i, b in runtime.doors if b is brush)
-    return runtime.door_states[i]['state']
+    states = []
+    for side in 'WE':
+        brush = next(b for b in session.state.brushes
+                     if b.get('name') == 'Door_F%d_%s' % (n, side))
+        i = next(i for i, b in runtime.doors if b is brush)
+        states.append(runtime.door_states.get(i, {}).get('state', 'closed'))
+    assert states[0] == states[1], states
+    return states[0]
 
 
 def _element_point(brush, face, name):
@@ -539,10 +563,12 @@ def test_played_call_on_the_first_floor_lets_the_player_in(fio_session):
     assert player.ground_object is lift
 
 
-def test_played_the_lift_waits_for_someone_in_the_doorway(fio_session):
+@pytest.mark.parametrize("x", [0.0, 80.0], ids=["between_the_leaves", "one_leaf"])
+def test_played_the_lift_waits_for_someone_in_the_doorway(fio_session, x):
     """A shaft door closing on a player in its doorway opens again, and the
     lift does not leave with it open: it goes once the doorway is clear and
-    the door has shut."""
+    the door has shut. In front of one leaf only (x 80), the other leaf --
+    linked -- opens again with it, so neither shuts and sends the lift."""
     session = fio_session(MAP).start_play()
     player = session.logic.player_runtime.player
     session.step(20)
@@ -553,7 +579,7 @@ def test_played_the_lift_waits_for_someone_in_the_doorway(fio_session):
     assert _door(session, 1) == 'open'
 
     # In the doorway, on the line the door closes along.
-    _place(session, 0.0, FLOOR_Y[1] + 50.5, 208.0)
+    _place(session, x, FLOOR_Y[1] + 50.5, 208.0)
     session.step(10)
     floor = float(player.pos.y)
     io.fire_output(next(b for b in session.state.brushes

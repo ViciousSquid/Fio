@@ -1591,10 +1591,24 @@ class Doors(_Group):
                 code[row] = STOPPED
                 waiting[row] = brush
             elif blocked:
-                code[row] = OPENING
-                if logic.io_manager:
-                    logic.io_manager.fire_output(brush, 'OnOpen')
-                logic._plugin_emit('door_open', door=brush, door_idx=self.index[row])
+                for turned in [row] + self._linked_closing(row, brush):
+                    code[turned] = OPENING
+                    leaf = self.brushes[turned]
+                    if logic.io_manager:
+                        logic.io_manager.fire_output(leaf, 'OnOpen')
+                    logic._plugin_emit('door_open', door=leaf, door_idx=self.index[turned])
+
+    def _linked_closing(self, row, brush):
+        """The other closing rows sharing *brush*'s ``door_link``: the leaves
+        of a double door, which give way together, so they stay in step and
+        none shuts while another has opened again for a player."""
+        link = str(brush.get('door_link', '') or '').strip()
+        if not link:
+            return []
+        code = self.code
+        return [other for other, leaf in enumerate(self.brushes)
+                if other != row and code[other] == CLOSING
+                and str(leaf.get('door_link', '') or '').strip() == link]
 
     def _in_the_way(self, row, brush, opening, delta, players):
         """Whether row *row*'s next step (opening or closing) puts it into

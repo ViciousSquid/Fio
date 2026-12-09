@@ -867,33 +867,124 @@
             ]
         },
         {
-            "id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba",
-            "name": "Door_F1",
+            "id": "fc49a987-47bc-5276-868a-1e31958c8acc",
+            "name": "Door_F1_W",
             "pos": [
-                0.0,
+                -64.0,
                 88.0,
                 208.0
             ],
             "size": [
-                256.0,
+                128.0,
                 176.0,
                 8.0
             ],
             "textures": {
-                "east": "foxhex.jpg",
-                "west": "foxhex.jpg",
-                "top": "foxhex.jpg",
-                "down": "foxhex.jpg",
-                "north": "foxhex.jpg",
-                "south": "foxhex.jpg"
+                "east": "elevator_door_steel.png",
+                "west": "elevator_door_steel.png",
+                "top": "elevator_door_steel.png",
+                "down": "elevator_door_steel.png",
+                "north": "elevator_door_steel.png",
+                "south": "elevator_door_steel.png"
+            },
+            "is_door": true,
+            "door_direction": "west",
+            "door_distance": 128.0,
+            "door_lip": 8.0,
+            "door_speed": 160.0,
+            "door_locked": true,
+            "open_time": 5.0,
+            "door_link": "Doors_F1",
+            "uv_scale": {
+                "south": [
+                    0.5,
+                    1.0
+                ],
+                "north": [
+                    0.5,
+                    1.0
+                ]
+            },
+            "uv_shift": {
+                "south": [
+                    0.0,
+                    0.0
+                ],
+                "north": [
+                    0.0,
+                    0.0
+                ]
+            },
+            "io_connections": [
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Lift_Ride",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "aaa255e6-2956-58ac-bb04-34eeb250740f"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Lift_Go",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "5f020675-d0d3-5286-9323-cd73b621d60b"
+                }
+            ]
+        },
+        {
+            "id": "a2645455-37ef-59fa-9414-af52f5db5a7c",
+            "name": "Door_F1_E",
+            "pos": [
+                64.0,
+                88.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                176.0,
+                8.0
+            ],
+            "textures": {
+                "east": "elevator_door_steel.png",
+                "west": "elevator_door_steel.png",
+                "top": "elevator_door_steel.png",
+                "down": "elevator_door_steel.png",
+                "north": "elevator_door_steel.png",
+                "south": "elevator_door_steel.png"
             },
             "is_door": true,
             "door_direction": "east",
-            "door_distance": 256.0,
+            "door_distance": 128.0,
             "door_lip": 8.0,
-            "door_speed": 300.0,
+            "door_speed": 160.0,
             "door_locked": true,
             "open_time": 5.0,
+            "door_link": "Doors_F1",
+            "uv_scale": {
+                "south": [
+                    0.5,
+                    1.0
+                ],
+                "north": [
+                    0.5,
+                    1.0
+                ]
+            },
+            "uv_shift": {
+                "south": [
+                    0.5,
+                    0.0
+                ],
+                "north": [
+                    0.5,
+                    0.0
+                ]
+            },
             "io_connections": [
                 {
                     "output": "OnFullyClosed",
@@ -1253,33 +1344,124 @@
             }
         },
         {
-            "id": "90e88a57-3b5b-5542-84ba-f89fc1b11fb3",
-            "name": "Door_F2",
+            "id": "239f70f5-09db-5d48-b010-618c502bab8a",
+            "name": "Door_F2_W",
             "pos": [
-                0.0,
+                -64.0,
                 344.0,
                 208.0
             ],
             "size": [
-                256.0,
+                128.0,
                 176.0,
                 8.0
             ],
             "textures": {
-                "east": "foxhex.jpg",
-                "west": "foxhex.jpg",
-                "top": "foxhex.jpg",
-                "down": "foxhex.jpg",
-                "north": "foxhex.jpg",
-                "south": "foxhex.jpg"
+                "east": "elevator_door_steel.png",
+                "west": "elevator_door_steel.png",
+                "top": "elevator_door_steel.png",
+                "down": "elevator_door_steel.png",
+                "north": "elevator_door_steel.png",
+                "south": "elevator_door_steel.png"
+            },
+            "is_door": true,
+            "door_direction": "west",
+            "door_distance": 128.0,
+            "door_lip": 8.0,
+            "door_speed": 160.0,
+            "door_locked": true,
+            "open_time": 5.0,
+            "door_link": "Doors_F2",
+            "uv_scale": {
+                "south": [
+                    0.5,
+                    1.0
+                ],
+                "north": [
+                    0.5,
+                    1.0
+                ]
+            },
+            "uv_shift": {
+                "south": [
+                    0.0,
+                    0.0
+                ],
+                "north": [
+                    0.0,
+                    0.0
+                ]
+            },
+            "io_connections": [
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Lift_Ride",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "aaa255e6-2956-58ac-bb04-34eeb250740f"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Lift_Go",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "5f020675-d0d3-5286-9323-cd73b621d60b"
+                }
+            ]
+        },
+        {
+            "id": "9c5aa68e-e55b-5cb6-a24c-dfd2931a4f2b",
+            "name": "Door_F2_E",
+            "pos": [
+                64.0,
+                344.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                176.0,
+                8.0
+            ],
+            "textures": {
+                "east": "elevator_door_steel.png",
+                "west": "elevator_door_steel.png",
+                "top": "elevator_door_steel.png",
+                "down": "elevator_door_steel.png",
+                "north": "elevator_door_steel.png",
+                "south": "elevator_door_steel.png"
             },
             "is_door": true,
             "door_direction": "east",
-            "door_distance": 256.0,
+            "door_distance": 128.0,
             "door_lip": 8.0,
-            "door_speed": 300.0,
+            "door_speed": 160.0,
             "door_locked": true,
             "open_time": 5.0,
+            "door_link": "Doors_F2",
+            "uv_scale": {
+                "south": [
+                    0.5,
+                    1.0
+                ],
+                "north": [
+                    0.5,
+                    1.0
+                ]
+            },
+            "uv_shift": {
+                "south": [
+                    0.5,
+                    0.0
+                ],
+                "north": [
+                    0.5,
+                    0.0
+                ]
+            },
             "io_connections": [
                 {
                     "output": "OnFullyClosed",
@@ -1639,33 +1821,124 @@
             }
         },
         {
-            "id": "1d0c814b-bc0d-560f-a92c-45bf03f8f8fe",
-            "name": "Door_F3",
+            "id": "23c6ec5e-a8c5-50ad-8dd1-6fd7b9962b3d",
+            "name": "Door_F3_W",
             "pos": [
-                0.0,
+                -64.0,
                 600.0,
                 208.0
             ],
             "size": [
-                256.0,
+                128.0,
                 176.0,
                 8.0
             ],
             "textures": {
-                "east": "foxhex.jpg",
-                "west": "foxhex.jpg",
-                "top": "foxhex.jpg",
-                "down": "foxhex.jpg",
-                "north": "foxhex.jpg",
-                "south": "foxhex.jpg"
+                "east": "elevator_door_steel.png",
+                "west": "elevator_door_steel.png",
+                "top": "elevator_door_steel.png",
+                "down": "elevator_door_steel.png",
+                "north": "elevator_door_steel.png",
+                "south": "elevator_door_steel.png"
+            },
+            "is_door": true,
+            "door_direction": "west",
+            "door_distance": 128.0,
+            "door_lip": 8.0,
+            "door_speed": 160.0,
+            "door_locked": true,
+            "open_time": 5.0,
+            "door_link": "Doors_F3",
+            "uv_scale": {
+                "south": [
+                    0.5,
+                    1.0
+                ],
+                "north": [
+                    0.5,
+                    1.0
+                ]
+            },
+            "uv_shift": {
+                "south": [
+                    0.0,
+                    0.0
+                ],
+                "north": [
+                    0.0,
+                    0.0
+                ]
+            },
+            "io_connections": [
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Lift_Ride",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "aaa255e6-2956-58ac-bb04-34eeb250740f"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Lift_Go",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "5f020675-d0d3-5286-9323-cd73b621d60b"
+                }
+            ]
+        },
+        {
+            "id": "94b1ccb0-1149-5eb6-83e8-b656d019a6d8",
+            "name": "Door_F3_E",
+            "pos": [
+                64.0,
+                600.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                176.0,
+                8.0
+            ],
+            "textures": {
+                "east": "elevator_door_steel.png",
+                "west": "elevator_door_steel.png",
+                "top": "elevator_door_steel.png",
+                "down": "elevator_door_steel.png",
+                "north": "elevator_door_steel.png",
+                "south": "elevator_door_steel.png"
             },
             "is_door": true,
             "door_direction": "east",
-            "door_distance": 256.0,
+            "door_distance": 128.0,
             "door_lip": 8.0,
-            "door_speed": 300.0,
+            "door_speed": 160.0,
             "door_locked": true,
             "open_time": 5.0,
+            "door_link": "Doors_F3",
+            "uv_scale": {
+                "south": [
+                    0.5,
+                    1.0
+                ],
+                "north": [
+                    0.5,
+                    1.0
+                ]
+            },
+            "uv_shift": {
+                "south": [
+                    0.5,
+                    0.0
+                ],
+                "north": [
+                    0.5,
+                    0.0
+                ]
+            },
             "io_connections": [
                 {
                     "output": "OnFullyClosed",
@@ -2066,12 +2339,21 @@
             "io_connections": [
                 {
                     "output": "OnMoverArrived",
-                    "target": "Door_F1",
+                    "target": "Door_F1_W",
                     "input": "Open",
                     "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba"
+                    "target_id": "fc49a987-47bc-5276-868a-1e31958c8acc"
+                },
+                {
+                    "output": "OnMoverArrived",
+                    "target": "Door_F1_E",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "a2645455-37ef-59fa-9414-af52f5db5a7c"
                 },
                 {
                     "output": "OnMoverArrived",
@@ -2488,12 +2770,21 @@
             "io_connections": [
                 {
                     "output": "OnMoverArrived",
-                    "target": "Door_F2",
+                    "target": "Door_F2_W",
                     "input": "Open",
                     "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "90e88a57-3b5b-5542-84ba-f89fc1b11fb3"
+                    "target_id": "239f70f5-09db-5d48-b010-618c502bab8a"
+                },
+                {
+                    "output": "OnMoverArrived",
+                    "target": "Door_F2_E",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "9c5aa68e-e55b-5cb6-a24c-dfd2931a4f2b"
                 },
                 {
                     "output": "OnMoverArrived",
@@ -2910,12 +3201,21 @@
             "io_connections": [
                 {
                     "output": "OnMoverArrived",
-                    "target": "Door_F3",
+                    "target": "Door_F3_W",
                     "input": "Open",
                     "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "1d0c814b-bc0d-560f-a92c-45bf03f8f8fe"
+                    "target_id": "23c6ec5e-a8c5-50ad-8dd1-6fd7b9962b3d"
+                },
+                {
+                    "output": "OnMoverArrived",
+                    "target": "Door_F3_E",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "94b1ccb0-1149-5eb6-83e8-b656d019a6d8"
                 },
                 {
                     "output": "OnMoverArrived",
@@ -3328,30 +3628,57 @@
             "io_connections": [
                 {
                     "output": "OnTrigger",
-                    "target": "Door_F1",
+                    "target": "Door_F1_W",
                     "input": "Close",
                     "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba"
+                    "target_id": "fc49a987-47bc-5276-868a-1e31958c8acc"
                 },
                 {
                     "output": "OnTrigger",
-                    "target": "Door_F2",
+                    "target": "Door_F1_E",
                     "input": "Close",
                     "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "90e88a57-3b5b-5542-84ba-f89fc1b11fb3"
+                    "target_id": "a2645455-37ef-59fa-9414-af52f5db5a7c"
                 },
                 {
                     "output": "OnTrigger",
-                    "target": "Door_F3",
+                    "target": "Door_F2_W",
                     "input": "Close",
                     "parameter": "",
                     "delay": 0.0,
                     "fire_once": false,
-                    "target_id": "1d0c814b-bc0d-560f-a92c-45bf03f8f8fe"
+                    "target_id": "239f70f5-09db-5d48-b010-618c502bab8a"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F2_E",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "9c5aa68e-e55b-5cb6-a24c-dfd2931a4f2b"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F3_W",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "23c6ec5e-a8c5-50ad-8dd1-6fd7b9962b3d"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F3_E",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "94b1ccb0-1149-5eb6-83e8-b656d019a6d8"
                 },
                 {
                     "output": "OnTrigger",

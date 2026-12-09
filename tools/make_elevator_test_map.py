@@ -28,19 +28,22 @@ The logic is two relays, and reads top to bottom:
 3. **Lift_Ride** (enabled only while a ride is under way) sends the lift
    (``MoveToPathNode`` with no parameter: to its path target). Each shaft
    door's ``OnFullyClosed`` triggers it too, so the lift leaves as soon as
-   the open door is shut.
+   the open doors are shut.
 4. **The PathNode** ``FloorN`` fires ``OnMoverArrived`` when the lift gets
-   there: it opens ``Door_FN``, rings, sets the indicators above the doors
+   there: it opens that floor's doors (``Door_FN_W`` and ``Door_FN_E``), rings, sets the indicators above the doors
    and the tablet to N, and disables ``Lift_Ride``.
 
 * Every button is greyed out while a ride is under way: its **Enabled if**
   is ``!Lift_Ride.enabled``, read straight from the relay (no wiring).
 * CALL on the floor where the lift waits, or the tablet's button for it,
   is a ride of no distance: it opens that floor's door.
-* A shaft door closing on someone in the doorway gives way and opens again
-  (an engine door rule). Its ``OnOpen`` cancels ``Lift_Go``'s pending
-  trigger, so the lift never leaves with a door open: it goes when that door
-  does shut (``OnFullyClosed``), its open time after the doorway is clear.
+* Each floor's shaft doors are two leaves that part from the middle, west
+  and east, in brushed steel (each leaf shows half the texture). Linked by
+  ``door_link``, they move together: a leaf closing on someone in the
+  doorway gives way and opens again (an engine door rule), and the other
+  leaf with it. Their ``OnOpen`` cancels ``Lift_Go``'s pending trigger, so
+  the lift never leaves with a door open: it goes when the doors do shut
+  (``OnFullyClosed``), their open time after the doorway is clear.
 * Shaft doors are locked doors (only I/O opens them, never the use key) that
   close on their own a few seconds after the lift arrives. The lift waits,
   doors shut, until called.
@@ -72,13 +75,13 @@ RX, RZ0, RZ1 = 448.0, -320.0, 192.0   # room interior: |x| < RX, RZ0 < z < RZ1
 NZ1 = RZ1 + WALL                      # 224: shaft side of the north wall
 SX, SZ1 = 224.0, 576.0                # shaft interior: |x| < SX, NZ1 < z < SZ1
 PIT = -64.0                           # shaft pit floor's underside
-DOOR_W, DOOR_H = 256.0, 176.0         # doorway in the north wall; the door
-                                      # slides east into it, so RX >= 1.5 DOOR_W
+DOOR_W, DOOR_H = 256.0, 176.0         # doorway in the north wall: two leaves
+                                      # part from the middle into the wall
 CAR_X, CAR_Z0, CAR_Z1 = 220.0, 228.0, 572.0   # lift platform footprint
 CAR_T = 16.0                          # platform thickness
 CAR_WALL_H = 200.0
 LIFT_SPEED = 110.0
-DOOR_SPEED = 300.0                    # 248 units of travel: 0.83 s
+DOOR_SPEED = 160.0                    # each leaf: 120 units of travel, 0.75 s
 DEPART_DELAY = 1.0                    # longer than a door takes to shut, so
                                       # the lift never leaves on a closing door
 DOOR_OPEN_TIME = 5.0                  # then they close on their own
@@ -89,7 +92,8 @@ FLOOR_TEX = ('Tile_03-512x512.png', 'Metal_08-512x512.png', 'BlackLodgeFloor.png
 SHAFT_TEX = 'sci_fi_texture_275.jpg'
 CAR_FLOOR_TEX = 'mtlgrate.jpeg'
 CAR_TEX = 'scifipnl01.jpeg'
-DOOR_TEX = 'foxhex.jpg'
+#: Brushed steel with a seam down the middle: each leaf shows its half.
+DOOR_TEX = 'elevator_door_steel.png'
 TRIM_TEX = 'Metal_08-512x512.png'
 LAMP_TEX = 'scifi_light_wht.png'
 SCREEN_TEX = 'black.jpeg'
@@ -218,12 +222,19 @@ LAMPS = ((-224.0, -64.0), (224.0, -64.0), (0.0, -220.0))   # ceiling lamps (x, z
 DOOR_Z0, DOOR_Z1 = RZ1 + 12.0, RZ1 + 20.0     # inside the north wall
 for i, f in enumerate(FLOORS):
     n = i + 1
-    # The shaft door: locked (only I/O opens it), it slides east into the
-    # wall, and closes on its own a few seconds after it opens.
-    span('Door_F%d' % n, -DOOR_W / 2, DOOR_W / 2, f, f + DOOR_H, DOOR_Z0, DOOR_Z1,
-         DOOR_TEX, is_door=True, door_direction='east', door_distance=DOOR_W,
-         door_lip=8.0, door_speed=DOOR_SPEED, door_locked=True,
-         open_time=DOOR_OPEN_TIME)
+    # The shaft doors: two leaves that part from the middle, west and east,
+    # into the wall. Locked (only I/O opens them); they close on their own a
+    # few seconds after they open. Linked (door_link), so a leaf that
+    # reopens for a player takes the other with it: they stay in step.
+    for side, x0, x1, direction, shift in (('W', -DOOR_W / 2, 0.0, 'west', 0.0),
+                                           ('E', 0.0, DOOR_W / 2, 'east', 0.5)):
+        span('Door_F%d_%s' % (n, side), x0, x1, f, f + DOOR_H, DOOR_Z0, DOOR_Z1,
+             DOOR_TEX, is_door=True, door_direction=direction, door_distance=DOOR_W / 2,
+             door_lip=8.0, door_speed=DOOR_SPEED, door_locked=True,
+             open_time=DOOR_OPEN_TIME, door_link='Doors_F%d' % n,
+             # Half the texture across each leaf, the seam where they meet.
+             uv_scale={'south': [0.5, 1.0], 'north': [0.5, 1.0]},
+             uv_shift={'south': [shift, 0.0], 'north': [shift, 0.0]})
     # Its frame, on the room side.
     fz0, fz1 = RZ1 - 4.0, RZ1
     span('F%d_Frame_W' % n, -DOOR_W / 2 - 16.0, -DOOR_W / 2, f, f + DOOR_H + 16.0,
@@ -364,8 +375,10 @@ for n in ALL:
 
 # 2. Lift_Go: shut the doors, start the ride, and send it in a moment if
 #    every door was already shut.
-for n in ALL:
-    wire('Lift_Go', 'OnTrigger', 'Door_F%d' % n, 'Close')
+DOORS = [('Door_F%d_W' % n, 'Door_F%d_E' % n) for n in ALL]
+for leaves in DOORS:
+    for door in leaves:
+        wire('Lift_Go', 'OnTrigger', door, 'Close')
 wire('Lift_Go', 'OnTrigger', 'Lift_Ride', 'Enable')
 wire('Lift_Go', 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Status,' + WAITING_TEXT)
 wire('Lift_Go', 'OnTrigger', 'Lift_Ride', 'Trigger', delay=DEPART_DELAY)
@@ -374,18 +387,19 @@ wire('Lift_Go', 'OnTrigger', 'Lift_Ride', 'Trigger', delay=DEPART_DELAY)
 wire('Lift_Ride', 'OnTrigger', 'Lift', 'MoveToPathNode')
 wire('Lift_Ride', 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,IN MOTION')
 wire('Lift_Ride', 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Status,')
-for n in ALL:
-    door = 'Door_F%d' % n
-    # The open door shut: the ride goes now.
-    wire(door, 'OnFullyClosed', 'Lift_Ride', 'Trigger')
-    # A door opening (for someone in the doorway) holds the ride until it
-    # shuts again.
-    wire(door, 'OnOpen', 'Lift_Go', 'CancelPending')
+for leaves in DOORS:
+    for door in leaves:
+        # The open doors shut (the two leaves together): the ride goes now.
+        wire(door, 'OnFullyClosed', 'Lift_Ride', 'Trigger')
+        # The doors opening again (for someone in the doorway) hold the ride
+        # until they shut.
+        wire(door, 'OnOpen', 'Lift_Go', 'CancelPending')
 
 # 4. Arrived: the floor's PathNode opens its door and says where the lift is.
 for n in ALL:
     node = 'Floor%d' % n
-    wire(node, 'OnMoverArrived', 'Door_F%d' % n, 'Open')
+    for door in DOORS[n - 1]:
+        wire(node, 'OnMoverArrived', door, 'Open')
     wire(node, 'OnMoverArrived', 'Ding_F%d' % n, 'PlaySound')
     for m in ALL:
         wire(node, 'OnMoverArrived', 'F%d_Indicator' % m, 'SetText', str(n))

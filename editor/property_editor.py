@@ -2112,6 +2112,17 @@ class PropertyEditor(QWidget):
             form.addRow(label, inp)
             self._widgets[f'{key}_input'] = inp
 
+        # Doors with the same link name give way together (a double door's
+        # leaves): one that reopens for a player takes the others with it.
+        link_inp = QLineEdit(str(brush.get('door_link', '') or ''))
+        link_inp.setPlaceholderText("e.g. lobby_doors")
+        link_inp.setToolTip("Doors with the same link give way together: when one "
+                            "reopens for a player, every closing door of the link does.")
+        link_inp.editingFinished.connect(
+            lambda le=link_inp: self.update_object_prop('door_link', le.text().strip()))
+        form.addRow("Linked Doors:", link_inp)
+        self._widgets['door_link_input'] = link_inp
+
         layout.addLayout(form)
 
         opt_group = QGroupBox("Door Options")

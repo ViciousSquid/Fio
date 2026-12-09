@@ -110,6 +110,7 @@ See [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor).
 - **OnMoverArrived.** A PathNode fires it when a mover reaches it, so each floor of a lift can open its own door. A GUI reads a mover's `{Lift.node}` (where it last stopped) and `{Lift.target}` (where it is going).
 - **Riding movers.** Use triggers in a mover's group are used where the mover has carried them, and decals can be attached to a mover (**Attach to Mover**, `parent_mover`) as lights and portals already could.
 - **Doors give way.** A closing door that would enter the player opens again, and an opening one waits, instead of pushing the player through the floor.
+- **Double doors.** Doors with the same **Linked Doors** name (`door_link`) give way together: when one leaf reopens for a player, the others reopen with it, so a double door's leaves stay in step.
 - **Locked hint.** A locked door shows the Locked hint only when it takes a key.
 
 See [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-Movers) and [Decals](https://github.com/ViciousSquid/Fio/wiki/Decals).
@@ -208,7 +209,7 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 
 - **button_test.** The red button is replaced by a keypad: type 1234 to open the locked door, and the lock screen beside it turns from LOCKED to UNLOCKED.
 - **gui_control_test.** One GUI panel opens portals, spawns props, flips gravity and opens a door through plain I/O, and shows what it has done without a LogicState.
-- **Elevator_Test.** A three-floor building with a working cargo lift, worked only by GUIs: a CALL panel beside each shaft door and a tablet that rides in the car, both greyed out during a ride by reading a relay's state. Its logic is two relays. CALL where the lift waits opens its door, so the lift can be entered from the start and after its door has shut. Shaft doors close themselves and give way, and floor indicators show where the lift is.
+- **Elevator_Test.** A three-floor building with a working cargo lift behind brushed-steel doors that part from the middle, worked only by GUIs: a CALL panel beside each shaft door and a tablet that rides in the car, both greyed out during a ride by reading a relay's state. Its logic is two relays. CALL where the lift waits opens its door, so the lift can be entered from the start and after its door has shut. Shaft doors close themselves and give way, and floor indicators show where the lift is.
 - **gravity_test.** A gravity chamber whose walls can each be made the floor, with physics props, monsters and an upside-down portal exit.
 - **portal_test_moving.** A portal riding a rotating turntable, linked to a fixed one.
 - **physics_test.** A tower of crate brushes knocked down by a burning, exploding oil barrel.
