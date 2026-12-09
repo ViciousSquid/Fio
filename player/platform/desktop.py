@@ -50,6 +50,10 @@ class DesktopHost(PlatformHost):
         self.gamepad_mapping = GamepadMapping()
         self._running = False
         self._pointers: Dict[int, Tuple[float, float]] = {}
+        #: Fingers that went down during the current event pump, and
+        #: those of them already lifted again (see _finger_up).
+        self._fresh_fingers: set = set()
+        self._late_lifts: set = set()
         self._pg = None
         self._surface = None
         self._joysticks: list = []
@@ -157,6 +161,7 @@ class DesktopHost(PlatformHost):
             last = now
 
             self.input_state.begin_frame()
+            self._lift_quick_taps()
             self._pump_events()
             self._read_keyboard_mouse()
             self._read_gamepads()
@@ -222,12 +227,9 @@ class DesktopHost(PlatformHost):
             elif et in (getattr(pg, 'JOYDEVICEADDED', -1), getattr(pg, 'JOYDEVICEREMOVED', -1)):
                 self._open_gamepads()
             elif et in (getattr(pg, "FINGERDOWN", -1), getattr(pg, "FINGERMOTION", -1)):
-                self._pointers[event.finger_id] = (
-                    event.x * self.width,
-                    event.y * self.height,
-                )
+                self._finger_moved(event, et == getattr(pg, "FINGERDOWN", -1))
             elif et == getattr(pg, "FINGERUP", -1):
-                self._pointers.pop(event.finger_id, None)
+                self._finger_up(event)
             elif et == pg.MOUSEBUTTONDOWN and event.button == 1:
                 self.ui_events.append(event.pos)
 
@@ -303,6 +305,28 @@ class DesktopHost(PlatformHost):
                 out[name] = bool(js.get_button(i))
         return out
 
+    def _finger_moved(self, event, down: bool) -> None:
+        self._pointers[event.finger_id] = (event.x * self.width, event.y * self.height)
+        if down:
+            self._fresh_fingers.add(event.finger_id)
+            self._late_lifts.discard(event.finger_id)
+
+    def _finger_up(self, event) -> None:
+        # A quick tap can go down and up within one event pump. Touch
+        # controls only see the fingers down when the frame samples them,
+        # so keep such a finger for this frame and lift it next pump.
+        if event.finger_id in self._fresh_fingers:
+            self._late_lifts.add(event.finger_id)
+        else:
+            self._pointers.pop(event.finger_id, None)
+
+    def _lift_quick_taps(self) -> None:
+        """Lift the quick taps the previous frame saw (call before a pump)."""
+        for finger in self._late_lifts:
+            self._pointers.pop(finger, None)
+        self._late_lifts.clear()
+        self._fresh_fingers.clear()
+
     # ------------------------------------------------------------------
     # Lifecycle helpers (overridden / extended by AndroidHost)
     # ------------------------------------------------------------------
@@ -315,6 +339,8 @@ class DesktopHost(PlatformHost):
             self.lifecycle.on_pause()
             self.touch.reset()
             self._pointers.clear()
+            self._fresh_fingers.clear()
+            self._late_lifts.clear()
             self.callbacks.on_pause()
 
     def _resume(self) -> None:

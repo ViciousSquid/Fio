@@ -77,7 +77,7 @@ def _main(argv=None) -> int:
     else:
         # No game bundled/given: run an empty session so the app still starts
         # and shows the on-screen controls (useful for a bring-up test APK).
-        print("[Fio Player] no .fiopak found — starting empty (controls + test view)")
+        print("[Fio Player] no .fiopak found — showing the start page")
 
     title = f"Fio Player — {package.title}" if package is not None else "Fio Player"
     config = HostConfig(

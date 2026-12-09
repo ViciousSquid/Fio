@@ -95,12 +95,9 @@ class AndroidHost(DesktopHost):
                 self.lifecycle.on_surface_created()
                 self._resume()
             elif et in (getattr(pg, "FINGERDOWN", -1), getattr(pg, "FINGERMOTION", -1)):
-                self._pointers[event.finger_id] = (
-                    event.x * self.width,
-                    event.y * self.height,
-                )
+                self._finger_moved(event, et == getattr(pg, "FINGERDOWN", -1))
             elif et == getattr(pg, "FINGERUP", -1):
-                self._pointers.pop(event.finger_id, None)
+                self._finger_up(event)
             elif et == getattr(pg, "VIDEORESIZE", -1):
                 self._on_resize(event.w, event.h)
             elif et in (getattr(pg, 'JOYDEVICEADDED', -1), getattr(pg, 'JOYDEVICEREMOVED', -1)):
