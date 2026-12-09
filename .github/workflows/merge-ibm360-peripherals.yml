@@ -1,3 +1,4 @@
+# Triggered by a normal GitHub Contents API push.
 name: Merge IBM System/360 OBJ models into reel-to-reel pack
 
 on:
