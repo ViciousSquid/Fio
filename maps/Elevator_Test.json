@@ -1050,7 +1050,7 @@
                                 200,
                                 240
                             ],
-                            "enabled": true,
+                            "enabled": false,
                             "enabled_if": "",
                             "goto": "",
                             "align": "center"
@@ -2790,6 +2790,33 @@
                     "delay": 1.0,
                     "fire_once": false,
                     "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "DisableElement",
+                    "parameter": "Floor1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "DisableElement",
+                    "parameter": "Floor2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "DisableElement",
+                    "parameter": "Floor3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -2862,6 +2889,24 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "EnableElement",
+                    "parameter": "Floor2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "EnableElement",
+                    "parameter": "Floor3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -2898,6 +2943,15 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "SetGuiText",
+                    "parameter": "Floor,IN MOTION",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -3324,6 +3378,33 @@
                     "delay": 1.0,
                     "fire_once": false,
                     "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "DisableElement",
+                    "parameter": "Floor1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "DisableElement",
+                    "parameter": "Floor2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "DisableElement",
+                    "parameter": "Floor3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -3396,6 +3477,24 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "EnableElement",
+                    "parameter": "Floor1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "EnableElement",
+                    "parameter": "Floor3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -3432,6 +3531,15 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "SetGuiText",
+                    "parameter": "Floor,IN MOTION",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -3858,6 +3966,33 @@
                     "delay": 1.0,
                     "fire_once": false,
                     "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "DisableElement",
+                    "parameter": "Floor1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "DisableElement",
+                    "parameter": "Floor2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "DisableElement",
+                    "parameter": "Floor3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -3930,6 +4065,24 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "EnableElement",
+                    "parameter": "Floor1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "EnableElement",
+                    "parameter": "Floor2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -3966,6 +4119,15 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "SetGuiText",
+                    "parameter": "Floor,IN MOTION",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -4109,6 +4271,46 @@
                 ],
                 "name": "Lift_Light",
                 "id": "37972927-6cb2-5d63-b0e7-28c13d102e7d",
+                "type": "light",
+                "io_enabled": true,
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                -107.0,
+                126.0,
+                300.0
+            ],
+            "properties": {
+                "radius": 200.0,
+                "intensity": 0.8,
+                "colour": [
+                    140,
+                    185,
+                    235
+                ],
+                "parent_mover": "Lift",
+                "parent_offset": [
+                    -107.0,
+                    134.0,
+                    0.0
+                ],
+                "name": "Lift_Tablet_Glow",
+                "id": "f1b09a4c-98f6-5288-8ac1-4b0b0c30d0f3",
                 "type": "light",
                 "io_enabled": true,
                 "state": "on",

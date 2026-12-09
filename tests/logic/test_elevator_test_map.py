@@ -294,7 +294,8 @@ def test_the_car_carries_its_walls_and_light(building):
     building.tick(RIDE)
     rise = LIFT_Y[3] - LIFT_Y[1]
     for name in ('Lift_Wall_W', 'Lift_Wall_E', 'Lift_Rail_W', 'Lift_Rail_E',
-                 'Lift_Panel_Board', 'Car_Panel_1', 'Car_Panel_2', 'Car_Panel_3'):
+                 'Lift_Panel_Board', 'Car_Panel_1', 'Car_Panel_2', 'Car_Panel_3',
+                 'Lift_Tablet'):
         authored = building.brushes[name]['pos'][1]
         assert building.y(name) == pytest.approx(authored + rise), name
     parenting = building.logic.parenting_runtime
@@ -302,6 +303,12 @@ def test_the_car_carries_its_walls_and_light(building):
     parenting._update_parented_lights()
     light = building.things['Lift_Light']
     assert light.pos[1] == pytest.approx(LIFT_Y[3] + 178.0)
+    # The tablet's glow rides with it, just in front of the screen.
+    glow = building.things['Lift_Tablet_Glow']
+    tablet = building.brushes['Lift_Tablet']
+    assert glow.pos[1] == pytest.approx(tablet['pos'][1] + rise)
+    assert glow.properties['colour'] != [255, 255, 255]
+    assert tablet['pos'][0] < glow.pos[0] < tablet['pos'][0] + 20.0
     labels = [building.things['Car_Panel_%d_Label' % n] for n in (1, 2, 3)]
     authored = [float(label.pos[1]) for label in labels]
     parenting._init_parented_decals()
@@ -487,3 +494,36 @@ def test_the_tablet_rides_the_lift(building):
     assert building.y('Lift_Tablet') == pytest.approx(tablet['pos'][1] + rise)
     # The screen itself -- where it is drawn and aimed at -- went up with it.
     assert gs.face_frame(tablet, 'east').origin[1] == pytest.approx(before + rise)
+
+
+def _tablet_enabled(building):
+    from engine import gui_surface as gs
+    layout = gs.layout_for(building.brushes['Lift_Tablet'], 'east')
+    return [bool(gs.find_element(layout, 'Floor%d' % n).get('enabled', True))
+            for n in (1, 2, 3)]
+
+
+def _tablet_floor_text(building):
+    from engine import gui_surface as gs
+    layout = gs.layout_for(building.brushes['Lift_Tablet'], 'east')
+    return gs.find_element(layout, 'Floor')['text']
+
+
+def test_the_tablet_greys_its_buttons_on_the_way_and_its_floor_after(building):
+    tablet = building.brushes['Lift_Tablet']
+    assert _tablet_enabled(building) == [False, True, True], "it starts at floor 1"
+    building.logic.io_manager.fire_output(tablet, 'OnFloor3')
+    building.tick(2.5)                                  # on its way
+    assert LIFT_Y[1] < building.y() < LIFT_Y[3]
+    assert _tablet_enabled(building) == [False, False, False]
+    assert _tablet_floor_text(building) == 'IN MOTION'
+    building.tick(RIDE)
+    assert building.y() == pytest.approx(LIFT_Y[3])
+    assert _tablet_floor_text(building) == 'FLOOR 3'
+    assert _tablet_enabled(building) == [True, True, False]
+    # Called from floor 2 by its call button: the tablet follows too.
+    building.press('Floor2_Call')
+    building.tick(0.5)
+    assert _tablet_enabled(building) == [False, False, False]
+    building.tick(RIDE)
+    assert _tablet_enabled(building) == [True, False, True]

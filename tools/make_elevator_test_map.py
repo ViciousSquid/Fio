@@ -19,7 +19,11 @@ floor so its top is flush with it.
   (``parent_mover``).
 * A tablet on the car's west wall (``Lift_Tablet``, a ``tools/gui`` face in
   the car's group, so it rides with the lift) has buttons 1/2/3 that do
-  what the board's buttons do, and shows the floor the lift is at.
+  what the board's buttons do, and shows the floor the lift is at (IN
+  MOTION while it moves) and lights the cab with its glow (``Lift_Tablet_Glow``,
+  a soft blue light riding the lift). Its
+  buttons grey out while the lift is on its way; the button of the floor it
+  is at stays grey.
 * Every button goes through one relay per floor, ``Goto_FloorN``: it closes
   the shaft doors, arms ``Arrive_FloorN`` and ``Depart_FloorN`` (disarming
   the others) and, a moment later, triggers ``Depart_FloorN``.
@@ -210,8 +214,12 @@ tablet_gui['elements'] = [
     gs.new_element('text', 'Floor', [16, 70, 480, 70], text='FLOOR 1', size=48,
                    font='Fio UI Bold'),
 ] + [gs.new_element('button', 'Floor%d' % n, [24 + (n - 1) * 160, 176, 144, 112],
-                    text=str(n), size=56) for n in (1, 2, 3)]
+                    text=str(n), size=56, enabled=(n != 1)) for n in (1, 2, 3)]
+# Greyed out: every button while the lift is on its way, and the button of the
+# floor it is at (floor 1 to begin with). See the wiring below.
 gs.set_layout(tablet, 'east', tablet_gui)
+# Also kept as a GUI file, to load onto any face (GUI Editor > GUI > Load GUI).
+gs.save_gui_file(tablet_gui, str(ROOT / 'assets' / 'gui' / 'lift_tablet.fiogui'))
 
 # --- Each floor: shaft door, frame, call button, panel, lamps -----------------
 DOOR_Z0, DOOR_Z1 = RZ1 + 12.0, RZ1 + 20.0     # inside the north wall
@@ -302,6 +310,15 @@ things.append(make_thing(Light, 'Lift_Light', (0.0, FLOORS[0] + 170.0, car_cz),
                          radius=420.0, intensity=1.4, colour=[255, 240, 215],
                          parent_mover='Lift',
                          parent_offset=[0.0, 170.0 + CAR_T / 2, 0.0]))
+# The tablet's own glow: a soft light the screen's blue, just in front of it,
+# riding the lift with it. It lights the wall round the screen and spills
+# into the cab, fading across it.
+SCREEN_GLOW = (TABLET_X0 + 3.0 + 10.0, TABLET_Y0 + TABLET_H / 2, car_cz)
+things.append(make_thing(Light, 'Lift_Tablet_Glow', SCREEN_GLOW,
+                         radius=200.0, intensity=0.8, colour=[140, 185, 235],
+                         parent_mover='Lift',
+                         parent_offset=[SCREEN_GLOW[0], SCREEN_GLOW[1] - (FLOORS[0] - CAR_T / 2),
+                                        0.0]))
 things.append(make_thing(Light, 'Shaft_Top_Light', (0.0, ROOF - 80.0, 300.0),
                          radius=520.0, intensity=0.7, colour=[200, 230, 255]))
 
@@ -372,10 +389,14 @@ for n in ALL:
     # Queued by the Goto relay itself, so a door reopening for a player
     # (its OnOpen, below) can cancel it.
     wire(goto, 'OnTrigger', 'Depart_Floor%d' % n, 'Trigger', delay=DEPART_DELAY)
+    # On its way: the tablet's buttons grey out until it arrives.
+    for m in ALL:
+        wire(goto, 'OnTrigger', 'Lift_Tablet', 'DisableElement', 'Floor%d' % m)
 
     depart = 'Depart_Floor%d' % n
     wire(depart, 'OnTrigger', 'Lift', 'MoveToPathNode', 'Floor%d' % n)
     wire(depart, 'OnTrigger', depart, 'Disable')
+    wire(depart, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,IN MOTION')
 
     door = 'Door_F%d' % n
     for m in ALL:
@@ -393,6 +414,10 @@ for n in ALL:
     for m in ALL:
         wire(arrive, 'OnTrigger', 'F%d_Indicator' % m, 'SetText', str(n))
     wire(arrive, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,FLOOR %d' % n)
+    # Arrived: the other floors' buttons come back; this floor's stays grey.
+    for m in ALL:
+        if m != n:
+            wire(arrive, 'OnTrigger', 'Lift_Tablet', 'EnableElement', 'Floor%d' % m)
 
 # Saved as the editor saves a map (version 5).
 data = state.get_level_data()

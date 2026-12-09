@@ -3,7 +3,10 @@
 Doom 3 puts a GUI on a face by giving it a GUI material. Fio does the same
 with the ``tools/gui`` texture (:data:`GUI_TEXTURE`): a face painted with it
 shows the GUI the brush holds for that face. Everything is in the map -- "the
-map is the program": no GUI files, no new entities.
+map is the program": no new entities, and a map never needs a GUI file. A GUI
+can also be saved as a ``.fiogui`` file (under ``assets/gui``) and loaded onto
+another face, in this map or another (:func:`save_gui_file`,
+:func:`read_gui_file`); the face then holds its own copy.
 
 Where a GUI lives
 -----------------
@@ -67,6 +70,7 @@ from __future__ import annotations
 import copy
 import functools
 import itertools
+import json
 import math
 import re
 
@@ -128,6 +132,11 @@ DEFAULT_BUTTON_FILL = [52, 86, 120]
 DEFAULT_BUTTON_BORDER = [150, 200, 240]
 DEFAULT_LIST_FILL = [30, 36, 44]
 DEFAULT_HIGHLIGHT = [70, 130, 190]
+#: A greyed-out button: its colours pulled this far towards DISABLED_GREY,
+#: and its text in DISABLED_TEXT -- dark, so it plainly cannot be pressed.
+DISABLED_GREY = [34, 36, 40]
+DISABLED_MIX = 0.85
+DISABLED_TEXT = [74, 76, 80]
 
 #: Inputs a brush with a GUI face takes, ``(name, description, param)``.
 GUI_INPUTS = (
@@ -1369,8 +1378,9 @@ def _draw_element(image, element, lookup, scale, rect, layout=None):
         border = _colour(element.get('border'), DEFAULT_BUTTON_BORDER)
         colour = _colour(element.get('colour'), DEFAULT_TEXT_COLOUR)
         if not enabled:
-            grey = [70, 72, 76]
-            fill, border, colour = _mix(fill, grey, 0.7), _mix(border, grey, 0.7), [120, 122, 126]
+            fill = _mix(fill, DISABLED_GREY, DISABLED_MIX)
+            border = _mix(border, DISABLED_GREY, DISABLED_MIX)
+            colour = list(DISABLED_TEXT)
         radius = max(0.0, min(x1 - x0, y1 - y0) * 0.15)
         line = max(1, int(round(2 * scale)))
         draw.rounded_rectangle((x0, y0, x1 - 1, y1 - 1), radius=radius,
@@ -1386,7 +1396,7 @@ def _draw_element(image, element, lookup, scale, rect, layout=None):
         colour = _colour(element.get('colour'), DEFAULT_TEXT_COLOUR)
         highlight = _colour(element.get('highlight'), DEFAULT_HIGHLIGHT)
         if not enabled:
-            colour = [120, 122, 126]
+            colour = list(DISABLED_TEXT)
         line = max(1, int(round(2 * scale)))
         draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=tuple(fill) + (255,),
                        outline=tuple(border) + (255,), width=line)
@@ -1701,3 +1711,68 @@ def draw_placeholder(size=128):
 def copy_layout(layout):
     """An independent copy of *layout* (the GUI editor edits a copy)."""
     return copy.deepcopy(layout)
+
+
+# ---------------------------------------------------------------------------
+# .fiogui files: a GUI kept to be reused
+# ---------------------------------------------------------------------------
+
+#: Where GUIs are saved, under the project root.
+GUI_FOLDER = 'assets/gui'
+GUI_FILE_EXTENSION = '.fiogui'
+#: The file's ``format`` and ``version``: a JSON object holding the layout.
+GUI_FILE_FORMAT = 'fiogui'
+GUI_FILE_VERSION = 1
+
+
+def gui_file_text(layout):
+    """The ``.fiogui`` file of *layout*: JSON, ``{"format": "fiogui",
+    "version": 1, "layout": {...}}``."""
+    if not isinstance(layout, dict):
+        raise ValueError('not a GUI layout')
+    return json.dumps({'format': GUI_FILE_FORMAT, 'version': GUI_FILE_VERSION,
+                       'layout': layout}, indent=2, allow_nan=False) + '\n'
+
+
+def layout_from_gui_file(text):
+    """The layout in the text of a ``.fiogui`` file, a fresh copy. Raises
+    ValueError for anything that is not one (a bare layout is taken too)."""
+    try:
+        data = json.loads(text.decode('utf-8-sig') if isinstance(text, bytes) else text)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError(f'not a GUI file: {exc}') from None
+    if isinstance(data, dict) and data.get('format') == GUI_FILE_FORMAT:
+        if int(data.get('version', 1) or 1) > GUI_FILE_VERSION:
+            raise ValueError('made by a newer Fio')
+        data = data.get('layout')
+    if not isinstance(data, dict) or not isinstance(data.get('elements', []), list) \
+            or 'size' not in data:
+        raise ValueError('not a GUI file: no GUI layout in it')
+    return copy.deepcopy(data)
+
+
+def save_gui_file(layout, path):
+    """Write *layout* to *path* as a ``.fiogui`` file (its folder made if
+    need be; written whole or not at all)."""
+    import os
+    text = gui_file_text(layout)
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    temporary = path + '.tmp'
+    with open(temporary, 'w', encoding='utf-8') as handle:
+        handle.write(text)
+    os.replace(temporary, path)
+
+
+def read_gui_file(path):
+    """The layout of the ``.fiogui`` file at *path* (loose or in an asset
+    archive). Raises OSError or ValueError."""
+    from engine.asset_archives import asset_bytes
+    return layout_from_gui_file(asset_bytes(path))
+
+
+def gui_files(root='.'):
+    """Every ``.fiogui`` file under ``<root>/assets/gui``, loose or archived."""
+    import os
+    from engine.asset_archives import asset_files
+    return asset_files(os.path.join(root, *GUI_FOLDER.split('/')), (GUI_FILE_EXTENSION,))

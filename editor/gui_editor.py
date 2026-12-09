@@ -26,6 +26,7 @@ undo step (as in the Surface Inspector).
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import numpy as np
@@ -35,7 +36,7 @@ from PyQt5.QtGui import (QColor, QImage, QKeySequence, QPainter, QPen, QBrush,
                          QPixmap)
 from PyQt5.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox,
-    QDialog, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+    QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
     QScrollArea, QShortcut, QSizePolicy, QSpinBox, QSplitter, QToolButton,
     QVBoxLayout, QWidget)
@@ -663,10 +664,14 @@ class GuiEditorWindow(QDialog):
         bar.addSpacing(6)
         self.preview_button = tool('Preview', self._set_preview,
                                    'Hover and press as the player will', checkable=True)
-        gui = tool('GUI', tip='Copy this GUI to use on another face')
+        gui = tool('GUI', tip='Copy this GUI to another face, or save it as a .fiogui '
+                              'file to reuse')
         gui_menu = QMenu(gui)
         gui_menu.addAction('Copy GUI', self.copy_gui)
         gui_menu.addAction('Paste GUI', self.paste_gui)
+        gui_menu.addSeparator()
+        gui_menu.addAction('Save GUI As...', self.save_gui_as)
+        gui_menu.addAction('Load GUI...', self.load_gui)
         gui.setMenu(gui_menu)
         gui.setPopupMode(QToolButton.InstantPopup)
         bar.addStretch(1)
@@ -1025,6 +1030,62 @@ class GuiEditorWindow(QDialog):
         self._commit(rebuild_list=True)
         self._refresh_pages()
         self.select(None)
+
+    # -- .fiogui files -------------------------------------------------------------
+    def gui_folder(self):
+        """``assets/gui`` under the project (made when a GUI is saved)."""
+        root = getattr(self.editor, 'root_dir', None) or os.getcwd()
+        return os.path.join(root, *gs.GUI_FOLDER.split('/'))
+
+    def save_gui_as(self):
+        """Save this face's GUI as a ``.fiogui`` file, to load onto other
+        faces and in other maps."""
+        if self.layout is None:
+            return
+        brush = self._live_brush() or {}
+        name = ''.join(c if c.isalnum() or c in '-_' else '_'
+                       for c in str(brush.get('name') or 'gui')).strip('_') or 'gui'
+        folder = self.gui_folder()
+        path, _filter = QFileDialog.getSaveFileName(
+            self, 'Save GUI', os.path.join(folder, name + gs.GUI_FILE_EXTENSION),
+            f'Fio GUI (*{gs.GUI_FILE_EXTENSION})')
+        if not path:
+            return
+        if not path.lower().endswith(gs.GUI_FILE_EXTENSION):
+            path += gs.GUI_FILE_EXTENSION
+        try:
+            gs.save_gui_file(self.layout, path)
+        except (OSError, ValueError) as exc:
+            self.status.setText(f'Could not save the GUI: {exc}')
+            return
+        self.status.setText(f'GUI saved as {os.path.basename(path)}: Load GUI on any face '
+                            f'to use it there.')
+
+    def load_gui(self):
+        """Put a ``.fiogui`` file's GUI on this face (one undo step); the
+        face holds its own copy, so the map does not need the file."""
+        brush = self._live_brush()
+        if brush is None:
+            return
+        folder = self.gui_folder()
+        path, _filter = QFileDialog.getOpenFileName(
+            self, 'Load GUI', folder if os.path.isdir(folder) else '',
+            f'Fio GUI (*{gs.GUI_FILE_EXTENSION})')
+        if not path:
+            return
+        try:
+            layout = gs.read_gui_file(path)
+        except (OSError, ValueError) as exc:
+            self.status.setText(f'Could not load {os.path.basename(path)}: {exc}')
+            return
+        if self.editor is not None and hasattr(self.editor, 'save_state'):
+            self.editor.save_state()
+        gs.set_layout(brush, self.face_key, layout)
+        self.view_page = None
+        self._commit(rebuild_list=True)
+        self._refresh_pages()
+        self.select(None)
+        self.status.setText(f'Loaded {os.path.basename(path)}.')
 
     # -- preview -----------------------------------------------------------------
     def preview_activate(self, hit):

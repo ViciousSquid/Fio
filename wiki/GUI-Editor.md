@@ -49,7 +49,7 @@ The GUI Editor is a window of its own. There is one per face: opening a face who
 | Page list | The page being viewed (see [Pages](#pages)) |
 | **Page** | Add, rename or delete a page |
 | **Preview** | Hover and press as the player will. The status line says which outputs a press fires. A button that goes to a page shows that page; this changes only what the editor shows, not the page the map starts on |
-| **GUI** | **Copy GUI** and **Paste GUI**: carry this GUI to another face (see [One GUI, many screens](#one-gui-many-screens)) |
+| **GUI** | **Copy GUI** and **Paste GUI**: carry this GUI to another face. **Save GUI As...** and **Load GUI...**: keep it as a `.fiogui` file in `assets/gui` and put it on any face, in any map (see [One GUI, many screens](#one-gui-many-screens)) |
 | Panel button (right) | Shows or hides the right-hand column. Dragging the divider does the same |
 
 ### Canvas
@@ -77,7 +77,7 @@ The column has two tabs.
 | Element | Shows | Used by the player |
 | :--- | :--- | :--- |
 | **Text** | Text, with `{store.key}` and `{param.name}` filled in. `\n` starts a new line | No |
-| **Button** | A labelled button. Greyed out while it is disabled | Fires `On<Name>` on the brush; may go to a page |
+| **Button** | A labelled button. Darkened while it is disabled, so it plainly cannot be pressed | Fires `On<Name>` on the brush; may go to a page |
 | **Image** | A texture (a path under `assets/textures`) or one of Fio's symbols | No |
 | **List** | Rows of text; the selected row is lit | Choosing a row selects it and fires `On<Name>Select`, with the row's text as the value; a row may go to a page |
 
@@ -238,6 +238,7 @@ GUIs are made to be reused across a map.
 
 - **Parameters.** Screen settings → **Parameters** holds `name=value` lines, one per line, which a text shows as `{param.name}`. Make the GUI once with `{param.title}` in its header, then give each face its own title.
 - **Copy GUI / Paste GUI** (the **GUI** menu) carries a whole GUI from one face to another, ready to have its parameters changed.
+- **Save GUI As... / Load GUI...** (the **GUI** menu) keeps a GUI as a `.fiogui` file, offered in `assets/gui`, and puts it on another face, in this map or any other. Loading is one undo step. The face keeps its own copy, so the map never needs the file, and changing one does not change the other. `assets/gui/lift_tablet.fiogui` is the tablet from `Elevator_Test`.
 - **SetGuiParam** changes a parameter from I/O.
 
 A brush that is a mover carries its screens with it: a panel inside a lift car moves and turns with the car.
