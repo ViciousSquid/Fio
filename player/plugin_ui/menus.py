@@ -14,6 +14,8 @@ performs a tapped item and returns any action the app itself must take.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..menu import Item, Page, root_page
 from . import arena
 from .lobby import Lobby, local_address
@@ -57,8 +59,8 @@ class PluginMenus:
             extra.append(Item('page:spectate', 'Spectator…'))
         if world is not None and arena.installed():
             extra.append(Item('page:lan', 'LAN multiplayer…'))
-        page = root_page(world is not None, extra)
-        return Page(page.title, page.items, self.message)
+        # replace() keeps the start page's logo flag along with its items.
+        return replace(root_page(world is not None, extra), status=self.message)
 
     def _match(self, app):
         world = app.world

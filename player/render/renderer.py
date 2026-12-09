@@ -34,8 +34,6 @@ class GLESRenderer:
         self.programs: Dict[str, int] = {}
         self.width = 1
         self.height = 1
-        self._triangle_vao = None
-        self._triangle_vbo = None
         self._scene = None
         self._start_time = 0.0
         self._batches = []
@@ -110,12 +108,12 @@ class GLESRenderer:
 
         gl.glEnable(gl.GL_DEPTH_TEST)
         gl.glClearColor(0.06, 0.07, 0.09, 1.0)
-        self._build_reference_triangle()
         self.overlay.on_gl_ready(self.programs)
         from .shadows import ShadowAtlas, MOBILE_SHADOW_TILE, PLAYER_SHADOW_TILE
         self.shadows = ShadowAtlas(self.gles, tile=MOBILE_SHADOW_TILE if self.quality.name == "mobile" else PLAYER_SHADOW_TILE)
         from .lighting import LightBuffer
         self.light_buffer = LightBuffer(gl, self.programs['world'])
+        self._assign_sampler_units()
         from .fog import FogVolumes
         self.fog_volumes = FogVolumes(gl, self.gles, steps=self.quality.fog_steps)
         from .water import WaterSurfaces
@@ -134,53 +132,6 @@ class GLESRenderer:
         self.panel_width = self.width = max(1, width)
         self.panel_height = self.height = max(1, height)
         _gl().glViewport(0, 0, self.width, self.height)
-
-    # ------------------------------------------------------------------
-    # Reference triangle (milestone 1)
-    # ------------------------------------------------------------------
-    def _build_reference_triangle(self) -> None:
-        import ctypes
-
-        import numpy as np
-
-        gl = _gl()
-        verts = np.array(
-            [0.0, 0.5, 0.0, -0.5, -0.5, 0.0, 0.5, -0.5, 0.0],
-            dtype=np.float32,
-        )
-        self._triangle_vao = gl.glGenVertexArrays(1)
-        gl.glBindVertexArray(self._triangle_vao)
-        self._triangle_vbo = gl.glGenBuffers(1)
-        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._triangle_vbo)
-        gl.glBufferData(gl.GL_ARRAY_BUFFER, verts.nbytes, verts, gl.GL_STATIC_DRAW)
-        gl.glVertexAttribPointer(0, 3, gl.GL_FLOAT, gl.GL_FALSE, 0, ctypes.c_void_p(0))
-        gl.glEnableVertexAttribArray(0)
-        gl.glBindVertexArray(0)
-
-    def _draw_reference_triangle(self) -> None:
-        import time
-
-        gl = _gl()
-        prog = self.programs.get("simple")
-        if prog is None or self._triangle_vao is None:
-            return
-        gl.glUseProgram(prog)
-
-        t = time.perf_counter() - self._start_time
-        aspect = self.width / max(1, self.height)
-        model = glmath.rotate_z(t)
-        view = glmath.identity()
-        proj = glmath.ortho(-aspect, aspect, -1.0, 1.0, -1.0, 1.0)
-
-        _set_mat4(gl, prog, "model", model)
-        _set_mat4(gl, prog, "view", view)
-        _set_mat4(gl, prog, "projection", proj)
-        _set_vec3(gl, prog, "color", (0.20, 0.85, 0.70))
-        _set_float(gl, prog, "alpha", 1.0)
-
-        gl.glBindVertexArray(self._triangle_vao)
-        gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
-        gl.glBindVertexArray(0)
 
     # ------------------------------------------------------------------
     # Per-frame
@@ -215,8 +166,6 @@ class GLESRenderer:
         gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT)
         if self._scene is not None:
             self.render_scene(render_state)
-        else:
-            self._draw_reference_triangle()
         if offscreen:
             self._target.present(self.panel_width, self.panel_height)
         self.frame_stats.update(render_width=self.width, render_height=self.height,
@@ -290,10 +239,10 @@ class GLESRenderer:
         if self.decals:
             self.decals.close()
         gl = _gl()
-        for vao in (self._triangle_vao, self._ui_vao, self._billboard_vao, self.overlay._disc_vao):
+        for vao in (self._ui_vao, self._billboard_vao, self.overlay._disc_vao):
             if vao:
                 gl.glDeleteVertexArrays(1, [vao])
-        for vbo in (self._triangle_vbo, self._ui_vbo, self._billboard_vbo, self.overlay._disc_vbo):
+        for vbo in (self._ui_vbo, self._billboard_vbo, self.overlay._disc_vbo):
             if vbo:
                 gl.glDeleteBuffers(1, [vbo])
         if self._ui_texture:
@@ -795,6 +744,25 @@ class GLESRenderer:
         brushes = world.brushes if world else self._scene['map'].get('brushes',[])
         self.frame_stats['fog_volumes'] = self.fog_volumes.render(
             brushes, view, projection, eye, visibility, time.perf_counter()-self._start_time)
+
+    def _assign_sampler_units(self):
+        """Give each of the world program's samplers its own texture unit
+        now, not when a world is first drawn. A program's samplers all start
+        on unit 0, and drawing with two sampler types (diffuse's 2D, the
+        cookies' 2D array) on one unit is GL_INVALID_OPERATION on OpenGL ES:
+        a Mali-G715 refused the start page, drawn before any world, so."""
+        from engine.shaders import COOKIE_TEXTURE_UNIT
+        gl = _gl()
+        program = self.programs['world']
+        gl.glUseProgram(program)
+        for name, unit in (('diffuse', 0), ('shadowAtlas', 1), ('fioCookies', COOKIE_TEXTURE_UNIT)):
+            location = gl.glGetUniformLocation(program, name)
+            if location != -1:
+                gl.glUniform1i(location, unit)
+        # Something complete on the cookie unit until a world binds cookies.
+        self.light_buffer._bind_cookie_placeholder()
+        gl.glActiveTexture(gl.GL_TEXTURE0)
+        gl.glUseProgram(0)
 
     def render_ui(self, state, width, height, has_world=True):
         import ctypes

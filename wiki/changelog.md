@@ -93,7 +93,8 @@ See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Colli
 - **GUI faces.** A face painted with `tools/gui` becomes an interactive, glowing screen in the manner of Doom 3: text, buttons, images and lists that the player uses by aiming and pressing Use or Fire. Buttons fire outputs on the brush, and text and conditions read [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) stores. The GUI is stored on the brush.
 - **GUI Editor.** Opened from the Surface Inspector's **GUI** button. It lays out elements on a canvas, with Properties and Elements as tabs, and **Apply** offers to reshape the brush to the GUI's proportions.
 - **GUI look and feel.** Modern buttons have square corners. A text element can sit on a strip (a banner), a button can have a corner cut off, and coming onto a usable button plays a gentle beep. In the GUI Editor, a bar under the tabs holds **+** and **−** (add and delete an element) and **Apply**.
-- **GUI files.** **New GUI** starts a blank GUI on the face. `assets/gui` has eleven example GUIs to start from: call, door, light and keypad panels, signs, a paged menu, and green and amber terminals with mail and notes. **Save GUI As...** and **Load GUI...** keep a GUI as a `.fiogui` file in `assets/gui`, to use again on any face.
+- **GUI files.** **New GUI** starts a blank GUI on the face. `assets/gui` has fourteen example GUIs to start from: call, door and light panels, modern and retro keypads, a lock screen, signs, a paged menu, a green readout on an old monitor, and green and amber terminals with mail and notes.
+- **Keypads.** A button's **Action** makes it a keypad key that types, clears or enters. The keypad checks the screen's `code` itself, shows what is typed and fires `OnCodeCorrect` or `OnCodeWrong`, so a keypad door needs one wire. **Save GUI As...** and **Load GUI...** keep a GUI as a `.fiogui` file in `assets/gui`, to use again on any face.
 
 See [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor).
 
@@ -197,6 +198,7 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 
 ## MAPS AND ASSETS
 
+- **button_test.** The red button is replaced by a keypad: type 1234 to open the locked door, and the lock screen beside it turns from LOCKED to UNLOCKED.
 - **Elevator_Test.** A three-floor building with a working lift, worked only by GUIs: a CALL panel beside each shaft door and a tablet that rides in the car, both greyed out while the lift moves. Shaft doors close themselves and give way, and floor indicators show where the lift is.
 - **gravity_test.** A gravity chamber whose walls can each be made the floor, with physics props, monsters and an upside-down portal exit.
 - **portal_test_moving.** A portal riding a rotating turntable, linked to a fixed one.
@@ -219,6 +221,8 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 - **Asset archives.** A backslash in an archive member name is now caught on Windows as well.
 - **Wide lines.** Line widths above 1.0 are no longer requested in forward-compatible OpenGL contexts (macOS, Mesa), which refuse them.
 - **Android player.** The strata-wall shader is built by the player's own GLES compiler.
+- **Android player starts on a real phone.** Builds could link the Java bridge (pyjnius) to the wrong Android host, so the player quit as it started on a Pixel 8a while the emulator was fine. It is now pinned, and the APK check refuses such a build.
+- **Android start page.** With no world open, the player shows the Fio logo, what it plays (worlds made in the Fio editor, as `.fiopak` files), a link to github.com/vicioussquid/fio, and **Open a world (.fiopak)**. The file picker opens only from that button.
 - **Missing files.** Every file Fio is asked for and cannot find goes into one list. The first report of each posts one warning to the Debug Console, maps and the engine's own assets are checked on load and when Play starts, and the console's `missing` lists them (`missing clear` forgets them). See [Missing Files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files).
 - **Untrusted maps and assets.** Terrain paint is limited to 4096 chunks per layer, a glTF reads each external buffer once within a size cap, OBJ files are capped at 6 million vertex records, map-chosen sprites and HUD images are size-checked before decoding, a corrupt package sound no longer ends the game, and an export only collects linked maps from `maps/`.
 - **Read-only installs.** On Windows a folder's writability is tested by writing to it, so Program Files installs and Controlled Folder Access no longer break every settings save, autosave and crash log.

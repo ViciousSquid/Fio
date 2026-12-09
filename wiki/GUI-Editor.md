@@ -84,7 +84,7 @@ Under both tabs is a bar:
 | Element | Shows | Used by the player |
 | :--- | :--- | :--- |
 | **Text** | Text, with `{store.key}` and `{param.name}` filled in. `\n` starts a new line. **Strip behind it** puts it on a solid strip of its own colour, the size of the element: a banner across the top, white on black | No |
-| **Button** | A labelled button. Darkened while it is disabled, so it plainly cannot be pressed. **Cut corner** cuts one corner off at 45 degrees and squares the other three; the cut-off corner is neither lit nor pressed | Fires `On<Name>` on the brush; may go to a page |
+| **Button** | A labelled button. Darkened while it is disabled, so it plainly cannot be pressed. **Cut corner** cuts one corner off at 45 degrees and squares the other three; the cut-off corner is neither lit nor pressed. **Action** makes it a keypad key (see [Keypads](#keypads)) | Fires `On<Name>` on the brush; may go to a page; a keypad key types, clears or enters |
 | **Image** | A texture (a path under `assets/textures`) or one of Fio's symbols | No |
 | **List** | Rows of text; the selected row is lit | Choosing a row selects it and fires `On<Name>Select`, with the row's text as the value; a row may go to a page |
 
@@ -256,7 +256,7 @@ A brush that is a mover carries its screens with it: a panel inside a lift car m
 
 `assets/gui` comes with ready-made screens to load (**GUI > Load GUI...**) and wire up. They are rebuilt by `tools/make_example_guis.py`.
 
-<img src="images/gui-editor/example-guis.png" width="900" alt="The example GUIs: call button, door control, light switch, confirm, keypad, counter, information and warning signs, a menu with pages, and green and amber terminals">
+<img src="images/gui-editor/example-guis.png" width="900" alt="The example GUIs: call button, door control, light switch, confirm, keypads, a lock screen, counter, information and warning signs, a menu with pages, a green monitor readout and green and amber terminals">
 
 | File | What it is | Outputs | Change with |
 | :--- | :--- | :--- | :--- |
@@ -264,15 +264,28 @@ A brush that is a mover carries its screens with it: a panel inside a lift car m
 | `door_control` | OPEN and CLOSE under a banner | `OnOpen`, `OnClose` | `{param.title}`; `SetGuiText "Status,..."` |
 | `light_switch` | ON and OFF | `OnLightsOn`, `OnLightsOff` | `{param.title}` |
 | `confirm` | A question with YES and NO | `OnYes`, `OnNo` | `{param.message}` |
-| `keypad` | Keys 0-9, CLR and OK over a display | `OnKey0` … `OnKey9`, `OnClear`, `OnEnter` | `SetGuiText "Code,..."` |
+| `keypad` | A door keypad: keys 0-9, CLR and OK under the code typed so far. It checks the code itself (see [Keypads](#keypads)) | `OnCodeCorrect`, `OnCodeWrong` (and each key's `OnKey0` … `OnKey9`, `OnClear`, `OnEnter`) | `{param.code}` (1234); `mask=yes` shows stars |
+| `keypad_retro` | The same keypad in green on an old monitor (`decals/compscreen01`) | as `keypad` | as `keypad` |
+| `lock_screen` | A door sign: LOCK, SECURITY DOOR, the zone, RESTRICTED ACCESS and a red LOCKED strip | | `{param.title}`, `{param.zone}`, `{param.notice}`; `HideElement Locked` + `ShowElement Unlocked` turn it green |
 | `counter` | A number between - and + | `OnDecrease`, `OnIncrease` | `{param.label}`; `SetGuiText "Value,..."` |
 | `info_sign` | A banner and a paragraph | | `{param.title}`, `{param.text}` (`\n` for a new line) |
 | `warning_sign` | A blinking WARNING banner | | `{param.text}` |
 | `menu` | Pages: STATUS and LOGS from a main page, each with BACK | `OnLogsSelect` (the row's text) | `{param.title}`; `SetGuiText "Status,..."` |
+| `crt_status` | A green systems readout on the old monitor, with ACK | `OnAcknowledge` | `{param.title}`, `{param.status}` |
 | `terminal_mail` | A green terminal: an inbox, each message on its own page | `OnItemsSelect` | Edit the rows and pages in the GUI Editor |
 | `terminal_notes` | An amber terminal: notes, the same way | `OnItemsSelect` | Edit the rows and pages in the GUI Editor |
 
 `lift_tablet` is the tablet from `Elevator_Test`.
+
+The old monitor (`decals/compscreen01`) is only used for green screens, and only for some: `terminal_mail` keeps the terminal look. Everything on it stays inside the monitor's glass.
+
+### Keypads
+
+A button's **Action** makes it a keypad key: **type** adds its **Value** to what has been typed, **clear** empties it and **enter** checks it against the screen's parameter `code`. Enter fires `OnCodeCorrect` or `OnCodeWrong` on the brush (the value: what was typed) and shows `ACCESS GRANTED` or `WRONG CODE` (the parameters `correct_message` and `wrong_message` change them). The keypad writes the parameters `entry` (what to show: stars while `mask` is yes), `typed` and `message`, so a text `{param.entry}` shows the code as it is typed. A keypad takes no more keys than its code is long.
+
+So a keypad door needs one wire. In `maps/button_test.json` (built by `tools/make_button_test_map.py`), the keypad's `OnCodeCorrect` opens the locked `door` and turns the lock screen from LOCKED to UNLOCKED. The code is 1234.
+
+Leaving **Preview** in the GUI Editor forgets what was typed.
 
 ## The shape of the face
 

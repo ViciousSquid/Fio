@@ -181,17 +181,11 @@
  },
  "button_test.json": {
   "brushes": 11,
-  "digest": "57efad3f4e8a34cb432df605a370080ecc888eaee322157c397a8d128eb2b6e1",
+  "digest": "b89b314bf40cabb67892ec31774c6b2be8a0dffcf8d45c6074aa76c4ab5740f7",
   "encodings": {
    "box": 11
   },
-  "inconsistencies": {
-   "6f96b622-d7c4-4cd5-bf5e-c3bec611dfa9": {
-    "runtime_keys": [
-     "original_pos"
-    ]
-   }
-  }
+  "inconsistencies": {}
  },
  "dLight2_Test.json": {
   "brushes": 5,

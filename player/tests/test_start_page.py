@@ -78,3 +78,18 @@ def test_the_website_link_sits_under_the_first_line_and_opens(monkeypatch):
     assert opened == [WEBSITE]
     from player.plugin_ui.menus import PluginMenus
     assert PluginMenus().activate('website', None) == 'website'
+
+
+def test_the_menu_the_app_shows_keeps_the_start_page_logo():
+    """The app's menus come through PluginMenus, which used to rebuild the
+    root page and drop its logo, so the phone drew no logo."""
+    from types import SimpleNamespace
+
+    from player.plugin_ui.menus import PluginMenus
+
+    menus = PluginMenus()
+    menus.message = 'note'
+    page = menus.current(SimpleNamespace(world=None))
+    assert page.logo
+    assert page.status == 'note'
+    assert page.items == root_page(False).items
