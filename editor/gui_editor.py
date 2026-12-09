@@ -525,7 +525,8 @@ class GuiEditorWindow(QDialog):
         if self.editor is not None and hasattr(self.editor, 'save_state'):
             self.editor.save_state()
         gs.set_layout(brush, self.face_key, gs.new_layout(size))
-        self._commit()
+        # Before the window is built: the map changed, nothing to repaint yet.
+        self._note_change()
 
     def current_view_page(self):
         layout = self.layout
@@ -570,7 +571,8 @@ class GuiEditorWindow(QDialog):
     def _close_undo(self):
         self._undo_open = False
 
-    def _commit(self, rebuild_list=False):
+    def _note_change(self):
+        """The map changed: GUI faces redraw, the level is unsaved."""
         gs.touch()
         editor = self.editor
         if editor is not None:
@@ -580,6 +582,9 @@ class GuiEditorWindow(QDialog):
                     editor.update_views()
             except Exception as exc:
                 print(f'[GUI Editor] commit: {exc}')
+
+    def _commit(self, rebuild_list=False):
+        self._note_change()
         if rebuild_list:
             self._refresh_list()
         self.canvas.update()

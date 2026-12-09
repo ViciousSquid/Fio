@@ -319,8 +319,9 @@ class SurfaceInspector(QDialog):
         fit_row.addStretch(1)
         outer.addLayout(fit_row)
 
-        # --- Projection + tidy-up buttons ---
-        proj_row = QHBoxLayout()
+        # --- Projection + tidy-up buttons, in one grid so each column lines
+        # up: Natural / Axial / Match Grid over Flip H / Flip V / FIT ---
+        proj_row = QGridLayout()
         self.natural_btn = QPushButton("Natural")
         self.natural_btn.setCheckable(True)
         self.natural_btn.setToolTip(
@@ -329,33 +330,48 @@ class SurfaceInspector(QDialog):
             "Stays on: resizing the brush reveals more texture instead of\n"
             "stretching it.  Setting a scale by hand switches it off.")
         self.natural_btn.clicked.connect(self._toggle_natural)
-        proj_row.addWidget(self.natural_btn)
+        proj_row.addWidget(self.natural_btn, 0, 0)
 
         self.axial_btn = QPushButton("Axial")
         self.axial_btn.setToolTip(
             "Back to a plain world-axis projection at natural size, dropping\n"
             "any texture rotation the face picked up from turning its brush")
         self.axial_btn.clicked.connect(self._apply_axial)
-        proj_row.addWidget(self.axial_btn)
+        proj_row.addWidget(self.axial_btn, 0, 1)
 
         self.match_grid_btn = QPushButton("Match Grid")
         self.match_grid_btn.setToolTip("Snap every value to its Step increment")
         self.match_grid_btn.clicked.connect(self._match_grid)
-        proj_row.addWidget(self.match_grid_btn)
-        proj_row.addStretch(1)
-        outer.addLayout(proj_row)
+        proj_row.addWidget(self.match_grid_btn, 0, 2)
 
-        flip_row = QHBoxLayout()
+        flip_row = proj_row
         self.flip_h_btn = QPushButton("Flip H")
         self.flip_h_btn.setToolTip("Mirror the texture horizontally")
         self.flip_h_btn.clicked.connect(lambda: self._flip(horizontal=True))
-        flip_row.addWidget(self.flip_h_btn)
+        flip_row.addWidget(self.flip_h_btn, 1, 0)
         self.flip_v_btn = QPushButton("Flip V")
         self.flip_v_btn.setToolTip("Mirror the texture vertically")
         self.flip_v_btn.clicked.connect(lambda: self._flip(vertical=True))
-        flip_row.addWidget(self.flip_v_btn)
-        flip_row.addStretch(1)
-        outer.addLayout(flip_row)
+        flip_row.addWidget(self.flip_v_btn, 1, 1)
+        # FIT: the Asset Browser's FIT (MainWindow.fit_textures) -- W x H
+        # repeats of the texture across the face, from the spinners above.
+        self.fit_btn = QPushButton("FIT")
+        self.fit_btn.setToolTip(
+            "Fit the texture to the face: W times across it and H times up\n"
+            "it (the Fit values above). The same as FIT in the Asset Browser.")
+        self.fit_btn.clicked.connect(self._fit)
+        flip_row.addWidget(self.fit_btn, 1, 2)
+        proj_row.setColumnStretch(3, 1)
+        outer.addLayout(proj_row)
+
+    def _fit(self):
+        """FIT, as the Asset Browser's FIT button does it."""
+        fit = getattr(self.editor, 'fit_textures', None)
+        if fit is None or fit():
+            return
+        toast = getattr(self.editor, 'show_toast', None)
+        if toast is not None:
+            toast("Fit: select a brush or pick a face first")
 
     @staticmethod
     def _dim(widget):
@@ -582,7 +598,7 @@ class SurfaceInspector(QDialog):
                        self.hstretch_step, self.vstretch_step,
                        self.fit_w, self.fit_h,
                        self.natural_btn, self.axial_btn, self.match_grid_btn,
-                       self.flip_h_btn, self.flip_v_btn):
+                       self.flip_h_btn, self.flip_v_btn, self.fit_btn):
             widget.setEnabled(editable)
 
     def sync_face_mode(self, active):

@@ -582,9 +582,12 @@ def test_the_fit_button_fits_the_picked_face(inspector):
     assert ft.get_transform(brush, 'north')['scale'] == (4.0, 0.5)
 
 
-def test_the_fit_button_moved_out_of_the_inspector(inspector):
-    _, panel, _ = inspector
-    assert not hasattr(panel, 'fit_btn')
+def test_the_inspector_fit_button_fits_the_picked_face(inspector):
+    host, panel, brush = inspector
+    panel.fit_w.setValue(4.0)
+    panel.fit_h.setValue(0.5)
+    panel.fit_btn.click()
+    assert ft.get_transform(brush, 'north')['scale'] == (4.0, 0.5)
 
 
 def test_every_action_bar_button_is_dark_grey_with_orange_highlights(qt_app, tmp_path):
@@ -1540,3 +1543,55 @@ def test_shift_5_fits_every_face_of_the_selected_brushes(main_window):
             assert mapping['texture'] == 'tex_%s.png' % face
     host.undo()
     assert ft.get_transform(host.state.brushes[0], 'east')['scale'] == (5.0, 3.0)
+
+
+def test_fit_sits_under_match_grid_right_of_flip_v_and_fits(inspector, monkeypatch):
+    host, panel, brush = inspector
+    panel.show()
+    fit, grid, flip_v = panel.fit_btn, panel.match_grid_btn, panel.flip_v_btn
+    left = lambda w: w.mapTo(panel, w.rect().topLeft()).x()
+    top = lambda w: w.mapTo(panel, w.rect().topLeft()).y()
+    assert fit.text() == 'FIT'
+    assert abs(left(fit) - left(grid)) <= 1 and top(fit) > top(grid)
+    assert left(fit) > left(flip_v) and abs(top(fit) - top(flip_v)) <= 1
+    calls = []
+    monkeypatch.setattr(host, 'fit_textures', lambda: calls.append(1) or True)
+    fit.click()
+    assert calls == [1]
+
+
+def test_fit_with_nothing_to_fit_says_so(inspector, monkeypatch):
+    host, panel, _ = inspector
+    monkeypatch.setattr(host, 'fit_textures', lambda: False)
+    host.toasts.clear()
+    panel.fit_btn.click()
+    assert any('Fit: select a brush or pick a face first' in t for t in host.toasts)
+
+
+def test_gui_opens_the_real_gui_editor_on_a_fresh_face(inspector):
+    """The first time: the face has no GUI yet, so the editor makes an
+    empty one -- before its window (and canvas) exist."""
+    from editor import gui_editor
+    from engine import gui_surface as gs
+    host, panel, brush = inspector
+    ft.set_transform(brush, 'north', texture='tools/gui.png')
+    panel.refresh_from_face()
+    assert gs.layout_for(brush, 'north') is None
+    opened = []
+    real = gui_editor.GuiEditorWindow
+
+    class Recording(real):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            opened.append(self)
+
+    gui_editor.GuiEditorWindow = Recording
+    try:
+        panel.gui_btn.click()
+    finally:
+        gui_editor.GuiEditorWindow = real
+    assert opened, 'the GUI Editor did not open'
+    assert gs.layout_for(brush, 'north') is not None
+    for window in opened:
+        window.close()
+        window.deleteLater()

@@ -76,6 +76,7 @@ The Step field beside each value sets how far its arrows move it.
 | **Axial** | Goes back to a plain world-axis projection at natural size, dropping any rotation the face picked up when its brush was turned. |
 | **Match Grid** | Snaps every value to its Step. |
 | **Flip H** / **Flip V** | Mirrors the texture horizontally or vertically. |
+| **FIT** | Under **Match Grid**, right of **Flip V**. Fits the texture with the W and H above, the same as **FIT** in the Asset Browser. |
 
 ### Behaviour worth knowing
 
