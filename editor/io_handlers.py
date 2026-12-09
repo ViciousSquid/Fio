@@ -584,12 +584,21 @@ def register_all_input_handlers(io_manager: IOManager):
         if (lo_x <= player_pos.x <= hi_x and
             lo_y <= player_pos.y <= hi_y and
             lo_z <= player_pos.z <= hi_z):
+            # A Once trigger fires once, however it is asked: this is its
+            # one firing, or nothing when it has had it.
+            if not logic.trigger_runtime.claim_once(entity):
+                return
             logic.io_manager.fire_output(entity, 'OnTrigger')
+
+    def trigger_reset(entity, param, logic):
+        logic.trigger_runtime.rearm(entity)
+        debug_log('Trigger', f"Reset trigger '{entity.get('name', 'unnamed')}'")
     
     io_manager.register_input_handler('trigger', 'enable', trigger_enable)
     io_manager.register_input_handler('trigger', 'disable', trigger_disable)
     io_manager.register_input_handler('trigger', 'toggle', trigger_toggle)
     io_manager.register_input_handler('trigger', 'touchtest', trigger_touch_test)
+    io_manager.register_input_handler('trigger', 'reset', trigger_reset)
 
     # ==========================================================================
     # TRIGGER — teleport inputs

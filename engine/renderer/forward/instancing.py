@@ -921,7 +921,16 @@ class InstancingMixin:
     #: the set starts again.
     MODEL_RUN_VAOS = 256
 
-    def _model_run_vao(self, stream, obj, base):
+    def _release_model_run_vaos(self, stream):
+        """Delete *stream*'s run vertex arrays, and the plan naming them."""
+        vaos = stream.run_vaos
+        if vaos:
+            names = list(vaos.values())
+            gl_state.glDeleteVertexArrays(len(names), names)
+            vaos.clear()
+        stream.plan = None
+
+    def _model_run_vao(self, stream, obj, base, room=True):
         """A vertex array over model *obj*'s vertices and *stream*'s instance
         rows read from row *base*.
 
@@ -938,11 +947,11 @@ class InstancingMixin:
         vao = vaos.get(key)
         if vao is not None:
             return vao
-        if len(vaos) >= self.MODEL_RUN_VAOS:
-            names = list(vaos.values())
-            gl_state.glDeleteVertexArrays(len(names), names)
-            vaos.clear()
-            stream.plan = None              # it names the arrays just deleted
+        if room and len(vaos) >= self.MODEL_RUN_VAOS:
+            # Not part way through a plan (*room* False): its runs aimed so
+            # far would name the arrays deleted here. The plan makes its room
+            # before it starts.
+            self._release_model_run_vaos(stream)
         vao = gl.glGenVertexArrays(1)
         gl_state.glBindVertexArray(vao)
         gl.glBindBuffer(gl.GL_ARRAY_BUFFER, obj.vbo)

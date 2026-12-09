@@ -47,6 +47,9 @@ class RenderState:
         self.editor_camera_yaw = 0.0
         self.editor_camera_pitch = 0.0
         self.editor_camera_fov = 90.0
+        # Play: the view angle a view effect asks for this frame (a dolly
+        # zoom trigger, engine.dolly_zoom), 0.0 for the player's own.
+        self.view_fov = 0.0
         
         # Player
         self.player_pos = glm.vec3(0, 0, 0)
@@ -190,6 +193,7 @@ class RenderState:
         self.editor_camera_yaw = 0.0
         self.editor_camera_pitch = 0.0
         self.editor_camera_fov = 90.0
+        self.view_fov = 0.0
         self.player_pos = _ORIGIN
         self.light_fade_range = None  # optional live-world boundary, in world units
         self.player_angle = 0.0

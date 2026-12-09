@@ -25,8 +25,15 @@ except ImportError:
 
 
 def _trigger_is_once(brush) -> bool:
-    """Whether a trigger brush fires only once ('Once', any case)."""
-    return str(brush.get('trigger_type', 'multiple')).strip().lower() == 'once'
+    """Whether a trigger brush fires only once ('Once', any case). A trigger
+    with no type is Once: what the editor shows it as and makes it
+    (brush_kinds.make_trigger).
+
+    A Once trigger fires the first time it is entered and never again in the
+    play session -- not on re-entry, not after a save is loaded (the fired
+    set is saved with the game), and no OnEndTouch but the one that closes
+    the pass it fired on."""
+    return str(brush.get('trigger_type', 'Once')).strip().lower() == 'once'
 
 
 def _trigger_activation(brush) -> str:
@@ -84,6 +91,13 @@ class LogicTriggers:
         self._deferred_events = []
         self._deferred_lock = threading.Lock()
         self.fired_once_triggers = set()
+        #: Once triggers whose firing pass is still open: their one
+        #: OnEndTouch is still to come.
+        self._once_open = set()
+        #: Dolly zoom view effects (engine.dolly_zoom) of the triggers the
+        #: player is walking through.
+        from .dolly_zoom import DollyZoomRuntime
+        self.dolly = DollyZoomRuntime()
         self.hurt_trigger_timers = {}
         self._trigger_contacts = {}
         self.player_in_triggers = set()
@@ -147,6 +161,8 @@ class LogicTriggers:
         # (_trigger_poll_phase) the first time the scheduler sees it.
         self._trigger_poll_elapsed = 0.0
         fresh('_trigger_poll_elapsed_by_bid')
+        fresh('_once_open')
+        self.dolly.reset()
         # Each use-key press gets a generation number consumed independently
         # per trigger, so a fast trigger cannot steal a slower one's press.
         self._trigger_use_generation = 0
@@ -709,6 +725,12 @@ class LogicTriggers:
             if due_ids:
                 self._poll_triggers(trigger_ids=due_ids)
 
+        if self.dolly.active:
+            player = self.logic.player_runtime.player
+            if player is not None:
+                position = (float(player.pos.x), float(player.pos.y), float(player.pos.z))
+                self.dolly.update(step, position, self.logic.camera.frustum_fov)
+
     #: Played from the player when a blow kills them.
     DEATH_SOUND = _gameplay_sounds.DEATH_SOUND
 
@@ -846,7 +868,9 @@ class LogicTriggers:
             if activator_type == 'player':
                 damage = _trigger_damage(brush)
                 self._apply_player_damage(damage)
-                self.hurt_trigger_timers[trigger_id] = self.HURT_INTERVAL
+                # A Once trigger hurts once: no blows after the first.
+                if not once:
+                    self.hurt_trigger_timers[trigger_id] = self.HURT_INTERVAL
 
         elif action == 'target':
             if self.logic.io_manager:
@@ -856,6 +880,10 @@ class LogicTriggers:
                 self.logic.io_manager.fire_output(
                     brush, 'OnTrigger', activator_entity=activator_entity
                 )
+
+        # A dolly zoom plays for the player while they walk through.
+        if activator_type == 'player' and brush.get('dolly_zoom'):
+            self._begin_dolly(brush, trigger_id)
 
         # Optional checkpoint: the save/load runs on the UI thread, where the
         # console's quicksave/quickload own the save slot, one frame later.
@@ -872,6 +900,53 @@ class LogicTriggers:
         )
         if once:
             self.fired_once_triggers.add(trigger_id)
+            self._once_open.add(trigger_id)
+
+    def trigger_id_of(self, brush):
+        """The id this runtime keys *brush* by (its ``id``, else its place in
+        the brush list), or None for a brush that is not a live trigger."""
+        bid = brush.get('id')
+        if bid is not None and bid in self._trigger_brush_by_bid:
+            return bid
+        for bid, live in self._trigger_brushes:
+            if live is brush:
+                return bid
+        return None
+
+    def claim_once(self, brush):
+        """Whether *brush* may fire now, outside an entry (TouchTest): always
+        for a Multiple trigger; for a Once trigger only if it has never
+        fired, and then this is its one firing."""
+        if not _trigger_is_once(brush):
+            return True
+        bid = self.trigger_id_of(brush)
+        if bid is None:
+            bid = brush.get('id') or id(brush)
+        if bid in self.fired_once_triggers:
+            return False
+        self.fired_once_triggers.add(bid)
+        return True
+
+    def rearm(self, brush):
+        """The Reset input: a Once trigger that has fired may fire once more
+        (on the next entry). An activator already inside must leave and come
+        back: being inside is not entering. A Multiple trigger ignores it."""
+        if not _trigger_is_once(brush):
+            return
+        bid = self.trigger_id_of(brush)
+        for key in {bid, brush.get('id')} - {None}:
+            self.fired_once_triggers.discard(key)
+            self._once_open.discard(key)
+
+    def _begin_dolly(self, brush, trigger_id):
+        player = self.logic.player_runtime.player
+        if player is None or self.logic.camera.is_overhead():
+            return
+        eye_height = float(getattr(player, 'view_height',
+                                   getattr(player, 'camera_height', 0.0)) or 0.0)
+        eye = (float(player.pos.x), float(player.pos.y) + eye_height, float(player.pos.z))
+        self.dolly.begin(trigger_id, brush, eye, float(player.angle),
+                         self.logic.editor_state.brushes)
 
     def _on_trigger_exit(
         self,
@@ -880,6 +955,14 @@ class LogicTriggers:
         activator_type='player',
         activator_entity=None,
     ):
+        if activator_type == 'player':
+            self.dolly.end(trigger_id)
+        if _trigger_is_once(brush):
+            # A Once trigger's one OnEndTouch closes the pass it fired on;
+            # leaving it on any later pass is nothing.
+            if trigger_id not in self._once_open:
+                return
+            self._once_open.discard(trigger_id)
         if self.logic.io_manager:
             self.logic.io_manager.fire_output(
                 brush, 'OnEndTouch', activator_entity=activator_entity

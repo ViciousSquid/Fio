@@ -109,7 +109,10 @@ BEHAVIOUR_FLAGS = ('is_trigger', 'is_mover', 'is_door', PHYSICS_FLAG, GRAVITY_FL
 #: Each kind's own settings: they go with the kind.
 TRIGGER_KEYS = ('trigger_type', 'trigger_filters', 'trigger_poll_interval',
                 'trigger_activation', 'trigger_action', 'trigger_save', 'use_label',
-                'target_node', 'show_aabb_bounds', 'hurt', 'hurt_amount')
+                'target_node', 'show_aabb_bounds', 'hurt', 'hurt_amount',
+                # A dolly zoom (engine.dolly_zoom.DOLLY_KEYS).
+                'dolly_zoom', 'dolly_strength', 'dolly_max_fov', 'dolly_ease_in',
+                'dolly_return_time')
 MOVER_KEYS = ('speed', 'distance', 'direction', 'path_target', 'start_on',
               'rotate', 'rot_axis')
 DOOR_KEYS = ('door_direction', 'door_distance', 'door_lip', 'door_speed',

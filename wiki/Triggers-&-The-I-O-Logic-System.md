@@ -159,7 +159,7 @@ A trigger is a brush with `is_trigger: true` (Property editor → *Is Trigger*).
 
 | Brush key | Default | Values | Meaning |
 | :--- | :--- | :--- | :--- |
-| `trigger_type` | `multiple` at runtime (the editor's combo starts at `Once`) | `Once`, `Multiple` (case-insensitive) | A `Once` trigger is spent after its first activation for the session |
+| `trigger_type` | `Once` (a trigger with no type is Once, as the editor shows it) | `Once`, `Multiple` (case-insensitive) | `Once`: fires on its first activation and never again (see below); `Multiple`: on every activation |
 | `trigger_activation` | `touch` | `touch`, `use` | Touch: an activator inside the brush AABB. Use: the player presses Use within `use_radius` while facing the centre |
 | `trigger_action` | `target` | `target`, `teleport`, `hurt` | What an activation does (below) |
 | `trigger_filters` | `["player"]` | any of `player`, `props`, `monsters` (list, or a comma/space-separated string) | Which entity classes can activate it |
@@ -170,6 +170,11 @@ A trigger is a brush with `is_trigger: true` (Property editor → *Is Trigger*).
 | `hurt_amount` (else `damage`) | `10` | integer ≥ 0 | Damage of a `hurt` trigger |
 | `trigger_save` | `none` | `none`, `quicksave`, `quickload` | Queues that console command on activation |
 | `disabled` | `false` | bool | A disabled trigger is not polled |
+| `dolly_zoom` | `false` | bool | A dolly zoom while the player walks through (below) |
+| `dolly_strength` | `2.0` | 0.1 – 5 | 1: the far wall keeps its size; above 1 it shrinks as the player nears it |
+| `dolly_max_fov` | `140` | 60 – 170 degrees | The widest the view goes |
+| `dolly_ease_in` | `64` | world units | How far into the trigger the effect takes to come in |
+| `dolly_return_time` | `0.6` | seconds | Back to the player's own view after they step out |
 
 Behaviour:
 
@@ -178,8 +183,12 @@ Behaviour:
 * On activation, by `trigger_action`:
   * `target` — fires `OnStartTouch`, then `OnTrigger`, with the activator as chain activator.
   * `teleport` — moves the activator to `target_node` (the player's velocity is zeroed), then fires `OnTeleport`. `OnTrigger` is **not** fired.
-  * `hurt` — damages the player by `hurt_amount` on entry and again while the player stays inside: a countdown of `HURT_INTERVAL = 0.5` s is reduced by the trigger's poll interval at each poll and damage is applied when it reaches zero (so once per poll at the default 1.0 s interval, every 0.5 s at 0.5 s or 0.25 s). No output is fired; Props and Monsters are unaffected. Damage goes through armor first and is ignored in god mode.
+  * `hurt` — damages the player by `hurt_amount` on entry and, on a `Multiple` trigger, again while the player stays inside: a countdown of `HURT_INTERVAL = 0.5` s is reduced by the trigger's poll interval at each poll and damage is applied when it reaches zero (so once per poll at the default 1.0 s interval, every 0.5 s at 0.5 s or 0.25 s). No output is fired; Props and Monsters are unaffected. Damage goes through armor first and is ignored in god mode.
 * Then the `trigger_save` command is queued, the plugin event `trigger_enter` is emitted, and a `Once` trigger is recorded in `fired_once_triggers`.
+
+**Once and Multiple.** A `Multiple` trigger fires on every activation. A `Once` trigger fires on its first activation and then never again in the play session: re-entering it does nothing, `TouchTest` does nothing (or is its one firing, if it has not fired), a `hurt` trigger deals one blow, and it fires one `OnEndTouch` only, when the activator leaves on the pass it fired on. The set of fired Once triggers is saved with the game, so loading a save does not re-arm one. Only its `Reset` input does: the trigger may fire once more, on the next entry (an activator already inside must leave and come back). A `Multiple` trigger ignores `Reset`.
+
+**Dolly zoom.** With `dolly_zoom` on, a touch trigger widens the player's view as they walk through it (`engine/dolly_zoom.py`); the player keeps control and their own field of view is untouched. On entry the trigger finds a focus: the first solid wall straight ahead along its long axis (the way the player faces). As they come nearer, the view angle is `2·atan((d0/d)^strength · tan(fov/2))`: at strength 1 the far wall stays the same size while the walls and ceiling spread (the classic dolly zoom); above 1 the far wall shrinks as they approach, so the corridor seems to grow longer. It comes in over the first `dolly_ease_in` units, is capped at `dolly_max_fov`, never narrows the view, and eases back over `dolly_return_time` once the player steps out. Where triggers overlap the widest view wins. It plays as often as the trigger fires: a `Once` trigger on the first walk through only. Set a short `trigger_poll_interval` (0.1) so it starts as the player steps in. Not in the overhead camera, cutscenes or split screen.
 
 ## I/O reference by entity type
 
@@ -192,7 +201,8 @@ A Thing's type is its `properties['type']`. `IO_TYPE_ALIASES` maps one type onto
 | Input | Parameter | Effect |
 | :--- | :--- | :--- |
 | `Enable` / `Disable` / `Toggle` | — | Clear / set / flip `disabled` |
-| `TouchTest` | — | Fires `OnTrigger` if the **player's** position is inside the brush's current world bounds right now |
+| `TouchTest` | — | Fires `OnTrigger` if the **player's** position is inside the brush's current world bounds right now (a `Once` trigger that has fired: nothing) |
+| `Reset` | — | Re-arms a `Once` trigger that has fired: it may fire once more, on the next entry. A `Multiple` trigger ignores it |
 | `Teleport` | PathNode name; blank uses `target_node` | Teleports the **player** to that node, zeroes velocity, fires `OnTeleport` |
 | `SetTargetNode` | PathNode name | Sets `target_node` (blank is ignored) |
 | `Hide` / `Show` / `ToggleVisibility` | — | Set / clear / flip `hidden`; collision is rebuilt |
@@ -203,7 +213,7 @@ A Thing's type is its `properties['type']`. `IO_TYPE_ALIASES` maps one type onto
 | :--- | :--- |
 | `OnTrigger` | A `target` trigger is activated, or `TouchTest` succeeds |
 | `OnStartTouch` | A `target` trigger is activated (before `OnTrigger`) |
-| `OnEndTouch` | A filtered activator leaves a touch trigger (any action) |
+| `OnEndTouch` | A filtered activator leaves a touch trigger (any action); a `Once` trigger's only on the pass it fired on |
 | `OnTeleport` | A `teleport` trigger moved an activator, or the `Teleport` input ran |
 
 ### `gravity` (brush)
