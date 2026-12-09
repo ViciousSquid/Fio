@@ -46,6 +46,10 @@ fullscreen = 1
 
 # The hook installs the APK-only entry point and engine compatibility adapters.
 android.entrypoint = org.kivy.android.PythonActivity
+# One activity: a .fiopak opened while the player runs goes to it (onNewIntent).
+android.manifest.launch_mode = singleTask
+# Tapping a .fiopak offers to open it in the player (player/platform/documents.py).
+android.manifest.intent_filters = fiopak_intent_filters.xml
 p4a.hook = ./android_hooks.py
 
 # --- CPython 3.14 Android toolchain ---

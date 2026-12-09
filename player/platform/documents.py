@@ -44,12 +44,28 @@ class AndroidDocuments:
         self.finished = False
         self.fatal = False
         self._activity_module = activity
-        activity.bind(on_activity_result=self._on_result)
+        activity.bind(on_activity_result=self._on_result, on_new_intent=self._on_new_intent)
+        # Started by tapping a .fiopak ("Open with"): open it as the picker would.
+        self._on_new_intent(self.activity.getIntent())
 
     def close(self):
         if self._activity_module is not None:
-            self._activity_module.unbind(on_activity_result=self._on_result)
+            self._activity_module.unbind(on_activity_result=self._on_result,
+                                         on_new_intent=self._on_new_intent)
             self._activity_module = None
+
+    def _on_new_intent(self, intent):
+        """A world handed to the player by another app (a tap on a .fiopak
+        in Files; the manifest's fiopak_intent_filters.xml): opened as a
+        picked one is. The launch intent is taken once, so a recreated
+        surface never opens it again."""
+        if intent is None or intent.getAction() != self.Intent.ACTION_VIEW:
+            return
+        uri = intent.getData()
+        if uri is None:
+            return
+        self.events.put(("open", uri))
+        self.activity.setIntent(self.Intent())
 
     def _launch(self, intent, request):
         from android.runnable import run_on_ui_thread

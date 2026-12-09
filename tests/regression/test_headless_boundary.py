@@ -86,8 +86,8 @@ print("OK")
 """
 
 
-def _import_in_isolation(module):
-    script = _SCRIPT.format(root=REPO_ROOT, blocked=BLOCKED, module=module)
+def _import_in_isolation(module, blocked=BLOCKED):
+    script = _SCRIPT.format(root=REPO_ROOT, blocked=blocked, module=module)
     return subprocess.run([sys.executable, "-c", script],
                           capture_output=True, text=True, timeout=120)
 
@@ -109,3 +109,13 @@ def test_the_boundary_check_actually_detects_a_dependency():
     assert result.returncode != 0, (
         "editor.things is PyQt-backed and should have been blocked; the "
         "isolation harness is not blocking anything")
+
+
+def test_classic_imports_without_qt():
+    """The Android player draws with Classic and ships no Qt: building
+    Classic must never need PyQt5 (OpenGL it does need)."""
+    result = _import_in_isolation("engine.renderer.forward.renderer", blocked=("PyQt5",))
+    assert result.returncode == 0 and "OK" in result.stdout, (
+        "Classic now imports PyQt5, which the Android player does not have. "
+        "Import it where it is used, behind a fallback.\n%s%s"
+        % (result.stdout[-600:], result.stderr[-900:]))

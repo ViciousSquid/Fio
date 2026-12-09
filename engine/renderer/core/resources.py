@@ -14,11 +14,9 @@ import numpy as np
 import OpenGL.GL as gl
 from . import gl_state
 from OpenGL.GL.shaders import compileProgram, compileShader
-from PyQt5.QtCore import QByteArray, QBuffer, QIODevice
 from engine.asset_archives import asset_bytes, asset_exists, asset_source
 from engine.asset_paths import (
     companion_path, confined_path, project_asset_path, warn_refused)
-from PyQt5.QtGui import QImage, QImageReader
 
 from engine import shaders
 from engine.shaders import DEFAULT_SHADERS
@@ -530,15 +528,24 @@ class ResourcesMixin:
         if cached:
             return int(cached)
 
-        image = image.convertToFormat(QImage.Format_RGBA8888)
-        image = image.mirrored(False, True)
-        width, height = image.width(), image.height()
-        bits = image.constBits()
-        try:
-            bits.setsize(image.sizeInBytes())
-            pixels = bytes(bits)
-        except AttributeError:
-            pixels = image.bits().asstring(image.byteCount())
+        if hasattr(image, 'tobytes'):
+            # A Pillow frame (the usual path; Qt-free, so it also runs in
+            # the Android player, which ships no Qt).
+            from PIL import Image
+            image = image.convert('RGBA').transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            width, height = image.width, image.height
+            pixels = image.tobytes()
+        else:
+            from PyQt5.QtGui import QImage
+            image = image.convertToFormat(QImage.Format_RGBA8888)
+            image = image.mirrored(False, True)
+            width, height = image.width(), image.height()
+            bits = image.constBits()
+            try:
+                bits.setsize(image.sizeInBytes())
+                pixels = bytes(bits)
+            except AttributeError:
+                pixels = image.bits().asstring(image.byteCount())
 
         tex_id = gl.glGenTextures(1)
         self.texture_manager[cache_key] = tex_id
@@ -599,17 +606,10 @@ class ResourcesMixin:
                         if frame_index >= allowed:
                             break
                         rgba = frame.convert("RGBA")
-                        qimage = QImage(
-                            rgba.tobytes(),
-                            rgba.width,
-                            rgba.height,
-                            rgba.width * 4,
-                            QImage.Format_RGBA8888,
-                        ).copy()
                         frames.append(
                             self._upload_fire_frame(
                                 f"{asset_path}#frame={frame_index}",
-                                qimage,
+                                rgba,
                             )
                         )
                         try:
@@ -622,17 +622,10 @@ class ResourcesMixin:
                         durations.append(delay_seconds)
                 else:
                     rgba = gif.convert("RGBA")
-                    qimage = QImage(
-                        rgba.tobytes(),
-                        rgba.width,
-                        rgba.height,
-                        rgba.width * 4,
-                        QImage.Format_RGBA8888,
-                    ).copy()
                     frames.append(
                         self._upload_fire_frame(
                             f"{asset_path}#frame=0",
-                            qimage,
+                            rgba,
                         )
                     )
                     durations.append(0.1)
@@ -653,6 +646,8 @@ class ResourcesMixin:
 
         # Qt fallback for assets Pillow cannot decode.
         try:
+            from PyQt5.QtCore import QByteArray, QBuffer, QIODevice
+            from PyQt5.QtGui import QImageReader
             payload = QByteArray(data)
             buffer = QBuffer()
             buffer.setData(payload)

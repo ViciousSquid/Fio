@@ -14,7 +14,7 @@
  "engine/renderer/core/pickup_pass.py": "83b43d6e116f5328fbf24f99daf8d809868facc1ef23d84199f83fa0eb590bf6",
  "engine/renderer/core/portal_shimmer.py": "7f4b6790c4ac9cc97d787a712dfcaf53c95a63928ec3cf6ea449417b8c3f1b04",
  "engine/renderer/core/raw_calls.py": "1694123497aa218839bea697a53d864ba3180c100e02558095320bbf2327e0a4",
- "engine/renderer/core/resources.py": "6ae017fc15a91ea4b93afeebc92c381e19c02231cc343afb9defbe5d3cad4d56",
+ "engine/renderer/core/resources.py": "a1d1107b8096e30315ce09d5ccf515fdf9f2dd8e917a49dd5815b9f3f1c9fd8e",
  "engine/renderer/core/slot_transforms.py": "0f807e83d7e42bc269655b7800398a752a5fc4e2f63a5602eff82e440e747213",
  "engine/renderer/core/tables.py": "d18be75e3b9f22d63305fb9c3f88f6f5ffa39a328f91ad7cbe9476f0e5a8ef4b",
  "engine/renderer/core/terrain_gl.py": "b14cec9677a1e25c1add0e421784348bc25929d42a247aa24461e65ae52a82ff",

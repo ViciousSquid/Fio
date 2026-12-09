@@ -37,7 +37,18 @@ def red_room(path):
         archive.writestr('assets/textures/red.png', texture.getvalue())
 
 
+class _NoQt:
+    """The APK ships no Qt: nothing the player draws with may import it,
+    whatever the machine running this check has installed."""
+    def find_spec(self, name, path=None, target=None):
+        if name.split('.')[0] == 'PyQt5':
+            raise ModuleNotFoundError(f"No module named '{name}' (the Android player has no Qt)")
+        return None
+
+
 def main():
+    import sys
+    sys.meta_path.insert(0, _NoQt())
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--desktop', action='store_true')

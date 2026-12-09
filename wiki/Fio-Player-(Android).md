@@ -26,6 +26,7 @@ Staging fails if the staged engine has a module the checkout does not, if a sour
 
 ## Loading a world
 
+- A world opens from the start page's **Open a world (.fiopak)** (the system file picker) or by tapping a `.fiopak` in another app, which offers Fio Player (`player/fiopak_intent_filters.xml`; `AndroidDocuments` takes the intent, at launch or while the player runs). Providers rarely give a path with the extension, so the player is also offered for files of no known type, and refuses one that is not a world.
 - `engine/fiopak.py: FioPackage` reads the archive in place (the reader is shared with the desktop editor; `player.runtime.fiopak` is an alias of it). Limits: 128 MiB an asset entry, 512 MiB of cached assets, 64 MiB a map or JSON document; an import is copied to private storage with a 1 GiB limit. A package that contains plugin code is refused: plugins must be installed with the APK.
 - Assets resolve exactly, with `assets/` added or removed, in the conventional sub-folders, then by basename. `member()` and `load_json()` answer the engine's own package calls (packaged cutscenes).
 - Each brush record is brought to the engine's in-memory layout on load, as the desktop does: play state dropped, an angled face's material on its plane, planes moved into the brush's own frame (packages carry map version 4, with world-space planes), and old tool-texture names renamed.
