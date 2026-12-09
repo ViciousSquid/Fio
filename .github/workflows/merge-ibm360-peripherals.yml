@@ -1,0 +1,102 @@
+name: Merge IBM System/360 OBJ models into reel-to-reel pack
+
+on:
+  push:
+    branches:
+      - ibm360-system360-peripherals
+    paths:
+      - 'tools/ibm360_system360_source.zip'
+      - '.github/workflows/merge-ibm360-peripherals.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ibm360-system360-peripherals
+          persist-credentials: true
+
+      - name: Merge and verify the asset archive
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile
+
+          target = Path("assets/models_reel2reel.fiopak")
+          source = Path("tools/ibm360_system360_source.zip")
+          workflow = Path(".github/workflows/merge-ibm360-peripherals.yml")
+
+          if not target.is_file() or not source.is_file():
+              raise SystemExit("Expected original pack or OBJ source bundle is missing.")
+
+          original = {}
+          with zipfile.ZipFile(target, "r") as pak:
+              for info in pak.infolist():
+                  if info.is_dir():
+                      continue
+                  if info.filename in original:
+                      raise SystemExit(f"Duplicate original entry: {info.filename}")
+                  original[info.filename] = pak.read(info)
+
+          additions = {}
+          with zipfile.ZipFile(source, "r") as bundle:
+              for name in bundle.namelist():
+                  base = Path(name).name
+                  if name.endswith(".obj") or base == "ibm_system360.mtl":
+                      member = f"assets/models/ibm360/{base}"
+                      if member in original or member in additions:
+                          raise SystemExit(f"Asset path collision: {member}")
+                      additions[member] = bundle.read(name)
+
+          obj_names = sorted(n for n in additions if n.endswith(".obj"))
+          mtl_name = "assets/models/ibm360/ibm_system360.mtl"
+          if len(obj_names) != 7 or mtl_name not in additions:
+              raise SystemExit(f"Expected 7 OBJ files and one MTL, found {len(obj_names)} OBJ files.")
+
+          for name in obj_names:
+              text = additions[name].decode("utf-8")
+              if "# fio:up=y" not in text or "mtllib ibm_system360.mtl" not in text:
+                  raise SystemExit(f"OBJ convention or material reference check failed: {name}")
+              if not any(line.startswith("f ") for line in text.splitlines()):
+                  raise SystemExit(f"OBJ has no faces: {name}")
+
+          expected = dict(original)
+          expected.update(additions)
+          temporary = target.with_suffix(".fiopak.tmp")
+          with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as pak:
+              for name, data in sorted(expected.items()):
+                  info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                  info.compress_type = zipfile.ZIP_DEFLATED
+                  info.external_attr = 0o100644 << 16
+                  pak.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+          with zipfile.ZipFile(temporary, "r") as pak:
+              bad = pak.testzip()
+              if bad:
+                  raise SystemExit(f"ZIP CRC verification failed: {bad}")
+              if set(pak.namelist()) != set(expected):
+                  raise SystemExit("Merged archive member list does not match expected contents.")
+              for name, data in expected.items():
+                  if pak.read(name) != data:
+                      raise SystemExit(f"Payload verification failed: {name}")
+
+          temporary.replace(target)
+          source.unlink()
+          workflow.unlink()
+          print(f"Preserved {len(original)} original entries and added {len(additions)} IBM System/360 assets.")
+          print(f"Verified merged archive: {target} ({target.stat().st_size:,} bytes)")
+          PY
+
+      - name: Commit only the merged asset pack
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Merge IBM System/360 OBJ models into reel-to-reel pack"
+          git push origin HEAD:ibm360-system360-peripherals
