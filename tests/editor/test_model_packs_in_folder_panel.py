@@ -148,7 +148,8 @@ def test_the_shipped_packs_holding_models(qt_app):
     packs = {pack: len(held) for pack, held in model._packs()}
     # models_office.fiopak: 4 dining-room pieces, the desk, swivel chair,
     # filing cabinet, CRT monitor and keyboard, flat panel and kiosk (7), the
-    # IBM 1052 printer-keyboard and 5 tape mainframes and reels;
+    # IBM 1052 printer-keyboard (floor and desktop) and 5 tape mainframes
+    # and reels;
     # models_IBM360.fiopak: 7 System/360-era machines.
-    assert packs == {"models_catwalks.fiopak": 5, "models_office.fiopak": 17,
+    assert packs == {"models_catwalks.fiopak": 5, "models_office.fiopak": 18,
                      "models_IBM360.fiopak": 7, "models_railings.fiopak": 3}

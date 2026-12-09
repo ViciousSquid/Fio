@@ -7,7 +7,8 @@ User packs (engine.asset_archives reads them in place):
   equipment: the retro office desk, swivel chair, filing cabinet, the two
   dining chairs, the dining table and the rubber plant; the retro CRT monitor
   and keyboard, the flat-panel monitor and the information kiosk (all three
-  carry a GUI ``screen`` material), the IBM 1052 printer-keyboard, and the
+  carry a GUI ``screen`` material), the IBM 1052 printer-keyboard (and its
+  desktop version, tools/make_ibm1052_desktop.py), and the
   two tape mainframes and three tape reels;
 * ``models_IBM360.fiopak``, the IBM System/360-era machines under
   ``assets/models/ibm360/`` (unpacked once from the uploaded
