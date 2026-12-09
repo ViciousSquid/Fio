@@ -18,6 +18,21 @@ def device_validation_requested():
         activity.getIntent().getBooleanExtra('fio_validation', False))
 
 
+def requested_render_scale():
+    """A fixed world resolution scale for measuring, from a debuggable APK's
+    launch intent (``am start ... --ef fio_render_scale 0.75``); None (the
+    quality's own, adaptive) otherwise."""
+    from .main import is_android
+    if not is_android():
+        return None
+    from jnius import autoclass
+    activity = autoclass('org.kivy.android.PythonActivity').mActivity
+    if not activity.getApplicationInfo().flags & 2:
+        return None
+    scale = float(activity.getIntent().getFloatExtra('fio_render_scale', 0.0))
+    return min(1.0, max(0.5, scale)) if scale > 0 else None
+
+
 def report_path():
     from .main import is_android
     if is_android():

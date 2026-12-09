@@ -79,6 +79,11 @@ def _main(argv=None) -> int:
         # and shows the on-screen controls (useful for a bring-up test APK).
         print("[Fio Player] no .fiopak found — showing the start page")
 
+    from .diagnostics import requested_render_scale
+    measured_scale = requested_render_scale()
+    if measured_scale is not None:
+        args.render_scale = measured_scale
+        args.no_adaptive_resolution = True
     title = f"Fio Player — {package.title}" if package is not None else "Fio Player"
     config = HostConfig(
         title=title,
