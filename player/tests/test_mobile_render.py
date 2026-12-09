@@ -85,3 +85,25 @@ def test_each_level_s_horizon_is_set_on_every_world_it_plays():
             runtime = LogicRender(None)
             renderer.load_scene({}, world=SimpleNamespace(logic=SimpleNamespace(render_runtime=runtime)))
             assert runtime.view_distance.far_plane == horizon
+
+
+def test_a_world_is_always_drawn_offscreen_even_at_full_resolution():
+    """Classic copies the scene with glCopyTexSubImage2D (water, glass),
+    which a Mali-G715 refuses from the window surface: the world is drawn
+    into the offscreen target at every scale, as the desktop draws it into
+    a framebuffer object. With no world, nothing is drawn offscreen."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+    from player.render.renderer import GLESRenderer
+    renderer = GLESRenderer(quality=REFERENCE)          # 1.0, not adaptive
+    renderer.classic = MagicMock()
+    renderer._target = MagicMock()
+    renderer.panel_width, renderer.panel_height = 2400, 1080
+    with patch('player.render.renderer._gl', return_value=MagicMock()):
+        renderer.render()
+        renderer._target.begin.assert_not_called()
+        renderer._scene = {'world': SimpleNamespace()}
+        renderer.render({'fov': 70})
+    renderer._target.begin.assert_called_once_with(2400, 1080)
+    renderer._target.present.assert_called_once_with(2400, 1080)
+    renderer.classic.render.assert_called_once()

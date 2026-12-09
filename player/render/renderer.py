@@ -107,9 +107,14 @@ class GLESRenderer:
         gl = _gl()
         scale = self.adaptive.scale if self.quality.adaptive else self.quality.render_scale
         world = self._scene.get('world') if self._scene else None
-        scaled = world is not None and scale < .999
+        # A world is always drawn into the offscreen target, at any scale, as
+        # the desktop's view draws Classic into a framebuffer object: Classic
+        # copies the scene (water, glass) with glCopyTexSubImage2D, which ES
+        # refuses from a window surface whose format is not the texture's
+        # (a Mali-G715's at 100%: GL_INVALID_OPERATION).
+        offscreen = world is not None
         self.width, self.height = self.panel_width, self.panel_height
-        if scaled:
+        if offscreen:
             self.adaptive.scale = scale
             self.width, self.height = self.adaptive.render_size(self.panel_width, self.panel_height)
             self._target.begin(self.width, self.height)
@@ -129,7 +134,7 @@ class GLESRenderer:
                                     shadow_draw_calls=stats.shadow_draw_calls,
                                     visible_tris=stats.visible_tris,
                                     pass_ms={name: round(ms, 3) for name, ms in stats.pass_ms.items()})
-        if scaled:
+        if offscreen:
             self._target.present(self.panel_width, self.panel_height)
         self.frame_stats.update(render_width=self.width, render_height=self.height,
                                 render_scale=scale, quality=self.quality.name)
