@@ -1987,7 +1987,7 @@ class PropertyEditor(QWidget):
     def _trigger_dolly_group(self, brush):
         """The trigger's Dolly Zoom (engine.dolly_zoom): the player's view
         widens as they walk through it, the far wall held or shrinking."""
-        from engine.dolly_zoom import (DOLLY_DEFAULTS as D, STRENGTH_RANGE,
+        from engine.dolly_zoom import (DOLLY_DEFAULTS as D, STRENGTH_RANGE, DIRECTION_NAMES,
                                        MAX_FOV_RANGE, EASE_IN_RANGE, RETURN_TIME_RANGE)
         group = QGroupBox("Dolly Zoom")
         group.setStyleSheet(_Style.group_box("#F08000"))
@@ -1997,11 +1997,24 @@ class PropertyEditor(QWidget):
             lambda c: self.update_object_prop('dolly_zoom', bool(c)), _Style.CHECKBOX)
         on.setToolTip(
             "The player's view widens as they walk towards the wall ahead,\n"
-            "along the trigger's length; they keep control. Once: the first\n"
-            "walk through only. Multiple: every time.")
+            "in the trigger's Direction, while they look down it; they keep\n"
+            "control. Once: the first walk through only. Multiple: every time.")
         box.addWidget(on)
         self._widgets['trigger_dolly_cb'] = on
         form = QFormLayout()
+        names = [n.capitalize() for n in DIRECTION_NAMES]
+        current = str(brush.get('dolly_direction') or D['dolly_direction']).strip().lower()
+        way = _make_combo(
+            names, current.capitalize(),
+            lambda t: self.update_object_prop('dolly_direction', t.lower()),
+            tooltip="Which way the walk runs: the corridor the player looks down.\n"
+                    "East +X, West -X, North +Z, South -Z; the 2D views draw it as\n"
+                    "orange arrows on the trigger. The effect fades while the player\n"
+                    "looks away from it, and comes back when they look down it again.\n"
+                    "Auto: the trigger's long side, the way the player faces on entry.")
+        way.setEnabled(on.isChecked())
+        form.addRow("Direction:", way)
+        self._widgets['trigger_dolly_direction_combo'] = way
         rows = (
             ('dolly_strength', "Strength:", STRENGTH_RANGE, 2, 0.1, "",
              "1: the far wall keeps its size (the classic dolly zoom).\n"
@@ -2032,7 +2045,7 @@ class PropertyEditor(QWidget):
             form.addRow(label, spin)
             self._widgets['trigger_' + key + '_spin'] = spin
             spins.append(spin)
-        on.toggled.connect(lambda c: [sp.setEnabled(c) for sp in spins])
+        on.toggled.connect(lambda c: [w.setEnabled(c) for w in spins + [way]])
         box.addLayout(form)
         return group
 

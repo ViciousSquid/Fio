@@ -16,6 +16,20 @@ to ``d`` away now,
   wall *shrinks* as they walk at it: the corridor grows longer;
 * below 1 -- a gentler stretch.
 
+``dolly_direction`` says which way along the trigger the walk runs --
+``east`` (+x), ``west`` (-x), ``north`` (+z) or ``south`` (-z); the editor
+draws it as arrows on the brush. ``auto`` (a trigger saved without one)
+takes the trigger's long side, in the direction the player faces as they
+step in.
+
+The effect follows the player's eyes: it is full while they look down the
+walk (within ``LOOK_FULL`` degrees of it, up and down included), fades as they
+turn away, and is gone by ``LOOK_NONE``, so a look at a side door or the floor
+sees through a normal lens. The stretch is not undone: looking back down the
+walk brings it back as far as they have come. The fade is eased over
+``LOOK_TIME`` seconds so a glance or a twitch of the mouse does not pump
+the lens.
+
 It never narrows the view below the player's own, is capped at ``max_fov``,
 comes in over the first ``ease_in`` units of the trigger, and eases back to
 the player's own view over ``return_time`` seconds once they step out (or
@@ -40,9 +54,10 @@ import numpy as np
 DOLLY_DEFAULTS = {
     'dolly_zoom': False,
     'dolly_strength': 2.0,       # 1: the far wall keeps its size
-    'dolly_max_fov': 140.0,      # degrees
+    'dolly_max_fov': 130.0,      # degrees (vertical)
     'dolly_ease_in': 64.0,       # world units into the trigger
     'dolly_return_time': 0.6,    # seconds back to the player's own view
+    'dolly_direction': 'auto',   # auto, east, west, north, south
 }
 DOLLY_KEYS = tuple(DOLLY_DEFAULTS)
 
@@ -51,6 +66,18 @@ STRENGTH_RANGE = (0.1, 5.0)
 MAX_FOV_RANGE = (60.0, 170.0)
 EASE_IN_RANGE = (0.0, 4096.0)
 RETURN_TIME_RANGE = (0.0, 10.0)
+
+#: The directions a walk can run, as (axis, sign): x is 0, z is 2. North is
+#: +z, as for doors.
+DIRECTIONS = {'east': (0, 1.0), 'west': (0, -1.0), 'north': (2, 1.0), 'south': (2, -1.0)}
+DIRECTION_NAMES = ('auto',) + tuple(DIRECTIONS)
+
+#: Looking within this many degrees of the walk: the full effect.
+LOOK_FULL = 25.0
+#: Looking this far or further off it: none.
+LOOK_NONE = 70.0
+#: How quickly the effect follows where the player looks (seconds).
+LOOK_TIME = 0.3
 
 #: How quickly the view follows the walk (seconds): smooths the trigger's
 #: steps without lagging behind the player.
@@ -82,6 +109,27 @@ def settings(brush):
             _number(get('dolly_ease_in'), DOLLY_DEFAULTS['dolly_ease_in'], EASE_IN_RANGE),
             _number(get('dolly_return_time'), DOLLY_DEFAULTS['dolly_return_time'],
                     RETURN_TIME_RANGE))
+
+
+def direction(brush):
+    """``(axis, sign)`` of a trigger's set walk direction, or None for
+    ``auto``."""
+    word = str(brush.get('dolly_direction') or 'auto').strip().lower()
+    return DIRECTIONS.get(word)
+
+
+def look_weight(forward, axis, sign):
+    """How much of the effect a player looking along *forward* (x, y, z)
+    sees of a walk along *axis* towards *sign*: 1 within :data:`LOOK_FULL`
+    degrees of it, 0 from :data:`LOOK_NONE`, smooth between."""
+    fx, fy, fz = (float(v) for v in forward)
+    length = math.sqrt(fx * fx + fy * fy + fz * fz)
+    if length <= 1e-9:
+        return 1.0
+    along = (fx, fy, fz)[axis] * sign / length
+    full = math.cos(math.radians(LOOK_FULL))
+    none = math.cos(math.radians(LOOK_NONE))
+    return _smoothstep((along - none) / (full - none))
 
 
 def is_dolly_trigger(brush):
@@ -151,11 +199,12 @@ class _Pass:
     """One walk through one dolly trigger."""
 
     __slots__ = ('axis', 'sign', 'focus', 'd0', 'entry', 'strength', 'max_fov',
-                 'ease_in', 'return_time')
+                 'ease_in', 'return_time', 'look')
 
-    def __init__(self, axis, sign, focus, d0, entry, brush):
+    def __init__(self, axis, sign, focus, d0, entry, brush, look=1.0):
         self.axis, self.sign, self.focus, self.d0, self.entry = axis, sign, focus, d0, entry
         self.strength, self.max_fov, self.ease_in, self.return_time = settings(brush)
+        self.look = look            # how much of it the player's eyes see now
 
     def target(self, position, fov0):
         """The view angle for the player at *position* (x, y, z)."""
@@ -183,28 +232,35 @@ class DollyZoomRuntime:
     def active(self):
         return bool(self.passes) or self.extra > 1e-3
 
-    def begin(self, trigger_id, brush, eye, angle, brushes):
+    def begin(self, trigger_id, brush, eye, angle, brushes, pitch=0.0):
         """The player stepped into dolly trigger *brush* at *eye* (x, y, z),
-        facing *angle* (radians, yaw: forward ``(sin, 0, cos)``)."""
+        facing *angle* (radians, yaw: forward ``(sin, 0, cos)``) and *pitch*."""
         lo, hi = _box(brush)
         size = hi - lo
-        axis = 0 if size[0] >= size[2] else 2
-        forward = (math.sin(angle), math.cos(angle))[0 if axis == 0 else 1]
-        if abs(forward) > 0.2:
-            sign = 1.0 if forward > 0.0 else -1.0
+        walk = direction(brush)
+        if walk is not None:
+            axis, sign = walk
         else:
-            # Facing across it: towards its far end.
-            centre = 0.5 * (lo[axis] + hi[axis])
-            sign = 1.0 if eye[axis] <= centre else -1.0
-        direction = np.zeros(3)
-        direction[axis] = sign
-        reach = cast(eye, direction, brushes)
+            axis = 0 if size[0] >= size[2] else 2
+            forward = (math.sin(angle), math.cos(angle))[0 if axis == 0 else 1]
+            if abs(forward) > 0.2:
+                sign = 1.0 if forward > 0.0 else -1.0
+            else:
+                # Facing across it: towards its far end.
+                centre = 0.5 * (lo[axis] + hi[axis])
+                sign = 1.0 if eye[axis] <= centre else -1.0
+        ahead = np.zeros(3)
+        ahead[axis] = sign
+        reach = cast(eye, ahead, brushes)
         if reach >= MAX_FOCUS_DISTANCE:
             # Nothing ahead: the trigger's far face is the focus.
             far = hi[axis] if sign > 0.0 else lo[axis]
             reach = max(abs(far - float(eye[axis])), MIN_DISTANCE)
         focus = float(eye[axis]) + sign * reach
-        self.passes[trigger_id] = _Pass(axis, sign, focus, reach, float(eye[axis]), brush)
+        looking = (math.sin(angle) * math.cos(pitch), math.sin(pitch),
+                   math.cos(angle) * math.cos(pitch))
+        self.passes[trigger_id] = _Pass(axis, sign, focus, reach, float(eye[axis]), brush,
+                                        look_weight(looking, axis, sign))
 
     def end(self, trigger_id):
         """The player stepped out of dolly trigger *trigger_id*."""
@@ -212,14 +268,24 @@ class DollyZoomRuntime:
         if p is not None:
             self.return_time = p.return_time
 
-    def update(self, delta, position, fov0):
-        """Advance by *delta* seconds with the player at *position*; their
-        own view angle is *fov0*."""
+    def update(self, delta, position, fov0, forward=None):
+        """Advance by *delta* seconds with the player at *position* looking
+        along *forward* (x, y, z; None: straight down every walk); their own
+        view angle is *fov0*."""
         delta = max(0.0, float(delta))
         if self.passes:
-            target = max(p.target(position, fov0) for p in self.passes.values()) - fov0
+            follow = 1.0 - math.exp(-delta / LOOK_TIME) if LOOK_TIME > 0 else 1.0
+            target = 0.0
+            for p in self.passes.values():
+                seen = 1.0 if forward is None else look_weight(forward, p.axis, p.sign)
+                p.look += (seen - p.look) * follow
+                if abs(seen - p.look) < 0.01:
+                    p.look = seen           # settled: exactly none, or all
+                target = max(target, (p.target(position, fov0) - fov0) * p.look)
             alpha = 1.0 - math.exp(-delta / FOLLOW_TIME) if FOLLOW_TIME > 0 else 1.0
             self.extra += (target - self.extra) * alpha
+            if abs(target - self.extra) < 0.05:
+                self.extra = target
         elif self.extra > 0.0:
             if self.return_time <= 0.0:
                 self.extra = 0.0

@@ -144,6 +144,43 @@ _VIEW_SCREEN_AXES = {
 }
 
 
+def dolly_view_mark(brush, view_type):
+    """How a 2D view shows a dolly zoom trigger's walk direction:
+    ``('arrow', dx, dy)`` as :func:`gravity_view_mark`, a cross or a dot
+    seen end on; None without a dolly zoom or a set direction."""
+    from engine import dolly_zoom
+    if not (brush.get('is_trigger') and brush.get('dolly_zoom')):
+        return None
+    walk = dolly_zoom.direction(brush)
+    if walk is None:
+        return None
+    axis, sign = walk
+    vector = [0.0, 0.0, 0.0]
+    vector[axis] = sign
+    return _view_mark(vector, view_type)
+
+
+def _view_mark(vector, view_type):
+    """A world direction *vector* in a 2D view: ``('arrow', dx, dy)`` with a
+    unit screen direction (y down), ``('cross', 0, 0)`` away from the
+    viewer, ``('dot', 0, 0)`` towards them; None in a view without axes."""
+    axes = _VIEW_SCREEN_AXES.get(view_type)
+    if axes is None:
+        return None
+    right, up = axes
+    sx = sum(d * r for d, r in zip(vector, right))
+    sy = sum(d * u for d, u in zip(vector, up))
+    if abs(sx) + abs(sy) > 0.5:
+        length = math.hypot(sx, sy)
+        return ('arrow', sx / length, -sy / length)
+    # Out of the screen is right x up.
+    out = (right[1] * up[2] - right[2] * up[1],
+           right[2] * up[0] - right[0] * up[2],
+           right[0] * up[1] - right[1] * up[0])
+    towards = sum(d * o for d, o in zip(vector, out))
+    return ('dot', 0.0, 0.0) if towards > 0 else ('cross', 0.0, 0.0)
+
+
 def gravity_view_mark(brush, view_type):
     """How a 2D view shows a gravity volume's pull: ``('arrow', dx, dy)``
     with a unit screen direction (y down), ``('cross', 0, 0)`` pulling away
@@ -155,22 +192,8 @@ def gravity_view_mark(brush, view_type):
         strength = 1.0
     if math.isfinite(strength) and strength < gv.ZERO_G:
         return None
-    axes = _VIEW_SCREEN_AXES.get(view_type)
-    if axes is None:
-        return None
     down = gv.parse_direction(brush.get('gravity_direction', 'down')) or gv.DEFAULT_DOWN
-    right, up = axes
-    sx = sum(d * r for d, r in zip(down, right))
-    sy = sum(d * u for d, u in zip(down, up))
-    if abs(sx) + abs(sy) > 0.5:
-        length = math.hypot(sx, sy)
-        return ('arrow', sx / length, -sy / length)
-    # Out of the screen is right x up.
-    out = (right[1] * up[2] - right[2] * up[1],
-           right[2] * up[0] - right[0] * up[2],
-           right[0] * up[1] - right[1] * up[0])
-    towards = sum(d * o for d, o in zip(down, out))
-    return ('dot', 0.0, 0.0) if towards > 0 else ('cross', 0.0, 0.0)
+    return _view_mark(down, view_type)
 
 
 def _polygon(points):
@@ -2746,6 +2769,7 @@ class View2D(QWidget):
                 self._draw_gravity_arrows(painter, brush, screen_rect)
             if is_trigger:
                 type_labels.append("TRIGGER")
+                self._draw_dolly_arrows(painter, brush, screen_rect)
             if is_mover:
                 type_labels.append("MOVER")
             if is_door:
@@ -2931,14 +2955,28 @@ class View2D(QWidget):
         mark = gravity_view_mark(brush, self.view_type)
         if mark is None:
             return
+        enabled = brush.get('gravity_enabled', True)
+        if isinstance(enabled, str):
+            enabled = enabled.strip().lower() not in ('false', '0', 'no', 'off', '')
+        self._draw_direction_marks(painter, mark, rect,
+                                   QColor(200, 160, 255, 210 if enabled else 90))
+
+    def _draw_dolly_arrows(self, painter, brush, rect):
+        """Which way a dolly zoom trigger's walk runs, in this view: two
+        orange arrows across the brush (crosses or dots seen end on). None
+        for Auto."""
+        mark = dolly_view_mark(brush, self.view_type)
+        if mark is not None:
+            self._draw_direction_marks(painter, mark, rect, QColor(240, 128, 0, 220))
+
+    def _draw_direction_marks(self, painter, mark, rect, colour):
+        """Two arrows across the brush *rect* for *mark* (``_view_mark``),
+        or two crosses (away from the viewer, an arrow's tail) or dots
+        (towards the viewer, its point)."""
         kind, dx, dy = mark
         w, h = rect.width(), rect.height()
         if min(w, h) < 12:
             return
-        enabled = brush.get('gravity_enabled', True)
-        if isinstance(enabled, str):
-            enabled = enabled.strip().lower() not in ('false', '0', 'no', 'off', '')
-        colour = QColor(200, 160, 255, 210 if enabled else 90)
         painter.save()
         painter.setPen(QPen(colour, 2))
         painter.setBrush(QBrush(colour))
