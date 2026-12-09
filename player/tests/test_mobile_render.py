@@ -55,10 +55,14 @@ def test_phase_shifted_gifs_decode_sequentially_and_keep_bounded_caches():
 
 
 def test_quality_levels_and_explicit_fixed_resolution_cli():
-    assert MOBILE.render_scale < REFERENCE.render_scale and MOBILE.adaptive
-    assert MOBILE.view_distance < REFERENCE.view_distance
+    """Mobile draws at native resolution, without adapting, to the
+    desktop's horizon: it differs from reference only in Classic's settings."""
+    assert MOBILE.render_scale == REFERENCE.render_scale == 1.0
+    assert not MOBILE.adaptive
+    assert MOBILE.view_distance == REFERENCE.view_distance == 4096.0
+    assert MOBILE.classic_settings and not REFERENCE.classic_settings
     assert parse_args(['--quality','mobile','--render-scale','.5']).render_scale == .5
-    assert replace(MOBILE, adaptive=False).render_scale == .67
+    assert replace(MOBILE, adaptive=True).render_scale == 1.0
 
 
 def test_classic_is_made_with_the_level_s_settings():
@@ -78,7 +82,7 @@ def test_each_level_s_horizon_is_set_on_every_world_it_plays():
     from types import SimpleNamespace
     from engine.logic_render import LogicRender
     from player.render.renderer import GLESRenderer
-    for quality, horizon in ((MOBILE, 1280.), (REFERENCE, 4096.)):
+    for quality, horizon in ((MOBILE, 4096.), (REFERENCE, 4096.)):
         renderer = GLESRenderer(quality=quality)
         renderer.classic.use_package = lambda package: None
         for _ in range(2):

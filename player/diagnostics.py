@@ -21,7 +21,7 @@ def device_validation_requested():
 def requested_render_scale():
     """A fixed world resolution scale for measuring, from a debuggable APK's
     launch intent (``am start ... --ef fio_render_scale 0.75``); None (the
-    quality's own, adaptive) otherwise."""
+    quality's own) otherwise."""
     from .main import is_android
     if not is_android():
         return None

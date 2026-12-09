@@ -27,8 +27,10 @@ MOBILE_CLASSIC = (
 )
 
 REFERENCE = RenderQuality()
-MOBILE = RenderQuality(name='mobile', render_scale=.67, adaptive=True,
-                       view_distance=1280.0, classic_settings=MOBILE_CLASSIC)
+#: Native resolution and the desktop's 4096-unit horizon. On a Pixel 8a the
+#: frame time is the same at 0.5x and 1x (it is held by the 60 Hz display, and
+#: its spikes are CPU), so adapting the scale only blurred the picture.
+MOBILE = RenderQuality(name='mobile', classic_settings=MOBILE_CLASSIC)
 
 
 def resolve(name='reference'):

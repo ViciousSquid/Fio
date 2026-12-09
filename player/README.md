@@ -152,16 +152,18 @@ A played package's assets are read in place.
 
 ### Mobile performance
 
-Android automatically selects `mobile` quality. It starts world rendering at
-**0.67× width and height** (about 45% of native pixels), adapts between 0.5× and
-1× against the frame cap, then upscales before drawing the **native-resolution
-HUD and touch controls**. Startup and background/resume frames are excluded
-from adaptation. Simulation remains at the existing 60 Hz fixed timestep.
+Android automatically selects `mobile` quality. It draws the world at
+**native resolution**, into an offscreen target, then draws the HUD and touch
+controls over it. It does not adapt the resolution: on a Pixel 8a the frame
+time is the same (about 17 ms, held by the 60 Hz display) at 0.5× and 1×, and
+its occasional spikes are CPU, so adapting only blurred the picture.
+`--render-scale` still picks a lower fixed scale. Simulation
+remains at the existing 60 Hz fixed timestep.
 
 Mobile quality makes Classic with its **low-power lighting** (48 lights in the
 main brush shaders), **512-pixel shadow maps** and a **256-pixel sky cube map**
-(`player/render/quality.py`), and a **1280-unit** horizon; reference quality
-uses Classic's defaults and 4096 units.
+(`player/render/quality.py`), and the desktop's **4096-unit** horizon; reference quality
+uses Classic's defaults.
 
 Compare presets in the staged development harness:
 

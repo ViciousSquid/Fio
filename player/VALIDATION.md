@@ -14,6 +14,18 @@ packaged OBJ loads and a level change plays. The showcase drew the same on
 Mesa ES 3.2 as Classic on desktop GL. On-device (Pixel 8a, Mali-G715) results
 are pending.
 
+## Pixel 8a: native resolution and the desktop horizon
+
+Measured on the Pixel 8a with Classic (validation intent, a scripted walk and
+look through `_SHOWCASE`, about 33 reports per run, no errors): the median
+frame was **16.9 to 17.1 ms at every fixed scale** (0.5, 0.67, 0.85 and 1.0
+of 2400x1080), with occasional 20 to 25 ms frames at each. The frame is held
+by the 60 Hz display and the spikes are CPU (simulation about 1.2 ms, about
+35 draw calls), so adaptive resolution only ever fell to 0.5 and blurred the
+picture. Mobile quality now draws at **native resolution, not adaptive**, to
+the desktop's **4096-unit** horizon (fog from 2458 to 3768 units), which
+replaces the 1280-unit horizon below.
+
 ## 1280-unit mobile horizon
 
 The Android mobile view distance is now **1280 units**, reduced from 2048.
