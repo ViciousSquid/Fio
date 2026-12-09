@@ -81,7 +81,38 @@ def test_level_textures_reads_faces_and_cut_faces():
     assert mm.level_textures(level) == ['wall.png', 'floor.jpg', 'Metal/plate.png', 'cut.png']
 
 
-def test_the_loading_text_names_the_texture_and_the_count():
+def test_the_loading_text_names_the_texture_and_the_count(monkeypatch):
+    monkeypatch.setattr(mm, '_label', mm.LOADING_LABEL)
     assert mm.progress_text(0, 3, 'metal/ship-panel.png') == \
         'Generating materials 1/3: ship-panel'
     assert mm.progress_text(3, 3, 'a.png') == 'Generating materials 3/3: a'
+
+
+def test_one_load_in_twelve_reticulates_splines(monkeypatch):
+    import random
+    monkeypatch.setattr(mm, '_label', mm.LOADING_LABEL)
+    rng = random.Random(1)
+    labels = [mm._choose_label(rng) for _ in range(12000)]
+    assert set(labels) == {mm.LOADING_LABEL, mm.SPLINE_LABEL}
+    assert 800 < labels.count(mm.SPLINE_LABEL) < 1200          # about 1 in 12
+
+    class Roll:
+        def __init__(self, value):
+            self.value = value
+
+        def randrange(self, _n):
+            return self.value
+
+    mm._choose_label(Roll(0))
+    assert mm.progress_text(0, 2, 'a.png') == 'Reticulating splines 1/2: a'
+    mm._choose_label(Roll(5))
+    assert mm.progress_text(0, 2, 'a.png') == 'Generating materials 1/2: a'
+
+
+def test_a_whole_load_keeps_one_label(tmp_path, monkeypatch):
+    _textures(tmp_path, monkeypatch, ['a.png', 'b.png', 'c.png'])
+    texts = []
+    mm.prepare(['a.png', 'b.png', 'c.png'],
+               lambda *a: texts.append(mm.progress_text(*a)),
+               cache=str(tmp_path / 'cache'))
+    assert len({text.split(' 1/')[0].split(' 2/')[0].split(' 3/')[0] for text in texts}) == 1

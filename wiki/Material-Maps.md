@@ -68,7 +68,7 @@ Example, a metal panel with glowing lights:
 |---|---|
 | **Hand-made** | `_n` and `_m` beside the texture, made by a person. Used as they are. |
 | **Generated (committed)** | Baked beside the texture by `tools/make_material_maps.py`, tunable in the sidecar. The stock textures have these. |
-| **Generated at load** | No maps beside the texture: Fio makes them from the picture with the default parameters, and keeps them in a cache: at startup for the stock textures and while a map loads for its textures, with the startup splash and the loading panel saying so ("Generating materials 2/5: ship-panel"), or else when HD_High first draws it. Correct, but the first load pays for it, the result cannot be tuned, and it gets no parallax (a guessed height is not worth relief). |
+| **Generated at load** | No maps beside the texture: Fio makes them from the picture with the default parameters, and keeps them in a cache: at startup for the stock textures and while a map loads for its textures, with the startup splash and the loading panel saying so ("Generating materials 2/5: ship-panel"; one load in twelve, "Reticulating splines"), or else when HD_High first draws it. Correct, but the first load pays for it, the result cannot be tuned, and it gets no parallax (a guessed height is not worth relief). |
 
 ### Generation at load: worker thread and cache
 

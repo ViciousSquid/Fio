@@ -744,6 +744,25 @@ def level_textures(level_data):
     return out
 
 
+#: What the loading screen calls the work: the first, except one load in
+#: :data:`SPLINE_ODDS`, chosen once per :func:`prepare` so a load does not
+#: flicker between the two.
+LOADING_LABEL = 'Generating materials'
+SPLINE_LABEL = 'Reticulating splines'
+SPLINE_ODDS = 12
+_label = LOADING_LABEL
+
+
+def _choose_label(rng=None):
+    """Pick this load's label: :data:`SPLINE_LABEL` one time in
+    :data:`SPLINE_ODDS`, else :data:`LOADING_LABEL`."""
+    import random
+    global _label
+    roll = (rng or random).randrange(SPLINE_ODDS)
+    _label = SPLINE_LABEL if roll == 0 else LOADING_LABEL
+    return _label
+
+
 def prepare(rel_paths, progress=None, cache=None, workers=2):
     """Make, now, the maps the HD renderer would otherwise make while
     drawing (each surface then draws flat until its maps are in): for every
@@ -759,6 +778,7 @@ def prepare(rel_paths, progress=None, cache=None, workers=2):
     if not todo:
         return 0
     total = len(todo)
+    _choose_label()
     if progress is not None:
         progress(0, total, todo[0][0])
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
@@ -790,4 +810,4 @@ def prepare(rel_paths, progress=None, cache=None, workers=2):
 def progress_text(done, total, name):
     """What a loading screen says while :func:`prepare` works."""
     shown = os.path.splitext(name.rsplit('/', 1)[-1])[0]
-    return f"Generating materials {min(done + 1, total)}/{total}: {shown}"
+    return f"{_label} {min(done + 1, total)}/{total}: {shown}"

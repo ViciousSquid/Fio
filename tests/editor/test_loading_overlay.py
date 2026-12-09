@@ -169,6 +169,7 @@ def test_file_load_uses_progress_without_starting_another_process(main_window, t
 
 def test_a_map_load_makes_missing_material_maps_and_says_so(main_window, tmp_path, monkeypatch):
     from engine import material_maps
+    monkeypatch.setattr(material_maps, '_label', material_maps.LOADING_LABEL)
     level = tmp_path / 'map.json'
     level.write_text(json.dumps({'version': 3, 'things': [], 'brushes': [
         {'pos': [0, 0, 0], 'size': [64, 64, 64], 'textures': {'north': 'new_panel.png'}}]}))
