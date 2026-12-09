@@ -48,6 +48,8 @@ class FioPlayerApp:
         self._validation_elapsed = 1.
         self._quality_frames = 0
         self.menus = PluginMenus()
+        from .messages import Messages
+        self.messages = Messages()
         self._lan_active = False
         self._text_input = False
         self._plugin_errors = set()
@@ -162,6 +164,7 @@ class FioPlayerApp:
         self._paused = False
         self._quality_frames = 0
         self.menus.reset()
+        self.messages.clear()
 
     # -- plugin controls -----------------------------------------------
     def set_text_input(self, active):
@@ -362,6 +365,7 @@ class FioPlayerApp:
             # Portal transit and cutscenes may change the authoritative pose.
             self.cam_yaw = 90 - math.degrees(self.world.player.angle)
             self.cam_pitch = math.degrees(self.world.player.pitch)
+            self._guarded('messages', self.messages.take, self.world)
             self._advance_level()
         if self.audio and self.world:
             self.audio.pause(self._paused)
@@ -430,7 +434,8 @@ class FioPlayerApp:
 
     def _render_state(self):
         state = dict(cam_pos=self.cam_pos, cam_yaw=self.cam_yaw, cam_pitch=self.cam_pitch,
-                     paused=self._paused, hud=self.world.hud if self.world else 'Open a .fiopak world')
+                     paused=self._paused, hud=self.world.hud if self.world else 'Open a .fiopak world',
+                     messages=self.messages.visible() if self.world else ())
         if self._paused:
             from .menu import root_page
             state['menu'] = self._guarded('pause menu', self.menus.current, self,

@@ -48,7 +48,9 @@ def player_source_hashes(project):
 #: Fonts GUI screens and text decals fall back to when a world brings none
 #: (engine.decal_text's default, engine.gui_surface's terminal font).
 CLASSIC_FONTS = ('assets/fonts/editor/FioUI-Regular.ttf', 'assets/fonts/editor/FioUI-Bold.ttf',
-                 'assets/fonts/VT323-Regular.ttf')
+                 'assets/fonts/VT323-Regular.ttf',
+                 # message3's font (player.messages), as the desktop's.
+                 'assets/fonts/Rushfordclean-rgz89.otf')
 
 
 #: The editor's own models a played world still names (inside this archive).

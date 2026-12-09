@@ -195,6 +195,7 @@ class GLESRenderer:
         key = (tuple(state.get('game_hud', {}).items()), state.get('hud', ''), state.get('paused', False),
                width, height, has_world, state.get('control_buttons', ()),
                page if state.get('paused') else None, state.get('plugin_ui_key'),
+               state.get('messages', ()),
                tuple((name, placement, size, opacity) for name, _image, placement, size, opacity
                      in state.get('cutscene_images', ())))
         if key != self._ui_key:
@@ -328,6 +329,8 @@ def paint_hud(image, state, images):
     from .hud import paint_cutscene_images
     paint_cutscene_images(image, state.get('cutscene_images', ()))
     paint(image, state, images)
+    from .. import messages
+    messages.paint(image, state.get('messages', ()))
     if not state.get('game_hud'):
         draw.multiline_text((18, 14), state.get('hud', ''), font=font, fill='white')
     if state.get('arena'):
