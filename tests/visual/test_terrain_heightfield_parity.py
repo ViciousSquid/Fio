@@ -161,9 +161,38 @@ class Capture:
         return np.frombuffer(data, dtype=np.float32).reshape(n, 14).copy()
 
 
-def assert_matches_reference(got, ref, label):
+def exact_grid_normals(got, t, slot, res):
+    """Each vertex's flat normal from its triangle's *unrounded* grid edges.
+
+    The shader's edge ``pb - pa`` is ``(wx + bx*s) - (wx + ax*s)``. Mesa
+    rounds both corners to float32 first, as the CPU did; Apple's compiler
+    may fold it to ``(bx - ax)*s`` -- the exact step -- which only differs
+    where the corners' rounding is coarse (millions of units out, where
+    float32 steps by 0.5). Both are this triangle's normal; anything else
+    (a wrong corner, a wrong height, a flipped winding) matches neither.
+    """
+    step = np.float64(np.float32(t.table.size[slot])) / res
+    wx = np.float64(np.float32(t.table.world[slot, 0]))
+    wz = np.float64(np.float32(t.table.world[slot, 1]))
+    tri = got.reshape(-1, 3, 14).astype(np.float64)
+    ix = np.rint((tri[:, :, 0] - wx) / step)
+    iz = np.rint((tri[:, :, 2] - wz) / step)
+    edge = lambda k: np.stack([(ix[:, k] - ix[:, 0]) * step,
+                               tri[:, k, 1] - tri[:, 0, 1],
+                               (iz[:, k] - iz[:, 0]) * step], -1)
+    n = np.cross(edge(1), edge(2))
+    length = np.linalg.norm(n, axis=1, keepdims=True)
+    n = np.divide(n, length, out=n.copy(), where=length > 0)
+    return np.repeat(n, 3, axis=0)
+
+
+def assert_matches_reference(got, ref, label, exact_normals=None):
     for name, cols in FIELDS.items():
-        diff = float(np.abs(got[:, cols] - ref[:, cols]).max())
+        per_vertex = np.abs(got[:, cols] - ref[:, cols]).max(axis=1)
+        if name == "normal" and exact_normals is not None:
+            per_vertex = np.minimum(
+                per_vertex, np.abs(got[:, cols] - exact_normals).max(axis=1))
+        diff = float(per_vertex.max())
         assert diff <= ATOL[name], f"{label}: {name} differs by {diff}"
     # Flat semantics: normal and colour are one value per triangle, exactly.
     tri = got.reshape(-1, 3, 14)
@@ -217,7 +246,8 @@ def test_the_vertex_shader_emits_the_old_vertices(context, label):
     capture = Capture()
     slot = build(t, cx, cz, res)
     got = capture.run(t, slot)
-    assert_matches_reference(got, reference_mesh(t, slot), label)
+    assert_matches_reference(got, reference_mesh(t, slot), label,
+                             exact_normals=exact_grid_normals(got, t, slot, res))
     # The smooth-normal change is confined to the chunk's edge vertices:
     # inside, they are still the frozen np.gradient normals.
     frozen = reference_mesh(t, slot, seamless=False)

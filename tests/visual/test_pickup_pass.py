@@ -102,8 +102,13 @@ def _differing(a, b):
 
 
 def _middle(frame):
-    """Around the pickup, clear of the Play hints fading out at the bottom."""
-    return frame[30:110, 70:170]
+    """Around the pickup, clear of the Play hints fading out at the bottom.
+
+    In view pixels: on a high-DPI screen (a Retina Mac draws at 2x) the frame
+    has that many device pixels per view pixel.
+    """
+    s = frame.shape[1] // SIZE[0]
+    return frame[30 * s:110 * s, 70 * s:170 * s]
 
 
 def test_a_lit_pickup_in_a_dark_corner_is_darker_than_an_unlit_one(fio_session):
