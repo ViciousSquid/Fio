@@ -219,6 +219,17 @@ class SurfaceInspector(QDialog):
         face_row.setContentsMargins(0, 0, 0, 0)
         face_row.addWidget(self.face_combo, 1)
         face_row.addWidget(self.pick_btn)
+        # GUI: the GUI Editor for this face (a face painted with tools/gui
+        # shows it; any other face is told to be painted first).
+        self.gui_btn = QPushButton("GUI")
+        self.gui_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
+        self.gui_btn.setMinimumHeight(26)
+        self.gui_btn.setToolTip(
+            "Open the GUI Editor for this face: the interactive screen on a\n"
+            "tools/gui face -- text, buttons, images and lists, wired to I/O\n"
+            "and LogicState")
+        self.gui_btn.clicked.connect(self._edit_gui)
+        face_row.addWidget(self.gui_btn)
         head.addLayout(face_row, 1, 1)
         outer.addLayout(head)
 
@@ -326,14 +337,6 @@ class SurfaceInspector(QDialog):
         self.flip_v_btn.clicked.connect(lambda: self._flip(vertical=True))
         flip_row.addWidget(self.flip_v_btn)
         flip_row.addStretch(1)
-        self.gui_btn = QPushButton("Edit GUI...")
-        self.gui_btn.setStyleSheet(ACCENT_BUTTON_STYLE)
-        self.gui_btn.setToolTip(
-            "Lay out the interactive screen on this tools/gui face:\n"
-            "text, buttons, images and lists, wired to I/O and LogicState")
-        self.gui_btn.clicked.connect(self._edit_gui)
-        self.gui_btn.hide()
-        flip_row.addWidget(self.gui_btn)
         outer.addLayout(flip_row)
 
     @staticmethod
@@ -510,7 +513,6 @@ class SurfaceInspector(QDialog):
                 self.natural_btn.setChecked(False)
             finally:
                 self._loading = False
-            self.gui_btn.hide()
             return
         brush, face_key = self.target
         transform = ft.get_transform(
@@ -529,16 +531,6 @@ class SurfaceInspector(QDialog):
             self.natural_btn.setChecked(transform['natural'])
         finally:
             self._loading = False
-        self._sync_gui_button()
-
-    def _sync_gui_button(self):
-        """Edit GUI... shows on a face painted with tools/gui."""
-        from engine import gui_surface
-        shown = False
-        if self.target:
-            brush, face_key = self.target
-            shown = gui_surface.is_gui_texture(gui_surface.face_texture(brush, face_key))
-        self.gui_btn.setVisible(shown)
 
     def _edit_gui(self):
         if not self.target:
@@ -560,7 +552,7 @@ class SurfaceInspector(QDialog):
                        self.hstretch_step, self.vstretch_step,
                        self.fit_w, self.fit_h,
                        self.natural_btn, self.axial_btn, self.match_grid_btn,
-                       self.flip_h_btn, self.flip_v_btn):
+                       self.flip_h_btn, self.flip_v_btn, self.gui_btn):
             widget.setEnabled(editable)
 
     def sync_face_mode(self, active):

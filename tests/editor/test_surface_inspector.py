@@ -295,6 +295,27 @@ def test_pick_sits_right_of_the_face_list(inspector):
                - combo.mapTo(panel, combo.rect().center()).y()) <= 4
 
 
+def test_gui_sits_beside_pick_and_opens_the_gui_editor(inspector, monkeypatch):
+    host, panel, brush = inspector
+    from editor import gui_editor
+    opened = []
+    monkeypatch.setattr(gui_editor, 'open_gui_editor',
+                        lambda editor, b, face: opened.append((editor, b, face)))
+    panel.show()
+    gui, pick = panel.gui_btn, panel.pick_btn
+    assert gui.text() == 'GUI' and gui.isVisible() and gui.isEnabled()
+    assert gui.mapTo(panel, gui.rect().topLeft()).x() > \
+        pick.mapTo(panel, pick.rect().topRight()).x()
+    gui.click()
+    assert opened == [(host, brush, 'north')]
+
+
+def test_gui_waits_for_a_face(inspector):
+    _, panel, _ = inspector
+    panel.set_target(None, None)
+    assert not panel.gui_btn.isEnabled()
+
+
 def test_pick_stays_live_with_no_face(inspector):
     _, panel, _ = inspector
     panel.set_target(None, None)

@@ -1,7 +1,7 @@
 """The GUI Editor: lays out the GUI on one ``tools/gui`` face (engine.gui_surface).
 
 Fio's answer to Doom 3's GUI editor, working on the map itself. Its own Qt
-window, opened from the Surface Inspector (Edit GUI...) for the face it is
+window, opened from the Surface Inspector (GUI, beside Pick) for the face it is
 inspecting. What the canvas shows is the GUI exactly as the game draws it --
 the same bake (:func:`engine.gui_surface.bake`), the animations moving, LogicState
 values and parameters filled in -- with the selection drawn over it, so it is

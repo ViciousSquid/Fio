@@ -72,7 +72,7 @@ The Step field beside each value sets how far its arrows move it.
 | **Axial** | Goes back to a plain world-axis projection at natural size, dropping any rotation the face picked up when its brush was turned. |
 | **Match Grid** | Snaps every value to its Step. |
 | **Flip H** / **Flip V** | Mirrors the texture horizontally or vertically. |
-| **Edit GUI...** | Shown only on a `tools/gui` face. Lays out the interactive screen on that face; see [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor). |
+| **GUI** | Beside **Pick**. Opens the GUI Editor for the face, which lays out the interactive screen on a `tools/gui` face; see [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor). |
 
 ### Behaviour worth knowing
 
