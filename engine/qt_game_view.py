@@ -1475,7 +1475,7 @@ class QtGameView(QOpenGLWidget):
         state = getattr(self.editor, 'state', None)
         self._gui_screens_pass().attach_portals(
             renderer, render_state, getattr(state, 'things', ()) or (),
-            getattr(state, 'brushes', ()) or ())
+            getattr(state, 'brushes', ()) or (), play=bool(self.play_mode))
 
     def _draw_gui_surfaces(self, render_state, projection, view, eye):
         """The GUI screens on tools/gui faces (engine.play_passes.GuiScreens),
@@ -1484,7 +1484,8 @@ class QtGameView(QOpenGLWidget):
         state = getattr(self.editor, 'state', None)
         things = getattr(state, 'things', ()) or ()
         brushes = getattr(state, 'brushes', ()) or ()
-        screens.draw(render_state, projection, view, eye, things, brushes)
+        screens.draw(render_state, projection, view, eye, things, brushes,
+                     play=bool(self.play_mode))
 
     def _draw_clip_brushes(self, render_state):
         """Clip brushes (engine.brush_faces.is_clip), see-through: every

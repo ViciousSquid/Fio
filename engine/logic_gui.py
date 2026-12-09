@@ -30,7 +30,7 @@ PRESS_SHOW = 0.15
 
 def _key(brush, face):
     """The key a GUI face goes by, here and in engine.gui_surface_gl."""
-    return (brush.get('id') or id(brush), face)
+    return (gs.carrier_id(brush), face)
 
 
 class LogicGui:
@@ -53,16 +53,21 @@ class LogicGui:
 
     # -- the GUI brushes ---------------------------------------------------------
     def brushes(self):
-        """The world's brushes with GUI layouts, found again when the world or
-        a layout changes."""
+        """The world's GUI carriers: brushes with GUI layouts, and Props
+        with a GUI on a screen of their model (engine.gui_models), found
+        again when the world or a layout changes."""
         state = getattr(self.logic, 'editor_state', None)
         all_brushes = getattr(state, 'brushes', None) or ()
+        all_things = getattr(state, 'things', None) or ()
         key = (gs.revision, id(all_brushes), len(all_brushes),
+               id(all_things), len(all_things),
                getattr(state, 'world_epoch', 0))
         if key != self._index_key:
             self._index_key = key
-            self._brushes = [b for b in all_brushes
-                             if isinstance(b, dict) and gs.LAYOUTS_KEY in b]
+            self._brushes = ([b for b in all_brushes
+                              if isinstance(b, dict) and gs.LAYOUTS_KEY in b]
+                             + [t for t in all_things
+                                if gs.is_thing(t) and gs.carries_layouts(t)])
         return self._brushes
 
     def lookup(self):
@@ -97,12 +102,17 @@ class LogicGui:
             hit_rows, dists = rows.ray_hits(ray_origin, ray_dir, distance)
         except Exception:
             return False
-        wanted = brush.get('id')
+        thing = brush if gs.is_thing(brush) else None
+        wanted = None if thing is not None else brush.get('id')
         for row, dist in zip(hit_rows.tolist(), dists.tolist()):
             if dist >= distance - 0.5:
                 break
             other = rows.brushes[row]
             if other is brush or (wanted and other.get('id') == wanted):
+                continue
+            # A Prop's screen lies on its model: the model's own collision
+            # is not in the way of it.
+            if thing is not None and other.get('_physics_entity') is thing:
                 continue
             if gs.LAYOUTS_KEY in other and gs.has_gui(other):
                 continue

@@ -212,7 +212,12 @@ def is_gui_texture(name):
 
 
 def face_texture(brush, key):
-    """The texture face *key* of *brush* is drawn with ('' if none)."""
+    """The texture face *key* of *brush* is drawn with ('' if none). On a
+    Prop, *key* is a material of its model, and a GUI screen's is
+    :data:`GUI_TEXTURE` (engine.gui_models)."""
+    if is_thing(brush):
+        from engine import gui_models
+        return GUI_TEXTURE if gui_models.has_screen(brush, key) else ''
     from engine import brush_faces
     try:
         return brush_faces.face_material(brush, key).texture or ''
@@ -361,10 +366,47 @@ def element_rect(element):
 # ---------------------------------------------------------------------------
 # Where a brush keeps its GUIs
 # ---------------------------------------------------------------------------
+# A GUI's carrier is a brush (a dict; its faces by key) or a Prop showing a
+# model with a GUI material (engine.gui_models; its screens by material
+# name). Both keep their layouts under LAYOUTS_KEY: a brush in itself, a
+# Prop in its properties.
+
+def is_thing(carrier):
+    """Whether *carrier* is a thing (a Prop), not a brush."""
+    return (not isinstance(carrier, dict)
+            and isinstance(getattr(carrier, 'properties', None), dict))
+
+
+def _record(carrier):
+    """The dict *carrier* keeps its layouts in (None for neither kind)."""
+    if isinstance(carrier, dict):
+        return carrier
+    props = getattr(carrier, 'properties', None)
+    return props if isinstance(props, dict) else None
+
+
+def carries_layouts(carrier):
+    """Whether *carrier* holds any GUI layout (cheap: no faces looked at)."""
+    record = _record(carrier)
+    return record is not None and LAYOUTS_KEY in record
+
+
+def carrier_id(carrier):
+    """The id a GUI carrier goes by (its map id, else the object's)."""
+    record = _record(carrier)
+    return (record.get('id') if record is not None else None) or id(carrier)
+
+
+def carrier_name(carrier):
+    """A carrier's map name ('' for none)."""
+    record = _record(carrier)
+    return str((record.get('name') if record is not None else '') or '')
+
 
 def layouts(brush):
-    """``{face key: layout}`` a brush holds (an empty dict for none)."""
-    held = brush.get(LAYOUTS_KEY) if isinstance(brush, dict) else None
+    """``{face key: layout}`` a brush (or Prop) holds (an empty dict for none)."""
+    record = _record(brush)
+    held = record.get(LAYOUTS_KEY) if record is not None else None
     return held if isinstance(held, dict) else {}
 
 
@@ -376,17 +418,20 @@ def layout_for(brush, key):
 
 def set_layout(brush, key, layout):
     """Give face *key* of *brush* the GUI *layout* (None removes it)."""
+    record = _record(brush)
+    if record is None:
+        return
     held = dict(layouts(brush))
-    had = LAYOUTS_KEY in brush
+    had = LAYOUTS_KEY in record
     if layout is None:
         held.pop(key, None)
     else:
         held[key] = layout
     if held:
-        brush[LAYOUTS_KEY] = held
+        record[LAYOUTS_KEY] = held
     else:
-        brush.pop(LAYOUTS_KEY, None)
-    if had != (LAYOUTS_KEY in brush):
+        record.pop(LAYOUTS_KEY, None)
+    if had != (LAYOUTS_KEY in record) and record is brush:
         # The render tables classify a brush with layouts (CLASS_GUI, read
         # by the GUI pass as gui_slots): its row is re-read.
         from engine import change_journal
@@ -1202,7 +1247,11 @@ def _turn(points, rotation):
 
 def face_frame(brush, key, layout=None):
     """The :class:`FaceFrame` of face *key*, where the brush is now (a
-    mover's displacement and spin included), or None."""
+    mover's displacement and spin included), or None. On a Prop, the screen
+    of its model's material *key* (engine.gui_models.face_frame)."""
+    if is_thing(brush):
+        from engine import gui_models
+        return gui_models.face_frame(brush, key, layout)
     from engine import brush_placement
     authored = _authored_face(brush, key)
     if authored is None:
@@ -1270,7 +1319,8 @@ def fitted_box(brush, key, layout):
     height changes. A wall keeps its bottom edge (it grows or shrinks
     upward, never into the floor); a floor or ceiling keeps its centre.
     None for a brush that is not a box, or a face already the right shape."""
-    if brush.get('geometry') or not shape_mismatch(brush, key, layout):
+    if (not isinstance(brush, dict) or brush.get('geometry')
+            or not shape_mismatch(brush, key, layout)):
         return None
     pos, size = brush.get('pos'), brush.get('size')
     if not pos or not size or len(pos) < 3 or len(size) < 3:

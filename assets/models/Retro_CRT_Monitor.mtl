@@ -1,0 +1,66 @@
+# Fio / Wavefront materials -- Retro_CRT_Monitor
+newmtl crt_case
+Ka 0.160 0.148 0.120
+Kd 0.800 0.740 0.600
+Ks 0.100 0.100 0.100
+Pr 0.55
+Pm 0.00
+
+newmtl crt_case_dark
+Ka 0.124 0.114 0.092
+Kd 0.620 0.570 0.460
+Ks 0.100 0.100 0.100
+Pr 0.60
+Pm 0.00
+
+newmtl crt_bezel
+Ka 0.072 0.048 0.030
+Kd 0.360 0.240 0.150
+Ks 0.100 0.100 0.100
+Pr 0.45
+Pm 0.00
+
+newmtl crt_bezel_inner
+Ka 0.040 0.026 0.016
+Kd 0.200 0.130 0.080
+Ks 0.100 0.100 0.100
+Pr 0.50
+Pm 0.00
+
+newmtl crt_vent
+Ka 0.036 0.032 0.026
+Kd 0.180 0.160 0.130
+Ks 0.100 0.100 0.100
+Pr 0.80
+Pm 0.00
+
+newmtl crt_knob
+Ka 0.048 0.032 0.020
+Kd 0.240 0.160 0.100
+Ks 0.100 0.100 0.100
+Pr 0.40
+Pm 0.00
+
+newmtl crt_led
+Ka 0.040 0.180 0.060
+Kd 0.200 0.900 0.300
+Ks 0.100 0.100 0.100
+Pr 0.30
+Pm 0.00
+Ke 0.100 0.800 0.200
+
+newmtl crt_badge
+Ka 0.070 0.060 0.044
+Kd 0.350 0.300 0.220
+Ks 0.400 0.350 0.250
+Pr 0.30
+Pm 0.60
+
+
+newmtl screen
+Ka 0.00 0.00 0.00
+Kd 1.00 1.00 1.00
+Ks 0.30 0.30 0.30
+Pr 0.15
+Pm 0.00
+map_Kd tools/gui.png

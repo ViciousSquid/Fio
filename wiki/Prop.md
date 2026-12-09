@@ -31,6 +31,7 @@ A plain Prop has none of the prop_physics settings: loading a `prop` record stri
 | `sprite_path` | string | `assets/sprites/pickup.png` | path + **...** | Sprite image |
 | `sprite_size` | `[w, h]` | `[32, 32]` | | Sprite size in world units |
 | `disabled` | bool | `false` | checkbox | Inactive |
+| `gui_faces` | object | absent | **GUI Screen** → **Edit GUI...** (only for a model with a `tools/gui` material) | The GUI on each screen of the model, by material name: see [GUIs on models](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#guis-on-models) |
 
 Choosing a preset model applies its settings too. The **Oil Barrel** (and its Grey variant) collides as its box and, as a prop_physics, topples. The **Ball** rolls and bounces (`rolls`, `bounciness` 0.5) and is carryable; it is a physics object only as a prop_physics, since a model added as a plain Prop never brings physics, carrying, collecting or exploding with it.
 

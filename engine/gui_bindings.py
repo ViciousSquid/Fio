@@ -282,6 +282,19 @@ _TYPE_VALUES = {
 }
 
 
+def _gui_value(entity, key):
+    """``gui_on`` (any of its GUIs is switched on) and ``gui_page`` (the
+    page its first GUI shows) of a brush or Prop holding GUIs."""
+    from engine import gui_surface
+    held = [layout for layout in gui_surface.layouts(entity).values()
+            if isinstance(layout, dict)]
+    if not held:
+        return MISSING
+    if key == 'gui_on':
+        return any(layout.get('enabled', True) is not False for layout in held)
+    return gui_surface.current_page(held[0])
+
+
 def entity_value(entity, key):
     """What ``{Name.key}`` shows for *entity*, or :data:`MISSING`.
 
@@ -293,7 +306,7 @@ def entity_value(entity, key):
     ``open``, ``closed`` and ``moving``; a mover on a path ``node`` (the
     PathNode it last reached), ``target`` (the one it is heading for),
     ``waiting`` and ``moving``; a Monster ``health``, ``dead`` and
-    ``alive``. Anything else is the entity's own property of that name
+    ``alive``; a brush or Prop holding GUIs ``gui_on`` and ``gui_page``. Anything else is the entity's own property of that name
     (one whose name starts with ``_`` is the engine's, and is not shown).
     """
     if entity is None:
@@ -320,6 +333,10 @@ def entity_value(entity, key):
         return str(props.get('name', '') or '')
     if lowered == 'type':
         return kind
+    if lowered in ('gui_on', 'gui_page'):
+        value = _gui_value(entity, lowered)
+        if value is not MISSING:
+            return value
     if lowered in ('enabled', 'disabled'):
         disabled = bool(props.get('disabled', False))
         return disabled if lowered == 'disabled' else not disabled

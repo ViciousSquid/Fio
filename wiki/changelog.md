@@ -99,6 +99,8 @@ See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Colli
 - **GUIs drive the world.** One panel can open portals, spawn things, change gravity and open doors through the existing I/O: `maps/gui_control_test.json` does all four. New GUI inputs `PressElement`, `ToggleElement`, `ToggleGui`, `SetListItems`, `AddListItem` and `ClearList`, and the output `OnGuiPress` on every press. `{value}` in a connection's parameter is replaced by the value the output fired with.
 - **GUIs through portals.** A screen seen through an open portal is drawn there, in both renderers, and can be aimed at and used through it.
 - **GUIs in save games.** A save keeps what I/O did to a screen: its page, parameters, texts, lists and what is shown, greyed out or blanked.
+- **GUIs on models.** A Prop whose OBJ model has a `tools/gui` material (`map_Kd tools/gui.png`) is a GUI screen: **Edit GUI...** in its Properties opens the GUI Editor on it, the screen's texture coordinates place the GUI, and it moves, turns and scales with the Prop. Its buttons fire outputs on the Prop, GUI inputs reach it, and it is aimed at, drawn through portals and saved as a brush face's GUI is. A model screen with no GUI is dark in Play. A GUI reads another screen's `{Name.gui_on}` and `{Name.gui_page}`.
+- **Screen models.** `assets/models` has a beige **Retro CRT Monitor** with a brown bezel, a black **Flat Panel Monitor** on a stand and a standing **Info Kiosk** the player's height with a portrait screen, built by `tools/make_gui_screen_models.py`.
 - **Spawner inputs.** `Toggle`, `SetSpawnType`, `SetSpawnCount`, `SetMaxSpawn` and `ResetCount`.
 - **Plugins.** `register_gui_source` and `register_gui_entity_reader` let a plugin's values and entities be shown on screens; `gui_press`, `gui_input` and `gui_focus` work screens from a plugin.
 
@@ -208,6 +210,7 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 ## MAPS AND ASSETS
 
 - **button_test.** The red button is replaced by a keypad: type 1234 to open the locked door, and the lock screen beside it turns from LOCKED to UNLOCKED.
+- **gui_screens_test.** GUIs on models: a CRT terminal reading mail, a flat panel that switches a lamp and the kiosk's screen, a spare panel with no GUI (dark in Play) and an information kiosk with pages.
 - **gui_control_test.** One GUI panel opens portals, spawns props, flips gravity and opens a door through plain I/O, and shows what it has done without a LogicState.
 - **Elevator_Test.** A three-floor building with a working cargo lift behind brushed-steel doors that part from the middle, worked only by GUIs: a CALL panel beside each shaft door and a tablet that rides in the car, both greyed out during a ride by reading a relay's state. Its logic is two relays. CALL where the lift waits opens its door, so the lift can be entered from the start and after its door has shut. Shaft doors close themselves and give way, and floor indicators show where the lift is.
 - **gravity_test.** A gravity chamber whose walls can each be made the floor, with physics props, monsters and an upside-down portal exit.

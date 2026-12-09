@@ -2386,11 +2386,12 @@ register_default_io()
 # =============================================================================
 
 def _gui_entity_io(entity):
-    """A brush's GUI I/O: the GUI inputs, and an output per button and list
-    of the GUIs on its faces (named in the map)."""
-    if not isinstance(entity, dict) or 'gui_faces' not in entity:
-        return None
+    """A brush's GUI I/O -- or a Prop's, with a GUI on a screen of its
+    model (engine.gui_models): the GUI inputs, and an output per button and
+    list of its GUIs (named in the map)."""
     from engine import gui_surface
+    if not gui_surface.carries_layouts(entity):
+        return None
     if not gui_surface.has_gui(entity):
         return None
     inputs = [IODef(name, description, *param)
@@ -2401,10 +2402,11 @@ def _gui_entity_io(entity):
 
 
 def _gui_entity_input(entity, input_lower, parameter, logic):
-    """Run a GUI input on a brush with a GUI face (True: it was one)."""
-    if not isinstance(entity, dict) or 'gui_faces' not in entity:
-        return False
+    """Run a GUI input on a brush with a GUI face, or a Prop with a GUI
+    screen (True: it was one)."""
     from engine import gui_surface
+    if not gui_surface.carries_layouts(entity):
+        return False
     if input_lower not in {name.lower() for name, *_ in gui_surface.GUI_INPUTS}:
         return False
     if input_lower == 'presselement':

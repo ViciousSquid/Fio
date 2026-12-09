@@ -1,0 +1,37 @@
+# Fio / Wavefront materials -- Info_Kiosk
+newmtl kiosk_body
+Ka 0.008 0.008 0.009
+Kd 0.040 0.040 0.045
+Ks 0.200 0.200 0.200
+Pr 0.45
+Pm 0.00
+
+newmtl kiosk_front
+Ka 0.004 0.004 0.005
+Kd 0.020 0.020 0.025
+Ks 0.350 0.350 0.350
+Pr 0.25
+Pm 0.00
+
+newmtl kiosk_base
+Ka 0.020 0.020 0.022
+Kd 0.100 0.100 0.110
+Ks 0.300 0.300 0.300
+Pr 0.40
+Pm 0.40
+
+newmtl kiosk_trim
+Ka 0.124 0.126 0.130
+Kd 0.620 0.630 0.650
+Ks 0.700 0.700 0.700
+Pr 0.25
+Pm 0.90
+
+
+newmtl screen
+Ka 0.00 0.00 0.00
+Kd 1.00 1.00 1.00
+Ks 0.30 0.30 0.30
+Pr 0.15
+Pm 0.00
+map_Kd tools/gui.png

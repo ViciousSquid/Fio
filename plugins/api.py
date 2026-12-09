@@ -1483,7 +1483,8 @@ class RuntimeAPI:
     # -- GUI faces ------------------------------------------------------------
     def gui_press(self, brush, element: str) -> list:
         """Press a GUI's button, or choose a list row (``"list,row"``), on
-        *brush* (a brush dict with GUI faces) as the player would: its
+        *brush* (a brush dict with GUI faces, or a Prop with a GUI screen) as
+        the player would: its
         outputs fire on the brush. Returns ``[(output, value)]`` fired."""
         try:
             from editor.io_system import _gui_press

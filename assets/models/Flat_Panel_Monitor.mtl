@@ -1,0 +1,52 @@
+# Fio / Wavefront materials -- Flat_Panel_Monitor
+newmtl panel
+Ka 0.010 0.010 0.011
+Kd 0.050 0.050 0.055
+Ks 0.200 0.200 0.200
+Pr 0.40
+Pm 0.00
+
+newmtl bezel
+Ka 0.005 0.005 0.006
+Kd 0.025 0.025 0.030
+Ks 0.300 0.300 0.300
+Pr 0.25
+Pm 0.00
+
+newmtl stand
+Ka 0.084 0.086 0.090
+Kd 0.420 0.430 0.450
+Ks 0.600 0.600 0.620
+Pr 0.30
+Pm 0.85
+
+newmtl stand_dark
+Ka 0.024 0.024 0.026
+Kd 0.120 0.120 0.130
+Ks 0.100 0.100 0.100
+Pr 0.40
+Pm 0.50
+
+newmtl logo
+Ka 0.130 0.132 0.136
+Kd 0.650 0.660 0.680
+Ks 0.700 0.700 0.700
+Pr 0.20
+Pm 0.90
+
+newmtl led
+Ka 0.060 0.120 0.200
+Kd 0.300 0.600 1.000
+Ks 0.100 0.100 0.100
+Pr 0.30
+Pm 0.00
+Ke 0.100 0.400 1.000
+
+
+newmtl screen
+Ka 0.00 0.00 0.00
+Kd 1.00 1.00 1.00
+Ks 0.30 0.30 0.30
+Pr 0.15
+Pm 0.00
+map_Kd tools/gui.png
