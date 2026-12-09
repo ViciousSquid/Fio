@@ -36,7 +36,7 @@ def test_plus_and_minus_replace_screen_settings_and_the_toolbars_add_and_del(edi
 def test_plus_adds_each_kind_and_minus_deletes_the_selected(editor):
     from engine import gui_surface as gs
     actions = editor.add_button.menu().actions()
-    assert [a.text() for a in actions] == ['Text', 'Button', 'Image', 'List']
+    assert [a.text() for a in actions] == ['Text', 'Button', 'Image', 'List', 'Split-flap board']
     before = len(gs.elements(editor.layout))
     actions[1].trigger()
     assert len(gs.elements(editor.layout)) == before + 1

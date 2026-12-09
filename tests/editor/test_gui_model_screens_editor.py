@@ -154,3 +154,22 @@ def test_a_list_offers_an_output_per_row_and_lists_each_rows_connections(qt_app)
     finally:
         window.close()
         window.deleteLater()
+
+
+def test_the_editor_adds_a_split_flap_board_and_edits_its_rows(qt_app):
+    from PyQt5.QtWidgets import QPlainTextEdit
+    from editor import gui_editor
+    brush = {'id': 'face', 'name': 'Screen', 'pos': [0.0, 0.0, 0.0],
+             'size': [64.0, 48.0, 4.0], 'textures': {'north': 'tools/gui.png'}}
+    window = gui_editor.GuiEditorWindow(None, brush, 'north')
+    try:
+        window.add_element('flapboard')
+        element = window.selected_element()
+        assert element['type'] == 'flapboard' and element['name'] == 'Board1'
+        board = window.props_area.widget().findChildren(QPlainTextEdit)[0]
+        board.setPlainText('LONDON\nPARIS')
+        assert element['text'] == 'LONDON|PARIS'
+        assert gs.bake(window.layout).size[0] > 0
+    finally:
+        window.close()
+        window.deleteLater()

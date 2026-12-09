@@ -126,6 +126,7 @@ Under both tabs is a bar:
 | **Button** | A labelled button. Darkened while it is disabled, so it plainly cannot be pressed. **Cut corner** cuts one corner off at 45 degrees and squares the other three; the cut-off corner is neither lit nor pressed. **Action** makes it a keypad key (see [Keypads](#keypads)) | Fires `On<Name>` on the brush; may go to a page; a keypad key types, clears or enters |
 | **Image** | A texture (a path under `assets/textures`) or one of Fio's symbols | No |
 | **List** | Rows of text; the selected row is lit | Choosing a row selects it and fires `On<Name>Select`, with the row's text as the value; a row may go to a page. With **Output per row** ticked, each row also fires an output of its own (see below) |
+| **Split-flap board** | A grid of split-flap cells, like an old airport departures board, showing its **Board text** (see [Split-flap boards](#split-flap-boards)) | No |
 
 Fio's symbols are drawn rather than loaded: `@arrow_up`, `@arrow_down`, `@arrow_left`, `@arrow_right`, `@chevron_up`, `@chevron_down`, `@dot` and `@block` (a solid block, for a terminal cursor). **Repeat** draws a symbol several times along its direction.
 
@@ -193,6 +194,19 @@ So **Enabled if** `!Spawner.full` greys out a SPAWN button once the spawner has 
 | `blink` | The element flashes on and off | Times per second |
 
 Animations are drawn by the view's shader and never re-bake the screen. Scrolling `@arrow_up` arrows with **Visible if** `lift.busy == true` make a lift's "moving" indicator.
+
+### Split-flap boards
+
+A **Split-flap board** is a grid of cells (**Rows** x **Columns**), each a drum of flaps on an axle. Give it new text and every cell turns, one flap at a time and always the same way round, through `space A-Z 0-9 . , - : / ' ! ? + &` until it reaches its new character. The whole board starts together, and the letters land one by one: a cell close to its letter stops first, one with far to go (a digit) last. The flaps fall in 3D: each one tips out of the screen, catches the light as it turns and lands on the flap below with a small bounce. As it turns the board clatters from where it hangs, louder the more flaps are falling (**Clatter as it turns**; the sound is `assets/sounds/splitflap_*.wav`).
+
+* **Board text**: one line per row in the editor, stored with `|` between rows. Lower case is shown in capitals, and a character not on the drum is a blank. `{store.key}` and `{param.name}` are filled in, so a board can show live values.
+* **Align**: left, centre or right in each row.
+* **Flaps a second**: how fast each cell turns (10 by default; each cell's motor differs a little).
+* **Flaps**, **Letters** and **Case**: the colours of the flaps, their characters and the board's case.
+
+**Changing it in play.** `SetGuiText` with `<name>,<text>` sends a board new text, rows split by `|`: a trigger's `OnTrigger` to the board's brush, input `SetGuiText`, parameter `Flaps,LONDON  14:05|PARIS  14:20`. A new text sent while the board is still turning carries on from what it shows. Any output can do it: a timer, a button or list row on another screen, a plugin.
+
+`maps/splitflap_test.json` (built by `tools/make_splitflap_test_map.py`) is a departures hall: its board starts blank, a timer sends it the morning's departures a moment in, and the desk's list (one output per row) sends it other schedules.
 
 ## Pages
 
