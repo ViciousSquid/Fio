@@ -9,7 +9,11 @@ Looking straight down on a floor, a light volume over part of it:
 * with Casts Shadows, a pillar in the box throws its shadow away from the
   source;
 * a map without light volumes compiles none of their code, and draws as a
-  renderer that never had them.
+  renderer that never had them;
+* two volumes side by side, VOLUME_EDGE apart, light the gap between them as
+  brightly as their insides (HD_High decodes a lamp's colour to linear light:
+  its fade at a box's edge is undone first, or the two halves would add to
+  0.44 -- a dark line).
 """
 
 import numpy as np
@@ -198,6 +202,35 @@ def test_no_light_volume_no_light_volume_code_and_the_same_frame(context, name):
         assert int(np.abs(after - before).max()) <= 2
     finally:
         renderer.cleanup()
+
+
+@pytest.mark.parametrize("name", ["Forward", "HD_High"])
+def test_two_volumes_a_gap_apart_leave_no_seam(context, name):
+    from editor.things import LightVolume
+    from engine.shaders import VOLUME_EDGE
+    from tests.helpers.worlds import box_brush
+    gap = VOLUME_EDGE / 2.0
+    floor = [box_brush('floor', (0, -16, 0), (3000, 32, 3000))]
+    # Sources high over the floor: it faces them nearly alike everywhere,
+    # so what differs is the boxes' fade.
+    volumes = [LightVolume.from_bounds((-300.0, -32.0, -200.0), (-gap, 300.0, 200.0),
+                                       falloff='flat', intensity=1.5,
+                                       source_offset=[0.0, 1500.0, 0.0]),
+               LightVolume.from_bounds((gap, -32.0, -200.0), (300.0, 300.0, 200.0),
+                                       falloff='flat', intensity=1.5,
+                                       source_offset=[0.0, 1500.0, 0.0])]
+    renderer = glh.make_renderer(name=name)
+    try:
+        dark = _frame(context, renderer, (floor, []))
+        lit = _frame(context, renderer, (floor, volumes))
+    finally:
+        renderer.cleanup()
+    gain = (lit - dark).max(axis=2).astype(float)
+    inside = np.mean([gain[_region(-200, -120, -60, 60)].mean(),
+                      gain[_region(120, 200, -60, 60)].mean()])
+    seam = gain[_region(-2, 2, -60, 60)].mean()
+    assert inside > 20, inside
+    assert seam == pytest.approx(inside, rel=0.03), (seam, inside)
 
 
 def test_the_falloffs_numpy_reading():

@@ -25,7 +25,7 @@ It has no icon. In the 2D views it is its box with eight handles (four corners a
 
 ### How it lights
 
-Light falls on each surface from the source: which way a surface faces it, and the shadows it casts, are the source's. How bright the light is depends only on where in the box the surface is. A surface leaning away from the source is dimmer, as from any lamp; raising the source lights a floor more evenly. The box is lit to its faces (a floor it rests on is inside it), and the light softens out over 16 units past them rather than stopping at a hard line.
+Light falls on each surface from the source: which way a surface faces it, and the shadows it casts, are the source's. How bright the light is depends only on where in the box the surface is. A surface leaning away from the source is dimmer, as from any lamp; raising the source lights a floor more evenly. The box is lit to its faces (a floor it rests on is inside it), and the light softens out over 16 units past them rather than stopping at a hard line. Two volumes set 16 units apart blend across the gap: one fades out as the other fades in, and together they light it as brightly as their insides, with no seam, in both renderers. So a long room or corridor can be tiled with flat volumes, each lit from above its own middle, for an even light.
 
 The volume is a row of the frame's light list, like any Light, so it counts towards the same light budget. Its reach (the radius every light has) is the distance from the source to the box's farthest corner. A map without light volumes compiles none of their code into its shaders.
 
