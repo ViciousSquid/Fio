@@ -72,6 +72,13 @@ def model_world_box(bounds, pos, rotation, scale):
     return [float(v) for v in centre], [float(v) * 2.0 for v in half]
 
 
+def model_file_path(model_path):
+    """*model_path* with forward slashes: a map saved on Windows can hold
+    ``assets\\models/Oil_Drum.obj``, which names no file anywhere else --
+    its collision was then the 64-unit placeholder cube round its origin."""
+    return str(model_path or '').replace('\\', '/')
+
+
 def body_local_box(bounds, scale):
     """``(centre, half)``: a physics body's own box -- the model's bounds,
     scaled, before it is turned -- with its centre from the entity's origin.
@@ -621,7 +628,7 @@ class LogicCollision:
             if str(props.get('render_mode', 'model')).lower() == 'billboard':
                 continue
 
-            model_path = props.get('model_path', '')
+            model_path = model_file_path(props.get('model_path', ''))
             # A body's own box, turned with it by physics.
             body_local = (body_local_box(self.compute_model_bounds(model_path), scale)
                           if is_physics_body else None)
@@ -752,6 +759,7 @@ class LogicCollision:
         editor's collision."""
         from .asset_archives import asset_stamp
         from .collision_file import collision_path, resolved_model_path
+        model_path = model_file_path(model_path)
         if not model_path:
             return None, 'none', None
         key = (model_path, asset_stamp(resolved_model_path(model_path)),
@@ -818,6 +826,7 @@ class LogicCollision:
         loaders' CPU side only (no OpenGL calls), so it is safe on the logic
         thread.
         """
+        model_path = model_file_path(model_path)
         cache = self._model_file_meshes
         if model_path in cache:
             return cache[model_path]
@@ -961,6 +970,7 @@ class LogicCollision:
     def compute_model_bounds(self, model_path):
         """Axis-aligned bounds of a model file: ``(min, max)`` or None. Read
         once per file (:meth:`forget_model_files`)."""
+        model_path = model_file_path(model_path)
         if not model_path:
             return None
         cache = self._model_file_bounds

@@ -165,3 +165,18 @@ def test_in_play_a_rebuild_keeps_the_triangles_of_what_has_not_moved(tmp_path, m
     runtime.forget_model_files()                    # as leaving Play does
     assert runtime.build_model_collision_brushes()[0]['_mesh_triangles'] is not \
         after[id(still)]['_mesh_triangles']
+
+
+def test_a_windows_model_path_collides_as_its_model(tmp_path):
+    """A map saved on Windows can hold ``models\\file.obj``: it collides as
+    the model, not the 64-unit placeholder cube round its origin."""
+    path = _write_obj(tmp_path / 'slab.obj')
+    windows = str(tmp_path) + '\\' + 'slab.obj'
+    if '\\' in str(tmp_path):            # already Windows: nothing to prove
+        pytest.skip('a backslash path is native here')
+    logic = _logic(_prop(windows, (0.0, 0.0, 0.0), collision_shape='aabb'))
+    runtime = logic.collision_runtime
+    assert runtime.compute_model_bounds(windows) == runtime.compute_model_bounds(path)
+    (record,) = runtime.build_model_collision_brushes()
+    assert record['size'] == pytest.approx([320.0, 160.0, 48.0])
+    assert record['pos'] == pytest.approx([160.0, 80.0, 24.0])
