@@ -42,6 +42,17 @@ def test_the_report_lists_what_the_map_uses_and_how_each_gets_its_maps(tmp_path)
     assert hd_readiness.summary(rows) == {"missing": 1, "generated": 2, "tool": 2}
 
 
+def test_a_tool_texture_in_the_tools_pack_is_a_tool_not_missing():
+    """The tool textures live in assets/editor_tools.fiopak, not loose under
+    assets/textures; a loaded map names them ``tools/...``."""
+    state = _State(brushes=[_brush(top="tools/nodraw.jpg", down="tools/clip.jpg",
+                                   north="tools/trigger.jpg")])
+    found = {name: status for name, status, _uses
+             in hd_readiness.texture_report(state, repo_path("assets", "textures"))}
+    assert found == {"tools/nodraw.jpg": "tool", "tools/clip.jpg": "tool",
+                     "tools/trigger.jpg": "tool"}
+
+
 def test_a_texture_with_no_maps_beside_it_is_generated_at_load(tmp_path):
     from PIL import Image
     Image.new("RGB", (8, 8), (120, 90, 60)).save(tmp_path / "bare.png")

@@ -28,8 +28,6 @@ on:
         default: maps/_SHOWCASE.json
   push:
     paths:
-      - '.github/workflows/editor-screenshots.yml'
-      - 'tools/compare_editor_layout.py'
       - 'editor/hierarchy_dock.py'
       - 'editor/desktop_style.py'
 

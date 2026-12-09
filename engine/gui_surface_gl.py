@@ -1,0 +1,393 @@
+"""Draws GUI faces (engine.gui_surface) in the 3D view: the screens themselves.
+
+A host-side pass, run by :class:`engine.qt_game_view.QtGameView` right after
+``render_scene`` in both renderers (HD blits the scene's depth back into the
+view's framebuffer, so this pass is depth-tested either way) and so leaves
+the renderers -- Classic's locked shaders included -- untouched.
+
+Each GUI face is drawn over its brush face, unlit (a screen gives off its own
+light), from the face's bake: :func:`engine.gui_surface.bake`, made again only
+when the layout or a value it shows changes. What moves every frame costs no
+bake: the hover highlight and the cursor are drawn by the shader, and each
+animated element is a quad of its own, its picture scrolled or faded by the
+shader.
+
+Everything is created lazily on the first draw; any GL error disables the
+pass for the session rather than breaking the frame.
+"""
+
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from engine import gui_surface as gs
+
+_VERT = """#version 330 core
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec2 a_uv;
+uniform mat4 mvp;
+out vec2 v_uv;
+void main() {
+    v_uv = a_uv;
+    gl_Position = mvp * vec4(a_pos, 1.0);
+}
+"""
+
+# v_uv: 0..1 over what is drawn (the face's GUI, or one element).
+# offset/alpha: an animated element's scroll and fade.
+# hover: the highlighted rectangle in v_uv (x0, y0, x1, y1), z < 0 for none.
+# cursor: (u, v, on) in v_uv; canvas: the GUI's size in its own pixels.
+_FRAG = """#version 330 core
+in vec2 v_uv;
+uniform sampler2D tex;
+uniform vec2 offset;
+uniform float alpha;
+uniform vec4 hover;
+uniform float pressed;
+uniform vec3 cursor;
+uniform vec2 canvas;
+uniform float brightness;
+// A terminal: its phosphor (rgb) and whether it is one (a); where its
+// glass is (u0, v0, u1, v1); scanlines over the canvas's height.
+uniform vec4 term;
+uniform vec4 glass;
+uniform float lines;
+// Where what is drawn lies on the face: (x0, y0, w, h) in face uv.
+uniform vec4 quad;
+out vec4 frag;
+void main() {
+    vec4 c = texture(tex, v_uv + offset);
+    c.a *= alpha;
+    vec2 f = quad.xy + v_uv * quad.zw;
+    if (hover.z >= 0.0 && f.x >= hover.x && f.x <= hover.z
+            && f.y >= hover.y && f.y <= hover.w) {
+        if (term.a > 0.5) {
+            // Inverse video.
+            c.rgb = abs(term.rgb - c.rgb);
+            if (pressed > 0.5) c.rgb *= 0.6;
+        } else {
+            c.rgb = pressed > 0.5 ? c.rgb * 0.72 : mix(c.rgb, vec3(1.0), 0.18);
+        }
+    }
+    if (term.a > 0.5 && f.x >= glass.x && f.x <= glass.z
+            && f.y >= glass.y && f.y <= glass.w) {
+        c.rgb *= 0.84 + 0.16 * cos(f.y * lines * 6.2831853);
+    }
+    if (cursor.z > 0.5) {
+        vec2 d = (v_uv - cursor.xy) * canvas;
+        float r = length(d);
+        float ring = canvas.x / 96.0;
+        vec3 lit = term.a > 0.5 ? term.rgb : vec3(1.0);
+        if (r < ring) c = vec4(lit, 1.0);
+        else if (r < ring * 1.6) c = vec4(0.0, 0.0, 0.0, max(c.a, 0.8));
+    }
+    frag = vec4(c.rgb * brightness, c.a);
+}
+"""
+
+
+def _upload(gl, gl_state, image, texture=None, repeat=False):
+    """Upload a PIL image into *texture* (made if None); returns its id."""
+    data = np.asarray(image.convert('RGBA'), dtype=np.uint8)
+    if texture is None:
+        texture = int(gl.glGenTextures(1))
+    gl_state.glBindTexture(gl.GL_TEXTURE_2D, texture)
+    wrap = gl.GL_REPEAT if repeat else gl.GL_CLAMP_TO_EDGE
+    gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR)
+    gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
+    gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_S, wrap)
+    gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, wrap)
+    gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 1)
+    gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, image.width, image.height,
+                    0, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, data)
+    gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
+    gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
+    return texture
+
+
+class GuiFace:
+    """One GUI face to draw this frame."""
+
+    __slots__ = ('key', 'brush', 'face', 'layout', 'frame')
+
+    def __init__(self, key, brush, face, layout, frame):
+        self.key = key
+        self.brush = brush
+        self.face = face
+        self.layout = layout
+        self.frame = frame
+
+
+def collect(brushes, eye=None):
+    """The GUI faces of *brushes* facing *eye* (an (x, y, z), or None for
+    all): a list of :class:`GuiFace`."""
+    faces = []
+    for brush in brushes:
+        if not isinstance(brush, dict) or gs.LAYOUTS_KEY not in brush:
+            continue
+        for face, layout in gs.gui_faces(brush):
+            frame = gs.face_frame(brush, face, layout)
+            if frame is None:
+                continue
+            if eye is not None and float(np.dot(np.asarray(eye, dtype=np.float64)
+                                                - frame.origin, frame.normal)) <= 0.0:
+                continue
+            key = (brush.get('id') or id(brush), face)
+            faces.append(GuiFace(key, brush, face, layout, frame))
+    return faces
+
+
+class GuiSurfaceRenderer:
+    """Draws :class:`GuiFace` lists; owns their textures."""
+
+    #: Pushed off its brush face towards the viewer, in world units, so the
+    #: screen wins the depth test against the face it lies on.
+    LIFT = 0.05
+
+    def __init__(self):
+        self._ok = None            # None untried, True ready, False disabled
+        self._gl = None
+        self._prog = None
+        self._vao = None
+        self._vbo = None
+        self._loc = {}
+        self._faces = {}           # key -> (bake key, texture)
+        self._elements = {}        # (key, index) -> (element json, texture)
+        self._started = time.perf_counter()
+
+    # -- setup -------------------------------------------------------------------
+    def _init_gl(self):
+        from engine.renderer.core import gl_state
+        try:
+            import OpenGL.GL as gl
+        except Exception:
+            return False
+        self._gl = gl
+
+        def compile_shader(source, kind):
+            shader = gl.glCreateShader(kind)
+            gl.glShaderSource(shader, source)
+            gl.glCompileShader(shader)
+            if not gl.glGetShaderiv(shader, gl.GL_COMPILE_STATUS):
+                raise RuntimeError(gl.glGetShaderInfoLog(shader))
+            return shader
+
+        try:
+            vs = compile_shader(_VERT, gl.GL_VERTEX_SHADER)
+            fs = compile_shader(_FRAG, gl.GL_FRAGMENT_SHADER)
+            prog = gl.glCreateProgram()
+            gl.glAttachShader(prog, vs)
+            gl.glAttachShader(prog, fs)
+            gl.glLinkProgram(prog)
+            if not gl.glGetProgramiv(prog, gl.GL_LINK_STATUS):
+                raise RuntimeError(gl.glGetProgramInfoLog(prog))
+            gl.glDeleteShader(vs)
+            gl.glDeleteShader(fs)
+            self._prog = prog
+            for name in ('mvp', 'tex', 'offset', 'alpha', 'hover', 'pressed',
+                         'cursor', 'canvas', 'brightness', 'term', 'glass',
+                         'lines', 'quad'):
+                self._loc[name] = gl.glGetUniformLocation(prog, name)
+            self._vao = gl.glGenVertexArrays(1)
+            self._vbo = gl.glGenBuffers(1)
+            gl_state.glBindVertexArray(self._vao)
+            gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._vbo)
+            gl.glBufferData(gl.GL_ARRAY_BUFFER, 4 * 5 * 64, None, gl.GL_DYNAMIC_DRAW)
+            gl.glEnableVertexAttribArray(0)
+            gl.glVertexAttribPointer(0, 3, gl.GL_FLOAT, gl.GL_FALSE, 20, None)
+            gl.glEnableVertexAttribArray(1)
+            import ctypes
+            gl.glVertexAttribPointer(1, 2, gl.GL_FLOAT, gl.GL_FALSE, 20, ctypes.c_void_p(12))
+            gl_state.glBindVertexArray(0)
+            return True
+        except Exception as exc:
+            print(f'[GUI] screens disabled: {exc}')
+            return False
+
+    # -- textures ------------------------------------------------------------------
+    def _face_texture(self, face, lookup):
+        from engine.renderer.core import gl_state
+        layout = face.layout
+        # Every change to a layout goes through gs.touch() (the GUI Editor,
+        # the GUI inputs); undo swaps in a new dict.
+        bake_key = (gs.revision, id(layout), gs.bound_values(layout, lookup))
+        held = self._faces.get(face.key)
+        if held is not None and held[0] == bake_key:
+            return held[1]
+        image = gs.bake(layout, lookup)
+        texture = _upload(self._gl, gl_state, image, held[1] if held else None)
+        self._faces[face.key] = (bake_key, texture)
+        return texture
+
+    def _element_texture(self, face, index, element, lookup):
+        from engine.renderer.core import gl_state
+        key = (face.key, index)
+        held_key = (gs.revision, id(element), gs.bound_values(face.layout, lookup))
+        held = self._elements.get(key)
+        if held is not None and held[0] == held_key:
+            return held[1]
+        image = gs.bake_element(face.layout, element, lookup)
+        if image is None:
+            return 0
+        texture = _upload(self._gl, gl_state, image, held[1] if held else None, repeat=True)
+        self._elements[key] = (held_key, texture)
+        return texture
+
+    def forget(self, keep=()):
+        """Free the textures of faces not in *keep* (keys)."""
+        gl = self._gl
+        if gl is None:
+            return
+        keep = set(keep)
+        dead = [k for k in self._faces if k not in keep]
+        dead_elements = [k for k in self._elements if k[0] not in keep]
+        textures = [self._faces.pop(k)[1] for k in dead]
+        textures += [self._elements.pop(k)[1] for k in dead_elements]
+        textures = [t for t in textures if t]
+        if textures:
+            try:
+                from engine.renderer.core import gl_state
+                gl_state.glDeleteTextures(len(textures), textures)
+            except Exception:
+                pass
+
+    # -- drawing -------------------------------------------------------------------
+    def _polygon(self, frame, uv_rect=None):
+        """Vertices (x, y, z, u, v) of the face's fan, or of the sub-rectangle
+        *uv_rect* (u0, v0, u1, v1) of it as a quad (its own uv 0..1)."""
+        lift = frame.normal * self.LIFT
+        if uv_rect is None:
+            points = np.asarray(frame.polygon, dtype=np.float64) + lift
+            uv = np.asarray(frame.uv, dtype=np.float64)
+        else:
+            u0, v0, u1, v1 = uv_rect
+            points = np.array([frame.point(u0, v0), frame.point(u1, v0),
+                               frame.point(u1, v1), frame.point(u0, v1)],
+                              dtype=np.float64) + lift * 1.5
+            uv = np.array(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)))
+        return np.hstack([points, uv]).astype(np.float32)
+
+    def _fan(self, vertices):
+        gl = self._gl
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._vbo)
+        gl.glBufferData(gl.GL_ARRAY_BUFFER, vertices.nbytes, vertices, gl.GL_DYNAMIC_DRAW)
+        gl.glDrawArrays(gl.GL_TRIANGLE_FAN, 0, len(vertices))
+
+    def draw(self, projection, view, faces, lookup=None, focus=None, seconds=None):
+        """Draw *faces*. *focus*: the aimed-at face's ``(key, u, v, hit,
+        pressed)`` (see engine.logic_gui), or None."""
+        from engine.renderer.core import gl_state
+        if self._ok is False:
+            return
+        if not faces:
+            return
+        if self._ok is None:
+            self._ok = self._init_gl()
+            if not self._ok:
+                return
+        gl = self._gl
+        if seconds is None:
+            seconds = time.perf_counter() - self._started
+        try:
+            import glm
+            mvp = projection * view
+            loc = self._loc
+            gl_state.glUseProgram(self._prog)
+            gl.glUniformMatrix4fv(loc['mvp'], 1, gl.GL_FALSE, glm.value_ptr(mvp))
+            gl_state.glActiveTexture(gl.GL_TEXTURE0)
+            gl_state.glUniform1i(loc['tex'], 0)
+            gl_state.glEnable(gl.GL_DEPTH_TEST)
+            gl_state.glDepthFunc(gl.GL_LEQUAL)
+            gl_state.glDepthMask(gl.GL_FALSE)
+            gl_state.glDisable(gl.GL_CULL_FACE)
+            gl_state.glEnable(gl.GL_POLYGON_OFFSET_FILL)
+            gl.glPolygonOffset(-1.0, -4.0)
+            gl_state.glEnable(gl.GL_BLEND)
+            gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+            gl_state.glBindVertexArray(self._vao)
+            for face in faces:
+                self._draw_face(face, lookup, focus, seconds)
+            gl_state.glBindVertexArray(0)
+            gl_state.glDisable(gl.GL_POLYGON_OFFSET_FILL)
+            gl_state.glDepthMask(gl.GL_TRUE)
+            gl_state.glDepthFunc(gl.GL_LESS)
+            gl_state.glDisable(gl.GL_BLEND)
+            gl_state.glUseProgram(0)
+            self.forget(keep=[f.key for f in faces])
+        except Exception as exc:
+            print(f'[GUI] screens disabled: {exc}')
+            self._ok = False
+
+    def _draw_face(self, face, lookup, focus, seconds):
+        from engine.renderer.core import gl_state
+        gl = self._gl
+        loc = self._loc
+        layout = face.layout
+        cw, ch = gs.canvas_size(layout)
+        full = gs.layout_lookup(layout, lookup)
+        hover = (-1.0, -1.0, -1.0, -1.0)
+        pressed = 0.0
+        cursor = (0.0, 0.0, 0.0)
+        on = layout.get('enabled', True)
+        if focus is not None and focus[0] == face.key and on:
+            _, u, v, hit, is_pressed = focus
+            rect = gs.highlight_rect(layout, hit, lookup)
+            if rect is not None:
+                x, y, w, h = rect
+                hover = (x / cw, y / ch, (x + w) / cw, (y + h) / ch)
+                pressed = 1.0 if is_pressed else 0.0
+            if layout.get('cursor', True):
+                cursor = (u, v, 1.0)
+        gl_state.glBindTexture(gl.GL_TEXTURE_2D, self._face_texture(face, lookup))
+        gl.glUniform2f(loc['offset'], 0.0, 0.0)
+        gl.glUniform1f(loc['alpha'], 1.0)
+        gl.glUniform4f(loc['hover'], *hover)
+        gl.glUniform1f(loc['pressed'], pressed)
+        gl.glUniform3f(loc['cursor'], 0.0, 0.0, 0.0)
+        gl.glUniform2f(loc['canvas'], float(cw), float(ch))
+        gl.glUniform1f(loc['brightness'], 1.0)
+        if gs.is_terminal(layout):
+            ink, _glass = gs.phosphor(layout)
+            gx, gy, gw, gh = gs.glass_rect(layout)
+            gl.glUniform4f(loc['term'], ink[0] / 255.0, ink[1] / 255.0, ink[2] / 255.0, 1.0)
+            gl.glUniform4f(loc['glass'], gx / cw, gy / ch, (gx + gw) / cw, (gy + gh) / ch)
+            gl.glUniform1f(loc['lines'], ch / gs.SCANLINE_PERIOD)
+        else:
+            gl.glUniform4f(loc['term'], 0.0, 0.0, 0.0, 0.0)
+        gl.glUniform4f(loc['quad'], 0.0, 0.0, 1.0, 1.0)
+        self._fan(self._polygon(face.frame))
+        if on:
+            gl.glUniform4f(loc['hover'], -1.0, -1.0, -1.0, -1.0)
+            for index, element in gs.animated_elements(layout, full):
+                texture = self._element_texture(face, index, element, lookup)
+                if not texture:
+                    continue
+                du, dv, alpha = gs.animation_offset(element, seconds)
+                if alpha <= 0.0:
+                    continue
+                x, y, w, h = gs.element_rect(element)
+                gl_state.glBindTexture(gl.GL_TEXTURE_2D, texture)
+                gl.glUniform2f(loc['offset'], du, dv)
+                gl.glUniform1f(loc['alpha'], alpha)
+                gl.glUniform4f(loc['quad'], x / cw, y / ch, w / cw, h / ch)
+                self._fan(self._polygon(face.frame, (x / cw, y / ch, (x + w) / cw, (y + h) / ch)))
+            gl.glUniform2f(loc['offset'], 0.0, 0.0)
+            gl.glUniform1f(loc['alpha'], 1.0)
+            gl.glUniform4f(loc['quad'], 0.0, 0.0, 1.0, 1.0)
+        if cursor[2] > 0.5:
+            # The cursor over everything, the animations included: a clear
+            # pass over the whole face with only the cursor drawn.
+            gl_state.glBindTexture(gl.GL_TEXTURE_2D, self._clear_texture())
+            gl.glUniform3f(loc['cursor'], *cursor)
+            self._fan(self._polygon(face.frame))
+            gl.glUniform3f(loc['cursor'], 0.0, 0.0, 0.0)
+
+    def _clear_texture(self):
+        texture = getattr(self, '_clear', None)
+        if texture is None:
+            from PIL import Image
+            from engine.renderer.core import gl_state
+            texture = self._clear = _upload(self._gl, gl_state, Image.new('RGBA', (2, 2), (0, 0, 0, 0)))
+        return texture

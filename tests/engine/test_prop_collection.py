@@ -7,6 +7,7 @@ pytest.importorskip("PyQt5", reason="Prop is an editor-tier Thing")
 from editor.things import Prop
 from engine.logic_combat import LogicCombat
 from engine.prop_runtime import PropSession
+from engine.threaded_game_state import ThreadedGameState
 
 
 pytestmark = pytest.mark.qt
@@ -117,6 +118,8 @@ def _logic_for(prop):
                 "current_hud_key_name": None,
             })(),
             "io_manager": None,
+            # A pickup that switches weapons asks for the switch sound.
+            "game_state": ThreadedGameState(),
             "session_runtime": type("SessionRuntime", (), {
                 "physics_world": None,
                 "spatial_grid": None,

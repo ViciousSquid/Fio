@@ -104,3 +104,4 @@ def test_a_sound_both_levels_use_is_not_decoded_again(audio, tmp_path):
     audio.begin_level([_speaker("assets/music/theme.ogg")])
     audio.begin_level([_speaker("music/theme.ogg")])
     assert audio.loads == ["assets/music/theme.ogg"]
+

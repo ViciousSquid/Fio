@@ -8,10 +8,15 @@ from __future__ import annotations
 
 import math
 
-from .physics import HEAVY_MASS, world_gravity
+import numpy as np
+
+from .physics import HEAVY_MASS, STANDARD_MASS, world_gravity
+from .physics import rigid
+from .gravity_volumes import AFFECTS_PHYSICS, DEFAULT_DOWN as _WORLD_DOWN
 from .prop_entity import PROP_TYPES
 from .change_journal import touch
 from .spatial import CellIndex, cell_of_point
+from .pickup_look import DEFAULT_LOOK as DEFAULT_PICKUP_LOOK
 
 
 def _vec(p):
@@ -19,6 +24,9 @@ def _vec(p):
 
 
 def _forward(player):
+    if getattr(player, 'gravity_frame', None) is not None:
+        from .gravity_frame import view_vectors
+        return view_vectors(player.angle, player.pitch, player.gravity_frame)[0]
     return (math.sin(player.angle) * math.cos(player.pitch),
             math.sin(player.pitch),
             math.cos(player.angle) * math.cos(player.pitch))
@@ -97,8 +105,9 @@ class PropSession:
     #: seconds slips from them.
     HOLD_BREAK = 48.0
     HOLD_BREAK_TIME = 0.2
-    #: How fast a thrown body leaves the hands, units a second, for a mass
-    #: of 1 or less; heavier, it is slower by the square root of its mass.
+    #: How fast a thrown body leaves the hands, units a second, for one of
+    #: STANDARD_MASS (20 kg) or less; heavier, it is slower by the square
+    #: root of its mass over that.
     THROW_SPEED = 750.0
 
     def __init__(self, logic):
@@ -117,6 +126,14 @@ class PropSession:
         self._filed = {}
         self._max_reach = self.DEFAULT_CARRY_REACH
         self.drop_interceptor = None
+        #: How weapon pickups look (Settings > Appearance > Pickups), handed
+        #: in by the view; the render publication resolves the entity table
+        #: under it (engine.pickup_look).
+        self.pickup_look = DEFAULT_PICKUP_LOOK
+        #: The play clock the pickups spin on (seconds): it runs with the
+        #: world, from 0 when Play starts, and stands still while the world is
+        #: paused (a paused tick never reaches update_rotations).
+        self.pickup_clock = 0.0
         self._falling = {}
         #: The held Prop's horizontal half-width (from its physics body), and
         #: which Prop it was measured for.
@@ -311,6 +328,7 @@ class PropSession:
         self.rebuild()
         for prop in self.props:
             prop._respawn_fade_alpha = 1.0
+        self.pickup_clock = 0.0
         self._start_rotations()
 
     def stop(self):
@@ -320,6 +338,7 @@ class PropSession:
             prop._carry_sprite_yaw = None       # one still held when Play stops
             prop._carry_turn = None
         self._stop_rotations()
+        self.pickup_clock = 0.0
         self.held = None
         self.props = []
         self._by_id = {}
@@ -371,7 +390,9 @@ class PropSession:
         """Step every Rotate. Called with the movers and the light paths, at
         the head of the tick: machinery turns through a cutscene, the death
         screen and the level-complete screen, as a mover moves through them,
-        and a solid model has turned before the player moves against it."""
+        and a solid model has turned before the player moves against it.
+        The pickups' spin clock runs with them."""
+        self.pickup_clock += delta
         if not self.rotations:
             return
         turned = False
@@ -485,12 +506,17 @@ class PropSession:
         self._update_falling(delta)
 
         eye_pos = _vec(player.pos)
-        eye = (
-            eye_pos[0],
-            eye_pos[1] + float(getattr(player, "view_height",
-                                       getattr(player, "camera_height", 40.0))),
-            eye_pos[2],
-        )
+        if getattr(player, 'gravity_frame', None) is not None:
+            from .gravity_frame import view_basis
+            e = view_basis(player)[0]
+            eye = (float(e.x), float(e.y), float(e.z))
+        else:
+            eye = (
+                eye_pos[0],
+                eye_pos[1] + float(getattr(player, "view_height",
+                                           getattr(player, "camera_height", 40.0))),
+                eye_pos[2],
+            )
         forward = _forward(player)
 
         if self.held is not None:
@@ -582,7 +608,7 @@ class PropSession:
             return False
         forward = _forward(player)
         try:
-            mass = max(1.0, float(prop.properties.get("mass", 1.0)))
+            mass = max(1.0, float(prop.properties.get("mass", STANDARD_MASS)) / STANDARD_MASS)
         except (TypeError, ValueError):
             mass = 1.0
         speed = self.THROW_SPEED / math.sqrt(mass)
@@ -617,7 +643,7 @@ class PropSession:
         setting says: it is the mass at which the player cannot push it
         either (engine.physics.HEAVY_MASS)."""
         try:
-            return float(properties.get("mass", 1.0)) >= HEAVY_MASS
+            return float(properties.get("mass", STANDARD_MASS)) >= HEAVY_MASS
         except (TypeError, ValueError):
             return False
 
@@ -744,7 +770,7 @@ class PropSession:
         item that does not resolve), so the Prop stays where it is.
         """
         if item.kind == "weapon":
-            self.logic.combat_runtime.give_weapon(item)
+            self.logic.combat_runtime.give_weapon(item, switch=True)
             return True
         pickup = item.pickup
         if pickup.effect == "health":
@@ -759,7 +785,7 @@ class PropSession:
             weapon = self.logic.combat_runtime.items.resolve(pickup.item_id)
             if weapon is None or weapon.kind != "weapon":
                 return False
-            self.logic.combat_runtime.give_weapon(weapon)
+            self.logic.combat_runtime.give_weapon(weapon, switch=True)
         return True
 
     def _collect(self, prop, *, grant=None, collector=None):
@@ -948,6 +974,11 @@ class PropSession:
 
         # Dropped props fall by the live physics' gravity, as bodies do.
         drop_gravity = -world_gravity(physics)
+        # In a gravity volume, by its gravity (engine.gravity_volumes): asked
+        # only while the map has one.
+        field = getattr(self.logic, "gravity_runtime", None)
+        if field is not None and not field.active:
+            field = None
         # Nothing under it at all: it stops falling at the level's kill
         # height (LogicPlayer.kill_height) instead of falling for ever.
         players = getattr(self.logic, "player_runtime", None)
@@ -966,19 +997,27 @@ class PropSession:
                 finished.append(pid)
                 continue
 
+            fall = drop_gravity
+            if field is not None:
+                here = field.gravity_at(
+                    float(prop.pos[0]), float(prop.pos[1]), float(prop.pos[2]),
+                    AFFECTS_PHYSICS)
+                if here.volume is not None and (
+                        here.down != _WORLD_DOWN or here.zero_g):
+                    if self._fall_along(prop, state, here, drop_gravity, delta):
+                        finished.append(pid)
+                    continue
+                fall = drop_gravity * here.scale
             velocity = min(
                 self.DROP_TERMINAL_VELOCITY,
-                float(state.get("velocity", 0.0)) + drop_gravity * delta,
+                float(state.get("velocity", 0.0)) + fall * delta,
             )
+            # Falling the world's way: what it keeps drifting along if it
+            # comes into zero-g.
+            state["drift"] = _WORLD_DOWN
             old_y = float(prop.pos[1])
             new_y = old_y - velocity * delta
-            half_height = 16.0
-            try:
-                size = prop.properties.get("sprite_size", [32.0, 32.0])
-                if isinstance(size, (list, tuple)) and len(size) >= 2:
-                    half_height = max(1.0, float(size[1]) * 0.5)
-            except (TypeError, ValueError):
-                pass
+            half_height = self._drop_half(prop)
 
             floor_y = None
             if raycast_down is not None:
@@ -1005,8 +1044,12 @@ class PropSession:
                 prop.pos = [prop.pos[0], float(floor_y) + half_height, prop.pos[2]]
                 self.moved(prop)
                 finished.append(pid)
+                if abs(float(prop.pos[1]) - old_y) > self.REST_STILL:
+                    state.pop("rested", None)       # fell some way to land
                 io = self.logic.io_manager
-                if io is not None:
+                if io is not None and not state.get("rested"):
+                    # (Not again for one that came to rest drifting in
+                    # zero-g and has not moved since.)
                     io.fire_output(prop, "OnRest")
                 continue
 
@@ -1022,9 +1065,97 @@ class PropSession:
             prop.pos = [prop.pos[0], new_y, prop.pos[2]]
             self.moved(prop)
             state["velocity"] = velocity
+            state.pop("rested", None)
 
         for pid in finished:
             self._falling.pop(pid, None)
+
+    @staticmethod
+    def _drop_half(prop):
+        """Half a dropped Prop's height: how far over what it lands on its
+        origin rests."""
+        try:
+            size = prop.properties.get("sprite_size", [32.0, 32.0])
+            if isinstance(size, (list, tuple)) and len(size) >= 2:
+                return max(1.0, float(size[1]) * 0.5)
+        except (TypeError, ValueError):
+            pass
+        return 16.0
+
+    #: Longest move a dropped Prop falling in a gravity volume makes before
+    #: the world is looked at again (units): under the thinnest wall.
+    DROP_PROBE_STEP = 8.0
+
+    #: A Prop landing no further than this (units) from where it lay has
+    #: not moved: one already come to rest is not reported resting again.
+    REST_STILL = 1e-3
+
+    def _fall_along(self, prop, state, here, drop_gravity, delta):
+        """One tick of a dropped Prop falling along a gravity volume's own
+        *here* (:class:`engine.gravity_volumes.GravityState`, not the
+        world's down). In zero-g it drifts the way it was going, slowing.
+        It lands on the world's surface across its fall. True when it came
+        to rest."""
+        down = np.asarray(here.down, dtype=np.float64)
+        velocity = float(state.get("velocity", 0.0))
+        if here.zero_g:
+            velocity *= math.exp(-rigid.ZERO_G_DAMPING * delta)
+            way = np.asarray(state.get("drift", down), dtype=np.float64)
+        else:
+            velocity = min(self.DROP_TERMINAL_VELOCITY,
+                           velocity + drop_gravity * here.scale * delta)
+            way = down
+        state["drift"] = tuple(way.tolist())
+        state["velocity"] = velocity
+        go = velocity * delta
+        if not go > 1e-9:
+            return False
+        half = self._drop_half(prop)
+        grid = self.logic.session_runtime.spatial_grid
+        pos = np.asarray(prop.pos, dtype=np.float64)
+        start = pos.copy()
+        steps = max(1, int(math.ceil(go / self.DROP_PROBE_STEP)))
+        for _ in range(steps):
+            before = pos + way * half
+            nxt = pos + way * (go / steps)
+            foot = nxt + way * half
+            depth, normal = rigid.world_contacts(grid, foot[None], before[None])
+            landed = depth[0] > 0.0 and float(normal[0] @ -way) > 0.5
+            if not landed:
+                # Right through a wall thinner than the step: met where the
+                # fall first enters it (rigid.sweep, from a hair behind, so
+                # a step from right on a face counts), if that faces it.
+                back = before - way * rigid.EDGE
+                share = float(rigid.sweep(grid, foot[None], back[None], seam=0.0)[0])
+                if share < 1.0:
+                    tip = back + (foot - back) * share
+                    d, n = rigid.world_contacts(grid, tip[None], back[None])
+                    if d[0] > 0.0 and float(n[0] @ -way) > 0.5:
+                        nxt, depth, landed = tip - way * half, d, True
+            if landed:
+                # Landed: back out along the fall, onto the surface.
+                pos = nxt - way * depth[0]
+                prop.pos = [float(pos[0]), float(pos[1]), float(pos[2])]
+                self.moved(prop)
+                if np.abs(pos - start).max() > self.REST_STILL:
+                    state.pop("rested", None)       # moved to land
+                io = self.logic.io_manager
+                if here.zero_g:
+                    # Drifted into it: stopped there, and come to rest --
+                    # once. Kept falling, so a change of gravity moves it.
+                    state["velocity"] = 0.0
+                    if not state.get("rested") and io is not None:
+                        io.fire_output(prop, "OnRest")
+                    state["rested"] = True
+                    return False
+                if io is not None and not state.get("rested"):
+                    io.fire_output(prop, "OnRest")
+                return True
+            pos = nxt
+            state.pop("rested", None)
+        prop.pos = [float(pos[0]), float(pos[1]), float(pos[2])]
+        self.moved(prop)
+        return False
 
     @staticmethod
     def _is_model(prop):

@@ -12,6 +12,7 @@ from engine.change_journal import touch
 from engine.spatial import set_live_flag
 from editor.selection import SelectionLookup
 from editor import brush_groups
+from engine import patch_geometry
 
 try:
     from editor.io_system import io_revision as _io_revision
@@ -293,6 +294,10 @@ class SceneHierarchy(QWidget):
         #: True while a selection made in the tree is being applied (its
         #: rebuild keeps the list still: refresh_list).
         self._selecting_in_tree = False
+        #: True while Qt's itemSelectionChanged is being handled: the tree's
+        #: rows must not be deleted then (_defer_tree_rebuild).
+        self._in_selection_signal = False
+        self._tree_rebuild_pending = False
         #: Section titles (Brushes, Things, ...) the user has closed.
         self._collapsed_sections = set()
         # Double-clicks are read off the viewport, not itemDoubleClicked: the
@@ -354,12 +359,13 @@ class SceneHierarchy(QWidget):
             parts.append(obj.get("name", "") or "")
             for flag, label in (("is_trigger", "trigger"), ("is_door", "door"),
                                 ("is_mover", "mover"), ("is_water", "water"),
-                                ("is_fog", "fog"), ("is_physics", "prop_physics physics")):
+                                ("is_fog", "fog"), ("is_physics", "prop_physics physics"),
+                                ("is_gravity_volume", "gravity volume gravity_volume")):
                 if obj.get(flag):
                     parts.append(label)
             if not any(obj.get(f) for f, _ in (("is_trigger", 0), ("is_door", 0),
                                                ("is_mover", 0), ("is_water", 0),
-                                               ("is_fog", 0))):
+                                               ("is_fog", 0), ("is_gravity_volume", 0))):
                 parts.append("brush")
         else:
             props = obj.properties
@@ -641,6 +647,10 @@ class SceneHierarchy(QWidget):
         # If it's a trigger, name it "Trigger X"
         if brush_dict.get('is_trigger', False):
             return f'Trigger {index + 1}'
+        if brush_dict.get('is_gravity_volume', False):
+            return f'Gravity Volume {index + 1}'
+        if patch_geometry.is_curve(brush_dict):
+            return f'Curve {index + 1}'
         # Default brush name
         return f'Brush {index + 1}'
 
@@ -671,6 +681,15 @@ class SceneHierarchy(QWidget):
         """Brushes in the current sort order, each brush group's members
         kept together (where the group's first member sorts)."""
         return brush_groups.ordered(self._sorted_brushes())
+
+    @staticmethod
+    def _split_curves(sorted_brushes):
+        """``(brushes, curves)``: the sorted rows of the Brushes section and
+        of the Curves section, each in the order given."""
+        plain, curves = [], []
+        for row in sorted_brushes:
+            (curves if patch_geometry.is_curve(row[1]) else plain).append(row)
+        return plain, curves
 
     def _sorted_brushes(self):
         """Return brushes in sorted order based on current sort mode."""
@@ -743,19 +762,34 @@ class SceneHierarchy(QWidget):
         
         return things
 
-    def _get_terrain_display_name(self):
-        """Get a display name for the terrain based on its data."""
-        terrain_data = self.main_window.state.terrain_data
-        if terrain_data:
-            biome = terrain_data.get('biome', '')
-            if biome:
-                return f'Terrain ({biome})'
-        return 'Terrain'
+    def _terrain_records(self):
+        """The record of each of the map's terrains (engine.terrain_set)."""
+        state = self.main_window.state
+        records = [r for r in (getattr(state, 'terrains_data', None) or []) if r]
+        if not records and state.terrain_data is not None:
+            records = [state.terrain_data]
+        return records
+
+    def _get_terrain_display_name(self, index=0):
+        """Get a display name for a terrain (*index*: which of the map's)
+        based on its data."""
+        from engine.terrain_set import display_name
+        records = self._terrain_records()
+        terrain_data = records[index] if index < len(records) else None
+        # One name everywhere: the editor's for a live terrain, else its record's.
+        terrain = self._row_terrain(index)
+        if terrain is not None and hasattr(self.main_window, 'terrain_label'):
+            return self.main_window.terrain_label(terrain)
+        return display_name(terrain_data or {}, index)
 
     def _has_terrain(self):
         """Check if terrain data exists in the current scene."""
-        terrain_data = self.main_window.state.terrain_data
-        return terrain_data is not None
+        return bool(self._terrain_records())
+
+    def _row_terrain(self, index):
+        """The live terrain of terrain row *index* (None: not built yet)."""
+        terrains = getattr(self.main_window, 'terrains', ()) or ()
+        return terrains[index] if 0 <= index < len(terrains) else None
 
     def refresh_list(self, selection_only=False):
         """Rebuild the tree (every selection change does, through the editor's
@@ -792,6 +826,13 @@ class SceneHierarchy(QWidget):
             key = self._structure_key(selection_only)
             if not (self._reselect_rows(key)
                     or (self._retext_rows(key) and self._reselect_rows(key))):
+                if from_tree and self._in_selection_signal:
+                    # Inside the tree's own selection signal: clearing the
+                    # tree now deletes the row Qt is still selecting, and Qt
+                    # then writes to freed memory (an access violation on
+                    # Windows). The rows are rebuilt once Qt is done.
+                    self._defer_tree_rebuild()
+                    return
                 self._rebuild_items(key)
                 # Lay the new rows out now, so the scroll range is the rebuilt
                 # tree's (rebuilding row by row clamped the position as it went).
@@ -809,6 +850,24 @@ class SceneHierarchy(QWidget):
         first_selected = self.tree.selectedItems()
         if first_selected:
             self.tree.scrollToItem(first_selected[0], QAbstractItemView.EnsureVisible)
+
+    def _defer_tree_rebuild(self):
+        if self._tree_rebuild_pending:
+            return
+        self._tree_rebuild_pending = True
+        QTimer.singleShot(0, self._rebuild_after_tree_selection)
+
+    def _rebuild_after_tree_selection(self):
+        """The rebuild a selection made in the tree asked for, as that
+        selection's: the list does not scroll, the clicked row stays current."""
+        if not self._tree_rebuild_pending:
+            return
+        self._tree_rebuild_pending = False
+        self._selecting_in_tree = True
+        try:
+            self.refresh_list()
+        finally:
+            self._selecting_in_tree = False
 
     def _out_of_sight(self):
         """Whether the panel is hidden inside its window (its dock closed,
@@ -863,8 +922,11 @@ class SceneHierarchy(QWidget):
         """
         terrain = None
         if self._has_terrain():
-            terrain = (self._get_terrain_display_name(),
-                       bool(self.main_window.terrain_locked()))
+            records = self._terrain_records()
+            terrain = (tuple((self._get_terrain_display_name(i),
+                              bool(isinstance(r, dict) and r.get('lock', False)))
+                             for i, r in enumerate(records)),
+                       getattr(self.main_window.state, 'active_terrain_index', 0))
         return (self.sort_mode, terrain, frozenset(self._search_matches),
                 self._objects_key(reuse=selection_only))
 
@@ -901,7 +963,8 @@ class SceneHierarchy(QWidget):
         state = self.main_window.state
         group_key = brush_groups.GROUP_KEY
         brushes = tuple(
-            (b.get('name'), b.get('is_trigger', False), b.get('hidden', False),
+            (b.get('name'), b.get('is_trigger', False), b.get('is_gravity_volume', False),
+             b.get('hidden', False),
              b.get('lock', False), 'color' in b, b.get('color'), b.get(group_key))
             for b in state.brushes)
         things = []
@@ -1008,7 +1071,8 @@ class SceneHierarchy(QWidget):
                 return False
         except RuntimeError:          # the rows were deleted (tree.clear())
             return False
-        sorted_brushes = self._get_sorted_brushes()
+        plain, curves = self._split_curves(self._get_sorted_brushes())
+        sorted_brushes = plain + curves
         sorted_things = self._get_sorted_things()
         order = ([('brush', i) for i, _brush in sorted_brushes]
                  + [('thing', i) for i, _thing in sorted_things])
@@ -1113,15 +1177,20 @@ class SceneHierarchy(QWidget):
             self._expand_section(terrain_header)
             headers.append(terrain_header)
 
-            terrain_name = self._get_terrain_display_name()
-            terrain_item = QTreeWidgetItem(terrain_header, [terrain_name, ""])
-            terrain_item.setTextAlignment(0, Qt.AlignLeft | Qt.AlignVCenter)
-            terrain_item.setData(0, Qt.UserRole, ('terrain', 0))
-            terrain_item.setForeground(0, QBrush(QColor("#8FBC8F")))  # Earthy green
-            if self.main_window.terrain_locked():
-                terrain_item.setIcon(0, self.lock_icon)
-            if getattr(self.main_window, 'terrain_selected', False):
-                terrain_item.setSelected(True)
+            # One row a terrain; the edited one's is the row selected.
+            active = getattr(self.main_window.state, 'active_terrain_index', 0)
+            for index, record in enumerate(self._terrain_records()):
+                row = QTreeWidgetItem(terrain_header,
+                                      [self._get_terrain_display_name(index), ""])
+                row.setTextAlignment(0, Qt.AlignLeft | Qt.AlignVCenter)
+                row.setData(0, Qt.UserRole, ('terrain', index))
+                row.setForeground(0, QBrush(QColor("#8FBC8F")))  # Earthy green
+                if isinstance(record, dict) and record.get('lock', False):
+                    row.setIcon(0, self.lock_icon)
+                if index == active:
+                    terrain_item = row
+                    if getattr(self.main_window, 'terrain_selected', False):
+                        row.setSelected(True)
 
         # =====================================================================
         # BRUSHES SECTION
@@ -1138,15 +1207,31 @@ class SceneHierarchy(QWidget):
         self._expand_section(brushes_header)
         headers.append(brushes_header)
         
-        # Add Brushes (sorted; a group's members adjacent, tinted and boxed)
-        sorted_brushes = self._get_sorted_brushes()
+        # Add Brushes (sorted; a group's members adjacent, tinted and boxed).
+        # Curves are brushes too, listed in a section of their own.
+        sorted_brushes, sorted_curves = self._split_curves(self._get_sorted_brushes())
         # One colour per group across both sections: a group holding brushes
         # and entities is boxed in the same colour under each header.
         group_colours = brush_groups.colours(
             brush_groups.scene_objects(self.main_window.state))
-        for row, (i, brush_dict) in enumerate(sorted_brushes):
+        sections = [(brushes_header, sorted_brushes)]
+        if sorted_curves:
+            curves_header = QTreeWidgetItem(self.tree, ["Curves", ""])
+            curves_header.setTextAlignment(0, Qt.AlignLeft | Qt.AlignVCenter)
+            curves_header.setFlags(curves_header.flags() & ~Qt.ItemIsSelectable)
+            curves_header.setForeground(0, QBrush(QColor("white")))
+            curves_header.setBackground(0, header_brush)
+            curves_header.setBackground(1, header_brush)
+            curves_header.setFont(0, header_font)
+            self._expand_section(curves_header)
+            headers.append(curves_header)
+            sections.append((curves_header, sorted_curves))
+        for section_header, section_rows, row, i, brush_dict in (
+                (h, rows, row, i, b) for h, rows in sections
+                for row, (i, b) in enumerate(rows)):
+            sorted_brushes = section_rows
             item_text = self._get_brush_display_name(brush_dict, i)
-            item = QTreeWidgetItem(brushes_header, [item_text, ""])
+            item = QTreeWidgetItem(section_header, [item_text, ""])
             item.setTextAlignment(0, Qt.AlignLeft | Qt.AlignVCenter)
             item.setData(0, Qt.UserRole, ('brush', i))
             row_items.append((item, 'brush', i))
@@ -1365,19 +1450,52 @@ class SceneHierarchy(QWidget):
         # Terrain context menu
         # -----------------------------------------------------------------
         if terrain_items and not brush_items and not thing_items:
-            locked = self.main_window.terrain_locked()
+            # The row's own terrain (one of the map's several).
+            row_terrain = self._row_terrain(terrain_items[0][1])
+            locked = self.main_window.terrain_locked(row_terrain)
+            # Sculpt / stamp it in the 3D view (checked while on; choosing
+            # it again stops).
+            from editor import terrain_brush_actions
+            sculpt_action = terrain_brush_actions.add_sculpt_action(
+                menu, self.main_window, row_terrain)
+            sculpt_action.setEnabled(not locked and row_terrain is not None)
             edit_action = menu.addAction("Edit Terrain...")
             edit_action.setEnabled(not locked)
             lock_action = menu.addAction("Unlock" if locked else "Lock")
+            rename_action = menu.addAction("Rename...")
+            rename_action.setEnabled(row_terrain is not None
+                                     and hasattr(self.main_window, 'rename_terrain'))
+            add_menu = menu.addMenu("Add Terrain Beside")
+            sides = {}
+            for side, label in (('-x', "West (-X)"), ('+x', "East (+X)"),
+                                ('-z', "North (-Z)"), ('+z', "South (+Z)")):
+                sides[add_menu.addAction(label)] = side
+            add_menu.setEnabled(row_terrain is not None
+                                and hasattr(self.main_window, 'add_neighbour_terrain'))
             menu.addSeparator()
             delete_action = menu.addAction("Delete Terrain")
 
             action = menu.exec_(self.tree.viewport().mapToGlobal(position))
 
-            if action == edit_action:
+            if action is not None and action in sides:
+                self.main_window.add_neighbour_terrain(sides[action], row_terrain)
+                self.main_window.update_all_ui()
+            elif action == edit_action:
+                if row_terrain is not None:
+                    self.main_window.set_active_terrain(row_terrain)
                 self.main_window.open_terrain_editor()
             elif action == lock_action:
-                self.main_window.set_terrain_locked(not locked)
+                self.main_window.set_terrain_locked(not locked, row_terrain)
+            elif action == rename_action and row_terrain is not None:
+                from PyQt5.QtWidgets import QInputDialog
+                name, ok = QInputDialog.getText(
+                    self, "Rename Terrain", "Name:", text=row_terrain.name)
+                if ok:
+                    self.main_window.rename_terrain(row_terrain, name)
+            elif action == delete_action and row_terrain is not None and hasattr(
+                    self.main_window, 'remove_terrain'):
+                self.main_window.remove_terrain(row_terrain)
+                self.main_window.set_selected_objects([])
             elif action == delete_action:
                 self.main_window.save_state()
                 self.main_window.state.terrain_data = None
@@ -1406,6 +1524,11 @@ class SceneHierarchy(QWidget):
                 focus_targets.append(state.things[index])
             except IndexError:
                 pass
+
+        if (len(focus_targets) == 1 and not thing_items
+                and patch_geometry.is_curve(focus_targets[0])):
+            self.main_window.add_curve_menu_actions(menu, focus_targets[0])
+            menu.addSeparator()
 
         if focus_targets:
             label = ("Focus on" if len(focus_targets) == 1
@@ -1620,10 +1743,12 @@ class SceneHierarchy(QWidget):
     def handle_selection_change(self):
         # The tree made this selection: its rebuild must not scroll.
         self._selecting_in_tree = True
+        self._in_selection_signal = True
         try:
             self._apply_tree_selection()
         finally:
             self._selecting_in_tree = False
+            self._in_selection_signal = False
 
     def _apply_tree_selection(self):
         selected_items = self.tree.selectedItems()
@@ -1633,6 +1758,7 @@ class SceneHierarchy(QWidget):
 
         selected_objects = []
         terrain_selected = False
+        terrain_row = None
         for item in selected_items:
             data = item.data(0, Qt.UserRole)
             if data:
@@ -1643,11 +1769,12 @@ class SceneHierarchy(QWidget):
                     selected_objects.append(self.main_window.state.things[obj_index])
                 elif obj_type == 'terrain':
                     terrain_selected = True
+                    terrain_row = obj_index
         
         if terrain_selected and not selected_objects:
             # The terrain's row: selected as such, locked or not (the row is
             # how a locked terrain is reached to unlock it).
-            self.main_window.select_terrain()
+            self.main_window.select_terrain(self._row_terrain(terrain_row))
             return
 
         self.main_window.set_selected_objects(selected_objects)
@@ -1719,6 +1846,9 @@ class SceneHierarchy(QWidget):
         """
         data = item.data(0, Qt.UserRole)
         if data and data[0] == 'terrain':
+            row_terrain = self._row_terrain(data[1])
+            if row_terrain is not None:
+                self.main_window.set_active_terrain(row_terrain)
             self.main_window.open_terrain_editor()
             return True
         return False

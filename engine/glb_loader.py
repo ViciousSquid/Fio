@@ -324,6 +324,10 @@ class GLBLoader:
                 if data is None:
                     reader = getattr(self, "_asset_reader", None)
                     data = (reader(ext_path) if reader else _read_bounded(ext_path)) or b''
+                    if not data:
+                        from engine.missing_files import report_missing
+                        report_missing(ext_path, 'model buffer',
+                                       f"model {self._filepath_hint or ''}".strip())
                     external_bytes += len(data)
                     if external_bytes > MAX_GLB_FILE_BYTES:
                         raise ValueError("model buffers total more than "

@@ -262,7 +262,7 @@ class TerrainTable:
     # -- residency ----------------------------------------------------------
 
     def stream(self, cam_x, cam_z, chunk_size, radius, evict_padding,
-               bounds, offset_x, offset_z) -> list:
+               bounds, offset_x, offset_z, skip=None) -> list:
         """Keep the ring around the camera resident; returns the evicted slots.
 
         Port of ``Terrain._stream_chunks``: ensure every in-bounds chunk whose
@@ -293,11 +293,16 @@ class TerrainTable:
             gx = gx.ravel()
             gz = gz.ravel()
             want = self._ring_dist_sq(gx, gz, cam_x, cam_z, cs) <= r2
+            if skip is not None:
+                # Chunks the terrain does not have (its holes).
+                want &= ~skip(gx, gz)
             self.ensure_many(gx[want], gz[want], cs, offset_x, offset_z)
 
         slots = self.live_slots()
         far = self._ring_dist_sq(self.coord[slots, 0], self.coord[slots, 1],
                                  cam_x, cam_z, cs) > keep2
+        if skip is not None and len(slots):
+            far |= skip(self.coord[slots, 0], self.coord[slots, 1])
         return self.release(slots[far])
 
     @staticmethod
@@ -311,7 +316,7 @@ class TerrainTable:
         dz = nz - cam_z
         return dx * dx + dz * dz
 
-    def ensure_bounds(self, bounds, chunk_size, offset_x, offset_z):
+    def ensure_bounds(self, bounds, chunk_size, offset_x, offset_z, skip=None):
         """Make every chunk inside *bounds* resident (the non-streaming mode).
 
         The old loop ran z-major, x-minor; so does the allocation order here.
@@ -333,7 +338,11 @@ class TerrainTable:
         gz, gx = np.meshgrid(np.arange(min_cz, max_cz + 1, dtype=np.int64),
                              np.arange(min_cx, max_cx + 1, dtype=np.int64),
                              indexing='ij')
-        self.ensure_many(gx.ravel(), gz.ravel(), chunk_size, offset_x, offset_z)
+        gx, gz = gx.ravel(), gz.ravel()
+        if skip is not None:
+            want = ~skip(gx, gz)
+            gx, gz = gx[want], gz[want]
+        self.ensure_many(gx, gz, chunk_size, offset_x, offset_z)
 
     def prune_out_of_bounds(self, bounds) -> list:
         min_cx, max_cx, min_cz, max_cz = bounds

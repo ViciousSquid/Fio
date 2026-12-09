@@ -13,8 +13,11 @@ import glm
 import numpy as np
 
 from .brush_placement import world_bounds
-from .constants import brush_aabb_bounds, is_solid_world_brush, is_water_brush
+from .actor_filters import PASS_SHOTS
+from .constants import (brush_aabb_bounds, is_curve_brush, is_solid_world_brush,
+                        is_water_brush)
 from .change_journal import touch
+from .gameplay_sounds import HIT_SOUND, WEAPON_SWITCH_SOUND
 from .items import DEFAULT_REGISTRY, ITEM_IDS
 from .projectile_table import ProjectileStore
 from .decal_table import FLOOR, WALL, DecalTable
@@ -25,6 +28,11 @@ try:
     from editor.things import Monster as MonsterThing
 except ImportError:
     MonsterThing = None
+
+try:
+    from editor.things import Light as LightThing
+except ImportError:
+    LightThing = None
 
 try:
     from editor.debug_console import debug_log
@@ -47,6 +55,27 @@ NO_PROJECTILES.flags.writeable = False
 NO_MARKS = np.zeros((0, 3), dtype=np.float32)
 NO_MARKS.flags.writeable = False
 
+#: Switching weapons: the one in hand goes down off the bottom of the view,
+#: then the new one comes up from it (the HUD draws the sprite
+#: ``weapon_offset`` of its height lower: 0 at rest, 1 out of sight).
+#: :data:`SWITCH_TIME` seconds in all, :data:`SWITCH_LOWER_SHARE` of it going
+#: down. Going down eases in (``offset = x ** SWITCH_LOWER_EASE``, slow then
+#: fast); coming up eases out (``offset = (1 - x) ** SWITCH_RAISE_EASE``,
+#: fast then settling). 1 for either is linear.
+SWITCH_TIME = 0.4
+SWITCH_LOWER_SHARE = 0.44
+SWITCH_LOWER_EASE = 2.0
+SWITCH_RAISE_EASE = 2.0
+
+
+
+def _stops_shots(brush):
+    """Whether *brush* stops a projectile: a solid world brush
+    (constants.is_solid_world_brush) that is not a clip brush -- bullets
+    and projectiles go through clip (engine.brush_kinds.passes_mask)."""
+    return is_solid_world_brush(brush) and not brush.get('_passes', 0) & PASS_SHOTS
+
+
 class LogicCombat:
     """Runtime for weapons, projectiles, bullet marks, and player noise.
 
@@ -63,6 +92,12 @@ class LogicCombat:
         #: the 3D view to outline (LogicRender, view_debug_draw).
         self.show_hitboxes = False
         self._monster_projectiles = ProjectileStore()
+        #: Monster id -> its Projectile Sprite (an assets path), for the
+        #: monsters that set one (MonsterAI._spawn_monster_projectile).
+        self._projectile_sprites = {}
+        #: ``((sprite path, positions), ...)``: projectiles drawn with their
+        #: monster's own sprite; ``projectile_positions`` holds the rest.
+        self.projectile_sprite_batches = ()
         #: Projectile paths swept this session (_sweep_projectile): a work count.
         self.projectile_sweeps = 0
         self.bullet_marks = []
@@ -70,6 +105,10 @@ class LogicCombat:
         self.bullet_marks_version = 0
         self._published_marks = (None, NO_MARKS)
         self.projectile_positions = NO_PROJECTILES
+        #: The armed projectiles' (rockets') positions, published apart so
+        #: they are drawn as rockets (see ROCKET_HIDDEN_NEAR); none at all
+        #: while no rocket flies.
+        self.rocket_positions = NO_PROJECTILES
         self.items = DEFAULT_REGISTRY
         self.active_weapon = None
         self.weapons = set()
@@ -90,6 +129,23 @@ class LogicCombat:
         self._gunfire_events = []
         # Scoped to a projectile's damage callback, for actor-aware plugins.
         self.projectile_damage_owner = None
+        #: The lights armed projectiles carry (a rocket's), by the handle in
+        #: the store's ``light`` column: session Light things moved with them.
+        self._projectile_lights = {}
+        self._light_serial = 0
+        #: Blasts armed projectiles set off this tick, set off once the
+        #: projectile pass is done (:meth:`_set_off_blasts`).
+        self._blasts = []
+        #: Blasts armed projectiles have set off this session: a work count.
+        self.projectile_blasts = 0
+        #: A weapon switch under way (see SWITCH_TIME): None at rest, else
+        #: 'lower' or 'raise'. ``hud_weapon`` is the weapon shown while it
+        #: goes on (the old one going down, then the new one coming up) and
+        #: ``weapon_offset`` how far down it is. At rest neither is read:
+        #: the weapon shown is the one in hand, at offset 0.
+        self._switch = None
+        self.hud_weapon = None
+        self.weapon_offset = 0.0
 
     # -- the player's weapons -------------------------------------------------
 
@@ -99,26 +155,103 @@ class LogicCombat:
         self.weapons = set()
         self.player_ammo = 0
         self._last_player_shot_time = float('-inf')
+        self._switch = None
+        self.hud_weapon = None
+        self.weapon_offset = 0.0
 
-    def give_weapon(self, item):
+    def give_weapon(self, item, switch=False):
         """The player picks up weapon *item* and takes it in hand.
 
         A weapon's ammunition is granted the first time the player gets it;
-        picking it up again only takes it in hand.
+        picking it up again only takes it in hand. With *switch* (a pickup
+        in play) it is switched to as a slot key switches (:meth:`_take`);
+        without, it is in hand at once (a loadout, a restored game).
         """
         if item.id not in self.weapons:
             self.weapons.add(item.id)
             if item.weapon.ammo:
                 self.player_ammo = max(int(self.player_ammo), item.weapon.ammo)
-        self.active_weapon = item.id
+        if switch:
+            self._take(item.id)
+        else:
+            self.active_weapon = item.id
 
     def select_slot(self, slot):
-        """Take the weapon in slot *slot* (1-4) in hand, if the player has it."""
+        """Take the weapon in slot *slot* (1-5, :data:`~engine.items.ITEM_IDS`) in hand, if the player has it."""
         if 1 <= slot <= len(ITEM_IDS):
             item_id = ITEM_IDS[slot - 1]
             if item_id in self.weapons:
-                self.active_weapon = item_id
+                self._take(item_id)
                 self.weapon_switch_serial += 1
+
+    def _take(self, item_id):
+        """Switch to *item_id*: it is the weapon in hand from now on (what is
+        saved, what the ammo count is for), but it fires only once the switch
+        is done: the one shown goes down, and *item_id* comes up. Another
+        weapon chosen while one goes down only changes what comes up; one
+        chosen while a weapon comes up sends it back down from where it is;
+        the one going down chosen again comes back up from where it is."""
+        previous = self.active_weapon
+        self.active_weapon = item_id
+        phase = self._switch
+        if phase is None:
+            if item_id == previous:
+                return                          # already in hand: no switch
+            self.hud_weapon = previous
+            # Once as a switch starts (a retarget is the same switch), from
+            # the player, as the shots are.
+            self.logic.game_state.queue_sound({"file": WEAPON_SWITCH_SOUND, "volume": 1.0})
+            if previous is None:                # nothing to put away
+                self.hud_weapon = item_id
+                self.weapon_offset = 1.0
+                self._switch = 'raise'
+            else:
+                self.weapon_offset = 0.0
+                self._switch = 'lower'
+        elif phase == 'lower':
+            if item_id == self.hud_weapon:
+                self._switch = 'raise'          # changed its mind: back up
+        elif item_id != self.hud_weapon:
+            self._switch = 'lower'              # down again, from where it is
+
+    @property
+    def switching(self):
+        """Whether a weapon switch is under way (no shot goes off)."""
+        return self._switch is not None
+
+    def shown_weapon(self):
+        """``(item id, offset)`` the HUD draws: the weapon in hand at rest."""
+        if self._switch is None:
+            return self.active_weapon, 0.0
+        return self.hud_weapon, self.weapon_offset
+
+    def advance_switch(self, delta):
+        """Run a weapon switch on by *delta* seconds of play (once a play
+        tick, so a paused world holds it). Nothing at rest."""
+        phase = self._switch
+        if phase is None:
+            return
+        lower = SWITCH_TIME * SWITCH_LOWER_SHARE
+        raise_time = SWITCH_TIME - lower
+        offset = self.weapon_offset
+        if phase == 'lower':
+            # Time into the lowering at this offset (the easing inverted),
+            # so a switch retargeted partway carries on from where it is.
+            t = (offset ** (1.0 / SWITCH_LOWER_EASE)) * lower + delta
+            if t < lower:
+                self.weapon_offset = (t / lower) ** SWITCH_LOWER_EASE
+                return
+            delta = t - lower
+            offset = 1.0
+            self.hud_weapon = self.active_weapon
+            self._switch = 'raise'
+        t = (1.0 - offset ** (1.0 / SWITCH_RAISE_EASE)) * raise_time + delta
+        if t >= raise_time:
+            self.weapon_offset = 0.0
+            self._switch = None
+            self.hud_weapon = None
+            return
+        self.weapon_offset = (1.0 - t / raise_time) ** SWITCH_RAISE_EASE
 
     def held_weapon(self):
         """The :class:`~engine.items.WeaponSpec` in hand, or None."""
@@ -128,7 +261,7 @@ class LogicCombat:
     def shot_ready(self, now):
         """Whether a shot fired at *now* would go off."""
         weapon = self.held_weapon()
-        return (weapon is not None and weapon.fires
+        return (weapon is not None and weapon.fires and self._switch is None
                 and now - self._last_player_shot_time >= weapon.cooldown
                 and int(self.player_ammo) >= weapon.ammo_per_shot)
 
@@ -189,6 +322,14 @@ class LogicCombat:
             dir_y = math.sin(pitch_rad)
             dir_z = math.cos(yaw_rad) * math.cos(pitch_rad)
         player = logic.player_runtime.player
+        if ((getattr(player, 'gravity_frame', None) is not None
+                or getattr(player, 'view_up', None) is not None)
+                and not logic.camera.is_overhead()):
+            # In a gravity volume, or rolling back out of one: from the eye
+            # the view is drawn from, along the view, in its frame.
+            from .gravity_frame import view_basis
+            eye_pos, forward, _up = view_basis(player)
+            return eye_pos, glm.normalize(forward)
         # From the eye the player sees from (it eases after a duck).
         eye = getattr(player, 'view_height', player.camera_height)
         ray_origin = glm.vec3(player.pos.x, player.pos.y + eye, player.pos.z)
@@ -217,14 +358,166 @@ class LogicCombat:
 
     def _fire_projectile(self, weapon, origin, direction):
         """One projectile into the shared projectile store, owned by the player."""
-        speed = weapon.projectile_speed
-        self._add_monster_projectile(
-            (origin.x, origin.y, origin.z),
-            (direction.x * speed, direction.y * speed, direction.z * speed),
-            PLAYER_PROJECTILE_OWNER, weapon.damage,
-            min(weapon.range, MONSTER_PROJECTILE_MAX_DIST) / speed)
+        self.launch_projectile(weapon, origin, direction, PLAYER_PROJECTILE_OWNER)
         self._emit_noise_event([origin.x, origin.y, origin.z],
                                source='gunfire', loudness=weapon.noise)
+
+    def launch_projectile(self, weapon, origin, direction, owner_id):
+        """One projectile of *weapon* from *origin* along unit *direction*.
+
+        A weapon with a blast (``splash_radius``) or a light (``light_radius``)
+        arms the row (engine.projectile_table): the light is a session Light
+        that goes with it, and where it stops -- an actor, a wall, a barrel,
+        the end of its reach -- it explodes (:meth:`_set_off_blasts`).
+        """
+        speed = weapon.projectile_speed
+        pos = (float(origin[0]), float(origin[1]), float(origin[2]))
+        blast = None
+        if weapon.splash_radius > 0.0:
+            blast = (float(weapon.splash_damage), float(weapon.splash_radius),
+                     float(weapon.splash_force))
+        light = -1
+        if weapon.light_radius > 0.0 and LightThing is not None:
+            light = self._light_projectile(weapon, pos)
+        return self._add_monster_projectile(
+            pos,
+            (direction[0] * speed, direction[1] * speed, direction[2] * speed),
+            owner_id, weapon.damage,
+            min(weapon.range, MONSTER_PROJECTILE_MAX_DIST) / speed,
+            blast=blast, light=light)
+
+    def _light_projectile(self, weapon, pos):
+        """A session Light for a projectile leaving *pos*; its handle."""
+        self._light_serial += 1
+        handle = self._light_serial
+        light = LightThing(pos=list(pos), properties={
+            'name': 'projectile_light_%d' % handle,
+            'colour': [int(c) for c in weapon.light_colour],
+            'intensity': float(weapon.light_intensity),
+            'radius': float(weapon.light_radius),
+            'casts_shadows': False,
+            'io_enabled': False,
+        })
+        self.logic.session_runtime.add_session_thing(light)
+        self._projectile_lights[handle] = light
+        return handle
+
+    def clear_projectiles(self):
+        """No projectiles in flight: the store emptied, the lights armed ones
+        carried gone, and no blast left to set off."""
+        self._monster_projectiles.clear()
+        self.projectile_positions = NO_PROJECTILES
+        self.rocket_positions = NO_PROJECTILES
+        self._projectile_sprites.clear()
+        self.projectile_sprite_batches = ()
+        self._blasts = []
+        lights = list(self._projectile_lights.values())
+        self._projectile_lights.clear()
+        if lights:
+            session = self.logic.session_runtime
+            live = {id(t) for t in getattr(session, 'session_things', ())}
+            lights = [light for light in lights if id(light) in live]
+            if lights:
+                session.drop_session_things(lights)
+
+    #: World units a rocket has flown before it is drawn.
+    ROCKET_HIDDEN_NEAR = 48.0
+
+    #: A projectile that stopped in a wall explodes this far in front of it,
+    #: on the side it came from, so the blast's line of sight starts in the
+    #: open rather than inside the wall.
+    BLAST_STANDOFF = 4.0
+
+    def _spend_armed(self, projectiles, count, kept, delta):
+        """The armed rows leaving the store this pass (*kept* False): each
+        one's blast is queued at where it stopped and its light let go.
+        Called under the monster lock, before the store is compacted; the
+        blasts go off after it (:meth:`_set_off_blasts`)."""
+        armed = projectiles.armed_rows()
+        if not len(armed):
+            return
+        gone = armed[~kept[armed]]
+        if not len(gone):
+            return
+        rows = self.logic.collision_runtime.collision_rows()
+        brushes = self.logic.collision_runtime._collision_brushes_cache
+        for i in gone.tolist():
+            pos = projectiles.pos[i]
+            vel = projectiles.vel[i]
+            ex, ey, ez = float(pos[0]), float(pos[1]), float(pos[2])
+            vx, vy, vz = float(vel[0]), float(vel[1]), float(vel[2])
+            speed = math.sqrt(vx * vx + vy * vy + vz * vz)
+            centre = (ex, ey, ez)
+            if speed > 0.0 and delta > 0.0:
+                # Where its last step met a wall, if it did: from where it
+                # was (outside every wall) toward where it got to.
+                ux, uy, uz = vx / speed, vy / speed, vz / speed
+                step = speed * delta + 1.0
+                sx, sy, sz = ex - ux * step, ey - uy * step, ez - uz * step
+                dist = self._first_wall((sx, sy, sz), (ux, uy, uz), step, rows, brushes)
+                if dist is not None:
+                    back = max(dist - self.BLAST_STANDOFF, 0.0)
+                    centre = (sx + ux * back, sy + uy * back, sz + uz * back)
+            damage, radius, force = (float(v) for v in projectiles.blast[i])
+            handle = int(projectiles.light[i])
+            light = self._projectile_lights.pop(handle, None) if handle >= 0 else None
+            self._blasts.append((centre, damage, radius, force,
+                                 int(projectiles.owner_id[i]), light))
+
+    def _first_wall(self, start, direction, reach, rows, brushes):
+        """Distance along the unit ray to the first solid wall within
+        *reach*, or None: the collision rows' query when there are rows,
+        else the walk over the collision brushes (as the sweep does)."""
+        if rows is not None:
+            hit_rows, dists = rows.ray_hits(start, direction, reach)
+            table = rows.brushes
+            for row, dist in zip(hit_rows.tolist(), dists.tolist()):
+                if _stops_shots(table[row]):
+                    return dist
+            return None
+        best = None
+        for brush in brushes:
+            if not _stops_shots(brush):
+                continue
+            b = world_bounds(brush)
+            hit, dist = self.intersect_ray_aabb(start, direction, b[:3], b[3:], reach)
+            if hit and (best is None or dist < best):
+                best = dist
+        return best
+
+    def _carry_lights(self, projectiles):
+        """Each armed row's light to where the row is now."""
+        lights = self._projectile_lights
+        if not lights:
+            return
+        n = len(projectiles)
+        rows = np.flatnonzero(projectiles.light[:n] >= 0) if n else ()
+        for i in rows:
+            light = lights.get(int(projectiles.light[i]))
+            if light is not None:
+                light.pos = projectiles.pos[i].tolist()
+
+    def _set_off_blasts(self):
+        """The blasts queued this pass go off (outside the monster lock),
+        each blamed on whoever fired it; the lights their projectiles carried
+        go with them."""
+        blasts, self._blasts = self._blasts, []
+        logic = self.logic
+        lights = [blast[5] for blast in blasts if blast[5] is not None]
+        if lights:
+            logic.session_runtime.drop_session_things(lights)
+        explosions = logic.explosion_runtime
+        for centre, damage, radius, force, owner_id, _light in blasts:
+            if radius <= 0.0:
+                continue
+            self.projectile_blasts += 1
+            previous = self.projectile_damage_owner
+            self.projectile_damage_owner = owner_id
+            try:
+                explosions.explode_at(centre, damage, radius, force,
+                                      source=self._blame(owner_id))
+            finally:
+                self.projectile_damage_owner = previous
 
     #: World units a barrel's box may lie behind the nearest wall a shot
     #: meets and still be hit: enough for rounding where the barrel's own
@@ -278,6 +571,7 @@ class LogicCombat:
                                            centres, radii)
             killed = set()
             bleeding = []       # (the actor's centre, the ray that hit it)
+            landed = []         # where each hitscan ray struck (monsters notice)
             for (dist, point), candidates, direction, barrel in zip(
                     walls, pending, directions, barrels):
                 target = None
@@ -289,6 +583,8 @@ class LogicCombat:
                             self._wound(weapon, target)
                         break
                 if target is not None:
+                    if weapon.mode == 'hitscan':
+                        landed.append(target.pos)
                     if self._damage_monster(weapon, target):
                         killed.add(id(target))
                     results.append(True)
@@ -300,6 +596,7 @@ class LogicCombat:
                     continue
                 # A melee strike leaves no mark on the wall it meets.
                 if point is not None and weapon.mode == 'hitscan':
+                    landed.append(point)
                     self.bullet_marks.append({
                         'pos': point,
                         'time': time.perf_counter()
@@ -310,18 +607,22 @@ class LogicCombat:
                     if len(self.bullet_marks) > self.MAX_BULLET_MARKS:
                         del self.bullet_marks[:-self.MAX_BULLET_MARKS]
                 results.append(False)
+            if landed:
+                # Monsters near where the bullets struck go to look where
+                # they came from (engine.monster_alert).
+                logic.monster_ai.alerts.shot_landed(ray_origin, landed)
         if bleeding:
             # After the monsters' lock is released: only brushes are traced.
             self._spawn_blood(weapon, rows, bleeding)
         return results
 
-    #: Units a second of push a shot gives a prop_physics it hits, per point
-    #: of the weapon's damage, over the Prop's mass: a barrel jolts when it
-    #: is shot, as Doom 3's does, well short of what knocks one over. A
-    #: shotgun blast (75) starts a barrel of mass 1 at 45 units a second,
-    #: which its friction stops within a few units; one of mass 5 moves a
-    #: fifth as fast.
-    SHOT_PUSH = 0.6
+    #: The impulse (kilograms times units a second) a shot gives a
+    #: prop_physics it hits, per point of the weapon's damage; the Prop's
+    #: speed is that over its mass in kilograms: a barrel jolts when it is
+    #: shot, as Doom 3's does, well short of what knocks one over. A shotgun
+    #: blast (75) starts a 20 kg barrel at 45 units a second, which its
+    #: friction stops within a few units; a 100 kg one moves a fifth as fast.
+    SHOT_PUSH = 12.0
 
     def _jolt(self, prop, direction, damage):
         """A shot's push on the physics Prop it hit, along the shot (the
@@ -455,8 +756,11 @@ class LogicCombat:
     @staticmethod
     def _blocks_hitscan(brush):
         return not (brush.get('is_trigger') or brush.get('hidden') or
+                    brush.get('is_gravity_volume') or is_curve_brush(brush) or
                     is_water_brush(brush) or brush.get('is_fog')
-                    or brush.get('_passes_through'))
+                    or brush.get('_passes_through')
+                    # A clip brush: bullets go through (engine.brush_kinds).
+                    or brush.get('_passes', 0) & PASS_SHOTS)
 
     @staticmethod
     def _skipped(brush, skip):
@@ -474,10 +778,18 @@ class LogicCombat:
         if rows is not None:
             hit_rows, dists = rows.ray_hits(ray_origin, ray_dir, reach)
             brushes = rows.brushes
+            best = float('inf')
             for row, dist in zip(hit_rows.tolist(), dists.tolist()):
+                if dist >= best:
+                    break                   # nearest first: nothing nearer left
                 brush = brushes[row]
                 if self._blocks_hitscan(brush) and not self._skipped(brush, skip):
-                    return dist, ray_origin + ray_dir * dist
+                    if '_curve_collision' not in brush:
+                        return dist, ray_origin + ray_dir * dist
+                    # A curve's mesh: its box is only where it may be.
+                    best = min(best, self._ray_mesh(brush, ray_origin, ray_dir, reach))
+            if best < float('inf'):
+                return best, ray_origin + ray_dir * best
             return float('inf'), None
         closest_brush_hit = None
         closest_brush_dist = float('inf')
@@ -489,10 +801,40 @@ class LogicCombat:
             min_b = glm.vec3(b[0], b[1], b[2])
             max_b = glm.vec3(b[3], b[4], b[5])
             hit, dist = self.intersect_ray_aabb(ray_origin, ray_dir, min_b, max_b, reach)
+            if hit and dist < closest_brush_dist and '_curve_collision' in brush:
+                dist = self._ray_mesh(brush, ray_origin, ray_dir, reach)
+                hit = dist < float('inf')
             if hit and dist < closest_brush_dist:
                 closest_brush_dist = dist
                 closest_brush_hit = ray_origin + ray_dir * dist
         return closest_brush_dist, closest_brush_hit
+
+    @staticmethod
+    def _ray_mesh(brush, ray_origin, ray_dir, reach):
+        """Distance along the ray to a mesh proxy's nearest triangle (either
+        side), or inf: Moller-Trumbore over all its triangles at once."""
+        arrays = brush.get('_mesh_arrays')
+        if arrays is None:
+            return float('inf')
+        verts = arrays[1]
+        o = np.array((ray_origin.x, ray_origin.y, ray_origin.z), dtype=np.float64)
+        d = np.array((ray_dir.x, ray_dir.y, ray_dir.z), dtype=np.float64)
+        v0 = verts[:, 0]
+        e1 = verts[:, 1] - v0
+        e2 = verts[:, 2] - v0
+        p = np.cross(d, e2)
+        det = np.einsum('ij,ij->i', e1, p)
+        ok = np.abs(det) > 1e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        t_vec = o - v0
+        u = np.einsum('ij,ij->i', t_vec, p) * inv
+        q = np.cross(t_vec, e1)
+        v = (q @ d) * inv
+        t = np.einsum('ij,ij->i', e2, q) * inv
+        hit = ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t >= 0.0) & (t <= reach)
+        if not hit.any():
+            return float('inf')
+        return float(t[hit].min())
 
     @staticmethod
     def hit_sphere(pos, props):
@@ -598,17 +940,22 @@ class LogicCombat:
         monster.properties['health'] = new_health
         debug_log("MonsterAI", f"Monster {monster.properties.get('name')} health: {health} -> {new_health} (weapon={self.active_weapon}, dmg={damage})")
         logic.game_state.queue_sound({
-            'file': 'hit.wav',
+            'file': HIT_SOUND,
             'volume': 1.0,
             'entity_id': id(monster)
         })
         if logic.io_manager:
             logic.io_manager.fire_output(monster, 'OnDamaged')
+        alerts = logic.monster_ai.alerts
         if new_health > 0:
+            # Shot from out of its sight: it wakes and goes to look where the
+            # shot came from (engine.monster_alert; nothing if it sees you).
+            alerts.hurt(monster, logic.player_runtime.player.pos)
             return False
         monster.properties['dead'] = True
         monster.properties.pop('is_shooting', None)
         touch(monster)
+        alerts.died(monster)
         if logic.io_manager:
             logic.io_manager.fire_output(monster, 'OnDeath')
         if logic.monster_ai.monster_debug_active:
@@ -676,12 +1023,23 @@ class LogicCombat:
     # MONSTER PROJECTILES (flying monster ranged attacks)
     # =========================================================================
 
-    def _add_monster_projectile(self, pos, vel, owner_id, damage, lifetime):
+    def note_projectile_sprite(self, owner_id, sprite):
+        """Monster *owner_id*'s projectiles are drawn with *sprite* (an
+        assets path such as ``assets/sprites/monsters/fireball.png``);
+        empty: the default projectile sprite."""
+        owner_id = int(owner_id)
+        if sprite:
+            self._projectile_sprites[owner_id] = str(sprite)
+        else:
+            self._projectile_sprites.pop(owner_id, None)
+
+    def _add_monster_projectile(self, pos, vel, owner_id, damage, lifetime,
+                                blast=None, light=-1):
         """Add one projectile directly to the dense numeric store."""
         logic = self.logic
         with logic.session_runtime.monster_lock:
             return self._monster_projectiles.add(
-                pos, vel, owner_id, damage, lifetime
+                pos, vel, owner_id, damage, lifetime, blast=blast, light=light
             )
 
 
@@ -854,12 +1212,12 @@ class LogicCombat:
             hit_rows, dists = rows.ray_hits((sx, sy, sz), (ux, uy, uz), best)
             brushes = rows.brushes
             for row, dist in zip(hit_rows.tolist(), dists.tolist()):
-                if is_solid_world_brush(brushes[row]):
+                if _stops_shots(brushes[row]):
                     best = min(best, dist)
                     break
         else:
             for brush in logic.collision_runtime._collision_brushes_cache:
-                if not is_solid_world_brush(brush):
+                if not _stops_shots(brush):
                     continue
                 b = world_bounds(brush)
                 hit, dist = self.intersect_ray_aabb(
@@ -934,12 +1292,44 @@ class LogicCombat:
         with logic.session_runtime.monster_lock:
             projectiles = self._monster_projectiles
             count = len(projectiles)
-            if count:
-                self.projectile_positions = projectiles.pos[:count].astype(
-                    np.float32, copy=True
-                )
-            else:
+            self.rocket_positions = NO_PROJECTILES
+            self.projectile_sprite_batches = ()
+            if not count:
                 self.projectile_positions = NO_PROJECTILES
+                return self.projectile_positions
+            pos = projectiles.pos[:count]
+            plain = None                  # rows drawn with the default sprite
+            if projectiles.armed:
+                armed = ((projectiles.blast[:count, 1] > 0.0)
+                         | (projectiles.light[:count] >= 0))
+                plain = ~armed
+                # A rocket just out of the barrel is not drawn: the muzzle
+                # flash is, and a billboard at the eye would fill the view.
+                shown = armed & (projectiles.distance[:count] >= self.ROCKET_HIDDEN_NEAR)
+                if shown.any():
+                    self.rocket_positions = pos[shown].astype(np.float32, copy=True)
+            if self._projectile_sprites:
+                owners = projectiles.owner_id[:count]
+                by_sprite = {}
+                for owner, sprite in self._projectile_sprites.items():
+                    rows = owners == owner
+                    if plain is not None:
+                        rows &= plain
+                    if rows.any():
+                        mask = by_sprite.get(sprite)
+                        by_sprite[sprite] = rows if mask is None else (mask | rows)
+                if by_sprite:
+                    custom = np.zeros(count, dtype=bool)
+                    for mask in by_sprite.values():
+                        custom |= mask
+                    plain = ~custom if plain is None else (plain & ~custom)
+                    self.projectile_sprite_batches = tuple(
+                        (sprite, pos[mask].astype(np.float32, copy=True))
+                        for sprite, mask in by_sprite.items())
+            if plain is None:
+                self.projectile_positions = pos.astype(np.float32, copy=True)
+            else:
+                self.projectile_positions = pos[plain].astype(np.float32, copy=True)
             return self.projectile_positions
 
 
@@ -951,12 +1341,17 @@ class LogicCombat:
             projectiles = self._monster_projectiles
             if not projectiles:
                 self.projectile_positions = NO_PROJECTILES
+                self.projectile_sprite_batches = ()
                 return
 
             if len(projectiles) < self.PROJECTILE_DENSE_THRESHOLD:
                 self._update_monster_projectiles_scalar(projectiles, delta)
             else:
                 self._update_monster_projectiles_dense(projectiles, delta)
+            if projectiles.armed:
+                self._carry_lights(projectiles)
+        if self._blasts:
+            self._set_off_blasts()
 
     def _blame(self, owner_id):
         """Who a projectile's hit is blamed on: the player, the monster that
@@ -1111,12 +1506,12 @@ class LogicCombat:
             if collision_rows is not None:
                 brushes = collision_rows.brushes
                 hit_wall = any(
-                    is_solid_world_brush(brushes[row])
+                    _stops_shots(brushes[row])
                     for row in collision_rows.point_hits(px, py, pz).tolist()
                 )
             else:
                 for brush in collision_brushes:
-                    if not is_solid_world_brush(brush):
+                    if not _stops_shots(brush):
                         continue
                     b = world_bounds(brush)
                     if (
@@ -1131,6 +1526,10 @@ class LogicCombat:
 
             survivors.append(i)
 
+        if projectiles.armed:
+            kept = np.zeros(count, dtype=bool)
+            kept[survivors] = True
+            self._spend_armed(projectiles, count, kept, delta)
         if survivors:
             keep = np.asarray(survivors, dtype=np.intp)
             projectiles.compact(
@@ -1285,14 +1684,14 @@ class LogicCombat:
 
             if wall_hits is not None:
                 hit_wall = any(
-                    is_solid_world_brush(wall_brushes.brushes[r])
+                    _stops_shots(wall_brushes.brushes[r])
                     for r in wall_hits.get(i, ())
                 )
             else:
                 x, y, z = pos32[i]
                 hit_wall = False
                 for brush in all_collision_brushes:
-                    if not is_solid_world_brush(brush):
+                    if not _stops_shots(brush):
                         continue
                     b = world_bounds(brush)
                     if (
@@ -1305,6 +1704,8 @@ class LogicCombat:
             if hit_wall:
                 keep[i] = False
 
+        if projectiles.armed:
+            self._spend_armed(projectiles, count, keep, delta)
         survivors = np.flatnonzero(keep)
         projectiles.compact(survivors, pos, vel, lifetime, travelled)
 
@@ -1330,7 +1731,7 @@ class LogicCombat:
         event carries a position, timestamp, a source tag and a loudness
         multiplier that scales how far it can be heard. Used by the monster
         AI both to wake sleeping monsters and to steer awake ones toward the
-        source (see MonsterAI._hears_noise / _investigate_sounds).
+        source (see engine.monster_alert: MonsterAlerts.hear).
         """
         logic = self.logic
         self._gunfire_events.append({

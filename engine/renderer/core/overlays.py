@@ -19,6 +19,30 @@ from .geometry import CUBE_POSITIONS
 from .raw_calls import uniform_matrix4
 
 
+
+def _driver_point_size_range():
+    """The (low, high) point sizes the driver draws; (1, 1) when it will
+    not say. The aliased range first, as every driver Fio has met answers
+    it; a strict core profile (macOS) does not know that query -- it
+    answers INVALID_ENUM and writes nothing -- and gives GL_POINT_SIZE_RANGE,
+    which core keeps. A query that raises is not retried."""
+    def query(enum):
+        values = (gl.GLfloat * 2)()
+        gl.glGetFloatv(enum, values)
+        return float(values[0]), float(values[1])
+
+    try:
+        low, high = query(gl.GL_ALIASED_POINT_SIZE_RANGE)
+        if high >= low > 0.0:
+            return low, high
+        gl.glGetError()                 # the refusal, not left for others
+        low, high = query(gl.GL_POINT_SIZE_RANGE)
+        if high >= low > 0.0:
+            return low, high
+    except Exception:
+        pass
+    return 1.0, 1.0
+
 class OverlaysMixin:
     """Editor and debug overlays."""
 
@@ -70,15 +94,7 @@ class OverlaysMixin:
         and an out-of-range value is a GL error, not a silent clamp.
         """
         if self._point_size_range is None:
-            try:
-                values = (gl.GLfloat * 2)()
-                gl.glGetFloatv(gl.GL_ALIASED_POINT_SIZE_RANGE, values)
-                low, high = float(values[0]), float(values[1])
-                if not (high >= low > 0.0):
-                    low = high = 1.0
-            except Exception:
-                low = high = 1.0
-            self._point_size_range = (low, high)
+            self._point_size_range = _driver_point_size_range()
         low, high = self._point_size_range
         clamped = max(low, min(high, float(size)))
         try:
@@ -437,6 +453,20 @@ class OverlaysMixin:
             from .lens_water_gl import LensWaterPass
             lens = self._lens_water_pass = LensWaterPass()
         return lens.draw(drops, viewport)
+
+    def draw_clip_faces(self, projection, view, vertices, version=None,
+                        both_sides=False, alpha=None):
+        """Clip brushes, see-through, while editing (:mod:`.clip_pass`):
+        *vertices* ``(n, 5)`` float32 ``x, y, z, u, v`` rows, three per
+        triangle (``engine.overlay_geometry.clip_triangles``); the upload is
+        kept while *version* is unchanged; *both_sides* when the eye is in
+        a clip brush; *alpha* its opacity (None: ``clip_pass.ALPHA``).
+        Optional for a renderer; the host looks it up with ``getattr``."""
+        clip = getattr(self, '_clip_pass', None)
+        if clip is None:
+            from .clip_pass import ClipPass
+            clip = self._clip_pass = ClipPass()
+        clip.draw(self, projection, view, vertices, version, both_sides, alpha)
 
     def draw_component_overlay(self, projection, view, overlay, version=None):
         """Draw vertex/edge/face handles for the brushes being component-edited.

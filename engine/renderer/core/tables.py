@@ -37,11 +37,14 @@ def _seal_arrays(value):
 
 
 def _same_value(kept, fresh):
+    # The two may differ in kind as well as in content (a path drawing
+    # nothing for one table is None where the other's is a dict).
     if isinstance(kept, dict):
-        return kept.keys() == fresh.keys() and all(
-            _same_value(kept[k], fresh[k]) for k in kept)
+        return (isinstance(fresh, dict) and kept.keys() == fresh.keys()
+                and all(_same_value(kept[k], fresh[k]) for k in kept))
     if isinstance(kept, (list, tuple)):
-        return len(kept) == len(fresh) and all(map(_same_value, kept, fresh))
+        return (type(fresh) is type(kept) and len(kept) == len(fresh)
+                and all(map(_same_value, kept, fresh)))
     if isinstance(kept, np.ndarray) or isinstance(fresh, np.ndarray):
         return np.array_equal(kept, fresh)
     return kept == fresh

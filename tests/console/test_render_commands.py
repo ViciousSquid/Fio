@@ -126,6 +126,17 @@ def test_r_renderer_switches_through_the_view(console, monkeypatch):
     assert logged[-1][0] == "Warning"
 
 
+def test_r_renderer_takes_a_renderer_s_other_name(console, monkeypatch):
+    """Classic is the Forward renderer's name in the menus: either works."""
+    handler, window, logged = console
+    asked = []
+    monkeypatch.setattr(window.view_3d, "switch_renderer",
+                        lambda name: asked.append(name) or True)
+    handler.handle_command("r_renderer Classic")
+    handler.handle_command("r_renderer classic")
+    assert asked == ["Forward", "Forward"]
+
+
 def test_map_logic_cannot_swap_the_renderer(console, monkeypatch):
     handler, window, logged = console
     asked = []

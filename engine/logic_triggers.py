@@ -16,6 +16,7 @@ import glm
 import numpy as np
 
 from .constants import brush_aabb_bounds
+from . import gameplay_sounds as _gameplay_sounds
 try:
     from editor.debug_console import debug_log
 except ImportError:
@@ -54,6 +55,19 @@ def _trigger_save(brush):
         str(brush.get('trigger_save', 'none') or 'none').strip().lower())
 
 
+
+
+def _use_centre(brush):
+    """Where a use trigger is now: its authored ``pos``, or -- one that moves
+    (a mover or door, or a brush riding its group's mover: a lift's car
+    buttons) -- the centre of its derived world box, so it is used where it
+    has been carried to, not where it was placed."""
+    if brush.get('is_mover') or brush.get('is_door') or brush.get('is_physics'):
+        from .brush_placement import world_bounds
+        lo_x, lo_y, lo_z, hi_x, hi_y, hi_z = world_bounds(brush)
+        return ((lo_x + hi_x) * 0.5, (lo_y + hi_y) * 0.5, (lo_z + hi_z) * 0.5)
+    centre = brush.get('pos', (0.0, 0.0, 0.0))
+    return (float(centre[0]), float(centre[1]), float(centre[2]))
 
 class LogicTriggers:
     """Trigger subsystem for a single LogicThread host."""
@@ -103,26 +117,11 @@ class LogicTriggers:
 
     @staticmethod
     def _trigger_filters(brush):
-        """Return configured trigger detection categories.
-
-        Missing filters are the compatibility default: player only.
-        """
-        filters = brush.get('trigger_filters', ['player'])
-        if isinstance(filters, str):
-            # Editor-authored filters historically accepted both comma- and
-            # whitespace-separated spellings (e.g. "player, props monsters").
-            filters = [
-                token
-                for part in filters.replace(",", " ").split()
-                for token in (part,)
-            ]
-        if not isinstance(filters, (list, tuple, set)):
-            filters = ['player']
-        return {
-            str(name).strip().lower()
-            for name in filters
-            if str(name).strip().lower() in ('player', 'props', 'monsters')
-        }
+        """The actors this trigger detects (engine.actor_filters): 'player',
+        'props' (physics props) and 'monsters'. Missing filters are the
+        compatibility default: player only."""
+        from .actor_filters import parse
+        return parse(brush.get('trigger_filters'), default=('player',))
 
     def _reset_trigger_state(self):
         """Create or clear all trigger occupancy and scheduler state.
@@ -218,9 +217,7 @@ class LogicTriggers:
             # this case and the rewrite dropped the check.
             if _trigger_is_once(brush) and bid in self.fired_once_triggers:
                 continue
-            centre = brush.get('pos', (0.0, 0.0, 0.0))
-            yield (bid, brush,
-                   (float(centre[0]), float(centre[1]), float(centre[2])),
+            yield (bid, brush, _use_centre(brush),
                    float(brush.get('use_radius', 96.0)))
 
     def _sample_use_prompt(self):
@@ -253,9 +250,13 @@ class LogicTriggers:
         if not in_range.any():
             return ""
 
-        forward = np.asarray(
-            (math.sin(player.angle), 0.0, math.cos(player.angle)),
-            dtype=np.float64)
+        if getattr(player, 'gravity_frame', None) is not None:
+            from .gravity_frame import flat_forward
+            forward = np.asarray(flat_forward(player), dtype=np.float64)
+        else:
+            forward = np.asarray(
+                (math.sin(player.angle), 0.0, math.cos(player.angle)),
+                dtype=np.float64)
         # Facing is undefined when the player stands on the trigger centre;
         # 2.4.2 and the poll path both treat that as facing it.
         coincident = distance_sq <= 1.0e-8
@@ -381,7 +382,7 @@ class LogicTriggers:
 
             activation = _trigger_activation(brush)
             if activation == 'use':
-                center = brush.get('pos', (0.0, 0.0, 0.0))
+                center = _use_centre(brush)
                 radius = float(brush.get('use_radius', 96.0))
                 bounds = (
                     float(center[0]) - radius,
@@ -442,8 +443,12 @@ class LogicTriggers:
         entity_ids = [id(self.logic.player_runtime.player)]
 
         if wanted & 2:
+            # Physics props only: a plain Prop is scenery -- it never moves,
+            # so one placed in a trigger would set it off at every start.
+            from .prop_entity import is_physics_prop
             for entity in self.logic.prop_runtime.props:
-                if not getattr(entity, 'properties', {}).get('disabled', False):
+                if (is_physics_prop(entity)
+                        and not getattr(entity, 'properties', {}).get('disabled', False)):
                     entities.append(entity)
                     entity_types.append(2)
                     entity_ids.append(id(entity))
@@ -595,10 +600,7 @@ class LogicTriggers:
             if not use_edge:
                 continue
 
-            center = np.asarray(
-                brush.get('pos', (0.0, 0.0, 0.0)),
-                dtype=np.float32,
-            )
+            center = np.asarray(_use_centre(brush), dtype=np.float32)
             offset = center - positions[0]
             distance_sq = float(np.dot(offset, offset))
             # The sphere is what decides; the broad-phase box only nominated
@@ -609,10 +611,15 @@ class LogicTriggers:
                 continue
             if distance_sq > 1.0e-8:
                 to_trigger = offset / math.sqrt(distance_sq)
-                p_forward = np.asarray(
-                    [math.sin(self.logic.player_runtime.player.angle), 0.0, math.cos(self.logic.player_runtime.player.angle)],
-                    dtype=np.float32,
-                )
+                facing = self.logic.player_runtime.player
+                if getattr(facing, 'gravity_frame', None) is not None:
+                    from .gravity_frame import flat_forward
+                    p_forward = np.asarray(flat_forward(facing), dtype=np.float32)
+                else:
+                    p_forward = np.asarray(
+                        [math.sin(facing.angle), 0.0, math.cos(facing.angle)],
+                        dtype=np.float32,
+                    )
                 if float(np.dot(p_forward, to_trigger)) <= 0.5:
                     continue
 
@@ -702,6 +709,9 @@ class LogicTriggers:
             if due_ids:
                 self._poll_triggers(trigger_ids=due_ids)
 
+    #: Played from the player when a blow kills them.
+    DEATH_SOUND = _gameplay_sounds.DEATH_SOUND
+
     def _apply_player_damage(self, damage):
         with self.logic.player_runtime.damage_lock:
             source = self.logic.player_runtime.damage_source
@@ -738,11 +748,10 @@ class LogicTriggers:
                 )
 
         if took_damage and pain_position is not None:
-            pain_file = random.choice((
-                "assets/sounds/pain01.mp3",
-                "assets/sounds/pain02.mp3",
-                "assets/sounds/pain03.mp3",
-            ))
+            # The blow that kills: the player's death cry, from where they fall
+            # (a sound in the world, not a global one), in place of a pain cry.
+            pain_file = (self.DEATH_SOUND if became_dead
+                         else random.choice(_gameplay_sounds.PAIN_SOUNDS))
             self.logic.game_state.queue_sound({
                 "file": pain_file,
                 "volume": 1.0,

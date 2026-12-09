@@ -277,6 +277,63 @@ def test_an_aperture_wholly_behind_the_near_plane_has_an_empty_rect(renderer, pa
 # Real OpenGL
 # ---------------------------------------------------------------------------
 
+def test_the_view_through_a_portal_is_seen_from_the_eye_not_the_body(renderer, pair):
+    """In Play a frame's *camera_pos* is the middle of the player's hull, 40
+    units below the eye the view matrix looks from. The virtual camera was
+    built from that point, so it looked out of the destination portal 40
+    units too low: the picture through the aperture slid down, and the void
+    under the far room's floor showed as a dark strip along its bottom edge
+    (maps/Portal_Test.json)."""
+    from engine.portal_transform import map_point
+    pos, normal = _basis(pair)
+    eye = pos + normal * 300.0
+    body = eye - glm.vec3(0.0, 40.0, 0.0)
+    view = glm.lookAt(eye, pos, glm.vec3(0, 1, 0))
+    cams = []
+    renderer.draw_portals(pair, pair.portal_slots, PROJECTION, view, body,
+                          {"play_mode": True, "entity_table": pair},
+                          lambda view_state, cfg: cams.append(glm.vec3(view_state.camera_pos)))
+    expected = glm.vec3(*map_point(pair.pos[0], tuple(pair.portal_basis[0]),
+                                   pair.pos[1], tuple(pair.portal_basis[1]),
+                                   (eye.x, eye.y, eye.z)))
+    assert len(cams) == 1
+    assert glm.length(cams[0] - expected) < 1e-3, (cams[0], expected)
+
+
+def _virtual_eye(table, eye):
+    from engine.portal_transform import map_point
+    return glm.vec3(*map_point(table.pos[0], tuple(table.portal_basis[0]),
+                               table.pos[1], tuple(table.portal_basis[1]),
+                               (eye.x, eye.y, eye.z)))
+
+
+def _inside(planes, point):
+    return all(float(np.dot(p[:3], point)) + float(p[3]) >= 0.0 for p in planes)
+
+
+def test_a_portal_view_is_culled_to_its_aperture(renderer, pair):
+    """Only what is seen through the aperture reaches its stencil, so the
+    view's culling gets the four planes from the virtual eye through the
+    aperture's edges; it used to keep everything in its whole frustum."""
+    pos, normal = _basis(pair)
+    eye = _virtual_eye(pair, pos + normal * 300.0)
+    planes = renderer._portal_aperture_planes(pair, 0, 1, eye)
+    assert planes.shape == (4, 4)
+    b = np.asarray(pair.pos[1], dtype=float)
+    out = np.asarray(pair.portal_basis[1, 2], dtype=float)
+    straight_through = b + out * 500.0
+    assert _inside(planes, straight_through)
+    right = np.asarray(pair.portal_basis[1, 0], dtype=float)
+    off_to_the_side = b + out * 500.0 + right * 2000.0
+    assert not _inside(planes, off_to_the_side)
+
+
+def test_an_eye_at_the_aperture_is_not_narrowed(renderer, pair):
+    pos, normal = _basis(pair)
+    eye = _virtual_eye(pair, pos + normal * 0.25)
+    assert len(renderer._portal_aperture_planes(pair, 0, 1, eye)) == 0
+
+
 SIZE = 64
 
 

@@ -644,5 +644,30 @@ def test_box_to_convex_conversion_keeps_the_pixels(renderer, context, case):
         return out
 
     for index, (a, b) in enumerate(zip(frames(box), frames(converted))):
-        differing = int((a != b).any(axis=2).sum())
-        assert differing == 0, "view %d: %d pixels differ" % (index, differing)
+        differing = (a != b).any(axis=2) & ~_texel_edge_shifts(a, b)
+        assert not differing.any(), "view %d: %d pixels differ" % (index, int(differing.sum()))
+
+
+def _texel_edge_shifts(a, b):
+    """Pixels where a texel edge falls one pixel over, and nothing else.
+
+    The box and the convex face work their texture coordinates out in
+    different shaders, equal as arithmetic. Mesa rounds them identically;
+    Apple's compiler may order the float operations differently, which can
+    move an edge between two texels by one pixel. Such a pixel differs on
+    its own (no differing neighbour), and each image's colour there is one
+    the other image has right beside it. Mesa draws both identically, where
+    this is never needed.
+    """
+    differs = (a != b).any(axis=2)
+    shifted = np.zeros_like(differs)
+    height, width = differs.shape
+    for y, x in zip(*np.nonzero(differs)):
+        y0, y1, x0, x1 = max(y - 1, 0), min(y + 2, height), max(x - 1, 0), min(x + 2, width)
+        if differs[y0:y1, x0:x1].sum() != 1:
+            continue
+        around_a = a[y0:y1, x0:x1].reshape(-1, a.shape[2])
+        around_b = b[y0:y1, x0:x1].reshape(-1, b.shape[2])
+        if (around_b == a[y, x]).all(axis=1).any() and (around_a == b[y, x]).all(axis=1).any():
+            shifted[y, x] = True
+    return shifted

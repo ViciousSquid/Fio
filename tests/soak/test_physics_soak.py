@@ -36,7 +36,7 @@ def _floor():
 
 def _prop(pos, **props):
     properties = {
-        'physics_enabled': True, 'no_collision': False, 'mass': 1.0,
+        'physics_enabled': True, 'no_collision': False, 'mass': 20.0,
         'gravity': True, 'friction': 0.55, 'linear_damping': 0.08,
         'rotation': [0.0, 0.0, 0.0], 'drop_angular_velocity': [0.0, 0.0, 0.0],
     }

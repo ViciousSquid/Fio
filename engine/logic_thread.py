@@ -35,8 +35,9 @@ from .prop_runtime import PropSession
 # Import Thing subclasses for type checking
 try:
     from editor.things import (Light, Monster as MonsterThing, PathNode,
-                               LogicTimer, Portal, LevelChanger)
+                               LogicTimer, Portal, LevelChanger, Decal)
 except ImportError:
+    Decal = None
     Light = None
     MonsterThing = None
     PathNode = None
@@ -293,6 +294,9 @@ class LogicThread(threading.Thread):
             path_node_type=PathNode,
         )
         self.prop_runtime = PropSession(self)
+        # GUI faces (engine.gui_surface): aiming at a screen, pressing it.
+        from .logic_gui import LogicGui
+        self.gui_runtime = LogicGui(self)
         
         # Player stats
 
@@ -351,9 +355,13 @@ class LogicThread(threading.Thread):
         self.cutscene_runtime = CutsceneRuntime(self)
         # LogicPortals owns portal topology, transit and fade runtime.
         self.portal_runtime = LogicPortals(self, portal_type=Portal)
-        # LogicParenting owns mover-parented light and portal transforms.
+        #: Gravity volumes' live state (engine.gravity_volumes); where they
+        #: are is the session's spatial grid's. Inert on a map with none.
+        from .gravity_volumes import GravityVolumes
+        self.gravity_runtime = GravityVolumes(self)
+        # LogicParenting owns mover-parented light, portal and decal transforms.
         self.parenting_runtime = LogicParenting(
-            self, light_type=Light, portal_type=Portal
+            self, light_type=Light, portal_type=Portal, decal_type=Decal
         )
         #: Lights travelling along path-node chains (engine.light_paths).
         from .light_paths import LightPaths
@@ -750,10 +758,15 @@ class LogicThread(threading.Thread):
         self.light_path_runtime.update(delta)
         self.prop_runtime.update_rotations(delta)
         self.parenting_runtime._update_parented_portals()
+        self.parenting_runtime._update_parented_decals()
         
         # Update I/O system (delayed events)
         if self.io_manager:
             self.io_manager.update(delta)
+
+        # Gravity volumes' blends, after the I/O that changes them and before
+        # anything that falls (one integer compare on a map without volumes).
+        self.gravity_runtime.update(delta)
         
         # Update logic timers
         self.timing_runtime.update_logic_timers(delta)
@@ -802,7 +815,9 @@ class LogicThread(threading.Thread):
         player_runtime.update_primary(delta, keys, mouse_dx, mouse_dy)
         player_runtime.update_water_sounds(delta)
 
-        # Gameplay
+        # Gameplay. A screen aimed at takes the use key before doors do.
+        if self.gui_runtime.tick(use_key):
+            use_key = False
         self.interaction_runtime.handle(use_key)
         self.prop_runtime.tick(delta, use_key)
         physics_world = self.session_runtime.physics_world
@@ -823,6 +838,12 @@ class LogicThread(threading.Thread):
                 # A heavy body pinned the player against a wall.
                 physics_world.player_crushed = False
                 self.trigger_runtime._apply_player_damage(CRUSH_DAMAGE)
+            meet = getattr(self.monster_ai, 'physics', None)
+            if meet is not None and self.world_runtime.monster_things:
+                # Bodies and monsters meet (engine.monster_physics): nothing
+                # at all on a map without monsters.
+                with self.session_runtime.monster_lock:
+                    meet.after_step(physics_world)
             if wanted:
                 for kind, entity, data in physics_world.drain_events():
                     self._plugin_emit('physics.' + kind, entity=entity, **data)
@@ -857,12 +878,17 @@ class LogicThread(threading.Thread):
         # post-physics position is the one tested against portal planes.
         self.portal_runtime.update(delta)
         
-        # Weapon slot keys, then shooting with whatever is now in hand.
+        # A weapon switch under way runs on; then the weapon slot keys, then
+        # shooting with whatever is now in hand.
+        self.combat_runtime.advance_switch(delta)
         for slot in self.game_state.consume_weapon_slots():
             self.combat_runtime.select_slot(slot)
         if self.game_state.consume_shot():
-            # Holding a body, the fire button throws it.
-            if not self.prop_runtime.throw():
+            # Aimed at a screen, the fire button presses it (no shot); holding
+            # a body, it throws it.
+            if self.gui_runtime.press():
+                pass
+            elif not self.prop_runtime.throw():
                 self.combat_runtime._handle_shooting()
             
         combat_runtime = self.combat_runtime

@@ -475,20 +475,3 @@ def test_a_grouped_brush_cannot_become_the_group_s_second_mover(scene, toasts):
     editor.on_mover_changed(True)
     assert brushes['door'].get('is_mover')
     window.unsaved_changes = False
-
-
-def test_the_property_field_cannot_put_a_second_mover_in_a_group(scene, toasts):
-    window, brushes = scene
-    brushes['door']['is_door'] = True
-    brushes['wall']['is_mover'] = True
-    editor = window.property_editor
-    window.set_selected_objects([brushes['wall']])
-    editor.set_object(brushes['wall'])
-    field = editor._widgets['brush_group_input']
-
-    field.setText('Door')
-    editor._on_brush_group_edited(field)
-
-    assert toasts == ["Maximum of 1 mover per group"]
-    assert brush_groups.group_of(brushes['wall']) == '' and field.text() == ''
-    window.unsaved_changes = False

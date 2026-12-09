@@ -135,6 +135,14 @@ def _table(brushes):
     return table
 
 
+def _drawn(name):
+    """The texture a face is drawn with: any spelling of nodraw (an old
+    map's ``nodraw.jpg``) is the one tool texture (engine.tool_textures)."""
+    if name and brush_faces.is_nodraw_texture(name):
+        return rt.TEX_NODRAW
+    return name
+
+
 def _texture(table, tid):
     return table.texture_names()[tid] if tid >= 0 else None
 
@@ -152,7 +160,7 @@ def test_box_faces_are_what_the_box_pass_draws(world):
         for face, (tag, _ring, material) in enumerate(faces):
             label = "%s %s %s" % (world, brush.get('name'), tag)
             assert _texture(table, table.tex_name_id[slot, face]) == (
-                material['texture'] or None), label
+                _drawn(material['texture']) or None), label
             has = bool(table.uv_has_scale[slot, face])
             assert has == (material['uv_scale'] is not None), label
             if has:
@@ -212,7 +220,9 @@ def test_convex_faces_are_what_the_convex_path_draws(world):
             assert resolved.uv_scale == material['uv_scale'], label
             assert resolved.uv_shift == pytest.approx(material['uv_shift']), label
             assert resolved.uv_angle == pytest.approx(material['uv_angle']), label
-            assert resolved.natural == material['natural'], label
+            # A tool texture (clip, nodraw...) is always at its natural size.
+            assert resolved.natural == (material['natural'] or bool(
+                brush_faces.is_tool_texture(material['texture']))), label
             # The frozen path (M1/M2's reference, not modified by Stage 1)
             # supplies the geometry; it reads texture, scale, shift and angle
             # from the plane, as the record does.

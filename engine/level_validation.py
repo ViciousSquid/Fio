@@ -46,7 +46,7 @@ _STATE_SCHEMAS = {
     'mover_states': {'progress': 'num', 'forward': 'bool'},
     'mover_path_states': {'lerp_t': 'num', 'wait_remaining': 'num',
                           'waiting': 'bool', 'current_node': 'str',
-                          'origin': 'vec'},
+                          'origin': 'vec', 'stop_here': 'bool'},
     'timer_states': {'interval': 'num', 'remaining': 'num'},
     'monster_states': {'shoot_timer': 'num', 'anim_timer': 'num',
                        'vel_y': 'num', 'in_sight': 'bool'},
@@ -256,6 +256,25 @@ def validate_level(level_data, *, partial=False, where="map") -> None:
     _validate_items(level_data.get('items'), where)
     if level_data.get('terrain_data') is not None:
         _validate_terrain(level_data['terrain_data'], where)
+    _validate_additional_terrains(level_data.get('additional_terrains'), where)
+
+
+def _validate_additional_terrains(records, where):
+    """A map's ``additional_terrains``: its terrains after the first
+    (engine.terrain_set), each a ``terrain_data`` record; at most
+    MAX_TERRAINS in all, covering at most MAX_TOTAL_CHUNKS together."""
+    if records is None:
+        return
+    from engine.terrain_set import MAX_TERRAINS
+    if not isinstance(records, list):
+        raise ValueError(f"a {where}'s 'additional_terrains' must be a list")
+    if len(records) > MAX_TERRAINS - 1:
+        raise ValueError(f"a {where} may have at most {MAX_TERRAINS} terrains")
+    for record in records:
+        _validate_terrain(record, where)
+        terrain_id = record.get('id')
+        if terrain_id is not None and not isinstance(terrain_id, str):
+            raise ValueError("additional_terrains[]['id'] must be a string")
 
 
 def _validate_items(items, where):

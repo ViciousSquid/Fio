@@ -81,7 +81,7 @@ def test_a_body_run_into_is_knocked_on_with_the_momentum_they_share():
 
 def test_a_heavy_body_barely_notices_a_light_one():
     mover = _prop(**SLIDES)
-    struck = _prop((200.0, 0.0, 0.0), mass=9.0, **SLIDES)
+    struck = _prop((200.0, 0.0, 0.0), mass=180.0, **SLIDES)     # 9 times the 20 kg mover
     world = _build(mover, struck)
     world.wake(mover, [300.0, 0.0, 0.0])
     _run(world, 60)
@@ -94,7 +94,7 @@ def test_a_body_too_heavy_to_move_is_a_wall():
     """Knocked on at less than resting speed, it would only be woken to fall
     asleep again: it stays asleep, and what met it stops."""
     mover = _prop(**SLIDES)
-    struck = _prop((200.0, 0.0, 0.0), mass=20.0)
+    struck = _prop((200.0, 0.0, 0.0), mass=400.0)
     world = _build(mover, struck)
     world.wake(mover, [10.0, 0.0, 0.0])
     _run(world, 1200)

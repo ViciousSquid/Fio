@@ -97,11 +97,20 @@ class TerrainFrame:
         # surface's height range and the beds the wall shows -- or None for
         # no sides (engine/terrain.py, TerrainGL._draw_skirts).
         'skirt',
+        # Welded to terrains it touches (engine.terrain_set): (band, own
+        # rect, neighbours), each neighbour (rect, appearance, gradient,
+        # use_textures, flat_mode, tiling) -- the looks blended in across
+        # the band either side of a join (TerrainGL._draw_weld_passes) --
+        # or None, alone.
+        'weld',
+        # Where another terrain is (Big World's terrain fill): (inset,
+        # rects) cut out of the drawn chunks, or None.
+        'holes',
         '_sealed',
     )
 
     #: Fields a frame may leave out (a renderer reads them as None).
-    _OPTIONAL = ('skirt',)
+    _OPTIONAL = ('skirt', 'weld', 'holes')
 
     def __init__(self, **fields):
         for name in self._OPTIONAL:

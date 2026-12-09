@@ -89,6 +89,10 @@ def read_image(name):
         return None
     try:
         found = asset_source(path)
+        if found is None:
+            from engine.missing_files import report_missing
+            report_missing(path, 'decal image')
+            return None
         if hasattr(found, 'read'):
             return found.read()
         with open(found, 'rb') as handle:

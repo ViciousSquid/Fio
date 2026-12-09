@@ -15,6 +15,7 @@ import glm
 import os
 import time
 
+from engine.change_journal import touch
 from engine.effect_entity import (
     EFFECT_FIRE_TEXTURES, EFFECT_ORB_TEXTURES, EFFECT_TYPES, EMITTER_IDS,
     EMITTER_NONE, PARTICLES_DEFAULT_EMITTER)
@@ -512,6 +513,32 @@ def register_all_input_handlers(io_manager: IOManager):
             }
         logic.mover_runtime.mover_states.pop(idx, None)
 
+    def mover_move_to_path_node(entity, param, logic):
+        """Go straight to the named PathNode and stop there (an elevator's
+        floor): the node's next node and wait time are not followed. From
+        where the mover is now (its runtime transform, Stage 2b), so a mover
+        already on its way somewhere turns for the new node from where it has
+        got to. Fires OnPathNodeReached (value: the node name) on arrival."""
+        idx = _get_brush_index(entity, logic)
+        target = param or entity.get('path_target', '')
+        if idx < 0 or not target:
+            return
+        if logic.world_runtime.find_path_node_by_name(target) is None:
+            debug_log('IO', f"Mover '{entity.get('name', '')}': no PathNode '{target}'")
+            return
+        runtime = logic.mover_runtime
+        entity['start_on'] = True
+        touch(entity)       # the mover table's start_on column follows
+        runtime.mover_path_states[idx] = {
+            'current_node': target,
+            'lerp_t':       0.0,
+            'origin':       list(runtime._movers().position_of(entity)),
+            'waiting':      False,
+            'wait_remaining': 0.0,
+            'stop_here':    True,
+        }
+        runtime.mover_states.pop(idx, None)
+
     def mover_stop_path(entity, param, logic):
         """Stop PathNode following and hold position."""
         idx = _get_brush_index(entity, logic)
@@ -525,6 +552,7 @@ def register_all_input_handlers(io_manager: IOManager):
             entity['path_target'] = param
 
     io_manager.register_input_handler('mover', 'followpath',    mover_follow_path)
+    io_manager.register_input_handler('mover', 'movetopathnode', mover_move_to_path_node)
     io_manager.register_input_handler('mover', 'stoppath',      mover_stop_path)
     io_manager.register_input_handler('mover', 'setpathtarget', mover_set_path_target)
 
@@ -589,6 +617,28 @@ def register_all_input_handlers(io_manager: IOManager):
 
     io_manager.register_input_handler('trigger', 'teleport',      trigger_teleport)
     io_manager.register_input_handler('trigger', 'settargetnode', trigger_set_target_node)
+
+    # ==========================================================================
+    # GRAVITY VOLUME INPUTS (engine.gravity_volumes)
+    # ==========================================================================
+    # The live volume takes them while the game runs (it blends, fires the
+    # outputs and keeps the setting on the brush); with no runtime -- the
+    # editor, a test -- the setting is written on the brush alone.
+
+    def _gravity_input(name):
+        def handler(entity, param, logic):
+            runtime = getattr(logic, 'gravity_runtime', None) if logic is not None else None
+            if runtime is not None:
+                runtime.handle_input(entity, name, param)
+                return
+            from engine.gravity_volumes import GravityVolumes
+            GravityVolumes._edit_brush(entity, name, param)
+        handler.__name__ = 'gravity_' + name
+        return handler
+
+    for _name in ('enable', 'disable', 'toggle', 'setgravity', 'flipgravity',
+                  'setstrength', 'setblendtime'):
+        io_manager.register_input_handler('gravity', _name, _gravity_input(_name))
 
     # ==========================================================================
     # SPEAKER INPUTS
@@ -2033,14 +2083,20 @@ def register_all_input_handlers(io_manager: IOManager):
     except (OSError, IOError):
         pass
 
-    # Keep the startup banner as plain text. DebugConsole renders the
-    # version components with presentation-only styling in one dedicated pass;
-    # embedding HTML here would send that markup back through the console's
-    # generic highlighter.
-    debug_log('Info', f'Fio version {version_str}')
-    debug_log_raw("github.com/vicioussquid/Fio")
-    debug_log('Info', f"Registered {len(io_manager._input_handlers)} input handlers")
-    debug_log('Info', f"Type 'help' to see all available commands")
+    # The four lines that matter at start-up, together in one frame. They
+    # are plain text: the console draws the frame, the large version and the
+    # website link itself (DebugConsole._banner_html).
+    banner = [f'Fio version {version_str}',
+              "github.com/vicioussquid/Fio",
+              f"Registered {len(io_manager._input_handlers)} input handlers",
+              "Type 'help' to see all available commands"]
+    try:
+        from editor.debug_console import debug_log_banner
+    except ImportError:            # no console (headless): plain lines
+        for line in banner:
+            debug_log('Info', line)
+    else:
+        debug_log_banner(banner)
 
 
 # =============================================================================

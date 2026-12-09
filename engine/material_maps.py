@@ -138,14 +138,16 @@ def is_tool_texture(rel_path):
     """Whether *rel_path* (relative to ``assets/textures``) is a tool texture.
 
     Tool textures are never seen lit in a finished level -- ``nodraw*``,
-    ``trigger*``, the ``default.png`` placeholder, ``black.jpeg`` and the
-    measuring grids under ``Dev/`` -- so they get flat values and no maps.
+    ``trigger*``, ``clip*``, ``gravity*`` and everything under ``tools/``
+    (engine.tool_textures), the ``default.png`` placeholder, ``black.jpeg``
+    and the measuring grids under ``Dev/`` -- so they get flat values and no
+    maps.
     """
     rel = _norm_rel(rel_path).lower()
     name = rel.rsplit('/', 1)[-1]
-    if rel.startswith('dev/') or '/dev/' in '/' + rel:
+    if rel.startswith(('dev/', 'tools/')) or '/dev/' in '/' + rel:
         return True
-    if name.startswith('nodraw') or name.startswith('trigger'):
+    if name.startswith(('nodraw', 'trigger', 'clip', 'gravity')):
         return True
     return name in ('default.png', 'black.jpeg')
 

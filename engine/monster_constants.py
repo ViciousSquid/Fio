@@ -29,6 +29,20 @@ MONSTER_STOP_DISTANCE = 85.0
 # independently within each type.
 MONSTER_TYPES = ('human', 'flying')
 
+# What each type weighs, in kilograms (engine.physics.rules): a human type
+# monster the player's 85, a flyer 45. Mass comes from the type alone -- it
+# is no property, and the editor neither shows nor edits it.
+from .physics.rules import FLYER_MASS, MONSTER_MASS     # noqa: E402
+
+MONSTER_MASSES = {'human': MONSTER_MASS, 'flying': FLYER_MASS}
+
+
+def monster_mass(props):
+    """A monster's mass in kilograms, from its type (*props*'
+    ``monster_type``): resolved once as the monster is set up
+    (:class:`engine.monster_table.MonsterTable` keeps it per row)."""
+    return float(MONSTER_MASSES.get(props.get('monster_type', 'human'), MONSTER_MASS))
+
 # ---------------------------------------------------------------------------
 # Sprite frame filenames (relative to assets/sprites/monsters/<type>/)
 # ---------------------------------------------------------------------------
@@ -130,6 +144,23 @@ MONSTER_DEAD_FALL_SPEED = 300.0   # world-units/sec the dead sprite falls
 MONSTER_STUCK_THRESHOLD  = 30    # ticks (~0.5s at 60fps) before detour kicks in
 # Maximum distance (world units) to search for a detour node
 MONSTER_DETOUR_RANGE     = 1024.0
+# Sidestepping (MonsterAI._stuck_step; the same rule in the dense chase).
+# A step "progresses" when it carries the monster at least this fraction of
+# the step along the way it wanted to go -- a slide along a wall that runs
+# nearly across that way, or no move at all, does not.
+MONSTER_STUCK_PROGRESS   = 0.25
+# This many ticks in a row without progress and the monster sidesteps:
+# perpendicular to the way it wanted (left/right; a flyer first up, then
+# down, then left, then right), for MONSTER_SIDESTEP_TICKS ticks, then tries
+# its own way again. A sidestep that is itself blocked turns to the next
+# side. AFTER + TICKS stays under MONSTER_STUCK_THRESHOLD, so a patrol
+# sidesteps once before it looks for a detour PathNode.
+MONSTER_SIDESTEP_AFTER   = 5
+MONSTER_SIDESTEP_TICKS   = 20
+# A spell of being stuck ends when the monster has got this much nearer its
+# goal than it was when the spell began (world units): sliding back into the
+# corner it sidestepped out of does not end it.
+MONSTER_STUCK_CLEAR      = 32.0
 
 
 
@@ -158,3 +189,99 @@ MONSTER_SHOOT_SOUND_DEFAULT = 'shoot.wav'
 # from projectile shooting to a bite attack that deals double damage.
 MONSTER_BITE_DISTANCE = 80.0    # world units — must be < MONSTER_STOP_DISTANCE
 MONSTER_BITE_DAMAGE_MULT = 2.0  # bite deals 2× normal damage
+
+
+# ---------------------------------------------------------------------------
+# Alerts and investigation (engine.monster_alert)
+# ---------------------------------------------------------------------------
+# The icon over a monster's head reads out what its AI is doing right now
+# (engine.monster_alert.icon_of): a yellow "!" while it has stopped to face
+# something it noticed (investigation phase 'alert'), a yellow "?" while it
+# goes to look and looks around, a red "!" for SEEN_ICON_SECONDS when it
+# spots its target (then none while it chases), a red "?" while it searches where it
+# last saw the player. The icon is the monster's ``alert_icon`` property.
+ALERT_ICON_NONE = 0
+ALERT_ICON_HEARD = 1          # yellow "!"
+ALERT_ICON_SEEN = 2           # red "!"
+ALERT_ICON_INVESTIGATING = 3  # yellow "?"
+ALERT_ICON_LOST = 4           # red "?"
+
+#: The 'alert' phase: a monster that noticed something stands and faces it
+#: this long before it walks over to look (ALERTED_ALERT_SECONDS while more
+#: alert). The one timer of that phase, behaviour and icon alike.
+ALERT_SECONDS = 2.0
+#: The red "!" shows when a monster spots its target (sight range entered,
+#: or a glance caught the player), for at most this long; it goes on
+#: chasing without it. Spotted again after losing sight: shown again.
+SEEN_ICON_SECONDS = 1.0
+#: How old a player noise may be and still be heard.
+NOISE_HEARD_SECONDS = 2.0
+
+#: Near enough the noise to stop and look around (flat distance for walkers).
+INVESTIGATE_ARRIVE_DISTANCE = 64.0
+#: Making no progress toward the noise this long: look around where it is.
+INVESTIGATE_STUCK_SECONDS = 1.5
+#: Progress smaller than this (units) does not count as getting closer.
+INVESTIGATE_PROGRESS = 1.0
+#: An investigation (from the "!" on) never lasts longer than this.
+INVESTIGATE_MAX_SECONDS = 20.0
+#: Looking around: this many quarter turns, each a turn then a pause, so the
+#: monster's facing sweeps a full circle (4 x (0.4 + 0.6) = 4 s).
+LOOK_AROUND_TURNS = 4
+LOOK_AROUND_TURN_SECONDS = 0.4
+LOOK_AROUND_PAUSE_SECONDS = 0.6
+#: While investigating, a monster also glances along its facing: the player
+#: within this range, inside this half-angle of where it faces and in clear
+#: line of sight is spotted even beyond MONSTER_SIGHT_RANGE.
+INVESTIGATE_LOOK_RANGE = 2048.0
+INVESTIGATE_LOOK_HALF_ANGLE = 50.0
+#: Back home (a monster with no patrol route) when this near its home.
+HOME_ARRIVE_DISTANCE = 24.0
+
+#: The icon billboard: its size (world units, about a quarter of a human
+#: monster's 192-unit sprite), the gap over the sprite's top, and its bob.
+ALERT_ICON_SIZE = (36.0, 48.0)
+ALERT_ICON_GAP = 10.0
+ALERT_ICON_BOB = 4.0
+ALERT_ICON_BOB_HZ = 1.2
+#: The icons' textures under assets/sprites/, by icon value.
+ALERT_ICON_FILES = {
+    ALERT_ICON_HEARD: 'alert_heard.png',
+    ALERT_ICON_SEEN: 'alert_seen.png',
+    ALERT_ICON_INVESTIGATING: 'alert_investigating.png',
+    ALERT_ICON_LOST: 'alert_lost.png',
+}
+#: Walking home and making no progress this long: it stays where it is.
+RETURN_STUCK_SECONDS = 6.0
+
+#: How sure a monster is that the player is about (``state['awareness']``).
+AWARENESS_CALM = 0
+AWARENESS_SUSPICIOUS = 1
+AWARENESS_CERTAIN = 2
+AWARENESS_NAMES = ('calm', 'suspicious', 'certain')
+
+#: After giving up an investigation or a search a monster stays more alert
+#: this long: it hears this much further, and its 'alert' phase is shorter.
+ALERTED_SECONDS = 30.0
+ALERTED_HEARING_MULT = 1.5
+ALERTED_ALERT_SECONDS = 1.0
+
+#: Bodies: an awake monster that sees a dead one (within
+#: MONSTER_SIGHT_RANGE, in clear line of sight) while it patrols or
+#: investigates reacts once to each body: its 'alert' phase, then an
+#: investigation centred on the body that looks around BODY_LOOK_EXTRA_TURNS
+#: quarter turns longer and may last BODY_CAP_EXTRA_SECONDS longer. Looked
+#: for every BODY_CHECK_SECONDS, and only while there are bodies.
+BODY_LOOK_EXTRA_TURNS = 4
+BODY_CAP_EXTRA_SECONDS = 10.0
+BODY_CHECK_SECONDS = 0.25
+#: A monster that sees another die goes to the spot straight away: its
+#: 'alert' phase (facing it) is this short.
+DEATH_ALERT_SECONDS = 0.5
+#: A player's bullet striking, or projectile passing, within this of an awake
+#: monster makes it investigate where the shot came from.
+SHOT_NOTICE_RADIUS = 192.0
+#: A sound's line to a listener (engine.monster_alert.sound_reaches) starts
+#: this far above where it was made: a noise made at floor level lies on the
+#: floor's top face, which would block every line from it.
+SOUND_RISE = 16.0

@@ -63,7 +63,7 @@ def linked(request):
     manager = get_manager(); plugin = manager.find_plugin("deathmatch")
     was_enabled = plugin.enabled
     manager.set_enabled(plugin, True)
-    filename = "CTF_Arena.json" if getattr(request, "param", "dm") == "ctf" else "Deathmatch_Arena.json"
+    filename = {"ctf": "CTF_Arena.json"}.get(getattr(request, "param", "dm"), "Deathmatch_Arena.json")
     data = json.loads((Path(__file__).parents[1] / filename).read_text())
     logics = []
     def build(level):
@@ -142,6 +142,8 @@ def test_remote_shooting_and_disconnect_remove_actor(linked):
     cl.player_runtime.player.angle = 3.14159265
     # Normal client path consumes a shot and forwards it to the host.
     cl.combat_runtime.select_slot(2)
+    # The shotgun is raised (engine.logic_combat.SWITCH_TIME) before it fires.
+    wait_until(lambda: not cl.combat_runtime.switching, pump)
     cl.game_state.queue_shot()
     pump(30)
     assert hl.player_runtime.player_health == 25

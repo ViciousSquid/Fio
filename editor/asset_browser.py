@@ -20,9 +20,11 @@ from PyQt5.QtGui import (QPixmap, QColor, QPainter, QFont, QFontMetrics, QPen, Q
                          QStandardItemModel)
 from engine.glb_loader import render_glb_thumbnail
 from engine.prop_entity import is_preset_only_model
-# Fio green, as the Surface Inspector defines it: the FACE and INSPECT
-# buttons wear it (FACE brighter, with a white rim, while it is on).
-from editor.surface_inspector import FACE_BUTTON_STYLE as INSPECTOR_BUTTON_STYLE
+from editor.surface_inspector import FIO_GREEN
+# Shared with the Surface Inspector's Pick button.
+from editor.surface_inspector import ACTION_BUTTON_STYLE, ACTION_TEXT_BUTTON_STYLE
+from editor.loading_overlay import FIO_ORANGE
+from engine.gameplay_sounds import is_gameplay_sound
 from engine.speaker_audio import (AUDIO_EXTENSIONS, SPEAKER_AUDIO_FOLDERS,
                                   list_speaker_audio, speaker_sound_path)
 
@@ -30,6 +32,29 @@ from engine.speaker_audio import (AUDIO_EXTENSIONS, SPEAKER_AUDIO_FOLDERS,
 #: New browsers start at the most compact size; saved choices take precedence.
 THUMBNAIL_SIZES = {'medium': 90, 'small': 72, 'smallest': 58}
 DEFAULT_THUMBNAIL_SIZE = 'smallest'
+#: settings.ini [AssetBrowser] WireframePreviews: models drawn as wireframes
+#: (the old previews) rather than rendered shaded and textured (the default).
+WIREFRAME_SETTING = ('AssetBrowser', 'WireframePreviews')
+#: A model tile's border tells its file type: GLB Fio orange, OBJ Fio green.
+#: Painted on the tile (the cached picture is the same whatever its type).
+MODEL_BORDER_COLOURS = {'.glb': QColor(FIO_ORANGE), '.obj': QColor(FIO_GREEN)}
+
+
+def model_border_colour(item):
+    """The border colour of *item*'s tile (by model file type), or None."""
+    if not getattr(item, 'is_model', False):
+        return None
+    return MODEL_BORDER_COLOURS.get(os.path.splitext(item.file_path)[1].lower())
+
+
+def model_border_width(thumb_size):
+    """The type border's width: 2 px at Medium, scaling with the tile."""
+    return max(1, round(thumb_size / 45))
+
+
+#: The thumbnail cache's name for a model's rendered picture (its wireframe
+#: is kept under the model's own path).
+RENDERED = 'rendered'
 
 
 def render_obj_thumbnail(filepath, width, height):
@@ -155,16 +180,32 @@ def render_obj_thumbnail(filepath, width, height):
 
 
 class AssetFolderModel(QStandardItemModel):
-    """The asset folders under a root, on disk and inside the category
-    ``.fiopak`` archives (read in place, never extracted) -- the part of
+    """The asset folders under a root: its loose subfolders, then the
+    ``.fiopak`` archives holding the tab's files, each with its own folders
+    under it (read in place, never extracted) -- the part of
     ``QFileSystemModel``'s interface the browser uses: :meth:`setRootPath`,
-    :meth:`index` of a path and :meth:`filePath` of an index."""
+    :meth:`index` of a path and :meth:`filePath` of an index.
+
+    With :attr:`pack_extensions` (the tab's file types) it also lists, after
+    the folders, each ``.fiopak`` holding such files under the root -- user
+    packs and category archives alike (engine.asset_archives.pack_assets) --
+    one entry a pack, named after it with a parcel icon, its folders under
+    it: :meth:`packOf` an index names the pack whose files alone it shows.
+    Without :attr:`folders_shown` (the Audio tab over an authoritative
+    sounds/music archive) only the packs are listed."""
+
+    #: The pack an entry (or a folder under it) stands for.
+    PACK_ROLE = Qt.UserRole + 1
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._root = None
         self._items = {}
         self._folders = None
+        #: Suffixes (lower case) that make a pack worth listing; None: no packs.
+        self.pack_extensions = None
+        #: Whether the folders are listed (the packs always are).
+        self.folders_shown = True
 
     def setRootPath(self, path):
         self._root = os.path.abspath(path)
@@ -172,9 +213,15 @@ class AssetFolderModel(QStandardItemModel):
         self.refresh()
 
     def _scan(self, folder, out):
-        for name in asset_listdir(folder):
+        """The loose subfolders of *folder*, depth first. A folder that is
+        only inside a pack is listed under that pack's entry instead."""
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return out
+        for name in names:
             path = os.path.join(folder, name)
-            if asset_isdir(path):
+            if os.path.isdir(path):
                 out.append(path)
                 self._scan(path, out)
         return out
@@ -184,10 +231,12 @@ class AssetFolderModel(QStandardItemModel):
         on disk or by a repacked archive)."""
         if self._root is None:
             return
-        folders = self._scan(self._root, [])
+        folders = (self._scan(self._root, []) if self.folders_shown else [],
+                   self._packs())
         if folders == self._folders:
             return
         self._folders = folders
+        folders, packs = folders
         self.clear()
         self._items = {}
         from engine.asset_qt import load_icon as _icon
@@ -200,6 +249,62 @@ class AssetFolderModel(QStandardItemModel):
             parent = self._items.get(os.path.normcase(os.path.dirname(path)))
             (parent if parent is not None else self.invisibleRootItem()).appendRow(item)
             self._items[os.path.normcase(path)] = item
+        if packs:
+            self._add_packs(packs, icon)
+
+    def _packs(self):
+        """``((pack file name, (file path under the root, ...)), ...)``: the
+        ``.fiopak`` archives holding :attr:`pack_extensions` files under the
+        root, from the archive index (engine.asset_archives.pack_assets)."""
+        if not self.pack_extensions:
+            return ()
+        from engine.asset_archives import asset_member, pack_assets
+        member = asset_member(self._root)
+        if member is None:
+            return ()
+        prefix = member.rstrip('/') + '/'
+        packs = []
+        for name, assets in pack_assets(prefix).items():
+            held = tuple(a[len(prefix):] for a in assets
+                         if os.path.splitext(a)[1].lower() in self.pack_extensions
+                         and not never_listed(os.path.join(self._root, *a[len(prefix):].split('/'))))
+            if held:
+                packs.append((name, held))
+        return tuple(packs)
+
+    def _add_packs(self, packs, folder_icon):
+        pack_icon = pack_entry_icon()
+        for name, held in packs:
+            # The pack's name only (sidebar room is precious): the parcel
+            # icon and the colour tell it from a folder.
+            entry = QStandardItem(pack_icon, os.path.splitext(name)[0])
+            entry.setEditable(False)
+            entry.setData(self._root, Qt.UserRole)
+            entry.setData(name, self.PACK_ROLE)
+            entry.setForeground(QColor(FIO_ORANGE))
+            entry.setToolTip(f"{name}: {len(held)} file{'s' if len(held) != 1 else ''}, "
+                             "read in place")
+            self.invisibleRootItem().appendRow(entry)
+            # Its folders, under it (each shows that pack's files only).
+            folders = sorted({'/'.join(rel.split('/')[:depth]) for rel in held
+                              for depth in range(1, rel.count('/') + 1)})
+            made = {'': entry}
+            for rel in folders:
+                head, _sep, tail = rel.rpartition('/')
+                item = QStandardItem(folder_icon, tail)
+                item.setEditable(False)
+                item.setData(os.path.join(self._root, *rel.split('/')), Qt.UserRole)
+                item.setData(name, self.PACK_ROLE)
+                made.get(head, entry).appendRow(item)
+                made[rel] = item
+
+    def packs(self):
+        """The file names of the packs listed, in order."""
+        return [name for name, _held in (self._folders or ((), ()))[1]]
+
+    def packOf(self, index):
+        """The pack file name an entry shows the files of, or None."""
+        return index.data(self.PACK_ROLE) if index.isValid() else None
 
     def index(self, *args):
         if len(args) == 1 and isinstance(args[0], str):
@@ -211,6 +316,28 @@ class AssetFolderModel(QStandardItemModel):
         if not index.isValid():
             return self._root
         return index.data(Qt.UserRole)
+
+_PACK_ICON = []
+
+
+def pack_entry_icon():
+    """The ☰ panel's mark for a .fiopak pack: a small orange parcel, told
+    apart at a glance from the folders' icon."""
+    if not _PACK_ICON:
+        pixmap = QPixmap(32, 32)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor('#7a4100'), 2))
+        painter.setBrush(QColor(FIO_ORANGE))
+        painter.drawRoundedRect(QRectF(4, 7, 24, 20), 3, 3)
+        painter.setPen(QPen(QColor('#7a4100'), 2))
+        painter.drawLine(QPointF(4, 13), QPointF(28, 13))      # the lid
+        painter.drawLine(QPointF(16, 7), QPointF(16, 27))      # the tape
+        painter.end()
+        _PACK_ICON.append(QIcon(pixmap))
+    return _PACK_ICON[0]
+
 
 def texture_info(path, animated=False):
     """``"PNG 512x512"``: a texture's type and pixel size, for its tooltip.
@@ -413,6 +540,41 @@ def _render_model_thumbnail(path):
     return None
 
 
+class _RenderJob(QRunnable):
+    """Render one model's shaded thumbnail on a pool thread (or read it from
+    the disk cache: editor.model_thumbnails). One runs at a time."""
+
+    def __init__(self, path, signals):
+        super().__init__()
+        self.path, self.signals = path, signals
+        #: Held by the loader until run() reports (not auto-deleted, so the
+        #: loader can take it back from the pool's queue on a folder change).
+        self.setAutoDelete(False)
+
+    def run(self):
+        from editor import model_thumbnails
+        from engine.asset_archives import asset_stamp
+        stamp = None
+        try:
+            stamp = asset_stamp(self.path)
+            image = model_thumbnails.thumbnail(self.path, stamp)
+        except Exception as exc:                          # never lose a tile
+            # Kept as a failure for this version (stamp): the wireframe shows.
+            print(f"[AssetBrowser] Could not render '{self.path}': {exc}")
+            image = QImage()
+        self.signals.rendered.emit(self.path, stamp, image)
+
+
+def _model_thumbnail_or_null(path):
+    """The rendered thumbnail of *path*, a null image when it fails."""
+    from editor.model_thumbnails import thumbnail
+    try:
+        return thumbnail(path)
+    except Exception as exc:
+        print(f"[AssetBrowser] Could not render '{path}': {exc}")
+        return QImage()
+
+
 def _model_label_image(path):
     """A model's type in text, when it cannot be drawn."""
     from editor.asset_thumbnails import THUMBNAIL_EDGE as edge
@@ -457,6 +619,8 @@ class _DecodeSignals(QObject):
     ready = pyqtSignal(str, object, object, bool)
     #: generation, [(path, (width, height))]
     sizes = pyqtSignal(int, object)
+    #: model path, stamp, QImage (a rendered model thumbnail)
+    rendered = pyqtSignal(str, object, object)
 
 
 class ThumbnailLoader(QObject):
@@ -467,8 +631,13 @@ class ThumbnailLoader(QObject):
     stamp), else None -- and the image is then decoded on a pool thread,
     most recent request first, and the tile repainted when it arrives. Only
     tiles the view paints ask, so a huge folder costs what is on screen.
-    Model wireframes are drawn on the UI thread (they paint a QPixmap), one
-    an event-loop turn. Pixmaps are kept per size, a bounded few hundred.
+    Models are rendered shaded (editor.model_thumbnails) on a pool thread,
+    one at a time, newest request first, and kept on disk; with
+    :attr:`wireframes` (settings.ini ``[AssetBrowser] WireframePreviews``)
+    they are drawn as wireframes on the UI thread instead (they paint a
+    QPixmap), one an event-loop turn. Either way only the 90-pixel image is
+    made; smaller tiles scale it. Pixmaps are kept per size, a bounded few
+    hundred.
     """
 
     #: Pixmaps kept, by (cached image, size): tiles on screen, plus room
@@ -491,6 +660,11 @@ class ThumbnailLoader(QObject):
         self._wireframe_timer = QTimer(self)
         self._wireframe_timer.setSingleShot(True)
         self._wireframe_timer.timeout.connect(self._draw_next_wireframe)
+        #: Models as wireframes (the old previews) rather than rendered.
+        self.wireframes = False
+        self._renders = []                       # model paths to render, newest last
+        self._render_pending = set()             # queued or rendering
+        self._render_job = None                  # the one in flight
         # Pool jobs can finish after the tab (and this loader) is destroyed.
         # Let their Python references keep the signal object alive: parenting
         # it to the loader deletes its C++ object underneath a running worker.
@@ -498,6 +672,7 @@ class ThumbnailLoader(QObject):
         self._signals = _DecodeSignals()
         self._signals.ready.connect(self._decoded)
         self._signals.sizes.connect(self._sizes)
+        self._signals.rendered.connect(self._rendered)
         self._size_job = None
         self._size_jobs = []                     # started, kept until done
         self._generation = 0
@@ -517,10 +692,13 @@ class ThumbnailLoader(QObject):
         shape kept -- or None while it is being made.
 
         Keyed by the cached image itself, which the cache replaces when the
-        file's stamp changes: an edited texture shows its new picture."""
+        file's stamp changes: an edited texture shows its new picture.
+        A model whose rendered thumbnail is still being made shows its
+        wireframe meanwhile."""
         image = self._image(item)
-        if image is None:
+        if image is None or self._render_wanted(item):
             self._request(item)
+        if image is None:
             return None
         key = (image.cacheKey(), box)
         pixmap = self._pixmaps.get(key)
@@ -537,7 +715,12 @@ class ThumbnailLoader(QObject):
         if source is None:
             return QImage()
         if item.is_model and source == item.file_path:
-            image = cached(source, lambda: _render_model_thumbnail(source))
+            image = QImage()
+            if not self.wireframes:
+                image = cached(source, lambda: _model_thumbnail_or_null(source),
+                               variant=RENDERED)
+            if image.isNull():                   # wireframe mode, or it failed
+                image = cached(source, lambda: _render_model_thumbnail(source))
         else:
             image = image_thumbnail(source)
         if item.is_gif and item.animated is None:
@@ -547,7 +730,8 @@ class ThumbnailLoader(QObject):
 
     def _source(self, item):
         """The file a tile's thumbnail comes from: the image itself, a
-        model's .png sidecar, or the model (drawn as a wireframe)."""
+        model's .png sidecar, or the model (rendered, or drawn as a
+        wireframe)."""
         if item.is_audio:
             return None
         if item.is_model:
@@ -555,10 +739,32 @@ class ThumbnailLoader(QObject):
             return sidecar if asset_exists(sidecar) else item.file_path
         return item.file_path
 
+    def _is_rendered_model(self, item, source=None):
+        """Whether *item*'s tile is a model rendered (no sidecar, not in
+        wireframe mode)."""
+        if not item.is_model or self.wireframes:
+            return False
+        return (source or self._source(item)) == item.file_path
+
+    def _render_wanted(self, item):
+        """A rendered model whose rendered picture is not known yet."""
+        from editor.asset_thumbnails import lookup
+        return (self._is_rendered_model(item)
+                and lookup(item.file_path, variant=RENDERED) is None)
+
     def _image(self, item):
         from editor.asset_thumbnails import lookup
         source = self._source(item)
-        image = lookup(source) if source is not None else None
+        if source is None:
+            image = None
+        elif self._is_rendered_model(item, source):
+            # The rendered picture once it is made; the wireframe while it
+            # is being made, or for good when it could not be (null).
+            image = lookup(source, variant=RENDERED)
+            if image is None or image.isNull():
+                image = lookup(source)
+        else:
+            image = lookup(source)
         if image is not None and item.is_gif and item.animated is None:
             item.animated = self.animated.get(item.file_path)
             if item.animated is None:
@@ -586,13 +792,16 @@ class ThumbnailLoader(QObject):
     # -- making -----------------------------------------------------------
     def _request(self, item):
         source = self._source(item)
-        if source is None or item.file_path in self._pending:
+        if source is None:
+            return
+        if self._is_rendered_model(item, source):
+            self._request_render(item.file_path)
+            return
+        if item.file_path in self._pending:
             return
         self._pending.add(item.file_path)
         if item.is_model and source == item.file_path:
-            self._wireframes.append(item.file_path)
-            if not self._wireframe_timer.isActive():
-                self._wireframe_timer.start(0)
+            self._queue_wireframe(item.file_path)
             return
         # Newest first: what has just scrolled into view comes before what
         # scrolled past while it waited.
@@ -603,6 +812,32 @@ class ThumbnailLoader(QObject):
         if source != item.file_path:
             self._sidecars = getattr(self, '_sidecars', {})
             self._sidecars[source] = item.file_path
+
+    def _request_render(self, path):
+        """Render *path* (one at a time, newest first) unless it is known or
+        on its way; draw its wireframe to show meanwhile -- unless the
+        render is a disk-cache read, which is about as quick -- or for good
+        when the render fails."""
+        from editor import asset_thumbnails, model_thumbnails
+        from engine.asset_archives import asset_stamp
+        stamp = asset_stamp(path)
+        rendered = asset_thumbnails.lookup(path, stamp=stamp, variant=RENDERED)
+        if rendered is None:
+            if path not in self._render_pending:
+                self._render_pending.add(path)
+                self._renders.append(path)
+                self._start_render()
+            if model_thumbnails.cached_on_disk(path, stamp):
+                return                           # a file read: no wireframe first
+        if (rendered is None or rendered.isNull()) and path not in self._pending \
+                and asset_thumbnails.lookup(path, stamp=stamp) is None:
+            self._pending.add(path)
+            self._queue_wireframe(path)
+
+    def _queue_wireframe(self, path):
+        self._wireframes.append(path)
+        if not self._wireframe_timer.isActive():
+            self._wireframe_timer.start(0)
 
     def _decoded(self, path, stamp, image, animated):
         from editor import asset_thumbnails
@@ -620,6 +855,12 @@ class ThumbnailLoader(QObject):
         if not self._wireframes:
             return
         path = self._wireframes.pop()            # newest first
+        rendered = asset_thumbnails.lookup(path, variant=RENDERED)
+        if not self.wireframes and rendered is not None and not rendered.isNull():
+            self._pending.discard(path)          # rendered first: not needed
+            if self._wireframes:
+                self._wireframe_timer.start(0)
+            return
         try:
             made = _render_model_thumbnail(path)
         except Exception as exc:
@@ -631,6 +872,43 @@ class ThumbnailLoader(QObject):
         self.changed.emit(path)
         if self._wireframes:
             self._wireframe_timer.start(0)
+
+    def _start_render(self):
+        """Start rendering the newest model asked for, unless one is in
+        flight: one at a time, so a folder of models never floods the pool
+        (or the GIL) and what scrolled into view last comes next."""
+        if self._render_job is not None or not self._renders:
+            return
+        self._render_job = _RenderJob(self._renders.pop(), self._signals)
+        self.pool().start(self._render_job, 2 ** 30)
+
+    def _rendered(self, path, stamp, image):
+        from editor import asset_thumbnails
+        if self._render_job is not None and self._render_job.path == path:
+            self._render_job = None
+        asset_thumbnails.stats['decoded'] += 1
+        # A null image (it could not be rendered) is kept too, for this
+        # version of the model: the tile keeps its wireframe, untried again
+        # until the model changes.
+        asset_thumbnails.store(path, stamp, image, variant=RENDERED)
+        self._render_pending.discard(path)
+        if image is None or image.isNull():
+            print(f"[AssetBrowser] No rendered thumbnail for '{path}'; showing its wireframe")
+            if path not in self._pending and asset_thumbnails.lookup(path, stamp=stamp) is None:
+                self._pending.add(path)
+                self._queue_wireframe(path)
+        self.changed.emit(path)
+        self._start_render()
+
+    def set_wireframes(self, on):
+        """Show models as wireframes (True) or rendered (False); the tiles
+        ask again for their pictures."""
+        on = bool(on)
+        if on == self.wireframes:
+            return
+        self.cancel()
+        self.wireframes = on
+        self._pixmaps.clear()
 
     def read_sizes(self, paths):
         """Read *paths*' sizes from their headers, in order, off the UI
@@ -660,14 +938,22 @@ class ThumbnailLoader(QObject):
                 job.done = True                  # never started: safe to drop
         self._size_job = None
         self._generation += 1
+        job = self._render_job
+        if job is not None and self.pool().tryTake(job):
+            self._render_job = None              # never started
         self.pool().clear()
         self._pending.clear()
         self._wireframes.clear()
+        self._renders.clear()
+        self._render_pending.clear()
+        if self._render_job is not None:
+            self._render_pending.add(self._render_job.path)
         if hasattr(self, '_sidecars'):
             self._sidecars.clear()
 
     def busy(self):
-        return bool(self._pending) or self._size_job is not None
+        return (bool(self._pending) or bool(self._render_pending)
+                or self._size_job is not None or self._render_job is not None)
 
     def finish(self, timeout=10.0):
         """Wait until every requested thumbnail is made (tests, captures)."""
@@ -786,11 +1072,25 @@ class AssetDelegate(QStyledItemDelegate):
         text_rect = strip.adjusted(4, 0, -3, 0)
         text = QFontMetrics(font).elidedText(item.name_text, Qt.ElideRight, text_rect.width())
         painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, text)
-        if selected:
-            painter.setRenderHint(QPainter.Antialiasing, False)
+        painter.setRenderHint(QPainter.Antialiasing, False)
+        painter.setBrush(Qt.NoBrush)
+        border = model_border_colour(item)
+        inset = 0
+        if border is not None:
+            # The model's file type, on its edge; a selected one is framed
+            # white inside it (an orange frame would vanish on a GLB's).
+            inset = model_border_width(tab.thumb_size)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(border)
+            painter.drawRect(QRect(cell.x(), cell.y(), cell.width(), inset))
+            painter.drawRect(QRect(cell.x(), cell.bottom() + 1 - inset, cell.width(), inset))
+            painter.drawRect(QRect(cell.x(), cell.y(), inset, cell.height()))
+            painter.drawRect(QRect(cell.right() + 1 - inset, cell.y(), inset, cell.height()))
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(accent, 2))
-            painter.drawRect(cell.adjusted(1, 1, -1, -1))
+        if selected:
+            frame = QColor('white') if border is not None else accent
+            painter.setPen(QPen(frame, 2))
+            painter.drawRect(cell.adjusted(1 + inset, 1 + inset, -1 - inset, -1 - inset))
         painter.restore()
 
     @staticmethod
@@ -1056,10 +1356,108 @@ class AssetGridView(QAbstractItemView):
             self.tab._show_grid_menu(event.pos())
 
 
+def _hidden_sound(path):
+    """Whether the Audio tab leaves out the sound at *path*: one the engine
+    plays by itself in normal gameplay (gunshots, splashes, pain cries:
+    engine.gameplay_sounds), which a mapper does not place."""
+    from engine.asset_archives import asset_member
+    member = asset_member(path)
+    return member is not None and is_gameplay_sound(member)
+
+
+def never_listed(path):
+    """Whether the browser never shows the asset at *path*, in any folder,
+    pack or view: an editor tool texture made only by its own control
+    (engine.tool_textures.HIDDEN -- the gravity texture, which a gravity
+    volume gets from its checkbox, never by painting it on)."""
+    from engine.asset_archives import asset_member
+    from engine import tool_textures
+    member = asset_member(path)
+    if member is None:
+        return False
+    member = member.replace('\\', '/').casefold()
+    return any(member == ('assets/textures/' + name).casefold()
+               for name in tool_textures.HIDDEN)
+
+
+def _loose_listdir(folder):
+    try:
+        return os.listdir(folder)
+    except OSError:
+        return []
+
+
+#: The Textures tab's subfolders its default (root) view leaves out: decals
+#: and blood stains (``decals``), fire, orbs and the explosion (``effects``)
+#: light cookies (``cookies``) and terrain layers (``terrain``) -- images
+#: the engine and its tools use, not a brush's texture. Each still shows
+#: when its folder is opened.
+ROOT_HIDDEN_TEXTURES = ('decals', 'effects', 'cookies', 'terrain')
+
+
+def _files_under(folder, extensions, loose=False):
+    """The files of *extensions* under *folder* and its subfolders (loose or
+    in an archive; with *loose* loose only), as '/'-joined paths relative to
+    it, in browser order: a folder's own files first, then each subfolder's."""
+    listdir, isdir = (_loose_listdir, os.path.isdir) if loose else (asset_listdir, asset_isdir)
+    found = []
+    files, folders = [], []
+    for name in sorted(listdir(folder), key=browser_order):
+        full = os.path.join(folder, name)
+        if isdir(full):
+            folders.append(name)
+        elif os.path.splitext(name)[1].lower() in extensions:
+            files.append(name)
+    found.extend(files)
+    for name in folders:
+        found.extend(f"{name}/{rel}" for rel in
+                     _files_under(os.path.join(folder, name), extensions, loose))
+    return found
+
+
 def browser_order(name):
     """The order the browser lists a folder in: by name, except blood decal
     images (``blood_*``, gore's own) always last, after the decals you place."""
     return (name.lower().startswith('blood_'), name.casefold())
+
+
+def magnifier_icon(color=FIO_ORANGE):
+    """The Surface Inspector button's icon: a magnifying glass in Fio's
+    accent orange, drawn here (at several sizes) so it stays crisp however
+    big the action bar's buttons are."""
+    icon = QIcon()
+    for size in (24, 32, 48, 64, 96):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pen = QPen(QColor(color), size * 0.13)
+        pen.setCapStyle(Qt.RoundCap)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        # The lens: a ring in the upper left, the handle down to the right.
+        radius = size * 0.29
+        centre = QPointF(size * 0.41, size * 0.41)
+        painter.drawEllipse(centre, radius, radius)
+        handle = QPen(QColor(color), size * 0.19)
+        handle.setCapStyle(Qt.RoundCap)
+        painter.setPen(handle)
+        reach = radius * 0.7071 + size * 0.07
+        painter.drawLine(QPointF(centre.x() + reach, centre.y() + reach),
+                         QPointF(size * 0.86, size * 0.86))
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
+
+
+def tint_icon():
+    """assets/tint.png without the pale line along its bottom and right
+    edges, which drew a light outline round the Tint button."""
+    from engine.asset_qt import load_pixmap
+    pixmap = load_pixmap("assets/tint.png")
+    if pixmap is None or pixmap.isNull() or min(pixmap.width(), pixmap.height()) < 8:
+        return load_icon("assets/tint.png")
+    return QIcon(pixmap.copy(0, 0, pixmap.width() - 1, pixmap.height() - 1))
 
 
 def side_button_metrics(size_name):
@@ -1099,10 +1497,19 @@ class AssetBrowserTab(QWidget):
         self.current_asset_folder = root_path
         self.extensions = file_extensions
         self.is_model_tab = is_model_tab
+        #: Subfolders (first path part, any case) the root view leaves out:
+        #: shown only when their folder is opened. The Textures tab's are
+        #: the engine's own images, never put on a brush (ROOT_HIDDEN_TEXTURES).
+        self.root_hidden_folders = ()
         self.editor = editor
         self.parent_browser = parent_browser
         self.selected_item = None
+        self.sound_preview = None
         self.items = []
+        #: The user pack whose models alone are shown (☰ pack entry), or None.
+        self.current_pack = None
+        #: Whether only the folder's loose files are shown (a plain ☰ row).
+        self.current_loose = False
         self.thumb_size = THUMBNAIL_SIZES[getattr(parent_browser, 'thumbnail_size', DEFAULT_THUMBNAIL_SIZE)]
 
         # Filesystem events drive asset refreshes.  There is deliberately no
@@ -1115,6 +1522,7 @@ class AssetBrowserTab(QWidget):
         #: Thumbnails on demand, decoded off the UI thread; and the GIF
         #: previews playing (file path -> [frames, index, timer]).
         self.loader = ThumbnailLoader(self)
+        self.loader.wireframes = bool(getattr(parent_browser, 'wireframe_previews', False))
         self.loader.sizes_read.connect(self._sizes_read)
         self._previews = {}
         self._relayout_timer = QTimer(self)
@@ -1130,10 +1538,9 @@ class AssetBrowserTab(QWidget):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        # 1. Action bar — the folder toggle and the Surface Inspector button.
-        #    Every texture control lives in the Inspector; FIT and TILE used
-        #    to sit here and duplicated its Fit and Natural, one baking a
-        #    scale the other keeps live.
+        # 1. Action bar — the folder toggle, FACE, FIT (the Inspector's Fit,
+        #    moved here) and the magnifying glass that opens the Surface
+        #    Inspector, where every other texture control lives.
         self.action_bar = QFrame()
         self.action_bar.setFixedHeight(self.ACTION_BAR_HEIGHT)
         self.action_bar.setStyleSheet("""
@@ -1148,52 +1555,26 @@ class AssetBrowserTab(QWidget):
 
         # Tree panel toggle button (collapsible left column)
         self.tree_toggle_btn = QPushButton("☰")
-        self.tree_toggle_btn.setFixedSize(32, 32)
         self.tree_toggle_btn.setToolTip("Toggle Folder Panel")
-        self.tree_toggle_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #2E7D32;
-                color: white;
-                border: 1px solid #1B5E20;
-                border-radius: 4px;
-                font-weight: bold;
-                font-size: 14px;
-            }
-            QPushButton:hover { background-color: #388E3C; }
-            QPushButton:checked { background-color: #43A047; border: 1px solid white; }
-        """)
+        self.tree_toggle_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
         self.tree_toggle_btn.setCheckable(True)
         self.tree_toggle_btn.setChecked(False)  # collapsed by default
         self.tree_toggle_btn.clicked.connect(self.toggle_tree_panel)
         banner_layout.addWidget(self.tree_toggle_btn)
         banner_layout.addSpacing(8)
 
-        # Button style (DPI‑aware 9pt font, expanding size policy)
-        button_style = """
-            QPushButton {
-                background-color: #2E7D32; 
-                color: white; 
-                font: 9pt;
-                font-weight: bold;
-                padding: 6px 12px; 
-                border: 1px solid #1B5E20; 
-                border-radius: 5px; 
-            }
-            QPushButton:hover { background-color: #388E3C; }
-            QPushButton:pressed { background-color: #1B5E20; }
-            QPushButton:disabled { background-color: #444; color: #888; border: 1px solid #555; }
-        """
         self.add_btn = None
         self.inspector_btn = None
         self.face_btn = None
+        self.fit_btn = None
         self.tint_btn = None
         self.decal_btn = None
         #: The folder shown before the Decal tool switched to textures/decals.
         self._folder_before_decals = None
 
         # Create a container widget for buttons to allow stretching.
-        # The texture tab keeps INSPECT, Tint and Decal together on the right;
-        # the stretch before them follows the browser width.
+        # The texture tab has FACE and FIT on the left and the Inspector, Tint
+        # and Decal on the right; the stretch between them follows the width.
         button_container = QWidget()
         button_layout = QHBoxLayout(button_container)
         button_layout.setContentsMargins(0, 0, 0, 0)
@@ -1210,7 +1591,7 @@ class AssetBrowserTab(QWidget):
             button_layout.addStretch()
             self.assign_btn = QPushButton("Give to Speaker")
             self.assign_btn.setEnabled(False)
-            self.assign_btn.setStyleSheet(button_style)
+            self.assign_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
             self.assign_btn.setToolTip(
                 "Set the selected sound as the sound file of every selected Speaker\n"
                 "(double-click a sound does the same). Speakers play only from\n"
@@ -1221,19 +1602,18 @@ class AssetBrowserTab(QWidget):
         elif self.is_model_tab:
             self.add_btn = QPushButton("Add to Scene")
             self.add_btn.setEnabled(False)
-            self.add_btn.setStyleSheet(button_style)
+            self.add_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
             self.add_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
             self.add_btn.clicked.connect(self.on_add_clicked)
             button_layout.addWidget(self.add_btn)
         else:
-            button_layout.addStretch()
-
+            # FACE and FIT on the left, beside the folder toggle; the
+            # Inspector, Tint and DECAL on the right.
             # Face Mode's toggle, beside the button that opens the panel a
             # picked face is edited in.
             self.face_btn = QPushButton("FACE")
             self.face_btn.setCheckable(True)
-            self.face_btn.setStyleSheet(INSPECTOR_BUTTON_STYLE)
-            self.face_btn.setFixedHeight(32)
+            self.face_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
             self.face_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.face_btn.setToolTip(
                 "Toggle Face Selection Mode\n"
@@ -1244,9 +1624,24 @@ class AssetBrowserTab(QWidget):
             self.face_btn.clicked.connect(self.on_face_clicked)
             button_layout.addWidget(self.face_btn)
 
-            self.inspector_btn = QPushButton("INSPECT")
-            self.inspector_btn.setStyleSheet(INSPECTOR_BUTTON_STYLE)
-            self.inspector_btn.setFixedHeight(32)
+            # FIT: the Surface Inspector's Fit (Shift+5), at hand beside FACE
+            # -- the picked face, or every face of the selected brushes,
+            # spanned the Inspector's W x H times.
+            self.fit_btn = QPushButton("FIT")
+            self.fit_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
+            self.fit_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            self.fit_btn.setToolTip(
+                "Fit (Shift+5)\n"
+                "Stretch the texture to span the face exactly -- the face picked\n"
+                "in Face Mode, or every face of the selected brushes. The\n"
+                "Surface Inspector's Fit W / H set how many times it repeats.")
+            self.fit_btn.clicked.connect(self.on_fit_clicked)
+            button_layout.addWidget(self.fit_btn)
+            button_layout.addStretch()
+
+            # The Surface Inspector: an orange magnifying glass.
+            self.inspector_btn = QPushButton(magnifier_icon(), "")
+            self.inspector_btn.setStyleSheet(ACTION_BUTTON_STYLE)
             self.inspector_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.inspector_btn.setToolTip(
                 "Open the Surface Inspector (T)\n"
@@ -1256,7 +1651,8 @@ class AssetBrowserTab(QWidget):
             button_layout.addWidget(self.inspector_btn)
 
             # Tint and DECAL are one size, side by side (apply_side_button_size).
-            self.tint_btn = QPushButton(load_icon("assets/tint.png"), "")
+            self.tint_btn = QPushButton(tint_icon(), "")
+            self.tint_btn.setStyleSheet(ACTION_BUTTON_STYLE)
             self.tint_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.tint_btn.setToolTip("Tint the selected brush")
             self.tint_btn.clicked.connect(self.on_tint_clicked)
@@ -1270,6 +1666,7 @@ class AssetBrowserTab(QWidget):
             # The Decal tool: shows textures/decals while it is on, and goes
             # back to the folder you were in when it is turned off.
             self.decal_btn = QPushButton(load_icon("assets/decal_button.png"), "")
+            self.decal_btn.setStyleSheet(ACTION_BUTTON_STYLE)
             self.decal_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.decal_btn.setCheckable(True)
             self.decal_btn.setToolTip(
@@ -1292,10 +1689,14 @@ class AssetBrowserTab(QWidget):
             banner_layout.addWidget(button_container, stretch=1)
             banner_layout.addStretch()
         else:
-            # The container's own leading stretch fills the bar, so INSPECT,
-            # Tint and Decal sit together at the right at their natural
-            # widths: nothing centres them and nothing stretches them.
+            # The container's stretch (after FIT) fills the bar, so the
+            # Inspector, Tint and Decal sit together at the right at their
+            # natural widths: nothing centres them and nothing stretches them.
             banner_layout.addWidget(button_container, stretch=1)
+
+        if self.tint_btn is None:
+            # Tabs without Tint / DECAL: their buttons at the small size.
+            self.match_action_bar_heights(side_button_metrics('small')[0].height())
 
         main_layout.addWidget(self.action_bar)
 
@@ -1331,6 +1732,9 @@ class AssetBrowserTab(QWidget):
         tree_layout.addWidget(self.home_btn)
         
         self.dir_model = AssetFolderModel(self)
+        # The packs holding this tab's kind of file, beside the folders
+        # (read in place).
+        self.dir_model.pack_extensions = {e.lower() for e in self.extensions}
         self.dir_model.setRootPath(self.root_path)
         
         self.tree_view = QTreeView()
@@ -1353,10 +1757,19 @@ class AssetBrowserTab(QWidget):
         # 2. Middle Pane (Grid View): a list view over the tab's assets. Only
         # the tiles on screen are painted or ask for a thumbnail, so a folder
         # of any size opens at once. Right-click blank space for the size.
-        self.model = AssetGridModel(self)
-        self.view = AssetGridView(self)
-        self.delegate = AssetDelegate(self)
-        self.view.setItemDelegate(self.delegate)
+        # The Audio tab is a list instead: name, length and a play button.
+        if self.is_audio_tab:
+            from editor.audio_list import AudioListModel, AudioListView, SoundPreview
+            self.model = AudioListModel(self)
+            self.view = AudioListView(self)
+            self.delegate = AssetDelegate(self)
+            self.sound_preview = SoundPreview(self)
+            self.sound_preview.finished.connect(self.model.refresh_path)
+        else:
+            self.model = AssetGridModel(self)
+            self.view = AssetGridView(self)
+            self.delegate = AssetDelegate(self)
+            self.view.setItemDelegate(self.delegate)
         self.view.setModel(self.model)
         self.loader.changed.connect(self.model.refresh_path)
         self.splitter.addWidget(self.view)
@@ -1510,7 +1923,31 @@ class AssetBrowserTab(QWidget):
             state[2].deleteLater()
             self.model.refresh_path(item.file_path)
 
+    def hideEvent(self, event):
+        # A sound preview stops when its tab is switched away from or closed.
+        if self.sound_preview is not None:
+            self.sound_preview.stop()
+        super().hideEvent(event)
+
+    def is_playing(self, item):
+        """Whether *item*'s sound is the one previewing (the Audio tab)."""
+        return (self.sound_preview is not None and item is not None
+                and self.sound_preview.path == item.file_path)
+
+    def toggle_sound(self, item):
+        """Play *item*'s sound, or stop it if it is the one playing."""
+        if self.sound_preview is None:
+            return False
+        if self.is_playing(item):
+            self.sound_preview.stop()
+            return False
+        playing = self.sound_preview.play(item.file_path)
+        self.model.refresh_path(item.file_path)
+        return playing
+
     def stop_previews(self):
+        if self.sound_preview is not None:
+            self.sound_preview.stop()
         for path in list(self._previews):
             state = self._previews.pop(path)
             state[2].stop()
@@ -1529,7 +1966,22 @@ class AssetBrowserTab(QWidget):
 
     def on_tree_clicked(self, index):
         path = self.dir_model.filePath(index)
-        self.load_directory(path)
+        pack = self.dir_model.packOf(index)
+        # A plain folder row is a loose folder: its loose files (a pack's
+        # copy of the folder is under the pack's entry).
+        self.load_directory(path, pack=pack, loose=pack is None and index.isValid())
+
+    def _pack_files(self, pack, folder, recursive=False):
+        """The files in *folder* (and with *recursive* its subfolders) that
+        archive *pack* holds, as '/'-joined paths relative to it (from the
+        archive index; nothing is opened)."""
+        from engine.asset_archives import asset_member, pack_assets
+        member = asset_member(folder)
+        if member is None:
+            return []
+        prefix = member.rstrip('/') + '/'
+        names = (a[len(prefix):] for a in pack_assets(prefix).get(pack, ()))
+        return [name for name in names if recursive or '/' not in name]
 
     def _watch_asset_directory(self, path):
         """Watch *path* for real filesystem changes; never poll it."""
@@ -1554,12 +2006,17 @@ class AssetBrowserTab(QWidget):
             from engine.asset_archives import refresh_asset_archives
             refresh_asset_archives(assets_dir)
             self.dir_model.refresh()
+            pack = self.current_pack if self.current_pack in self.dir_model.packs() else None
+            if self.current_pack is not None and pack is None:
+                self.load_directory(self.root_path)      # its pack was removed
+                return
             self.load_directory(self.root_path if self.is_audio_tab
-                                else self.current_asset_folder)
+                                else self.current_asset_folder, pack=pack,
+                                loose=self.current_loose and pack is None)
             return
         self.dir_model.refresh()
         if os.path.abspath(self.current_asset_folder) == path:
-            self.load_directory(path)
+            self.load_directory(path, pack=self.current_pack, loose=self.current_loose)
 
     def _assets_dir(self):
         """The project's ``assets`` folder, where user ``.fiopak`` packs live."""
@@ -1569,8 +2026,25 @@ class AssetBrowserTab(QWidget):
         parent = os.path.dirname(os.path.abspath(self.root_path))
         return parent if os.path.basename(parent) == 'assets' else None
 
-    def load_directory(self, path):
-        archive_path = self._active_audio_archive()
+    def load_directory(self, path, pack=None, loose=False):
+        """Show folder *path*'s assets; with *pack* (a .fiopak's file name,
+        the ☰ panel's pack entries) only the ones that pack holds.
+
+        The root shows everything of the tab's kind: every subfolder's files
+        and every pack's. A subfolder shows its own files (the Audio tab's,
+        its subfolders' too); a pack its files under *path* (at the root, all
+        of them). With *loose* (a plain folder row of the panel) only the
+        folder's loose files."""
+        self.current_pack = pack
+        self.current_loose = loose
+        archive_path = None if pack is not None else self._active_audio_archive()
+        if self.is_audio_tab:
+            # Over an authoritative sounds/music archive the folders mean
+            # nothing (its audio is listed across them): only packs show.
+            folders_shown = self._active_audio_archive() is None
+            if self.dir_model.folders_shown != folders_shown:
+                self.dir_model.folders_shown = folders_shown
+                self.dir_model.refresh()
         if archive_path:
             path = self.root_path
         self.current_asset_folder = path
@@ -1589,13 +2063,17 @@ class AssetBrowserTab(QWidget):
         self.selected_item = None
         self.update_buttons_enabled()
 
-        if archive_path:
+        if archive_path and not self.dir_model.packs():
             self.tree_toggle_btn.setChecked(False)
             self.tree_toggle_btn.setEnabled(False)
             self.tree_toggle_btn.setToolTip(
                 "Archive audio is listed across subfolders; the folder tree is unavailable."
             )
             self.tree_frame.setVisible(False)
+        elif archive_path:
+            self.tree_toggle_btn.setEnabled(True)
+            self.tree_toggle_btn.setToolTip("Toggle Folder Panel (packs)")
+        if archive_path:
             project_root = os.path.abspath(self.editor.root_dir)
             prefix = f"assets/{self.audio_mode}/"
             try:
@@ -1603,8 +2081,24 @@ class AssetBrowserTab(QWidget):
             except Exception as exc:
                 print(f"[AssetBrowser] Could not list {self.audio_mode}.fiopak: {exc}")
                 members = []
+            # The root shows everything: the user packs' audio too (from the
+            # archive index). Only the listing: what a Speaker plays is
+            # resolved as before (engine.speaker_audio, engine.asset_archives).
+            from engine.asset_archives import pack_assets
+            from engine.speaker_audio import speaker_sound_path
+            seen = {m.casefold() for m in members}
+            extra = []
+            for held in pack_assets(prefix).values():
+                for name in held:
+                    if (name.casefold() not in seen and name.lower().endswith(AUDIO_EXTENSIONS)
+                            and speaker_sound_path(name) == name):
+                        seen.add(name.casefold())
+                        extra.append(name)
+            members = sorted(list(members) + extra, key=str.casefold)
             items = []
             for member in members:
+                if is_gameplay_sound(member):
+                    continue                     # the engine's own (see below)
                 relative = member[len(prefix):]
                 full_path = os.path.join(project_root, *member.split("/"))
                 items.append(AssetItem(relative, full_path, is_audio=True))
@@ -1622,15 +2116,47 @@ class AssetBrowserTab(QWidget):
             # Loose files and the category archive's members, read in place.
             # Nothing is opened here: a tile reads its file when it is shown,
             # and one that cannot be read shows "?".
-            files = sorted(asset_listdir(path), key=browser_order)
             extensions = self.extensions
-            items = [AssetItem(f, os.path.join(path, f), is_model=self.is_model_tab,
-                               is_audio=self.is_audio_tab)
-                     for f in files if os.path.splitext(f)[1].lower() in extensions
+            at_root = os.path.normcase(os.path.abspath(path)) == \
+                os.path.normcase(os.path.abspath(self.root_path))
+            if self.is_audio_tab:
+                # Every sound under the folder picked in the ☰ panel (the
+                # sounds or music folder itself by default), subfolders too;
+                # a pack's under it.
+                rels = (_files_under(path, extensions, loose) if pack is None
+                        else self._pack_files(pack, path, recursive=True))
+                self.items = [AssetItem(rel, os.path.join(path, *rel.split('/')),
+                                        is_audio=True)
+                              for rel in rels
+                              if os.path.splitext(rel)[1].lower() in extensions
+                              and not _hidden_sound(os.path.join(path, *rel.split('/')))]
+                self.model.set_entries(self.items)
+                return
+            if pack is not None:
+                rels = sorted(self._pack_files(pack, path, recursive=at_root),
+                              key=lambda rel: browser_order(rel.rsplit('/', 1)[-1]))
+            elif at_root and not loose:
+                rels = _files_under(path, extensions)        # everything
+            elif loose:
+                rels = sorted((name for name in _loose_listdir(path)
+                               if os.path.isfile(os.path.join(path, name))), key=browser_order)
+            else:
+                rels = sorted(asset_listdir(path), key=browser_order)
+            if at_root and not loose and self.root_hidden_folders:
+                # The default view: not the folders of the engine's own images
+                # (decals and blood, fire, orbs and the explosion, light
+                # cookies, terrain layers). Opening one in the folder panel shows them.
+                hidden = {name.casefold() for name in self.root_hidden_folders}
+                rels = [rel for rel in rels
+                        if '/' not in rel or rel.split('/', 1)[0].casefold() not in hidden]
+            items = [AssetItem(rel.rsplit('/', 1)[-1], os.path.join(path, *rel.split('/')),
+                               is_model=self.is_model_tab)
+                     for rel in rels if os.path.splitext(rel)[1].lower() in extensions
+                     and not never_listed(os.path.join(path, *rel.split('/')))
                      # The Oil Barrel's models come through its preset and
                      # Variant in the Prop panel, not from here.
                      and not (self.is_model_tab and is_preset_only_model(
-                         os.path.join(path, f).replace('\\', '/')))]
+                         os.path.join(path, *rel.split('/')).replace('\\', '/')))]
             self.items = items
             self.model.set_entries(items)
             # Their shapes, from the headers, off the UI thread: wide and
@@ -1736,6 +2262,15 @@ class AssetBrowserTab(QWidget):
     def on_add_clicked(self):
         self.add_current_model()
 
+    def on_fit_clicked(self):
+        """FIT: the editor's Fit (the Surface Inspector's, and Shift+5)."""
+        fit = getattr(self.editor, 'fit_textures', None)
+        if fit is None or fit():
+            return
+        toast = getattr(self.editor, 'show_toast', None)
+        if toast is not None:
+            toast("Fit: select a brush or pick a face first")
+
     def on_inspector_clicked(self):
         """Open (or close) the Surface Inspector."""
         self.editor.toggle_surface_inspector()
@@ -1774,10 +2309,26 @@ class AssetBrowserTab(QWidget):
         self.decal_btn.setIconSize(decal_icon)
         for widget in (self.tint_btn, self.decal_btn):
             widget.setFixedSize(button)
+        self.match_action_bar_heights(button.height())
         # The bar grows to hold large buttons (and keeps its usual height).
         margins = self.action_bar.layout().contentsMargins()
         self.action_bar.setFixedHeight(max(
             self.ACTION_BAR_HEIGHT, button.height() + margins.top() + margins.bottom() + 4))
+
+    def match_action_bar_heights(self, height):
+        """Every button in the action bar one height: Tint and DECAL's (the
+        Small / Large setting). The folder toggle and the Inspector's
+        magnifying glass are square; the text buttons keep their widths."""
+        for square in (self.tree_toggle_btn, self.inspector_btn):
+            if square is not None:
+                square.setFixedSize(height, height)
+        if self.inspector_btn is not None:
+            glyph = height - 10
+            self.inspector_btn.setIconSize(QSize(glyph, glyph))
+        for text_button in (self.face_btn, self.fit_btn, self.add_btn,
+                            self.assign_btn):
+            if text_button is not None:
+                text_button.setFixedHeight(height)
 
     def set_side_button_size(self, size_name):
         """Resize the Tint and DECAL buttons and keep it in settings.ini."""
@@ -2035,6 +2586,9 @@ class AssetBrowser(QWidget):
         config = getattr(editor, 'config', None)
         saved = config.get('AssetBrowser', 'thumbnail_size', fallback=DEFAULT_THUMBNAIL_SIZE) if config else None
         self.thumbnail_size = saved if saved in THUMBNAIL_SIZES else DEFAULT_THUMBNAIL_SIZE
+        #: Models as wireframes rather than rendered (read once, here).
+        self.wireframe_previews = bool(
+            config.getboolean(*WIREFRAME_SETTING, fallback=False) if config else False)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -2052,6 +2606,7 @@ class AssetBrowser(QWidget):
 
         # Create tabs, passing editor reference
         self.tab_textures = AssetBrowserTab(self.textures_path, ['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.gif'], editor, is_model_tab=False, parent_browser=self)
+        self.tab_textures.root_hidden_folders = ROOT_HIDDEN_TEXTURES
         self.tabs.addTab(self.tab_textures, "Textures")
         
         self.tab_models = AssetBrowserTab(self.models_path, ['.obj', '.glb'], editor, is_model_tab=True, parent_browser=self)
@@ -2083,6 +2638,23 @@ class AssetBrowser(QWidget):
             save = getattr(self.editor, 'save_config', None)
             if save is not None:
                 save()
+
+    def set_wireframe_previews(self, on, save=True):
+        """Draw models as wireframes (True) or rendered (False) in every
+        tab, and (with *save*) keep it in settings.ini."""
+        self.wireframe_previews = bool(on)
+        for tab in (self.tab_textures, self.tab_models, self.tab_audio):
+            tab.loader.set_wireframes(self.wireframe_previews)
+            tab.view.viewport().update()
+        config = getattr(self.editor, 'config', None)
+        if save and config is not None:
+            section, key = WIREFRAME_SETTING
+            if not config.has_section(section):
+                config.add_section(section)
+            config.set(section, key, str(self.wireframe_previews))
+            save_config = getattr(self.editor, 'save_config', None)
+            if save_config is not None:
+                save_config()
 
     def get_selected_filepath(self):
         """Return the file path of the currently selected asset, or None."""

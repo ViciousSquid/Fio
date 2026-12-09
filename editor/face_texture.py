@@ -22,6 +22,7 @@ import numpy as np
 
 from engine import brush_faces
 from engine import brush_geometry as bg
+from engine import patch_geometry
 
 
 # A face with no explicit mapping behaves as though it had these.
@@ -67,6 +68,9 @@ def face_plane(brush, face_key):
     """The plane backing ``face_key``, or ``None`` for a plain box face."""
     if not bg.brush_has_geometry(brush):
         return None
+    if patch_geometry.is_curve(brush):
+        planes = brush.get('geometry', {}).get('planes', [])
+        return planes[0] if planes else None
     index = bg.face_plane_index(brush, face_key)
     if index is None:
         return None
@@ -124,6 +128,12 @@ def set_transform(brush, face_key, shift=None, scale=None, angle=None,
     and the GPU mesh the renderer built from it, which bakes every face's
     mapping — is invalidated by the write.
     """
+    if brush_faces.is_tool_texture(
+            texture if texture is not None
+            else brush_faces.face_record(brush, face_key).get('texture')):
+        # Clip, nodraw and trigger always tile at their natural size: no
+        # scale is kept for them (the renderer would ignore it anyway).
+        scale, natural = None, None
     if scale is not None and natural is None:
         natural = False
     fields = {}
@@ -141,6 +151,13 @@ def set_transform(brush, face_key, shift=None, scale=None, angle=None,
         brush_faces.set_face_material(brush, face_key, **fields)
 
 
+def is_tool_face(brush, face_key):
+    """Whether the face shows a tool texture (clip, nodraw, trigger), which
+    is never stretched or scaled (engine.brush_faces.is_tool_texture)."""
+    return brush_faces.is_tool_texture(
+        brush_faces.face_record(brush, face_key).get('texture'))
+
+
 def face_keys(brush):
     """Every addressable face of ``brush``, tagged sides and cut faces alike."""
     if bg.brush_has_geometry(brush):
@@ -154,6 +171,10 @@ def face_extent(brush, face_key):
     This is what "one repeat of the texture" has to span, so it is the basis
     for both Fit and Natural.
     """
+    if patch_geometry.is_curve(brush):
+        # Along and across the surface: what its texture coordinates span.
+        mesh = patch_geometry.cached_mesh(brush)
+        return float(mesh.extent[0]), float(mesh.extent[1])
     if bg.brush_has_geometry(brush):
         convex = bg.get_convex(brush)
         if convex is not None and convex.is_valid:
@@ -193,7 +214,11 @@ def natural_scale(brush, face_key, texture_size=DEFAULT_TEXTURE_SIZE):
 
 
 def apply_fit(brush, face_key, repeat=(1.0, 1.0)):
-    """Fit the texture across the face, clearing any rotation or offset."""
+    """Fit the texture across the face, clearing any rotation or offset.
+    Nothing for a tool texture (clip, nodraw, trigger): those always tile
+    at their natural size."""
+    if is_tool_face(brush, face_key):
+        return
     set_transform(brush, face_key, shift=DEFAULT_SHIFT,
                   scale=fit_scale(repeat), angle=0.0)
 

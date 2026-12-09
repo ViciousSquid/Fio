@@ -141,6 +141,9 @@ class TerrainGL:
             fragment_code = shaders.light_ubo_source(
                 shaders.DEFAULT_SHADERS[fragment_name], caustics=self.caustics,
                 volumes=self.volumes)
+            if fragment_name == 'terrain_flat.frag':
+                # The weld passes (engine.shaders.terrain_weld_source).
+                fragment_code = shaders.terrain_weld_source(fragment_code)
             vertex_shader = compileShader(vertex_code, gl.GL_VERTEX_SHADER)
             fragment_shader = compileShader(fragment_code, gl.GL_FRAGMENT_SHADER)
             program = compileProgram(vertex_shader, fragment_shader, validate=False)
@@ -219,10 +222,17 @@ class TerrainGL:
         are (TerrainAppearance.fixed_lighting)."""
         return int(self.frame.appearance.get('uFixedLight', 0))
 
-    def _upload_appearance_uniforms(self, u):
-        for name, value in self.frame.appearance.items():
-            if name == 'uFixedLight':
-                value = self._fixed_light()
+    def _upload_appearance_uniforms(self, u, appearance=None):
+        """The frame's appearance uniforms (*appearance*: a welded
+        neighbour's, for its blend pass -- _draw_weld_passes)."""
+        own = appearance is None
+        fixed = self._fixed_light()
+        # A host that lights every terrain its own way (the player) does so
+        # for a neighbour's look as well.
+        host_light = own or fixed != int(self.frame.appearance.get('uFixedLight', 0))
+        for name, value in (self.frame.appearance if own else appearance).items():
+            if name == 'uFixedLight' and host_light:
+                value = fixed
             loc = u.get(name, -1)
             if loc is None or loc == -1:
                 continue
@@ -367,18 +377,26 @@ class TerrainGL:
         cx[:, :2] = table.world[slots]
         cx[:, 2] = table.size[slots] / res
         cy = np.empty((len(slots), 2), dtype=np.float32)
-        cy[:, 0] = lo
-        cy[:, 1] = np.where(hi > lo, hi - lo, 1.0)
+        fixed = getattr(self, '_gradient_range', None)
+        if fixed is not None:
+            cy[:] = fixed
+        else:
+            cy[:, 0] = lo
+            cy[:, 1] = np.where(hi > lo, hi - lo, 1.0)
         return list(zip(zip(res.tolist(), layer.tolist()),
                         cx.tolist(), cy.tolist()))
 
-    def set_heightfield_frame_uniforms(self, u, unit):
-        """Per-frame heightfield uniforms: sampler unit, tiling, gradient."""
-        count, H, C, W, D = self.frame.gradient
+    def set_heightfield_frame_uniforms(self, u, unit, look=None):
+        """Per-frame heightfield uniforms: sampler unit, tiling, gradient.
+        *look*: ``(gradient, tiling, flat_mode)`` of a welded neighbour, for
+        its blend pass (_draw_weld_passes); the frame's own by default."""
+        frame = self.frame
+        gradient, tiling, flat_mode = look or (frame.gradient, frame.tiling, frame.flat_mode)
+        count, H, C, W, D = gradient
         limit = self.frame.max_gradient_stops
         gl_state.glUniform1i(u['uHeights'], unit)
-        gl_state.glUniform1f(u['uTiling'], float(np.float32(self.frame.tiling)))
-        gl_state.glUniform1i(u['uFlatMode'], 1 if self.frame.flat_mode else 0)
+        gl_state.glUniform1f(u['uTiling'], float(np.float32(tiling)))
+        gl_state.glUniform1i(u['uFlatMode'], 1 if flat_mode else 0)
         gl_state.glUniform1i(u['uGradCount'], count)
         gl_state.glUniform1fv(u['uGradH'], limit, H)
         gl_state.glUniform3fv(u['uGradC'], limit, C)
@@ -587,6 +605,14 @@ class TerrainGL:
                 np.abs(x0 + size - max_x) <= eps,
                 np.abs(z0 - min_z) <= eps,
                 np.abs(z0 + size - max_z) <= eps)
+        # A terrain welded to others (engine.terrain_set) has no wall where
+        # one of them covers its edge: bounds[8] is ``((side, lo, hi), ...)``.
+        joins = bounds[8] if len(bounds) > 8 else ()
+        if joins:
+            hits = tuple(np.array(mask) for mask in hits)
+            for side, lo, hi in joins:
+                along = z0 if side in (0, 1) else x0
+                hits[side][(along >= lo - eps) & (along + size <= hi + eps)] = False
         pairs = []
         for side, mask in enumerate(hits):
             pairs.extend((int(i), side) for i in np.flatnonzero(mask))
@@ -745,12 +771,12 @@ class TerrainGL:
         # Every strip is wound counter-clockwise seen from outside
         # (terrain_skirt.vert): a wall seen from behind -- from the world's
         # far side, past ground too distant to be drawn -- is culled.
-        cull = gl.glIsEnabled(gl.GL_CULL_FACE)
-        cull_mode = int(np.asarray(gl.glGetIntegerv(gl.GL_CULL_FACE_MODE)).ravel()[0])
-        front = int(np.asarray(gl.glGetIntegerv(gl.GL_FRONT_FACE)).ravel()[0])
+        cull = gl_state.is_enabled(gl.GL_CULL_FACE)
+        cull_mode = gl_state.cull_face()
+        front = gl_state.front_face()
         gl_state.glEnable(gl.GL_CULL_FACE)
         gl_state.glCullFace(gl.GL_BACK)
-        gl.glFrontFace(gl.GL_CCW)
+        gl_state.glFrontFace(gl.GL_CCW)
         uniforms = {slot: entry for slot, entry in
                     zip(edge_slots.tolist(), self.chunk_uniforms(edge_slots))}
         page_layers = self._page_layers
@@ -787,7 +813,7 @@ class TerrainGL:
             gl.glDrawArrays(gl.GL_TRIANGLE_STRIP, 0, 2 * (res + 1))
             drawn += 1
         gl_state.glCullFace(cull_mode)
-        gl.glFrontFace(front)
+        gl_state.glFrontFace(front)
         if not cull:
             gl_state.glDisable(gl.GL_CULL_FACE)
         gl_state.glBindVertexArray(0)
@@ -1288,14 +1314,30 @@ class TerrainGL:
         # The height grids live in texture units above the shadow cube-maps.
         unit = height_texture_unit
         drawn = slots[visible & table.built[slots]]
+        # Welded, the gradient is read against the terrain's own height
+        # range rather than each chunk's (Terrain._gradient_range): a look
+        # is then one colour at a point from both sides of a join.
+        weld = getattr(frame, 'weld', None)
+        self._gradient_range = weld[6] if weld is not None and len(weld) > 6 else None
         if blocks:
             for slot in self._stale(frame.products.blocks, self._block_version, drawn):
                 self._upload_block_mesh(slot)
             self.total_triangles = self.draw_block_slots(drawn)
         else:
             self.set_heightfield_frame_uniforms(u, unit)
+            holes = getattr(frame, 'holes', None)
+            if holes:
+                self._set_holes(u, prog, holes, camera_pos)
             self.total_triangles = self.draw_heightfield_slots(
                 u, drawn, unit, lod_level_loc, paint_texture_unit)
+            if getattr(frame, 'weld', None) and not frame.wireframe:
+                # Welded: the neighbours' looks blended in near the joins.
+                self.total_triangles += self._draw_weld_passes(
+                    u, prog, drawn, unit, lod_level_loc, paint_texture_unit,
+                    textures_loaded, use_tex)
+            if holes:
+                # The program is shared: the next terrain has none.
+                gl_state.glUniform1i(u['uHoleCount'], 0)
         self.visible_chunks = int(len(drawn))
         #: The slots drawn this frame, in draw order (tests, Debug Tables).
         self.drawn_slots = drawn
@@ -1313,6 +1355,134 @@ class TerrainGL:
             candidates = built[self._grass_count[built] > 0]
             visible_grass = candidates[table.visible(candidates, frustum_planes)]
             self._draw_grass(visible_grass, projection, view, camera_pos, env_uniforms)
+
+    def _set_holes(self, u, prog, holes, camera_pos):
+        """Cut ``TerrainFrame.holes`` out of this terrain's chunks (the
+        nearest the camera, past :data:`engine.shaders.TERRAIN_HOLES_MAX`)."""
+        for name in ('uHoleCount', 'uHoles[0]', 'uHoleInset'):
+            if name not in u:
+                u[name] = gl.glGetUniformLocation(prog, name)
+        if u['uHoleCount'] is None or u['uHoleCount'] == -1:
+            return
+        inset, rects = holes
+        rects = np.asarray(rects, dtype=np.float64).reshape(-1, 4)
+        limit = shaders.TERRAIN_HOLES_MAX
+        if len(rects) > limit:
+            cx, cz = float(camera_pos.x), float(camera_pos.z)
+            dx = np.maximum(np.maximum(rects[:, 0] - cx, cx - rects[:, 1]), 0.0)
+            dz = np.maximum(np.maximum(rects[:, 2] - cz, cz - rects[:, 3]), 0.0)
+            rects = rects[np.argsort(dx * dx + dz * dz, kind='stable')[:limit]]
+        packed = np.zeros((limit, 4), dtype=np.float32)
+        packed[:len(rects)] = rects
+        gl_state.glUniform4fv(u['uHoles[0]'], limit, packed)
+        gl_state.glUniform1f(u['uHoleInset'], float(inset))
+        gl_state.glUniform1i(u['uHoleCount'], int(len(rects)))
+
+    def _draw_weld_passes(self, u, prog, drawn, unit, lod_level_loc, paint_unit,
+                          textures_loaded, use_tex):
+        """Blend each welded neighbour's look into this terrain's chunks
+        near the join (``TerrainFrame.weld``; engine.shaders.
+        terrain_weld_source): the chunks drawn again, depth equal, with the
+        neighbour's appearance and the shader's alpha its weld weight's
+        share. Returns the triangles drawn. Leaves the program as it found
+        it, ``uWeldPass`` 0 and the frame's own look."""
+        weld = self.frame.weld
+        band, own, neighbours = weld[:3]
+        own_holes = weld[3] if len(weld) > 3 else ()
+        own_waves = weld[4] if len(weld) > 4 else ()
+        reach = float(weld[5]) if len(weld) > 5 else float(band)
+        for name in ('uWeldPass', 'uWeldRect[0]', 'uWeldBand', 'uWeldHole[0]',
+                     'uWeldWave[0]'):
+            if name not in u:
+                u[name] = gl.glGetUniformLocation(prog, name)
+        loc_pass = u['uWeldPass']
+        if loc_pass is None or loc_pass == -1 or not neighbours or not len(drawn):
+            return 0
+        table = self.frame.table
+        world = table.world[drawn].astype(np.float64)
+        size = table.size[drawn].astype(np.float64)
+        neighbours = neighbours[:shaders.TERRAIN_WELD_MAX - 1]
+        rects = np.zeros((shaders.TERRAIN_WELD_MAX, 4), dtype=np.float32)
+        rects[0] = own
+        # Each one's hole by the join (Big World's fill), none: x0 == x1.
+        holes = np.zeros((shaders.TERRAIN_WELD_MAX, 4), dtype=np.float32)
+        # Each one's jitter waves (Terrain._weld_waves), none: amplitude 0.
+        count = shaders.TERRAIN_WELD_WAVES
+        waves = np.zeros((shaders.TERRAIN_WELD_MAX * count, 4), dtype=np.float32)
+        if len(own_waves):
+            waves[:count] = np.asarray(own_waves, dtype=np.float32)[:count]
+        for i, look in enumerate(neighbours, 1):
+            rects[i] = look[0]
+            if len(look) > 6 and look[6] is not None:
+                holes[i] = look[6]
+            if len(look) > 7 and len(look[7]):
+                waves[i * count:(i + 1) * count] = np.asarray(look[7], dtype=np.float32)[:count]
+        gl_state.glUniform4fv(u['uWeldRect[0]'], shaders.TERRAIN_WELD_MAX, rects)
+        gl_state.glUniform1f(u['uWeldBand'], float(band))
+        if u['uWeldWave[0]'] not in (None, -1):
+            gl_state.glUniform4fv(u['uWeldWave[0]'], len(waves), waves)
+
+        blend_was = gl_state.is_enabled(gl.GL_BLEND)
+        blend_func = gl_state.blend_func()
+        mask_was = gl_state.depth_mask()
+        depth_func = int(gl.glGetIntegerv(gl.GL_DEPTH_FUNC))
+        gl_state.glEnable(gl.GL_BLEND)
+        # Colour blended by the pass's alpha; the target's own alpha kept.
+        gl_state.glBlendFuncSeparate(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA,
+                                     gl.GL_ZERO, gl.GL_ONE)
+        gl_state.glDepthFunc(gl.GL_EQUAL)
+        gl_state.glDepthMask(gl.GL_FALSE)
+        # An HD frame's other targets (normals) keep the terrain's own.
+        extra_targets = range(1, 8)
+        for index in extra_targets:
+            try:
+                gl.glColorMaski(index, False, False, False, False)
+            except Exception:
+                extra_targets = range(1, index)
+                break
+        triangles = 0
+        own_range = getattr(self, '_gradient_range', None)
+        untextured = getattr(self, 'untextured', False)
+        try:
+            for i, look in enumerate(neighbours, 1):
+                rect, appearance, gradient, use_textures, flat_mode, tiling = look[:6]
+                x0, x1, z0, z1 = rect
+                near = ((world[:, 0] < x1 + reach) & (world[:, 0] + size > x0 - reach)
+                        & (world[:, 1] < z1 + reach) & (world[:, 1] + size > z0 - reach))
+                slots = drawn[near]
+                if not len(slots):
+                    continue
+                for name in appearance:
+                    if name not in u:
+                        u[name] = gl.glGetUniformLocation(prog, name)
+                self._upload_appearance_uniforms(u, appearance)
+                self.set_heightfield_frame_uniforms(u, unit, (gradient, tiling, flat_mode))
+                gl_state.glUniform1i(u['use_textures'], 0 if (
+                    flat_mode or not textures_loaded or untextured) else int(bool(use_textures)))
+                if u['uWeldHole[0]'] not in (None, -1):
+                    # This terrain's own hole by this neighbour, if it is one.
+                    own_hole = own_holes[i - 1] if i - 1 < len(own_holes) else None
+                    holes[0] = own_hole if own_hole is not None else (0.0, 0.0, 0.0, 0.0)
+                    gl_state.glUniform4fv(u['uWeldHole[0]'], shaders.TERRAIN_WELD_MAX, holes)
+                gl_state.glUniform1i(loc_pass, i)
+                # The neighbour's gradient against its own height range.
+                self._gradient_range = look[8] if len(look) > 8 else own_range
+                triangles += self.draw_heightfield_slots(
+                    u, slots, unit, lod_level_loc, paint_unit)
+        finally:
+            self._gradient_range = own_range
+            gl_state.glUniform1i(loc_pass, 0)
+            self._upload_appearance_uniforms(u)
+            self.set_heightfield_frame_uniforms(u, unit)
+            gl_state.glUniform1i(u['use_textures'], use_tex)
+            for index in extra_targets:
+                gl.glColorMaski(index, True, True, True, True)
+            gl_state.glDepthFunc(depth_func)
+            gl_state.glDepthMask(mask_was)
+            gl_state.glBlendFuncSeparate(*blend_func)
+            if not blend_was:
+                gl_state.glDisable(gl.GL_BLEND)
+        return triangles
 
     # -- lifetime ---------------------------------------------------------
 

@@ -135,40 +135,105 @@ JOIN_UNIFORMS = ('joinedSides', 'joinLo', 'joinHi', 'seamAmp', 'seamSpread',
                  'seamFlowX', 'seamFlowZ')
 
 
+#: The last answer of each function below, with the water rows it was
+#: worked out from: ``name -> (key, value)``. The key is the rows' own
+#: numbers (which rows, their boxes, turns, kinds and water settings), so a
+#: kept answer is exactly what working it out again would give -- found in
+#: O(water rows) instead of the O(water rows^2) search for joins -- and the
+#: two double-buffered tables, holding the same rows, share it.
+_KEPT = {}
+
+
+def _water_rows(table):
+    """``(bits, rows)``: the render *table*'s class bits and its shown water
+    rows, or None when fewer than two."""
+    from engine import render_table
+    n = int(getattr(table, 'count', 0) or 0)
+    if n < 2:
+        return None
+    bits = table.class_bits[:n]
+    rows = np.flatnonzero(((bits & render_table.CLASS_WATER) != 0) & ~table.hidden[:n])
+    if len(rows) < 2:
+        return None
+    return bits, rows
+
+
+def _layout_key(table, bits, rows):
+    """What :func:`find_joins` is given for *rows*, as bytes."""
+    from engine import render_table
+    return (rows.tobytes(), np.ascontiguousarray(table.bounds[rows]).tobytes(),
+            np.ascontiguousarray(table.rot[rows]).tobytes(),
+            (bits[rows] & render_table.CLASS_HAS_GEOMETRY).tobytes())
+
+
+def _find_row_joins(table, bits, rows):
+    """:func:`find_joins` of the water *rows*, and their bounds."""
+    from engine import render_table
+    bounds = np.asarray(table.bounds[rows], dtype=np.float64)
+    turned = np.asarray(table.rot[rows], dtype=np.float64)
+    boxy = (((bits[rows] & render_table.CLASS_HAS_GEOMETRY) == 0)
+            & ~np.any(np.abs(turned) > 1.0e-6, axis=1))
+    return find_joins(bounds[:, 0:3], bounds[:, 3:6], boxy), bounds
+
+
 def frame_joins(table, time):
     """``{slot: (joinedSides, joinLo, joinHi, seamAmp, seamSpread, seamFlowX,
     seamFlowZ)}`` -- four floats each -- for the water rows of render
     *table* that share a side with another, at frame *time* (seconds; the
     flow has run that long). Every shown water row counts as a neighbour,
     drawn this frame or not, so a join at the screen's edge still holds."""
-    from engine import render_table
-    n = int(getattr(table, 'count', 0) or 0)
-    if n < 2:
+    found = _water_rows(table)
+    if found is None:
         return {}
-    bits = table.class_bits[:n]
-    rows = np.flatnonzero(((bits & render_table.CLASS_WATER) != 0) & ~table.hidden[:n])
-    if len(rows) < 2:
+    bits, rows = found
+    flow_velocity = np.asarray(table.water_flow[rows], dtype=np.float64)
+    key = _layout_key(table, bits, rows) + (
+        np.ascontiguousarray(table.water_params[rows]).tobytes(),
+        np.ascontiguousarray(table.water_wave_spread[rows]).tobytes(),
+        flow_velocity.tobytes())
+    kept = _KEPT.get('frame_joins')
+    if kept is not None and kept[0] == key:
+        still = kept[1]
+    else:
+        still = _still_joins(table, rows, *_find_row_joins(table, bits, rows))
+        _KEPT['frame_joins'] = (key, still)
+    if still is None:
         return {}
-    bounds = np.asarray(table.bounds[rows], dtype=np.float64)
-    turned = np.asarray(table.rot[rows], dtype=np.float64)
-    boxy = (((bits[rows] & render_table.CLASS_HAS_GEOMETRY) == 0)
-            & ~np.any(np.abs(turned) > 1.0e-6, axis=1))
-    joins = find_joins(bounds[:, 0:3], bounds[:, 3:6], boxy)
+    joins, joined_rows, fixed, constant = still
+    time = float(time)
+    if constant is not None and time >= 0.0:
+        return dict(constant)
+    flow = flow_velocity * time
+    seam_flow = seam_values(flow, joins)
+    out = {}
+    for k, slot, parts in zip(joined_rows, fixed[0], fixed[1]):
+        out[slot] = parts + (tuple(seam_flow[k, :, 0]), tuple(seam_flow[k, :, 1]))
+    return out
+
+
+def _still_joins(table, rows, joins, bounds):
+    """What :func:`frame_joins` gives that does not change with time:
+    ``(joins, joined rows, (slots, their first five tuples), the whole
+    answer if nothing flows)``, or None when no side is shared."""
     if not joins.joined.any():
-        return {}
+        return None
     amp = wave_amplitudes(table.water_params[rows], bounds[:, 3:6] * 2.0)
     spread = np.clip(np.asarray(table.water_wave_spread[rows], dtype=np.float64), 0.0, 1.0)
-    flow = np.asarray(table.water_flow[rows], dtype=np.float64) * float(time)
     seam_amp = seam_values(amp, joins)
     seam_spread = seam_values(spread, joins)
-    seam_flow = seam_values(flow, joins)
     joined = joins.joined.astype(np.float64)
-    out = {}
-    for k in np.flatnonzero(joins.joined.any(axis=1)):
-        out[int(rows[k])] = (tuple(joined[k]), tuple(joins.lo[k]), tuple(joins.hi[k]),
-                             tuple(seam_amp[k]), tuple(seam_spread[k]),
-                             tuple(seam_flow[k, :, 0]), tuple(seam_flow[k, :, 1]))
-    return out
+    joined_rows = np.flatnonzero(joins.joined.any(axis=1)).tolist()
+    slots = [int(rows[k]) for k in joined_rows]
+    parts = [(tuple(joined[k]), tuple(joins.lo[k]), tuple(joins.hi[k]),
+              tuple(seam_amp[k]), tuple(seam_spread[k])) for k in joined_rows]
+    constant = None
+    flow_velocity = np.asarray(table.water_flow[rows], dtype=np.float64)
+    if not flow_velocity.any():
+        # Nothing flows: the seams' flow is +0.0 at every time >= 0.
+        seam_flow = seam_values(flow_velocity * 0.0, joins)
+        constant = {slot: part + (tuple(seam_flow[k, :, 0]), tuple(seam_flow[k, :, 1]))
+                    for k, slot, part in zip(joined_rows, slots, parts)}
+    return joins, joined_rows, (slots, parts), constant
 
 
 def water_bodies(table):
@@ -177,20 +242,24 @@ def water_bodies(table):
     another to its body's index, and ``lo`` / ``hi`` (``(bodies, 3)``) are
     each body's combined box. A brush that touches no other water is in no
     body. Every shown water row counts, drawn this frame or not."""
-    from engine import render_table
+    found = _water_rows(table)
+    if found is None:
+        return {}, np.zeros((0, 3)), np.zeros((0, 3))
+    bits, rows = found
+    key = _layout_key(table, bits, rows)
+    kept = _KEPT.get('water_bodies')
+    if kept is None or kept[0] != key:
+        kept = (key, _water_bodies(table, bits, rows))
+        _KEPT['water_bodies'] = kept
+    body, lows, highs = kept[1]
+    # Each caller's own copies: the kept answer is never handed out.
+    return dict(body), lows.copy(), highs.copy()
+
+
+def _water_bodies(table, bits, rows):
+    """:func:`water_bodies` worked out for the water *rows*."""
     empty = ({}, np.zeros((0, 3)), np.zeros((0, 3)))
-    n = int(getattr(table, 'count', 0) or 0)
-    if n < 2:
-        return empty
-    bits = table.class_bits[:n]
-    rows = np.flatnonzero(((bits & render_table.CLASS_WATER) != 0) & ~table.hidden[:n])
-    if len(rows) < 2:
-        return empty
-    bounds = np.asarray(table.bounds[rows], dtype=np.float64)
-    turned = np.asarray(table.rot[rows], dtype=np.float64)
-    boxy = (((bits[rows] & render_table.CLASS_HAS_GEOMETRY) == 0)
-            & ~np.any(np.abs(turned) > 1.0e-6, axis=1))
-    joins = find_joins(bounds[:, 0:3], bounds[:, 3:6], boxy)
+    joins, bounds = _find_row_joins(table, bits, rows)
     if not joins.joined.any():
         return empty
     # Connected brushes, by union-find over the joins.

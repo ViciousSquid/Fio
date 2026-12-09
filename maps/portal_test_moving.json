@@ -1,0 +1,587 @@
+{
+    "version": 4,
+    "things": [
+        {
+            "type": "playerstart",
+            "pos": [
+                0.0,
+                50.0,
+                -720.0
+            ],
+            "properties": {
+                "angle": 270,
+                "name": "PlayerStart_1",
+                "id": "9f776daa-59ab-5ec1-98bc-1e165aceef0c",
+                "type": "playerstart",
+                "io_enabled": true,
+                "primary": true,
+                "creation_index": 0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "portal",
+            "pos": [
+                0.0,
+                144.0,
+                0.0
+            ],
+            "properties": {
+                "portal_target": "Portal_Fixed",
+                "width": 192,
+                "height": 256,
+                "rotation": [
+                    180,
+                    0,
+                    0
+                ],
+                "angle": 180,
+                "color": [
+                    255,
+                    160,
+                    40
+                ],
+                "show_rim": true,
+                "parent_mover": "Turntable",
+                "name": "Portal_Moving",
+                "id": "d4f1156d-a5aa-5dfb-a614-02cb83a0f1dc",
+                "type": "portal",
+                "io_enabled": true,
+                "fade_distance": 2048.0,
+                "active": true,
+                "portal_direction": "both",
+                "glasses": false,
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "parent_local_pos": null,
+                "parent_local_yaw": 0.0,
+                "shimmer": "feather",
+                "shimmer_pulse": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "portal",
+            "pos": [
+                -1016.0,
+                128.0,
+                300.0
+            ],
+            "properties": {
+                "portal_target": "Portal_Moving",
+                "width": 192,
+                "height": 256,
+                "rotation": [
+                    90,
+                    0,
+                    0
+                ],
+                "angle": 90,
+                "color": [
+                    60,
+                    160,
+                    255
+                ],
+                "show_rim": true,
+                "name": "Portal_Fixed",
+                "id": "ab15c151-0520-5786-b073-ffe1887b63a3",
+                "type": "portal",
+                "io_enabled": true,
+                "fade_distance": 2048.0,
+                "active": true,
+                "portal_direction": "both",
+                "glasses": false,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "parent_local_pos": null,
+                "parent_local_yaw": 0.0,
+                "shimmer": "feather",
+                "shimmer_pulse": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                420.0,
+                0.0
+            ],
+            "properties": {
+                "radius": 1024,
+                "intensity": 1.2,
+                "casts_shadows": false,
+                "name": "Light_Centre",
+                "id": "56f96ce1-6297-5343-ade2-a7c9d7aabf61",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                700.0,
+                420.0,
+                700.0
+            ],
+            "properties": {
+                "radius": 1024,
+                "intensity": 1.2,
+                "casts_shadows": false,
+                "name": "Light_NE",
+                "id": "29c05af3-f3aa-5e10-8932-9495c473e845",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                -700.0,
+                420.0,
+                700.0
+            ],
+            "properties": {
+                "radius": 1024,
+                "intensity": 1.2,
+                "casts_shadows": false,
+                "name": "Light_NW",
+                "id": "0063792b-14c5-5474-947c-32e8acca542a",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                700.0,
+                420.0,
+                -700.0
+            ],
+            "properties": {
+                "radius": 1024,
+                "intensity": 1.2,
+                "casts_shadows": false,
+                "name": "Light_SE",
+                "id": "843758e3-3b32-5e9d-b6bc-3696a7985469",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                -700.0,
+                420.0,
+                -700.0
+            ],
+            "properties": {
+                "radius": 1024,
+                "intensity": 1.2,
+                "casts_shadows": false,
+                "name": "Light_SW",
+                "id": "87b492d1-9c4f-56b3-84db-1d8e99b7cad2",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        }
+    ],
+    "brushes": [
+        {
+            "id": "de18fab7-8b5c-5135-a072-895a60e93fe4",
+            "name": "Floor",
+            "pos": [
+                0.0,
+                -16.0,
+                0.0
+            ],
+            "size": [
+                2112.0,
+                32.0,
+                2112.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "7c2c91e3-30d2-5abe-868c-8f9232d1d1d9",
+            "name": "Ceiling",
+            "pos": [
+                0.0,
+                528.0,
+                0.0
+            ],
+            "size": [
+                2112.0,
+                32.0,
+                2112.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "8792806c-6336-572a-846f-505a02f13c42",
+            "name": "Wall_N",
+            "pos": [
+                0.0,
+                256.0,
+                1040.0
+            ],
+            "size": [
+                2112.0,
+                512.0,
+                32.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "049cd888-4284-5469-b7a9-4ee76848c696",
+            "name": "Wall_S",
+            "pos": [
+                0.0,
+                256.0,
+                -1040.0
+            ],
+            "size": [
+                2112.0,
+                512.0,
+                32.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "e16386e0-840b-5bc8-bece-7772104ac2dc",
+            "name": "Wall_E",
+            "pos": [
+                1040.0,
+                256.0,
+                0.0
+            ],
+            "size": [
+                32.0,
+                512.0,
+                2048.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "1044929c-671b-5d9f-afb5-d6d5e9693950",
+            "name": "Wall_W",
+            "pos": [
+                -1040.0,
+                256.0,
+                0.0
+            ],
+            "size": [
+                32.0,
+                512.0,
+                2048.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "360ba410-e372-5283-8afb-79829d152d8b",
+            "name": "Pillar_NE",
+            "pos": [
+                600.0,
+                128.0,
+                600.0
+            ],
+            "size": [
+                64.0,
+                256.0,
+                64.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "864e073a-380e-5e5e-94af-a6b14065a900",
+            "name": "Pillar_NW",
+            "pos": [
+                -600.0,
+                128.0,
+                600.0
+            ],
+            "size": [
+                64.0,
+                256.0,
+                64.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "74708a23-b5bc-58f2-8dc0-82adbc89b23c",
+            "name": "Pillar_SE",
+            "pos": [
+                600.0,
+                128.0,
+                -600.0
+            ],
+            "size": [
+                64.0,
+                256.0,
+                64.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "188b4fe1-d181-5bf6-ad84-7c09606da1bc",
+            "name": "Pillar_SW",
+            "pos": [
+                -600.0,
+                128.0,
+                -600.0
+            ],
+            "size": [
+                64.0,
+                256.0,
+                64.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "2b3281e5-2c17-5e0c-83e1-f44a77eecbbc",
+            "name": "Step_W",
+            "pos": [
+                -760.0,
+                24.0,
+                -300.0
+            ],
+            "size": [
+                192.0,
+                48.0,
+                192.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            }
+        },
+        {
+            "id": "f35ecdc7-3945-5e3e-98c0-8e2aacba5022",
+            "name": "Turntable",
+            "pos": [
+                0.0,
+                8.0,
+                0.0
+            ],
+            "size": [
+                448.0,
+                16.0,
+                448.0
+            ],
+            "textures": {
+                "north": "default.png",
+                "south": "default.png",
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png"
+            },
+            "is_mover": true,
+            "start_on": true,
+            "rotate": true,
+            "rot_axis": [
+                0,
+                1,
+                0
+            ],
+            "speed": 20.0,
+            "distance": 0.0
+        }
+    ]
+}

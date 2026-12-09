@@ -73,6 +73,23 @@ def _int(value):
     return int(np.asarray(value).reshape(-1)[0])
 
 
+def _texture_buffer_store():
+    """The buffer behind the buffer texture bound to the active unit.
+
+    Asked of the texture first (``glGetTexLevelParameteriv``): Apple's core
+    profile rejects ``glGetIntegerv(GL_TEXTURE_BUFFER_DATA_STORE_BINDING)``
+    with GL_INVALID_ENUM and answers 0. A driver that answers 0 to the
+    texture query is asked the old way.
+    """
+    import OpenGL.GL as gl
+    try:
+        store = _int(gl.glGetTexLevelParameteriv(
+            gl.GL_TEXTURE_BUFFER, 0, gl.GL_TEXTURE_BUFFER_DATA_STORE_BINDING))
+    except Exception:
+        store = 0
+    return store or _int(gl.glGetIntegerv(gl.GL_TEXTURE_BUFFER_DATA_STORE_BINDING))
+
+
 def convex_programs(renderer):
     """Every program the textured pass may draw convex faces with."""
     return [renderer.shaders.get(name)
@@ -212,7 +229,7 @@ class DrawCapture:
         gl.glGetUniformiv(program, location, unit)
         active = _int(gl.glGetIntegerv(gl.GL_ACTIVE_TEXTURE))
         gl.glActiveTexture(gl.GL_TEXTURE0 + unit[0])
-        store = _int(gl.glGetIntegerv(gl.GL_TEXTURE_BUFFER_DATA_STORE_BINDING))
+        store = _texture_buffer_store()
         gl.glActiveTexture(active)
         gl.glBindBuffer(gl.GL_COPY_READ_BUFFER, store)
         size = _int(gl.glGetBufferParameteriv(gl.GL_COPY_READ_BUFFER,

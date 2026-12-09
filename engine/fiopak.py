@@ -227,6 +227,8 @@ class FioPackage:
         """Parse a specific map entry into a Python dict."""
         raw = self._read_raw(_normalize(archive_path))
         if raw is None:
+            from .missing_files import report_missing
+            report_missing(_normalize(archive_path), 'map', f"package {self._source}")
             raise PackageError(f"Map not found in package: {archive_path}")
         try:
             data = json.loads(_decode(raw))
@@ -245,8 +247,8 @@ class FioPackage:
         if member not in self._names:
             terrain = level.get(terrain_stamp.TERRAIN_KEY)
             if isinstance(terrain, dict) and terrain.get(terrain_stamp.MARKER_KEY):
-                print("[Package] " + terrain_stamp.missing_paint_message(
-                    _basename(member)))
+                from .missing_files import report_missing
+                report_missing(member, 'terrain paint', f"map {map_member}")
             return level
         try:
             raw = self._read_raw(member)
@@ -273,6 +275,9 @@ class FioPackage:
         matches = [p for p in self.list_maps() if _basename(p) == _basename(name)]
         if len(matches) == 1:
             return matches[0]
+        if not matches:
+            from .missing_files import report_missing
+            report_missing(name, 'map', f"package {self._source}")
         raise PackageError(f"Missing or ambiguous package map: {reference}")
 
     # ------------------------------------------------------------------
@@ -296,6 +301,8 @@ class FioPackage:
 
         resolved = self._resolve(norm)
         if resolved is None:
+            from .missing_files import report_missing
+            report_missing(norm, None, f"package {self._source} (entry)")
             return None
 
         # Cache by the resolved archive entry, not the caller's spelling, so

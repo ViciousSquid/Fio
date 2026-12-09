@@ -84,6 +84,7 @@ from typing import Any, Dict, List, Optional
 
 from .change_journal import moved, touch
 from .fileio import write_json_atomic
+from .prop_entity import MASS_UNIT_KEY, MASS_UNIT_KG, masses_are_kg, migrate_legacy_records
 from .spatial import PARKED_DISABLED_KEY, PARKED_HIDDEN_KEY
 
 #: Bump only when the snapshot layout changes incompatibly. This is the *save
@@ -95,6 +96,30 @@ SAVE_VERSION = 3
 
 #: Marker key so a stray JSON file is never mistaken for a Fio save.
 _MAGIC = "fio_savegame"
+
+
+def migrate_masses(data: dict) -> dict:
+    """Bring a save written before mass was kilograms to kilograms, in place.
+
+    A save says its masses are kilograms by its top-level
+    :data:`engine.prop_entity.MASS_UNIT_KEY` (every snapshot
+    :func:`build_snapshot` makes has it). One without holds each thing's
+    ``mass`` in the old unit -- in its level, its delta's level and its Big
+    World cell deltas -- and has each multiplied by
+    :data:`engine.physics.rules.LEGACY_MASS_TO_KG` here, then is marked, so
+    migrating it again changes nothing. Returns *data*."""
+    if not isinstance(data, dict) or not data.get(_MAGIC) or masses_are_kg(data):
+        return data
+    levels = [data.get("level"), (data.get("delta") or {}).get("level")]
+    levels += list((data.get("cell_deltas") or {}).values())
+    for level in levels:
+        if isinstance(level, dict):
+            migrate_legacy_records(level.get("things"))
+            if "version" in level:
+                # A whole level: it now says what it holds.
+                level[MASS_UNIT_KEY] = MASS_UNIT_KG
+    data[MASS_UNIT_KEY] = MASS_UNIT_KG
+    return data
 
 #: The three save strategies. ``full`` is the default so behaviour is unchanged
 #: for anyone who never touches the setting.
@@ -138,7 +163,17 @@ def _set_vec3(target, value) -> None:
 #: JSON-degraded (list) form breaks typed math in the engine. Only genuinely
 #: gameplay-mutable brush state belongs here; door/mover animation is restored
 #: separately via door_states/mover_states.
-_BRUSH_OVERLAY_KEYS = frozenset({"hidden", "tint"})
+_BRUSH_OVERLAY_KEYS = frozenset({"hidden", "tint", "gravity_enabled",
+                                 "gravity_direction", "gravity_strength",
+                                 "gravity_blend_time"})
+
+#: The overlay keys a gravity volume's I/O changes in play
+#: (engine.gravity_volumes.Volume.write_back). A record that lacks one says
+#: nothing about it -- a delta (or a save from before they were saved) holds
+#: only what it records -- unless it is the volume's whole record (it carries
+#: the volume flag): then a missing key is the default, and is removed.
+_BRUSH_GRAVITY_KEYS = frozenset({"gravity_enabled", "gravity_direction",
+                                 "gravity_strength", "gravity_blend_time"})
 
 #: Overlay keys a streaming layer may be parking at the instant a save is
 #: restored, mapped to the key it stashed the authored value under (see
@@ -276,7 +311,34 @@ def _capture_player(player) -> Optional[dict]:
         "in_water": bool(getattr(player, "in_water", False)),
         "swimming": bool(getattr(player, "swimming", False)),
         "ducked": bool(getattr(player, "ducked", False)),
+        **_capture_gravity_frame(player),
     }
+
+
+def _capture_gravity_frame(player) -> dict:
+    """The gravity frame the player stands in (engine.gravity_frame), only
+    when it is not the world's: a save made outside every gravity volume is
+    what it always was."""
+    frame = getattr(player, "gravity_frame", None)
+    if frame is None:
+        return {}
+    return {"gravity_down": [float(v) for v in frame.down]}
+
+
+def _apply_gravity_frame(player, data: dict) -> None:
+    from .gravity_frame import frame_for
+    down = data.get("gravity_down")
+    frame = None
+    if isinstance(down, (list, tuple)) and len(down) == 3:
+        try:
+            frame = frame_for(tuple(float(v) for v in down))
+        except (KeyError, TypeError, ValueError):
+            frame = None
+    if hasattr(player, "gravity_frame"):
+        player.gravity_frame = frame
+        # Put back, not rolled back: the view is upright in it at once.
+        player.view_up = None if frame is None else frame.up
+        player._gravity_roll = None
 
 
 def _apply_player(player, data: Optional[dict]) -> None:
@@ -307,6 +369,7 @@ def _apply_player(player, data: Optional[dict]) -> None:
         player.in_water = bool(data["in_water"])
     if "swimming" in data:
         player.swimming = bool(data["swimming"])
+    _apply_gravity_frame(player, data)
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +453,24 @@ def _restore_moving_brushes(logic, saved) -> None:
         moved(brush)
 
 
+def _capture_sleeping_gravity(logic, gravity, raw, monster_states) -> None:
+    """A monster with no AI state yet (asleep, or a triggered ambush) can
+    still be falling in a gravity volume (engine.monster_gravity moves it
+    before the AI's sleeping return): its fall is saved too, in a state
+    record holding the defaults the AI starts every monster with, so a
+    restore resumes the fall and the record reads as any other."""
+    from .monster_constants import MONSTER_SHOOT_INTERVAL
+    for mon in logic.world_runtime.monster_things:
+        if id(mon) in raw:
+            continue
+        vel = gravity.saved_velocity(mon)
+        sid = _thing_id(mon) if vel is not None else ""
+        if sid:
+            monster_states[sid] = {
+                "shoot_timer": MONSTER_SHOOT_INTERVAL, "anim_timer": 0.0,
+                "in_sight": False, "vel_y": 0.0, "gravity_vel": vel}
+
+
 def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
     """Capture the live play session on *logic*, the active runtime host, as a dict.
 
@@ -415,6 +496,7 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
     # dict while it is read.
     monster_states: Dict[str, Any] = {}
     raw = logic.monster_ai.monster_states or {}
+    gravity = getattr(logic.monster_ai, "gravity", None)
     by_obj_id = {id(t): t for t in logic.world_runtime.monster_things}
     for obj_id, state in raw.items():
         mon = by_obj_id.get(obj_id)
@@ -425,7 +507,13 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
             # _public_state also strips any cached _-prefixed runtime fields.
             clean = _public_state(state)
             clean.pop("investigating_sound", None)
+            # Falling or drifting in a gravity volume (engine.monster_gravity).
+            vel = gravity.saved_velocity(mon) if gravity is not None else None
+            if vel is not None:
+                clean["gravity_vel"] = vel
             monster_states[sid] = clean
+    if gravity is not None:
+        _capture_sleeping_gravity(logic, gravity, raw, monster_states)
 
     runtime = {
         "god_mode": bool(logic.player_runtime.god_mode),
@@ -465,6 +553,7 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
     return {
         _MAGIC: True,
         "save_version": SAVE_VERSION,
+        MASS_UNIT_KEY: MASS_UNIT_KG,
         "save_mode": SAVE_MODE_FULL,
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "map": map_name or "",
@@ -594,6 +683,12 @@ def compute_delta_level(base_level: dict, live_level: dict) -> dict:
         if base_b is None or _jsonify(live_ov) != _jsonify(base_ov):
             entry = {"id": bid}
             entry.update(live_ov)
+            if b.get("is_gravity_volume"):
+                # The record holds every gravity key the volume has (it is
+                # the whole overlay): flagged so, a key it lacks is the
+                # default on restore, not left as play has since made it.
+                # Records from before carry no flag and keep what they omit.
+                entry["is_gravity_volume"] = True
             delta_brushes.append(entry)
 
     return {"things": delta_things, "brushes": delta_brushes}
@@ -682,6 +777,7 @@ def build_snapshot(logic, *, map_name: str = "",
         return {
             _MAGIC: True,
             "save_version": SAVE_VERSION,
+            MASS_UNIT_KEY: MASS_UNIT_KG,
             "save_mode": SAVE_MODE_DELTA,   # forced: Big World never full-saves
             "world_mode": WORLD_MODE_BIGWORLD,
             "saved_at": full.get("saved_at"),
@@ -701,6 +797,7 @@ def build_snapshot(logic, *, map_name: str = "",
     common = {
         _MAGIC: True,
         "save_version": SAVE_VERSION,
+        MASS_UNIT_KEY: MASS_UNIT_KG,
         "saved_at": full.get("saved_at"),
         "map": map_name or "",
         "base_map": base_map,
@@ -764,6 +861,7 @@ def _overlay_entities(logic, level: dict, *, complete: bool = False) -> None:
     # rather than one call per Thing: a save restores the whole level at once.
     prop_session = logic.prop_runtime
     restored_props = []
+    placed = []
     for t_data in level.get("things", []):
         props = t_data.get("properties", {}) or {}
         tid = props.get("id", "")
@@ -773,6 +871,7 @@ def _overlay_entities(logic, level: dict, *, complete: bool = False) -> None:
         try:
             if "pos" in t_data and t_data["pos"] is not None:
                 live.pos = list(t_data["pos"])
+                placed.append(live)
                 if prop_session is not None:
                     restored_props.append(live)
             for k, v in props.items():
@@ -794,6 +893,13 @@ def _overlay_entities(logic, level: dict, *, complete: bool = False) -> None:
 
     if prop_session is not None and restored_props:
         prop_session.refile(restored_props)
+    # The physics bodies among them are where the save put them, and their
+    # rotation (a property, restored above) with them.
+    session = getattr(logic, 'session_runtime', None)
+    physics = getattr(session, 'physics_world', None)
+    restore = getattr(physics, 'restore_placements', None)
+    if restore is not None and placed:
+        restore(placed)
 
     # -- brushes: restore only genuinely gameplay-mutable state by id ------
     # Static geometry (pos/size/direction/…) comes from the freshly-loaded map
@@ -804,12 +910,13 @@ def _overlay_entities(logic, level: dict, *, complete: bool = False) -> None:
         live = live_brushes.get(b_data.get("id"))
         if live is None:
             continue
+        whole = bool(b_data.get("is_gravity_volume"))
         for k in _BRUSH_OVERLAY_KEYS:
             if k in _PARKABLE_KEYS:
                 _overlay_parkable(live, k, b_data)
             elif k in b_data:
                 live[k] = b_data[k]
-            else:
+            elif k not in _BRUSH_GRAVITY_KEYS or whole:
                 live.pop(k, None)
         touch(live)
 
@@ -834,6 +941,11 @@ def _restore_runtime_and_players(logic, data: dict) -> None:
     # The player was put back, not walked back: no portal crossing.
     if data.get("player"):
         logic.portal_runtime.note_player_teleported()
+    # Gravity volumes as the restored brushes say (their live state is
+    # written onto them, so it was saved with the level).
+    gravity = getattr(logic, "gravity_runtime", None)
+    if gravity is not None and gravity.volumes:
+        gravity.reload()
 
     # Player cheat flags belong to LogicPlayer.
     player_runtime = logic.player_runtime
@@ -947,6 +1059,11 @@ def _restore_runtime_and_players(logic, data: dict) -> None:
                 if mon is not None:
                     remapped[id(mon)] = _public_state(state)
             logic.monster_ai.monster_states = remapped
+            # Monsters in gravity volumes are placed afresh (their saved
+            # velocity is taken as each comes under a volume's gravity).
+            gravity = getattr(logic.monster_ai, "gravity", None)
+            if gravity is not None:
+                gravity.reset()
     except Exception:
         pass
 
@@ -1000,6 +1117,7 @@ def restore_snapshot(logic, data: dict) -> None:
     """
     if not isinstance(data, dict) or not data.get(_MAGIC):
         raise ValueError("not a Fio save file")
+    migrate_masses(data)
     # Live entity state first, so anything derived from it below is consistent.
     _overlay_entities(logic, data.get("level", {}) or {}, complete=True)
     _restore_runtime_and_players(logic, data)
@@ -1020,6 +1138,7 @@ def restore_delta(logic, data: dict, base_level: Optional[dict] = None) -> None:
     """
     if not isinstance(data, dict) or not data.get(_MAGIC):
         raise ValueError("not a Fio save file")
+    migrate_masses(data)
     delta_level = ((data.get("delta") or {}).get("level")) or {}
     if base_level:
         in_delta = {(t.get("properties") or {}).get("id")
@@ -1109,6 +1228,7 @@ def restore_auto(logic, data: dict, *, current_map_name: str = "",
     """
     if not isinstance(data, dict) or not data.get(_MAGIC):
         raise ValueError("not a Fio save file")
+    migrate_masses(data)
 
     # Big World delta save: a per-cell registry rather than a flat delta level.
     if data.get("world_mode") == WORLD_MODE_BIGWORLD:
@@ -1305,4 +1425,4 @@ def read(path: str) -> dict:
         validate_snapshot(data)
     except ValueError as exc:
         raise ValueError(f"'{os.path.basename(path)}' is not a valid save: {exc}") from None
-    return data
+    return migrate_masses(data)

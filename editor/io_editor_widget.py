@@ -15,6 +15,8 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetrics
 
+from .flow_layout import FlowLayout
+
 try:
     from .io_system import (
         OutputConnection, get_outputs, get_inputs, get_output_names,
@@ -22,6 +24,7 @@ try:
         get_entity_type_for_io, IO_REGISTRY,
         validate_connection, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT,
         GroupTarget, resolve_group_target, group_input_names,
+        entity_input_names, entity_output_names,
     )
     IO_AVAILABLE = True
 except ImportError:
@@ -177,8 +180,8 @@ class IOConnectionDialog(QDialog):
         
         # Output selector
         self.output_combo = QComboBox()
-        entity_type = get_entity_type_for_io(self.entity)
-        outputs = get_output_names(entity_type)
+        # The entity's own outputs too (a GUI's buttons: engine.gui_surface).
+        outputs = entity_output_names(self.entity)
         self.output_combo.addItems(outputs)
         self.output_combo.setEditable(True)
         form_layout.addRow("My Output:", self.output_combo)
@@ -317,7 +320,7 @@ class IOConnectionDialog(QDialog):
         target_type = get_entity_type_for_io(target_entity) if target_entity is not None else None
 
         if target_type:
-            inputs = get_input_names(target_type)
+            inputs = entity_input_names(target_entity)
             self.input_combo.addItems(inputs)
         elif target_entity is None:
             # A group: every input some member accepts (the others ignore it).
@@ -615,7 +618,7 @@ class IOEditorWidget(QWidget):
                 color: white;
                 font-weight: bold;
                 padding: 6px 8px;
-                border-radius: 3px;
+                border-radius: 0px;
             }
         """)
         layout.addWidget(self.header)
@@ -761,7 +764,7 @@ class IOEditorWidget(QWidget):
                     color: white;
                     font-weight: bold;
                     padding: 6px 8px;
-                    border-radius: 3px;
+                    border-radius: 0px;
                 }
             """)
         else:
@@ -771,7 +774,7 @@ class IOEditorWidget(QWidget):
                     color: #777777;
                     font-weight: bold;
                     padding: 6px 8px;
-                    border-radius: 3px;
+                    border-radius: 0px;
                 }
             """)
 
@@ -1083,40 +1086,72 @@ class IOInputsWidget(QWidget):
                 color: white;
                 font-weight: bold;
                 padding: 6px 8px;
-                border-radius: 3px;
+                border-radius: 0px;
             }
         """)
         layout.addWidget(self.header)
         
-        self.inputs_list = QLabel()
-        self.inputs_list.setWordWrap(True)
-        self.inputs_list.setStyleSheet("""
-            QLabel {
-                padding: 8px;
-                background-color: #2A2A2A;
-                border-radius: 3px;
-                color: #f0f0f0;
-            }
-        """)
+        # One pill per input, wrapped onto as many rows as the panel needs.
+        self.inputs_list = QWidget()
+        self.inputs_list.setObjectName('io_inputs_pills')
+        self.inputs_list.setStyleSheet(
+            "#io_inputs_pills { background-color: #2A2A2A; border-radius: 0px; }")
+        self._pills = FlowLayout(self.inputs_list, spacing=6)
+        self._pills.setContentsMargins(8, 8, 8, 8)
+        self._shown_type = object()          # nothing shown yet
+        self._names = []
         layout.addWidget(self.inputs_list)
         layout.addStretch()
-    
+
+    PILL_STYLE = """
+        QLabel {
+            background-color: #18233a;
+            color: #6ea8fe;
+            font-weight: bold;
+            padding: 4px 12px;
+            border-radius: 0px;
+        }
+    """
+    NOTE_STYLE = "QLabel { color: #f0f0f0; font-style: italic; background: transparent; }"
+
+    def input_names(self):
+        """The inputs the pills show, in order."""
+        return list(self._names)
+
+    def _show(self, entity_type, names, note=None):
+        """Rebuild the pills -- only when the entity type changed, so
+        selecting another entity of the same type costs nothing."""
+        if entity_type == self._shown_type:
+            return
+        self._shown_type = entity_type
+        self._names = list(names)
+        while self._pills.count():
+            item = self._pills.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        for name in self._names:
+            pill = QLabel(name)
+            pill.setStyleSheet(self.PILL_STYLE)
+            self._pills.addWidget(pill)
+        if note:
+            label = QLabel(note)
+            label.setStyleSheet(self.NOTE_STYLE)
+            self._pills.addWidget(label)
+        self._pills.invalidate()
+
     def set_entity(self, entity):
         try:
             from .io_system import get_input_names, get_entity_type_for_io
         except ImportError:
-            self.inputs_list.setText("<i>I/O system not available</i>")
+            self._show(None, (), "I/O system not available")
             return
-        
+
+        from .io_system import entity_input_names
         entity_type = get_entity_type_for_io(entity)
-        inputs = get_input_names(entity_type)
-        
-        if inputs:
-            text = ", ".join(f"<b>{i}</b>" for i in inputs)
-        else:
-            text = "<i>No inputs defined</i>"
-        
-        self.inputs_list.setText(text)
+        # The entity's own inputs too (a GUI's: engine.gui_surface).
+        inputs = entity_input_names(entity)
+        self._show((entity_type, tuple(inputs)), inputs,
+                   None if inputs else "No inputs defined")
 
     def set_io_enabled(self, enabled):
         """
@@ -1131,7 +1166,7 @@ class IOInputsWidget(QWidget):
                     color: white;
                     font-weight: bold;
                     padding: 6px 8px;
-                    border-radius: 3px;
+                    border-radius: 0px;
                 }
             """)
         else:
@@ -1141,6 +1176,6 @@ class IOInputsWidget(QWidget):
                     color: #777777;
                     font-weight: bold;
                     padding: 6px 8px;
-                    border-radius: 3px;
+                    border-radius: 0px;
                 }
             """)

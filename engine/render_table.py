@@ -79,6 +79,7 @@ from collections import deque
 
 from engine import brush_faces, brush_geometry, brush_placement, change_detection
 from engine.change_journal import JOURNAL, OVERFLOW, STATE
+from engine.gui_surface import LAYOUTS_KEY as _GUI_LAYOUTS_KEY
 
 #: Process-wide sources of :attr:`RenderTable.geometry_version` values (two
 #: tables never share one unless one copied the other's records) and of
@@ -141,20 +142,27 @@ class GeometryRecord:
     but unchanged brush finds its mesh again.
     """
     __slots__ = ('signature', 'convex', 'origin', 'scale', 'materials',
-                 'serial', 'surface', 'owner')
+                 'serial', 'surface', 'owner', 'patch')
 
-    def __init__(self, signature, convex, origin, scale, materials, owner=None):
+    def __init__(self, signature, convex, origin, scale, materials, owner=None,
+                 patch=None):
         self.signature = signature
         self.convex = convex
         self.origin = origin
         self.scale = scale
         self.materials = materials
         self.owner = owner
+        #: A curve's patch block (engine.patch_geometry), frozen: its mesh is
+        #: tessellated from this, not from the planes (its hull). None for a
+        #: brush.
+        self.patch = patch
         self.serial = next(_geometry_serials)
         self.surface = (
             tuple(_frozen(plane) for plane in convex.planes),
             tuple(materials[id(face)] for face in convex.faces),
             tuple(origin.tolist()), tuple(scale.tolist()), owner)
+        if patch is not None:
+            self.surface = self.surface + (patch,)
 
     @property
     def natural_scale(self):
@@ -162,7 +170,7 @@ class GeometryRecord:
         :attr:`materials`)."""
         return {key: material.natural for key, material in self.materials.items()}
 
-    def describes(self, signature, convex, materials, owner=None):
+    def describes(self, signature, convex, materials, owner=None, patch=None):
         """Whether this record already describes that surface.
 
         ``pos``/``size`` are not compared: the anchor is derived from the
@@ -172,7 +180,8 @@ class GeometryRecord:
         return (self.convex is convex
                 and self.signature == signature
                 and self.materials == materials
-                and self.owner == owner)
+                and self.owner == owner
+                and self.patch == patch)
 
 #
 # One uint16 per brush replacing the chain of dict lookups, string comparisons
@@ -205,11 +214,26 @@ CLASS_DYNAMIC         = 1 << 10
 #: constant texel size.  Read per face per frame by the textured pass, so it is
 #: resolved here with the rest of the material state.
 CLASS_TEXTURE_TILING  = 1 << 11
+#: A gravity volume (:mod:`engine.gravity_volumes`). It carries
+#: :data:`CLASS_TRIGGER` as well, so it is drawn exactly as a trigger volume
+#: is -- translucent while editing, not at all in play, never opaque, never a
+#: shadow caster -- and this bit only picks its colour (and filter group).
+CLASS_GRAVITY         = 1 << 12
+
+#: A clip brush (``engine.brush_faces.is_clip``: clip on every face): solid
+#: and invisible in play, and while editing drawn see-through by the
+#: editor's clip overlay (``core.clip_pass``) rather than by any brush pass.
+CLASS_CLIP            = 1 << 13
+
+#: Carries GUI layouts (``engine.gui_surface.LAYOUTS_KEY``): a brush whose
+#: faces may show screens. Draws nothing differently; it lets the GUI pass
+#: read :attr:`RenderTable.gui_slots` instead of looking at every brush.
+CLASS_GUI             = 1 << 14
 
 #: The classes that make a brush something other than plain opaque geometry.
 #: A row with none of these bits set goes in the opaque pass.
 CLASS_NON_OPAQUE = (CLASS_WATER | CLASS_FOG | CLASS_GLASS |
-                    CLASS_GLOW | CLASS_TRIGGER)
+                    CLASS_GLOW | CLASS_TRIGGER | CLASS_CLIP)
 
 #: Face order of the shared cube VAO -- index *i* is the face whose six vertices
 #: start at ``i * 6``.  Mirrors ``engine.renderer.core.geometry._CUBE_FACE_KEYS``; the two must
@@ -220,7 +244,7 @@ CUBE_FACE_KEYS = ('south', 'north', 'west', 'east', 'down', 'top')
 #: ``nodraw`` is dropped in play but kept visible while editing, so the two are
 #: interned separately and the play-mode filter is applied by the renderer.
 TEX_SKIP = 'caulk.jpg'
-TEX_NODRAW = 'nodraw.jpg'
+from .tool_textures import NODRAW as TEX_NODRAW  # noqa: E402
 TEX_DEFAULT = 'default.png'
 
 #: Interned id meaning "no texture on this face".
@@ -260,7 +284,10 @@ def _brush_class_bits(brush) -> int:
         bits |= CLASS_HIDDEN_AUTHORED
 
     shader = brush.get('shader')
-    if is_water_brush(brush):
+    if brush.get('is_gravity_volume'):
+        # Before water and fog: a volume is never either (engine.brush_kinds).
+        bits |= CLASS_TRIGGER | CLASS_GRAVITY
+    elif is_water_brush(brush):
         bits |= CLASS_WATER
     elif brush.get('is_fog') or shader == 'Fog':
         bits |= CLASS_FOG
@@ -274,6 +301,8 @@ def _brush_class_bits(brush) -> int:
     elif brush.get('is_trigger'):
         bits |= CLASS_TRIGGER
 
+    if brush_faces.is_clip(brush):
+        bits |= CLASS_CLIP
     if brush.get('operation') == 'subtract':
         bits |= CLASS_SUBTRACT
     if (brush.get('is_mover', False) or brush.get('is_door', False)
@@ -281,6 +310,8 @@ def _brush_class_bits(brush) -> int:
         bits |= CLASS_DYNAMIC
     if brush.get('texture_tiling', False):
         bits |= CLASS_TEXTURE_TILING
+    if _GUI_LAYOUTS_KEY in brush:
+        bits |= CLASS_GUI
     if brush_geometry.brush_has_geometry(brush):
         bits |= CLASS_HAS_GEOMETRY
         # A convex brush's faces are its planes: textured if any face's one
@@ -296,7 +327,8 @@ def _brush_class_bits(brush) -> int:
 
     # The shadow pass's caster filter, hoisted out of its per-frame Python walk.
     if not (bits & (CLASS_HIDDEN_AUTHORED | CLASS_TRIGGER | CLASS_FOG |
-                    CLASS_WATER | CLASS_GLASS | CLASS_GLOW | CLASS_SUBTRACT)):
+                    CLASS_WATER | CLASS_GLASS | CLASS_GLOW | CLASS_SUBTRACT |
+                    CLASS_CLIP)):
         bits |= CLASS_SHADOW_CASTER
 
     return bits
@@ -483,6 +515,26 @@ def _emissive_light(brush):
     return (intensity, radius)
 
 
+def _seam_input(brush):
+    """What :func:`engine.patch_seams.find_seams` reads of a curve: its
+    ``pos`` and control points as the float64 bytes
+    :func:`engine.patch_geometry.world_points` makes of them, and a deep copy
+    of every other patch key -- exact, and never sharing a list with it."""
+    import copy
+    from engine import patch_geometry
+    patch = brush.get(patch_geometry.KEY)
+    pos = np.asarray(brush.get('pos') or (0, 0, 0), dtype=np.float64).tobytes()
+    if not isinstance(patch, dict):
+        return (pos, None)
+    rest = []
+    for key in sorted(patch):
+        if key == 'points':
+            rest.append((key, np.asarray(patch[key], dtype=np.float64).tobytes()))
+        else:
+            rest.append((key, copy.deepcopy(patch[key])))
+    return (pos, tuple(rest))
+
+
 class RenderTable:
     """A dense projection of a brush list, kept current by change, not polling.
 
@@ -494,7 +546,7 @@ class RenderTable:
 
     __slots__ = (tuple(name for name, *_ in _COLUMNS) + (
         'generation', 'count', 'ids', 'slot_of_id', 'brushes',
-        'dynamic_slots', 'emissive_slots', '_emissive_mask', '_emissive_of', '_emit_colour', '_emit_params', 'geometry_records', 'geometry_serial',
+        'dynamic_slots', 'gui_slots', 'emissive_slots', '_emissive_mask', '_emissive_of', '_emit_colour', '_emit_params', 'geometry_records', 'geometry_serial',
         'geometry_version',
         '_tex_ids', '_tex_names',
         '_epoch', '_row_tuple', '_slot_of_obj', 'rows_read', 'refs',
@@ -503,7 +555,7 @@ class RenderTable:
         'material_version', 'extent_version', 'transform_version',
         '_transform_log', '_writing', 'shown_version', '_row_list',
         '_brush_lights_kept', '_caustics_kept', '_aux_kept',
-        '_row_list_version', '__weakref__'))
+        '_row_list_version', '_curve_slots', '_seam_of', '_seam_memo', '__weakref__'))
 
     @property
     def center(self):
@@ -555,6 +607,10 @@ class RenderTable:
         #: re-read per frame.  Recomputed whenever the table reconciles, from
         #: :data:`CLASS_DYNAMIC`, so it cannot drift from the classification.
         self.dynamic_slots = np.empty(0, dtype=np.int32)
+        #: Slots of the brushes carrying GUI layouts (:data:`CLASS_GUI`), kept
+        #: with :attr:`dynamic_slots`. Empty in a map with no GUI, so the GUI
+        #: pass costs nothing there.
+        self.gui_slots = np.empty(0, dtype=np.int32)
         #: The emissive Glow and Water brushes -- the rows that are lights --
         #: kept apart from the per-row columns: a row pays nothing for a
         #: light it is not. ``_emissive_of`` is what the rows resolved
@@ -628,6 +684,18 @@ class RenderTable:
         self._row_list_version = None
         #: ``id(brush)`` -> slot, for applying the change journals.
         self._slot_of_obj: dict = {}
+        #: The slots of the curves (engine.patch_geometry), and the seam each
+        #: one that touches another has (``id(brush)`` -> seam,
+        #: engine.patch_seams): a curve's record is tessellated with it, so
+        #: touching curves meet without a crack. Empty in a map with none.
+        self._curve_slots: set = set()
+        self._seam_of: dict = {}
+        #: What :meth:`refresh_transforms` last found the seams with: its
+        #: re-read curves' slots, identities and seam inputs
+        #: (:func:`_seam_input`). Cleared by every other seam find and by
+        #: :meth:`adopt`, so while it holds, the seams were last found from
+        #: exactly these inputs, and finding them again would change nothing.
+        self._seam_memo = None
         #: Rows whose brush dict the last :meth:`begin_frame` read (Debug
         #: Tables shows it: on a still frame it is the movers and doors).
         self.rows_read = 0
@@ -773,6 +841,8 @@ class RenderTable:
         """The dense id for a texture *name*, assigning one on first sight."""
         if not name:
             return TEX_NONE
+        if name != TEX_NODRAW and brush_faces.is_nodraw_texture(name):
+            name = TEX_NODRAW       # an old map's nodraw.jpg is nodraw too
         tid = self._tex_ids.get(name)
         if tid is None:
             tid = len(self._tex_names)
@@ -832,9 +902,68 @@ class RenderTable:
             convex, brush.get('texture_tiling', False))
         signature = brush_geometry.geometry_signature(brush)
         owner = brush.get('id')
-        if previous is not None and previous.describes(signature, convex, materials, owner):
+        patch = brush.get('patch')
+        if isinstance(patch, dict):
+            from engine import patch_geometry
+            patch = patch_geometry.frozen(patch, self._seam_of.get(id(brush)))
+        else:
+            patch = None
+        if previous is not None and previous.describes(signature, convex, materials,
+                                                       owner, patch):
             return previous
-        return GeometryRecord(signature, convex, origin, scale, materials, owner)
+        return GeometryRecord(signature, convex, origin, scale, materials, owner,
+                              patch)
+
+    # -- curve seams (engine.patch_seams) ------------------------------------
+
+    def _update_seams(self, brushes, touched=None):
+        """Find the curves' seams again; return the curve slots whose seam
+        changed (their records must be made again).
+
+        *touched* names the slots just re-read: when it holds no curve,
+        nothing a seam is found from changed, and nothing is done. A map with
+        no curves pays one set test."""
+        if not self._curve_slots and not self._seam_of:
+            return []
+        if touched is not None and self._curve_slots.isdisjoint(touched):
+            return []
+        self._seam_memo = None
+        slots = sorted(self._curve_slots)
+        if len(slots) < 2:
+            found = {}
+        else:
+            from engine import patch_seams
+            found = patch_seams.find_seams([brushes[s] for s in slots])
+        seam_of = {id(brushes[slots[k]]): seam for k, seam in found.items()}
+        old = self._seam_of
+        changed = [s for s in slots
+                   if seam_of.get(id(brushes[s])) != old.get(id(brushes[s]))]
+        self._seam_of = seam_of
+        return changed
+
+    def _note_curves(self, brushes, slots):
+        """Keep :attr:`_curve_slots` right for re-read *slots*."""
+        for slot in slots:
+            if isinstance(brushes[slot].get('patch'), dict):
+                self._curve_slots.add(slot)
+            else:
+                self._curve_slots.discard(slot)
+
+    def _reseam_records(self, brushes, slots):
+        """Make the records of the curves at *slots* again (their seam
+        changed); return whether any was replaced."""
+        replaced = False
+        for slot in slots:
+            gid = int(self.geometry_id[slot])
+            if gid < 0 or gid >= len(self.geometry_records):
+                continue
+            previous = self.geometry_records[gid]
+            record = self._geometry_record(slot, brushes[slot], previous)
+            if record is not None and record is not previous:
+                self.geometry_records[gid] = record
+                self.geometry_serial[gid] = record.serial
+                replaced = True
+        return replaced
 
     # -- row resolution ----------------------------------------------------
 
@@ -1330,12 +1459,16 @@ class RenderTable:
         self.brushes = list(peer.brushes)
         self.refs = peer.refs.copy()
         self.dynamic_slots = peer.dynamic_slots.copy()
+        self.gui_slots = peer.gui_slots.copy()
         self._emissive_of = dict(peer._emissive_of)
         self.emissive_slots = peer.emissive_slots.copy()
         self._emit_colour = peer._emit_colour.copy()
         self._emit_params = peer._emit_params.copy()
         self.geometry_records = list(peer.geometry_records)
         self.geometry_serial = peer.geometry_serial.copy()
+        self._curve_slots = set(peer._curve_slots)
+        self._seam_of = dict(peer._seam_of)
+        self._seam_memo = None
         self.geometry_version = peer.geometry_version   # same records
         self._tex_ids = dict(peer._tex_ids)
         self._tex_names = list(peer._tex_names)
@@ -1447,6 +1580,16 @@ class RenderTable:
         self._resolve_warm_rows(range(n), brushes)
         fresh = [slot for slot in range(n) if slot not in survivors]
         self._resolve_cold_rows(fresh, brushes)
+        # The curves, and their seams with each other (engine.patch_seams):
+        # a surviving curve whose seam changed is made again too.
+        self._curve_slots = {
+            slot for slot in np.flatnonzero(
+                self.class_bits[:n] & CLASS_HAS_GEOMETRY).tolist()
+            if isinstance(brushes[slot].get('patch'), dict)}
+        reseam = set(self._update_seams(brushes)) & survivors
+        for slot in reseam:
+            new_geometry_records[slot] = self._geometry_record(
+                slot, brushes[slot], new_geometry_records[slot])
         for slot in fresh:
             # The same brush re-resolved because it is in the dirty journal:
             # its old record may still describe its surface exactly.
@@ -1494,6 +1637,8 @@ class RenderTable:
         self.count = n
         self.dynamic_slots = np.flatnonzero(
             self.class_bits[:n] & CLASS_DYNAMIC).astype(np.int32)
+        self.gui_slots = np.flatnonzero(
+            self.class_bits[:n] & CLASS_GUI).astype(np.int32)
         self._index_emissive()
         self._forget_row_changes()    # mapping or row set may have changed
         self.generation += 1
@@ -1522,6 +1667,24 @@ class RenderTable:
             self.extent_version += 1
         self._note_transforms(idx)
         self.rows_read += len(slots)
+        # A curve moved: the curves it touches -- before and after -- meet
+        # it along other edges now (engine.patch_seams).
+        curves = [slot for slot in slots if slot in self._curve_slots]
+        if not curves:
+            reseam = self._update_seams(brushes, slots)
+        else:
+            # The editor re-reads its selection every frame (refresh_edited):
+            # a selected curve that has not moved since the seams were found
+            # from it would find every curve's seams again, to no change.
+            memo = tuple((int(slot), id(brushes[slot]), _seam_input(brushes[slot]))
+                         for slot in curves)
+            if memo == self._seam_memo:
+                reseam = []
+            else:
+                reseam = self._update_seams(brushes, slots)
+                self._seam_memo = memo
+        if reseam and self._reseam_records(brushes, reseam):
+            self.geometry_version = next(_geometry_versions)
 
     @_writes
     def refresh_rows(self, brushes, slots):
@@ -1546,6 +1709,15 @@ class RenderTable:
         if not all(np.array_equal(getattr(self, name)[slots], was)
                    for name, was in zip(_MATERIAL_COLUMNS, before)):
             self.material_version += 1
+        # Curve seams first (engine.patch_seams): a re-read curve's record is
+        # made with its new seam, and a neighbour whose seam it changed --
+        # one it touched before or touches now -- is made again below.
+        slots_set = set(slots)
+        was_curve = not self._curve_slots.isdisjoint(slots_set)
+        self._note_curves(brushes, slots)
+        reseam = self._update_seams(
+            brushes, None if was_curve else slots)
+        reseam = [slot for slot in reseam if slot not in slots_set]
         replaced = False
         for slot in slots:
             brush = brushes[slot]
@@ -1560,11 +1732,15 @@ class RenderTable:
                 self.geometry_records[gid] = record
                 self.geometry_serial[gid] = record.serial
                 replaced = True
+        if reseam and self._reseam_records(brushes, reseam):
+            replaced = True
         if replaced:
             self.geometry_version = next(_geometry_versions)
         if slots:
             self.dynamic_slots = np.flatnonzero(
                 self.class_bits[:self.count] & CLASS_DYNAMIC).astype(np.int32)
+            self.gui_slots = np.flatnonzero(
+                self.class_bits[:self.count] & CLASS_GUI).astype(np.int32)
             self._index_emissive()
 
     def _refresh_in_place(self, brushes, n, epoch, dirty_objects, rows_known=False):

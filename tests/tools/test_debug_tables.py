@@ -906,3 +906,66 @@ def test_the_highlighted_row_is_drawn_marked(real_world_window):
     assert model.data(model.index(row, 0), Qt.BackgroundRole) is not None
     other = (row + 1) % model.rowCount()
     assert model.data(model.index(other, 0), Qt.BackgroundRole) is None
+
+
+# -- Soma rows: copied under the tick lock; tables that go are cleared ---------
+
+def _soma_world():
+    from tests.physics.test_dynamic_bodies import _drum_brush, _floor, _prop, _world
+    world = _world(_floor())
+    world.rebuild([_drum_brush(_prop((x, 0.0, 0.0))) for x in (0.0, 200.0)])
+    world.step(world.FIXED_DT)
+    return world
+
+
+def test_a_busy_tick_lock_keeps_the_last_soma_copy(window):
+    """Soma repacks (renumbering its rows) under the tick lock: the columns
+    and the row ids are copied together under it, never waiting for it."""
+    import threading
+
+    instrument, _ = window
+    logic = instrument.main_window.view_3d.logic_thread
+    logic.session_runtime.physics_world = _soma_world()
+    try:
+        instrument.refresh()
+        before = instrument.soma
+        assert before is not None and before.count == 2
+
+        held, release = threading.Event(), threading.Event()
+
+        def tick():
+            with logic._tick_lock:
+                held.set()
+                release.wait(5.0)
+
+        worker = threading.Thread(target=tick)
+        worker.start()
+        held.wait(5.0)
+        try:
+            instrument.refresh()                  # returns: does not block
+            assert instrument.soma is before      # the last copy is kept
+        finally:
+            release.set()
+            worker.join()
+        instrument.refresh()
+        assert instrument.soma is not before      # free again: copied afresh
+    finally:
+        logic.session_runtime.physics_world = None
+
+
+def test_a_table_that_goes_is_cleared_from_its_raw_view(window):
+    """After Stop the Soma table is None: its raw view showed the last
+    session's rows."""
+    instrument, _ = window
+    logic = instrument.main_window.view_3d.logic_thread
+    logic.session_runtime.physics_world = _soma_world()
+    try:
+        instrument.refresh()
+        raw = instrument.soma_raw
+        assert raw.selector.count() > 0 and raw.model.rowCount() == 2
+    finally:
+        logic.session_runtime.physics_world = None
+    instrument.refresh()
+    assert instrument.soma is None
+    assert raw.table is None and raw.selector.count() == 0
+    assert raw.model.rowCount() == 0 and raw.meta.text() == ""

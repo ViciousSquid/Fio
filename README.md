@@ -122,6 +122,7 @@ Objects can send inputs to other objects, react to events, maintain persistent t
 * Player starts
 * Procedural terrain
 * World portals
+* Gravity volumes
 * BigWorld simulation-distance management
 
 LogicState provides object-local typed state including strings, integers, floats, booleans, null values and UUIDs.
@@ -255,6 +256,10 @@ GLB materials' roughness and metalness factors and an MTL's `Pr` / `Pm` / `Ke` a
 Fio supports non-Euclidean world connections between arbitrary locations using portal rendering techniques including stencil-buffer masking and oblique near-plane clipping.
 
 There is no requirement for BSP, VIS/PVS preprocessing or offline visibility compilation.
+
+### Gravity volumes
+
+Any box brush can become a gravity volume (right-click **Gravity Volume** with a brush selected). Inside it, gravity pulls down, up or towards any wall, at any strength, or not at all for zero-g. Its I/O inputs (`SetGravity`, Enable/Disable) change it at runtime, blended over a set time. The player turns to stand on the new floor. Physics props and physics brushes, walking monsters and saved games follow the volume's gravity, and flying monsters take its up direction. A placed Prop stays where it is; a carryable Prop that the player drops falls by the volume's gravity. Use **Prop Physics** for a fully simulated body. A map with no gravity volumes pays nothing for them. `maps/gravity_test.json` shows them in use.
 
 ---
 

@@ -128,14 +128,14 @@ def test_a_plain_prop_has_no_explosive_section(editor):
     """Exploding is a prop_physics's: a Prop is scenery."""
     panel = _show(editor, Prop(properties={"name": "rock"}))
     assert not [b for b in panel.findChildren(QCheckBox)
-                if b.text() == "Explodes when damaged"]
+                if b.text() == "Explodes"]
 
 
 def test_the_explosive_section_switches_its_settings_on(editor):
     from engine.prop_entity import prop_physics
     barrel = prop_physics(properties={"name": "barrel"})
     panel = _show(editor, barrel)
-    explosive = _check(panel, "Explodes when damaged")
+    explosive = _check(panel, "Explodes")
     spins = [s for s in panel.findChildren(QSpinBox) if s.toolTip().startswith(
         ("Damage it takes", "Damage dealt", "How far the blast", "How hard the blast"))]
     assert len(spins) == 4 and not any(s.isEnabled() for s in spins)

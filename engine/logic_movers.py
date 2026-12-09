@@ -286,6 +286,16 @@ class LogicMovers:
                 )
                 logic.io_manager.fire_output(brush, "OnFullyOpen")
 
+            if state.get("stop_here"):
+                # MoveToPathNode: there, and stays (an elevator's floor).
+                # Off, as at the end of a path (journalled, so the mover
+                # table's start_on column follows), or its row would step
+                # it back toward its authored travel.
+                brush["start_on"] = False
+                touch(brush)
+                self.mover_path_states.pop(idx, None)
+                return
+
             wait_time = node.get_wait_time()
             if wait_time > 0.0:
                 state["waiting"] = True

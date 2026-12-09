@@ -22,6 +22,7 @@ had. Switched on, a Lit frame is drawn like this (``render_scene`` calls in):
 import json
 import math
 import os
+import struct
 import time
 import weakref
 
@@ -31,7 +32,7 @@ import OpenGL.GL as gl
 from engine.renderer.core import gl_state
 from OpenGL.GL.shaders import compileProgram, compileShader
 
-from engine import change_detection, hd_graphics
+from engine import brush_placement, change_detection, hd_graphics
 from engine.constants import RENDER_MODE_LIT
 from engine.renderer.core.uniform_rows import uniform_rows
 from engine.renderer.hd_high import hdr, skylight, surface
@@ -42,6 +43,9 @@ from ..core.raw_calls import (
     buffer_data, buffer_sub_data, draw_elements_instanced, uniform_matrix4)
 
 ENV_MAP_SIZE = (512, 256)
+
+#: Four values as GL holds them: 32-bit floats (the clear colour).
+_FOUR_FLOATS = struct.Struct('4f')
 #: Frames between redraws of a procedural sky's environment map while its
 #: clouds drift, and how far (in cloud features) they must have drifted.
 ENV_DRIFT_FRAMES = 90
@@ -452,6 +456,15 @@ class EnvironmentMixin:
         self._env_shadow_static_tex = 0
         self._env_shadow_static_sig = None
         self._env_shadow_dynamic_sig = None
+        #: The exact light matrix each sun layer was last drawn with, and
+        #: whether an Environment change asks for them to be checked.
+        self._env_shadow_static_matrix = None
+        self._env_shadow_dynamic_matrix = None
+        self._env_shadow_recheck = False
+        #: What the sun map's moving layer was last drawn from: ``(state,
+        #: moving brush keys, model keys, resolved models)``
+        #: (:meth:`_env_sun_shadows`), or None.
+        self._env_shadow_moved = None
         # The sky light volume (skylight.py): the texture, the grid it was
         # built for, what it was built from, and when.
         self._env_skylight_tex = 0
@@ -575,7 +588,7 @@ class EnvironmentMixin:
             if terrain is not None:
                 return terrain
         if 'sampler2D behind' in source:
-            return source       # redraws the frame's own pixels (portal fade)
+            return source       # redraws the frame's own pixels (portal fade, shimmer)
         return hdr.classic_source(source)
 
     def _hd_program_ready(self, program):
@@ -586,6 +599,12 @@ class EnvironmentMixin:
         if index != gl.GL_INVALID_INDEX:
             gl.glUniformBlockBinding(int(program), index, hdr.HDR_BLOCK_BINDING)
             self._hd_programs.append(int(program))
+            if self._hdr_state is None:
+                # A block read with no buffer at its binding point is
+                # undefined (Apple's software renderer crashes on it): until
+                # the first frame says otherwise, the block says "not an HD
+                # frame", which is what such a draw then is.
+                self._hdr_set(False)
 
     def _hdr_set(self, active):
         """Tell every classic program whether what it draws is an HD frame
@@ -761,7 +780,13 @@ class EnvironmentMixin:
             self._env_surface_state.clear()
             self._env_sun_dir = env.sun_direction()
             self._env_sun_rgb = env.sun_radiance()
-            self._env_shadow_static_sig = None
+            # The sun's depth map depends on the light matrix, its size and
+            # the casters -- not on exposure, bloom, tint or clouds. A layer
+            # is redrawn after an Environment change only when the exact
+            # matrix it was drawn with is not the one this frame uses (the
+            # direction and size are in its signature already); redrawing it
+            # otherwise drew the same map again.
+            self._env_shadow_recheck = True
         try:
             self._env_update_map(config, camera_pos)
             self._env_update_exposure(config, camera_pos)
@@ -783,11 +808,25 @@ class EnvironmentMixin:
         self._hdr_set(True)
         self._env_frame_fog()
         # The clear colour is a display colour too.
-        clear = [float(v) for v in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
+        clear = self._view_clear_colour(config)
         self._env_clear_colour = clear
         scene = hdr.display_to_scene(clear[:3], self._env_base_exposure)
         gl.glClearColor(*[max(c, 0.0) ** (1.0 / 2.2) for c in scene], clear[3])
         return True
+
+    def _view_clear_colour(self, config):
+        """The clear colour GL holds: the one the view set, when it says
+        (``clear_colour``: as given to glClearColor, held by GL as 32-bit
+        floats), else asked."""
+        given = config.get('clear_colour')
+        if given is None or self._probe_capture_pass:
+            return [float(v) for v in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
+        clear = list(_FOUR_FLOATS.unpack(_FOUR_FLOATS.pack(*given)))
+        if change_detection.ORACLE:
+            asked = [float(v) for v in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
+            if asked != clear:
+                change_detection.missed(f"clear colour: given {clear}, held {asked}")
+        return clear
 
     def _env_end_portal(self):
         """A portal's view inside an HD frame is finished: back to the phase
@@ -846,7 +885,8 @@ class EnvironmentMixin:
         lamps = self._env_lamps(config)
         ambient = tuple(float(v) for v in getattr(self.view_distance, 'ambient', (0, 0, 0)))
         terrain = config.get('terrain', None)
-        terrain = bool(terrain is not None and getattr(terrain, 'enabled', False))
+        terrain = bool(terrain is not None and getattr(terrain, 'enabled', False)) or any(
+            getattr(other, 'enabled', False) for other in (config.get('terrains') or ()))
         key = (self._env_map_key, ambient, self._env_lamps_key, env.exposure, terrain)
         if key != self._env_exposure_key:
             self._env_exposure_key = key
@@ -1219,7 +1259,7 @@ class EnvironmentMixin:
             gl.glColorMask(gl.GL_TRUE, gl.GL_TRUE, gl.GL_TRUE, gl.GL_TRUE)
             gl_state.glPolygonMode(gl.GL_FRONT_AND_BACK, gl.GL_FILL)
             if mode == hd_graphics.SKY_NONE:
-                previous_clear = [float(v) for v in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
+                previous_clear = self._view_clear_colour(config)
                 gl.glClearColor(*self._env_ground, 1.0)
                 gl.glClear(gl.GL_COLOR_BUFFER_BIT)
                 gl.glClearColor(*previous_clear)
@@ -1397,6 +1437,11 @@ class EnvironmentMixin:
         if not self._env_shadow_fbo:
             self._env_shadow_fbo = int(gl.glGenFramebuffers(1))
             self._env_shadow_static_fbo = int(gl.glGenFramebuffers(1))
+        # Attaching binds each framebuffer: the frame's own is bound again
+        # after, or what is drawn next lands in the static sun map (which
+        # then holds it until its next redraw).
+        draw = int(gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING))
+        read = int(gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING))
         for framebuffer, texture in ((self._env_shadow_fbo, self._env_shadow_tex),
                                      (self._env_shadow_static_fbo,
                                       self._env_shadow_static_tex)):
@@ -1405,6 +1450,8 @@ class EnvironmentMixin:
                                       gl.GL_TEXTURE_2D, texture, 0)
             gl.glDrawBuffer(gl.GL_NONE)
             gl.glReadBuffer(gl.GL_NONE)
+        gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, draw)
+        gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, read)
         self._env_shadow_size = size
         self._env_shadow_static_sig = None
 
@@ -1733,19 +1780,173 @@ class EnvironmentMixin:
         self._env_sun_texel = texel
         self._env_shadow_ready = True
         frame = (frame_key, self._env_sun_dir, size)
+        exact = matrix.to_bytes()
+        recheck = self._env_shadow_recheck
+        self._env_shadow_recheck = False
         previous = self._env_shadow_static_sig
         static_current = (previous is not None and previous[0] == frame
-                          and (previous[1] is static_keys or previous[1] == static_keys))
+                          and (previous[1] is static_keys or previous[1] == static_keys)
+                          and not (recheck and self._env_shadow_static_matrix != exact))
         previous = self._env_shadow_dynamic_sig
         dynamic_current = (static_current and previous is not None
                            and (previous[0] is moving_keys or previous[0] == moving_keys)
-                           and previous[1] == model_keys)
+                           and previous[1] == model_keys
+                           and not (recheck and self._env_shadow_dynamic_matrix != exact))
         if static_current and dynamic_current:
             return
         self._env_shadow_static_sig = (frame, static_keys)
         self._env_shadow_dynamic_sig = (moving_keys, model_keys)
+        if not static_current:
+            self._env_shadow_static_matrix = exact
+        self._env_shadow_dynamic_matrix = exact
+        # The moving layer is redrawn only where a mover changed: the texels
+        # its bounds cover as it was drawn last time and as it is now. Every
+        # other texel holds the same casters at the same places, so the
+        # depth already there is the depth a whole redraw would put there.
+        # The whole map is drawn instead when that cannot be told from the
+        # keys -- the static layer redrawn, rows that came or went, a mesh
+        # that loaded, angled geometry rebuilt, another matrix.
+        resolved = self._resolved_model_casters(entity_table, in_models, 'sun')
+        state = (exact, size, self._geo_layout_key(table), self.instance_model_casters)
+        kept = self._env_shadow_moved
+        region = (0, 0, size, size)
+        if static_current and kept is not None and kept[0] == state and kept[3] is resolved:
+            region = self._env_changed_rect(kept[1], moving_keys, entity_table,
+                                            kept[2], model_keys, exact, size)
+        self._env_shadow_moved = (state, moving_keys, model_keys, resolved)
         self._env_draw_shadow_map(table, static_slots, moving_slots, entity_table,
-                                  in_models, matrix, size, not static_current)
+                                  resolved, len(in_models), matrix, size,
+                                  not static_current, region)
+
+    #: Texels a changed caster's rectangle is widened by on each side:
+    #: rasterising covers a texel whose centre a triangle holds, and the
+    #: bounds are projected in double precision, the vertices in single.
+    SHADOW_RECT_MARGIN = 2
+
+    #: Changed casters beyond which a depth map is drawn whole again rather
+    #: than their bounds worked out one by one.
+    SHADOW_CHANGED_ROWS = 32
+
+    def _changed_caster_bounds(self, old_brushes, new_brushes, entity_table,
+                               old_models, new_models):
+        """The world bounds of every brush and shadow-casting model whose
+        keys (:meth:`_kept_casters_in_reach`,
+        :meth:`_kept_shadow_models_in_reach`) differ between *old_* and
+        *new_*, as it was and as it is: ``(boxes, spheres)``, lists of
+        ``(x, y, z, hx, hy, hz)`` and ``(x, y, z, radius)``. ``([], [])``
+        when nothing changed; None when it cannot be told row by row -- the
+        rows themselves are not the same, more than
+        :attr:`SHADOW_CHANGED_ROWS` changed -- or a bound is not known (a
+        model whose mesh is not loaded is infinite).
+
+        A brush is bounded by its turned box, a model by its mesh's sphere
+        scaled by its longest axis: the bounds the view's cull uses
+        (``turned_bounds``, :meth:`_entity_radii`)."""
+        boxes, spheres = [], []
+        if old_brushes is not new_brushes and old_brushes != new_brushes:
+            if not old_brushes or not new_brushes or old_brushes[0] != new_brushes[0]:
+                return None
+            old = np.frombuffer(old_brushes[1], dtype=np.float64)
+            new = np.frombuffer(new_brushes[1], dtype=np.float64)
+            count = len(new) // 10
+            if len(old) != len(new) or len(new) != 10 * count:
+                return None
+            # Laid out as every centre (3), every half (3), every turn (4).
+            differ = old != new
+            changed = (differ[:3 * count].reshape(count, 3).any(axis=1)
+                       | differ[3 * count:6 * count].reshape(count, 3).any(axis=1)
+                       | differ[6 * count:].reshape(count, 4).any(axis=1))
+            rows = np.flatnonzero(changed)
+            if len(rows) > self.SHADOW_CHANGED_ROWS:
+                return None
+            for values in (old, new):
+                turned = brush_placement.turned_bounds(
+                    np.concatenate((values[:3 * count].reshape(count, 3)[rows],
+                                    values[3 * count:6 * count].reshape(count, 3)[rows]),
+                                   axis=1),
+                    values[6 * count:].reshape(count, 4)[rows])
+                boxes.extend(turned.tolist())
+        if old_models is not new_models and old_models != new_models:
+            if (not old_models or not new_models or old_models[0] != new_models[0]
+                    or old_models[1] != new_models[1]):
+                return None
+            pos_dtype = entity_table.pos.dtype
+            base_dtype = entity_table.model_base_matrix.dtype
+            width = entity_table.model_base_matrix.shape[1]
+            old_pos = np.frombuffer(old_models[2], dtype=pos_dtype).reshape(-1, 3)
+            new_pos = np.frombuffer(new_models[2], dtype=pos_dtype).reshape(-1, 3)
+            old_base = np.frombuffer(old_models[3], dtype=base_dtype).reshape(-1, width)
+            new_base = np.frombuffer(new_models[3], dtype=base_dtype).reshape(-1, width)
+            changed = np.zeros(len(new_pos), dtype=bool)
+            if old_models[2] != new_models[2]:
+                changed |= (old_pos != new_pos).any(axis=1)
+            if old_models[3] != new_models[3]:
+                changed |= (old_base != new_base).any(axis=1)
+            rows = np.flatnonzero(changed)
+            if len(rows) > self.SHADOW_CHANGED_ROWS:
+                return None
+            recipe_radii = self._model_recipe_radii(entity_table)
+            recipes = np.frombuffer(new_models[1], dtype=entity_table.model_recipe_id.dtype)
+            known = len(recipe_radii)
+            for row, recipe in zip(rows.tolist(), recipes[rows].tolist()):
+                if not 0 <= recipe < known:
+                    return None
+                local = float(recipe_radii[recipe])
+                for positions, bases in ((old_pos, old_base), (new_pos, new_base)):
+                    x, y, z = positions[row].tolist()
+                    b = bases[row].tolist()
+                    radius = local * max(math.sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]),
+                                         math.sqrt(b[4] * b[4] + b[5] * b[5] + b[6] * b[6]),
+                                         math.sqrt(b[8] * b[8] + b[9] * b[9] + b[10] * b[10]))
+                    if not math.isfinite(radius):
+                        return None
+                    spheres.append((x, y, z, radius))
+        return boxes, spheres
+
+    def _env_changed_rect(self, old_moving, new_moving, entity_table,
+                          old_models, new_models, exact, size):
+        """``(x0, y0, x1, y1)``: the texels of the sun map, *size* square,
+        under every caster that changed (:meth:`_changed_caster_bounds`),
+        seen through the light matrix whose bytes are *exact*. None when no
+        caster changed or none of them falls on the map; the whole map when
+        the changes cannot be told row by row."""
+        whole = (0, 0, size, size)
+        c = np.frombuffer(exact, dtype=np.float32).reshape(4, 4).tolist()
+        if c[0][3] != 0.0 or c[1][3] != 0.0 or c[2][3] != 0.0 or c[3][3] != 1.0:
+            return whole                             # not a parallel projection
+        changed = self._changed_caster_bounds(old_moving, new_moving, entity_table,
+                                              old_models, new_models)
+        if changed is None:
+            return whole
+        boxes, spheres = changed
+        if not boxes and not spheres:
+            return None                              # the same rows, unchanged
+        # A world point's x, y on the map, -1 to 1 (columns: c[column][row]).
+        ax, bx, cx, dx = c[0][0], c[1][0], c[2][0], c[3][0]
+        ay, by, cy, dy = c[0][1], c[1][1], c[2][1], c[3][1]
+        spans = [(ax * x + bx * y + cx * z + dx, ay * x + by * y + cy * z + dy,
+                  abs(ax) * hx + abs(bx) * hy + abs(cx) * hz,
+                  abs(ay) * hx + abs(by) * hy + abs(cy) * hz)
+                 for x, y, z, hx, hy, hz in boxes]
+        spread_x = math.sqrt(ax * ax + bx * bx + cx * cx)
+        spread_y = math.sqrt(ay * ay + by * by + cy * cy)
+        spans.extend((ax * x + bx * y + cx * z + dx, ay * x + by * y + cy * z + dy,
+                      radius * spread_x, radius * spread_y)
+                     for x, y, z, radius in spheres)
+        low_x = min(mx - rx for mx, _my, rx, _ry in spans)
+        low_y = min(my - ry for _mx, my, _rx, ry in spans)
+        high_x = max(mx + rx for mx, _my, rx, _ry in spans)
+        high_y = max(my + ry for _mx, my, _rx, ry in spans)
+        if not all(map(math.isfinite, (low_x, low_y, high_x, high_y))):
+            return whole
+        margin = self.SHADOW_RECT_MARGIN
+        x0 = max(0, math.floor((low_x * 0.5 + 0.5) * size) - margin)
+        y0 = max(0, math.floor((low_y * 0.5 + 0.5) * size) - margin)
+        x1 = min(size, math.ceil((high_x * 0.5 + 0.5) * size) + margin)
+        y1 = min(size, math.ceil((high_y * 0.5 + 0.5) * size) + margin)
+        if x0 >= x1 or y0 >= y1:
+            return None                              # changed off the map only
+        return (x0, y0, x1, y1)
 
     def _env_depth_programs(self):
         """The depth-only programs: per-object and instanced, built from the
@@ -1769,15 +1970,25 @@ class EnvironmentMixin:
                 programs['sun_depth_batched'] = None
         return programs['sun_depth'], programs['sun_depth_instanced']
 
-    def _env_draw_shadow_map(self, table, static, moving, entity_table, in_models,
-                             matrix, size, redraw_static):
+    def _env_draw_shadow_map(self, table, static, moving, entity_table, resolved,
+                             model_count, matrix, size, redraw_static, region):
+        """The static layer when *redraw_static*, then the moving one: the
+        static depth copied and the movers drawn over it -- across the whole
+        map, or, when the static layer was not redrawn, only within *region*
+        (``(x0, y0, x1, y1)`` texels, or None for none), outside which the
+        moving layer is the static copy already."""
         plain, instanced = self._env_depth_programs()
-        previous_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
-        previous_viewport = [int(v) for v in gl.glGetIntegerv(gl.GL_VIEWPORT)]
+        bound = self._postfx_bound()
+        if bound is not None:
+            previous_fbo, previous_viewport = bound
+        else:
+            previous_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
+            previous_viewport = [int(v) for v in gl.glGetIntegerv(gl.GL_VIEWPORT)]
         scissor = gl_state.is_enabled(gl.GL_SCISSOR_TEST)
         cull = gl_state.is_enabled(gl.GL_CULL_FACE)
         matrix_ptr = glm.value_ptr(matrix)
         stats = self.sun_shadow_stats
+        scissor_box = None
         try:
             gl.glViewport(0, 0, size, size)
             gl_state.glDisable(gl.GL_SCISSOR_TEST)
@@ -1795,31 +2006,33 @@ class EnvironmentMixin:
                 stats['static'] += 1
                 stats['casters'] += len(static)
             # The static depth, then what moves over it.
+            if redraw_static or region == (0, 0, size, size):
+                x0, y0, x1, y1 = 0, 0, size, size
+            elif region is None:
+                # Nothing moving falls on the map, nor did: it is the copy.
+                stats['dynamic'] += 1
+                stats['casters'] += len(moving) + model_count
+                return
+            else:
+                x0, y0, x1, y1 = region
+                scissor_box = [int(v) for v in gl.glGetIntegerv(gl.GL_SCISSOR_BOX)]
+                gl_state.glEnable(gl.GL_SCISSOR_TEST)
+                gl.glScissor(x0, y0, x1 - x0, y1 - y0)
             gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, self._env_shadow_static_fbo)
             gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, self._env_shadow_fbo)
-            gl.glBlitFramebuffer(0, 0, size, size, 0, 0, size, size,
+            gl.glBlitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1,
                                  gl.GL_DEPTH_BUFFER_BIT, gl.GL_NEAREST)
             gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self._env_shadow_fbo)
             self._env_draw_brush_casters(table, moving, plain, instanced, matrix_ptr,
                                          ('shadow', 'sun moving'))
             stats['dynamic'] += 1
-            stats['casters'] += len(moving) + len(in_models)
+            stats['casters'] += len(moving) + model_count
             # Models need not be closed: both sides, pushed back a little more.
             gl_state.glUseProgram(plain.id)
             uniform_matrix4(plain['lightSpaceMatrix'], matrix_ptr)
             model_loc = plain['model']
             gl_state.glDisable(gl.GL_CULL_FACE)
             gl.glPolygonOffset(2.5, 4.0)
-            recipes = entity_table.model_recipes()
-            resolved = []
-            # The rows' recipes in one column read, not one element at a time.
-            model_rows = np.asarray(in_models, dtype=np.intp)
-            for slot, recipe in zip(model_rows.tolist(),
-                                    entity_table.model_recipe_id[model_rows].tolist()):
-                if 0 <= recipe < len(recipes):
-                    model = self.load_model(recipes[recipe][0])
-                    if model and model.is_loaded:
-                        resolved.append((slot, model))
             if resolved and instanced is not None and self._models_instance(resolved):
                 # One draw a mesh, its casters' matrices as instance rows: the
                 # same vertices through the same transform as one draw each.
@@ -1851,19 +2064,85 @@ class EnvironmentMixin:
             self._current_shader = None
             gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, previous_fbo)
             gl.glViewport(*previous_viewport)
+            if scissor_box is not None:
+                gl.glScissor(*scissor_box)
             if scissor:
                 gl_state.glEnable(gl.GL_SCISSOR_TEST)
+            else:
+                gl_state.glDisable(gl.GL_SCISSOR_TEST)
 
     #: Set False to draw every shadow-casting model with a draw of its own
     #: (the path the instanced one is compared with).
     instance_model_casters = True
 
+    def _resolved_model_casters(self, entity_table, in_models, key):
+        """``[(row, model)]``: the shadow-casting rows *in_models* whose
+        recipe's model is loaded, in row order, for the light *key*.
+
+        Kept while the rows, their recipes and what each recipe's model is
+        stand: a light's casters are found again whenever anything in the
+        map moves, and resolving them row by row (a model lookup and a list
+        entry each) cost more than drawing them. A kept answer is checked by
+        asking each distinct recipe's model again -- a few lookups, not one
+        a row -- and is the same list object, so what is derived from it
+        (:meth:`_models_instance`, :meth:`_model_caster_runs`) is kept by
+        identity too."""
+        rows = np.asarray(in_models, dtype=np.intp)
+        recipe_ids = entity_table.model_recipe_id[rows]
+        recipes = entity_table.model_recipes()
+        memo = self.__dict__.setdefault('_model_caster_memo', {})
+        kept = memo.get(key)
+        rows_bytes, recipe_bytes = rows.tobytes(), recipe_ids.tobytes()
+        # Which rows have a recipe at all: every one (the two double-buffered
+        # tables each intern their own list, so it is not known by identity),
+        # or else exactly the same list length.
+        in_range = (not len(recipe_ids) or (int(recipe_ids.min()) >= 0
+                                            and int(recipe_ids.max()) < len(recipes)))
+        ranges = True if in_range else len(recipes)
+        if (kept is not None and kept[0] == ranges
+                and kept[1] == rows_bytes and kept[2] == recipe_bytes
+                and all(self._model_caster_state(recipes, recipe) == state
+                        for recipe, state in kept[3])):
+            return kept[4]
+        resolved = []
+        for slot, recipe in zip(rows.tolist(), recipe_ids.tolist()):
+            if 0 <= recipe < len(recipes):
+                model = self.load_model(recipes[recipe][0])
+                if model and model.is_loaded:
+                    resolved.append((slot, model))
+        states = tuple((recipe, self._model_caster_state(recipes, recipe))
+                       for recipe in np.unique(recipe_ids).tolist()
+                       if 0 <= recipe < len(recipes))
+        if len(memo) >= 64:
+            memo.clear()
+        memo[key] = (ranges, rows_bytes, recipe_bytes, states, resolved)
+        return resolved
+
+    def _model_caster_state(self, recipes, recipe):
+        """What decides a recipe's casters: its path, the model that path
+        loads to (by identity), whether it is loaded and has a vertex
+        buffer."""
+        path = recipes[recipe][0]
+        model = self.load_model(path)
+        loaded = bool(model and model.is_loaded)
+        return (path, id(model) if model is not None else None, loaded,
+                getattr(model, 'vbo', None) is not None)
+
     def _models_instance(self, resolved):
         """Whether the shadow-casting models *resolved* (``[(row, model)]``)
         can be drawn instanced: every one has the vertex buffer and layout
         the instance vertex arrays are made over."""
-        return self.instance_model_casters and all(
+        kept_answers = self.__dict__.setdefault('_models_instance_kept', {})
+        kept = kept_answers.get(id(resolved))
+        if (kept is not None and kept[0] is resolved
+                and kept[1] == self.instance_model_casters):
+            return kept[2]
+        answer = self.instance_model_casters and all(
             getattr(model, 'vbo', None) is not None for _row, model in resolved)
+        if len(kept_answers) >= 64:
+            kept_answers.clear()
+        kept_answers[id(resolved)] = (resolved, self.instance_model_casters, answer)
+        return answer
 
     def _draw_model_casters_instanced(self, entity_table, resolved, key):
         """Draw the shadow-casting models *resolved* with the bound instanced
@@ -1883,18 +2162,26 @@ class EnvironmentMixin:
         casters' instance rows uploaded to the stream *key*, grouped by mesh
         (``runs``: ``[(model, first instance, instances)]``). Split from the
         drawing so a point light fills its stream once for its six faces."""
-        groups = {}
-        for row, model in resolved:
-            groups.setdefault(id(model), (model, []))[1].append(row)
-        ordered = np.array([row for _model, rows in groups.values() for row in rows],
-                           dtype=np.intp)
+        kept = self.__dict__.setdefault('_model_caster_groups', {}).get(key)
+        if kept is not None and kept[0] is resolved:
+            ordered, runs = kept[1], kept[2]
+        else:
+            groups = {}
+            for row, model in resolved:
+                groups.setdefault(id(model), (model, []))[1].append(row)
+            ordered = np.array([row for _model, rows in groups.values() for row in rows],
+                               dtype=np.intp)
+            runs = []
+            base = 0
+            for model, rows in groups.values():
+                runs.append((model, base, len(rows)))
+                base += len(rows)
+            kept_groups = self._model_caster_groups
+            if len(kept_groups) >= 64:
+                kept_groups.clear()
+            kept_groups[key] = (resolved, ordered, runs)
         stream = self._model_instance_stream(key)
         self._fill_model_instance_stream(stream, entity_table, ordered)
-        runs = []
-        base = 0
-        for model, rows in groups.values():
-            runs.append((model, base, len(rows)))
-            base += len(rows)
         return stream, runs
 
     def _draw_model_caster_runs(self, stream, runs):

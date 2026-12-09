@@ -89,6 +89,10 @@ class CutsceneRuntime:
         path = None if member is not None else self._cutscene_file_path(filename)
         if member is None and path is None:
             debug_log("Cutscene", f"FAILED: '{filename}' not found or outside cutscenes/")
+            raw = str(filename or "").strip().replace("\\", "/")
+            if raw.startswith("cutscenes/") and ".." not in raw.split("/"):
+                from engine.missing_files import report_missing
+                report_missing(raw, "cutscene")
             return None
         try:
             if member is not None:

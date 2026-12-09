@@ -30,14 +30,15 @@ def _custom(item_id, **changes):
 
 # -- defaults ----------------------------------------------------------------
 
-def test_the_four_slots_are_stable_and_ordered():
-    assert ITEM_IDS == ("gun1", "gun2", "custom1", "custom2")
+def test_the_five_slots_are_stable_and_ordered():
+    # gun3 (the Rocket Launcher) is slot 3; the custom slots follow it.
+    assert ITEM_IDS == ("gun1", "gun2", "gun3", "custom1", "custom2")
     assert CUSTOM_ITEM_IDS == ("custom1", "custom2")
 
 
 def test_shipped_names():
     assert [DEFAULT_REGISTRY.resolve(i).name for i in ITEM_IDS] == [
-        "Pistol", "Shotgun", "Cigarette", "Wine Glass"]
+        "Pistol", "Shotgun", "Rocket Launcher", "Cigarette", "Wine Glass"]
 
 
 def test_the_pistol_keeps_its_gameplay():
@@ -67,7 +68,7 @@ def test_shipped_sprites_and_hud_placement():
     for item_id, item in by_id.items():
         assert item.world_sprite == f"assets/sprites/{item_id}.png"
         assert item.hud_sprite == f"assets/sprites/{item_id}HUD.png"
-    assert [by_id[i].hud_align for i in ITEM_IDS] == ["right", "center", "right", "left"]
+    assert [by_id[i].hud_align for i in ITEM_IDS] == ["right", "center", "center", "right", "left"]
     assert by_id["custom2"].hud_height == 220.0
 
 
@@ -133,7 +134,7 @@ def test_invalid_definitions_are_rejected_with_a_reason(definition, message):
 
 def test_an_unknown_item_id_is_rejected():
     with pytest.raises(ItemDefinitionError, match="unknown item id"):
-        compile_definition("gun3", DEFAULT_DEFINITIONS["gun1"])
+        compile_definition("gun4", DEFAULT_DEFINITIONS["gun1"])
 
 
 def test_an_invalid_definition_resolves_to_nothing_and_never_to_the_pistol():

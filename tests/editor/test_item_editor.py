@@ -192,7 +192,7 @@ def test_the_tools_menu_opens_the_editor(main_window):
 def test_the_item_list_names_items_by_their_definition():
     definitions = ItemDefinitions()
     assert item_choices(definitions) == [
-        ("Pistol", "gun1"), ("Shotgun", "gun2"),
+        ("Pistol", "gun1"), ("Shotgun", "gun2"), ("Rocket Launcher", "gun3"),
         ("Cigarette", "custom1"), ("Wine Glass", "custom2")]
 
 
@@ -202,7 +202,8 @@ def test_duplicate_names_are_told_apart_by_id():
     definition["name"] = "Pistol"
     definitions.set_custom("custom1", definition)
     labels = [label for label, _ in item_choices(definitions)]
-    assert labels == ["Pistol (gun1)", "Shotgun", "Pistol (custom1)", "Wine Glass"]
+    assert labels == ["Pistol (gun1)", "Shotgun", "Rocket Launcher", "Pistol (custom1)",
+                      "Wine Glass"]
 
 
 def test_the_prop_inspector_shows_a_renamed_item(main_window, dialog):
@@ -282,7 +283,8 @@ def test_spawn_prop_by_item_id_makes_an_item_pickup(main_window):
 
 
 @pytest.mark.parametrize("key, slot", [(Qt.Key_1, 1), (Qt.Key_2, 2),
-                                       (Qt.Key_3, 3), (Qt.Key_4, 4)])
+                                       (Qt.Key_3, 3), (Qt.Key_4, 4),
+                                       (Qt.Key_5, 5)])
 def test_number_keys_queue_weapon_slots_in_play(main_window, key, slot):
     view = main_window.view_3d
     view.game_state.consume_weapon_slots()

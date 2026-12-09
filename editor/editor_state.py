@@ -40,6 +40,8 @@ from engine.brush_geometry import (
 from engine.brush_faces import (
     CANONICAL_MAP_VERSION, drop_tag_copies as _drop_tag_copies,
     migrate_legacy as _migrate_legacy_faces)
+from engine import tool_textures as _tool_textures
+from engine.tool_textures import migrate_brush as _migrate_tool_textures
 from engine.brush_placement import (
     PLAY_STATE_KEYS as _PLAY_STATE_KEYS, RUNTIME_CACHE_KEYS as _PLACEMENT_CACHE_KEYS,
     MAP_VERSION, drop_play_state as _drop_play_state, localise_legacy as _localise_legacy,
@@ -54,9 +56,14 @@ from engine.brush_placement import (
 # engine.constants.brush_aabb_bounds). Stripped on save/undo like the rest.
 from engine.constants import AABB_RUNTIME_KEYS
 from engine.physics.brush_body import PLAY_KEYS as _PHYSICS_BRUSH_PLAY_KEYS
+from engine.prop_entity import (
+    MASS_UNIT_KEY, MASS_UNIT_KG, legacy_record_in_kg as _legacy_record_in_kg,
+    masses_are_kg as _masses_are_kg, migrate_legacy_mass as _migrate_legacy_mass)
 from engine.items import ITEM_IDS, ItemDefinitions
 from engine.view_filters import ViewFilters
 from engine.level_validation import validate_level
+from engine import brush_kinds
+from engine import patch_geometry
 
 _RENDERER_PRIVATE_KEYS = frozenset({
     '_mat_cache_key', '_mat_cache',      # model matrix cache (renderer)
@@ -173,7 +180,7 @@ class EditorState:
         #: Which kinds of object the editor shows (the Filter menu). View
         #: state, never saved with the map; Play ignores it.
         self.view_filters = ViewFilters()
-        #: What the item slots (gun1, gun2, custom1, custom2) are in this
+        #: What the item slots (gun1, gun2, gun3, custom1, custom2) are in this
         #: world; the custom slots' definitions are saved with the map.
         self.item_definitions = ItemDefinitions()
         self.terrain_data = None
@@ -553,6 +560,46 @@ class EditorState:
             self.mark_world_changed(changed)
         return changed
 
+    # -- Terrains ------------------------------------------------------------
+    # ``terrains_data``: the record (Terrain.to_dict) of each of the map's
+    # terrains, the first first (engine.terrain_set). ``terrain_data`` is
+    # the first, as it was when a map had one; setting it None removes them
+    # all.
+
+    #: Which of ``terrains_data`` ``terrain_data`` is: the terrain being
+    #: edited (MainWindow.terrain), kept by the editor.
+    active_terrain_index = 0
+    #: The id of the terrain the last undo/redo restored terrain fields
+    #: into (``None``: none, or a record without an id).
+    history_terrain_id = None
+
+    def _active_index(self, records):
+        index = self.active_terrain_index
+        return index if 0 <= index < len(records) else 0
+
+    @property
+    def terrain_data(self):
+        records = self.__dict__.get('terrains_data')
+        return records[self._active_index(records)] if records else None
+
+    @terrain_data.setter
+    def terrain_data(self, value):
+        records = self.__dict__.get('terrains_data')
+        if value is None:
+            self.terrains_data = []
+            self.active_terrain_index = 0
+        elif records:
+            records[self._active_index(records)] = value
+        else:
+            self.terrains_data = [value]
+
+    def terrain_record(self, terrain_id):
+        """The record of the terrain with *terrain_id*, or None."""
+        for record in self.terrains_data:
+            if isinstance(record, dict) and record.get('id') == terrain_id:
+                return record
+        return None
+
     def defer_terrain_sync(self, sync):
         """*sync()* will copy the live terrain into ``terrain_data``; it is
         run before anything reads the scene to keep it (a save, an autosave,
@@ -580,6 +627,9 @@ class EditorState:
             # pos; its size is a copy, re-derived from the planes on load
             # (engine.brush_placement.MAP_VERSION).
             'version': MAP_VERSION,
+            # Masses are kilograms (engine.prop_entity.MASS_UNIT_KEY): a map
+            # without this is read as the old unit and migrated on load.
+            MASS_UNIT_KEY: MASS_UNIT_KG,
             'brushes': self._serialize_brushes(),
             # Cutscene Wizard actors are live authoring entities. Their actual
             # definitions live in the cutscene JSON and must never leak into
@@ -607,9 +657,11 @@ class EditorState:
         if items:
             data['items'] = items
 
-        # Include terrain data if present
+        # Include terrain data if present: the first terrain as ever, any
+        # others beside it (engine.terrain_set).
         if self.terrain_data:
-            data['terrain_data'] = self.terrain_data
+            from engine.terrain_set import set_level_terrains
+            set_level_terrains(data, [d for d in self.terrains_data if d])
 
         # Visgroups and the cordon (Visgroups & Cordon window), when used.
         filters = self.view_filters
@@ -766,7 +818,11 @@ class EditorState:
         for index, brush_data in enumerate(brushes_data):
             if yield_hook is not None and index % 64 == 0:
                 yield_hook()
-            brush = brush_data.copy()
+            # A record whose kinds clash (engine.brush_kinds) is mended below,
+            # its face records included: it gets copies of its own, so
+            # *brushes_data* is still untouched.
+            brush = (copy.deepcopy(brush_data) if brush_kinds.conflicts(brush_data)
+                     else brush_data.copy())
 
             # Backfill stable ID for legacy maps
             if 'id' not in brush:
@@ -787,11 +843,37 @@ class EditorState:
                 # space: re-expressed in its local frame about their own
                 # centre, which becomes its pos (a stale pos/size copy cannot
                 # misplace it). From version 5 they are local already and
-                # only the size copy (not saved) is re-derived.
-                if world_planes:
+                # only the size copy (not saved) is re-derived. A curve is
+                # never such a brush (curves came long after version 5): its
+                # planes and patch points are about its pos, whatever the
+                # file says -- re-centred, the curve would move off its
+                # points' frame (sanitise below re-derives its planes).
+                if world_planes and 'patch' not in brush:
                     _localise_legacy(brush)
                 else:
                     _normalise_placement(brush)
+
+            # The tool textures under their tools/ names, a gravity volume
+            # showing the gravity texture (engine.tool_textures): every map,
+            # whatever its version. Its own copies; *brushes_data* untouched.
+            _migrate_tool_textures(brush)
+
+            # A curve's patch block (engine.patch_geometry): checked, and its
+            # planes derived when a hand-written record has none.
+            if 'patch' in brush:
+                for problem in patch_geometry.sanitise(brush):
+                    label = brush.get('name') or brush['id']
+                    print(f"[Map] Warning: brush '{label}': {problem}")
+
+            # Kinds that exclude each other (engine.brush_kinds) -- a gravity
+            # volume that is also a trigger, a prop_physics that is water --
+            # saved by an older build or by hand: mended and said, never
+            # refused.
+            dropped = brush_kinds.sanitise(brush)
+            if dropped:
+                label = brush.get('name') or brush['id']
+                print(f"[Map] Warning: brush '{label}' cannot also be "
+                      f"{', '.join(dropped)}: dropped")
 
             # Restore I/O connections
             if IO_AVAILABLE and 'io_connections' in brush:
@@ -909,6 +991,9 @@ class EditorState:
             stream = EditorCellStream.for_level(level_data)
         legacy = self.is_legacy_face_layout(level_data)
         world_planes = self.is_world_plane_layout(level_data)
+        # A map from before mass was kilograms: each stored mass is brought
+        # to kilograms once, as it is read (*level_data* is not changed).
+        legacy_mass = not _masses_are_kg(level_data)
         if stream is not None:
             # Every record of the streamed world is migrated now, resident or
             # not, so a later save writes the canonical layout throughout:
@@ -925,13 +1010,22 @@ class EditorState:
                     record = dict(record)
                     _migrate_legacy_faces(record)
                     records[identity] = record
-                if world_planes and 'geometry' in record:
+                if _tool_textures.needs_migration(record):
+                    record = dict(record)
+                    _migrate_tool_textures(record)
+                    records[identity] = record
+                if world_planes and 'geometry' in record and 'patch' not in record:
                     record = dict(record)
                     _localise_legacy(record)
                     records[identity] = record
                     # Filed before this ran, reading world planes as local:
                     # re-filed below from where it is.
                     replaced = True
+            if legacy_mass:
+                # The stream's own copies (EditorCellStream copies each
+                # record), resident or not: a later save writes kilograms.
+                for record in stream.records['things'].values():
+                    _migrate_legacy_mass(record.get('properties'))
             if replaced:
                 # A box saved mid-motion is back at its authored placement, an
                 # angled brush is in its local frame: file each at home.
@@ -949,6 +1043,8 @@ class EditorState:
         for index, t_data in enumerate(things_data):
             if yield_hook is not None and index % 25 == 0:
                 yield_hook()
+            if legacy_mass and stream is None:
+                t_data = _legacy_record_in_kg(t_data)
             thing = Thing.from_dict(t_data)
             if thing is not None:
                 new_things.append(thing)
@@ -975,7 +1071,9 @@ class EditorState:
         self.editor_stream = stream
         self._invalidate_entity_caches()
 
-        self.terrain_data = level_data.get('terrain_data', None)
+        from engine.terrain_set import level_terrains
+        self.terrains_data = level_terrains(level_data)
+        self.active_terrain_index = 0
         self._terrain_sync = None           # it was the old terrain's
         self.view_filters.load_level_data(level_data)
         self.item_definitions.load(level_data.get('items'))
@@ -1244,6 +1342,10 @@ class EditorState:
             'terrain_texture_paint': terrain_texture_paint,
             'terrain_paint_stamps': terrain_paint_stamps,
             'terrain_texture_paint_base': terrain_paint_base,
+            # Whose terrain fields these are: restored into that terrain,
+            # whichever is being edited when the step is undone.
+            'terrain_id': (self.terrain_data.get('id')
+                           if isinstance(self.terrain_data, dict) else None),
             'items': self.item_definitions.to_level_data(),
         }
         if streaming:
@@ -1410,30 +1512,40 @@ class EditorState:
 
         # Terrain CSG and baked texture paint are the terrain fields included
         # in lightweight editor history. Heightmaps remain outside checkpoints
-        # because their full blobs are much larger.
-        if 'terrain_csg_subtractions' in state and isinstance(self.terrain_data, dict):
+        # because their full blobs are much larger. They are the fields of
+        # the terrain the checkpoint was taken of: written into another (the
+        # one selected since) they wiped its paint and gave it the first's.
+        # A record with no id (or an entry from before ids were kept) is
+        # the selected terrain's, as it always was; one with an id is that
+        # terrain's, and nobody's if that terrain is gone.
+        record = self.terrain_data
+        if state.get('terrain_id') is not None:
+            record = self.terrain_record(state['terrain_id'])
+        self.history_terrain_id = (record.get('id')
+                                   if isinstance(record, dict) else None)
+        if 'terrain_csg_subtractions' in state and isinstance(record, dict):
             cuts = state.get('terrain_csg_subtractions') or []
             if cuts:
-                self.terrain_data['csg_subtractions'] = [list(cut) for cut in cuts]
+                record['csg_subtractions'] = [list(cut) for cut in cuts]
             else:
-                self.terrain_data.pop('csg_subtractions', None)
+                record.pop('csg_subtractions', None)
 
-        if 'terrain_texture_paint' in state and isinstance(self.terrain_data, dict):
+        if 'terrain_texture_paint' in state and isinstance(record, dict):
             paint = state.get('terrain_texture_paint') or []
             if paint:
-                self.terrain_data['texture_paint'] = [dict(entry) for entry in paint]
+                record['texture_paint'] = [dict(entry) for entry in paint]
             else:
-                self.terrain_data.pop('texture_paint', None)
+                record.pop('texture_paint', None)
 
         # Placed stamps and the paint under them travel with the paint.
         for key, field in (('terrain_paint_stamps', 'paint_stamps'),
                            ('terrain_texture_paint_base', 'texture_paint_base')):
-            if key in state and isinstance(self.terrain_data, dict):
+            if key in state and isinstance(record, dict):
                 values = state.get(key) or []
                 if values:
-                    self.terrain_data[field] = [dict(v) for v in values]
+                    record[field] = [dict(v) for v in values]
                 else:
-                    self.terrain_data.pop(field, None)
+                    record.pop(field, None)
 
     def undo(self):
         """Step back one operation, making the current scene redoable.

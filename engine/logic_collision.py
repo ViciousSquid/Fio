@@ -16,7 +16,7 @@ import numpy as np
 from .brush_geometry import build_collision_mesh, brush_has_geometry
 from . import brush_placement as _placement
 from .brush_placement import shared_bulk_boxes, world_box
-from .constants import brush_still_box, is_water_brush
+from .constants import brush_still_box, is_curve_brush, is_water_brush
 
 _chain = chain.from_iterable
 
@@ -85,6 +85,13 @@ def body_local_box(bounds, scale):
     centre = (low + high) * 0.5 * scale
     half = np.abs((high - low) * 0.5 * scale)
     return [float(v) for v in centre], [float(v) for v in half]
+
+
+#: Simplified collision by (model, its file stamp, its collision file's
+#: stamp): kept across collision builds and sessions (LogicCollision.
+#: simple_mesh), the oldest dropped past the limit.
+_SIMPLE_MESHES = {}
+_SIMPLE_MESH_LIMIT = 256
 
 
 COLLISION_KEYS = (
@@ -295,6 +302,9 @@ class LogicCollision:
         self._dirty = False
         self.model_collision_enabled = True
         self._model_collision_brushes = []
+        #: Solid curves' rough collision meshes, one proxy a curve, for the
+        #: play session (build_curve_collision_brushes).
+        self._curve_collision_brushes = []
         self.forget_model_files()
         self._physics_body_brushes = []
         #: Brushes made prop_physics (engine.physics.brush_body), bodies for
@@ -333,7 +343,11 @@ class LogicCollision:
             return False
         if brush.get('is_mover') or brush.get('is_door'):
             return False
-        if brush.get('is_trigger'):
+        if brush.get('is_trigger') or brush.get('is_gravity_volume'):
+            return False
+        # A curve's own brush never collides: a solid curve's rough mesh
+        # does, as a proxy (build_curve_collision_brushes).
+        if is_curve_brush(brush):
             return False
         return True
 
@@ -393,6 +407,62 @@ class LogicCollision:
                 self.clear_brush_collision(brush)
 
 
+    def build_curve_collision_brushes(self, curves=None):
+        """A proxy for each solid curve (Collision on): its rough triangle
+        mesh in the world (``patch_geometry.collision_triangles``), shaped as
+        a Prop's Mesh collision (build_model_collision_brushes), so the
+        player, physics, the grid, bots and ``showcollision`` take it as
+        they take a model's. The curve's own brush stays out of the solid
+        world (``constants.is_curve_brush``)."""
+        from . import patch_geometry
+        source = self.logic.editor_state.brushes if curves is None else curves
+        proxies = []
+        for curve in source:
+            if not patch_geometry.is_curve(curve) or not patch_geometry.collides(curve):
+                continue
+            if (curve.get('hidden') or curve.get('authored_hidden')
+                    or curve.get('operation') == 'subtract'):
+                continue
+            try:
+                verts, normals = patch_geometry.collision_triangles(curve)
+            except Exception as exc:            # a malformed grid: no collision
+                debug_log("Collision", f"Curve collision skipped: {exc}")
+                continue
+            if not len(verts):
+                continue
+            triangles = [(tuple(map(tuple, tri)), tuple(normal))
+                         for tri, normal in zip(verts.tolist(), normals.tolist())]
+            lo = verts.reshape(-1, 3).min(axis=0)
+            hi = verts.reshape(-1, 3).max(axis=0)
+            proxies.append({
+                'pos': ((lo + hi) * 0.5).tolist(),
+                'size': [1, 1, 1],
+                'hidden': False,
+                'is_trigger': False,
+                'is_mover': False,
+                'is_door': False,
+                'is_water': False,
+                'is_fog': False,
+                '_model_collision': True,
+                '_curve_collision': curve,
+                '_physics_entity': None,
+                '_physics_body': False,
+                '_body_local': None,
+                '_passes_through': False,
+                '_collision_mode': 'mesh',
+                '_mesh_triangles': triangles,
+                '_mesh_bounds': (lo.tolist(), hi.tolist()),
+                '_mesh_arrays': (triangles, verts, normals),
+            })
+        return proxies
+
+    def world_collision_brushes(self, models=True):
+        """Everything static the world collides with: the map's brushes,
+        the solid curves' mesh proxies and (*models*) the props' collision."""
+        logic = self.logic
+        brushes = logic.editor_state.brushes + self._curve_collision_brushes
+        return brushes + self._model_collision_brushes if models else brushes
+
     def _bodies_of(self, model_brushes):
         """The collision entries Soma simulates: the physics models' among
         *model_brushes*, and the brushes made prop_physics."""
@@ -406,15 +476,18 @@ class LogicCollision:
         the editor. After the angled-brush bake (a clipped one's Mesh
         collision is its baked faces). Returns them."""
         from .physics import brush_body
+        from .brush_kinds import playable
         self.release_physics_brushes()
         logic = self.logic
         if not logic.session_runtime.physics_enabled:
             return []
+        # A prop_physics that is also a kind it excludes (a trigger, mover,
+        # door, water, fog or gravity volume: engine.brush_kinds) -- set since
+        # the map loaded -- stays scenery rather than two things at once.
         self._physics_brushes = [
             brush_body.prepare(brush) for brush in logic.editor_state.brushes
             if brush_body.is_physics_brush(brush) and not brush.get('hidden')
-            and not brush.get('is_mover') and not brush.get('is_door')
-            and not brush.get('is_trigger')]
+            and playable(brush)]
         return self._physics_brushes
 
     def release_physics_brushes(self):
@@ -449,6 +522,11 @@ class LogicCollision:
             things = logic.editor_state.things
 
         physics_on = bool(getattr(logic.session_runtime, 'physics_enabled', True))
+        # Props whose collision is being edited: its pieces are brushes in
+        # the scene (engine.collision_file), which collide in its place.
+        from .collision_file import PIECE_KEY
+        edited = {b.get(PIECE_KEY) for b in (logic.editor_state.brushes or ())
+                  if isinstance(b, dict) and b.get(PIECE_KEY)}
         explosions = getattr(logic, 'explosion_runtime', None)
         exploded = explosions.exploded if explosions is not None else {}
         for thing in things:
@@ -498,8 +576,11 @@ class LogicCollision:
             collision_shape = str(
                 props.get('collision_shape', 'aabb')
             ).lower()
-            if collision_shape != 'mesh':
+            if collision_shape not in ('mesh', 'simple'):
                 collision_shape = 'aabb'
+            if (collision_shape == 'simple' and not is_physics_body
+                    and str(props.get('id') or '') in edited):
+                continue            # its pieces' brushes collide instead
 
             # A non-zero explicit collision_size always forces a custom AABB.
             collision_size = props.get('collision_size')
@@ -579,8 +660,9 @@ class LogicCollision:
             # Mesh: the model's own triangles. A model that cannot give any
             # (an unreadable file, an unsupported format) falls back to the
             # box below.
-            mesh_tris = self._placed_mesh(thing, model_path, pos, scale, rot)
-            if mesh_tris and collision_shape == 'mesh':
+            mesh_tris = self._placed_mesh(thing, model_path, pos, scale, rot,
+                                          simple=collision_shape == 'simple')
+            if mesh_tris and collision_shape in ('mesh', 'simple'):
                 brushes.append({
                     'pos': pos,
                     'size': [1, 1, 1],
@@ -598,6 +680,10 @@ class LogicCollision:
                     '_collision_mode': 'mesh',
                     '_mesh_triangles': mesh_tris,
                     '_mesh_bounds': self.compute_mesh_bounds(mesh_tris),
+                    # Simplified pieces, not the model's own triangles: the
+                    # collision overlay draws their outlines.
+                    '_collision_simple': (collision_shape == 'simple'
+                                          and self.simple_mesh(model_path) is not None),
                 })
                 built, self._built_mesh = self._built_mesh, None
                 if built is not None and built[0] is mesh_tris:
@@ -645,18 +731,78 @@ class LogicCollision:
         self._built_mesh = None
         self._placed_meshes = {}
 
-    def _placed_mesh(self, thing, model_path, pos, scale, rot):
+    def simple_mesh(self, model_path):
+        """A model's simplified collision (engine.collision_simplify) in its
+        own space: its collision file's pieces, else the generated pieces
+        when they can stand in for it (``SimpleMesh.usable``), else None --
+        a Simplified Prop then collides as its model's own triangles."""
+        return self.simple_collision(model_path)[0]
+
+    def simple_collision(self, model_path):
+        """``(mesh, source, candidate)`` for *model_path*: *mesh* as
+        :meth:`simple_mesh` gives it; *source* 'file' (its collision file),
+        'generated', 'unusable' (generated, but it would bury a walkable
+        surface: the model's own triangles collide instead) or 'none' (no
+        simpler mesh, or no model to read); *candidate* the mesh read or
+        generated even when unusable (what Edit starts from), or None.
+
+        Read or generated once per version of the model file and of its
+        collision file, whatever :meth:`forget_model_files` drops:
+        generating one is too slow to repeat on every rebuild of the
+        editor's collision."""
+        from .asset_archives import asset_stamp
+        from .collision_file import collision_path, resolved_model_path
+        if not model_path:
+            return None, 'none', None
+        key = (model_path, asset_stamp(resolved_model_path(model_path)),
+               asset_stamp(collision_path(model_path)))
+        found = _SIMPLE_MESHES.get(key)
+        if found is None:
+            found = self._read_simple_mesh(model_path)
+            if len(_SIMPLE_MESHES) >= _SIMPLE_MESH_LIMIT:
+                _SIMPLE_MESHES.pop(next(iter(_SIMPLE_MESHES)))
+            _SIMPLE_MESHES[key] = found
+        return found
+
+    def _read_simple_mesh(self, model_path):
+        from .collision_file import load_pieces, pieces_mesh
+        from .collision_simplify import simplify
+        try:
+            pieces = load_pieces(model_path)
+            if pieces:
+                mesh = pieces_mesh(pieces)
+                if mesh is not None:
+                    return mesh, 'file', mesh
+            model = self._model_file_mesh(model_path)
+            if model is None:
+                return None, 'none', None
+            simple = simplify(*model)
+            if simple is None:
+                return None, 'none', None
+            if simple.usable:
+                return simple, 'generated', simple
+            return None, 'unusable', simple
+        except Exception as exc:                     # reported, not fatal
+            debug_log("Collision", f"No simplified collision for {model_path}: {exc}")
+            return None, 'none', None
+
+    def _placed_mesh(self, thing, model_path, pos, scale, rot, simple=False):
         """:meth:`compute_model_collision_mesh` for *thing*, kept while it
         stays where it is: the rebuild that follows an entity coming or going
         (:meth:`sync_bodies` -- a barrel exploding, a plugin's spawn) makes
         new proxies for every model, but only what moved needs new triangles.
         """
-        placed = (model_path, tuple(pos), tuple(scale), tuple(rot))
+        local = self.simple_mesh(model_path) if simple else None
+        placed = (model_path, tuple(pos), tuple(scale), tuple(rot), id(local))
         kept = self._placed_meshes.get(id(thing))
         if kept is not None and kept[0] is thing and kept[1] == placed:
             self._built_mesh = kept[3]
             return kept[2]
-        mesh_tris = self.compute_model_collision_mesh(model_path, pos, scale, rot)
+        if local is None:
+            mesh_tris = self.compute_model_collision_mesh(model_path, pos, scale, rot)
+        else:
+            mesh_tris = self.compute_model_collision_mesh(model_path, pos, scale, rot,
+                                                          mesh=local)
         built = self._built_mesh
         if built is None or built[0] is not mesh_tris:
             built = None
@@ -686,6 +832,8 @@ class LogicCollision:
             full_path = model_path
         package = getattr(logic, 'package', None)
         if not package and not asset_exists(full_path):
+            from engine.missing_files import model_report_path, report_missing
+            report_missing(model_report_path(model_path), 'model', 'collision')
             return None
 
         ext = os.path.splitext(model_path)[1].lower()
@@ -741,18 +889,22 @@ class LogicCollision:
         triangles = triangles[((triangles >= 0) & (triangles < len(vertices))).all(axis=1)]
         return vertices, triangles
 
-    def compute_model_collision_mesh(self, model_path, world_pos, scale, rotation):
+    def compute_model_collision_mesh(self, model_path, world_pos, scale, rotation,
+                                     mesh=None):
         """A model's world-space triangles for collision:
         ``[((v0, v1, v2), normal)]``, or None when the file gives none.
 
-        The file's geometry comes from :meth:`_model_file_mesh`; here it is
-        put where this Prop is (the renderer's own transform) and each
-        triangle is given its face normal, in bulk.
+        The file's geometry comes from :meth:`_model_file_mesh` -- or is
+        *mesh* ``(vertices, triangles)`` in the model's space, when given (a
+        simplified mesh, :meth:`simple_mesh`); here it is put where this
+        Prop is (the renderer's own transform) and each triangle is given
+        its face normal, in bulk.
         """
         if not model_path:
             return None
         try:
-            mesh = self._model_file_mesh(model_path)
+            if mesh is None:
+                mesh = self._model_file_mesh(model_path)
             if mesh is None:
                 return None
             vertices, triangles = mesh
@@ -825,6 +977,8 @@ class LogicCollision:
             full_path = model_path
         package = getattr(logic, 'package', None)
         if not package and not asset_exists(full_path):
+            from engine.missing_files import model_report_path, report_missing
+            report_missing(model_report_path(model_path), 'model', 'collision')
             return None
 
         ext = os.path.splitext(model_path)[1].lower()
@@ -916,7 +1070,7 @@ class LogicCollision:
             if logic.session_runtime.play_mode:
                 self.carry_moving_models()
             if logic.session_runtime.play_mode and logic.session_runtime.spatial_grid is not None:
-                logic.session_runtime.spatial_grid.populate(logic.editor_state.brushes + self._model_collision_brushes)
+                logic.session_runtime.spatial_grid.populate(self.world_collision_brushes())
                 if logic.session_runtime.physics_world is not None:
                     logic.session_runtime.physics_world.rebuild(self._physics_body_brushes)
         else:
@@ -924,7 +1078,7 @@ class LogicCollision:
             if logic.session_runtime.play_mode:
                 self.carry_moving_models()
             if logic.session_runtime.play_mode and logic.session_runtime.spatial_grid is not None:
-                logic.session_runtime.spatial_grid.populate(logic.editor_state.brushes)
+                logic.session_runtime.spatial_grid.populate(self.world_collision_brushes(models=False))
                 if logic.session_runtime.physics_world is not None:
                     logic.session_runtime.physics_world.rebuild(self._physics_body_brushes)
         self.refresh_collision_brushes_cache()
@@ -960,7 +1114,7 @@ class LogicCollision:
         carried = self.carry_moving_models()
         if (scenery != before_scenery or carried) and session.spatial_grid is not None:
             session.spatial_grid.populate(
-                logic.editor_state.brushes + self._model_collision_brushes)
+                self.world_collision_brushes())
         physics = session.physics_world
         if physics is not None:
             now = {id(b.get('_physics_entity')): b for b in self._physics_body_brushes}
@@ -1015,7 +1169,7 @@ class LogicCollision:
             self.carry_moving_models()
             if session.spatial_grid is not None:
                 session.spatial_grid.populate(
-                    logic.editor_state.brushes + self._model_collision_brushes)
+                    self.world_collision_brushes())
         physics = session.physics_world
         if physics is not None and changed_bodies:
             before = {id(b.get('_physics_entity')): b for b in old if b.get('_physics_body')}
@@ -1053,7 +1207,7 @@ class LogicCollision:
         concatenation and reuse it from the hot paths instead.
         """
         logic = self.logic
-        self._collision_brushes_cache = logic.editor_state.brushes + self._model_collision_brushes
+        self._collision_brushes_cache = self.world_collision_brushes()
         self._collision_rows = None
 
     #: Brushes the collision cache must hold before a whole-cache walk (the

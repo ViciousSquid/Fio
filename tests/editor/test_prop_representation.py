@@ -132,7 +132,7 @@ def test_choosing_the_ball_preset_applies_the_ball_settings(panel):
     p = body.properties
     assert p['model_path'] == 'assets/models/ball.obj'
     assert p['rolls'] and p['physics_enabled'] and not p['no_collision']
-    assert p['collision_shape'] == 'aabb' and p['bounciness'] > 0.0
+    assert p['collision_shape'] == 'simple' and p['bounciness'] > 0.0
 
 
 def test_the_ball_preset_on_a_plain_prop_brings_its_look_not_its_physics(panel):
@@ -204,11 +204,15 @@ def _collision_brushes_for(things):
 
 
 def test_new_custom_models_use_mesh_collision_without_changing_old_maps():
-    """New placements get surface collision; existing records keep AABB."""
+    """New placements get surface collision -- Simplified, or the model's
+    own triangles with settings.ini's [Physics] simplified_collision off --
+    and existing records keep AABB."""
+    from engine.collision_simplify import default_shape
     model_path = 'assets/models/prop_book.obj'
     placed = Prop.for_model(model_path, pos=[0, 0, 0],
                              properties={'no_collision': False})
-    assert placed.properties['collision_shape'] == 'mesh'
+    assert placed.properties['collision_shape'] == default_shape()
+    assert default_shape() in ('simple', 'mesh')
 
     brushes = _collision_brushes_for([placed])
     assert len(brushes) == 1
@@ -358,7 +362,7 @@ def _show_tab(panel, name):
 
 def test_a_plain_prop_has_a_collision_tab_and_no_physics(panel):
     """A Prop is scenery: no Physics tab, no carrying, collecting or exploding
-    -- only Collision: Off, AABB or Mesh (the default)."""
+    -- only Collision: Off, AABB, Mesh or Simplified (the default)."""
     prop = Prop(pos=[0, 0, 0], properties={
         'render_mode': 'model', 'model_path': Prop.DEFAULT_MODEL_PATH})
     representation_combo(panel, prop)
@@ -366,8 +370,9 @@ def test_a_plain_prop_has_a_collision_tab_and_no_physics(panel):
     assert "Physics" not in names
 
     combo = panel._widgets['prop_collision_combo']
-    assert [combo.itemText(i) for i in range(combo.count())] == ['Off', 'AABB', 'Mesh']
-    assert combo.currentText() == 'Mesh'
+    assert [combo.itemText(i) for i in range(combo.count())] == \
+        ['Off', 'AABB', 'Mesh', 'Simplified']
+    assert combo.currentText() == 'Mesh'      # what this record says
     for name in ('prop_solid_cb', 'prop_mass_spin', 'prop_topples_cb',
                  'prop_physics_enabled_cb'):
         assert name not in panel._widgets, name

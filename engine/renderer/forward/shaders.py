@@ -93,10 +93,12 @@ class ShadersMixin:
             # terrain
             try:
                 terrain_vs = compileShader(DEFAULT_SHADERS['terrain_indexed.vert'], gl.GL_VERTEX_SHADER)
+                # Last, the weld passes (engine.shaders.terrain_weld_source).
                 terrain_fs = compileShader(
-                    shaders.light_ubo_source(DEFAULT_SHADERS['terrain_flat.frag'],
-                                             caustics=self.shader_loader.caustics,
-                                             volumes=self.shader_loader.volumes),
+                    shaders.terrain_weld_source(shaders.light_ubo_source(
+                        DEFAULT_SHADERS['terrain_flat.frag'],
+                        caustics=self.shader_loader.caustics,
+                        volumes=self.shader_loader.volumes)),
                     gl.GL_FRAGMENT_SHADER,
                 )
                 terrain_program = compileProgram(terrain_vs, terrain_fs, validate=False)

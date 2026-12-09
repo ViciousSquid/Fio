@@ -108,7 +108,7 @@ def collect_bots(owner):
                     mode = 'Attacking'
                 elif state.get('in_sight'):
                     mode = 'Enemy in sight range'
-                elif state.get('investigating_sound') is not None:
+                elif state.get('investigation') is not None:
                     mode = 'Investigating sound'
                 elif state.get('patrol_waiting'):
                     mode = 'Waiting at node'
@@ -123,10 +123,10 @@ def collect_bots(owner):
                 index = state.get('patrol_chain_idx', 0)
                 row['route'] = tuple(chain[index:]) if 0 <= index < len(chain) else ()
                 goal = chain[index] if 0 <= index < len(chain) else props.get('patrol_target')
-                sound = state.get('investigating_sound')
+                sound = (state.get('investigation') or {}).get('target')
                 details += [('Decision', mode), ('Target', row['target']),
                             ('Enemy in sight range', state.get('in_sight', False)),
-                            ('Investigating sound', tuple(sound[0]) if sound is not None else None),
+                            ('Investigating sound', tuple(sound) if sound is not None else None),
                             ('Patrol mode', props.get('patrol_mode', 'loop')),
                             ('Current node', goal), ('Patrol chain', tuple(chain)),
                             ('Detour node', state.get('detour_node')),

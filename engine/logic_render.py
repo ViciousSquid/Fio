@@ -397,6 +397,27 @@ class LogicRender:
             peer_epoch, through_epoch=snapshot_epoch
         )[1]
 
+    @staticmethod
+    def publish_pickups(logic, etable, prop_runtime):
+        """The pickups' share of the frame (engine.pickup_look), after every
+        position is in the table: the spinning ones turned to the play clock
+        (one column step; the clock stands still while the world is paused
+        and at 0 while editing), and the light at the lit ones worked out
+        again when a light or a pickup has changed. A map with neither costs
+        two version checks."""
+        play = bool(logic.session_runtime.play_mode)
+        # Seen from the overhead camera an upright plate turning about its
+        # vertical axis shows its edge; there the pickups face the camera.
+        facing = play and logic.camera.is_overhead()
+        etable.advance_pickups(prop_runtime.pickup_clock if play else 0.0, facing)
+        sight = None
+        if play:
+            grid = getattr(logic.session_runtime, 'spatial_grid', None)
+            if grid is not None:
+                def sight(start, end, _los=grid.has_line_of_sight):
+                    return _los(glm.vec3(*start), glm.vec3(*end))
+        etable.light_pickups(play, sight)
+
     def cull_brushes(self, table, frustum_planes, keep):
         """The slots of *table*'s rows in *keep* (a mask over its live rows)
         whose box meets the frustum, as a read-only array.
@@ -643,29 +664,26 @@ class LogicRender:
                         )
                     )
                     t = t * t * (3.0 - 2.0 * t)
-                    a = logic.camera._camera_for_mode(
+                    player = logic.player_runtime.player
+                    a = logic.camera.transition_endpoint(
                         ct["from_overhead"],
+                        player,
                         player_pos,
                         player_angle,
                         player_pitch,
                         camera_height,
                     )
-                    b = logic.camera._camera_for_mode(
+                    b = logic.camera.transition_endpoint(
                         ct["to_overhead"],
+                        player,
                         player_pos,
                         player_angle,
                         player_pitch,
                         camera_height,
                     )
                     cam_pos = a[0] + (b[0] - a[0]) * t
-                    direction = a[1] + (b[1] - a[1]) * t
-                    if glm.length(direction) < 1e-8:
-                        direction = b[1]
-                    direction = glm.normalize(direction)
-                    up_vec = logic.camera._safe_up(
-                        direction,
-                        a[2] + (b[2] - a[2]) * t,
-                    )
+                    direction, up_vec = logic.camera.tween_view(
+                        a[1], a[2], b[1], b[2], t, ct)
                     view_matrix = glm.lookAt(
                         cam_pos,
                         cam_pos + direction,
@@ -700,6 +718,18 @@ class LogicRender:
                         glm.vec3(0, 1, 0),
                     )
                     fov = logic.camera.frustum_fov
+                player = logic.player_runtime.player
+                if ((player.gravity_frame is not None or player.view_up is not None)
+                        and not ct and not logic.camera.is_overhead()):
+                    # In a gravity volume (engine.gravity_frame): the view in
+                    # the player's frame, its roll easing in. The look angles
+                    # published are the world's for the same forward (what
+                    # reads them -- the listener, the lens -- has no roll).
+                    from .gravity_frame import view_basis
+                    cam_pos, direction, up_vec = view_basis(player)
+                    view_matrix = glm.lookAt(cam_pos, cam_pos + direction, up_vec)
+                    player_angle = math.atan2(direction.x, direction.z)
+                    player_pitch = math.asin(max(-1.0, min(1.0, direction.y)))
                 write_state.player_pos = player_pos
                 write_state.player_angle = player_angle
                 write_state.player_pitch = player_pitch
@@ -760,7 +790,12 @@ class LogicRender:
         write_state.collected_keys = set(logic.player_runtime.collected_keys)
         write_state.hud_message = logic.interaction_runtime.current_hud_message
         write_state.hud_prompt_key = logic.interaction_runtime.current_hud_key_name
+        gui = getattr(logic, 'gui_runtime', None)
+        write_state.gui_focus = (gui.published_focus()
+                                 if gui is not None and logic.session_runtime.play_mode else None)
         write_state.active_weapon = logic.combat_runtime.active_weapon
+        write_state.hud_weapon, write_state.weapon_offset = (
+            logic.combat_runtime.shown_weapon())
         write_state.weapon_switch_serial = logic.combat_runtime.weapon_switch_serial
         write_state.player_armor = logic.player_runtime.player_armor
         write_state.muzzle_flash_active = logic.combat_runtime.muzzle_flash_active
@@ -771,7 +806,11 @@ class LogicRender:
             logic.combat_runtime._publish_projectile_render_snapshot()
         else:
             logic.combat_runtime.projectile_positions = _NO_PROJECTILES
+            logic.combat_runtime.rocket_positions = _NO_PROJECTILES
+            logic.combat_runtime.projectile_sprite_batches = ()
         write_state.projectiles = logic.combat_runtime.projectile_positions
+        write_state.projectile_sprite_batches = logic.combat_runtime.projectile_sprite_batches
+        write_state.rockets = logic.combat_runtime.rocket_positions
         write_state.monster_debug_active = logic.monster_ai.monster_debug_active
         write_state.monster_debug_rays = list(
             logic.monster_ai._debug_rays
@@ -900,6 +939,11 @@ class LogicRender:
         peer_etable = (
             peer.entity_table if peer is not write_state else None
         )
+        # The weapon pickups' look (Settings > Appearance > Pickups): a
+        # comparison while it stands, one gather over the icon rows when it
+        # changes.
+        prop_runtime = logic.prop_runtime
+        etable.set_pickup_look(prop_runtime.pickup_look)
         thing_hidden = etable.begin_frame(
             things,
             world_epoch,
@@ -927,6 +971,7 @@ class LogicRender:
                 self._body_overlays, peer=peer_etable)
             if not logic.session_runtime.play_mode:
                 self._body_overlays.clear()
+        self.publish_pickups(logic, etable, prop_runtime)
         erefs = etable.refs
         thing_count = etable.count
 
@@ -966,11 +1011,20 @@ class LogicRender:
             write_state.player2_pos = p2_pos
             write_state.player2_angle = p2_angle
             write_state.player2_pitch = p2_pitch
-            write_state.player2_view_matrix = glm.lookAt(
-                p2_cam,
-                p2_cam + p2_dir,
-                glm.vec3(0, 1, 0),
-            )
+            p2 = logic.player_runtime.player2
+            if p2.gravity_frame is not None or p2.view_up is not None:
+                # Player 2 in a gravity volume: its view in its own frame,
+                # as the primary player's above.
+                from .gravity_frame import view_basis
+                p2_cam, p2_dir, p2_up = view_basis(p2)
+                write_state.player2_view_matrix = glm.lookAt(
+                    p2_cam, p2_cam + p2_dir, p2_up)
+            else:
+                write_state.player2_view_matrix = glm.lookAt(
+                    p2_cam,
+                    p2_cam + p2_dir,
+                    glm.vec3(0, 1, 0),
+                )
             write_state.player2_health = logic.player_runtime.player2_health
             write_state.player2_max_health = logic.player_runtime.player2_max_health
             write_state.player2_dead = logic.player_runtime.player2_dead

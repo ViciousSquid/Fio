@@ -63,7 +63,7 @@ def _count_repacks(monkeypatch, world):
     return calls
 
 
-@pytest.mark.parametrize("push", [1e4, 1e7, 1e30])
+@pytest.mark.parametrize("push", [2e5, 2e8, 2e31])     # impulses on a 20 kg body
 def test_a_step_walks_as_many_cells_however_fast_a_body_goes(push, cell_lookups):
     prop = _prop(friction=0.0, linear_damping=0.0)
     world = _build(prop)

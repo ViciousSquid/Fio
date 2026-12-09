@@ -30,23 +30,37 @@ from PyQt5.QtGui import QImageReader
 from editor import face_texture as ft
 
 
-# The look of the Asset Browser's FACE and INSPECT buttons: Fio green (the
-# Play button's), brighter with a white rim while checked (Face Mode on).
-FACE_BUTTON_STYLE = """
+#: Fio green: the Play button's, the apply button's and the Asset Browser's
+#: OBJ model tiles' border.
+FIO_GREEN = '#2E7D32'
+
+#: Every Asset Browser action bar button, and the Inspector's Pick: dark grey, a shade off the bar itself, with Fio
+#: orange for its highlights -- an orange rim on hover, and an orange face
+#: while pressed or on (FACE in Face Mode, DECAL while its window is open,
+#: the folder toggle while the folder panel shows). Square corners.
+ACTION_BUTTON_STYLE = """
     QPushButton {
-        background-color: #2E7D32;
+        background-color: #3A3A3A;
         color: white;
         font: 9pt;
         font-weight: bold;
-        padding: 6px 12px;
-        border: 1px solid #1B5E20;
-        border-radius: 5px;
+        padding: 0px;
+        border: 1px solid #505050;
+        border-radius: 0px;
     }
-    QPushButton:hover { background-color: #388E3C; }
-    QPushButton:pressed { background-color: #1B5E20; }
-    QPushButton:checked { background-color: #43A047; border: 1px solid white; }
-    QPushButton:disabled { background-color: #444; color: #888; border: 1px solid #555; }
+    QPushButton:hover { background-color: #444444; border-color: #F08000; }
+    QPushButton:pressed { background-color: #B35F00; border-color: #F08000; }
+    QPushButton:checked { background-color: #F08000; border-color: #FFB060; }
+    QPushButton:checked:hover { background-color: #FF8C00; }
+    QPushButton:disabled { background-color: #333333; color: #777777; border-color: #444444; }
 """
+
+#: The same for the buttons with words on them (FACE, FIT, Add to Scene,
+#: Give to Speaker): room either side of the words.
+ACTION_TEXT_BUTTON_STYLE = ACTION_BUTTON_STYLE + """
+    QPushButton { padding: 0px 12px; }
+"""
+
 
 # Fio's accent orange, as the Settings window and the Asset Browser use it.
 ACCENT_BUTTON_STYLE = """
@@ -57,7 +71,7 @@ ACCENT_BUTTON_STYLE = """
         font-weight: bold;
         padding: 6px 12px;
         border: 1px solid #B35F00;
-        border-radius: 5px;
+        border-radius: 0px;
     }
     QPushButton:hover { background-color: #FF8C00; }
     QPushButton:pressed { background-color: #B35F00; }
@@ -73,7 +87,7 @@ APPLY_BUTTON_STYLE = """
         font-weight: bold;
         padding: 6px 12px;
         border: 1px solid #1B5E20;
-        border-radius: 5px;
+        border-radius: 0px;
     }
     QPushButton:hover { background-color: #388E3C; }
     QPushButton:pressed { background-color: #1B5E20; }
@@ -157,8 +171,9 @@ class SurfaceInspector(QDialog):
         outer = QVBoxLayout(self)
         outer.setSpacing(8)
 
-        # (Face Mode is switched on and off by the Asset Browser's FACE
-        # button, beside INSPECT.)
+        # (Face Mode is switched on and off by Pick, beside the Face list,
+        # and the Asset Browser's FACE button; its FIT button applies the
+        # Fit W / H below.)
 
         # --- What is being edited ---
         head = QGridLayout()
@@ -186,10 +201,25 @@ class SurfaceInspector(QDialog):
             "while another is Fit.")
         self.face_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.face_combo.currentIndexChanged.connect(self._on_face_picked)
-        head.addWidget(self.face_combo, 1, 1)
-        self.size_label = QLabel("")
-        self.size_label.setStyleSheet("color: #888;")
-        head.addWidget(self.size_label, 1, 2)
+        # Pick: Face Mode, as the Asset Browser's FACE button -- click a face
+        # in the 3D view to edit it here. Live with no face: it is how one
+        # gets picked.
+        self.pick_btn = QPushButton("Pick")
+        self.pick_btn.setCheckable(True)
+        self.pick_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
+        self.pick_btn.setMinimumHeight(26)
+        self.pick_btn.setToolTip(
+            "Toggle Face Selection Mode (as the Asset Browser's FACE)\n"
+            "Click a face in the 3D view to texture it; drag it to move its "
+            "plane\n"
+            "Shift+arrows (or Page Up / Page Down) rotate the selected face's texture;\n"
+            "arrows nudge it; Shift+5 fits it")
+        self.pick_btn.clicked.connect(self._on_pick_clicked)
+        face_row = QHBoxLayout()
+        face_row.setContentsMargins(0, 0, 0, 0)
+        face_row.addWidget(self.face_combo, 1)
+        face_row.addWidget(self.pick_btn)
+        head.addLayout(face_row, 1, 1)
         outer.addLayout(head)
 
         # --- Scope: this face, or every face of the selection ---
@@ -239,7 +269,10 @@ class SurfaceInspector(QDialog):
 
         # --- Fit: span the face a given number of times ---
         fit_row = QHBoxLayout()
-        fit_row.addWidget(QLabel("Fit"))
+        fit_label = QLabel("Fit")
+        fit_label.setToolTip("Times the texture repeats when the Asset Browser's "
+                             "FIT button (or Shift+5) fits it to the face")
+        fit_row.addWidget(fit_label)
         self.fit_w = QDoubleSpinBox()
         self.fit_w.setRange(0.01, 256.0)
         self.fit_w.setDecimals(2)
@@ -254,11 +287,6 @@ class SurfaceInspector(QDialog):
         fit_row.addWidget(self.fit_w)
         fit_row.addWidget(QLabel("H"))
         fit_row.addWidget(self.fit_h)
-        self.fit_btn = QPushButton("Fit")
-        self.fit_btn.setStyleSheet(ACCENT_BUTTON_STYLE)
-        self.fit_btn.setToolTip("Stretch the texture to span the face exactly")
-        self.fit_btn.clicked.connect(self._apply_fit)
-        fit_row.addWidget(self.fit_btn)
         fit_row.addStretch(1)
         outer.addLayout(fit_row)
 
@@ -298,6 +326,14 @@ class SurfaceInspector(QDialog):
         self.flip_v_btn.clicked.connect(lambda: self._flip(vertical=True))
         flip_row.addWidget(self.flip_v_btn)
         flip_row.addStretch(1)
+        self.gui_btn = QPushButton("Edit GUI...")
+        self.gui_btn.setStyleSheet(ACCENT_BUTTON_STYLE)
+        self.gui_btn.setToolTip(
+            "Lay out the interactive screen on this tools/gui face:\n"
+            "text, buttons, images and lists, wired to I/O and LogicState")
+        self.gui_btn.clicked.connect(self._edit_gui)
+        self.gui_btn.hide()
+        flip_row.addWidget(self.gui_btn)
         outer.addLayout(flip_row)
 
     @staticmethod
@@ -467,7 +503,6 @@ class SurfaceInspector(QDialog):
             self._loading = True
             try:
                 self.tex_label.setText('(none)')
-                self.size_label.setText('')
                 for spin in (self.hshift, self.vshift, self.rotate):
                     spin.setValue(0.0)
                 for spin in (self.hstretch, self.vstretch):
@@ -475,6 +510,7 @@ class SurfaceInspector(QDialog):
                 self.natural_btn.setChecked(False)
             finally:
                 self._loading = False
+            self.gui_btn.hide()
             return
         brush, face_key = self.target
         transform = ft.get_transform(
@@ -485,8 +521,6 @@ class SurfaceInspector(QDialog):
         try:
             self.tex_label.setText(transform['texture'] or '(none)')
             self._fill_face_combo()
-            width, height = ft.face_extent(brush, face_key)
-            self.size_label.setText("%.0f x %.0f" % (width, height))
             self.hshift.setValue(transform['shift'][0])
             self.vshift.setValue(transform['shift'][1])
             self.hstretch.setValue(transform['scale'][0])
@@ -495,6 +529,23 @@ class SurfaceInspector(QDialog):
             self.natural_btn.setChecked(transform['natural'])
         finally:
             self._loading = False
+        self._sync_gui_button()
+
+    def _sync_gui_button(self):
+        """Edit GUI... shows on a face painted with tools/gui."""
+        from engine import gui_surface
+        shown = False
+        if self.target:
+            brush, face_key = self.target
+            shown = gui_surface.is_gui_texture(gui_surface.face_texture(brush, face_key))
+        self.gui_btn.setVisible(shown)
+
+    def _edit_gui(self):
+        if not self.target:
+            return
+        from editor.gui_editor import open_gui_editor
+        brush, face_key = self.target
+        open_gui_editor(self.editor, brush, face_key)
 
     def _set_editable(self, editable):
         """Grey out everything that needs a face when there is not one.
@@ -507,15 +558,26 @@ class SurfaceInspector(QDialog):
                        self.hshift, self.vshift, self.hstretch, self.vstretch,
                        self.rotate, self.hshift_step, self.vshift_step,
                        self.hstretch_step, self.vstretch_step,
-                       self.fit_w, self.fit_h, self.fit_btn,
+                       self.fit_w, self.fit_h,
                        self.natural_btn, self.axial_btn, self.match_grid_btn,
                        self.flip_h_btn, self.flip_v_btn):
             widget.setEnabled(editable)
 
     def sync_face_mode(self, active):
         """Face Mode was switched on or off (the Asset Browser's FACE button,
-        Esc, a shortcut): remembered, so that closing the panel can leave it."""
+        Pick, Esc, a shortcut): remembered, so that closing the panel can
+        leave it, and shown on Pick."""
         self.face_mode_on = bool(active)
+        if self.pick_btn.isChecked() != self.face_mode_on:
+            self.pick_btn.blockSignals(True)
+            self.pick_btn.setChecked(self.face_mode_on)
+            self.pick_btn.blockSignals(False)
+
+    def _on_pick_clicked(self, checked):
+        """Pick: hand the toggle to the editor's Face Mode, as FACE does."""
+        toggle = getattr(self.editor, 'toggle_face_mode', None)
+        if toggle is not None:
+            toggle(bool(checked))
 
     def keyPressEvent(self, event):
         """Escape backs out of a mode; it never closes the panel.
@@ -683,8 +745,16 @@ class SurfaceInspector(QDialog):
             return
         name = ft.texture_name(path)
         self._begin_undo_burst()
+        textured = []
         for brush, face_key in self.target_faces():
             ft.set_transform(brush, face_key, texture=name)
+            if not any(b is brush for b in textured):
+                textured.append(brush)
+        # A brush now clip on every face is a plain solid brush, whatever
+        # it was (engine.brush_kinds.make_clip).
+        settle = getattr(self.editor, 'settle_clip_brushes', None)
+        if settle is not None:
+            settle(textured)
         self._commit()
         self.refresh_from_face()
 

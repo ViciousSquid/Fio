@@ -777,6 +777,43 @@ class LightingMixin:
             gl.glMultiDrawArrays(gl.GL_TRIANGLES, first, length, len(first))
 
     @timed_pass('shadow maps')
+    def _cube_faces_touched(self, old_sig, new_sig, entity_table, lx, ly, lz, far):
+        """The faces (0 to 5: +X, -X, +Y, -Y, +Z, -Z) of the cube-map of
+        the light at *lx, ly, lz* reaching *far* that a caster changed
+        between the signatures *old_sig* and *new_sig* reaches, where it was
+        or is (:meth:`_changed_caster_bounds`); all six when the change
+        cannot be told row by row.
+
+        A face sees the 90-degree pyramid about its axis: a box can reach it
+        only if it reaches past the light along that axis and, within that
+        reach, across both others. A box wholly beyond *far* reaches no
+        face: its depth (distance over *far*) is 1 or more there, the
+        clear, and never nearer than what is drawn."""
+        changed = self._changed_caster_bounds(old_sig[4], new_sig[4], entity_table,
+                                              old_sig[5], new_sig[5])
+        if changed is None:
+            return range(6)
+        boxes, spheres = changed
+        faces = set()
+        far_squared = far * far
+        for x, y, z, hx, hy, hz in boxes + [(x, y, z, r, r, r) for x, y, z, r in spheres]:
+            x, y, z = x - lx, y - ly, z - lz
+            # Widened for the single-precision transforms the GPU applies.
+            pad = 1.0 + 1e-4 * (abs(x) + abs(y) + abs(z) + hx + hy + hz)
+            low = (x - hx - pad, y - hy - pad, z - hz - pad)
+            high = (x + hx + pad, y + hy + pad, z + hz + pad)
+            nearest = [min(max(0.0, lo), hi) for lo, hi in zip(low, high)]
+            if (nearest[0] * nearest[0] + nearest[1] * nearest[1]
+                    + nearest[2] * nearest[2]) > far_squared:
+                continue
+            for axis in range(3):
+                a, b = (axis + 1) % 3, (axis + 2) % 3
+                for face, reach in ((2 * axis, high[axis]), (2 * axis + 1, -low[axis])):
+                    if (reach > 0.0 and low[a] <= reach and high[a] >= -reach
+                            and low[b] <= reach and high[b] >= -reach):
+                        faces.add(face)
+        return sorted(faces)
+
     def render_shadow_maps(self, shadow_lights, config, camera_pos=None):
         """Refresh depth cube-maps from dense RenderTable/EntityTable state.
 
@@ -911,12 +948,16 @@ class LightingMixin:
             # save and restore either (six queries, which stall a driver).
             return
 
-        prev_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
-        prev_vp = gl.glGetIntegerv(gl.GL_VIEWPORT)
+        bound = self._postfx_bound()
+        if bound is not None:
+            prev_fbo, prev_vp = bound
+        else:
+            prev_fbo = int(gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING))
+            prev_vp = gl.glGetIntegerv(gl.GL_VIEWPORT)
         scissor_was = gl_state.is_enabled(gl.GL_SCISSOR_TEST)
         cull_was = gl_state.is_enabled(gl.GL_CULL_FACE)
         blend_was = gl_state.is_enabled(gl.GL_BLEND)
-        prev_program = int(gl.glGetIntegerv(gl.GL_CURRENT_PROGRAM))
+        prev_program = gl_state.current_program()
         prev_shader = self._current_shader
         shader = self.shaders['depth_cube']
         u = self.uniforms['depth_cube']
@@ -974,19 +1015,8 @@ class LightingMixin:
             gl_state.glUniform3f(lightpos_loc, lx, ly, lz)
             gl_state.glUniform1f(far_loc, far_plane)
 
-            recipes = entity_table.model_recipes()
-            resolved_models = []
-            # The rows' recipes in one column read, not one element at a time.
-            model_rows = np.asarray(in_models, dtype=np.intp)
-            for slot_value, recipe_id in zip(
-                    model_rows.tolist(),
-                    entity_table.model_recipe_id[model_rows].tolist()):
-                if recipe_id < 0 or recipe_id >= len(recipes):
-                    continue
-                model_path = recipes[recipe_id][0]
-                obj = self.load_model(model_path)
-                if obj and obj.is_loaded:
-                    resolved_models.append((slot_value, obj))
+            resolved_models = self._resolved_model_casters(
+                entity_table, in_models, ('shadow', slot))
             # Each caster's model matrix, built once per light rather than
             # once per cube face: the authored base with the live position.
             model_slots = np.array([s for s, _ in resolved_models], dtype=np.intp)
@@ -1012,7 +1042,25 @@ class LightingMixin:
                 geo_batches = []
                 geo_rest = np.arange(len(geo_slots), dtype=np.intp)
 
-            for face in range(6):
+            # The faces a changed caster reaches, where it was or is, are
+            # drawn again; every other face holds the same casters at the
+            # same places as when it was drawn, so its depth is the depth a
+            # redraw would give it. All six when that cannot be told: the
+            # light moved, the array was remade, a mesh loaded, angled
+            # geometry was rebuilt, the casters go another path.
+            faces = range(6)
+            drawn = self.__dict__.setdefault('_shadow_slot_drawn', {})
+            state = (lx, ly, lz, far_plane, size, self._geo_layout_key(table),
+                     stream is not None, model_runs is not None)
+            before = drawn.get(slot)
+            previous = self._shadow_slot_sig[slot]
+            if (before is not None and previous is not None and before[0] is previous
+                    and before[1] == state and before[2] is resolved_models):
+                faces = self._cube_faces_touched(previous, sig, entity_table,
+                                                 lx, ly, lz, far_plane)
+            drawn[slot] = (sig, state, resolved_models)
+
+            for face in faces:
                 gl.glFramebufferTextureLayer(
                     gl.GL_FRAMEBUFFER, gl.GL_DEPTH_ATTACHMENT,
                     shadow_array, 0, slot * 6 + face)

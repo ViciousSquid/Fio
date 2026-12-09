@@ -13,6 +13,8 @@ from editor.things import (Thing, Light, PlayerStart, Speaker, ReflectionProbe, 
                           LightVolume)
 from engine import brush_geometry as bg  # convex/angled-brush geometry
 from engine import brush_placement
+from engine import patch_geometry
+from engine.brush_faces import solid_tool_kind
 from engine import change_detection
 from engine.constants import brush_aabb_bounds, PLAYER_HULL_SIZE
 from engine.entity_models import (model_path as entity_model_path,
@@ -29,6 +31,20 @@ SIDE_GRAB_PIXELS = 7.0
 # Portal gizmos are deliberately easier to acquire than generic Thing icons.
 PORTAL_GIZMO_HANDLE_PIXELS = 12.0
 PORTAL_GIZMO_PICK_PIXELS = 10.0
+
+#: The two ends of a linked portal pair in the 2D views, whatever their
+#: in-game rim colour: the one whose name sorts first is Fio orange, its
+#: partner Fio green -- the editor's dark green (#425F5D, the selection
+#: highlight in editor.desktop_style) brightened to stand out on the dark
+#: grid -- so the two ends always read as a pair.
+PORTAL_PAIR_ORANGE = (0xF0, 0x80, 0x00)
+PORTAL_PAIR_GREEN = (0x5C, 0xC8, 0xA0)
+
+
+def portal_pair_colour(name, target_name):
+    """The 2D colour of a portal linked to *target_name*: orange for the
+    end of the pair whose name sorts first, green for the other."""
+    return PORTAL_PAIR_ORANGE if str(name) <= str(target_name) else PORTAL_PAIR_GREEN
 # I/O System imports for drawing connections
 try:
     from editor.io_system import get_connections, io_revision
@@ -89,12 +105,82 @@ _BRUSH_STYLE_COLOURS = {
     'flash': ((255, 105, 180), (255, 105, 180, 60)),        # hot pink
     'locked': ((255, 105, 97), (74, 4, 4, 20)),
     'trigger': ((0, 255, 255, 150), (0, 255, 255, 30)),
+    'gravity': ((170, 110, 255, 190), (150, 80, 255, 34)),  # translucent purple
     'subtract': ((255, 0, 0), (255, 0, 0, 30)),
     'mover': ((0, 120, 255), (0, 120, 255, 50)),
     'door': ((228, 196, 164), (240, 128, 0, 22)),           # a very subtle Fio orange
     'physics': ((60, 220, 90), (40, 200, 70, 45)),          # prop_physics green
+    'clip': ((230, 60, 60, 200), (204, 32, 32, 70)),        # the clip texture's red
+    'nodraw': ((215, 200, 70, 200), (190, 175, 40, 40)),    # the nodraw texture's yellow
     'plain': ((211, 211, 211), (200, 200, 200, 30)),
 }
+
+
+def gravity_label(brush):
+    """A gravity volume's 2D label: ``GRAVITY`` and the way it pulls
+    (``ZERO-G`` at strength 0), ``(OFF)`` while disabled."""
+    from engine import gravity_volumes as gv
+    down = gv.parse_direction(brush.get('gravity_direction', 'down')) or gv.DEFAULT_DOWN
+    try:
+        strength = float(brush.get('gravity_strength', 1.0))
+    except (TypeError, ValueError):
+        strength = 1.0
+    if not math.isfinite(strength):
+        strength = 1.0
+    text = "GRAVITY " + ("ZERO-G" if strength < gv.ZERO_G
+                         else gv.direction_name(down).upper())
+    enabled = brush.get('gravity_enabled', True)
+    if isinstance(enabled, str):
+        enabled = enabled.strip().lower() not in ('false', '0', 'no', 'off', '')
+    return text if enabled else text + " (OFF)"
+
+
+#: Each 2D view's screen axes as world vectors: (right, up). The top view's
+#: screen y runs down along +z (View2D.world_to_screen).
+_VIEW_SCREEN_AXES = {
+    'top': ((1.0, 0.0, 0.0), (0.0, 0.0, -1.0)),
+    'front': ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+    'side': ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
+}
+
+
+def gravity_view_mark(brush, view_type):
+    """How a 2D view shows a gravity volume's pull: ``('arrow', dx, dy)``
+    with a unit screen direction (y down), ``('cross', 0, 0)`` pulling away
+    from the viewer, ``('dot', 0, 0)`` towards them; None at zero-g."""
+    from engine import gravity_volumes as gv
+    try:
+        strength = float(brush.get('gravity_strength', 1.0))
+    except (TypeError, ValueError):
+        strength = 1.0
+    if math.isfinite(strength) and strength < gv.ZERO_G:
+        return None
+    axes = _VIEW_SCREEN_AXES.get(view_type)
+    if axes is None:
+        return None
+    down = gv.parse_direction(brush.get('gravity_direction', 'down')) or gv.DEFAULT_DOWN
+    right, up = axes
+    sx = sum(d * r for d, r in zip(down, right))
+    sy = sum(d * u for d, u in zip(down, up))
+    if abs(sx) + abs(sy) > 0.5:
+        length = math.hypot(sx, sy)
+        return ('arrow', sx / length, -sy / length)
+    # Out of the screen is right x up.
+    out = (right[1] * up[2] - right[2] * up[1],
+           right[2] * up[0] - right[0] * up[2],
+           right[0] * up[1] - right[1] * up[0])
+    towards = sum(d * o for d, o in zip(down, out))
+    return ('dot', 0.0, 0.0) if towards > 0 else ('cross', 0.0, 0.0)
+
+
+def _polygon(points):
+    """A QPolygonF of *points* ``(n, 2)``, written straight into its memory."""
+    points = np.ascontiguousarray(points, dtype=np.float64)
+    poly = QPolygonF(len(points))
+    data = poly.data()
+    data.setsize(points.nbytes)
+    np.frombuffer(data, dtype=np.float64).reshape(-1, 2)[:] = points
+    return poly
 
 
 class View2D(QWidget):
@@ -136,6 +222,9 @@ class View2D(QWidget):
         # _hits is the live set of objects the box currently encloses/touches so
         # they can be highlighted before the selection is committed on release.
         self.is_marquee_select = False
+        # The marquee takes components (Vertex mode's points) instead of
+        # objects: Radiant's drag box over a patch's control points.
+        self.marquee_components = False
         self.marquee_start = QPointF()
         self.marquee_current = QPointF()
         self.marquee_hits = []
@@ -250,6 +339,9 @@ class View2D(QWidget):
         #: (light_volume_handles): the volume, what is dragged, and whether
         #: its undo step is saved yet.
         self._light_volume_drag = None
+        #: The selected terrain's resize handle being dragged
+        #: (_begin_terrain_resize): which sides, and its undo step.
+        self._terrain_drag = None
 
         # --- Component editing (face / edge / vertex / side stretch) ---
         # The mode, hover and selection live on the main window's shared
@@ -333,7 +425,7 @@ class View2D(QWidget):
             return True
         return bool(self.rotate_dragging or self.is_group_rotating or
                     self.is_group_resizing or self.is_resizing_brush or
-                    self.is_dragging_object)
+                    self.is_dragging_object or self._terrain_drag is not None)
 
     # ======================================================================
     # Clip / slice tool
@@ -481,6 +573,83 @@ class View2D(QWidget):
         self.component_drag_kind = ref.kind
         self.update()
         return True
+
+    def _begin_vertex_insert(self, world_pos):
+        """Ctrl+press in Vertex mode on an edge, away from its corners, of a
+        brush being edited: a new corner there, dragged out as any corner
+        is (ComponentController.press_insert). One undo step."""
+        idx = self._axis_indices()
+        targets = self._component_targets()
+        if idx is None or not targets:
+            return False
+        a1, a2, _ = idx
+        tol = COMPONENT_GRAB_PIXELS * self._world_per_pixel()
+        near = (world_pos.x(), world_pos.y())
+        if ce.pick_component_2d(targets, ce.MODE_VERTEX, near, a1, a2, tol) is not None:
+            return False                    # on a corner: that corner's press
+        edge = ce.pick_component_2d(targets, ce.MODE_EDGE, near, a1, a2, tol)
+        if edge is None or edge.kind != ce.MODE_EDGE:
+            return False
+        point = ce.closest_on_edge(edge, near, axes=(a1, a2))
+        if self._components().press_insert(edge, point) is None:
+            return False
+        self.main_window.save_state()
+        self.component_drag_start = QPointF(world_pos)
+        self.component_drag_anchor = np.array(point, dtype=np.float64)
+        self.component_drag_kind = ce.MODE_VERTEX
+        self.update()
+        return True
+
+    def _begin_component_marquee(self, event, world_pos):
+        """In Vertex mode a press that took no point, on empty space or on
+        one of the brushes being edited, starts a drag box that selects
+        every point inside it (Shift adds to the points already selected);
+        dragging any selected point then moves them all. A press on another
+        object still selects that object."""
+        if self._component_mode() != ce.MODE_VERTEX:
+            return False
+        targets = self._component_targets()
+        if not targets:
+            return False
+        under = self.get_object_at(event.pos())
+        if under is not None and not any(under is t for t in targets):
+            return False
+        self.is_marquee_select = True
+        self.marquee_components = True
+        self.marquee_start = world_pos
+        self.marquee_current = world_pos
+        self.marquee_hits = []
+        self.update()
+        return True
+
+    def _finish_component_marquee(self, rect, additive):
+        """Select the points inside the released drag box."""
+        self.marquee_components = False
+        controller = self._components()
+        idx = self._axis_indices()
+        min_world = 3.0 / max(self.zoom_factor, 1e-6)
+        if idx is None:
+            return
+        if rect.width() < min_world and rect.height() < min_world:
+            if not additive:
+                controller.set_selection([])    # click beside the points
+            self.main_window.update_views()
+            return
+        a1, a2, _ = idx
+        refs = ce.components_in_rect(self._component_targets(), ce.MODE_VERTEX,
+                                     (rect.left(), rect.top()),
+                                     (rect.right(), rect.bottom()), a1, a2)
+        if additive:
+            have = {(id(ref.brush), ref.key) for ref in controller.selection}
+            refs = list(controller.selection) + [
+                r for r in refs if (id(r.brush), r.key) not in have]
+        controller.set_selection(refs)
+        controller.invalidate()
+        if refs:
+            self.main_window.show_toast(
+                f"{len(refs)} point{'s' if len(refs) != 1 else ''} selected: "
+                "drag one to move them all")
+        self.main_window.update_views()
 
     def begin_side_stretch(self, world_pos):
         """Grab the brush side under the cursor, Radiant's direct side stretch.
@@ -637,6 +806,7 @@ class View2D(QWidget):
     def reset_marquee(self):
         """Cancel any in-progress rubber-band selection."""
         self.is_marquee_select = False
+        self.marquee_components = False
         self.marquee_hits = []
         self.update()
 
@@ -1195,6 +1365,10 @@ class View2D(QWidget):
             self.main_window.properties_tab_widget.setCurrentIndex(0)
 
     def keyPressEvent(self, event):
+        # Bend mode takes its keys first (Enter, arrows, Tab...).
+        if (self.main_window.bend_active()
+                and self.main_window.bend_key(event.key(), event.modifiers())):
+            return
         # --- Escape backs out of the innermost thing in progress ---
         if event.key() == Qt.Key_Escape:
             if self._components().drag is not None:
@@ -1649,6 +1823,7 @@ class View2D(QWidget):
         self.draw_terrain(painter, visible_bounds)
         self.draw_brushes(painter, visible_bounds)
         self.draw_things(painter, visible_bounds)
+        self.draw_model_collision(painter)
         self.draw_light_volumes(painter)
         self.draw_decal_handles(painter)
         return visible_bounds
@@ -1658,6 +1833,7 @@ class View2D(QWidget):
         clip and rotate tools' overlays -- what moves with the 3D camera or
         the cursor, drawn on every frame instead of kept in the scene."""
         self.draw_camera(painter)
+        self.draw_terrain_handles(painter)
         if self._clip_active():
             self.draw_clip_overlay(painter)
         if self._rotate_active():
@@ -1750,6 +1926,9 @@ class View2D(QWidget):
         # Component handles for the selected brushes (vertex/edge/face modes).
         if self._component_mode() != ce.MODE_OBJECT:
             self.draw_component_overlay(painter)
+
+        # Bend mode: the circle the curve wraps round, and its handle.
+        self.draw_bend_gizmo(painter)
 
         # Unified group bounding box + scale/rotate handles for a multi-selection.
         if self._group_manip_active():
@@ -1939,7 +2118,7 @@ class View2D(QWidget):
                     target_pos = get_target_pos(conn)
                     if target_pos:
                         # Determine if this is a logic entity
-                        is_logic = brush.get('is_trigger', False) or brush.get('is_mover', False) or brush.get('is_door', False)
+                        is_logic = brush.get('is_trigger', False) or brush.get('is_mover', False) or brush.get('is_door', False) or brush.get('is_gravity_volume', False)
                         connections_to_draw.append({
                             'id': f"io_{entity_id(brush)}_{conn.output_name}_{getattr(conn, 'target_id', '') or conn.target_name}_{conn.input_name}",
                             'target': conn.target_name,
@@ -2383,6 +2562,38 @@ class View2D(QWidget):
             picked = np.union1d(picked, np.asarray(extra, dtype=np.intp))
         return picked.tolist()
 
+    def draw_model_collision(self, painter):
+        """The selected models' collision, as the 3D view draws it while the
+        Properties' Show is on (QtGameView.selected_collision_lines): its
+        lines flattened onto this view, in their colours."""
+        view = getattr(self.editor, 'view_3d', None)
+        lines_of = getattr(view, 'selected_collision_lines', None)
+        wire = lines_of() if lines_of is not None else None
+        if not wire or not len(wire[0]):
+            return
+        axes = self._axis_indices()
+        if axes is None:
+            return
+        a, b = axes[0], axes[1]
+        lines, runs = wire
+        # world_to_screen, for every point at once.
+        flip = -1.0 if self.view_type in ('front', 'side') else 1.0
+        zoom = self.zoom_factor
+        sx = self.width() / 2 + (lines[:, a] - self.pan_offset.x()) * zoom
+        sy = self.height() / 2 + flip * (lines[:, b] - self.pan_offset.y()) * zoom
+        painter.save()
+        try:
+            painter.setBrush(Qt.NoBrush)
+            for first, count, colour in runs:
+                pen = QPen(QColor.fromRgbF(*(float(c) for c in colour[:3])), 1)
+                pen.setCosmetic(True)
+                painter.setPen(pen)
+                end = first + count - count % 2
+                painter.drawLines([QPointF(float(x), float(y)) for x, y in
+                                   zip(sx[first:end], sy[first:end])])
+        finally:
+            painter.restore()
+
     def draw_brushes(self, painter, visible_bounds):
         ax1, ax2 = self.get_axes()
         if not ax1 or not ax2:
@@ -2416,6 +2627,9 @@ class View2D(QWidget):
             is_mover = brush.get('is_mover', False)
             is_door = brush.get('is_door', False)
             is_physics = brush.get('is_physics', False)
+            is_gravity = brush.get('is_gravity_volume', False)
+            # A brush textured clip or nodraw on every face (brush_faces).
+            solid_tool = solid_tool_kind(brush)
             
             # Check for flash effect (takes precedence over other colors).
             # The clock is read only for a brush that has been flashed: a
@@ -2430,8 +2644,12 @@ class View2D(QWidget):
                 style = 'flash'
             elif is_locked:
                 style = 'locked'
+            elif is_gravity:
+                style = 'gravity'
             elif is_trigger:
                 style = 'trigger'
+            elif solid_tool:
+                style = solid_tool
             elif is_subtractive:
                 style = 'subtract'
             elif is_fog:
@@ -2447,7 +2665,7 @@ class View2D(QWidget):
             else:
                 style = 'plain'
             highlighted = is_selected and not is_flashing   # flash is not overridden
-            dashed = (is_trigger or is_fog) and not is_selected and not is_flashing
+            dashed = (is_trigger or is_fog or is_gravity) and not is_selected and not is_flashing
             if style is None:
                 # Fog is drawn in its own colour: a pen and a fill of its own.
                 fog_color_rgb = brush.get('fog_color', [0.5, 0.6, 0.7])
@@ -2498,9 +2716,12 @@ class View2D(QWidget):
 
             # Angled (clipped) brushes draw their true convex outline; plain box
             # brushes draw the fast bounding rectangle.  screen_rect is still
-            # computed above for labels/handles/colour tags.
+            # computed above for labels/handles/colour tags. A curve draws
+            # its wire, as Radiant draws a patch (its box is only bounds).
             hull = None
-            if bg.brush_has_geometry(brush):
+            if patch_geometry.is_curve(brush):
+                self._draw_curve_wire(painter, brush, axis1_idx, axis2_idx, transform)
+            elif bg.brush_has_geometry(brush):
                 convex = bg.get_convex(brush)
                 if convex is not None and convex.is_valid:
                     hull = convex.silhouette(axis1_idx, axis2_idx)
@@ -2509,7 +2730,7 @@ class View2D(QWidget):
                     hull = [(a + shift[axis1_idx], b + shift[axis2_idx]) for a, b in hull]
                 poly = QPolygonF([self.world_to_screen(QPointF(a, b)) for a, b in hull])
                 painter.drawPolygon(poly)
-            else:
+            elif not patch_geometry.is_curve(brush):
                 painter.drawRect(screen_rect)
             if style == 'mover_door':
                 outline = (list(poly) if hull else
@@ -2520,6 +2741,9 @@ class View2D(QWidget):
             # The type label (TRIGGER / MOVER / DOOR) runs along the brush's
             # long side and turns with it, kept the right way up.
             type_labels = []
+            if is_gravity:
+                type_labels.append(gravity_label(brush))
+                self._draw_gravity_arrows(painter, brush, screen_rect)
             if is_trigger:
                 type_labels.append("TRIGGER")
             if is_mover:
@@ -2528,6 +2752,9 @@ class View2D(QWidget):
                 type_labels.append("DOOR")
             if is_physics:
                 type_labels.append("PHYSICS")
+            if solid_tool:
+                type_labels.append('COLLISION' if brush.get('collision_of')
+                                   else solid_tool.upper())
             if type_labels:
                 outline = (list(poly) if hull else
                            [screen_rect.topLeft(), screen_rect.topRight(),
@@ -2696,6 +2923,59 @@ class View2D(QWidget):
                                        QPointF(size / 2.0 - 4.0, 3.0)]))
         painter.restore()
 
+    def _draw_gravity_arrows(self, painter, brush, rect):
+        """Which way a gravity volume pulls, in this view: two arrows across
+        the brush, or -- pulling straight into or out of the view -- two
+        crosses (away from the viewer, an arrow's tail) or dots (towards
+        the viewer, its point). Nothing for zero-g; dim while disabled."""
+        mark = gravity_view_mark(brush, self.view_type)
+        if mark is None:
+            return
+        kind, dx, dy = mark
+        w, h = rect.width(), rect.height()
+        if min(w, h) < 12:
+            return
+        enabled = brush.get('gravity_enabled', True)
+        if isinstance(enabled, str):
+            enabled = enabled.strip().lower() not in ('false', '0', 'no', 'off', '')
+        colour = QColor(200, 160, 255, 210 if enabled else 90)
+        painter.save()
+        painter.setPen(QPen(colour, 2))
+        painter.setBrush(QBrush(colour))
+        cx, cy = rect.center().x(), rect.center().y()
+        if kind == 'arrow':
+            # Spread across the brush, either side of the centred label.
+            length = max(8.0, min(48.0, min(w, h) * 0.35))
+            px, py = -dy, dx                      # across the arrow
+            spread = abs(px) * w * 0.25 + abs(py) * h * 0.25
+            for side in (-1.0, 1.0):
+                ox, oy = cx + px * spread * side, cy + py * spread * side
+                tail = QPointF(ox - dx * length / 2.0, oy - dy * length / 2.0)
+                tip = QPointF(ox + dx * length / 2.0, oy + dy * length / 2.0)
+                painter.drawLine(tail, tip)
+                head = min(10.0, length * 0.4)
+                left = QPointF(tip.x() - dx * head + px * head * 0.5,
+                               tip.y() - dy * head + py * head * 0.5)
+                right = QPointF(tip.x() - dx * head - px * head * 0.5,
+                                tip.y() - dy * head - py * head * 0.5)
+                painter.drawPolygon(QPolygonF([tip, left, right]))
+        else:
+            radius = max(4.0, min(12.0, min(w, h) * 0.12))
+            along_x = w >= h
+            for side in (-1.0, 1.0):
+                ox = cx + (w * 0.25 * side if along_x else 0.0)
+                oy = cy + (0.0 if along_x else h * 0.25 * side)
+                painter.setBrush(Qt.NoBrush)
+                painter.drawEllipse(QPointF(ox, oy), radius, radius)
+                if kind == 'dot':
+                    painter.setBrush(QBrush(colour))
+                    painter.drawEllipse(QPointF(ox, oy), radius * 0.3, radius * 0.3)
+                else:
+                    r = radius * 0.7
+                    painter.drawLine(QPointF(ox - r, oy - r), QPointF(ox + r, oy + r))
+                    painter.drawLine(QPointF(ox - r, oy + r), QPointF(ox + r, oy - r))
+        painter.restore()
+
     def _draw_brush_type_label(self, painter, text, outline, motion=None):
         """*text* centred in the brush *outline* (screen points), turned to
         run along its long side and shrunk to fit inside it; with *motion*
@@ -2736,6 +3016,23 @@ class View2D(QWidget):
             rad = math.radians(angle)
             self._draw_motion_mark(painter, cx + math.cos(rad) * along,
                                    cy + math.sin(rad) * along, motion)
+
+    @staticmethod
+    def _draw_curve_wire(painter, brush, axis1, axis2, transform):
+        """A curve's wire in this view: every row and column of
+        ``patch_geometry.wire_grid``, projected in one NumPy step and handed
+        to Qt as polylines filled in place (no QPointF a point)."""
+        cx, cy, pan_x, pan_y, zoom, invert_y = transform
+        pts = patch_geometry.wire_grid(brush)
+        screen = np.empty(pts.shape[:2] + (2,), dtype=np.float64)
+        screen[..., 0] = cx + (pts[..., axis1] - pan_x) * zoom
+        dy = (pts[..., axis2] - pan_y) * zoom
+        screen[..., 1] = cy - dy if invert_y else cy + dy
+        painter.save()
+        painter.setBrush(Qt.NoBrush)
+        for line in list(screen) + list(screen.transpose(1, 0, 2)):
+            painter.drawPolyline(_polygon(line))
+        painter.restore()
 
     @staticmethod
     def _brush_screen_rect(pos, size, axis1, axis2, transform):
@@ -3186,7 +3483,9 @@ class View2D(QWidget):
 
             # 3. Direction Arrow
             angle_deg = None
-            if 'angle' in thing.properties:
+            # A portal draws its own facing arrow (_draw_portal_gizmo); this
+            # one used another convention and pointed elsewhere.
+            if 'angle' in thing.properties and not isinstance(thing, Portal):
                 angle_deg = float(thing.properties.get('angle', 0.0))
 
             if angle_deg is not None:
@@ -3251,36 +3550,6 @@ class View2D(QWidget):
         with a small normal arrow showing the facing direction and the portal name.
         Returns the bounding QRectF used for selection/hit-testing.
         """
-        # ---- Color handling (FIXED) ----
-        raw_col = thing.properties.get('color', [255, 255, 255])
-
-        # Handle string values that may come from property editor text fields
-        if isinstance(raw_col, str):
-            try:
-                import ast
-                raw_col = ast.literal_eval(raw_col)
-            except (ValueError, SyntaxError):
-                raw_col = [255, 255, 255]
-
-        # Ensure valid list/tuple with at least 3 numeric components
-        if not isinstance(raw_col, (list, tuple)) or len(raw_col) < 3:
-            raw_col = [255, 255, 255]
-
-        # Safely convert each component to 0-255 int
-        def _to_color_int(val, default=255):
-            try:
-                return max(0, min(255, int(float(val))))
-            except (TypeError, ValueError):
-                return default
-
-        r = _to_color_int(raw_col[0] if len(raw_col) > 0 else 255)
-        g = _to_color_int(raw_col[1] if len(raw_col) > 1 else 255)
-        b = _to_color_int(raw_col[2] if len(raw_col) > 2 else 255)
-
-        # Dim inactive portals
-        if not thing.is_active():
-            r, g, b = int(r * 0.4), int(g * 0.4), int(b * 0.4)
-
         # Warn visually when portal_target is missing or points to a nonexistent portal
         target_name = thing.properties.get('portal_target', '')
         target_exists = target_name and any(
@@ -3288,12 +3557,15 @@ class View2D(QWidget):
             for t in self.editor.state.things
             if t is not thing
         )
-        is_broken = not target_exists
-        if is_broken:
+        if not target_exists:
             r, g, b = 220, 60, 60   # red tint — unlinked or broken target
+        else:
+            # One end of the pair orange, the other green (portal_pair_colour).
+            r, g, b = portal_pair_colour(thing.properties.get('name', ''), target_name)
 
-        portal_color = QColor(r, g, b, 220)
-        dim_color    = QColor(r, g, b, 80)
+        # An inactive portal keeps its colour, fainter, with a dashed border.
+        portal_color = QColor(r, g, b, 230 if thing.is_active() else 150)
+        dim_color    = QColor(r, g, b, 80 if thing.is_active() else 40)
 
         is_active = thing.is_active()
 
@@ -3476,15 +3748,19 @@ class View2D(QWidget):
             painter.restore()
 
     def draw_terrain(self, painter, visible_bounds):
+        """Draw every terrain of the map (engine.terrain_set) in 2D view."""
+        terrains = getattr(self.editor, 'terrains', None) or (
+            (self.editor.terrain,) if self.editor.terrain else ())
+        for terrain in terrains:
+            self._draw_terrain(painter, visible_bounds, terrain)
+
+    def _draw_terrain(self, painter, visible_bounds, terrain):
         """Draw terrain outline/profile in 2D view."""
-        # Check if terrain exists and is enabled
-        if not self.editor.terrain:
-            return
-        terrain = self.editor.terrain
         # Keep the Big World "fill world with terrain" preview live as the view
         # pans (the top view is the world map). Cheap + idempotent; expands the
         # terrain to the world and streams it around the editor camera.
-        if self.view_type == 'top' and hasattr(self.editor, 'sync_bigworld_terrain'):
+        if (terrain is self.editor.terrain and self.view_type == 'top'
+                and hasattr(self.editor, 'sync_bigworld_terrain')):
             self.editor.sync_bigworld_terrain()
         if not terrain.enabled:
             return
@@ -4006,6 +4282,212 @@ class View2D(QWidget):
         if editor is not None and editor.current_object is volume:
             editor.set_object(volume)
 
+    # -- The selected terrain's resize handles ----------------------------
+    #
+    # A brush's eight handles around the terrain: across the ground (X, Z)
+    # an edge moves by whole chunks (Terrain.resize_chunks); up the side
+    # views' Y the top edge scales the heights about the floor and the
+    # bottom edge lifts the whole terrain (scale_heights, raise_heights).
+
+    TERRAIN_HANDLE_PICK = 10.0
+
+    def _handle_terrain(self):
+        """The terrain whose handles show: selected, unlocked, not filling
+        a Big World."""
+        mw = self.main_window
+        terrain = getattr(mw, 'terrain', None)
+        if (terrain is None or not getattr(mw, 'terrain_selected', False)
+                or getattr(terrain, 'locked', False)
+                or getattr(terrain, '_authored_bounds', None) is not None
+                or self._axis_indices() is None):
+            return None
+        return terrain
+
+    @staticmethod
+    def _terrain_span(terrain, axis):
+        """``(lo, hi)`` of *terrain* along world *axis*: its bounds across
+        the ground, its surface's lowest and highest point up Y."""
+        if axis == 1:
+            return terrain._layer_height_range()
+        (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+        return (x0, x1) if axis == 0 else (z0, z1)
+
+    def _terrain_handles(self, terrain):
+        """``[((s1, s2), screen point)]``: each handle, *s1*/*s2* the side
+        it moves along the view's axes (-1 the low edge, 1 the high, 0
+        neither)."""
+        i1, i2, _ = self._axis_indices()
+        u0, u1 = self._terrain_span(terrain, i1)
+        v0, v1 = self._terrain_span(terrain, i2)
+        us = {-1: u0, 0: (u0 + u1) * 0.5, 1: u1}
+        vs = {-1: v0, 0: (v0 + v1) * 0.5, 1: v1}
+        return [((s1, s2), self.world_to_screen(QPointF(us[s1], vs[s2])))
+                for s1 in (-1, 0, 1) for s2 in (-1, 0, 1) if s1 or s2]
+
+    def _terrain_at_point(self, world_pos):
+        """The unlocked terrain whose ground holds Top-view point *world_pos*."""
+        for terrain in getattr(self.main_window, 'terrains', ()) or ():
+            (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+            if (not terrain.locked and terrain.enabled
+                    and x0 <= world_pos.x() <= x1 and z0 <= world_pos.y() <= z1):
+                return terrain
+        return None
+
+    def draw_terrain_handles(self, painter):
+        """The selected terrain's outline and handles; while one is dragged,
+        its size."""
+        terrain = self._handle_terrain()
+        if terrain is None:
+            return
+        painter.save()
+        handles = self._terrain_handles(terrain)
+        corners = [p for (s1, s2), p in handles if s1 and s2]
+        outline = QRectF(corners[0], corners[-1]).normalized()
+        painter.setPen(QPen(QColor(255, 200, 80), 1, Qt.DashLine))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(outline)
+        self.draw_resize_handles(painter, outline)
+        if self._terrain_drag is not None:
+            (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+            cs = terrain.chunk_size
+            low, high = terrain._layer_height_range()
+            text = (f"{x1 - x0:g} x {z1 - z0:g}  ({round((x1 - x0) / cs)} x "
+                    f"{round((z1 - z0) / cs)} chunks)  height {high - low:.0f}")
+            font = QFont(painter.font())
+            font.setPointSize(9)
+            font.setBold(True)
+            painter.setFont(font)
+            at = outline.topLeft() + QPointF(0, -6)
+            painter.setPen(QPen(QColor(0, 0, 0, 160)))
+            painter.drawText(at + QPointF(1, 1), text)
+            painter.setPen(QPen(QColor(255, 230, 160)))
+            painter.drawText(at, text)
+        painter.restore()
+
+    def _begin_terrain_resize(self, screen_pos):
+        """A press on one of the selected terrain's handles starts resizing
+        it. True when it did."""
+        terrain = self._handle_terrain()
+        if terrain is None:
+            return False
+        pos = QPointF(screen_pos)
+        best = None
+        for sides, point in self._terrain_handles(terrain):
+            distance = (pos - point).manhattanLength()
+            if distance < self.TERRAIN_HANDLE_PICK and (best is None or distance < best[0]):
+                best = (distance, sides)
+        if best is None:
+            return False
+        self._terrain_drag = {'terrain': terrain, 'sides': best[1], 'saved': False}
+        return True
+
+    def _update_terrain_resize(self, world_pos):
+        """Move the dragged edges to the cursor: across the ground to the
+        nearest chunk line (one chunk a side at least), up Y to the grid."""
+        drag = self._terrain_drag
+        idx = self._axis_indices()
+        if drag is None or idx is None:
+            return
+        terrain = drag['terrain']
+        if terrain is not self.main_window.terrain:
+            self._terrain_drag = None
+            return
+        changes = []
+        for axis, side, value in ((idx[0], drag['sides'][0], world_pos.x()),
+                                  (idx[1], drag['sides'][1], world_pos.y())):
+            if side:
+                changes.append((axis, side, float(value)))
+        moves = {}
+        for axis, side, value in changes:
+            if axis == 1:
+                continue
+            cs = terrain.chunk_size
+            offset = terrain.offset_x if axis == 0 else terrain.offset_z
+            lo_ix, hi_ix = ((terrain.min_chunk_x, terrain.max_chunk_x) if axis == 0
+                            else (terrain.min_chunk_z, terrain.max_chunk_z))
+            line = int(round((value - offset) / cs))
+            if side < 0:
+                count = lo_ix - min(line, hi_ix)        # chunks added on the low side
+            else:
+                count = max(line - 1, lo_ix) - hi_ix
+            key = {(0, -1): 'left', (0, 1): 'right',
+                   (2, -1): 'front', (2, 1): 'back'}[(axis, side)]
+            if count:
+                moves[key] = count
+        vertical = [(side, value) for axis, side, value in changes if axis == 1]
+        if vertical:
+            side, value = vertical[0]
+            if self.snap_to_grid_enabled:
+                value = round(value / self.grid_size) * self.grid_size
+            low, high = terrain._layer_height_range()
+            if side > 0:
+                target = max(value, low + 1.0)
+                vertical = ('scale', (target - low) / max(high - low, 1e-6), low)
+            else:
+                vertical = ('raise', value - low)
+            if (vertical[0] == 'scale' and abs(vertical[1] - 1.0) < 1e-6) or (
+                    vertical[0] == 'raise' and abs(vertical[1]) < 1e-6):
+                vertical = None
+        if not moves and not vertical:
+            return
+        if not drag['saved']:
+            self.main_window.save_terrain_state()
+            drag['saved'] = True
+        if moves and terrain.resize_chunks(**moves):
+            # Terrains may not overlap: an edge stops at a neighbour's.
+            if self._terrain_overlaps_another(terrain):
+                terrain.resize_chunks(**{k: -v for k, v in moves.items()})
+            else:
+                self._snap_terrain_to_neighbour(terrain)
+        if vertical:
+            if vertical[0] == 'scale':
+                terrain.scale_heights(vertical[1], vertical[2])
+            else:
+                terrain.raise_heights(vertical[1])
+        self.main_window.refresh_views()
+
+    def _snap_terrain_to_neighbour(self, terrain):
+        """An edge resized to within an eighth of a chunk of a neighbour's
+        lands on it (engine.terrain_set.snap_offset), so the two weld."""
+        from engine.terrain_set import snap_offset
+        others = [t for t in getattr(self.main_window, 'terrains', ()) or ()
+                  if t is not terrain]
+        dx, dz = snap_offset(terrain, others)
+        if not dx and not dz:
+            return
+        terrain.offset_x += dx
+        terrain.offset_z += dz
+        if self._terrain_overlaps_another(terrain):
+            terrain.offset_x -= dx
+            terrain.offset_z -= dz
+            return
+        terrain.invalidate_height_range()
+        terrain.mark_all_dirty()
+
+    def _terrain_overlaps_another(self, terrain):
+        from engine.terrain_set import authored_rect, overlaps
+        rect = authored_rect(terrain)
+        for other in getattr(self.main_window, 'terrains', ()) or ():
+            # (One Big World fills over the world is still only its own.)
+            if other is not terrain and overlaps(rect, authored_rect(other)):
+                return True
+        return False
+
+    def _end_terrain_resize(self):
+        """The drag is over: the map's terrain data follows the terrain, and
+        the terrains it now touches (or no longer does) are welded anew."""
+        drag, self._terrain_drag = self._terrain_drag, None
+        if drag is None or not drag['saved']:
+            return
+        mw = self.main_window
+        if drag['terrain'] is mw.terrain:
+            mw.state.terrain_data = drag['terrain'].to_dict()
+        publish = getattr(mw, '_publish_terrains', None)
+        if publish is not None:
+            publish()
+        mw.mark_as_modified()
+        mw.update_all_ui()
+
     def draw_resize_handles(self, painter, rect):
         painter.setPen(QPen(QColor(255, 255, 255), 1))
         painter.setBrush(QBrush(QColor(255, 255, 255)))
@@ -4014,6 +4496,148 @@ class View2D(QWidget):
         for handle in handles:
             handle_rect = QRectF(handle.x() - handle_size/2, handle.y() - handle_size/2, handle_size, handle_size)
             painter.drawRect(handle_rect)
+
+    # -- Bend mode's pipe bender (curve_commands.bend_gizmo) ---------------
+
+    #: Screen pixels from the pipe's far side out to the green angle handle.
+    BEND_HANDLE_GAP = 48.0
+    #: The handle's radius as drawn, and how near a press must be to take it.
+    BEND_HANDLE_SIZE = 9.0
+    BEND_HANDLE_PICK = 12.0
+
+    def _bend_gizmo(self):
+        """Bend's circle as this view shows it, or None: not bending, or the
+        curve points into this view. ``active`` is False in a view other
+        than the one the bend is seen in (the circle is drawn faintly)."""
+        mw = self.main_window
+        gizmo_of = getattr(mw, 'bend_gizmo', None)
+        if gizmo_of is None or not mw.bend_active() or self._axis_indices() is None:
+            return None
+        return gizmo_of(self._rotate_axis_vec())
+
+    def _bend_screen(self, gizmo):
+        """``(centre, radius, handle)`` of *gizmo* on screen: the circle's
+        centre and radius in pixels, and the green handle's point."""
+        a1, a2, _ = self._axis_indices()
+
+        def to_screen(p):
+            return self.world_to_screen(QPointF(float(p[a1]), float(p[a2])))
+
+        zoom = max(float(self.zoom_factor), 1e-6)
+        reach = gizmo['reach'] + self.BEND_HANDLE_GAP / zoom
+        return (to_screen(gizmo['centre']), gizmo['radius'] * zoom,
+                to_screen(gizmo['centre'] + gizmo['handle'] * reach))
+
+    def _bend_hit(self, pos):
+        """What of Bend's circle is under the screen point *pos*:
+        ``('angle', gizmo)`` on the handle, ``('slide', gizmo)`` inside the
+        circle, or None."""
+        gizmo = self._bend_gizmo()
+        if gizmo is None:
+            return None
+        centre, radius, handle = self._bend_screen(gizmo)
+        p = QPointF(pos)
+        if math.hypot(p.x() - handle.x(), p.y() - handle.y()) <= self.BEND_HANDLE_PICK:
+            return 'angle', gizmo
+        if math.hypot(p.x() - centre.x(), p.y() - centre.y()) <= max(radius, 8.0):
+            return 'slide', gizmo
+        return None
+
+    def _bend_point(self, pos, gizmo):
+        """The screen point *pos* in world space, at the circle's depth."""
+        a1, a2, _ = self._axis_indices()
+        w = self.screen_to_world(QPointF(pos))
+        p = np.array(gizmo['centre'], dtype=np.float64)
+        p[a1], p[a2] = w.x(), w.y()
+        return p
+
+    def draw_bend_gizmo(self, painter):
+        """Bend mode's circle: a thin light-blue outline with a cross at its
+        centre, against the curve; a dashed line from the centre to the
+        green handle that turns the bend, its angle beside it. In a view the
+        bend is not seen in, the circle is drawn faintly (a press on it
+        bends in this view instead)."""
+        gizmo = self._bend_gizmo()
+        if gizmo is None:
+            return
+        centre, radius, handle = self._bend_screen(gizmo)
+        blue = QColor(124, 196, 255)
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        if not gizmo['active']:
+            faint = QColor(124, 196, 255, 110)
+            pen = QPen(faint, 1.2, Qt.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(centre, radius, radius)
+            painter.drawLine(centre, handle)
+            painter.setBrush(QBrush(QColor(79, 209, 58, 70)))
+            painter.drawEllipse(handle, self.BEND_HANDLE_SIZE - 2, self.BEND_HANDLE_SIZE - 2)
+            font = QFont(painter.font())
+            font.setPointSizeF(8.0)
+            painter.setFont(font)
+            painter.setPen(QPen(faint))
+            painter.drawText(QRectF(centre.x() - 80, centre.y() + radius + 4, 160, 16),
+                             Qt.AlignHCenter | Qt.AlignTop, "click to bend in this view")
+            painter.restore()
+            return
+        # The circle, faintly filled, and its centre.
+        painter.setPen(QPen(blue, 1.5))
+        painter.setBrush(QBrush(QColor(124, 196, 255, 28)))
+        painter.drawEllipse(centre, radius, radius)
+        cross = 5.0
+        painter.setPen(QPen(blue, 1.2))
+        painter.drawLine(QPointF(centre.x() - cross, centre.y()),
+                         QPointF(centre.x() + cross, centre.y()))
+        painter.drawLine(QPointF(centre.x(), centre.y() - cross),
+                         QPointF(centre.x(), centre.y() + cross))
+        # The dashed line out to the handle.
+        pen = QPen(QColor(124, 196, 255, 220), 1.2)
+        pen.setDashPattern([5.0, 4.0])
+        painter.setPen(pen)
+        painter.drawLine(centre, handle)
+        # The handle: a green dot with a dark edge.
+        size = self.BEND_HANDLE_SIZE
+        painter.setPen(QPen(QColor(18, 40, 14), 1.5))
+        painter.setBrush(QBrush(QColor(79, 209, 58)))
+        painter.drawEllipse(handle, size, size)
+        # The angle just beyond it, along the line.
+        text = f"{gizmo['angle']:g}°"
+        font = QFont(painter.font())
+        font.setBold(True)
+        font.setPointSizeF(10.0)
+        painter.setFont(font)
+        metrics = QFontMetrics(font)
+        tw, th = metrics.horizontalAdvance(text), metrics.height()
+        dx, dy = handle.x() - centre.x(), handle.y() - centre.y()
+        length = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / length, dy / length
+        out = size + 6.0 + abs(ux) * tw * 0.5 + abs(uy) * th * 0.5
+        at = QPointF(handle.x() + ux * out, handle.y() + uy * out)
+        box = QRectF(at.x() - tw * 0.5 - 2, at.y() - th * 0.5, tw + 4, th)
+        painter.setPen(QPen(QColor(0, 0, 0, 160)))
+        painter.drawText(box.translated(1, 1), Qt.AlignCenter, text)
+        painter.setPen(QPen(QColor(255, 255, 255)))
+        painter.drawText(box, Qt.AlignCenter, text)
+        painter.restore()
+
+    def _bend_press(self, event):
+        """A left press while bending: on the handle it starts turning the
+        bend, inside the circle sliding it; on the faint circle of another
+        view, the bend moves to this view (from straight). Elsewhere it
+        does nothing: the bend has the mouse until Enter or Esc."""
+        mw = self.main_window
+        hit = self._bend_hit(event.pos())
+        if hit is not None:
+            kind, gizmo = hit
+            if not gizmo['active']:
+                if not mw.set_bend(axis=gizmo['axis'], angle=0.0):
+                    return
+                gizmo = self._bend_gizmo()
+                if gizmo is None:
+                    return
+            mw.begin_bend_drag(kind, self._bend_point(event.pos(), gizmo))
+            mw.update_views()
 
     def draw_component_overlay(self, painter):
         """Draw the vertex/edge/face handles of the selected brushes.
@@ -4304,6 +4928,15 @@ class View2D(QWidget):
             return
 
         elif event.button() == Qt.LeftButton:
+            # --- Bend mode: the circle's handle turns the bend, the circle
+            # slides; a press elsewhere does nothing while bending ---
+            bend_active = getattr(self.main_window, 'bend_active', None)
+            if (bend_active is not None and bend_active()
+                    and self._axis_indices() is not None):
+                self._bend_press(event)
+                self.update()
+                return
+
             # --- Clone-and-place: the click drops the copies being carried ---
             if self.main_window.clone_placement_active():
                 self.main_window.finish_clone_placement()
@@ -4365,6 +4998,10 @@ class View2D(QWidget):
             # A press that misses every component falls through to the normal
             # object selection below, so the brush being worked on can still be
             # swapped without leaving the mode.
+            if (self._component_mode() == ce.MODE_VERTEX
+                    and event.modifiers() & Qt.ControlModifier
+                    and self._begin_vertex_insert(world_pos)):
+                return
             if self._component_mode() != ce.MODE_OBJECT:
                 ref = self._pick_component(world_pos)
                 if ref is not None:
@@ -4374,6 +5011,8 @@ class View2D(QWidget):
                     if self.begin_component_drag(ref, world_pos, shear=shear,
                                                  additive=additive):
                         return
+                elif self._begin_component_marquee(event, world_pos):
+                    return
 
             # Check for CTRL+click to start connection dragging
             if event.modifiers() & Qt.ControlModifier:
@@ -4394,6 +5033,11 @@ class View2D(QWidget):
 
             # --- A selected light volume's box handles and light source ---
             if self._begin_light_volume_drag(event.pos(), event.modifiers()):
+                self.update()
+                return
+
+            # --- The selected terrain's resize handles ---
+            if self._begin_terrain_resize(event.pos()):
                 self.update()
                 return
 
@@ -4456,6 +5100,16 @@ class View2D(QWidget):
             # A second plain click inside an existing group (without dragging)
             # flips the group handles between scale and rotate — decided on release.
             self._maybe_toggle_manip = False
+
+            # Shift+click on a terrain, nothing else under the cursor, in the
+            # Top view: that terrain is selected (one of the map's several).
+            if (event.modifiers() & Qt.ShiftModifier and not clicked_object
+                    and self.view_type == 'top'):
+                picked = self._terrain_at_point(world_pos)
+                if picked is not None:
+                    self.editor.select_terrain(picked)
+                    self.update()
+                    return
 
             # Handle shift-click for multi-selection
             if event.modifiers() & Qt.ShiftModifier and clicked_object:
@@ -4538,6 +5192,17 @@ class View2D(QWidget):
         world_pos = self.screen_to_world(event.pos())
         middle_click_pan_enabled = self._middle_click_pan_enabled()
 
+        dragging_bend = getattr(self.main_window, 'bend_dragging', None)
+        if dragging_bend is not None and dragging_bend():
+            gizmo = self._bend_gizmo()
+            if event.buttons() & Qt.LeftButton and gizmo is not None:
+                self.main_window.update_bend_drag(
+                    self._bend_point(event.pos(), gizmo),
+                    fine=bool(event.modifiers() & Qt.ShiftModifier))
+            elif not event.buttons() & Qt.LeftButton:
+                self.main_window.end_bend_drag()     # released elsewhere
+            return
+
         # Component drag in progress: it owns the mouse until the button is up.
         if self._components().drag is not None:
             if event.buttons() & Qt.LeftButton:
@@ -4559,6 +5224,14 @@ class View2D(QWidget):
                 self._update_light_volume_drag(world_pos)
                 return
             self._end_light_volume_drag()
+            self.update()
+
+        # And the terrain's resize handles.
+        if self._terrain_drag is not None:
+            if event.buttons() & Qt.LeftButton:
+                self._update_terrain_resize(world_pos)
+                return
+            self._end_terrain_resize()
             self.update()
 
         # Clone-and-place: the copies ride the cursor until a click drops them.
@@ -4651,7 +5324,8 @@ class View2D(QWidget):
             self.marquee_current = world_pos
             enclose = bool(event.modifiers() & Qt.AltModifier)  # Alt = enclose-only
             rect = QRectF(self.marquee_start, self.marquee_current)
-            self.marquee_hits = self._objects_in_rect(rect, enclose=enclose)
+            self.marquee_hits = ([] if self.marquee_components
+                                 else self._objects_in_rect(rect, enclose=enclose))
             # The box and its catch are drawn over the scene.
             self._request_overlay_frame()
             return
@@ -4729,8 +5403,17 @@ class View2D(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, event):
+        if (event.button() == Qt.LeftButton
+                and getattr(self.main_window, 'bend_dragging', lambda: False)()):
+            self.main_window.end_bend_drag()
+            self.update()
+            return
         if event.button() == Qt.LeftButton and self._decal_resize is not None:
             self._end_decal_resize()
+            self.update()
+            return
+        if event.button() == Qt.LeftButton and self._terrain_drag is not None:
+            self._end_terrain_resize()
             self.update()
             return
         if event.button() == Qt.LeftButton and self._light_volume_drag is not None:
@@ -4789,6 +5472,11 @@ class View2D(QWidget):
                 rect = QRectF(self.marquee_start, self.marquee_current).normalized()
                 min_world = 3.0 / max(self.zoom_factor, 1e-6)
                 self.marquee_hits = []
+                if self.marquee_components:
+                    self._finish_component_marquee(
+                        rect, bool(event.modifiers() & Qt.ShiftModifier))
+                    self.update()
+                    return
                 if rect.width() < min_world and rect.height() < min_world:
                     self.editor.set_selected_objects([])   # click empty = deselect
                     self.update()
@@ -4901,19 +5589,53 @@ class View2D(QWidget):
         menu = QMenu(self)
         menu.setStyleSheet(CONTEXT_MENU_STYLE)
 
-        # Check if we clicked on a brush for brush-specific options using click_pos
+        # The brush menu (what it can become, Select Inside...) is for a
+        # selected brush under the cursor, as in Radiant. A brush that is
+        # merely under it -- in the Top view, the floor under every point of
+        # a room -- is empty space: the menu offers what can be made there.
         clicked_brush = self.get_brush_at(click_pos)
+        if clicked_brush is not None and not any(
+                b is clicked_brush for b in self.selected_brushes()):
+            clicked_brush = None
         select_inside_action = None
         add_light_volume_action = None
+        terrain_action = None
         physics_brush_action = None
         
-        if clicked_brush:
-            select_inside_action = menu.addAction("Select Inside")
+        # Conversions offered: the brush under the cursor made a light volume
+        # or a prop_physics, the selection made a gravity volume. The forward
+        # conversions share one "Convert To:" submenu; going back to a plain
+        # brush stays on the menu itself.
+        convert_menu = None
+
+        def convert_to():
+            nonlocal convert_menu
+            if convert_menu is None:
+                convert_menu = menu.addMenu("Convert To:")
+                convert_menu.setStyleSheet(CONTEXT_MENU_STYLE)
+            return convert_menu
+
+        from engine import patch_geometry
+        if patch_geometry.is_curve(clicked_brush):
+            # A curve is only a surface: its own commands, no conversions.
+            self.main_window.add_curve_menu_actions(menu, clicked_brush)
+            menu.addSeparator()
+        elif clicked_brush:
+            # Make it a Cylinder, a Bevel or a Mesh (curve_commands; the
+            # menu's look is still being tried: [Editor] curve_convert_menu).
+            if not clicked_brush.get('lock'):
+                self.main_window.add_brush_to_curve_actions(menu, clicked_brush)
             # An idTech 4-style light filling this brush's box; the brush
             # was only the sizing guide and is removed (one undo restores it).
-            add_light_volume_action = menu.addAction("Light Volume")
+            add_light_volume_action = convert_to().addAction("Light Volume")
             add_light_volume_action.setToolTip(
                 "Replace this brush with a light that lights exactly its box")
+            # A terrain covering the brush's footprint, on its floor.
+            if not clicked_brush.get('lock'):
+                terrain_action = convert_to().addAction("Terrain")
+                terrain_action.setToolTip(
+                    "Replace this brush with a terrain covering its footprint "
+                    "(whole chunks), its lowest point on the brush's floor")
             # The brush itself made a prop_physics, and back: it stays a
             # brush to edit, and is simulated in play.
             from engine.physics.brush_body import is_physics_brush
@@ -4922,91 +5644,172 @@ class View2D(QWidget):
                 physics_brush_action.setToolTip(
                     "Make this brush still scenery again")
             else:
-                physics_brush_action = menu.addAction("Convert to prop_physics")
+                physics_brush_action = convert_to().addAction("Prop Physics")
                 physics_brush_action.setToolTip(
                     "Make this brush a physics object: it falls, is pushed and "
                     "tumbles in play, weighing as much as its size. It stays a "
                     "brush to move, resize and clip.")
+
+        # The selection itself made a gravity volume, and back. Only for a
+        # selection: never offered for a brush merely under the cursor.
+        gravity_action = None
+        gravity_targets = self.selected_brushes()
+        if gravity_targets and not any(patch_geometry.is_curve(b)
+                                       for b in gravity_targets):
+            from engine.gravity_volumes import is_gravity_volume
+            if all(is_gravity_volume(b) for b in gravity_targets):
+                gravity_action = menu.addAction("Convert back to brush")
+                gravity_action.setToolTip(
+                    "Make the selected gravity volumes plain brushes again")
+            else:
+                gravity_action = convert_to().addAction("Gravity Volume")
+                gravity_action.setToolTip(
+                    "Make the selected brushes gravity volumes: inside, the "
+                    "player, monsters and physics objects fall the way the "
+                    "volume says. Invisible and not solid in play; resize and "
+                    "nudge it like any brush.")
+            gravity_action.setData('gravity_volume')
+
+        # A Prop made a prop_physics, and back, both in "Convert To:": the
+        # selected Props, else the Prop under the cursor. A selection of
+        # both kinds offers both, each converting the Props it applies to.
+        prop_physics_action = None
+        plain_prop_action = None
+        prop_targets = self.prop_conversion_targets(click_pos)
+        if prop_targets:
+            from engine.prop_entity import is_physics_prop
+            if any(not is_physics_prop(p) for p in prop_targets):
+                prop_physics_action = convert_to().addAction(
+                    "Prop Physics" if physics_brush_action is None
+                    or physics_brush_action.text() != "Prop Physics"
+                    else "Prop Physics (selected props)")
+                prop_physics_action.setToolTip(
+                    "Make this Prop a prop_physics: it falls, is pushed and can "
+                    "be carried in play. Its model, look, name and connections "
+                    "are kept.")
+                prop_physics_action.setData('prop_physics')
+            if any(is_physics_prop(p) for p in prop_targets):
+                plain_prop_action = convert_to().addAction("Prop")
+                plain_prop_action.setToolTip(
+                    "Make this prop_physics a plain Prop: still scenery that "
+                    "only collides. Its physics, carrying, collecting and "
+                    "exploding settings are dropped.")
+                plain_prop_action.setData('prop')
+        # What the brush is made into comes first ("Convert To:" above);
+        # selecting by it after.
+        if clicked_brush and not patch_geometry.is_curve(clicked_brush):
+            select_inside_action = menu.addAction("Select Inside")
+        if clicked_brush or gravity_targets or prop_targets:
             menu.addSeparator()
-        
-        # Standard Things
-        add_light_action = menu.addAction("Light")
-        add_effect_action = menu.addAction("Effect")
-        add_player_start_action = menu.addAction("PlayerStart")
-        add_prop_action = menu.addAction("Prop")
-        add_prop_physics_action = None
-        if not clicked_brush:
-            # On a brush, the brush is what is made one (above).
-            add_prop_physics_action = menu.addAction("prop_physics")
+
+        # Making something new is offered only on empty space: on a selected
+        # brush or curve, or a Thing, the menu is what that object can do and
+        # become (context sensitive), never the list of everything.
+        # (get_object_at answers brushes too: only a Thing counts here, a
+        # brush only when it is selected -- clicked_brush above.)
+        on_object = (clicked_brush is not None
+                     or not isinstance(self.get_object_at(click_pos), (dict, type(None))))
+        plugin_actions = {}
+        add_light_action = add_effect_action = add_player_start_action = add_prop_action = None
+        add_prop_physics_action = add_monster_action = add_speaker_action = add_logic_spawner_action = None
+        add_levelchanger_action = add_probe_action = add_shake_action = add_model_action = None
+        add_logic_relay_action = add_logic_timer_action = add_logic_gate_action = add_logic_command_action = None
+        add_logic_state_action = add_logic_camera_action = add_path_node_action = add_portal_action = None
+        add_portal_pair_action = None
+        if not on_object:
+            # Standard Things
+            add_light_action = menu.addAction("Light")
+            add_effect_action = menu.addAction("Effect")
+            add_player_start_action = menu.addAction("PlayerStart")
+            add_prop_action = menu.addAction("Prop")
+            add_prop_physics_action = menu.addAction("Prop Physics")
             add_prop_physics_action.setToolTip(
                 "A Prop the physics simulates: it falls, is pushed and stacks, "
                 "and can be carried, collected or explode. A Prop is scenery: "
                 "it only collides.")
-        add_monster_action = menu.addAction("Monster")
-        add_speaker_action = menu.addAction("Speaker")
-        add_logic_spawner_action = menu.addAction("Spawner")
-        add_levelchanger_action = menu.addAction("LevelChanger")
-        add_probe_action = menu.addAction("Reflection Probe")
-        add_shake_action = menu.addAction("Shaker")
-        add_shake_action.setToolTip("Shakes the screen when its Shake input fires")
+            add_monster_action = menu.addAction("Monster")
+            add_speaker_action = menu.addAction("Speaker")
+            add_logic_spawner_action = menu.addAction("Spawner")
+            add_levelchanger_action = menu.addAction("LevelChanger")
+            add_probe_action = menu.addAction("Reflection Probe")
+            add_shake_action = menu.addAction("Shaker")
+            add_shake_action.setToolTip("Shakes the screen when its Shake input fires")
         
-        menu.addSeparator()
+            menu.addSeparator()
         
-        # Advanced / Import
-        # OBJ import is off; the handler below stays, guarded, so re-enabling
-        # it is a matter of uncommenting this line.
-        add_model_action = None
-        # add_model_action = menu.addAction("Model...")
+            # Advanced / Import
+            # OBJ import is off; the handler below stays, guarded, so re-enabling
+            # it is a matter of uncommenting this line.
+            add_model_action = None
+            # add_model_action = menu.addAction("Model...")
         
-        # Logic Menu Sub-section
-        menu.addSeparator()
-        logic_menu = menu.addMenu("Logic Entities")
-        add_logic_relay_action = logic_menu.addAction("LogicRelay")
-        add_logic_timer_action = logic_menu.addAction("LogicTimer")
-        add_logic_gate_action = logic_menu.addAction("LogicGate")
-        add_logic_command_action = logic_menu.addAction("LogicCommand")
-        add_logic_state_action = logic_menu.addAction("State Store")
+            # Logic Menu Sub-section
+            menu.addSeparator()
+            logic_menu = menu.addMenu("Logic Entities")
+            add_logic_relay_action = logic_menu.addAction("LogicRelay")
+            add_logic_timer_action = logic_menu.addAction("LogicTimer")
+            add_logic_gate_action = logic_menu.addAction("LogicGate")
+            add_logic_command_action = logic_menu.addAction("LogicCommand")
+            add_logic_state_action = logic_menu.addAction("State Store")
 
-        # Node / Special submenu
-        ai_menu = menu.addMenu("Nodes")
-        add_logic_camera_action = ai_menu.addAction("_Camera")
-        add_path_node_action = ai_menu.addAction("PathNode")
+            # Node / Special submenu
+            ai_menu = menu.addMenu("Nodes")
+            add_logic_camera_action = ai_menu.addAction("_Camera")
+            add_path_node_action = ai_menu.addAction("PathNode")
 
-        # Portal submenu
-        portal_menu = menu.addMenu("Portal")
-        add_portal_action = portal_menu.addAction("Portal (single)")
-        add_portal_pair_action = portal_menu.addAction("Portal Pair (linked)")
-        add_portal_pair_action.setToolTip(
-            "Create two portals already cross-linked and facing each other"
-        )
+            # Portal submenu
+            portal_menu = menu.addMenu("Portal")
+            add_portal_action = portal_menu.addAction("Portal (single)")
+            add_portal_pair_action = portal_menu.addAction("Portal Pair (linked)")
+            add_portal_pair_action.setToolTip(
+                "Create two portals already cross-linked and facing each other"
+            )
 
-        plugin_actions = {}
-        from plugins.manager import get_manager
-        manager = get_manager()
-        plugin_entries = [
-            (plugin, label, cls)
-            for plugin, label, cls in manager.menu_entries()
-            if manager.is_enabled(plugin)
-        ]
-        if plugin_entries:
-            plugin_menu = menu.addMenu("Plugins")
-            plugin_submenus = {}
-            for plugin, label, cls in plugin_entries:
-                if plugin not in plugin_submenus:
-                    plugin_submenus[plugin] = plugin_menu.addMenu(plugin.name)
-                submenu = plugin_submenus[plugin]
-                action_item = submenu.addAction(label)
-                plugin_actions[action_item] = (plugin, label, cls)
+            from plugins.manager import get_manager
+            manager = get_manager()
+            plugin_entries = [
+                (plugin, label, cls)
+                for plugin, label, cls in manager.menu_entries()
+                if manager.is_enabled(plugin)
+            ]
+            if plugin_entries:
+                # A plugin whose entities make a kind of map of their own
+                # (``top_level_menu = True``: Deathmatch) gets a top-level
+                # submenu named after its category; the rest share "Plugins".
+                plugin_menu = None
+                plugin_submenus = {}
+                for plugin, label, cls in plugin_entries:
+                    if plugin not in plugin_submenus:
+                        if getattr(plugin, 'top_level_menu', False):
+                            title = getattr(plugin, 'category', None) or plugin.name
+                            plugin_submenus[plugin] = menu.addMenu(title)
+                        else:
+                            if plugin_menu is None:
+                                plugin_menu = menu.addMenu("Plugins")
+                            plugin_submenus[plugin] = plugin_menu.addMenu(plugin.name)
+                    submenu = plugin_submenus[plugin]
+                    action_item = submenu.addAction(label)
+                    plugin_actions[action_item] = (plugin, label, cls)
+
+        # Nothing this object can do or become: no menu.
+        if all(a.isSeparator() for a in menu.actions()):
+            return
 
         # Open the menu using the captured position
         action = menu.exec_(self.mapToGlobal(click_pos))
         
         if action is None:
             return
+        if action.data() == 'terrain_sculpt':
+            return                          # its own triggered handler ran
         
         # Handle Select Inside
         if select_inside_action and action == select_inside_action:
             self.select_brushes_inside(clicked_brush)
+            return
+
+        if terrain_action is not None and action == terrain_action:
+            self.main_window.convert_brush_to_terrain(clicked_brush)
             return
 
         if add_light_volume_action and action == add_light_volume_action:
@@ -5015,6 +5818,18 @@ class View2D(QWidget):
 
         if physics_brush_action and action == physics_brush_action:
             self.set_brush_physics(clicked_brush)
+            return
+
+        if gravity_action and action == gravity_action:
+            self.set_brush_gravity_volume(gravity_targets)
+            return
+
+        if prop_physics_action is not None and action == prop_physics_action:
+            self.set_prop_physics(prop_targets, True)
+            return
+
+        if plain_prop_action is not None and action == plain_prop_action:
+            self.set_prop_physics(prop_targets, False)
             return
         
         plugin_choice = plugin_actions.get(action)
@@ -5126,6 +5941,7 @@ class View2D(QWidget):
             # Name pa first, then add pb to state so its name uniqueness check
             # correctly avoids colliding with pa's name.
             self._ensure_object_name(pa)
+            self.place_clear_of_solid(pb)
             self.editor.state.things.append(pb)
             self._ensure_object_name(pb)
 
@@ -5155,6 +5971,9 @@ class View2D(QWidget):
 
         # Finalize Creation
         if new_thing:
+            # Never created inside solid geometry: pushed the shortest way
+            # out of any solid brush (or the terrain) it would sit in.
+            self.place_clear_of_solid(new_thing)
             self.main_window.save_state()
             self.editor.state.things.append(new_thing)
             self.editor.set_selected_objects([new_thing])
@@ -5184,6 +6003,7 @@ class View2D(QWidget):
         self.main_window.save_state()
         self.editor.state.brushes.remove(brush)
         self.editor.state.things.append(volume)
+        self.editor.state.mark_world_changed([volume])
         self.editor.set_selected_objects([volume])
         if self.main_window.properties_tab_widget:
             self._focus_properties_tab()
@@ -5192,6 +6012,9 @@ class View2D(QWidget):
         view_3d = getattr(self.main_window, 'view_3d', None)
         if view_3d is not None:
             view_3d.update()
+        scene = getattr(self.editor, 'scene_hierarchy', None)
+        if scene is not None:
+            scene.refresh_list()
         return volume
 
     def set_brush_physics(self, brush, physics=None):
@@ -5209,11 +6032,12 @@ class View2D(QWidget):
             physics = not brush_body.is_physics_brush(brush)
         if physics == brush_body.is_physics_brush(brush):
             return False
-        if physics and (brush.get('is_mover') or brush.get('is_door')
-                        or brush.get('is_trigger')):
-            self.main_window.show_toast(
-                "A trigger, mover or door cannot be a prop_physics", is_error=True)
-            return False
+        if physics:
+            from engine import brush_kinds
+            refused = brush_kinds.refusal(brush, 'physics')
+            if refused:
+                self.main_window.show_toast(refused, is_error=True)
+                return False
         self.main_window.save_state()
         if physics:
             brush_body.make(brush)
@@ -5224,7 +6048,7 @@ class View2D(QWidget):
         if physics and self.main_window.properties_tab_widget:
             self._focus_properties_tab()
         self.main_window.show_toast(
-            f"Brush made a prop_physics (mass {brush_body.mass(brush):.2f})"
+            f"Brush made a prop_physics ({brush_body.mass(brush):.1f} kg)"
             if physics else "Brush made a plain brush again")
         self.update()
         view_3d = getattr(self.main_window, 'view_3d', None)
@@ -5234,6 +6058,148 @@ class View2D(QWidget):
         if scene is not None:
             scene.refresh_list()
         return True
+
+    def selected_brushes(self):
+        """The brushes in the selection (not merely under the cursor)."""
+        state = self.editor.state
+        selected = getattr(state, 'selected_objects', None) or ()
+        if not selected:
+            return []
+        live = {id(b) for b in state.brushes}
+        return [obj for obj in selected if isinstance(obj, dict) and id(obj) in live]
+
+    def set_brush_gravity_volume(self, brushes, volume=None):
+        """Make *brushes* gravity volumes (:mod:`engine.gravity_volumes`), or
+        plain brushes again -- *volume* None: volumes unless every one is one
+        already -- as one undo step. They stay where they are, selected, and
+        resize and nudge like any brush. Refused (a toast, nothing changed)
+        if any is locked or is a kind a volume excludes
+        (:mod:`engine.brush_kinds`). Returns whether anything changed."""
+        from engine import brush_kinds, gravity_volumes
+        if isinstance(brushes, dict):
+            brushes = [brushes]
+        live = {id(b) for b in self.editor.state.brushes}
+        brushes = [b for b in brushes if isinstance(b, dict) and id(b) in live]
+        if not brushes:
+            return False
+        if volume is None:
+            volume = not all(gravity_volumes.is_gravity_volume(b) for b in brushes)
+        targets = [b for b in brushes if gravity_volumes.is_gravity_volume(b) != volume]
+        if not targets:
+            return False
+        if any(b.get('lock', False) for b in targets):
+            self.main_window.show_toast("Cannot convert a locked brush", is_error=True)
+            return False
+        if volume:
+            for brush in targets:
+                refused = brush_kinds.refusal(brush, 'gravity')
+                if refused:
+                    self.main_window.show_toast(refused, is_error=True)
+                    return False
+        self.main_window.save_state()
+        for brush in targets:
+            if volume:
+                brush_kinds.make_gravity_volume(brush)
+            else:
+                brush_kinds.unmake_gravity_volume(brush)
+        self.editor.state.mark_world_changed(targets)
+        self.editor.set_selected_objects(list(brushes))
+        if volume and self.main_window.properties_tab_widget:
+            self._focus_properties_tab()
+        count = len(targets)
+        if volume:
+            self.main_window.show_toast(
+                "Brush made a gravity volume" if count == 1
+                else f"{count} brushes made gravity volumes")
+        else:
+            self.main_window.show_toast(
+                "Gravity volume made a plain brush again" if count == 1
+                else f"{count} gravity volumes made plain brushes again")
+        self.update()
+        view_3d = getattr(self.main_window, 'view_3d', None)
+        if view_3d is not None:
+            view_3d.update()
+        scene = getattr(self.editor, 'scene_hierarchy', None)
+        if scene is not None:
+            scene.refresh_list()
+        return True
+
+    def prop_conversion_targets(self, click_pos=None):
+        """The Props a right-click converts: the selected ones, else the one
+        under *click_pos* (screen), else none."""
+        from engine.prop_entity import Prop
+        state = self.editor.state
+        selected = getattr(state, 'selected_objects', None) or ()
+        if selected:
+            live = {id(t) for t in state.things}
+            props = [obj for obj in selected
+                     if isinstance(obj, Prop) and id(obj) in live]
+            if props:
+                return props
+        if click_pos is None:
+            return []
+        hit = self.get_object_at(click_pos)
+        return [hit] if isinstance(hit, Prop) else []
+
+    def set_prop_physics(self, props, physics):
+        """Make *props* prop_physics (*physics*) or plain Props
+        (:func:`engine.prop_entity.convert_prop`), as one undo step. Those
+        already the kind asked for are left be; all of *props* stay
+        selected. A locked Prop refuses the lot (a toast, nothing changed).
+        Returns whether anything changed."""
+        from engine.prop_entity import Prop, convert_prop, is_physics_prop
+        if isinstance(props, Prop):
+            props = [props]
+        live = {id(t) for t in self.editor.state.things}
+        props = [p for p in props if isinstance(p, Prop) and id(p) in live]
+        physics = bool(physics)
+        targets = [p for p in props if is_physics_prop(p) != physics]
+        if not targets:
+            return False
+        if any(p.properties.get('lock', False) for p in targets):
+            self.main_window.show_toast("Cannot convert a locked Prop", is_error=True)
+            return False
+        self.main_window.save_state()
+        for prop in targets:
+            convert_prop(prop, physics)
+        self.editor.state.mark_world_changed(targets)
+        self.editor.set_selected_objects(list(props))
+        if self.main_window.properties_tab_widget:
+            self._focus_properties_tab()
+        count = len(targets)
+        if physics:
+            self.main_window.show_toast(
+                "Prop made a prop_physics" if count == 1
+                else f"{count} Props made prop_physics")
+        else:
+            self.main_window.show_toast(
+                "prop_physics made a plain Prop" if count == 1
+                else f"{count} prop_physics made plain Props")
+        self.update()
+        view_3d = getattr(self.main_window, 'view_3d', None)
+        if view_3d is not None:
+            view_3d.update()
+        scene = getattr(self.editor, 'scene_hierarchy', None)
+        if scene is not None:
+            scene.refresh_list()
+        return True
+
+    def place_clear_of_solid(self, thing):
+        """Move a Thing made from this view's menu out of any solid brush or
+        terrain it would be created inside (editor/placement.py): the
+        shortest way out, along this view's unseen axis when that is as
+        short, so it stays under the cursor. Returns whether it moved."""
+        from editor.placement import place_thing_clear
+        ax_map = {'x': 0, 'y': 1, 'z': 2}
+        shown = {ax_map[a] for a in self.get_axes()}
+        depth = next(i for i in (0, 1, 2) if i not in shown)
+        try:
+            return place_thing_clear(
+                thing, self.main_window.state.brushes,
+                terrain=getattr(self.main_window, 'terrain', None),
+                depth_axis=depth)
+        except Exception:
+            return False                # never let placement stop creation
 
     def _place_plugin_entity(self, plugin, cls, label, pos_3d):
         """Place a plugin entity from this view's native context-menu path."""
@@ -5262,6 +6228,7 @@ class View2D(QWidget):
             else:
                 thing = probe
 
+            self.place_clear_of_solid(thing)
             self.main_window.save_state()
             self.editor.state.things.append(thing)
             placed = getattr(thing, 'on_editor_placed', None)
@@ -5507,6 +6474,15 @@ class View2D(QWidget):
     def wheelEvent(self, event):
         modifiers = event.modifiers()
         delta = event.angleDelta().y()
+
+        # Bend mode: the wheel over its circle makes it a grid step bigger
+        # or smaller (elsewhere the view zooms, as ever).
+        if delta and getattr(self.main_window, 'bend_active', lambda: False)():
+            hit = self._bend_hit(event.pos())
+            if hit is not None and hit[1]['active']:
+                self.main_window.bend_resize(1 if delta > 0 else -1, grid=self.grid_size)
+                event.accept()
+                return
         
         # Check if a Light thing is selected
         selected = self.editor.primary_selection()

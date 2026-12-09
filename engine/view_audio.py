@@ -159,6 +159,9 @@ class ViewAudio:
         A name not found is not looked for again until the next level starts
         (begin_level), when a file added meanwhile is picked up. Nothing is
         remembered while the mixer is down: the lookup never got going.
+        A file not found is reported to the missing-file list
+        (engine.missing_files), with the requester _process_sound_queue
+        noted in ``_sound_wanted_by``.
         """
         key = str(name)
         if key in self._missing_sounds:
@@ -168,7 +171,17 @@ class ViewAudio:
             if len(self._missing_sounds) >= self.MISSING_SOUNDS_KEPT:
                 self._missing_sounds.clear()
             self._missing_sounds.add(key)
+            self._toast_skipped(key)
         return sound
+
+    def _toast_skipped(self, name):
+        """A yellow toast in the console: *name* was asked for and is not
+        there, so it is skipped. Once per name a level (the miss is
+        remembered until the next one starts)."""
+        editor = getattr(self.view, 'editor', None)
+        show_toast = getattr(editor, 'show_toast', None)
+        if show_toast is not None:
+            show_toast(f"Sound skipped: {name} (file not found)", level='notice')
 
     def begin_level(self, things):
         """A level is starting: trim the cache to it and load its sounds.
@@ -204,6 +217,7 @@ class ViewAudio:
             del self.sound_pool[key]
         loaded = 0
         for name in sorted(names):
+            self._sound_wanted_by = 'a speaker'
             if self._get_sound_instance(name) is not None:
                 loaded += 1
         return loaded
@@ -234,14 +248,16 @@ class ViewAudio:
                     return None
                 if data is not None and self._load_sound_bytes_to_cache([rel], data):
                     return self.sound_pool[rel]
-                print(f"[Audio] Sound not found in {folder}.fiopak: {rel}")
+                if data is None:
+                    self._report_missing_sound(rel)
                 return None
             path = resolve_speaker_sound(rel, os.getcwd())
             if path and os.path.isfile(path) and self._load_sound_to_cache(rel, path):
                 return self.sound_pool[rel]
             if path and self._load_user_pack_sound([rel], path):
                 return self.sound_pool[rel]
-            print(f"[Audio] Sound not found: {rel}")
+            if not (path and os.path.isfile(path)):
+                self._report_missing_sound(rel)
             return None
 
         clean_name = os.path.basename(name)
@@ -259,7 +275,8 @@ class ViewAudio:
                 return None
             if data is not None and self._load_sound_bytes_to_cache([clean_name, member], data):
                 return self.sound_pool[clean_name]
-            print(f"[Audio] Sound not found in sounds.fiopak: {clean_name}")
+            if data is None:
+                self._report_missing_sound(member)
             return None
         path = os.path.join(os.getcwd(), 'assets', 'sounds', clean_name)
         if os.path.isfile(path):
@@ -267,8 +284,17 @@ class ViewAudio:
                 return self.sound_pool[clean_name]
         elif self._load_user_pack_sound([clean_name, f"assets/sounds/{clean_name}"], path):
             return self.sound_pool[clean_name]
-        print(f"[Audio] Sound not found: {clean_name}")
+        else:
+            self._report_missing_sound(f"assets/sounds/{clean_name}")
         return None
+
+    def _report_missing_sound(self, rel):
+        """A sound file not found: one line in the Debug Console's Missing
+        list (engine.missing_files), saying who asked for it."""
+        from engine.missing_files import report_missing
+        from engine.speaker_audio import is_music
+        report_missing(rel, 'music' if is_music(rel) else 'sound',
+                       getattr(self, '_sound_wanted_by', '') or '')
 
     @staticmethod
     def _sound_radius_gain(distance, radius):
@@ -391,6 +417,9 @@ class ViewAudio:
             if not sound_file:
                 continue
 
+            # Who asked, for the missing-file list should it not be there.
+            self._sound_wanted_by = (f"entity {entity_id}"
+                                     if entity_id is not None else '')
             sound = self._get_sound_instance(sound_file)
             if not sound:
                 continue

@@ -288,18 +288,25 @@ class ResourcesMixin:
         full = bool(getattr(self, 'hd', False)) and not getattr(self, 'lowpower_mode', False)
         loader.caustics = (True if full else 'low') if wanted else False
         loader.volumes = volumes
-        self._compile_common_shaders()
-        if getattr(self, '_shader_init_failed', False):
-            return True
-        # The terrain draws the same way (its block meshes compile their own).
-        held = getattr(self, '_terrain_gl_state', None)
-        if held is not None and hasattr(held[1], 'set_lighting'):
-            held[1].set_lighting(loader.caustics, loader.volumes)
-        # HD: the surface programs' samplers get their own units again.
-        if getattr(self, 'hd', False) and hasattr(self, '_configure_surface_programs'):
-            self._configure_surface_programs()
+        # The recompile frees some programs it replaces itself (the instanced
+        # ones): those are not freed again below.
+        with gl_state.deleted_programs() as freed:
+            self._compile_common_shaders()
+            if getattr(self, '_shader_init_failed', False):
+                return True
+            # The terrain draws the same way (its block meshes compile their own).
+            held = getattr(self, '_terrain_gl_state', None)
+            if held is not None and hasattr(held[1], 'set_lighting'):
+                held[1].set_lighting(loader.caustics, loader.volumes)
+            # And the map's other terrains (engine.terrain_set).
+            for terrain_gl in (self.__dict__.get('_more_terrain_gl_state') or {}).values():
+                if hasattr(terrain_gl, 'set_lighting'):
+                    terrain_gl.set_lighting(loader.caustics, loader.volumes)
+            # HD: the surface programs' samplers get their own units again.
+            if getattr(self, 'hd', False) and hasattr(self, '_configure_surface_programs'):
+                self._configure_surface_programs()
         kept = {program for program in self.shaders.values() if program}
-        gone = before - kept
+        gone = before - kept - freed
         gl_state.glUseProgram(0)
         for program in gone:
             try:
@@ -375,6 +382,8 @@ class ResourcesMixin:
                 warn_refused(os.path.join(str(subfolder), str(texture_name)), 'texture')
             return self.load_texture('default.png', 'textures')
         if not asset_exists(texture_path):
+            from engine.missing_files import report_missing, texture_kind
+            report_missing(texture_path, texture_kind(subfolder))
             return self.load_texture('default.png', 'textures')
 
         try:
@@ -566,7 +575,9 @@ class ResourcesMixin:
         """
         data = self._fire_asset_bytes(asset_path)
         if not data:
-            print(f"{_RENDERER_PREFIX} FIRE texture not found: {asset_path}")
+            if project_asset_path(asset_path) is not None:   # not refused
+                from engine.missing_files import report_missing
+                report_missing(asset_path, 'effect texture')
             return [], np.empty(0, dtype=np.float32)
 
         frames = []
@@ -790,9 +801,14 @@ class ResourcesMixin:
             if full_path is None:
                 if not bare:
                     warn_refused(original_filename, 'model')
+                else:
+                    from engine.missing_files import report_missing
+                    report_missing(bare, 'model')
                 return self._model_load_failed(filename)
 
         if not asset_exists(full_path):
+            from engine.missing_files import report_missing
+            report_missing(full_path, 'model')
             return self._model_load_failed(filename)
 
         # Determine format by extension

@@ -89,6 +89,10 @@ def test_a_maps_custom_items_play_as_defined(fio_session):
     assert session.view.hud._hud_pixmap(held.hud_sprite) is not None
     assert session.view.hud._hud_pixmap(held.world_sprite) is not None
 
+    # Picking it up switched to it: it fires once it is up.
+    from engine.logic_combat import SWITCH_TIME
+    session.step(int(SWITCH_TIME * 60) + 1)
+    assert not combat.switching
     target = next(t for t in session.logic.editor_state.things
                   if t.properties.get("name") == "target")
     before = int(target.properties["health"])
@@ -103,8 +107,8 @@ def test_a_maps_custom_items_play_as_defined(fio_session):
     assert _published(session, "active_weapon") == "custom1"
     assert _published(session, "weapon_switch_serial") == serial
 
-    # Slot 3 is: the switch is published for the HUD's flash.
-    _press(session, Qt.Key_3)
+    # Slot 4 (custom1) is: the switch is published for the HUD's flash.
+    _press(session, Qt.Key_4)
     session.step(1)
     assert _published(session, "weapon_switch_serial") == serial + 1
 

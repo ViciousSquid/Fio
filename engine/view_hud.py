@@ -101,23 +101,34 @@ class ViewHud:
 
     def _draw_console_pick_label(self, painter, viewport_width):
         """What the console's ``pick`` selected, at the top of the view while
-        the world waits frozen: its name, its UUID, and the commands it takes."""
-        name, uuid, commands = self.view.console_pick_label
+        the world waits frozen: its name and its UUID (the commands it takes
+        are not drawn over the view)."""
+        name, uuid, _commands = self.view.console_pick_label
         title = QFont("Fio UI", 22)              # the HUD's own face, Fio UI
         title.setBold(True)
-        lines = ((title, str(name), 52),
-                 (self.view._hud_msg_font, f"UUID {uuid or '(none)'}", 82),
-                 (self.view._hud_msg_font,
-                  f"Selected - type {commands} in the console; "
-                  "it happens when the console closes (Esc resumes)", 108))
-        for font, text, y in lines:
-            width = QFontMetrics(font).horizontalAdvance(text)
+        msg = self.view._hud_msg_font
+        lines = ((title, str(name)),
+                 (msg, f"UUID {uuid or '(none)'}"))
+        # Stacked by each font's own line spacing, so no line runs into the
+        # next whatever the fonts' sizes; a line wider than the view is cut
+        # short with an ellipsis rather than run off it.
+        y = 52
+        previous = None
+        for font, text in lines:
+            metrics = QFontMetrics(font)
+            if previous is not None:
+                y += previous.descent() + max(previous.leading(), 2) + metrics.ascent()
+            previous = metrics
+            text = metrics.elidedText(text, Qt.ElideRight, max(40, viewport_width - 24))
+            width = metrics.horizontalAdvance(text)
             x = viewport_width // 2 - width // 2
             painter.setFont(font)
             painter.setPen(self.view._hud_shadow_pen)
             painter.drawText(x + 2, y + 2, text)
             painter.setPen(self.view._hud_grey_pen)
             painter.drawText(x, y, text)
+        # Where it ends, for overlays that would sit under it.
+        self.view.console_pick_label_bottom = y + previous.descent() + 2
 
     def _text(self, painter, x, baseline, text):
         """``painter.drawText(x, baseline, text)``, from text laid out once.
@@ -571,6 +582,12 @@ class ViewHud:
         active_weapon = self.view._cached_active_weapon
         # What the item in hand is, as this session compiled it.
         held = self._session_item(active_weapon)
+        # The weapon drawn, and how far down: the one in hand at rest; while
+        # weapons are switched, the one going down or coming up
+        # (engine.logic_combat SWITCH_TIME).
+        shown_id = getattr(self.view, '_cached_hud_weapon', active_weapon)
+        drop = float(getattr(self.view, '_cached_weapon_offset', 0.0) or 0.0)
+        shown = held if shown_id == active_weapon else self._session_item(shown_id)
 
         # The entire HUD fades back in for four seconds after a LogicCamera
         # gives control back to the player. The health count has its own
@@ -589,7 +606,9 @@ class ViewHud:
 
         # Draw the weapon before the status counts so the health indicator is
         # always visually on top of any weapon sprite.
-        if active_weapon and not overhead and held is not None:
+        if (active_weapon and shown_id and not overhead and shown is not None
+                and drop < 1.0):
+            held_now, held = held, shown
             hud_pixmap = self._hud_pixmap(held.hud_sprite)
             if hud_pixmap and not hud_pixmap.isNull():
                 # The definition places the item: right-hand, centred, or
@@ -612,7 +631,8 @@ class ViewHud:
                     x = 20
                 else:
                     x = viewport_width - scaled.width() - 20
-                y = viewport_height - scaled.height()
+                # Lowered by the switch: the muzzle flash goes with it.
+                y = viewport_height - scaled.height() + int(round(drop * scaled.height()))
                 painter.save()
                 painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
                 painter.drawPixmap(x, y, scaled)
@@ -625,6 +645,7 @@ class ViewHud:
                         painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
                         painter.drawPixmap(x, y, scaled.width(), scaled.height(), flash_pixmap)
                         painter.restore()
+            held = held_now
 
         style = self.view._hud_style
         health_font, metrics, ammo_font, ammo_ascent = self._count_fonts_for(
@@ -966,7 +987,7 @@ class ViewHud:
         btn_y = h // 2
         painter.setPen(QPen(QColor(200, 200, 200), 2))
         painter.setBrush(QBrush(QColor(60, 60, 60, 220)))
-        painter.drawRoundedRect(btn_x, btn_y, btn_w, btn_h, 8, 8)
+        painter.drawRect(btn_x, btn_y, btn_w, btn_h)
 
         painter.setFont(QFont("Fio UI", 16, QFont.Bold))
         painter.setPen(QColor(255, 255, 255))
@@ -1016,6 +1037,9 @@ class ViewHud:
         """The QPixmap of the HUD sprite at *path*, or None if there is none."""
         if path not in self.view.hud_pixmaps:
             self.view.hud_pixmaps[path] = load_pixmap(path) if path and asset_exists(path) else None
+            if path and self.view.hud_pixmaps[path] is None:
+                from engine.missing_files import report_missing
+                report_missing(path, 'HUD sprite')
         return self.view.hud_pixmaps[path]
 
     @staticmethod

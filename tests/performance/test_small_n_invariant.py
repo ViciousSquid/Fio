@@ -86,6 +86,9 @@ CROSSOVERS = {
     ("editor/component_edit.py", "BOUNDS_CENTRE_VECTOR_FROM"):
         "tests/editor/test_bounds_centre.py"
         "::test_the_loop_and_the_arrays_give_the_same_centre",
+    ("engine/logic_portals.py", "_BODY_VECTOR_FROM"):
+        "tests/engine/test_portal_body_crossings.py"
+        "::test_the_loop_and_numpy_find_the_same_crossings",
     ("engine/physics/rigid.py", "SOLVE_VECTOR_FROM"):
         "tests/physics/test_soma_small_n.py"
         "::test_the_solver_loop_and_numpy_give_the_same_impulses",
@@ -128,6 +131,13 @@ CROSSOVERS = {
     ("engine/logic_interaction.py", "LEVELCHANGER_VECTOR_FROM"):
         "tests/performance/test_levelchanger_crossover_benchmark.py"
         "::test_the_loop_and_numpy_find_the_same_level_changer",
+    # The Deathmatch plugin's (not under SCANNED, so registered by hand).
+    ("plugins/deathmatch/fuzzy.py", "FUZZY_VECTOR_FROM"):
+        "tests/performance/test_deathmatch_crossovers.py"
+        "::test_fuzzy_loop_and_numpy_choose_the_same_either_side_of_the_crossover",
+    ("plugins/deathmatch/moving_navigation.py", "NavigationWorld.NEAR_VECTOR_FROM"):
+        "tests/performance/test_deathmatch_crossovers.py"
+        "::test_near_prefilter_walks_and_surfaces_the_same_as_the_whole_list",
 }
 
 #: Base-class defaults that subclasses override (0: the base plans always).

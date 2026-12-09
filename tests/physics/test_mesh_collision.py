@@ -139,7 +139,7 @@ def test_a_body_dropped_on_a_static_aabb_prop_rests_on_its_box():
 # -- another body -------------------------------------------------------------
 
 def _ramp_body(shape, **props):
-    props.setdefault('mass', 50.0)
+    props.setdefault('mass', 1000.0)
     ramp = _prop((0.0, 0.0, 0.0), **props)
     return ramp, _proxy(shape, (0.0, 0.0, 0.0), entity=ramp)
 
@@ -188,12 +188,12 @@ def test_a_mesh_body_that_rolls_is_met_as_its_ball():
 
 def test_a_body_run_into_a_mesh_body_s_side_knocks_it_on():
     world, _grid = _world()
-    ramp, ramp_brush = _ramp_body('mesh', mass=1.0, friction=0.0, linear_damping=0.0)
+    ramp, ramp_brush = _ramp_body('mesh', mass=20.0, friction=0.0, linear_damping=0.0)
     drum = _prop((50.0 + DRUM_SIZE[0], 0.0, 0.0), friction=0.0, linear_damping=0.0)
     world.rebuild([ramp_brush, _drum_brush(drum)])
     _run(world, 20)
 
-    world.impulse(drum, (-150.0, 0.0, 0.0))        # at the ramp's tall back face
+    world.impulse(drum, (-3000.0, 0.0, 0.0))       # at the ramp's tall back face
     _run(world, 60)
 
     assert ramp.pos[0] < -1.0, (

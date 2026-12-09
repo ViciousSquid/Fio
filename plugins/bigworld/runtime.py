@@ -191,6 +191,8 @@ class BigWorldSession:
         # Prior terrain config captured on start(), restored verbatim on stop()
         # so the editor/authored terrain is returned exactly as it was.
         self._terrain = None
+        #: Every terrain the session streams (the map's, in order).
+        self._terrains = []
         self._terrain_saved = None
         # Objects the session has parked (inactive), keyed by id() so play-stop
         # can restore every one even if the player quit far from the start (brush
@@ -307,11 +309,8 @@ class BigWorldSession:
             self.terrain_stream_radius = activation
             # _sync_visual_horizon() runs from the tick hot path; only touch
             # the terrain object when the effective boundary actually changed.
-            if changed and self._terrain is not None:
-                try:
-                    self._terrain.set_streaming(True, self.terrain_stream_radius)
-                except Exception:
-                    pass
+            if changed and self._terrains:
+                self._set_terrain_streaming(self.terrain_stream_radius)
         self._visual_horizon = horizon
         if changed:
             self.tiers.set_radii(self._tier_near_radius(), activation)
@@ -348,11 +347,8 @@ class BigWorldSession:
             # residency, exactly as it follows the visual horizon.
             if self._terrain_stream_radius_authored <= 0.0:
                 self.terrain_stream_radius = activation
-                if self._terrain is not None:
-                    try:
-                        self._terrain.set_streaming(True, activation)
-                    except Exception:
-                        pass
+                if self._terrains:
+                    self._set_terrain_streaming(activation)
             self.tiers.set_radii(self._tier_near_radius(), activation)
             self._publish_relevance_radii()
         if changed or rect != self.tiers.near_rect:
@@ -736,26 +732,18 @@ class BigWorldSession:
     # Terrain fill / streaming
     # ------------------------------------------------------------------
 
-    def _setup_terrain(self) -> None:
-        """Expand the map's terrain to cover the world and turn on streaming.
-
-        Guarded and fully reversible: if the map has no terrain, or terrain
-        fill was not requested, this does nothing. When it does act it snapshots
-        the terrain's prior bounds/streaming config so :meth:`_restore_terrain`
-        can put it back exactly on play-stop. It never enables or disables the
-        terrain itself (a map that authored terrain off stays off), and it makes
-        no OpenGL call — the bounds change defers its chunk prune to the render
-        thread via ``prune=False``.
-        """
-        if not self.terrain_fill:
-            if self.terrain_stream:
-                self._setup_terrain_stream()
-            return
+    def _map_terrains(self):
+        """The map's terrains (engine.terrain_set), in order: the world's
+        collision terrain is one Terrain, or a TerrainSet of several."""
         terrain = self.logic.world_runtime.terrain
         if terrain is None:
-            return
-        self._terrain = terrain
-        self._terrain_saved = {
+            return []
+        several = getattr(terrain, 'terrains', None)
+        return [t for t in (several if several is not None else (terrain,)) if t is not None]
+
+    @staticmethod
+    def _terrain_snapshot(terrain):
+        return {
             "streaming": terrain.streaming,
             "stream_radius": terrain.stream_radius,
             "stream_evict_padding": terrain.stream_evict_padding,
@@ -763,60 +751,119 @@ class BigWorldSession:
             "max_chunk_x": terrain.max_chunk_x,
             "min_chunk_z": terrain.min_chunk_z,
             "max_chunk_z": terrain.max_chunk_z,
+            "holes": tuple(getattr(terrain, '_holes', ())),
         }
+
+    def _set_terrain_streaming(self, radius):
+        """Every terrain streams its own chunks round the camera, inside
+        its own bounds, at *radius*."""
+        for terrain in self._terrains:
+            try:
+                terrain.set_streaming(True, radius)
+            except Exception:
+                pass
+
+    def _setup_terrain(self) -> None:
+        """Expand the map's terrain to cover the world and turn on streaming.
+
+        Guarded and fully reversible: if the map has no terrain, or terrain
+        fill was not requested, this does nothing. When it does act it snapshots
+        each terrain's prior bounds/streaming config so :meth:`_restore_terrain`
+        can put them back exactly on play-stop. It never enables or disables a
+        terrain (a map that authored terrain off stays off), and it makes
+        no OpenGL call — the bounds change defers its chunk prune to the render
+        thread via ``prune=False``.
+
+        With several terrains (engine.terrain_set) the first is the one
+        filled over the world; each of the others is a hole in it (its exact
+        rectangle: no fill chunk wholly inside, the part of one its edge
+        crosses cut away when drawn, no collision there), welded to the fill
+        along its edge like any other join. Every terrain streams.
+        """
+        if not self.terrain_fill:
+            if self.terrain_stream:
+                self._setup_terrain_stream()
+            return
+        terrains = self._map_terrains()
+        if not terrains:
+            return
+        self._terrains = terrains
+        self._terrain = terrains[0]
+        self._terrain_saved = [self._terrain_snapshot(t) for t in terrains]
+        filled = terrains[0]
 
         extent = self._world_extent()
         if extent is not None:
             min_wx, min_wz, max_wx, max_wz = extent
-            terrain.set_world_extent(min_wx, min_wz, max_wx, max_wz, prune=False)
+            filled.set_world_extent(min_wx, min_wz, max_wx, max_wz, prune=False)
+        if len(terrains) > 1 and hasattr(filled, 'set_holes'):
+            holes = []
+            for other in terrains[1:]:
+                (x0, x1), (z0, z1) = other.get_terrain_bounds()
+                holes.append((x0, x1, z0, z1))
+            filled.set_holes(holes)
+            self._reweld()
 
         radius = self.terrain_stream_radius
         if radius <= 0.0:
             # Keep roughly a cell-radius of terrain resident around the player,
             # matched to how far brush/entity cells activate.
             radius = self.manager.activation_radius
-        terrain.set_streaming(True, radius)
+        self._set_terrain_streaming(radius)
+
+    def _reweld(self):
+        try:
+            from engine.terrain_set import weld_terrains
+            weld_terrains(self._terrains)
+        except Exception:
+            pass
 
     def _setup_terrain_stream(self) -> None:
-        """Stream the terrain's chunks around the camera inside its authored
-        bounds (``terrain_stream``): the grid is not re-bounded, so anything
-        laid over the bounds -- a heightmap overlay -- stays where it was."""
-        terrain = self.logic.world_runtime.terrain
-        if terrain is None:
+        """Stream every terrain's chunks around the camera inside its
+        authored bounds (``terrain_stream``): no grid is re-bounded, so
+        anything laid over the bounds -- a heightmap overlay -- stays where
+        it was."""
+        terrains = self._map_terrains()
+        if not terrains:
             return
-        self._terrain = terrain
-        self._terrain_saved = {
-            "streaming": terrain.streaming,
-            "stream_radius": terrain.stream_radius,
-            "stream_evict_padding": terrain.stream_evict_padding,
-            "min_chunk_x": terrain.min_chunk_x,
-            "max_chunk_x": terrain.max_chunk_x,
-            "min_chunk_z": terrain.min_chunk_z,
-            "max_chunk_z": terrain.max_chunk_z,
-        }
+        self._terrains = terrains
+        self._terrain = terrains[0]
+        self._terrain_saved = [self._terrain_snapshot(t) for t in terrains]
         radius = self._terrain_stream_radius_authored
         if radius <= 0.0:
-            radius = self.manager.activation_radius + float(terrain.chunk_size)
-        terrain.set_streaming(True, radius)
+            radius = self.manager.activation_radius + float(terrains[0].chunk_size)
+        self._set_terrain_streaming(radius)
 
     def _restore_terrain(self) -> None:
-        """Undo :meth:`_setup_terrain`, returning the terrain to its authored state."""
-        terrain = self._terrain
+        """Undo :meth:`_setup_terrain`, returning every terrain to its
+        authored state."""
+        terrains = self._terrains
         saved = self._terrain_saved
         self._terrain = None
+        self._terrains = []
         self._terrain_saved = None
-        if terrain is None or saved is None:
+        if not terrains or saved is None:
             return
-        try:
-            # Restore bounds first (deferred prune — GL delete happens on the
-            # render thread), then the streaming flags.
-            terrain.set_bounds(saved["min_chunk_x"], saved["max_chunk_x"],
-                               saved["min_chunk_z"], saved["max_chunk_z"],
-                               prune=False)
-            terrain.stream_evict_padding = saved["stream_evict_padding"]
-            terrain.set_streaming(saved["streaming"], saved["stream_radius"])
-        except Exception:
-            pass  # never let terrain teardown break play-stop
+        holes_changed = False
+        for terrain, before in zip(terrains, saved):
+            try:
+                # Restore bounds first (deferred prune — GL delete happens on
+                # the render thread), then the streaming flags.
+                bounds = (before["min_chunk_x"], before["max_chunk_x"],
+                          before["min_chunk_z"], before["max_chunk_z"])
+                if bounds != (terrain.min_chunk_x, terrain.max_chunk_x,
+                              terrain.min_chunk_z, terrain.max_chunk_z):
+                    terrain.set_bounds(*bounds, prune=False)
+                terrain.stream_evict_padding = before["stream_evict_padding"]
+                terrain.set_streaming(before["streaming"], before["stream_radius"])
+                if hasattr(terrain, 'set_holes'):
+                    holes_changed |= bool(terrain.set_holes(before["holes"]))
+            except Exception:
+                pass  # never let terrain teardown break play-stop
+        if holes_changed:
+            self._terrains = terrains
+            self._reweld()
+            self._terrains = []
 
     def _world_extent(self):
         """World-space XZ rectangle to size the streamed terrain to, or None.
@@ -1099,8 +1146,11 @@ class BigWorldSession:
         if terrain is not None:
             s["terrain_fill"] = True
             s["terrain_infinite"] = bool(self.terrain_infinite)
-            s["terrain_streaming"] = bool(terrain.streaming)
-            s["terrain_chunks"] = int(terrain.streamed_chunks)
+            s["terrain_streaming"] = any(bool(t.streaming) for t in self._terrains)
+            # Every terrain's resident chunks.
+            s["terrain_chunks"] = sum(int(getattr(t, 'streamed_chunks', 0))
+                                      for t in self._terrains)
+            s["terrain_count"] = len(self._terrains)
             s["terrain_stream_radius"] = float(terrain.stream_radius)
         else:
             s["terrain_fill"] = False

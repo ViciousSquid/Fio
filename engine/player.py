@@ -17,6 +17,7 @@ degrees.
 
 import math
 import glm
+from .actor_filters import PASS_PLAYER
 from .constants import (
     TILE_SIZE, PLAYER_HULL_SIZE, JUMP_STRENGTH, TERMINAL_VELOCITY,
     CL_FORWARDSPEED, CL_SIDESPEED, CL_RUN_SCALE,
@@ -41,7 +42,16 @@ from .brush_placement import (
 #: (brush_placement.triangles_near): the selection must never be tighter
 #: than the pass's own per-triangle tests, which compare the same numbers.
 _REACH_PAD = 1e-2
+
+#: Floating in zero-g (Player._apply_zero_g_physics): units/s^2 of push in
+#: open air and against a surface, the fastest the player drifts, and the
+#: fraction of speed lost per second.
+ZERO_G_THRUST = 260.0
+ZERO_G_PUSH = 900.0
+ZERO_G_MAX_SPEED = 420.0
+ZERO_G_DRAG = 0.35
 from .physics import world_gravity
+from .portal_holes import carve_gathered
 
 
 # =============================================================================
@@ -443,6 +453,10 @@ def _blocks_player(brush):
         return False
     if brush.get('disabled'):
         return False
+    if brush.get('_passes', 0) & PASS_PLAYER:
+        # A clip brush whose Blocks filter leaves the player out
+        # (engine.brush_kinds.passes_mask).
+        return False
     return is_solid_world_brush(brush)
 
 
@@ -595,6 +609,12 @@ class Player:
         # Physics state
         self.on_ground = False
         self.ground_object = None  # Reference to the brush we are standing on
+        # Inside a gravity volume (engine.gravity_frame): the frame the player
+        # stands in (None: the world's), the up its view shows while it rolls
+        # round to a new one (None: the frame's own), and that roll.
+        self.gravity_frame = None
+        self.view_up = None
+        self._gravity_roll = None
         # The mover broad phase's caches (see _near_movers).
         self._moving_cache = None
         self._moving_cells = None
@@ -886,6 +906,10 @@ class Player:
 
     def get_view_matrix(self):
         """Calculate the view matrix for rendering."""
+        if self.gravity_frame is not None or self.view_up is not None:
+            from .gravity_frame import view_basis
+            eye, forward, up = view_basis(self)
+            return glm.lookAt(eye, eye + forward, up)
         cam_pos = self.pos + glm.vec3(0, self.view_height, 0)
         direction = glm.vec3(
             math.sin(self.angle) * math.cos(self.pitch),
@@ -895,9 +919,20 @@ class Player:
         return glm.lookAt(cam_pos, cam_pos + direction, glm.vec3(0, 1, 0))
 
     def update(self, delta, move_input, jump, crouch, brushes, movers=None, doors=None, terrain=None,
-           spatial_grid=None, sprint=False, gravity=None, bodies=None):
+           spatial_grid=None, sprint=False, gravity=None, bodies=None, portal_holes=None,
+           frame=None, zero_g=False):
         """
         Update player physics.
+
+        *frame* (an ``engine.gravity_frame.GravityFrame``, or None for the
+        world) is the gravity frame the player stands in inside a gravity
+        volume: ``pos``, ``velocity`` and the view angles are then in its
+        local space, and this tick's passes run there on copies of what the
+        player collides with (``GravityFrame.localise``) -- the caller
+        (LogicPlayer) carries the player in and out, and keeps the world
+        checks (``leave_void``) for itself. Water and terrain are world-down
+        things and are not met in a turned frame. *zero_g*: floating in a
+        volume with no gravity (see :meth:`_apply_zero_g_physics`).
 
         *gravity* is the live physics' (``engine.physics.world_gravity``);
         None means that world's default. *bodies* are the physics bodies near
@@ -912,7 +947,8 @@ class Player:
         # step of travel next tick, so a full duck takes DUCK_VIEW_TIME.
         self._settle_view(delta)
         # Before anything queries the world with a position that is not one.
-        self.leave_void()
+        if frame is None:
+            self.leave_void()
         if gravity is None:
             gravity = world_gravity()
         self._gravity = gravity
@@ -921,6 +957,19 @@ class Player:
         self._mesh_support_snap_distance = max(
             0.25, abs(float(gravity)) * float(delta) * float(delta) + 1e-3
         )
+        # The holes the portals cut in their walls (engine.portal_holes): every
+        # gather below hands the box passes the walls with them cut out.
+        holes = portal_holes or ()
+
+        def gather(colliders, moving):
+            gathered = _gather(colliders, moving)
+            if holes:
+                gathered = carve_gathered(*gathered, holes)
+            if frame is not None:
+                # In the gravity frame: copies of the world's colliders.
+                gathered = frame.localise(*gathered)
+            return gathered
+
         # --- Build collider list ---
         if spatial_grid:
             # Use the grid to get only nearby static brushes
@@ -943,6 +992,8 @@ class Player:
             movement_pad = glm.vec3(pad_x, pad_y, pad_z)
             player_min = self.pos - half - movement_pad
             player_max = self.pos + half + movement_pad
+            if frame is not None:
+                player_min, player_max = frame.box_to_world(player_min, player_max)
             colliders = spatial_grid.get_potential_colliders(player_min, player_max)
         else:
             # Fallback: all brushes (old behaviour)
@@ -958,12 +1009,17 @@ class Player:
         # over every mover and door in the level.
         cover = None
         moving = self._moving(movers, doors)
-        if spatial_grid and len(moving) >= self.MOVER_NEAR_FROM:
+        if frame is None and spatial_grid and len(moving) >= self.MOVER_NEAR_FROM:
+            # (Its columns answer for world positions: a turned frame takes
+            # every mover, as the broad phase's own fallback does.)
             cover, moving = self._near_movers(spatial_grid, colliders, moving)
-        aabb_brushes, mesh_brushes, mesh_shapes = _gather(colliders, moving)
+        aabb_brushes, mesh_brushes, mesh_shapes = gather(colliders, moving)
 
         # --- Water immersion (before movement so swim physics can use it) ---
-        if spatial_grid is not None:
+        if frame is not None:
+            water_brushes = ()
+            terrain = None
+        elif spatial_grid is not None:
             water_brushes = getattr(spatial_grid, 'water_brushes', None)
             if water_brushes is None:
                 water_brushes = [b for b in brushes if is_water_brush(b)]
@@ -1015,10 +1071,12 @@ class Player:
         if cover is not None and self.ducked and not cover.holds(
                 self.pos.x, self.pos.y + self._duck_drop(), self.pos.z):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
         self._check_duck(crouch, aabb_brushes + mesh_brushes)
 
-        if swimming:
+        if zero_g and not swimming:
+            self._apply_zero_g_physics(delta, move_input, right_vec, jump, crouch)
+        elif swimming:
             self._apply_swim_physics(delta, move_input, right_vec, jump, crouch)
         else:
             if self.in_water:
@@ -1034,7 +1092,9 @@ class Player:
 
         # --- 2. Jumping & gravity (gravity suspended while swimming) ---
 
-        if not swimming:
+        if zero_g and not swimming:
+            pass                            # floating: no jump, no fall
+        elif not swimming:
             self._check_jump(jump)
 
             self.velocity.y += gravity * delta
@@ -1058,7 +1118,7 @@ class Player:
             # every mover (rare enough not to bound it).
             if cover is not None:
                 full, cover = cover.full, None
-                aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+                aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
             self._try_water_jump(aabb_brushes, wish_dir)
 
         # --- 3. Collision Resolution ---
@@ -1078,12 +1138,12 @@ class Player:
         if cover is not None and not cover.holds(
                 self.pos.x + self.velocity.x * delta, self.pos.y, self.pos.z):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
         self._move_with_collision(delta, aabb_brushes, axis='x')
         if cover is not None and not cover.holds(
                 self.pos.x, self.pos.y, self.pos.z + self.velocity.z * delta):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
         self._move_with_collision(delta, aabb_brushes, axis='z')
 
         # B. Vertical Y Movement
@@ -1096,7 +1156,7 @@ class Player:
         # 1. AABB / mover collision for Y
         if cover is not None and not cover.holds(self.pos.x, self.pos.y, self.pos.z):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
         if cover is None:
             self._resolve_collision(aabb_brushes, axis='y', delta=delta)
         else:
@@ -1108,7 +1168,7 @@ class Player:
                 self.on_ground = False
                 self.ground_object = None
                 full, cover = cover.full, None
-                aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+                aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
                 self._resolve_collision(aabb_brushes, axis='y', delta=delta)
 
         # 2. Angled (mesh) brushes: capsule depenetration for X/Y/Z together —
@@ -1120,7 +1180,7 @@ class Player:
                 terrain=terrain
         ):
             full, cover = cover.full, None
-            aabb_brushes, mesh_brushes, mesh_shapes = _gather(*full)
+            aabb_brushes, mesh_brushes, mesh_shapes = gather(*full)
             self._resolve_mesh_capsule(
                 mesh_brushes, mesh_shapes, sweep_start=mesh_sweep_start,
                 aabb_brushes=aabb_brushes, terrain=terrain
@@ -1144,7 +1204,8 @@ class Player:
                             else PM_LAND_TIME)
 
         # Out of the world: below the level, or not a number.
-        self.leave_void()
+        if frame is None:
+            self.leave_void()
 
     # ------------------------------------------------------------------
     # Quake-style ground / air movement
@@ -1299,6 +1360,36 @@ class Player:
 
         self.on_ground = False
         self.ground_object = None
+
+    def _apply_zero_g_physics(self, delta, move_input, right_vec, jump, crouch):
+        """Floating in a gravity volume with no gravity (strength 0).
+
+        Nothing pulls the player anywhere: momentum carries on, losing a
+        little to drag. The movement keys push along the view, as they do
+        under water (look up and press forward to rise); jump pushes up
+        and crouch down, relative to the volume's frame. A push off a
+        surface the player stands against is stronger than one made in
+        open air, so floating across a room and kicking off the far wall
+        both work.
+        """
+        cos_p = math.cos(self.pitch)
+        fwd = glm.vec3(math.sin(self.angle) * cos_p, math.sin(self.pitch),
+                       math.cos(self.angle) * cos_p)
+        wish = fwd * float(move_input.z) + right_vec * float(move_input.x)
+        if jump:
+            wish.y += 1.0
+        if crouch:
+            wish.y -= 1.0
+        length = glm.length(wish)
+        if length > 1.0:
+            wish = wish / length
+        thrust = ZERO_G_PUSH if self.on_ground else ZERO_G_THRUST
+        self.velocity += wish * (thrust * delta)
+        speed = glm.length(self.velocity)
+        if speed > ZERO_G_MAX_SPEED:
+            self.velocity *= ZERO_G_MAX_SPEED / speed
+        self.velocity *= max(0.0, 1.0 - ZERO_G_DRAG * delta)
+        self._jump_held = bool(jump)
 
     def _try_water_jump(self, aabb_brushes, wish_dir):
         """Vault out of water onto a nearby ledge.

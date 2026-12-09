@@ -98,6 +98,29 @@ class FrozenTable:
         raise AttributeError(name)
 
 
+class ColumnTable(FrozenTable):
+    """A copy of dense columns that are not one ``__slots__`` table: Soma's
+    rows, the gravity volumes, the open portal pairs. Shown, exported and
+    followed exactly as a :class:`FrozenTable` is."""
+
+    def __init__(self, fields, count, slot_of_id=None):   # noqa: super not called
+        self.fields = fields
+        self.count = self.live_count = int(count)
+        self.slot_of_id = dict(slot_of_id or {})
+        self.rows_read = self.rays_cast = self.python_rows = 0
+        self.phase_ms = {}
+        self.team_names = []
+        self.path = ""
+        self.generation = 0
+        self.versions = {}
+
+
+def _ident(obj):
+    """The authored id of a thing or brush dict, or None."""
+    props = obj if isinstance(obj, dict) else getattr(obj, "properties", None)
+    return props.get("id") if isinstance(props, dict) else None
+
+
 def _slot_names(cls):
     return tuple(name for klass in cls.__mro__
                  for name in getattr(klass, "__slots__", ()))
@@ -243,6 +266,17 @@ class RawTable(QWidget):
         lay.addLayout(top)
         lay.addWidget(self.view, 1)
 
+    def clear_table(self):
+        """Show nothing: the table this showed is gone (Play stopped, the
+        last volume or portal went)."""
+        self.table = None
+        self.selector.blockSignals(True)
+        self.selector.clear()
+        self.selector.blockSignals(False)
+        self.meta.setText("")
+        self.model.set_highlight(None)
+        self.model.set_array(np.empty((0, 0), dtype=np.float32), names=[])
+
     def update_table(self, table):
         self.table = table
         fields = [name for name, value in _array_fields(table)
@@ -369,6 +403,16 @@ class DebugTablesWindow(QMainWindow):
         #: absence is explicit, there is no empty table.
         self.terrain = None
         self.terrain_info = None
+        #: Soma's rows (physics bodies), the gravity volumes and the open
+        #: portal pairs as monsters see through them: each None when there
+        #: are none -- absence is explicit.
+        self.soma = None
+        self.soma_info = None
+        self._soma_ids = (None, {})
+        self.gravity = None
+        self.gravity_info = None
+        self.portals = None
+        self.portal_info = None
         self.follow = QCheckBox("FOLLOW SELECTION")
         self.follow.setChecked(True)
         self.always_top = QCheckBox("ALWAYS ON TOP")
@@ -391,10 +435,16 @@ class DebugTablesWindow(QMainWindow):
         self.entity_raw = RawTable("ENTITYTABLE", self)
         self.monster_raw = RawTable("MONSTERTABLE", self)
         self.terrain_raw = RawTable("TERRAINTABLE", self)
+        self.soma_raw = RawTable("SOMA (physics rows)", self)
+        self.gravity_raw = RawTable("GRAVITY VOLUMES", self)
+        self.portal_raw = RawTable("PORTALS (open pairs, as seen through)", self)
         tabs.addTab(self.render_raw, "RENDERTABLE")
         tabs.addTab(self.entity_raw, "ENTITYTABLE")
         tabs.addTab(self.monster_raw, "MONSTERTABLE")
         tabs.addTab(self.terrain_raw, "TERRAINTABLE")
+        tabs.addTab(self.soma_raw, "SOMA")
+        tabs.addTab(self.gravity_raw, "GRAVITY")
+        tabs.addTab(self.portal_raw, "PORTALS")
 
         self.keys_text = QTextBrowser()
         tabs.addTab(self.keys_text, "KEY MICROSCOPE")
@@ -426,7 +476,7 @@ class DebugTablesWindow(QMainWindow):
                 color: white;
                 font-weight: bold;
                 border: 1px solid #d06000;
-                border-radius: 4px;
+                border-radius: 0px;
                 padding: 5px 12px;
             }
             QPushButton:hover {
@@ -447,7 +497,7 @@ class DebugTablesWindow(QMainWindow):
                 color: white;
                 font-weight: bold;
                 border: 1px solid #1a8f3d;
-                border-radius: 4px;
+                border-radius: 0px;
                 padding: 5px 12px;
             }
             QPushButton:hover {
@@ -634,6 +684,9 @@ class DebugTablesWindow(QMainWindow):
                 "EntityTable/*.npy",
                 "MonsterTable/*.npy (play mode)",
                 "TerrainTable/*.npy (maps with terrain)",
+                "SomaRows/*.npy (physics bodies)",
+                "GravityVolumes/*.npy (maps with gravity volumes)",
+                "PortalSight/*.npy (open portal pairs)",
                 "visible_brush_slots.npy",
                 "KeyMicroscope/*.npy",
                 "key_microscope.json",
@@ -753,6 +806,9 @@ class DebugTablesWindow(QMainWindow):
             game_state.release_render_state(snap)
         self._copy_monster_table()
         self._copy_terrain_table()
+        self._copy_soma()
+        self._copy_gravity()
+        self._copy_portals()
 
         self._update_raw_tables()
         self._update_dashboard(started)
@@ -822,6 +878,161 @@ class DebugTablesWindow(QMainWindow):
             max_updates=int(getattr(terrain, "MAX_UPDATES_PER_FRAME", 0)),
         )
 
+    def _logic(self):
+        view = self.main_window.view_3d
+        return view.logic_thread if view is not None else None
+
+    def _copy_soma(self):
+        """Copy Soma's rows (every column of its dense spec), the physics
+        bodies -- with their gravity columns. Soma steps, and repacks
+        (renumbering its rows), on the logic thread under the tick lock, so
+        the columns and the row ids are copied together under it -- but only
+        if it is free right now: when it is busy the previous copy is kept,
+        as for the monster table. Each column is still cut to the shortest."""
+        logic = self._logic()
+        session = getattr(logic, "session_runtime", None)
+        world = getattr(session, "physics_world", None)
+        if world is None or not getattr(world, "bodies", None):
+            self.soma = self.soma_info = None
+            return
+        try:
+            from engine.physics.soma import _COLUMNS
+        except ImportError:
+            self.soma = self.soma_info = None
+            return
+        lock = getattr(logic, "_tick_lock", None)
+        if lock is not None and not lock.acquire(blocking=False):
+            return
+        try:
+            self._copy_soma_rows(world, _COLUMNS)
+        finally:
+            if lock is not None:
+                lock.release()
+
+    def _copy_soma_rows(self, world, columns):
+        """:meth:`_copy_soma`'s copy, with the tick lock held."""
+        fields = {}
+        for name in columns:
+            value = world._column(name)
+            if isinstance(value, np.ndarray):
+                fields[name.replace("_rows.", "")] = value.copy()
+        n = min((len(v) for v in fields.values()), default=0)
+        n = min(n, len(world._entities))
+        # The authored id of each row's entity, worked out again only when
+        # Soma repacked (its index is a new dict each time).
+        index = world._indices
+        if self._soma_ids[0] is not index:
+            entities = list(world._entities)
+            self._soma_ids = (index, {ident: row for row, e in enumerate(entities)
+                                      for ident in (_ident(e),) if ident})
+        self.soma = ColumnTable(fields, n, self._soma_ids[1])
+        field = getattr(world, "gravity_field", None)
+        self.soma_info = SimpleNamespace(
+            bodies=n,
+            awake=int(np.count_nonzero(fields["awake"][:n])) if "awake" in fields else 0,
+            steps=int(getattr(world, "physics_steps", 0)),
+            field_active=bool(getattr(field, "active", False)),
+            player_axes=tuple(getattr(world, "_paxes", ())),
+        )
+
+    def _copy_gravity(self):
+        """Copy the gravity volumes as columns, and the player's state in
+        them. No volume: None (the world pays nothing, and shows nothing)."""
+        logic = self._logic()
+        runtime = getattr(logic, "gravity_runtime", None)
+        volumes = list(getattr(runtime, "volumes", ()) or ())
+        if runtime is None or not volumes:
+            self.gravity = self.gravity_info = None
+            return
+        phases = {None: 0, "out": 1, "in": 2, "ramp": 3}
+        n = len(volumes)
+        fields = {
+            "lo": np.array([v.lo for v in volumes], dtype=np.float64),
+            "hi": np.array([v.hi for v in volumes], dtype=np.float64),
+            "down": np.array([v.down for v in volumes], dtype=np.float64),
+            "target_down": np.array([v._target_down for v in volumes], dtype=np.float64),
+            "enabled": np.array([v.enabled for v in volumes], dtype=np.bool_),
+            "strength": np.array([v.strength for v in volumes], dtype=np.float64),
+            "scale": np.array([v.scale for v in volumes], dtype=np.float64),
+            "blend_time": np.array([v.blend_time for v in volumes], dtype=np.float64),
+            "reorient": np.array([v.reorient for v in volumes], dtype=np.bool_),
+            # Who it pulls: bits 1 player, 2 monsters, 4 physics.
+            "affects": np.array([getattr(v, "affects", 7) for v in volumes], dtype=np.int8),
+            "phase": np.array([phases.get(v._phase, -1) for v in volumes], dtype=np.int8),
+            "size": np.array([v.size for v in volumes], dtype=np.float64),
+        }
+        ids = {ident: row for row, v in enumerate(volumes)
+               for ident in (_ident(v.brush),) if ident}
+        self.gravity = ColumnTable(fields, n, ids)
+        tracked = getattr(runtime, "_player", None)
+        player = getattr(getattr(logic, "player_runtime", None), "player", None)
+        frame = getattr(player, "gravity_frame", None)
+        volume = getattr(tracked, "volume", None)
+        self.gravity_info = SimpleNamespace(
+            names=[v.name for v in volumes],
+            active=bool(runtime.active),
+            version=int(getattr(runtime, "version", 0)),
+            changed=len(getattr(runtime, "changed", ()) or ()),
+            player_volume=getattr(volume, "name", None),
+            player_grace=float(getattr(tracked, "grace", 0.0) or 0.0),
+            player_box=(getattr(tracked, "lo", None), getattr(tracked, "hi", None)),
+            player_cached=getattr(tracked, "state", None) is not None,
+            player_down=getattr(frame, "down", None),
+            view_up=getattr(player, "view_up", None),
+        )
+
+    def _copy_portals(self):
+        """Copy the portal sight table: the open pairs as monsters (and
+        bots) see, shoot and walk through them -- built from open pairs
+        only, so a closed portal is simply not in it."""
+        logic = self._logic()
+        runtime = getattr(logic, "portal_runtime", None)
+        things = list(getattr(runtime, "portal_things", ()) or ())
+        if runtime is None or not things:
+            self.portals = self.portal_info = None
+            return
+        sight = getattr(runtime, "sight", None)
+        count = int(getattr(sight, "count", 0)) if sight is not None else 0
+        pairs = list(getattr(sight, "portals", ()) or ()) if count else []
+        via = np.zeros(count, dtype=np.int32)
+        m = self.monsters
+        column = getattr(m, "fields", {}).get("portal_via") if m is not None else None
+        if column is not None and count:
+            live = column[:int(m.count)]
+            live = live[(live >= 0) & (live < count)]
+            via = np.bincount(live, minlength=count).astype(np.int32)[:count]
+        if count:
+            fields = {
+                "a_pos": sight.a_pos.copy(), "b_pos": sight.b_pos.copy(),
+                "a_basis": sight.a_basis.copy(), "b_basis": sight.b_basis.copy(),
+                "half_w": sight.w2.copy(), "half_h": sight.h2.copy(),
+                "monsters_via": via,
+            }
+        else:
+            fields = {"a_pos": np.zeros((0, 3)), "monsters_via": via}
+        ids = {ident: row for row, (a, _b) in enumerate(pairs)
+               for ident in (_ident(a),) if ident}
+        self.portals = ColumnTable(fields, count, ids)
+
+        def name(p):
+            return p.properties.get("name", "?") if hasattr(p, "properties") else "?"
+        targets = list(getattr(runtime, "portal_target_things", ()) or ())
+        listing = []
+        for i, p in enumerate(things):
+            partner = targets[i] if i < len(targets) else None
+            open_ = bool(p.is_active()) and partner is not None and bool(partner.is_active())
+            listing.append((name(p), name(partner) if partner is not None else "-",
+                            bool(p.is_active()), open_))
+        self.portal_info = SimpleNamespace(
+            listing=listing,
+            pairs=[(name(a), name(b)) for a, b in pairs],
+            carried=len(getattr(runtime, "_carried", ()) or ()),
+            body_sides=sum(len(v[0]) if isinstance(v, tuple) else len(v)
+                           for v in (getattr(runtime, "_body_sides", {}) or {}).values()),
+            body_step=int(getattr(runtime, "_body_step", -1)),
+            auto_open=len(getattr(runtime, "_auto_open", ()) or ()),
+        )
+
     def _tables(self):
         """``(label, table)`` for every dense table this refresh copied."""
         tables = [("RenderTable", self.render), ("EntityTable", self.entities)]
@@ -829,6 +1040,10 @@ class DebugTablesWindow(QMainWindow):
             tables.append(("MonsterTable", self.monsters))
         if self.terrain is not None:
             tables.append(("TerrainTable", self.terrain))
+        for label, table in (("SomaRows", self.soma), ("GravityVolumes", self.gravity),
+                             ("PortalSight", self.portals)):
+            if table is not None:
+                tables.append((label, table))
         return tables
 
     def _update_raw_tables(self):
@@ -837,8 +1052,14 @@ class DebugTablesWindow(QMainWindow):
             (self.render_raw, self.render), (self.entity_raw, self.entities),
             (self.monster_raw, self.monsters),
             (self.terrain_raw, self.terrain),
+            (self.soma_raw, self.soma),
+            (self.gravity_raw, self.gravity),
+            (self.portal_raw, self.portals),
         ):
             if table is None:
+                if raw.table is not None:          # it went: show nothing, not the last rows
+                    raw.clear_table()
+                    self._last_raw_signature.pop(id(raw), None)
                 continue
             name = raw.selector.currentText()
             value = getattr(table, name, None) if name else None
@@ -957,6 +1178,9 @@ class DebugTablesWindow(QMainWindow):
             + detail_lines + "\n"
             + self._change_lines(timings)
             + self._monster_lines(timings)
+            + self._portal_lines()
+            + self._gravity_lines()
+            + self._soma_lines()
             + self._terrain_lines(timings) +
             "PASSES (inclusive)\n" + pass_lines
         )
@@ -1024,10 +1248,103 @@ class DebugTablesWindow(QMainWindow):
                 f"  line-of-sight rays {int(m.rays_cast):,}   "
                 f"shots fired {int(m.fired[:n].sum()):,}   "
                 f"rows through Python {int(m.python_rows):,}   teams {teams}")
+        if n:
+            # Portal aware: who is seeing, shooting or chasing through an
+            # open pair (portal_via: the pair in PortalSight, -1 straight).
+            via = m.fields.get("portal_via")
+            if via is not None:
+                through = via[:n][via[:n] >= 0]
+                pairs = (self.portal_info.pairs if self.portal_info is not None else [])
+                per = "  ".join(
+                    f"{pairs[k][0] if k < len(pairs) else k}->"
+                    f"{pairs[k][1] if k < len(pairs) else '?'} {int(c):,}"
+                    for k, c in enumerate(np.bincount(through)) if c) if through.size else ""
+                lines.append(f"  through portals      {int(through.size):,} aiming via a "
+                             f"pair{'   ' + per if per else ''}")
+            active = m.fields.get("g_active")
+            if active is not None and active[:n].any():
+                axis = m.fields["g_axis"][:n][active[:n]]
+                lines.append(f"  in gravity volumes   {int(active[:n].sum()):,}   axes " + "  ".join(
+                    f"{int(a)}:{int(c)}" for a, c in zip(*np.unique(axis, return_counts=True))))
         if m.phase_ms:
             total = sum(m.phase_ms.values())
             lines.append(f"  dense phases (ms, total {total:.3f})  " + "  ".join(
                 f"{name} {ms:.3f}" for name, ms in m.phase_ms.items()))
+        return "\n".join(lines) + "\n\n"
+
+    def _portal_lines(self):
+        """The PORTALS section: every portal open or closed, and the sight
+        table monsters see through (open pairs only)."""
+        info = self.portal_info
+        if info is None:
+            return "PORTALS\n  (no portals on this map)\n\n"
+        state = "  ".join(f"{a}->{b} {'OPEN' if o else ('on' if act else 'off')}"
+                          for a, b, act, o in info.listing)
+        lines = [
+            "PORTALS (PortalSight)",
+            f"  portals     {len(info.listing):,}   {state}",
+            f"  sight table {len(info.pairs):,} open pair(s) monsters can see, shoot "
+            f"and walk through" + ("   (none open: monsters see straight only)"
+                                    if not info.pairs else ""),
+            f"  bodies      {info.body_sides:,} near an open aperture   last checked "
+            f"at physics step {info.body_step:,}",
+            f"  movers carry {info.carried:,} portal(s)   auto-open groups {info.auto_open:,}",
+        ]
+        return "\n".join(lines) + "\n\n"
+
+    def _gravity_lines(self):
+        """The GRAVITY section: the volumes and the player in them."""
+        info = self.gravity_info
+        if info is None:
+            return "GRAVITY VOLUMES\n  (none on this map — no cost)\n\n"
+        g = self.gravity
+        n = int(g.count)
+        try:
+            from engine.gravity_volumes import direction_name
+        except ImportError:
+            def direction_name(d):
+                return str(d)
+        enabled = g.fields["enabled"][:n]
+        zero = enabled & (g.fields["strength"][:n] == 0.0)
+        blending = g.fields["phase"][:n] > 0
+        lo, hi = info.player_box
+        box = ("cached in box" if info.player_cached and lo is not None
+               else "asking each tick (blending or leaving)")
+        down = direction_name(info.player_down) if info.player_down is not None else "world"
+        lines = [
+            "GRAVITY VOLUMES",
+            f"  volumes     {n:,}   enabled {int(enabled.sum()):,}   zero-g "
+            f"{int(zero.sum()):,}   blending {int(blending.sum()):,}   version "
+            f"{info.version:,}   changed this tick {info.changed:,}",
+            f"  player      in {info.player_volume or '(none)'}   down {down}   "
+            f"grace {info.player_grace:.2f} s   {box}"
+            + ("   rolling view" if info.view_up is not None and info.player_down is None
+               else ""),
+        ]
+        return "\n".join(lines) + "\n\n"
+
+    def _soma_lines(self):
+        """The SOMA section: bodies, and their gravity answers' caching."""
+        info = self.soma_info
+        if info is None:
+            return "SOMA (physics)\n  (no physics bodies)\n\n"
+        t = self.soma
+        n = int(t.count)
+        lines = [
+            "SOMA (physics rows)",
+            f"  bodies {n:,}   awake {info.awake:,}   physics steps {info.steps:,}",
+        ]
+        if info.field_active and "_gravity_known" in t.fields:
+            known = t.fields["_gravity_known"][:n]
+            own = ~np.isnan(t.fields["gravity"][:n, 0])
+            # Leaving: counting its grace down, with the empty box that has it
+            # asked each step (inside, a body holds the full grace).
+            grace = known & np.isinf(t.fields["_gravity_lo"][:n, 0])
+            lines.append(
+                f"  gravity     own pull {int(own.sum()):,}   answer cached "
+                f"{int(known.sum()):,}   to ask {int((~known).sum()):,}   "
+                f"leaving (grace) {int(grace.sum()):,}   player contact axes "
+                f"{info.player_axes}")
         return "\n".join(lines) + "\n\n"
 
     def _terrain_lines(self, timings):
@@ -1271,7 +1588,9 @@ class DebugTablesWindow(QMainWindow):
 
     def _raw_views(self):
         return {"RenderTable": self.render_raw, "EntityTable": self.entity_raw,
-                "MonsterTable": self.monster_raw, "TerrainTable": self.terrain_raw}
+                "MonsterTable": self.monster_raw, "TerrainTable": self.terrain_raw,
+                "SomaRows": self.soma_raw, "GravityVolumes": self.gravity_raw,
+                "PortalSight": self.portal_raw}
 
     def _selection_dump(self, ident, rows):
         """The followed object's dense representation, column by column."""
@@ -1279,7 +1598,7 @@ class DebugTablesWindow(QMainWindow):
             return f"SELECTION\n\n{rows}"
         lines = [f"SELECTION  id={ident}", ""]
         if not rows:
-            lines.append("ID NOT PRESENT IN RENDERTABLE, ENTITYTABLE OR MONSTERTABLE")
+            lines.append("ID NOT PRESENT IN ANY COPIED TABLE")
         tables = dict(self._tables())
         for label, row in rows.items():
             lines.append(f"{label}  row {row}")

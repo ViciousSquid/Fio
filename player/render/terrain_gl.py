@@ -34,8 +34,11 @@ class PlayerTerrainGL(TerrainGL):
         if vertex_name in self._failed_programs:
             return 0
         try:
-            program = self._compiler(shaders.DEFAULT_SHADERS[vertex_name],
-                                     shaders.DEFAULT_SHADERS[fragment_for(vertex_name)])
+            fragment = shaders.DEFAULT_SHADERS[fragment_for(vertex_name)]
+            if fragment_for(vertex_name) == 'terrain_flat.frag':
+                # The weld passes (engine.shaders.terrain_weld_source).
+                fragment = shaders.terrain_weld_source(fragment)
+            program = self._compiler(shaders.DEFAULT_SHADERS[vertex_name], fragment)
         except Exception as exc:
             print(f"ERROR: Exception during terrain shader compilation: {exc}")
             program = 0

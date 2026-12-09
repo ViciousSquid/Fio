@@ -18,7 +18,10 @@ is read from maps as one (see :data:`LEGACY_MODEL_DEFAULTS`).
 
 from __future__ import annotations
 
+import math
+
 from engine.change_journal import TrackedAttribute
+from engine.physics.rules import LEGACY_MASS_TO_KG, MIN_MASS as _MIN_BODY_MASS, STANDARD_MASS
 from engine.model_rotate import ROTATE_DEFAULTS
 from engine.items import DEFAULT_DEFINITIONS, ITEM_IDS
 
@@ -122,9 +125,12 @@ PHYSICS_SETTING_DEFAULTS = {
     'collect_key_name': DEFAULT_KEY_NAME,
     'collect_item': 'gun1',
     'collect_custom_sprite': '',
+    # Lit by world (engine.pickup_look): the pickup's sprite is shaded by
+    # the lights around it. A map saved before there was a choice gets it.
+    'collect_lit': True,
 
-    # Dynamics.
-    'mass': 1.0,
+    # Dynamics. Mass is kilograms (engine.physics.rules): a 20 kg crate.
+    'mass': STANDARD_MASS,
     'gravity': True,
     'friction': 0.55,
     'linear_damping': 0.08,
@@ -311,10 +317,17 @@ def oil_barrel_variant(model_path):
     return None
 
 
+#: Models only the engine places (an exploding barrel's debris shards,
+#: engine.explosions.DEBRIS_MODEL_PATH): the asset browser never lists them.
+ENGINE_ONLY_MODELS = frozenset(('assets/models/barrel_shard.obj',))
+
+
 def is_preset_only_model(model_path):
     """Whether *model_path* is reached only through a preset (the Oil Barrel
-    and its variants): the asset browser does not list it."""
-    return oil_barrel_variant(model_path) is not None
+    and its variants) or only by the engine (ENGINE_ONLY_MODELS): the asset
+    browser does not list it."""
+    return (oil_barrel_variant(model_path) is not None
+            or _model_key(model_path) in ENGINE_ONLY_MODELS)
 
 
 #: The type tokens of the Prop classes, as maps save them.
@@ -322,17 +335,36 @@ PROP_TYPE = 'prop'
 PROP_PHYSICS_TYPE = 'prop_physics'
 PROP_TYPES = frozenset((PROP_TYPE, PROP_PHYSICS_TYPE))
 
+#: A prop_physics always collides as its Simplified shape
+#: (engine.collision_simplify): a few convex pieces fitted to its model --
+#: close to its real shape, far cheaper than its triangles. There is no
+#: choice to make: :func:`physics_collision_shape` holds every prop_physics
+#: to it, whatever a map, a preset or a plugin asks for. Engine-made bodies
+#: are exempt: a brush made prop_physics is its own faces or box
+#: (``brush_body``), and an explosion's shards keep their tuned box
+#: (``is_debris``).
+PROP_PHYSICS_COLLISION_SHAPE = 'simple'
+
 #: What a newly placed prop_physics starts as, beneath what it is given:
 #: after Doom 3's idMoveable -- a solid body the world's gravity pulls,
-#: colliding as its box (a cheap clip model, never the rendered triangles),
-#: and something the player can pick up. Mass, friction and bounciness are
-#: Fio's (PHYSICS_SETTING_DEFAULTS).
+#: colliding as its Simplified shape (a cheap clip model, never the rendered
+#: triangles), and something the player can pick up. Mass, friction and
+#: bounciness are Fio's (PHYSICS_SETTING_DEFAULTS).
 PROP_PHYSICS_DEFAULTS = {
     'no_collision': False,
     'gravity': True,
-    'collision_shape': 'aabb',
+    'collision_shape': PROP_PHYSICS_COLLISION_SHAPE,
     'carry_enabled': True,
 }
+
+
+def physics_collision_shape(properties):
+    """Hold a prop_physics' *properties* to its Simplified collision
+    (:data:`PROP_PHYSICS_COLLISION_SHAPE`), unless the engine made it as a
+    brush body or a shard. Returns the shape it has."""
+    if not (properties.get('brush_body') or properties.get('is_debris')):
+        properties['collision_shape'] = PROP_PHYSICS_COLLISION_SHAPE
+    return properties.get('collision_shape')
 
 
 #: What only a prop_physics does. A plain Prop is scenery: it collides (Off,
@@ -409,8 +441,67 @@ def scale_volume(scale):
     return volume if volume > 0.0 and volume == volume else None
 
 
-#: The least mass scaling leaves a prop_physics (the Mass field's least).
-MIN_MASS = 0.01
+#: The least mass (kilograms) scaling leaves a prop_physics (the Mass
+#: field's least): the lightest body Soma takes.
+MIN_MASS = _MIN_BODY_MASS
+
+
+#: The map (and save) key that says the masses it stores are kilograms. A
+#: document written before mass was kilograms has none: its masses are in
+#: the old unit (the standard body weighing 1), and loading it multiplies
+#: each by :data:`engine.physics.rules.LEGACY_MASS_TO_KG` -- once, as it is
+#: read; saved again it carries the marker.
+MASS_UNIT_KEY = 'mass_unit'
+MASS_UNIT_KG = 'kg'
+
+
+def masses_are_kg(document) -> bool:
+    """Whether the map or save *document* stores its masses in kilograms."""
+    return isinstance(document, dict) and document.get(MASS_UNIT_KEY) == MASS_UNIT_KG
+
+
+def migrate_legacy_mass(properties) -> bool:
+    """Bring the ``mass`` in *properties* -- a thing's, read from a document
+    without the kilogram marker (:func:`masses_are_kg`) -- from the old unit
+    to kilograms. The caller decides it is legacy, and calls this once per
+    record it read. Returns whether a mass was changed."""
+    if not isinstance(properties, dict) or 'mass' not in properties:
+        return False
+    value = properties['mass']
+    if isinstance(value, bool):
+        return False
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(number):
+        return False
+    properties['mass'] = number * LEGACY_MASS_TO_KG
+    return True
+
+
+def legacy_record_in_kg(record):
+    """A thing *record* read from a document without the kilogram marker,
+    with its stored mass in kilograms: a copy (the record's properties
+    copied too) when it stores one, *record* itself when it does not -- a
+    mass it does not store is the default, which is kilograms already."""
+    props = record.get('properties') if isinstance(record, dict) else None
+    if not isinstance(props, dict) or 'mass' not in props:
+        return record
+    out = dict(record)
+    out['properties'] = dict(props)
+    migrate_legacy_mass(out['properties'])
+    return out
+
+
+def migrate_legacy_records(records) -> int:
+    """:func:`migrate_legacy_mass` on each thing record (a map's ``things``
+    dicts, changed in place). Returns how many masses changed."""
+    changed = 0
+    for record in records or ():
+        if isinstance(record, dict):
+            changed += migrate_legacy_mass(record.get('properties'))
+    return changed
 
 
 def scaled_mass(mass, old_scale, new_scale):
@@ -434,7 +525,7 @@ def rescale_mass(thing, old_scale):
     if not is_physics_prop(thing):
         return False
     props = thing.properties
-    mass = props.get('mass', 1.0)
+    mass = props.get('mass', STANDARD_MASS)
     new = scaled_mass(mass, old_scale, props.get('scale'))
     if new == mass:
         return False
@@ -466,9 +557,51 @@ def set_physics(prop, enabled):
     _physics_defaults(props)
     props['physics_enabled'] = True
     props['type'] = PROP_PHYSICS_TYPE
+    physics_collision_shape(props)
     # Solid and the rest stay as authored: dynamics and collision are
     # separate choices (a Prop made solid is not thereby made to fall).
     return changed
+
+
+def convert_prop(prop, physics):
+    """The editor's Convert To: make *prop* a prop_physics (*physics*) or a
+    plain Prop, in place -- the same object, so its name, id, transform,
+    model, look, parent and I/O connections are all kept. Returns whether
+    it changed; anything not a Prop, or already the kind asked for, is
+    left be.
+
+    Made a prop_physics, it starts as a newly placed one does
+    (:data:`PROP_PHYSICS_DEFAULTS`: solid, collides as its box, falls,
+    carryable), with the material its model brings (:func:`model_settings`:
+    the Ball rolls and bounces, a barrel topples) and the standard mass
+    scaled with its volume (:func:`scaled_mass`), as scaling a newly placed
+    one would weigh it. Made a Prop, it loses every physics setting
+    (:func:`set_physics`) -- carrying, collecting and exploding included, so
+    the record does not load back as a prop_physics (:meth:`Prop.__new__`).
+    """
+    if not isinstance(prop, Prop):
+        return False
+    physics = bool(physics)
+    if is_physics_prop(prop) == physics:
+        return False
+    if not physics:
+        return set_physics(prop, False)
+    props = prop.properties
+    model = props.get('model_path') if props.get('render_mode') == 'model' else ''
+    material = {key: value for key, value in (model_settings(model) or {}).items()
+                if is_physics_setting(key)}
+    for key, value in PROP_PHYSICS_DEFAULTS.items():
+        props[key] = list(value) if isinstance(value, list) else value
+    props.update(material)
+    physics_collision_shape(props)
+    if 'mass' not in material:
+        props['mass'] = scaled_mass(STANDARD_MASS, [1.0, 1.0, 1.0], props.get('scale'))
+    if 'topples' not in props:
+        props['topples'] = bool(model) and topples_by_default(model)
+    set_physics(prop, True)
+    normalise_collect_type(props)
+    prop._carry_before_collect = bool(props.get('carry_enabled', False))
+    return True
 
 
 def _physics_defaults(properties):
@@ -616,11 +749,16 @@ class Prop(_ThingBase):
         Browser and the 2D view's Add Model both come here -- so a model is
         always a Prop, never a separate kind of entity -- and never a
         prop_physics. It is solid scenery (:data:`MODEL_PROP_DEFAULTS`: Solid
-        on, Mesh collision); a model that brings settings with it
+        on, Simplified collision -- Mesh with settings.ini's [Settings]
+        simplified_collision = False); a model that brings settings with it
         (:func:`model_settings`, the Ball) brings its look, never physics,
         carrying, collecting or exploding.
         """
         props = dict(MODEL_PROP_DEFAULTS)
+        # Simplified collision for a generic model, when settings.ini asks
+        # for it (the default); a preset that names its own shape keeps it.
+        from engine.collision_simplify import default_shape
+        props['collision_shape'] = default_shape()
         props.update(model_settings(model_path) or {})
         if cls is Prop:
             # A model added from the Asset Browser is always scenery, a Ball
@@ -738,6 +876,7 @@ class prop_physics(Prop):
         super().__init__(pos, props)
         self.properties['type'] = PROP_PHYSICS_TYPE
         self.properties['physics_enabled'] = True
+        physics_collision_shape(self.properties)
 
 
 if EDITOR_TIER:

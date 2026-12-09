@@ -35,12 +35,12 @@ from editor import brush_groups
 
 _BUTTON_STYLE = """
     QPushButton { background-color: #333; color: #ddd; border: 1px solid #555;
-                  border-radius: 4px; padding: 5px 8px; }
+                  border-radius: 0px; padding: 5px 8px; }
     QPushButton:hover { background-color: #444; }
     QPushButton:disabled { color: #777; }
 """
 _LOCK_STYLE = """
-    QPushButton { background-color: #333; border: 1px solid #555; border-radius: 4px; }
+    QPushButton { background-color: #333; border: 1px solid #555; border-radius: 0px; }
     QPushButton:hover { background-color: #444; }
     QPushButton:checked { background-color: #F08000; border: 1px solid #F08000; }
 """

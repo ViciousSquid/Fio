@@ -5,11 +5,13 @@ import sys
 import numpy as np
 import glm
 import ctypes
+import copy
 from dataclasses import dataclass, field, fields
 from typing import List, Dict, Tuple, Optional
 import math
 import time
 import random
+import uuid
 from . import shaders
 from . import terrain_style
 import queue
@@ -364,6 +366,13 @@ BIOMES = {
     'coastal_cliffs': BiomeConfig(name='Coastal Cliffs', base_height=0.0, height_scale=120.0, hills_scale=0.005, hills_intensity=0.5, mountains_enabled=True, mountains_scale=0.01, mountains_intensity=0.6, mountains_sharpness=0.7, valleys_enabled=False, plateaus_enabled=True, plateaus_scale=0.008, plateaus_intensity=0.4, plateaus_flatness=0.6, color_gradient=[(0.0, (0.25, 0.45, 0.20)), (0.2, (0.35, 0.52, 0.28)), (0.4, (0.40, 0.38, 0.30)), (0.6, (0.48, 0.44, 0.38)), (0.8, (0.55, 0.50, 0.42)), (1.0, (0.62, 0.58, 0.48))], blend_weights=(0.3, 0.8, 0.2, 0.0), terrain_height_scale=1.0/180.0, trees_enabled=True, tree_density=0.1),
 }
 
+
+def preset_biome(name):
+    """A copy of the BIOMES preset *name* for one terrain: the terrain
+    editor sets a terrain's biome values in place, and those are its own --
+    never the preset's, nor another terrain's that started from it."""
+    return copy.deepcopy(BIOMES[name])
+
 def _finite_number(value, default, lo, hi):
     """*value* when it is a finite number within [lo, hi], else *default*.
 
@@ -457,6 +466,12 @@ DEFAULT_GRASS_ENABLED = True
 # MAIN TERRAIN CLASS
 # ============================================================================
 
+def overlaps_rect(a, b, tolerance=1e-6):
+    """Whether two ``(x0, x1, z0, z1)`` rectangles share area."""
+    return (min(a[1], b[1]) - max(a[0], b[0]) > tolerance
+            and min(a[3], b[3]) - max(a[2], b[2]) > tolerance)
+
+
 class Terrain:
     # Terrain inside this radius is a protected high-detail zone. A chunk is
     # never allowed to change LOD while any part of it lies within 4096 world
@@ -526,9 +541,15 @@ class Terrain:
     
     def __init__(self, texture_manager=None, seed: int = 42):
         self.seed = seed
+        #: Which terrain of the map this is (engine.terrain_set): a uuid4,
+        #: always saved, stable through a save, a load, an undo and Play. A
+        #: record without one (an older map) gets a new one when it loads.
+        self.id: str = uuid.uuid4().hex
+        #: The mapper's name for it ('' -- unnamed -- is not saved).
+        self.name: str = ''
         self.noise = PerlinNoise(seed)
         self.features = TerrainFeatures(self.noise, seed)
-        self.biome: BiomeConfig = BIOMES[DEFAULT_BIOME]
+        self.biome: BiomeConfig = preset_biome(DEFAULT_BIOME)
         self.chunk_size: float = self.DEFAULT_CHUNK_SIZE
         self.mesh_scale: float = 1.0
         self.base_resolution: int = 48
@@ -706,8 +727,10 @@ class Terrain:
         return self._terrace_scalar(self._get_raw_height_scalar(world_x, world_z))
 
     def _get_raw_height_scalar(self, world_x: float, world_z: float) -> float:
-        x = (world_x - self.offset_x) / self.mesh_scale
-        z = (world_z - self.offset_z) / self.mesh_scale
+        # Resized: ground past the surface's own rectangle continues its edge.
+        surface_x, surface_z = self._clamp_to_height_rect(world_x, world_z)
+        x = (surface_x - self.offset_x) / self.mesh_scale
+        z = (surface_z - self.offset_z) / self.mesh_scale
         height = self.features.get_rolling_hills_scalar(x, z, self.biome.hills_scale)
         height = height * self.biome.hills_intensity
         if self.biome.mountains_enabled:
@@ -725,9 +748,15 @@ class Terrain:
         # All height sources are authored in terrain-space. Apply physical
         # scale once at the representation boundary so horizontal enlargement
         # preserves the same vertical proportions.
-        base += self._sample_heightmap_scalar(world_x, world_z, base)
+        base += self._sample_heightmap_scalar(surface_x, surface_z, base)
         base += self._sample_sculpt_scalar(world_x, world_z)
         base *= self.mesh_scale
+        if self.height_gain != 1.0 or self.height_bias != 0.0:
+            base = self.height_bias + base * self.height_gain
+        if self._weld_members:
+            base = float(self._weld_batch(
+                np.array([world_x], dtype=np.float32), np.array([world_z], dtype=np.float32),
+                np.array([base], dtype=np.float32))[0])
         return self._apply_csg_subtractions_scalar(world_x, world_z, base)
     
     def get_height_at(self, world_x: float, world_z: float) -> float:
@@ -759,6 +788,8 @@ class Terrain:
         max_world_z = (self.max_chunk_z + 1) * self.chunk_size + self.offset_z
         if world_x < min_world_x or world_x > max_world_x: return None
         if world_z < min_world_z or world_z > max_world_z: return None
+        if self._holes and bool(self._in_holes(world_x, world_z)):
+            return None                 # another terrain is there
         return self.get_height_at(world_x, world_z)
     
     def get_heights_at_safe(self, world_x, world_z) -> np.ndarray:
@@ -782,6 +813,8 @@ class Terrain:
         max_world_z = (self.max_chunk_z + 1) * self.chunk_size + self.offset_z
         inside = ~((world_x < min_world_x) | (world_x > max_world_x)
                    | (world_z < min_world_z) | (world_z > max_world_z))
+        if self._holes:
+            inside &= ~self._in_holes(world_x, world_z)
         if not inside.any():
             return out
         x = world_x[inside]
@@ -806,7 +839,485 @@ class Terrain:
         min_z = self.min_chunk_z * self.chunk_size + self.offset_z
         max_z = (self.max_chunk_z + 1) * self.chunk_size + self.offset_z
         return ((min_x, max_x), (min_z, max_z))
-    
+
+    def fit_to_box(self, lo, hi):
+        """Cover the XZ footprint of the box *lo*..*hi* (world (x, y, z)
+        corners, Y up) with whole chunks, centred on it, the lowest point of
+        the surface on the box's floor: what Convert To > Terrain makes of a
+        brush. The footprint is rounded to the nearest whole number of
+        chunks a side (one at least). Returns ``(width, depth)``, the size
+        the terrain came to."""
+        lo = [float(v) for v in lo]
+        hi = [float(v) for v in hi]
+        cs = float(self.chunk_size)
+        nx = max(1, int(round((hi[0] - lo[0]) / cs)))
+        nz = max(1, int(round((hi[2] - lo[2]) / cs)))
+        self.offset_x = (lo[0] + hi[0]) * 0.5 - nx * cs * 0.5
+        self.offset_z = (lo[2] + hi[2]) * 0.5 - nz * cs * 0.5
+        self.offset_y = 0.0
+        self.set_bounds(0, nx - 1, 0, nz - 1)
+        low, _high = self._layer_height_range()
+        self.offset_y = lo[1] - low
+        self.invalidate_height_range()
+        self.cleanup()
+        self.mark_all_dirty()
+        return nx * cs, nz * cs
+
+    # -- Resizing (the 2D views' terrain handles) -------------------------
+    #: Once resized, the world rectangle ``(x0, x1, z0, z1)`` the terrain's
+    #: own surface (generator, heightmap) covers: ground grown past it
+    #: continues its edge flat. None: never resized, the bounds themselves.
+    height_rect = None
+    #: Vertical scale and lift of the whole surface (scale_heights,
+    #: raise_heights): ``height_bias + height * height_gain``.
+    height_gain = 1.0
+    height_bias = 0.0
+
+    def _clamp_to_height_rect(self, world_x, world_z):
+        """Where the surface is read for a world point: the point itself, or
+        once resized the nearest point of :attr:`height_rect`."""
+        rect = self.height_rect
+        if rect is None:
+            return world_x, world_z
+        if isinstance(world_x, np.ndarray):
+            return (np.clip(world_x, rect[0], rect[1]).astype(world_x.dtype, copy=False),
+                    np.clip(world_z, rect[2], rect[3]).astype(world_z.dtype, copy=False))
+        return (min(max(world_x, rect[0]), rect[1]),
+                min(max(world_z, rect[2]), rect[3]))
+
+    def _heightmap_bounds(self):
+        """The world rectangle a heightmap is stretched over: the bounds, or
+        once resized the surface's own rectangle (so it stays in place)."""
+        rect = self.height_rect
+        if rect is None:
+            return self.get_terrain_bounds()
+        return (rect[0], rect[1]), (rect[2], rect[3])
+
+    def resize_chunks(self, left=0, right=0, front=0, back=0):
+        """Grow (positive) or shrink (negative) the terrain by whole chunks
+        on its -X (*left*), +X (*right*), -Z (*front*) and +Z (*back*) sides,
+        never below one chunk a side. Existing ground stays where it is in
+        the world; ground grown on continues the edge it grew from, flat
+        (its sculpt included); ground shrunk away is cropped, so growing it
+        back gives flat ground again. Returns whether the bounds changed.
+
+        Refused (False) while a Big World fill widens the live bounds.
+        """
+        if self._authored_bounds is not None:
+            return False
+        old = self._chunk_bounds()
+        mnx, mxx = old[0] - int(left), old[1] + int(right)
+        mnz, mxz = old[2] - int(front), old[3] + int(back)
+        # One chunk a side at least: the side being dragged gives way.
+        if mxx < mnx:
+            if int(left) != 0:
+                mnx = mxx
+            else:
+                mxx = mnx
+        if mxz < mnz:
+            if int(front) != 0:
+                mnz = mxz
+            else:
+                mxz = mnz
+        span = (mxx - mnx + 1) * (mxz - mnz + 1)
+        if (mnx, mxx, mnz, mxz) == old or span > self.MAX_BOUNDED_CHUNKS:
+            return False
+        (ox0, ox1), (oz0, oz1) = self.get_terrain_bounds()
+        rect = self.height_rect or (ox0, ox1, oz0, oz1)
+        self.set_bounds(mnx, mxx, mnz, mxz)
+        (nx0, nx1), (nz0, nz1) = self.get_terrain_bounds()
+
+        def keep(a0, a1, b0, b1):
+            # The part of surface span a0..a1 left inside bounds b0..b1, or
+            # its point nearest them: what the remaining ground reads.
+            lo = min(max(a0, b0), a1)
+            return lo, max(min(a1, b1), lo)
+        x0, x1 = keep(rect[0], rect[1], nx0, nx1)
+        z0, z1 = keep(rect[2], rect[3], nz0, nz1)
+        self.height_rect = (x0, x1, z0, z1)
+        self._resize_sculpt((ox0, ox1, oz0, oz1), (nx0, nx1, nz0, nz1))
+        self.invalidate_height_range()
+        self.cleanup()
+        self.mark_all_dirty()
+        return True
+
+    def _resize_sculpt(self, old, new):
+        """Sculpt after a resize from world rect *old* to *new* (x0, x1, z0,
+        z1): cells past the new bounds dropped, and the sculpt along an edge
+        grown from carried out over the new ground, as the surface is."""
+        offsets = self.sculpt_offsets
+        if not offsets:
+            return
+        res = float(self.sculpt_grid_resolution)
+        # A cell reaches one cell's width into the ground beside it.
+        reach = (new[0] - res, new[1] + res, new[2] - res, new[3] + res)
+        for key in [k for k in offsets
+                    if not (reach[0] < k[0] * res < reach[1]
+                            and reach[2] < k[1] * res < reach[3])]:
+            del offsets[key]
+        # The grown ground: cells that touch nothing of the old ground.
+        gx = np.arange(math.floor(new[0] / res), math.ceil(new[1] / res) + 1)
+        gz = np.arange(math.floor(new[2] / res), math.ceil(new[3] / res) + 1)
+        cx, cz = np.meshgrid(gx, gz, indexing='ij')
+        wx = (cx * res).ravel()
+        wz = (cz * res).ravel()
+        grown = ((wx <= old[0] - res) | (wx >= old[1] + res)
+                 | (wz <= old[2] - res) | (wz >= old[3] + res))
+        if offsets and grown.any():
+            wx, wz = wx[grown], wz[grown]
+            cx, cz = cx.ravel()[grown], cz.ravel()[grown]
+            self._touch_sculpt()
+            values = self._sample_sculpt_batch(
+                np.clip(wx, old[0], old[1]).astype(np.float32),
+                np.clip(wz, old[2], old[3]).astype(np.float32))
+            for i in np.flatnonzero(values):
+                offsets[(int(cx[i]), int(cz[i]))] = float(values[i])
+        self._touch_sculpt()
+
+    def scale_heights(self, factor, floor=None):
+        """Scale the surface's height about *floor* (world Y; default its
+        lowest point) by *factor* (> 0). Returns whether it changed."""
+        factor = float(factor)
+        if not math.isfinite(factor) or factor <= 0.0 or abs(factor - 1.0) < 1e-9:
+            return False
+        if floor is None:
+            floor = self._layer_height_range()[0]
+        floor = float(floor)
+        # bias + h*gain  ->  floor + (bias + h*gain - floor) * factor
+        self.height_bias = floor + (self.height_bias - floor) * factor
+        self.height_gain = self.height_gain * factor
+        self.invalidate_height_range()
+        self.mark_all_dirty()
+        return True
+
+    def raise_heights(self, dy):
+        """Move the whole surface up (down) by *dy*. Returns whether it moved."""
+        dy = float(dy)
+        if not math.isfinite(dy) or abs(dy) < 1e-9:
+            return False
+        self.height_bias += dy
+        self.invalidate_height_range()
+        self.mark_all_dirty()
+        return True
+
+    # -- Welding: terrains that touch are one surface ---------------------
+    #
+    # engine.terrain_set.weld_terrains gives each terrain of a group that
+    # touch (edge to edge, transitively) the group, in the map's order. Near
+    # a joined edge a point's height is then the weighted mean of every
+    # member's own surface there, each weighted by how far inside it the
+    # point is (half each on the shared edge, the terrain's own alone a
+    # blend's width in). The result depends on the point alone, not on which
+    # terrain asks: both sides of a join, and the samples beyond a chunk's
+    # edge its normals are taken from, read the one surface -- no step, no
+    # crease. Terrains on their own pay nothing.
+
+    #: The touching group this terrain is welded into (itself included), in
+    #: the map's order; () when it touches none.
+    _weld_members = ()
+    #: ``(side, lo, hi)`` stretches of this terrain's edges another of the
+    #: group covers: side 0 -x, 1 +x, 2 -z, 3 +z (as TerrainGL.edge_sides).
+    _weld_joins = ()
+    #: How wide the blend between welded terrains is, in chunks: the whole
+    #: transition, half on each side of the join (:attr:`blend_width`, the
+    #: Terrain Editor's Blend Width). A group blends over the widest of its
+    #: members', so both sides of a join agree and the surface stays one.
+    DEFAULT_BLEND_WIDTH = 2.0
+    BLEND_WIDTH_RANGE = (0.25, 8.0)
+    blend_width = DEFAULT_BLEND_WIDTH
+    #: The join meanders: each member's distance into it is jittered by
+    #: low-frequency waves of up to this share of the blend's half-width,
+    #: seeded by the member's id (:meth:`_weld_waves`). A join between two
+    #: terrains then wanders by the difference of their two fields --
+    #: decided by the pair's ids, the same every time, and a function of
+    #: the point alone like the rest of the weight.
+    WELD_JITTER = 0.9
+    #: The jitter's waves: (wavelength in half-widths, share of the jitter).
+    WELD_WAVES = ((3.5, 0.55), (6.0, 0.3), (10.0, 0.15))
+
+    # -- holes: where another terrain is ---------------------------------
+    # A terrain Big World fills over the world (terrain_fill: the map's
+    # first) is not there where another of the map's terrains is: each of
+    # those is a hole in it, its exact world rectangle. The fill makes no
+    # chunk wholly inside a hole; a chunk the hole's edge crosses is drawn
+    # with the covered part cut away (the renderer's ``uHoles``), so a
+    # terrain need not sit on the fill's chunk grid. Collision answers
+    # nothing in a hole -- the terrain there does -- and the hole's edge is
+    # welded like any other join (engine.terrain_set.weld_terrains).
+
+    #: World rectangles ``(x0, x1, z0, z1)`` this terrain is not in.
+    _holes = ()
+
+    def set_holes(self, rects):
+        """Make *rects* this terrain's holes (``()``: none). Returns whether
+        they changed."""
+        rects = tuple(tuple(float(v) for v in r[:4]) for r in (rects or ()))
+        if rects == self._holes:
+            return False
+        self._holes = rects
+        if rects:
+            slots = self.table.live_slots()
+            if len(slots):
+                inside = self._hole_chunks(self.table.coord[slots, 0],
+                                           self.table.coord[slots, 1])
+                self._released(self.table.release(slots[inside]))
+        self.invalidate_height_range()
+        self.mark_all_dirty()
+        return True
+
+    def _hole_chunks(self, cx, cz):
+        """Which chunks (by index) lie wholly inside one of the holes."""
+        cs = float(self.chunk_size)
+        x0 = np.asarray(cx, dtype=np.float64) * cs + self.offset_x
+        z0 = np.asarray(cz, dtype=np.float64) * cs + self.offset_z
+        eps = max(1e-3, cs * 1e-5)
+        out = np.zeros(x0.shape, dtype=bool)
+        for hx0, hx1, hz0, hz1 in self._holes:
+            out |= ((x0 >= hx0 - eps) & (x0 + cs <= hx1 + eps)
+                    & (z0 >= hz0 - eps) & (z0 + cs <= hz1 + eps))
+        return out
+
+    def _in_holes(self, x, z):
+        """Which world points lie inside a hole (its edge is the terrain's)."""
+        x = np.asarray(x, dtype=np.float64)
+        z = np.asarray(z, dtype=np.float64)
+        out = np.zeros(x.shape, dtype=bool)
+        for hx0, hx1, hz0, hz1 in self._holes:
+            out |= (x > hx0) & (x < hx1) & (z > hz0) & (z < hz1)
+        return out
+
+    def covers(self, world_x, world_z):
+        """Whether the point is on this terrain: inside its bounds and not
+        in a hole."""
+        if not self.enabled:
+            return False
+        (x0, x1), (z0, z1) = self.get_terrain_bounds()
+        if not (x0 <= world_x <= x1 and z0 <= world_z <= z1):
+            return False
+        return not (self._holes and bool(self._in_holes(world_x, world_z)))
+
+    def _weld_inside(self, x, z):
+        """Signed distance of world points into this terrain (negative off
+        it): into its rectangle, and out of its holes."""
+        d = self._inside_distance(self._weld_rect(), x, z)
+        for hole in self._holes:
+            d = np.minimum(d, -self._inside_distance(hole, x, z))
+        return d
+
+    def _weld_blend(self):
+        """Half the blend's width in world units: the widest of the group's
+        (:attr:`blend_width`), the same for every member."""
+        members = self._weld_members or (self,)
+        return max(0.5 * float(m.blend_width) * float(m.chunk_size) for m in members)
+
+    def _weld_reach(self):
+        """How far past a member's edge its weight can reach: the blend's
+        half-width and the most the jitter moves it."""
+        return self._weld_blend() * (1.0 + self.WELD_JITTER)
+
+    def set_blend_width(self, chunks):
+        """Set :attr:`blend_width` (chunks, clamped to
+        :attr:`BLEND_WIDTH_RANGE`). Welded, every member is built again.
+        Returns whether it changed."""
+        lo, hi = self.BLEND_WIDTH_RANGE
+        chunks = min(max(float(chunks), lo), hi)
+        if chunks == self.blend_width:
+            return False
+        self.blend_width = chunks
+        for member in self._weld_members:
+            member.invalidate_height_range()
+            member.mark_all_dirty()
+        self._weld_grass_changed()
+        return True
+
+    def _weld_waves(self, band):
+        """``(n, 4)`` float64 ``(kx, kz, phase, amplitude)``: this terrain's
+        jitter waves (:attr:`WELD_WAVES`) for a blend of half-width *band*,
+        from its id alone. The renderer is handed the same numbers."""
+        key = (str(self.id), float(band), float(self.WELD_JITTER))
+        cached = self.__dict__.get('_weld_waves_cache')
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        import zlib
+        rng = np.random.default_rng(zlib.crc32(key[0].encode('utf-8')))
+        waves = np.zeros((len(self.WELD_WAVES), 4), dtype=np.float64)
+        jitter = self.WELD_JITTER * float(band)
+        for i, (length, share) in enumerate(self.WELD_WAVES):
+            angle = rng.uniform(0.0, 2.0 * np.pi)
+            k = 2.0 * np.pi / (length * float(band) * rng.uniform(0.85, 1.15))
+            waves[i] = (k * np.cos(angle), k * np.sin(angle),
+                        rng.uniform(0.0, 2.0 * np.pi), jitter * share)
+        self.__dict__['_weld_waves_cache'] = (key, waves)
+        return waves
+
+    def _weld_jitter(self, x, z, band):
+        """This member's jitter (world units) at world points."""
+        out = np.zeros(np.shape(x), dtype=np.float64)
+        for kx, kz, phase, amplitude in self._weld_waves(band):
+            out += amplitude * np.sin(kx * x + kz * z + phase)
+        return out
+
+    def _weld_weight(self, x, z, band):
+        """This member's weld weight at world points: a smoothstep of its
+        jittered distance into it, across a blend of half-width *band*."""
+        x = np.asarray(x, dtype=np.float64)
+        z = np.asarray(z, dtype=np.float64)
+        d = self._weld_inside(x, z) + self._weld_jitter(x, z, band)
+        t = np.clip(0.5 + d / (2.0 * band), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    def _sculpt_reach(self, x, z, band):
+        """How much of this member's sculpt the welded surface takes at
+        world points: all of it on the terrain (and its weight's jitter
+        does not touch it), fading out a half-width past its edge. A
+        sculpt is the mapper's own shaping, not the biome's: near a join
+        it stands at full height rather than blended away."""
+        t = np.clip(1.0 + self._weld_inside(x, z) / band, 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    def _sculpt_heights_batch(self, world_x, world_z):
+        """The sculpt's part of the surface at the points (world units):
+        :meth:`_surface_heights_batch` is the rest of it plus this."""
+        out = self._sample_sculpt_batch(world_x, world_z).astype(np.float64) * self.mesh_scale
+        if self.height_gain != 1.0:
+            out = out * self.height_gain
+        return out
+
+    def _weld_rect(self):
+        (x0, x1), (z0, z1) = self.get_terrain_bounds()
+        return x0, x1, z0, z1
+
+    @staticmethod
+    def _inside_distance(rect, x, z):
+        """Signed distance of points into *rect* (negative outside it)."""
+        x0, x1, z0, z1 = rect
+        dx = np.maximum(np.maximum(x0 - x, x - x1), 0.0)
+        dz = np.maximum(np.maximum(z0 - z, z - z1), 0.0)
+        inside = np.minimum(np.minimum(x - x0, x1 - x), np.minimum(z - z0, z1 - z))
+        return np.where((dx > 0.0) | (dz > 0.0), -np.hypot(dx, dz), inside)
+
+    def _weld_batch(self, world_x, world_z, own):
+        """*own* (this terrain's surface at the points) merged with the
+        group's near a joined edge."""
+        members = self._weld_members
+        band = self._weld_blend()
+        reach = self._weld_reach()
+        x = np.asarray(world_x, dtype=np.float64)
+        z = np.asarray(world_z, dtype=np.float64)
+        near = np.zeros(x.shape, dtype=bool)
+        for member in members:
+            if member is not self:
+                near |= member._weld_inside(x, z) > -reach
+        if not near.any():
+            return own
+        x, z = x[near], z[near]
+        # Points on a shared edge line are put exactly on it, so each side
+        # of the join reads the same numbers there.
+        eps = max(1e-3, 1e-5 * float(self.chunk_size))
+        for member in members:
+            for x0, x1, z0, z1 in (member._weld_rect(),) + member._holes:
+                for line in (x0, x1):
+                    x[np.abs(x - line) <= eps] = line
+                for line in (z0, z1):
+                    z[np.abs(z - line) <= eps] = line
+        xf, zf = x.astype(np.float32), z.astype(np.float32)
+        total = np.zeros(x.shape, dtype=np.float64)
+        weight = np.zeros(x.shape, dtype=np.float64)
+        sculpt = np.zeros(x.shape, dtype=np.float64)
+        for member in members:
+            # The biomes (generator, heightmap) blend by the weights...
+            w = member._weld_weight(x, z, band)
+            use = w > 0.0
+            if use.any():
+                heights = member._surface_heights_batch(xf[use], zf[use], sculpt=False)
+                total[use] += w[use] * heights
+                weight[use] += w[use]
+            # ... and each sculpt stands at its full height on top.
+            if member.sculpt_offsets:
+                r = member._sculpt_reach(x, z, band)
+                on = r > 0.0
+                if on.any():
+                    sculpt[on] += r[on] * member._sculpt_heights_batch(xf[on], zf[on])
+        out = np.array(own, dtype=np.float32, copy=True)
+        merged = out[near]
+        ok = weight > 0.0
+        merged[ok] = (total[ok] / weight[ok] + sculpt[ok]).astype(np.float32)
+        out[near] = merged
+        return out
+
+    def set_weld(self, members, joins):
+        """Weld this terrain into *members* (engine.terrain_set), its edges
+        *joins* covered by them; ``()`` for none. Returns whether it changed
+        (every chunk is then built again)."""
+        members = tuple(members) if len(members) > 1 else ()
+        joins = tuple(joins) if members else ()
+        if members == self._weld_members and joins == self._weld_joins:
+            return False
+        self._weld_members, self._weld_joins = members, joins
+        self.invalidate_height_range()
+        self.mark_all_dirty()
+        return True
+
+    def weld_dirty_region(self, world_x, world_z, radius):
+        """This terrain's surface changed within *radius* of a point: the
+        chunks of the group's other terrains there are built again."""
+        for member in self._weld_members:
+            if member is not self:
+                member.table.mark_dirty_region(world_x, world_z,
+                                               radius + self._weld_reach())
+                member.invalidate_height_range()
+
+    def own_height_range(self):
+        """``(low, high)`` of this terrain's own surface (the group's is
+        :meth:`_layer_height_range` when welded)."""
+        if not self._weld_members:
+            return self._layer_height_range()
+        if self.__dict__.get('_own_range') is not None:
+            return self._own_range
+        saved = self._weld_members, self._height_range
+        self._weld_members, self._height_range = (), None
+        try:
+            self._own_range = self._layer_height_range()
+            return self._own_range
+        finally:
+            self._weld_members, self._height_range = saved
+
+    def _gradient_range(self):
+        """``(low, span)`` the biome gradient is read against when welded:
+        the group's height range, as the texture layers are
+        (:meth:`_layer_height_range`) -- the same wherever a look is drawn,
+        on its own chunks or blended over a neighbour's, so the look at a
+        point is one colour from both sides of a join, and the low biome's
+        look climbing the band runs up its gradient rather than jumping to
+        its top. (A lone terrain reads it against each chunk's own range, as
+        it always has.)"""
+        lo, hi = self._layer_height_range()
+        return (float(lo), float(max(hi - lo, 1.0)))
+
+    def _joined_edge_slots(self, slots):
+        """Which of *slots* lie along a joined edge (their LOD is pinned to
+        the finest, as the other side's is: no crack where they meet)."""
+        table = self.table
+        world = table.world[slots]
+        size = table.size[slots].astype(np.float64)
+        x0, x1, z0, z1 = self._weld_rect()
+        eps = np.maximum(size * 1e-4, 1e-3)
+        cx, cz = world[:, 0].astype(np.float64), world[:, 1].astype(np.float64)
+        pinned = np.zeros(len(slots), dtype=bool)
+        for side, lo, hi in self._weld_joins:
+            if side in (0, 1):
+                edge = (np.abs(cx - x0) <= eps) if side == 0 else (np.abs(cx + size - x1) <= eps)
+                span = (cz < hi) & (cz + size > lo)
+            else:
+                edge = (np.abs(cz - z0) <= eps) if side == 2 else (np.abs(cz + size - z1) <= eps)
+                span = (cx < hi) & (cx + size > lo)
+            pinned |= edge & span
+        # And round each hole (another terrain, under Big World's fill).
+        for hx0, hx1, hz0, hz1 in self._holes:
+            pinned |= ((cx < hx1 + eps) & (cx + size > hx0 - eps)
+                       & (cz < hz1 + eps) & (cz + size > hz0 - eps))
+        return pinned
+
     def set_mesh_scale(self, factor: float):
         """Set uniform physical terrain scale without changing morphology."""
         factor = max(0.01, float(factor))
@@ -841,6 +1352,11 @@ class Terrain:
         on every chunk. Cached until the shape of the whole terrain changes;
         sculpting does not move the layers mid-stroke.
         """
+        if self._height_range is None and self._weld_members:
+            # Welded: the group's range, so the layers (and the colours
+            # and textures they choose) run on across a join.
+            ranges = [member.own_height_range() for member in self._weld_members]
+            self._height_range = (min(r[0] for r in ranges), max(r[1] for r in ranges))
         if self._height_range is None:
             if self._authored_bounds is not None:
                 min_cx, max_cx, min_cz, max_cz = self._authored_bounds
@@ -865,6 +1381,7 @@ class Terrain:
 
     def invalidate_height_range(self):
         self._height_range = None
+        self._own_range = None
 
     def set_appearance(self, **options):
         """Change any appearance options by name (see TerrainAppearance).
@@ -931,6 +1448,7 @@ class Terrain:
         elif (a.color_mode, a.layer_heights, a.layer_blend) != old_grass:
             # The grass follows the texture layers unless given its own range.
             self.table.mark_grass_dirty()
+        self._weld_grass_changed()
 
     def appearance_uniforms(self) -> Dict[str, object]:
         return terrain_style.shader_uniforms(
@@ -940,13 +1458,12 @@ class Terrain:
 
     def set_biome(self, biome_name: str):
         if biome_name in BIOMES:
-            self.biome = BIOMES[biome_name]
+            self.biome = preset_biome(biome_name)
             if not self.grass_color_custom:
                 self.grass_color = tuple(self.biome.color_gradient[0][1])
             # Each biome brings its own texture layer heights.
             self.appearance.layer_heights = None
-            self.invalidate_height_range()
-            self.table.mark_all_dirty()
+            self.mark_all_dirty()
 
     @property
     def grass_height(self) -> float:
@@ -1003,6 +1520,21 @@ class Terrain:
             self.grass_tip_color = tuple(float(np.clip(c, 0.0, 1.0)) for c in tip_color)
         if rebuild:
             self.table.mark_grass_dirty()
+        self._weld_grass_changed()
+
+    def _grass_active(self):
+        """Whether this terrain grows grass: its own, or, welded, its
+        neighbours' reaching over the join."""
+        return bool(self.grass_enabled) or any(
+            m.grass_enabled for m in self._weld_neighbours())
+
+    def _weld_grass_changed(self):
+        """This terrain's grass or look changed: welded, the grass blended
+        from it on each side of its joins is due (its own blades carry their
+        colour then too)."""
+        if self._weld_members:
+            for member in self._weld_members:
+                member.table.mark_grass_dirty()
 
     def grass_height_bounds(self) -> Tuple[float, float]:
         """(lowest, highest) grass heights as fractions of the height range."""
@@ -1084,7 +1616,8 @@ class Terrain:
         freed = self.table.stream(
             camera_pos.x, camera_pos.z, self.chunk_size, self.stream_radius,
             self.stream_evict_padding, self._chunk_bounds(),
-            self.offset_x, self.offset_z)
+            self.offset_x, self.offset_z,
+            skip=self._hole_chunks if self._holes else None)
         self._released(freed)
         self.streamed_chunks = self.table.count
 
@@ -1110,6 +1643,7 @@ class Terrain:
             self._authored_bounds = (self.min_chunk_x, self.max_chunk_x,
                                      self.min_chunk_z, self.max_chunk_z)
             self._authored_enabled = self.enabled
+            self.__dict__['_authored_streaming'] = (self.streaming, self.stream_radius)
         cur = (self.min_chunk_x, self.max_chunk_x,
                self.min_chunk_z, self.max_chunk_z)
         if new_bounds != cur:
@@ -1130,11 +1664,37 @@ class Terrain:
         self.set_bounds(mnx, mxx, mnz, mxz, prune=False)
         if authored_enabled is not None:
             self.enabled = authored_enabled
-        self.set_streaming(False)
+        # Its own streaming back as it was (off, at its own radius).
+        streaming, radius = self.__dict__.pop('_authored_streaming', (False, None))
+        self.set_streaming(streaming, radius)
     
     def mark_all_dirty(self):
         self.invalidate_height_range()
         self.table.mark_all_dirty()
+        if self._weld_members:
+            self._weld_neighbours_dirty()
+
+    def _weld_neighbours_dirty(self):
+        """This terrain's whole surface (or look) changed: the chunks of its
+        welded neighbours its blend reaches are built again, their grass
+        too -- a biome edit shows on both sides of the join."""
+        reach = self._weld_reach()
+        x0, x1, z0, z1 = self._weld_rect()
+        for member in self._weld_members:
+            if member is self:
+                continue
+            table = member.table
+            slots = table.live_slots()
+            if len(slots):
+                size = table.size[slots]
+                wx, wz = table.world[slots, 0], table.world[slots, 1]
+                hit = ((wx < x1 + reach) & (wx + size > x0 - reach)
+                       & (wz < z1 + reach) & (wz + size > z0 - reach))
+                if hit.any():
+                    table.grass_epoch += 1
+                    table.dirty[slots[hit]] = True
+                    table.grass_dirty[slots[hit]] = True
+            member.invalidate_height_range()
 
     def _remove_out_of_bounds_chunks(self):
         self._released(self.table.prune_out_of_bounds(self._chunk_bounds()))
@@ -1180,8 +1740,22 @@ class Terrain:
             h, self._terrace_step_world(), a.terrace_ramp, a.terrace_mode)
 
     def _get_raw_heights_batch(self, world_x: np.ndarray, world_z: np.ndarray) -> np.ndarray:
-        x = (world_x - self.offset_x) / self.mesh_scale
-        z = (world_z - self.offset_z) / self.mesh_scale
+        """Raw surface heights: the terrain's own, merged with the terrains
+        it touches (:meth:`_weld_batch`), cut by its CSG subtractions."""
+        result = self._surface_heights_batch(world_x, world_z)
+        if self._weld_members:
+            result = self._weld_batch(world_x, world_z, result)
+        return self._apply_csg_subtractions_batch(world_x, world_z, result)
+
+    def _surface_heights_batch(self, world_x: np.ndarray, world_z: np.ndarray,
+                               sculpt: bool = True) -> np.ndarray:
+        """The terrain's own surface at the points: generator, heightmap,
+        sculpt (unless *sculpt* is false: :meth:`_sculpt_heights_batch`),
+        scale -- no welding, no CSG."""
+        # Resized: ground past the surface's own rectangle continues its edge.
+        surface_x, surface_z = self._clamp_to_height_rect(world_x, world_z)
+        x = (surface_x - self.offset_x) / self.mesh_scale
+        z = (surface_z - self.offset_z) / self.mesh_scale
         height = self.features.get_rolling_hills_batch(x, z, self.biome.hills_scale)
         height = height * self.biome.hills_intensity
         if self.biome.mountains_enabled:
@@ -1198,10 +1772,14 @@ class Terrain:
         result = self.biome.base_height + height * self.biome.height_scale + self.offset_y
         # Keep the generator in terrain-space; physical scaling is applied once
         # after all height sources have been combined.
-        result = result + self._sample_heightmap_batch(world_x, world_z, result)
-        result = result + self._sample_sculpt_batch(world_x, world_z)
+        result = result + self._sample_heightmap_batch(surface_x, surface_z, result)
+        if sculpt:
+            result = result + self._sample_sculpt_batch(world_x, world_z)
         result = result * self.mesh_scale
-        return self._apply_csg_subtractions_batch(world_x, world_z, result)
+        if self.height_gain != 1.0 or self.height_bias != 0.0:
+            result = (self.height_bias + result * self.height_gain).astype(
+                result.dtype, copy=False)
+        return result
     
     def _get_colors_batch(self, heights: np.ndarray, normalized_heights: np.ndarray) -> np.ndarray:
         colors = self.biome.color_gradient
@@ -1339,12 +1917,20 @@ class Terrain:
         """
         table = self.table
         size = float(table.size[slot])
+        # Welded: near a join the grass of the terrains either side blends
+        # (_weld_grass_chance); tufts are scattered at the densest of them.
+        near = self._weld_grass_near(slot)
+        if not near and not self.grass_enabled:
+            return np.empty((0, 9), dtype=np.float32)
+        density = (max([self._grass_density_now()]
+                       + [m._grass_density_now() for m in near])
+                   if near else self.grass_density)
         limit = self.GRASS_MAX_PER_CHUNK
-        if self.grass_density > LEGACY_GRASS_DENSITY_MAX:
-            limit = int(limit * (self.grass_density / LEGACY_GRASS_DENSITY_MAX))
+        if density > LEGACY_GRASS_DENSITY_MAX:
+            limit = int(limit * (density / LEGACY_GRASS_DENSITY_MAX))
         tufts = min(
             limit,
-            int(max(0.0, self.grass_density) * size * size)
+            int(max(0.0, density) * size * size)
         )
         if tufts <= 0:
             return np.empty((0, 9), dtype=np.float32)
@@ -1367,17 +1953,10 @@ class Terrain:
         gz = (self._get_raw_heights_batch(tx, tz + eps) - h0) / eps
         normal_y = 1.0 / np.sqrt(1.0 + gx * gx + gz * gz)
         keep = normal_y >= self.GRASS_MIN_NORMAL_Y
-        # Grass grows only between its lowest and highest height - by
-        # default the grass texture layer, so never on the high rock and
-        # snow nor down on the sand - thinning out across each edge.
-        low, high = self.grass_height_bounds()
-        weight = terrain_style.grass_layer_weight(
-            self._normalized_layer_height(h0), (low, high, 1.0),
-            self.appearance.layer_blend * 2.0)
-        # Broad clearings so a meadow is never an even carpet.
-        clearing = self.noise.noise2d_batch(
-            (tx - self.offset_x) * 0.0035 + 91.7, (tz - self.offset_z) * 0.0035 - 13.3)
-        weight = weight * np.clip((clearing + 0.3) / 0.45, 0.0, 1.0)
+        if near:
+            weight = self._weld_grass_chance(near, tx, tz, h0, density)
+        else:
+            weight = self._grass_chance(tx, tz, h0)
         keep &= edge_roll < weight
         tx = tx[keep]
         tz = tz[keep]
@@ -1430,7 +2009,106 @@ class Terrain:
         data[:, 6:9] = self._ground_colors(
             slot, data[:, 1], np.repeat(tuft_raw, per_tuft),
             np.repeat(tuft_slope, per_tuft))
+        if self._weld_members:
+            self._weld_grass_looks(near, data, np.repeat(tuft_raw, per_tuft),
+                                   np.repeat(tuft_slope, per_tuft))
+        if self._holes:
+            data = data[~self._in_holes(data[:, 0], data[:, 2])]   # another terrain's
         return data
+
+    def _grass_chance(self, tx, tz, h0):
+        """How likely a tuft at world points (raw height *h0*) is to grow,
+        0..1, by this terrain's rules alone."""
+        # Grass grows only between its lowest and highest height - by
+        # default the grass texture layer, so never on the high rock and
+        # snow nor down on the sand - thinning out across each edge.
+        low, high = self.grass_height_bounds()
+        weight = terrain_style.grass_layer_weight(
+            self._normalized_layer_height(h0), (low, high, 1.0),
+            self.appearance.layer_blend * 2.0)
+        # Broad clearings so a meadow is never an even carpet.
+        clearing = self.noise.noise2d_batch(
+            (tx - self.offset_x) * 0.0035 + 91.7, (tz - self.offset_z) * 0.0035 - 13.3)
+        return weight * np.clip((clearing + 0.3) / 0.45, 0.0, 1.0)
+
+    # -- grass across a weld ----------------------------------------------
+    # Near a join the grass is the weighted mean of the welded terrains'
+    # (the weights the surface is merged with, Terrain._weld_batch): how
+    # much grows (each one's density and rules, none where its grass is
+    # off), the blades' colour and their height. Each terrain grows its own
+    # blades, over its own ground; the two sides agree at the join.
+
+    def _grass_density_now(self):
+        return float(self.grass_density) if self.grass_enabled else 0.0
+
+    def _weld_grass_near(self, slot):
+        """The welded neighbours whose band reaches chunk *slot*."""
+        if not self._weld_members:
+            return ()
+        band = self._weld_reach()
+        x0, z0 = (float(v) for v in self.table.world[slot])
+        size = float(self.table.size[slot])
+        out = []
+        for member in self._weld_neighbours():
+            ox0, ox1, oz0, oz1 = member._weld_rect()
+            if (ox0 - band < x0 + size and ox1 + band > x0
+                    and oz0 - band < z0 + size and oz1 + band > z0):
+                out.append(member)
+        return tuple(out)
+
+    def _weld_weights(self, members, x, z):
+        """Each of *members*' weld weight at world points (rows)."""
+        band = self._weld_blend()
+        x = np.asarray(x, dtype=np.float64)
+        z = np.asarray(z, dtype=np.float64)
+        out = np.empty((len(members), len(x)), dtype=np.float64)
+        for i, member in enumerate(members):
+            out[i] = member._weld_weight(x, z, band)
+        return out
+
+    def _weld_grass_chance(self, near, tx, tz, h0, density):
+        members = (self,) + tuple(near)
+        weights = self._weld_weights(members, tx, tz)
+        total = weights.sum(axis=0)
+        grows = np.zeros(len(tx), dtype=np.float64)
+        for member, w in zip(members, weights):
+            d = member._grass_density_now()
+            if d > 0.0:
+                grows += w * d * member._grass_chance(tx, tz, h0)
+        return grows / np.maximum(total * max(density, 1e-12), 1e-12)
+
+    def _blade_colours(self, y, raw, slope):
+        """The colour this terrain's blades have at points: its chosen blade
+        colour, else the ground's (engine shader: uMatchGround)."""
+        if self.grass_color_custom:
+            return np.broadcast_to(np.asarray(self.grass_color, dtype=np.float32),
+                                   (len(y), 3))
+        return self._ground_colors(None, y, raw, slope)
+
+    def _weld_grass_looks(self, near, data, raw, slope):
+        """Welded: each blade's colour in its record (the frame says the
+        blades take it, TerrainFrame.grass_match_ground) and, near a join,
+        colour and height blended over the terrains whose grass is on."""
+        if not near:
+            if self.grass_color_custom:
+                data[:, 6:9] = np.asarray(self.grass_color, dtype=np.float32)
+            return
+        members = [m for m in (self,) + tuple(near) if m.grass_enabled]
+        if not members or not len(data):
+            return
+        weights = self._weld_weights(members, data[:, 0], data[:, 2])
+        total = np.maximum(weights.sum(axis=0), 1e-12)
+        colour = np.zeros((len(data), 3), dtype=np.float64)
+        height = np.zeros(len(data), dtype=np.float64)
+        y = data[:, 1]
+        for member, w in zip(members, weights):
+            own = member is self
+            looks = (data[:, 6:9] if own and not self.grass_color_custom
+                     else member._blade_colours(y, raw, slope))
+            colour += w[:, None] * looks
+            height += w * float(member.grass_height)
+        data[:, 6:9] = colour / total[:, None]
+        data[:, 3] *= (height / total / max(float(self.grass_height), 1e-6)).astype(np.float32)
 
     @staticmethod
     def _grass_grow_roll(x, z):
@@ -1483,7 +2161,7 @@ class Terrain:
 
     def _paint_changed_grass(self, keys):
         """The stored paint of chunks *keys* changed: their grass is due."""
-        if not self.grass_enabled or not keys:
+        if not self._grass_active() or not keys:
             return
         table = self.table
         cap = table._capacity
@@ -1526,10 +2204,13 @@ class Terrain:
                     self._layer_heights(), a.layer_blend, a.slope_rock, averages)
                 return np.clip(out, 0.0, 1.0).astype(np.float32)
         # Biome vertex colours, normalised by the chunk's own height range as
-        # terrain.vert does.
+        # terrain.vert does (no chunk, *slot* None: the terrain's).
         table = self.table
-        lo, hi = float(table.min_y[slot]), float(table.max_y[slot])
-        if not table.built[slot] or hi <= lo:
+        if slot is None:
+            lo, hi = self._layer_height_range()
+        else:
+            lo, hi = float(table.min_y[slot]), float(table.max_y[slot])
+        if slot is not None and (not table.built[slot] or hi <= lo):
             lo, hi = self._layer_height_range()
         out = self._get_colors_batch(y, (np.asarray(y) - lo) / max(hi - lo, 1e-3)) * 1.1
         return np.clip(out, 0.0, 1.0).astype(np.float32)
@@ -1570,10 +2251,11 @@ class Terrain:
             appearance=read_only(self.appearance_uniforms()),
             gradient=self.gradient_uniforms(),
             tiling=self.TILING_SCALE,
-            grass_enabled=bool(self.grass_enabled),
+            grass_enabled=self._grass_active(),
             grass_color=tuple(self.grass_color),
             grass_tip_colour=tuple(self.grass_tip_colour()),
-            grass_match_ground=not self.grass_color_custom,
+            # Welded, every blade carries its colour (_weld_grass_looks).
+            grass_match_ground=not self.grass_color_custom or bool(self._weld_members),
             grass_tip_auto=self.grass_tip_color is None,
             grass_height=float(self.grass_height),
             grass_lod_start=self.GRASS_LOD_START,
@@ -1591,7 +2273,66 @@ class Terrain:
             height_page_layers=self.HEIGHT_PAGE_LAYERS,
             max_gradient_stops=self.MAX_GRADIENT_STOPS,
             triangle_count=self.table.triangle_count(),
-            skirt=self._published_skirt())
+            skirt=self._published_skirt(),
+            weld=self._published_weld(),
+            holes=self._published_holes())
+
+    def _weld_neighbours(self):
+        """The members of this terrain's weld group near enough to blend
+        into it: their rectangle within the weld band of this one's."""
+        if not self._weld_members:
+            return ()
+        band = self._weld_reach()
+        x0, x1, z0, z1 = self._weld_rect()
+        out = []
+        for member in self._weld_members:
+            if member is self:
+                continue
+            ox0, ox1, oz0, oz1 = member._weld_rect()
+            if ox0 - band < x1 and ox1 + band > x0 and oz0 - band < z1 and oz1 + band > z0:
+                out.append(member)
+        return tuple(out)
+
+    def _published_weld(self):
+        """``TerrainFrame.weld``: the looks of the welded neighbours, for the
+        renderer to blend across the band; None alone (a lone terrain's
+        frame is as it was)."""
+        neighbours = self._weld_neighbours()
+        if not neighbours:
+            return None
+        own = tuple(float(v) for v in self._weld_rect())
+
+        def hole_by(holes, rect):
+            # The hole (of a terrain under Big World's fill) at *rect*.
+            for hole in holes:
+                if overlaps_rect(hole, rect):
+                    return tuple(float(v) for v in hole)
+            return None
+        band = float(self._weld_blend())
+        looks = tuple(
+            (tuple(float(v) for v in member._weld_rect()),
+             read_only(member.appearance_uniforms()), member.gradient_uniforms(),
+             bool(getattr(member, 'use_textures', True)), bool(member.flat_mode),
+             float(member.TILING_SCALE), hole_by(member._holes, own),
+             tuple(map(tuple, member._weld_waves(band).tolist())),
+             member._gradient_range())
+            for member in neighbours)
+        own_holes = tuple(hole_by(self._holes, look[0]) for look in looks)
+        # (band, own rect, looks, own holes, own jitter waves, reach,
+        #  own gradient range)
+        return (band, own, looks, own_holes,
+                tuple(map(tuple, self._weld_waves(band).tolist())),
+                float(self._weld_reach()), self._gradient_range())
+
+    def _published_holes(self):
+        """``TerrainFrame.holes``: ``(inset, rects)`` cut out of the drawn
+        chunks, or None. Cut half a finest grid step in from each hole's
+        edge, under the other terrain's own edge: no crack where the two
+        grids do not line up."""
+        if not self._holes:
+            return None
+        inset = 0.5 * float(self.chunk_size) / float(self.LOD_RESOLUTIONS[0])
+        return (inset, tuple(tuple(float(v) for v in h) for h in self._holes))
 
     #: The strata wall at the terrain's edge reaches this far below the
     #: lowest ground, or this share of the terrain's height range when that
@@ -1611,7 +2352,11 @@ class Terrain:
                     self.SKIRT_DEPTH_SHARE * (hi - lo))
         return (float(min_x), float(max_x), float(min_z), float(max_z),
                 float(lo - depth), float(lo), float(hi),
-                int(self.appearance.strata_layers))
+                int(self.appearance.strata_layers)) + (
+                    # Edges another terrain covers have no wall (TerrainGL.
+                    # edge_sides): only when welded, so a lone terrain's
+                    # frame is as it was.
+                    (self._weld_joins,) if self._weld_joins else ())
 
     def _released(self, slots):
         """Table slots were freed: their published products go with them. (A
@@ -1655,7 +2400,8 @@ class Terrain:
             self._stream_chunks(camera_pos)
         else:
             self.table.ensure_bounds(self._chunk_bounds(), self.chunk_size,
-                                     self.offset_x, self.offset_z)
+                                     self.offset_x, self.offset_z,
+                                     skip=self._hole_chunks if self._holes else None)
         table = self.table
         self._collect_built()
         slots = table.live_slots()
@@ -1667,6 +2413,12 @@ class Terrain:
         # edge cannot drop LOD while it is still inside the protected radius.
         visible = table.visible(slots, frustum_planes)
         dist_sq = table.nearest_dist_sq(slots, cam_x, cam_z)
+        if self._weld_joins or self._holes:
+            # Along a joined edge both sides are built at the finest detail,
+            # so their edge vertices are the same ones: no crack at distance.
+            pinned = self._joined_edge_slots(slots)
+            if pinned.any():
+                dist_sq = np.where(pinned, 0.0, dist_sq)
         queue_slots, queue_res = table.schedule(
             slots, dist_sq, visible, self._near_detail_radius(),
             self.LOD_RESOLUTIONS, self.LOD_DISTANCES_SQ,
@@ -1685,7 +2437,7 @@ class Terrain:
         # Grass has its own dirty queue, built in the same bounded fashion,
         # so moving the density slider cannot spike a frame by rebuilding
         # every resident chunk at once.
-        if self.grass_enabled:
+        if self._grass_active():
             grass_updates = slots[table.grass_dirty[slots] & table.built[slots]]
             for slot in grass_updates[:self.MAX_UPDATES_PER_FRAME]:
                 self._build_grass(int(slot))
@@ -1875,13 +2627,21 @@ class Terrain:
     
     def generate_trees(self) -> List[Tuple[float, float, float]]:
         self.tree_positions = []
-        if self.biome.tree_density <= 0: return []
         data = self.generate_tree_data()
         self.tree_positions = [tuple(d['pos']) for d in data]
         return self.tree_positions
 
+    def _tree_density_now(self) -> float:
+        return float(self.biome.tree_density) if self.biome.trees_enabled else 0.0
+
     def generate_tree_data(self) -> List[Dict]:
-        if not self.biome.trees_enabled or self.biome.tree_density <= 0: return []
+        # Welded, trees cross-fade over the band as grass does: scattered at
+        # the densest of the terrains there, each kept by the blended
+        # density (a treeless terrain grows its part of a neighbour's fade).
+        near = self._weld_neighbours()
+        members = (self,) + tuple(near)
+        density = max(m._tree_density_now() for m in members)
+        if density <= 0: return []
         trees = []
         random.seed(self.seed + 12345) 
         chunk_width_units = self.chunk_size
@@ -1893,11 +2653,16 @@ class Terrain:
         depth = world_max_z - world_min_z
         area = abs(width * depth)
         if area <= 0: return []
-        count = int(area * 0.01 * self.biome.tree_density)
+        count = int(area * 0.01 * density)
         tree_options = [{"path": "assets/models/LowPoly_Tree_v1.obj", "rot": [270, 0, 0]}, {"path": "assets/models/Tree low.obj", "rot": [0, 0, 0]}]
         for _ in range(count):
             tx = random.uniform(world_min_x, world_max_x)
             tz = random.uniform(world_min_z, world_max_z)
+            if near:
+                weights = self._weld_weights(members, [tx], [tz])[:, 0]
+                share = sum(w * m._tree_density_now() for w, m in zip(weights, members))
+                if random.random() * max(weights.sum(), 1e-12) * density >= share:
+                    continue
             ty = self.get_height_at(tx, tz)
             if ty < self.biome.base_height + 2: continue
             model_def = random.choice(tree_options)
@@ -2337,6 +3102,8 @@ class Terrain:
                                     center_gx - grid_radius, center_gz - grid_radius,
                                     center_gx + grid_radius, center_gz + grid_radius)
         self.table.mark_dirty_region(world_x, world_z, radius)
+        if self._weld_members:
+            self.weld_dirty_region(world_x, world_z, radius)
 
     def _apply_csg_subtractions_scalar(self, world_x: float, world_z: float, height: float) -> float:
         """Apply authored AABB cutters to one world-space terrain sample.
@@ -2485,7 +3252,7 @@ class Terrain:
 
     def _world_to_heightmap_uv(self, world_x: float, world_z: float) -> Tuple[float, float]:
         """Map world XZ to heightmap UV (0..1) based on terrain bounds."""
-        bounds = self.get_terrain_bounds()
+        bounds = self._heightmap_bounds()
         min_x, max_x = bounds[0]
         min_z, max_z = bounds[1]
         range_x = max_x - min_x
@@ -2497,7 +3264,7 @@ class Terrain:
         return (u, v)
 
     def _world_to_heightmap_uv_batch(self, world_x: np.ndarray, world_z: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        bounds = self.get_terrain_bounds()
+        bounds = self._heightmap_bounds()
         min_x, max_x = bounds[0]
         min_z, max_z = bounds[1]
         range_x = max_x - min_x
@@ -2600,6 +3367,11 @@ class Terrain:
             image = None
             if self._texture_allowed(texture):
                 image = self._load_texture_rgba(texture)
+                if image is None:
+                    from engine.asset_archives import asset_exists
+                    if not asset_exists(texture):
+                        from engine.missing_files import report_missing
+                        report_missing(texture, 'terrain stamp texture')
             self._paint_image_cache[texture] = image
         return self._paint_image_cache[texture]
 
@@ -3623,6 +4395,19 @@ class Terrain:
             'appearance': self.appearance.to_dict(),
             'custom_biome': self.biome.to_dict()
         }
+        # Resized (resize_chunks / scale_heights / raise_heights): written
+        # only once used, so a terrain never resized saves as it always has.
+        if self.height_rect is not None:
+            data['height_rect'] = [float(v) for v in self.height_rect]
+        if self.height_gain != 1.0:
+            data['height_gain'] = float(self.height_gain)
+        if self.height_bias != 0.0:
+            data['height_bias'] = float(self.height_bias)
+        if self.blend_width != self.DEFAULT_BLEND_WIDTH:
+            data['blend_width'] = float(self.blend_width)
+        data['id'] = self.id
+        if self.name:
+            data['name'] = self.name
         if self.locked:
             # The editor's lock ("Prevent selection/editing"), as a brush's.
             # Written only when set, so an unlocked terrain's record is
@@ -3700,6 +4485,11 @@ class Terrain:
         if not isinstance(data, dict):
             data = {}
         self.enabled = _flag(data.get('enabled'), True)
+        terrain_id = data.get('id')
+        if isinstance(terrain_id, str) and 0 < len(terrain_id) <= 64:
+            self.id = terrain_id
+        name = data.get('name')
+        self.name = name[:128] if isinstance(name, str) else ''
         self.locked = bool(data.get('lock', False))
         self.solid = _flag(data.get('solid'), True)
         seed = _finite_number(data.get('seed'), 42, 0, self.MAX_SEED)
@@ -3709,7 +4499,7 @@ class Terrain:
         biome_name = data.get('biome')
         if not isinstance(biome_name, str):
             biome_name = 'grassy_hills'
-        if biome_name in BIOMES: self.biome = BIOMES[biome_name]
+        if biome_name in BIOMES: self.biome = preset_biome(biome_name)
         self.chunk_size = _finite_number(
             data.get('chunk_size'), self.DEFAULT_CHUNK_SIZE, 1.0, 65536.0)
         self.mesh_scale = _finite_number(
@@ -3720,6 +4510,17 @@ class Terrain:
         self.offset_x = _finite_number(data.get('offset_x'), 0.0, -1e7, 1e7)
         self.offset_z = _finite_number(data.get('offset_z'), 0.0, -1e7, 1e7)
         self.offset_y = _finite_number(data.get('offset_y'), 0.0, -1e7, 1e7)
+        rect = data.get('height_rect')
+        self.height_rect = None
+        if isinstance(rect, (list, tuple)) and len(rect) == 4:
+            rect = [_finite_number(v, 0.0, -1e9, 1e9) for v in rect]
+            if rect[0] <= rect[1] and rect[2] <= rect[3]:
+                self.height_rect = tuple(rect)
+        self.height_gain = _finite_number(data.get('height_gain'), 1.0, 1e-3, 1e3)
+        self.height_bias = _finite_number(data.get('height_bias'), 0.0, -1e7, 1e7)
+        # How wide its biome blends into welded neighbours (chunks).
+        self.blend_width = _finite_number(
+            data.get('blend_width'), self.DEFAULT_BLEND_WIDTH, *self.BLEND_WIDTH_RANGE)
         bounds = [_chunk_index(data.get(key), default) for key, default in (
             ('min_chunk_x', -2), ('max_chunk_x', 2),
             ('min_chunk_z', -2), ('max_chunk_z', 2))]

@@ -66,7 +66,7 @@ def test_a_pushed_prop_stops_at_the_other_s_face(fio_session):
     a, b = _thing(session, "a"), _thing(session, "b")
     reach = world.get_body(a).half_extents[0] + world.get_body(b).half_extents[0]
 
-    world.impulse(a, (120.0, 0.0, 0.0))
+    world.impulse(a, (2400.0, 0.0, 0.0))          # 120 units/s on a 20 kg body
     closest = float("inf")
     for _ in range(200):
         session.step(1)
@@ -87,26 +87,24 @@ def _show_physics_tab(main_window):
                               if tabs.tabText(i) == "Physics"))
 
 
-def test_existing_prop_records_default_to_aabb_but_can_choose_mesh(main_window):
+def test_a_prop_physics_always_collides_as_its_simplified_shape(main_window):
     from editor.things import Thing
     from PyQt5.QtWidgets import QComboBox
 
     prop = Thing.from_dict(_prop("p", (0, 0, 0)))
     legacy = Thing.from_dict(_prop("old", (0, 0, 0), collision_shape="auto"))
-    main_window.state.things += [prop, legacy]
+    meshy = Thing.from_dict(_prop("m", (0, 0, 0), collision_shape="mesh"))
+    main_window.state.things += [prop, legacy, meshy]
+    # Whatever an older map saved, a prop_physics is Simplified.
+    for thing in (prop, legacy, meshy):
+        assert thing.properties['collision_shape'] == 'simple'
+
     main_window.set_selected_objects([prop])
     _show_physics_tab(main_window)
     combo = main_window.property_editor._widgets.get('prop_collision_shape_combo')
-
     assert isinstance(combo, QComboBox)
-    assert [combo.itemText(i) for i in range(combo.count())] == ['AABB', 'Mesh']
-    assert combo.currentText() == 'AABB' and prop.properties['collision_shape'] == 'aabb'
-    combo.setCurrentText('Mesh')
-    assert prop.properties['collision_shape'] == 'mesh'
-
-    # A map saved when there was an "Automatic": it is AABB.
-    main_window.set_selected_objects([legacy])
-    _show_physics_tab(main_window)
-    combo = main_window.property_editor._widgets.get('prop_collision_shape_combo')
-    assert combo.currentText() == 'AABB'
+    assert combo.currentText() == 'Simplified' and not combo.isEnabled()
+    # Nothing an edit asks for changes it (a preset bringing AABB, say).
+    main_window.property_editor.update_object_prop('collision_shape', 'aabb')
+    assert prop.properties['collision_shape'] == 'simple'
     main_window.unsaved_changes = False

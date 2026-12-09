@@ -28,6 +28,68 @@ def basis_from_rotation(rotation):
     return right, up, normal
 
 
+def rotation_from_basis(basis):
+    """``[yaw, pitch, roll]`` degrees whose :func:`basis_from_rotation` is
+    *basis* ``(right, up, normal)`` -- the inverse, for a frame turned by
+    something else (a portal carried by a turning mover). Facing straight
+    up or down, yaw and roll turn about the same axis: roll is taken as 0
+    and the turn given to yaw."""
+    right, up, normal = basis
+    ny = max(-1.0, min(1.0, float(normal[1])))
+    pitch = math.asin(-ny)
+    cp = math.cos(pitch)
+    if cp > 1e-6:
+        yaw = math.atan2(float(normal[0]), float(normal[2]))
+        roll = math.atan2(float(right[1]), float(up[1]))
+    else:
+        # right = (cos yaw, 0, -sin yaw) once roll is 0.
+        yaw = math.atan2(-float(right[2]), float(right[0]))
+        roll = 0.0
+    return [math.degrees(yaw), math.degrees(pitch), math.degrees(roll)]
+
+
+def rotate_frame(rotation, vector):
+    """*vector* turned by a 3x3 *rotation* given as rows (None: unturned)."""
+    if rotation is None:
+        return (float(vector[0]), float(vector[1]), float(vector[2]))
+    (r00, r01, r02), (r10, r11, r12), (r20, r21, r22) = rotation
+    x, y, z = float(vector[0]), float(vector[1]), float(vector[2])
+    return (r00 * x + r01 * y + r02 * z,
+            r10 * x + r11 * y + r12 * z,
+            r20 * x + r21 * y + r22 * z)
+
+
+def unrotate_frame(rotation, vector):
+    """*vector* turned back by *rotation* (its transpose)."""
+    if rotation is None:
+        return (float(vector[0]), float(vector[1]), float(vector[2]))
+    (r00, r01, r02), (r10, r11, r12), (r20, r21, r22) = rotation
+    x, y, z = float(vector[0]), float(vector[1]), float(vector[2])
+    return (r00 * x + r10 * y + r20 * z,
+            r01 * x + r11 * y + r21 * z,
+            r02 * x + r12 * y + r22 * z)
+
+
+def to_local(pos, basis, point):
+    """*point* in a portal's frame: ``(right, up, out)`` from its centre."""
+    r, u, n = basis
+    dx = float(point[0]) - float(pos[0])
+    dy = float(point[1]) - float(pos[1])
+    dz = float(point[2]) - float(pos[2])
+    return (dx * r[0] + dy * r[1] + dz * r[2],
+            dx * u[0] + dy * u[1] + dz * u[2],
+            dx * n[0] + dy * n[1] + dz * n[2])
+
+
+def from_local(pos, basis, local):
+    """A point given in a portal's frame, back in the world."""
+    r, u, n = basis
+    a, b, c = float(local[0]), float(local[1]), float(local[2])
+    return (float(pos[0]) + a * r[0] + b * u[0] + c * n[0],
+            float(pos[1]) + a * r[1] + b * u[1] + c * n[1],
+            float(pos[2]) + a * r[2] + b * u[2] + c * n[2])
+
+
 def map_point(src_pos, src_basis, dst_pos, dst_basis, point):
     """Map a world point through a portal pair."""
     dx = float(point[0]) - float(src_pos[0])

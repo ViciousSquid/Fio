@@ -96,7 +96,7 @@ dark_stylesheet = """
     QScrollBar::handle:vertical {
         background: #4b4d4d;
         min-height: 20px;
-        border-radius: 6px;
+        border-radius: 0px;
     }
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
         height: 0px;
@@ -122,7 +122,7 @@ dark_stylesheet = """
     }
     QProgressBar {
         border: 1px solid #555;
-        border-radius: 3px;
+        border-radius: 0px;
         text-align: center;
     }
     QProgressBar::chunk {

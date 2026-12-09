@@ -236,9 +236,10 @@ def _reference(renderer, context, config, brushes, camera, cull, play_mode):
     gl.glPolygonMode(gl.GL_FRONT_AND_BACK, gl.GL_FILL)
     if cull:
         # What the pass does before its convex half when interiors are culled:
-        # convex meshes wind counter-clockwise outward, so GL_BACK.
+        # convex meshes wind counter-clockwise outward, so GL_BACK. ('front'
+        # draws the back faces alone: see _silhouette_ties.)
         gl.glEnable(gl.GL_CULL_FACE)
-        gl.glCullFace(gl.GL_BACK)
+        gl.glCullFace(gl.GL_FRONT if cull == 'front' else gl.GL_BACK)
     drawer = ReferenceGeoDrawer()
     try:
         drawer.draw(renderer, for_frozen_reference(brushes)[0], play_mode,
@@ -308,5 +309,37 @@ def test_angled_brush_pixels_match_the_frozen_old_path(renderer, context,
                            bool(cull), play_mode)
     assert not glh.is_blank(reference), "the reference frame is empty"
     differing = np.any(produced != reference, axis=2)
+    if not cull and differing.any():
+        drawn = [brushes[int(s)] for s in slots]
+        differing &= ~_silhouette_ties(
+            produced, reference,
+            _reference(renderer, context, config, drawn, camera, True, play_mode),
+            _reference(renderer, context, config, drawn, camera, 'front', play_mode))
     assert not differing.any(), (
         "%d pixels differ from the frozen old path" % int(differing.sum()))
+
+
+def _silhouette_ties(produced, reference, front, back):
+    """With culling off, pixels where a brush's back face tied its front face.
+
+    A closed convex brush's front and back faces meet at its silhouette at
+    the same depth, and the old path and the new one compute positions in
+    different shaders, equal as arithmetic. Mesa rounds them identically;
+    Apple's compiler may not, and then a pixel on the silhouette can go to
+    the back face in one and the front face in the other. Such a pixel
+    differs on its own (no differing neighbour), and of the two images one
+    has there exactly what the old path draws of the front faces alone
+    (*front*) and the other exactly what it draws of the back faces alone
+    (*back*). Mesa draws both identically, where this is never needed.
+    """
+    differs = np.any(produced != reference, axis=2)
+    ties = np.zeros_like(differs)
+    height, width = differs.shape
+    for y, x in zip(*np.nonzero(differs)):
+        y0, y1, x0, x1 = max(y - 1, 0), min(y + 2, height), max(x - 1, 0), min(x + 2, width)
+        if differs[y0:y1, x0:x1].sum() != 1:
+            continue
+        p, r, f, b = produced[y, x], reference[y, x], front[y, x], back[y, x]
+        if ((p == f).all() and (r == b).all()) or ((p == b).all() and (r == f).all()):
+            ties[y, x] = True
+    return ties

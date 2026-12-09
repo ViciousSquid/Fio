@@ -103,7 +103,7 @@ def angled_world(grid=24, spacing=160.0, seed=7):
                 if roll < 0.08:
                     plane["texture"] = "caulk.jpg"
                 elif roll < 0.14:
-                    plane["texture"] = "nodraw.jpg"
+                    plane["texture"] = "tools/nodraw.jpg"
                 if rng.random() < 0.3:
                     plane["uv_scale"] = [rng.choice((0.5, 1.0, 2.0, 3.0)),
                                          rng.choice((0.5, 1.0, 2.0))]

@@ -65,18 +65,25 @@ def logic_thread():
     thread.running = False
 
 BRUSH_TYPES = {"trigger": "is_trigger", "door": "is_door", "mover": "is_mover",
-               "water": "is_water", "fog": "is_fog", "brush": None}
+               "water": "is_water", "fog": "is_fog", "gravity": "is_gravity_volume",
+               "brush": None}
+#: Brush types made by their faces' texture, not a flag (engine.brush_kinds).
+TEXTURE_BRUSH_TYPES = {"clip": "clip.jpg", "nodraw": "nodraw.jpg"}
 
 
 def _make_entity(entity_type):
     """A real instance of *entity_type*, or None if one cannot be built."""
-    if entity_type in BRUSH_TYPES:
+    if entity_type in BRUSH_TYPES or entity_type in TEXTURE_BRUSH_TYPES:
         brush = {"name": "probe_%s" % entity_type, "id": "probe-%s" % entity_type,
                  "pos": [0.0, 0.0, 0.0], "size": [64.0, 64.0, 64.0],
                  "_io_connections": []}
-        flag = BRUSH_TYPES[entity_type]
+        flag = BRUSH_TYPES.get(entity_type)
         if flag:
             brush[flag] = True
+        texture = TEXTURE_BRUSH_TYPES.get(entity_type)
+        if texture:
+            brush["textures"] = {face: texture for face in
+                                 ("north", "south", "east", "west", "top", "down")}
         return brush
 
     # Resolve the way map loading does (Thing.from_dict walks subclasses), so
@@ -109,6 +116,9 @@ def _make_entity(entity_type):
 #: keyed on the name fed the state-shaped parameter to the Prop — which threw
 #: it out as unparseable, so that input was probed without ever being exercised.
 PROBE_PARAMS = {
+    ("gravity", "setgravity"): "up",
+    ("gravity", "setstrength"): "2",
+    ("gravity", "setblendtime"): "1",
     ("logic_state", "setvalue"): "k=1",
     ("logic_state", "getvalue"): "k",
     ("logic_state", "clearkey"): "k",

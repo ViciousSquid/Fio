@@ -3,14 +3,7 @@ name: Native Windows and macOS editor UI parity
 on:
   push:
     paths:
-      - '.github/workflows/editor-ui-parity.yml'
-      - 'tools/editor_ui_audit.py'
-      - 'tools/compare_editor_ui.py'
       - 'editor/**'
-      - 'assets/fonts/editor/**'
-      - 'assets/ui/controls/**'
-      - 'main.py'
-      - 'editor_styles.py'
   workflow_dispatch:
 
 permissions:

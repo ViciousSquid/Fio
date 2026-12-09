@@ -61,7 +61,7 @@ def button(name, pos, colour):
 
 def use_trigger(name, pos):
     """A use-activated trigger over a button, as maps/button_test.json has."""
-    return box_brush(name, pos, (20, 20, 12), textures=tex('trigger.jpg'),
+    return box_brush(name, pos, (20, 20, 12), textures=tex('tools/trigger.jpg'),
                      is_trigger=True, trigger_type='Multiple',
                      trigger_activation='use', use_label='')
 
@@ -126,7 +126,8 @@ things = [
 
 state = EditorState()
 state.load_from_data({'brushes': [dict(b) for b in brushes],
-                      'things': [t.to_dict() for t in things]}, save_undo=False)
+                      'things': [t.to_dict() for t in things],
+                      'mass_unit': 'kg'}, save_undo=False)
 
 WIRING = {
     'Toggle_Tall_Reels': ('ToggleRotate', tall_reels),

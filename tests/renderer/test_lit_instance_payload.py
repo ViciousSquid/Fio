@@ -122,3 +122,41 @@ def test_selecting_on_a_kept_payload_matches_a_payload_made_selected():
             assert np.array_equal(got, want), (selected, rows)
     # The kept payload itself is never written.
     assert np.array_equal(kept, ForwardRenderer.lit_instance_payload(table, slots))
+
+
+@pytest.mark.parametrize('renderer_module', ['forward', 'hd_high'])
+def test_trigger_and_gravity_take_the_editor_s_tool_opacity(renderer_module):
+    """settings.ini [Display] ToolOpacity reaches the trigger and gravity
+    rows (the render config's ``tool_opacity``); other rows stay opaque."""
+    import importlib
+    instancing = importlib.import_module(f'engine.renderer.{renderer_module}.instancing')
+    table = RenderTable()
+    table.sync([_brush('t', is_trigger=True), _brush('g', is_gravity_volume=True),
+                _brush('p')], 1)
+    slots = np.arange(table.count, dtype=np.int32)
+    payload = instancing.InstancingMixin.lit_instance_payload(table, slots, -1,
+                                                          trigger_alpha=0.65)
+    alpha = {bid: payload[table.slot_of_id[bid], 3] for bid in ('t', 'g', 'p')}
+    assert alpha == pytest.approx({'t': 0.65, 'g': 0.65, 'p': 1.0})
+    assert instancing.TRIGGER_ALPHA == pytest.approx(0.3)
+
+
+def test_tool_opacity_in_settings_round_trips(main_window):
+    """Settings > 3D View's Tool Brush Opacity slider shows and writes
+    [Display] ToolOpacity, which the 3D view reads (tool_textures.opacity)."""
+    from editor.SettingsWindow import SettingsWindow
+    from engine import tool_textures
+    config = main_window.config
+    if not config.has_section('Display'):
+        config.add_section('Display')
+    config.set('Display', 'ToolOpacity', '45')
+    dialog = SettingsWindow(config, main_window)
+    try:
+        assert dialog.tool_opacity_slider.value() == 45
+        dialog.tool_opacity_slider.setValue(65)
+        dialog._save_settings()
+        assert config.get('Display', 'ToolOpacity') == '65'
+        assert tool_textures.opacity(config) == pytest.approx(0.65)
+    finally:
+        dialog.deleteLater()
+    assert 0.0 <= main_window.view_3d.tool_opacity <= 1.0

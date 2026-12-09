@@ -84,7 +84,7 @@ def test_it_shows_the_bound_face(inspector):
     assert panel.face_combo.currentData() == 'north'
     assert panel.face_combo.currentText() == 'north'
     assert panel.tex_label.text() == 'tex_north.png'
-    assert panel.size_label.text() == '512 x 128'
+    assert not hasattr(panel, 'size_label')     # no "512 x 128" readout
 
 
 def test_it_labels_a_cut_face_as_one(main_window):
@@ -265,9 +265,40 @@ def test_fit_switches_natural_off(inspector):
 # Face Mode (its toggle is the Asset Browser's FACE button, beside INSPECT)
 # ---------------------------------------------------------------------------
 
-def test_the_panel_has_no_face_button(inspector):
+def test_pick_toggles_face_mode_like_face(inspector):
+    host, panel, _ = inspector
+    tab = host.asset_browser.tab_textures
+    assert panel.pick_btn.text() == 'Pick' and panel.pick_btn.isCheckable()
+    panel.pick_btn.click()
+    assert host.view_3d.face_mode_active
+    assert panel.pick_btn.isChecked() and tab.face_btn.isChecked()
+    panel.pick_btn.click()
+    assert not host.view_3d.face_mode_active
+    assert not panel.pick_btn.isChecked() and not tab.face_btn.isChecked()
+
+
+def test_pick_follows_face(inspector):
+    host, panel, _ = inspector
+    host.asset_browser.tab_textures.face_btn.click()
+    assert panel.pick_btn.isChecked()
+    host.toggle_face_mode(False)
+    assert not panel.pick_btn.isChecked()
+
+
+def test_pick_sits_right_of_the_face_list(inspector):
     _, panel, _ = inspector
-    assert not hasattr(panel, 'face_btn')
+    panel.show()
+    combo, pick = panel.face_combo, panel.pick_btn
+    assert pick.mapTo(panel, pick.rect().topLeft()).x() > \
+        combo.mapTo(panel, combo.rect().topRight()).x()
+    assert abs(pick.mapTo(panel, pick.rect().center()).y()
+               - combo.mapTo(panel, combo.rect().center()).y()) <= 4
+
+
+def test_pick_stays_live_with_no_face(inspector):
+    _, panel, _ = inspector
+    panel.set_target(None, None)
+    assert panel.pick_btn.isEnabled()
 
 
 def test_the_panel_follows_face_mode_toggled_elsewhere(inspector):
@@ -425,16 +456,113 @@ def test_the_asset_browser_has_an_inspector_button(qt_app, tmp_path):
 
     tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=_Editor())
     assert tab.inspector_btn is not None
-    assert tab.inspector_btn.text() == 'INSPECT'
+    assert tab.inspector_btn.text() == ''
+    assert not tab.inspector_btn.icon().isNull()      # the magnifying glass
+    # on a dark button, as the rest of the action bar is -- and Tint with it
+    assert '#3A3A3A' in tab.inspector_btn.styleSheet()
+    assert tab.tint_btn.styleSheet() == tab.inspector_btn.styleSheet()
     tab.on_inspector_clicked()
     assert calls == [True]
 
 
-def test_the_inspector_button_shares_the_face_toggle_colour(qt_app):
-    from editor.asset_browser import INSPECTOR_BUTTON_STYLE
-    from editor.surface_inspector import FACE_BUTTON_STYLE
+def test_the_inspector_button_is_an_orange_magnifying_glass(qt_app):
+    from editor.asset_browser import magnifier_icon
+    from editor.loading_overlay import FIO_ORANGE
 
-    assert INSPECTOR_BUTTON_STYLE is FACE_BUTTON_STYLE
+    for size in (24, 38):
+        image = magnifier_icon().pixmap(size, size).toImage()
+        opaque = [image.pixelColor(x, y)
+                  for x in range(image.width()) for y in range(image.height())
+                  if image.pixelColor(x, y).alpha() == 255]
+        assert opaque
+        assert all(abs(c.hue() - FIO_ORANGE.hue()) <= 2 for c in opaque)
+
+
+def test_every_action_bar_button_shares_one_height(qt_app, tmp_path):
+    from PyQt5.QtWidgets import QPushButton
+
+    from editor.asset_browser import AssetBrowserTab
+
+    tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=None)
+    tab.resize(900, 400)
+    tab.show()
+    for size in ('small', 'large', 'small'):
+        tab.apply_side_button_size(size)
+        qt_app.processEvents()
+        heights = {b.height() for b in tab.action_bar.findChildren(QPushButton)}
+        assert heights == {tab.tint_btn.height()}, size
+    tab.close()
+
+    for kwargs in ({'is_model_tab': True},
+                   {'audio_folders': {'sounds': str(tmp_path), 'music': str(tmp_path)}}):
+        other = AssetBrowserTab(str(tmp_path), ['.png'], editor=None, **kwargs)
+        heights = {b.height() for b in other.action_bar.findChildren(QPushButton)
+                   if not b.isHidden()}
+        assert len(heights) == 1, kwargs
+
+
+def test_the_fit_button_runs_the_editors_fit(qt_app, tmp_path):
+    from editor.asset_browser import AssetBrowserTab
+
+    calls, toasts = [], []
+
+    class _Editor:
+        fitted = True
+
+        def fit_textures(self):
+            calls.append(True)
+            return self.fitted
+
+        def show_toast(self, message, *args, **kwargs):
+            toasts.append(message)
+
+    editor = _Editor()
+    tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=editor)
+    assert tab.fit_btn.text() == 'FIT'
+    tab.fit_btn.click()
+    assert calls == [True] and toasts == []
+    editor.fitted = False                    # nothing selected: say so
+    tab.fit_btn.click()
+    assert len(calls) == 2 and len(toasts) == 1
+
+
+def test_the_fit_button_fits_the_picked_face(inspector):
+    host, panel, brush = inspector
+    panel.fit_w.setValue(4.0)
+    panel.fit_h.setValue(0.5)
+    host.asset_browser.tab_textures.fit_btn.click()
+    assert ft.get_transform(brush, 'north')['scale'] == (4.0, 0.5)
+
+
+def test_the_fit_button_moved_out_of_the_inspector(inspector):
+    _, panel, _ = inspector
+    assert not hasattr(panel, 'fit_btn')
+
+
+def test_every_action_bar_button_is_dark_grey_with_orange_highlights(qt_app, tmp_path):
+    from PyQt5.QtWidgets import QPushButton
+
+    from editor.asset_browser import (ACTION_BUTTON_STYLE,
+                                      ACTION_TEXT_BUTTON_STYLE, AssetBrowserTab)
+
+    assert '#3A3A3A' in ACTION_BUTTON_STYLE and '#F08000' in ACTION_BUTTON_STYLE
+    assert 'border-radius: 0px' in ACTION_BUTTON_STYLE
+    for kwargs in ({}, {'is_model_tab': True},
+                   {'audio_folders': {'sounds': str(tmp_path), 'music': str(tmp_path)}}):
+        tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=None, **kwargs)
+        for button in tab.action_bar.findChildren(QPushButton):
+            assert button.styleSheet() in (ACTION_BUTTON_STYLE,
+                                           ACTION_TEXT_BUTTON_STYLE), button.text()
+
+
+def test_the_decal_button_stays_lit_while_its_window_is_open(main_window):
+    host = main_window
+    tab = host.asset_browser.tab_textures
+    tool = host.view_3d.decal_tool
+    tab.decal_btn.click()
+    assert tool.active and tool.panel().isVisible() and tab.decal_btn.isChecked()
+    tool.panel().close()
+    assert not tool.active and not tab.decal_btn.isChecked()
 
 
 def test_the_asset_browser_owns_the_face_toggle(main_window):
@@ -498,14 +626,13 @@ def test_the_asset_browser_owns_no_texture_controls(qt_app, tmp_path):
 
     tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=None)
 
-    for gone in ('fit_btn', 'tile_btn',
-                 'perform_main_action', 'apply_texture'):
+    for gone in ('tile_btn', 'perform_main_action', 'apply_texture'):
         assert not hasattr(tab, gone), "%s should have moved to the Inspector" % gone
 
 
 def test_the_asset_browser_action_bar_keeps_only_the_expected_buttons(qt_app, tmp_path):
-    """The hamburger folder toggle, FACE, INSPECT, and the Tint and Decal
-    icon buttons are the action bar."""
+    """The hamburger folder toggle, FACE, FIT, and the Inspector, Tint and
+    Decal icon buttons are the action bar."""
     from PyQt5.QtWidgets import QPushButton
 
     from editor.asset_browser import AssetBrowserTab
@@ -514,11 +641,12 @@ def test_the_asset_browser_action_bar_keeps_only_the_expected_buttons(qt_app, tm
     buttons = tab.action_bar.findChildren(QPushButton)
     labels = [b.text() for b in buttons]
 
-    assert sorted(labels) == sorted(['\u2630', 'FACE', 'INSPECT', '', ''])
-    assert {b for b in buttons if not b.text()} == {tab.tint_btn, tab.decal_btn}
+    assert sorted(labels) == sorted(['\u2630', 'FACE', 'FIT', '', '', ''])
+    assert ({b for b in buttons if not b.text()}
+            == {tab.inspector_btn, tab.tint_btn, tab.decal_btn})
 
 
-def test_inspect_sits_at_the_right_with_tint_and_decal(qt_app, tmp_path):
+def test_face_and_fit_sit_left_and_the_inspector_right(qt_app, tmp_path):
     from editor.asset_browser import AssetBrowserTab
 
     tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=None)
@@ -533,15 +661,18 @@ def test_inspect_sits_at_the_right_with_tint_and_decal(qt_app, tmp_path):
     def right(button):
         return button.mapTo(bar, button.rect().topRight()).x()
 
-    assert (left(tab.face_btn) < left(tab.inspector_btn)
-            < left(tab.tint_btn) < left(tab.decal_btn))
-    # FACE is right beside INSPECT, and as tall.
-    assert 0 <= left(tab.inspector_btn) - right(tab.face_btn) < 30
-    assert tab.face_btn.height() == tab.inspector_btn.height()
-    # Together at the right edge: the slack is before INSPECT, not after it.
+    assert (left(tab.tree_toggle_btn) < left(tab.face_btn) < left(tab.fit_btn)
+            < left(tab.inspector_btn) < left(tab.tint_btn) < left(tab.decal_btn))
+    # FACE and FIT at the left, just after the folder toggle, side by side.
+    assert 0 <= left(tab.face_btn) - right(tab.tree_toggle_btn) < 40
+    assert 0 <= left(tab.fit_btn) - right(tab.face_btn) < 30
+    assert right(tab.fit_btn) < bar.width() / 2
+    # The Inspector, Tint and Decal together at the right edge.
+    assert left(tab.inspector_btn) > bar.width() / 2
     assert left(tab.tint_btn) - right(tab.inspector_btn) < 30
-    assert left(tab.face_btn) > bar.width() / 2
     assert bar.width() - right(tab.decal_btn) < 30
+    assert (tab.face_btn.height() == tab.fit_btn.height()
+            == tab.inspector_btn.height() == tab.tint_btn.height())
     tab.close()
 
 
@@ -825,15 +956,6 @@ def test_natural_on_one_face_survives_a_resize_while_fit_stretches(inspector):
 # Chrome
 # ────────────────────────────
 
-def test_fit_wears_the_fio_accent(inspector):
-    from editor.surface_inspector import ACCENT_BUTTON_STYLE
-
-    host, panel, brush = inspector
-
-    assert panel.fit_btn.styleSheet() == ACCENT_BUTTON_STYLE
-    assert '#F08000' in ACCENT_BUTTON_STYLE
-
-
 def test_apply_is_short_and_green(inspector):
     """The old "Apply selected" overran its column."""
     from editor.surface_inspector import APPLY_BUTTON_STYLE
@@ -1028,7 +1150,7 @@ def test_an_untargeted_panel_greys_out_what_needs_a_face(main_window):
 
     panel.set_target(None, None)
 
-    for widget in (panel.apply_tex_btn, panel.face_combo, panel.fit_btn,
+    for widget in (panel.apply_tex_btn, panel.face_combo, panel.fit_w,
                    panel.natural_btn, panel.axial_btn, panel.match_grid_btn,
                    panel.flip_h_btn, panel.flip_v_btn, panel.hshift,
                    panel.rotate, panel.scope_face, panel.scope_brush):
@@ -1056,7 +1178,6 @@ def test_an_untargeted_panel_shows_no_stale_values(inspector):
     panel.set_target(None, None)
 
     assert panel.tex_label.text() == '(none)'
-    assert panel.size_label.text() == ''
     assert panel.face_combo.count() == 0
     assert panel.hstretch.value() == pytest.approx(1.0)
     assert panel.rotate.value() == pytest.approx(0.0)
@@ -1087,7 +1208,7 @@ def test_binding_a_face_enables_the_controls_again(inspector):
     panel.set_target(None, None)
     panel.set_target(brush, 'north')
 
-    assert panel.fit_btn.isEnabled()
+    assert panel.fit_w.isEnabled()
     assert panel.face_combo.isEnabled()
     assert panel.face_combo.currentData() == 'north'
 

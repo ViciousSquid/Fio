@@ -1,11 +1,11 @@
-from engine.asset_qt import load_icon
+from engine.asset_qt import load_icon, portable_stylesheet
 import os
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox, QDoubleSpinBox,
     QComboBox, QPushButton, QGroupBox, QFormLayout, QSlider, QCheckBox,
     QTabWidget, QWidget, QFrame, QGridLayout, QScrollArea, QSizePolicy,
-    QColorDialog, QMessageBox, QProgressDialog, QApplication, QMenu,
-    QFileDialog, QTabBar
+    QColorDialog, QMessageBox, QProgressDialog, QApplication,
+    QFileDialog, QStyledItemDelegate, QStyle,
 )
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal, QTimer
 from PyQt5.QtGui import QIcon, QColor, QPainter, QLinearGradient, QPen
@@ -15,7 +15,7 @@ from engine.terrain import (Terrain, BIOMES, DEFAULT_BIOME, DEFAULT_USE_TEXTURES
                             GRASS_MAX_DENSITY, GRASS_HEIGHT_LIMITS,
                             biome_key_for_name)
 from engine import terrain_style
-from engine import terrain_stamp
+from editor import terrain_brush_actions
 
 GRASS_DENSITY_STEP = 0.0001
 GRASS_DEFAULT_DENSITY = 0.02
@@ -55,6 +55,77 @@ class GradientPreview(QWidget):
         # Draw border
         painter.setPen(QPen(QColor(80, 80, 80), 2))
         painter.drawRect(rect.adjusted(1, 1, -1, -1))
+
+
+#: The Terrain Editor's terrain strip: royal purple, white text; the list
+#: lighter on hover or focus, its popup kept dark and readable.
+TERRAIN_STRIP_STYLE = """
+QFrame#TerrainObjectStrip {
+    background-color: #7851A9;
+    border-radius: 0px;
+}
+QLabel#TerrainObjectLabel {
+    color: white;
+    background: transparent;
+    font-weight: bold;
+}
+QLabel#TerrainIdLabel {
+    color: rgba(255, 255, 255, 191);
+    background: transparent;
+}
+QComboBox#TerrainListCombo {
+    background-color: #7851A9;
+    color: white;
+    border: 1px solid #A688CF;
+    border-radius: 0px;
+    padding: 2px 26px 2px 6px;
+}
+QComboBox#TerrainListCombo:hover, QComboBox#TerrainListCombo:focus {
+    background-color: #8E68C0;
+}
+QComboBox#TerrainListCombo::drop-down {
+    width: 22px;
+    border: none;
+    background: transparent;
+}
+QComboBox#TerrainListCombo::down-arrow {
+    image: url(assets/ui/controls/down.svg);
+    width: 12px;
+    height: 12px;
+}
+QComboBox#TerrainListCombo QAbstractItemView {
+    background-color: #2b2b2b;
+    color: #f0f0f0;
+    selection-background-color: #7851A9;
+    selection-color: white;
+    border: 1px solid #7851A9;
+}
+"""
+
+
+class _TerrainItemDelegate(QStyledItemDelegate):
+    """The terrain list's rows: the terrain's name, then its short id in
+    grey (engine.terrain_set.short_id)."""
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        terrain_id = index.data(Qt.UserRole)
+        if not terrain_id:
+            return
+        text = str(index.data(Qt.DisplayRole) or '')
+        metrics = option.fontMetrics
+        x = option.rect.left() + 6 + metrics.horizontalAdvance(text) + 10
+        painter.save()
+        selected = option.state & QStyle.State_Selected
+        painter.setPen(QColor(255, 255, 255, 191) if selected else QColor('#9a9a9a'))
+        painter.drawText(option.rect.adjusted(x - option.rect.left(), 0, 0, 0),
+                         Qt.AlignVCenter | Qt.AlignLeft, str(terrain_id)[:6])
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        hint = super().sizeHint(option, index)
+        hint.setWidth(hint.width() + option.fontMetrics.horizontalAdvance('0' * 8) + 10)
+        return hint
 
 
 class TerrainEditorPanel(QWidget):
@@ -104,22 +175,22 @@ class TerrainEditorPanel(QWidget):
             }
             QCheckBox::indicator:checked {
                 background-color: #F08000;
-                border: 2px solid #333;
-                border-radius: 3px;
+                border: 1px solid #333;
+                border-radius: 0px;
             }
             QCheckBox::indicator:unchecked {
                 background-color: #555;
-                border: 2px solid #333;
-                border-radius: 3px;
+                border: 1px solid #333;
+                border-radius: 0px;
             }
             QCheckBox::indicator {
-                width: 14px;
-                height: 14px;
+                width: 22px;
+                height: 22px;
             }
             QGroupBox {
                 font-weight: bold;
                 border: 2px solid #555;
-                border-radius: 6px;
+                border-radius: 0px;
                 margin-top: 18px;
                 padding-top: 14px;
             }
@@ -138,7 +209,7 @@ class TerrainEditorPanel(QWidget):
                 background-color: #555;
                 color: #f0f0f0;
                 border: 1px solid #666;
-                border-radius: 4px;
+                border-radius: 0px;
             }
             QPushButton:hover {
                 background-color: #6a6a6a;
@@ -173,7 +244,7 @@ class TerrainEditorPanel(QWidget):
             }
             QTabWidget::pane {
                 border: 2px solid #555;
-                border-radius: 6px;
+                border-radius: 0px;
                 padding: 8px;
             }
             QLabel {
@@ -183,9 +254,10 @@ class TerrainEditorPanel(QWidget):
         """
         self.setStyleSheet(terrain_style)
         
-        self.paint_tool_mode = 'sculpt'
-        self._sculpt_mode = 'raise'
-
+        # Sculpting / stamping is not this panel's: it starts from the
+        # terrain's right-click menu ("Sculpt/Stamp") and its controls are on
+        # the brush bar at the top of the 3D view (editor/terrain_brush_bar.py,
+        # editor/terrain_brush_actions.py).
         self.setup_ui()
 
         # Defer terrain-state population until the panel has been installed
@@ -245,6 +317,45 @@ class TerrainEditorPanel(QWidget):
 
         main_layout.addLayout(top_button_layout)
 
+        # Which of the map's terrains (engine.terrain_set) the panel edits:
+        # choosing one makes it the editor's active terrain, and the whole
+        # panel (and the 3D view's brush bar) is then about that one.
+        # One royal purple strip the panel's width: "Terrain Object:", the
+        # list, and the chosen terrain's short id. The label never squeezes
+        # (the list gives way instead).
+        self.terrain_strip = QFrame(self)
+        self.terrain_strip.setObjectName("TerrainObjectStrip")
+        self.terrain_strip.setAttribute(Qt.WA_StyledBackground, True)
+        self.terrain_strip.setStyleSheet(portable_stylesheet(TERRAIN_STRIP_STYLE))
+        terrain_row = QHBoxLayout(self.terrain_strip)
+        terrain_row.setContentsMargins(8, 4, 8, 4)
+        terrain_row.setSpacing(8)
+        self.terrain_list_label = QLabel("Terrain Object:")
+        self.terrain_list_label.setObjectName("TerrainObjectLabel")
+        self.terrain_list_label.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.terrain_list_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        terrain_row.addWidget(self.terrain_list_label)
+        # Measured once the strip's (bold) style is applied.
+        self.terrain_list_label.ensurePolished()
+        self.terrain_list_label.setMinimumWidth(self.terrain_list_label.sizeHint().width())
+        self.terrain_combo = QComboBox()
+        self.terrain_combo.setObjectName("TerrainListCombo")
+        self.terrain_combo.setToolTip("The terrain this panel edits: one of the map's terrains")
+        self.terrain_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.terrain_combo.setMinimumContentsLength(6)
+        self.terrain_combo.setSizeAdjustPolicy(
+            QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.terrain_combo.activated.connect(self.on_terrain_chosen)
+        self.terrain_combo.setItemDelegate(_TerrainItemDelegate(self.terrain_combo))
+        terrain_row.addWidget(self.terrain_combo, 1)
+        # The chosen terrain's short id: white, faded, secondary.
+        self.terrain_id_label = QLabel()
+        self.terrain_id_label.setObjectName("TerrainIdLabel")
+        self.terrain_id_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        terrain_row.addWidget(self.terrain_id_label)
+        main_layout.addWidget(self.terrain_strip)
+        self.refresh_terrain_list()
+
         # Everything below the fixed action row lives in a vertical scroll area
         # so the panel keeps its size in the dock and scrolls instead of forcing
         # the pane larger when the tabs need more room.
@@ -263,7 +374,7 @@ class TerrainEditorPanel(QWidget):
             QScrollBar::handle:vertical {
                 background: #555;
                 min-height: 28px;
-                border-radius: 5px;
+                border-radius: 0px;
             }
             QScrollBar::add-line:vertical,
             QScrollBar::sub-line:vertical {
@@ -281,18 +392,20 @@ class TerrainEditorPanel(QWidget):
         controls_layout.setContentsMargins(0, 0, 0, 0)
         controls_layout.setSpacing(10)
         
-        self.textures_checkbox = QCheckBox("Use Textures")
+        self.textures_checkbox = QCheckBox("Tex")
+        self.textures_checkbox.setToolTip("Textured: draw the terrain with its textures")
         self.textures_checkbox.setChecked(DEFAULT_USE_TEXTURES)
         self.textures_checkbox.toggled.connect(self.on_textures_changed)
         controls_layout.addWidget(self.textures_checkbox, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
         
-        self.wireframe_checkbox = QCheckBox("Wireframe")
+        self.wireframe_checkbox = QCheckBox("W/F")
+        self.wireframe_checkbox.setToolTip("Wireframe: draw the terrain as lines")
         self.wireframe_checkbox.setChecked(self.terrain.wireframe)
         self.wireframe_checkbox.toggled.connect(self.on_wireframe_changed)
         controls_layout.addWidget(self.wireframe_checkbox, 0, 1, Qt.AlignLeft | Qt.AlignVCenter)
         
         # Flat Mode Checkbox
-        self.flat_checkbox = QCheckBox("Flat Mode")
+        self.flat_checkbox = QCheckBox("Flat")
         self.flat_checkbox.setChecked(self.terrain.flat_mode)
         self.flat_checkbox.setToolTip("Disable height and colors (Greyscale Flat)")
         self.flat_checkbox.toggled.connect(self.on_flat_changed)
@@ -303,12 +416,22 @@ class TerrainEditorPanel(QWidget):
         self.solid_checkbox.setToolTip("Enable collision - player can walk on terrain")
         self.solid_checkbox.toggled.connect(self.on_solid_changed)
         controls_layout.addWidget(self.solid_checkbox, 0, 3, Qt.AlignLeft | Qt.AlignVCenter)
-        
-        controls_layout.setColumnStretch(4, 1)
+
+        # The terrain's own fixed sun and sky (TerrainAppearance.fixed_lighting);
+        # the Appearance tab registers it with the other look options.
+        self.sky_lighting_checkbox = QCheckBox("Sky")
+        self.sky_lighting_checkbox.setToolTip(
+            "Sky lighting. On: the terrain's own sun, fill and sky light, whatever lights\n"
+            "the map has (its look before). Off: lit as brushes are, by the\n"
+            "map's ambient and its lights.")
+        controls_layout.addWidget(self.sky_lighting_checkbox, 0, 4, Qt.AlignLeft | Qt.AlignVCenter)
+
+        controls_layout.setColumnStretch(5, 1)
         self._option_grid = controls_layout
         self._option_checks = [self.textures_checkbox, self.wireframe_checkbox,
-                               self.flat_checkbox, self.solid_checkbox]
-        self._option_columns = 4
+                               self.flat_checkbox, self.solid_checkbox,
+                               self.sky_lighting_checkbox]
+        self._option_columns = len(self._option_checks)
         self._controls_viewport = scroll_area.viewport()
         self._controls_viewport.installEventFilter(self)
         content_layout.addWidget(controls_widget)
@@ -370,6 +493,29 @@ class TerrainEditorPanel(QWidget):
         
         height_group.setLayout(height_layout)
         biome_layout.addWidget(height_group)
+
+        # Where this terrain meets another (welded): how wide its biome
+        # blends into the other's. The widest of the two is used, both sides.
+        border_group = QGroupBox("Weld / Border")
+        border_layout = QFormLayout(border_group)
+        border_layout.setSpacing(10)
+        border_layout.setContentsMargins(12, 20, 12, 12)
+        self.blend_width_spin = QDoubleSpinBox()
+        self.blend_width_spin.setObjectName("BlendWidthSpin")
+        self.blend_width_spin.setRange(*Terrain.BLEND_WIDTH_RANGE)
+        self.blend_width_spin.setSingleStep(0.25)
+        self.blend_width_spin.setDecimals(2)
+        self.blend_width_spin.setSuffix(" chunks")
+        self.blend_width_spin.setToolTip(
+            "How wide this terrain's biome blends into a terrain it touches:"
+            " height, colours, textures and grass cross-fade over this width,"
+            " along a meandering line. Where two terrains disagree, the wider"
+            " is used on both sides.")
+        self.blend_width_spin.setValue(float(getattr(
+            self.terrain, 'blend_width', Terrain.DEFAULT_BLEND_WIDTH)))
+        self.blend_width_spin.valueChanged.connect(self.on_blend_width_changed)
+        border_layout.addRow("Blend Width:", self.blend_width_spin)
+        biome_layout.addWidget(border_group)
         
         # Seed controls
         seed_group = QGroupBox("Random Seed")
@@ -728,7 +874,7 @@ class TerrainEditorPanel(QWidget):
         self._bigworld_size_note.setWordWrap(True)
         self._bigworld_size_note.setStyleSheet(
             "QLabel { background-color: #2a2340; color: #cbb8f0; padding: 10px;"
-            " border: 1px solid #6a5aa0; border-radius: 6px; }")
+            " border: 1px solid #6a5aa0; border-radius: 0px; }")
         self._bigworld_size_note.setVisible(False)
         size_layout.addWidget(self._bigworld_size_note)
         
@@ -739,7 +885,7 @@ class TerrainEditorPanel(QWidget):
             QLabel {
                 background-color: #2a3a38;
                 padding: 12px;
-                border-radius: 6px;
+                border-radius: 0px;
             }
         """)
         size_layout.addWidget(self.size_info_label)
@@ -917,214 +1063,6 @@ class TerrainEditorPanel(QWidget):
         hm_layout.addStretch()
         tabs.addTab(hm_tab, "Heightmap")
 
-        # === SCULPT / STAMP TAB ===
-        sculpt_tab = QWidget()
-        sculpt_tab.setMinimumWidth(320)
-        sculpt_layout = QVBoxLayout(sculpt_tab)
-        sculpt_layout.setSpacing(10)
-        sculpt_layout.setContentsMargins(10, 10, 10, 10)
-
-        # Shared brush controls: these stay visible in both modes.
-        shared_group = QGroupBox("Brush")
-        shared_layout = QVBoxLayout(shared_group)
-        shared_layout.setSpacing(8)
-        shared_layout.setContentsMargins(12, 20, 12, 12)
-
-        mode_label = QLabel("Mode")
-        mode_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        shared_layout.addWidget(mode_label)
-
-        mode_row = QHBoxLayout()
-        mode_row.setSpacing(6)
-        self.paint_tool_buttons = {}
-        for label, mode in (("Sculpt", "sculpt"), ("Stamp", "stamp")):
-            btn = QPushButton(label, shared_group)
-            btn.setCheckable(True)
-            btn.setProperty("paintTool", mode)
-            btn.clicked.connect(lambda _checked, m=mode: self.set_paint_tool_mode(m))
-            mode_row.addWidget(btn)
-            self.paint_tool_buttons[mode] = btn
-        mode_row.addStretch()
-
-        shared_layout.addLayout(mode_row)
-
-        brush_size_row = QHBoxLayout()
-        brush_size_label = QLabel("Brush Size")
-        brush_size_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        brush_size_row.addWidget(brush_size_label)
-        brush_size_row.addStretch()
-        self.sculpt_radius_value = QLabel("64")
-        self.sculpt_radius_value.setMinimumWidth(50)
-        self.sculpt_radius_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.sculpt_radius_value.setStyleSheet(
-            "color: #F08000; font-weight: bold;"
-        )
-        brush_size_row.addWidget(self.sculpt_radius_value)
-        shared_layout.addLayout(brush_size_row)
-
-        self.sculpt_radius_slider = QSlider(Qt.Horizontal)
-        self.sculpt_radius_slider.setRange(8, 512)
-        self.sculpt_radius_slider.setSingleStep(4)
-        self.sculpt_radius_slider.setPageStep(32)
-        self.sculpt_radius_slider.setValue(64)
-        self.sculpt_radius_slider.setToolTip(
-            "Shared world-space diameter of the terrain brush"
-        )
-        self.sculpt_radius_slider.valueChanged.connect(
-            self.on_sculpt_radius_slider_changed
-        )
-        shared_layout.addWidget(self.sculpt_radius_slider)
-
-        shared_hint = QLabel(
-            "Move the mouse over the 3D view to see the brush circle. "
-            "Left-click applies the active tool."
-        )
-        shared_hint.setWordWrap(True)
-        shared_hint.setStyleSheet("color: #aaa; font-style: italic;")
-        shared_layout.addWidget(shared_hint)
-
-        sculpt_layout.addWidget(shared_group)
-
-        # Sculpt-only settings.
-        self.sculpt_controls_widget = QGroupBox("Sculpt")
-        sculpt_controls_layout = QVBoxLayout(self.sculpt_controls_widget)
-        sculpt_controls_layout.setSpacing(8)
-        sculpt_controls_layout.setContentsMargins(12, 20, 12, 12)
-
-        action_label = QLabel("Tool")
-        action_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        sculpt_controls_layout.addWidget(action_label)
-
-        sculpt_mode_row = QHBoxLayout()
-        sculpt_mode_row.setSpacing(6)
-        self.sculpt_mode_buttons = {}
-        for label, mode in (("Raise", "raise"), ("Lower", "lower"), ("Flatten", "flatten")):
-            btn = QPushButton(label, self.sculpt_controls_widget)
-            btn.setCheckable(True)
-            btn.setProperty("sculptMode", mode)
-            btn.clicked.connect(lambda _checked, m=mode: self.set_sculpt_mode(m))
-            sculpt_mode_row.addWidget(btn)
-            self.sculpt_mode_buttons[mode] = btn
-        sculpt_mode_row.addStretch()
-        sculpt_controls_layout.addLayout(sculpt_mode_row)
-
-        strength_row = QHBoxLayout()
-        strength_label = QLabel("Strength")
-        strength_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        strength_row.addWidget(strength_label)
-        strength_row.addStretch()
-        self.sculpt_strength_value = QLabel("20")
-        self.sculpt_strength_value.setMinimumWidth(50)
-        self.sculpt_strength_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.sculpt_strength_value.setStyleSheet(
-            "color: #F08000; font-weight: bold;"
-        )
-        strength_row.addWidget(self.sculpt_strength_value)
-        sculpt_controls_layout.addLayout(strength_row)
-
-        self.sculpt_strength_slider = QSlider(Qt.Horizontal)
-        self.sculpt_strength_slider.setRange(1, 200)
-        self.sculpt_strength_slider.setValue(20)
-        self.sculpt_strength_slider.setToolTip("Sculpt strength")
-        self.sculpt_strength_slider.valueChanged.connect(
-            self.on_sculpt_strength_slider_changed
-        )
-        sculpt_controls_layout.addWidget(self.sculpt_strength_slider)
-
-        clear_sculpt_btn = QPushButton("Clear Sculpt")
-        clear_sculpt_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #4a3030;
-                color: #f0d0d0;
-                font-weight: bold;
-                border: 1px solid #704040;
-            }
-            QPushButton:hover { background-color: #603838; }
-            QPushButton:pressed { background-color: #8a4040; }
-        """)
-        clear_sculpt_btn.clicked.connect(self.clear_sculpt)
-        sculpt_controls_layout.addWidget(clear_sculpt_btn)
-        sculpt_layout.addWidget(self.sculpt_controls_widget)
-
-        # Stamp-only settings.
-        self.stamp_controls_widget = QGroupBox("Stamp")
-        stamp_controls_layout = QVBoxLayout(self.stamp_controls_widget)
-        stamp_controls_layout.setSpacing(8)
-        stamp_controls_layout.setContentsMargins(12, 20, 12, 12)
-
-        self.stamp_texture_label = QLabel("Texture: none selected")
-        self.stamp_texture_label.setWordWrap(True)
-        self.stamp_texture_label.setStyleSheet(
-            "color: #F08000; font-weight: bold;"
-        )
-        stamp_controls_layout.addWidget(self.stamp_texture_label)
-
-        stamp_hint = QLabel(
-            "Left-click to bake the texture selected in the Asset Browser "
-            "directly into the terrain. Shift-click a stamp to select it, then "
-            "drag it or nudge it with the arrow keys."
-        )
-        stamp_hint.setWordWrap(True)
-        stamp_hint.setStyleSheet("color: #aaa; font-style: italic;")
-        stamp_controls_layout.addWidget(stamp_hint)
-
-        feather_row = QHBoxLayout()
-        feather_label = QLabel("Feather")
-        feather_label.setStyleSheet("font-weight: bold; color: #ddd;")
-        feather_row.addWidget(feather_label)
-        feather_row.addStretch()
-        self.stamp_feather_value = QLabel("25%")
-        self.stamp_feather_value.setMinimumWidth(50)
-        self.stamp_feather_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.stamp_feather_value.setStyleSheet(
-            "color: #F08000; font-weight: bold;"
-        )
-        feather_row.addWidget(self.stamp_feather_value)
-        stamp_controls_layout.addLayout(feather_row)
-
-        self.stamp_feather_slider = QSlider(Qt.Horizontal)
-        self.stamp_feather_slider.setRange(0, 100)
-        self.stamp_feather_slider.setValue(25)
-        self.stamp_feather_slider.setToolTip("Softness of the stamp edge")
-        self.stamp_feather_slider.valueChanged.connect(self.on_stamp_feather_changed)
-        stamp_controls_layout.addWidget(self.stamp_feather_slider)
-
-        clear_stamps_btn = QPushButton("Clear Texture Paint")
-        clear_stamps_btn.clicked.connect(self.clear_texture_stamps)
-        stamp_controls_layout.addWidget(clear_stamps_btn)
-
-        sculpt_layout.addWidget(self.stamp_controls_widget)
-
-        self.sculpt_info_label = QLabel("No sculpt deformations")
-        self.sculpt_info_label.setAlignment(Qt.AlignCenter)
-        self.sculpt_info_label.setStyleSheet("color: #888; padding: 4px;")
-        sculpt_layout.addWidget(self.sculpt_info_label)
-        self._update_sculpt_info()
-        sculpt_layout.addStretch()
-
-        self._sculpt_stamp_tab_index = tabs.addTab(sculpt_tab, "Sculpt/Stamp")
-        tabs.currentChanged.connect(self._on_terrain_tab_changed)
-
-        # Stamp file menu, shown beside the Sculpt/Stamp tab while it is
-        # active: saves the authored sculpt/paint layers to <map>.paint so
-        # they can be merged back after the base map changes.
-        self.stamp_file_button = QPushButton("\U0001F4BE", tabs.tabBar())
-        self.stamp_file_button.setToolTip("Import / export stamp file")
-        self.stamp_file_button.setCursor(Qt.PointingHandCursor)
-        self.stamp_file_button.setFixedSize(34, 30)
-        self.stamp_file_button.setStyleSheet(
-            f"QPushButton {{ padding: 0px; min-height: 0px; border: none;"
-            f" background: transparent; font-size: {self._base_font_size + 5}pt; }}"
-            "QPushButton:hover { background-color: rgba(255, 255, 255, 40); }"
-            "QPushButton::menu-indicator { image: none; width: 0px; }"
-        )
-        stamp_file_menu = QMenu(self.stamp_file_button)
-        stamp_file_menu.addAction("Import stamp…", self.import_stamp)
-        stamp_file_menu.addAction("Export stamp…", self.export_stamp)
-        self.stamp_file_button.setMenu(stamp_file_menu)
-        self.stamp_file_button.hide()
-        self._sync_stamp_file_button()
-
         # The tab widget must itself be inserted into the content layout.
         # Without this, all of the tab pages exist but QTabWidget is never
         # shown, leaving only the controls above and the stats label visible.
@@ -1136,7 +1074,7 @@ class TerrainEditorPanel(QWidget):
             QLabel {
                 background-color: #1a2a28;
                 padding: 10px;
-                border-radius: 4px;
+                border-radius: 0px;
                 color: #888;
             }
         """)
@@ -1170,13 +1108,21 @@ class TerrainEditorPanel(QWidget):
 
     def _layout_options(self, width=None):
         width = self._controls_viewport.width() if width is None else width
-        required = sum(check.sizeHint().width() for check in self._option_checks) + 30
-        columns = 4 if width >= required else 2
+        checks = self._option_checks
+        widths = [check.sizeHint().width() for check in checks]
+        spacing = self._option_grid.horizontalSpacing()
+        # As many to a row as fit (each column as wide as its widest check).
+        columns = 2
+        for n in range(len(checks), 2, -1):
+            cols = [max(widths[c::n]) for c in range(n)]
+            if width >= sum(cols) + spacing * (n - 1) + 20:
+                columns = n
+                break
         if columns == self._option_columns:
             return
-        for check in self._option_checks:
+        for check in checks:
             self._option_grid.removeWidget(check)
-        for column in range(5):
+        for column in range(len(checks) + 1):
             self._option_grid.setColumnStretch(column, 0)
         for index, check in enumerate(self._option_checks):
             self._option_grid.addWidget(check, index // columns, index % columns,
@@ -1399,11 +1345,10 @@ class TerrainEditorPanel(QWidget):
         # -- Shading -------------------------------------------------------
         form = group("Shading")
         form.addRow(check('smooth_shading', "Smooth shading"))
-        fixed = check('fixed_lighting', "Fixed sun && sky lighting")
-        fixed.setToolTip("On: the terrain's own sun, fill and sky light, whatever lights\n"
-                         "the map has (its look before). Off: lit as brushes are, by the\n"
-                         "map's ambient and its lights.")
-        form.addRow(fixed)
+        # Sky (fixed_lighting) is on the options row at the top.
+        sky = self.sky_lighting_checkbox
+        sky.toggled.connect(lambda v: self._set_appearance('fixed_lighting', bool(v)))
+        self._appearance_widgets['fixed_lighting'] = (sky, 'check')
         form.addRow("Light Bands:", spin('light_steps', 0, 8, 1, integer=True,
                                          tip="0 = continuous lighting"))
         form.addRow("Colour Depth:", spin('dither_levels', 0, 32, 1, integer=True,
@@ -1521,6 +1466,70 @@ class TerrainEditorPanel(QWidget):
         self.terrain.set_use_textures(enabled)
         self.terrain_changed.emit()
     
+    # -- the map's terrains ------------------------------------------------
+
+    def terrain_label(self, terrain, index):
+        """How a terrain is named in the list: as everywhere in the editor
+        (engine.terrain_set.display_name)."""
+        label = getattr(self.editor, 'terrain_label', None)
+        if label is not None and any(t is terrain for t in
+                                     getattr(self.editor, 'terrains', ()) or ()):
+            return label(terrain)
+        from engine.terrain_set import display_name
+        return display_name(terrain, index)
+
+    def _map_terrains(self):
+        terrains = tuple(getattr(self.editor, 'terrains', ()) or ())
+        return terrains or ((self.terrain,) if self.terrain is not None else ())
+
+    def refresh_terrain_list(self):
+        """Fill the terrain list from the map's terrains, the one edited
+        current (after one is added, removed, renamed or chosen elsewhere)."""
+        combo = getattr(self, 'terrain_combo', None)
+        if combo is None:
+            return
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for index, terrain in enumerate(self._map_terrains()):
+                combo.addItem(self.terrain_label(terrain, index), terrain.id)
+                combo.setItemData(index, terrain.id, Qt.ToolTipRole)
+                if terrain is self.terrain:
+                    combo.setCurrentIndex(index)
+        finally:
+            combo.blockSignals(False)
+        label = getattr(self, 'terrain_id_label', None)
+        if label is not None and self.terrain is not None:
+            from engine.terrain_set import short_id
+            label.setText(short_id(self.terrain))
+            label.setToolTip(f"Terrain id {self.terrain.id}")
+
+    def on_terrain_chosen(self, index):
+        terrains = self._map_terrains()
+        if not 0 <= index < len(terrains) or terrains[index] is self.terrain:
+            return
+        choose = getattr(self.editor, 'set_active_terrain', None)
+        if choose is not None:
+            choose(terrains[index])          # calls set_terrain back
+        else:
+            self.set_terrain(terrains[index])
+
+    def set_terrain(self, terrain):
+        """Edit *terrain* from now on: every tab reloads for it."""
+        if terrain is None:
+            return
+        self.terrain = terrain
+        self.load_from_terrain()
+        self._building_ui = True
+        try:
+            self.wireframe_checkbox.setChecked(bool(terrain.wireframe))
+            if hasattr(self, '_update_grass_height_ui'):
+                self._update_grass_height_ui()
+        finally:
+            self._building_ui = False
+        self.refresh_terrain_list()
+        self.update_stats()
+
     def load_from_terrain(self):
         """Load current terrain values into UI."""
         self._building_ui = True
@@ -1546,6 +1555,8 @@ class TerrainEditorPanel(QWidget):
         # Height
         self.base_height_spin.setValue(self.terrain.biome.base_height)
         self.height_scale_spin.setValue(self.terrain.biome.height_scale)
+        self.blend_width_spin.setValue(float(getattr(
+            self.terrain, 'blend_width', Terrain.DEFAULT_BLEND_WIDTH)))
         
         # Seed
         self.seed_spin.setValue(self.terrain.seed)
@@ -1601,11 +1612,6 @@ class TerrainEditorPanel(QWidget):
         idx = 0 if self.terrain.heightmap_blend == 'additive' else 1
         self.hm_blend_combo.setCurrentIndex(idx)
 
-        # Sculpt / stamp tool state
-        self._update_sculpt_info()
-        self.set_sculpt_mode("raise")
-        self.set_paint_tool_mode("sculpt")
-        self._sync_terrain_brush_activation()
 
         self._load_appearance_ui()
 
@@ -1860,6 +1866,12 @@ class TerrainEditorPanel(QWidget):
         self.terrain.mark_all_dirty()
         self.terrain_changed.emit()
     
+    def on_blend_width_changed(self, value):
+        if self._building_ui:
+            return
+        if self.terrain.set_blend_width(value):
+            self.terrain_changed.emit()
+
     def on_seed_changed(self, value):
         if self._building_ui:
             return
@@ -2037,209 +2049,27 @@ class TerrainEditorPanel(QWidget):
     # SCULPT / STAMP
     # =========================================================================
 
-    def set_paint_tool_mode(self, mode):
-        """Switch between the sculpt and stamp tools."""
-        mode = "stamp" if mode == "stamp" else "sculpt"
-        self.paint_tool_mode = mode
-        view_3d = self.editor.view_3d if self.editor else None
-        if mode != "stamp" and view_3d is not None:
-            view_3d.clear_stamp_selection()
-
-        for name, button in self.paint_tool_buttons.items():
-            button.setChecked(name == mode)
-
-        self.sculpt_controls_widget.setVisible(mode == "sculpt")
-        self.stamp_controls_widget.setVisible(mode == "stamp")
-        self._update_stamp_texture_label()
-        self._sync_sculpt_to_viewport()
-        self._sync_terrain_brush_activation()
-
-    def _on_terrain_tab_changed(self, _index):
-        """Enable the terrain brush only while Sculpt/Stamp is the active tab."""
-        self._sync_stamp_file_button()
-        self._sync_terrain_brush_activation()
-
-    def _sync_stamp_file_button(self):
-        """Attach the stamp file button to the Sculpt/Stamp tab while active."""
-        tabs = getattr(self, '_terrain_tabs', None)
-        button = getattr(self, 'stamp_file_button', None)
-        if tabs is None or button is None:
-            return
-        index = self._sculpt_stamp_tab_index
-        active = tabs.currentIndex() == index
-        tab_bar = tabs.tabBar()
-        if active and tab_bar.tabButton(index, QTabBar.RightSide) is not button:
-            tab_bar.setTabButton(index, QTabBar.RightSide, button)
-        elif not active and tab_bar.tabButton(index, QTabBar.RightSide) is button:
-            # setTabButton hides the widget it replaces; it stays owned by
-            # the tab bar for the next time the tab is selected.
-            tab_bar.setTabButton(index, QTabBar.RightSide, None)
-
-    def _sync_terrain_brush_activation(self):
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is None or getattr(view_3d, 'play_mode', False):
-            return
-        tabs = getattr(self, '_terrain_tabs', None)
-        tab_index = getattr(self, '_sculpt_stamp_tab_index', -1)
-        tab_visible = (
-            tabs is not None
-            and tabs.isVisible()
-            and tabs.currentIndex() == tab_index
-        )
-        view_3d.set_terrain_sculpt_active(bool(self.isVisible() and tab_visible))
-
-    def _update_stamp_texture_label(self):
-        browser = self.editor.asset_browser if self.editor else None
-        path = browser.get_selected_filepath() if browser is not None else None
-        if path:
-            self.stamp_texture_label.setText(
-                f"Texture: {os.path.basename(path)}"
-            )
-        else:
-            self.stamp_texture_label.setText("Texture: none selected")
-
-    def set_sculpt_mode(self, mode):
-        """Select Raise, Lower or Flatten for the active sculpt tool."""
-        mode = mode if mode in self.sculpt_mode_buttons else "raise"
-        self._sculpt_mode = mode
-        for name, button in self.sculpt_mode_buttons.items():
-            button.setChecked(name == mode)
-        self._sync_sculpt_to_viewport()
-
-    def on_sculpt_radius_slider_changed(self, value):
-        self.sculpt_radius_value.setText(str(int(value)))
-        self._sync_sculpt_to_viewport()
-
-    def on_sculpt_strength_slider_changed(self, value):
-        self.sculpt_strength_value.setText(str(int(value)))
-        self._sync_sculpt_to_viewport()
+    # Sculpting / stamping is started from the terrain's right-click menu;
+    # these stay for callers of the panel and run on its terrain.
 
     def clear_sculpt(self):
         """Remove all sculpt deformations."""
-        self.terrain.clear_sculpt()
-        self._update_sculpt_info()
-        self.terrain_changed.emit()
-        if self.editor:
-            self.editor.show_toast("Sculpt data cleared")
-
-    def _update_sculpt_info(self):
-        count = len(self.terrain.sculpt_offsets)
-        if count == 0:
-            self.sculpt_info_label.setText("No sculpt deformations")
-        else:
-            self.sculpt_info_label.setText(
-                f"{count:,} deformation points stored"
-            )
-
-    def _sync_sculpt_to_viewport(self):
-        """Push current shared brush settings to the 3D view."""
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is None:
-            return
-        view_3d.terrain_sculpt_mode = (
-            'stamp' if getattr(self, 'paint_tool_mode', 'sculpt') == 'stamp'
-            else self._sculpt_mode
-        )
-        # The UI exposes brush size as the visible diameter. The terrain
-        # backend APIs consume radius, so convert once at the boundary.
-        view_3d.terrain_sculpt_radius = max(
-            4.0, float(self.sculpt_radius_slider.value()) * 0.5
-        )
-        view_3d.terrain_sculpt_strength = float(
-            self.sculpt_strength_slider.value()
-        )
-        view_3d.terrain_sculpt_feather = (
-            self.stamp_feather_slider.value() / 100.0
-        )
-
-    def on_stamp_feather_changed(self, value):
-        self.stamp_feather_value.setText(f"{value}%")
-        self._sync_sculpt_to_viewport()
+        terrain_brush_actions.clear_sculpt(
+            self.editor, self.terrain, self.terrain_changed.emit)
 
     def clear_texture_stamps(self):
         """Remove every baked terrain texture paint."""
-        if not self.terrain.texture_paint_maps:
-            return
-        if self.editor:
-            self.editor.state.terrain_data = self.terrain.to_dict()
-            self.editor.save_state()
-        self.terrain.clear_texture_paint()
-        if self.editor:
-            self.editor.state.terrain_data = self.terrain.to_dict()
-        self.terrain_changed.emit()
-        if self.editor and self.editor.show_toast:
-            self.editor.show_toast("Terrain texture paint cleared")
-
-    def _default_stamp_path(self):
-        editor = self.editor
-        map_path = getattr(editor, 'file_path', None) if editor else None
-        fallback = ''
-        if editor is not None and getattr(editor, 'root_dir', None):
-            fallback = os.path.join(editor.root_dir, 'maps')
-            if not os.path.isdir(fallback):
-                fallback = editor.root_dir
-        return terrain_stamp.default_stamp_path(map_path, fallback)
+        terrain_brush_actions.clear_texture_paint(
+            self.editor, self.terrain, self.terrain_changed.emit)
 
     def export_stamp(self):
         """Save the terrain's paint and placed stamps to a .paint file."""
-        if not self.terrain.paint_stamps:
-            QMessageBox.information(
-                self, "Export Stamp",
-                "This terrain has no placed stamps to export.")
-            return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export Stamp", self._default_stamp_path(),
-            "Terrain Paint (*.paint);;All Files (*)")
-        if not path:
-            return
-        if not os.path.splitext(path)[1]:
-            path += terrain_stamp.STAMP_EXTENSION
-        try:
-            terrain_stamp.save_stamp_file(self.terrain, path)
-        except OSError as exc:
-            QMessageBox.warning(self, "Export Stamp", f"Could not save stamp:\n{exc}")
-            return
-        if self.editor and self.editor.show_toast:
-            self.editor.show_toast(f"Stamp exported to {os.path.basename(path)}", level='success')
+        terrain_brush_actions.export_stamp(self.editor, self.terrain, self)
 
     def import_stamp(self):
         """Merge a .paint file's stamps into the current terrain."""
-        default = self._default_stamp_path()
-        start = default if os.path.exists(default) else os.path.dirname(default)
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Import Stamp", start,
-            "Terrain Paint (*.paint *.terrainstamps *.stamp);;All Files (*)")
-        if not path:
-            return
-        try:
-            stamp = terrain_stamp.load_stamp_file(path)
-        except terrain_stamp.StampError as exc:
-            QMessageBox.warning(self, "Import Stamp", str(exc))
-            return
-
-        editor = self.editor
-        if editor:
-            # One import is one undo step.
-            editor.state.terrain_data = self.terrain.to_dict()
-            editor.save_state()
-        self.show_progress("Applying stamp…")
-        try:
-            changed = terrain_stamp.apply_stamp(self.terrain, stamp)
-        finally:
-            self.hide_progress()
-
-        if not changed:
-            if editor:
-                editor.state.discard_last_checkpoint()
-                editor.show_toast("Stamp already applied — nothing changed")
-            return
-        if editor:
-            editor.state.terrain_data = self.terrain.to_dict()
-        self._update_sculpt_info()
-        self.terrain_changed.emit()
-        if editor and editor.show_toast:
-            editor.show_toast(
-                f"{os.path.basename(path)}: {changed} stamp(s) placed")
+        terrain_brush_actions.import_stamp(
+            self.editor, self.terrain, self, self.terrain_changed.emit)
 
     def toggle_floating(self):
         """Pop out into a floating window, or dock again."""
@@ -2257,10 +2087,7 @@ class TerrainEditorPanel(QWidget):
             else "Open the Terrain Editor in a floating window")
 
     def request_close(self):
-        """Close the panel and disable its 3D brush."""
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is not None:
-            view_3d.set_terrain_sculpt_active(False)
+        """Close the panel."""
         if self.editor:
             if hasattr(self.editor, 'close_terrain_editor'):
                 self.editor.close_terrain_editor()
@@ -2268,23 +2095,16 @@ class TerrainEditorPanel(QWidget):
                 self.editor._close_current_overlay()
 
     def closeEvent(self, event):
-        """Disable the terrain brush when the panel is closed. The close box
-        of the floating window puts the panel back in its dock."""
+        """The close box of the floating window puts the panel back in its
+        dock."""
         if self.isWindow() and self.editor is not None and \
                 getattr(self.editor, 'terrain_editor_window', None) is self:
             event.ignore()
             self.editor.set_terrain_editor_floating(False)
             return
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is not None:
-            view_3d.set_terrain_sculpt_active(False)
         super().closeEvent(event)
 
     def hideEvent(self, event):
-        """Disable the terrain brush when the panel is hidden."""
-        view_3d = self.editor.view_3d if self.editor else None
-        if view_3d is not None:
-            view_3d.set_terrain_sculpt_active(False)
         if hasattr(self, '_stats_timer'):
             self._stats_timer.stop()
         super().hideEvent(event)
@@ -2324,7 +2144,6 @@ class TerrainEditorPanel(QWidget):
     
     def showEvent(self, event):
         super().showEvent(event)
-        self._sync_terrain_brush_activation()
         self.update_stats()
         if not hasattr(self, '_stats_timer'):
             self._stats_timer = QTimer(self)

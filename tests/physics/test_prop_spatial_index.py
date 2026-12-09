@@ -269,7 +269,7 @@ def _physics_world_with(positions):
     world = Soma(grid)
     brushes = []
     for i, pos in enumerate(positions):
-        entity = prop_at(*pos, physics_enabled=True, mass=1.0)
+        entity = prop_at(*pos, physics_enabled=True, mass=20.0)
         brushes.append({'pos': list(pos), 'size': [32.0, 32.0, 32.0],
                         '_physics_body': True, '_physics_entity': entity,
                         '_collision_mode': 'aabb'})

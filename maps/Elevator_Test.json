@@ -1,0 +1,4689 @@
+{
+    "version": 5,
+    "mass_unit": "kg",
+    "brushes": [
+        {
+            "id": "8fbd1ee5-7e5e-597e-89b1-1e9d6637b92e",
+            "name": "Wall_South",
+            "pos": [
+                0.0,
+                368.0,
+                -336.0
+            ],
+            "size": [
+                640.0,
+                800.0,
+                32.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_wall_panel.jpg",
+                "west": "sci_fi_metal_wall_panel.jpg",
+                "top": "sci_fi_metal_wall_panel.jpg",
+                "down": "sci_fi_metal_wall_panel.jpg",
+                "north": "sci_fi_metal_wall_panel.jpg",
+                "south": "sci_fi_metal_wall_panel.jpg"
+            }
+        },
+        {
+            "id": "3dbb581d-a952-51e1-9da0-71e27c56cf55",
+            "name": "Wall_West",
+            "pos": [
+                -336.0,
+                368.0,
+                -64.0
+            ],
+            "size": [
+                32.0,
+                800.0,
+                576.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_wall_panel.jpg",
+                "west": "sci_fi_metal_wall_panel.jpg",
+                "top": "sci_fi_metal_wall_panel.jpg",
+                "down": "sci_fi_metal_wall_panel.jpg",
+                "north": "sci_fi_metal_wall_panel.jpg",
+                "south": "sci_fi_metal_wall_panel.jpg"
+            }
+        },
+        {
+            "id": "b95243da-efac-5b95-abbb-b887e02875a6",
+            "name": "Wall_East",
+            "pos": [
+                336.0,
+                368.0,
+                -64.0
+            ],
+            "size": [
+                32.0,
+                800.0,
+                576.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_wall_panel.jpg",
+                "west": "sci_fi_metal_wall_panel.jpg",
+                "top": "sci_fi_metal_wall_panel.jpg",
+                "down": "sci_fi_metal_wall_panel.jpg",
+                "north": "sci_fi_metal_wall_panel.jpg",
+                "south": "sci_fi_metal_wall_panel.jpg"
+            }
+        },
+        {
+            "id": "323dd821-4de3-5352-be40-58d6d9b96a11",
+            "name": "Wall_North_W",
+            "pos": [
+                -192.0,
+                368.0,
+                208.0
+            ],
+            "size": [
+                256.0,
+                800.0,
+                32.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_wall_panel.jpg",
+                "west": "sci_fi_metal_wall_panel.jpg",
+                "top": "sci_fi_metal_wall_panel.jpg",
+                "down": "sci_fi_metal_wall_panel.jpg",
+                "north": "sci_fi_metal_wall_panel.jpg",
+                "south": "sci_fi_metal_wall_panel.jpg"
+            }
+        },
+        {
+            "id": "133b08dc-dfd0-5a64-9623-7f933e1fd06c",
+            "name": "Wall_North_E",
+            "pos": [
+                192.0,
+                368.0,
+                208.0
+            ],
+            "size": [
+                256.0,
+                800.0,
+                32.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_wall_panel.jpg",
+                "west": "sci_fi_metal_wall_panel.jpg",
+                "top": "sci_fi_metal_wall_panel.jpg",
+                "down": "sci_fi_metal_wall_panel.jpg",
+                "north": "sci_fi_metal_wall_panel.jpg",
+                "south": "sci_fi_metal_wall_panel.jpg"
+            }
+        },
+        {
+            "id": "5cc07f2f-530c-54d4-a651-7a09e55cce45",
+            "name": "Wall_North_Sill",
+            "pos": [
+                0.0,
+                -16.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                32.0,
+                32.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_wall_panel.jpg",
+                "west": "sci_fi_metal_wall_panel.jpg",
+                "top": "Metal_08-512x512.png",
+                "down": "sci_fi_metal_wall_panel.jpg",
+                "north": "sci_fi_metal_wall_panel.jpg",
+                "south": "sci_fi_metal_wall_panel.jpg"
+            }
+        },
+        {
+            "id": "d50e718c-79a9-57e4-8f6b-5bc8fc255c49",
+            "name": "Wall_North_Lintel1",
+            "pos": [
+                0.0,
+                216.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                80.0,
+                32.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_wall_panel.jpg",
+                "west": "sci_fi_metal_wall_panel.jpg",
+                "top": "Metal_08-512x512.png",
+                "down": "sci_fi_metal_wall_panel.jpg",
+                "north": "sci_fi_metal_wall_panel.jpg",
+                "south": "sci_fi_metal_wall_panel.jpg"
+            }
+        },
+        {
+            "id": "a4060a1b-262f-51cf-8583-a76210b1d604",
+            "name": "Wall_North_Lintel2",
+            "pos": [
+                0.0,
+                472.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                80.0,
+                32.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_wall_panel.jpg",
+                "west": "sci_fi_metal_wall_panel.jpg",
+                "top": "Metal_08-512x512.png",
+                "down": "sci_fi_metal_wall_panel.jpg",
+                "north": "sci_fi_metal_wall_panel.jpg",
+                "south": "sci_fi_metal_wall_panel.jpg"
+            }
+        },
+        {
+            "id": "51c718d5-e951-592e-b873-b46ad4422298",
+            "name": "Wall_North_Lintel3",
+            "pos": [
+                0.0,
+                728.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                80.0,
+                32.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_wall_panel.jpg",
+                "west": "sci_fi_metal_wall_panel.jpg",
+                "top": "Metal_08-512x512.png",
+                "down": "sci_fi_metal_wall_panel.jpg",
+                "north": "sci_fi_metal_wall_panel.jpg",
+                "south": "sci_fi_metal_wall_panel.jpg"
+            }
+        },
+        {
+            "id": "863cfbbd-e186-58dc-8766-48dfcf87bc65",
+            "name": "Floor1_Slab",
+            "pos": [
+                0.0,
+                -16.0,
+                -64.0
+            ],
+            "size": [
+                640.0,
+                32.0,
+                512.0
+            ],
+            "textures": {
+                "east": "concrete02.png",
+                "west": "concrete02.png",
+                "top": "Tile_03-512x512.png",
+                "down": "concrete02.png",
+                "north": "concrete02.png",
+                "south": "concrete02.png"
+            }
+        },
+        {
+            "id": "afa31108-f06a-5899-838c-4d1b37ee97f2",
+            "name": "Floor2_Slab",
+            "pos": [
+                0.0,
+                240.0,
+                -64.0
+            ],
+            "size": [
+                640.0,
+                32.0,
+                512.0
+            ],
+            "textures": {
+                "east": "concrete02.png",
+                "west": "concrete02.png",
+                "top": "Metal_08-512x512.png",
+                "down": "concrete02.png",
+                "north": "concrete02.png",
+                "south": "concrete02.png"
+            }
+        },
+        {
+            "id": "f492785b-07fa-5b8c-9272-db391325cd29",
+            "name": "Floor3_Slab",
+            "pos": [
+                0.0,
+                496.0,
+                -64.0
+            ],
+            "size": [
+                640.0,
+                32.0,
+                512.0
+            ],
+            "textures": {
+                "east": "concrete02.png",
+                "west": "concrete02.png",
+                "top": "BlackLodgeFloor.png",
+                "down": "concrete02.png",
+                "north": "concrete02.png",
+                "south": "concrete02.png"
+            }
+        },
+        {
+            "id": "da5ca665-9bad-5667-8016-bc1349c0ebce",
+            "name": "Roof_Slab",
+            "pos": [
+                0.0,
+                752.0,
+                -64.0
+            ],
+            "size": [
+                640.0,
+                32.0,
+                512.0
+            ],
+            "textures": {
+                "east": "concrete02.png",
+                "west": "concrete02.png",
+                "top": "concrete02.png",
+                "down": "concrete02.png",
+                "north": "concrete02.png",
+                "south": "concrete02.png"
+            }
+        },
+        {
+            "id": "b79d7acc-b05e-518f-b856-21e92e9fcf5f",
+            "name": "Shaft_West",
+            "pos": [
+                -144.0,
+                352.0,
+                304.0
+            ],
+            "size": [
+                32.0,
+                832.0,
+                160.0
+            ],
+            "textures": {
+                "east": "sci_fi_texture_275.jpg",
+                "west": "sci_fi_texture_275.jpg",
+                "top": "sci_fi_texture_275.jpg",
+                "down": "sci_fi_texture_275.jpg",
+                "north": "sci_fi_texture_275.jpg",
+                "south": "sci_fi_texture_275.jpg"
+            }
+        },
+        {
+            "id": "d8826351-35c2-5283-a33e-260350253f03",
+            "name": "Shaft_East",
+            "pos": [
+                144.0,
+                352.0,
+                304.0
+            ],
+            "size": [
+                32.0,
+                832.0,
+                160.0
+            ],
+            "textures": {
+                "east": "sci_fi_texture_275.jpg",
+                "west": "sci_fi_texture_275.jpg",
+                "top": "sci_fi_texture_275.jpg",
+                "down": "sci_fi_texture_275.jpg",
+                "north": "sci_fi_texture_275.jpg",
+                "south": "sci_fi_texture_275.jpg"
+            }
+        },
+        {
+            "id": "8b4f060b-a133-5f2d-9b78-9c8b393f01e1",
+            "name": "Shaft_Back",
+            "pos": [
+                0.0,
+                352.0,
+                400.0
+            ],
+            "size": [
+                320.0,
+                832.0,
+                32.0
+            ],
+            "textures": {
+                "east": "sci_fi_texture_275.jpg",
+                "west": "sci_fi_texture_275.jpg",
+                "top": "sci_fi_texture_275.jpg",
+                "down": "sci_fi_texture_275.jpg",
+                "north": "sci_fi_texture_275.jpg",
+                "south": "sci_fi_texture_275.jpg"
+            }
+        },
+        {
+            "id": "d87b988a-a187-5754-8526-fb86eebedbb9",
+            "name": "Shaft_Pit",
+            "pos": [
+                0.0,
+                -48.0,
+                304.0
+            ],
+            "size": [
+                256.0,
+                32.0,
+                160.0
+            ],
+            "textures": {
+                "east": "sci_fi_texture_275.jpg",
+                "west": "sci_fi_texture_275.jpg",
+                "top": "Metal_08-512x512.png",
+                "down": "sci_fi_texture_275.jpg",
+                "north": "sci_fi_texture_275.jpg",
+                "south": "sci_fi_texture_275.jpg"
+            }
+        },
+        {
+            "id": "10ea8d3c-4f34-5ddb-8aaa-648a1040b84d",
+            "name": "Shaft_Roof",
+            "pos": [
+                0.0,
+                752.0,
+                304.0
+            ],
+            "size": [
+                256.0,
+                32.0,
+                160.0
+            ],
+            "textures": {
+                "east": "sci_fi_texture_275.jpg",
+                "west": "sci_fi_texture_275.jpg",
+                "top": "sci_fi_texture_275.jpg",
+                "down": "sci_fi_texture_275.jpg",
+                "north": "sci_fi_texture_275.jpg",
+                "south": "sci_fi_texture_275.jpg"
+            }
+        },
+        {
+            "id": "a4afa15b-189a-57a7-af45-a5db56fc3f6e",
+            "name": "Lift",
+            "pos": [
+                0.0,
+                -8.0,
+                300.0
+            ],
+            "size": [
+                248.0,
+                16.0,
+                144.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "mtlgrate.jpeg",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            },
+            "is_mover": true,
+            "start_on": false,
+            "speed": 110.0,
+            "distance": 0.0,
+            "brush_group": "LiftCar",
+            "io_connections": [
+                {
+                    "output": "OnPathNodeReached",
+                    "target": "Arrive_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "049116d9-7725-57c8-bcc9-a2964cd44e19"
+                },
+                {
+                    "output": "OnPathNodeReached",
+                    "target": "Arrive_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "01801bfa-d151-5ea6-a332-d68c5f61d4dc"
+                },
+                {
+                    "output": "OnPathNodeReached",
+                    "target": "Arrive_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "096dc289-0939-5fa0-9650-4949b99255f1"
+                }
+            ]
+        },
+        {
+            "id": "72f04398-291c-5bbf-8b83-84367ecb1121",
+            "name": "Lift_Wall_W",
+            "pos": [
+                -122.0,
+                100.0,
+                300.0
+            ],
+            "size": [
+                4.0,
+                200.0,
+                144.0
+            ],
+            "textures": {
+                "east": "scifipnl01.jpeg",
+                "west": "scifipnl01.jpeg",
+                "top": "scifipnl01.jpeg",
+                "down": "scifipnl01.jpeg",
+                "north": "scifipnl01.jpeg",
+                "south": "scifipnl01.jpeg"
+            },
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "da505dd6-b86f-5236-ae4e-8ba48f5ea3ee",
+            "name": "Lift_Rail_W",
+            "pos": [
+                -117.0,
+                87.0,
+                300.0
+            ],
+            "size": [
+                6.0,
+                6.0,
+                96.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            },
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "3c55e3d3-7a39-5318-adc2-e92216f0b604",
+            "name": "Lift_Lamp_W",
+            "pos": [
+                -118.5,
+                184.0,
+                300.0
+            ],
+            "size": [
+                3.0,
+                8.0,
+                112.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            },
+            "shader": "Glow",
+            "colour": [
+                1.0,
+                0.95,
+                0.8
+            ],
+            "glow_intensity": 3.0,
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "fe333ed3-7af8-5fa9-b121-031b18cd4ba6",
+            "name": "Lift_Wall_E",
+            "pos": [
+                122.0,
+                100.0,
+                300.0
+            ],
+            "size": [
+                4.0,
+                200.0,
+                144.0
+            ],
+            "textures": {
+                "east": "scifipnl01.jpeg",
+                "west": "scifipnl01.jpeg",
+                "top": "scifipnl01.jpeg",
+                "down": "scifipnl01.jpeg",
+                "north": "scifipnl01.jpeg",
+                "south": "scifipnl01.jpeg"
+            },
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "2734490c-4a39-554e-9129-8f39525b5d1e",
+            "name": "Lift_Rail_E",
+            "pos": [
+                117.0,
+                87.0,
+                300.0
+            ],
+            "size": [
+                6.0,
+                6.0,
+                96.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            },
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "63c051e8-436d-5db4-88df-bec4ccef0ff2",
+            "name": "Lift_Lamp_E",
+            "pos": [
+                118.5,
+                184.0,
+                300.0
+            ],
+            "size": [
+                3.0,
+                8.0,
+                112.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            },
+            "shader": "Glow",
+            "colour": [
+                1.0,
+                0.95,
+                0.8
+            ],
+            "glow_intensity": 3.0,
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "c321f774-05d2-5275-9011-0ec450d8595d",
+            "name": "Lift_Panel_Board",
+            "pos": [
+                0.0,
+                68.0,
+                370.0
+            ],
+            "size": [
+                240.0,
+                80.0,
+                4.0
+            ],
+            "textures": {
+                "east": "scifipnl01.jpeg",
+                "west": "scifipnl01.jpeg",
+                "top": "Metal_08-512x512.png",
+                "down": "scifipnl01.jpeg",
+                "north": "scifipnl01.jpeg",
+                "south": "scifipnl01.jpeg"
+            },
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "90e1f5e6-ad92-5385-a09b-9fd3f1177b21",
+            "name": "Car_Panel_1_Plate",
+            "pos": [
+                96.0,
+                68.0,
+                366.0
+            ],
+            "size": [
+                32.0,
+                64.0,
+                4.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_panel01.jpg",
+                "west": "sci_fi_metal_panel01.jpg",
+                "top": "sci_fi_metal_panel01.jpg",
+                "down": "sci_fi_metal_panel01.jpg",
+                "north": "sci_fi_metal_panel01.jpg",
+                "south": "sci_fi_metal_panel01.jpg"
+            },
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "b58c0b2b-31bc-5b57-8fef-8bb2fbe69c16",
+            "name": "Car_Panel_1_Button",
+            "pos": [
+                96.0,
+                56.0,
+                362.5
+            ],
+            "size": [
+                14.0,
+                14.0,
+                3.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            },
+            "shader": "Glow",
+            "colour": [
+                0.25,
+                0.85,
+                1.0
+            ],
+            "glow_intensity": 3.0,
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "bc13e70c-24f7-52c1-8e3d-300fbb7f68c9",
+            "name": "Car_Panel_1",
+            "pos": [
+                96.0,
+                56.0,
+                362.0
+            ],
+            "size": [
+                20.0,
+                20.0,
+                12.0
+            ],
+            "textures": {
+                "east": "tools/trigger.jpg",
+                "west": "tools/trigger.jpg",
+                "top": "tools/trigger.jpg",
+                "down": "tools/trigger.jpg",
+                "north": "tools/trigger.jpg",
+                "south": "tools/trigger.jpg"
+            },
+            "is_trigger": true,
+            "trigger_type": "Multiple",
+            "trigger_activation": "use",
+            "use_label": "Floor 1",
+            "use_radius": 54.0,
+            "trigger_poll_interval": 0.25,
+            "brush_group": "LiftCar",
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Goto_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "f95a2ba3-1d7e-54a8-a9b5-4be0fe4b1de5"
+                }
+            ]
+        },
+        {
+            "id": "ca91b571-e8f2-5f56-80c0-cb9e2d0179bf",
+            "name": "Car_Panel_2_Plate",
+            "pos": [
+                0.0,
+                68.0,
+                366.0
+            ],
+            "size": [
+                32.0,
+                64.0,
+                4.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_panel01.jpg",
+                "west": "sci_fi_metal_panel01.jpg",
+                "top": "sci_fi_metal_panel01.jpg",
+                "down": "sci_fi_metal_panel01.jpg",
+                "north": "sci_fi_metal_panel01.jpg",
+                "south": "sci_fi_metal_panel01.jpg"
+            },
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "a3872ec3-91c6-519b-8085-6c7ee9b5fc74",
+            "name": "Car_Panel_2_Button",
+            "pos": [
+                0.0,
+                56.0,
+                362.5
+            ],
+            "size": [
+                14.0,
+                14.0,
+                3.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            },
+            "shader": "Glow",
+            "colour": [
+                0.25,
+                0.85,
+                1.0
+            ],
+            "glow_intensity": 3.0,
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "597b9e92-d6b9-5cb6-a4df-80ffcdd01f9a",
+            "name": "Car_Panel_2",
+            "pos": [
+                0.0,
+                56.0,
+                362.0
+            ],
+            "size": [
+                20.0,
+                20.0,
+                12.0
+            ],
+            "textures": {
+                "east": "tools/trigger.jpg",
+                "west": "tools/trigger.jpg",
+                "top": "tools/trigger.jpg",
+                "down": "tools/trigger.jpg",
+                "north": "tools/trigger.jpg",
+                "south": "tools/trigger.jpg"
+            },
+            "is_trigger": true,
+            "trigger_type": "Multiple",
+            "trigger_activation": "use",
+            "use_label": "Floor 2",
+            "use_radius": 54.0,
+            "trigger_poll_interval": 0.25,
+            "brush_group": "LiftCar",
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Goto_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "26e4d8a9-4d8e-57b2-a82e-0a854ae4e512"
+                }
+            ]
+        },
+        {
+            "id": "545adac5-59a5-5b32-8661-3b648634d358",
+            "name": "Car_Panel_3_Plate",
+            "pos": [
+                -96.0,
+                68.0,
+                366.0
+            ],
+            "size": [
+                32.0,
+                64.0,
+                4.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_panel01.jpg",
+                "west": "sci_fi_metal_panel01.jpg",
+                "top": "sci_fi_metal_panel01.jpg",
+                "down": "sci_fi_metal_panel01.jpg",
+                "north": "sci_fi_metal_panel01.jpg",
+                "south": "sci_fi_metal_panel01.jpg"
+            },
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "8e864ec1-8d52-50d1-a6b0-28d80771c471",
+            "name": "Car_Panel_3_Button",
+            "pos": [
+                -96.0,
+                56.0,
+                362.5
+            ],
+            "size": [
+                14.0,
+                14.0,
+                3.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            },
+            "shader": "Glow",
+            "colour": [
+                0.25,
+                0.85,
+                1.0
+            ],
+            "glow_intensity": 3.0,
+            "brush_group": "LiftCar"
+        },
+        {
+            "id": "c6163369-0e03-5843-95f8-38fe96c0c7a9",
+            "name": "Car_Panel_3",
+            "pos": [
+                -96.0,
+                56.0,
+                362.0
+            ],
+            "size": [
+                20.0,
+                20.0,
+                12.0
+            ],
+            "textures": {
+                "east": "tools/trigger.jpg",
+                "west": "tools/trigger.jpg",
+                "top": "tools/trigger.jpg",
+                "down": "tools/trigger.jpg",
+                "north": "tools/trigger.jpg",
+                "south": "tools/trigger.jpg"
+            },
+            "is_trigger": true,
+            "trigger_type": "Multiple",
+            "trigger_activation": "use",
+            "use_label": "Floor 3",
+            "use_radius": 54.0,
+            "trigger_poll_interval": 0.25,
+            "brush_group": "LiftCar",
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Goto_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "219386d6-b8e4-5b82-a65d-41a96eb8c1f7"
+                }
+            ]
+        },
+        {
+            "id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba",
+            "name": "Door_F1",
+            "pos": [
+                0.0,
+                88.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                176.0,
+                8.0
+            ],
+            "textures": {
+                "east": "foxhex.jpg",
+                "west": "foxhex.jpg",
+                "top": "foxhex.jpg",
+                "down": "foxhex.jpg",
+                "north": "foxhex.jpg",
+                "south": "foxhex.jpg"
+            },
+            "is_door": true,
+            "door_direction": "east",
+            "door_distance": 128.0,
+            "door_lip": 8.0,
+            "door_speed": 160.0,
+            "door_locked": true,
+            "open_time": 5.0,
+            "io_connections": [
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Depart_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                },
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Depart_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                },
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Depart_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Goto_Floor1",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "f95a2ba3-1d7e-54a8-a9b5-4be0fe4b1de5"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Goto_Floor2",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "26e4d8a9-4d8e-57b2-a82e-0a854ae4e512"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Goto_Floor3",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "219386d6-b8e4-5b82-a65d-41a96eb8c1f7"
+                }
+            ]
+        },
+        {
+            "id": "fcc8dedb-2c06-51c1-9d29-6d80a914a458",
+            "name": "F1_Frame_W",
+            "pos": [
+                -72.0,
+                96.0,
+                190.0
+            ],
+            "size": [
+                16.0,
+                192.0,
+                4.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "218fe324-91d8-5fdd-9cd9-086ec702538a",
+            "name": "F1_Frame_E",
+            "pos": [
+                72.0,
+                96.0,
+                190.0
+            ],
+            "size": [
+                16.0,
+                192.0,
+                4.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "cc44c27a-b67d-53cf-8649-5d30e1439ed6",
+            "name": "F1_Frame_Top",
+            "pos": [
+                0.0,
+                184.0,
+                190.0
+            ],
+            "size": [
+                128.0,
+                16.0,
+                4.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "4ba3eef5-5825-517d-9a8e-5fde7190d74c",
+            "name": "F1_Indicator_Screen",
+            "pos": [
+                0.0,
+                210.0,
+                190.5
+            ],
+            "size": [
+                64.0,
+                28.0,
+                3.0
+            ],
+            "textures": {
+                "east": "black.jpeg",
+                "west": "black.jpeg",
+                "top": "black.jpeg",
+                "down": "black.jpeg",
+                "north": "black.jpeg",
+                "south": "black.jpeg"
+            }
+        },
+        {
+            "id": "3a4c821b-ed9e-5a59-9d97-a61f9b94abbd",
+            "name": "Floor1_Call_Plate",
+            "pos": [
+                112.0,
+                64.0,
+                190.0
+            ],
+            "size": [
+                24.0,
+                40.0,
+                4.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_panel01.jpg",
+                "west": "sci_fi_metal_panel01.jpg",
+                "top": "sci_fi_metal_panel01.jpg",
+                "down": "sci_fi_metal_panel01.jpg",
+                "north": "sci_fi_metal_panel01.jpg",
+                "south": "sci_fi_metal_panel01.jpg"
+            }
+        },
+        {
+            "id": "9361d13e-0120-5d19-93e6-1133351640ac",
+            "name": "Floor1_Call_Button",
+            "pos": [
+                112.0,
+                64.0,
+                186.5
+            ],
+            "size": [
+                12.0,
+                12.0,
+                3.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            },
+            "shader": "Glow",
+            "colour": [
+                1.0,
+                0.55,
+                0.08
+            ],
+            "glow_intensity": 3.0
+        },
+        {
+            "id": "d20e0b58-f240-52be-84b1-6ec398e012e0",
+            "name": "Floor1_Call",
+            "pos": [
+                112.0,
+                64.0,
+                186.0
+            ],
+            "size": [
+                20.0,
+                20.0,
+                12.0
+            ],
+            "textures": {
+                "east": "tools/trigger.jpg",
+                "west": "tools/trigger.jpg",
+                "top": "tools/trigger.jpg",
+                "down": "tools/trigger.jpg",
+                "north": "tools/trigger.jpg",
+                "south": "tools/trigger.jpg"
+            },
+            "is_trigger": true,
+            "trigger_type": "Multiple",
+            "trigger_activation": "use",
+            "use_label": "Call lift",
+            "use_radius": 64.0,
+            "trigger_poll_interval": 0.25,
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Goto_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "f95a2ba3-1d7e-54a8-a9b5-4be0fe4b1de5"
+                }
+            ]
+        },
+        {
+            "id": "6c611509-d63c-59d7-9852-1233d9b58a8f",
+            "name": "F1_Lamp_1",
+            "pos": [
+                -160.0,
+                222.0,
+                -64.0
+            ],
+            "size": [
+                128.0,
+                4.0,
+                48.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "scifi_light_wht.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "22d5e6a4-1218-5420-aa21-742219c24fcd",
+            "name": "F1_Lamp_2",
+            "pos": [
+                160.0,
+                222.0,
+                -64.0
+            ],
+            "size": [
+                128.0,
+                4.0,
+                48.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "scifi_light_wht.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "2999a1f6-cd4c-5acc-91c5-64fe9e1671da",
+            "name": "F1_Lamp_3",
+            "pos": [
+                0.0,
+                222.0,
+                -220.0
+            ],
+            "size": [
+                128.0,
+                4.0,
+                48.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "scifi_light_wht.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "41852575-cef8-5b5b-82ee-4656af548de4",
+            "name": "F1_Base_S",
+            "pos": [
+                0.0,
+                4.0,
+                -318.5
+            ],
+            "size": [
+                640.0,
+                8.0,
+                3.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "7aeda5a9-7973-5996-ad4c-b295cb1c9211",
+            "name": "F1_Base_W",
+            "pos": [
+                -318.5,
+                4.0,
+                -62.5
+            ],
+            "size": [
+                3.0,
+                8.0,
+                509.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "8d5f31c8-9cc3-5feb-a265-c4cb68ce02f8",
+            "name": "F1_Base_E",
+            "pos": [
+                318.5,
+                4.0,
+                -62.5
+            ],
+            "size": [
+                3.0,
+                8.0,
+                509.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "90e88a57-3b5b-5542-84ba-f89fc1b11fb3",
+            "name": "Door_F2",
+            "pos": [
+                0.0,
+                344.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                176.0,
+                8.0
+            ],
+            "textures": {
+                "east": "foxhex.jpg",
+                "west": "foxhex.jpg",
+                "top": "foxhex.jpg",
+                "down": "foxhex.jpg",
+                "north": "foxhex.jpg",
+                "south": "foxhex.jpg"
+            },
+            "is_door": true,
+            "door_direction": "east",
+            "door_distance": 128.0,
+            "door_lip": 8.0,
+            "door_speed": 160.0,
+            "door_locked": true,
+            "open_time": 5.0,
+            "io_connections": [
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Depart_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                },
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Depart_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                },
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Depart_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Goto_Floor1",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "f95a2ba3-1d7e-54a8-a9b5-4be0fe4b1de5"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Goto_Floor2",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "26e4d8a9-4d8e-57b2-a82e-0a854ae4e512"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Goto_Floor3",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "219386d6-b8e4-5b82-a65d-41a96eb8c1f7"
+                }
+            ]
+        },
+        {
+            "id": "7411c723-058c-53c9-b6c2-3cd0bf3b2239",
+            "name": "F2_Frame_W",
+            "pos": [
+                -72.0,
+                352.0,
+                190.0
+            ],
+            "size": [
+                16.0,
+                192.0,
+                4.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "9037e887-6d75-53b0-b69b-4e7903d78253",
+            "name": "F2_Frame_E",
+            "pos": [
+                72.0,
+                352.0,
+                190.0
+            ],
+            "size": [
+                16.0,
+                192.0,
+                4.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "3ff34422-23bc-589e-b942-a6434336a524",
+            "name": "F2_Frame_Top",
+            "pos": [
+                0.0,
+                440.0,
+                190.0
+            ],
+            "size": [
+                128.0,
+                16.0,
+                4.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "f3a96c88-5389-53cb-99c8-86eea336ac03",
+            "name": "F2_Indicator_Screen",
+            "pos": [
+                0.0,
+                466.0,
+                190.5
+            ],
+            "size": [
+                64.0,
+                28.0,
+                3.0
+            ],
+            "textures": {
+                "east": "black.jpeg",
+                "west": "black.jpeg",
+                "top": "black.jpeg",
+                "down": "black.jpeg",
+                "north": "black.jpeg",
+                "south": "black.jpeg"
+            }
+        },
+        {
+            "id": "ee0117b6-426a-577f-8780-f07eba1e1080",
+            "name": "Floor2_Call_Plate",
+            "pos": [
+                112.0,
+                320.0,
+                190.0
+            ],
+            "size": [
+                24.0,
+                40.0,
+                4.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_panel01.jpg",
+                "west": "sci_fi_metal_panel01.jpg",
+                "top": "sci_fi_metal_panel01.jpg",
+                "down": "sci_fi_metal_panel01.jpg",
+                "north": "sci_fi_metal_panel01.jpg",
+                "south": "sci_fi_metal_panel01.jpg"
+            }
+        },
+        {
+            "id": "581a3bf3-efe0-58c0-926f-cc45298cb890",
+            "name": "Floor2_Call_Button",
+            "pos": [
+                112.0,
+                320.0,
+                186.5
+            ],
+            "size": [
+                12.0,
+                12.0,
+                3.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            },
+            "shader": "Glow",
+            "colour": [
+                1.0,
+                0.55,
+                0.08
+            ],
+            "glow_intensity": 3.0
+        },
+        {
+            "id": "96b119f7-5100-5dba-9fb1-72dc74336c7e",
+            "name": "Floor2_Call",
+            "pos": [
+                112.0,
+                320.0,
+                186.0
+            ],
+            "size": [
+                20.0,
+                20.0,
+                12.0
+            ],
+            "textures": {
+                "east": "tools/trigger.jpg",
+                "west": "tools/trigger.jpg",
+                "top": "tools/trigger.jpg",
+                "down": "tools/trigger.jpg",
+                "north": "tools/trigger.jpg",
+                "south": "tools/trigger.jpg"
+            },
+            "is_trigger": true,
+            "trigger_type": "Multiple",
+            "trigger_activation": "use",
+            "use_label": "Call lift",
+            "use_radius": 64.0,
+            "trigger_poll_interval": 0.25,
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Goto_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "26e4d8a9-4d8e-57b2-a82e-0a854ae4e512"
+                }
+            ]
+        },
+        {
+            "id": "f11354ee-b81a-5cf9-98de-9de01145bf9d",
+            "name": "F2_Lamp_1",
+            "pos": [
+                -160.0,
+                478.0,
+                -64.0
+            ],
+            "size": [
+                128.0,
+                4.0,
+                48.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "scifi_light_wht.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "303e4ec2-7d8b-5cce-9cd7-facc9d4130a9",
+            "name": "F2_Lamp_2",
+            "pos": [
+                160.0,
+                478.0,
+                -64.0
+            ],
+            "size": [
+                128.0,
+                4.0,
+                48.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "scifi_light_wht.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "a32ddf15-691c-5c6d-97d8-633abe23045c",
+            "name": "F2_Lamp_3",
+            "pos": [
+                0.0,
+                478.0,
+                -220.0
+            ],
+            "size": [
+                128.0,
+                4.0,
+                48.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "scifi_light_wht.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "0b6e97e2-24ad-59dc-980c-a360b50fc742",
+            "name": "F2_Base_S",
+            "pos": [
+                0.0,
+                260.0,
+                -318.5
+            ],
+            "size": [
+                640.0,
+                8.0,
+                3.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "bde18c53-4bb2-58eb-b234-4e996e2289d7",
+            "name": "F2_Base_W",
+            "pos": [
+                -318.5,
+                260.0,
+                -62.5
+            ],
+            "size": [
+                3.0,
+                8.0,
+                509.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "994ee6a0-0ceb-599d-8131-d681de021a4b",
+            "name": "F2_Base_E",
+            "pos": [
+                318.5,
+                260.0,
+                -62.5
+            ],
+            "size": [
+                3.0,
+                8.0,
+                509.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "1d0c814b-bc0d-560f-a92c-45bf03f8f8fe",
+            "name": "Door_F3",
+            "pos": [
+                0.0,
+                600.0,
+                208.0
+            ],
+            "size": [
+                128.0,
+                176.0,
+                8.0
+            ],
+            "textures": {
+                "east": "foxhex.jpg",
+                "west": "foxhex.jpg",
+                "top": "foxhex.jpg",
+                "down": "foxhex.jpg",
+                "north": "foxhex.jpg",
+                "south": "foxhex.jpg"
+            },
+            "is_door": true,
+            "door_direction": "east",
+            "door_distance": 128.0,
+            "door_lip": 8.0,
+            "door_speed": 160.0,
+            "door_locked": true,
+            "open_time": 5.0,
+            "io_connections": [
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Depart_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                },
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Depart_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                },
+                {
+                    "output": "OnFullyClosed",
+                    "target": "Depart_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Goto_Floor1",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "f95a2ba3-1d7e-54a8-a9b5-4be0fe4b1de5"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Goto_Floor2",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "26e4d8a9-4d8e-57b2-a82e-0a854ae4e512"
+                },
+                {
+                    "output": "OnOpen",
+                    "target": "Goto_Floor3",
+                    "input": "CancelPending",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "219386d6-b8e4-5b82-a65d-41a96eb8c1f7"
+                }
+            ]
+        },
+        {
+            "id": "1ee2e7bc-b235-5414-805e-def7fd23f908",
+            "name": "F3_Frame_W",
+            "pos": [
+                -72.0,
+                608.0,
+                190.0
+            ],
+            "size": [
+                16.0,
+                192.0,
+                4.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "45f51730-e7f5-5e6c-98f3-a1a9f714c67f",
+            "name": "F3_Frame_E",
+            "pos": [
+                72.0,
+                608.0,
+                190.0
+            ],
+            "size": [
+                16.0,
+                192.0,
+                4.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "c45c2c2a-aaca-5ff8-9320-a2a0f4bf80da",
+            "name": "F3_Frame_Top",
+            "pos": [
+                0.0,
+                696.0,
+                190.0
+            ],
+            "size": [
+                128.0,
+                16.0,
+                4.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "fdbff4c5-c37f-5714-88af-c92bb43a5723",
+            "name": "F3_Indicator_Screen",
+            "pos": [
+                0.0,
+                722.0,
+                190.5
+            ],
+            "size": [
+                64.0,
+                28.0,
+                3.0
+            ],
+            "textures": {
+                "east": "black.jpeg",
+                "west": "black.jpeg",
+                "top": "black.jpeg",
+                "down": "black.jpeg",
+                "north": "black.jpeg",
+                "south": "black.jpeg"
+            }
+        },
+        {
+            "id": "b3f0f091-9566-5377-b756-98e9418fe615",
+            "name": "Floor3_Call_Plate",
+            "pos": [
+                112.0,
+                576.0,
+                190.0
+            ],
+            "size": [
+                24.0,
+                40.0,
+                4.0
+            ],
+            "textures": {
+                "east": "sci_fi_metal_panel01.jpg",
+                "west": "sci_fi_metal_panel01.jpg",
+                "top": "sci_fi_metal_panel01.jpg",
+                "down": "sci_fi_metal_panel01.jpg",
+                "north": "sci_fi_metal_panel01.jpg",
+                "south": "sci_fi_metal_panel01.jpg"
+            }
+        },
+        {
+            "id": "2c5bf404-cb1b-5ce5-8a78-d47b795a8358",
+            "name": "Floor3_Call_Button",
+            "pos": [
+                112.0,
+                576.0,
+                186.5
+            ],
+            "size": [
+                12.0,
+                12.0,
+                3.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            },
+            "shader": "Glow",
+            "colour": [
+                1.0,
+                0.55,
+                0.08
+            ],
+            "glow_intensity": 3.0
+        },
+        {
+            "id": "eddca4f0-278b-56e4-8884-7a93debc216a",
+            "name": "Floor3_Call",
+            "pos": [
+                112.0,
+                576.0,
+                186.0
+            ],
+            "size": [
+                20.0,
+                20.0,
+                12.0
+            ],
+            "textures": {
+                "east": "tools/trigger.jpg",
+                "west": "tools/trigger.jpg",
+                "top": "tools/trigger.jpg",
+                "down": "tools/trigger.jpg",
+                "north": "tools/trigger.jpg",
+                "south": "tools/trigger.jpg"
+            },
+            "is_trigger": true,
+            "trigger_type": "Multiple",
+            "trigger_activation": "use",
+            "use_label": "Call lift",
+            "use_radius": 64.0,
+            "trigger_poll_interval": 0.25,
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Goto_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "219386d6-b8e4-5b82-a65d-41a96eb8c1f7"
+                }
+            ]
+        },
+        {
+            "id": "526cd99a-a303-5bdc-8e37-1507977ea9e5",
+            "name": "F3_Lamp_1",
+            "pos": [
+                -160.0,
+                734.0,
+                -64.0
+            ],
+            "size": [
+                128.0,
+                4.0,
+                48.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "scifi_light_wht.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "3522e3a4-c8c9-50e7-becd-2efc0b51edbe",
+            "name": "F3_Lamp_2",
+            "pos": [
+                160.0,
+                734.0,
+                -64.0
+            ],
+            "size": [
+                128.0,
+                4.0,
+                48.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "scifi_light_wht.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "679964a6-c3f2-55d7-8093-e60ee8f3405f",
+            "name": "F3_Lamp_3",
+            "pos": [
+                0.0,
+                734.0,
+                -220.0
+            ],
+            "size": [
+                128.0,
+                4.0,
+                48.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "scifi_light_wht.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "c5f8b3ce-0b1c-522f-a867-6b858584dca4",
+            "name": "F3_Base_S",
+            "pos": [
+                0.0,
+                516.0,
+                -318.5
+            ],
+            "size": [
+                640.0,
+                8.0,
+                3.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "36bfa580-edd3-520e-b2fb-38c3819f2cc0",
+            "name": "F3_Base_W",
+            "pos": [
+                -318.5,
+                516.0,
+                -62.5
+            ],
+            "size": [
+                3.0,
+                8.0,
+                509.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        },
+        {
+            "id": "abcae3a8-bc92-56f1-b475-fe10bad14c81",
+            "name": "F3_Base_E",
+            "pos": [
+                318.5,
+                516.0,
+                -62.5
+            ],
+            "size": [
+                3.0,
+                8.0,
+                509.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            }
+        }
+    ],
+    "things": [
+        {
+            "type": "playerstart",
+            "pos": [
+                40.0,
+                52.0,
+                -170.0
+            ],
+            "properties": {
+                "angle": 270.0,
+                "primary": true,
+                "name": "PlayerStart_1",
+                "id": "9f776daa-59ab-5ec1-98bc-1e165aceef0c",
+                "type": "playerstart",
+                "io_enabled": true,
+                "creation_index": 0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "path_node",
+            "pos": [
+                0.0,
+                -8.0,
+                300.0
+            ],
+            "properties": {
+                "name": "Floor1",
+                "id": "ba56050a-ca42-58d6-8868-a42db553ab6a",
+                "type": "path_node",
+                "io_enabled": true,
+                "radius": 256.0,
+                "show_radius": false,
+                "affects_type": "both",
+                "next_node": "",
+                "wait_time": 0.0,
+                "speed": 1.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                -160.0,
+                176.0,
+                -64.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.9,
+                "name": "F1_Light_1",
+                "id": "59ea646d-a8df-5c65-85a6-76fe63c77d8c",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                160.0,
+                176.0,
+                -64.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.9,
+                "name": "F1_Light_2",
+                "id": "5412ecd5-3d94-5021-b2fc-d17f04f8fa42",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                176.0,
+                -220.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.9,
+                "name": "F1_Light_3",
+                "id": "89687402-cfb9-503a-a268-a42d8fbc382d",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                150.0,
+                344.0
+            ],
+            "properties": {
+                "radius": 360.0,
+                "intensity": 1.0,
+                "colour": [
+                    200,
+                    230,
+                    255
+                ],
+                "name": "F1_Light_Shaft",
+                "id": "8adcf881-f964-5520-a581-65c77e5be06b",
+                "type": "light",
+                "io_enabled": true,
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "speaker",
+            "pos": [
+                0.0,
+                120.0,
+                168.0
+            ],
+            "properties": {
+                "sound_file": "activate.wav",
+                "radius": 700.0,
+                "volume": 0.8,
+                "name": "Ding_F1",
+                "id": "6bede730-0dae-5063-adad-7c4babff36ce",
+                "type": "speaker",
+                "io_enabled": true,
+                "global": false,
+                "show_radius": false,
+                "looping": false,
+                "play_on_start": false,
+                "state": "off"
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                -130.0,
+                110.0,
+                192.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "FLOOR\n1",
+                "font": "Fio UI Bold",
+                "text_colour": "Black",
+                "width": 72.0,
+                "height": 96.0,
+                "depth": 8.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "name": "F1_Sign",
+                "id": "1cfe99d4-7c32-58b5-a29f-79867debee92",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0,
+                "emissive": false,
+                "emissive_intensity": 1.0,
+                "emissive_radius": 256.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                0.0,
+                210.0,
+                189.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "1",
+                "font": "Fio UI Bold",
+                "text_colour": "White",
+                "width": 60.0,
+                "height": 26.0,
+                "depth": 6.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "emissive": true,
+                "emissive_intensity": 0.4,
+                "emissive_radius": 64.0,
+                "name": "F1_Indicator",
+                "id": "2b0e37ff-ac68-5672-b624-a8cda40b9f04",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                0.0,
+                150.0,
+                384.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "1",
+                "font": "Fio UI Bold",
+                "text_colour": "White",
+                "width": 64.0,
+                "height": 64.0,
+                "depth": 8.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "emissive": true,
+                "emissive_intensity": 0.3,
+                "emissive_radius": 96.0,
+                "name": "F1_Shaft_Number",
+                "id": "b1b09d82-9c16-5ac4-abbd-c9be27e1a3c9",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -200.0,
+                120.0,
+                300.0
+            ],
+            "properties": {
+                "name": "Goto_Floor1",
+                "id": "f95a2ba3-1d7e-54a8-a9b5-4be0fe4b1de5",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "disabled": false,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F1",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F2",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "90e88a57-3b5b-5542-84ba-f89fc1b11fb3"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F3",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1d0c814b-bc0d-560f-a92c-45bf03f8f8fe"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Arrive_Floor1",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "049116d9-7725-57c8-bcc9-a2964cd44e19"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Arrive_Floor2",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "01801bfa-d151-5ea6-a332-d68c5f61d4dc"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Arrive_Floor3",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "096dc289-0939-5fa0-9650-4949b99255f1"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor1",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor2",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor3",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 1.0,
+                    "fire_once": false,
+                    "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -240.0,
+                120.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": false,
+                "name": "Arrive_Floor1",
+                "id": "049116d9-7725-57c8-bcc9-a2964cd44e19",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F1",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Ding_F1",
+                    "input": "PlaySound",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "6bede730-0dae-5063-adad-7c4babff36ce"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "F1_Indicator",
+                    "input": "SetText",
+                    "parameter": "1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2b0e37ff-ac68-5672-b624-a8cda40b9f04"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "F2_Indicator",
+                    "input": "SetText",
+                    "parameter": "1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "8e89cdad-a2b9-5e9a-8e30-41536b536363"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "F3_Indicator",
+                    "input": "SetText",
+                    "parameter": "1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "de40e911-a23c-5928-99ce-afc8a6bcb7ef"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -280.0,
+                120.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": true,
+                "name": "Depart_Floor1",
+                "id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift",
+                    "input": "MoveToPathNode",
+                    "parameter": "Floor1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "a4afa15b-189a-57a7-af45-a5db56fc3f6e"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor1",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                }
+            ]
+        },
+        {
+            "type": "path_node",
+            "pos": [
+                0.0,
+                248.0,
+                300.0
+            ],
+            "properties": {
+                "name": "Floor2",
+                "id": "f0e6745c-fb9e-5fea-b40f-bf2e1ec72a15",
+                "type": "path_node",
+                "io_enabled": true,
+                "radius": 256.0,
+                "show_radius": false,
+                "affects_type": "both",
+                "next_node": "",
+                "wait_time": 0.0,
+                "speed": 1.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                -160.0,
+                432.0,
+                -64.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.9,
+                "name": "F2_Light_1",
+                "id": "fee1d981-34f5-55a0-993d-00fb3aebba98",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                160.0,
+                432.0,
+                -64.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.9,
+                "name": "F2_Light_2",
+                "id": "1993bb5d-ab41-5132-b4d0-55f0c4272445",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                432.0,
+                -220.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.9,
+                "name": "F2_Light_3",
+                "id": "2f8a0daf-0e48-5941-9650-44edab679435",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                406.0,
+                344.0
+            ],
+            "properties": {
+                "radius": 360.0,
+                "intensity": 1.0,
+                "colour": [
+                    200,
+                    230,
+                    255
+                ],
+                "name": "F2_Light_Shaft",
+                "id": "24e22834-624b-5134-b468-2e9c5f57665a",
+                "type": "light",
+                "io_enabled": true,
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "speaker",
+            "pos": [
+                0.0,
+                376.0,
+                168.0
+            ],
+            "properties": {
+                "sound_file": "activate.wav",
+                "radius": 700.0,
+                "volume": 0.8,
+                "name": "Ding_F2",
+                "id": "1d76dd5d-788a-5889-a95e-545d94863c6c",
+                "type": "speaker",
+                "io_enabled": true,
+                "global": false,
+                "show_radius": false,
+                "looping": false,
+                "play_on_start": false,
+                "state": "off"
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                -130.0,
+                366.0,
+                192.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "FLOOR\n2",
+                "font": "Fio UI Bold",
+                "text_colour": "Black",
+                "width": 72.0,
+                "height": 96.0,
+                "depth": 8.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "name": "F2_Sign",
+                "id": "59970133-bd8c-575d-bd23-2fd6fb1d0776",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0,
+                "emissive": false,
+                "emissive_intensity": 1.0,
+                "emissive_radius": 256.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                0.0,
+                466.0,
+                189.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "1",
+                "font": "Fio UI Bold",
+                "text_colour": "White",
+                "width": 60.0,
+                "height": 26.0,
+                "depth": 6.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "emissive": true,
+                "emissive_intensity": 0.4,
+                "emissive_radius": 64.0,
+                "name": "F2_Indicator",
+                "id": "8e89cdad-a2b9-5e9a-8e30-41536b536363",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                0.0,
+                406.0,
+                384.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "2",
+                "font": "Fio UI Bold",
+                "text_colour": "White",
+                "width": 64.0,
+                "height": 64.0,
+                "depth": 8.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "emissive": true,
+                "emissive_intensity": 0.3,
+                "emissive_radius": 96.0,
+                "name": "F2_Shaft_Number",
+                "id": "a0700a90-1f6f-50d3-9f85-1288cd10ab2c",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -200.0,
+                376.0,
+                300.0
+            ],
+            "properties": {
+                "name": "Goto_Floor2",
+                "id": "26e4d8a9-4d8e-57b2-a82e-0a854ae4e512",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "disabled": false,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F1",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F2",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "90e88a57-3b5b-5542-84ba-f89fc1b11fb3"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F3",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1d0c814b-bc0d-560f-a92c-45bf03f8f8fe"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Arrive_Floor1",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "049116d9-7725-57c8-bcc9-a2964cd44e19"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Arrive_Floor2",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "01801bfa-d151-5ea6-a332-d68c5f61d4dc"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Arrive_Floor3",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "096dc289-0939-5fa0-9650-4949b99255f1"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor1",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor2",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor3",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 1.0,
+                    "fire_once": false,
+                    "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -240.0,
+                376.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": true,
+                "name": "Arrive_Floor2",
+                "id": "01801bfa-d151-5ea6-a332-d68c5f61d4dc",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F2",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "90e88a57-3b5b-5542-84ba-f89fc1b11fb3"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Ding_F2",
+                    "input": "PlaySound",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1d76dd5d-788a-5889-a95e-545d94863c6c"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "F1_Indicator",
+                    "input": "SetText",
+                    "parameter": "2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2b0e37ff-ac68-5672-b624-a8cda40b9f04"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "F2_Indicator",
+                    "input": "SetText",
+                    "parameter": "2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "8e89cdad-a2b9-5e9a-8e30-41536b536363"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "F3_Indicator",
+                    "input": "SetText",
+                    "parameter": "2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "de40e911-a23c-5928-99ce-afc8a6bcb7ef"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -280.0,
+                376.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": true,
+                "name": "Depart_Floor2",
+                "id": "94ae4aea-da5e-50f4-b153-98917c9776f4",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift",
+                    "input": "MoveToPathNode",
+                    "parameter": "Floor2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "a4afa15b-189a-57a7-af45-a5db56fc3f6e"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor2",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                }
+            ]
+        },
+        {
+            "type": "path_node",
+            "pos": [
+                0.0,
+                504.0,
+                300.0
+            ],
+            "properties": {
+                "name": "Floor3",
+                "id": "35404d42-db0a-5cf2-9d51-87687c0c4461",
+                "type": "path_node",
+                "io_enabled": true,
+                "radius": 256.0,
+                "show_radius": false,
+                "affects_type": "both",
+                "next_node": "",
+                "wait_time": 0.0,
+                "speed": 1.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                -160.0,
+                688.0,
+                -64.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.9,
+                "name": "F3_Light_1",
+                "id": "02560f4f-2d26-5ed0-a98e-fdb5b35f8277",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                160.0,
+                688.0,
+                -64.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.9,
+                "name": "F3_Light_2",
+                "id": "4480e166-bff6-56dc-834b-8a8a2a03e949",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                688.0,
+                -220.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.9,
+                "name": "F3_Light_3",
+                "id": "e44154eb-00c2-5e65-ae12-31061f4d4b53",
+                "type": "light",
+                "io_enabled": true,
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                662.0,
+                344.0
+            ],
+            "properties": {
+                "radius": 360.0,
+                "intensity": 1.0,
+                "colour": [
+                    200,
+                    230,
+                    255
+                ],
+                "name": "F3_Light_Shaft",
+                "id": "45c47c82-1e8a-5fb1-bdda-8af412d423e3",
+                "type": "light",
+                "io_enabled": true,
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "speaker",
+            "pos": [
+                0.0,
+                632.0,
+                168.0
+            ],
+            "properties": {
+                "sound_file": "activate.wav",
+                "radius": 700.0,
+                "volume": 0.8,
+                "name": "Ding_F3",
+                "id": "d3a37174-1eaa-5ef2-8f67-f21e14895061",
+                "type": "speaker",
+                "io_enabled": true,
+                "global": false,
+                "show_radius": false,
+                "looping": false,
+                "play_on_start": false,
+                "state": "off"
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                -130.0,
+                622.0,
+                192.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "FLOOR\n3",
+                "font": "Fio UI Bold",
+                "text_colour": "Black",
+                "width": 72.0,
+                "height": 96.0,
+                "depth": 8.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "name": "F3_Sign",
+                "id": "2cbe61d5-acfd-53bc-ac3e-21b4c3cf678c",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0,
+                "emissive": false,
+                "emissive_intensity": 1.0,
+                "emissive_radius": 256.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                0.0,
+                722.0,
+                189.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "1",
+                "font": "Fio UI Bold",
+                "text_colour": "White",
+                "width": 60.0,
+                "height": 26.0,
+                "depth": 6.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "emissive": true,
+                "emissive_intensity": 0.4,
+                "emissive_radius": 64.0,
+                "name": "F3_Indicator",
+                "id": "de40e911-a23c-5928-99ce-afc8a6bcb7ef",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                0.0,
+                662.0,
+                384.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "3",
+                "font": "Fio UI Bold",
+                "text_colour": "White",
+                "width": 64.0,
+                "height": 64.0,
+                "depth": 8.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "emissive": true,
+                "emissive_intensity": 0.3,
+                "emissive_radius": 96.0,
+                "name": "F3_Shaft_Number",
+                "id": "18757699-dd00-5f23-837d-5dfbe4f1ada0",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -200.0,
+                632.0,
+                300.0
+            ],
+            "properties": {
+                "name": "Goto_Floor3",
+                "id": "219386d6-b8e4-5b82-a65d-41a96eb8c1f7",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "disabled": false,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F1",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F2",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "90e88a57-3b5b-5542-84ba-f89fc1b11fb3"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F3",
+                    "input": "Close",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1d0c814b-bc0d-560f-a92c-45bf03f8f8fe"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Arrive_Floor1",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "049116d9-7725-57c8-bcc9-a2964cd44e19"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Arrive_Floor2",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "01801bfa-d151-5ea6-a332-d68c5f61d4dc"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Arrive_Floor3",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "096dc289-0939-5fa0-9650-4949b99255f1"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor1",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1f523e9f-f6ae-5c20-bbba-b30f473cc70b"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor2",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "94ae4aea-da5e-50f4-b153-98917c9776f4"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor3",
+                    "input": "Enable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 1.0,
+                    "fire_once": false,
+                    "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -240.0,
+                632.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": true,
+                "name": "Arrive_Floor3",
+                "id": "096dc289-0939-5fa0-9650-4949b99255f1",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Door_F3",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "1d0c814b-bc0d-560f-a92c-45bf03f8f8fe"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Ding_F3",
+                    "input": "PlaySound",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "d3a37174-1eaa-5ef2-8f67-f21e14895061"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "F1_Indicator",
+                    "input": "SetText",
+                    "parameter": "3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2b0e37ff-ac68-5672-b624-a8cda40b9f04"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "F2_Indicator",
+                    "input": "SetText",
+                    "parameter": "3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "8e89cdad-a2b9-5e9a-8e30-41536b536363"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "F3_Indicator",
+                    "input": "SetText",
+                    "parameter": "3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "de40e911-a23c-5928-99ce-afc8a6bcb7ef"
+                }
+            ]
+        },
+        {
+            "type": "logic_relay",
+            "pos": [
+                -280.0,
+                632.0,
+                300.0
+            ],
+            "properties": {
+                "disabled": true,
+                "name": "Depart_Floor3",
+                "id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7",
+                "type": "logic_relay",
+                "io_enabled": true,
+                "fire_once": false
+            },
+            "io_connections": [
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift",
+                    "input": "MoveToPathNode",
+                    "parameter": "Floor3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "a4afa15b-189a-57a7-af45-a5db56fc3f6e"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Depart_Floor3",
+                    "input": "Disable",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "fa7f62e1-25e7-5fb0-b9ba-23d41c028bb7"
+                }
+            ]
+        },
+        {
+            "type": "decal",
+            "pos": [
+                96.0,
+                82.0,
+                364.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "1",
+                "font": "Fio UI Bold",
+                "text_colour": "White",
+                "width": 24.0,
+                "height": 24.0,
+                "depth": 6.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "emissive": true,
+                "emissive_intensity": 0.2,
+                "emissive_radius": 48.0,
+                "parent_mover": "Lift",
+                "name": "Car_Panel_1_Label",
+                "id": "788aa20a-a3d7-58fd-8a0a-0b4648d036b4",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                0.0,
+                82.0,
+                364.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "2",
+                "font": "Fio UI Bold",
+                "text_colour": "White",
+                "width": 24.0,
+                "height": 24.0,
+                "depth": 6.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "emissive": true,
+                "emissive_intensity": 0.2,
+                "emissive_radius": 48.0,
+                "parent_mover": "Lift",
+                "name": "Car_Panel_2_Label",
+                "id": "a192675a-6c91-570f-859a-63182d15c68f",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "decal",
+            "pos": [
+                -96.0,
+                82.0,
+                364.0
+            ],
+            "properties": {
+                "texture": "",
+                "text": "3",
+                "font": "Fio UI Bold",
+                "text_colour": "White",
+                "width": 24.0,
+                "height": 24.0,
+                "depth": 6.0,
+                "yaw": -90.0,
+                "pitch": 0.0,
+                "emissive": true,
+                "emissive_intensity": 0.2,
+                "emissive_radius": 48.0,
+                "parent_mover": "Lift",
+                "name": "Car_Panel_3_Label",
+                "id": "09da254e-e02c-5a10-bcd9-d9276de7cfee",
+                "type": "decal",
+                "io_enabled": true,
+                "roll": 0.0,
+                "mirrored": false,
+                "opacity": 1.0,
+                "tint": [
+                    1.0,
+                    1.0,
+                    1.0
+                ],
+                "text_scale": 1.0,
+                "text_offset_x": 0.0,
+                "text_offset_y": 0.0
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                170.0,
+                300.0
+            ],
+            "properties": {
+                "radius": 420.0,
+                "intensity": 1.4,
+                "colour": [
+                    255,
+                    240,
+                    215
+                ],
+                "parent_mover": "Lift",
+                "parent_offset": [
+                    0.0,
+                    178.0,
+                    0.0
+                ],
+                "name": "Lift_Light",
+                "id": "37972927-6cb2-5d63-b0e7-28c13d102e7d",
+                "type": "light",
+                "io_enabled": true,
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                688.0,
+                300.0
+            ],
+            "properties": {
+                "radius": 520.0,
+                "intensity": 0.7,
+                "colour": [
+                    200,
+                    230,
+                    255
+                ],
+                "name": "Shaft_Top_Light",
+                "id": "29145c30-9ae6-5ebf-99c3-82d401d3515f",
+                "type": "light",
+                "io_enabled": true,
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -200.0,
+                -0.1,
+                -230.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F1_Desk",
+                "id": "a88c1a3f-4346-50bc-a027-bb6ce996ad7e",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Office_Desk.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -200.0,
+                0.3,
+                -282.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F1_Desk_Chair",
+                "id": "e937076e-0deb-56b5-a7d6-2536d0b2322c",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Dining_Chair_Orange.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -270.0,
+                0.0,
+                140.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F1_Plant_W",
+                "id": "fa955561-9e43-5cfa-b30d-8158a9b110a4",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                270.0,
+                0.0,
+                140.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F1_Plant_E",
+                "id": "981bcb12-6ba2-5b71-b3ab-9295ad448777",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                180.0,
+                256.0,
+                -170.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F2_Dining_Table",
+                "id": "033bbb6f-3352-5e14-a45e-743208aa2866",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Simple_Dining_Table.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                180.0,
+                256.3,
+                -232.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F2_Dining_Chair_1",
+                "id": "60bd71a4-6d89-5a59-91ae-5c401444d030",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Dining_Chair_Cream.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                180.0,
+                256.3,
+                -108.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F2_Dining_Chair_2",
+                "id": "c0243387-68bc-5ef6-9e5e-bddef01071f3",
+                "rotation": [
+                    0.0,
+                    180.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Dining_Chair_Cream.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                140.0,
+                256.3,
+                -232.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F2_Dining_Chair_3",
+                "id": "662f150e-1857-54a9-842e-1c1352afa5e0",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Dining_Chair_Cream.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                220.0,
+                256.3,
+                -108.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F2_Dining_Chair_4",
+                "id": "65b3369a-60ff-57ab-a36a-4619bb610106",
+                "rotation": [
+                    0.0,
+                    180.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Dining_Chair_Cream.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -270.0,
+                256.0,
+                140.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F2_Plant",
+                "id": "6509c2bb-ec79-5d9d-9c77-7e053d8dc5a2",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -170.0,
+                512.0,
+                -170.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F3_Dining_Table",
+                "id": "1ce26d79-4b50-5bb6-8049-f11f4d76e207",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Simple_Dining_Table.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -170.0,
+                512.3,
+                -232.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F3_Dining_Chair_1",
+                "id": "7cffe01c-4d0e-507d-89aa-2fb36554fad4",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Dining_Chair_Orange.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -170.0,
+                512.3,
+                -108.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F3_Dining_Chair_2",
+                "id": "e9353935-1afb-58b3-a9bb-17ee069005b6",
+                "rotation": [
+                    0.0,
+                    180.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Dining_Chair_Orange.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -210.0,
+                512.3,
+                -232.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F3_Dining_Chair_3",
+                "id": "b67305ca-6fd6-5454-9110-6caea2d760f5",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Dining_Chair_Orange.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -130.0,
+                512.3,
+                -108.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F3_Dining_Chair_4",
+                "id": "7660eb28-5887-5d1e-9b48-6f85fbf614e5",
+                "rotation": [
+                    0.0,
+                    180.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Dining_Chair_Orange.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                -230.0,
+                512.0,
+                150.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F3_Plant_W",
+                "id": "88ae445f-7bb0-5fe9-94a1-7d7082c9a962",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        },
+        {
+            "type": "prop",
+            "pos": [
+                230.0,
+                512.0,
+                150.0
+            ],
+            "properties": {
+                "render_mode": "model",
+                "collision_shape": "simple",
+                "no_collision": false,
+                "name": "F3_Plant_E",
+                "id": "ea986b48-3cbc-5f14-a9f2-874ba1399f9b",
+                "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "type": "prop",
+                "io_enabled": true,
+                "sprite_path": "assets/sprites/pickup.png",
+                "sprite_size": [
+                    32.0,
+                    32.0
+                ],
+                "collision_size": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "disabled": false,
+                "rotate_enabled": false,
+                "rotate_mode": "continuous",
+                "rotate_axis": "auto",
+                "rotate_speed": 90.0,
+                "rotate_angle": 90.0,
+                "rotate_ease": 0.6,
+                "rotate_autostart": false,
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "io_connections": []
+        }
+    ],
+    "created": "2026-12-08T00:00:00"
+}

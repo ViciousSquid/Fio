@@ -88,6 +88,7 @@ from .portal_transform import basis_from_rotation
 from .render_table import _can_adopt
 from .entity_models import model_path, model_rotation, model_scale
 from .model_rotate import axis_vector
+from . import pickup_look as _pickup_look
 
 # Defensive, as everywhere else in engine/: editor.things pulls in PyQt5, and
 # the standalone player tier does not have it.  A tier without the classes
@@ -340,6 +341,19 @@ def sprite_candidates(thing):
     else:
         out.append((class_name,) + _LOOKUP_ONLY[:2] + (False,))
     return tuple(out)
+
+
+def _prop_sprite_recipe(path):
+    """The candidate list a billboard Prop showing *path* resolves to
+    (:func:`sprite_candidates`): its face found as any Prop's sprite is."""
+    key = 'propsprite__%s' % path.replace('/', '__').replace('.', '_')
+    filename, subfolder = _split_asset_path(path)
+    return ((key, filename, subfolder, True),)
+
+
+def _read_only(array):
+    array.flags.writeable = False
+    return array
 
 
 def sprite_size(thing):
@@ -797,6 +811,34 @@ def _render_alpha(thing):
 
 #: Every per-row column: ``(name, trailing shape, dtype, fill)``. One list, so
 #: growing the table and moving surviving rows at a reconcile cannot miss one.
+#: A Portal's ``shimmer`` property: its choices, and their codes in the
+#: ``portal_shimmer`` column (engine.renderer.core.portal_shimmer draws them).
+SHIMMER_CHOICES = ('off', 'feather', 'rim')
+SHIMMER_CODES = {'off': 0, 'feather': 1, 'rim': 2}
+SHIMMER_FEATHER, SHIMMER_RIM = 1, 2
+
+#: What a Portal has when it does not say: a feathered edge that pulses and
+#: flickers. The editor gives a new portal these (editor.things.Portal).
+SHIMMER_DEFAULT = 'feather'
+SHIMMER_PULSE_DEFAULT = True
+
+#: A Portal's ``glasses`` when it does not say: off, so looking into a
+#: portal does not show your own glasses back at you.
+GLASSES_DEFAULT = False
+
+
+def shimmer_of(props) -> int:
+    """The shimmer code of a Portal's properties: :data:`SHIMMER_DEFAULT`
+    unless set. A map saved when Shimmer was a checkbox reads True as
+    ``feather``."""
+    if not isinstance(props, dict):
+        return SHIMMER_CODES[SHIMMER_DEFAULT]
+    value = props.get('shimmer', SHIMMER_DEFAULT)
+    if isinstance(value, str):
+        return SHIMMER_CODES.get(value.strip().lower(), 0)
+    return SHIMMER_FEATHER if value is True else 0
+
+
 _COLUMNS = (
     # float64 to match the brush table's centre column, so the two can be
     # compared and combined without a cast.
@@ -850,6 +892,12 @@ _COLUMNS = (
     ('portal_fade_distance', (), np.float32, 0.0),
     ('portal_color', (3,), np.float32, 1.0),
     ('portal_show_rim', (), bool, False),
+    #: The portal's "Shimmer" property: its edges feathered into what is
+    #: around and behind it -- SHIMMER_CODES (0: off, 1: feather, 2: rim).
+    ('portal_shimmer', (), np.int8, 0),
+    #: Its "Pulse and flicker": the shimmering edge breathes and flickers.
+    #: A free row's fill; a portal's row takes SHIMMER_PULSE_DEFAULT unless set.
+    ('portal_shimmer_pulse', (), bool, False),
     #: The portal's "Glasses" property: looking into it shows your own
     #: glasses reflected back at you.
     ('portal_glasses', (), bool, False),
@@ -908,9 +956,31 @@ _COLUMNS = (
     ('sprite_overlay', (), bool, False),
     #: Interned sprite recipe id; :data:`SPRITE_NONE` for a row that draws none.
     ('sprite_key_id', (), np.int32, SPRITE_NONE),
+    #: Weapon pickups (engine.pickup_look). The icon a pickup shows (an index
+    #: of WEAPON_ICONS; -1: none), the sprite its own properties name (the
+    #: Flat face) -- ``sprite_key_id`` is the face the pickup look chooses --
+    #: and how it spins under that look (SPIN_*), the colour of its edge and
+    #: where in its turn it starts. ``pickup_angle`` is the play clock's
+    #: share: written by :meth:`EntityTable.advance_pickups`, it moves no
+    #: version, as the Effect clock does not.
+    ('pickup_icon', (), np.int8, -1),
+    ('pickup_flat_key', (), np.int32, SPRITE_NONE),
+    ('pickup_spin', (), np.uint8, 0),
+    ('pickup_edge', (3,), np.float32, 0.0),
+    ('pickup_phase', (), np.float32, 0.0),
+    ('pickup_angle', (), np.float32, 0.0),
+    #: A collectible sprite shaded by the world's lights (``collect_lit``),
+    #: and the light at it (rgb; 1 for a row that is not lit), written by
+    #: :meth:`EntityTable.light_pickups` when the lights or the pickups
+    #: change.
+    ('pickup_lit', (), bool, False),
+    ('pickup_light', (3,), np.float32, 1.0),
     #: Camera-relative recipes, chosen independently for each viewport.
     ('sprite_direction_ids', (8,), np.int32, SPRITE_NONE),
     ('monster_angle', (), np.float64, 0.0),
+    #: The icon over a monster's head (engine.monster_constants.ALERT_ICON_*,
+    #: its ``alert_icon``): 0 for none, and for a dead or hidden monster.
+    ('monster_alert', (), np.uint8, 0),
     #: Interned model recipe id; -1 means no model.
     ('model_recipe_id', (), np.int32, -1),
     #: Model transform, a flattened mat4, and its normal matrix padded to 12.
@@ -950,6 +1020,10 @@ class EntityTable:
         '_effect_published', '_effect_static',
         'draw_version', 'class_version', '_aux_given',
         'light_version', '_explosions_lit',
+        'alert_version', '_alert_key', '_alert_rows',
+        'pickup_look', 'pickup_version', '_pickup_neon_keys', '_pickup_rows_key',
+        '_pickup_rows', '_pickup_spin_rows', '_pickup_lit_rows', '_pickup_faced',
+        '_pickup_lighting', '_pickup_light_key',
         '__weakref__'))
 
     def __init__(self):
@@ -973,6 +1047,26 @@ class EntityTable:
         #: Whether an explosion's light was playing at the last tick: the
         #: tick after the last one ends still writes its lights (off).
         self._explosions_lit = True
+        #: Moves when any row's ``monster_alert`` changes (alert_slots).
+        self.alert_version = 0
+        self._alert_key = None
+        self._alert_rows = np.empty(0, dtype=np.int32)
+        #: The pickup settings the rows are resolved under
+        #: (engine.pickup_look.PickupLook; set_pickup_look).
+        self.pickup_look = _pickup_look.DEFAULT_LOOK
+        #: Moves when any row's ``pickup_spin`` or ``pickup_lit`` may have
+        #: changed: which rows the pickup pass draws (pickup_rows).
+        self.pickup_version = 0
+        #: The Neon faces' sprite ids, interned with the first icon row.
+        self._pickup_neon_keys = None
+        self._pickup_rows_key = None
+        self._pickup_rows = self._pickup_spin_rows = self._pickup_lit_rows = (
+            _read_only(np.empty(0, dtype=np.int32)))
+        self._pickup_lighting = None
+        self._pickup_light_key = None
+        #: The spinning rows last turned to face the overhead camera (None
+        #: while they spin): advance_pickups writes their angle once.
+        self._pickup_faced = None
         self.count = 0
         #: slot -> the entity's stable UUID.  Never indexed in the frame loop.
         self.ids: list = []
@@ -1267,12 +1361,170 @@ class EntityTable:
         self._slot_of_obj = dict(peer._slot_of_obj)
         self._effect_published = None
         self._explosions_lit = True
+        self.pickup_look = peer.pickup_look
+        self._pickup_neon_keys = peer._pickup_neon_keys
+        self.pickup_version += 1
+        self._pickup_lighting = None
+        self._pickup_light_key = None
+        self._pickup_faced = None
         self.generation += 1
         self.draw_version += 1
         self.class_version += 1
         for name in ('all_slots', 'light_slots', 'portal_slots', 'monster_slots',
                      'path_node_slots', 'effect_slots'):
             getattr(self, name).flags.writeable = False
+
+    # -- weapon pickups (engine.pickup_look) ---------------------------------
+
+    def _neon_keys(self):
+        """The Neon faces' sprite ids, by icon: interned once."""
+        keys = self._pickup_neon_keys
+        if keys is None:
+            keys = self._pickup_neon_keys = np.array(
+                [self.intern_sprite(_prop_sprite_recipe(icon.neon_sprite))
+                 for icon in _pickup_look.WEAPON_ICONS], dtype=np.int32)
+        return keys
+
+    def _resolve_pickup(self, slot, thing, props):
+        """A row's pickup columns, from its properties and the pickup look.
+        Runs where the row's sprite is resolved, after it."""
+        flat = self.sprite_key_id[slot]
+        icon, lit = -1, False
+        if Prop is not None and isinstance(thing, Prop):
+            icon = _pickup_look.icon_of(props)
+            lit = _pickup_look.is_lit_pickup(props)
+        spin = 0
+        self.pickup_flat_key[slot] = flat
+        self.pickup_icon[slot] = icon
+        if icon >= 0:
+            look = self.pickup_look
+            if look.neon:
+                self.sprite_key_id[slot] = self._neon_keys()[icon]
+            if look.rotates:
+                spin = (_pickup_look.SPIN_SQUARE if look.neon
+                        else _pickup_look.SPIN_ROUND)
+            self.pickup_edge[slot] = _pickup_look.EDGE_COLOURS[int(look.neon), icon]
+            self.pickup_phase[slot] = _pickup_look.spin_phase(props.get('id'))
+        if self.pickup_spin[slot] != spin or self.pickup_lit[slot] != lit:
+            self.pickup_version += 1
+        self.pickup_spin[slot] = spin
+        self.pickup_lit[slot] = lit
+        if not lit:
+            self.pickup_light[slot] = 1.0
+
+    def set_pickup_look(self, look):
+        """Resolve the weapon pickups under *look* (a PickupLook): their faces,
+        spins and edges, as one gather over the icon rows. Nothing happens
+        while the look is the one the rows have."""
+        if look == self.pickup_look:
+            return False
+        self.pickup_look = look
+        n = self.count
+        rows = np.flatnonzero(self.pickup_icon[:n] >= 0)
+        if len(rows):
+            icons = self.pickup_icon[rows].astype(np.intp)
+            if look.neon:
+                self.sprite_key_id[rows] = self._neon_keys()[icons]
+            else:
+                self.sprite_key_id[rows] = self.pickup_flat_key[rows]
+            self.pickup_spin[rows] = (
+                0 if not look.rotates
+                else _pickup_look.SPIN_SQUARE if look.neon
+                else _pickup_look.SPIN_ROUND)
+            self.pickup_edge[rows] = _pickup_look.EDGE_COLOURS[int(look.neon), icons]
+            self.draw_version += 1
+            self.pickup_version += 1
+        return True
+
+    def _pickup_row_sets(self):
+        key = (self.generation, self.pickup_version, self.count)
+        if self._pickup_rows_key != key:
+            n = self.count
+            spin = self.pickup_spin[:n] != 0
+            lit = self.pickup_lit[:n]
+            self._pickup_rows = _read_only(np.flatnonzero(spin | lit).astype(np.int32))
+            self._pickup_spin_rows = _read_only(np.flatnonzero(spin).astype(np.int32))
+            self._pickup_lit_rows = _read_only(np.flatnonzero(lit).astype(np.int32))
+            self._pickup_rows_key = key
+        return self._pickup_rows, self._pickup_spin_rows, self._pickup_lit_rows
+
+    def pickup_rows(self):
+        """The rows the pickup pass draws: spinning or lit (read-only, the
+        same array while they are the same rows)."""
+        return self._pickup_row_sets()[0]
+
+    def spinning_rows(self):
+        """The rows that spin under the pickup look (read-only)."""
+        return self._pickup_row_sets()[1]
+
+    def lit_pickup_rows(self):
+        """The pickups lit by the world (read-only)."""
+        return self._pickup_row_sets()[2]
+
+    def advance_pickups(self, clock, facing=False):
+        """Turn the spinning pickups to play-clock time *clock* (seconds): one
+        vectorised step over their rows. A table with none does nothing.
+
+        *facing* (the overhead camera) holds every spinning pickup still with
+        its face to the camera (angle 0) instead: written once when the rows
+        change, not each frame."""
+        rows = self._pickup_row_sets()[1]
+        if len(rows):
+            if facing:
+                if self._pickup_faced is not rows:
+                    self.pickup_angle[rows] = 0.0
+                    self._pickup_faced = rows
+            else:
+                self._pickup_faced = None
+                self.pickup_angle[rows] = _pickup_look.spin_angles(
+                    clock, self.pickup_phase[rows])
+        return len(rows)
+
+    def light_pickups(self, play_mode=False, sight=None):
+        """Write the light at each lit pickup (``pickup_light``) from the
+        table's lights. Worked out again only when a light, a pickup or the
+        rows may have changed (the versions say so); a table without a lit
+        pickup does nothing. *sight(start, end)*, when given, says whether a
+        wall stands between two points (traced to shadow-casting lights)."""
+        rows = self._pickup_row_sets()[2]
+        if not len(rows):
+            return False
+        key = (self.generation, self.draw_version, self.light_version,
+               self.pickup_version, bool(play_mode), sight is not None)
+        if key == self._pickup_light_key:
+            return False
+        lights = self.light_slots
+        if len(lights):
+            keep = self.light_enabled[lights].copy()
+            entity = lights < self.count
+            if play_mode:
+                # In the running world a hidden light gives no light.
+                keep[entity] &= ~self.hidden[lights[entity]]
+            # Water caustics light the water's floor, not what is above it.
+            keep &= self.light_caustic[lights, 0] <= 0.0
+            lights = lights[keep]
+        lighting = self._pickup_lighting
+        if lighting is None:
+            lighting = self._pickup_lighting = _pickup_look.PickupLighting()
+        lighting.update(self, rows, lights, sight)
+        self._pickup_light_key = key
+        return True
+
+    def alert_slots(self):
+        """The monster rows showing an icon over their heads.
+
+        Worked out again only when a row's icon changed or the rows did; with
+        no monster alerted it is the same empty array every frame.
+        """
+        key = (self.generation, self.alert_version)
+        if self._alert_key != key:
+            monsters = self.monster_slots
+            if len(monsters):
+                self._alert_rows = monsters[self.monster_alert[monsters] != 0]
+            else:
+                self._alert_rows = np.empty(0, dtype=np.int32)
+            self._alert_key = key
+        return self._alert_rows
 
     def _refresh_in_place(self, things, epoch, dirty_objects, effect_store=None):
         """An editor transaction on an unchanged row set: re-resolve its rows.
@@ -2054,11 +2306,30 @@ class EntityTable:
         self.sprite_wound[slot] = (
             2.0 * (min(15, wounds) + 16 * ((id(thing) >> 4) % 16)) if wounds > 0 else 0.0)
         carry_yaw = _carry_sprite_yaw(thing)
+        if '_sprite_up' in props and self.class_bits[slot] & ENT_MONSTER:
+            # A monster stood along another up in a gravity volume
+            # (engine.monster_gravity): a code no fixed yaw can be, which
+            # the sprite shader turns into that up.
+            from .monster_gravity import sprite_up_code
+            code = sprite_up_code(props)
+            if code is not None:
+                carry_yaw = code
         self.sprite_fixed_yaw[slot] = carry_yaw
         self.sprite_overlay[slot] = bool(props.get('_sprite_overlay', False))
         self.sprite_key_id[slot] = self.intern_sprite(sprite_candidates(thing))
+        self._resolve_pickup(slot, thing, props)
         self.sprite_direction_ids[slot] = SPRITE_NONE
         self.monster_angle[slot] = _float_property(props.get('angle', 0.0))
+        alert = 0
+        if (self.class_bits[slot] & ENT_MONSTER and not props.get('dead')
+                and not props.get('hidden')):
+            try:
+                alert = int(props.get('alert_icon', 0) or 0)
+            except (TypeError, ValueError):
+                alert = 0
+        if self.monster_alert[slot] != alert:
+            self.monster_alert[slot] = alert
+            self.alert_version += 1
         if self.class_bits[slot] & ENT_MONSTER and not props.get('dead'):
             self.sprite_direction_ids[slot] = [
                 self.intern_sprite(_monster_sprite_candidates(props, rotation))
@@ -2340,8 +2611,12 @@ class EntityTable:
                 self.portal_color[slot] = 1.0
             self.portal_show_rim[slot] = _bool_property(
                 props.get('show_rim', True), True)
+            self.portal_shimmer[slot] = shimmer_of(props)
+            self.portal_shimmer_pulse[slot] = _bool_property(
+                props.get('shimmer_pulse', SHIMMER_PULSE_DEFAULT),
+                SHIMMER_PULSE_DEFAULT)
             self.portal_glasses[slot] = _bool_property(
-                props.get('glasses', True), True)
+                props.get('glasses', GLASSES_DEFAULT), GLASSES_DEFAULT)
             self.portal_basis[slot] = np.asarray(
                 basis_from_rotation(props.get(
                     'rotation', [props.get('angle', 0.0), 0.0, 0.0])),
@@ -2354,6 +2629,8 @@ class EntityTable:
             self.portal_width_height[slot] = 0.0
             self.portal_color[slot] = 1.0
             self.portal_show_rim[slot] = False
+            self.portal_shimmer[slot] = 0
+            self.portal_shimmer_pulse[slot] = False
             self.portal_glasses[slot] = False
             self.portal_basis[slot] = 0.0
 

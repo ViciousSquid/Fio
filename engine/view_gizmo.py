@@ -24,8 +24,10 @@ from PyQt5.QtGui import QColor, QFont, QPainterPath, QPen, QPolygonF
 from PyQt5.QtWidgets import QApplication
 
 from editor import transform_gizmo as tg
+from editor.component_edit import begin_component_drag
 from engine import brush_geometry, brush_placement
 from engine.change_journal import touch
+from engine.physics.rules import STANDARD_MASS
 from engine.prop_entity import is_physics_prop, scaled_mass
 
 #: Blender's active-tool blue, for the mode chips.
@@ -63,16 +65,36 @@ class ViewGizmo:
     def dragging(self):
         return self.drag is not None
 
+    def _controller(self):
+        """The editor's component controller while a component mode (Vertex,
+        Edge, Face) is on, else ``None``: the gizmo then moves the selected
+        components, Move only, with the drag a component drag is."""
+        if not self.view.components._component_mode_active():
+            return None
+        return self.editor.components
+
+    def _mode(self):
+        return tg.MOVE if self._controller() is not None else self.mode
+
     def active(self):
         """Whether the gizmo is shown and can be grabbed."""
         view = self.view
         if view.play_mode or self.editor.primary_selection() is None:
             return False
+        controller = self._controller()
+        if controller is not None:
+            # The selected corners, edges or faces -- not while a press on one
+            # drags it (its own drag has the mouse).
+            return (bool(controller.selection) and not view.face_mode_active
+                    and (controller.drag is None or self.drag is not None))
         if (view.face_mode_active or view.terrain_sculpt_active
                 or view.decal_tool.active or view.components._component_mode_active()):
             return False
         if getattr(self.editor, 'clip_mode', False):
             return False
+        bend_active = getattr(self.editor, 'bend_active', None)
+        if bend_active is not None and bend_active():
+            return False                # Bend mode's steps have the keys
         return True
 
     def set_mode(self, mode):
@@ -111,9 +133,19 @@ class ViewGizmo:
 
     def centre(self):
         """Where the gizmo sits: the pivot while rotating, otherwise the
-        centre of the selection's bounds (Blender's bounding-box centre)."""
+        centre of the selection's bounds (Blender's bounding-box centre) --
+        of the selected components' in a component mode."""
         if self.drag is not None and self.drag.get('pivot') is not None:
             return self.drag['pivot']
+        controller = self._controller()
+        if controller is not None:
+            if not controller.selection:
+                return None
+            centre = np.mean([np.asarray(r.position, dtype=float)
+                              for r in controller.selection], axis=0)
+            if self.drag is not None:
+                centre = centre + self.drag['applied']
+            return centre
         centre = self.editor.selection_centre()
         if centre is None:
             return None
@@ -124,7 +156,7 @@ class ViewGizmo:
         if centre is None:
             return None
         cam, right, up, _ = self._camera()
-        return tg.layout(self.mode, centre, self._project_fn(), cam, right, up)
+        return tg.layout(self._mode(), centre, self._project_fn(), cam, right, up)
 
     def _ray(self, x, y):
         o, d = self.view.picking.get_ray_from_mouse(x, y)
@@ -182,6 +214,8 @@ class ViewGizmo:
         drag = self._start(handle, lay, x, y)
         if drag is None:
             return False
+        if 'component' in drag:
+            self.editor.components.begin_drag(drag['component'])
         # One undo step for the drag. Taken on the state: the map is marked
         # modified when the drag is released having changed something, not
         # by a click on a handle.
@@ -200,22 +234,26 @@ class ViewGizmo:
                 'centre0': centre, 'centre0_px': lay.centre_px,
                 'to_camera': lay.to_camera.copy(), 'right': lay.camera_right,
                 'up': lay.camera_up, 'radius': lay.radius_world,
-                'group': self._group(), 'readout': ''}
+                'group': [], 'readout': ''}
+        controller = self._controller()
+        if controller is not None:
+            # The selected components, moved by the drag a mouse drag on them
+            # is (component_edit), so a hull that would collapse is refused
+            # the same way.
+            if not kind.startswith('move'):
+                return None
+            moving = begin_component_drag(controller.selection)
+            if moving is None or moving.is_empty():
+                return None
+            drag['component'] = moving
+            return self._start_move(drag, handle, lay, ray_o, ray_d, centre)
+        drag['group'] = self._group()
         if not drag['group']:
             return None
         drag['restore'] = _snapshot(self.editor.with_group_mates(
             list(self.editor.selected_objects_list()) + drag['group']))
-        if kind == 'move_axis':
-            t0 = tg.ray_axis_param(ray_o, ray_d, centre, tg.AXES[handle[1]])
-            if t0 is None:
-                return None
-            drag.update(t0=t0, applied=np.zeros(3))
-        elif kind in ('move_plane', 'move_view'):
-            normal = tg.AXES[handle[1]] if kind == 'move_plane' else lay.to_camera
-            p0 = tg.ray_plane(ray_o, ray_d, centre, normal)
-            if p0 is None:
-                return None
-            drag.update(p0=p0, normal=np.array(normal), applied=np.zeros(3))
+        if kind.startswith('move'):
+            return self._start_move(drag, handle, lay, ray_o, ray_d, centre)
         elif kind == 'rotate_axis':
             axis = tg.AXES[handle[1]]
             drag.update(pivot=centre, axis=axis, raw=0.0, applied=0.0)
@@ -263,6 +301,24 @@ class ViewGizmo:
             return None
         return drag
 
+    @staticmethod
+    def _start_move(drag, handle, lay, ray_o, ray_d, centre):
+        kind = handle[0]
+        if kind == 'move_axis':
+            t0 = tg.ray_axis_param(ray_o, ray_d, centre, tg.AXES[handle[1]])
+            if t0 is None:
+                return None
+            drag.update(t0=t0, applied=np.zeros(3))
+        elif kind in ('move_plane', 'move_view'):
+            normal = tg.AXES[handle[1]] if kind == 'move_plane' else lay.to_camera
+            p0 = tg.ray_plane(ray_o, ray_d, centre, normal)
+            if p0 is None:
+                return None
+            drag.update(p0=p0, normal=np.array(normal), applied=np.zeros(3))
+        else:
+            return None
+        return drag
+
     def _nearest_ring_point(self, lay, axis, x, y):
         a, b = tg.plane_axes(axis)
         project = self._project_fn()
@@ -303,6 +359,8 @@ class ViewGizmo:
         if drag is None:
             return False
         self.drag = None
+        if 'component' in drag:
+            return self._release_components(drag)
         if 'snapshot' in drag:
             # A box brush scaled as a plane set is a box again.
             for obj, lo0, hi0, geo, pos0, size0 in drag['snapshot']['brushes']:
@@ -330,9 +388,29 @@ class ViewGizmo:
             return False
         # Exactly as it was: stepping back by the inverse would leave float
         # dust, and a box brush that was turned would stay an angled brush.
-        _restore(drag['restore'])
+        if 'component' in drag:
+            self.editor.components.cancel_drag()
+        else:
+            _restore(drag['restore'])
         self.drag = None
         self.editor.state.discard_last_checkpoint()
+        refresh = getattr(self.editor, 'refresh_views', None)
+        if refresh is not None:
+            refresh()
+        self.view.update()
+        return True
+
+    def _release_components(self, drag):
+        """A component move let go: kept as a mouse drag on them is
+        (ComponentController.commit_drag), one undo step when it moved."""
+        controller = self.editor.components
+        brushes = list(drag['component'].brushes)
+        if not controller.commit_drag():
+            self.editor.state.discard_last_checkpoint()
+        else:
+            self.editor.mark_as_modified()
+            self.editor.state.mark_world_changed(tuple(brushes))
+            self.editor.state.mark_lighting_dirty()
         refresh = getattr(self.editor, 'refresh_views', None)
         if refresh is not None:
             refresh()
@@ -372,7 +450,11 @@ class ViewGizmo:
             delta = np.array([tg.snap(float(v), grid) for v in delta])
         step = delta - drag['applied']
         if np.any(np.abs(step) > 1e-9):
-            self._translate(drag['group'], step)
+            if 'component' in drag:
+                # A component drag is rebuilt from its press for the total.
+                self.editor.components.update_drag(delta)
+            else:
+                self._translate(drag['group'], step)
             drag['applied'] = delta
         parts = ["%s %g" % (tg.AXIS_NAMES[k], round(float(drag['applied'][k]), 3))
                  for k in range(3) if abs(drag['applied'][k]) > 1e-9]
@@ -483,7 +565,7 @@ class ViewGizmo:
                  for obj, _, _ in things if hasattr(obj, 'get_volume_size')}
         # A prop_physics' mass goes with its volume: from the mass it had
         # when the drag began, so a drag's steps do not compound.
-        masses = {id(obj): obj.properties.get('mass', 1.0)
+        masses = {id(obj): obj.properties.get('mass', STANDARD_MASS)
                   for obj, _, _ in things if is_physics_prop(obj)}
         return {'brushes': brushes, 'things': things, 'extent': hi - lo,
                 'volume_sizes': sizes, 'masses': masses}
@@ -572,8 +654,9 @@ class ViewGizmo:
                 self._paint_constraint(painter, lay)
             if lay is not None:
                 {tg.MOVE: self._paint_move, tg.ROTATE: self._paint_rotate,
-                 tg.SCALE: self._paint_scale}[self.mode](painter, lay)
-            self._paint_chips(painter)
+                 tg.SCALE: self._paint_scale}[self._mode()](painter, lay)
+            if self._controller() is None:
+                self._paint_chips(painter)              # Move alone for components
             if self.drag is not None and self.drag['readout']:
                 self._paint_readout(painter, self.drag['readout'])
         finally:
@@ -828,7 +911,7 @@ class ViewGizmo:
             bg = CHIP_ACTIVE if on else ((70, 70, 70) if hot else (38, 38, 38))
             painter.setPen(Qt.NoPen)
             painter.setBrush(_qc(bg, 235))
-            painter.drawRoundedRect(rect, 4.0, 4.0)
+            painter.drawRect(rect)
             painter.setPen(_qc((255, 255, 255) if on else (205, 205, 205)))
             painter.drawText(rect, Qt.AlignCenter, text)
             self._chip_rects.append((rect, mode))
@@ -850,7 +933,7 @@ class ViewGizmo:
         rect = QRectF(8.0, 8.0 + fm.height() + 14.0, w, h)
         painter.setPen(Qt.NoPen)
         painter.setBrush(_qc((20, 20, 20), 210))
-        painter.drawRoundedRect(rect, 4.0, 4.0)
+        painter.drawRect(rect)
         painter.setPen(_qc((255, 255, 255)))
         painter.drawText(rect.adjusted(10, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, text)
         painter.setPen(_qc((160, 160, 160)))

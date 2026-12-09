@@ -6,6 +6,7 @@ indexed by geometry handle.
 """
 
 import ctypes
+import itertools
 import math
 import weakref
 
@@ -13,9 +14,15 @@ import numpy as np
 import OpenGL.GL as gl
 from . import gl_state
 
-from engine import brush_geometry
+from engine import brush_faces, brush_geometry
+from engine import patch_geometry
 from engine import render_table
 from .geo_store import GeoStore
+
+#: Serials for what a pass's face layout stands on (:meth:`GeometryMixin.
+#: _geo_layout_key`): never reused, so a replaced arena or handle set is
+#: never mistaken for the one it replaced.
+_SERIALS = itertools.count(1)
 
 
 # Cube face order — index maps to the face's 6-vertex run in the cube VAO
@@ -122,6 +129,8 @@ def tessellate_geo(record):
     convex = record.convex
     if convex is None or not convex.is_valid:
         return None
+    if getattr(record, 'patch', None) is not None:
+        return tessellate_patch(record)
     origin = record.origin
     scale = record.scale
 
@@ -199,6 +208,49 @@ def tessellate_geo(record):
     return out
 
 
+def tessellate_patch(record):
+    """A curve's mesh (:mod:`engine.patch_geometry`), in the layout
+    :func:`tessellate_geo` gives a convex brush: one face run carrying the
+    curve's material, one-sided as Quake III draws a patch (the side its
+    normals face; Invert shows the other), and its tessellation grid as the
+    edge lines a selection outline and the wireframe mode draw. The box
+    planes only give the anchor and the material. NumPy from the control
+    grid to the float32 block the shared store uploads."""
+    convex = record.convex
+    mesh = patch_geometry.tessellate(patch_geometry.thawed(record.patch))
+    origin = record.origin
+    scale = record.scale
+    local = (mesh.positions - origin) / scale
+    # As for a convex face: a local normal the model's normal matrix maps
+    # back to the world one.
+    normals = mesh.normals * scale
+    lengths = np.linalg.norm(normals, axis=1)
+    lengths[lengths < 1e-12] = 1.0
+    normals = normals / lengths[:, None]
+    vertices = np.concatenate([local, normals, mesh.uvs], axis=1)[mesh.indices.reshape(-1)]
+    vertices = np.ascontiguousarray(vertices, dtype=np.float32)
+    count = len(vertices)
+    if not count:
+        return None
+
+    rows, cols = mesh.rows, mesh.cols
+    grid = local.reshape(rows, cols, 3)
+    lines = np.concatenate([
+        np.stack([grid[:, :-1], grid[:, 1:]], axis=2).reshape(-1, 2, 3),
+        np.stack([grid[:-1, :], grid[1:, :]], axis=2).reshape(-1, 2, 3)])
+
+    face = convex.faces[0]
+    out = GeoMeshData()
+    out.vertices = vertices
+    out.edges = np.ascontiguousarray(lines.reshape(-1), dtype=np.float32)
+    out.count = count
+    out.side_count = count
+    out.edge_count = 2 * len(lines)
+    out.has_flat_top = False
+    out.faces = [(face, convex.planes[face['plane']], 0, count, mesh.extent)]
+    return out
+
+
 class GeoHandles:
     """One RenderTable's geometry handles, resolved to cached meshes.
 
@@ -217,12 +269,14 @@ class GeoHandles:
     COLUMNS = (('vao', np.int64), ('face_vao', np.int64), ('page', np.intp),
                ('start', np.intp), ('slot', np.intp), ('run_base', np.intp),
                ('run_len', np.intp), ('count', np.intp))
-    __slots__ = ('table', 'version', 'serials', 'meshes', 'used') + tuple(
+    __slots__ = ('table', 'version', 'serial', 'serials', 'meshes', 'used') + tuple(
         name for name, _ in COLUMNS)
 
     def __init__(self, table):
         self.table = weakref.ref(table)
         self.version = None
+        #: Moves whenever the columns are rewritten (a re-sync, a compaction).
+        self.serial = next(_SERIALS)
         self.serials = np.zeros(0, dtype=np.int64)
         for name, dtype in self.COLUMNS:
             setattr(self, name, np.zeros(0, dtype=dtype))
@@ -313,6 +367,7 @@ class GeometryMixin:
                 entry.run_base = np.fromiter(
                     (m.run_base if m is not None else 0 for m in held),
                     dtype=np.intp, count=len(held))
+                entry.serial = next(_SERIALS)
 
     # -- per-table handle arrays ---------------------------------------------
 
@@ -332,6 +387,21 @@ class GeometryMixin:
         if entry.version != table.geometry_version:
             self._sync_geo_handles(entry, table)
         return entry
+
+    def _geo_layout_key(self, table):
+        """What a pass's face layout for *table* stands on besides the rows
+        it draws: the table's geometry, this renderer's handle columns for
+        it, the face-run arena and the store's pages. Each part is a version
+        or a serial that moves whenever it is rewritten, so a layout derived
+        under an equal key is exactly what deriving it again would give.
+        Looked at, never made: nothing is built or synced here."""
+        entry = self._geo_by_table.get(id(table))
+        arena = self.__dict__.get('_geo_run_arena')
+        store = self.__dict__.get('_geo_shared_store')
+        return (table.geometry_version,
+                entry.serial if entry is not None and entry.table() is table else None,
+                arena.serial if arena is not None else None,
+                store.serial if store is not None else None)
 
     def _sync_geo_handles(self, entry, table):
         """Follow *table*'s geometry records to their meshes, by serial.
@@ -407,6 +477,7 @@ class GeometryMixin:
         entry.serials = serials.copy()
         entry.meshes = meshes
         entry.version = table.geometry_version
+        entry.serial = next(_SERIALS)
 
     def _prepare_geo_meshes(self, table, slots):
         """``geometry handle -> BrushGeoMesh`` for the convex rows of *slots*.
@@ -511,7 +582,7 @@ class GeometryMixin:
         bits = 0
         if name == render_table.TEX_SKIP:
             bits |= RUN_SKIP
-        elif name == render_table.TEX_NODRAW:
+        elif name == render_table.TEX_NODRAW or brush_faces.is_nodraw_texture(name):
             bits |= RUN_NODRAW
         texture = 0 if bits & RUN_SKIP else self._resolve_face_texture(name)
         if material.natural:
@@ -568,6 +639,8 @@ class _RunArena:
     """
 
     def __init__(self):
+        #: Moves whenever rows are appended or moved.
+        self.serial = next(_SERIALS)
         self.used = 0
         self.dead = 0
         for name, shape, dtype in _RUN_COLUMNS:
@@ -586,6 +659,7 @@ class _RunArena:
 
     def append(self, runs):
         """Store *runs* (``_resolve_face_run`` tuples); ``(base, length)``."""
+        self.serial = next(_SERIALS)
         base, length = self.used, len(runs)
         self._grow(base + length)
         rows = slice(base, base + length)
@@ -620,4 +694,5 @@ class _RunArena:
             base += mesh.run_len
         self.used = base
         self.dead = 0
+        self.serial = next(_SERIALS)
         return True

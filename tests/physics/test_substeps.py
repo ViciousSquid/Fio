@@ -31,7 +31,7 @@ def _floor():
 def _body(centre, size, **props):
     x, y, z = centre
     entity = Prop(pos=[x, y - size[1] / 2.0, z], properties={
-        'physics_enabled': True, 'no_collision': False, 'mass': 1.0, 'gravity': False,
+        'physics_enabled': True, 'no_collision': False, 'mass': 20.0, 'gravity': False,
         'rotation': [0.0, 0.0, 0.0], 'linear_damping': 0.0, **props})
     brush = {'pos': [x, y, z], 'size': list(size), '_physics_body': True,
              '_physics_entity': entity}

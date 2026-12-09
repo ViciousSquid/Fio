@@ -10,6 +10,13 @@ from collections import deque
 import html
 import os
 import re
+import time
+
+#: When the application started (this module is imported at start-up), and
+#: how long after it the start-up banner stays pinned at the top of the
+#: console before the console follows the newest line again.
+_APP_START = time.monotonic()
+BANNER_PIN_SECONDS = 5.0
 
 
 #: Marks a buffered console line whose text is Fio's own HTML. Only
@@ -21,13 +28,31 @@ _MARKUP = '\x02fio-markup\x03'
 #: then ``level|serial|message``. Reserved characters, like _MARKUP: no
 #: outside text can carry it.
 _TOAST = '\x02fio-toast\x03'
+#: Marks the startup banner (its lines, joined by \x1f): the version, the
+#: website, the input handlers and the help hint, in one frame.
+_BANNER = '\x02fio-banner\x03'
+#: The banner's anchor in the console document (where it is pinned), and
+#: text it always holds (to tell whether it is in the document).
+_BANNER_ANCHOR = 'fio-banner'
+_BANNER_ANCHOR_TEXT = 'Fio version'
+
+#: Marks a group of lines drawn together in an outline (a title, then its
+#: lines, joined by \x1f): the ``missing`` listing.
+_GROUP = '\x02fio-group\x03'
+
+#: The filter category every toast is in: "All" and "Toasts" show them, any
+#: other category hides them (the entity filter and hide boxes never do).
+TOAST_CATEGORY = 'Toasts'
 
 #: A console toast's border, text, background and icon, by level (Fio's
-#: colours: success green, warning orange; error red, info blue).
+#: colours: success green, warning orange, notice yellow; error red, info
+#: blue). A notice is something left out that the user may want to know of,
+#: such as a sound skipped because its file is missing.
 TOAST_STYLES = {
     'success': ('#4CAF50', '#8fdc98', '#14231a', '\u2714'),
     'info':    ('#3d8ee8', '#82bdf6', '#121f2d', 'i'),
     'warning': ('#F08000', '#f7b866', '#2a1e0f', '!'),
+    'notice':  ('#e6c619', '#f5e27a', '#27240f', '!'),
     'error':   ('#e5533d', '#f3836f', '#2b1613', '\u2716'),
 }
 #: The copy button's image in the console document, and its link scheme.
@@ -178,6 +203,66 @@ HISTORY_LIMIT = 1000
 #: ``] command``. Not a log category: it has no filter of its own.
 ECHO_CATEGORY = '\x02echo\x03'
 _ECHO_PREFIX = '] '
+#: A file name's extension, for :func:`console_weights` (the name is bold,
+#: the folders before it are not).
+_FILE_EXTENSIONS = (
+    'png', 'jpg', 'jpeg', 'gif', 'bmp', 'tga', 'webp', 'hdr', 'exr', 'dds', 'ktx',
+    'svg', 'ico', 'wav', 'mp3', 'ogg', 'flac', 'json', 'obj', 'mtl', 'glb',
+    'gltf', 'bin', 'fbx', 'ttf', 'otf', 'fiopak', 'txt', 'md', 'csv', 'py',
+    'cfg', 'ini', 'log', 'mp4', 'webm')
+_RE_FILE_NAME = re.compile(
+    r'(?<![\w.\-])((?:[\w.\-]+/)*)([\w\-]+(?:\.[\w\-]+)*\.(?:'
+    + '|'.join(_FILE_EXTENSIONS) + r'))(?![\w\-])', re.IGNORECASE)
+_RE_HTML_TOKEN = re.compile(r'(<[^>]+>)')
+#: At a "." that starts a file extension ("showcase" + ".json").
+_RE_EXTENSION_AT = re.compile(r'\.(?:' + '|'.join(_FILE_EXTENSIONS) + r')(?![\w\-])', re.IGNORECASE)
+_RE_BOLD_STYLE = re.compile(r'font-weight\s*:\s*bold\s*;?\s*', re.IGNORECASE)
+_FILE_NAME_HTML = r'\1<span style="font-weight: 700;">\2</span>'
+
+
+def _tint(colour, amount, ground=(0x1b, 0x1b, 0x1b)):
+    """*colour* (``#rrggbb``) mixed *amount* of the way over the console's
+    dark ground: a card's body in its accent's hue."""
+    value = colour.lstrip('#')
+    rgb = [int(value[i:i + 2], 16) for i in (0, 2, 4)]
+    mixed = [round(g + (c - g) * amount) for c, g in zip(rgb, ground)]
+    return '#' + ''.join(f'{v:02x}' for v in mixed)
+
+
+def console_weights(line: str) -> str:
+    """*line* (console HTML) in the console's weights: what can be clicked
+    (a link) is bold; a file name is bold and the folders of its path are
+    not; nothing else is -- a ``<b>`` or a bold style anywhere else is
+    dropped, whoever wrote it."""
+    out = []
+    in_link = 0
+    for token in _RE_HTML_TOKEN.split(line):
+        if not token:
+            continue
+        if token.startswith('<'):
+            lower = token.lower()
+            if lower.startswith('<a ') or lower == '<a>':
+                in_link += 1
+            elif lower.startswith('</a'):
+                in_link = max(0, in_link - 1)
+            elif lower in ('</b>', '</strong>'):
+                token = '</span>'
+            elif lower in ('<b>', '<strong>'):
+                token = '<span>'
+            elif lower.startswith(('<b ', '<strong ')):
+                # <b style="..."> keeps its colour as a span, not its weight
+                token = '<span' + token[token.index(' '):]
+                token = _RE_BOLD_STYLE.sub('', token)
+            elif lower.startswith(('<span', '<td', '<p')):
+                token = _RE_BOLD_STYLE.sub('', token)
+            out.append(token)
+        elif in_link:
+            out.append(token)
+        else:
+            out.append(_RE_FILE_NAME.sub(_FILE_NAME_HTML, token))
+    return ''.join(out)
+
+
 _ECHO_HTML = "<br><span style='color: #F08000; font-weight: bold;'>] {}</span><br>"
 
 _RE_ANY_TAG = re.compile(r'</?[a-zA-Z][^>]*>')
@@ -211,6 +296,9 @@ def console_plain_text(category, message) -> str:
         _level, serial, text = _toast_parts(message)
         count = get_debug_logger().toast_count(serial)
         return text.translate(_MARKUP_CHARS) + (f'  \u00d7{count}' if count > 1 else '')
+    if message.startswith((_BANNER, _GROUP)):
+        body = message[len(_BANNER if message.startswith(_BANNER) else _GROUP):]
+        return '\n'.join(body.translate(_MARKUP_CHARS).split('\x1f'))
     if message.startswith(_NO_LINKS):
         return message[len(_NO_LINKS):].translate(_MARKUP_CHARS)
     if message.startswith(_MARKUP):
@@ -252,6 +340,8 @@ class DebugLogger(QObject):
     message_logged = pyqtSignal(str, str)  # (category, message)
     #: A toast was logged again while its card was recent: (serial, count).
     toast_repeated = pyqtSignal(str, int)
+    #: The start-up banner gained a line (the OpenGL line, once GL is up).
+    banner_changed = pyqtSignal()
 
     _instance = None
 
@@ -293,6 +383,41 @@ class DebugLogger(QObject):
         self._buffer.append((category, full_msg))
         self.message_logged.emit(category, full_msg)
 
+    def log_banner(self, lines):
+        """Log the startup banner: *lines* (the version first, then the
+        website, then the rest) drawn together in one frame. Lines added
+        with :meth:`add_banner_line` before it existed go at its bottom."""
+        if not self._enabled:
+            return
+        lines = list(lines) + getattr(self, '_banner_pending', [])
+        self._banner_pending = []
+        full_msg = _BANNER + '\x1f'.join(_plain(line).replace('\x1f', ' ') for line in lines)
+        self._buffer.append(('Info', full_msg))
+        self.message_logged.emit('Info', full_msg)
+
+    def log_group(self, category, title, lines):
+        """Log *title* and *lines* as one group, drawn in an outline."""
+        if not self._enabled:
+            return
+        parts = [title] + list(lines)
+        full_msg = _GROUP + '\x1f'.join(_plain(part).replace('\x1f', ' ') for part in parts)
+        self._buffer.append((category, full_msg))
+        self.message_logged.emit(category, full_msg)
+
+    def add_banner_line(self, line):
+        """Add *line* at the bottom of the start-up banner (as it is: no
+        category tag in front), or keep it for the banner still to come."""
+        if not self._enabled:
+            return
+        text = _plain(line).replace('\x1f', ' ')
+        for index in range(len(self._buffer) - 1, -1, -1):
+            category, message = self._buffer[index]
+            if str(message).startswith(_BANNER):
+                self._buffer[index] = (category, f"{message}\x1f{text}")
+                self.banner_changed.emit()
+                return
+        self._banner_pending = (getattr(self, '_banner_pending', []) + [text])[-4:]
+
     def log_unlinked(self, category: str, message: str):
         """Log a plain line the console draws without links: nothing in it
         (a number, a name, a value) becomes a click-to-filter link. For
@@ -303,9 +428,11 @@ class DebugLogger(QObject):
         self._buffer.append((category, full_msg))
         self.message_logged.emit(category, full_msg)
 
-    def log_toast(self, message: str, level: str = 'info'):
+    def log_toast(self, message: str, level: str = 'info', category=None):
         """Log a toast: drawn in the console as a card in its level's colour,
-        a block of its own, an error's with a copy button, no links in it."""
+        a block of its own, an error's with a copy button, no links in it.
+        Every toast is in the "Toasts" filter category; one given a
+        *category* (``'Renderer'``) is shown under that filter too."""
         if not self._enabled:
             return
         level = level if level in TOAST_STYLES else 'info'
@@ -332,8 +459,9 @@ class DebugLogger(QObject):
             self.toast_repeated.emit(serial, count)
             return
         full_msg = f"{_TOAST}{level}|{serial}|{words}"
-        self._buffer.append(('Info', full_msg))
-        self.message_logged.emit('Info', full_msg)
+        category = str(category) if category else TOAST_CATEGORY
+        self._buffer.append((category, full_msg))
+        self.message_logged.emit(category, full_msg)
 
     def toast_count(self, serial) -> int:
         """How many times toast *serial* was logged (its card's ``×N``)."""
@@ -461,11 +589,31 @@ def debug_log(category: str, message: str):
     get_debug_logger().log(category, message)
 
 
-def debug_log_toast(message: str, level: str = 'info'):
+def debug_log_banner(lines):
+    """The startup banner -- ``Fio version x.y.z.b``, the website, and the
+    other lines that belong with them -- in one frame; see
+    :meth:`DebugLogger.log_banner`."""
+    get_debug_logger().log_banner(lines)
+
+
+def debug_log_group(category: str, title: str, lines):
+    """*title* and its *lines* as one group in an outline (the ``missing``
+    listing); see :meth:`DebugLogger.log_group`."""
+    get_debug_logger().log_group(category, title, lines)
+
+
+def debug_log_banner_line(line: str):
+    """A line at the bottom of the start-up banner; see
+    :meth:`DebugLogger.add_banner_line`."""
+    get_debug_logger().add_banner_line(line)
+
+
+def debug_log_toast(message: str, level: str = 'info', category=None):
     """A toast in the console: a card in *level*'s colour (red errors, green
     successes...) -- a tinted body and an accent bar -- a block of its own, an
-    error's with a copy button, and no click-to-filter links in it."""
-    get_debug_logger().log_toast(message, level)
+    error's with a copy button, and no click-to-filter links in it. Shown
+    under the "All" and "Toasts" filters, and under *category*'s when given."""
+    get_debug_logger().log_toast(message, level, category)
 
 
 def debug_log_markup(category: str, markup: str):
@@ -632,6 +780,8 @@ class DebugConsole(QWidget):
         'Pathfinding': '#26A69A', # Teal — monster patrol / navigation
         'Plugins': '#42A5F5',   # Blue — plugin debug / init (default; loads/errors recoloured per-message)
         'Cutscene': '#66BB6A',  # Cutscene loads/errors are recoloured per-message
+        'Toasts': '#F08000',    # Every toast (loads, saves, warnings, missing files)
+        'Renderer': '#9FA8DA',  # Renderer switches and failures (toasts; also under Toasts)
     }
 
     # Per-message colours for the 'Plugins' category. All plugin messages share
@@ -662,7 +812,7 @@ class DebugConsole(QWidget):
             background-color: #2E7D32;
             color: white;
             border: 1px solid #1B5E20;
-            border-radius: 3px;
+            border-radius: 0px;
             padding: 3px 6px;
             font-weight: bold;
         }
@@ -676,7 +826,7 @@ class DebugConsole(QWidget):
             background-color: #43A047;
             color: white;
             border: 1px solid white;
-            border-radius: 3px;
+            border-radius: 0px;
             padding: 3px 6px;
             font-weight: bold;
         }
@@ -782,7 +932,7 @@ class DebugConsole(QWidget):
                 background-color: #444;
                 color: #ccc;
                 border: 1px solid #555;
-                border-radius: 3px;
+                border-radius: 0px;
                 padding: 3px 6px;
                 font-weight: bold;
             }
@@ -821,7 +971,7 @@ class DebugConsole(QWidget):
                 background-color: #444;
                 color: #ccc;
                 border: 1px solid #555;
-                border-radius: 3px;
+                border-radius: 0px;
                 padding: 3px 8px;
             }
             QPushButton:hover {
@@ -929,7 +1079,7 @@ class DebugConsole(QWidget):
             QFrame {
                 background-color: #252525;
                 border: 1px solid #333;
-                border-radius: 3px;
+                border-radius: 0px;
             }
         """)
         fp_layout = QVBoxLayout(filter_panel)
@@ -1014,7 +1164,7 @@ class DebugConsole(QWidget):
         prompt_label.setStyleSheet('color: #F08000; font-weight: bold; font-family: "Fio Mono"; font-size: 14px;')
 
         self.command_input = CommandInput()
-        self.command_input.setPlaceholderText("Enter command...")
+        self.command_input.setPlaceholderText("Enter Command (or type help)")
         self.command_input.setFont(QFont("Fio Mono", self.font_size))
         self.command_input.setStyleSheet("""
             QLineEdit {
@@ -1043,7 +1193,7 @@ class DebugConsole(QWidget):
                 color: #ddd;
                 border: 1px solid #555;
                 padding: 3px;
-                border-radius: 3px;
+                border-radius: 0px;
             }
             QComboBox:hover {
                 border-color: #F08000;
@@ -1104,6 +1254,12 @@ class DebugConsole(QWidget):
         logger = get_debug_logger()
         logger.message_logged.connect(self._on_message)
         logger.toast_repeated.connect(self._on_toast_repeated)
+        logger.banner_changed.connect(self._refresh_console)
+        # The banner stays pinned at the top until BANNER_PIN_SECONDS after
+        # start-up; then the console follows the newest line again.
+        remaining = _APP_START + BANNER_PIN_SECONDS - time.monotonic()
+        if remaining > 0:
+            QTimer.singleShot(int(remaining * 1000) + 50, self._scroll_to_latest)
 
     def _load_buffer(self):
         """Load any buffered messages that were logged before the console opened."""
@@ -1139,7 +1295,7 @@ class DebugConsole(QWidget):
         # Echo the command to the console exactly like Quake
         cursor = self.console.textCursor()
         cursor.movePosition(QTextCursor.End)
-        cursor.insertHtml(_ECHO_HTML.format(html.escape(cmd, quote=False)))
+        cursor.insertHtml(console_weights(_ECHO_HTML.format(html.escape(cmd, quote=False))))
         get_debug_logger().log_command_echo(cmd)
 
         # Add to local history and clear the line
@@ -1193,17 +1349,19 @@ class DebugConsole(QWidget):
         if count > 1:
             rows[0] += f'&nbsp;&nbsp;<b>\u00d7{count}</b>'
         # Only an error has the copy button (to put it on the clipboard);
-        # a success, warning or note is just its words.
-        copy = (f'&nbsp;&nbsp;<a href="{_TOAST_COPY_LINK}{serial}" '
-                f'title="Copy the error">'
+        # a success, warning or note is just its words. No tooltip, like
+        # the close button: one popping over the toasts gets in the way.
+        copy = (f'&nbsp;&nbsp;<a href="{_TOAST_COPY_LINK}{serial}">'
                 f'<img src="{_TOAST_COPY_IMAGE}" width="16" height="16" '
                 f'style="vertical-align: middle;"></a>'
                 if level == 'error' else '')
         # The close button: tiny, and shown (in the text's colour) only
         # while the card is highlighted -- otherwise drawn in the card's
         # own colour, and a click on it does nothing.
+        # No tooltip: the cross says what it does, and a tooltip popping
+        # over the toasts got in the way.
         close = (f'&nbsp;&nbsp;<a href="{_TOAST_CLOSE_LINK}{serial}" '
-                 f'title="Remove this toast" style="color: {close_ink}; '
+                 f'style="color: {close_ink}; '
                  f'text-decoration: none; font-size: small;">\u2715</a>')
         return ''.join(
             f'<p style="margin: 0; color: {ink};">'
@@ -1276,7 +1434,9 @@ class DebugConsole(QWidget):
         return found
 
     def _toast_serial_of(self, table):
-        if table is None or table.columns() < 2:
+        # A wrapper whose table has gone (PyQt can hand one back from the
+        # document's frame list while it is being changed) draws no card.
+        if table is None or sip.isdeleted(table) or table.columns() < 2:
             return None
         block = table.cellAt(0, 1).firstCursorPosition().block()
         it = block.begin()
@@ -1525,8 +1685,30 @@ class DebugConsole(QWidget):
         if html is not None:
             self._insert_lines([html])
 
+    def _banner_pinned(self):
+        return time.monotonic() < _APP_START + BANNER_PIN_SECONDS
+
     def _scroll_to_latest(self):
-        """Keep the console at the scrollbar's real maximum after output layout."""
+        """Keep the console at the scrollbar's real maximum after output
+        layout -- or, until BANNER_PIN_SECONDS after start-up, with the
+        start-up banner at its top."""
+        if self._banner_pinned():
+            document = self.console.document()
+            found = document.find(_BANNER_ANCHOR_TEXT)
+            if not found.isNull():
+                # The outermost table (the frame) holding the banner's text:
+                # its top edge at the top of the view.
+                table = found.currentTable()
+                while table is not None and table.parentFrame() is not None \
+                        and table.parentFrame() is not document.rootFrame():
+                    parent = table.parentFrame()
+                    table = parent if hasattr(parent, 'cellAt') else None
+                if table is not None:
+                    top = document.documentLayout().frameBoundingRect(table).top()
+                    self.console.verticalScrollBar().setValue(int(top))
+                else:
+                    self.console.scrollToAnchor(_BANNER_ANCHOR)
+                return
         scrollbar = self.console.verticalScrollBar()
         scrollbar.setValue(scrollbar.maximum())
 
@@ -1536,7 +1718,15 @@ class DebugConsole(QWidget):
             return
         cursor = self.console.textCursor()
         cursor.movePosition(QTextCursor.End)
-        cursor.insertHtml(''.join(lines))
+        joined = ''.join(lines)
+        # A card (a toast, an I/O event, a group) is a block of its own: the
+        # line break ending the line before it would leave an empty line
+        # above it, so that break goes.
+        joined = joined.replace('<br><table', '<table')
+        if joined.startswith('<table') and cursor.position() > 0 \
+                and cursor.block().text().endswith('\u2028'):
+            cursor.deletePreviousChar()        # a <br> is a line separator
+        cursor.insertHtml(joined)
         self.console.setTextCursor(cursor)
         self.console.ensureCursorVisible()
         self._scroll_to_latest()
@@ -1571,6 +1761,13 @@ class DebugConsole(QWidget):
         self._insert_lines(lines)
 
     def _format_message(self, category: str, message: str):
+        """One message as console HTML, or ``None`` if filtered out, in the
+        console's weights: links bold, file names bold, nothing else
+        (:func:`console_weights`)."""
+        line = self._format_message_html(category, message)
+        return None if line is None else console_weights(line)
+
+    def _format_message_html(self, category: str, message: str):
         """One message as a highlighted HTML line, or ``None`` if filtered out.
 
         A message is plain text: every ``<``, ``>`` and ``&`` in it is shown
@@ -1583,7 +1780,21 @@ class DebugConsole(QWidget):
             # A typed command, drawn as it was when entered (whatever the
             # filters: the live echo ignores them too).
             return _ECHO_HTML.format(html.escape(message[len(_ECHO_PREFIX):], quote=False))
+        if message.startswith(_BANNER):
+            return self._banner_html(message[len(_BANNER):].split('\x1f'))
+        if message.startswith(_GROUP):
+            if self.active_entity_filter:
+                body = message[len(_GROUP):]
+                if self.active_entity_filter not in body:
+                    return None
+            elif self.filter_combo.currentText() not in ("All", category or 'Info'):
+                return None
+            return self._group_html(category or 'Info', message[len(_GROUP):].split('\x1f'))
         if message.startswith(_TOAST):
+            if (not self.active_entity_filter
+                    and self.filter_combo.currentText()
+                    not in ("All", TOAST_CATEGORY, category)):
+                return None
             # A toast: a card in its colour -- its words (an error's with a
             # copy button), no icon in front -- and
             # no links in its words. No filter hides a toast: not the
@@ -1705,7 +1916,10 @@ class DebugConsole(QWidget):
             )
             if version_match:
                 version_html = self._version_banner_html(version_match.group(1))
-                return f'<span style="color: {color};">{version_html}</span><br>'
+                # Much bigger than the console's text; the link under it (its
+                # own line) stays the ordinary size.
+                return (f'<span style="color: {color}; font-size: {self.VERSION_BANNER_PX}px;">'
+                        f'{version_html}</span><br>')
 
         # A toast written to the console: plain words, none of them a
         # click-to-filter link -- not its numbers, names or values.
@@ -1749,7 +1963,14 @@ class DebugConsole(QWidget):
         FIRE_STYLE = 'color: #66BB6A; font-weight: bold;'
         EMPTY_STYLE = 'color: #E35335;'
 
+        # Only a wired brush or entity of the loaded world (a name and I/O)
+        # is a link; any other word -- a file name, a number, a sound -- stays
+        # plain text in the line's colour.
+        linkable = self._linkable_names()
+
         def get_link_html(name):
+            if name not in linkable:
+                return name
             return f'<a href="filter:{name}" style="{ENT_STYLE}" title="Click to filter by {name}">{name}</a>'
 
         def get_external_link_html(url):
@@ -1760,7 +1981,7 @@ class DebugConsole(QWidget):
                      else 'Open this link in your browser')
             return (
                 f'<a href="{url}" '
-                f'style="color: #26A69A; text-decoration: underline;" '
+                f'style="color: #26A69A; font-weight: bold; text-decoration: underline;" '
                 f'title="{title}">{url}</a>'
             )
 
@@ -1786,11 +2007,14 @@ class DebugConsole(QWidget):
 
         # Apply Regex substitutions to _msg_temp (protected string)
 
-        # A. Entity Names: "Name.Input"
-        _msg_temp = self._RE_ENTITY_DOT.sub(
-            lambda m: get_link_html(m.group(1)),
-            _msg_temp
-        )
+        # A. Entity Names: "Name.Input" -- not a file's name ("showcase.json",
+        # "cutscenes/showcase.json"), even when an entity has that name.
+        def _dot_link(m):
+            text = m.string
+            if (m.start() > 0 and text[m.start() - 1] in '/\\') or _RE_EXTENSION_AT.match(text, m.end()):
+                return m.group(1)
+            return get_link_html(m.group(1))
+        _msg_temp = self._RE_ENTITY_DOT.sub(_dot_link, _msg_temp)
 
         # B. Entity Names: "Name (type=...)"
         _msg_temp = self._RE_ENTITY_TYPE.sub(
@@ -1813,13 +2037,13 @@ class DebugConsole(QWidget):
 
         # E. "fire_output" -> Green
         _msg_temp = self._RE_FIRE_OUTPUT.sub(
-            f'<span style="{FIRE_STYLE}">\1</span>',
+            f'<span style="{FIRE_STYLE}">' + r'\1' + '</span>',
             _msg_temp
         )
 
         # F. "no connections" -> Red/Orange
         _msg_temp = self._RE_NO_CONNS.sub(
-            f'<span style="{EMPTY_STYLE}">\1</span>',
+            f'<span style="{EMPTY_STYLE}">' + r'\1' + '</span>',
             _msg_temp
         )
 
@@ -1829,8 +2053,24 @@ class DebugConsole(QWidget):
         # H. Style arrow -> as green arrow character
         _msg_temp = self._RE_ARROW.sub(' <span style="color: #66BB6A;">→</span> ', _msg_temp)
 
-        # Restore protected HTML tags and generated external anchors.
+        # Restore protected HTML tags and generated external anchors. A
+        # caller's own filter link (debug_log_markup, MonsterAI's coloured
+        # names) to something that is not a wired entity loses its link: its
+        # text stays, in the colour it was given, but is not clickable.
+        _open_anchors = []          # per open <a>: was it turned into a span?
         for _i, _tag in enumerate(_protected_tags):
+            if _tag.startswith('<a ') or _tag == '<a>':
+                unlink = False
+                if 'href="filter:' in _tag:
+                    target = html.unescape(_tag.split('href="filter:', 1)[1].split('"', 1)[0])
+                    unlink = target not in linkable
+                if unlink:
+                    style = re.search(r'style="([^"]*)"', _tag)
+                    _tag = f'<span style="{style.group(1) if style else ""}">'
+                _open_anchors.append(unlink)
+            elif _tag.lower() == '</a>' and _open_anchors:
+                if _open_anchors.pop():
+                    _tag = '</span>'
             _msg_temp = _msg_temp.replace(_placeholder("H", _i), _tag)
         for _i, _tag in enumerate(_external_links):
             _msg_temp = _msg_temp.replace(_placeholder("L", _i), _tag)
@@ -1838,8 +2078,123 @@ class DebugConsole(QWidget):
 
         # ---------------------------
 
+        # An I/O event, a collision and a speaker line are cards like a
+        # toast's: a tinted body and an accent bar down the left -- I/O in the
+        # toasts' blue, the others in their category's own colour. Named
+        # objects in them stay orange links; "(no connections)" stays red.
+        if filter_category in self.CARD_CATEGORIES:
+            if filter_category == 'IO':
+                border, ink, body, _icon = TOAST_STYLES['info']
+            else:
+                border = ink = color
+                body = _tint(color, 0.16)
+            return (f'<table cellspacing="0" cellpadding="0" border="0" '
+                    f'style="margin-top: 2px; margin-bottom: 2px;"><tr>'
+                    f'<td width="3" bgcolor="{border}"></td>'
+                    f'<td bgcolor="{body}" style="padding: 2px 8px 2px 7px;">'
+                    f'<span style="color: {ink};">{message}</span></td></tr></table>')
+
         # Format with HTML coloring for the main message body
         return f'<span style="color: {color};">{message}</span><br>'
+
+    #: Returns the names that may be links (see io_system.linked_entity_names);
+    #: set by the main window. Without one -- a console on its own -- no word
+    #: is an entity, so none is a link.
+    _link_names_source = None
+
+    def set_link_names_source(self, source):
+        """Name the callable giving the wired entity names of the loaded world."""
+        self._link_names_source = source
+
+    def _linkable_names(self):
+        source = self._link_names_source
+        if source is None:
+            return frozenset()
+        try:
+            return source()
+        except Exception:
+            return frozenset()
+
+    #: Categories whose lines are drawn as cards (see _format_message_html).
+    CARD_CATEGORIES = frozenset({'IO', 'Collision', 'Speaker'})
+
+    #: The startup banner's frame and its text.
+    BANNER_BORDER = '#4A6B73'
+    BANNER_BODY = '#141b1c'
+    BANNER_TEXT = '#d8e2e1'
+
+    def _banner_html(self, lines):
+        """The startup banner: a frame holding the version (large), the
+        website under it (ordinary size, a link) and the other lines."""
+        rows = []
+        # The OpenGL line: at the top, on its own, white on black.
+        gl_lines = [line for line in lines[1:] if line.startswith('OpenGL ')]
+        lines = [line for i, line in enumerate(lines) if i == 0 or not line.startswith('OpenGL ')]
+        for line in gl_lines:
+            rows.append(
+                '<table cellspacing="0" cellpadding="0" border="0" style="margin-bottom: 6px;"><tr>'
+                '<td bgcolor="#000000" style="padding: 2px 6px 2px 6px;">'
+                f'<span style="color: #ffffff;">{html.escape(line, quote=False)}</span>'
+                '</td></tr></table>')
+        for i, line in enumerate(lines):
+            text = html.escape(line, quote=False)
+            match = re.fullmatch(r"Fio version (?:version\s+)?(\d+\.\d+\.\d+\.\d+)", line) if i == 0 else None
+            if match:
+                rows.append(f'<span style="font-size: {self.VERSION_BANNER_PX}px;">'
+                            f'{self._version_banner_html(match.group(1))}</span>')
+            elif re.fullmatch(r'(?:https?://)?github\.com/vicioussquid/Fio\S*', line, re.IGNORECASE):
+                url = line if line.startswith('http') else 'https://' + line
+                url = html.escape(url, quote=True)
+                rows.append(f'<a href="{url}" style="color: #26A69A; font-weight: bold; '
+                            f'text-decoration: underline;" title="Open Fio on GitHub">{url}</a>')
+            else:
+                text = text.replace("'help'", "'<span style=\"color: #F08000;\">help</span>'")
+                rows.append(f'<span style="color: {self.BANNER_TEXT};">{text}</span>')
+        gl_boxes = ''.join(rows[:len(gl_lines)])
+        body = f'<a name="{_BANNER_ANCHOR}"></a>' + gl_boxes + '<br>'.join(rows[len(gl_lines):])
+        return (f'<table cellspacing="0" cellpadding="0" border="0" '
+                f'style="margin-top: 4px; margin-bottom: 4px;"><tr>'
+                f'<td bgcolor="{self.BANNER_BORDER}" style="padding: 1px;">'
+                f'<table cellspacing="0" cellpadding="0" border="0" width="100%"><tr>'
+                f'<td bgcolor="{self.BANNER_BODY}" style="padding: 8px 14px 8px 14px;">'
+                f'{body}</td></tr></table></td></tr></table>')
+
+    def _group_html(self, category, parts):
+        """A group: its title, then its lines -- each highlighted as an
+        ordinary line of *category* is (wired entities linked) -- in one
+        outline."""
+        title, lines = parts[0], parts[1:]
+        colour = self.CATEGORY_COLORS.get(category, '#FFFFFF')
+        rows = [f'<span style="color: {colour};">{html.escape(title, quote=False)}</span>']
+        saved_filter, self.active_entity_filter = self.active_entity_filter, None
+        try:
+            for line in lines:
+                row = self._format_line_body(category, line)
+                rows.append(row[:-4] if row.endswith('<br>') else row)
+        finally:
+            self.active_entity_filter = saved_filter
+        return (f'<table cellspacing="0" cellpadding="0" border="0" '
+                f'style="margin-top: 4px; margin-bottom: 4px;"><tr>'
+                f'<td bgcolor="{self.BANNER_BORDER}" style="padding: 1px;">'
+                f'<table cellspacing="0" cellpadding="0" border="0" width="100%"><tr>'
+                f'<td bgcolor="{self.BANNER_BODY}" style="padding: 6px 12px 6px 12px;">'
+                + '<br>'.join(rows) + '</td></tr></table></td></tr></table>')
+
+    def _format_line_body(self, category, line):
+        """*line* highlighted as an ordinary line of *category*, whatever
+        the filters (a group's line: its group was already let through)."""
+        combo = self.filter_combo
+        blocked = combo.blockSignals(True)
+        current = combo.currentText()
+        try:
+            combo.setCurrentText("All")
+            return self._format_message_html(category, line) or ''
+        finally:
+            combo.setCurrentText(current)
+            combo.blockSignals(blocked)
+
+    #: The startup "Fio version x.y.z.b" banner's text size, in pixels.
+    VERSION_BANNER_PX = 18
 
     def _version_banner_html(self, version: str) -> str:
         """Render the startup version banner without entity-filter links."""

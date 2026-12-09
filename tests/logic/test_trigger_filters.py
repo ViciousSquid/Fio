@@ -69,7 +69,7 @@ def _thing(kind, x=5, y=5, z=5, **props):
     return make_thing(cls, '%s-%s-%s' % (kind, x, z), (x, y, z), **props)
 
 def test_default_filter_is_player_only_and_unchanged_contacts_are_silent():
-    logic = _logic(props=[_thing('prop')], monsters=[_thing('monster')])
+    logic = _logic(props=[_thing('prop_physics')], monsters=[_thing('monster')])
 
     logic.trigger_runtime._poll_triggers()
     logic.trigger_runtime._poll_triggers()
@@ -79,7 +79,7 @@ def test_default_filter_is_player_only_and_unchanged_contacts_are_silent():
 
 
 def test_filters_select_props_and_monsters_without_player():
-    logic = _logic(props=[_thing('prop')], monsters=[_thing('monster')],
+    logic = _logic(props=[_thing('prop_physics')], monsters=[_thing('monster')],
                    filters=['props', 'monsters'])
 
     logic.trigger_runtime._poll_triggers()
@@ -88,8 +88,23 @@ def test_filters_select_props_and_monsters_without_player():
     assert logic.trigger_runtime.player_in_triggers == set()
 
 
+def test_a_plain_prop_is_scenery_and_never_activates_a_props_filter():
+    # 'props' means physics props (engine.actor_filters): a plain Prop never
+    # moves, so one inside a trigger would fire it at every start.
+    logic = _logic(props=[_thing('prop'), _thing('prop_physics', x=6)],
+                   filters=['props'])
+    logic.trigger_runtime._poll_triggers()
+    assert logic._events == [('enter', 'props')]
+
+
+def test_older_spellings_of_the_physics_filter_are_read():
+    from engine.logic_triggers import LogicTriggers
+    for spelling in (['prop_physics'], ['physics'], 'Prop, monsters'):
+        assert 'props' in LogicTriggers._trigger_filters({'trigger_filters': spelling})
+
+
 def test_enter_exit_reentry_is_tracked_per_entity():
-    prop = _thing('prop')
+    prop = _thing('prop_physics')
     logic = _logic(props=[prop], filters=['props'])
 
     for pos in ([5, 5, 5], [50, 50, 50], [5, 5, 5]):

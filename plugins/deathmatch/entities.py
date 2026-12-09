@@ -19,6 +19,9 @@ class DeathmatchSettings(Thing):
                                game_type="deathmatch", player_team="red", friendly_fire=False,
                                capture_limit=10, flag_return_time=40.0, team_skins=True).items():
             self.properties.setdefault(key, value)
+        # Flying Capture the Flag was removed: its maps and saves play as CTF.
+        if self.properties.get("game_type") == "fctf":
+            self.properties["game_type"] = "ctf"
 
 
 class DeathmatchBot(Monster):

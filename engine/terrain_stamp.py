@@ -112,31 +112,70 @@ def paint_file(terrain_dict: dict) -> dict:
     }
 
 
-def split_level(level: dict):
-    """``(level for the map file, paint file dict or None)``.
+#: The level key of a map's terrains after the first (engine.terrain_set),
+#: and the paint file's key for their paint, by terrain id.
+ADDITIONAL_KEY = 'additional_terrains'
+TERRAINS_KEY = 'terrains'
 
-    The paint and the stamps are taken out of a shallow copy of the level's
-    terrain dict; *level* itself is not changed. ``None`` when the level has
-    no terrain to keep paint for.
-    """
-    terrain = level.get(TERRAIN_KEY) if isinstance(level, dict) else None
-    if not isinstance(terrain, dict):
-        return level, None
+
+def _split_terrain(terrain: dict):
+    """``(terrain record for the map file, its paint)``: the paint and the
+    stamps taken out of a shallow copy; the record itself when it has none
+    to take."""
     data = paint_file(terrain)
     if any(key in terrain for key in _MOVED_KEYS) or MARKER_KEY in terrain:
-        level = dict(level)
         kept = {key: value for key, value in terrain.items()
                 if key not in _MOVED_KEYS and key != MARKER_KEY}
         if not _is_empty(data):
             # The map says it has a paint file, so loading it without one
             # can say what is missing (missing_paint_file).
             kept[MARKER_KEY] = True
+        terrain = kept
+    return terrain, data
+
+
+def split_level(level: dict):
+    """``(level for the map file, paint file dict or None)``.
+
+    The paint and the stamps are taken out of a shallow copy of the level's
+    terrain dict; *level* itself is not changed. ``None`` when the level has
+    no terrain to keep paint for. A map with several terrains keeps the
+    others' paint under :data:`TERRAINS_KEY`, by terrain id.
+    """
+    terrain = level.get(TERRAIN_KEY) if isinstance(level, dict) else None
+    if not isinstance(terrain, dict):
+        return level, None
+    kept, data = _split_terrain(terrain)
+    if kept is not terrain:
+        level = dict(level)
         level[TERRAIN_KEY] = kept
+    others = level.get(ADDITIONAL_KEY)
+    if isinstance(others, list) and others:
+        records, by_id = [], {}
+        for record in others:
+            terrain_id = record.get('id') if isinstance(record, dict) else None
+            if not isinstance(terrain_id, str):
+                records.append(record)
+                continue
+            record, paint = _split_terrain(record)
+            records.append(record)
+            if not _is_empty(paint):
+                by_id[terrain_id] = {"stamps": paint["stamps"], "paint": paint["paint"]}
+        if any(a is not b for a, b in zip(records, others)):
+            level = dict(level)
+            level[ADDITIONAL_KEY] = records
+        if by_id:
+            data[TERRAINS_KEY] = by_id
+            first = level.get(TERRAIN_KEY)
+            if not first.get(MARKER_KEY):
+                level = dict(level)
+                level[TERRAIN_KEY] = dict(first, **{MARKER_KEY: True})
     return level, data
 
 
 def _is_empty(data) -> bool:
-    return not data.get("stamps") and not data.get("paint")
+    return (not data.get("stamps") and not data.get("paint")
+            and not data.get(TERRAINS_KEY))
 
 
 def write_map_stamps(map_path: str, data) -> Optional[str]:
@@ -188,7 +227,7 @@ def join_level(level: dict, map_path: Optional[str]) -> dict:
     A map that still carries its paint (saved before it moved out) keeps it.
     A missing or unreadable paint file leaves the map as it is: unpainted.
     """
-    if not _wants_paint(level) or not map_path:
+    if not _any_wants_paint(level) or not map_path:
         return level
     path = paint_path(map_path)
     if path is None:
@@ -208,25 +247,52 @@ def _wants_paint(level) -> bool:
         terrain.get(key) for key in _MOVED_KEYS)
 
 
-def apply_stamp_delta(level: dict, data) -> dict:
-    """Lay a paint file over a level document: the map's terrain gets the
-    paint and the stamps the file holds. *data* is a parsed paint file;
-    anything else, or a level that already carries paint, leaves the level
-    as it is."""
-    if not _wants_paint(level) or not isinstance(data, dict) \
-            or data.get("format") not in _FORMATS:
-        return level
-    terrain = level[TERRAIN_KEY]
+def _carries_paint(terrain) -> bool:
+    return any(terrain.get(key) for key in _MOVED_KEYS)
+
+
+def _any_wants_paint(level) -> bool:
+    """:func:`_wants_paint`, or one of the map's other terrains wants it."""
+    if _wants_paint(level):
+        return True
+    others = level.get(ADDITIONAL_KEY) if isinstance(level, dict) else None
+    return isinstance(others, list) and any(
+        isinstance(r, dict) and not _carries_paint(r) for r in others)
+
+
+def _lay_paint(terrain: dict, entry: dict):
+    """Give terrain record *terrain* the paint and stamps of *entry*."""
     terrain.pop(MARKER_KEY, None)           # the file's own note; it is here
-    paint = data.get("paint")
+    paint = entry.get("paint")
     if isinstance(paint, dict):
         for key in PAINT_KEYS:
             if paint.get(key):
                 terrain[key] = paint[key]
-    stamps = data.get("stamps")
+    stamps = entry.get("stamps")
     stamps = [s for s in stamps if isinstance(s, dict)] if isinstance(stamps, list) else []
     if stamps:
         terrain[STAMPS_KEY] = stamps
+
+
+def apply_stamp_delta(level: dict, data) -> dict:
+    """Lay a paint file over a level document: the map's terrain gets the
+    paint and the stamps the file holds, and each of its other terrains
+    those the file keeps under its id. *data* is a parsed paint file;
+    anything else leaves the level as it is, as does a terrain that
+    already carries paint."""
+    if not isinstance(data, dict) or data.get("format") not in _FORMATS:
+        return level
+    if _wants_paint(level):
+        _lay_paint(level[TERRAIN_KEY], data)
+    by_id = data.get(TERRAINS_KEY)
+    others = level.get(ADDITIONAL_KEY) if isinstance(level, dict) else None
+    if isinstance(by_id, dict) and isinstance(others, list):
+        for record in others:
+            if not isinstance(record, dict) or _carries_paint(record):
+                continue
+            entry = by_id.get(record.get('id'))
+            if isinstance(entry, dict):
+                _lay_paint(record, entry)
     return level
 
 

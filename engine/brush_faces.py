@@ -204,10 +204,15 @@ def box_record(brush, tag):
 
 
 def resolve(record, tiling=False):
-    """The :class:`Material` a face with *record* is drawn with."""
+    """The :class:`Material` a face with *record* is drawn with. A tool
+    texture is always at its natural size (:func:`is_tool_texture`)."""
     scale = record.get('uv_scale')
+    texture = record.get('texture') or DEFAULT_TEXTURE
+    if is_tool_texture(texture):
+        return Material(texture, None, record.get('uv_shift') or (0.0, 0.0),
+                        record.get('uv_angle') or 0.0, True)
     return Material(
-        record.get('texture') or DEFAULT_TEXTURE,
+        texture,
         scale,
         record.get('uv_shift') or (0.0, 0.0),
         record.get('uv_angle') or 0.0,
@@ -249,6 +254,79 @@ def face_textures(brush):
     if not isinstance(textures, dict):
         return []
     return [name for name in textures.values() if isinstance(name, str) and name]
+
+
+#: The clip texture: a brush with it on every face is a clip brush --
+#: solid and invisible in Play, drawn see-through while editing (a Prop's
+#: collision pieces are clip brushes, engine.collision_file).
+from .tool_textures import CLIP as CLIP_TEXTURE  # noqa: E402  (tools/clip.jpg)
+
+
+def _texture_stem(name):
+    if not isinstance(name, str) or not name:
+        return ''
+    return name.replace('\\', '/').rsplit('/', 1)[-1].rsplit('.', 1)[0].lower()
+
+
+def is_clip_texture(name):
+    """Whether *name* is the clip texture (``clip.jpg``, any folder, case
+    or image extension)."""
+    return _texture_stem(name) == 'clip'
+
+
+def is_nodraw_texture(name):
+    """Whether *name* is the nodraw texture (``nodraw.jpg``, any folder,
+    case or image extension)."""
+    return _texture_stem(name) == 'nodraw'
+
+
+#: Tool textures (clip, nodraw, trigger, gravity): always drawn at their natural size
+#: -- one texel a world unit, tiling -- whatever scale or fit a face's record
+#: says (:func:`resolve`, ``brush_geometry.face_uses_natural_scale``); the
+#: Surface Inspector's Fit and scale leave them alone.
+TOOL_TEXTURE_STEMS = frozenset(('clip', 'nodraw', 'trigger', 'gravity'))
+
+
+def is_tool_texture(name):
+    """Whether *name* is a tool texture (:data:`TOOL_TEXTURE_STEMS`, any
+    folder, case or image extension)."""
+    return _texture_stem(name) in TOOL_TEXTURE_STEMS
+
+
+def _every_face(brush, test):
+    if not isinstance(brush, dict) or _is_curve(brush):
+        return False
+    if has_geometry(brush):
+        planes = brush['geometry'].get('planes') or ()
+        return bool(planes) and all(test(plane_value(plane, 'texture'))
+                                    for plane in planes)
+    textures = brush.get('textures')
+    return (isinstance(textures, dict)
+            and all(test(textures.get(tag)) for tag in FACE_TAGS))
+
+
+def is_clip(brush):
+    """Whether *brush* is a clip brush: every face :data:`CLIP_TEXTURE`.
+    Always solid -- to the player, monsters and physics objects alike --
+    never drawn in Play, and casts no shadow (engine.brush_kinds)."""
+    return _every_face(brush, is_clip_texture)
+
+
+def solid_tool_kind(brush):
+    """``'clip'`` when every face of *brush* is clip, ``'nodraw'`` when
+    every face is nodraw, else None. Either is a plain solid brush never
+    drawn in Play (engine.brush_kinds); nodraw blocks light, clip does not.
+
+    Nodraw is a face's texture first: one nodraw face on any brush is that
+    face unseen in Play and nothing more (the brush stays what it is). Only
+    a brush nodraw on every face is a nodraw brush."""
+    if not isinstance(brush, dict):
+        return None
+    if is_clip(brush):
+        return 'clip'
+    if _every_face(brush, is_nodraw_texture):
+        return 'nodraw'
+    return None
 
 
 def is_textured(brush):
@@ -303,9 +381,17 @@ def face_keys(brush):
     return list(FACE_TAGS)
 
 
+def _is_curve(brush):
+    return isinstance(brush.get('patch'), dict)
+
+
 def _plane_for_key(brush, key):
-    """``(index, plane)`` backing a convex face key, or ``(None, None)``."""
+    """``(index, plane)`` backing a convex face key, or ``(None, None)``.
+    A curve has one face, its whole surface, whatever the key: its material
+    is on every hull plane alike, and read from the first."""
     planes = brush['geometry']['planes']
+    if _is_curve(brush):
+        return (0, planes[0]) if planes else (None, None)
     if isinstance(key, str) and key.startswith('#'):
         try:
             index = int(key[1:])
@@ -372,6 +458,17 @@ def set_face_material(brush, key, texture=_UNSET, uv_scale=_UNSET, uv_shift=_UNS
              'uv_angle': uv_angle, 'uv_natural': uv_natural}
     values = {field: _value(field, value) for field, value in given.items()
               if value is not _UNSET}
+    if has_geometry(brush) and _is_curve(brush):
+        # A curve's one material is carried by every plane of its hull.
+        planes = brush['geometry']['planes']
+        if not planes:
+            return False
+        for plane in planes:
+            for field, value in values.items():
+                _write(plane, field, value)
+        from engine import brush_geometry as bg
+        bg.invalidate_geometry_cache(brush)
+        return True
     if has_geometry(brush):
         index, plane = _plane_for_key(brush, key)
         if plane is None:

@@ -70,7 +70,7 @@ def build(count, rng, statics):
         prop = Prop(pos=[rng.uniform(-5000, 5000), 0.0, rng.uniform(-5000, 5000)],
                     properties={
                         'physics_enabled': True, 'no_collision': False,
-                        'mass': 1.0, 'gravity': True, 'friction': 0.0,
+                        'mass': 20.0, 'gravity': True, 'friction': 0.0,
                         'linear_damping': 0.0, 'rotation': [0.0, 0.0, 0.0],
                         'drop_angular_velocity': [0.0, 0.0, 0.0]})
         x, y, z = prop.pos
@@ -148,7 +148,7 @@ def _boxes(world, places, size=40.0):
     bodies = []
     for x, y, z in places:
         prop = Prop(pos=[x, y, z], properties={
-            'physics_enabled': True, 'no_collision': False, 'mass': 1.0,
+            'physics_enabled': True, 'no_collision': False, 'mass': 20.0,
             'friction': 0.55, 'linear_damping': 0.08,
             'rotation': [0.0, 0.0, 0.0], 'drop_angular_velocity': [0.0, 0.0, 0.0]})
         bodies.append({'pos': [x, y + size * 0.5, z], 'size': [size] * 3,

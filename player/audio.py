@@ -34,7 +34,11 @@ class PlayerAudio:
             if name not in self.cache:
                 stream = self.package.open_asset(name)
                 if stream is None:
-                    print(f'[Audio] Missing package sound: {name}')
+                    # Reported once (engine.missing_files) and remembered:
+                    # a missing sound is not looked for on every request.
+                    from engine.missing_files import report_missing
+                    report_missing(name, 'sound', 'package audio')
+                    self.cache[name] = None
                     continue
                 # A package's corrupt or undecodable sound is skipped, as
                 # the desktop does (engine/view_audio.py): the decode error

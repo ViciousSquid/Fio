@@ -44,7 +44,7 @@ def test_a_new_prop_physics_starts_as_a_solid_carryable_falling_box():
     body = prop_physics(pos=[0, 0, 0])
     p = body.properties
     assert p['no_collision'] is False and p['gravity'] is True
-    assert p['collision_shape'] == 'aabb'               # a cheap clip model
+    assert p['collision_shape'] == 'simple'             # a cheap clip model
     assert p['carry_enabled'] is True
     assert p['render_mode'] == 'model' and p['model_path']
 
@@ -175,7 +175,7 @@ def test_a_prop_physics_made_as_one_gets_a_prop_physics_defaults():
         body = prop_physics(pos=[0, 0, 0], properties=dict(props))
         p = body.properties
         assert p['no_collision'] is False and p['gravity'] is True, props
-        assert p['collision_shape'] == 'aabb', props
+        assert p['collision_shape'] == 'simple', props
     adopted = Prop(pos=[0, 0, 0], properties={'carry_enabled': True})
     assert type(adopted) is prop_physics
     assert adopted.properties['no_collision'] is True         # as the Prop said
@@ -445,15 +445,15 @@ def test_a_migrated_spawner_spawns_what_it_spawned_before():
 
 def test_scaling_a_prop_physics_scales_its_mass_with_its_volume():
     from engine.prop_entity import rescale_mass, scaled_mass
-    body = prop_physics(pos=[0, 0, 0], properties={'mass': 2.0, 'scale': [1.0, 1.0, 1.0]})
+    body = prop_physics(pos=[0, 0, 0], properties={'mass': 40.0, 'scale': [1.0, 1.0, 1.0]})
     body.properties['scale'] = [2.0, 2.0, 2.0]
     assert rescale_mass(body, [1.0, 1.0, 1.0])
-    assert body.properties['mass'] == pytest.approx(16.0)        # twice the size, 8x
+    assert body.properties['mass'] == pytest.approx(320.0)       # twice the size, 8x
     body.properties['scale'] = [2.0, 1.0, 2.0]                   # one axis halved
     assert rescale_mass(body, [2.0, 2.0, 2.0])
-    assert body.properties['mass'] == pytest.approx(8.0)
-    assert scaled_mass(3.0, 1.0, [0.5, 0.5, 0.5]) == pytest.approx(0.375)
-    assert scaled_mass(3.0, [1, 1, 1], None) == 3.0              # not a scale: as it was
+    assert body.properties['mass'] == pytest.approx(160.0)
+    assert scaled_mass(60.0, 1.0, [0.5, 0.5, 0.5]) == pytest.approx(7.5)
+    assert scaled_mass(60.0, [1, 1, 1], None) == 60.0              # not a scale: as it was
 
 
 def test_scaling_a_plain_prop_leaves_its_mass_alone():
@@ -466,7 +466,7 @@ def test_scaling_a_plain_prop_leaves_its_mass_alone():
 def test_only_a_prop_physics_has_a_mass():
     """A plain Prop has collision and no physics, so no mass: one loaded from
     a map saved with a mass loses it, and turning physics off drops it."""
-    assert prop_physics(pos=[0, 0, 0]).properties['mass'] == 1.0
+    assert prop_physics(pos=[0, 0, 0]).properties['mass'] == 20.0     # kg
     assert 'mass' not in Prop(pos=[0, 0, 0]).properties
     old = Prop(pos=[0, 0, 0], properties={'type': 'prop', 'mass': 3.0})
     assert type(old) is Prop and 'mass' not in old.properties
@@ -474,4 +474,23 @@ def test_only_a_prop_physics_has_a_mass():
     set_physics(body, False)
     assert 'mass' not in body.properties
     set_physics(body, True)
-    assert body.properties['mass'] == 1.0
+    assert body.properties['mass'] == 20.0
+
+
+def test_convert_prop_makes_a_ball_a_rolling_body_and_back_to_scenery():
+    """The editor's Convert To: a Ball made a prop_physics rolls and bounces
+    as its preset says; made a Prop again it has none of it, so its record
+    loads back as a Prop."""
+    from engine.prop_entity import BALL_MODEL_PATH, convert_prop, is_physics_setting
+    ball = Prop.for_model(BALL_MODEL_PATH, pos=[0, 0, 0])
+    assert type(ball) is Prop and 'rolls' not in ball.properties
+    assert not convert_prop(ball, False)                  # already a Prop
+    assert convert_prop(ball, True) and type(ball) is prop_physics
+    assert ball.properties['rolls'] is True and ball.properties['bounciness'] == 0.5
+    assert ball.properties['carry_enabled'] is True
+    assert not convert_prop(ball, True)                   # already one
+    assert convert_prop(ball, False) and type(ball) is Prop
+    assert not [k for k in ball.properties if is_physics_setting(k)]
+    again = Prop(pos=[0, 0, 0], properties=json.loads(json.dumps(ball.properties)))
+    assert type(again) is Prop
+    assert not convert_prop(object(), True)

@@ -902,7 +902,7 @@ QCheckBox { color: #ccc; spacing: 6px; }
 QGroupBox {
     color: #bbb;
     border: 1px solid #444;
-    border-radius: 5px;
+    border-radius: 0px;
     margin-top: 10px;
     padding-top: 8px;
 }
@@ -931,7 +931,7 @@ QListWidget::item:hover { background: #2a2a38; }
 QPushButton {
     background: #3a3a44;
     border: 1px solid #555;
-    border-radius: 4px;
+    border-radius: 0px;
     padding: 6px 14px;
     color: #ddd;
 }
@@ -1048,6 +1048,7 @@ class EntitiesPage(QWizardPage):
         'door':          (True,  {'is_door': True}),
         'mover':         (True,  {'is_mover': True}),
         'trigger':       (True,  {'is_trigger': True}),
+        'gravity':       (True,  {'is_gravity_volume': True}),
         'brush':         (True,  {}),
     }
 
@@ -1157,6 +1158,7 @@ class EntitiesPage(QWizardPage):
                 'door':    [96.0, 192.0, 16.0],
                 'trigger': [128.0, 16.0, 128.0],
                 'mover':   [128.0, 16.0, 128.0],
+                'gravity': [256.0, 256.0, 256.0],
                 'brush':   [64.0, 64.0, 64.0],
             }
             size = list(size_defaults.get(required_type, [64.0, 64.0, 64.0]))
@@ -1176,6 +1178,10 @@ class EntitiesPage(QWizardPage):
                 new_brush.setdefault('door_distance', 128.0)
                 new_brush.setdefault('door_speed', 64.0)
                 new_brush.setdefault('door_lip', 0.0)
+            # A gravity volume takes its settings (engine.gravity_volumes).
+            if required_type == 'gravity':
+                from engine.brush_kinds import make_gravity_volume
+                make_gravity_volume(new_brush)
 
             self.editor_state.brushes.append(new_brush)
             created_name = new_brush['name']
@@ -1354,7 +1360,7 @@ class SummaryPage(QWizardPage):
         self._summary_lbl.setStyleSheet("""
             background: #1a1a22;
             border: 1px solid #3a3a50;
-            border-radius: 4px;
+            border-radius: 0px;
             padding: 14px;
             color: #b0e0ff;
         """)

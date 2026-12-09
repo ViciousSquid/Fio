@@ -112,6 +112,33 @@ class ViewComponents:
         return component_edit.pick_component_3d(
             targets, controller.mode, origin, direction, tolerance)
 
+    def _begin_vertex_insert(self, mx, my, press_pos):
+        """Ctrl+press in Vertex mode on an edge, away from its corners, of a
+        brush being edited: a new corner there (the edge's point nearest the
+        cursor ray), dragged out as any corner is. One undo step, as the 2D
+        views' (View2D._begin_vertex_insert)."""
+        controller = self._components()
+        targets = self._component_targets()
+        if (controller is None or not targets
+                or controller.mode != component_edit.MODE_VERTEX):
+            return False
+        ray_o, ray_d = self.view.picking.get_ray_from_mouse(mx, my)
+        origin = np.array([float(ray_o.x), float(ray_o.y), float(ray_o.z)])
+        direction = np.array([float(ray_d.x), float(ray_d.y), float(ray_d.z)])
+        tolerance = self._world_per_pixel(1.0) * 9.0
+        if component_edit.pick_component_3d(
+                targets, component_edit.MODE_VERTEX, origin, direction, tolerance) is not None:
+            return False
+        edge = component_edit.pick_component_3d(
+            targets, component_edit.MODE_EDGE, origin, direction, tolerance)
+        if edge is None:
+            return False
+        point = component_edit.closest_on_edge_to_ray(edge, origin, direction)
+        if controller.press_insert(edge, point) is None:
+            return False
+        self._start_view_drag(controller.selection[0], press_pos)
+        return True
+
     @staticmethod
     def _axialize(vec):
         """Snap a direction to the world axis it points most nearly along.
@@ -144,6 +171,12 @@ class ViewComponents:
         drag = controller.press(ref, shear=shear, additive=additive)
         if drag is None:
             return False
+        self._start_view_drag(ref, press_pos)
+        return True
+
+    def _start_view_drag(self, ref, press_pos):
+        """What a started component drag needs of this viewport: the undo
+        checkpoint and the screen-to-world mapping, fixed for the drag."""
         self.view.editor.save_state()      # checkpoint at mouse-down, like 2D
         self.view.component_drag_origin = QPoint(press_pos)
         self.view.component_drag_anchor = np.array(ref.position, dtype=np.float64)

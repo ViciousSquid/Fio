@@ -4,6 +4,7 @@ Instance VBO/VAO layouts matching the forward shaders' attributes, packing
 from dense table columns, render-key runs and the textured-face batches.
 """
 
+import contextlib
 import ctypes
 import weakref
 
@@ -41,6 +42,11 @@ GEO_BATCH_KEY = KeyLayout([('texture', 32), ('page', 16)])
 _TRIGGER_COLOR = (0.0, 1.0, 1.0)
 _SELECTED_COLOR = (1.0, 1.0, 0.0)
 _SUBTRACT_COLOR = (1.0, 0.0, 0.0)
+#: A trigger or gravity volume's opacity while editing, unless the render
+#: config's ``tool_opacity`` (settings.ini [Display] ToolOpacity) says.
+TRIGGER_ALPHA = 0.3
+#: A gravity volume while editing: translucent purple, as the 2D views draw it.
+_GRAVITY_COLOR = (0.62, 0.32, 1.0)
 
 
 #: No rows.
@@ -55,8 +61,8 @@ _ALL_ROWS = np.empty(0, dtype=np.intp)
 # same per-row path as the table's own colours (same float32 values the tuples
 # converted to). Used by the Solid Lit pass and the Wireframe edges.
 _OVERRIDE_COLOURS = np.array(
-    [_TRIGGER_COLOR, _SELECTED_COLOR, _SUBTRACT_COLOR], dtype=np.float32)
-_TRIGGER_ROW, _SELECTED_ROW, _SUBTRACT_ROW = 0, 1, 2
+    [_TRIGGER_COLOR, _SELECTED_COLOR, _SUBTRACT_COLOR, _GRAVITY_COLOR], dtype=np.float32)
+_TRIGGER_ROW, _SELECTED_ROW, _SUBTRACT_ROW, _GRAVITY_ROW = 0, 1, 2, 3
 
 
 def _pick(value, rows):
@@ -727,6 +733,52 @@ class InstancingMixin:
             gl.glVertexAttribDivisor(location, 1)
         return vao
 
+    #: The renderer's fields that make up a sprite instance buffer: its
+    #: buffer, vertex arrays, staging rows and what it holds. A kept sprite
+    #: batch has a set of its own (_own_sprite_buffer).
+    SPRITE_BUFFER_FIELDS = ('_sprite_instance_vbo', '_sprite_instance_vao',
+                            '_sprite_instance_capacity', '_sprite_instance_data',
+                            '_sprite_buffer_holds', '_sprite_run_vaos',
+                            '_sprite_spare_vao')
+
+    @contextlib.contextmanager
+    def _own_sprite_buffer(self, key):
+        """While inside, the sprite instance buffer the renderer's sprite
+        methods fill and draw from is the one kept for *key* (a sprite
+        batch's stream key), made on first use; the shared one after."""
+        fields = self.SPRITE_BUFFER_FIELDS
+        owned = self.__dict__.setdefault('_sprite_own_buffers', {})
+        own = owned.get(key)
+        if own is None:
+            own = {'_sprite_instance_vbo': None, '_sprite_instance_vao': None,
+                   '_sprite_instance_capacity': 0,
+                   '_sprite_instance_data': np.empty(
+                       (0, self.SPRITE_INSTANCE_FLOATS), dtype=np.float32),
+                   '_sprite_buffer_holds': None}
+        shared = {name: self.__dict__[name] for name in fields if name in self.__dict__}
+        for name in fields:
+            self.__dict__.pop(name, None)
+        self.__dict__.update(own)
+        try:
+            yield
+        finally:
+            owned[key] = {name: self.__dict__[name] for name in fields
+                          if name in self.__dict__}
+            for name in fields:
+                self.__dict__.pop(name, None)
+            self.__dict__.update(shared)
+
+    def _release_own_sprite_buffers(self):
+        """Delete every kept batch's own sprite buffer and vertex arrays."""
+        for own in self.__dict__.pop('_sprite_own_buffers', {}).values():
+            arrays = list((own.get('_sprite_run_vaos') or {}).values())
+            arrays += [own.get(name) for name in ('_sprite_instance_vao', '_sprite_spare_vao')
+                       if own.get(name)]
+            if arrays:
+                gl_state.glDeleteVertexArrays(len(arrays), arrays)
+            if own.get('_sprite_instance_vbo'):
+                gl.glDeleteBuffers(1, [own['_sprite_instance_vbo']])
+
     def _release_sprite_run_vaos(self):
         """Delete the kept per-run sprite vertex arrays."""
         kept = self.__dict__.pop('_sprite_run_vaos', None)
@@ -976,7 +1028,8 @@ class InstancingMixin:
         streams.clear()
 
     @staticmethod
-    def lit_instance_payload(table, row_slots, selected_slot=-1):
+    def lit_instance_payload(table, row_slots, selected_slot=-1,
+                             trigger_alpha=TRIGGER_ALPHA):
         """Colour and alpha per brush, as the lit pass's instance payload.
 
         The per-brush path chose these with an if/elif chain: trigger first,
@@ -1006,7 +1059,10 @@ class InstancingMixin:
         trigger = (bits & render_table.CLASS_TRIGGER) != 0
         if trigger.any():
             payload[trigger, 0:3] = _TRIGGER_COLOR
-            payload[trigger, 3] = 0.3
+            payload[trigger, 3] = trigger_alpha
+            gravity = (bits & render_table.CLASS_GRAVITY) != 0
+            if gravity.any():
+                payload[gravity, 0:3] = _GRAVITY_COLOR
         return payload
 
     @staticmethod

@@ -12,6 +12,10 @@ import os
 
 from engine import shaders
 from editor.ui_scale import UI_SCALE_CHOICES, parse_ui_scale, read_ui_scale_setting
+from engine.pickup_look import (
+    PICKUP_STYLES, PickupLook, normalize_pickup_style, pickup_look_from,
+    store_pickup_look,
+)
 from engine.glasses import (
     DEFAULT_GLASSES, GLASSES_STYLES, glasses_path, normalize_glasses,
 )
@@ -50,7 +54,7 @@ class SettingsWindow(QDialog):
                 font-weight: bold;
                 padding: 8px 16px;
                 border: 1px solid #333;
-                border-radius: 4px;
+                border-radius: 0px;
             }
             QPushButton:hover {
                 background-color: #4A6B73;
@@ -97,14 +101,16 @@ class SettingsWindow(QDialog):
         view_3d_group = QGroupBox("3D View")
         view_3d_layout = QVBoxLayout()
         
-        self.show_caulk_checkbox = QCheckBox("Show Caulk textures")
-        #view_3d_layout.addWidget(self.show_caulk_checkbox)
-        
         self.sync_selection_checkbox = QCheckBox("Highlight selected brushes")
+        self.sync_selection_checkbox.setToolTip(
+            "Tint the selected brush and outline it in yellow in the 3D view.\n"
+            "Off: the selection shows only by its transform gizmo.")
         view_3d_layout.addWidget(self.sync_selection_checkbox)
         
         self.click_select_3d_checkbox = QCheckBox("Click to select in 3D view")
-        self.click_select_3d_checkbox.setToolTip("Allow selecting brushes/things by clicking in the 3D view (without Shift)")
+        self.click_select_3d_checkbox.setToolTip(
+            "Select brushes and things with a plain left click in the 3D view.\n"
+            "Off: Shift+click selects (Shift+Alt+click cycles through what is behind).")
         view_3d_layout.addWidget(self.click_select_3d_checkbox)
 
         self.hide_hidden_lights_checkbox = QCheckBox("Hidden lights give no light")
@@ -121,19 +127,26 @@ class SettingsWindow(QDialog):
         )
         view_3d_layout.addWidget(self.place_camera_at_player_start_checkbox)
         
-        selection_trans_layout = QHBoxLayout()
-        selection_trans_layout.addWidget(QLabel("Selection Transparency:"))
-        self.selection_transparency_slider = QSlider(Qt.Horizontal)
-        self.selection_transparency_slider.setRange(0, 100)
-        self.selection_transparency_slider.setValue(50)
-        self.selection_transparency_slider.setTickPosition(QSlider.TicksBelow)
-        self.selection_transparency_slider.setTickInterval(10)
-        selection_trans_layout.addWidget(self.selection_transparency_slider)
-        self.selection_transparency_label = QLabel("50%")
-        self.selection_transparency_slider.valueChanged.connect(
-            lambda v: self.selection_transparency_label.setText(f"{v}%"))
-        selection_trans_layout.addWidget(self.selection_transparency_label)
-        view_3d_layout.addLayout(selection_trans_layout)
+
+        # [Display] ToolOpacity: clip, trigger and gravity brushes are always
+        # see-through while editing (engine.tool_textures.opacity).
+        tool_opacity_layout = QHBoxLayout()
+        tool_opacity_label = QLabel("Tool Brush Opacity:")
+        tool_opacity_label.setToolTip(
+            "How opaque clip, trigger and gravity brushes are drawn in the 3D\n"
+            "view while editing, in every display mode. They are never drawn in Play.")
+        tool_opacity_layout.addWidget(tool_opacity_label)
+        self.tool_opacity_slider = QSlider(Qt.Horizontal)
+        self.tool_opacity_slider.setRange(0, 100)
+        self.tool_opacity_slider.setValue(30)
+        self.tool_opacity_slider.setTickPosition(QSlider.TicksBelow)
+        self.tool_opacity_slider.setTickInterval(10)
+        tool_opacity_layout.addWidget(self.tool_opacity_slider)
+        self.tool_opacity_label = QLabel("30%")
+        self.tool_opacity_slider.valueChanged.connect(
+            lambda v: self.tool_opacity_label.setText(f"{v}%"))
+        tool_opacity_layout.addWidget(self.tool_opacity_label)
+        view_3d_layout.addLayout(tool_opacity_layout)
         
         view_3d_group.setLayout(view_3d_layout)
         layout.addWidget(view_3d_group)
@@ -142,6 +155,10 @@ class SettingsWindow(QDialog):
         view_2d_layout = QVBoxLayout()
         
         self.show_connections_checkbox = QCheckBox("Show connection lines")
+        self.show_connections_checkbox.setToolTip(
+            "Draw I/O connection lines between entities in the 2D and 3D views.\n"
+            "F1 (or View > Connection Links) switches them while you work, and\n"
+            "Fio remembers the choice.")
         view_2d_layout.addWidget(self.show_connections_checkbox)
         
         self.locked_not_selectable_checkbox = QCheckBox("Locked items not selectable")
@@ -212,12 +229,6 @@ class SettingsWindow(QDialog):
         self.big_toolbar_buttons_checkbox = QCheckBox("Large Toolbar Buttons")
         layout.addWidget(self.big_toolbar_buttons_checkbox)
 
-        self.toolbar_zoom_checkbox = QCheckBox("Toolbar Zoom")
-        self.toolbar_zoom_checkbox.setToolTip(
-            "The toolbar's icons swell under the cursor, as the macOS Dock's do\n"
-            "(and the Play button's label). [Display] ToolbarZoom;\n"
-            "the console's ToolbarZoom switches it too.")
-        layout.addWidget(self.toolbar_zoom_checkbox)
         
         conn_group = QGroupBox("Connection Visualization")
         conn_layout = QVBoxLayout()
@@ -248,24 +259,19 @@ class SettingsWindow(QDialog):
         from engine import hd_graphics
         renderer_row = QHBoxLayout()
         renderer_row.addWidget(QLabel("Renderer:"))
-        self.renderer_combo = QComboBox()
-        for name in hd_graphics.RENDERERS:
-            self.renderer_combo.addItem(hd_graphics.RENDERER_LABELS[name], name)
+        from editor.renderer_choice import RendererComboBox
+        self.renderer_combo = RendererComboBox(labelled=True)
         self.renderer_combo.setToolTip(
             "Classic is Fio's original renderer.\n"
             "HD_High is a separate, physically based renderer: a sun with shadows,\n"
             "sky light, material maps and HDR post-processing, set per map on the\n"
-            "primary PlayerStart (HD Sky).\n\n"
-            "The change applies at once: Fio swaps renderers while running.\n"
+            "primary PlayerStart (HD Sky).\n"
+            "Any other renderer added to Fio is listed here too.\n\n"
+            "The change applies at once: Fio swaps renderers while running, and a\n"
+            "renderer that cannot start or draw leaves the current one drawing.\n"
             "Low-power Mode always uses Classic.")
         renderer_row.addWidget(self.renderer_combo, 1)
         renderer_layout.addLayout(renderer_row)
-        # Choosing HD_High also asks for the game's own window in kiosk mode
-        # ([Kiosk] native_surface), and choosing another renderer gives it
-        # up. The box can still be changed afterwards; loading the settings
-        # sets it from what was saved.
-        self.renderer_combo.currentIndexChanged.connect(
-            self._native_surface_follows_renderer)
 
         self.shadows_enabled_checkbox = QCheckBox("Enable Dynamic Shadows")
         self.shadows_enabled_checkbox.setToolTip(
@@ -447,12 +453,12 @@ class SettingsWindow(QDialog):
         self.res_group.setLayout(res_layout)
         layout.addWidget(self.res_group)
 
-        self.native_surface_checkbox = QCheckBox("Present the game on its own window (experimental)")
+        self.native_surface_checkbox = QCheckBox("Present the game on its own window")
         self.native_surface_checkbox.setToolTip(
             "Kiosk mode draws on a native window of its own instead of through\n"
             "the editor's 3D view, so the frame is not composited a second time.\n"
             "The same renderer draws either way; if the platform cannot, kiosk\n"
-            "mode carries on in the 3D view.")
+            "mode carries on in the 3D view. On by default, for every renderer.")
         layout.addWidget(self.native_surface_checkbox)
 
         self.launch_in_editor_checkbox = QCheckBox("Launch packages in editor mode")
@@ -505,6 +511,8 @@ class SettingsWindow(QDialog):
         mouse_layout = QVBoxLayout()
         
         self.invert_mouse_checkbox = QCheckBox("Invert Mouse Look")
+        self.invert_mouse_checkbox.setToolTip(
+            "Moving the mouse forward looks down, in Play and in editor mouse look.")
         mouse_layout.addWidget(self.invert_mouse_checkbox)
         
         self.middle_click_drag_checkbox = QCheckBox("Middle Click to Drag in 2D Views")
@@ -578,7 +586,7 @@ class SettingsWindow(QDialog):
                     background-color: #d8e2e1;
                     color: #1e2b2a;
                     border: 2px solid #555;
-                    border-radius: 6px;
+                    border-radius: 0px;
                     padding: 6px;
                 }
                 QToolButton:hover { border: 2px solid #4A6B73; }
@@ -591,7 +599,51 @@ class SettingsWindow(QDialog):
         group.setLayout(group_layout)
         layout.addWidget(group)
 
+        layout.addWidget(self._create_pickup_group())
+
         layout.addStretch()
+
+    def _create_pickup_group(self):
+        """Appearance > Pickups: how the weapon pickups look
+        (engine.pickup_look)."""
+        group = QGroupBox("Pickups")
+        group_layout = QVBoxLayout()
+        note = QLabel(
+            "How weapon pickups look in the world. Flat without Rotates is\n"
+            "the classic look.")
+        note.setStyleSheet("color: #9fb7b5;")
+        group_layout.addWidget(note)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Pickup style:"))
+        self.pickup_style_combo = QComboBox()
+        for name, label in PICKUP_STYLES:
+            self.pickup_style_combo.addItem(label, name)
+        self.pickup_style_combo.setToolTip(
+            "Neon: square glowing tiles.\n"
+            "Flat: the round badges.")
+        row.addWidget(self.pickup_style_combo)
+        row.addStretch()
+        group_layout.addLayout(row)
+
+        self.pickup_rotates_checkbox = QCheckBox("Rotates")
+        self.pickup_rotates_checkbox.setToolTip(
+            "Weapon pickups spin about their vertical axis during Play.")
+        group_layout.addWidget(self.pickup_rotates_checkbox)
+
+        group.setLayout(group_layout)
+        return group
+
+    def _set_pickup_look(self, look):
+        index = self.pickup_style_combo.findData(normalize_pickup_style(look.style))
+        self.pickup_style_combo.setCurrentIndex(max(0, index))
+        self.pickup_rotates_checkbox.setChecked(bool(look.rotates))
+
+    def selected_pickup_look(self):
+        """The pickup look currently chosen on the Appearance tab."""
+        return PickupLook(
+            normalize_pickup_style(self.pickup_style_combo.currentData()),
+            self.pickup_rotates_checkbox.isChecked())
 
     def _set_glasses(self, style):
         button = self._glasses_button_for.get(normalize_glasses(style))
@@ -610,23 +662,20 @@ class SettingsWindow(QDialog):
             QCheckBox::indicator:checked {
                 background-color: #F08000;
                 border: 1px solid #333;
-                image: none;
             }
             QCheckBox::indicator:unchecked {
                 background-color: #425f5d;
                 border: 1px solid #333;
             }
             QCheckBox::indicator {
-                width: 25px;
-                height: 25px;
+                width: 22px;
+                height: 22px;
             }
             QCheckBox::indicator:hover {
                 border: 1px solid #555;
             }
             QCheckBox::indicator:checked:hover {
                 background-color: #FF8C00;
-                image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'><path fill='white' d='M6 12.5l-4-4 1.4-1.4L6 9.7l6.6-6.6L14 4.5z'/></svg>");
-                image-position: center;
             }
             QCheckBox::indicator:unchecked:hover {
                 background-color: #4A6B73;
@@ -634,7 +683,7 @@ class SettingsWindow(QDialog):
             QGroupBox {
                 font-weight: bold;
                 border: 1px solid #555;
-                border-radius: 4px;
+                border-radius: 0px;
                 margin-top: 8px;
                 padding-top: 8px;
             }
@@ -646,14 +695,18 @@ class SettingsWindow(QDialog):
         """)
 
     def load_settings(self):
-        self.show_caulk_checkbox.setChecked(self.config.getboolean('Display', 'show_caulk', fallback=True))
+        self.autosave_checkbox.setChecked(
+            self.config.getboolean('Editor', 'autosave_enabled', fallback=True))
+        self.autosave_interval_spin.setValue(max(5, min(60, self.config.getint(
+            'Editor', 'autosave_interval', fallback=10))))
         self.sync_selection_checkbox.setChecked(self.config.getboolean('Display', 'sync_selection', fallback=True))
         self.click_select_3d_checkbox.setChecked(self.config.getboolean('Display', 'click_select_3d', fallback=False))
         self.hide_hidden_lights_checkbox.setChecked(
             self.config.getboolean('Display', 'hide_hidden_lights', fallback=False))
-        selection_trans = self.config.getint('Display', 'selection_transparency', fallback=50)
-        self.selection_transparency_slider.setValue(selection_trans)
-        self.selection_transparency_label.setText(f"{selection_trans}%")
+        from engine import tool_textures
+        tool_percent = int(round(tool_textures.opacity(self.config) * 100))
+        self.tool_opacity_slider.setValue(tool_percent)
+        self.tool_opacity_label.setText(f"{tool_percent}%")
         self.show_connections_checkbox.setChecked(self.config.getboolean('Display', 'show_connections', fallback=True))
         self.locked_not_selectable_checkbox.setChecked(self.config.getboolean('Display', 'locked_not_selectable_2d', fallback=True))
         
@@ -675,8 +728,6 @@ class SettingsWindow(QDialog):
         self.vsync_checkbox.setChecked(self.config.getboolean('Display', 'vsync', fallback=False))
         self.dpi_scaling_checkbox.setChecked(self.config.getboolean('Display', 'high_dpi_scaling', fallback=False))
         self.big_toolbar_buttons_checkbox.setChecked(self.config.getboolean('Display', 'big_toolbar_buttons', fallback=False))
-        self.toolbar_zoom_checkbox.setChecked(
-            self.config.getboolean('Display', 'ToolbarZoom', fallback=False))
         self.animate_connections_checkbox.setChecked(self.config.getboolean('Display', 'animate_connections', fallback=False))
         
         is_low_power, _ = self._detect_lowpower_platform()
@@ -703,6 +754,7 @@ class SettingsWindow(QDialog):
         )
         self._set_glasses(self.config.get(
             'Appearance', 'glasses', fallback=DEFAULT_GLASSES))
+        self._set_pickup_look(pickup_look_from(self.config))
 
         save_mode = str(self.config.get('Settings', 'save_mode', fallback='full')).strip().lower()
         idx = self.save_mode_combo.findData(save_mode)
@@ -736,7 +788,7 @@ class SettingsWindow(QDialog):
         self.kiosk_res_w.setValue(self.config.getint('Kiosk', 'res_width', fallback=1280))
         self.kiosk_res_h.setValue(self.config.getint('Kiosk', 'res_height', fallback=720))
         self.native_surface_checkbox.setChecked(
-            self.config.getboolean('Kiosk', 'native_surface', fallback=False))
+            self.config.getboolean('Kiosk', 'native_surface', fallback=True))
         self.launch_in_editor_checkbox.setChecked(
             self.config.getboolean('Kiosk', 'launch_in_editor', fallback=False)
         )
@@ -783,13 +835,17 @@ class SettingsWindow(QDialog):
     def _save_settings(self):
         if not self.config.has_section('Display'): 
             self.config.add_section('Display')
+        if not self.config.has_section('Editor'):
+            self.config.add_section('Editor')
+        self.config.set('Editor', 'autosave_enabled', str(self.autosave_checkbox.isChecked()))
+        self.config.set('Editor', 'autosave_interval', str(self.autosave_interval_spin.value()))
         
-        self.config.set('Display', 'show_caulk', str(self.show_caulk_checkbox.isChecked()))
         self.config.set('Display', 'sync_selection', str(self.sync_selection_checkbox.isChecked()))
         self.config.set('Display', 'click_select_3d', str(self.click_select_3d_checkbox.isChecked()))
         self.config.set('Display', 'hide_hidden_lights',
                         str(self.hide_hidden_lights_checkbox.isChecked()))
-        self.config.set('Display', 'selection_transparency', str(self.selection_transparency_slider.value()))
+        from engine import tool_textures
+        self.config.set('Display', tool_textures.OPACITY_KEY, str(self.tool_opacity_slider.value()))
         self.config.set('Display', 'show_connections', str(self.show_connections_checkbox.isChecked()))
         self.config.set('Display', 'locked_not_selectable_2d', str(self.locked_not_selectable_checkbox.isChecked()))
         
@@ -801,8 +857,9 @@ class SettingsWindow(QDialog):
         self.config.set('Display', 'vsync', str(self.vsync_checkbox.isChecked()))
         self.config.set('Display', 'high_dpi_scaling', str(self.dpi_scaling_checkbox.isChecked()))
         self.config.set('Display', 'big_toolbar_buttons', str(self.big_toolbar_buttons_checkbox.isChecked()))
-        self.config.set('Display', 'ToolbarZoom',
-                        str(self.toolbar_zoom_checkbox.isChecked()))
+        # Toolbar Zoom is gone: drop its old key so it stops lingering.
+        if self.config.has_option('Display', 'ToolbarZoom'):
+            self.config.remove_option('Display', 'ToolbarZoom')
         self.config.set('Display', 'animate_connections', str(self.animate_connections_checkbox.isChecked()))
         
         if not self.config.has_section('Editor'):
@@ -827,6 +884,7 @@ class SettingsWindow(QDialog):
         if not self.config.has_section('Appearance'):
             self.config.add_section('Appearance')
         self.config.set('Appearance', 'glasses', self.selected_glasses())
+        store_pickup_look(self.config, self.selected_pickup_look())
         
         if not self.config.has_section('Settings'):
             self.config.add_section('Settings')
@@ -864,13 +922,6 @@ class SettingsWindow(QDialog):
 
         self.config.set('Display', 'place_camera_at_player_start',
                 str(self.place_camera_at_player_start_checkbox.isChecked()))
-
-    def _native_surface_follows_renderer(self, _index=None):
-        box = getattr(self, 'native_surface_checkbox', None)
-        if box is None:
-            return                  # the Kiosk tab is not built yet
-        from engine import hd_graphics
-        box.setChecked(self.renderer_combo.currentData() == hd_graphics.HD_HIGH_NAME)
 
     def _restart_application(self):
         """Close the editor through its normal shutdown, then start it again.

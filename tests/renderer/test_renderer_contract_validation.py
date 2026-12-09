@@ -321,7 +321,8 @@ def test_the_contract_lists_its_own_members():
 
 def test_the_optional_members_are_the_ones_declared():
     methods, attributes = boundary.api._declared_members(boundary.RendererOptions)
-    assert set(methods) == {"animate_textures", "draw_face_hover", "draw_lens_water"}
+    assert set(methods) == {"animate_textures", "draw_clip_faces", "draw_face_hover",
+                            "draw_lens_water"}
     assert attributes == {"hd": bool, "lowpower_mode": bool,
                           "reflections_enabled": bool, "decal_reflection_fade": float}
 

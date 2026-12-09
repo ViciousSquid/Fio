@@ -7,6 +7,8 @@ its side and rolls across its length, and is stood up again in the hands.
 Nothing here reads Soma's rows: what is asserted is where the body is, how
 it is turned, and what the public calls say about it.
 """
+import math
+
 import glm
 import numpy as np
 import pytest
@@ -17,7 +19,7 @@ from engine.prop_entity import (BALL_MODEL_PATH, DEFAULT_MODEL_PATH, Prop,
 from tests.helpers.worlds import box_brush
 from tests.physics.test_dynamic_bodies import (
     DRUM_SIZE, _drum_brush, _floor, _player, _prop, _run, _world)
-from tests.physics.test_slopes_and_terrain import _ramp
+from tests.physics.test_slopes_and_terrain import _above_slope, _ramp
 from tests.physics.test_slopes_and_terrain import _world as _shaped_world
 
 RADIUS = DRUM_SIZE[0] * 0.5
@@ -232,12 +234,22 @@ def test_a_lying_barrel_rolls_down_a_slope_it_would_stand_on():
     slope, it rolls -- a circle on the slope, not a polygon resting on a face."""
     world, _grid = _shaped_world(box_brush('floor', (0, -50, 0), (4000, 100, 4000)),
                                  _ramp(0.3))
-    upright = _barrel((0.0, 70.0, 0.0))                        # set down on it
+    # Set down standing square on it (its axis along the slope's normal), a
+    # little above. Dropped upright instead, it lands on one rim and swings
+    # onto the other, and for a drum this squat that swing can carry it over
+    # (what a real one does); friction holding it is what is tested here.
+    upright = _barrel((0.0, 63.0, 0.0), rotation=[0.0, 0.0, math.degrees(math.atan(0.3))])
     world.rebuild([_drum_brush(upright)])
     world.wake(upright)
     _run(world, 400)
     assert not world.get_body(upright).toppled
     assert world.get_body(upright).awake is False
+    # Held there by friction: still standing on the sloping face, its base
+    # wholly on it, not slid off the foot onto the floor.
+    body = world.get_body(upright)
+    assert _above_slope(body, 0.3) == pytest.approx(HEIGHT * 0.5, abs=1.0)
+    assert -200.0 + RADIUS < body.centre[0] < 200.0 - RADIUS
+    assert abs(body.centre[0]) < 10.0
 
     world, _grid = _shaped_world(box_brush('floor', (0, -50, 0), (4000, 100, 4000)),
                                  _ramp(0.3))

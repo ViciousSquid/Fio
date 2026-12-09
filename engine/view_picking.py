@@ -47,6 +47,7 @@ _HUD_FONT_FALLBACKS = {
     3: "HornetDisplay",
     4: "LCD AT&T Phone Time/Date",
 }
+from engine import patch_geometry
 from engine import brush_geometry, brush_placement
 from editor import component_edit
 from engine.threaded_game_state import ThreadedGameState, RenderState
@@ -227,6 +228,9 @@ class ViewPicking:
         where the ray enters it (None if it never does), *inside* whether
         the ray starts inside it instead."""
         o, d, convex, box = brush_placement.ray_to_shape_parts(brush, ray_o, ray_d)
+        if convex is not None and patch_geometry.is_curve(brush):
+            # A curve is a surface, picked where it is drawn: never "inside".
+            return patch_geometry.ray_hit(brush, o, d), False
         if convex is None:
             t = brush_placement.ray_box_entry(box, o, d)
             return t, t is None and brush_placement.ray_box(box, o, d) is not None
@@ -246,13 +250,51 @@ class ViewPicking:
         None: no terrain there, or one that is locked or hidden -- a locked
         terrain is skipped as a locked brush is."""
         editor = self.view.editor
+        #: The terrain that answered, of the map's several (engine.terrain_set).
+        self.last_terrain_pick = None
+        terrains = [t for t in getattr(editor, 'terrains', ()) or ()
+                    if t.enabled and not t.locked]
+        if len(getattr(editor, 'terrains', ()) or ()) > 1:
+            return self._terrains_pick_distance(mx, my, terrains)
         if editor.state.terrain_data is None or editor.terrain_locked():
             return None
         hit = self.view.terrain_edit.raycast_terrain(mx, my)
         if hit is None:
             return None
+        self.last_terrain_pick = editor.terrain
         ray_o, _ = self.get_ray_from_mouse(mx, my)
         return float(glm.length(glm.vec3(*hit) - ray_o))
+
+    def _terrains_pick_distance(self, mx, my, terrains, step=4.0, reach=5000.0):
+        """:meth:`terrain_pick_distance` over several terrains: march the ray
+        until it goes under one, then bisect."""
+        from engine.terrain_set import TerrainSet
+        if not terrains:
+            return None
+        ground = TerrainSet(terrains)
+        ray_o, ray_d = self.get_ray_from_mouse(mx, my)
+
+        def below(t):
+            x, y, z = (float(ray_o.x + ray_d.x * t), float(ray_o.y + ray_d.y * t),
+                       float(ray_o.z + ray_d.z * t))
+            h = ground.get_height_at_safe(x, z)
+            return h is not None and y < h
+
+        t, prev = 1.0, False
+        while t < reach:
+            now = below(t)
+            if now and not prev:
+                lo, hi = t - step, t
+                for _ in range(12):
+                    mid = (lo + hi) * 0.5
+                    lo, hi = (lo, mid) if below(mid) else (mid, hi)
+                t = (lo + hi) * 0.5
+                self.last_terrain_pick = ground.terrain_at(
+                    float(ray_o.x + ray_d.x * t), float(ray_o.z + ray_d.z * t))
+                return float(t * glm.length(ray_d))
+            prev = now
+            t += step
+        return None
 
     def intersect_ray_with_axis(self, ray_o, ray_d, obj_pos, axis_vec):
         perp = glm.cross(ray_d, axis_vec)
@@ -314,6 +356,14 @@ class ViewPicking:
         for t_box, index, brush, o, d, convex, box in candidates:
             if t_box > best_t:
                 break
+            if convex is not None and patch_geometry.is_curve(brush):
+                # A curve: its drawn surface, which is its one face.
+                t = patch_geometry.ray_hit(brush, o, d)
+                if t is None or t > best_t or (t == best_t and index > best_index):
+                    continue
+                best_t, best_index = t, index
+                best_hit = (brush, patch_geometry.FACE_KEY)
+                continue
             if convex is not None:
                 # Angled (clipped) brushes: pick against their real convex
                 # faces so the sloped cut face is selectable, not just the
@@ -388,7 +438,7 @@ class ViewPicking:
         return self.view._actor_pick is not None
 
     def begin_actor_pick(self, on_pick=None, brushes=False, verb="Inspect",
-                         on_cancel=None) -> bool:
+                         on_cancel=None, on_miss=None) -> bool:
         """Arm a one-shot click-to-pick of an actor in Play Mode.
 
         The world pauses (``LogicThread.session_runtime.set_world_paused``) so the actor holds
@@ -400,11 +450,15 @@ class ViewPicking:
 
         *brushes* lets doors and movers be picked too (``on_pick`` then gets
         the live brush dict); *verb* is the word the on-screen hint uses.
+        *on_miss* is called (no argument) for a click on nothing, which
+        keeps the pick armed.
         """
         if not self.view.play_mode:
             return False
+        self.view.tips.reopen('actor_pick')
         self.view._actor_pick = {'on_pick': on_pick, 'brushes': bool(brushes),
-                                 'verb': str(verb), 'on_cancel': on_cancel}
+                                 'verb': str(verb), 'on_cancel': on_cancel,
+                                 'on_miss': on_miss}
         self.view.actor_pick_hover = None
         logic = self.view.logic_thread
         if logic is not None:
@@ -457,19 +511,20 @@ class ViewPicking:
         origin = glm.vec3(inv_view[3])
         return origin, glm.normalize(direction)
 
-    def actor_at(self, mx, my):
+    def actor_at(self, mx, my, brushes=None):
         """The actor under pixel (mx, my) in the frame last drawn, or None.
 
         Reads the published entity and render tables (borrowed only for the
         test) through :func:`engine.actor_pick.pick_actor`: brushes only
-        occlude, so the floor under an actor never wins the click.
+        occlude, so the floor under an actor never wins the click. Doors and
+        movers count as the armed pick says, or as *brushes* says when given.
         """
         ray = self._pick_ray(mx, my)
         if ray is None:
             return None
         from engine.actor_pick import NO_SLOT, pick_actor, pick_target
         pick = self.view._actor_pick
-        with_brushes = bool(pick and pick.get('brushes'))
+        with_brushes = bool(pick and pick.get('brushes')) if brushes is None else bool(brushes)
         render_state = self.view.game_state.get_render_state() if self.view.logic_thread else None
         try:
             if render_state is None:
@@ -507,6 +562,12 @@ class ViewPicking:
         """Resolve an armed pick at the clicked pixel. True if it ended."""
         actor = self.actor_at(mx, my)
         if actor is None:
+            on_miss = self.view._actor_pick.get('on_miss')
+            if on_miss is not None:
+                try:
+                    on_miss()
+                except Exception as exc:
+                    debug_log("Error", f"actor pick miss handler failed: {exc}")
             return False
         on_pick = self.view._actor_pick.get('on_pick') or self._open_inspector_for
         self._end_actor_pick()
@@ -520,22 +581,18 @@ class ViewPicking:
         self.view.editor.show_entity_inspector(actor)
 
     def _draw_actor_pick_hint(self, painter, viewport_width):
+        """The pick's prompt, a tip at the top of the view with its own
+        close button (the pick goes on; Esc still cancels it)."""
         hovered = self.view.actor_pick_hover
         pick = self.view._actor_pick or {}
         verb = pick.get('verb') or "Inspect"
         name = pick_label(hovered) if hovered is not None else ""
         if verb == "Inspect":
-            text = (f"Inspect: {name} - click to open (Esc to cancel)" if name
-                    else "Inspect (paused): click an actor (Esc to cancel)")
+            text = (f"{name} - click to open" if name
+                    else "Paused: click an actor")
         else:
             what = "a monster, door or mover" if pick.get('brushes') else "an actor"
-            text = (f"{verb}: {name} - click to select (Esc to cancel)" if name
-                    else f"{verb} (paused): click {what} (Esc to cancel)")
-        metrics = QFontMetrics(self.view._hud_msg_font)
-        tw = metrics.horizontalAdvance(text)
-        x, y = viewport_width // 2 - tw // 2, 40
-        painter.setFont(self.view._hud_msg_font)
-        painter.setPen(self.view._hud_shadow_pen)
-        painter.drawText(x + 2, y + 2, text)
-        painter.setPen(self.view._hud_grey_pen)
-        painter.drawText(x, y, text)
+            text = (f"{name} - click to select" if name
+                    else f"Paused: click {what}")
+        self.view.tips.paint(painter, 'actor_pick', verb.upper(), text,
+                             "Esc: cancel", anchor='top_centre', top=24)

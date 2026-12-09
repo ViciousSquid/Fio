@@ -749,6 +749,10 @@ def texture_average(filename: str) -> Optional[np.ndarray]:
             except Exception:
                 result = None
             break
+    else:
+        from engine.missing_files import report_missing
+        report_missing(os.path.join('assets', 'textures', 'terrain', filename), 'texture',
+                       'terrain colours')
     _TEXTURE_AVERAGES[filename] = result
     return result
 

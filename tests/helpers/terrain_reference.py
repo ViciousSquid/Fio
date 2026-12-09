@@ -36,6 +36,7 @@ out vec3 FragPos;
 out mediump vec3 Normal;
 out mediump vec3 VertexColor;
 out vec2 TexCoords;
+out vec2 PaintCoords;
 out mediump vec3 SmoothNormal;
 
 uniform mat4 projection;
@@ -46,6 +47,11 @@ void main() {
     Normal       = aNormal;
     VertexColor  = aColor;
     TexCoords    = aTexCoord;
+    // The old meshes predate terrain paint: the fragment shader reads this
+    // only when uPaintEnabled is 1, which the comparisons never set. It is
+    // written because a fragment input no vertex shader writes is a link
+    // error on Apple's OpenGL (Mesa links it and leaves it undefined).
+    PaintCoords  = vec2(0.0);
     SmoothNormal = aSmoothNormal;
     gl_Position  = projection * view * vec4(aPos, 1.0);
 }"""

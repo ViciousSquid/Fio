@@ -15,7 +15,7 @@ import numpy as np
 import ctypes
 from typing import Optional
 from PyQt5 import sip
-from PyQt5.QtWidgets import QOpenGLWidget, QApplication, QLineEdit
+from PyQt5.QtWidgets import QOpenGLWidget, QApplication, QLineEdit, QWidget
 from PyQt5.QtCore import Qt, QTimer, QPoint, QRect, QEvent, QThread, pyqtSignal
 from PyQt5.QtGui import QOpenGLContext, QPainter, QColor, QFont, QCursor, QPen, QBrush, QKeySequence, QPixmap, QSurfaceFormat, QFontMetrics, QImage, QLinearGradient, QFontDatabase
 import OpenGL.GL as gl
@@ -29,9 +29,11 @@ from editor.things import (
 )
 from engine.sdl_runtime import init_input as init_sdl_input
 from engine.player import Player
+from engine.items import ITEM_IDS
 
 from engine.renderer import (
-    DEFAULT_RENDERER, available_renderers, canonical_name, create_renderer)
+    DEFAULT_RENDERER, RendererInitError, available_renderers, canonical_name,
+    create_renderer)
 from editor.selection_overlay import describe_selection
 _HUD_FONT_FILES = {
     1: "Rushfordclean-rgz89.otf",
@@ -65,6 +67,7 @@ from engine import brush_geometry, brush_placement
 from editor import component_edit
 from engine.threaded_game_state import ThreadedGameState, RenderState
 from engine.view_distance import ViewDistance
+from engine.monster_constants import ALERT_ICON_FILES
 from engine.glasses import (
     DEFAULT_GLASSES, DEFAULT_SPRITE_KEY, GLASSES_STYLES, GLASSES_SUBFOLDER,
     glasses_sprite_key, normalize_glasses,
@@ -110,19 +113,43 @@ def perspective_projection(fov, aspect, near, far):
     return glm.perspective(glm.radians(fov), aspect, near, far)
 
 
+#: A Prop's settings its collision is built from (_draw_selected_collision).
+_COLLISION_SETTINGS = frozenset((
+    'model_path', 'collision_shape', 'collision_size', 'no_collision', 'scale',
+    'rotation', 'render_mode', 'physics_enabled', 'type', 'id'))
+
+
 class QtGameView(QOpenGLWidget):
     _logic_tick_fault_signal = pyqtSignal(str)
     #: Emitted by whichever thread publishes a frame while frames are
     #: painted on publication (kiosk mode: :meth:`set_paint_on_publish`).
     _frame_published_signal = pyqtSignal()
     #: Weapon slot keys in Play: slot n holds item ITEM_IDS[n - 1].
-    _SLOT_KEYS = {Qt.Key_1: 1, Qt.Key_2: 2, Qt.Key_3: 3, Qt.Key_4: 4}
+    _SLOT_KEYS = {Qt.Key_1 + index: index + 1 for index in range(len(ITEM_IDS))}
     #: macOS: frames to wait for the capture re-centre to land before the
     #: cursor is detached anyway (about half a second).
     _MAC_CENTRE_MAX_TRIES = 30
     #: Consecutive failed paints in Play after which Play is stopped (half a
     #: second at 60 Hz): a one-off failure is survivable, a permanent one is not.
     MAX_PAINT_FAILURES_IN_PLAY = 30
+    #: Consecutive failed paints after which a renderer other than Classic
+    #: is given up for the one that drew before it (or Classic): a renderer
+    #: that cannot draw must not leave the view broken.
+    RENDERER_FALLBACK_FAILURES = 3
+
+    @property
+    def pickup_look(self):
+        """How weapon pickups look (Settings > Appearance > Pickups)."""
+        return self._pickup_look
+
+    @pickup_look.setter
+    def pickup_look(self, look):
+        # Handed straight to the logic thread: the next frame it publishes
+        # wears it (EntityTable.set_pickup_look), not the one after a paint.
+        self._pickup_look = look
+        logic = getattr(self, 'logic_thread', None)
+        if logic is not None:
+            logic.prop_runtime.pickup_look = look
 
     def __init__(self, editor):
         super().__init__(editor)
@@ -184,6 +211,9 @@ class QtGameView(QOpenGLWidget):
         #: The mixer, the sound cache and the speakers' mix (engine/view_audio.py).
         self.audio = ViewAudio(self)
         self._frame_terrain = None
+        #: The map's terrains drawn with it (engine.terrain_set): the
+        #: editor's list, the first being _frame_terrain.
+        self._frame_more_terrains = ()
 
         self.render_mode_names = {
             RENDER_MODE_LIT: "Lit",
@@ -198,6 +228,10 @@ class QtGameView(QOpenGLWidget):
         self._thread_started = False
 
         self.face_mode_active = False
+        #: Tip messages drawn over the view (Bend's steps, the actor pick's
+        #: prompt), each with its own close button.
+        from engine.view_tool_tips import ViewTips
+        self.tips = ViewTips(self)
         self.hovered_face_info = None
         #: What :attr:`hovered_face_info` was picked under (see
         #: :meth:`face_under_cursor`): cursor, camera and world.
@@ -247,6 +281,11 @@ class QtGameView(QOpenGLWidget):
         self.sprite_textures = {}
         self.hud_pixmaps = {}              # sprite path -> QPixmap (None if missing)
         self.show_spatial_grid = False
+        #: ``debugsounds``: draw each live noise's reach on the floor. While
+        #: off, nothing about it is computed; :attr:`sound_debug` holds the
+        #: overlay's polygons (engine.sound_debug) while on.
+        self.show_sound_debug = False
+        self.sound_debug = None
         self.renderer = None
         #: Panorama authored on the current map's Primary PlayerStart.
         self.sky_image_path = ""
@@ -258,6 +297,11 @@ class QtGameView(QOpenGLWidget):
         self.hd_preview = True
         #: Registry name of the renderer initializeGL creates and switch_renderer replaces.
         self._renderer_mode = DEFAULT_RENDERER
+        #: The renderer that was active before the current one, which a
+        #: current one that cannot draw its first frames falls back to.
+        self._previous_renderer_mode = None
+        #: Whether the current renderer has drawn a frame since it took over.
+        self._renderer_has_painted = False
 
         self.debug_shader = None
         self.debug_vao = None
@@ -279,11 +323,20 @@ class QtGameView(QOpenGLWidget):
         #: in the editor while it is hidden.
         self.hide_hidden_lights = self.editor.config.getboolean(
             'Display', 'hide_hidden_lights', fallback=False)
+        self.read_view_settings(self.editor.config)
+        #: How opaque clip, trigger and gravity brushes are drawn while
+        #: editing, 0..1 (settings.ini [Display] ToolOpacity, a percentage).
+        from engine import tool_textures as _tool_textures
+        self.tool_opacity = _tool_textures.opacity(self.editor.config)
         # The glasses player 1 wears (Settings > Appearance); player 2
         # always wears the default pair.
         self.player1_glasses = normalize_glasses(self.editor.config.get(
             'Appearance', 'glasses', fallback=DEFAULT_GLASSES
         ))
+        # How weapon pickups look (Settings > Appearance > Pickups): handed
+        # to the logic thread when it is set (and when the thread starts).
+        from engine.pickup_look import pickup_look_from
+        self.pickup_look = pickup_look_from(self.editor.config)
 
         # Qt owns native events; SDL supplies controllers and audio only.
         init_sdl_input()
@@ -352,10 +405,14 @@ class QtGameView(QOpenGLWidget):
         self._terrain_brush_mouse_pos = QPoint(-1, -1)
         self._terrain_brush_hit = None
         self.terrain_sculpt_painting = False
-        self.terrain_sculpt_mode = 'raise'
-        self.terrain_sculpt_radius = 50.0
-        self.terrain_sculpt_strength = 20.0
-        self.terrain_sculpt_feather = 0.25
+        # The terrain brush's tool, size, intensity and feather: read through
+        # the terrain_sculpt_* properties, edited by the brush bar across the
+        # top of this view (shown while a sculpt/stamp tool is active).
+        from engine.terrain_brush import TerrainBrushSettings
+        self.terrain_brush = TerrainBrushSettings(self)
+        self.terrain_brush.changed.connect(self.terrain_edit.on_brush_changed)
+        from editor.terrain_brush_bar import TerrainBrushBar
+        self.terrain_brush_bar = TerrainBrushBar(self, self.terrain_brush)
         # A press on a placed stamp: {'last': (x, z), 'moved', 'toggle_off'}.
         self._stamp_drag = None
         # Decals: placed, selected, dragged and nudged as stamps are.
@@ -371,8 +428,15 @@ class QtGameView(QOpenGLWidget):
         self.actor_pick_hover = None
         #: What the console's ``pick`` has selected, shown at the top of the
         #: view while the world waits frozen for the console to close: a
-        #: ``(name, uuid, commands)`` triple, or None.
+        #: ``(name, uuid, commands)`` triple, or None. Drawn, the label's
+        #: lowest pixel row is ``console_pick_label_bottom`` (plugins' panels
+        #: go below it).
         self.console_pick_label = None
+        self.console_pick_label_bottom = 0
+        #: The I/O wires of what ``pick`` selected (engine.view_io_links):
+        #: empty, with no timer, until a pick selects something wired.
+        from engine.view_io_links import IOLinkOverlay
+        self.io_links = IOLinkOverlay(self)
         # The camera's draw distance and the fog that hides its far plane, in
         # one object shared with the renderer and the logic thread so the
         # editor spinbox and the r_* console commands take effect on the next
@@ -405,7 +469,7 @@ class QtGameView(QOpenGLWidget):
         self._pause_window_pos = None
         # Up repeats the last command (the history every console shares).
         self._console_input = CommandInput(self)
-        self._console_input.setPlaceholderText("Enter command…   Esc to close")
+        self._console_input.setPlaceholderText("Enter Command (or type help)   Esc to close")
         self._console_input.setFont(QFont("Fio Mono", 11))
         self._console_input.setStyleSheet("""
             QLineEdit {
@@ -650,16 +714,32 @@ class QtGameView(QOpenGLWidget):
         wanted = self._configured_renderer(config)
         self._renderer_mode = DEFAULT_RENDERER
         self.renderer = None
+        self._previous_renderer_mode = None
+        self._renderer_has_painted = False
         if wanted != DEFAULT_RENDERER:
+            candidate = None
             try:
                 candidate = create_renderer(wanted, config)
                 if candidate.ready:
                     self.renderer, self._renderer_mode = candidate, wanted
                 else:
-                    candidate.cleanup()
-            except Exception as exc:
-                print(f"[QtGameView] Renderer '{wanted}' failed to start ({exc}); "
-                      f"using {DEFAULT_RENDERER}.")
+                    self._renderer_message(
+                        f"The {self._renderer_display(wanted)} renderer did not "
+                        f"get ready (the terminal output says why); drawing with "
+                        f"{self._renderer_display(DEFAULT_RENDERER)}.", 'error')
+                    self._retire_renderer(candidate)
+            except (Exception, SystemExit) as exc:
+                if candidate is not None:
+                    self._retire_renderer(candidate)
+                self._renderer_message(
+                    f"The {self._renderer_display(wanted)} renderer failed to "
+                    f"start ({self._renderer_failure(exc)}); drawing with "
+                    f"{self._renderer_display(DEFAULT_RENDERER)}.", 'error')
+            if self.renderer is None:
+                # Settings name a renderer that cannot run: the editor puts
+                # its setting and the Renderer box back to the one drawing.
+                QTimer.singleShot(0, lambda: self._report_renderer_fallback(
+                    wanted, DEFAULT_RENDERER))
         if self.renderer is None:
             self.renderer = create_renderer(DEFAULT_RENDERER, config)
         if not self.renderer.ready:
@@ -691,10 +771,17 @@ class QtGameView(QOpenGLWidget):
                 return value.decode(errors='replace') if value else '?'
             except Exception:
                 return '?'
-        debug_log("Info", f"OpenGL {_string(gl.GL_VERSION)} | "
-                          f"{_string(gl.GL_RENDERER)} | {_string(gl.GL_VENDOR)} | "
-                          f"3D view {self.width()}x{self.height()} "
-                          f"@{self.devicePixelRatioF():g}x")
+        line = (f"OpenGL {_string(gl.GL_VERSION)} | "
+                f"{_string(gl.GL_RENDERER)} | {_string(gl.GL_VENDOR)} | "
+                f"3D view {self.width()}x{self.height()} "
+                f"@{self.devicePixelRatioF():g}x")
+        try:
+            # The bottom line of the console's start-up banner.
+            from editor.debug_console import debug_log_banner_line
+        except ImportError:
+            debug_log("Info", line)
+        else:
+            debug_log_banner_line(line)
 
     _GL_ERROR_NAMES = {
         0x0500: 'GL_INVALID_ENUM', 0x0501: 'GL_INVALID_VALUE',
@@ -719,6 +806,18 @@ class QtGameView(QOpenGLWidget):
             debug_log("Error", "3D view: OpenGL reported " + ", ".join(errors)
                       + " while drawing; run with FIO_GL_DEBUG=1 to find the call.")
 
+
+    def _note_paint_failure(self):
+        """Count a failed paint: a renderer other than Classic that keeps
+        failing is given up (:meth:`_fall_back_renderer`); in Play, a paint
+        that keeps failing stops Play."""
+        self._paint_failures = getattr(self, '_paint_failures', 0) + 1
+        if (self._paint_failures == self.RENDERER_FALLBACK_FAILURES
+                and self._renderer_fallback_target() is not None):
+            QTimer.singleShot(0, self._fall_back_renderer)
+        elif (self._paint_failures == self.MAX_PAINT_FAILURES_IN_PLAY
+                and self.play_mode):
+            QTimer.singleShot(0, self._stop_play_after_paint_failures)
 
     def _stop_play_after_paint_failures(self):
         """Leave Play after the frame has failed to draw repeatedly."""
@@ -759,6 +858,7 @@ class QtGameView(QOpenGLWidget):
         if self._thread_started:
             return
         self.logic_thread = LogicThread(self.game_state, self.editor.state)
+        self.logic_thread.prop_runtime.pickup_look = self.pickup_look
         self.logic_thread.player_runtime.p2_turn_sensitivity = float(
             self.editor.config.get(
                 "Controls",
@@ -1184,6 +1284,10 @@ class QtGameView(QOpenGLWidget):
         if logic is None:
             return []
         runtime = logic.collision_runtime
+        return self._model_collision_vis(logic) + self._curve_collision_vis(logic)
+
+    def _model_collision_vis(self, logic):
+        runtime = logic.collision_runtime
         brushes = runtime._model_collision_brushes
         if brushes:
             return brushes
@@ -1197,6 +1301,34 @@ class QtGameView(QOpenGLWidget):
             brushes = runtime.build_model_collision_brushes()
         self._collision_vis_cache = (key, brushes)
         return brushes
+
+    def _curve_collision_vis(self, logic):
+        """The solid curves' collision meshes: the play session's own, or in
+        the editor each curve's as it is now (kept per curve until its
+        geometry changes, so a drag shows it follow)."""
+        runtime = logic.collision_runtime
+        if self.play_mode:
+            return list(runtime._curve_collision_brushes)
+        from engine import patch_geometry
+        cache = getattr(self, '_curve_vis_cache', None)
+        if cache is None:
+            cache = self._curve_vis_cache = {}
+        out, seen = [], set()
+        for brush in self.editor.state.brushes:
+            if not patch_geometry.is_curve(brush):
+                continue
+            key = id(brush)
+            seen.add(key)
+            stamp = (brush_geometry._brush_epoch(brush), tuple(brush.get('pos') or ()),
+                     bool(brush.get("hidden")), patch_geometry.collides(brush))
+            hit = cache.get(key)
+            if hit is None or hit[0] != stamp or hit[1] is not brush:
+                hit = (stamp, brush, runtime.build_curve_collision_brushes([brush]))
+                cache[key] = hit
+            out.extend(hit[2])
+        for key in [k for k in cache if k not in seen]:
+            del cache[key]
+        return out
 
     def set_paint_on_publish(self, enabled):
         """Paint each frame the moment the logic thread publishes it (in
@@ -1276,11 +1408,26 @@ class QtGameView(QOpenGLWidget):
         (engine/terrain_frame.py), never the terrain: streaming, LOD and
         chunk building happen here, before the scene is drawn."""
         terrain = self._frame_terrain
-        if terrain is None or not terrain.enabled:
-            self._render_config["terrain"] = None
+        self._render_config["terrain"] = None
+        self._render_config["terrains"] = ()
+        if terrain is None:
             return
-        terrain.advance(camera_pos, frustum_planes(projection * view))
-        self._render_config["terrain"] = terrain.publish()
+        # The selected terrain switched off hides only itself: the map's
+        # other terrains still draw (the renderers skip a None first frame).
+        others = [other for other in self._frame_more_terrains
+                  if other is not terrain and other.enabled]
+        if not terrain.enabled and not others:
+            return
+        planes = frustum_planes(projection * view)
+        if terrain.enabled:
+            terrain.advance(camera_pos, planes)
+            self._render_config["terrain"] = terrain.publish()
+        # A map's other terrains (engine.terrain_set), each the same way.
+        frames = [self._render_config["terrain"]]
+        for other in others:
+            other.advance(camera_pos, planes)
+            frames.append(other.publish())
+        self._render_config["terrains"] = tuple(frames)
 
     def _collect_terrain_stats(self):
         """What the renderer drew of the terrain, kept on it for the panels
@@ -1308,8 +1455,160 @@ class QtGameView(QOpenGLWidget):
             self._qt_paint_event_active = False
 
 
+    def _gui_brushes(self, render_state):
+        """The brushes carrying GUI layouts (engine.gui_surface), in row
+        order: the published render table's ``gui_slots`` (rows classified
+        ``CLASS_GUI`` when they are read). A map with no GUI has none, and
+        this costs nothing more there."""
+        table = getattr(render_state, 'render_table', None)
+        slots = getattr(table, 'gui_slots', None)
+        if slots is None or not len(slots):
+            return ()
+        refs = render_state.render_refs
+        count = len(refs)
+        return [refs[slot] for slot in slots.tolist() if slot < count]
+
+    def _draw_gui_surfaces(self, render_state, projection, view, eye):
+        """The GUI screens on tools/gui faces (engine.gui_surface_gl), over
+        the scene and depth-tested against it."""
+        if render_state is None:
+            return
+        brushes = self._gui_brushes(render_state)
+        if not brushes:
+            return
+        try:
+            from engine import gui_surface, gui_surface_gl
+            if hasattr(eye, 'x'):
+                eye = (float(eye.x), float(eye.y), float(eye.z))
+            faces = gui_surface_gl.collect(brushes, eye)
+            if not faces:
+                return
+            screens = getattr(self, '_gui_renderer', None)
+            if screens is None:
+                screens = self._gui_renderer = gui_surface_gl.GuiSurfaceRenderer()
+            things = getattr(getattr(self.editor, 'state', None), 'things', ()) or ()
+            screens.draw(projection, view, faces, gui_surface.store_lookup(things),
+                          getattr(render_state, 'gui_focus', None))
+        except Exception as exc:
+            if not getattr(self, '_gui_draw_failed', False):
+                self._gui_draw_failed = True
+                print(f'[GUI] drawing screens failed: {exc}')
+
+    def _draw_clip_brushes(self, render_state):
+        """Clip brushes (engine.brush_faces.is_clip), see-through: every
+        brush pass leaves them out (render_table.CLASS_CLIP), and while
+        editing the renderer's clip overlay draws them. Their triangles are
+        rebuilt only when one of them changed."""
+        draw = getattr(self.renderer, 'draw_clip_faces', None)
+        if draw is None or render_state is None:
+            return
+        from engine import render_table as rt
+        table = render_state.render_table
+        slots = render_state.visible_brush_slots
+        if not len(slots) or len(table.class_bits) == 0:
+            return
+        slots = slots[slots < len(table.class_bits)]
+        slots = slots[(table.class_bits[slots] & rt.CLASS_CLIP) != 0]
+        if not len(slots):
+            return
+        refs = render_state.render_refs
+        brushes = [refs[i] for i in slots.tolist() if i < len(refs)]
+        version = tuple((id(b), b.get('_geo_epoch'), tuple(b.get('pos') or ()),
+                         tuple(b.get('size') or ())) for b in brushes)
+        cache = getattr(self, '_clip_cache', None)
+        if cache is None or cache[0] != version:
+            from .overlay_geometry import clip_triangles
+            from .constants import brush_aabb_bounds
+            bounds = np.asarray([brush_aabb_bounds(b) for b in brushes],
+                                dtype=np.float64).reshape(-1, 6)
+            cache = self._clip_cache = (version, clip_triangles(brushes), bounds)
+        # Inside one, its near faces face away: every face is drawn then.
+        eye = self.camera.pos
+        eye = np.array([eye.x, eye.y, eye.z]) if hasattr(eye, 'x') else np.asarray(eye[:3])
+        bounds = cache[2]
+        inside = bool(len(bounds) and np.any(np.all(
+            (bounds[:, :3] - 1.0 <= eye) & (eye <= bounds[:, 3:] + 1.0), axis=1)))
+        draw(self.projection_matrix, self.view_matrix, cache[1], version,
+             both_sides=inside, alpha=self.tool_opacity)
+
+    def _draw_selected_collision(self):
+        """The selected models' collision -- AABB, Mesh or Simplified, as
+        Play would build it -- when the Properties' Show is on
+        (``[Display] show_model_collision``)."""
+        wire = self.selected_collision_lines()
+        if wire is not None and len(wire[0]):
+            self.renderer.draw_collision_visualization(
+                self.projection_matrix, self.view_matrix, *wire)
+
+    def selected_collision_lines(self):
+        """``(lines, runs)`` (``overlay_geometry.collision_wireframes``) of
+        the selected models' collision while the Properties' Show is on,
+        else ``None``: built for those Props alone, again whenever one of
+        them or its collision settings changes. The 2D views draw the same
+        lines."""
+        editor = self.editor
+        if self.play_mode:
+            # An editing aid; building it takes the logic thread's lock,
+            # which in Play would stall the views on the running game.
+            return None
+        if editor is None or not editor.config.getboolean(
+                'Display', 'show_model_collision', fallback=False):
+            return None
+        things = [t for t in editor.state.selected_objects
+                  if not isinstance(t, dict)
+                  and getattr(t, 'properties', {}).get('model_path')]
+        logic = getattr(self, 'logic_thread', None)
+        if not things or logic is None:
+            return None
+        key = tuple((id(t), tuple(t.pos) if not hasattr(t.pos, 'x') else
+                     (t.pos.x, t.pos.y, t.pos.z),
+                     repr(sorted((k, v) for k, v in t.properties.items()
+                                 if k in _COLLISION_SETTINGS)))
+                    for t in things) + (getattr(editor.state, 'world_epoch', 0),)
+        cache = getattr(self, '_selected_collision_cache', None)
+        if cache is None or cache[0] != key:
+            runtime = logic.collision_runtime
+            with logic._tick_lock:
+                records = runtime.build_model_collision_brushes(things=things)
+            from .overlay_geometry import collision_wireframes
+            cache = self._selected_collision_cache = (key, collision_wireframes(records))
+        return cache[1]
+
+    def _draw_curve_cages(self):
+        """A selected curve's control cage and handles (Object mode; Vertex
+        mode draws them as its components). Nothing unless a curve is
+        selected; the arrays are rebuilt only when a curve or the Curves
+        panel's chosen point changed."""
+        from engine import patch_geometry
+        selected = [obj for obj in self.editor.state.selected_objects
+                    if patch_geometry.is_curve(obj) and not obj.get('hidden')]
+        if not selected:
+            return
+        hot = tuple(getattr(self.editor, 'curve_hot_points', lambda: ())())
+        hot_lines = getattr(self.editor, 'curve_hot_lines', None)
+        hot_lines = hot_lines() if hot_lines is not None else None
+        version = ('curves', hot and tuple((id(b), i) for b, i in hot),
+                   None if hot_lines is None else hot_lines.tobytes()) + tuple(
+            (id(b), b.get('_geo_epoch'), tuple(b.get('pos') or ())) for b in selected)
+        cache = getattr(self, '_curve_cage_cache', None)
+        if cache is None or cache[0] != version:
+            from editor.component_edit import curve_overlay
+            cache = self._curve_cage_cache = (version, curve_overlay(selected, hot, hot_lines))
+        self.renderer.draw_component_overlay(
+            self.projection_matrix, self.view_matrix, cache[1], version)
+
     def paintGL(self):
-        if not self.renderer or not self.renderer.ready:
+        if not self.renderer:
+            return
+        try:
+            ready = self.renderer.ready
+        except Exception as exc:
+            # A renderer that cannot even say whether it is ready counts as
+            # a failed frame, so one that keeps doing it is given up.
+            print(f"[QtGameView] Renderer '{self._renderer_mode}' failed: {exc}")
+            self._note_paint_failure()
+            return
+        if not ready:
             return
         started = time.perf_counter()
         render_state: Optional[RenderState] = None
@@ -1327,15 +1626,13 @@ class QtGameView(QOpenGLWidget):
             self._painted_serial = getattr(render_state, 'publication_serial', 0)
             self._painted_timestamp = getattr(render_state, 'timestamp', 0.0)
             self._paint_failures = 0
+            self._renderer_has_painted = True
         except Exception:
             # The exception still reaches sys.excepthook (the Debug Console
             # and the crash log, which collapse identical repeats). A paint
             # that fails every frame in Play would leave a frozen picture
             # over a world that keeps running: stop Play instead.
-            self._paint_failures = getattr(self, '_paint_failures', 0) + 1
-            if (self._paint_failures == self.MAX_PAINT_FAILURES_IN_PLAY
-                    and self.play_mode):
-                QTimer.singleShot(0, self._stop_play_after_paint_failures)
+            self._note_paint_failure()
             raise
         finally:
             # The render state is a borrowed snapshot, and publication waits
@@ -1387,6 +1684,7 @@ class QtGameView(QOpenGLWidget):
         # Keep all direct OpenGL rendering inside Qt's native-painting boundary.
         # QPainter owns the GL state again before any HUD/overlay drawing.
         painter = QPainter(self._paint_device())
+        self.tips.begin_frame()                 # each tip re-registers its button
         painter.beginNativePainting()
         self._native_painting = True
         try:
@@ -1414,6 +1712,8 @@ class QtGameView(QOpenGLWidget):
             self._cached_player_armor = render_state.player_armor
             self._cached_shot_ready = render_state.shot_ready
             self._cached_active_weapon = render_state.active_weapon
+            self._cached_hud_weapon = render_state.hud_weapon
+            self._cached_weapon_offset = render_state.weapon_offset
             if render_state.weapon_switch_serial != self._weapon_switch_seen:
                 self._weapon_switch_seen = render_state.weapon_switch_serial
                 self._weapon_switch_shown_at = time.perf_counter()
@@ -1488,11 +1788,15 @@ class QtGameView(QOpenGLWidget):
             _display = "Textured"
         self._render_config["brush_display_mode"] = _display
         self._render_config["show_triggers_as_solid"] = self.show_triggers_as_solid
+        self._render_config["tool_opacity"] = self.tool_opacity
         self._render_config["render_mode"] = self.current_render_mode
         self._render_config["play_mode"] = self.play_mode
         # The renderer sees the selection only as this descriptor, on both
         # channels: render_scene's argument and the frame input.
         _selection = describe_selection(self.editor.primary_selection())
+        if _selection is not None and not getattr(self, 'highlight_selection', True):
+            # Settings > Highlight selected brushes off: no tint, no outline.
+            _selection = dataclasses.replace(_selection, brush_id=None, outline=None)
         if _selection is not None and _selection.gizmo_pos is not None:
             # The gizmo is drawn by self.gizmo with the 2D painter instead.
             _selection = dataclasses.replace(_selection, gizmo_pos=None)
@@ -1519,7 +1823,11 @@ class QtGameView(QOpenGLWidget):
         self._frame_terrain = (
             None if not self.play_mode and not _filters.shows('terrain')
             else self.editor.terrain)
+        self._frame_more_terrains = (
+            () if self._frame_terrain is None
+            else tuple(getattr(self.editor, 'terrains', None) or ()))
         self._render_config["terrain"] = None
+        self._render_config["terrains"] = ()
         # Both editor and play rendering consume the same canonical dense
         # projection published by LogicRender. There is no editor-side table.
         self._render_config["render_table"] = render_state.render_table
@@ -1555,7 +1863,11 @@ class QtGameView(QOpenGLWidget):
         # renderer is told: plain data, for a renderer that lights from it.
         self._render_config["hd_sky"] = self.hd_sky_settings
         self._render_config["hd_preview"] = self.hd_preview
+        # The clear colour just set, for a renderer that reads it back (an
+        # HD frame) instead of asking GL; a pre_scene listener may set another.
+        self._render_config["clear_colour"] = (_bg[0], _bg[1], _bg[2], 1.0)
         if _pmgr is not None and _pmgr.has_listeners("render.pre_scene"):
+            self._render_config["clear_colour"] = None
             _pmgr.emit("render.pre_scene", viewport=self, renderer=self.renderer,
                        projection=self.projection_matrix, view=self.view_matrix,
                        camera_pos=camera_pos, play_mode=self.play_mode)
@@ -1586,10 +1898,16 @@ class QtGameView(QOpenGLWidget):
                 clear=False, brush_slots=_main_brush_slots,
             )
 
+            self._draw_gui_surfaces(render_state, _split_proj, self.view_matrix, camera_pos)
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, self.view_matrix)
-            if render_state is not None and len(render_state.projectiles):
-                self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, self.view_matrix)
+            if render_state is not None and (len(render_state.projectiles)
+                                             or len(render_state.rockets)
+                                             or render_state.projectile_sprite_batches):
+                self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, self.view_matrix,
+                                                    rockets=render_state.rockets,
+                                                    sprite_batches=render_state.projectile_sprite_batches)
+            self.debug_draw._render_alert_icons(_split_proj, self.view_matrix)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
                                                 _split_proj, self.view_matrix)
@@ -1598,6 +1916,8 @@ class QtGameView(QOpenGLWidget):
                                                          _split_proj, self.view_matrix)
             if self.play_mode and self.show_spatial_grid:
                 self.debug_draw._render_spatial_grid(_split_proj, self.view_matrix)
+            if self.play_mode and self.show_sound_debug:
+                self.debug_draw._render_sound_reach(_split_proj, self.view_matrix)
             if (self.show_glasses or _spectator_active) and render_state is not None:
                 self.debug_draw._render_player_glasses(
                     self._render_config.get("player_glasses_positions", ()),
@@ -1623,16 +1943,24 @@ class QtGameView(QOpenGLWidget):
             # would incorrectly hide geometry that only P2 can see.
             _p2_brush_slots = self._render_config.get("all_brush_slots")
             self._publish_terrain(_split_proj, _p2_view, _p2_cam_pos)
+            # What drew after the first view may have set another.
+            self._render_config["clear_colour"] = None
             self.renderer.render_scene(
                 _split_proj, _p2_view, _p2_cam_pos,
                 _selection, self._render_config,
                 clear=False, brush_slots=_p2_brush_slots
             )
 
+            self._draw_gui_surfaces(render_state, _split_proj, _p2_view, _p2_cam_pos)
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, _split_proj, _p2_view)
-            if render_state is not None and len(render_state.projectiles):
-                self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, _p2_view)
+            if render_state is not None and (len(render_state.projectiles)
+                                             or len(render_state.rockets)
+                                             or render_state.projectile_sprite_batches):
+                self.debug_draw._render_projectiles(render_state.projectiles, _split_proj, _p2_view,
+                                                    rockets=render_state.rockets,
+                                                    sprite_batches=render_state.projectile_sprite_batches)
+            self.debug_draw._render_alert_icons(_split_proj, _p2_view)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
                                                 _split_proj, _p2_view)
@@ -1641,6 +1969,8 @@ class QtGameView(QOpenGLWidget):
                                                          _split_proj, _p2_view)
             if self.play_mode and self.show_spatial_grid:
                 self.debug_draw._render_spatial_grid(_split_proj, _p2_view)
+            if self.play_mode and self.show_sound_debug:
+                self.debug_draw._render_sound_reach(_split_proj, _p2_view)
             if (self.show_glasses or _spectator_active) and render_state is not None:
                 self.debug_draw._render_player_glasses(
                     self._render_config.get("player_glasses_positions", ()),
@@ -1662,9 +1992,14 @@ class QtGameView(QOpenGLWidget):
             # Native overhead player sprite (top-down mode), depth-tested so
             # walls occlude it correctly.
             self._draw_overhead_sprite(render_state)
+            self._draw_gui_surfaces(render_state, self.projection_matrix,
+                                    self.view_matrix, camera_pos)
             if self.play_mode and render_state is not None:
                 self.debug_draw._render_player_glasses(_spectator_positions, self.projection_matrix, self.view_matrix,
                                             sprites=_spectator_sprites, force=True)
+            if not self.play_mode:
+                self._draw_clip_brushes(render_state)
+                self._draw_selected_collision()
             # Collision visualization
             if getattr(self, '_collision_vis_mode', 'off') != 'off':
                 # Get collision brushes from logic thread
@@ -1684,8 +2019,13 @@ class QtGameView(QOpenGLWidget):
                             self.projection_matrix, self.view_matrix, _lines, _runs)
             if render_state:
                 self.debug_draw._render_bullet_marks(render_state.bullet_marks, self.projection_matrix, self.view_matrix)
-            if render_state is not None and len(render_state.projectiles):
-                self.debug_draw._render_projectiles(render_state.projectiles, self.projection_matrix, self.view_matrix)
+            if render_state is not None and (len(render_state.projectiles)
+                                             or len(render_state.rockets)
+                                             or render_state.projectile_sprite_batches):
+                self.debug_draw._render_projectiles(render_state.projectiles, self.projection_matrix, self.view_matrix,
+                                                    rockets=render_state.rockets,
+                                                    sprite_batches=render_state.projectile_sprite_batches)
+            self.debug_draw._render_alert_icons(self.projection_matrix, self.view_matrix)
             if render_state and render_state.monster_debug_active:
                 self.debug_draw._render_monster_debug_rays(render_state.monster_debug_rays,
                                                 self.projection_matrix, self.view_matrix)
@@ -1694,6 +2034,8 @@ class QtGameView(QOpenGLWidget):
                                                          self.projection_matrix, self.view_matrix)
             if self.play_mode and self.show_spatial_grid:
                 self.debug_draw._render_spatial_grid(self.projection_matrix, self.view_matrix)
+            if self.play_mode and self.show_sound_debug:
+                self.debug_draw._render_sound_reach(self.projection_matrix, self.view_matrix)
         if not self.play_mode and self.editor.show_logic_links:
             _scene_ver = (len(self.editor.state.brushes), len(self.editor.state.things),
                           self.editor.state.view_filters.version)
@@ -1736,6 +2078,8 @@ class QtGameView(QOpenGLWidget):
                     self.renderer.draw_component_overlay(
                         self.projection_matrix, self.view_matrix,
                         _components.overlay(_targets), _components.version)
+            else:
+                self._draw_curve_cages()
         if render_state:
             visible = len(render_state.visible_brush_slots)
             actual_total = len(self.editor.state.brushes)
@@ -1768,7 +2112,11 @@ class QtGameView(QOpenGLWidget):
         gl_state.glDisable(gl.GL_STENCIL_TEST)
         gl_state.glDisable(gl.GL_BLEND)
         gl_state.glDisable(gl.GL_CULL_FACE)
-        gl.glViewport(0, 0, max(1, int(self.width())), max(1, int(self.height())))
+        # In device pixels, as the framebuffer is: on a 2x (Retina) screen
+        # the logical size covered a quarter of it.
+        _ratio = self.devicePixelRatioF()
+        gl.glViewport(0, 0, max(1, int(round(self.width() * _ratio))),
+                      max(1, int(round(self.height() * _ratio))))
         painter.endNativePainting()
         self._native_painting = False
         # Do not let native rendering leak QPainter state into the first 2D
@@ -1783,6 +2131,9 @@ class QtGameView(QOpenGLWidget):
             self.hud._draw_sprites_text(painter)
         if self.play_mode and self.show_render_menu:
             self.hud._draw_render_menu(painter)
+        if self.play_mode and self.io_links.links:
+            # Under the HUD, so the pick label stays on top of the wires.
+            self.io_links.paint(painter)
         _hud_visible_override = self._hud_runtime_visible
         _hud_visible = (
             _hud_visible_override
@@ -1840,6 +2191,11 @@ class QtGameView(QOpenGLWidget):
             # Over the scene, under the floating windows: never hidden in
             # the object it moves.
             self.gizmo.paint(painter)
+            # Bend mode's steps, as the gizmo shows its readout.
+            bend_tip = getattr(self.editor, 'bend_tip', None)
+            tip = bend_tip() if bend_tip is not None else None
+            if tip is not None:
+                self.tips.paint(painter, 'bend', "BEND", *tip)
         self.floating_windows.draw_all(painter)
 
         # Live terrain sculpting hint: draw this inside the 3D viewport rather
@@ -1923,6 +2279,15 @@ class QtGameView(QOpenGLWidget):
         proj_tid = self.load_texture('projectile.png', 'sprites')
         if proj_tid:
             self.sprite_textures['projectile'] = proj_tid
+        # A rocket in flight (engine.items gun3): a hot glow, drawn additive.
+        rocket_tid = self.load_texture('rocket.png', 'sprites')
+        if rocket_tid:
+            self.sprite_textures['rocket'] = rocket_tid
+        # The "!" / "?" over alerted monsters (engine.monster_alert).
+        for icon, fname in ALERT_ICON_FILES.items():
+            tid = self.load_texture(fname, 'sprites')
+            if tid:
+                self.sprite_textures['alert_icon_%d' % icon] = tid
         if self.renderer:
             self.renderer.set_sprite_textures(self.sprite_textures)
 
@@ -1949,8 +2314,19 @@ class QtGameView(QOpenGLWidget):
             self.splitscreen_mode = False
             self._last_player_start_pos = player_start_pos
             self._last_player_start_angle = player_start_angle
+            # Nothing left over from editing may keep the mouse: a grab
+            # another widget kept, or a cursor recorded as attached that is
+            # not (editor look detaches it on macOS).
+            self._clear_stray_grabs()
+            self._mac_cursor_detached = self._mac_mouse is not None   # re-attach (macOS)
             self._recentre_look_cursor()
             QApplication.setOverrideCursor(Qt.BlankCursor)
+            # Play needs its window active and this view focused before it
+            # takes the mouse. Editor look does not (it turns while a floating
+            # panel or a dialog's parent is the active window), so Play started
+            # with F5 from there began with the cursor hidden and every click
+            # landing on the 2D views under it.
+            self._activate_presentation()
             # Establish mouse capture as part of entering Play, not on the
             # next 16 ms update-loop poll. The toolbar's activating click has
             # already been handled; subsequent clicks belong to the game view.
@@ -2014,6 +2390,7 @@ class QtGameView(QOpenGLWidget):
             self._actor_pick = None
             self.actor_pick_hover = None
             self.console_pick_label = None
+            self.io_links.clear()
             if self.console_overlay_active:
                 self._console_input.hide()
                 self.console_overlay_active = False
@@ -2022,6 +2399,7 @@ class QtGameView(QOpenGLWidget):
             self.pause._end_pause_fade()
             self.pause._drop_pause_window()
             self.show_spatial_grid = False
+            self.sound_debug = None
             if self.logic_thread:
                 self.logic_thread.monster_ai.monster_debug_active = False
                 self.logic_thread.combat_runtime.show_hitboxes = False
@@ -2125,8 +2503,12 @@ class QtGameView(QOpenGLWidget):
             lowpower = config.getboolean('Renderer', 'lowpower_mode', fallback=is_low_power)
         except Exception:
             lowpower = False
-        name = hd_graphics.REGISTRY_NAME[hd_graphics.renderer_from(config, lowpower=lowpower)]
-        return name if name in available_renderers() else DEFAULT_RENDERER
+        try:
+            name = hd_graphics.registry_name(
+                hd_graphics.renderer_from(config, lowpower=lowpower))
+            return name if name in available_renderers() else DEFAULT_RENDERER
+        except Exception:
+            return DEFAULT_RENDERER
 
     @property
     def renderer_mode(self):
@@ -2138,57 +2520,205 @@ class QtGameView(QOpenGLWidget):
 
         Works in the editor and in play: the frame input is rebuilt every
         frame, so a renderer needs nothing from its predecessor. The new
-        renderer is created first, in this view's GL context; only once it is
-        ready does it take over and the old one release its resources, so a
-        renderer that fails to start leaves the current one running.
-        Session settings (view distance, shadows, water quality) carry over,
-        and the sprite table is reloaded through the new renderer, because the
-        old renderer's textures die with it. Returns True when *mode* is the
-        active renderer afterwards.
+        renderer is created first, in this view's GL context, and checked
+        against the contract (``create_renderer``); only once it is ready
+        does it take over, and the old one is kept until the new one has
+        taken everything over, so a renderer that fails at any step -- it
+        will not import, its constructor raises, it breaks the contract, it
+        is not ready, loading the sprites through it raises -- is cleaned up
+        and the current one goes on drawing. One that takes over but cannot
+        draw its first frames is given up the same way
+        (:meth:`_fall_back_renderer`). Session settings (view distance,
+        shadows, water quality) carry over, and the sprite table is reloaded
+        through the new renderer, because the old renderer's textures die
+        with it. Never raises. Returns True when *mode* is the active
+        renderer afterwards.
         """
-        mode = canonical_name(mode)         # "Classic" is the Forward renderer
-        if self.renderer is not None and mode == self._renderer_mode:
-            return True
-        if mode not in available_renderers():
-            print(f"[QtGameView] Unknown renderer '{mode}'; available: "
-                  f"{', '.join(available_renderers())}")
+        try:
+            mode = canonical_name(mode)     # "Classic" is the Forward renderer
+            if self.renderer is not None and mode == self._renderer_mode:
+                return True
+            if mode not in available_renderers():
+                self._renderer_message(
+                    f"No renderer called {mode}; the renderers are "
+                    f"{', '.join(map(self._renderer_display, available_renderers()))}.",
+                    'error')
+                return False
+        except Exception as exc:
+            self._renderer_message(f"The {mode} renderer cannot be looked up: {exc}",
+                                   'error')
             return False
-        print(f"[QtGameView] Switching renderer: {self._renderer_mode} → {mode}")
+        self._renderer_message(
+            f"Switching renderer: {self._renderer_display(self._renderer_mode)} "
+            f"\u2192 {self._renderer_display(mode)}", None)
         self.makeCurrent()
         try:
-            try:
-                new = create_renderer(mode, self.editor.config)
-            except Exception as exc:
-                print(f"[QtGameView] Renderer '{mode}' failed to start: {exc}")
-                return False
-            if not new.ready:
-                print(f"[QtGameView] Renderer '{mode}' is not ready; keeping "
-                      f"{self._renderer_mode}.")
-                new.cleanup()
-                return False
-            old = self.renderer
-            if old is not None:
-                new.shadows_enabled = old.shadows_enabled
-                new.water_quality = old.water_quality
-            # Drop every GL name the host holds from the old renderer before it
-            # is retired; the new one hands out its own.
+            return self._take_over_renderer(mode)
+        except (Exception, SystemExit) as exc:
+            # Nothing above should reach here; if it does, the view keeps
+            # whichever renderer _take_over_renderer left in place.
+            self._renderer_message(
+                f"Switching to the {self._renderer_display(mode)} renderer failed "
+                f"({type(exc).__name__}: {exc}); still drawing with "
+                f"{self._renderer_display(self._renderer_mode)}.", 'error')
+            return False
+        finally:
+            self.doneCurrent()
+            self.update()
+
+    def _take_over_renderer(self, mode):
+        """The body of :meth:`switch_renderer`, GL context current."""
+        try:
+            new = create_renderer(mode, self.editor.config)
+        except (Exception, SystemExit) as exc:
+            self._renderer_message(
+                f"The {self._renderer_display(mode)} renderer failed to start "
+                f"({self._renderer_failure(exc)}). Still drawing with "
+                f"{self._renderer_display(self._renderer_mode)}.", 'error')
+            return False
+        try:
+            ready = bool(new.ready)
+        except Exception as exc:
+            print(f"[QtGameView] Renderer '{mode}' could not say it is ready: {exc}")
+            ready = False
+        if not ready:
+            self._renderer_message(
+                f"The {self._renderer_display(mode)} renderer did not get ready "
+                f"(the terminal output says why). Still drawing with "
+                f"{self._renderer_display(self._renderer_mode)}.", 'error')
+            self._retire_renderer(new)
+            return False
+        old, old_mode = self.renderer, self._renderer_mode
+        old_sprites = self.sprite_textures
+        old_painted = self._renderer_has_painted
+        if old is not None:
+            # Best effort: an old renderer being given up because it fails
+            # may not answer, and that must not keep it.
+            for setting in ('shadows_enabled', 'water_quality'):
+                try:
+                    setattr(new, setting, getattr(old, setting))
+                except Exception as exc:
+                    self._renderer_message(
+                        f"{setting} was not carried over to the "
+                        f"{self._renderer_display(mode)} renderer: {exc}", 'warning')
+        try:
+            # Drop every GL name the host holds from the old renderer before
+            # it is retired; the new one hands out its own.
             self.renderer = new
             self._renderer_mode = mode
+            self._renderer_has_painted = False
+            self._paint_failures = 0
             self._sync_view_distance()
             self.sprite_textures = {}
             self.load_all_sprite_textures()
             self.preload_level_textures()
             self.grid_dirty = True
-            if old is not None:
-                try:
-                    old.cleanup()
-                except Exception as exc:
-                    print(f"[QtGameView] Renderer cleanup warning: {exc}")
-            print(f"[QtGameView] Renderer switched to {mode}.")
-            return True
-        finally:
-            self.doneCurrent()
-            self.update()
+        except (Exception, SystemExit) as exc:
+            self._renderer_message(
+                f"The {self._renderer_display(mode)} renderer failed while taking "
+                f"over ({type(exc).__name__}: {exc}). Still drawing with "
+                f"{self._renderer_display(old_mode)}.", 'error')
+            self.renderer, self._renderer_mode = old, old_mode
+            self.sprite_textures = old_sprites
+            self._renderer_has_painted = old_painted
+            self._sync_view_distance()
+            self.grid_dirty = True
+            self._retire_renderer(new)
+            return False
+        self._previous_renderer_mode = old_mode if old is not None else None
+        if old is not None:
+            self._retire_renderer(old)
+        self._renderer_message(
+            f"Renderer: {self._renderer_display(mode)}", 'success')
+        return True
+
+    @classmethod
+    def _retire_renderer(cls, renderer):
+        """Clean up a renderer that is done with; never raises."""
+        try:
+            renderer.cleanup()
+        except (Exception, SystemExit) as exc:
+            cls._renderer_message(
+                f"A renderer's cleanup failed ({type(exc).__name__}: {exc}); "
+                f"GL objects it made may remain.", 'warning')
+
+    @staticmethod
+    def _renderer_failure(exc):
+        """Why a renderer failed, in a few words: the exception that stopped
+        it starting (a RendererInitError's cause), or the refusal."""
+        cause = exc.__cause__ if isinstance(exc, RendererInitError) else None
+        if cause is not None:
+            return f"{type(cause).__name__}: {cause}"
+        return str(exc) or type(exc).__name__
+
+    @staticmethod
+    def _renderer_display(mode):
+        """What a person calls the renderer registered as *mode*."""
+        try:
+            from engine import hd_graphics
+            return hd_graphics.display_name(mode)
+        except Exception:
+            return str(mode)
+
+    @staticmethod
+    def _renderer_message(text, level='info'):
+        """A message about the renderer: to the terminal, and with a *level*
+        as a toast in the Debug Console's Renderer filter (and Toasts).
+        Never raises."""
+        print(f"[QtGameView] {text}")
+        if level is None:
+            return
+        try:
+            from editor.debug_console import debug_log_toast
+            debug_log_toast(text, level, 'Renderer')
+        except Exception:
+            pass
+
+    def _renderer_fallback_target(self):
+        """The renderer to give the active one up for when it keeps failing
+        to draw, or None to keep it: one that has not drawn a frame yet goes
+        back to the renderer before it, any other to Classic. Classic itself
+        is the floor."""
+        mode = self._renderer_mode
+        if self.renderer is None or mode == DEFAULT_RENDERER:
+            return None
+        previous = self._previous_renderer_mode
+        if (not self._renderer_has_painted and previous
+                and previous != mode and previous in available_renderers()):
+            return previous
+        return DEFAULT_RENDERER
+
+    def _fall_back_renderer(self):
+        """Give up a renderer that keeps failing to draw (paintGL) for the
+        one :meth:`_renderer_fallback_target` names, then Classic if that
+        cannot start either, and tell the editor."""
+        failed = self._renderer_mode
+        target = self._renderer_fallback_target()
+        if target is None or self._paint_failures < self.RENDERER_FALLBACK_FAILURES:
+            return
+        self._renderer_message(
+            f"The {self._renderer_display(failed)} renderer failed "
+            f"{self.RENDERER_FALLBACK_FAILURES} frames in a row, so falling back to "
+            f"{self._renderer_display(target)}.", 'error')
+        self._previous_renderer_mode = None
+        switched = self.switch_renderer(target)
+        if not switched and target != DEFAULT_RENDERER:
+            target = DEFAULT_RENDERER
+            switched = self.switch_renderer(target)
+        if switched:
+            self._previous_renderer_mode = None
+            self._report_renderer_fallback(failed, target)
+
+    def _report_renderer_fallback(self, failed, active):
+        """Tell the editor that *failed* could not be used and *active* is
+        drawing instead (it saves that and shows it); never raises."""
+        handler = getattr(self.editor, 'renderer_fell_back', None)
+        if handler is None:
+            return
+        try:
+            handler(failed, active)
+        except Exception as exc:
+            print(f"[QtGameView] Could not report the renderer fallback: {exc}")
 
     @contextlib.contextmanager
     def gl_context(self):
@@ -2265,6 +2795,9 @@ class QtGameView(QOpenGLWidget):
 
 
     def mousePressEvent(self, event):
+        # A tip's own close button hides the tip; its tool goes on.
+        if event.button() == Qt.LeftButton and self.tips.press(event.pos()):
+            return
         if self.play_mode and self.pause_menu is not None:
             window = self._pause_window
             if event.button() == Qt.LeftButton and window is not None and window.hit(event.pos()):
@@ -2276,12 +2809,29 @@ class QtGameView(QOpenGLWidget):
                     self.pause._click_pause_menu(event.x(), event.y())
                 self.update()
             return
+        if (self.play_mode and self._mouse_look_captured()
+                and not self._play_look_held()):
+            # Play lost the mouse (the keys still reach the game through the
+            # main window, so it showed as walking with no mouse look and
+            # clicks landing on editor panels): a click on the view takes it
+            # back. The click itself does not fire.
+            self.reclaim_play_look()
+            return
         if self.play_mode and self._actor_pick is not None:
             if event.button() == Qt.RightButton:
                 self.picking.cancel_actor_pick()
             elif event.button() == Qt.LeftButton:
                 self.picking._click_actor_pick(event.x(), event.y())
             return
+        # The console's pick once it has selected something: a click on
+        # empty space resumes the world, as Escape does; a click on another
+        # actor, door or mover selects that instead. (While the console is
+        # open, its closing ends the pick.)
+        if self.play_mode and event.button() == Qt.LeftButton and not self.console_overlay_active:
+            handler = getattr(self.editor, 'console_handler', None)
+            if getattr(handler, 'pick_selected', None) is not None:
+                handler.pick_clicked(self.picking.actor_at(event.x(), event.y(), brushes=True))
+                return
         if (self.play_mode and getattr(self, '_cached_level_complete_ui', None)
                 and getattr(self, '_level_complete_btn_rect', None)):
             if self._level_complete_btn_rect.contains(event.pos()):
@@ -2318,6 +2868,14 @@ class QtGameView(QOpenGLWidget):
         # Shift adds it to the component selection, Ctrl on a face shears it.
         if (not self.play_mode and event.button() == Qt.LeftButton and
                 self.components._component_mode_active()):
+            # The gizmo on the selected components first: its centre sits on
+            # them, and a press there is a move by the gizmo's handle.
+            if self.gizmo.press(event.x(), event.y()):
+                return
+            if (QApplication.keyboardModifiers() & Qt.ControlModifier
+                    and self.components._begin_vertex_insert(event.x(), event.y(),
+                                                             event.pos())):
+                return
             ref = self.components._pick_component_3d(event.x(), event.y())
             if ref is not None:
                 modifiers = QApplication.keyboardModifiers()
@@ -2367,8 +2925,16 @@ class QtGameView(QOpenGLWidget):
                     self.game_state.queue_shot()
                 return
         _shift_select = (Qt.ShiftModifier, Qt.ShiftModifier | Qt.AltModifier)
+        _modifiers = QApplication.keyboardModifiers()
+        # Settings > Click to select in 3D view: a plain click selects too,
+        # once the gizmo has had it (a press on a handle still drags).
+        _plain_select = (event.button() == Qt.LeftButton and not self.play_mode
+                         and _modifiers == Qt.NoModifier
+                         and getattr(self, 'click_select_3d', False))
+        if _plain_select and self.gizmo.press(event.x(), event.y()):
+            return
         if (event.button() == Qt.LeftButton and not self.play_mode and
-                QApplication.keyboardModifiers() in _shift_select):
+                (_modifiers in _shift_select or _plain_select)):
             # Shift+click selects; adding Alt cycles down through whatever else
             # the ray passes through, so buried geometry stays reachable.
             cycle = bool(QApplication.keyboardModifiers() & Qt.AltModifier)
@@ -2379,7 +2945,7 @@ class QtGameView(QOpenGLWidget):
             nearest = self.picking.last_pick_distance
             if ground is not None and (obj is None or (
                     not cycle and nearest is not None and ground < nearest)):
-                self.editor.select_terrain()
+                self.editor.select_terrain(getattr(self.picking, 'last_terrain_pick', None))
                 self.update()
             elif obj:
                 # A selection changes nothing in the map: no undo checkpoint
@@ -2396,6 +2962,10 @@ class QtGameView(QOpenGLWidget):
                 return
         if not self.play_mode and event.button() == Qt.RightButton:
             self._editor_right_mouse_held = True
+            # A right click that does not look about (released quickly, the
+            # camera not turned) on a curve opens the curve's menu.
+            self._right_press = (time.perf_counter(), event.pos(),
+                                 self.camera.yaw, self.camera.pitch)
             window = self.window()
             if not window.isActiveWindow():
                 # A right-click does not activate a window on macOS: this
@@ -2405,6 +2975,24 @@ class QtGameView(QOpenGLWidget):
                 self.setFocus(Qt.MouseFocusReason)      # WASD comes here
             self._sync_editor_mouselook()
         super().mousePressEvent(event)
+
+    def read_view_settings(self, config):
+        """Settings > Editor and Mouse that this view applies itself."""
+        #: [Display] sync_selection: the selected brush is tinted and outlined.
+        self.highlight_selection = config.getboolean(
+            'Display', 'sync_selection', fallback=True)
+        #: [Display] click_select_3d: a plain left click selects, as Shift does.
+        self.click_select_3d = config.getboolean(
+            'Display', 'click_select_3d', fallback=False)
+        #: [Controls] invert_mouse: forward looks down (Play and editor look).
+        self.invert_mouse = config.getboolean(
+            'Controls', 'invert_mouse', fallback=False)
+
+    def _look_delta(self, dx, dy):
+        """Hand a mouse-look movement to the game, inverted if asked."""
+        if getattr(self, 'invert_mouse', False):
+            dy = -dy
+        self.game_state.set_mouse_delta(float(dx), float(dy))
 
     def _recentre_look_cursor(self):
         """Put the hidden mouse-look cursor in the middle of the view."""
@@ -2433,9 +3021,10 @@ class QtGameView(QOpenGLWidget):
         it showed and the view stopped seeing the mouse. Polled, the cursor
         is back in the middle every frame and each movement counts once.
         """
-        held = (self._mouse_look_captured() and self._look_window_active()
-                and self._look_has_focus())
+        self._keep_play_focus()
+        held = self._play_look_held()
         self._report_dead_look(held)
+        self._report_dead_play_look(held)
         self._sync_play_mouse_grab(held)
         if self._mac_mouse is not None:
             self._poll_mouse_look_macos()
@@ -2453,8 +3042,92 @@ class QtGameView(QOpenGLWidget):
         cursor = QCursor.pos()
         dx, dy = cursor.x() - centre.x(), cursor.y() - centre.y()
         if dx or dy:
-            self.game_state.set_mouse_delta(float(dx), float(dy))
+            self._look_delta(dx, dy)
             QCursor.setPos(centre)
+
+    def _play_look_held(self):
+        """Whether mouse movement turns the camera now (Play or editor look)."""
+        return (self._mouse_look_captured() and self._look_window_active()
+                and self._look_has_focus())
+
+    def _keep_play_focus(self):
+        """Play: while this view's window is the active one, the keyboard is
+        this view's.
+
+        In Play the main window reads the movement keys too, so with the
+        focus left on another widget of the window -- the widget a loading
+        overlay or a closing menu handed it back to, a panel, a 2D view --
+        walking still worked but mouse look never took hold (it needs this
+        view's focus), and clicks went to the editor under the hidden
+        cursor. Another window that is active (the Debug Console, a dialog)
+        keeps the keys: that is the user's choice."""
+        if (not self.play_mode or self._native_surface is not None
+                or not self._mouse_look_captured() or self.hasFocus()
+                or not self.isVisible()):
+            return
+        window = self.window()
+        if (QApplication.applicationState() != Qt.ApplicationActive
+                or QApplication.activeModalWidget() is not None
+                or QApplication.activePopupWidget() is not None
+                or QApplication.activeWindow() is not window):
+            return
+        self.setFocus(Qt.OtherFocusReason)
+
+    def reclaim_play_look(self):
+        """Play: make this view's window active, give it the keys and the
+        mouse, and put the hidden cursor back in the middle -- everything the
+        look needs, however it was lost. Returns whether it holds the look."""
+        if not self.play_mode or not self._mouse_look_captured():
+            return False
+        self._clear_stray_grabs()
+        self._activate_presentation()
+        if self._native_surface is None:
+            self.setFocus(Qt.MouseFocusReason)
+        self._mac_cursor_detached = self._mac_mouse is not None   # re-attach (macOS)
+        self._capture_play_cursor()
+        self._sync_play_mouse_grab(self._presentation_active())
+        return self._play_look_held()
+
+    def _clear_stray_grabs(self):
+        """Let go of a mouse or keyboard grab another widget still holds (a
+        drag or a menu that ended without its release), which would keep
+        every click and key from this view."""
+        for grabber, release in ((QWidget.mouseGrabber(), 'releaseMouse'),
+                                 (QWidget.keyboardGrabber(), 'releaseKeyboard')):
+            if grabber is not None and grabber is not self:
+                try:
+                    getattr(grabber, release)()
+                except RuntimeError:
+                    pass
+
+    def _report_dead_play_look(self, held):
+        """Say once, in the console, why Play's mouse look is not turning the
+        camera while Fio is the frontmost application (a stuck capture then
+        says which condition it was)."""
+        if (not self.play_mode or held or not self._mouse_look_captured()
+                or QApplication.applicationState() != Qt.ApplicationActive):
+            self._dead_play_look_since = None
+            return
+        now = time.perf_counter()
+        since = getattr(self, '_dead_play_look_since', None)
+        if since is None:
+            self._dead_play_look_since = now
+            self._dead_play_look_reported = False
+            return
+        if now - since < 1.0 or getattr(self, '_dead_play_look_reported', False):
+            return
+        self._dead_play_look_reported = True
+        focus = QApplication.focusWidget()
+        active = QApplication.activeWindow()
+        grabber = QWidget.mouseGrabber()
+        debug_log("Input", "Play mouse look is not held: window active=%s, view focus=%s, "
+                           "focus widget=%s, active window=%s, mouse grab=%s. "
+                           "Click the 3D view to take it back." % (
+                               self._presentation_active(), self._look_has_focus(),
+                               type(focus).__name__ if focus is not None else None,
+                               (active.windowTitle() or type(active).__name__)
+                               if active is not None else None,
+                               type(grabber).__name__ if grabber is not None else None))
 
     def _look_has_focus(self):
         """Whether the look may turn the camera, as far as focus goes.
@@ -2524,6 +3197,19 @@ class QtGameView(QOpenGLWidget):
         if not self.mouselook_active and self._holds_play_mouse_grab():
             self._set_play_mouse_grab(False)
 
+    def _activate_presentation(self):
+        """Make the window Play is shown in the active one, this view holding
+        the keys: what the game needs before it takes the mouse
+        (_look_window_active, _look_has_focus). A native kiosk surface
+        activates itself."""
+        if self._native_surface is not None:
+            return
+        window = self.window()
+        if window is not None and not window.isActiveWindow():
+            window.raise_()
+            window.activateWindow()
+        self.setFocus(Qt.OtherFocusReason)
+
     def restore_play_mouse_capture(self):
         """Reclaim the view after an enclosing UI operation has finished.
 
@@ -2532,11 +3218,15 @@ class QtGameView(QOpenGLWidget):
         be lost when it is finally hidden. This is called after the operation
         returns to the event loop, when the view can own focus and the mouse.
         """
-        if (not self.play_mode or not self._mouse_look_captured()
-                or not self._presentation_visible() or not self._presentation_active()):
+        if not self.play_mode or not self._mouse_look_captured():
+            return False
+        if self._presentation_visible() and not self._presentation_active():
+            self._activate_presentation()
+        if not self._presentation_visible() or not self._presentation_active():
             return False
         if self._native_surface is None:
             self.setFocus(Qt.OtherFocusReason)
+        self._clear_stray_grabs()
         self._recentre_look_cursor()
         self._sync_play_mouse_grab(True)
         return self._holds_play_mouse_grab()
@@ -2592,9 +3282,10 @@ class QtGameView(QOpenGLWidget):
             return
         dx, dy = mouse.take()
         if dx or dy:
-            self.game_state.set_mouse_delta(dx, dy)
+            self._look_delta(dx, dy)
 
     def mouseMoveEvent(self, event):
+        self.tips.hover(event.pos())
         if (not self.play_mode and self._editor_right_mouse_held
                 and not (event.buttons() & Qt.RightButton)):
             # The release went somewhere else (another window, another app):
@@ -2610,7 +3301,8 @@ class QtGameView(QOpenGLWidget):
             return
         # A component drag owns the mouse until the button comes back up.
         controller = self.components._components()
-        if controller is not None and controller.drag is not None:
+        if (controller is not None and controller.drag is not None
+                and not self.gizmo.dragging):      # the gizmo's is its own
             if event.buttons() & Qt.LeftButton:
                 self.components._update_component_drag(event.pos())
                 return
@@ -2736,7 +3428,7 @@ class QtGameView(QOpenGLWidget):
             return
         controller = self.components._components()
         if (event.button() == Qt.LeftButton and controller is not None and
-                controller.drag is not None):
+                controller.drag is not None and not self.gizmo.dragging):
             dragged = self._face_mode_drag_face
             self._face_mode_drag_face = None
             origin = self.component_drag_origin
@@ -2781,7 +3473,32 @@ class QtGameView(QOpenGLWidget):
         if not self.play_mode and event.button() == Qt.RightButton:
             self._editor_right_mouse_held = False
             self._sync_editor_mouselook()
+            press, self._right_press = getattr(self, '_right_press', None), None
+            if (press is not None and time.perf_counter() - press[0] < 0.35
+                    and abs(self.camera.yaw - press[2]) < 0.5
+                    and abs(self.camera.pitch - press[3]) < 0.5):
+                if self._curve_menu_at(press[1]):
+                    return
         super().mouseReleaseEvent(event)
+
+    def _curve_menu_at(self, pos):
+        """The curve right-click menu (Add Column, Add Row, Space Evenly,
+        Bend, Invert, Cap) for the curve under *pos*, as the 2D views and
+        the Scene Hierarchy have it. False when no curve is there."""
+        from PyQt5.QtWidgets import QMenu
+        from engine import patch_geometry
+        add_actions = getattr(self.editor, 'add_curve_menu_actions', None)
+        if add_actions is None:
+            return False
+        hit = self.picking.get_brush_face_at_coords(pos.x(), pos.y())
+        curve = hit[0] if hit else None
+        if not patch_geometry.is_curve(curve):
+            return False
+        menu = QMenu(self)
+        if not add_actions(menu, curve):
+            return False
+        menu.exec_(self.mapToGlobal(pos))
+        return True
 
     def _sync_editor_mouselook(self):
         """Editor mouse look is on while Z has latched it or right is held."""
@@ -2816,6 +3533,31 @@ class QtGameView(QOpenGLWidget):
         self.editor_freelook_active = False
         self._editor_right_mouse_held = False
         self._sync_editor_mouselook()
+
+    #: The keys that move the camera: WASD, Space (up / jump), C (down /
+    #: crouch).
+    _DRIVE_KEYS = frozenset((Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D,
+                             Qt.Key_Space, Qt.Key_C))
+
+    def drives_camera(self, event):
+        """Whether key *event* moves the camera now: a :data:`_DRIVE_KEYS`
+        key, alone or with Shift (run), in Play or while editor mouse look
+        is on. Such a key is never an editor shortcut then -- Shift+A (the
+        Select tool, whose button would take the keyboard focus and end the
+        look), Shift+S (the Surface Inspector), Shift+Space (clone)."""
+        if not (self.play_mode or self.mouselook_active):
+            return False
+        if event.key() not in self._DRIVE_KEYS:
+            return False
+        mods = int(event.modifiers()) & ~int(Qt.KeypadModifier)
+        return mods in (int(Qt.NoModifier), int(Qt.ShiftModifier))
+
+    def event(self, event):
+        # A key that drives the camera comes as a key press, not a shortcut.
+        if event.type() == QEvent.ShortcutOverride and self.drives_camera(event):
+            event.accept()
+            return True
+        return super().event(event)
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
@@ -3082,6 +3824,8 @@ class QtGameView(QOpenGLWidget):
                     self._exit_play_mode()
                     return
                 return
+        if self.terrain_brush_key(event):
+            return
         if not self.play_mode:
             if event.key() == Qt.Key_BracketLeft:
                 new_size = max(2, self.grid_size // 2)
@@ -3094,7 +3838,7 @@ class QtGameView(QOpenGLWidget):
                 self.editor.show_toast(f"Grid Size: {new_size}")
                 return
         if self.play_mode and not self.show_render_menu and event.key() in self._SLOT_KEYS:
-            # Weapon slots 1-4 (gun1, gun2, custom1, custom2): the logic thread
+            # Weapon slots 1-5 (gun1, gun2, gun3, custom1, custom2): the logic thread
             # takes the weapon in hand if the player has it.
             self.game_state.queue_weapon_slot(self._SLOT_KEYS[event.key()])
             return
@@ -3233,6 +3977,40 @@ class QtGameView(QOpenGLWidget):
 
     def set_terrain_sculpt_active(self, *args, **kwargs):
         return self.terrain_edit.set_terrain_sculpt_active(*args, **kwargs)
+
+    def terrain_brush_key(self, event):
+        """While sculpting or stamping, ``[`` / ``]`` size the terrain brush
+        and Shift+``[`` / Shift+``]`` (braces on most layouts) change its
+        intensity; the brush bar follows. Returns whether *event* was used."""
+        if self.play_mode or not self.terrain_sculpt_active:
+            return False
+        key = event.key()
+        if key not in (Qt.Key_BracketLeft, Qt.Key_BracketRight,
+                       Qt.Key_BraceLeft, Qt.Key_BraceRight):
+            return False
+        grow = 1 if key in (Qt.Key_BracketRight, Qt.Key_BraceRight) else -1
+        if key in (Qt.Key_BraceLeft, Qt.Key_BraceRight) or \
+                event.modifiers() & Qt.ShiftModifier:
+            self.terrain_brush.nudge_intensity(grow)
+        else:
+            self.terrain_brush.nudge_size(grow)
+        self.update()
+        return True
+
+    # The terrain brush settings live on :attr:`terrain_brush`; these are
+    # the names the sculpt and stamp code (and tests) have always used.
+    terrain_sculpt_mode = property(
+        lambda self: self.terrain_brush.tool,
+        lambda self, value: self.terrain_brush.set_tool(value))
+    terrain_sculpt_radius = property(
+        lambda self: self.terrain_brush.radius,
+        lambda self, value: self.terrain_brush.set_radius(value))
+    terrain_sculpt_strength = property(
+        lambda self: self.terrain_brush.strength,
+        lambda self, value: self.terrain_brush.set_strength(value))
+    terrain_sculpt_feather = property(
+        lambda self: self.terrain_brush.feather,
+        lambda self, value: self.terrain_brush.set_feather(value))
 
     def show_pos_window(self, *_signal_args):
         # Debug > Position (P) is connected here, and QAction.triggered

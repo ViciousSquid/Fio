@@ -27,7 +27,9 @@ def test_the_button_floats_the_panel_and_gives_the_dock_back(editor):
     window, panel = editor
     properties = window._original_properties_widget
     assert window.properties_dock.widget() is panel and not panel.isWindow()
-    panel._terrain_tabs.setCurrentIndex(panel._sculpt_stamp_tab_index)
+    from editor import terrain_brush_actions
+    terrain_brush_actions.set_terrain_sculpt(window, True)
+    assert window.view_3d.terrain_sculpt_active
 
     panel.float_btn.click()
 
@@ -38,7 +40,7 @@ def test_the_button_floats_the_panel_and_gives_the_dock_back(editor):
     assert window.properties_dock.widget() is properties, (
         "the Properties pane did not come back")
     assert window._current_overlay is None
-    assert panel._terrain_tabs.currentIndex() == panel._sculpt_stamp_tab_index
+    assert window.view_3d.terrain_sculpt_active
     assert "Dock" in panel.float_btn.toolTip()
 
 

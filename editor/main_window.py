@@ -49,6 +49,7 @@ from editor.component_edit import (
     MODE_OBJECT, MODE_FACE, MODE_EDGE, MODE_VERTEX,
 )
 from editor.terrain_editor import TerrainEditorPanel
+from editor.curve_commands import CurveCommands
 from editor.debug_console import DebugConsole, CommandInput, debug_log
 from editor.console_commands import ConsoleCommandHandler
 
@@ -110,7 +111,7 @@ class Toast(QLabel):
                 background-color: {bg_color};
                 color: white;
                 padding: 10px 20px;
-                border-radius: 5px;
+                border-radius: 0px;
                 font-weight: bold;
                 font-size: 14px;
             }}
@@ -243,7 +244,7 @@ def _keep_backup(path, replacing=None):
     except OSError as exc:
         print(f"Could not keep a backup of {path}: {exc}")
 
-class MainWindow(QMainWindow):
+class MainWindow(CurveCommands, QMainWindow):
     #: A LevelChanger asks for a map: ``(map path, destination spawn)``, the
     #: spawn being a PlayerStart name, or '' for the map's primary start.
     load_level_signal = pyqtSignal(str, str)
@@ -291,7 +292,7 @@ class MainWindow(QMainWindow):
         self._package = None
         self._previous_tab_index = None
         self.file_path = None
-        #: The open map is saved as minified JSON (File > Save As Minified...,
+        #: The open map is saved as minified JSON (chosen in Save As's file types,
         #: or a map that was opened minified).
         self.map_minified = False
         self.recent_files = []
@@ -381,6 +382,21 @@ class MainWindow(QMainWindow):
         # --- Connect the command_issued signal to the command handler ---
         self.console_handler = ConsoleCommandHandler(self)
         self.debug_console.command_issued.connect(self.console_handler.handle_command)
+        # Only the loaded world's wired brushes and entities (a name and I/O)
+        # are click-to-filter links in the console.
+        # The console is one for the process and outlives this window, so it
+        # holds the window weakly: a closed window's world names nothing.
+        import weakref
+        from editor.io_system import linked_entity_names
+        window = weakref.ref(self)
+
+        def wired_names():
+            owner = window()
+            state = getattr(owner, 'state', None) if owner is not None else None
+            if state is None:
+                return frozenset()
+            return linked_entity_names(state.brushes, state.things, state.world_epoch)
+        self.debug_console.set_link_names_source(wired_names)
 
         # --- Play-mode console overlay (Quake-style drop-down input) ---
         self._create_play_console_overlay()
@@ -406,7 +422,10 @@ class MainWindow(QMainWindow):
             if hasattr(self, 'system_monitor_action'):
                 self.system_monitor_action.setChecked(True)
 
-        self.show_logic_links = True
+        #: I/O connection lines in the views (F1, View > Connection Links,
+        #: Settings > Editor > Show connection lines).
+        self.show_logic_links = self.config.getboolean(
+            'Display', 'show_connections', fallback=True)
         
         # Tooltips
         self.camera_movement_learned = self.config.getboolean('Tooltips', 'camera_movement_learned', fallback=False)
@@ -1070,11 +1089,11 @@ class MainWindow(QMainWindow):
                 tab.setCurrentIndex(index)
 
     def _clear_terrain(self, refresh=True):
-        """Remove the terrain object and clear all references."""
-        # Destroy the live terrain object
-        if self.terrain is not None:
-            self.terrain.cleanup()
-            self.terrain = None
+        """Remove the map's terrains and clear all references."""
+        # Destroy the live terrain objects
+        for terrain in self.terrains:
+            terrain.cleanup()
+        self._set_terrains([])
 
         # Clear terrain data from editor state
         self.state.terrain_data = None
@@ -1115,7 +1134,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(8, 4, 8, 4)
 
         self._play_console_input = CommandInput(self._play_console_frame)
-        self._play_console_input.setPlaceholderText("Enter command...")
+        self._play_console_input.setPlaceholderText("Enter Command (or type help)")
         self._play_console_input.setFont(QFont("Fio Mono", 12))
         self._play_console_input.setStyleSheet("""
             QLineEdit {
@@ -1200,9 +1219,17 @@ class MainWindow(QMainWindow):
         # --- Arrow key nudging: works from any widget focus ---
         if event.type() == QEvent.KeyPress:
             key = event.key()
+            # Bend mode takes Enter, Tab and the arrows first.
+            if (self.bend_active() and not self._typing_focus()
+                    and self.bend_key(key, event.modifiers())):
+                return True
             if self.is_fit_key(event) and not self._typing_focus():
                 if self.fit_textures():
                     return True
+            if (self.is_match_corner_key(event) and not self._typing_focus()
+                    and self.selected_curves()):
+                self.match_selected_curves_to_corner()
+                return True
             if key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right):
                 # A face selected in the Surface Inspector takes them first:
                 # arrows nudge its texture, Shift+arrows rotate it.
@@ -1297,6 +1324,16 @@ class MainWindow(QMainWindow):
         return (event.key() == Qt.Key_Percent
                 or (event.key() == Qt.Key_5 and bool(modifiers & Qt.ShiftModifier)))
 
+    @staticmethod
+    def is_match_corner_key(event):
+        """Shift+6: Qt reports it as '^' (Key_AsciiCircum) on most layouts,
+        as 6 with Shift on others. No other modifier."""
+        modifiers = event.modifiers() & ~Qt.KeypadModifier
+        if modifiers & ~Qt.ShiftModifier:
+            return False
+        return (event.key() == Qt.Key_AsciiCircum
+                or (event.key() == Qt.Key_6 and bool(modifiers & Qt.ShiftModifier)))
+
     def fit_textures(self):
         """Shift+5: Fit -- the texture spans the face (the Surface Inspector's
         Fit, with its repeat counts) -- on the face selected in the Surface
@@ -1371,18 +1408,20 @@ class MainWindow(QMainWindow):
 
 
     #: Levels a toast can have (editor.debug_console.TOAST_STYLES).
-    TOAST_LEVELS = ('success', 'info', 'warning', 'error')
+    TOAST_LEVELS = ('success', 'info', 'notice', 'warning', 'error')
 
     def show_toast(self, message, is_error=False, duration=None, level=None):
         """Show a toast -- for important things only.
 
         A toast is shown when it is an error (``is_error``) or names its
-        *level*: ``'success'`` for loads and saves, ``'warning'``,
+        *level*: ``'success'`` for loads and saves, ``'notice'`` (yellow),
+        ``'warning'``,
         ``'error'`` or ``'info'``. Anything else -- tips, hints, routine
         feedback ("Grid Size: 32", "Applied to north") -- is not toasted.
         A toast is a card in the Debug Console only (no pop-up): its level's
-        tint and accent bar, no click-to-filter links, never hidden by a
-        filter. It turns faint after a few seconds and comes back to full
+        tint and accent bar, no click-to-filter links, in the console's
+        "Toasts" filter category (shown under "All" and "Toasts"; no other
+        filter hides it). It turns faint after a few seconds and comes back to full
         colour, with a tiny close button, when hovered or clicked.
         *duration* is accepted for callers' sake and not used.
         """
@@ -1505,9 +1544,9 @@ class MainWindow(QMainWindow):
                 if self.state.terrain_data:
                     self.terrain.from_dict(self.state.terrain_data)
                 
-                # Wire up terrain to logic thread for collision
-                if self.view_3d is not None and self.view_3d.logic_thread:
-                    self.view_3d.logic_thread.world_runtime.terrain = self.terrain
+                # Wire up terrain to logic thread for collision (with the
+                # map's other terrains, welded)
+                self._publish_terrains()
             finally:
                 # Always close the progress dialog, and delete it: a closed
                 # dialog is still this window's child, one more per terrain.
@@ -1580,7 +1619,10 @@ class MainWindow(QMainWindow):
                 self._current_overlay = None
                 self._overlay_close_callback = None
             size = panel.size()
-            panel.setParent(self, Qt.Window)
+            # A tool window of the editor's, as the Surface Inspector is: while
+            # it has the focus the editor's shortcuts (X, Shift+A...) still
+            # work. A window of its own (Qt.Window) took them all away.
+            panel.setParent(self, Qt.Tool)
             if self._original_properties_widget is not None and \
                     self._current_overlay is None:
                 self.properties_dock.setWidget(self._original_properties_widget)
@@ -1838,7 +1880,13 @@ class MainWindow(QMainWindow):
         """Give *brush* colour *rgb* (0-1): the one colour setting a brush
         has, whichever control sets it -- the Asset Browser's Tint,
         Appearance > Brush Colour, a Glow brush's Glow Color. A tint left
-        from the console, which would hide it, goes."""
+        from the console, which would hide it, goes. A trigger or gravity
+        volume has no colour (engine.brush_kinds): refused, with a toast."""
+        from engine import brush_kinds
+        refused = brush_kinds.refusal(brush, 'colour')
+        if refused:
+            self.show_toast(refused, is_error=True)
+            return
         brush['colour'] = [float(c) for c in rgb]
         brush.pop('tint', None)
         self.state.mark_world_changed([brush])
@@ -1991,9 +2039,11 @@ class MainWindow(QMainWindow):
             self.terrain_selected = False
         return self.primary_selection()
 
-    def select_terrain(self):
-        """Select the map's terrain in place of any objects. False when the
-        map has none."""
+    def select_terrain(self, terrain=None):
+        """Select the map's terrain -- *terrain*, one of several, made the
+        one edited -- in place of any objects. False when the map has none."""
+        if terrain is not None:
+            self.set_active_terrain(terrain)
         if self.state.terrain_data is None:
             return False
         self.components.clear()
@@ -2004,25 +2054,38 @@ class MainWindow(QMainWindow):
         self.selection_changed.emit()
         return True
 
-    def terrain_locked(self):
-        """Whether the terrain is locked ("Prevent selection/editing")."""
-        data = self.state.terrain_data
+    def _terrain_record(self, terrain=None):
+        """The map's record of *terrain* (default the edited one)."""
+        if terrain is None or terrain is self.terrain:
+            return self.state.terrain_data
+        index = next((i for i, t in enumerate(self.terrains) if t is terrain), None)
+        records = self.state.terrains_data or []
+        return records[index] if index is not None and index < len(records) else None
+
+    def terrain_locked(self, terrain=None):
+        """Whether the terrain (*terrain*, default the edited one) is locked
+        ("Prevent selection/editing")."""
+        data = self._terrain_record(terrain)
         return bool(isinstance(data, dict) and data.get('lock', False))
 
-    def set_terrain_locked(self, locked):
-        """Lock or unlock the terrain, as a brush's lock: locked, it is not
-        picked in the 3D view and its editor does not open."""
-        data = self.state.terrain_data
+    def set_terrain_locked(self, locked, terrain=None):
+        """Lock or unlock the terrain (*terrain*, default the edited one), as
+        a brush's lock: locked, it is not picked in the 3D view and its
+        editor does not open."""
+        data = self._terrain_record(terrain)
         if not isinstance(data, dict) or bool(data.get('lock', False)) == bool(locked):
             return
+        edited = terrain is None or terrain is self.terrain
         if locked:
             data['lock'] = True
             # An editor open on a terrain that may not be edited.
-            self.close_terrain_editor()
+            if edited:
+                self.close_terrain_editor()
         else:
             data.pop('lock', None)
-        if self.terrain is not None:
-            self.terrain.locked = bool(locked)
+        live = self.terrain if edited else terrain
+        if live is not None:
+            live.locked = bool(locked)
         self.mark_as_modified()
         self.update_all_ui()
 
@@ -2100,6 +2163,329 @@ class MainWindow(QMainWindow):
         self._editor_world_extent_cache = (cache_key, result)
         return result
 
+    # -- The map's terrains (engine.terrain_set) ---------------------------
+    #
+    # ``terrains`` is every live terrain of the map, in the map's order;
+    # ``terrain`` is the one being edited -- what the terrain editor, sculpt
+    # and paint work on -- and ``state.terrain_data`` is its record
+    # (EditorState.active_terrain_index). Terrains that touch are welded.
+
+    @property
+    def terrain(self):
+        return self.__dict__.get('_active_terrain')
+
+    @terrain.setter
+    def terrain(self, value):
+        terrains = self.__dict__.setdefault('_terrains', [])
+        active = self.__dict__.get('_active_terrain')
+        index = next((i for i, t in enumerate(terrains) if t is active), None)
+        if value is None:
+            if index is not None:
+                del terrains[index]
+        elif not any(t is value for t in terrains):
+            if index is not None:
+                terrains[index] = value
+            else:
+                terrains.append(value)
+        self.__dict__['_active_terrain'] = value
+        self._sync_active_terrain_index()
+
+    @property
+    def terrains(self):
+        return tuple(self.__dict__.get('_terrains', ()))
+
+    def _set_terrains(self, terrains, active=None):
+        """Make *terrains* the map's live terrains, *active* (default the
+        first) the one being edited. Records are left to the caller."""
+        terrains = list(terrains)
+        self.__dict__['_terrains'] = terrains
+        if active is None or not any(t is active for t in terrains):
+            active = terrains[0] if terrains else None
+        self.__dict__['_active_terrain'] = active
+        self._sync_active_terrain_index()
+
+    def _sync_active_terrain_index(self):
+        state = getattr(self, 'state', None)
+        if state is None:
+            return
+        active = self.terrain
+        state.active_terrain_index = next(
+            (i for i, t in enumerate(self.terrains) if t is active), 0)
+        self._terrains_listed()
+
+    def terrain_label(self, terrain):
+        """A terrain as the editor names it everywhere
+        (engine.terrain_set.display_name)."""
+        from engine.terrain_set import display_name
+        index = next((i for i, t in enumerate(self.terrains) if t is terrain), 0)
+        return display_name(terrain, index)
+
+    def _terrains_listed(self):
+        """The terrains, or which is edited, changed: the Terrain Editor's
+        list and the Terrain Generator action's tip follow."""
+        panel = self.__dict__.get('terrain_editor_window')
+        if panel is not None and hasattr(panel, 'refresh_terrain_list'):
+            try:
+                if self.terrain is not None and panel.terrain is not self.terrain:
+                    panel.set_terrain(self.terrain)     # the one edited now
+                else:
+                    panel.refresh_terrain_list()
+            except RuntimeError:
+                pass
+        action = self.__dict__.get('terrain_action')
+        if action is not None:
+            terrain = self.terrain
+            action.setToolTip(
+                "Open the Terrain Editor on " + (self.terrain_label(terrain)
+                                                 if terrain is not None
+                                                 else "a new terrain"))
+
+    def rename_terrain(self, terrain, name):
+        """Name *terrain* (one of the map's); '' for none."""
+        name = str(name or '').strip()[:128]
+        if terrain is None or name == terrain.name:
+            return
+        self.save_terrain_state()
+        terrain.name = name
+        self._sync_terrain_records()
+        self.mark_as_modified()
+        self.update_all_ui()
+
+    def _sync_terrain_records(self):
+        """The map's terrain records follow its live terrains (after one is
+        added, removed or replaced), each with its id."""
+        self.state.terrains_data = [t.to_dict() for t in self.terrains]
+        self._sync_active_terrain_index()
+
+    def _publish_terrains(self):
+        """Weld the terrains that touch and give the running world all of
+        them to collide with."""
+        from engine.terrain_set import collision_terrain, weld_terrains
+        weld_terrains(self.terrains)
+        if self.view_3d is not None and self.view_3d.logic_thread:
+            self.view_3d.logic_thread.world_runtime.terrain = collision_terrain(self.terrains)
+
+    def terrain_by_id(self, terrain_id):
+        return next((t for t in self.terrains if t.id == terrain_id), None)
+
+    def set_active_terrain(self, terrain):
+        """Edit *terrain* (one of the map's): the terrain editor, sculpt and
+        paint work on it from now on."""
+        if terrain is None or terrain is self.terrain or not any(
+                t is terrain for t in self.terrains):
+            return
+        if self.terrain is not None:
+            self.state.terrain_data = self.terrain.to_dict()
+        self.__dict__['_active_terrain'] = terrain
+        self._sync_active_terrain_index()
+        # An open Terrain Editor follows: every tab is about this one now
+        # (one that may not be edited closes it).
+        panel = self.terrain_editor_window
+        if panel is not None:
+            if self.terrain_locked(terrain) or not hasattr(panel, 'set_terrain'):
+                self.close_terrain_editor()
+            else:
+                panel.set_terrain(terrain)
+
+    def convert_brush_to_terrain(self, brush):
+        """Convert To > Terrain: a terrain covering *brush*'s XZ footprint
+        (Terrain.fit_to_box: whole chunks, centred on the brush, the
+        surface's lowest point on the brush's floor) replaces the brush, as
+        one undo step. It is added to the map's terrains, put against a
+        neighbour it nearly touches ("Snap to neighbour") and welded to any
+        it touches. Returns the terrain, or None."""
+        from engine.brush_placement import world_box
+        state = self.state
+        if not isinstance(brush, dict) or brush not in state.brushes:
+            return None
+        if brush.get('lock', False):
+            self.show_toast("Cannot convert a locked brush", is_error=True)
+            return None
+        cx, cy, cz, hx, hy, hz = (float(v) for v in world_box(brush))
+        self.save_terrain_state()
+        terrain = self.add_terrain(fit=((cx - hx, cy - hy, cz - hz),
+                                        (cx + hx, cy + hy, cz + hz)))
+        if terrain is None:
+            state.discard_last_checkpoint()
+            self.show_toast("Could not make a terrain", is_error=True)
+            return None
+        state.brushes.remove(brush)
+        state.mark_world_changed()
+        self.set_selected_objects([o for o in state.selected_objects
+                                   if o is not brush])
+        self.mark_as_modified()
+        self.update_all_ui()
+        (x0, x1), (z0, z1) = terrain.get_terrain_bounds()
+        self.show_toast(f"Terrain {x1 - x0:g} x {z1 - z0:g} made from the brush "
+                        f"(whole chunks of {terrain.chunk_size:g})")
+        return terrain
+
+    def add_terrain(self, fit=None, beside=None, side=None):
+        """Add a terrain to the map (no undo step of its own: callers take
+        one with save_terrain_state) and make it the one edited. *fit*:
+        ``(lo, hi)`` corners it covers (Terrain.fit_to_box); *beside*,
+        *side*: a terrain and the side ('-x', '+x', '-z', '+z') to put a
+        copy of its size and look against. Refused (None) where it would
+        overlap another terrain or pass the map's limits."""
+        from engine.terrain import Terrain
+        from engine import terrain_set
+        if len(self.terrains) >= terrain_set.MAX_TERRAINS:
+            self.show_toast(f"A map has at most {terrain_set.MAX_TERRAINS} terrains",
+                            is_error=True)
+            return None
+        try:
+            terrain = Terrain(seed=42)
+            if beside is not None:
+                record = beside.to_dict()
+                for key in ('id', 'name', 'sculpt_tiles', 'sculpt_offsets', 'csg_subtractions',
+                            'texture_paint', 'texture_paint_base', 'paint_stamps',
+                            'texture_stamps', 'heightmap_blob', 'height_rect', 'lock'):
+                    record.pop(key, None)
+                terrain.from_dict(record)
+                (x0, x1), (z0, z1) = beside.get_terrain_bounds()
+                shift = {'-x': (-(x1 - x0), 0.0), '+x': (x1 - x0, 0.0),
+                         '-z': (0.0, -(z1 - z0)), '+z': (0.0, z1 - z0)}[side]
+                terrain.offset_x += shift[0]
+                terrain.offset_z += shift[1]
+            elif fit is not None:
+                terrain.fit_to_box(*fit)
+                dx, dz = terrain_set.snap_offset(terrain, self.terrains)
+                terrain.offset_x += dx
+                terrain.offset_z += dz
+        except Exception as exc:
+            print(f"[Terrain] could not make a terrain: {exc}")
+            return None
+        mine = terrain.get_terrain_bounds()
+        rect = (mine[0][0], mine[0][1], mine[1][0], mine[1][1])
+        for other in self.terrains:
+            # (One Big World fills over the world is still only its own.)
+            if terrain_set.overlaps(rect, terrain_set.authored_rect(other)):
+                terrain.cleanup()
+                self.show_toast("Terrains may not overlap", is_error=True)
+                return None
+        if self.terrain is not None:
+            self.state.terrain_data = self.terrain.to_dict()
+        self._set_terrains(list(self.terrains) + [terrain], active=terrain)
+        self._sync_terrain_records()
+        self._publish_terrains()
+        return terrain
+
+    def add_neighbour_terrain(self, side, terrain=None):
+        """A terrain like *terrain* (default the edited one) added against
+        its *side* ('-x', '+x', '-z', '+z') and welded to it, as one undo
+        step. Returns it, or None."""
+        terrain = terrain or self.terrain
+        if terrain is None:
+            return None
+        self.save_terrain_state()
+        added = self.add_terrain(beside=terrain, side=side)
+        if added is None:
+            self.state.discard_last_checkpoint()
+            return None
+        self.mark_as_modified()
+        self.select_terrain(added)
+        return added
+
+    def remove_terrain(self, terrain=None):
+        """Remove *terrain* (default the edited one) from the map, as one
+        undo step. The others stay."""
+        terrain = terrain or self.terrain
+        if terrain is None or not any(t is terrain for t in self.terrains):
+            return False
+        self.save_terrain_state()
+        rest = [t for t in self.terrains if t is not terrain]
+        if not rest:
+            self.close_terrain_editor()
+        # (otherwise an open Terrain Editor follows the one edited next)
+        terrain.cleanup()
+        self._set_terrains(rest)
+        self._sync_terrain_records()
+        self._publish_terrains()
+        if not rest:
+            self.terrain_selected = False
+        self.mark_as_modified()
+        self.update_all_ui()
+        return True
+
+    def save_terrain_state(self):
+        """:meth:`save_state` for an operation that changes the terrains
+        themselves (makes, removes, resizes one): the checkpoint holds
+        brushes and things, not terrains, so what they were rides on it for
+        undo (see _terrain_history_step). Returns that snapshot."""
+        before = self._terrain_snapshot()
+        self.save_state()
+        stack = self.state.undo_stack
+        try:
+            stack[-1].terrain_snapshot = before
+        except (AttributeError, IndexError):
+            pass
+        return before
+
+    def _terrain_snapshot(self):
+        """The map's terrains as data (None: none), for an undo step that
+        adds, removes or changes one: ``{'records': [(id,
+        record)], 'active': index}``."""
+        if self.terrains:
+            return {'records': [(t.id, t.to_dict()) for t in self.terrains],
+                    'active': self.state.active_terrain_index}
+        if self.state.terrains_data:
+            return {'records': [(None, copy.deepcopy(r))
+                                for r in self.state.terrains_data], 'active': 0}
+        return None
+
+    def _apply_terrain_snapshot(self, snapshot):
+        """Make the map's terrains *snapshot* (see _terrain_snapshot)."""
+        from engine.terrain import Terrain
+        active_id = self.terrain.id if self.terrain is not None else None
+        if self.terrains or self.state.terrain_data:
+            self._clear_terrain(refresh=False)
+        if not snapshot:
+            return
+        terrains = []
+        for terrain_id, record in snapshot['records']:
+            terrain = Terrain(seed=42)
+            try:
+                terrain.from_dict(copy.deepcopy(record))
+            except Exception as exc:
+                print(f"[Terrain] could not restore a terrain: {exc}")
+                continue
+            if terrain_id is not None:
+                terrain.id = terrain_id
+            terrains.append(terrain)
+        active = next((t for t in terrains if t.id == active_id), None)
+        if active is None and terrains:
+            active = terrains[min(snapshot.get('active', 0), len(terrains) - 1)]
+        self._set_terrains(terrains, active)
+        self._sync_terrain_records()
+        self._publish_terrains()
+        if hasattr(self, 'scene_hierarchy'):
+            try:
+                self.scene_hierarchy.refresh_list()
+            except Exception:
+                pass
+
+    def _terrain_history_step(self, stack):
+        """Before an undo (redo): the terrains the step restores, when the
+        entry it pops carries them, and the terrains now -- None for a step
+        that leaves the terrains alone."""
+        entry = stack[-1] if stack else None
+        if not hasattr(entry, 'terrain_snapshot'):
+            return None
+        return entry.terrain_snapshot, self._terrain_snapshot()
+
+    def _finish_terrain_history_step(self, step, other_stack):
+        """After an undo (redo): put the terrains *step* restores in place,
+        and the ones they replaced on the entry that steps back again."""
+        if step is None:
+            return
+        wanted, current = step
+        if other_stack:
+            try:
+                other_stack[-1].terrain_snapshot = current
+            except AttributeError:
+                pass
+        self._apply_terrain_snapshot(wanted)
+
     def _ensure_terrain(self):
         """Create a procedural Terrain if the map has none, and return it.
 
@@ -2115,8 +2501,7 @@ class MainWindow(QMainWindow):
             self.terrain = Terrain(seed=42)
             if self.state.terrain_data:
                 self.terrain.from_dict(self.state.terrain_data)
-            if self.view_3d is not None and self.view_3d.logic_thread:
-                self.view_3d.logic_thread.world_runtime.terrain = self.terrain
+            self._publish_terrains()
             self.state.terrain_data = self.terrain.to_dict()
             if hasattr(self, 'scene_hierarchy'):
                 try:
@@ -2150,13 +2535,17 @@ class MainWindow(QMainWindow):
             and self._bigworld_truthy(settings.properties.get('enabled', True), True)
             and self._bigworld_truthy(settings.properties.get('terrain_fill', False))
         )
-        terrain = self.terrain
+        # The map's first terrain is the one filled over the world; the
+        # others are holes in it, welded to it, and stream as it does
+        # (plugins/bigworld/runtime.py, BigWorldSession._setup_terrain).
+        terrain = self.terrains[0] if self.terrains else None
         if terrain is None and fill and allow_create:
             terrain = self._ensure_terrain()
         if terrain is None:
             return
         if not fill:
             terrain.editor_unfill_world()
+            self._bigworld_terrains_unfill(terrain)
             self._refresh_terrain_editor_size_lock()
             return
         try:
@@ -2178,10 +2567,40 @@ class MainWindow(QMainWindow):
             extent = self._bigworld_world_extent(pad=max(512.0, radius))
         if extent is None:
             terrain.editor_unfill_world()
+            self._bigworld_terrains_unfill(terrain)
             return
         min_wx, min_wz, max_wx, max_wz = extent
         terrain.editor_fill_world(min_wx, min_wz, max_wx, max_wz, radius)
+        self._bigworld_terrains_fill(terrain, radius)
         self._refresh_terrain_editor_size_lock()
+
+    def _bigworld_terrains_fill(self, filled, radius):
+        """The fill's holes where the map's other terrains are, and those
+        streamed as the fill is (their own streaming kept, for the unfill)."""
+        others = [t for t in self.terrains if t is not filled]
+        holes = []
+        for other in others:
+            (x0, x1), (z0, z1) = other.get_terrain_bounds()
+            holes.append((x0, x1, z0, z1))
+        held = self.__dict__.setdefault('_bigworld_streamed', {})
+        for other in others:
+            if other.id not in held:
+                held[other.id] = (other.streaming, other.stream_radius)
+            if not other.streaming or other.stream_radius != float(radius):
+                other.set_streaming(True, radius)
+        if filled.set_holes(holes):
+            self._publish_terrains()
+
+    def _bigworld_terrains_unfill(self, filled):
+        """Undo :meth:`_bigworld_terrains_fill`: no holes, every terrain's
+        own streaming back."""
+        held = self.__dict__.pop('_bigworld_streamed', None) or {}
+        for other in self.terrains:
+            if other.id in held:
+                streaming, radius = held[other.id]
+                other.set_streaming(streaming, radius)
+        if filled.set_holes(()):
+            self._publish_terrains()
 
     def _refresh_terrain_editor_size_lock(self):
         """If the Terrain Editor is open, lock/unlock its Size tab to match
@@ -2294,7 +2713,7 @@ class MainWindow(QMainWindow):
                         background-color: #C62828;
                         color: white;
                         border: 1px solid #B71C1C;
-                        border-radius: 3px;
+                        border-radius: 0px;
                         padding: 5px 15px;
                         font-weight: bold;
                         min-width: 0px;
@@ -2314,7 +2733,7 @@ class MainWindow(QMainWindow):
                         background-color: #2E7D32;
                         color: white;
                         border: 1px solid #1B5E20;
-                        border-radius: 3px;
+                        border-radius: 0px;
                         padding: 5px 15px;
                         font-weight: bold;
                         min-width: 0px;
@@ -2642,6 +3061,11 @@ class MainWindow(QMainWindow):
     def load_config(self):
         from editor.settings_file import read_settings
         read_settings(self.config, self.config_path)
+        # Newly placed models collide as their simplified mesh unless
+        # [Settings] simplified_collision is False (engine.collision_simplify).
+        from engine import collision_simplify
+        collision_simplify.set_default(self.config.getboolean(
+            'Settings', 'simplified_collision', fallback=True))
         self.apply_window_colours()
 
     def save_config(self):
@@ -2683,7 +3107,6 @@ class MainWindow(QMainWindow):
         old_dpi_setting = self.config.getboolean('Display', 'high_dpi_scaling', fallback=False)
         old_ui_scale = read_ui_scale_setting(self.config)
         old_font_size = self.config.getint('Display', 'font_size', fallback=10)
-        old_show_caulk = self.config.getboolean('Display', 'show_caulk', fallback=True)
         old_big_toolbar_buttons = self.config.getboolean('Display', 'big_toolbar_buttons', fallback=False)
         
         # New: Autosave setting check
@@ -2711,9 +3134,6 @@ class MainWindow(QMainWindow):
             if old_font_size != new_font_size:
                 self.update_global_font()
                 
-            new_show_caulk = self.config.getboolean('Display', 'show_caulk', fallback=True)
-            if old_show_caulk != new_show_caulk:
-                self.update_views()
 
             self._apply_audio_volumes()
             if getattr(self, 'is_kiosk_mode', False):
@@ -2726,11 +3146,24 @@ class MainWindow(QMainWindow):
             # So is whether a hidden light lights the editor.
             self.view_3d.hide_hidden_lights = self.config.getboolean(
                 'Display', 'hide_hidden_lights', fallback=False)
+            # And how opaque the tool brushes are drawn (ToolOpacity).
+            from engine import tool_textures
+            self.view_3d.tool_opacity = tool_textures.opacity(self.config)
+            # Selection highlight, click-to-select and inverted look.
+            self.view_3d.read_view_settings(self.config)
+            # Connection lines: the Settings checkbox is their state.
+            show_links = self.config.getboolean('Display', 'show_connections', fallback=True)
+            if show_links != self.show_logic_links:
+                self.set_connection_links_enabled(show_links)
             self.update_views()
             # So is player 1's choice of glasses (Settings > Appearance).
             self.view_3d.player1_glasses = normalize_glasses(self.config.get(
                 'Appearance', 'glasses', fallback=DEFAULT_GLASSES
             ))
+            # And how the weapon pickups look (Settings > Appearance >
+            # Pickups): the next frame resolves them under it.
+            from engine.pickup_look import pickup_look_from
+            self.view_3d.pickup_look = pickup_look_from(self.config)
             self.view_3d.update()
                 
             new_dpi_setting = self.config.getboolean('Display', 'high_dpi_scaling', fallback=False)
@@ -2741,11 +3174,8 @@ class MainWindow(QMainWindow):
                 restart_required.append("UI scale")
 
             self.apply_renderer_setting()
+            self.sync_renderer_combobox()
                 
-            from editor.toolbar_zoom import wanted as zoom_wanted
-            if getattr(self, 'toolbar_zoom', None) is not None:
-                self.toolbar_zoom.set_enabled(zoom_wanted(self.config))
-
             new_big_toolbar_buttons = self.config.getboolean('Display', 'big_toolbar_buttons', fallback=False)
             if old_big_toolbar_buttons != new_big_toolbar_buttons:
                 self.apply_toolbar_button_size()
@@ -2759,18 +3189,84 @@ class MainWindow(QMainWindow):
 
     def apply_renderer_setting(self):
         """Bring the 3D view to the renderer ``[Renderer] renderer`` names:
-        Classic or HD_High. Fio swaps renderers while it runs, in the editor
-        and in Play (QtGameView.switch_renderer), so nothing needs a
-        restart. Returns whether the wanted renderer is the active one."""
+        Classic, HD_High, or any other registered renderer. Fio swaps
+        renderers while it runs, in the editor and in Play
+        (QtGameView.switch_renderer), so nothing needs a restart. A renderer
+        that cannot start leaves the current one drawing, and the setting
+        and the Renderer boxes are put back to it. Returns whether the
+        wanted renderer is the active one."""
         view = getattr(self, 'view_3d', None)
         if view is None or getattr(view, 'renderer', None) is None:
             return False
-        lowpower = bool(getattr(view.renderer, 'lowpower_mode', False))
-        wanted = hd_graphics.REGISTRY_NAME[
-            hd_graphics.renderer_from(self.config, lowpower=lowpower)]
+        try:
+            lowpower = bool(getattr(view.renderer, 'lowpower_mode', False))
+        except Exception:
+            lowpower = False
+        wanted_name = hd_graphics.renderer_from(self.config, lowpower=lowpower)
+        wanted = hd_graphics.registry_name(wanted_name)
         if view.renderer_mode == wanted:
             return True
-        return bool(view.switch_renderer(wanted))
+        if view.switch_renderer(wanted):
+            return True
+        self.renderer_fell_back(wanted, view.renderer_mode)
+        return False
+
+    def renderer_fell_back(self, failed, active):
+        """The renderer registered as *failed* could not start or draw, and
+        the one registered as *active* is drawing instead: save that as
+        ``[Renderer] renderer`` (so Fio does not start with a renderer that
+        fails), show it in the Renderer box, and say so. Never raises."""
+        try:
+            failed_name = hd_graphics.display_name(failed)
+            active_name = hd_graphics.display_name(active)
+            if not self.config.has_section('Renderer'):
+                self.config.add_section('Renderer')
+            self.config.set('Renderer', 'renderer', active_name)
+            self.save_config()
+            self.sync_renderer_combobox()
+            # The view has said why (a Renderer toast); this says what stays.
+            from editor.debug_console import debug_log_toast
+            debug_log_toast(f"The {failed_name} renderer could not be used; the "
+                            f"Renderer setting is back to {active_name}.",
+                            'warning', 'Renderer')
+        except Exception as exc:
+            print(f"[Renderer] could not report that {failed} failed: {exc}")
+
+    def sync_renderer_combobox(self):
+        """Show the renderer ``[Renderer] renderer`` names in the bottom
+        bar's Renderer box, without that counting as a choice. The box
+        lists every registered renderer, one added since it was filled
+        included."""
+        box = getattr(self, 'renderer_combobox', None)
+        if box is None:
+            return
+        from editor.renderer_choice import fill_renderer_box
+        name = hd_graphics.normalise_renderer(
+            self.config.get('Renderer', 'renderer',
+                            fallback=hd_graphics.DEFAULT_RENDERER))
+        box.blockSignals(True)
+        try:
+            fill_renderer_box(box)
+            box.setCurrentIndex(max(0, box.findData(name)))
+        finally:
+            box.blockSignals(False)
+
+    def set_renderer_from_bar(self, index):
+        """The bottom bar's Renderer box: save it as ``[Renderer] renderer``
+        (what Settings > Display > Renderer shows) and switch to it now.
+        A renderer that
+        cannot start or draw is not kept: the box, the setting and the view
+        stay with the one drawing (:meth:`renderer_fell_back`)."""
+        name = self.renderer_combobox.itemData(index)
+        if not name:
+            return
+        if not self.config.has_section('Renderer'):
+            self.config.add_section('Renderer')
+        if hd_graphics.renderer_from(self.config) == name:
+            return
+        self.config.set('Renderer', 'renderer', name)
+        self.save_config()
+        self.apply_renderer_setting()
 
     def set_hd_preview(self, shown):
         """View > HD preview: whether HD_High draws the editor's 3D view in
@@ -2910,11 +3406,15 @@ class MainWindow(QMainWindow):
         if self.view_3d.mouselook_active:
             self.view_3d.stop_editor_mouselook()
             return True
+        if self.end_bend(apply=False):
+            return True
         if self.cancel_clone_placement():
             return True
         if self.view_3d.terrain_sculpt_active:
             self.view_3d.set_terrain_sculpt_active(False)
             return True
+        if self._end_gesture():
+            return True                 # a gizmo drag (of components too)
         if self.components.cancel_drag():
             self.refresh_views()
             return True
@@ -2982,6 +3482,8 @@ class MainWindow(QMainWindow):
             self.state.discard_last_checkpoint()
             self.show_toast("That face no longer exists", is_error=True)
             return
+        # A brush now clip on every face is a plain solid brush.
+        self.settle_clip_brushes([brush])
         # The face may only be hovered, not selected, so the checkpoint above
         # did not journal it for the render projection.
         self.state.mark_lighting_dirty([brush])
@@ -2991,6 +3493,34 @@ class MainWindow(QMainWindow):
         self.face_texture_target = (brush, face_name)
         self.update_views()
         self.show_toast(f"Applied to {face_name}")
+
+    def settle_clip_brushes(self, brushes, quiet=False):
+        """Each of *brushes* that is now clip or nodraw on every face
+        becomes the plain solid brush such a brush always is
+        (engine.brush_kinds.make_clip): any behaviour, shader, colour, tint
+        or subtraction it had goes, said in a toast unless *quiet*. Part of
+        the caller's undo step. Returns the brushes that changed."""
+        from engine import brush_kinds
+        changed = []
+        for brush in brushes:
+            kind = brush_kinds.solid_tool_kind(brush)
+            if kind is None:
+                continue
+            dropped = brush_kinds.make_clip(brush)
+            if dropped:
+                changed.append(brush)
+                if not quiet:
+                    label = brush.get('name') or 'Brush'
+                    self.show_toast(f"{label} is a {kind} brush now -- always solid, "
+                                    f"unseen in Play: dropped {', '.join(dropped)}",
+                                    level='notice')
+        if changed:
+            self.state.mark_world_changed(tuple(changed))
+            panel = getattr(self, 'property_editor', None)
+            if panel is not None and any(
+                    getattr(panel, 'current_object', None) is b for b in changed):
+                panel.set_object(panel.current_object, force=True)
+        return changed
 
     ALL_FACE_KEYS = ('north', 'south', 'east', 'west', 'top', 'down')
 
@@ -3397,6 +3927,17 @@ class MainWindow(QMainWindow):
             self._reset_logic_state_stores()
         self._start_play(player_start)
 
+    def scan_missing_files(self):
+        """Report every missing file the open world and the engine name to
+        the Debug Console's Missing list (engine.missing_scan). Once per map
+        load and per Play start; returns how many were new."""
+        try:
+            from engine.missing_scan import scan_world
+            return scan_world(self.state, package=self._package)
+        except Exception as exc:                  # never stop a load or a Play
+            debug_log("Error", f"Missing-file scan failed: {exc}")
+            return 0
+
     def _restores_world_on_stop(self):
         return self.config.getboolean('Settings', 'restore_world_on_stop',
                                       fallback=False)
@@ -3437,7 +3978,7 @@ class MainWindow(QMainWindow):
                     background-color: #2E7D32;
                     color: white;
                     padding: 5px 10px;
-                    border-radius: 4px;
+                    border-radius: 0px;
                     font-weight: bold;
                     font-size: 14px;
                     border: 1px solid #1B5E20;
@@ -3448,6 +3989,9 @@ class MainWindow(QMainWindow):
             self._capture_pre_play_world()
             # Play runs on the complete authored world, not the editor's cells.
             self.state.materialize_editor_world()
+            # Every file the world and the engine name, looked for once now:
+            # some are asked for only later (a weapon-switch sound).
+            self.scan_missing_files()
             # The whole world's textures, before the first frame of play.
             self.view_3d.preload_level_textures()
             logic = self.view_3d.logic_thread
@@ -3683,7 +4227,7 @@ class MainWindow(QMainWindow):
                     background-color: #333333;
                     color: #888888;
                     padding: 5px 10px;
-                    border-radius: 4px;
+                    border-radius: 0px;
                     font-weight: bold;
                     font-size: 14px;
                     border: 1px solid #444;
@@ -3761,6 +4305,9 @@ class MainWindow(QMainWindow):
             changed = getattr(view, 'grid_size_changed', None)
             if changed is not None:
                 changed()
+        # Bend's circle is a number of grid steps: it follows the grid.
+        if self.bend_active():
+            self.bend_grid_changed(snapped_size)
         self.refresh_views()
 
     def set_world_size(self, size):
@@ -3843,6 +4390,29 @@ class MainWindow(QMainWindow):
             finally:
                 spin.blockSignals(False)
 
+    def delete_selected_corners(self):
+        """Delete in a component mode with corners selected: they are taken
+        out of their brushes, each the hull of what is left (the way a
+        collision piece, or any brush, loses a corner). One undo step; a
+        brush that would be left flat is kept as it was, and said so. False
+        when no corner is selected: Delete then deletes objects."""
+        components = self.components
+        if not components.is_component_mode() or not components.selection:
+            return False
+        self.save_state()
+        changed, refused = components.remove_selected()
+        if not changed:
+            self.state.discard_last_checkpoint()
+            self.show_toast("A brush needs at least four corners not in one plane",
+                            is_error=True)
+            return True
+        self.state.mark_world_changed(tuple(changed))
+        if refused:
+            self.show_toast(f"{len(refused)} brush(es) kept: too few corners left",
+                            is_error=True)
+        self.update_all_ui()
+        return True
+
     def save_state(self):
         # Put legacy sky ownership repair inside this operation's undo
         # checkpoint; undo must restore the canonical pre-edit state.
@@ -3877,7 +4447,10 @@ class MainWindow(QMainWindow):
         # Undo rebuilds the world from its checkpoint: no collection walking
         # the rest of it part way through (engine/gc_policy.py).
         with gc_policy.paused():
+            terrain_step = self._terrain_history_step(self.state.undo_stack)
             if self.state.undo():
+                self._finish_terrain_history_step(terrain_step,
+                                                  self.state.redo_stack)
                 self._resync_components_after_history()
                 self.mark_as_modified() # Undo changes state
                 self.update_all_ui()
@@ -3887,7 +4460,10 @@ class MainWindow(QMainWindow):
             return
         self.stop_mover_preview()
         with gc_policy.paused():
+            terrain_step = self._terrain_history_step(self.state.redo_stack)
             if self.state.redo():
+                self._finish_terrain_history_step(terrain_step,
+                                                  self.state.undo_stack)
                 self._resync_components_after_history()
                 self.mark_as_modified() # Redo changes state
                 self.update_all_ui()
@@ -3922,6 +4498,13 @@ class MainWindow(QMainWindow):
         """Reload live terrain when an undo/redo changed authored terrain data."""
         terrain = self.terrain
         terrain_data = self.state.terrain_data
+        restored = getattr(self.state, 'history_terrain_id', None)
+        if restored is not None and (terrain_data is None
+                                     or terrain_data.get('id') != restored):
+            # The step was taken of another terrain than the one selected:
+            # it is that terrain's fields that came back.
+            terrain = self.terrain_by_id(restored)
+            terrain_data = self.state.terrain_record(restored)
         if terrain is None or not isinstance(terrain_data, dict):
             return
 
@@ -3963,8 +4546,7 @@ class MainWindow(QMainWindow):
             return
 
         terrain.from_dict(terrain_data)
-        if self.view_3d is not None and self.view_3d.logic_thread:
-            self.view_3d.logic_thread.world_runtime.terrain = terrain
+        self._publish_terrains()
 
     def _rebind_face_targets(self):
         """Re-point the face-texturing targets at the live scene.
@@ -4531,31 +5113,43 @@ class MainWindow(QMainWindow):
         """Automatically apply nodraw to faces that are never visible."""
         self.save_state()  # Enables undo/redo
 
-        # Collect all solid additive brushes (exclude subtract, trigger, fog)
+        # Collect all solid additive brushes (exclude subtract, trigger, fog,
+        # gravity volumes)
         brushes = [
             b for b in self.state.brushes
             if b.get('operation') != 'subtract'
             and not b.get('is_trigger', False)
             and not b.get('is_fog', False)
+            and not b.get('is_gravity_volume', False)
         ]
+        # A brush that moves or has a shader is never caulked: buried every
+        # side it would become a nodraw brush, which is only ever a plain
+        # solid one (engine.brush_kinds) -- and what is buried now may not
+        # be once it moves. It still hides the faces of brushes it covers.
+        from engine import brush_kinds, tool_textures
+        caulkable = [b for b in brushes
+                     if not brush_kinds.has_behaviour(b) and not brush_kinds.has_shader(b)]
 
         caulked_faces = 0
         changed_brushes = []
-        for brush in brushes:
+        for brush in caulkable:
             # The occlusion test samples the brush's AABB faces: an angled
             # brush's faces are not those, so it is never caulked here.
             if brush_geometry.brush_has_geometry(brush):
                 continue
             for face in brush_faces.FACE_TAGS:
-                if brush_faces.box_record(brush, face).get('texture') == 'nodraw.jpg':
+                if brush_faces.is_nodraw_texture(
+                        brush_faces.box_record(brush, face).get('texture')):
                     continue   # already set
 
                 if self._is_face_occluded(brush, face, brushes):
-                    brush_faces.set_face_material(brush, face, texture='nodraw.jpg')
+                    brush_faces.set_face_material(brush, face, texture=tool_textures.NODRAW)
                     changed_brushes.append(brush)
                     caulked_faces += 1
 
         if changed_brushes:
+            # Buried every side: a plain nodraw brush now (its colour goes).
+            self.settle_clip_brushes(changed_brushes, quiet=True)
             self.state.mark_lighting_dirty(changed_brushes)
             self.update_views()
             self.show_toast(f"Autocaulk applied: caulked {caulked_faces} face(s)", duration=5000)
@@ -4895,6 +5489,15 @@ class MainWindow(QMainWindow):
         # EDITOR MODE HANDLING (including bindings)
         # ------------------------------------------------------------------
 
+        # Bend mode (B): Esc puts the curve back; Enter keeps the bend, the
+        # arrows and Tab change it (bend_key).
+        if self.bend_active():
+            if event.key() == Qt.Key_Escape:
+                self.end_bend(apply=False)
+                return
+            if self.bend_key(event.key(), event.modifiers()):
+                return
+
         # ESC: back out of whatever is in progress, innermost first
         if event.key() == Qt.Key_Escape and self.view_3d.gizmo.dragging:
             self.view_3d.gizmo.cancel()         # a gizmo drag, put back
@@ -4908,6 +5511,21 @@ class MainWindow(QMainWindow):
         # brush) so none of the existing single-key bindings move.  A key the
         # user has bound to a console command in Settings always wins.
         user_bound = self._has_user_binding(event)
+
+        # While mouse look is on, WASD / Space / C move the camera, Shift
+        # running: never Shift+Space's clone or a binding (GameView.drives_camera).
+        if self.view_3d.drives_camera(event):
+            if (not self.camera_movement_learned
+                    and event.key() in (Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D)):
+                self.on_camera_moved_with_wasd()
+            self.keys_pressed.add(event.key())
+            return
+
+        # 1-5: the orange tool buttons, in toolbar order (Select, Brush,
+        # Vertex, Edge, Face). Editor only: Play's 1-5 are weapon slots and
+        # never reach here.
+        if not user_bound and self.select_tool_by_number(event):
+            return
 
         if not user_bound and event.key() == Qt.Key_Z and not event.modifiers():
             if not event.isAutoRepeat():
@@ -4934,8 +5552,8 @@ class MainWindow(QMainWindow):
             ctrl = Qt.ControlModifier
             ctrl_shift = Qt.ControlModifier | Qt.ShiftModifier
             area_ops = {
-                (int(ctrl), Qt.Key_T): self.select_touching,
-                (int(ctrl), Qt.Key_I): self.select_inside,
+                (int(ctrl), Qt.Key_T): self.select_touching_or_thicken,
+                (int(ctrl), Qt.Key_I): self.select_inside_or_invert,
                 (int(ctrl_shift), Qt.Key_T): self.select_partial_tall,
                 (int(ctrl_shift), Qt.Key_I): self.select_complete_tall,
             }
@@ -5054,6 +5672,9 @@ class MainWindow(QMainWindow):
                 and not self.view_3d.play_mode
                 and self.view_3d.decal_tool.delete_selected()):
             return
+        if (event.key() in (Qt.Key_Delete, Qt.Key_Backspace)
+                and not self.view_3d.play_mode and self.delete_selected_corners()):
+            return
         if self.primary_selection() and event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
             self.save_state()
             primary_start = self.state.resolve_player_start()
@@ -5098,6 +5719,9 @@ class MainWindow(QMainWindow):
             self.toggle_grid(not self.grid_visible)
             return
 
+        # [  /  ] : the terrain brush's size while sculpting/stamping
+        if self.view_3d is not None and self.view_3d.terrain_brush_key(event):
+            return
         # [  /  ] : decrease / increase grid size
         if event.key() == Qt.Key_BracketLeft:
             new_size = max(2, self.view_3d.grid_size // 2)
@@ -5215,6 +5839,12 @@ class MainWindow(QMainWindow):
     def set_connection_links_enabled(self, enabled):
         """Set visibility of editor I/O connection links in all views."""
         self.show_logic_links = bool(enabled)
+        # Remembered: the Settings checkbox shows it, the next start uses it.
+        if not self.config.has_section('Display'):
+            self.config.add_section('Display')
+        if self.config.get('Display', 'show_connections', fallback=None) != str(self.show_logic_links):
+            self.config.set('Display', 'show_connections', str(self.show_logic_links))
+            self.save_config()
 
         action = getattr(self, 'connection_links_action', None)
         if action is not None and action.isChecked() != self.show_logic_links:
@@ -5231,6 +5861,13 @@ class MainWindow(QMainWindow):
     # Base 2D tool: Select (marquee) vs Brush (draw geometry), Hammer-style
     # ======================================================================
 
+    def _stop_terrain_sculpt(self):
+        """Starting another tool puts the terrain brush down (it is started
+        from a terrain's right-click menu: editor/terrain_brush_actions.py)."""
+        view = getattr(self, 'view_3d', None)
+        if view is not None and view.terrain_sculpt_active:
+            view.set_terrain_sculpt_active(False)
+
     def set_tool_mode(self, mode):
         """Switch the base 2D interaction tool between 'select' and 'brush'.
 
@@ -5240,6 +5877,7 @@ class MainWindow(QMainWindow):
         view cursors.
         """
         mode = 'brush' if mode == 'brush' else 'select'
+        self._stop_terrain_sculpt()         # another tool ends sculpting
         self.tool_mode = mode
 
         # Leaving to a base tool cancels the special drag tools.
@@ -5280,6 +5918,8 @@ class MainWindow(QMainWindow):
         """
         if mode not in COMPONENT_MODES:
             return
+        if mode != MODE_OBJECT:
+            self._stop_terrain_sculpt()
         if not self.components.set_mode(mode):
             return
         # Component work always happens on the current object selection, so
@@ -5300,6 +5940,28 @@ class MainWindow(QMainWindow):
 
     #: Q steps through the base-tool group in toolbar order.
     TOOL_CYCLE = ('select', 'brush', MODE_VERTEX, MODE_EDGE, MODE_FACE)
+
+    #: The number keys of the base-tool group, in toolbar order.
+    TOOL_KEYS = {Qt.Key_1: 'select', Qt.Key_2: 'brush', Qt.Key_3: MODE_VERTEX,
+                 Qt.Key_4: MODE_EDGE, Qt.Key_5: MODE_FACE}
+
+    def select_tool_by_number(self, event):
+        """1-5 (top row or keypad, no other modifier): the tool of that
+        orange button. Whether it was taken."""
+        if self.view_3d.play_mode:
+            return False
+        tool = self.TOOL_KEYS.get(event.key())
+        if tool is None:
+            return False
+        if int(event.modifiers()) & ~int(Qt.KeypadModifier):
+            return False
+        if not event.isAutoRepeat():
+            if tool in ('select', 'brush'):
+                self.set_tool_mode(tool)
+            else:
+                self.set_component_mode(tool)
+        event.accept()
+        return True
 
     def cycle_component_mode(self):
         """Q: Select -> Brush -> Vertex -> Edge -> Face -> Select.
@@ -5497,6 +6159,8 @@ class MainWindow(QMainWindow):
     def set_clip_mode(self, active):
         """Enable/disable the clip tool and sync the toolbar button + cursors."""
         active = bool(active)
+        if active:
+            self._stop_terrain_sculpt()
         if active and self.rotate_mode:
             self.set_rotate_mode(False)  # the two drag tools are exclusive
         self.clip_mode = active
@@ -5516,21 +6180,6 @@ class MainWindow(QMainWindow):
         else:
             self.show_toast("Clip tool OFF")
 
-    def set_toolbar_zoom(self, enabled, save=True):
-        """Switch the toolbar's Dock behaviour (its icons swell under the
-        cursor; editor/toolbar_zoom.py) on or off, and remember it as
-        ``[Display] ToolbarZoom``."""
-        enabled = bool(enabled)
-        if not self.config.has_section('Display'):
-            self.config.add_section('Display')
-        self.config.set('Display', 'ToolbarZoom', str(enabled))
-        if save:
-            self.save_config()
-        dock = getattr(self, 'toolbar_zoom', None)
-        if dock is not None:
-            dock.set_enabled(enabled)
-        return enabled
-
     def toggle_rotate_mode(self, checked):
         """Enter or leave the free-rotate tool (Shift+R toggles it)."""
         self.set_rotate_mode(bool(checked))
@@ -5543,6 +6192,8 @@ class MainWindow(QMainWindow):
         increment while grid snap is on (free/continuous when it is off).
         """
         active = bool(active)
+        if active:
+            self._stop_terrain_sculpt()
         if active and self.clip_mode:
             self.set_clip_mode(False)  # the two drag tools are exclusive
         self.rotate_mode = active
@@ -5752,10 +6403,6 @@ class MainWindow(QMainWindow):
             finally:
                 self._saving_as = False
 
-    def save_level_as_minified(self):
-        """File > Save As Minified...: Save As, with minified JSON chosen."""
-        self.save_level_as(minified=True)
-
     def _write_map(self, path, minified=None):
         """Write the map to *path* -- indented, or minified when the map is
         kept that way -- and its terrain paint and placed stamps beside it
@@ -5885,46 +6532,62 @@ class MainWindow(QMainWindow):
             self.state.validate_level_data(level_data)
             validated = True
         new_terrain = None
+        new_terrains = []
         if level_data.get('terrain_data'):
             from engine.terrain import Terrain
+            from engine.terrain_set import build_terrains, level_terrains
             _loading_step(self, "Building terrain", 35)
-            new_terrain = Terrain()
+            built = []
+
+            def make():
+                built.append(Terrain())
+                return built[-1]
             try:
-                new_terrain.from_dict(level_data['terrain_data'])
+                # Every terrain of the map (engine.terrain_set), welded.
+                new_terrains = build_terrains(level_terrains(level_data), make)
             except Exception as e:
-                try:
-                    new_terrain.cleanup()
-                except Exception:
-                    pass
+                for terrain in built:
+                    try:
+                        terrain.cleanup()
+                    except Exception:
+                        pass
                 raise ValueError(f"the map's terrain could not be built: {e}") from e
+            new_terrain = new_terrains[0] if new_terrains else None
         try:
             self.state.load_from_data(level_data, validated=validated, stream_editor=True)
         except Exception:
-            if new_terrain is not None:
-                new_terrain.cleanup()
+            for terrain in new_terrains:
+                terrain.cleanup()
             raise
         self.state.set_editor_whole_world(
             self.config.getboolean('Display', 'show_whole_world', fallback=True),
             self.view_3d.camera.pos)
         self.state.mark_lighting_dirty()
 
-        # Drop the previous map's terrain; this also clears terrain_data,
-        # so keep the one the new map just brought.
-        terrain_data = self.state.terrain_data
+        # Drop the previous map's terrains; this also clears terrains_data,
+        # so keep the ones the new map just brought.
+        terrains_data = list(self.state.terrains_data)
         self._clear_terrain(refresh=False)
         self.view_3d.terrain = None
-        self.state.terrain_data = terrain_data
+        self.state.terrains_data = terrains_data
 
-        # The new map's terrain, built above
+        # The new map's terrains, built above
         if self.state.terrain_data and new_terrain is not None:
-            self.terrain = new_terrain
+            self._set_terrains(new_terrains)
+            # Every terrain has an id, saved (an older map's are new now).
+            if len(terrains_data) == len(new_terrains):
+                for record, terrain in zip(terrains_data, new_terrains):
+                    if isinstance(record, dict):
+                        record['id'] = terrain.id
+            else:
+                self._sync_terrain_records()
             if self.state.editor_stream is not None:
                 # Only the terrain around the camera, like the cells.
-                self.terrain.set_streaming(True, self.state.editor_stream.config['activation_radius'])
+                for terrain in new_terrains:
+                    terrain.set_streaming(
+                        True, self.state.editor_stream.config['activation_radius'])
             _loading_step(self, "Preparing terrain", 65)
-
-            if self.view_3d is not None and self.view_3d.logic_thread:
-                self.view_3d.logic_thread.world_runtime.terrain = self.terrain
+            self._publish_terrains()
 
     def _on_level_change_requested(self, filePath, destination_spawn=''):
         """A LevelChanger asked for *filePath*: the game, not the user."""
@@ -6011,12 +6674,18 @@ class MainWindow(QMainWindow):
                 level_data = terrain_stamp.join_level(level_data, filePath)
             except Exception as e:
                 print(f"ERROR loading level {filePath}: {e}")
+                if isinstance(e, FileNotFoundError):
+                    from engine.missing_files import report_missing
+                    report_missing(filePath, 'map', 'a level change' if from_game else 'open map')
                 self.show_toast(f"Failed to load level: {e}", is_error=True)
                 return False
             loaded = self._load_level(level_data, filePath, destination_spawn, from_game)
             if loaded:
                 self.map_minified = minified
                 if missing_paint:
+                    from engine.missing_files import report_missing
+                    report_missing(os.path.join(os.path.dirname(str(filePath)), missing_paint),
+                                   'terrain paint', f"map {os.path.basename(str(filePath))}")
                     # The map was saved with paint, and its file is gone.
                     message = terrain_stamp.missing_paint_message(missing_paint)
                     print(f"[MainWindow] WARNING: {message}")
@@ -6204,6 +6873,11 @@ class MainWindow(QMainWindow):
 
             # Keep the Logic Graph in sync
             self._refresh_logic_graph()
+            # Every file the map and the engine name, looked for now -- before
+            # the textures load, so a missing one is said with who wants it.
+            # (A Play restarted above has looked already.)
+            if not self.view_3d.play_mode:
+                self.scan_missing_files()
             # The map's textures, here rather than in its first frame.
             self.view_3d.preload_level_textures()
 
@@ -6668,8 +7342,11 @@ class MainWindow(QMainWindow):
     def kiosk_native_surface_enabled(self):
         """[Kiosk] native_surface: kiosk frames are presented on a native
         window of their own rather than composited through the editor's 3D
-        view (engine/kiosk_surface.py). Off by default."""
-        return self.config.getboolean('Kiosk', 'native_surface', fallback=False)
+        view (engine/kiosk_surface.py). On by default, whichever renderer
+        draws: the frame skips Qt's composition copy and a frame of latency.
+        Where the platform cannot present that way, kiosk mode stays on the
+        3D view."""
+        return self.config.getboolean('Kiosk', 'native_surface', fallback=True)
 
     def _begin_native_kiosk(self):
         """Present kiosk mode on a native window: the same renderer and GL

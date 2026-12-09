@@ -50,6 +50,17 @@ def _too_large(path, data):
     return False
 
 
+def _report_if_missing(path, kind=None):
+    """After a load failed (only then): put *path* on the missing-file list
+    (engine.missing_files) when there is no such file -- not when it is
+    there and Qt could not read it, nor for a Qt resource (``:/...``)."""
+    text = os.fspath(path)
+    if not text or text.startswith(':') or os.path.exists(text):
+        return
+    from engine.missing_files import report_missing
+    report_missing(text, kind)
+
+
 def load_image(path):
     """A ``QImage`` of the asset at *path* (null when there is none)."""
     from PyQt5.QtGui import QImage
@@ -59,7 +70,12 @@ def load_image(path):
     if path is not None and _too_large(path, data):
         return QImage()
     if data is None:
-        return QImage(os.fspath(path)) if path is not None else QImage()
+        if path is None:
+            return QImage()
+        image = QImage(os.fspath(path))
+        if image.isNull():
+            _report_if_missing(path)
+        return image
     image = QImage()
     image.loadFromData(data)
     return image
@@ -75,7 +91,12 @@ def load_pixmap(path):
     if path is not None and _too_large(path, data):
         return QPixmap()
     if data is None:
-        return QPixmap(os.fspath(path)) if path is not None else QPixmap()
+        if path is None:
+            return QPixmap()
+        pixmap = QPixmap(os.fspath(path))
+        if pixmap.isNull():
+            _report_if_missing(path)
+        return pixmap
     pixmap = QPixmap()
     pixmap.loadFromData(data)
     return pixmap
@@ -187,7 +208,10 @@ def add_application_font(path) -> int:
     from PyQt5.QtGui import QFontDatabase
     data = _data(path)
     if data is None:
-        return QFontDatabase.addApplicationFont(os.fspath(path))
+        font_id = QFontDatabase.addApplicationFont(os.fspath(path))
+        if font_id < 0:
+            _report_if_missing(path, 'font')
+        return font_id
     from PyQt5.QtCore import QByteArray
     return QFontDatabase.addApplicationFontFromData(QByteArray(data))
 

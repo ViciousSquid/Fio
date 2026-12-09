@@ -19,6 +19,8 @@ from engine.shaders import DEFAULT_SHADERS
 from ..core.diagnostics import timed_pass
 from ..core.visibility import RenderView
 from ..core.raw_calls import uniform_matrix4
+from ..core import portal_shimmer
+from . import hdr
 
 
 def _clip_polygon(polygon, distance):
@@ -287,12 +289,21 @@ class PortalsMixin:
             fade_a *= self._portal_distance_fade(portal_table, portal_a, camera_pos)
             if fade_a <= 0.001:
                 return False
+        # Where the view is seen from. *camera_pos* is the point the frame is
+        # centred on -- in Play the middle of the player's hull, 40 units
+        # below the eye (far from it in the overhead camera) -- and a virtual
+        # camera built from it looked out of the destination portal that much
+        # too low: the view through the aperture slid down and the void under
+        # the far floor showed as a strip along its bottom edge. The eye is
+        # the view matrix's own; inside a portal's view it is that view's
+        # virtual camera, so nested levels agree with it.
+        eye = self._view_eye(main_view, camera_pos)
         nrm = portal_table.portal_basis[portal_a, 2]
         apos = portal_table.pos[portal_a]
-        cam_d = ((float(camera_pos.x)-apos[0])*nrm[0] + (float(camera_pos.y)-apos[1])*nrm[1] + (float(camera_pos.z)-apos[2])*nrm[2])
+        cam_d = ((float(eye.x)-apos[0])*nrm[0] + (float(eye.y)-apos[1])*nrm[1] + (float(eye.z)-apos[2])*nrm[2])
         straddle = (depth == 1 and self.PORTAL_NEAR_STRADDLE > 0.0 and abs(cam_d) < self.PORTAL_NEAR_STRADDLE and
                     self._portal_slot_contains(portal_table, portal_a,
-                        (float(camera_pos.x)-cam_d*nrm[0], float(camera_pos.y)-cam_d*nrm[1], float(camera_pos.z)-cam_d*nrm[2])))
+                        (float(eye.x)-cam_d*nrm[0], float(eye.y)-cam_d*nrm[1], float(eye.z)-cam_d*nrm[2])))
         # A camera straddling the aperture draws its mask across the screen,
         # whatever the aperture's own corners project to: they can all be
         # behind it in the step before transit. Anywhere else an aperture with
@@ -332,7 +343,7 @@ class PortalsMixin:
         # Never during the virtual scene: its oblique near plane is a clip.
         gl_state.glDisable(gl.GL_DEPTH_CLAMP)
         gl.glDepthRange(0.0,1.0); gl_state.glDepthFunc(gl.GL_LESS); gl.glColorMask(gl.GL_TRUE,gl.GL_TRUE,gl.GL_TRUE,gl.GL_TRUE)
-        virtual_view,virtual_cam=self._portal_build_virtual_view(portal_table,portal_a,portal_b,main_view,camera_pos)
+        virtual_view,virtual_cam=self._portal_build_virtual_view(portal_table,portal_a,portal_b,main_view,eye)
         clip_proj=self._calculate_oblique_projection(projection,virtual_view,portal_table.pos[portal_b],portal_table.portal_basis[portal_b,2])
         gl.glStencilFunc(gl.GL_EQUAL,depth,0xFF); gl.glStencilOp(gl.GL_KEEP,gl.GL_KEEP,gl.GL_KEEP); gl.glStencilMask(0x00)
         old_proj_ptr,old_view_ptr=self._proj_ptr,self._view_ptr; self._proj_ptr=glm.value_ptr(clip_proj); self._view_ptr=glm.value_ptr(virtual_view); self._current_shader=None; self._portal_scene_pass=True
@@ -370,6 +381,16 @@ class PortalsMixin:
             self._portal_upload_quad(corners_a); gl_state.glUseProgram(self._portal_rim_shader); uniform_matrix4(self._portal_rim_proj_loc, proj_ptr); uniform_matrix4(self._portal_rim_view_loc, view_ptr); gl_state.glUniform4f(self._portal_rim_color_loc,0.0,0.0,0.0,1.0-fade_a)
             gl_state.glBindVertexArray(self._portal_quad_vao); gl.glDrawArrays(gl.GL_TRIANGLE_FAN,0,4); gl_state.glDisable(gl.GL_BLEND)
 
+        shimmer = portal_table.portal_shimmer[portal_a]
+        if depth == 1 and shimmer:
+            # Its edges feathered once the world around it is drawn
+            # (engine.renderer.core.portal_shimmer). One code from the row.
+            portal_shimmer.note(self, corners_a,
+                                self._shimmer_colour(portal_table.portal_color[portal_a],
+                                                     int(shimmer)),
+                                int(shimmer), portal_table.portal_shimmer_pulse[portal_a],
+                                fade_a)
+
         # Replace destination-camera depth with the real source aperture depth
         # after all portal colour/rim/fade work is complete.
         self._portal_flatten_depth(corners_a, projection, main_view, depth)
@@ -377,11 +398,28 @@ class PortalsMixin:
         gl_state.glDisable(gl.GL_STENCIL_TEST); gl_state.glDisable(gl.GL_SCISSOR_TEST); gl_state.glBindVertexArray(0)
         return True
 
+    def _shimmer_colour(self, colour, style):
+        """The colour a Rim shimmer glows in, as the frame holds colours.
+
+        The shimmer writes the frame's own pixels back (its ``behind``
+        sampler keeps it out of the display-to-scene rewrite, hdr.py), so
+        in an HD frame its authored rim colour is handed over as the
+        gamma-encoded scene value the tone curve brings back to it -- what
+        the frame's clear colour gets. A Feather has no rim: untouched."""
+        state = self._hdr_state
+        if style != portal_shimmer.RIM or not state or not state[0]:
+            return colour
+        return tuple(max(c, 0.0) ** (1.0 / 2.2)
+                     for c in hdr.display_to_scene(colour, state[1]))
+
     def _capture_behind_portal(self):
         """Copy the frame drawn so far; returns the viewport, or None.
 
-        The same plain colour copy the glass pass makes. Only a portal that
-        is fading pays for it, and only while it fades.
+        The same colour copy the glass pass makes: a floating-point frame
+        (HD, before its tone curve) is copied as one, so its bright values
+        reach the portal fade and the shimmer unclipped. Only a portal that
+        is fading pays for it, and only while it fades; a frame with a
+        shimmering portal in view, once.
         """
         viewport = getattr(self, '_frame_viewport', None) or gl.glGetIntegerv(gl.GL_VIEWPORT)
         if viewport is None or len(viewport) < 4 or not self._portal_fade_shader:
@@ -393,15 +431,19 @@ class PortalsMixin:
             self._portal_behind_texture = int(gl.glGenTextures(1))
         gl_state.glActiveTexture(gl.GL_TEXTURE0)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, self._portal_behind_texture)
-        if self._portal_behind_size != (width, height):
+        internal = gl.GL_RGBA16F if self._read_buffer_is_float() else gl.GL_RGBA8
+        if (self._portal_behind_size != (width, height)
+                or getattr(self, '_portal_behind_format', gl.GL_RGBA8) != internal):
             for pname, value in ((gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR),
                                  (gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR),
                                  (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE),
                                  (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)):
                 gl.glTexParameteri(gl.GL_TEXTURE_2D, pname, value)
-            gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, width, height, 0,
-                            gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
+            gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, internal, width, height, 0, gl.GL_RGBA,
+                            gl.GL_FLOAT if internal == gl.GL_RGBA16F else gl.GL_UNSIGNED_BYTE,
+                            None)
             self._portal_behind_size = (width, height)
+            self._portal_behind_format = internal
         gl.glCopyTexSubImage2D(gl.GL_TEXTURE_2D, 0, 0, 0, x, y, width, height)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
         return (x, y, width, height)
@@ -524,7 +566,7 @@ class PortalsMixin:
             (portal_table, portal_groups,
              portal_model_slots, portal_sprite_slots,
              portal_effect_slots, portal_lights) = self._portal_numeric_scene_inputs(
-                 proj, vw, cfg)
+                 proj, vw, cfg, view_state)
             mode = cfg.get('brush_display_mode', 'Textured')
 
             # Match the main numeric scene pipeline: every brush

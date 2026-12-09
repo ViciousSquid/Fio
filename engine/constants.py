@@ -218,11 +218,21 @@ def _flag(value):
     return bool(value)
 
 
+def is_curve_brush(brush):
+    """A curve (``engine.patch_geometry``). Kept here, dependency-free,
+    beside the solid-world rule that reads it: a curve's own brush is never
+    part of the solid world. With Collision on, a rough triangle mesh of its
+    surface collides instead (``LogicCollision.build_curve_collision_brushes``,
+    filed like a Prop's Mesh collision); with it off, nothing does."""
+    return isinstance(brush.get('patch'), dict)
+
+
 def is_solid_world_brush(brush):
     """Single source of truth for "is this brush part of the solid world?".
 
     The rule every collision consumer shares: a brush is solid unless it is
-    hidden, fog, water, or a trigger volume that is not also a mover or a door.
+    hidden, fog, water, a gravity volume, or a trigger volume that is not also
+    a mover or a door.
     It was written out identically in five places -- the monster AI's three
     no-grid fallbacks, the monster wall query in the logic thread, and the
     player's own predicate -- which is how paths that are *supposed* to agree
@@ -245,6 +255,14 @@ def is_solid_world_brush(brush):
       collided with as a wall.
     """
     if brush.get('hidden') or brush.get('is_fog') or brush.get('_passes_through'):
+        return False
+    # A curve's own brush (engine.patch_geometry) is a surface only: its
+    # collision, when on, is its mesh proxy (is_curve_brush).
+    if is_curve_brush(brush):
+        return False
+    # A gravity volume (engine.gravity_volumes) is never solid: it only
+    # changes which way things fall inside it.
+    if brush.get('is_gravity_volume'):
         return False
     if brush.get('is_trigger') and not (brush.get('is_mover') or brush.get('is_door')):
         return False

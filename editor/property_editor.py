@@ -16,17 +16,21 @@ from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon
 from PyQt5 import sip
 from engine.items import ITEM_IDS
+from engine.pickup_look import is_lit as pickup_is_lit
 from engine.effect_entity import (EFFECT_TYPES, EMITTER_NONE, EMITTER_PRESETS,
                                   EMITTER_SCALE_RANGE, EXPLOSION_DEFAULT_EMITTER,
                                   PARTICLES_DEFAULT_EMITTER,
                                   PARTICLES_DEFAULT_SIZE)
 from engine.explosions import returns_after_explosion
+from engine.physics.rules import HEAVY_MASS, MIN_MASS, STANDARD_MASS
 from engine.prop_entity import (MODEL_PRESETS, OIL_BARREL_VARIANTS, oil_barrel_variant,
                                  model_preset_name, model_settings,
                                  normalise_collect_type,
                                  PHYSICS_ONLY_FLAGS as _PHYSICS_ONLY_FLAGS,
                                  is_physics_prop as _is_physics_prop,
                                  is_physics_setting as _is_physics_setting,
+                                 PROP_PHYSICS_COLLISION_SHAPE,
+                                 physics_collision_shape,
                                  rescale_mass)
 from editor.things import (Thing, Light, Effect, Prop, Monster, Speaker,
                            LogicGate, PathNode, LogicCamera, LogicSpawner, Portal,
@@ -292,7 +296,7 @@ class _Style:
     """
     SCROLL_V = """
         QScrollBar:vertical { width: 12px; background: #2b2b2b; border: none; margin: 0px; }
-        QScrollBar::handle:vertical { background: #4b4d4d; min-height: 20px; border-radius: 4px; }
+        QScrollBar::handle:vertical { background: #4b4d4d; min-height: 20px; border-radius: 0px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
     """
     CHECKBOX = """
@@ -300,26 +304,32 @@ class _Style:
         QCheckBox::indicator:unchecked { background-color: #425f5d; border: 1px solid #333; }
         QCheckBox::indicator { width: 22px; height: 22px; }
     """
-    HEADER = "QLabel {{ background-color: {color}; color: white; font-weight: bold; padding: 8px 12px; border-radius: 4px; font-size: 12px; }}"
+    # A brush kind another kind excludes is greyed out, not just inert: a
+    # gravity volume ghosts Trigger, Mover, Door and Physics.
+    BEHAVIOUR_CHECKBOX = CHECKBOX + """
+        QCheckBox:disabled { color: #6a6a6a; }
+        QCheckBox::indicator:disabled { background-color: #2e3837; border: 1px solid #3a3a3a; }
+    """
+    HEADER = "QLabel {{ background-color: {color}; color: white; font-weight: bold; padding: 8px 12px; border-radius: 0px; font-size: 12px; }}"
     SECTION = "QLabel { color: #F08000; font-weight: bold; padding: 4px 0px; border-bottom: 1px solid #F08000; margin-top: 8px; }"
     NAME_LBL = "QLabel { color: #e0e0e0; font-weight: bold; padding: 3px 0; border: none; }"
     NAME_INP = ("QLineEdit { background-color: #3c3f41; color: white; padding: 3px; "
-                "border: 2px solid #8B5AC2; border-radius: 3px; } "
+                "border: 2px solid #8B5AC2; border-radius: 0px; } "
                 "QLineEdit:focus { border: 2px solid #A875D6; background-color: #7B4AB9; }")
     TARGETED = ("QLabel { color: #00FF00; font-weight: bold; padding: 2px; "
-                "background-color: #1a3d1a; border: 1px solid #00AA00; border-radius: 3px; }")
+                "background-color: #1a3d1a; border: 1px solid #00AA00; border-radius: 0px; }")
     ID_BTN = ("QPushButton { background-color: #3c3f41; color: white; min-width: 0px; padding: 3px; "
-              "border: 2px solid #8B5AC2; border-radius: 3px; } "
+              "border: 2px solid #8B5AC2; border-radius: 0px; } "
               "QPushButton:hover { background-color: #7B4AB9; border: 2px solid #A875D6; } "
               "QPushButton:pressed { background-color: #5A2E96; }")
     ID_FIELD = ("QLineEdit { background-color: #6C3BAA; color: white; font-weight: bold; padding: 6px; "
-                "border: 2px solid #8B5AC2; border-radius: 3px; font-family: 'Fio Mono'; } "
+                "border: 2px solid #8B5AC2; border-radius: 0px; font-family: 'Fio Mono'; } "
                 "QLineEdit:focus { border: 2px solid #A875D6; background-color: #7B4AB9; }")
 
     @staticmethod
     def group_box(color: str, title_bg: str = "#2b3d3b") -> str:
         return (f"QGroupBox {{ font-weight: bold; color: {color}; border: 1px solid {color}; "
-                f"border-radius: 4px; margin-top: 12px; padding-top: 8px; }}"
+                f"border-radius: 0px; margin-top: 12px; padding-top: 8px; }}"
                 f"QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 8px; "
                 f"padding: 0 4px; background-color: {title_bg}; }}")
 
@@ -412,6 +422,26 @@ def _make_slider(parent, value: float, range0: int, range1: int, fmt: str = "{:.
 
     slider.valueChanged.connect(_on_change)
     return slider, label
+
+
+def _kg_text(mass) -> str:
+    """*mass* (kilograms, as everything stores it) for a tooltip: '200 kg'."""
+    return f"{float(mass):g} kg"
+
+
+def _kg_spin(min_mass, mass) -> QDoubleSpinBox:
+    """A Mass field, in kilograms: the stored mass, shown and taken as is."""
+    spin = QDoubleSpinBox()
+    spin.setRange(float(min_mass), 1.0e7)
+    spin.setDecimals(1)
+    spin.setSingleStep(1.0)
+    spin.setSuffix(" kg")
+    spin.setValue(float(mass))
+    return spin
+
+
+#: The Qt property naming the key a generic boolean's checkbox edits.
+_BOOL_KEY_PROPERTY = "fio_prop_key"
 
 
 def _make_checkbox(label: str, checked: bool, callback, style=None) -> QCheckBox:
@@ -552,7 +582,7 @@ class CollapsibleSection(QWidget):
     # Palette matches the application-wide dark theme (main.dark_stylesheet:
     # #3c3f41 controls, #555 borders, #e0e0e0 text) so the panel reads as one.
     HEADER = ("QToolButton { background:#3c3f41; color:#e0e0e0; font-weight:bold; "
-              "border:1px solid #555; border-radius:4px; padding:6px 8px; text-align:left; }"
+              "border:1px solid #555; border-radius: 0px; padding:6px 8px; text-align:left; }"
               "QToolButton:hover { background:#4b4d4d; }")
 
     def __init__(self, title, expanded=True, count=0, parent=None):
@@ -1217,6 +1247,10 @@ class PropertyEditor(QWidget):
 
         layout.addLayout(form)
 
+        # A clip or nodraw brush (engine.brush_kinds): what it is, and for
+        # clip which actors it blocks; a collision piece's own controls.
+        self._add_solid_tool_section(layout, brush)
+
         # Tabs
         self.tab_widget = QTabWidget(content)
         _Style.apply(self.tab_widget, _Style.TAB_BAR)
@@ -1241,20 +1275,36 @@ class PropertyEditor(QWidget):
         self.door_tab, self.door_tab_index = self._add_brush_tab(
             lambda: self._create_door_tab(brush), "assets/ui/controls/door.svg",
             "Door", is_door)
+        from engine import patch_geometry
         from engine.physics.brush_body import is_physics_brush
+        from engine.gravity_volumes import is_gravity_volume
+        is_volume = is_gravity_volume(brush)
         self.physics_tab, self.physics_tab_index = self._add_brush_tab(
             lambda: self._create_physics_tab(brush), "assets/ui/controls/dice.svg",
             "Physics", is_physics_brush(brush))
+        # A gravity volume's settings (engine.gravity_volumes); a volume is
+        # never a trigger, mover, door or prop_physics (engine.brush_kinds),
+        # so those tabs stay hidden for it.
+        self.gravity_tab, self.gravity_tab_index = self._add_brush_tab(
+            lambda: self._create_gravity_tab(brush), "assets/ui/controls/down.svg",
+            "Gravity", is_volume)
 
         self.shader_tab = self._create_shader_tab(brush)
         self.shader_tab_index = self.tab_widget.addTab(self.shader_tab, load_icon("assets/ui/controls/shader.svg"), "Shader")
-        self.tab_widget.setTabVisible(self.shader_tab_index, shader_type not in ('<<None>', None, ''))
+        self.tab_widget.setTabVisible(
+            self.shader_tab_index,
+            shader_type not in ('<None>', None, '') and not (is_trigger or is_volume)
+            and not patch_geometry.is_curve(brush))
 
-        self.tab_widget.addTab(self._create_appearance_tab(brush), "Appearance")
+        # A trigger or a gravity volume is never drawn in play: no colour.
+        self.appearance_tab_index = self.tab_widget.addTab(
+            self._create_appearance_tab(brush), "Appearance")
+        self.tab_widget.setTabVisible(self.appearance_tab_index,
+                                      not (is_trigger or is_volume))
 
         self.io_tab_index = None
         self.io_tab = None
-        if IO_AVAILABLE and (is_trigger or is_mover or is_door):
+        if IO_AVAILABLE and (is_trigger or is_mover or is_door or is_volume):
             self.io_tab = self._create_io_tab_for_brush(brush)
             self.io_tab_index = self.tab_widget.addTab(self.io_tab, load_icon("assets/ui/controls/links.svg"), "I/O")
 
@@ -1342,24 +1392,115 @@ class PropertyEditor(QWidget):
             fill(index)
         return index
 
+    #: A clip or nodraw brush's line on its page.
+    SOLID_TOOL_TEXT = {
+        'clip': ("Clip brush: solid to what it blocks, unseen in Play. Bullets, "
+                 "projectiles, sight and light pass through it. Hide and Show "
+                 "are its only inputs (hidden, it is not solid)."),
+        'nodraw': ("Nodraw brush: solid to everything and blocks bullets, sight "
+                   "and light, unseen in Play. Hide and Show are its only inputs "
+                   "(hidden, it is not solid)."),
+    }
+
+    def _add_solid_tool_section(self, layout, brush):
+        """For a clip or nodraw brush: a line saying what it is, a clip
+        brush's Blocks filter (engine.actor_filters), and -- for a piece of
+        a model's collision (editor.collision_edit) -- Save, Discard and
+        Select Model. Nothing for any other brush."""
+        from engine import actor_filters, brush_kinds
+        from engine.collision_file import PIECE_KEY
+        kind = brush_kinds.solid_tool_kind(brush)
+        if kind is None and not brush.get(PIECE_KEY):
+            return
+        box = QGroupBox("Clip" if kind == 'clip' else
+                        "Nodraw" if kind == 'nodraw' else "Collision")
+        _Style.apply(box, _Style.group_box("#E53935", "#2a1a1a"))
+        box_layout = QVBoxLayout(box)
+        box_layout.setSpacing(4)
+        box_layout.setContentsMargins(8, 8, 8, 8)
+        if kind is not None:
+            text = QLabel(self.SOLID_TOOL_TEXT[kind])
+            text.setWordWrap(True)
+            box_layout.addWidget(text)
+        if kind == 'clip':
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            row.addWidget(QLabel("Blocks:"))
+            blocks = brush_kinds.clip_blocks(brush)
+            for actor in actor_filters.ACTORS:
+                cb = _make_checkbox(
+                    actor_filters.LABELS[actor], actor in blocks,
+                    lambda checked, name=actor: self._set_actor_filter(
+                        brush_kinds.CLIP_FILTERS_KEY, actor_filters.ACTORS,
+                        name, checked),
+                    _Style.CHECKBOX)
+                cb.setToolTip({
+                    'player': "The player cannot pass through it",
+                    'props': "Physics props (prop_physics) cannot pass through it",
+                    'monsters': "Monsters cannot pass through it",
+                }[actor])
+                row.addWidget(cb)
+                self._widgets[f'clip_filter_{actor}_cb'] = cb
+            row.addStretch()
+            box_layout.addLayout(row)
+        if brush.get(PIECE_KEY):
+            self._add_collision_piece_row(box_layout, brush)
+        layout.addWidget(box)
+
+    def _add_collision_piece_row(self, layout, brush):
+        """A piece of a model's collision being edited: whose it is, and
+        Save / Discard / Select Model (editor.collision_edit)."""
+        from editor import collision_edit
+        owner = collision_edit.owner_of(self.editor, brush)
+        if owner is None:
+            note = QLabel("A piece of a model's collision whose model is gone.")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+            return
+        label = (owner.properties.get('name') or getattr(owner, 'name', '')
+                 or os.path.basename(str(owner.properties.get('model_path', ''))))
+        note = QLabel(f"A piece of the collision of {label}: edit it like any "
+                      "brush, then Save it to the model's collision file.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        for text, tip, action in (
+                ("Save", "Write every piece to the model's collision file and "
+                         "take them out of the scene", collision_edit.save),
+                ("Discard", "Take every piece out of the scene; nothing is written",
+                 collision_edit.discard),
+                ("Select Model", "Select the model these pieces belong to", None)):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            if action is None:
+                button.clicked.connect(
+                    lambda _=False, t=owner: self.editor.set_selected_objects([t]))
+            else:
+                button.clicked.connect(
+                    lambda _=False, t=owner, a=action: a(self.editor, t))
+            row.addWidget(button)
+        row.addStretch()
+        layout.addLayout(row)
+
     def _set_trigger_filter(self, filter_name, checked):
-        """Update one trigger activation filter while preserving filter order."""
+        """Update one trigger activation filter (engine.actor_filters)."""
+        self._set_actor_filter('trigger_filters', ('player',), filter_name, checked)
+
+    def _set_actor_filter(self, key, default, filter_name, checked):
+        """Turn one actor (engine.actor_filters) on or off in the brush's
+        *key* list, saved in the usual order; *default* is what a brush
+        without the key has."""
+        from engine import actor_filters
         brush = self.current_object
         if not isinstance(brush, dict):
             return
-
-        filters = brush.get('trigger_filters', ['player'])
-        if isinstance(filters, str):
-            filters = [filters]
-        filters = [f for f in filters if f in ('player', 'props', 'monsters')]
-
+        actors = set(actor_filters.parse(brush.get(key), default=default))
         if checked:
-            if filter_name not in filters:
-                filters.append(filter_name)
+            actors.add(filter_name)
         else:
-            filters = [f for f in filters if f != filter_name]
-
-        self.update_object_prop('trigger_filters', filters)
+            actors.discard(filter_name)
+        self.update_object_prop(key, actor_filters.ordered(actors))
 
     def _create_io_tab_for_brush(self, brush):
         tab = QWidget()
@@ -1374,14 +1515,15 @@ class PropertyEditor(QWidget):
         self._widgets['io_editor'] = io_editor
 
         inputs = IOInputsWidget()
-        inputs.set_entity(entity_type)
+        inputs.set_entity(brush)     # the brush itself: it reads its own I/O type
         layout.addWidget(inputs)
         return tab
 
     def _ensure_io_tab(self):
         if not IO_AVAILABLE or self.io_tab_index is not None or self.current_object is None:
             return
-        if not any(self.current_object.get(k) for k in ('is_trigger', 'is_mover', 'is_door')):
+        if not any(self.current_object.get(k) for k in
+                   ('is_trigger', 'is_mover', 'is_door', 'is_gravity_volume')):
             return
         brush = self.current_object
         self.io_tab_index = self._defer_io_tab(
@@ -1399,7 +1541,8 @@ class PropertyEditor(QWidget):
     def _update_io_tab_presence(self):
         if not IO_AVAILABLE:
             return
-        needs = any(self.current_object.get(k) for k in ('is_trigger', 'is_mover', 'is_door'))
+        needs = any(self.current_object.get(k) for k in
+                    ('is_trigger', 'is_mover', 'is_door', 'is_gravity_volume'))
         has = self.io_tab_index is not None
         if needs and not has:
             self._ensure_io_tab()
@@ -1425,7 +1568,7 @@ class PropertyEditor(QWidget):
         self._widgets['io_editor'] = io_editor
 
         inputs = IOInputsWidget()
-        inputs.set_entity(etype)
+        inputs.set_entity(thing)
         layout.addWidget(inputs)
         # Spare height goes below everything, not into gaps inside the
         # sections (the Disabled indicator sits right under its header).
@@ -1481,6 +1624,14 @@ class PropertyEditor(QWidget):
         w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(8, 8, 8, 8)
+        from engine import patch_geometry
+        if patch_geometry.is_curve(brush):
+            # A curve is only a surface: never a trigger, mover, door, physics
+            # object, gravity or light volume, and never shaded as glass,
+            # glow, water or fog. Its own settings and Lock are all it has.
+            layout.addWidget(self._create_curve_group(brush))
+            layout.addStretch()
+            return w
 
         type_group = QGroupBox("Brush Type")
         _Style.apply(type_group, _Style.group_box("#F08000"))
@@ -1492,38 +1643,83 @@ class PropertyEditor(QWidget):
                                    brush.get('shader', '<None>'),
                                    self.on_shader_changed)
         shader_row.addWidget(shader_combo)
-        shader_row.addStretch()
-        lock_cb = _make_checkbox("Prevent selection/editing", brush.get('lock', False),
+        shader_row.addSpacing(12)
+        lock_cb = _make_checkbox("Lock", brush.get('lock', False),
                                  lambda c: self.update_object_prop('lock', c), _Style.CHECKBOX)
-        shader_row.addWidget(QLabel("Lock:"))
+        lock_cb.setToolTip("Prevent selection/editing")
         shader_row.addWidget(lock_cb)
+        shader_row.addStretch()
         type_layout.addLayout(shader_row)
         self._widgets['shader_combo'] = shader_combo
         self._widgets['lock_cb'] = lock_cb
 
-        type_layout.addWidget(self._section("Behaviors"))
-        for key, label, tip in (
-            ('is_trigger', "Is Trigger (activates other objects)", self.on_trigger_changed),
-            ('is_mover', "Is Mover (moves back and forth)", self.on_mover_changed),
-            ('is_door', "Is Door (opens when triggered)", self.on_door_changed),
-            ('is_physics', "Is prop_physics (falls, is pushed and tumbles in play)",
+        type_layout.addWidget(self._section("Behaviours"))
+        # Two per row, the columns at their natural width with the spare
+        # width to their right, so each pair reads as one line.
+        behaviours = QGridLayout()
+        behaviours.setContentsMargins(0, 0, 0, 0)
+        behaviours.setHorizontalSpacing(28)
+        behaviours.setColumnStretch(2, 1)
+        type_layout.addLayout(behaviours)
+        for i, (key, label, tip, handler) in enumerate((
+            ('is_trigger', "Trigger", "Activates other objects", self.on_trigger_changed),
+            ('is_mover', "Mover", "Moves back and forth", self.on_mover_changed),
+            ('is_door', "Door", "Opens when triggered", self.on_door_changed),
+            ('is_physics', "Physics", "Falls, is pushed and tumbles in play",
              self.on_physics_changed),
-        ):
-            cb = _make_checkbox(label, brush.get(key, False), tip, _Style.CHECKBOX)
-            type_layout.addWidget(cb)
+            ('is_gravity_volume', "Gravity",
+             "Changes gravity inside it in play",
+             self.on_gravity_volume_changed),
+            # Not a flag a brush keeps: ticking it replaces the brush with a
+            # LightVolume filling its box (one undo puts the brush back).
+            ('is_light_volume', "Light volume",
+             "Replaces this brush with a light that lights exactly its box",
+             self.on_light_volume_changed),
+        )):
+            cb = _make_checkbox(label, brush.get(key, False), handler, _Style.BEHAVIOUR_CHECKBOX)
+            cb.setToolTip(tip)
+            behaviours.addWidget(cb, i // 2, i % 2)
             self._widgets[f'{key}_cb'] = cb
-
-        type_layout.addWidget(self._section("Grouping"))
-        group_inp = QLineEdit(brush.get('brush_group', ''))
-        group_inp.setPlaceholderText("e.g. front_door")
-        group_inp.setToolTip("Assign the same group name to a door/mover and its companion brushes.")
-        group_inp.editingFinished.connect(lambda: self._on_brush_group_edited(group_inp))
-        type_layout.addLayout(_hbox(QLabel("Brush Group:"), group_inp, stretch=False))
-        self._widgets['brush_group_input'] = group_inp
+        # The tabs are not added yet: only the Brush Type controls here.
+        self._sync_brush_kind_widgets(brush, tabs=False)
 
         layout.addWidget(type_group)
         layout.addStretch()
         return w
+
+    def _create_curve_group(self, brush):
+        """A curve's own settings, one row of checkboxes: Collision on or off (on: it collides as
+        a rough mesh of its surface; off: it is only seen), and Lock."""
+        from engine import patch_geometry
+        group = QWidget()
+        row = QHBoxLayout(group)
+        row.setContentsMargins(0, 0, 0, 0)
+        cb = _make_checkbox("Collision", patch_geometry.collides(brush), None,
+                            _Style.BEHAVIOUR_CHECKBOX)
+        cb.setToolTip(
+            "Whether the player, monsters, physics objects and shots collide "
+            "with the curve: a rough mesh of its surface (see it with the "
+            "collisions console command). Off: it is only seen.")
+
+        def toggled(checked):
+            if self._populating:
+                return
+            # Every selected curve, when this one is among them.
+            selected = self.editor.selected_curves()
+            targets = selected if any(c is brush for c in selected) else [brush]
+            self.editor.set_curves_collision(targets, checked)
+        cb.toggled.connect(toggled)
+        row.addWidget(cb)
+        row.addSpacing(28)
+        lock_cb = _make_checkbox("Lock", brush.get('lock', False),
+                                 lambda c: self.update_object_prop('lock', c),
+                                 _Style.BEHAVIOUR_CHECKBOX)
+        lock_cb.setToolTip("Prevent selection/editing")
+        row.addWidget(lock_cb)
+        row.addStretch()
+        self._widgets['curve_collision_cb'] = cb
+        self._widgets['lock_cb'] = lock_cb
+        return group
 
     def _section(self, text):
         lbl = QLabel(text)
@@ -1637,11 +1833,16 @@ class PropertyEditor(QWidget):
         filter_layout.setSpacing(4)
         filter_layout.setContentsMargins(8, 8, 8, 8)
 
-        filters = set(brush.get('trigger_filters', ['player']))
+        from engine import actor_filters
+        filters = actor_filters.parse(brush.get('trigger_filters'), default=('player',))
         for filter_name, label, tooltip in (
-            ('player', 'Player', 'Allow the player to activate this trigger'),
-            ('props', 'Props', 'Allow Prop entities to activate this trigger'),
-            ('monsters', 'Monsters', 'Allow Monster entities to activate this trigger'),
+            ('player', actor_filters.LABELS['player'],
+             'Allow the player to activate this trigger'),
+            ('props', actor_filters.LABELS['props'],
+             'Allow physics props (prop_physics) to activate this trigger. '
+             'A plain Prop is scenery and never does.'),
+            ('monsters', actor_filters.LABELS['monsters'],
+             'Allow monsters to activate this trigger'),
         ):
             cb = _make_checkbox(
                 label,
@@ -1947,7 +2148,7 @@ class PropertyEditor(QWidget):
         sel_btn = QPushButton("Select Key Prop ▸")
         sel_btn.setStyleSheet("""
             QPushButton { background-color: #2a5a2a; color: #88FF88; border: 1px solid #44AA44;
-                          border-radius: 3px; padding: 4px 8px; font-size: 11px; }
+                          border-radius: 0px; padding: 4px 8px; font-size: 11px; }
             QPushButton:hover { background-color: #3a6a3a; }
         """)
         sel_btn.setVisible(False)
@@ -2610,6 +2811,15 @@ class PropertyEditor(QWidget):
             is_prop = isinstance(thing, Prop)
             mode_combo = None
 
+            if _is_physics_prop(thing):
+                # A prop_physics's Interaction comes first, and Collection
+                # (shown while it is Collectible) right under it, above
+                # Representation. Built before this page's representation
+                # rows exist: a previous page's must not be refreshed.
+                self._prop_render_form = None
+                self._prop_sprite_path_row = None
+                self._build_collect_ui(form, thing)
+
             if is_prop:
                 render_mode = str(
                     thing.properties.get('render_mode', 'model')
@@ -2793,6 +3003,11 @@ class PropertyEditor(QWidget):
             self._build_attach_to_mover(form, thing)
             self._build_follow_path(form, thing)
 
+        if isinstance(thing, Decal):
+            # Rides the mover in play: slid and turned with it (a sign on a
+            # lift's wall, a mark on a turning door).
+            self._build_attach_to_mover(form, thing, prefix='decal_')
+
         if isinstance(thing, Portal):
             self._build_attach_to_mover(form, thing, prefix='portal_')
             form.addRow(QLabel(""))  # spacer
@@ -2805,7 +3020,7 @@ class PropertyEditor(QWidget):
         if isinstance(thing, Prop):
             self._prop_form = form
         if _is_physics_prop(thing):
-            self._build_collect_ui(form, thing)
+            # Interaction and Collection were built first (above).
             self._build_explosive_ui(form, thing)
 
         # Explicit primary properties. Props have a dedicated editor above:
@@ -2922,6 +3137,7 @@ class PropertyEditor(QWidget):
         ('Off', {'no_collision': True}),
         ('AABB', {'no_collision': False, 'collision_shape': 'aabb'}),
         ('Mesh', {'no_collision': False, 'collision_shape': 'mesh'}),
+        ('Simplified', {'no_collision': False, 'collision_shape': 'simple'}),
     )
 
     @staticmethod
@@ -2930,7 +3146,7 @@ class PropertyEditor(QWidget):
         if props.get('no_collision', False):
             return 'Off'
         shape = str(props.get('collision_shape', 'mesh')).lower()
-        return 'AABB' if shape != 'mesh' else 'Mesh'
+        return {'mesh': 'Mesh', 'simple': 'Simplified'}.get(shape, 'AABB')
 
     def _create_prop_collision_tab(self, thing):
         """A Prop's Collision tab: Off, AABB or Mesh (the default). A Prop is
@@ -2952,6 +3168,7 @@ class PropertyEditor(QWidget):
             for key, value in choices.get(label, {}).items():
                 self.update_object_prop(key, value, checkpoint=False)
             self._close_shared_edit_burst()
+            self._collision_changed(thing)
 
         combo = _make_combo(
             [label for label, _ in self.PROP_COLLISION_CHOICES],
@@ -2960,19 +3177,119 @@ class PropertyEditor(QWidget):
             tooltip=(
                 "Off: nothing collides with it; the player walks through.\n"
                 "AABB: it collides as a box around its model. Cheap.\n"
-                "Mesh: it collides as its model's actual shape (the default). "
-                "Costs more, in proportion to the model's triangles.\n"
+                "Mesh: it collides as its model's actual shape. Costs more, "
+                "in proportion to the model's triangles.\n"
+                "Simplified: it collides as a few convex pieces fitted to its "
+                "model -- its collision file's, else generated. Cheap and "
+                "close; the default for new models (settings.ini "
+                "simplified_collision).\n"
                 "A Prop shown as a sprite has no model, so does not collide."
             ),
         )
         form.addRow("Collision:", combo)
         self._widgets['prop_collision_combo'] = combo
+        self._add_collision_preview_rows(form, thing)
         section = CollapsibleSection("Collision", expanded=True,
                                      count=form.rowCount())
         section.addLayout(form)
         layout.addWidget(section)
         layout.addStretch()
         return w
+
+    def _add_collision_preview_rows(self, form, thing):
+        """Show (draw the selected model's collision in the views, as Play
+        builds it), a line saying where a Simplified model's collision comes
+        from, and Edit / Save / Discard (editor.collision_edit)."""
+        from editor import collision_edit
+        config = getattr(self.editor, 'config', None)
+        shown = bool(config is not None and config.getboolean(
+            'Display', 'show_model_collision', fallback=False))
+        show_cb = _make_checkbox("Show", shown, self._set_show_model_collision,
+                                 _Style.CHECKBOX)
+        show_cb.setToolTip(
+            "Draw a selected model's collision in the 2D and 3D views, as Play "
+            "would build it: green outlines for Simplified pieces, the box for "
+            "AABB, the triangles for Mesh. Changing the choice above redraws it.")
+        form.addRow("", show_cb)
+        self._widgets['prop_collision_show_cb'] = show_cb
+
+        status = QLabel("")
+        status.setWordWrap(True)
+        _Style.apply(status, _Style.TARGETED)
+        form.addRow("", status)
+        self._widgets['prop_collision_status'] = status
+
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        buttons = {}
+        for text, tip, action in (
+                ("Edit", "Put this model's collision into the scene as clip brushes "
+                         "to edit like any brush (vertices, gizmo, undo); Save writes "
+                         "the model's collision file", collision_edit.start),
+                ("Save", "Write the edited pieces to the model's collision file "
+                         "(every Prop showing this model uses it)", collision_edit.save),
+                ("Discard", "Take the edited pieces out of the scene; nothing is "
+                            "written", collision_edit.discard)):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            button.clicked.connect(
+                lambda _=False, a=action: (a(self.editor, thing),
+                                           self._refresh_collision_status(thing)))
+            row.addWidget(button)
+            buttons[text] = button
+        row.addStretch()
+        form.addRow("", row)
+        self._widgets['prop_collision_buttons'] = buttons
+        self._refresh_collision_status(thing)
+
+    def _refresh_collision_status(self, thing):
+        """The Collision rows' status line and buttons, for *thing* now."""
+        from editor import collision_edit
+        status = self._widgets.get('prop_collision_status')
+        buttons = self._widgets.get('prop_collision_buttons') or {}
+        if status is None:
+            return
+        try:
+            if not thing.properties.get('model_path'):
+                status.setText("No model: nothing to collide with.")
+                editing = False
+            else:
+                editing = bool(collision_edit.editing_pieces(self.editor, thing))
+                shape = str(thing.properties.get('collision_shape', 'mesh')).lower()
+                if editing or shape == 'simple':
+                    status.setText(collision_edit.describe(self.editor, thing))
+                else:
+                    status.setText("Simplified would use: "
+                                   + collision_edit.describe(self.editor, thing))
+        except RuntimeError:            # the label went with its page
+            return
+        has_model = bool(thing.properties.get('model_path'))
+        if 'Edit' in buttons:
+            buttons['Edit'].setEnabled(has_model)
+            buttons['Edit'].setText("Select Pieces" if editing else "Edit")
+        for name in ('Save', 'Discard'):
+            if name in buttons:
+                buttons[name].setEnabled(editing)
+
+    def _set_show_model_collision(self, checked):
+        """The Show box: ``[Display] show_model_collision``, saved, and the
+        views redrawn at once."""
+        config = getattr(self.editor, 'config', None)
+        if config is None:
+            return
+        if not config.has_section('Display'):
+            config.add_section('Display')
+        config.set('Display', 'show_model_collision', 'True' if checked else 'False')
+        save = getattr(self.editor, 'save_config', None)
+        if save is not None:
+            save()
+        self.editor.update_views()
+
+    def _collision_changed(self, thing):
+        """A collision choice changed: the views redraw it now (the Show
+        overlay follows the choice) and the status line says what it is."""
+        self._refresh_collision_status(thing)
+        self.editor.update_views()
 
     def _add_prop_solid_row(self, form, thing):
         """The Solid checkbox; returns it."""
@@ -3004,19 +3321,16 @@ class PropertyEditor(QWidget):
             finally:
                 widget.blockSignals(previous_block)
 
-        mass = max(0.01, float(thing.properties.get('mass', 1.0)))
-        mass_spin = QDoubleSpinBox()
-        mass_spin.setRange(0.01, 999999.0)
-        mass_spin.setDecimals(2)
-        mass_spin.setSingleStep(0.1)
-        mass_spin.setValue(mass)
+        mass = max(MIN_MASS, float(thing.properties.get('mass', STANDARD_MASS)))
+        mass_spin = _kg_spin(MIN_MASS, mass)
         mass_spin.setToolTip(
-            "Mass used by pushing and other Prop physics. Higher values are harder "
-            "to move and bounce lower. From mass 10 the player cannot push it: "
-            "it pushes the player, and crushes a player it pins to a wall."
+            "What the prop weighs, in kilograms, for pushing and other Prop "
+            "physics. Heavier props are harder to move and bounce lower. From "
+            f"{_kg_text(HEAVY_MASS)} the player cannot push it: it pushes the "
+            "player, and crushes a player it pins to a wall."
         )
         mass_spin.valueChanged.connect(
-            lambda value: self.update_object_prop('mass', value)
+            lambda kg: self.update_object_prop('mass', float(kg))
         )
         physics_form.addRow("Mass:", mass_spin)
         self._widgets['prop_mass_spin'] = mass_spin
@@ -3131,7 +3445,8 @@ class PropertyEditor(QWidget):
         bounciness_spin.setValue(bounciness)
         bounciness_spin.setToolTip(
             "Share of its speed the prop keeps when it hits the floor or a "
-            "wall. Mass takes it away: from mass 10 it does not bounce at all."
+            "wall. Mass takes it away: from "
+            f"{_kg_text(HEAVY_MASS)} it does not bounce at all."
         )
         bounciness_spin.valueChanged.connect(
             lambda value: self.update_object_prop('bounciness', float(value))
@@ -3159,6 +3474,7 @@ class PropertyEditor(QWidget):
         shape_labels = {
             'aabb': 'AABB',
             'mesh': 'Mesh',
+            'simple': 'Simplified',
         }
         shape_combo = _make_combo(
             list(shape_labels.values()),
@@ -3170,6 +3486,8 @@ class PropertyEditor(QWidget):
                 "Mesh: collisions use the model's actual shape -- other physics "
                 "objects rest on its real surface and are stopped by its real "
                 "sides. Costs more, in proportion to the model's triangles.\n"
+                "Simplified: a few convex pieces fitted to the model (its "
+                "collision file's, else generated): close to Mesh, far cheaper.\n"
                 "Newly placed custom models use Mesh by default; the Ball and "
                 "Oil Barrel presets and older maps keep AABB."
             ),
@@ -3181,10 +3499,25 @@ class PropertyEditor(QWidget):
                 'collision_shape',
                 reverse_shape_labels.get(label, 'aabb'),
             )
+            self._collision_changed(thing)
 
         shape_combo.currentTextChanged.connect(on_shape_changed)
+        if _is_physics_prop(thing):
+            # A prop_physics always collides as its Simplified shape
+            # (engine.prop_entity.PROP_PHYSICS_COLLISION_SHAPE): shown, not
+            # chosen. Show and Edit below still work on it.
+            shape_combo.blockSignals(True)
+            shape_combo.setCurrentText(shape_labels['simple'])
+            shape_combo.blockSignals(False)
+            shape_combo.setEnabled(False)
+            shape_combo.setToolTip(
+                "A prop_physics always collides as its Simplified shape: a few "
+                "convex pieces fitted to its model (its collision file's, else "
+                "generated) -- close to its real shape and far cheaper than its "
+                "triangles. Show draws it; Edit changes it.")
         physics_form.addRow("Collision Shape:", shape_combo)
         self._widgets['prop_collision_shape_combo'] = shape_combo
+        self._add_collision_preview_rows(physics_form, thing)
 
         collision_size = thing.properties.get('collision_size')
         cs_widget, cs_inputs = self._vec3_row(
@@ -3771,7 +4104,7 @@ class PropertyEditor(QWidget):
         refresh_emitter()
 
     def _build_attach_to_mover(self, form, thing, prefix=''):
-        """Shared attach-to-mover logic for Light and Portal."""
+        """Shared attach-to-mover logic for Light, Portal and Decal."""
         current = thing.properties.get('parent_mover', '')
         is_attached = bool(current)
 
@@ -4245,9 +4578,8 @@ class PropertyEditor(QWidget):
             except (TypeError, ValueError):
                 return int(EXPLOSIVE_DEFAULTS[key])
 
-        form.addRow(self._section("Explosive"))
         explosive = bool(props.get('explosive', False))
-        explosive_cb = _make_checkbox("Explodes when damaged", explosive, None,
+        explosive_cb = _make_checkbox("Explodes", explosive, None,
                                       _Style.CHECKBOX)
         explosive_cb.setToolTip(
             "Shots, projectiles and other explosions damage it. Once it has "
@@ -4258,6 +4590,10 @@ class PropertyEditor(QWidget):
             "may go off in turn.")
         form.addRow("", explosive_cb)
 
+        # The Explosive section -- its heading and every row -- is only
+        # there while Explodes is ticked.
+        first_row = form.rowCount()
+        form.addRow(self._section("Explosive"))
         health_spin = _make_spin(value('explosive_health'), 1, 9999,
                                  tooltip="Damage it takes, in total, before it explodes.")
         form.addRow("Health:", health_spin)
@@ -4275,11 +4611,16 @@ class PropertyEditor(QWidget):
         rows = (health_spin, damage_spin, radius_spin, radius_btn, force_spin,
                 volume_slider, shake_slider, haze_check, flames.check,
                 flames.select_button, flames.combo) + wreck
+        section_rows = range(first_row, form.rowCount())
 
         def refresh():
             on = bool(thing.properties.get('explosive', False))
             for widget in rows:
                 widget.setEnabled(on)
+            for row in section_rows:
+                self._set_form_row_visible(form, row, on)
+            if on:
+                flames.refresh()    # its fire rows only while it leaves flames
             wreck_sync(on)
 
         def on_explosive(checked):
@@ -4455,7 +4796,7 @@ class PropertyEditor(QWidget):
         radius_btn.setToolTip("Show the blast radius in the 2D views")
         radius_btn.setChecked(getattr(self.editor, '_explosion_preview_thing', None) is thing)
         radius_btn.setStyleSheet("""
-            QToolButton { background-color: #425f5d; color: white; border-radius: 4px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
+            QToolButton { background-color: #425f5d; color: white; border-radius: 0px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
             QToolButton:checked { background-color: #B34700; border-color: #B34700; }
             QToolButton:hover { background-color: #5a7a82; }
         """)
@@ -4524,6 +4865,8 @@ class PropertyEditor(QWidget):
         form.addRow("", _hbox(carry_cb, collectible_cb, stretch=True, spacing=18))
 
         # Collection ------------------------------------------------------
+        # Its heading too is shown only while the Prop is Collectible.
+        header_row = form.rowCount()
         form.addRow(self._section("Collection"))
 
         collect_type = normalise_collect_type(thing.properties)
@@ -4658,6 +5001,20 @@ class PropertyEditor(QWidget):
         respawn_row = form.rowCount()
         form.addRow("", respawn_widget)
 
+        # Lit by world (engine.pickup_look): the pickup's sprite is shaded by
+        # the lights around it rather than drawn full bright.
+        lit_cb = _make_checkbox(
+            "Lit by world",
+            pickup_is_lit(thing.properties),
+            self.on_collect_lit_toggled,
+            _Style.CHECKBOX,
+        )
+        lit_cb.setToolTip(
+            "Shade this pickup by the world's lighting, so it is dark in a\n"
+            "dark place. Off: drawn full bright, whatever the light.")
+        lit_row = form.rowCount()
+        form.addRow("", lit_cb)
+
         self._prop_collectible_cb = collectible_cb
         self._prop_collect_type_combo = type_combo
         self._prop_collect_type_values = value_for_label
@@ -4676,7 +5033,9 @@ class PropertyEditor(QWidget):
         self._prop_respawn_cb = respawn_cb
         self._prop_respawn_label = respawn_label
         self._prop_respawn_spin = respawn_spin
+        self._prop_lit_cb = lit_cb
         self._prop_collection_rows = {
+            'header': header_row,
             'type': type_row,
             'item': item_row,
             'key': key_row,
@@ -4684,6 +5043,7 @@ class PropertyEditor(QWidget):
             'value': value_row,
             'sprite': sprite_row,
             'respawn': respawn_row,
+            'lit': lit_row,
         }
 
         self._refresh_prop_collection_ui(thing)
@@ -4706,7 +5066,9 @@ class PropertyEditor(QWidget):
             row_count = form.rowCount()
             if row < 0 or row >= row_count:
                 return False
-            for role in (QFormLayout.LabelRole, QFormLayout.FieldRole):
+            # A section heading spans the row (QFormLayout.SpanningRole).
+            for role in (QFormLayout.LabelRole, QFormLayout.FieldRole,
+                         QFormLayout.SpanningRole):
                 item = form.itemAt(row, role)
                 if item is None:
                     continue
@@ -4772,6 +5134,12 @@ class PropertyEditor(QWidget):
             bool(thing.properties.get('collect_respawns', False))
         )
         self._prop_respawn_cb.blockSignals(False)
+
+        lit_cb = getattr(self, '_prop_lit_cb', None)
+        if self._qt_object_alive(lit_cb):
+            lit_cb.blockSignals(True)
+            lit_cb.setChecked(pickup_is_lit(thing.properties))
+            lit_cb.blockSignals(False)
 
         item_id = thing.properties.get('collect_item', 'gun1')
         labels = {value: label for label, value in self._prop_item_values.items()}
@@ -4875,9 +5243,21 @@ class PropertyEditor(QWidget):
                 self.update_object_prop('collect_activation', 'walk_over')
                 self.update_object_prop('collect_value', 8)
                 self.update_object_prop('sprite_path', 'assets/sprites/ammo.png')
-            self._refresh_prop_collection_ui(self.current_object)
-        else:
-            self._refresh_prop_collection_ui(self.current_object)
+        # A collectible is shown as its pickup's sprite; no longer one, it
+        # is a model again. Through the Representation control, so its rows,
+        # sprite and default model follow as when it is switched by hand.
+        self._set_prop_representation('Sprite' if checked else 'Model')
+        self._refresh_prop_collection_ui(self.current_object)
+
+    def _set_prop_representation(self, label):
+        """Switch the panel's Representation control to *label* ('Model'
+        or 'Sprite'), which sets the Prop's ``render_mode`` and shows the
+        rows that go with it. Nothing happens without the control."""
+        combo = self._widgets.get('prop_render_mode_combo')
+        if combo is None or not self._qt_object_alive(combo):
+            return
+        if combo.currentText() != label:
+            combo.setCurrentText(label)
 
     def _on_prop_collect_kind_changed(self, label):
         value = getattr(self, '_prop_collect_type_values', {}).get(
@@ -5133,6 +5513,7 @@ class PropertyEditor(QWidget):
             'can_hear',
             'dead',
             'non_hostile',
+            'portal_aware',
             'sight',
             'patrol',
             'patrol_target',
@@ -5219,6 +5600,7 @@ class PropertyEditor(QWidget):
                 'can_hear',
                 'dead',
                 'non_hostile',
+                'portal_aware',
                 'sight',
                 'patrol',
                 'patrol_target',
@@ -5440,6 +5822,14 @@ class PropertyEditor(QWidget):
                 self._widgets['light_volume_falloff_combo'] = combo
                 continue
 
+            # A portal's Shimmer: Off, Feather or Rim -- and, under it, the
+            # colour the rim (and the outline) is drawn in.
+            if isinstance(thing, Portal) and key in ('color', 'shimmer_pulse'):
+                continue                            # with 'shimmer', below
+            if isinstance(thing, Portal) and key == 'shimmer':
+                self._build_portal_shimmer(form, thing)
+                continue
+
             # Speaker sound file.
             if isinstance(thing, Speaker) and key == 'sound_file':
                 self.add_sound_file_widget(
@@ -5559,15 +5949,17 @@ class PropertyEditor(QWidget):
 
             # Generic booleans.
             if isinstance(value, bool):
+                # Bound-method slots, the key carried on the checkbox: on the
+                # Windows Qt suite (CPython 3.14, Qt 5.15.2) PyQt's dispatch to
+                # the lambdas and partials here called them with garbage
+                # arguments and then crashed (access violation).
                 cb = _make_checkbox(
-                    key.replace('_', ' ').title(),
-                    value,
-                    lambda checked, k=key: self.update_object_prop(
-                        k,
-                        checked,
-                    ),
-                    _Style.CHECKBOX,
-                )
+                    key.replace('_', ' ').title(), value, None, _Style.CHECKBOX)
+                cb.setProperty(_BOOL_KEY_PROPERTY, key)
+                cb.toggled.connect(self._bool_checkbox_toggled)
+                if isinstance(thing, Portal) and key == 'show_rim':
+                    # The outline is drawn in the Rim Colour: show it with it.
+                    cb.toggled.connect(self._show_rim_toggled)
                 form.addRow("", cb)
                 continue
 
@@ -5699,7 +6091,7 @@ class PropertyEditor(QWidget):
         show_btn.setCheckable(True)
         show_btn.setChecked(bool(thing.properties.get('show_radius', False)))
         show_btn.setStyleSheet("""
-            QToolButton { background-color: #425f5d; color: white; border-radius: 4px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
+            QToolButton { background-color: #425f5d; color: white; border-radius: 0px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
             QToolButton:checked { background-color: #26A69A; border-color: #26A69A; }
             QToolButton:hover { background-color: #5a7a82; }
         """)
@@ -6165,7 +6557,7 @@ class PropertyEditor(QWidget):
         refresh_btn.setIcon(load_icon("assets/ui/controls/refresh.svg"))
         refresh_btn.setStyleSheet("""
             QPushButton { background-color: #2a5a5a; color: white; border: 1px solid #26A69A;
-                          border-radius: 3px; padding: 4px 8px; }
+                          border-radius: 0px; padding: 4px 8px; }
             QPushButton:hover { background-color: #3a7a7a; }
         """)
         refresh_btn.setToolTip("Reload values from runtime storage")
@@ -6298,7 +6690,7 @@ class PropertyEditor(QWidget):
         for b in (add_btn, rem_btn):
             b.setStyleSheet("""
                 QPushButton { background-color: #2a5a5a; color: white; border: 1px solid #26A69A;
-                              border-radius: 3px; padding: 3px 8px; }
+                              border-radius: 0px; padding: 3px 8px; }
                 QPushButton:hover { background-color: #3a7a7a; }
             """)
 
@@ -6398,7 +6790,8 @@ class PropertyEditor(QWidget):
 
     def _build_monster_groups(self, tab_layout, thing):
         for k, v in (('sight', 512), ('triggered', False), ('wake_on_sight', True),
-                     ('can_hear', False), ('dead', False), ('non_hostile', False)):
+                     ('can_hear', False), ('dead', False), ('non_hostile', False),
+                     ('portal_aware', False)):
             thing.properties.setdefault(k, v)
 
         # AI group
@@ -6409,17 +6802,19 @@ class PropertyEditor(QWidget):
         aform.setContentsMargins(8, 8, 8, 8)
 
         sight_spin = _make_spin(thing.properties.get('sight', 512), 0, 9999, suffix=" u")
-        sight_spin.setToolTip("Distance at which this monster detects the player")
+        sight_spin.setToolTip(
+            "Hearing range: how far away this monster hears gunfire and other\n"
+            "noise (further while it is alerted). Sight is a fixed 1024 units.")
         sight_btn = QToolButton()
         sight_btn.setIcon(load_icon("assets/ui/controls/eye.svg"))
         sight_btn.setCheckable(True)
         sight_btn.setChecked(getattr(self.editor, '_sight_preview_thing', None) is thing)
         sight_btn.setStyleSheet("""
-            QToolButton { background-color: #425f5d; color: white; border-radius: 4px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
+            QToolButton { background-color: #425f5d; color: white; border-radius: 0px; padding: 3px 8px; font-size: 14px; border: 1px solid #555; }
             QToolButton:checked { background-color: #F08000; border-color: #F08000; }
             QToolButton:hover { background-color: #5a7a82; }
         """)
-        aform.addRow("Range:", _hbox(sight_spin, sight_btn, stretch=False))
+        aform.addRow("Hearing range:", _hbox(sight_spin, sight_btn, stretch=False))
 
         def _on_sight(v):
             thing.properties['sight'] = v
@@ -6462,7 +6857,7 @@ class PropertyEditor(QWidget):
         proj_h.setContentsMargins(0, 0, 0, 0)
         proj_path = QLineEdit()
         proj_path.setReadOnly(True)
-        proj_path.setPlaceholderText("Default: assets/sprites/monsters/projectile.png")
+        proj_path.setPlaceholderText("Default: assets/sprites/projectile.png")
         cur_proj = thing.properties.get('projectile_sprite', '')
         if cur_proj:
             proj_path.setText(cur_proj)
@@ -6588,7 +6983,10 @@ class PropertyEditor(QWidget):
             ('triggered', 'Trigger', 'Monster starts dormant — must be woken via I/O'),
             ('wake_on_sight', 'Wake when sees player', 'Auto-wakes when player enters sight range'),
             ('dead', 'Dead', 'Placed in dead/inactive state at level start'),
-            ('non_hostile', 'Non-hostile', 'Will not attack the player'),
+            ('non_hostile', 'Non-hostile',
+             'Never chases or attacks the player: it patrols and\n'
+             'investigates noises, as monsters do under notarget'),
+            ('portal_aware', 'Portal awareness', 'Follows path nodes it sees through portals'),
         ):
             cb = _make_checkbox(label_text, thing.properties.get(prop_key, False),
                                 lambda c, k=prop_key: self.update_object_prop(k, c), _Style.CHECKBOX)
@@ -6687,13 +7085,13 @@ class PropertyEditor(QWidget):
                 r, g, b = int(color_rgb[0]), int(color_rgb[1]), int(color_rgb[2])
             else:
                 r, g, b = int(color_rgb[0] * 255), int(color_rgb[1] * 255), int(color_rgb[2] * 255)
-            btn.setStyleSheet(f"background-color: rgb({r}, {g}, {b}); border: 2px solid #555; border-radius: 4px;")
+            btn.setStyleSheet(f"background-color: rgb({r}, {g}, {b}); border: 2px solid #555; border-radius: 0px;")
 
     def _preview_button(self, text, callback):
         btn = QPushButton(text)
         btn.setCheckable(True)
         btn.setStyleSheet("""
-            QPushButton { background-color: #425F5D; color: white; border-radius: 4px; padding: 8px; font-weight: bold; }
+            QPushButton { background-color: #425F5D; color: white; border-radius: 0px; padding: 8px; font-weight: bold; }
             QPushButton:checked { background-color: #0056b3; }
             QPushButton:hover { background-color: #5a7a82; }
         """)
@@ -6732,8 +7130,10 @@ class PropertyEditor(QWidget):
             self._update_color_button(button, rgb)
             # Every selected brush takes it (a group recoloured at once).
             selected = getattr(self.editor.state, 'selected_objects', None) or ()
+            from engine import brush_kinds
             for other in selected:
-                if other is not brush and isinstance(other, dict):
+                if other is not brush and isinstance(other, dict) \
+                        and not brush_kinds.refusal(other, 'colour'):
                     other['colour'] = [float(c) for c in rgb]
                     other.pop('tint', None)
                     self.editor.state.mark_world_changed([other])
@@ -6768,22 +7168,27 @@ class PropertyEditor(QWidget):
         if shader_type and shader_type.lower() in ('none', '<none>'):
             shader_type = '<None>'
         
+        # A trigger or gravity volume has no shader; a prop_physics is never
+        # water or fog (engine.brush_kinds).
+        from engine import brush_kinds
+        refused = brush_kinds.refusal(self.current_object, 'shader', shader_type)
+        if refused:
+            combo = self._widgets.get('shader_combo')
+            if combo is not None:
+                combo.blockSignals(True)
+                combo.setCurrentText(self.current_object.get('shader') or '<None>')
+                combo.blockSignals(False)
+            self.editor.show_toast(refused, is_error=True)
+            return
+
         self.current_object['shader'] = shader_type
 
         if shader_type == '<None>':
             # Convert back to a solid normal brush: clear all shader/fog state
             self.current_object['is_fog'] = False
-            shader_keys = ('glass_color', 'glass_opacity', 'glass_distortion', 'glass_refraction',
-                           'glass_roughness', 'glass_fresnel', 'glow_color', 'glow_intensity',
-                           'emissive', 'emissive_intensity', 'emissive_radius',
-                           'water_tint', 'water_opacity', 'water_reflectivity', 'water_wave_enabled',
-                           'water_wave_height', 'water_wave_spread', 'water_plane', 'water_high_quality', 'water_reflections',
-                           'water_distortion', 'water_refraction', 'water_roughness', 'water_fresnel',
-                           'water_flow', 'water_flow_speed', 'water_caustics',
-                           'caustic_strength', 'caustic_reach',
-                           'fog_color', 'fog_density')
-            for key in shader_keys:
-                self.current_object.pop(key, None)
+            for key in brush_kinds.SHADER_KEYS:
+                if key != 'glow_off':
+                    self.current_object.pop(key, None)
         elif shader_type != 'Fog':
             self.current_object['is_fog'] = False
 
@@ -6832,7 +7237,8 @@ class PropertyEditor(QWidget):
                 self.current_object['fog_color'] = [0.5, 0.6, 0.7]
 
         if shader_type != '<None>':
-            self.current_object['is_trigger'] = False
+            # A trigger was refused above: no stray flag is left either.
+            self.current_object.pop('is_trigger', None)
 
         # Shader selection changes dense render classification/material state
         # (fog, water, glass, glow, trigger exclusion). Journal this exact
@@ -6849,30 +7255,30 @@ class PropertyEditor(QWidget):
         self.set_object(self.current_object, force=True)
         if hasattr(self, 'shader_tab_index') and self.shader_tab_index is not None:
             shader = self.current_object.get('shader', '<None>')
-            if shader not in ('<<None>', None, ''):
+            if shader not in ('<None>', None, ''):
                 self.tab_widget.setCurrentIndex(self.shader_tab_index)
 
     def on_trigger_changed(self, is_trigger):
-        if self.current_object is None:
+        """Make the brush on the panel a trigger, or no longer one
+        (engine.brush_kinds): unticked, its trigger settings go and its faces
+        show the textures they had before."""
+        from engine import brush_kinds
+        brush = self.current_object
+        if brush is None or bool(is_trigger) == bool(brush.get('is_trigger')):
             return
-        if is_trigger and self._physics_refused('is_trigger_cb'):
+        if is_trigger and self._kind_refused('trigger', 'is_trigger_cb'):
             return
-        self.current_object['is_trigger'] = is_trigger
         if is_trigger:
-            self.current_object.setdefault('trigger_type', 'Once')
-            self.current_object.setdefault('trigger_filters', ['player'])
-            self.current_object.setdefault('trigger_poll_interval', 1.0)
-            from engine import brush_faces
-            # Every face takes the trigger texture through its one record --
-            # a box's six sides (the bottom one included: the old list named
-            # it 'bottom', which no face is called), an angled brush's planes.
-            for face in brush_faces.face_keys(self.current_object):
-                brush_faces.set_face_material(self.current_object, face,
-                                              texture='trigger.jpg')
+            # A trigger is never drawn in play: no shader, colour or tint,
+            # and every face the trigger texture.
+            brush_kinds.make_trigger(brush)
+        else:
+            brush_kinds.unmake_trigger(brush)
         if hasattr(self, 'trigger_tab_index'):
             self.tab_widget.setTabVisible(self.trigger_tab_index, is_trigger)
             if is_trigger:
                 self.tab_widget.setCurrentIndex(self.trigger_tab_index)
+        self._sync_brush_kind_widgets(self.current_object)
         self._update_io_tab_presence()
 
         # Trigger state changes the render classification and face textures.
@@ -6880,21 +7286,6 @@ class PropertyEditor(QWidget):
 
         self.editor.update_views()
         self.editor.scene_hierarchy.refresh_list()
-
-    def _on_brush_group_edited(self, field):
-        """The Brush Group field: join the named group, if it has room for
-        this brush (a group holds at most one mover)."""
-        brush = self.current_object
-        if not isinstance(brush, dict):
-            return
-        name = field.text().strip()
-        if name == str(brush.get('brush_group') or ''):
-            return
-        if name and not self.editor.brush_group_allowed([brush], name):
-            field.setText(str(brush.get('brush_group') or ''))
-            return
-        self.update_object_prop('brush_group', name)
-        self.editor._brush_groups_changed()
 
     def _second_mover_refused(self, key):
         """Refuse to make this brush a mover or a door when its group has
@@ -6916,20 +7307,129 @@ class PropertyEditor(QWidget):
         self.editor.show_toast(brush_groups.MAX_MOVERS_MESSAGE, is_error=True)
         return True
 
-    def _physics_refused(self, key):
-        """Refuse to make a prop_physics brush a trigger, mover or door:
-        untick the box and say why."""
-        from engine.physics.brush_body import is_physics_brush
-        if not is_physics_brush(self.current_object):
+    def _kind_refused(self, kind, key):
+        """Refuse to make the brush on the panel *kind* when a kind it is
+        excludes it (engine.brush_kinds): untick the box and say why."""
+        from engine import brush_kinds
+        refused = brush_kinds.refusal(self.current_object, kind)
+        if not refused:
             return False
         box = self._widgets.get(key)
         if box is not None:
             box.blockSignals(True)
             box.setChecked(False)
             box.blockSignals(False)
-        self.editor.show_toast("A prop_physics brush cannot be a trigger, mover or door",
-                               is_error=True)
+        self.editor.show_toast(refused, is_error=True)
         return True
+
+    def _physics_refused(self, key):
+        """Refuse to make a prop_physics (or gravity volume) brush a mover
+        or door: untick the box and say why."""
+        return self._kind_refused('mover', key)
+
+    def _sync_brush_kind_widgets(self, brush, tabs=True):
+        """Grey out the Brush Type controls a brush's kind excludes
+        (engine.brush_kinds): a gravity volume's shader and behaviours, a
+        trigger's shader, and every behaviour brush_kinds.refusal rules out
+        beside the ones ticked (Light volume beside any other). A ticked box stays usable, so a
+        kind can be undone."""
+        if not isinstance(brush, dict):
+            return
+        from engine import brush_kinds
+        volume = brush_kinds.is_gravity_volume(brush)
+        # A clip or nodraw brush, like a trigger, has no shader or colour.
+        trigger = bool(brush.get('is_trigger')) or brush_kinds.is_clip(brush)
+        light_box = self._widgets.get('is_light_volume_cb')
+        light = light_box is not None and light_box.isChecked()
+        # A box is usable when it is ticked (so the kind can be undone) or
+        # when brush_kinds would let the brush become that kind.
+        for key, kind in (('is_trigger', 'trigger'), ('is_mover', 'mover'),
+                          ('is_door', 'mover'), ('is_physics', 'physics'),
+                          ('is_gravity_volume', 'gravity')):
+            box = self._widgets.get(f'{key}_cb')
+            if box is not None:
+                box.setEnabled(bool(brush.get(key))
+                               or not (light or brush_kinds.refusal(brush, kind)))
+        if light_box is not None:
+            light_box.setEnabled(light or not brush_kinds.refusal(brush, 'light_volume'))
+        combo = self._widgets.get('shader_combo')
+        if combo is not None:
+            combo.setEnabled(not (volume or trigger))
+        widget = getattr(self, 'tab_widget', None) if tabs else None
+        if widget is None:
+            return
+        appearance = getattr(self, 'appearance_tab_index', None)
+        if appearance is not None:
+            widget.setTabVisible(appearance, not (volume or trigger))
+        shader_tab = getattr(self, 'shader_tab_index', None)
+        if shader_tab is not None and (volume or trigger):
+            widget.setTabVisible(shader_tab, False)
+
+    def on_light_volume_changed(self, is_light_volume):
+        """Replace the brush on the panel with a LightVolume filling its box
+        (the 2D view's Convert To > Light Volume), as one undo step. Refused
+        while the brush is any other behaviour, or locked."""
+        brush = self.current_object
+        box = self._widgets.get('is_light_volume_cb')
+
+        def untick():
+            if box is not None:
+                box.blockSignals(True)
+                box.setChecked(False)
+                box.blockSignals(False)
+
+        if not is_light_volume or not isinstance(brush, dict):
+            return
+        if self._kind_refused('light_volume', 'is_light_volume_cb'):
+            return
+        self._sync_brush_kind_widgets(brush)
+        view = getattr(self.editor, 'view_top', None)
+        volume = (view.create_light_volume_from_brush(brush)
+                  if view is not None else None)
+        # The brush is gone (its page with it) or was refused: either way the
+        # box is not a state a brush keeps.
+        untick()
+        if volume is None:
+            self._sync_brush_kind_widgets(brush)
+            return
+        self.editor.update_views()
+
+    def on_gravity_volume_changed(self, is_volume):
+        """Make the brush on the panel a gravity volume, or a plain brush
+        again (engine.gravity_volumes), as one undo step."""
+        from engine import brush_kinds
+        brush = self.current_object
+        if brush is None or bool(is_volume) == brush_kinds.is_gravity_volume(brush):
+            return
+        if brush.get('lock'):
+            # Either way: unmaking a locked volume would drop its settings.
+            box = self._widgets.get('is_gravity_volume_cb')
+            if box is not None:
+                box.blockSignals(True)
+                box.setChecked(brush_kinds.is_gravity_volume(brush))
+                box.blockSignals(False)
+            self.editor.show_toast("Cannot convert a locked brush", is_error=True)
+            return
+        if is_volume and self._kind_refused('gravity', 'is_gravity_volume_cb'):
+            return
+        if not self._populating:
+            self._checkpoint_shared_edit('is_gravity_volume', [brush])
+        if is_volume:
+            brush_kinds.make_gravity_volume(brush)
+            # Unmaking dropped the settings: a Gravity tab built before shows
+            # the old values, not the defaults the volume now has.
+            self._sync_gravity_widgets(brush)
+        else:
+            brush_kinds.unmake_gravity_volume(brush)
+        self.editor.state.mark_world_changed([brush])
+        if getattr(self, 'gravity_tab_index', None) is not None:
+            self.tab_widget.setTabVisible(self.gravity_tab_index, bool(is_volume))
+            if is_volume:
+                self.tab_widget.setCurrentIndex(self.gravity_tab_index)
+        self._sync_brush_kind_widgets(brush)
+        self._update_io_tab_presence()
+        self.editor.update_views()
+        self.editor.scene_hierarchy.refresh_list()
 
     def on_physics_changed(self, is_physics):
         """Make the brush on the panel a prop_physics, or a plain brush again
@@ -6938,14 +7438,7 @@ class PropertyEditor(QWidget):
         brush = self.current_object
         if brush is None or is_physics == brush_body.is_physics_brush(brush):
             return
-        if is_physics and any(brush.get(k) for k in ('is_trigger', 'is_mover', 'is_door')):
-            box = self._widgets.get('is_physics_cb')
-            if box is not None:
-                box.blockSignals(True)
-                box.setChecked(False)
-                box.blockSignals(False)
-            self.editor.show_toast("A trigger, mover or door cannot be a prop_physics",
-                                   is_error=True)
+        if is_physics and self._kind_refused('physics', 'is_physics_cb'):
             return
         if not self._populating:
             self._checkpoint_shared_edit('is_physics', [brush])
@@ -6958,6 +7451,7 @@ class PropertyEditor(QWidget):
             self.tab_widget.setTabVisible(self.physics_tab_index, is_physics)
             if is_physics:
                 self.tab_widget.setCurrentIndex(self.physics_tab_index)
+        self._sync_brush_kind_widgets(brush)
         self.editor.update_views()
         self.editor.scene_hierarchy.refresh_list()
 
@@ -6993,22 +7487,19 @@ class PropertyEditor(QWidget):
             self._widgets[f'{key}_cb'] = box
             return box
 
-        mass_spin = QDoubleSpinBox()
-        mass_spin.setRange(brush_body.MIN_MASS, 999999.0)
-        mass_spin.setDecimals(2)
-        mass_spin.setSingleStep(0.1)
-        mass_spin.setValue(brush_body.mass(brush))
+        mass_spin = _kg_spin(brush_body.MIN_MASS, brush_body.mass(brush))
         mass_spin.setToolTip(
-            "What the brush weighs. It goes with the brush's size: resize the "
-            "brush and its mass follows (a 64-unit cube weighs 1). Setting it "
-            "here makes the brush that much denser or lighter, and it goes on "
-            "following its size. From mass 10 the player cannot push it: it "
-            "pushes the player, and crushes one it pins.")
+            "What the brush weighs, in kilograms. It goes with the brush's size: "
+            "resize the brush and its mass follows (a 64-unit cube weighs "
+            f"{_kg_text(brush_body.UNIT_MASS)}). Setting it here makes the brush that much denser "
+            "or lighter, and it goes on following its size. From "
+            f"{_kg_text(HEAVY_MASS)} the player cannot push it: it pushes the "
+            "player, and crushes one it pins.")
 
-        def on_mass(value):
+        def on_mass(kg):
             if not self._populating:
                 self._checkpoint_shared_edit('physics_density', [brush])
-            brush_body.set_mass(brush, value)
+            brush_body.set_mass(brush, float(kg))
             self.editor.state.mark_world_changed([brush])
             density = self._widgets.get('physics_density_spin')
             if density is not None:
@@ -7022,7 +7513,8 @@ class PropertyEditor(QWidget):
 
         density = spin('physics_density', 0.0, 10000.0, 3, 0.1,
                        "How heavy for its size: 1 is the standard (a 64-unit cube "
-                       "weighs 1). The mass above is this times the brush's volume.")
+                       f"weighs {_kg_text(brush_body.UNIT_MASS)}). The mass above is this times "
+                       "the brush's volume.")
 
         def on_density(value):
             mass = self._widgets.get('physics_mass_spin')
@@ -7068,63 +7560,234 @@ class PropertyEditor(QWidget):
         layout.addStretch()
         return w
 
+    @staticmethod
+    def _gravity_tab_values(brush):
+        """What the Gravity tab's controls show for *brush*: the direction's
+        label, the clamped numbers and the switches (a missing setting is
+        its default)."""
+        from engine import gravity_volumes as gv
+
+        def setting(key):
+            value = brush.get(key)
+            return gv.DEFAULTS[key] if value is None else value
+
+        def on(value):
+            # Hand-edited maps may hold "false" or "0".
+            if isinstance(value, str):
+                return value.strip().lower() not in ('false', '0', 'no', 'off', '')
+            return bool(value)
+
+        def number(key, default):
+            try:
+                value = float(setting(key))
+            except (TypeError, ValueError):
+                return default
+            return value if value == value else default
+
+        down = gv.parse_direction(setting('gravity_direction')) or gv.DEFAULT_DOWN
+        values = {
+            'gravity_direction': gv.direction_name(down).capitalize(),
+            'gravity_strength': min(gv.MAX_STRENGTH,
+                                    max(0.0, number('gravity_strength', 1.0))),
+            'gravity_blend_time': min(gv.MAX_BLEND_TIME,
+                                      max(0.0, number('gravity_blend_time', 0.5))),
+        }
+        for key in ('gravity_enabled', 'gravity_reorient', 'gravity_affects_player',
+                    'gravity_affects_monsters', 'gravity_affects_physics'):
+            values[key] = on(setting(key))
+        return values
+
+    def _sync_gravity_widgets(self, brush):
+        """Set a built Gravity tab's controls to *brush*'s settings, writing
+        nothing back."""
+        widgets = self._widgets
+        if widgets.get('gravity_direction_combo') is None:
+            return                                  # not built yet: built from the brush
+        values = self._gravity_tab_values(brush)
+        for key, value in values.items():
+            for suffix, setter in (('_combo', 'setCurrentText'), ('_spin', 'setValue'),
+                                   ('_cb', 'setChecked')):
+                widget = widgets.get(key + suffix)
+                if widget is None:
+                    continue
+                try:
+                    widget.blockSignals(True)
+                    getattr(widget, setter)(value)
+                    widget.blockSignals(False)
+                except RuntimeError:                # its C++ side is gone
+                    pass
+
+    def _create_gravity_tab(self, brush):
+        """A gravity volume's settings (:mod:`engine.gravity_volumes`): which
+        way gravity pulls inside it, how hard, whether it is on, how long a
+        change takes, and whether the player turns to stand on the new floor.
+        I/O changes them in play (Enable, SetGravity, SetStrength ...)."""
+        from engine import gravity_volumes as gv
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(8, 8, 8, 8)
+        form = QFormLayout()
+        form.setSpacing(4)
+        values = self._gravity_tab_values(brush)
+
+        labels = [name.capitalize() for name in gv.DIRECTION_NAMES]
+        direction_combo = _make_combo(
+            labels, values['gravity_direction'], None,
+            tooltip=("The way things fall inside the volume. Down is the "
+                     "world's own; Up stands the player on the ceiling; North, "
+                     "South, East and West make that wall the floor."))
+        direction_combo.currentTextChanged.connect(
+            lambda label: self.update_object_prop('gravity_direction', label.lower()))
+        form.addRow("Direction:", direction_combo)
+        self._widgets['gravity_direction_combo'] = direction_combo
+
+        strength = QDoubleSpinBox()
+        strength.setRange(0.0, gv.MAX_STRENGTH)
+        strength.setDecimals(2)
+        strength.setSingleStep(0.1)
+        strength.setSpecialValueText("0 (zero-g)")
+        strength.setValue(values['gravity_strength'])
+        strength.setToolTip(
+            "How hard gravity pulls inside the volume, as a share of the "
+            "world's: 1 is normal, 0.5 half, 0 is zero-g (everything floats, "
+            "inside the volume only).")
+        strength.valueChanged.connect(
+            lambda value: self.update_object_prop('gravity_strength', float(value)))
+        form.addRow("Strength:", strength)
+        self._widgets['gravity_strength_spin'] = strength
+
+        enabled = _make_checkbox(
+            "Enabled", values['gravity_enabled'],
+            lambda checked: self.update_object_prop('gravity_enabled', bool(checked)),
+            _Style.CHECKBOX)
+        enabled.setToolTip("Off, the volume does nothing until its Enable "
+                           "(or Toggle) input turns it on.")
+        form.addRow("", enabled)
+        self._widgets['gravity_enabled_cb'] = enabled
+
+        blend = QDoubleSpinBox()
+        blend.setRange(0.0, gv.MAX_BLEND_TIME)
+        blend.setDecimals(2)
+        blend.setSingleStep(0.1)
+        blend.setSuffix(" s")
+        blend.setValue(values['gravity_blend_time'])
+        blend.setToolTip("Seconds a change of direction or strength takes to "
+                         "come in (and the player's turn to the new floor). "
+                         "0 is at once.")
+        blend.valueChanged.connect(
+            lambda value: self.update_object_prop('gravity_blend_time', float(value)))
+        form.addRow("Blend Time:", blend)
+        self._widgets['gravity_blend_time_spin'] = blend
+
+        reorient = _make_checkbox(
+            "Turn the player to the new floor",
+            values['gravity_reorient'],
+            lambda checked: self.update_object_prop('gravity_reorient', bool(checked)),
+            _Style.CHECKBOX)
+        reorient.setToolTip("On, the player's view rolls so the way gravity "
+                            "pulls is their down. Off, they fall that way "
+                            "but keep the world's up.")
+        form.addRow("", reorient)
+        self._widgets['gravity_reorient_cb'] = reorient
+
+        # Which movers it pulls: a volume can be for physics bodies only
+        # (the player and monsters walk through it as through air).
+        affects = QWidget()
+        row = QHBoxLayout(affects)
+        row.setContentsMargins(0, 0, 0, 0)
+        for key, label, tip in (
+                ('gravity_affects_player', "Player",
+                 "The player falls (and turns) the volume's way."),
+                ('gravity_affects_monsters', "Monsters",
+                 "Monsters fall the volume's way."),
+                ('gravity_affects_physics', "Physics",
+                 "Physics props and physics brushes fall the volume's way.")):
+            box = _make_checkbox(
+                label, values[key],
+                lambda checked, k=key: self.update_object_prop(k, bool(checked)),
+                _Style.CHECKBOX)
+            box.setToolTip(tip + " Off, it passes through as if the volume were not there.")
+            row.addWidget(box)
+            self._widgets[key + '_cb'] = box
+        row.addStretch(1)
+        form.addRow("Affects:", affects)
+
+        layout.addLayout(form)
+        # The volume's inputs are listed on its I/O tab, not repeated here.
+        layout.addStretch()
+        return w
+
     def on_mover_changed(self, is_mover):
-        if self.current_object is None:
+        """Make the brush on the panel a mover (no longer a door), or no
+        longer a mover: its mover settings go (engine.brush_kinds)."""
+        from engine import brush_kinds
+        brush = self.current_object
+        if brush is None or bool(is_mover) == bool(brush.get('is_mover')):
             return
         if is_mover and self._physics_refused('is_mover_cb'):
             return
         if is_mover and self._second_mover_refused('is_mover_cb'):
             return
         if is_mover and self.current_object.get('is_door', False):
-            self.current_object['is_door'] = False
-            door_cb = self._widgets.get('door_cb')
+            brush_kinds.unmake_door(self.current_object)
+            door_cb = self._widgets.get('is_door_cb')
             if door_cb:
                 door_cb.blockSignals(True)
                 door_cb.setChecked(False)
                 door_cb.blockSignals(False)
             if hasattr(self, 'door_tab_index'):
                 self.tab_widget.setTabVisible(self.door_tab_index, False)
-        self.current_object['is_mover'] = is_mover
-        self.editor.state.mark_world_changed([self.current_object])
         if is_mover:
+            self.current_object['is_mover'] = True
             self.current_object.setdefault('speed', 64.0)
             self.current_object.setdefault('distance', 128.0)
             self.current_object.setdefault('direction', [0, 1, 0])
+        else:
+            brush_kinds.unmake_mover(self.current_object)
+        self.editor.state.mark_world_changed([self.current_object])
         if hasattr(self, 'mover_tab_index'):
             self.tab_widget.setTabVisible(self.mover_tab_index, is_mover)
             if is_mover:
                 self.tab_widget.setCurrentIndex(self.mover_tab_index)
+        self._sync_brush_kind_widgets(self.current_object)
         self._update_io_tab_presence()
         self.editor.update_views()
         self.editor.scene_hierarchy.refresh_list()
 
     def on_door_changed(self, is_door):
-        if self.current_object is None:
+        """Make the brush on the panel a door (no longer a mover), or no
+        longer a door: its door settings go (engine.brush_kinds)."""
+        from engine import brush_kinds
+        brush = self.current_object
+        if brush is None or bool(is_door) == bool(brush.get('is_door')):
             return
         if is_door and self._physics_refused('is_door_cb'):
             return
         if is_door and self._second_mover_refused('is_door_cb'):
             return
         if is_door and self.current_object.get('is_mover', False):
-            self.current_object['is_mover'] = False
-            mover_cb = self._widgets.get('mover_cb')
+            brush_kinds.unmake_mover(self.current_object)
+            mover_cb = self._widgets.get('is_mover_cb')
             if mover_cb:
                 mover_cb.blockSignals(True)
                 mover_cb.setChecked(False)
                 mover_cb.blockSignals(False)
             if hasattr(self, 'mover_tab_index'):
                 self.tab_widget.setTabVisible(self.mover_tab_index, False)
-        self.current_object['is_door'] = is_door
-        self.editor.state.mark_world_changed([self.current_object])
         if is_door:
+            self.current_object['is_door'] = True
             self.current_object.setdefault('door_direction', 'up')
             self.current_object.setdefault('door_distance', 128.0)
             self.current_object.setdefault('door_lip', 8.0)
             self.current_object.setdefault('door_speed', 64.0)
+        else:
+            brush_kinds.unmake_door(self.current_object)
+        self.editor.state.mark_world_changed([self.current_object])
         if hasattr(self, 'door_tab_index'):
             self.tab_widget.setTabVisible(self.door_tab_index, is_door)
             if is_door:
                 self.tab_widget.setCurrentIndex(self.door_tab_index)
+        self._sync_brush_kind_widgets(self.current_object)
         self._update_io_tab_presence()
         self.editor.update_views()
         self.editor.scene_hierarchy.refresh_list()
@@ -7238,6 +7901,10 @@ class PropertyEditor(QWidget):
             if btn:
                 btn.setText("▶ Preview Rotate")
             self.editor.stop_rotate_preview()
+
+    def on_collect_lit_toggled(self, state):
+        """Lit by world: whether the pickup is shaded by the world's lights."""
+        self.update_object_prop('collect_lit', bool(state))
 
     def on_respawn_toggled(self, state):
         collect_respawns = bool(state)
@@ -7605,6 +8272,76 @@ class PropertyEditor(QWidget):
 
         form_layout.addRow(QLabel("Sound File:"), widget)
 
+    def _build_portal_shimmer(self, form, thing):
+        """A Portal's Shimmer combo (engine.entity_table.SHIMMER_CHOICES)
+        and its Rim Colour, shown while it is used: Rim chosen, or the
+        outline drawn."""
+        from engine.entity_table import (SHIMMER_CHOICES, SHIMMER_CODES,
+                                         SHIMMER_PULSE_DEFAULT, shimmer_of)
+        names = [c.capitalize() for c in SHIMMER_CHOICES]
+        code = shimmer_of(thing.properties)
+        current = next(n for n in names if SHIMMER_CODES[n.lower()] == code)
+
+        def chosen(text):
+            self.update_object_prop('shimmer', text.strip().lower())
+            self._show_portal_rim_colour(thing)
+
+        combo = _make_combo(
+            names, current, chosen,
+            tooltip="Blends the portal's edges into what is around it.\n"
+                    "Off: a hard edge.\n"
+                    "Feather: the edges fade into the surroundings.\n"
+                    "Rim: feathered, with a faint rim of the Rim Colour.")
+        form.addRow(QLabel("Shimmer:"), combo)
+        self._widgets['portal_shimmer_combo'] = combo
+        pulse = _make_checkbox(
+            "Pulse and flicker",
+            bool(thing.properties.get('shimmer_pulse', SHIMMER_PULSE_DEFAULT)),
+            lambda checked: self.update_object_prop('shimmer_pulse', checked),
+            _Style.CHECKBOX)
+        pulse.setToolTip("The feathered edge breathes slowly and flickers.")
+        form.addRow("", pulse)
+        self._widgets['portal_shimmer_pulse'] = pulse
+        colour = self.add_color_picker_widget(
+            form, thing, 'color', label="Rim Colour:",
+            dialog_title="Choose Portal Rim Colour")
+        self._widgets['portal_rim_colour'] = colour
+        label = form.labelForField(colour)
+        if label is not None:
+            self._widgets['portal_rim_colour_label'] = label
+        self._show_portal_rim_colour(thing)
+
+    def _bool_checkbox_toggled(self, checked):
+        """A generic boolean's checkbox toggled: its key is on the sender."""
+        sender = self.sender()
+        key = sender.property(_BOOL_KEY_PROPERTY) if sender is not None else None
+        if key:
+            self.update_object_prop(str(key), bool(checked))
+
+    def _show_rim_toggled(self, _checked):
+        """A Portal's Show Rim toggled: :meth:`_show_portal_rim_colour`."""
+        if isinstance(self.current_object, Portal):
+            self._show_portal_rim_colour(self.current_object)
+
+    def _show_portal_rim_colour(self, thing):
+        """Show a Portal's Rim Colour while it is used (Rim chosen, or the
+        outline drawn: Show Rim) and its Pulse while Feather is chosen. Asked
+        again when either the Shimmer or Show Rim changes."""
+        widgets = self._widgets
+        combo = widgets.get('portal_shimmer_combo')
+        colour = widgets.get('portal_rim_colour')
+        if combo is None or colour is None:
+            return                                  # still being built
+        name = combo.currentText().strip().lower()
+        used = name == 'rim' or bool(thing.properties.get('show_rim'))
+        colour.setVisible(used)
+        label = widgets.get('portal_rim_colour_label')
+        if label is not None:
+            label.setVisible(used)
+        pulse = widgets.get('portal_shimmer_pulse')
+        if pulse is not None:
+            pulse.setVisible(name == 'feather')
+
     def add_color_picker_widget(
             self, form_layout, thing, key,
             label="Colour:", dialog_title="Choose Light Colour"):
@@ -7850,6 +8587,10 @@ class PropertyEditor(QWidget):
                         for obj in [self.current_object] + shared
                         if isinstance(obj, Thing) and _is_physics_prop(obj)]
                        if key == 'scale' else [])
+        if key == 'collision_shape' and _is_physics_prop(self.current_object):
+            # A prop_physics always collides as its Simplified shape: a
+            # preset or a multi-selected Prop's choice does not change it.
+            value = PROP_PHYSICS_COLLISION_SHAPE
         if isinstance(self.current_object, dict):
             self.current_object[key] = value
         elif isinstance(self.current_object, Thing):
@@ -7876,6 +8617,8 @@ class PropertyEditor(QWidget):
                 continue
             self._set_prop(obj, key, copy.deepcopy(value)
                            if isinstance(value, (list, dict)) else value)
+            if key == 'collision_shape' and _is_physics_prop(obj):
+                physics_collision_shape(obj.properties)
 
         for obj, old_scale in scaled_from:
             if rescale_mass(obj, old_scale) and obj is self.current_object:

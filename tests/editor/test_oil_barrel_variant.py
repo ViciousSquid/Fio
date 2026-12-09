@@ -117,3 +117,19 @@ def test_the_asset_browser_does_not_list_the_oil_drums(editor, qt_app):
     names = [os.path.basename(item.file_path) for item in tab.items]
     assert names, "the Models tab listed nothing"
     assert not any(n.lower().startswith("oil_drum") for n in names)
+
+
+def test_the_asset_browser_never_lists_the_barrel_shard(editor, qt_app):
+    from engine.explosions import DEBRIS_MODEL_PATH
+    from engine.prop_entity import ENGINE_ONLY_MODELS, is_preset_only_model
+    assert DEBRIS_MODEL_PATH in ENGINE_ONLY_MODELS
+    assert is_preset_only_model(DEBRIS_MODEL_PATH)
+    assert is_preset_only_model(os.path.abspath(DEBRIS_MODEL_PATH))
+    from editor.asset_browser import AssetBrowserTab
+    tab = next((t for t in editor.findChildren(AssetBrowserTab) if t.is_model_tab), None)
+    if tab is None:
+        pytest.skip("no asset browser in this window")
+    tab.load_directory(tab.root_path)
+    names = [os.path.basename(item.file_path).lower() for item in tab.items]
+    assert names, "the Models tab listed nothing"
+    assert "barrel_shard.obj" not in names

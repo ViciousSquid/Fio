@@ -10,6 +10,8 @@ import math
 import threading
 import glm
 
+from .gameplay_sounds import ENTER_WATER_SOUND, EXIT_WATER_SOUND, WATER_WALK_SOUND
+from .gravity_volumes import AFFECTS_PLAYER
 from .physics import world_gravity
 
 # Qt key values used by the engine's input state.
@@ -198,20 +200,65 @@ class LogicPlayer:
         sprint = KEY_SHIFT in keys
 
         self._place_void_exit(player)
-        player.update(
-            delta,
-            move_dir,
-            jump,
-            crouch,
-            logic.collision_runtime._collision_brushes_cache,
-            logic.mover_runtime._mover_brush_list,
-            logic.mover_runtime._door_brush_list,
-            logic.world_runtime.terrain,
-            spatial_grid=logic.session_runtime.spatial_grid,
-            sprint=sprint,
-            gravity=world_gravity(logic.session_runtime.physics_world),
-            bodies=self._bodies_near(player),
-        )
+        gravity = world_gravity(logic.session_runtime.physics_world)
+        args = (delta, move_dir, jump, crouch,
+                logic.collision_runtime._collision_brushes_cache,
+                logic.mover_runtime._mover_brush_list,
+                logic.mover_runtime._door_brush_list,
+                logic.world_runtime.terrain)
+        kwargs = dict(spatial_grid=logic.session_runtime.spatial_grid,
+                      sprint=sprint, bodies=self._bodies_near(player),
+                      portal_holes=self._portal_holes())
+        self._update_player(player, delta, gravity, args, kwargs)
+
+    def _update_player(self, player, delta, gravity, args, kwargs):
+        """One player's physics tick: its own path where no gravity volume
+        pulls it (as always), else the framed one."""
+        volumes = getattr(self.logic, 'gravity_runtime', None)
+        if (volumes is None or not volumes.active
+                or not volumes.affects & AFFECTS_PLAYER) and player.gravity_frame is None \
+                and player.view_up is None:
+            # No gravity volume about: the player's own path, as always.
+            player.update(*args, gravity=gravity, **kwargs)
+            return
+        self._update_in_gravity(player, volumes, delta, gravity, args, kwargs)
+
+    def _update_in_gravity(self, player, volumes, delta, gravity, args, kwargs):
+        """The player's tick where gravity volumes are (engine.gravity_frame):
+        its gravity looked up where it stands, its frame turned to that
+        gravity where there is room, the tick run in that frame. Player 2
+        is tracked apart from the primary player."""
+        from .gravity_frame import step_player
+        from .gravity_volumes import WORLD
+        if volumes is None or not volumes.active:
+            state = WORLD
+        elif player is self.player:
+            state = volumes.player_gravity(player.pos, delta)
+        else:
+            state = volumes.player2_gravity(player.pos, delta, player)
+        logic = self.logic
+        moving = tuple(logic.mover_runtime._mover_brush_list or ()) + tuple(
+            logic.mover_runtime._door_brush_list or ())
+
+        def update(frame, zero_g, scaled):
+            player.update(*args, gravity=scaled, frame=frame, zero_g=zero_g, **kwargs)
+
+        # The framed tick holds the player's position in its frame's
+        # coordinates until it is carried back; the monster AI thread reads
+        # the player's position under the monster lock, so it is held here
+        # and the AI never sees the frame's coordinates as the world's.
+        with logic.session_runtime.monster_lock:
+            step_player(player, state, delta, gravity, update,
+                        grid=kwargs.get('spatial_grid'), moving=moving)
+
+    def _portal_holes(self):
+        """The walls the portals open for the player (only the player
+        transits portals, so only the player walks into them), after
+        pushing the player out of any that closed since last tick."""
+        portals = getattr(self.logic, 'portal_runtime', None)
+        if portals is None:
+            return ()
+        return portals.release_player_from_closed_holes()
 
     def update_player2(self, delta):
         """Apply split-screen Player 2 input, look and physics for one tick."""
@@ -229,19 +276,19 @@ class LogicPlayer:
 
         # Player 2 starts 32 units along from the spawn (qt_game_view).
         self._place_void_exit(self.player2, offset=32.0)
-        self.player2.update(
-            delta,
-            p2_dir,
-            bool(p2['jump']),
-            False,
-            logic.collision_runtime._collision_brushes_cache,
-            logic.mover_runtime._mover_brush_list,
-            logic.mover_runtime._door_brush_list,
-            logic.world_runtime.terrain,
-            spatial_grid=logic.session_runtime.spatial_grid,
-            gravity=world_gravity(logic.session_runtime.physics_world),
-            bodies=self._bodies_near(self.player2),
-        )
+        args = (delta,
+                p2_dir,
+                bool(p2['jump']),
+                False,
+                logic.collision_runtime._collision_brushes_cache,
+                logic.mover_runtime._mover_brush_list,
+                logic.mover_runtime._door_brush_list,
+                logic.world_runtime.terrain)
+        kwargs = dict(spatial_grid=logic.session_runtime.spatial_grid,
+                      bodies=self._bodies_near(self.player2))
+        self._update_player(self.player2, delta,
+                            world_gravity(logic.session_runtime.physics_world),
+                            args, kwargs)
 
     def update_water_sounds(self, delta):
         """Queue sounds and monster-noise events from player water state."""
@@ -254,7 +301,7 @@ class LogicPlayer:
 
         if in_water and not self._player_was_in_water:
             logic.game_state.queue_sound(
-                {'file': 'enterwater.wav', 'volume': 1.0})
+                {'file': ENTER_WATER_SOUND, 'volume': 1.0})
             logic.combat_runtime._emit_noise_event(
                 player.pos,
                 source='water_enter',
@@ -263,7 +310,7 @@ class LogicPlayer:
             self._waterwalk_timer = 0.0
         elif not in_water and self._player_was_in_water:
             logic.game_state.queue_sound(
-                {'file': 'exitwater.wav', 'volume': 1.0})
+                {'file': EXIT_WATER_SOUND, 'volume': 1.0})
             logic.combat_runtime._emit_noise_event(
                 player.pos,
                 source='water_exit',
@@ -285,7 +332,7 @@ class LogicPlayer:
             self._waterwalk_timer -= delta
             if self._waterwalk_timer <= 0.0:
                 logic.game_state.queue_sound(
-                    {'file': 'waterwalk.wav', 'volume': 0.8})
+                    {'file': WATER_WALK_SOUND, 'volume': 0.8})
                 self._waterwalk_timer = self.WATERWALK_INTERVAL
         else:
             self._waterwalk_timer = 0.0

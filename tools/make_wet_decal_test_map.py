@@ -45,7 +45,8 @@ things = [
     decal('Wet_floor_far', (0.0, 0.0, -850.0), 'wet_full.png', size=1000, height=700),
 ]
 state = EditorState()
-state.load_from_data({'brushes': [dict(b) for b in brushes], 'things': [t.to_dict() for t in things]})
+state.load_from_data({'brushes': [dict(b) for b in brushes], 'things': [t.to_dict() for t in things],
+                      'mass_unit': 'kg'})
 # Shipped maps are written in the version-4 layout both builds read.
 from engine.brush_placement import export_world_level
 data = export_world_level(state.get_level_data())

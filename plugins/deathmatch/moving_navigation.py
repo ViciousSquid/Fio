@@ -15,6 +15,81 @@ def live_centre(brush):
 class NavigationWorld:
     def __init__(self, logic, hull=(25, 50, 25), step_height=18):
         self.logic, self.hull, self.step_height = logic, hull, step_height
+        #: The static brushes as a box table (lo/hi columns), rebuilt only
+        #: when the collision list it was made from is replaced or resized.
+        self._table = None
+        #: Walk tests between navigation-node points over static geometry
+        #: only (no mover or door near the segment): they cannot change
+        #: while the static table stands, so each is made once.
+        self.node_points = set()
+        self._walks = {}
+
+    def _static_table(self):
+        import numpy as np
+        collision = getattr(self.logic, 'collision_runtime', None)
+        source = getattr(collision, '_collision_brushes_cache', self.logic.editor_state.brushes)
+        key = (id(source), len(source))
+        if self._table is not None and self._table[0] == key:
+            return self._table
+        brushes = self.brushes(static=True)
+        if brushes:
+            centre = np.array([b['pos'] for b in brushes], dtype=np.float64)
+            half = np.array([b['size'] for b in brushes], dtype=np.float64) / 2
+        else:
+            centre = half = np.zeros((0, 3))
+        self._table = (key, brushes, centre[:, [0, 2]] - half[:, [0, 2]], centre[:, [0, 2]] + half[:, [0, 2]])
+        self._walks = {}
+        return self._table
+
+    #: From this many static brushes the walk and surface tests take only
+    #: the brushes near the segment (one NumPy box test); below it they read
+    #: the whole list, which is cheaper than the array call for one brush.
+    #: Both give the same answer: a brush outside the segment's box widened
+    #: by the hull cannot support or block it. Measured per walk test (100
+    #: random 600-unit segments, best of 5): 1 brush prefilter 187 us / list
+    #: 177, 2: 188/303, 4: 189/333, 8: 227/626, 24: 177/1050; the bundled
+    #: arenas (10 brushes) 567/1909, Fortress (148) 2133/13314. Re-measure
+    #: with tests/performance/test_deathmatch_crossovers.py --run-benchmarks.
+    NEAR_VECTOR_FROM = 2
+
+    def near(self, x0, z0, x1, z1, moving=None):
+        """The brushes that can matter inside the X/Z box (widened by the
+        hull): the static ones from the box table, and the live movers and
+        doors."""
+        table = self._static_table()
+        brushes = table[1]
+        if len(brushes) < self.NEAR_VECTOR_FROM:
+            return self.brushes()
+        pad_x, pad_z = self.hull[0] + 2, self.hull[2] + 2
+        lo, hi = table[2], table[3]
+        mask = ((lo[:, 0] <= max(x0, x1) + pad_x) & (hi[:, 0] >= min(x0, x1) - pad_x)
+                & (lo[:, 1] <= max(z0, z1) + pad_z) & (hi[:, 1] >= min(z0, z1) - pad_z))
+        from engine.player import _blocks_player
+        # Hidden/disabled are runtime flags: asked again of the few found.
+        found = [brushes[i] for i in mask.nonzero()[0].tolist() if _blocks_player(brushes[i])]
+        dynamic = self.dynamic()
+        if moving is not None:
+            for b in dynamic:
+                if (abs(b['pos'][0] - (x0 + x1) / 2) <= b['size'][0] / 2 + abs(x1 - x0) / 2 + pad_x
+                        and abs(b['pos'][2] - (z0 + z1) / 2) <= b['size'][2] / 2 + abs(z1 - z0) / 2 + pad_z):
+                    moving.append(b)
+        found.extend(dynamic)
+        return found
+
+    def dynamic(self):
+        """The live movers and doors (views at their live centres), read
+        from the mover runtime's own short lists only."""
+        from engine.player import _blocks_player
+        moving = getattr(self.logic, 'mover_runtime', None)
+        result, seen = [], set()
+        for source in (getattr(moving, '_mover_brush_list', ()), getattr(moving, '_door_brush_list', ())):
+            for brush in source or ():
+                if id(brush) in seen or not _blocks_player(brush):
+                    continue
+                seen.add(id(brush))
+                centre = list(live_centre(brush))
+                result.append(dict(brush, pos=centre) if centre != list(brush['pos']) else brush)
+        return result
 
     def brushes(self, overrides=None, omit=(), static=False):
         # Imported here: engine.player needs PyGLM, and plugin discovery must
@@ -67,7 +142,8 @@ class NavigationWorld:
         return True
 
     def surfaces(self, marker, brushes=None, footprint=False):
-        brushes = self.brushes() if brushes is None else brushes
+        if brushes is None:
+            brushes = self.near(marker[0], marker[2], marker[0], marker[2])
         terrain = getattr(getattr(self.logic, 'world_runtime', None), 'terrain', None)
         # Match collision support overlap exactly. A narrower footprint leaves
         # an artificial unsupported strip when stepping off a raised platform.
@@ -81,14 +157,28 @@ class NavigationWorld:
 
     def walkable(self, start, end, brushes=None):
         """Body clearance plus supported steps; a clear line over a pit is not a walk."""
-        brushes = self.brushes() if brushes is None else brushes
+        if brushes is None:
+            moving = []
+            brushes = self.near(start[0], start[2], end[0], end[2], moving)
+            if (not moving and len(self._table[1]) >= self.NEAR_VECTOR_FROM
+                    and start in self.node_points and end in self.node_points):
+                key = (tuple(start), tuple(end))
+                known = self._walks.get(key)
+                if known is None:
+                    known = self._walks[key] = self.walkable(start, end, brushes)
+                return known
         steps = max(1, math.ceil(math.hypot(end[0]-start[0], end[2]-start[2])/8))
         # Bound accidental searches across enormous worlds.
         if steps > 4096:
             return False
-        previous = tuple(start)
-        if not any(abs(p[1]-start[1]) <= 2 for p in self.surfaces(start, brushes, True)):
+        # Stood on something: a body on a stair or a slope rests up to a
+        # step off the surface under its middle, so that much is allowed,
+        # and the walk is sampled on from the surface itself.
+        support = [p for p in self.surfaces(start, brushes, True)
+                   if abs(p[1]-start[1]) <= self.step_height + 0.01]
+        if not support:
             return False
+        previous = min(support, key=lambda p: abs(p[1]-start[1]))
         for index in range(1, steps+1):
             t = index/steps
             sample = (start[0]+(end[0]-start[0])*t, previous[1], start[2]+(end[2]-start[2])*t)

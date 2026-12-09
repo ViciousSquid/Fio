@@ -125,7 +125,7 @@ class PlayerWorld:
         # whose planes are in world space (brush_placement.export_world_level);
         # left as they were the engine reads them as local and every angled
         # brush is drawn, culled and collided displaced by its own position.
-        from engine import brush_faces, brush_placement
+        from engine import brush_faces, brush_kinds, brush_placement, patch_geometry, tool_textures
         try:
             version = int(data.get('version') or 0)
         except (TypeError, ValueError):
@@ -151,9 +151,30 @@ class PlayerWorld:
                     brush_placement.localise_legacy(brush)
                 else:
                     brush_placement.normalise_loaded(brush)
+            # Old tool-texture names under tools/ (engine.tool_textures).
+            tool_textures.migrate_brush(brush)
+            # As the desktop mends a loaded brush (EditorState's load): a
+            # curve's patch checked -- its size caps, point count and finite
+            # numbers -- and kinds that exclude each other dropped. A package
+            # is untrusted: a malformed curve otherwise raised in the render
+            # table's seam pass on every frame, and an oversized one
+            # tessellated to hundreds of megabytes.
+            if 'patch' in brush:
+                for problem in patch_geometry.sanitise(brush):
+                    print(f"[Map] Warning: brush '{brush.get('name') or brush.get('id')}': {problem}")
+            dropped = brush_kinds.sanitise(brush)
+            if dropped:
+                print(f"[Map] Warning: brush '{brush.get('name') or brush.get('id')}' cannot "
+                      f"also be {', '.join(dropped)}: dropped")
             brush['_io_connections'] = [OutputConnection.from_dict(c) for c in brush.get('io_connections', [])]
             self.state.brushes.append(brush)
+        # A map from before mass was kilograms (no engine.prop_entity
+        # MASS_UNIT_KEY): its masses are brought to kilograms as they are read.
+        from engine.prop_entity import legacy_record_in_kg, masses_are_kg
+        legacy_mass = not masses_are_kg(data)
         for record in data.get('things', []):
+            if legacy_mass:
+                record = legacy_record_in_kg(record)
             thing = Thing.from_dict(record)
             # An entity type nothing here knows is kept by the editor as an
             # opaque record (so a save does not lose it), never as None: in a
@@ -163,13 +184,16 @@ class PlayerWorld:
             thing._asset_source = package
             self.state.things.append(thing)
         self.brushes = self.state.brushes
-        self.terrain = None
-        terrain_data = data.get('terrain_data')
-        if isinstance(terrain_data, dict) and terrain_data and terrain_data.get('enabled', True):
-            from engine.terrain import Terrain
-            self.terrain = Terrain()
-            self.terrain.from_dict(terrain_data)
-            self.logic.world_runtime.terrain = self.terrain
+        # The map's terrains (engine.terrain_set): ``terrain`` the first,
+        # as when a map had one; collision asks all of them.
+        from engine import terrain_set
+        from engine.terrain import Terrain
+        self.terrains = terrain_set.build_terrains(
+            [r for r in terrain_set.level_terrains(data) if r.get('enabled', True)],
+            Terrain)
+        self.terrain = self.terrains[0] if self.terrains else None
+        if self.terrains:
+            self.logic.world_runtime.terrain = terrain_set.collision_terrain(self.terrains)
         start = resolve_start_record(data, spawn) or (None if spawn else {})
         if start is None:
             raise PackageError(f"PlayerStart not found: {spawn}")
@@ -233,7 +257,7 @@ class PlayerWorld:
         return blood.frame(time.perf_counter(), combat.BLOOD_LIFETIME, combat.BLOOD_FADE_TIME)
 
     def owned_weapons(self):
-        """Weapon slots the player holds, in slot order (desktop keys 1-4)."""
+        """Weapon slots the player holds, in slot order (desktop keys 1-5)."""
         owned = self.logic.combat_runtime.weapons
         return [index + 1 for index, item in enumerate(ITEM_IDS) if item in owned]
 

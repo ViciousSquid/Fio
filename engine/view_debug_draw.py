@@ -79,6 +79,8 @@ GL_RENDERBUFFER_FREE_MEMORY_ATI = 0x87FD
 class ViewDebugDraw:
     def __init__(self, view):
         self.view = view
+        #: The spatial grid :attr:`QtGameView.sound_debug` was made for.
+        self._sound_grid = None
 
     def _init_debug_resources(self):
         try:
@@ -93,7 +95,8 @@ class ViewDebugDraw:
             #version 330 core
             out vec4 FragColor;
             uniform vec3 color;
-            void main() { FragColor = vec4(color, 1.0); }
+            uniform float alpha;
+            void main() { FragColor = vec4(color, alpha); }
             """
             self.view.debug_shader = compileProgram(
                 compileShader(vs_src, gl.GL_VERTEX_SHADER),
@@ -105,6 +108,12 @@ class ViewDebugDraw:
             self.view._debug_proj_loc = gl.glGetUniformLocation(self.view.debug_shader, 'projection')
             self.view._debug_view_loc = gl.glGetUniformLocation(self.view.debug_shader, 'view')
             self.view._debug_color_loc = gl.glGetUniformLocation(self.view.debug_shader, 'color')
+            # Opaque unless a draw says otherwise (debugsounds' translucent
+            # fill sets it, and puts it back).
+            self.view._debug_alpha_loc = gl.glGetUniformLocation(self.view.debug_shader, 'alpha')
+            gl_state.glUseProgram(self.view.debug_shader)
+            gl_state.glUniform1f(self.view._debug_alpha_loc, 1.0)
+            gl_state.glUseProgram(0)
             self.view.debug_vao = gl.glGenVertexArrays(1)
             self.view.debug_vbo = gl.glGenBuffers(1)
             gl_state.glBindVertexArray(self.view.debug_vao)
@@ -152,7 +161,7 @@ class ViewDebugDraw:
                 for conn in get_connections(brush):
                     dst = find_pos_by_name(conn.target_name)
                     if dst:
-                        is_logic = brush.get('is_trigger') or brush.get('is_mover') or brush.get('is_door')
+                        is_logic = brush.get('is_trigger') or brush.get('is_mover') or brush.get('is_door') or brush.get('is_gravity_volume')
                         color = COLOR_LOGIC if is_logic else COLOR_IO
                         lines.append({'src': brush['pos'], 'dst': dst, 'color': color})
             for thing in things:
@@ -225,22 +234,92 @@ class ViewDebugDraw:
         # this explicit post-scene billboard pass.
         gl_state.glDisable(gl.GL_DEPTH_TEST)
 
-    def _render_projectiles(self, projectiles, proj_matrix, view_matrix):
-        if not len(projectiles):
+    #: A rocket's billboard (world units): small and hot, drawn additive.
+    ROCKET_SPRITE_SIZE = (18.0, 18.0)
+
+    def _projectile_sprite_texture(self, sprite):
+        """The GL texture of a monster's Projectile Sprite (an assets path
+        such as ``assets/sprites/monsters/fireball.png``), loaded once;
+        0 when it cannot be."""
+        textures = self.view.sprite_textures
+        key = 'projectile:' + sprite
+        tex_id = textures.get(key)
+        if tex_id is None:
+            path = sprite.replace('\\', '/')
+            if path.startswith('assets/'):
+                path = path[len('assets/'):]
+            folder, _sep, name = path.rpartition('/')
+            tex_id = self.view.load_texture(name, folder) if name else 0
+            textures[key] = tex_id or 0
+        return tex_id
+
+    def _render_projectiles(self, projectiles, proj_matrix, view_matrix, rockets=(),
+                            sprite_batches=()):
+        if len(rockets):
+            tex_id = self.view.sprite_textures.get('rocket')
+            if tex_id:
+                gl_state.glEnable(gl.GL_BLEND)
+                gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE)
+                self.view.renderer.draw_billboards(
+                    proj_matrix, view_matrix, rockets, self.ROCKET_SPRITE_SIZE, tex_id)
+                gl_state.glDisable(gl.GL_BLEND)
+        if not len(projectiles) and not sprite_batches:
             return
-        tex_id = (self.view.sprite_textures.get('projectile') or
-                  self.view.sprite_textures.get('Monster'))
-        if not tex_id:
+        default_tex = (self.view.sprite_textures.get('projectile') or
+                       self.view.sprite_textures.get('Monster'))
+        # One instanced draw per texture: the default sprite's projectiles,
+        # then each Projectile Sprite a monster set.
+        draws = []
+        if len(projectiles) and default_tex:
+            draws.append((projectiles, default_tex))
+        for sprite, positions in sprite_batches:
+            if len(positions):
+                draws.append((positions, self._projectile_sprite_texture(sprite) or default_tex))
+        draws = [(positions, tex) for positions, tex in draws if tex]
+        if not draws:
             return
         from engine.monster_constants import MONSTER_PROJECTILE_SPRITE_SIZE
-        # Every projectile shares one texture and size, so the lot is one
-        # instanced draw of the published position array.
         gl_state.glEnable(gl.GL_BLEND)
         gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-        self.view.renderer.draw_billboards(
-            proj_matrix, view_matrix, projectiles, MONSTER_PROJECTILE_SPRITE_SIZE,
-            tex_id)
+        for positions, tex_id in draws:
+            self.view.renderer.draw_billboards(
+                proj_matrix, view_matrix, positions, MONSTER_PROJECTILE_SPRITE_SIZE,
+                tex_id)
         gl_state.glDisable(gl.GL_BLEND)
+
+    def _render_alert_icons(self, proj_matrix, view_matrix):
+        """The "!" / "?" over alerted monsters' heads (engine.monster_alert):
+        one instanced billboard draw per icon shown, of the flagged rows
+        only; nothing at all while no monster is alerted."""
+        view = self.view
+        if not view.play_mode or not view.renderer:
+            return 0
+        config = view._render_config
+        table = config.get('entity_table')
+        if table is None:
+            return 0
+        from engine.monster_alert import icon_batches
+        batches = icon_batches(table, config.get('thing_hidden'), config.get('time', 0.0))
+        if not batches:
+            return 0
+        from engine.monster_constants import ALERT_ICON_SIZE
+        drawn = 0
+        gl_state.glEnable(gl.GL_DEPTH_TEST)
+        gl_state.glDepthFunc(gl.GL_LESS)
+        gl_state.glDepthMask(gl.GL_FALSE)
+        gl_state.glEnable(gl.GL_BLEND)
+        gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        try:
+            for icon, positions in batches:
+                tex_id = view.sprite_textures.get('alert_icon_%d' % icon)
+                if tex_id:
+                    drawn += view.renderer.draw_billboards(
+                        proj_matrix, view_matrix, positions, ALERT_ICON_SIZE, tex_id)
+        finally:
+            gl_state.glDepthMask(gl.GL_TRUE)
+            gl_state.glDisable(gl.GL_BLEND)
+            gl_state.glDisable(gl.GL_DEPTH_TEST)
+        return drawn
 
     def _render_monster_debug_rays(self, rays, proj_matrix, view_matrix):
         if not rays or not self.view.debug_shader:
@@ -255,14 +334,20 @@ class ViewDebugDraw:
 
         # PERF: group rays by color and upload+draw each group in one call
         # instead of one glBufferSubData + glDrawArrays per ray.
+        # Orange: a clear sight line seen through a portal pair, drawn as its
+        # two legs (to the entrance, on from the exit).
         green_pts = []
         red_pts = []
+        orange_pts = []
         for ray in rays:
             s, e = ray['start'], ray['end']
-            dst = green_pts if ray.get('color') == 'green' else red_pts
+            colour = ray.get('color')
+            dst = (green_pts if colour == 'green'
+                   else orange_pts if colour == 'orange' else red_pts)
             dst.extend((s[0], s[1], s[2], e[0], e[1], e[2]))
 
-        for pts, color in ((green_pts, (0.0, 1.0, 0.0)), (red_pts, (1.0, 0.0, 0.0))):
+        for pts, color in ((green_pts, (0.0, 1.0, 0.0)), (red_pts, (1.0, 0.0, 0.0)),
+                           (orange_pts, (0.94, 0.5, 0.0))):
             if not pts:
                 continue
             gl_state.glUniform3f(self.view._debug_color_loc, *color)
@@ -368,6 +453,58 @@ class ViewDebugDraw:
 
         gl.glBindBuffer(gl.GL_ARRAY_BUFFER, 0)
         gl_state.glBindVertexArray(0)
+
+    def _render_sound_reach(self, proj_matrix, view_matrix):
+        """``debugsounds``: each live noise as a translucent disc on the floor,
+        cut where walls stop it (engine.sound_debug). The polygons are made
+        once per event by :class:`SoundReachOverlay`; a frame only fades and
+        draws them. Called only while the overlay is on."""
+        view = self.view
+        if not view.debug_shader or not view.logic_thread:
+            return 0
+        logic = view.logic_thread
+        grid = logic.session_runtime.spatial_grid
+        if grid is None:
+            return 0
+        from engine.sound_debug import SOUND_DEBUG_MAX_AGE, SoundReachOverlay
+        overlay = view.sound_debug
+        if overlay is None or self._sound_grid is not grid:
+            # A new play session's world: its own polygons.
+            overlay = view.sound_debug = SoundReachOverlay(
+                grid.ray_hit_distances, grid.raycast_down)
+            self._sound_grid = grid
+        overlay.sync(logic.combat_runtime.get_recent_noise_events(SOUND_DEBUG_MAX_AGE))
+        draws = overlay.draws(time.perf_counter())
+        if not draws:
+            return 0
+        data = overlay.vertices
+        gl_state.glUseProgram(view.debug_shader)
+        gl.glUniformMatrix4fv(view._debug_proj_loc, 1, gl.GL_FALSE, glm.value_ptr(proj_matrix))
+        gl.glUniformMatrix4fv(view._debug_view_loc, 1, gl.GL_FALSE, glm.value_ptr(view_matrix))
+        gl_state.glBindVertexArray(view.debug_vao)
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, view.debug_vbo)
+        gl.glBufferData(gl.GL_ARRAY_BUFFER, data.nbytes, data, gl.GL_DYNAMIC_DRAW)
+        gl_state.glEnable(gl.GL_DEPTH_TEST)
+        gl_state.glDepthFunc(gl.GL_LEQUAL)
+        gl_state.glDepthMask(gl.GL_FALSE)
+        gl_state.glEnable(gl.GL_BLEND)
+        gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        try:
+            for first, count, colour, fill, outline in draws:
+                gl_state.glUniform3f(view._debug_color_loc, *colour)
+                gl_state.glUniform1f(view._debug_alpha_loc, fill)
+                gl.glDrawArrays(gl.GL_TRIANGLE_FAN, first, count)
+                # The rim alone (the fan without its centre) is the outline.
+                gl_state.glUniform1f(view._debug_alpha_loc, outline)
+                gl.glDrawArrays(gl.GL_LINE_STRIP, first + 1, count - 1)
+        finally:
+            gl_state.glUniform1f(view._debug_alpha_loc, 1.0)
+            gl_state.glDepthMask(gl.GL_TRUE)
+            gl_state.glDepthFunc(gl.GL_LESS)
+            gl_state.glDisable(gl.GL_BLEND)
+            gl.glBindBuffer(gl.GL_ARRAY_BUFFER, 0)
+            gl_state.glBindVertexArray(0)
+        return len(draws)
 
     def show_pos_window(self):
         """Open or raise the live camera-position floating window."""

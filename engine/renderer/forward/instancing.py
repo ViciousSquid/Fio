@@ -41,6 +41,11 @@ GEO_BATCH_KEY = KeyLayout([('texture', 32), ('page', 16)])
 _TRIGGER_COLOR = (0.0, 1.0, 1.0)
 _SELECTED_COLOR = (1.0, 1.0, 0.0)
 _SUBTRACT_COLOR = (1.0, 0.0, 0.0)
+#: A trigger or gravity volume's opacity while editing, unless the render
+#: config's ``tool_opacity`` (settings.ini [Display] ToolOpacity) says.
+TRIGGER_ALPHA = 0.3
+#: A gravity volume while editing: translucent purple, as the 2D views draw it.
+_GRAVITY_COLOR = (0.62, 0.32, 1.0)
 
 
 #: No rows.
@@ -55,8 +60,8 @@ _ALL_ROWS = np.empty(0, dtype=np.intp)
 # same per-row path as the table's own colours (same float32 values the tuples
 # converted to). Used by the Solid Lit pass and the Wireframe edges.
 _OVERRIDE_COLOURS = np.array(
-    [_TRIGGER_COLOR, _SELECTED_COLOR, _SUBTRACT_COLOR], dtype=np.float32)
-_TRIGGER_ROW, _SELECTED_ROW, _SUBTRACT_ROW = 0, 1, 2
+    [_TRIGGER_COLOR, _SELECTED_COLOR, _SUBTRACT_COLOR, _GRAVITY_COLOR], dtype=np.float32)
+_TRIGGER_ROW, _SELECTED_ROW, _SUBTRACT_ROW, _GRAVITY_ROW = 0, 1, 2, 3
 
 
 def _pick(value, rows):
@@ -976,7 +981,8 @@ class InstancingMixin:
         streams.clear()
 
     @staticmethod
-    def lit_instance_payload(table, row_slots, selected_slot=-1):
+    def lit_instance_payload(table, row_slots, selected_slot=-1,
+                             trigger_alpha=TRIGGER_ALPHA):
         """Colour and alpha per brush, as the lit pass's instance payload.
 
         The per-brush path chose these with an if/elif chain: trigger first,
@@ -1006,7 +1012,10 @@ class InstancingMixin:
         trigger = (bits & render_table.CLASS_TRIGGER) != 0
         if trigger.any():
             payload[trigger, 0:3] = _TRIGGER_COLOR
-            payload[trigger, 3] = 0.3
+            payload[trigger, 3] = trigger_alpha
+            gravity = (bits & render_table.CLASS_GRAVITY) != 0
+            if gravity.any():
+                payload[gravity, 0:3] = _GRAVITY_COLOR
         return payload
 
     @staticmethod

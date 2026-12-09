@@ -22,6 +22,7 @@ CLOCK_COLUMNS = {"effect_elapsed", "effect_alive", "light_params",
                  "light_enabled", "portal_fade"}
 INTERNED = {"tex_name_id": "texture_names", "sprite_key_id": "sprite_recipes",
             "sprite_direction_ids": "sprite_recipes",
+            "pickup_flat_key": "sprite_recipes",
             "model_recipe_id": "model_recipes"}
 
 

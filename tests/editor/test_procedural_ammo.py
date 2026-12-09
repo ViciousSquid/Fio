@@ -8,6 +8,7 @@ pytest.importorskip("PyQt5", reason="the generator is editor-tier")
 
 pytestmark = pytest.mark.qt
 
+from engine.tool_textures import NODRAW  # noqa: E402
 from editor.procedural_generator import (  # noqa: E402
     RANDOM_FLOOR_TEXTURES,
     RANDOM_WALL_TEXTURES,
@@ -111,14 +112,14 @@ def test_random_texture_generation_uses_only_allowed_textures():
         texture
         for brush in data["brushes"]
         for texture in brush["textures"].values()
-        if texture != "nodraw.jpg"
+        if texture != NODRAW
         and brush["id"].startswith(("wall_", "corner_pillar_"))
     }
     floor_textures = {
         texture
         for brush in data["brushes"]
         for face, texture in brush["textures"].items()
-        if texture != "nodraw.jpg"
+        if texture != NODRAW
         and face in {"top", "down"}
         and (
             brush["id"] == "ground_plane"
@@ -142,7 +143,7 @@ def test_missing_selected_textures_fall_back_to_default():
         for brush in data["brushes"]
         if brush["id"].startswith("wall_")
         for texture in brush["textures"].values()
-        if texture != "nodraw.jpg"
+        if texture != NODRAW
     ]
     ground_top = next(
         brush["textures"]["top"]

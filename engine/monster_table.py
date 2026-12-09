@@ -34,7 +34,7 @@ import math
 
 import numpy as np
 
-from engine.monster_constants import MONSTER_BODY_RISE
+from engine.monster_constants import MONSTER_BODY_RISE, monster_mass
 
 #: What each row did this tick (``mode`` column; Debug Tables names them).
 MODE_SKIPPED = 0      # hidden or disabled
@@ -65,17 +65,39 @@ _COLUMNS = (
     ('can_hear', (), bool, False),
     ('flying', (), bool, False),
     ('sprite_height', (), np.float64, 128.0),
+    # Kilograms, from the monster's type (monster_constants.monster_mass):
+    # written once, when the rows change (_reconcile), never per tick.
+    ('mass', (), np.float64, 85.0),
     ('shoot_timer', (), np.float64, 0.0),
     ('anim_timer', (), np.float64, 0.0),
     ('in_sight', (), bool, False),
     ('vel_y', (), np.float64, 0.0),
     ('target', (), np.int32, TARGET_NONE),
     ('target_pos', (3,), np.float32, 0.0),
+    # The open portal pair it sees, aims and moves at its target through
+    # (engine.portal_sight; an index into its pairs), or -1: straight.
+    ('portal_via', (), np.int32, -1),
     ('dist_sq', (), np.float32, 0.0),
     ('ground_y', (), np.float64, np.nan),
     ('mode', (), np.uint8, MODE_SKIPPED),
     ('ray_cast', (), bool, False),
     ('fired', (), bool, False),
+    # Gravity volumes (engine.monster_gravity): kept from tick to tick, by
+    # monster (_reconcile carries them over when the rows change). Never
+    # gathered: only rows near a volume are ever written.
+    ('g_volume', (), np.int32, -1),
+    ('g_grace', (), np.float64, 0.0),
+    ('g_cell', (2,), np.int64, np.iinfo(np.int64).min),
+    ('g_cellvol', (), bool, False),
+    ('g_active', (), bool, False),
+    ('g_axis', (), np.int8, 0),
+    ('g_scale', (), np.float64, 1.0),
+    ('g_sprite', (), np.int8, 0),
+    ('g_vel', (3,), np.float64, 0.0),
+    ('g_floor', (), np.float64, np.nan),
+    ('g_probe', (3,), np.float64, np.nan),
+    ('g_probe_ver', (), np.int64, -1),
+    ('g_floor_moving', (), bool, False),
 )
 
 
@@ -131,11 +153,31 @@ class MonsterTable:
             setattr(self, name, new)
 
     def _reconcile(self, monsters):
-        """New row set: the list changed identity or length."""
+        """New row set: the list changed identity or length. The columns a
+        monster keeps across ticks (the ``g_`` ones) follow it to its new row."""
         n = len(monsters)
+        old_rows = self.row_of
+        old_monsters = self.monsters
         self._resize(n)
         self.monsters = list(monsters)
+        if old_monsters:
+            src = np.array([old_rows.get(id(m), -1) for m in self.monsters], dtype=np.int64)
+            for row, m in enumerate(self.monsters):
+                old = src[row]
+                if old >= 0 and (old >= len(old_monsters) or old_monsters[old] is not m):
+                    src[row] = -1
+            kept = src >= 0
+            for name, shape, dtype, fill in _COLUMNS:
+                if not name.startswith('g_'):
+                    continue
+                column = getattr(self, name)
+                moved = column[src[kept]] if kept.any() else None
+                column[:max(n, len(old_monsters))] = fill
+                if moved is not None:
+                    column[np.flatnonzero(kept)] = moved
         self.row_of = {id(m): row for row, m in enumerate(self.monsters)}
+        if n:
+            self.mass[:n] = [monster_mass(m.properties) for m in self.monsters]
         self.slot_of_id = {}
         for row, m in enumerate(self.monsters):
             ident = m.properties.get('id')

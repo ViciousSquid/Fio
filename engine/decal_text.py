@@ -165,6 +165,10 @@ def _read_font(path):
     from engine.asset_archives import asset_source
     try:
         found = asset_source(os.path.join(FONT_FOLDER, *path.split('/')))
+        if found is None:
+            from engine.missing_files import report_missing
+            report_missing(os.path.join(FONT_FOLDER, *path.split('/')), 'font')
+            return None
         if hasattr(found, 'read'):
             return found.read()
         with open(found, 'rb') as handle:

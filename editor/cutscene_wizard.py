@@ -427,7 +427,7 @@ class CutsceneWizard(QtWidgets.QDialog):
         self.fast_forward_button = QtWidgets.QPushButton("Fast Forward")
         self.play_button.setStyleSheet(
             "QPushButton { background: #238636; color: white; font-weight: bold; "
-            "padding: 6px 18px; border-radius: 4px; }"
+            "padding: 6px 18px; border-radius: 0px; }"
             "QPushButton:hover { background: #2ea043; }"
         )
         self.preview_time_label = QtWidgets.QLabel("0.00s / 0.00s")

@@ -32,7 +32,7 @@ def _prop(pos=(0.0, 0.0, 0.0), **props):
     properties = {
         'physics_enabled': True,
         'no_collision': False,
-        'mass': 1.0,
+        'mass': 20.0,                   # kg: the standard body
         'gravity': True,
         'friction': 0.55,
         'linear_damping': 0.08,
@@ -74,8 +74,8 @@ def _run(world, frames, player=None):
 
 def test_push_scales_with_player_velocity_and_mass():
     world = _world()
-    light = _prop(mass=1.0)
-    heavy = _prop((100.0, 0.0, 0.0), mass=10.0)
+    light = _prop(mass=20.0)
+    heavy = _prop((100.0, 0.0, 0.0), mass=200.0)
     world.rebuild([_drum_brush(light), _drum_brush(heavy)])
 
     world.step(1.0 / 60.0, _player())
@@ -395,11 +395,11 @@ def test_body_reports_its_shape_from_the_packed_row():
 
 def test_body_reports_its_authored_material():
     world = _world()
-    prop = _prop(mass=4.0, friction=0.25, linear_damping=0.5, gravity=False)
+    prop = _prop(mass=80.0, friction=0.25, linear_damping=0.5, gravity=False)
     world.rebuild([_drum_brush(prop)])
     body = world.get_body(prop)
 
-    assert body.mass == 4.0
+    assert body.mass == 80.0
     assert body.friction == 0.25
     assert body.linear_damping == 0.5
     assert body.gravity is False
@@ -708,9 +708,9 @@ def test_physics_asks_the_grid_it_is_given():
     asked = []
 
     class TracingGrid(SpatialGrid):
-        def box_pairs(self, lo, hi):
+        def box_pairs(self, lo, hi, passes=0):
             asked.append(len(lo))
-            return super().box_pairs(lo, hi)
+            return super().box_pairs(lo, hi, passes=passes)
 
     grid = TracingGrid(cell_size=512.0)
     grid.populate([_floor()])
@@ -798,3 +798,27 @@ def test_a_held_body_is_never_moved_by_another():
         ends[how] = float(mover.pos[0])
     assert ends['distant'] < 80.0                   # stopped against it
     assert ends['hidden'] > 80.0 and ends['disabled'] > 80.0  # through it
+
+
+@pytest.mark.parametrize('blocks, lands', [
+    (None, True),                       # a clip brush blocks everyone
+    (['props'], True),
+    (['player', 'monsters'], False),    # physics props go through
+])
+def test_a_clip_floor_holds_a_body_its_blocks_filter_names(blocks, lands):
+    """engine.brush_kinds: a clip brush (clip on every face) is solid to
+    the actors its Blocks filter names -- physics props among them."""
+    floor = _floor()
+    floor['textures'] = {face: 'clip.jpg'
+                         for face in ('north', 'south', 'east', 'west', 'top', 'down')}
+    if blocks is not None:
+        floor['clip_filters'] = blocks
+    world = _world(floor)
+    prop = _prop(pos=(0.0, 300.0, 0.0))
+    world.rebuild([_drum_brush(prop)])
+    world.wake(prop)
+    _run(world, 240)
+    if lands:
+        assert prop.pos[1] == pytest.approx(0.0, abs=1e-3)
+    else:
+        assert prop.pos[1] < -100.0

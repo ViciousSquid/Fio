@@ -829,7 +829,12 @@ def face_uses_natural_scale(brush, face_tag=None, plane=None):
         flags = brush.get('uv_natural')
         if isinstance(flags, dict) and flags.get(face_tag):
             return True
-    if plane is not None and plane.get('uv_natural'):
+        textures = brush.get('textures')
+        if isinstance(textures, dict) and brush_faces.is_tool_texture(
+                textures.get(face_tag)):
+            return True         # clip, nodraw, trigger: never stretched
+    if plane is not None and (plane.get('uv_natural')
+                              or brush_faces.is_tool_texture(plane.get('texture'))):
         return True
     return False
 
@@ -1068,13 +1073,25 @@ def box_to_geometry(brush):
     return brush
 
 
+def _is_curve(brush):
+    """A curve (:mod:`engine.patch_geometry`): its planes are derived from its
+    control points, so nothing here may rewrite them on their own."""
+    return isinstance(brush, dict) and isinstance(brush.get('patch'), dict)
+
+
+def _patches():
+    from engine import patch_geometry
+    return patch_geometry
+
+
 def drop_geometry(brush):
     """Return a convex brush to the compact box form (``pos``/``size``).
 
     Its tagged faces' material moves back into the per-tag dicts first, so
     the box draws as the convex brush did; the plane set and its caches go.
+    A curve keeps its planes (they are its derived hull).
     """
-    if not brush_has_geometry(brush):
+    if not brush_has_geometry(brush) or _is_curve(brush):
         return
     brush_faces.planes_onto_tags(brush)
     brush.pop('geometry', None)
@@ -1106,7 +1123,7 @@ def clip_brush(brush, clip_normal, clip_d, keep_positive=False, texture=None,
     Converts a box brush to geometry first.  Returns ``True`` when the plane
     actually cut the brush.  A cut that would empty it, or that passes outside
     it and so removes nothing, leaves the brush exactly as it was and returns
-    ``False``.
+    ``False``. A curve is never cut (``False``).
 
     That second case matters.  A plane the brush does not reach is
     *over-constraining*: it bounds nothing, contributes no surface, and Radiant
@@ -1116,6 +1133,8 @@ def clip_brush(brush, clip_normal, clip_d, keep_positive=False, texture=None,
     would carry that cost for the rest of its life — while telling the clip tool
     it had cut a brush it had not touched.
     """
+    if _is_curve(brush):
+        return False
     box_to_geometry(brush)
     existing = [_plane_from_json(p) for p in brush['geometry']['planes']]
     if len(existing) >= MAX_BRUSH_PLANES:
@@ -1212,6 +1231,8 @@ def fit_brush_to_bounds(brush, new_lo, new_hi):
     """
     if not brush_has_geometry(brush):
         return False
+    if _is_curve(brush):
+        return _patches().fit_to_bounds(brush, new_lo, new_hi)
     convex = get_convex(brush)
     if convex is None or not convex.is_valid:
         return False
@@ -1236,7 +1257,10 @@ def fit_brush_to_bounds(brush, new_lo, new_hi):
 
 
 def rotate_brush(brush, angle_deg, axis, pivot=None):
-    """Rotate ``brush`` about ``pivot`` (defaults to its centre); makes it angled."""
+    """Rotate ``brush`` about ``pivot`` (defaults to its centre); makes it angled.
+    A curve's control points turn (its planes follow)."""
+    if _is_curve(brush):
+        return _patches().rotate(brush, angle_deg, axis, pivot)
     box_to_geometry(brush)
     pos = brush.get('pos', [0, 0, 0])
     if pivot is None:
@@ -1327,6 +1351,12 @@ def iter_surface_faces(brush):
     """
     convex = get_convex(brush)
     if convex is None:
+        return
+    if _is_curve(brush):
+        # A curve has one face: its whole surface (its hull's faces are not
+        # surfaces anyone sees). It is keyed as engine.patch_geometry names it.
+        if convex.faces:
+            yield 'curve', convex.faces[0]
         return
     for face in convex.faces:
         yield face_key(face), face
@@ -1497,6 +1527,17 @@ GEO_RUNTIME_KEYS = frozenset({
     '_world_planes',
     # engine.physics.soma.ball_planes: the solid a ball's player proxy is.
     '_ball_planes',
+    # engine.physics.rigid._curve_triangles: a curve proxy's triangle
+    # planes, for bodies meeting it.
+    '_curve_planes',
+    # engine.logic_collision: a Prop's collision record made of its
+    # simplified pieces (engine.collision_simplify).
+    '_collision_simple',
+    # engine.spatial_grid.SpatialGrid.populate: what passes through a clip
+    # brush (engine.brush_kinds.passes_mask).
+    '_passes',
+    # engine.patch_geometry.cached_mesh: a curve's tessellation, for picking.
+    '_patch_mesh',
 })
 
 
@@ -1751,6 +1792,15 @@ def rebuild_brush_from_points(brush, points):
     Returns ``True`` on success; a degenerate or inside-out point set leaves
     the brush exactly as it was and returns ``False``.
     """
+    if _is_curve(brush):
+        # A curve's points are its control points (component_edit hands them
+        # back moved): the surface, and the hull, are derived from them.
+        patches = _patches()
+        shape = patches.grid(brush['patch']).shape
+        pts = np.asarray(points, dtype=np.float64)
+        if pts.size != shape[0] * shape[1] * 3:
+            return False
+        return patches.set_world_points(brush, pts.reshape(shape))
     planes = convex_hull_planes(points)
     if not planes:
         return False
@@ -1776,7 +1826,7 @@ def offset_brush_planes(brush, offsets):
     would collapse the brush is rejected and nothing changes.  Returns
     ``True`` when the brush was modified.
     """
-    if not offsets:
+    if not offsets or _is_curve(brush):
         return False
     box_to_geometry(brush)
     planes = [dict(p) for p in brush['geometry']['planes']]

@@ -186,3 +186,107 @@ def test_macos_detaches_anyway_if_the_cursor_never_arrives(playing, monkeypatch)
         view._poll_mouse_look()
     assert view._mac_cursor_detached
     view._attach_mac_cursor()
+
+
+def test_play_started_from_another_active_window_activates_its_own(
+        fio_session, monkeypatch):
+    """Editor look turns the camera while a floating panel (or a dialog's
+    parent) is the active window; Play started from there with F5 began with
+    the cursor hidden and nothing holding the mouse, so every click landed on
+    the 2D views under it. Entering Play activates the 3D view's window and
+    focuses the view, and then takes the mouse."""
+    import engine.qt_game_view as gv
+    session = fio_session(level_data(
+        brushes=room(), things=[make_thing(PlayerStart, 'start', (0, 8, 0))]))
+    cursor = FakeCursor()
+    monkeypatch.setattr(gv.QCursor, 'setPos', cursor.set_pos)
+    monkeypatch.setattr(gv.QCursor, 'pos', lambda: QPoint(cursor.pos))
+    window, view = session.window, session.view
+    view._mac_mouse = None
+    active = {'yes': False}                     # a floating panel has it
+    monkeypatch.setattr(type(window), 'isActiveWindow', lambda self: active['yes'])
+    asked = []
+
+    def activate(self):
+        asked.append(self)
+        active['yes'] = True
+    monkeypatch.setattr(type(window), 'activateWindow', activate)
+    session.start_play()
+    assert asked and asked[0] is window
+    assert view.mouseGrabber() is view
+
+
+def _frontmost(monkeypatch, view):
+    """Fio frontmost, the 3D view's window the active one."""
+    import engine.qt_game_view as gv
+    monkeypatch.setattr(gv.QApplication, 'applicationState',
+                        staticmethod(lambda: Qt.ApplicationActive))
+    monkeypatch.setattr(gv.QApplication, 'activeWindow',
+                        staticmethod(lambda: view.window()))
+
+
+def test_play_takes_the_keys_back_from_another_widget_of_its_window(playing, monkeypatch):
+    """The main window reads the movement keys in Play too, so with the focus
+    left on another widget of the window walking worked but mouse look never
+    took hold and clicks reached the editor (macOS, after editor look). While
+    its window is the active one, Play gives the view the focus back."""
+    view = playing.view
+    focused = [False]
+    monkeypatch.setattr(type(view), 'hasFocus', lambda self: focused[0])
+    monkeypatch.setattr(type(view), 'setFocus',
+                        lambda self, *a: focused.__setitem__(0, True))
+    _frontmost(monkeypatch, view)
+    view.releaseMouse()
+    view._poll_mouse_look()
+    assert focused[0]
+    view._poll_mouse_look()
+    assert view.mouseGrabber() is view
+
+
+def test_play_leaves_the_keys_with_another_active_window(playing, monkeypatch):
+    """The Debug Console (or any other window) made active keeps the keys."""
+    import engine.qt_game_view as gv
+    view = playing.view
+    focused = [False]
+    monkeypatch.setattr(type(view), 'hasFocus', lambda self: focused[0])
+    monkeypatch.setattr(type(view), 'setFocus',
+                        lambda self, *a: focused.__setitem__(0, True))
+    monkeypatch.setattr(gv.QApplication, 'applicationState',
+                        staticmethod(lambda: Qt.ApplicationActive))
+    monkeypatch.setattr(gv.QApplication, 'activeWindow', staticmethod(lambda: None))
+    view._poll_mouse_look()
+    assert not focused[0]
+
+
+def test_a_click_on_the_view_takes_a_lost_look_back_without_firing(playing, monkeypatch):
+    from PyQt5.QtGui import QMouseEvent
+    view = playing.view
+    focused = [False]
+    monkeypatch.setattr(type(view), 'hasFocus', lambda self: focused[0])
+    monkeypatch.setattr(type(view), 'setFocus',
+                        lambda self, *a: focused.__setitem__(0, True))
+    shots = []
+    monkeypatch.setattr(view.game_state, 'queue_shot', lambda: shots.append(1))
+    view.releaseMouse()
+    centre = view.rect().center()
+    view.mousePressEvent(QMouseEvent(QEvent.MouseButtonPress, centre, Qt.LeftButton,
+                                     Qt.LeftButton, Qt.NoModifier))
+    assert focused[0] and view.mouseGrabber() is view
+    assert shots == []
+
+
+def test_entering_play_lets_go_of_a_grab_another_widget_kept(fio_session, monkeypatch):
+    import engine.qt_game_view as gv
+    from PyQt5.QtWidgets import QWidget
+    session = fio_session(level_data(
+        brushes=room(), things=[make_thing(PlayerStart, 'start', (0, 8, 0))]))
+    monkeypatch.setattr(gv.QCursor, 'setPos', lambda *a: None)
+    monkeypatch.setattr(type(session.window), 'isActiveWindow', lambda self: True)
+    session.view._mac_mouse = None
+    stray = QWidget(session.window)
+    stray.show()
+    stray.grabMouse()
+    assert QWidget.mouseGrabber() is stray
+    session.start_play()
+    assert QWidget.mouseGrabber() is session.view
+    session.stop_play()

@@ -1042,6 +1042,21 @@ void main() {
         cameraRight = vec3(cos(yaw), 0.0, -sin(yaw));
         cameraUp = vec3(0.0, 1.0, 0.0);
     }
+    if (sprite_fixed_yaw < -20000.5) {
+        // Stood along another up (a monster in a gravity volume): -20001 - k
+        // names it, k indexing +Y, -Y, +Z, -Z, +X, -X. Upright along it as
+        // the screen allows; facing the camera still.
+        float k = -20001.0 - sprite_fixed_yaw;
+        vec3 localUp = k < 0.5 ? vec3(0.0, 1.0, 0.0) : k < 1.5 ? vec3(0.0, -1.0, 0.0)
+                     : k < 2.5 ? vec3(0.0, 0.0, 1.0) : k < 3.5 ? vec3(0.0, 0.0, -1.0)
+                     : k < 4.5 ? vec3(1.0, 0.0, 0.0) : vec3(-1.0, 0.0, 0.0);
+        vec3 cameraBack = vec3(view[0][2], view[1][2], view[2][2]);
+        vec3 upright = localUp - cameraBack * dot(localUp, cameraBack);
+        if (dot(upright, upright) > 1e-4) {
+            cameraUp = normalize(upright);
+            cameraRight = normalize(cross(cameraUp, cameraBack));
+        }
+    }
     vec3 worldPos = sprite_pos_world
                   + cameraRight * aPos.x * sprite_size.x
                   + cameraUp * aPos.y * sprite_size.y;
@@ -3130,15 +3145,22 @@ void main() {
     bool wetRow = Params.z > 2.5;
     // Flag 8: an emissive decal. Its own draw (wetPass 2), painted as it is.
     bool glow = !wetRow && Params.w > 7.5;
+    // A per-instance test: every pixel of a 2x2 quad shares it.
     if ((wetRow ? 1 : (glow ? 2 : 0)) != wetPass) discard;   // another draw's rows
+    // From here to the texture read below there is no discard. The facing
+    // (dFdx/dFdy) and the texture's mip level (texture()'s own derivatives)
+    // read the neighbouring pixels of the 2x2 quad, which GLSL leaves
+    // undefined once one of them has discarded. Mesa computes a discarded
+    // pixel on regardless, so it never showed there; Apple's GPUs do not,
+    // and at the box's edge sampled a tiny, averaged mip level -- a dark
+    // frame round every sign. So every value is worked out first, as Mesa
+    // did, and the surface tests below drop the pixel afterwards.
     vec2 uv = (gl_FragCoord.xy - viewport.xy) / viewport.zw;
     float depth = texture(sceneDepth, uv).r;
-    if (depth >= 0.99999) discard;                      // sky: no surface
     vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     vec4 world = invViewProjection * clip;
     world /= world.w;
     vec3 local = (WorldToBox * world).xyz;              // -0.5..0.5 inside
-    if (any(greaterThan(abs(local), vec3(0.5)))) discard;
 
     // The surface's facing, from how the world position changes across the
     // pixel, in the box's space. The box's z is the way the decal was
@@ -3147,7 +3169,6 @@ void main() {
     vec3 normal = normalize(cross(dFdx(world.xyz), dFdy(world.xyz)));
     if (dot(normal, viewPos - world.xyz) < 0.0) normal = -normal;
     vec3 facing = normalize(mat3(WorldToBox) * normal);
-    if (facing.z > 0.35) discard;
 
     // Across a surface square to the throw the texture lies on the box's
     // x and y. On one that turns away -- the floor under a wall, a side
@@ -3156,7 +3177,6 @@ void main() {
     // reaches the foot of a wall goes on across the floor and nothing is
     // smeared along the throw.
     vec2 at = local.xy + facing.xy * local.z;
-    if (any(greaterThan(abs(at), vec2(0.5)))) discard;
     float layer;
     if (Params.z > 1.5) {
         layer = Params.x;                               // a placed decal's image
@@ -3180,6 +3200,12 @@ void main() {
         if (index < 64) st *= imageLayerScale[index];
     }
     vec4 texel = texture(decalTextures, vec3(st, layer));
+
+    if (depth >= 0.99999) discard;                      // sky: no surface
+    if (any(greaterThan(abs(local), vec3(0.5)))) discard;
+    if (facing.z > 0.35) discard;
+    if (any(greaterThan(abs(at), vec2(0.5)))) discard;
+
     // A placed decal's tint, less one, rides in the bottom row of its box's
     // inverse -- (0, 0, 0, 1) for any box, and read by nothing above -- so
     // an untinted decal, and blood, multiply by white.
@@ -3347,6 +3373,101 @@ def _terrain_indexed_sources():
 
 (DEFAULT_SHADERS['terrain_indexed.vert'],
  DEFAULT_SHADERS['terrain_flat.frag']) = _terrain_indexed_sources()
+
+
+# ==============================================================================
+# Welded terrains: one terrain's look blended into its neighbour's
+# ==============================================================================
+# Terrains that touch are welded (engine.terrain_set): their surfaces meet,
+# and across a band either side of the join their looks blend too. A
+# terrain's chunks near a join are drawn again, once a neighbour, with that
+# neighbour's appearance uniforms and ``uWeldPass`` its number (1 on); the
+# pass's alpha is the neighbour's share of the weld weights, the same
+# smoothstep of the (jittered) distance into each terrain's rectangle the
+# surface is merged with (Terrain._weld_weight), so the two sides of a join
+# agree. The
+# chunks' own pass has ``uWeldPass`` 0 -- the uniform's default -- and is the
+# terrain as it always was: a lone terrain's pixels do not change.
+
+#: Most terrains one terrain's weld passes blend (itself and its neighbours).
+TERRAIN_WELD_MAX = 8
+#: Jitter waves per terrain (Terrain.WELD_WAVES): the join meanders.
+TERRAIN_WELD_WAVES = 3
+#: Most holes (other terrains, under Big World's terrain fill) one terrain's
+#: draw cuts away (``uHoles``; the nearest the camera when it has more).
+TERRAIN_HOLES_MAX = 16
+
+_WELD_MAIN_RE = re.compile(r"\bvoid\s+main\s*\(\s*\)")
+
+TERRAIN_WELD_GLSL = """
+uniform int uWeldPass;
+uniform highp vec4 uWeldRect[%(max)d];   // x0, x1, z0, z1: this terrain first
+uniform highp vec4 uWeldHole[%(max)d];   // each one's hole by the join (x0 < x1)
+uniform highp float uWeldBand;
+// Each one's jitter waves (kx, kz, phase, amplitude): Terrain._weld_waves.
+uniform highp vec4 uWeldWave[%(waves_all)d];
+// Holes: where another terrain is (Big World's terrain fill), cut away
+// this far in from their edges (under the other terrain's own edge).
+uniform int uHoleCount;
+uniform highp vec4 uHoles[%(holes)d];
+uniform highp float uHoleInset;
+highp float fioWeldInside(highp vec4 r, highp vec2 p) {
+    highp float dx = max(max(r.x - p.x, p.x - r.y), 0.0);
+    highp float dz = max(max(r.z - p.y, p.y - r.w), 0.0);
+    if (dx > 0.0 || dz > 0.0) return -sqrt(dx * dx + dz * dz);
+    return min(min(p.x - r.x, r.y - p.x), min(p.y - r.z, r.w - p.y));
+}
+highp float fioWeldWeight(int j, highp vec2 p) {
+    highp float d = fioWeldInside(uWeldRect[j], p);
+    highp vec4 h = uWeldHole[j];
+    if (h.x < h.y) d = min(d, -fioWeldInside(h, p));
+    for (int k = 0; k < %(waves)d; ++k) {
+        highp vec4 wave = uWeldWave[j * %(waves)d + k];
+        d += wave.w * sin(wave.x * p.x + wave.y * p.y + wave.z);
+    }
+    highp float t = clamp(0.5 + d / (2.0 * max(uWeldBand, 1e-3)), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+void main() {
+    for (int i = 0; i < %(holes)d; ++i) {
+        if (i >= uHoleCount) break;
+        highp vec4 h = uHoles[i];
+        if (FragPos.x > h.x + uHoleInset && FragPos.x < h.y - uHoleInset
+                && FragPos.z > h.z + uHoleInset && FragPos.z < h.w - uHoleInset)
+            discard;
+    }
+    fioWeldMain();
+    if (uWeldPass > 0) {
+        // Over the passes before it, this one's share: w_i / (w_0 + .. + w_i),
+        // which composites to the weights' mean.
+        highp vec2 p = FragPos.xz;
+        highp float w = fioWeldWeight(uWeldPass, p);
+        highp float total = w;
+        for (int j = 0; j < %(max)d; ++j) {
+            if (j >= uWeldPass) break;
+            total += fioWeldWeight(j, p);
+        }
+        float a = total > 0.0 ? float(w / total) : 0.0;
+        if (a <= 0.0) discard;
+        FragColor.a = a;
+    }
+}
+""" % {'max': TERRAIN_WELD_MAX, 'holes': TERRAIN_HOLES_MAX,
+       'waves': TERRAIN_WELD_WAVES, 'waves_all': TERRAIN_WELD_MAX * TERRAIN_WELD_WAVES}
+
+
+def terrain_weld_source(source):
+    """The terrain fragment shader *source* (finished: every other rewrite
+    already applied) with the weld passes added (see TERRAIN_WELD_GLSL).
+    *source* itself when it has not one ``main``, or has them already."""
+    if not source or 'fioWeldMain' in source:
+        return source
+    found = list(_WELD_MAIN_RE.finditer(source))
+    if len(found) != 1 or 'FragPos' not in source:
+        return source
+    at = found[0]
+    return (source[:at.start()] + 'void fioWeldMain()' + source[at.end():]
+            + TERRAIN_WELD_GLSL)
 
 
 # ==============================================================================

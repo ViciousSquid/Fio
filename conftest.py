@@ -21,6 +21,7 @@ import ast
 import os
 import random
 import sys
+import tempfile
 
 import pytest
 
@@ -42,6 +43,10 @@ if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
 # Seal the render table's transform columns (engine/render_table.py): a write
 # that bypasses the change log raises. A test-time check; play does not pay it.
 os.environ.setdefault("FIO_SEAL_COLUMNS", "1")
+# The Asset Browser's rendered model thumbnails (editor/model_thumbnails.py)
+# are cached on disk: in a test run, outside the user's own data folder.
+os.environ.setdefault("FIO_THUMBNAIL_CACHE",
+                      os.path.join(tempfile.gettempdir(), "fio-test-thumbnails-%d" % os.getpid()))
 # Qt writes its runtime files here; without it every Qt test prints a warning.
 os.environ.setdefault("XDG_RUNTIME_DIR", os.path.join("/tmp", "fio-test-runtime"))
 try:
@@ -344,6 +349,21 @@ def _isolate_process_singletons(_plugins_loaded_before_isolation):
     if things is not None and counters is not None:
         things.Thing._counters.clear()
         things.Thing._counters.update(counters)
+
+
+@pytest.fixture(autouse=True)
+def _missing_files_start_empty():
+    """Each test starts with an empty missing-file list (engine.missing_files):
+    a path one test reported is otherwise silent in the next, which reports it
+    first. The list's console sink goes back to the default after it."""
+    module = sys.modules.get("engine.missing_files")
+    if module is not None:
+        module.clear_missing()
+    yield
+    module = sys.modules.get("engine.missing_files")
+    if module is not None:
+        module.clear_missing()
+        module.set_sink(None)
 
 
 def _application_font():

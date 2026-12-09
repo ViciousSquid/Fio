@@ -62,8 +62,8 @@ def test_a_small_brush_is_light_and_a_big_one_heavy(fio_session):
     physics = session.logic.session_runtime.physics_world
     small = physics.get_body(_named(session, 'small')['_physics_entity'])
     big = physics.get_body(_named(session, 'big')['_physics_entity'])
-    assert small.mass == pytest.approx(1.0 / 8.0)
-    assert big.mass == pytest.approx(8.0)
+    assert small.mass == pytest.approx(20.0 / 8.0)          # kg
+    assert big.mass == pytest.approx(160.0)
 
 
 def test_a_blast_throws_a_physics_brush(fio_session):

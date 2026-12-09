@@ -236,7 +236,8 @@ class Thing:
             else:
                 print(f"Error: QPixmap failed to load image for {class_name} from {absolute_path}")
         else:
-            print(f"Warning: Sprite file not found for {class_name} at: {absolute_path}")
+            from engine.missing_files import report_missing
+            report_missing(absolute_path, 'sprite', f"{class_name} icon")
 
         cls._pixmap_cache[class_name] = pixmap
         return pixmap
@@ -876,6 +877,11 @@ class Decal(Thing):
     emissive_intensity, emissive_radius
                 How bright that light is and how far it reaches, as a
                 Light's intensity and radius. Read only while emissive.
+    parent_mover
+                A mover's name (Attach to Mover): in play the decal rides
+                it rigidly -- slid with it and turned with its spin -- as a
+                parented portal does (engine.logic_parenting). Absent or
+                empty for none.
     """
     #: No sprite in the 3D view: what the decal paints is how it shows there
     #: (placed, selected, dragged and nudged with the Decal tool). The 2D
@@ -1014,6 +1020,9 @@ class Monster(Thing):
         #   'ping_pong' — A→B→C→B→A→B→C (reverses at each dead-end)
         #   'once'      — A→B→C  then holds at the last node
         self.properties.setdefault('patrol_mode', 'loop')
+        # portal_aware: a PathNode seen only through an open portal pair is
+        # walked to through that pair (engine.monster_ai). Off: as before.
+        self.properties.setdefault('portal_aware', False)
 
         # --- Sprite variant (alternate skin) ---
         # '<None>' = base sprites in assets/sprites/monsters/<type>/
@@ -1104,7 +1113,8 @@ class Monster(Thing):
             abs_custom = os.path.join(project_root, custom_path)
             if Monster._path_exists_cached(abs_custom):
                 return custom_path
-            print(f"[Monster] Custom sprite not found, using default: {custom_path}")
+            from engine.missing_files import report_missing
+            report_missing(custom_path, 'sprite', 'a monster custom sprite')
         return default_path
 
     def get_sprite_path(self) -> str:
@@ -1708,6 +1718,16 @@ class Portal(Thing):
     velocity, and view-angle all correctly transformed by the rotational
     delta between the two portal normals.
 
+    Place a portal on a wall, as Portal 2's linked portal doors are: flush
+    with it or a little in front.  While a portal and its partner are active
+    it cuts a hole in the wall behind it for the player
+    (engine.portal_holes), so the player walks into it and through; closed,
+    the wall is solid again, and a player standing in the hole is pushed
+    back out in front of it.  The hole is cut only for a portal whose frame
+    lies along the world axes, and only out of box-shaped walls.  There is no
+    transit cooldown: coming out of B the player moves away from it, and
+    walking straight back into it takes them back through to A.
+
     Properties
     ----------
     portal_target  (str)   Name of the paired Portal entity.
@@ -1727,11 +1747,37 @@ class Portal(Thing):
     color          (list)  [r, g, b] 0-255 rim/glow tint.  Default white.
     show_rim       (bool)  Draw outline.
     glasses        (bool)  Looking into this portal shows your own glasses
-                           reflected back at you, like a mirror.  Default on.
+                           reflected back at you, like a mirror.  Default off.
     fade_distance  (float) How far away the view through the portal is
                            drawn. It fades out over the last quarter of this
                            distance, showing what is behind the portal, and
                            is not rendered at all beyond it.  Default 2048.
+    transit_sound  (str)   A sound played at both ends of the pair each time
+                           something goes through (assets/sounds or
+                           assets/music, as a Speaker's).  Set on either
+                           portal of the pair; the entrance's wins.  Default
+                           '' (no sound).  The water enter/exit sounds
+                           (enterwater.wav, exitwater.wav) are never played
+                           as one.
+    auto_open      (bool)  Open the portal's group while the player is within
+                           auto_open_distance of any of its portals, and
+                           close it beyond, firing OnEnabled / OnDisabled.
+                           While on it decides the group's state.  Default
+                           False.
+    auto_open_distance (float) How near the player must come for auto_open.
+                           Default 512.
+    shimmer        (str)   'off', 'feather' or 'rim': feather the
+                           aperture's edges into what is around and behind
+                           the portal, so the view through it blends in
+                           rather than ending at a hard edge; 'rim' adds a
+                           faint rim of ``color`` along the edge.
+                           Default 'feather'.
+    shimmer_pulse  (bool)  A feathered edge pulses and flickers (Feather
+                           only). Default True.
+
+    Physics props and physics brushes go through an open pair as the player
+    does (a body bigger than the aperture does not), and a player's transit
+    is heard by monsters at both ends.
 
     I/O outputs
     -----------
@@ -1775,14 +1821,17 @@ class Portal(Thing):
     'show_rim',
     'glasses',
     'fade_distance',
+    'transit_sound',
+    'auto_open',
+    'auto_open_distance',
+    'shimmer',
+    'shimmer_pulse',
     )
 
     DEFAULT_WIDTH  = 128.0
     DEFAULT_FADE_DISTANCE = 2048.0
+    DEFAULT_AUTO_OPEN_DISTANCE = 512.0
     DEFAULT_HEIGHT = 256.0
-
-    # Transit cooldown prevents rapid back-and-forth oscillation (seconds).
-    TRANSIT_COOLDOWN = 0.5
 
     # Duration of a full fade-in or fade-out transition (seconds).
     #: Rendered opacity, advanced per tick; journalled so the render
@@ -1826,23 +1875,37 @@ class Portal(Thing):
         self.properties.setdefault('color',    [255, 255, 255])
         self.properties.setdefault('show_rim', True)
 
-        # Reflect the viewer's own glasses when they look into this portal.
-        self.properties.setdefault('glasses', True)
+        # Reflect the viewer's own glasses when they look into this portal:
+        # off by default (engine.entity_table.GLASSES_DEFAULT).
+        from engine.entity_table import GLASSES_DEFAULT
+        self.properties.setdefault('glasses', GLASSES_DEFAULT)
 
-        # Parenting: attach this portal to a mover brush by name.
-        # When parent_mover is non-empty the logic thread moves this
-        # portal to (mover.pos + parent_offset) every tick during play.
+        # A sound played at both ends of the pair on each transit: none by
+        # default (engine.logic_portals).
+        self.properties.setdefault('transit_sound', '')
+
+        # Open the group as the player comes near, close it as they leave:
+        # off by default (engine.logic_portals).
+        self.properties.setdefault('auto_open', False)
+        self.properties.setdefault('auto_open_distance', self.DEFAULT_AUTO_OPEN_DISTANCE)
+
+        # Feathered edges blending the view into its surroundings, pulsing
+        # and flickering: on by default (engine.renderer.core.portal_shimmer).
+        from engine.entity_table import SHIMMER_DEFAULT, SHIMMER_PULSE_DEFAULT
+        self.properties.setdefault('shimmer', SHIMMER_DEFAULT)
+        self.properties.setdefault('shimmer_pulse', SHIMMER_PULSE_DEFAULT)
+
+        # Parenting: attach this portal to a mover brush by name. During
+        # play it rides the mover rigidly -- its place and facing relative
+        # to the mover, as the designer left them when play starts, carried
+        # by the mover's slide and its spin about any axis -- and is put
+        # back when play stops (engine.logic_parenting). A portal no mover
+        # carries costs nothing extra.
         self.properties.setdefault('parent_mover', '')
+        # Older maps saved these; they are no longer read.
         self.properties.setdefault('parent_offset', [0.0, 0.0, 0.0])
-
-        # FIX: New properties for local position and yaw offset (supports rotation)
-        self.properties.setdefault('parent_local_pos', None)   # None = use parent_offset (legacy)
+        self.properties.setdefault('parent_local_pos', None)
         self.properties.setdefault('parent_local_yaw', 0.0)
-
-        # Internal transit cooldown (not saved to map file)
-        self._transit_cooldown = 0.0
-        # Last signed distance of player from this portal's plane (for edge detection)
-        self._last_player_side = None
 
         # Fade state (runtime only, never serialised to map JSON).
         # _fade_alpha: current rendered opacity 0.0 (invisible) → 1.0 (fully visible)
@@ -1900,6 +1963,15 @@ class Portal(Thing):
         self.properties['angle'] = yaw
         touch(self)
 
+    def set_rotation_degrees(self, rotation) -> None:
+        """Set the whole orientation, ``[yaw, pitch, roll]`` degrees (a
+        portal carried by a turning mover: engine.logic_parenting)."""
+        yaw, pitch, roll = (float(rotation[0]), float(rotation[1]),
+                            float(rotation[2]))
+        self.properties['rotation'] = [yaw, pitch, roll]
+        self.properties['angle'] = yaw
+        touch(self)
+
 
     def get_basis(self):
         """Return the portal frame from the shared engine-level transform."""
@@ -1909,15 +1981,6 @@ class Portal(Thing):
                 [self.properties.get('angle', 0.0), 0.0, 0.0],
             )
         )
-
-    def set_parent_local_transform(self, mover_pos, mover_yaw) -> None:
-        """Compute and store local position and yaw offset from the mover's current transform."""
-        self.properties['parent_local_pos'] = [
-            self.pos[0] - mover_pos[0],
-            self.pos[1] - mover_pos[1],
-            self.pos[2] - mover_pos[2]
-        ]
-        self.properties['parent_local_yaw'] = self.get_yaw_degrees() - mover_yaw
 
     def get_normal(self):
         """
@@ -1972,18 +2035,6 @@ class Portal(Thing):
         if isinstance(v, bool):
             return v
         return str(v).lower() not in ('false', '0', 'no')
-
-    def get_parent_local_pos(self) -> list:
-        """Return local position relative to the parent mover's origin.
-        Uses parent_local_pos when set; falls back to legacy parent_offset.
-        """
-        local = self.properties.get('parent_local_pos')
-        if local is not None:
-            return local[:3]
-        return self.properties.get('parent_offset', [0.0, 0.0, 0.0])
-
-    def get_parent_local_yaw(self) -> float:
-        return float(self.properties.get('parent_local_yaw', 0.0))
 
     # ── I/O interface ─────────────────────────────────────────────────────────
     # Enable / Disable / Toggle are handled by the registered portal input

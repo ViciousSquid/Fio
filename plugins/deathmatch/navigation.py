@@ -75,6 +75,14 @@ def distance(a, b):
     return math.sqrt(sum((float(a[i]) - float(b[i])) ** 2 for i in range(3)))
 
 
+def legacy_air_node(node):
+    """A node saved with ``air`` ticked: a point in open air for the flying
+    bots of the removed Flying Capture the Flag mode. No walker can use one,
+    so the walking graph leaves it out (old maps still load and play)."""
+    value = node.properties.get("air", False)
+    return value is True or str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
 class Navigation:
     def __init__(self, nodes, project=None, surfaces=None, transition=None):
         nodes = list(nodes)
@@ -129,6 +137,13 @@ class Navigation:
                     break
             route.pop(0)
 
+    #: Virtual start/goal edges join nodes within this distance (and, if
+    #: none is reachable there, the nearest few beyond): a walk test is
+    #: per 8 units of segment, so testing every node in a large arena from
+    #: every route would cost hundreds of long walks.
+    LINK_REACH = 1100.0
+    LINK_BEYOND = 6
+
     def route(self, start, goal, clear):
         """A* with virtual start/goal edges, checking live door clearance.
 
@@ -138,17 +153,33 @@ class Navigation:
         destination = goal if isinstance(goal, Waypoint) else tuple(goal)
         if clear(start, goal):
             return [destination]
-        best_path, best_cost = self.segment(start, destination, clear)
+        action = self.transition(start, destination) if self.transition is not None else None
+        best_path, best_cost = ([action, destination], action.cost) if action is not None else (None, math.inf)
         points = {(name, layer): point for name in self.points
                   for layer, point in enumerate(self.options(name, start))}
+        # Node points: their static walks are remembered by the world.
+        remember = getattr(getattr(self.surfaces, '__self__', None), 'node_points', None)
+        if remember is not None:
+            remember.update(points.values())
+        by_name = {}
+        for key in sorted(points):
+            by_name.setdefault(key[0], []).append(key)
         starts = sorted(points, key=lambda key: distance(start, points[key]))
         costs, parent, queue = {}, {}, []
+        beyond = 0
         for key in starts:
+            if distance(start, points[key]) > self.LINK_REACH:
+                if costs or beyond >= self.LINK_BEYOND:
+                    break
+                beyond += 1
             segment, cost = self.segment(start, points[key], clear)
             if segment is None:
                 continue
             costs[key], parent[key] = cost, (None, segment)
             heapq.heappush(queue, (cost + distance(points[key], goal), key))
+        near_goal = {key for key in points if distance(points[key], goal) <= self.LINK_REACH}
+        if not near_goal:
+            near_goal = set(sorted(points, key=lambda key: distance(points[key], goal))[:self.LINK_BEYOND])
         closed = set()
         while queue:
             estimate, key = heapq.heappop(queue)
@@ -156,18 +187,19 @@ class Navigation:
                 break
             if key in closed:
                 continue
-            end, end_cost = self.segment(points[key], destination, clear)
-            if end is not None and costs[key] + end_cost < best_cost:
-                segments, cursor = [end], key
-                while cursor is not None:
-                    cursor, segment = parent[cursor]
-                    segments.append(segment)
-                best_path = [point for segment in reversed(segments) for point in segment]
-                best_cost = costs[key] + end_cost
+            if key in near_goal:
+                end, end_cost = self.segment(points[key], destination, clear)
+                if end is not None and costs[key] + end_cost < best_cost:
+                    segments, cursor = [end], key
+                    while cursor is not None:
+                        cursor, segment = parent[cursor]
+                        segments.append(segment)
+                    best_path = [point for segment in reversed(segments) for point in segment]
+                    best_cost = costs[key] + end_cost
             closed.add(key)
-            neighbours = self.edges[key[0]] | {key[0]}
-            for nxt in sorted(points):
-                if nxt in closed or nxt[0] not in neighbours:
+            neighbours = sorted(k for name in self.edges[key[0]] | {key[0]} for k in by_name.get(name, ()))
+            for nxt in neighbours:
+                if nxt in closed:
                     continue
                 segment, cost = self.segment(points[key], points[nxt], clear)
                 if segment is None:

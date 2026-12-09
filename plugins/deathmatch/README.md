@@ -25,9 +25,9 @@ or choose **Restart Deathmatch** in the Escape pause menu at any time.
 Install the same Fio checkout and this plugin on each computer, then open
 **Plugins → deathmatch → LAN Multiplayer…**.
 
-- **Host:** enter your player/game names, select Deathmatch, Capture the Flag,
-  or Team Deathmatch, choose the bundled arena or your current map, set the
-  appropriate score limit and click **Host game**.
+- **Host:** enter your player/game names, select Deathmatch, Team Deathmatch
+  or Capture the Flag, choose the bundled arena, the large Fortress arena or
+  your current map, set the appropriate score limit and click **Host game**.
 - **Join:** click **Refresh LAN games**, select a discovered game and click
   **Join selected game**. The list shows game type, player count and address.
   Alternatively enter the host's LAN address and click **Join address**.
@@ -73,6 +73,18 @@ they cannot change a match while the plugin is off.
 | `fraglimit 0` | Disable the frag limit; the time limit still applies. |
 | `fraglimit` | Show the current frag limit. |
 
+The core console's `pick` also reads bots. In Play, `pick` freezes the
+world (no pause menu) and arms a click. Click a bot to open a panel with its
+name, team, skill, health, armour, ammunition per weapon and current weapon,
+and its fuzzy state: each input with its term memberships, the rules that
+fired, the desire scores, the chosen goal and the aggression. The panel also
+shows the desired pickup, target enemy, route goal and next node, the last
+sound heard, and the stuck/sidestep state. Before a bot is selected, a click
+on empty space says "no bot there" and keeps the pick armed. Once one is
+selected, a click on empty space closes the panel and resumes, as `pick`
+again or Esc does; a click on another bot selects that one. The decision shown is the one the bot made at its last think; the
+panel never runs the inference every frame.
+
 Lowering the limit to a score already reached ends the running match. Commands
 also work while paused. They affect the current Play session and persist across
 round restarts; they do not change the saved map. On stopping Play, added bots
@@ -90,12 +102,34 @@ Deathmatch plugin is disabled. Use `botdebug off` to close it.
 
 - Bots fight every opposing participant, including other bots.
 - Field of view, range and real world occlusion govern sight. Bots remember a
-  last seen position briefly; hearing gunfire prompts investigation without
-  granting visibility through walls.
+  last seen position briefly.
+- Bots hear as monsters do (`engine.monster_alert.sound_reaches`): gunfire,
+  explosions and footsteps (a running fighter, every 0.45 s at reduced
+  loudness) reach a bot through open doorways and round corners, not through
+  solid walls. A bot that hears something turns towards it and investigates.
+  Hearing never grants a shot through a wall. Each sound is tested once per
+  listener and cached.
+- **Fuzzy decisions** (`fuzzy.py`, a zero-order Sugeno system). At each think
+  (every 0.15 s, not every frame), a bot's crisp state goes in: health, ammo,
+  armour, enemy distance, whether it sees or heard an enemy, a reachable
+  pickup, flag state, carrier distance, team odds. Trapezoid memberships and a
+  small rule base give a desire per goal (retreat, objective, resupply,
+  attack, chase, investigate, roam) and an aggression. The strongest desire is
+  the goal. Aggression sets fire cadence, strafe width and preferred range.
+  Skill moves the terms (an easy bot feels "low health" sooner) and weights the
+  rules. In the crisp limit the rules keep the old priorities. From three bots
+  thinking in the same tick the evaluation is one NumPy batch; below that a
+  plain loop is cheaper. Both give the same answer.
 - A* routes over authored waypoints. The planner checks current brush and door
   clearance before using an edge. Bots explore when they have no target.
-- Bots strafe, keep a preferred fighting distance, backpedal at low health,
-  and attempt a jump and a short detour when stuck.
+- Bots strafe, keep a preferred fighting distance and backpedal at low health.
+- **Stuck bots sidestep, then route round**, by the monster rule
+  (`MonsterAI._side_direction`). After 0.6 s without progress a bot sidesteps
+  for 0.7 s to the left or right, then drops its route and plans again.
+  Stuck again at the same spot, it tries the other side.
+- **Mass.** Bots weigh 85 kg, as walking monsters do (`engine.physics.rules`).
+  Explosions damage bots with the engine's falloff and shove them by mass,
+  as they shove monsters.
 - Easy/normal/hard skills change reaction delay, aim error and firing interval.
   Bots start with a pistol, seek useful weapon/ammo Props, and switch weapons
   by range, ammunition and damage. Collected weapons use their compiled firing
@@ -117,6 +151,10 @@ use red and blue; set `player_team`, bot `team` (`auto` balances), and spawn
 Friendly fire is off by default. Blue bots use Fio's flying monster `variant1`,
 red bots its base flying sprite; movement still uses player physics.
 
+Maps saved with the retired Flying Capture the Flag mode (`game_type` `fctf`)
+load and play as `ctf`, and their `air` navigation nodes are ignored. A LAN
+host still playing that mode is refused with a message saying so.
+
 **Plugins → deathmatch → Load CTF map** loads a playable two-base arena with
 visible red and blue flag sprites, team spawns, navigation and pickups. To
 author CTF, place exactly one red and one blue **CTF Flag** at floor height.
@@ -134,6 +172,27 @@ and prefers the participant's team spawns. Bots seek pickups by need priority,
 then choose the shortest reachable route within that priority. Flag contacts
 use explicit home, carried and dropped states, with friendly recoveries
 resolved before captures and enemy pickups.
+
+## The large arena
+
+`tools/make_deathmatch_arenas.py` generates an original arena into this
+folder (run `python tools/make_deathmatch_arenas.py`). It is checked as it
+is built: every node has a neighbour and a walker can route from flag to
+flag both ways. It is sized for 8–16 players and plays DM, TDM and CTF
+(choose the mode in the lobby). Load
+it from **Plugins → deathmatch → Load Fortress arena**, or pick it in the LAN
+dialog.
+
+- **Fortress** (CTF): two keeps with upper floors, wall-walks reached by
+  stairs, and a central dais.
+
+## Gravity volumes
+
+Bots, human fighters (host and LAN clients, with prediction) and flags respect
+Fio's gravity volumes. Inside a sideways volume a walker stands on the wall
+and steers in its own frame. A dropped flag falls along the volume's down,
+even to a ceiling, and hangs from it. The LAN snapshot carries each actor's
+gravity frame.
 
 ## Build your own arena
 

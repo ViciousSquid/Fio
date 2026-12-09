@@ -26,16 +26,17 @@ def _build(*props):
 
 def test_an_impulse_moves_a_heavy_body_less_than_a_light_one():
     light = _prop(**SLIDES)
-    heavy = _prop((0.0, 0.0, 300.0), mass=5.0, **SLIDES)
+    heavy = _prop((0.0, 0.0, 300.0), mass=100.0, **SLIDES)        # kg; light is 20
     world = _build(light, heavy)
 
-    assert world.impulse(light, [100.0, 0.0, 0.0]) is True
-    assert world.impulse(heavy, [100.0, 0.0, 0.0]) is True
+    # Impulses in kg units a second: 2000 moves a 20 kg body at 100.
+    assert world.impulse(light, [2000.0, 0.0, 0.0]) is True
+    assert world.impulse(heavy, [2000.0, 0.0, 0.0]) is True
     assert world.get_body(light).velocity[0] == pytest.approx(100.0)
     assert world.get_body(heavy).velocity[0] == pytest.approx(20.0)
     assert world.get_body(light).awake and world.get_body(heavy).awake
 
-    world.impulse(light, [50.0, 0.0, 0.0])                     # it adds
+    world.impulse(light, [1000.0, 0.0, 0.0])                   # it adds
     assert world.get_body(light).velocity[0] == pytest.approx(150.0)
 
 
@@ -61,7 +62,7 @@ def test_a_radial_impulse_pushes_bodies_away_and_harder_the_nearer_they_are():
     outside = _prop((0.0, 0.0, 600.0), **SLIDES)
     world = _build(near, far, outside)
 
-    pushed = world.impulse_radial([0.0, HEIGHT * 0.5, 0.0], 200.0, 400.0)
+    pushed = world.impulse_radial([0.0, HEIGHT * 0.5, 0.0], 200.0, 8000.0)
 
     assert {id(p) for p in pushed} == {id(near), id(far)}
     assert world.get_body(near).velocity[0] > 0.0 > world.get_body(far).velocity[0]
@@ -133,7 +134,7 @@ def test_a_toppled_event_says_which_way():
     world = _build(barrel)
     world.events_wanted = True
     # Shoved hard at its top: it goes over the way it was shoved.
-    world.impulse(barrel, [0.0, 0.0, -150.0], point=[0.0, HEIGHT, 0.0])
+    world.impulse(barrel, [0.0, 0.0, -3000.0], point=[0.0, HEIGHT, 0.0])
     _run(world, 60)
     toppled = [data for kind, entity, data in world.drain_events() if kind == 'toppled']
     assert toppled == [{'axis': 2, 'sign': -1.0}]
@@ -238,8 +239,8 @@ def test_a_bodys_state_is_read_and_its_material_changed_while_it_runs():
     assert world.get_body(below).resting_on is None
     assert body.toppled is False
 
-    body.mass = 4.0
-    world.impulse(above, [100.0, 0.0, 0.0])
+    body.mass = 80.0
+    world.impulse(above, [2000.0, 0.0, 0.0])
     assert body.velocity[0] == pytest.approx(25.0)
     body.friction = 0.0
     assert body.friction == 0.0

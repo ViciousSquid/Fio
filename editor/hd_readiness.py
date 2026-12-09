@@ -56,12 +56,20 @@ def map_textures(state):
 def texture_report(state, textures_root=None):
     """Rows ``(texture, status, uses)`` for the open map, the ones that most
     want attention first. *status* is ``material_maps.status``'s, or
-    ``'missing'`` for a texture whose file is not there."""
+    ``'missing'`` for a texture whose file is not there. A tool texture is
+    ``'tool'`` wherever it is: the tool textures live in
+    ``assets/editor_tools.fiopak`` (engine.tool_textures), not loose under
+    the textures folder."""
     root = textures_root or os.path.join('assets', 'textures')
     rows = []
     for name, uses in map_textures(state).items():
         path = os.path.join(root, name)
-        status = material_maps.status(path) if os.path.isfile(path) else 'missing'
+        if material_maps.is_tool_texture(name):
+            status = 'tool'
+        elif os.path.isfile(path):
+            status = material_maps.status(path)
+        else:
+            status = 'missing'
         rows.append((name, status, uses))
     rows.sort(key=lambda row: (ORDER.index(row[1]), row[0].lower()))
     return rows

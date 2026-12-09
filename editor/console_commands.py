@@ -13,7 +13,7 @@ from editor.portal_links import set_group_active, sync_group_to
 from engine.change_journal import touch
 from engine.items import ITEM_IDS
 from engine.spatial import set_authored_flag
-from engine.renderer import WATER_QUALITIES, available_renderers
+from engine.renderer import WATER_QUALITIES, available_renderers, canonical_name
 
 # Try to import I/O system (available in both editor and play mode)
 try:
@@ -46,7 +46,6 @@ class ConsoleCommandHandler:
             'bind': self.cmd_bind,
             'help': self.cmd_help,
             'play': self.cmd_play,
-            'toolbarzoom': self.cmd_toolbar_zoom,
             'stop': self.cmd_stop,
             'list': self.cmd_list_entities,
             'entities': self.cmd_list_entities,
@@ -58,6 +57,8 @@ class ConsoleCommandHandler:
             'monster_revive_all': self.cmd_monster_revive_all,
             'botdebug': self.cmd_botdebug,
             'monsterdebug': self.cmd_monsterdebug,
+            'debugsounds': self.cmd_debugsounds,
+            'missing': self.cmd_missing,
 
             'ent': self.cmd_info,
             'info': self.cmd_info,
@@ -195,6 +196,7 @@ class ConsoleCommandHandler:
             'showcollision': self.cmd_show_collision,
             'collisionvis': self.cmd_show_collision,
             'collision': self.cmd_show_collision,
+            'collisions': self.cmd_show_collision,
 
             # Portal commands
             'portal_list': self.cmd_portal_list,
@@ -218,7 +220,7 @@ class ConsoleCommandHandler:
     #: overwrites), so a map on a timer could fill the disk.
     USER_ONLY_COMMANDS = frozenset({'bind', 'r_renderer', 'phys_mode', 'vsync', 'r_vsync', 'quit', 'botdebug',
                                     'monsterdebug', 'condump', 'r_nativekiosk',
-                                    'play', 'stop', 'toolbarzoom', 'pick'})
+                                    'play', 'stop', 'pick'})
 
     def cmd_botdebug(self, args):
         if args.strip().lower() not in ('', 'on', 'off'):
@@ -243,6 +245,56 @@ class ConsoleCommandHandler:
             hide_monster_debug(self.main_window)
         else:
             show_monster_debug(self.main_window)
+
+    def cmd_debugsounds(self, args):
+        """debugsounds [on|off] — Draw each player noise's reach on the floor
+        in play, cut by walls (engine.sound_debug); no argument switches it."""
+        arg = args.strip().lower()
+        if arg not in ('', 'on', 'off', '1', '0'):
+            debug_log('Error', 'Usage: debugsounds [on|off]')
+            return
+        view_3d = self.main_window.view_3d
+        on = (not view_3d.show_sound_debug) if arg == '' else arg in ('on', '1')
+        view_3d.show_sound_debug = on
+        if not on:
+            view_3d.sound_debug = None
+        state = "ON" if on else "OFF"
+        self.main_window.show_toast(f"Debug Sounds: {state}")
+        debug_log("Info", f"Sound reach display set to {state}")
+
+    def cmd_missing(self, args):
+        """missing [clear] — The files asked for and not found this session
+        (engine.missing_files), sorted by kind and path, with a total;
+        ``missing clear`` forgets them so each is reported again."""
+        from engine.missing_files import clear_missing, missing_files
+        arg = args.strip().lower()
+        if arg == 'clear':
+            count = clear_missing()
+            debug_log("Info", f"Forgot {count} missing file(s): each is reported "
+                              f"again the next time it is looked for.")
+            return
+        if arg:
+            debug_log("Error", "Usage: missing [clear]")
+            return
+        records = missing_files()
+        if not records:
+            debug_log("Info", "No missing files.")
+            return
+        lines = []
+        for record in records:
+            wanted = ', '.join(record.wanted_by) or 'unknown'
+            lines.append(f"{record.kind}: {record.path} -- wanted by {wanted} "
+                         f"(asked for {record.count}x)")
+        title = f"Missing files: {len(records)}"
+        try:
+            # One group in an outline in the Debug Console.
+            from editor.debug_console import debug_log_group
+        except ImportError:
+            debug_log("Info", title)
+            for line in lines:
+                debug_log("Info", f"  {line}")
+        else:
+            debug_log_group("Info", title, lines)
 
     def handle_command(self, cmd_string, *, from_map=False):
         """Run one console command line.
@@ -1009,24 +1061,6 @@ class ConsoleCommandHandler:
 
         QTimer.singleShot(0, apply)
 
-    def cmd_toolbar_zoom(self, args):
-        """``ToolbarZoom [on|off]``: the toolbar as a Dock (its icons
-        swell under the cursor), or as the plain strip; no argument switches
-        it over. Kept as ``[Display] ToolbarZoom``."""
-        from editor.toolbar_zoom import wanted
-        word = args.strip().lower()
-        if word in ('on', 'true', '1'):
-            enabled = True
-        elif word in ('off', 'false', '0'):
-            enabled = False
-        elif not word:
-            enabled = not wanted(self.main_window.config)
-        else:
-            debug_log("Warning", "Usage: ToolbarZoom [on|off]")
-            return
-        self.main_window.set_toolbar_zoom(enabled)
-        debug_log("Info", "ToolbarZoom %s" % ('ON' if enabled else 'OFF'))
-
     def cmd_play(self, args):
         """``play``: start Play, as the Play button does."""
         if self._playing():
@@ -1068,9 +1102,6 @@ class ConsoleCommandHandler:
         (None, None, [
             (('clear',), '— Clear console'),
             (('help',), '— Show this help'),
-            (('toolbarzoom',), '[on|off] — ToolbarZoom: the toolbar\'s icons swell '
-                                     'under the cursor, as the macOS Dock\'s do; no argument '
-                                     'switches it over'),
             (('play',), '— Start Play, as the Play button does'),
             (('stop',), '— Stop the Play that is running and return to the editor'),
             (('condump',), '[N] — Write the console history (or only its last N messages) '
@@ -1121,12 +1152,17 @@ class ConsoleCommandHandler:
             (('botdebug',), '[on|off] — Floating live decisions: overview and one tab per bot'),
             (('monsterdebug',), '[on|off] — Floating Monster Debug window: overview, inspector, '
                                 'perception, combat, patrol (F7 in play)'),
+            (('debugsounds',), '[on|off] — Play: draw each noise (gunfire, explosion, splash, '
+                               'portal) as a fading disc on the floor, as far as monsters '
+                               'can hear it and cut by walls; no argument switches it'),
             (('monster_kill', 'kill_monster'), '&lt;name&gt; — Instantly kill a named monster'),
             (('monster_revive',), '&lt;name&gt; — Restore a named monster to full health'),
             (('monster_revive_all',), '— Restore every monster in the level'),
-            (('pick',), '— Play: freeze and click a monster, door or mover; then kill, unkill, '
-                        'clone, debug (monsters), open, close (doors) or fire (movers). They '
-                        'happen when the console closes; pick again or Esc resumes'),
+            (('pick',), '— Play: freeze and click a monster, Deathmatch bot, door or mover; then kill, '
+                        'unkill, clone, debug (monsters), open, close (doors) or fire (movers). They '
+                        'happen when the console closes; pick again, Esc or a click on empty space resumes. A picked bot '
+                        'shows its fuzzy-logic state, health, armour, ammo, desired item, target, '
+                        'route, hearing and sidestep in a panel'),
         ]),
         ('Visibility &amp; Tint', None, [
             (('hide',), '&lt;name&gt; — Hide a brush or entity'),
@@ -1142,7 +1178,7 @@ class ConsoleCommandHandler:
             (('r_presentation',), '[reset] — Frame timings of the 3D view and the native kiosk '
                                   'window, recorded alike, to compare the two'),
             (('r_nativekiosk',), '[on|off|toggle] — Kiosk mode on a native window of its own '
-                                 '([Kiosk] native_surface; off by default)'),
+                                 '([Kiosk] native_surface; on by default)'),
             (('r_wireframe', 'wireframe'), '[on|off] — Wireframe display (the Display box); '
                                            'off returns to the previous mode'),
             (('r_shadows', 'shadows'), '— Toggle shadows'),
@@ -1197,12 +1233,16 @@ class ConsoleCommandHandler:
             (('hitboxes',), "[1|0] — Outline monsters' actual hit spheres (pink)"),
             (('reflections',), '[1|0] — All screen-space reflections (water, wet decals) on or off'),
             (('decalfade',), '[distance] — How far wet decals reflect (default 1536; 0 = never)'),
-            (('showcollision', 'collisionvis', 'collision'), '[on|off|mesh|aabb|all] — Collision wireframes '
+            (('showcollision', 'collisionvis', 'collision', 'collisions'), '[on|off|mesh|aabb|all] — Collision wireframes '
                                                              '(AABB boxes yellow, mesh triangles cyan)'),
             (('god',), '— Toggle invincibility'),
             (('buddha',), '— Toggle buddha mode (health cannot go below 2)'),
             (('noclip',), '— Toggle noclip'),
             (('notarget',), '— Toggle notarget (monsters ignore the player)'),
+            (('missing',), '[clear] — List every file asked for this session and not found '
+                           '(kind, path, who wanted it, how often); '
+                           '<b style="color:orange;">missing clear</b> forgets them, '
+                           'so each is reported again'),
         ]),
     )
 
@@ -1373,21 +1413,20 @@ class ConsoleCommandHandler:
                 for name in names)
             debug_log("Info", f"Renderers: {listing}")
             return
+        # A renderer's other name counts too: Classic is Forward.
+        from engine.renderer import renderer_aliases
+        ALIASES = renderer_aliases()
+        alias = next((name for name in ALIASES if name.lower() == wanted.lower()), None)
+        if alias is not None:
+            wanted = canonical_name(alias)
         match = next((name for name in names if name.lower() == wanted.lower()), None)
         if match is None:
-            debug_log("Warning", f"No renderer '{wanted}'. Registered: {', '.join(names)}")
+            others = ", ".join(f"{a} ({n})" for a, n in ALIASES.items())
+            debug_log("Warning", f"No renderer '{wanted}'. Registered: {', '.join(names)}"
+                                 + (f"; also {others}" if others else ""))
             return
-        was = view.renderer_mode
         if view.switch_renderer(match):
             debug_log("Info", f"Renderer: {view.renderer_mode}")
-            if view.renderer_mode != was:
-                # HD_High presents kiosk mode on the game's own window;
-                # leaving it goes back to the 3D view ([Kiosk] native_surface).
-                from engine import hd_graphics
-                hd = view.renderer_mode == hd_graphics.REGISTRY_NAME[
-                    hd_graphics.HD_HIGH_NAME]
-                self.main_window.set_kiosk_native_surface(hd)
-                debug_log("Info", "[Kiosk] native_surface = %s" % hd)
         else:
             debug_log("Error", f"Renderer '{match}' failed to start; still using "
                                f"{view.renderer_mode}.")
@@ -1741,7 +1780,8 @@ class ConsoleCommandHandler:
         debug_log("Info", f"--- BRUSHES ({len(self.editor_state.brushes)}) ---")
         for i, b in enumerate(self.editor_state.brushes):
             name = b.get('name', f'unnamed_brush_{i}')
-            typ = "Trigger" if b.get('is_trigger') else "Mover" if b.get('is_mover') else "Door" if b.get('is_door') else "Brush"
+            typ = ("Gravity Volume" if b.get('is_gravity_volume') else "Trigger" if b.get('is_trigger')
+                   else "Mover" if b.get('is_mover') else "Door" if b.get('is_door') else "Brush")
             debug_log("Info", f"  {name}  [{typ}]")
 
         debug_log("Info", f"--- THINGS ({len(self.editor_state.things)}) ---")
@@ -2159,12 +2199,28 @@ class ConsoleCommandHandler:
             logic.session_runtime.set_world_paused(self.PICK_PAUSE, True)
         armed = self.main_window.begin_actor_pick(
             on_pick=self._picked, brushes=True, verb="Pick",
-            on_cancel=self.reset_pick)
+            on_cancel=self.reset_pick, on_miss=self._pick_missed)
         if not armed:
             self.reset_pick()
             debug_log("Error", "pick: nothing to pick from")
             return
         debug_log("Info", "pick: click a monster, door or mover (Esc cancels)")
+
+    def _pick_missed(self):
+        """A click on nothing: say so; the pick stays armed."""
+        debug_log("Info", "pick: no bot there -- click a bot, monster, door or mover (Esc cancels)")
+
+    def pick_clicked(self, target):
+        """A click in Play once something is selected: on empty space
+        (*target* None) the pick closes and the world resumes, as `pick`
+        again or Escape does; on another actor, door or mover, that is
+        selected instead."""
+        if self._pick_state() is None:
+            return
+        if target is None:
+            self.end_pick()
+        else:
+            self._picked(target)
 
     def _picked(self, target):
         pick = self._pick_state()
@@ -2178,6 +2234,7 @@ class ConsoleCommandHandler:
         words = ", ".join(commands[:-1]) + (" or " if len(commands) > 1 else "") + commands[-1]
         view = self.main_window.view_3d
         view.console_pick_label = (name, uuid, words)
+        view.io_links.show_links(target, self._pick_io_links(target))
         try:
             self.main_window.set_selected_objects([target])
         except Exception:
@@ -2185,6 +2242,24 @@ class ConsoleCommandHandler:
         view.update()
         debug_log("Info", f"pick: selected {kind} '{name}' (UUID {uuid or 'none'}): "
                           f"type {words}; it happens when the console closes")
+
+    def _pick_io_links(self, target):
+        """The I/O wires into and out of *target*, resolved once, when it is
+        picked: its outputs' targets through the running I/O manager's own
+        finders (as a wire firing now would find them), the wires into it from
+        the scene's cached reverse index."""
+        from editor.io_system import resolve_entity_links
+        state = self.editor_state
+        world = getattr(self.main_window.view_3d.logic_thread, 'world_runtime', None)
+        try:
+            return resolve_entity_links(
+                target, state.brushes, state.things,
+                find_by_id=world.find_entity_by_id if world else None,
+                find_by_name=world.find_entity_by_name if world else None,
+                find_group=world.find_group_members if world else None)
+        except Exception as exc:
+            debug_log("Error", f"pick: could not resolve I/O links: {exc}")
+            return []
 
     def _queue_pick(self, verb):
         pick = self._pick_state()
@@ -2232,6 +2307,7 @@ class ConsoleCommandHandler:
         if view is None:
             return
         view.console_pick_label = None
+        view.io_links.clear()
         logic = view.logic_thread
         if logic is not None:
             logic.session_runtime.set_world_paused(self.PICK_PAUSE, False)
@@ -2297,7 +2373,7 @@ class ConsoleCommandHandler:
 
         if spawn_type == "prop":
             if len(parts) < 2:
-                debug_log("Error", "Usage: spawn prop <health|ammo|gun1|gun2|custom1|custom2|key> [value]")
+                debug_log("Error", "Usage: spawn prop <health|ammo|gun1|gun2|gun3|custom1|custom2|key> [value]")
                 return
             item = parts[1]
             value = parts[2] if len(parts) > 2 else "25"
@@ -2395,13 +2471,15 @@ class ConsoleCommandHandler:
         matches = []
         for brush in self.editor_state.brushes:
             effective = (
-                'trigger' if brush.get('is_trigger')
+                'gravityvolume' if brush.get('is_gravity_volume')
+                else 'trigger' if brush.get('is_trigger')
                 else 'mover' if brush.get('is_mover')
                 else 'door' if brush.get('is_door')
                 else brush.get('type', '')
             )
             if (
                 self._normalise_delete_type(effective) == wanted
+                or (wanted == 'gravity' and brush.get('is_gravity_volume'))
                 or self._normalise_delete_type(brush.get('type', '')) == wanted
                 or self._normalise_delete_type(brush.get('classname', '')) == wanted
             ):

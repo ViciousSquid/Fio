@@ -78,16 +78,6 @@ class RotatablePlayButton(QPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._vertical = False
-        #: How much larger than itself the label (icon and text) is drawn:
-        #: 1 normally; more under the cursor when the toolbar behaves like
-        #: the macOS Dock (editor/toolbar_zoom.py). The button keeps its size.
-        self._label_scale = 1.0
-
-    def set_label_scale(self, scale):
-        scale = float(scale)
-        if scale != self._label_scale:
-            self._label_scale = scale
-            self.update()
 
     def set_vertical(self, vertical):
         vertical = bool(vertical)
@@ -97,7 +87,7 @@ class RotatablePlayButton(QPushButton):
             self.update()
 
     def paintEvent(self, event):
-        if not self._vertical and self._label_scale == 1.0:
+        if not self._vertical:
             super().paintEvent(event)
             return
 
@@ -113,16 +103,7 @@ class RotatablePlayButton(QPushButton):
             painter.translate(self.width(), 0)
             painter.rotate(90)
             option.rect = QRect(0, 0, self.height(), self.width())
-        if self._label_scale == 1.0:
-            self.style().drawControl(QStyle.CE_PushButton, option, painter, self)
-        else:
-            # The button as it is, and its label larger about its middle.
-            self.style().drawControl(QStyle.CE_PushButtonBevel, option, painter, self)
-            centre = option.rect.center()
-            painter.translate(centre)
-            painter.scale(self._label_scale, self._label_scale)
-            painter.translate(-centre)
-            self.style().drawControl(QStyle.CE_PushButtonLabel, option, painter, self)
+        self.style().drawControl(QStyle.CE_PushButton, option, painter, self)
         painter.end()
 
 
@@ -411,6 +392,77 @@ def _toggle_plugin(MainWindow, plugin, enabled, menu_actions=None):
                               + ("" if enabled else " (restart to fully unload)"))
 
 
+def _build_curve_menu(MainWindow, menu):
+    """GtkRadiant's Curve menu, on Fio's curves (editor/curve_commands.py).
+    Ctrl+I and Ctrl+T are the Select menu's keys, which invert and thicken
+    when only curves are selected; they are shown here as text only."""
+    from engine import patch_tools
+
+    def add(target, label, slot, shortcut=None, tip=None):
+        action = QAction(label, MainWindow)
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+        if tip:
+            action.setToolTip(tip)
+        action.triggered.connect(lambda _checked=False: slot())
+        target.addAction(action)
+        return action
+
+    add(menu, 'Curves Panel...', MainWindow.open_curves_panel)
+    menu.addSeparator()
+    for keys in (('cylinder', 'dense_cylinder', 'very_dense_cylinder',
+                  'square_cylinder'),
+                 ('endcap', 'bevel', 'square_endcap', 'square_bevel'),
+                 ('cone', 'sphere', 'dome', 'arch', 'curved_wall')):
+        for kind in keys:
+            add(menu, patch_tools.SHAPES[kind][0],
+                lambda k=kind: MainWindow.create_curve(k),
+                tip='Fills the selected brush and replaces it '
+                    '(or goes ahead of the camera)')
+        menu.addSeparator()
+    add(menu, 'Simple Patch Mesh...', MainWindow.create_simple_patch_mesh)
+    menu.addSeparator()
+    insert = menu.addMenu('Insert')
+    add(insert, 'Insert (2) Columns', lambda: MainWindow.resize_selected_curves(cols=1, at=0),
+        'Ctrl+Shift+Num++')
+    add(insert, 'Add (2) Columns', lambda: MainWindow.resize_selected_curves(cols=1))
+    add(insert, 'Insert (2) Rows', lambda: MainWindow.resize_selected_curves(rows=1, at=0),
+        'Ctrl+Num++')
+    add(insert, 'Add (2) Rows', lambda: MainWindow.resize_selected_curves(rows=1))
+    delete = menu.addMenu('Delete')
+    add(delete, 'First (2) Columns', lambda: MainWindow.resize_selected_curves(cols=-1, at=0))
+    add(delete, 'Last (2) Columns', lambda: MainWindow.resize_selected_curves(cols=-1),
+        'Ctrl+Shift+Num+-')
+    add(delete, 'First (2) Rows', lambda: MainWindow.resize_selected_curves(rows=-1, at=0))
+    add(delete, 'Last (2) Rows', lambda: MainWindow.resize_selected_curves(rows=-1),
+        'Ctrl+Num+-')
+    menu.addSeparator()
+    add(menu, 'Invert\tCtrl+I', MainWindow.invert_selected_curves)
+    matrix = menu.addMenu('Matrix')
+    add(matrix, 'Transpose', MainWindow.transpose_selected_curves, 'Ctrl+Shift+M')
+    redisperse = matrix.addMenu('Redisperse')
+    add(redisperse, 'Rows', lambda: MainWindow.redisperse_selected_curves('rows'), 'Ctrl+E')
+    add(redisperse, 'Columns', lambda: MainWindow.redisperse_selected_curves('columns'))
+    add(redisperse, 'Rows (Intermediate)',
+        lambda: MainWindow.redisperse_selected_curves('intermediate_rows'))
+    add(redisperse, 'Columns (Intermediate)',
+        lambda: MainWindow.redisperse_selected_curves('intermediate_columns'))
+    add(matrix, 'Space Columns Evenly',
+        lambda: MainWindow.space_selected_curves_evenly('columns'))
+    add(matrix, 'Space Rows Evenly',
+        lambda: MainWindow.space_selected_curves_evenly('rows'))
+    menu.addSeparator()
+    add(menu, 'Cap Selection', MainWindow.cap_selected_curve, 'Shift+C')
+    add(menu, 'Cap Texture (flat)', MainWindow.toggle_cap_texture, 'Ctrl+Shift+N')
+    # Shift+6 itself is taken in MainWindow.eventFilter (layouts report it
+    # as '^' or as 6), so the menu only names it.
+    add(menu, 'Match Corner Texture\tShift+6', MainWindow.match_selected_curves_to_corner,
+        tip="Give the selected bevel the texture of the corner it sits in, "
+            "its scale and alignment continued from wall to wall")
+    add(menu, 'Thicken...\tCtrl+T', MainWindow.thicken_selected_curve)
+    add(menu, 'Bend Mode', MainWindow.begin_bend, 'B')
+
+
 class Ui_MainWindow(object):
     def setupUi(self, MainWindow):
         MainWindow.setObjectName("MainWindow")
@@ -569,6 +621,7 @@ class Ui_MainWindow(object):
         select_menu = menubar.addMenu('Select')
         view_menu = menubar.addMenu('View')
         _build_filter_menu(MainWindow, menubar.addMenu('Filter'))
+        MainWindow.curve_menu = menubar.addMenu('Curve')
         MainWindow.tools_menu = menubar.addMenu('Tools')
         MainWindow.debug_menu = menubar.addMenu('Debug')
         help_menu = menubar.addMenu('Help')
@@ -580,11 +633,9 @@ class Ui_MainWindow(object):
         MainWindow.file_menu.addSeparator()
         
         MainWindow.file_menu.addAction(QAction('&Save', MainWindow, shortcut='Ctrl+S', triggered=MainWindow.save_level))
-        MainWindow.file_menu.addAction(QAction('Save &As...', MainWindow, shortcut='Ctrl+Shift+S', triggered=MainWindow.save_level_as))
-        minified_action = QAction('Save As &Minified...', MainWindow,
-                                  triggered=MainWindow.save_level_as_minified)
-        minified_action.setToolTip("Save the map as minified JSON: the same map, a smaller file")
-        MainWindow.file_menu.addAction(minified_action)
+        # Save As's dialog offers indented or minified JSON as file types.
+        # No shortcut: Ctrl+Shift+S is View > Save Layout's.
+        MainWindow.file_menu.addAction(QAction('Save &As...', MainWindow, triggered=MainWindow.save_level_as))
         MainWindow.file_menu.addSeparator()
         MainWindow.file_menu.addAction(QAction('Settings...', MainWindow, triggered=MainWindow.show_settings_dialog))
         MainWindow.file_menu.addSeparator()
@@ -664,6 +715,8 @@ class Ui_MainWindow(object):
             MainWindow.toggle_surface_inspector)
         select_menu.addAction(MainWindow.surface_inspector_action)
 
+        _build_curve_menu(MainWindow, MainWindow.curve_menu)
+
         select_menu.addSeparator()
         cycle_action = QAction('Cycle Tool / Component Mode', MainWindow, shortcut='Q')
         cycle_action.setToolTip('Step Select -> Brush -> Vertex -> Edge -> Face')
@@ -672,11 +725,12 @@ class Ui_MainWindow(object):
 
         select_menu.addSeparator()
         for label, slot, shortcut, tip in (
-                ('Select Touching', MainWindow.select_touching, 'Ctrl+T',
-                 'Select everything whose bounds touch the selected brush'),
-                ('Select Inside', MainWindow.select_inside, 'Ctrl+I',
+                ('Select Touching', MainWindow.select_touching_or_thicken, 'Ctrl+T',
+                 'Select everything whose bounds touch the selected brush '
+                 '(with only curves selected: Thicken)'),
+                ('Select Inside', MainWindow.select_inside_or_invert, 'Ctrl+I',
                  'Select everything wholly inside the selected brush '
-                 '(the brush is consumed)'),
+                 '(the brush is consumed; with only curves selected: Invert)'),
                 ('Select Partial Tall', MainWindow.select_partial_tall,
                  'Ctrl+Shift+T',
                  'Select everything crossing the brush\'s column in the active '
@@ -779,6 +833,8 @@ class Ui_MainWindow(object):
 
         view_menu.addSeparator()
         MainWindow.save_layout_action = QAction("Save Layout", MainWindow)
+        MainWindow.save_layout_action.setShortcut(QKeySequence(
+            MainWindow.config.get('Controls', 'save_layout', fallback='Ctrl+Shift+S')))
         MainWindow.save_layout_action.triggered.connect(MainWindow.save_layout)
         view_menu.addAction(MainWindow.save_layout_action)
         
@@ -945,7 +1001,7 @@ class Ui_MainWindow(object):
                 color: white;
                 font-weight: bold;
                 border: 1px solid #1a8f3d;
-                border-radius: 4px;
+                border-radius: 0px;
                 padding: 5px 15px;
                 min-width: 0px;
             }
@@ -1011,7 +1067,17 @@ class Ui_MainWindow(object):
                 b.setChecked(checked)
             if shortcut:
                 b.setShortcut(shortcut)
+            # A toolbar button never takes the keyboard focus from a click or
+            # its shortcut: a checkable one fired by its shortcut would (Qt),
+            # taking it from the 3D view mid-flight -- Shift+A, run and
+            # strafe left, ending mouse look. One with no shortcut (Room,
+            # Hollow, Subtract) has no other keyboard path, so Tab still
+            # reaches it (TabFocus: never by a click, nor by a shortcut).
+            b.setFocusPolicy(Qt.NoFocus if shortcut else Qt.TabFocus)
                 
+            # Hovering lights the button in its group's strip colour, so the
+            # highlight says which group the button belongs to.
+            hover_color = bottom_color or "#3a3a3a"
             if toggle_strip and bottom_color:
                 b.setStyleSheet(f"""
                     QPushButton {{
@@ -1023,7 +1089,7 @@ class Ui_MainWindow(object):
                         padding-bottom: 4px;
                     }}
                     QPushButton:hover {{
-                        background-color: #3a3a3a;
+                        background-color: {hover_color};
                     }}
                     QPushButton:checked {{
                         background-color: #2b2b2b;
@@ -1031,7 +1097,7 @@ class Ui_MainWindow(object):
                         border-bottom: 3px solid {bottom_color};
                     }}
                     QPushButton:checked:hover {{
-                        background-color: #4a4a4a;
+                        background-color: {hover_color};
                     }}
                 """)
             elif styled or bottom_color:
@@ -1047,7 +1113,7 @@ class Ui_MainWindow(object):
                         padding-bottom: 4px;
                     }}
                     QPushButton:hover {{
-                        background-color: #3a3a3a;
+                        background-color: {hover_color};
                     }}
                     QPushButton:checked {{
                         background-color: #2b2b2b;
@@ -1055,7 +1121,7 @@ class Ui_MainWindow(object):
                         {border_bottom}
                     }}
                     QPushButton:checked:hover {{
-                        background-color: #4a4a4a;
+                        background-color: {hover_color};
                     }}
                 """)
                 
@@ -1073,7 +1139,7 @@ class Ui_MainWindow(object):
         # a mapper reaches for far more often); the Select tool takes Shift+A.
         MainWindow.select_tool_btn = make_btn(
             "assets/select.png",
-            "Select tool (Shift+A)\n"
+            "Select tool (1 or Shift+A)\n"
             "Drag a box to marquee-select; click empty space to deselect",
             on_click=lambda: MainWindow.set_tool_mode('select'),
             checkable=True, checked=MainWindow.tool_mode == 'select',
@@ -1082,7 +1148,7 @@ class Ui_MainWindow(object):
 
         MainWindow.brush_tool_btn = make_btn(
             "assets/box.png",
-            "Brush tool (Shift+B)\n"
+            "Brush tool (2 or Shift+B)\n"
             "Drag in a 2D view to create geometry\n"
             "(Shift+click selects a brush)",
             on_click=lambda: MainWindow.set_tool_mode('brush'),
@@ -1101,19 +1167,19 @@ class Ui_MainWindow(object):
 
         MainWindow.vertex_mode_btn = make_btn(
             "assets/comp_vertex.png",
-            "Vertex mode (Shift+V)\n"
+            "Vertex mode (3 or Shift+V)\n"
             "Drag a corner of the selected brush",
             on_click=component_mode_toggle('vertex'),
             checkable=True, bottom_color=group_1_color, toggle_strip=True)
         MainWindow.edge_mode_btn = make_btn(
             "assets/comp_edge.png",
-            "Edge mode (Shift+E)\n"
+            "Edge mode (4 or Shift+E)\n"
             "Drag an edge of the selected brush",
             on_click=component_mode_toggle('edge'),
             checkable=True, bottom_color=group_1_color, toggle_strip=True)
         MainWindow.face_mode_btn = make_btn(
             "assets/comp_face.png",
-            "Face mode (Shift+F)\n"
+            "Face mode (5 or Shift+F)\n"
             "Drag a face to move its plane; Ctrl-drag shears it",
             on_click=component_mode_toggle('face'),
             checkable=True, bottom_color=group_1_color, toggle_strip=True)
@@ -1170,6 +1236,10 @@ class Ui_MainWindow(object):
         terrain_btn.clicked.connect(lambda: terrain_menu.popup(
             terrain_btn.mapToGlobal(terrain_btn.rect().bottomLeft())))
 
+        MainWindow.curves_btn = make_btn(
+            "assets/curves.png", "Curves\nMake and edit curved surfaces (patches)",
+            on_click=MainWindow.open_curves_panel, bottom_color=group_3_color)
+
 
         MainWindow.visgroups_btn = make_btn(
             "assets/eye.png", "Visgroups & Cordon",
@@ -1212,12 +1282,6 @@ class Ui_MainWindow(object):
         # Capture this exact arrangement once.  View > Reset Layout restores
         # this Qt state instead of trying to reconstruct a nested dock tree
         # after the user has moved/floated panels around.
-        # The tool strip as a Dock, when [Display] ToolbarZoom asks.
-        from editor.toolbar_zoom import ToolbarZoom, wanted as zoom_wanted
-        MainWindow.toolbar_zoom = ToolbarZoom(
-            MainWindow, MainWindow.tool_toolbar, MainWindow.play_button)
-        MainWindow.toolbar_zoom.set_enabled(zoom_wanted(MainWindow.config))
-
         # A floating panel docks only while Shift is held, so it stays where
         # it is put (editor/dock_floating.py).
         from editor.dock_floating import FloatingDockGuard
@@ -1231,6 +1295,8 @@ class Ui_MainWindow(object):
         bottom_widget = QWidget()
         bottom_layout = QHBoxLayout(bottom_widget)
         bottom_layout.setContentsMargins(10, 2, 10, 2)
+        # The gap between one label-and-box group and the next.
+        BAR_GAP = 8
         
         MainWindow.grid_size_spinbox = PowerOfTwoSpinBox()
         MainWindow.grid_size_spinbox.setRange(2, 128)
@@ -1242,11 +1308,13 @@ class Ui_MainWindow(object):
         MainWindow.world_size_spinbox.setValue(1024)
         MainWindow.world_size_spinbox.valueChanged.connect(MainWindow.set_world_size)
         
-        bottom_layout.addSpacing(20)
+        # The snap step is not on the bar (the [ and ] keys change it); the
+        # box stays, hidden, as the one place the step is kept.
+        MainWindow.grid_size_spinbox.setParent(bottom_widget)
+        MainWindow.grid_size_spinbox.hide()
+
+        bottom_layout.addSpacing(BAR_GAP)
         bottom_layout.addWidget(QLabel("Grid Size:"))
-        bottom_layout.addWidget(MainWindow.grid_size_spinbox)
-        bottom_layout.addSpacing(20)
-        bottom_layout.addWidget(QLabel("World Size:"))
         bottom_layout.addWidget(MainWindow.world_size_spinbox)
         
         # 2. Mid-aligned Controls
@@ -1255,7 +1323,7 @@ class Ui_MainWindow(object):
         MainWindow.display_mode_combobox.setCurrentText("Textured")
         MainWindow.display_mode_combobox.currentTextChanged.connect(MainWindow.set_brush_display_mode)
         
-        bottom_layout.addSpacing(20)
+        bottom_layout.addSpacing(BAR_GAP)
         bottom_layout.addWidget(QLabel("Cull Dist:"))
         MainWindow.cull_dist_spinbox = QSpinBox()
         # Range mirrors engine.view_distance's supported span so the spinbox
@@ -1272,7 +1340,7 @@ class Ui_MainWindow(object):
         MainWindow.cull_dist_spinbox.valueChanged.connect(MainWindow.set_cull_distance)
         bottom_layout.addWidget(MainWindow.cull_dist_spinbox)
 
-        bottom_layout.addSpacing(20)
+        bottom_layout.addSpacing(BAR_GAP)
         bottom_layout.addWidget(QLabel("Display:"))
         bottom_layout.addWidget(MainWindow.display_mode_combobox)
 
@@ -1284,15 +1352,34 @@ class Ui_MainWindow(object):
             "Play-mode camera. 'Overhead' is a top-down view (GTA 1 / Alien Swarm style).")
         MainWindow.camera_mode_combobox.currentTextChanged.connect(MainWindow.set_camera_mode)
 
-        bottom_layout.addSpacing(20)
-        bottom_layout.addWidget(QLabel("Camera:"))
+        bottom_layout.addSpacing(BAR_GAP)
+        bottom_layout.addWidget(QLabel("Cam:"))
         bottom_layout.addWidget(MainWindow.camera_mode_combobox)
- 
+
+        # The renderer: the same [Renderer] renderer setting as Settings >
+        # Display > Renderer, so the two always show one choice.
+        # Every registered renderer: Classic, HD_High and any added later
+        # (editor/renderer_choice.py), listed again each time it opens.
+        from editor.renderer_choice import RendererComboBox
+        MainWindow.renderer_combobox = RendererComboBox(on_refilled=snug_width)
+        MainWindow.renderer_combobox.setToolTip(
+            "The renderer (also Settings > Display > Renderer). Classic is Fio's "
+            "original renderer; HD_High is physically based (sun, sky, HDR);\n"
+            "any other renderer added to Fio is listed here too.\n"
+            "Changes at once; a renderer that cannot start or draw leaves the "
+            "current one drawing.\nLow-power Mode always draws with Classic.")
+        MainWindow.renderer_combobox.currentIndexChanged.connect(
+            MainWindow.set_renderer_from_bar)
+        bottom_layout.addSpacing(BAR_GAP)
+        bottom_layout.addWidget(QLabel("Renderer:"))
+        bottom_layout.addWidget(MainWindow.renderer_combobox)
+        MainWindow.sync_renderer_combobox()
+
         # Snug: each box as wide as its widest value (a spin box) or option
         # (a dropdown) needs, rather than whatever the layout hands it.
-        for box in (MainWindow.grid_size_spinbox, MainWindow.world_size_spinbox,
+        for box in (MainWindow.world_size_spinbox,
                     MainWindow.cull_dist_spinbox, MainWindow.display_mode_combobox,
-                    MainWindow.camera_mode_combobox):
+                    MainWindow.camera_mode_combobox, MainWindow.renderer_combobox):
             snug_width(box)
 
         # --- EXPANDING NOTIFICATION AREA (FAR RIGHT) ---
@@ -1313,7 +1400,7 @@ class Ui_MainWindow(object):
                 background-color: transparent; /* Becomes yellow/red via main_window logic */
                 color: black;
                 font-weight: bold;
-                border-radius: 3px;
+                border-radius: 0px;
                 padding: 2px 10px;
                 font-size: 14px;
             }

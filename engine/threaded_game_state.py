@@ -59,6 +59,11 @@ class RenderState:
         self.local_spectator = False
         self.spectator_glasses = ()
         self.active_weapon = None
+        #: The weapon the HUD draws and how far below its resting place (a
+        #: share of its height: engine.logic_combat SWITCH_TIME). At rest,
+        #: the weapon in hand at 0.
+        self.hud_weapon = None
+        self.weapon_offset = 0.0
         #: Bumped each time the player takes another weapon in hand by slot
         #: key; the HUD shows the weapon briefly when it changes.
         self.weapon_switch_serial = 0
@@ -117,6 +122,9 @@ class RenderState:
         self.collected_keys = set()
         self.hud_message = ""
         self.hud_prompt_key = None
+        #: The GUI face aimed at: (key, u, v, hit, pressed), or None
+        #: (engine.logic_gui.LogicGui.published_focus).
+        self.gui_focus = None
         
         # Visual FX
         #: Bullet marks' positions, (n, 3) float32 (LogicCombat.mark_positions).
@@ -130,6 +138,11 @@ class RenderState:
         self.damage_marks = ()
         #: Live monster projectiles, as an ``(N, 3)`` float32 array of positions.
         self.projectiles = np.empty((0, 3), dtype=np.float32)
+        #: ``((sprite path, positions), ...)``: projectiles of monsters with
+        #: their own Projectile Sprite (LogicCombat.projectile_sprite_batches).
+        self.projectile_sprite_batches = ()
+        #: Rockets in flight (armed projectiles), drawn as rockets.
+        self.rockets = np.empty((0, 3), dtype=np.float32)
 
         # Muzzle flash — True for one frame after the player fires
         self.muzzle_flash_active = False
@@ -187,6 +200,11 @@ class RenderState:
         self.local_spectator = False
         self.spectator_glasses = ()
         self.active_weapon = None
+        #: The weapon the HUD draws and how far below its resting place (a
+        #: share of its height: engine.logic_combat SWITCH_TIME). At rest,
+        #: the weapon in hand at 0.
+        self.hud_weapon = None
+        self.weapon_offset = 0.0
         #: Bumped each time the player takes another weapon in hand by slot
         #: key; the HUD shows the weapon briefly when it changes.
         self.weapon_switch_serial = 0
@@ -230,6 +248,9 @@ class RenderState:
         self.collected_keys = _NO_KEYS
         self.hud_message = ""
         self.hud_prompt_key = None
+        #: The GUI face aimed at: (key, u, v, hit, pressed), or None
+        #: (engine.logic_gui.LogicGui.published_focus).
+        self.gui_focus = None
         self.bullet_marks = ()
         self.decals = None
         #: Directional damage for the HUD: ((x, y, z, strength 0..1), ...) --
@@ -237,6 +258,9 @@ class RenderState:
         self.damage_marks = ()
         #: Live monster projectiles, as an ``(N, 3)`` float32 array of positions.
         self.projectiles = _NO_POSITIONS
+        self.projectile_sprite_batches = ()
+        #: Rockets in flight (armed projectiles), drawn as rockets.
+        self.rockets = _NO_POSITIONS
         self.muzzle_flash_active = False
         self.camera_transition_active = False
         self.cinematic_camera_active = False
@@ -344,7 +368,7 @@ class ThreadedGameState:
         self._use_key_lock = threading.Lock()
         self._use_key_pressed = False
 
-        # Weapon slot keys (1-4), in the order pressed
+        # Weapon slot keys (1-5), in the order pressed
         self._slot_lock = threading.Lock()
         self._slot_queue = deque()
 
@@ -570,7 +594,7 @@ class ThreadedGameState:
     # --- Weapon slots ---
 
     def queue_weapon_slot(self, slot: int):
-        """The player pressed weapon slot key *slot* (1-4)."""
+        """The player pressed weapon slot key *slot* (1-5)."""
         with self._slot_lock:
             self._slot_queue.append(int(slot))
 

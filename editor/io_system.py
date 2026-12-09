@@ -16,6 +16,7 @@ from typing import List, Dict, Callable, Optional, Set
 
 from engine.brush_placement import settle as settle_parked
 from engine.change_journal import touch
+from engine.brush_faces import solid_tool_kind
 
 # Import debug logger - with fallback to print if not available
 try:
@@ -141,6 +142,12 @@ def io_type(entity_type) -> str:
 _declared_outputs_cache: Dict[str, Set[str]] = {}
 
 
+#: Brush IO types that take Hide and Show alone (engine.brush_kinds: a clip
+#: or nodraw brush), not the generic inputs (IOManager.GENERIC_INPUTS).
+SOLID_TOOL_TYPES = frozenset({'clip', 'nodraw'})
+SOLID_TOOL_INPUTS = frozenset({'hide', 'show'})
+
+
 def register_io(entity_type: str, inputs: List[IODef], outputs: List[IODef]):
     """Register I/O definitions for an entity type (an alias's are its
     type's: :data:`IO_TYPE_ALIASES`)."""
@@ -202,6 +209,76 @@ def get_input_names(entity_type: str) -> List[str]:
 def get_output_names(entity_type: str) -> List[str]:
     """Get list of output names for an entity type."""
     return [io.name for io in get_outputs(entity_type)]
+
+
+# =============================================================================
+# I/O ONE ENTITY HAS OF ITS OWN
+# =============================================================================
+#
+# A type's I/O is the same for every entity of the type. A few entities carry
+# more, from their own authored data: a brush with a GUI face
+# (engine.gui_surface) has an output for each of its GUI's buttons -- named in
+# the map, so no table can list them -- and the GUI inputs. A *provider* says
+# what one entity adds: ``provider(entity) -> (inputs, outputs)`` as IODef
+# lists, or None. An *input handler* runs one of those inputs:
+# ``handler(entity, input_lower, parameter, logic) -> bool`` (True: handled),
+# tried before the generic inputs for an input the entity's type has no
+# handler for. Neither touches the type registry, so a type's declared I/O and
+# its handlers are reconciled exactly as before (audit_io_coverage).
+
+ENTITY_IO_PROVIDERS: List[Callable] = []
+ENTITY_INPUT_HANDLERS: List[Callable] = []
+
+
+def register_entity_io(provider, input_handler=None):
+    """Add an entity I/O *provider* (and the *input_handler* that runs what
+    it adds). Registering the same callables again does nothing."""
+    if provider is not None and provider not in ENTITY_IO_PROVIDERS:
+        ENTITY_IO_PROVIDERS.append(provider)
+    if input_handler is not None and input_handler not in ENTITY_INPUT_HANDLERS:
+        ENTITY_INPUT_HANDLERS.append(input_handler)
+
+
+def _entity_extras(entity):
+    inputs, outputs = [], []
+    if entity is None:
+        return inputs, outputs
+    for provider in ENTITY_IO_PROVIDERS:
+        try:
+            found = provider(entity)
+        except Exception as exc:
+            io_log(f"entity I/O provider failed: {exc}")
+            continue
+        if found:
+            inputs.extend(found[0] or ())
+            outputs.extend(found[1] or ())
+    return inputs, outputs
+
+
+def entity_inputs(entity) -> List[IODef]:
+    """The inputs *entity* takes: its type's, then any of its own."""
+    own = _entity_extras(entity)[0]
+    declared = list(get_inputs(get_entity_type_for_io(entity)))
+    seen = {io.name.lower() for io in declared}
+    return declared + [io for io in own if io.name.lower() not in seen]
+
+
+def entity_outputs(entity) -> List[IODef]:
+    """The outputs *entity* has: its type's, then any of its own."""
+    own = _entity_extras(entity)[1]
+    declared = list(get_outputs(get_entity_type_for_io(entity)))
+    seen = {io.name.lower() for io in declared}
+    return declared + [io for io in own if io.name.lower() not in seen]
+
+
+def entity_input_names(entity) -> List[str]:
+    """Names of :func:`entity_inputs`."""
+    return [io.name for io in entity_inputs(entity)]
+
+
+def entity_output_names(entity) -> List[str]:
+    """Names of :func:`entity_outputs`."""
+    return [io.name for io in entity_outputs(entity)]
 
 
 # =============================================================================
@@ -511,7 +588,9 @@ class IOManager:
         if IO_DEBUG_ENABLED:
             source_type = self._get_entity_type(source_entity)
             if (is_registered_type(source_type)
-                    and output_name.lower() not in declared_outputs(source_type)):
+                    and output_name.lower() not in declared_outputs(source_type)
+                    and output_name.lower() not in {
+                        io.name.lower() for io in _entity_extras(source_entity)[1]}):
                 debug_log("Error",
                           "I/O: %s fired '%s', which %s entities do not declare — "
                           "no designer can wire it"
@@ -669,7 +748,14 @@ class IOManager:
             return
 
         entity_type = self._get_entity_type(target)
-        
+        if (entity_type in SOLID_TOOL_TYPES
+                and input_name.lower() not in SOLID_TOOL_INPUTS):
+            # A clip or nodraw brush takes Hide and Show alone: no Disable
+            # (it is always solid while shown), Kill, tint or anything else.
+            debug_log("IO", f"A {entity_type} brush accepts only Hide and Show, "
+                            f"not {input_name}: ignored")
+            return
+
         handler_key = (entity_type.lower(), input_name.lower())
         handler = self._input_handlers.get(handler_key)
 
@@ -751,7 +837,16 @@ class IOManager:
         event lands whether the entity is live or dormant.
         """
         input_lower = input_name.lower()
-        
+
+        # An input the entity has of its own (ENTITY_INPUT_HANDLERS).
+        for own_handler in ENTITY_INPUT_HANDLERS:
+            try:
+                if own_handler(entity, input_lower, parameter, self._logic_thread):
+                    return
+            except Exception as e:
+                debug_log("Error", f"{input_name} handler failed: {e}")
+                return
+
         # Generic enable/disable
         if input_lower == 'enable':
             set_authored_flag(entity, 'disabled', False)
@@ -848,7 +943,14 @@ class IOManager:
     def _get_entity_type(self, entity) -> str:
         """Get the type of an entity."""
         if isinstance(entity, dict):
-            # Brush types
+            # Brush types. A clip or nodraw brush is never any of the others,
+            # nor is a gravity volume (engine.brush_kinds), so they are asked
+            # first.
+            kind = solid_tool_kind(entity)
+            if kind:
+                return kind
+            if entity.get('is_gravity_volume'):
+                return 'gravity'
             if entity.get('is_trigger'):
                 return 'trigger'
             elif entity.get('is_door'):
@@ -936,6 +1038,31 @@ def register_default_io():
         ]
     )
     
+    # === GRAVITY VOLUME === (engine.gravity_volumes)
+    register_io('gravity',
+        inputs=[
+            IODef('Enable', 'Turn the volume on: its gravity applies inside it'),
+            IODef('Disable', 'Turn the volume off: world gravity inside it'),
+            IODef('Toggle', 'Turn the volume on if off, off if on'),
+            IODef('SetGravity', 'The way gravity pulls inside: down, up, north, '
+                  'south, east, west, or an "x y z" vector (its nearest axis)',
+                  'string'),
+            IODef('FlipGravity', 'Reverse the way gravity pulls inside'),
+            IODef('SetStrength', 'How hard gravity pulls, as a share of the '
+                  "world's: 1 normal, 0 zero-g (inside the volume only)", 'float'),
+            IODef('SetBlendTime', 'Seconds a change of gravity takes to come in',
+                  'float'),
+        ],
+        outputs=[
+            IODef('OnEnabled', 'Fired when the volume is turned on'),
+            IODef('OnDisabled', 'Fired when the volume is turned off'),
+            IODef('OnGravityChanged', 'Fired when its direction or strength '
+                  'changes (value: the new direction)'),
+            IODef('OnPlayerEnter', 'Fired when the player comes under the volume'),
+            IODef('OnPlayerLeave', 'Fired when the player leaves the volume'),
+        ]
+    )
+
     # === DOOR ===
     register_io('door',
         inputs=[
@@ -978,6 +1105,8 @@ def register_default_io():
             IODef('Enable', 'Enable movement'),
             IODef('Disable', 'Disable movement'),
             IODef('FollowPath', 'Start following a PathNode chain (param = node name)', 'string'),
+            IODef('MoveToPathNode', 'Go to a PathNode and stop there, e.g. an elevator floor '
+                  '(param = node name)', 'string'),
             IODef('StopPath', 'Stop PathNode following and hold position'),
             IODef('SetPathTarget', 'Set PathNode name to follow', 'string'),
             IODef('Hide', 'Hide this mover'),
@@ -1158,6 +1287,18 @@ def register_default_io():
         ],
         outputs=[]
     )
+
+    # === CLIP / NODRAW === (engine.brush_kinds): always a plain solid
+    # brush, unseen in Play. Hidden, it is not solid; shown, it is. Nothing
+    # else: none of the generic inputs every other entity takes.
+    for kind, what in (('clip', 'clip brush'), ('nodraw', 'nodraw brush')):
+        register_io(kind,
+            inputs=[
+                IODef('Hide', f'Hide this {what}: it stops being solid'),
+                IODef('Show', f'Show this {what}: it is solid again'),
+            ],
+            outputs=[]
+        )
 
     # === BRUSH (generic solid) ===
     register_io('brush',
@@ -1520,6 +1661,42 @@ def target_index(brushes, things):
     return _target_index_cache
 
 
+_linked_names_cache = None
+_linked_names_key = None
+
+
+def linked_entity_names(brushes, things, world_epoch=0):
+    """The names of the brushes and entities that are wired: a name, and at
+    least one I/O connection out of them or into them (the legacy ``target``
+    property included). What the debug console may turn into click-to-filter
+    links -- nothing else in a log line is an entity.
+
+    Cached against the connection revision and *world_epoch* (the editor's
+    world revision, which a rename bumps), so a console formatting thousands
+    of lines compares a key per line and scans the scene only after a change.
+    """
+    global _linked_names_cache, _linked_names_key
+    key = (_io_revision, world_epoch, len(brushes), len(things), id(brushes), id(things))
+    if _linked_names_cache is not None and _linked_names_key == key:
+        return _linked_names_cache
+    index = target_index(brushes, things)
+    names = set()
+    for brush in brushes:
+        name = brush.get('name')
+        if name and (brush.get('_io_connections') or brush.get('target')
+                     or name in index or brush.get('id') in index):
+            names.add(name)
+    for thing in things:
+        props = thing.properties
+        name = props.get('name')
+        if name and (props.get('_io_connections') or name in index
+                     or getattr(thing, 'id', None) in index or props.get('id') in index):
+            names.add(name)
+    _linked_names_cache = frozenset(names)
+    _linked_names_key = key
+    return _linked_names_cache
+
+
 def find_targeting_sources(brushes, things, target_name="", target_id=""):
     """Sources pointing at one entity, as ``[(source name, label), ...]``.
 
@@ -1579,6 +1756,71 @@ def count_incoming_connections(brushes, things, target_name="", target_id="",
         if not wanted or (name or '').lower() == wanted:
             total += 1
     return total
+
+
+def _connection_input(conn):
+    if isinstance(conn, dict):
+        return conn.get('input') or conn.get('input_name') or ''
+    return getattr(conn, 'input_name', None) or ''
+
+
+@dataclass(frozen=True)
+class IOLink:
+    """One wire between two live entities, the way it fires: *output_name*
+    on *source* calls *input_name* on *target*."""
+    source: object
+    target: object
+    output_name: str
+    input_name: str
+
+
+def _entity_uuid(entity):
+    if isinstance(entity, dict):
+        return entity.get('id') or ''
+    return (getattr(entity, 'properties', None) or {}).get('id') or ''
+
+
+def resolve_entity_links(entity, brushes, things, find_by_id=None,
+                         find_by_name=None, find_group=None):
+    """Every I/O wire into or out of *entity*, as :class:`IOLink` s.
+
+    Out of it: its own connections, each target resolved the way
+    :meth:`IOManager._execute_input` resolves it when the wire fires -- entity
+    id, group id, entity name, group name (a group yields one link per
+    member) -- through the same finders the running manager was given.
+    Into it: the cached reverse index (:func:`target_index`), which also
+    carries the legacy ``target`` property (as output ``target``).
+    Wires that resolve to nothing, or loop back to *entity*, are left out.
+    """
+    links = []
+    for conn in get_connections(entity) or ():
+        tid, tname = _connection_target(conn)
+        out_name, in_name = _connection_output(conn), _connection_input(conn)
+        targets = None
+        target = find_by_id(tid) if (tid and find_by_id) else None
+        if target is None and tid and find_group:
+            targets = find_group('', tid)
+        if target is None and targets is None and tname and find_by_name:
+            target = find_by_name(tname)
+        if target is None and targets is None and tname and find_group:
+            targets = find_group(tname, '')
+        if target is not None:
+            targets = (target,)
+        for member in targets or ():
+            if member is not None and member is not entity:
+                links.append(IOLink(entity, member, out_name, in_name))
+    name = entity.get('name') if isinstance(entity, dict) else \
+        (getattr(entity, 'properties', None) or {}).get('name')
+    for source, _label, conn in _incoming(brushes, things, name or '',
+                                           _entity_uuid(entity)):
+        if source is entity:
+            continue
+        if conn is None:            # the legacy ``target`` property
+            links.append(IOLink(source, entity, 'target', ''))
+        else:
+            links.append(IOLink(source, entity, _connection_output(conn),
+                                _connection_input(conn)))
+    return links
 
 
 def entity_names(brushes, things):
@@ -1688,7 +1930,8 @@ def validate_connection(conn, entity, target, source_type=None):
         # input must be one at least one member accepts.
         types = [get_entity_type_for_io(m) for m in target.members]
         if types and all(is_registered_type(t) for t in types):
-            accepted = set(IOManager.GENERIC_INPUTS)
+            accepted = (set(IOManager.GENERIC_INPUTS)
+                        if any(t not in SOLID_TOOL_TYPES for t in types) else set())
             for t in types:
                 accepted |= _io_names_lower(get_input_names(t))
             if input_name.lower() not in accepted:
@@ -1699,8 +1942,9 @@ def validate_connection(conn, entity, target, source_type=None):
     else:
         target_type = get_entity_type_for_io(target)
         if is_registered_type(target_type):
-            accepted = _io_names_lower(get_input_names(target_type))
-            accepted |= IOManager.GENERIC_INPUTS
+            accepted = _io_names_lower(entity_input_names(target))
+            if target_type not in SOLID_TOOL_TYPES:
+                accepted |= IOManager.GENERIC_INPUTS
             if input_name.lower() not in accepted:
                 problems.append((
                     PROBLEM_UNKNOWN_INPUT,
@@ -1711,6 +1955,8 @@ def validate_connection(conn, entity, target, source_type=None):
         source_type = get_entity_type_for_io(entity)
     if source_type and is_registered_type(source_type):
         declared = _io_names_lower(get_output_names(source_type))
+        if entity is not None:
+            declared |= _io_names_lower(io.name for io in _entity_extras(entity)[1])
         if output_name.lower() not in declared:
             problems.append((
                 PROBLEM_UNKNOWN_OUTPUT,
@@ -2071,6 +2317,11 @@ def clear_connections(entity):
 def get_entity_type_for_io(entity) -> str:
     """Get the entity type string used for I/O lookups."""
     if isinstance(entity, dict):
+        kind = solid_tool_kind(entity)
+        if kind:
+            return kind             # 'clip' or 'nodraw': Hide and Show only
+        if entity.get('is_gravity_volume'):
+            return 'gravity'
         if entity.get('is_trigger'):
             return 'trigger'
         elif entity.get('is_door'):
@@ -2107,3 +2358,36 @@ def reset_all_connections(entities):
 
 # Initialize default I/O definitions when module is imported
 register_default_io()
+
+
+# =============================================================================
+# GUI SURFACES (engine.gui_surface)
+# =============================================================================
+
+def _gui_entity_io(entity):
+    """A brush's GUI I/O: the GUI inputs, and an output per button and list
+    of the GUIs on its faces (named in the map)."""
+    if not isinstance(entity, dict) or 'gui_faces' not in entity:
+        return None
+    from engine import gui_surface
+    if not gui_surface.has_gui(entity):
+        return None
+    inputs = [IODef(name, description, *param)
+              for name, description, *param in gui_surface.GUI_INPUTS]
+    outputs = [IODef(name, description)
+               for name, description in gui_surface.brush_outputs(entity)]
+    return inputs, outputs
+
+
+def _gui_entity_input(entity, input_lower, parameter, logic):
+    """Run a GUI input on a brush with a GUI face (True: it was one)."""
+    if not isinstance(entity, dict) or 'gui_faces' not in entity:
+        return False
+    from engine import gui_surface
+    if input_lower not in {name.lower() for name, *_ in gui_surface.GUI_INPUTS}:
+        return False
+    gui_surface.apply_input(entity, input_lower, parameter)
+    return True
+
+
+register_entity_io(_gui_entity_io, _gui_entity_input)

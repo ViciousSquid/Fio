@@ -135,6 +135,16 @@ class TestTerrainPrograms(unittest.TestCase):
 
     VERTEX_SHADERS = ("terrain_indexed.vert", "terrain_mesh.vert")
 
+    @staticmethod
+    def _welded(vertex, fragment):
+        """The heightfield's fragment carries the weld passes
+        (engine.shaders.terrain_weld_source); the block mesh's does not."""
+        from engine import shaders
+        from player.render.terrain_gl import fragment_for
+        if fragment_for(vertex) == 'terrain_flat.frag':
+            return shaders.terrain_weld_source(fragment)
+        return fragment
+
     def test_the_fragment_paired_with_each_vertex_shader_is_the_engines(self):
         from unittest import mock
         import engine.renderer.core.terrain_gl as engine_gl
@@ -151,11 +161,11 @@ class TestTerrainPrograms(unittest.TestCase):
                 terrain._compile_program(vertex)
             # Caustics and light volumes are compiled in only once a world
             # has them (TerrainGL.caustics / .volumes, off at first).
-            self.assertEqual(compiled, [(
-                shaders.DEFAULT_SHADERS[vertex],
-                shaders.light_ubo_source(shaders.DEFAULT_SHADERS[fragment_for(vertex)],
-                                         caustics=terrain.caustics,
-                                         volumes=terrain.volumes))])
+            fragment = shaders.light_ubo_source(shaders.DEFAULT_SHADERS[fragment_for(vertex)],
+                                                caustics=terrain.caustics,
+                                                volumes=terrain.volumes)
+            self.assertEqual(compiled, [(shaders.DEFAULT_SHADERS[vertex],
+                                         self._welded(vertex, fragment))])
 
     def test_programs_come_from_the_hosts_compiler(self):
         from engine import shaders
@@ -165,7 +175,7 @@ class TestTerrainPrograms(unittest.TestCase):
         for vertex in self.VERTEX_SHADERS:
             self.assertEqual(terrain_gl._compile_program(vertex), 7)
         self.assertEqual(compiled, [(shaders.DEFAULT_SHADERS[v],
-                                     shaders.DEFAULT_SHADERS[fragment_for(v)])
+                                     self._welded(v, shaders.DEFAULT_SHADERS[fragment_for(v)]))
                                     for v in self.VERTEX_SHADERS])
 
     def test_a_failed_compile_is_not_retried_every_frame(self):

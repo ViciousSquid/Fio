@@ -648,7 +648,7 @@ class DecalsMixin:
         blend = gl_state.is_enabled(gl.GL_BLEND)
         blend_func = gl_state.blend_func()
         cull = gl_state.is_enabled(gl.GL_CULL_FACE)
-        cull_mode = int(gl.glGetIntegerv(gl.GL_CULL_FACE_MODE))
+        cull_mode = gl_state.cull_face()
         depth_test = gl_state.is_enabled(gl.GL_DEPTH_TEST)
         depth_write = gl_state.depth_mask()
         gl_state.glEnable(gl.GL_BLEND)

@@ -1,0 +1,243 @@
+"""GUI faces in play: what the player aims at, and pressing it (engine.gui_surface).
+
+Each play tick, before the use key reaches doors and use-triggers, the
+player's view ray is tested against every GUI face within reach
+(:data:`engine.gui_surface.USE_REACH`) that nothing nearer blocks. The face it
+meets is *focused*: the renderer draws its cursor and the hover highlight of
+the button or list row under it (published as ``RenderState.gui_focus``).
+
+Pressing Use or Fire on a focused screen presses what is under the cursor,
+and the press is the screen's alone (no door behind it opens, no shot is
+fired): a button fires ``On<Name>`` on the brush, a list row selects the row
+and fires ``On<Name>Select`` with the row's text as its value. Focusing and
+leaving a screen fire ``OnGuiFocus`` / ``OnGuiBlur``.
+"""
+
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from engine import gui_surface as gs
+
+#: How long a pressed button shows pressed, seconds.
+PRESS_SHOW = 0.15
+
+
+def _key(brush, face):
+    """The key a GUI face goes by, here and in engine.gui_surface_gl."""
+    return (brush.get('id') or id(brush), face)
+
+
+class LogicGui:
+    """The GUI faces of one play session, owned by the LogicThread."""
+
+    def __init__(self, logic):
+        self.logic = logic
+        self._index_key = None
+        self._brushes = ()
+        self.focus = None          # (brush, face, layout, u, v, hit) or None
+        self._pressed_until = 0.0
+        self._pressed_hit = None
+
+    def reset(self):
+        self._index_key = None
+        self._brushes = ()
+        self.focus = None
+        self._pressed_until = 0.0
+        self._pressed_hit = None
+
+    # -- the GUI brushes ---------------------------------------------------------
+    def brushes(self):
+        """The world's brushes with GUI layouts, found again when the world or
+        a layout changes."""
+        state = getattr(self.logic, 'editor_state', None)
+        all_brushes = getattr(state, 'brushes', None) or ()
+        key = (gs.revision, id(all_brushes), len(all_brushes),
+               getattr(state, 'world_epoch', 0))
+        if key != self._index_key:
+            self._index_key = key
+            self._brushes = [b for b in all_brushes
+                             if isinstance(b, dict) and gs.LAYOUTS_KEY in b]
+        return self._brushes
+
+    def lookup(self):
+        state = getattr(self.logic, 'editor_state', None)
+        return gs.store_lookup(getattr(state, 'things', ()) or ())
+
+    # -- aiming --------------------------------------------------------------------
+    def _aim(self):
+        try:
+            origin, direction = self.logic.combat_runtime._aim()
+        except Exception:
+            return None
+        return (np.array((origin.x, origin.y, origin.z), dtype=np.float64),
+                np.array((direction.x, direction.y, direction.z), dtype=np.float64))
+
+    def _blocked(self, brush, origin, direction, distance):
+        """Whether a blocking brush other than *brush* is nearer than
+        *distance* along the ray."""
+        logic = self.logic
+        try:
+            import glm
+            combat = logic.combat_runtime
+            rows = logic.collision_runtime.collision_rows()
+        except Exception:
+            return False
+        if rows is None:
+            return False
+        ray_origin = glm.vec3(*origin)
+        ray_dir = glm.vec3(*direction)
+        try:
+            hit_rows, dists = rows.ray_hits(ray_origin, ray_dir, distance)
+        except Exception:
+            return False
+        wanted = brush.get('id')
+        for row, dist in zip(hit_rows.tolist(), dists.tolist()):
+            if dist >= distance - 0.5:
+                break
+            other = rows.brushes[row]
+            if other is brush or (wanted and other.get('id') == wanted):
+                continue
+            if gs.LAYOUTS_KEY in other and gs.has_gui(other):
+                continue
+            if not combat._blocks_hitscan(other):
+                continue
+            if '_curve_collision' in other:
+                if combat._ray_mesh(other, ray_origin, ray_dir, distance) >= distance - 0.5:
+                    continue
+            # Its box is met first; is the brush itself? (A box brush is its
+            # box; a convex one is tested exactly.)
+            if not self._shape_hit_before(other, origin, direction, distance - 0.5):
+                continue
+            return True
+        return False
+
+    @staticmethod
+    def _shape_hit_before(brush, origin, direction, distance):
+        """Whether the ray meets *brush*'s own shape before *distance*: a box
+        brush is its box (already met); an angled one is clipped by its planes."""
+        planes = (brush.get('geometry') or {}).get('planes') if isinstance(
+            brush.get('geometry'), dict) else None
+        if not planes:
+            return True
+        pos = np.asarray(brush.get('pos') or (0.0, 0.0, 0.0), dtype=np.float64)
+        near, far = 0.0, distance
+        for plane in planes:
+            try:
+                normal = np.asarray(plane['n'], dtype=np.float64)
+                offset = float(plane['d']) + float(normal @ pos)
+            except (KeyError, TypeError, ValueError):
+                return True
+            denom = float(normal @ direction)
+            outside = float(normal @ origin) - offset
+            if abs(denom) < 1e-12:
+                if outside > 0.0:
+                    return False
+                continue
+            t = -outside / denom
+            if denom < 0.0:
+                near = max(near, t)
+            else:
+                far = min(far, t)
+            if near > far:
+                return False
+        return True
+
+    def find_focus(self):
+        """``(brush, face, layout, t, u, v)`` of the GUI face aimed at, or None."""
+        brushes = self.brushes()
+        if not brushes:
+            return None
+        aim = self._aim()
+        if aim is None:
+            return None
+        origin, direction = aim
+        best = None
+        for brush in brushes:
+            for face, layout in gs.gui_faces(brush):
+                if not layout.get('enabled', True):
+                    continue
+                frame = gs.face_frame(brush, face, layout)
+                if frame is None:
+                    continue
+                hit = frame.ray_uv(origin, direction, gs.USE_REACH)
+                if hit is None:
+                    continue
+                t, u, v = hit
+                if best is None or t < best[3]:
+                    best = (brush, face, layout, t, u, v)
+        if best is None:
+            return None
+        if self._blocked(best[0], origin, direction, best[3]):
+            return None
+        return best
+
+    # -- the tick ----------------------------------------------------------------------
+    def tick(self, use_pressed=False):
+        """Aim, hover and press; returns whether a use press was the
+        screen's (and so is not the doors')."""
+        found = self.find_focus()
+        previous = self.focus
+        if found is None:
+            self.focus = None
+        else:
+            # Only a focused face reads the stores: store_lookup walks every
+            # thing, which every tick of every map would otherwise pay.
+            lookup = self.lookup()
+            brush, face, layout, _t, u, v = found
+            hit = gs.element_at(layout, u, v, lookup)
+            self.focus = (brush, face, layout, u, v, hit)
+        self._announce(previous, self.focus)
+        if use_pressed and self.focus is not None:
+            self.press()
+            return True
+        return False
+
+    def press(self):
+        """Press what the cursor is on, if a screen is focused; returns
+        whether one was (the press is then the screen's)."""
+        if self.focus is None:
+            return False
+        brush, face, layout, _u, _v, hit = self.focus
+        self._pressed_until = time.perf_counter() + PRESS_SHOW
+        self._pressed_hit = (_key(brush, face), hit)
+        if hit is None:
+            return True
+        index, row = hit
+        for output, value in gs.press_element(layout, index, row, self.lookup()):
+            if output:
+                self._fire(brush, output, value)
+        return True
+
+    def _announce(self, previous, current):
+        before = (previous[0], previous[1]) if previous else None
+        after = (current[0], current[1]) if current else None
+        if before is not None and after is not None and before[0] is after[0] and before[1] == after[1]:
+            return
+        if before is not None:
+            self._fire(before[0], 'OnGuiBlur')
+        if after is not None:
+            self._fire(after[0], 'OnGuiFocus')
+
+    def _fire(self, brush, output, value=None):
+        manager = getattr(self.logic, 'io_manager', None)
+        if manager is None:
+            return
+        try:
+            player = getattr(self.logic.player_runtime, 'player', None)
+            manager.fire_output(brush, output, value=value, activator_entity=player)
+        except Exception as exc:
+            print(f'[GUI] {output}: {exc}')
+
+    # -- publishing --------------------------------------------------------------------
+    def published_focus(self):
+        """``(key, u, v, hit, pressed)`` for RenderState.gui_focus, or None."""
+        if self.focus is None:
+            return None
+        brush, face, _layout, u, v, hit = self.focus
+        key = _key(brush, face)
+        pressed = (time.perf_counter() < self._pressed_until
+                   and self._pressed_hit == (key, hit))
+        return (key, float(u), float(v), hit, pressed)

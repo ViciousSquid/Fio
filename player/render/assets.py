@@ -83,7 +83,8 @@ class Images:
                         images, seconds = [source.convert('RGBA')], [.1]
             else:
                 if name not in self.missing:
-                    print(f'[Assets] Missing world image: {name}', flush=True)
+                    from engine.missing_files import report_missing
+                    report_missing(name, None, 'world image')
                     self.missing.add(name)
                 image = Image.new('RGBA', (2, 2), 'magenta')
                 image.putpixel((1, 0), (0, 0, 0, 255)); image.putpixel((0, 1), (0, 0, 0, 255))

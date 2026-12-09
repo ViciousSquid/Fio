@@ -10,24 +10,32 @@ Its settings are the prop_physics' own, kept on the brush under
 kind (a mover's ``speed``). Its mass is not stored: it is the brush's
 volume times its density, so a brush made bigger is heavier however it was
 made bigger, and setting a mass by hand sets the density that gives it
-(:func:`set_mass`). A 64-unit cube of density 1 weighs 1, a prop_physics'
-default; one of 140 units is heavy (:data:`engine.physics.rules.HEAVY_MASS`).
+(:func:`set_mass`). Mass is kilograms: a 64-unit cube of density 1 weighs
+20 kg (:data:`engine.physics.rules.STANDARD_MASS`), a prop_physics'
+default; one of 140 units is heavy, 200 kg or more
+(:data:`engine.physics.rules.HEAVY_MASS`). Density is a ratio (1 is the
+standard), so brushes store nothing a change of mass unit touches.
 
-Stdlib and the brush's own geometry only: the editor reads it.
+The rules' constants and the brush's own geometry only: the editor reads it.
 """
 from __future__ import annotations
 
 import math
 
+from .rules import MIN_MASS as _MIN_BODY_MASS, STANDARD_MASS
+
 #: The brush key that makes a brush a physics object.
 FLAG = 'is_physics'
 
-#: The volume (cubic units) that weighs 1 at density 1: a 64-unit cube,
-#: about the player's own volume.
+#: The volume (cubic units) that weighs UNIT_MASS at density 1: a 64-unit
+#: cube, about the player's own volume.
 UNIT_VOLUME = 64.0 ** 3
 
-#: The lightest a brush is, however small.
-MIN_MASS = 0.01
+#: What UNIT_VOLUME weighs at density 1, in kilograms: the standard body.
+UNIT_MASS = STANDARD_MASS
+
+#: The lightest a brush is, however small, in kilograms.
+MIN_MASS = _MIN_BODY_MASS
 
 #: Its settings and what a brush takes when it is made one. Collision is
 #: the brush's own shape (``mesh``) unless set to its box (``aabb``); an
@@ -92,18 +100,18 @@ def volume(brush) -> float:
 
 
 def mass(brush) -> float:
-    """What *brush* weighs: its volume times its density."""
+    """What *brush* weighs, in kilograms: its volume times its density."""
     density = max(0.0, _number(setting(brush, 'physics_density'), 1.0))
-    return max(MIN_MASS, density * volume(brush) / UNIT_VOLUME)
+    return max(MIN_MASS, density * UNIT_MASS * volume(brush) / UNIT_VOLUME)
 
 
 def set_mass(brush, value) -> None:
-    """Make *brush* weigh *value* at its present size: its density is set to
-    what gives that mass, so it goes on scaling with the brush."""
-    size = volume(brush) / UNIT_VOLUME
+    """Make *brush* weigh *value* kilograms at its present size: its density
+    is set to what gives that mass, so it goes on scaling with the brush."""
+    size = UNIT_MASS * volume(brush) / UNIT_VOLUME
     if size <= 0.0:
         return
-    brush['physics_density'] = max(MIN_MASS, _number(value, 1.0)) / size
+    brush['physics_density'] = max(MIN_MASS, _number(value, UNIT_MASS)) / size
 
 
 def body_properties(brush) -> dict:
@@ -123,6 +131,9 @@ def body_properties(brush) -> dict:
         'topples': bool(setting(brush, 'physics_topples')),
         'collision_shape': 'aabb' if collision == 'aabb' else 'mesh',
         'rotation': [0.0, 0.0, 0.0],
+        # A brush is its box: one that topples goes over as a box (a crate),
+        # never as a barrel -- it has no model to say it is round.
+        'brush_body': True,
     }
 
 

@@ -55,12 +55,20 @@ def _names(tab):
 
 def test_pack_textures_models_and_sounds_are_listed(browser, project):
     textures = browser.tab_textures
-    assert _names(textures) == ["loose.png", "top.png"]
+    # The root shows everything: every folder's textures, loose and packed.
+    assert _names(textures) == ["loose.png", "top.png", "wall.png"]
     textures.load_directory(str(project / "assets/textures/Brick"))   # a pack folder
     assert _names(textures) == ["wall.png"]
-    folders = [textures.dir_model.filePath(textures.dir_model.index(r, 0))
-               for r in range(textures.dir_model.rowCount())]
-    assert [os.path.basename(f) for f in folders] == ["Brick"]
+    model = textures.dir_model
+    rows = [model.index(r, 0) for r in range(model.rowCount())]
+    # Brick is only inside the pack: no plain (loose) folder row for it,
+    # but a folder under the pack's entry.
+    folders = [model.filePath(i) for i in rows if model.packOf(i) is None]
+    assert folders == []
+    packs = [i for i in rows if model.packOf(i)]
+    assert [model.packOf(i) for i in packs] == ["MyPack.fiopak"]
+    assert [os.path.basename(model.filePath(model.index(r, 0, packs[0])))
+            for r in range(model.rowCount(packs[0]))] == ["Brick"]
 
     assert _names(browser.tab_models) == ["crate.obj"]
     assert _names(browser.tab_audio) == ["beep.wav", "door.ogg"]
@@ -75,7 +83,24 @@ def test_a_pack_dropped_in_while_the_editor_runs_appears(browser, project):
         archive.writestr("textures/late.png", PNG)
     # What QFileSystemWatcher reports when a file lands in assets/.
     tab._on_asset_directory_changed(str(project / "assets"))
-    assert _names(tab) == ["late.png", "loose.png", "top.png"]
+    assert _names(tab) == ["late.png", "loose.png", "top.png", "wall.png"]
     (project / "assets/Later.fiopak").unlink()
     tab._on_asset_directory_changed(str(project / "assets"))
-    assert _names(tab) == ["loose.png", "top.png"]
+    assert _names(tab) == ["loose.png", "top.png", "wall.png"]
+
+
+def test_the_default_texture_view_leaves_out_the_engines_own_images(browser, project):
+    """Decals and blood stains, fire, orbs and the explosion, light cookies
+    and terrain layers are not brush textures: the Textures tab's root does
+    not list them, and opening their folder does."""
+    for rel in ("decals/blood_floor_01.png", "effects/fire01.png",
+                "effects/explosion.png", "cookies/Spot.png", "terrain/grass.png",
+                "Walls/brick.png"):
+        path = project / "assets/textures" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(PNG)
+    textures = browser.tab_textures
+    textures.load_directory(textures.root_path)
+    assert _names(textures) == ["brick.png", "loose.png", "top.png", "wall.png"]
+    textures.load_directory(str(project / "assets/textures/effects"))
+    assert _names(textures) == ["explosion.png", "fire01.png"]

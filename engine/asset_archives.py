@@ -255,6 +255,26 @@ def user_packs() -> tuple[str, ...]:
         return tuple(k[len('pack:'):] for k in _state['archives'] if k.startswith('pack:'))
 
 
+def pack_assets(prefix) -> dict:
+    """``{archive file name: [asset path, ...]}``: what each indexed
+    ``.fiopak`` holds under *prefix* (``'assets/models/'``), sorted, from the
+    index made when the archives were read -- no archive is opened. Both the
+    category archives (``textures.fiopak``, ``music.fiopak``...) and the user
+    packs: all are assets the project uses. An archive with nothing there is
+    left out (``editor.fiopak`` holds only ``assets/editor/...``); the order
+    is the search order (category archives first, then packs by name)."""
+    with _lock:
+        packs = [(key[len('pack:'):] if key.startswith('pack:')
+                  else os.path.basename(os.fspath(archive.path)), archive)
+                 for key, archive in _state['archives'].items()]
+    found = {}
+    for name, archive in packs:
+        held = sorted(member for member in archive.members if member.startswith(prefix))
+        if held:
+            found[name] = held
+    return found
+
+
 def _index(archives, category, path):
     """(Re)index *category*'s archive at *path* when it is new or changed."""
     try:

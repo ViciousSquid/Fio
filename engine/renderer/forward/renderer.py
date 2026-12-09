@@ -23,6 +23,7 @@ from engine.constants import (
     RENDER_MODE_LIT, RENDER_MODE_UNLIT, RENDER_MODE_WIREFRAME, RENDER_MODE_VERTEX)
 from ..core.heat_haze import release_heat_haze
 from ..core.raw_calls import uniform_matrix4
+from ..core import portal_shimmer
 
 # Camera render-distance cull. The pure per-object geometry lives in
 # engine.render_cull (GL-free, so it is unit-testable without a GL context) and
@@ -463,7 +464,8 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
             )
             source = asset_source(os.path.join(project_root, path))
         if source is None:
-            print(f"[Renderer] Background panorama not found: {path}")
+            from engine.missing_files import report_missing
+            report_missing(path, 'sky image')
             self._background_failed_path = path
             return False
 
@@ -1103,6 +1105,14 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
             # view distance in did nothing for the terrain's cost.
             self.render_terrain(projection, view, camera_pos, terrain, lights,
                                 frustum_planes=entity_planes)
+        # A map's other terrains (engine.terrain_set), each its own GL side.
+        drawn = []
+        for other in (config.get('terrains') or ())[1:]:
+            if other is not None and other.enabled:
+                self.render_terrain(projection, view, camera_pos, other, lights,
+                                    frustum_planes=entity_planes, first=False)
+                drawn.append(other.key)
+        self._free_unseen_terrains(drawn)
         if (config.get('play_mode', False)
                 and self._portal_gl_ready):
             # Portal discovery is a numeric EntityTable selection. No Thing
@@ -1219,6 +1229,10 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
                 lights, config)
         if etable is not None and len(etable.effect_slots):
             self.ensure_effect_frames(etable)
+        # Shimmering portals: their edges feathered into the opaque world
+        # now drawn around them (core/portal_shimmer; none noted: nothing).
+        if getattr(self, '_shimmer_pending', None):
+            portal_shimmer.draw_pending(self, projection, view)
         # Projected decals (blood): onto the opaque world just drawn, before
         # anything blended, so they lie under water and glass. A depth copy
         # they make is still this frame's opaque depth when the particles
@@ -1259,12 +1273,10 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
                     projection, view, etable, sprite_slots, camera_pos=camera_pos)
             sprites_drawn.append(True)
 
-        if current_mode == RENDER_MODE_UNLIT:
-            self.draw_textured_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, _tbl)
-        elif current_mode == RENDER_MODE_LIT:
-            self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
-        else:
-            self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
+        # Trigger and gravity volumes (editing only): see-through in every
+        # mode, at the editor's ToolOpacity. Unlit drew them with the
+        # textured pass, opaque, hiding what is inside them.
+        self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
         if current_mode == RENDER_MODE_LIT and brush_display_mode == 'Solid Lit':
             pass        # water was drawn as a solid, shaded brush (above)
         elif current_mode == RENDER_MODE_LIT:
@@ -1294,6 +1306,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
     def cleanup(self):
         """Release ForwardRenderer's own GL resources, then RendererCore's."""
         self._uniform_store.clear()
+        self._cleanup_pickup_pass()
         self._cleanup_background_image()
         self._cleanup_occlusion()
         if self._sprite_layers is not None:
@@ -1321,6 +1334,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
             except Exception:
                 pass
             self._terrain_gl_state = None
+        self._free_unseen_terrains(())
         if self._shadow_cubemaps:
             try:
                 gl_state.glDeleteTextures(self._shadow_cubemaps)
@@ -1387,6 +1401,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         self._effect_instance_capacity = 0
         self._explosion_uploaded = None
         release_heat_haze(self)
+        portal_shimmer.release(self)
         self._particle_instance_vbo = None
         self._particle_instance_capacity = 0
         self._particle_uploaded = None

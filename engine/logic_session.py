@@ -11,7 +11,6 @@ import threading
 import time
 
 from .change_journal import JOURNAL, STATE
-from .logic_combat import NO_PROJECTILES as _NO_PROJECTILES
 from .monster_ai import MonsterAIThread
 from .effect_table import EffectStore
 from . import player_starts as start_rules
@@ -199,11 +198,15 @@ class LogicSession:
             logic.parenting_runtime._init_parented_lights()
             logic.light_path_runtime.start()
             logic.parenting_runtime._init_parented_portals()
+            logic.parenting_runtime._init_parented_decals()
 
             # Bake swept-mesh collision for angled (clipped/convex) brushes so
             # they collide as real slopes/wedges. Must run before the spatial
             # grid is populated below so the grid indexes them by true bounds.
             logic.collision_runtime.prepare_angled_brush_collision()
+            # Solid curves collide as a rough mesh of their surface.
+            logic.collision_runtime._curve_collision_brushes = (
+                logic.collision_runtime.build_curve_collision_brushes())
 
             # Model files are read once for the session that starts here.
             logic.collision_runtime.forget_model_files()
@@ -293,6 +296,10 @@ class LogicSession:
                     for conn in get_connections(thing):
                         conn.reset()
 
+            # Gravity volumes: what the designer authored, to put back at Stop
+            # (the grid built below says where they are).
+            logic.gravity_runtime.start_session(logic.editor_state.brushes)
+
             # Build entity caches before constructing session-local physics.
             logic.world_runtime.build_entity_caches()
 
@@ -301,14 +308,18 @@ class LogicSession:
 
             self.spatial_grid = SpatialGrid(cell_size=512.0)
             self.spatial_grid.populate(
-                logic.editor_state.brushes + logic.collision_runtime._model_collision_brushes
-            )
+                logic.collision_runtime.world_collision_brushes())
             # The terrain is the world's too, and the editor can replace it
             # while the session runs: the grid asks for the current one.
             world_runtime = logic.world_runtime
             self.spatial_grid.set_terrain(lambda: world_runtime.terrain)
+            # The volumes the grid filed, live from here on: spawn I/O (below)
+            # and the physics world's first rebuild find them playing.
+            logic.gravity_runtime.sync(self.spatial_grid)
             if self.physics_enabled:
                 self.physics_world = Soma(self.spatial_grid)
+                # Gravity volumes (read only while any exist).
+                self.physics_world.gravity_field = logic.gravity_runtime
                 self.physics_world.rebuild(logic.collision_runtime._physics_body_brushes)
             else:
                 # Switched off: no physics world, and a prop_physics is scenery.
@@ -344,8 +355,8 @@ class LogicSession:
                     ):
                         del thing._fade_nominal
 
-            logic.combat_runtime._monster_projectiles.clear()
-            logic.combat_runtime.projectile_positions = _NO_PROJECTILES
+            # The store, and the lights rockets carried (session things).
+            logic.combat_runtime.clear_projectiles()
             logic.combat_runtime._gunfire_events.clear()
 
             # Spawn I/O is deliberately before timers and AI, matching the
@@ -401,6 +412,7 @@ class LogicSession:
             logic.parenting_runtime._reset_parented_lights()
             logic.light_path_runtime.stop()
             logic.parenting_runtime._reset_parented_portals()
+            logic.parenting_runtime._reset_parented_decals()
             logic.collision_runtime.clear_angled_brush_collision()
             logic.collision_runtime.forget_model_files()
             logic.interaction_runtime.current_hud_message = ""
@@ -429,6 +441,7 @@ class LogicSession:
             if self.spatial_grid is not None:
                 self.spatial_grid.clear()
             self.spatial_grid = None
+            logic.gravity_runtime.end_session()
 
             logic.mover_runtime.mover_path_states = {}
             logic.cutscene_runtime.state = None
@@ -445,8 +458,8 @@ class LogicSession:
             logic.portal_runtime.reset_session()
 
             logic.interaction_runtime.level_complete_ui = None
-            logic.combat_runtime._monster_projectiles.clear()
-            logic.combat_runtime.projectile_positions = _NO_PROJECTILES
+            # The store, and the lights rockets carried (session things).
+            logic.combat_runtime.clear_projectiles()
             logic.combat_runtime._gunfire_events.clear()
 
             self.reset_all_monsters(clear_dead=False)
@@ -596,6 +609,7 @@ class LogicSession:
         logic.collision_runtime._collision_brushes_cache = []
         logic.collision_runtime._collision_rows = None
         logic.collision_runtime._model_collision_brushes = []
+        logic.collision_runtime._curve_collision_brushes = []
         logic.collision_runtime._physics_body_brushes = []
         logic.mover_runtime._mover_brush_list = []
         logic.mover_runtime._door_brush_list = []
@@ -665,6 +679,7 @@ class LogicSession:
                     pass
 
             thing.properties.pop("is_shooting", None)
+            thing.properties.pop("alert_icon", None)
             thing.properties.pop("_vel_y", None)
             if clear_dead:
                 thing.properties.pop("dead", None)

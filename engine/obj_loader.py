@@ -386,7 +386,8 @@ class OBJLoader:
         reader = getattr(self, "_text_reader", None)
         mtl_text = reader(mtl_path) if reader else _read_text(mtl_path)
         if mtl_text is None:
-            print(f"[OBJLoader] MTL not found: {mtl_path}")
+            from engine.missing_files import report_missing
+            report_missing(mtl_path, 'material library', f"model {obj_path}")
             self._discover_base_color_texture(obj_path)
             return
         

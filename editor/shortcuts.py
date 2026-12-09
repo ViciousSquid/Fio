@@ -68,6 +68,11 @@ DECLARED = (
     ('Selection', 'Ctrl+Shift+T', 'Select partial tall'),
     ('Selection', 'Ctrl+Shift+I', 'Select complete tall'),
 
+    ('Component modes', '1', 'Select tool'),
+    ('Component modes', '2', 'Brush tool'),
+    ('Component modes', '3', 'Vertex mode'),
+    ('Component modes', '4', 'Edge mode'),
+    ('Component modes', '5', 'Face mode'),
     ('Component modes', 'Shift+V', 'Vertex mode'),
     ('Component modes', 'Shift+E', 'Edge mode'),
     ('Component modes', 'Shift+F', 'Face mode'),
@@ -83,6 +88,8 @@ DECLARED = (
      "Nudge the Surface Inspector's face's texture by its shift Step"),
     ('Brush and texture', 'Shift+5',
      "Fit the texture to the selected face (no face: every face of the selected brushes)"),
+    ('Brush and texture', 'Shift+6',
+     "Match the selected bevel's texture, scale and alignment to the corner it sits in"),
     ('Brush and texture', 'Enter', 'Apply the clip (in Clip mode)'),
     ('Brush and texture', 'Shift+Enter', 'Apply the clip keeping both sides'),
 
@@ -100,7 +107,7 @@ DECLARED = (
     ('Play mode', 'Esc', 'Pause menu (Save, Load, Options, Exit)'),
     ('Play mode', 'F6', 'Toggle model collision'),
     ('Play mode', 'F7', 'Monster Debug window (and its sight lines)'),
-    ('Play mode', 'F9', 'Toggle the lighting debug view'),
+    ('Play mode', 'F9', 'Toggle split-screen'),
     ('Play mode', 'F12', 'Leave kiosk mode'),
     ('Play mode', '1 2 3 4', 'Select weapon'),
 )

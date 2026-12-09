@@ -97,7 +97,7 @@ class PauseMenuWindow(FloatingWindow):
             selected = index == menu.selected and item.enabled
             painter.setPen(QPen(_ORANGE if selected else QColor(110, 110, 110), 2))
             painter.setBrush(QBrush(QColor(70, 45, 20, 235) if selected else QColor(35, 35, 35, 220)))
-            painter.drawRoundedRect(row, 5, 5)
+            painter.drawRect(row)
             colour = QColor(255, 255, 255) if item.enabled else QColor(120, 120, 120)
             text = ("●  " + item.label) if item.checked else item.label
             bar = None

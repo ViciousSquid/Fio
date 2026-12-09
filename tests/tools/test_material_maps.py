@@ -402,7 +402,11 @@ def test_tool_and_non_surface_textures_have_no_companions():
     assert 'water_normal.png' in checked
     assert any(rel.startswith('cookies/') for rel in checked)
     assert any(rel.startswith('effects/') for rel in checked)
-    assert 'nodraw.jpg' in checked
+    # The editor's own tool textures are in editor_tools.fiopak, not loose:
+    # tool textures by their folder, whatever their names.
+    from engine import tool_textures
+    assert all(mm.is_tool_texture(name) for name in tool_textures.ALL)
+    assert mm.is_tool_texture('tools/anything.png')
 
 
 def test_no_orphaned_companions_in_the_stock_textures():

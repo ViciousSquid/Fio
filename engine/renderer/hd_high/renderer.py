@@ -24,6 +24,7 @@ from engine.constants import (
     RENDER_MODE_LIT, RENDER_MODE_UNLIT, RENDER_MODE_WIREFRAME, RENDER_MODE_VERTEX)
 from ..core.heat_haze import release_heat_haze
 from ..core.raw_calls import uniform_matrix4
+from ..core import portal_shimmer
 
 # Camera render-distance cull. The pure per-object geometry lives in
 # engine.render_cull (GL-free, so it is unit-testable without a GL context) and
@@ -249,6 +250,9 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         #: The scene depth copy (_capture_scene_depth) holds this frame's
         #: opaque depth: made by the decal pass, reused by the particles.
         self._scene_depth_current = False
+        #: ``(read framebuffer, viewport)`` the depth copy was made from while
+        #: nothing has written depth since, else None (_scene_depth_still_held).
+        self._scene_depth_held = None
         #: Depth copies made so far (_capture_scene_depth), to tell whether
         #: the decal pass made one.
         self._scene_depth_copies = 0
@@ -481,7 +485,8 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
             )
             source = asset_source(os.path.join(project_root, path))
         if source is None:
-            print(f"[Renderer] Background panorama not found: {path}")
+            from engine.missing_files import report_missing
+            report_missing(path, 'sky image')
             self._background_failed_path = path
             return False
 
@@ -977,6 +982,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         # Set only by this frame's decal pass (and spent by the particles):
         # a portal view drawn before it must not read last frame's copy.
         self._scene_depth_current = False
+        self._scene_depth_held = None
         self.render_stats.total_brushes = len(config.get('all_brush_slots', ()))
         if not getattr(self, '_portal_scene_pass', False):
             self._stream_calls.clear()
@@ -1148,6 +1154,14 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
             # view distance in did nothing for the terrain's cost.
             self.render_terrain(projection, view, camera_pos, terrain, lights,
                                 frustum_planes=entity_planes)
+        # A map's other terrains (engine.terrain_set), each its own GL side.
+        drawn = []
+        for other in (config.get('terrains') or ())[1:]:
+            if other is not None and other.enabled:
+                self.render_terrain(projection, view, camera_pos, other, lights,
+                                    frustum_planes=entity_planes, first=False)
+                drawn.append(other.key)
+        self._free_unseen_terrains(drawn)
         if (config.get('play_mode', False)
                 and self._portal_gl_ready):
             # Portal discovery is a numeric EntityTable selection. No Thing
@@ -1273,6 +1287,10 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
                 lights, config)
         if etable is not None and len(etable.effect_slots):
             self.ensure_effect_frames(etable)
+        # Shimmering portals: their edges feathered into the opaque world
+        # now drawn around them (core/portal_shimmer; none noted: nothing).
+        if getattr(self, '_shimmer_pending', None):
+            portal_shimmer.draw_pending(self, projection, view)
         # Projected decals (blood): onto the opaque world just drawn, before
         # anything blended, so they lie under water and glass. A depth copy
         # they make is still this frame's opaque depth when the particles
@@ -1313,12 +1331,12 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
                     projection, view, etable, sprite_slots, camera_pos=camera_pos)
             sprites_drawn.append(True)
 
-        if current_mode == RENDER_MODE_UNLIT:
-            self.draw_textured_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, _tbl)
-        elif current_mode == RENDER_MODE_LIT:
-            self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
-        else:
-            self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
+        # Trigger and gravity volumes (editing only): see-through in every
+        # mode, at the editor's ToolOpacity. Unlit drew them with the
+        # textured pass, opaque, hiding what is inside them.
+        if len(transparent_brushes):
+            self._scene_depth_held = None       # these write depth
+        self.draw_lit_brushes_optimized(projection, view, camera_pos, transparent_brushes, lights, config, is_transparent_pass=True, table=_tbl)
         if current_mode == RENDER_MODE_LIT and brush_display_mode == 'Solid Lit':
             pass        # water was drawn as a solid, shaded brush (above)
         elif current_mode == RENDER_MODE_LIT:
@@ -1411,6 +1429,11 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         if prepass:
             stats = self.render_stats
             counted = (stats.visible_brushes, stats.visible_tris)
+            # The shaded pass draws the same rows from the same tables: it
+            # takes the stream keys the prepass took, so it finds their
+            # instance buffers (and what each pass keeps derived) already
+            # filled this frame, rather than filling a second copy of each.
+            stream_calls = dict(self._stream_calls)
             gl.glColorMask(gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE)
             phase, self._env_phase = self._env_phase, 4
             try:
@@ -1426,6 +1449,8 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
                     self._overdraw_pending = True
                     measure = False
             stats.visible_brushes, stats.visible_tris = counted
+            self._stream_calls.clear()
+            self._stream_calls.update(stream_calls)
             # Same programs, same vertices: the shaded pass meets exactly the
             # depth the prepass wrote.
             gl_state.glDepthFunc(gl.GL_LEQUAL)
@@ -1446,6 +1471,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
     def cleanup(self):
         """Release HDHighRenderer's own GL resources, then RendererCore's."""
         self._uniform_store.clear()
+        self._cleanup_pickup_pass()
         if self._overdraw_query:
             gl.glDeleteQueries(1, [self._overdraw_query])
             self._overdraw_query = 0
@@ -1478,6 +1504,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
             except Exception:
                 pass
             self._terrain_gl_state = None
+        self._free_unseen_terrains(())
         if self._shadow_cubemaps:
             try:
                 gl_state.glDeleteTextures(self._shadow_cubemaps)
@@ -1528,6 +1555,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         self.__dict__.pop('_occlusion_kept', None)
         self.__dict__.pop('_portal_culls', None)
         self._release_sprite_run_vaos()
+        self._release_own_sprite_buffers()
         for vao in (self._sprite_instance_vao, self._effect_instance_vao,
                     self._particle_instance_vao):
             if vao:
@@ -1544,6 +1572,7 @@ class HDHighRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin,
         self._effect_instance_capacity = 0
         self._explosion_uploaded = None
         release_heat_haze(self)
+        portal_shimmer.release(self)
         self._particle_instance_vbo = None
         self._particle_instance_capacity = 0
         self._particle_uploaded = None

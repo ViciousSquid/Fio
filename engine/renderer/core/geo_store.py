@@ -37,11 +37,16 @@ GL objects only; all decisions about *what* to draw stay in the passes.
 """
 
 import ctypes
+import itertools
 
 import numpy as np
 import OpenGL.GL as gl
 from . import gl_state
 from engine import change_detection
+
+#: Serials for :attr:`GeoStore.serial`: never reused, so a store that replaced
+#: another is never mistaken for it.
+_SERIALS = itertools.count(1)
 
 #: Largest page, in vertices: page-local indices then fit 16 bits.
 PAGE_VERTICES = 1 << 16
@@ -138,6 +143,10 @@ class GeoStore:
     """The pages, transform slots and index buffers of one renderer."""
 
     def __init__(self):
+        #: Moves whenever a mesh is placed or released (and so whenever a page
+        #: is made or deleted): what a pass derived from the pages -- which
+        #: are batchable, their VAOs -- stands while it does not.
+        self.serial = next(_SERIALS)
         #: Pages by index; None where a page was released (indices of live
         #: pages never change, since meshes hold them).
         self.pages = []
@@ -172,6 +181,7 @@ class GeoStore:
         count = len(vertices)
         if not count:
             return None
+        self.serial = next(_SERIALS)
         for index, page in enumerate(self.pages):
             if page is None:
                 continue
@@ -205,6 +215,7 @@ class GeoStore:
         return index, start
 
     def release(self, page, start, count):
+        self.serial = next(_SERIALS)
         held = self.pages[page]
         held.give(start, count)
         if held.used:

@@ -1,4 +1,4 @@
-"""File > Save As Minified...: a map saved as minified JSON is the same map
+"""Save As's minified file type: a map saved as minified JSON is the same map
 in a smaller file, stays minified on Save, and is read wherever a map is."""
 import json
 import zipfile
@@ -22,19 +22,26 @@ def _save_as(window, monkeypatch, path, minified):
     window.save_level_as()
 
 
-def test_the_file_menu_offers_save_as_minified(main_window):
+def test_save_as_offers_minified_as_a_file_type(main_window):
+    """Minified is a file type in Save As's dialog, not a menu entry of its own;
+    Ctrl+Shift+S is View > Save Layout's, not Save As's."""
     labels = [a.text().replace("&", "") for a in main_window.file_menu.actions()]
-    assert "Save As Minified..." in labels
-    assert labels.index("Save As Minified...") == labels.index("Save As...") + 1
+    assert "Save As..." in labels
+    assert not any("Minified" in label for label in labels)
+    save_as = main_window.file_menu.actions()[labels.index("Save As...")]
+    assert save_as.shortcut().isEmpty()
+    assert main_window.save_layout_action.shortcut().toString() == "Ctrl+Shift+S"
+    assert main_window.MAP_FILTER_MINIFIED != main_window.MAP_FILTER
 
 
-def test_save_as_minified_starts_the_dialog_on_minified(main_window, monkeypatch):
+def test_save_as_starts_the_dialog_on_the_maps_own_encoding(main_window, monkeypatch):
     asked = []
     monkeypatch.setattr(main_window, "_ask_save_path",
                         lambda start: asked.append(start) or ("", start))
-    main_window.save_level_as_minified()
     main_window.save_level_as()
-    assert asked == [True, False]
+    main_window.map_minified = True
+    main_window.save_level_as()
+    assert asked == [False, True]
 
 
 def test_a_minified_map_is_one_line_and_the_same_map(main_window, monkeypatch, tmp_path):

@@ -27,6 +27,12 @@ def test_the_texture_shows_the_frame_due_and_keeps_its_name(tmp_path, monkeypatc
     textures.mkdir(parents=True)
     write_gif(textures / "anim.gif")
     Image.new("RGB", (4, 4), (9, 9, 9)).save(textures / "still.png")
+    # The asset archives are found from the working directory the first time
+    # one is looked for, and kept: put back what was there, so the tests
+    # after this one look in the project's archives, not in tmp_path's.
+    from engine import asset_archives
+    monkeypatch.setitem(asset_archives._state, 'root', asset_archives._state['root'])
+    monkeypatch.setitem(asset_archives._state, 'archives', dict(asset_archives._state['archives']))
     monkeypatch.chdir(tmp_path)
 
     with GLTestContext():

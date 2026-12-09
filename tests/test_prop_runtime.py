@@ -484,7 +484,7 @@ def test_on_carried_show_keeps_the_body_in_the_hands(real_logic):
     assert list(prop.pos) != pytest.approx([0.0, 40.0, 60.0])
 
 
-@pytest.mark.parametrize('mass', [Soma.HEAVY_MASS, 1000.0])
+@pytest.mark.parametrize('mass', [Soma.HEAVY_MASS, 20000.0])
 def test_a_prop_at_the_heaviest_mass_cannot_be_picked_up(real_logic, mass):
     prop = Prop(pos=[0.0, 40.0, 60.0], properties={
         'carry_enabled': True, 'physics_enabled': True, 'no_collision': False,
@@ -526,7 +526,7 @@ def test_a_scaled_up_carried_body_never_fills_the_view(real_logic):
     assert near_side >= PropSession.MIN_CARRY_GAP - 7.0   # carry_offset is 6 down
 
 
-@pytest.mark.parametrize('heavier', [3.0, 9.0])
+@pytest.mark.parametrize('heavier', [3.0, 9.0])           # times the standard 20 kg
 def test_fire_throws_a_held_body_and_a_heavier_one_goes_less_far(real_logic, heavier):
     """Fire throws what is held with the same effort whatever its mass: the
     throw's speed falls with the square root of the mass, and so does how
@@ -534,7 +534,7 @@ def test_fire_throws_a_held_body_and_a_heavier_one_goes_less_far(real_logic, hea
     def thrown(mass):
         prop = Prop(pos=[0.0, 40.0, 60.0], properties={
             'carry_enabled': True, 'physics_enabled': True, 'no_collision': False,
-            'mass': mass})
+            'mass': 20.0 * mass})
         logic, session, events = _carry_world(real_logic, prop, 32.0)
         physics = logic.session_runtime.physics_world
         session.tick(1 / 60, use_pressed=True)

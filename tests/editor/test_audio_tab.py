@@ -1,8 +1,8 @@
 """The Asset Browser's Audio tab, and Speakers playing only from its folders.
 
-The tab shows assets/sounds or assets/music (an orange link toggles them, as
-the Maps tab toggles Maps and Packages), each with the folder panel (☰) for
-its subfolders. Double-clicking a sound gives it to the selected Speakers.
+The tab lists every sound under assets/sounds or assets/music (an orange
+link toggles them, as the Maps tab toggles Maps and Packages), subfolders
+included; the folder panel (☰) narrows it to one subfolder. Double-clicking a sound gives it to the selected Speakers.
 """
 
 import os
@@ -45,7 +45,8 @@ def test_audio_tab_shows_sounds_then_music_with_their_subfolders(browser, projec
     tabs = [browser.tabs.tabText(i) for i in range(browser.tabs.count())]
     assert tabs == ["Textures", "Models", "Maps", "Audio"]
     tab = browser.tab_audio
-    assert tab.audio_mode == "sounds" and _names(tab) == ["beep.wav"]
+    # Every sound under the folder, subfolders too: the sounds folder by default.
+    assert tab.audio_mode == "sounds" and _names(tab) == ["beep.wav", "ui/click.wav"]
     assert "Sounds" in tab.audio_header.text()
 
     tab.tree_toggle_btn.click()                          # the ☰ folder panel
@@ -57,14 +58,14 @@ def test_audio_tab_shows_sounds_then_music_with_their_subfolders(browser, projec
 
     tab.toggle_audio_folder()
     assert tab.audio_mode == "music" and "Music" in tab.audio_header.text()
-    assert _names(tab) == ["theme.ogg"]
+    assert _names(tab) == ["theme.ogg", "act1/boss.mp3"]
     root = tab.tree_view.rootIndex()
     assert os.path.samefile(tab.dir_model.filePath(root), project / "assets" / "music")
     tab.load_directory(str(project / "assets" / "music" / "act1"))
     assert _names(tab) == ["boss.mp3"]
 
     tab.toggle_audio_folder()
-    assert tab.audio_mode == "sounds" and _names(tab) == ["beep.wav"]
+    assert tab.audio_mode == "sounds" and _names(tab) == ["beep.wav", "ui/click.wav"]
 
 
 def test_a_sound_is_not_a_texture(browser):
@@ -254,3 +255,32 @@ def test_preload_reuses_archive_skips_bad_sound_and_preserves_aliases(
         'assets/sounds/ui/click.ogg': b'click',
     }
     assert len(opened) == 1 and opened[0].fp is None
+
+
+def _notices():
+    from editor import debug_console as dc
+    return [text for _serial, level, text in dc.get_debug_logger().toasts()
+            if level == 'notice']
+
+
+def test_a_skipped_sound_is_a_yellow_console_toast_once_a_level(
+        main_window, project, monkeypatch):
+    view = main_window.view_3d
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(view.audio, "_ensure_pygame_mixer", lambda: True)
+    main_window.debug_console.clear()
+    for _ in range(5):
+        assert view.audio._get_sound_instance("assets/sounds/death.mp3") is None
+    assert _notices() == ["Sound skipped: assets/sounds/death.mp3 (file not found)"]
+    view.audio.begin_level([])                  # a new level says so again
+    view.audio._get_sound_instance("assets/sounds/death.mp3")
+    assert len(_notices()) >= 1 and _notices()[-1].startswith("Sound skipped")
+
+
+def test_no_skipped_sound_toast_while_the_mixer_is_down(main_window, project, monkeypatch):
+    view = main_window.view_3d
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(view.audio, "_ensure_pygame_mixer", lambda: False)
+    main_window.debug_console.clear()
+    view.audio._get_sound_instance("assets/sounds/nope.wav")
+    assert _notices() == []

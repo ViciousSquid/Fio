@@ -1,6 +1,6 @@
 # Native kiosk presentation
 
-`[Kiosk] native_surface = True` makes kiosk mode present frames on a native window instead of through the editor's 3D view. It is off by default, and the shipped `settings.ini` says so.
+`[Kiosk] native_surface = True` makes kiosk mode present frames on a native window instead of through the editor's 3D view. It is on by default, for every renderer, and the shipped `settings.ini` says so. Choosing a renderer does not change it. Where the platform cannot present natively, kiosk mode stays on the 3D view.
 
 There are three ways to set it:
 
@@ -8,7 +8,7 @@ There are three ways to set it:
 * The console: `r_nativekiosk on|off|toggle`. This saves the value, and switches a running kiosk mode at once. It is user-only: map logic cannot change it.
 * `settings.ini` directly.
 
-The widget path stays the default until measurements on real hardware (the Snapdragon target) justify a change. Even then it stays a choice per machine: on a platform where native presentation is no faster, the widget is simply the better presentation there.
+Native presentation is the default from 3.6.0. It removes one full-screen composition copy and about a frame of latency, whichever renderer draws; that copy is the largest share of a frame where the frame has the fewest passes (Classic, on a tile-based GPU such as the Snapdragon target's Adreno). It stays a choice per machine: on a platform where native presentation is no faster, turn it off there. Earlier builds tied it to the renderer (on with HD_High, off otherwise); a `settings.ini` saved by one of them keeps the value it saved.
 
 ## What it is, and what it is not
 

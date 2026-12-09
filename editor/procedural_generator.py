@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import pyqtSignal, QTimer
 
 from engine.items import DEFAULT_DEFINITIONS
+from engine.tool_textures import NODRAW  # tools/nodraw.jpg, in editor_tools.fiopak
 
 # ----------------------------------------------------------------------
 # Constants
@@ -359,7 +360,7 @@ def generate_brushes_from_grid(grid_map, wall_tex, floor_tex, yield_hook=None):
 
     ground_tex = {f: floor_tex for f in ["north","south","east","west","top","down"]}
     for f in ["north","south","east","west","down"]:
-        ground_tex[f] = "nodraw.jpg"
+        ground_tex[f] = NODRAW
     brushes.append({
         "pos": [ground_center_x, GROUND_Y, ground_center_z],
         "size": [ground_width, FLOOR_THICK, ground_depth],
@@ -371,7 +372,7 @@ def generate_brushes_from_grid(grid_map, wall_tex, floor_tex, yield_hook=None):
 
     ceil_tex = {f: floor_tex for f in ["north","south","east","west","top","down"]}
     for f in ["north","south","east","west","top"]:
-        ceil_tex[f] = "nodraw.jpg"
+        ceil_tex[f] = NODRAW
     brushes.append({
         "pos": [ground_center_x, FLOOR_SURFACE + 600, ground_center_z],
         "size": [ground_width, 64, ground_depth],
@@ -422,7 +423,7 @@ def generate_brushes_from_grid(grid_map, wall_tex, floor_tex, yield_hook=None):
                             }[face]
                             for hidden_face in ["north","south","east","west","top","down"]:
                                 if hidden_face != visible_face:
-                                    tex[hidden_face] = "nodraw.jpg"
+                                    tex[hidden_face] = NODRAW
                             brushes.append({
                                 "pos": pos,
                                 "size": size,
@@ -455,7 +456,7 @@ def generate_brushes_from_grid(grid_map, wall_tex, floor_tex, yield_hook=None):
                         }[face]
                         for hidden_face in ["north","south","east","west","top","down"]:
                             if hidden_face != visible_face:
-                                tex[hidden_face] = "nodraw.jpg"
+                                tex[hidden_face] = NODRAW
                         brushes.append({
                             "pos": pos,
                             "size": size,
@@ -474,7 +475,7 @@ def generate_brushes_from_grid(grid_map, wall_tex, floor_tex, yield_hook=None):
         tex = {f: wall_tex for f in ["north","south","east","west","top","down"]}
         tex['down'] = floor_tex
         for hidden_face in ["north","south","east","west","top"]:
-            tex[hidden_face] = "nodraw.jpg"
+            tex[hidden_face] = NODRAW
         brushes.append({
             "pos": [cx + w/2, FLOOR_SURFACE + ceil_h, cz + h/2],
             "size": [w, 64, h],
@@ -547,7 +548,7 @@ def generate_brushes_from_grid(grid_map, wall_tex, floor_tex, yield_hook=None):
                 visible_faces.add("north")
             for hidden_face in ["north", "south", "east", "west", "top", "down"]:
                 if hidden_face not in visible_faces:
-                    tex[hidden_face] = "nodraw.jpg"
+                    tex[hidden_face] = NODRAW
             brushes.append({
                 "pos":       [vx * CELL_SIZE, FLOOR_SURFACE + h / 2, vz * CELL_SIZE],
                 "size":      [64, h, 64],
@@ -618,7 +619,7 @@ def generate_step_brushes(start_u, v_center, run_axis, width, base_y, total_rise
             visible_faces.update({"south", "east", "west"})
         for hidden_face in ["north", "south", "east", "west", "top", "down"]:
             if hidden_face not in visible_faces:
-                tex[hidden_face] = "nodraw.jpg"
+                tex[hidden_face] = NODRAW
         brushes.append({
             "pos": pos,
             "size": size,
@@ -676,7 +677,7 @@ def generate_mezzanine_for_room(room, floor_height, wall_tex, floor_tex, room_in
     tex["top"] = floor_tex          # walking surface of the upper floor
     tex["down"] = floor_tex         # underside seen from the lower floor
     for hidden_face in ["north", "south", "east", "west"]:
-        tex[hidden_face] = "nodraw.jpg"
+        tex[hidden_face] = NODRAW
     if run_axis == 'x':
         pos = [plat_u_center, plat_center_y, v_center]
         size = [plat_len, MEZZANINE_THICK, width]
@@ -944,6 +945,7 @@ def create_map_data(params, yield_hook=None):
                     "sprite_height": 160,
                     "sight": 512,
                     "non_hostile": False,
+                    "portal_aware": False,
                     "dead": False,
                     "id": f"monster_{i}"
                 },
