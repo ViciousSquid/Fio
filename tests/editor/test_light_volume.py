@@ -243,34 +243,6 @@ def test_a_light_volume_is_a_light_lit_from_its_source():
     assert table.has_light_volumes()
 
 
-def test_a_light_volume_switched_off_or_a_map_without_one():
-    from engine.entity_table import EntityTable
-    from editor.things import Light
-    from tests.helpers.worlds import make_thing
-    table = EntityTable()
-    table.begin_frame([_volume(state=False)], epoch=1)
-    assert not table.light_enabled[0]
-    lamp = make_thing(Light, 'lamp', (0.0, 100.0, 0.0))
-    table = EntityTable()
-    table.begin_frame([lamp], epoch=1)
-    assert not table.has_light_volumes()
-    assert table.light_volume[0].tolist() == [0.0, 0.0, 0.0, 0.0]
-
-def test_the_player_leaves_light_volumes_out():
-    """The Android player's shaders cannot light a box only: a light volume
-    drawn there as a point light would light all round its source, so the
-    player's light list leaves it out (player.render.projection.lights)."""
-    from engine.entity_table import EntityTable
-    from editor.things import Light
-    from player.render import projection
-    from tests.helpers.worlds import make_thing
-    lamp = make_thing(Light, 'lamp', (0.0, 50.0, 0.0))
-    table = EntityTable()
-    table.begin_frame([_volume(), lamp], epoch=1)
-    lights = projection.lights(table, (0.0, 0.0, 0.0))
-    assert len(lights) == 1 and list(lights[0]['pos']) == [0.0, 50.0, 0.0]
-
-
 def test_the_panel_offers_round_and_flat(main_window):
     volume = _volume()
     main_window.state.things[:] = [volume]

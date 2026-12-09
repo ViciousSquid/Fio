@@ -12,6 +12,8 @@ windowing, input and graphics-API layers are player-specific.
 Public surface
 --------------
 - :mod:`player.runtime.fiopak`        streaming ``.fiopak`` package reader
+- :mod:`player.render`        the frame: Classic's world (the desktop's
+                              renderer, on ES 3.2), the HUD and touch controls
 - :mod:`player.gles_shaders`  desktop GLSL 3.30 -> OpenGL ES 3.x translation
 - :mod:`player.input`         touch + gamepad -> normalized input state
 - :mod:`player.platform`      host abstraction, lifecycle, adaptive resolution

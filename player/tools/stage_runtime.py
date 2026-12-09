@@ -51,6 +51,11 @@ CLASSIC_FONTS = ('assets/fonts/editor/FioUI-Regular.ttf', 'assets/fonts/editor/F
                  'assets/fonts/VT323-Regular.ttf')
 
 
+#: The editor's own models a played world still names (inside this archive).
+EDITOR_ARCHIVE = 'assets/editor.fiopak'
+EDITOR_MODELS = ('assets/editor/playerstart.obj', 'assets/editor/playerstart.mtl')
+
+
 def _literal_values(path, *names):
     """Top-level ``NAME = literal`` values of a source file, read without
     importing it (the build's staging Python has no numpy, which the engine
@@ -156,18 +161,28 @@ def prepare_runtime(private, project=None):
         '        return Prop\n'
         '    raise AttributeError(name)\n')
     copy_source('player/android_entrypoint.py', 'main.py')
-    # Renderer-owned textures match desktop without depending on map assets.
-    copy_source('assets/noise_3d.bin', 'player/runtime/noise_3d.bin')
-    copy_source('assets/textures/water_normal.png', 'player/runtime/water_normal.png')
     # The Fio logo on the start page.
     copy_source('assets/logo.png', 'player/runtime/logo.png')
-    # Blood decals are the engine's, not a map's: they ship with the player.
-    for path in sorted((project / 'assets/textures/decals').glob('blood_*.png')):
-        copy_source(f'assets/textures/decals/{path.name}', f'player/runtime/decals/{path.name}')
+    # Copies an older staging made for the player's own renderer.
+    for stale in ('noise_3d.bin', 'water_normal.png'):
+        (private / 'player/runtime' / stale).unlink(missing_ok=True)
+    shutil.rmtree(private / 'player/runtime/decals', ignore_errors=True)
     # Classic (player/render/classic_view.py) loads the engine's own assets
     # by their project paths, as it does on desktop.
     for relative in classic_assets(project):
         copy_source(relative, relative)
+    # The player start's sign: hidden in a played game, but Classic sizes
+    # every model row for culling before hiding any (classic_view.play_hidden).
+    import zipfile
+    archive = project / EDITOR_ARCHIVE
+    sources[EDITOR_ARCHIVE] = hashlib.sha256(archive.read_bytes()).hexdigest()
+    with zipfile.ZipFile(archive) as editor_assets:
+        for member in EDITOR_MODELS:
+            destination = (private / member).resolve()
+            if not destination.is_relative_to(private):
+                raise ValueError('Runtime staging path escapes its destination')
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(editor_assets.read(member))
     for source, digest in sources.items():
         if hashlib.sha256((project / source).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f'Project source changed during staging: {source}')

@@ -58,7 +58,8 @@ DEPENDENCY_LIGHT_MODULES = [
     "editor.component_edit",
     # The player
     "player.render.glmath",
-    "player.render.scene",
+    "player.render.classic_view",
+    "player.render.quality",
     "engine.fiopak",
     "engine.package_assets",
 ]

@@ -1,6 +1,10 @@
-"""Real ES 3 context and pixel checks, without a window or Android device.
+"""Real ES 3 (or desktop GL 3.3) context and pixel checks, without a window
+or an Android device: the player's frame -- Classic's world, the HUD, the
+pause menu and the touch controls -- on Mesa.
 
-Run with PYOPENGL_PLATFORM=egl EGL_PLATFORM=surfaceless python -m player.tools.smoke_gles.
+Run from the staged runtime (``python -m player.tools.stage_runtime DIR``;
+the engine finds its assets from the working directory, as on Android) with
+PYOPENGL_PLATFORM=egl EGL_PLATFORM=surfaceless python -m player.tools.smoke_gles.
 Requires Mesa EGL/GLES (software rendering is sufficient).
 """
 import ctypes
@@ -8,22 +12,47 @@ import io
 import json
 import zipfile
 
+SIZE = 128
+
+#: Every face of the room's brushes: one red texture from the package.
+RED = {face: 'red.png' for face in ('north', 'south', 'east', 'west', 'top', 'down')}
+
+
+def red_room(path):
+    """A closed red room around a player start, lit, as a package file:
+    Classic reads a package's assets in place, by path."""
+    from PIL import Image
+    texture = io.BytesIO()
+    Image.new('RGB', (8, 8), (255, 0, 0)).save(texture, format='PNG')
+    walls = [([0, -8, 0], [512, 16, 512]), ([0, 264, 0], [512, 16, 512]),
+             ([0, 128, -256], [512, 256, 16]), ([0, 128, 256], [512, 256, 16]),
+             ([-256, 128, 0], [16, 256, 512]), ([256, 128, 0], [16, 256, 512])]
+    data = {'brushes': [{'pos': pos, 'size': size, 'textures': dict(RED)} for pos, size in walls],
+            'things': [{'type': 'PlayerStart', 'pos': [0, 40, 0], 'properties': {'angle': 90}},
+                       {'type': 'Light', 'pos': [0, 128, 0],
+                        'properties': {'radius': 900, 'intensity': 1.5}}]}
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr('metadata.json', json.dumps({'map_path': 'maps/room.json'}))
+        archive.writestr('maps/room.json', json.dumps(data))
+        archive.writestr('assets/textures/red.png', texture.getvalue())
+
 
 def main():
-    import sys
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--desktop', action='store_true')
     parser.add_argument('--quality', choices=('reference', 'mobile'), default='reference')
     parser.add_argument('--fixture', required=True, help='World exported by the desktop exporter')
-    parser.add_argument('--evidence', help='Directory for rendering pixel-check images')
+    parser.add_argument('--evidence', help='Directory for the frames checked, as PNGs')
     args = parser.parse_args()
     desktop = args.desktop
+    import tempfile
+    from pathlib import Path
     import numpy as np
     from OpenGL import EGL, GL
     from PIL import Image
-    from player.runtime.fiopak import FioPackage
-    from player.render.renderer import GLESRenderer
+    from player.render.quality import resolve
+    from player.render.renderer import BACKGROUND, GLESRenderer
 
     display = EGL.eglGetDisplay(EGL.EGL_DEFAULT_DISPLAY)
     major, minor = ctypes.c_int(), ctypes.c_int()
@@ -42,99 +71,107 @@ def main():
                           if desktop else (ctypes.c_int * 3)(EGL.EGL_CONTEXT_CLIENT_VERSION, 3, EGL.EGL_NONE))
     context = EGL.eglCreateContext(display, config, EGL.EGL_NO_CONTEXT, context_attributes)
     surface = EGL.eglCreatePbufferSurface(display, config,
-        (ctypes.c_int * 5)(EGL.EGL_WIDTH, 128, EGL.EGL_HEIGHT, 128, EGL.EGL_NONE))
+        (ctypes.c_int * 5)(EGL.EGL_WIDTH, SIZE, EGL.EGL_HEIGHT, SIZE, EGL.EGL_NONE))
     EGL.eglMakeCurrent(display, surface, surface, context)
+
+    def pixels():
+        raw = GL.glReadPixels(0, 0, SIZE, SIZE, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE)
+        return np.frombuffer(raw, dtype=np.uint8).reshape(SIZE, SIZE, 4).copy()
+
+    def save(name, image):
+        if args.evidence:
+            Path(args.evidence).mkdir(parents=True, exist_ok=True)
+            Image.fromarray(image[::-1]).save(Path(args.evidence) / name)
+
+    def no_gl_error(what):
+        error = GL.glGetError()
+        assert error == GL.GL_NO_ERROR, f'{what}: GL error {error:#x}'
+
     try:
         print(GL.glGetString(GL.GL_VERSION).decode())
-        from player.render.quality import resolve
         renderer = GLESRenderer(gles=not desktop, quality=resolve(args.quality))
         renderer.on_gl_ready()
-        renderer.resize(128, 128)
+        renderer.resize(SIZE, SIZE)
 
         def recreate_context():
+            """Android's lost surface: a new context, every GL name gone."""
             nonlocal context
             EGL.eglMakeCurrent(display, EGL.EGL_NO_SURFACE, EGL.EGL_NO_SURFACE, EGL.EGL_NO_CONTEXT)
             EGL.eglDestroyContext(display, context)
-            context = EGL.eglCreateContext(display, config, EGL.EGL_NO_CONTEXT,
-                                          context_attributes)
+            context = EGL.eglCreateContext(display, config, EGL.EGL_NO_CONTEXT, context_attributes)
             EGL.eglMakeCurrent(display, surface, surface, context)
             renderer.on_gl_ready()
-            renderer.resize(128, 128)
+            renderer.resize(SIZE, SIZE)
 
+        # Before any world: the background.
         renderer.render()
-        empty = np.frombuffer(GL.glReadPixels(0, 0, 128, 128, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE), dtype=np.uint8)
-        texture = io.BytesIO()
-        Image.new("RGB", (2, 2), (255, 0, 0)).save(texture, format="PNG")
-        archive = io.BytesIO()
-        with zipfile.ZipFile(archive, "w") as zf:
-            zf.writestr("metadata.json", json.dumps({"map_path": "maps/test.json"}))
-            zf.writestr("maps/test.json", json.dumps({"brushes": [
-                {"pos": [0, 0, -5], "size": [3, 3, 1], "textures": {"north": "red.png"}}
-            ]}))
-            zf.writestr("assets/textures/red.png", texture.getvalue())
-        with FioPackage.from_bytes(archive.getvalue()) as package:
-            renderer.load_scene(package.load_start_map(), package)
-            state = {"cam_pos": (0, 0, 0), "cam_yaw": -90, "cam_pitch": 0}
-            for reload_context in (False, True):
-                if reload_context:
-                    recreate_context()
-                renderer.render(state)
-                pixel = np.frombuffer(GL.glReadPixels(64, 64, 1, 1, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE), dtype=np.uint8)
-                assert abs(int(pixel[0])-26) <= 2 and pixel[1] < 2 and pixel[2] < 2, pixel  # desktop ambient is 0.1
-                assert GL.glGetError() == GL.GL_NO_ERROR
-                from player.input.touch import TouchControls
-                from player.input.state import InputState
-                renderer.render_overlay(TouchControls(), InputState(), 128, 128)
-                assert GL.glGetError() == GL.GL_NO_ERROR
-                renderer.render_ui({'hud': 'Health 100', 'paused': True}, 128, 128)
-                assert GL.glGetError() == GL.GL_NO_ERROR
-                renderer.render_ui({'hud': 'Health 100', 'paused': False}, 128, 128)
-                assert GL.glGetError() == GL.GL_NO_ERROR
-            assert np.ptp(empty) > 20, "Reference view was blank"
-        from player.tools.check_rendering import run
-        run(renderer, args.evidence)
-        from player.tools.check_mobile_rendering import run as check_mobile
-        check_mobile(renderer)
-        from player.tools.check_water import run as check_water
-        check_water(renderer, args.evidence, recreate_context)
-        from player.tools.check_decals import run as check_decals
-        check_decals(renderer, args.evidence)
-        from player.world import PlayerWorld
-        from player.render import glmath
-        world = PlayerWorld({'terrain_data': {'enabled': True, 'solid': True, 'use_textures': False,
-                             'min_chunk_x': 0, 'max_chunk_x': 0, 'min_chunk_z': 0, 'max_chunk_z': 0},
-                             'brushes': [], 'things': []})
-        try:
-            renderer.load_scene(world.data, world=world)
-            terrain_state = {'cam_pos': (128, 1000, 128),
-                             'view': glmath.look_at((128, 1000, 128), (128, 0, 128), (0, 0, -1))}
-            for _ in range(5):
-                renderer.render(terrain_state)
-            assert renderer._terrain_gl.total_triangles > 0, 'Terrain drew no geometry'
-            assert GL.glGetError() == GL.GL_NO_ERROR
-        finally:
-            world.close()
-        import tempfile
-        from pathlib import Path
+        empty = pixels()
+        np.testing.assert_allclose(empty[SIZE // 2, SIZE // 2, :3], np.array(BACKGROUND) * 255, atol=2)
+        no_gl_error('empty frame')
+
         from player.app import FioPlayerApp
         from player.input.state import InputState
+        from player.input.touch import TouchControls
+        from player.runtime.fiopak import FioPackage
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(args.fixture)
-            app = FioPlayerApp(FioPackage.open(path))
+            room = Path(directory) / 'room.fiopak'
+            red_room(room)
+            app = FioPlayerApp(FioPackage.open(room))
             app.renderer = renderer
             try:
                 app._load_level(app.package.start_map_path())
-                assert any(source[0] == 'model' for source in renderer._draw_sources.values()), 'Packaged OBJ not uploaded'
-                app.world.step(1/30, InputState(), app.cam_yaw, 0)
-                renderer.render(app._render_state())
-                app.world.request_level_change('sub/second.json')
-                app._advance_level()
-                assert app.map_path == 'maps/sub/second.json'
-                renderer.render(app._render_state())
-                assert GL.glGetError() == GL.GL_NO_ERROR
+                for reload_context in (False, True):
+                    if reload_context:
+                        recreate_context()
+                    for _ in range(3):
+                        app.world.step(1 / 30, InputState(), app.cam_yaw, 0)
+                        renderer.render(app._render_state())
+                    frame = pixels()
+                    save(f'room{"-reloaded" if reload_context else ""}.png', frame)
+                    red, green, blue = (int(v) for v in frame[SIZE // 2, SIZE // 2, :3])
+                    # Classic drew the package's red texture, lit: not the
+                    # background, and red.
+                    assert red > 40 and red > green + 25 and red > blue + 25, (red, green, blue)
+                    assert renderer.frame_stats['draw_calls'] > 0
+                    no_gl_error('Classic world')
+                    renderer.render_overlay(TouchControls(), InputState(), SIZE, SIZE)
+                    no_gl_error('touch controls')
+                    renderer.render_ui({'hud': 'Health 100', 'paused': True}, SIZE, SIZE)
+                    menu = pixels()
+                    assert not np.array_equal(menu, frame), 'The pause menu drew nothing'
+                    no_gl_error('pause menu')
+                    renderer.render_ui({'hud': 'Health 100', 'paused': False}, SIZE, SIZE)
+                    no_gl_error('HUD')
+                    if reload_context:
+                        np.testing.assert_allclose(frame[SIZE // 2, SIZE // 2, :3], before, atol=3)
+                    before = frame[SIZE // 2, SIZE // 2, :3].astype(int)
             finally:
+                app.renderer = None      # the next world draws with it too
                 app._on_shutdown()
-        print("PASS: ZIP texture/model, shared terrain, level transition, HUD/menu, resource reload, GL errors")
+
+        # The desktop-exported fixture: a packaged OBJ, and a level change.
+        app = FioPlayerApp(FioPackage.open(Path(args.fixture)))
+        app.renderer = renderer
+        try:
+            app._load_level(app.package.start_map_path())
+            for _ in range(3):
+                app.world.step(1 / 30, InputState(), app.cam_yaw, 0)
+                renderer.render(app._render_state())
+            models = renderer.classic.renderer.loaded_models
+            assert any(str(name).endswith('triangle.obj') for name in models), 'Packaged OBJ not loaded'
+            save('fixture.png', pixels())
+            app.world.request_level_change('sub/second.json')
+            app._advance_level()
+            assert app.map_path == 'maps/sub/second.json'
+            renderer.render(app._render_state())
+            no_gl_error('level change')
+        finally:
+            app.renderer = None
+            app._on_shutdown()
+        renderer.close()
+        no_gl_error('close')
+        print("PASS: Classic world (package texture, lit), lost context, HUD/menu/controls, "
+              "packaged OBJ, level change, GL errors")
     finally:
         EGL.eglMakeCurrent(display, EGL.EGL_NO_SURFACE, EGL.EGL_NO_SURFACE, EGL.EGL_NO_CONTEXT)
         EGL.eglDestroySurface(display, surface)

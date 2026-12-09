@@ -505,7 +505,6 @@ The frame's light list is the EntityTable's light rows: Lights, emissive decals 
 |---|---:|---|
 | `lit`, `textured`, and their instanced variants | 128 | `shaders.MAX_LIGHTS` |
 | the same in low-power mode | 48 | `shaders.MAX_LIGHTS_ARM` |
-| the Android player's programs | 32 | `shaders.MAX_LIGHTS_PLAYER` |
 | `water` | 8 | `shaders.MAX_LIGHTS_WATER` |
 | `terrain` | 8 (nearest to the camera) | `shaders.MAX_LIGHTS_TERRAIN` |
 

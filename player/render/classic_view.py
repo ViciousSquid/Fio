@@ -17,26 +17,38 @@ import configparser
 import os
 import time
 
-#: Classic's settings on a phone: its low-power lighting, and smaller
-#: shadow and sky maps (settings.ini's [Renderer] on desktop).
-MOBILE_SETTINGS = {
-    'lowpower_mode': 'True',
-    'shadows_enabled': 'True',
-    'shadow_map_size': '512',
-    'sky_cubemap_size': '256',
-}
 
-
-def settings(values=None):
+def settings(values=()):
+    """Classic's settings: *values*, ``(key, value)`` pairs of its
+    ``[Renderer]`` section (``player.render.quality``)."""
     config = configparser.ConfigParser()
-    config['Renderer'] = dict(MOBILE_SETTINGS if values is None else values)
+    config['Renderer'] = dict(values)
     return config
+
+
+def play_hidden(table, hidden):
+    """*hidden* (the world's ``thing_hidden``) with the editor-only models
+    hidden too: the player start's sign is editor artwork, which a played
+    game neither ships (it is in ``assets/editor.fiopak``) nor shows."""
+    if table is None or not table.count:
+        return hidden
+    import numpy as np
+    from engine.entity_table import ENT_EDITOR_MODEL
+    editor = (table.class_bits[:table.count] & ENT_EDITOR_MODEL) != 0
+    if not editor.any():
+        return hidden
+    if hidden is None:
+        merged = np.zeros(len(table.class_bits), dtype=bool)
+    else:
+        merged = np.array(hidden, dtype=bool, copy=True)
+    merged[:table.count] |= editor[:len(merged)]
+    return merged
 
 
 class ClassicView:
     """Classic drawing one player world (``player.world.PlayerWorld``)."""
 
-    def __init__(self, *, gles=True, renderer_settings=None):
+    def __init__(self, *, gles=True, renderer_settings=()):
         self.gles = gles
         self.renderer_settings = renderer_settings
         self.renderer = None
@@ -152,7 +164,7 @@ class ClassicView:
             'all_brush_slots': state.all_brush_slots,
             'entity_table': state.entity_table,
             'visible_thing_slots': state.visible_thing_slots,
-            'thing_hidden': state.thing_hidden,
+            'thing_hidden': play_hidden(state.entity_table, state.thing_hidden),
             'hide_hidden_lights': False,
             'light_focus': (float(focus[0]), float(focus[1]), float(focus[2])),
             'light_fade_range': state.light_fade_range,

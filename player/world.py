@@ -22,11 +22,10 @@ from .input.state import (ACTION_JUMP, ACTION_CROUCH, ACTION_SPRINT, ACTION_USE,
                           ACTION_WEAPON)
 
 
-#: The blood decal images ship with the player (staged by
-#: player.tools.stage_runtime); a played package brings its own placed ones.
-BUNDLED_DECALS = Path(__file__).resolve().parent / 'runtime' / 'decals'
-#: Where a development checkout keeps them, for the desktop harness.
-PROJECT_DECALS = Path(__file__).resolve().parents[1] / 'assets' / 'textures' / 'decals'
+#: The blood decal images: the engine's own, at their project path in a
+#: checkout and in the APK (player.tools.stage_runtime.classic_assets); a
+#: played package brings its own placed ones.
+DECALS = Path(__file__).resolve().parents[1] / 'assets' / 'textures' / 'decals'
 
 
 def decal_source(package=None):
@@ -37,9 +36,8 @@ def decal_source(package=None):
     the exporter packs the ones its decals name)."""
     from engine.decal_textures import IMAGE_SUFFIXES, DecalSource
     images, fonts = {}, {}
-    folder = BUNDLED_DECALS if BUNDLED_DECALS.is_dir() else PROJECT_DECALS
-    if folder.is_dir():
-        for path in folder.glob('blood_*.png'):
+    if DECALS.is_dir():
+        for path in DECALS.glob('blood_*.png'):
             images[path.name] = path.read_bytes
     if package is not None:
         for name in package.namelist():
@@ -278,20 +276,6 @@ class PlayerWorld:
             self.logic.monster_ai.update(self.STEP)
             self._elapsed -= self.STEP
         return [self.player.pos.x, self.player.pos.y + self.player.view_height, self.player.pos.z]
-
-    def decal_frame(self):
-        """The decals to draw now -- the level's placed ones and live blood --
-        as the desktop's frame projection publishes them (LogicRender): the
-        player builds its frame from the logic tables itself. Only the
-        placed decals the change journal names are remade."""
-        import time
-        combat = self.logic.combat_runtime
-        blood = getattr(combat, 'blood', None)
-        if blood is None:
-            return None
-        blood.place(self.state.things, show_selection=False,
-                    epoch=getattr(self.state, 'world_epoch', None))
-        return blood.frame(time.perf_counter(), combat.BLOOD_LIFETIME, combat.BLOOD_FADE_TIME)
 
     def owned_weapons(self):
         """Weapon slots the player holds, in slot order (desktop keys 1-5)."""

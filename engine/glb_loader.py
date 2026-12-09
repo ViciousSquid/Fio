@@ -69,8 +69,7 @@ def flat_shaded(positions, indices=None, uvs=None):
     three corners carrying its face normal, so a box stays a box rather than
     being smoothed into a ball. Returns ``(positions, normals, uvs, indices)``
     for the unshared corners (*uvs* None when none were given), in the order
-    of the triangles. The Android player does the same
-    (player/render/models.py).
+    of the triangles.
 
     A model with no normals used to be drawn with every vertex facing up
     (0, 1, 0): lit as a flat colour whatever way a face pointed, and -- a

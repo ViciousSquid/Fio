@@ -36,11 +36,13 @@ Staging fails if the staged engine has a module the checkout does not, if a sour
 
 ## Renderer
 
-`player/render/renderer.py: GLESRenderer` is the player's own renderer. Desktop GLSL 3.30 sources are translated to GLSL ES 3.00 (`player/gles_shaders.py`). It reads the engine's `EntityTable` for entities and lights (`player/render/projection.py`), builds brush batches with the engine's geometry functions (`player/render/scene.py`), and draws terrain through the engine's `TerrainGL` with its programs compiled for the host (`player/render/terrain_gl.py`). A map with several terrains draws every one of them; the terrains after the first get their own GL state the first time they are drawn (`_other_terrain_gl`). Quality levels: `mobile` and `reference`, with adaptive resolution. A lost GL context drops GPU state and rebuilds it from retained data.
+The player draws worlds with [Classic](https://github.com/ViciousSquid/Fio/wiki/Renderer-Technical-overview), the desktop's renderer (`engine/renderer/forward`), unmodified; there is no [HD_High](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) on Android, and the player has no world renderer of its own.
 
-The player is Classic only: there is no [HD_High](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) on Android. Its dynamic-light budget is 32 lights (`engine.shaders.MAX_LIGHTS_PLAYER`), against 128 on the desktop.
-
-Not implemented (`player/VALIDATION.md`): portal virtual views and the advanced desktop water and glass passes. Shared gameplay does not imply complete visual parity.
+- `player/render/classic_view.py: ClassicView` draws a frame as the desktop's 3D view does in Play: the logic publishes the frame (`LogicThread.publish_frame_now`, as its thread does on desktop), Classic's `render_scene` draws it, then the host passes shared with desktop (`engine/play_passes.py`: GUI screens, bullet marks, projectiles, alert icons, players' glasses). The player start's sign is editor artwork and is hidden.
+- On OpenGL ES, `player/render/classic_gles.py` is installed first: Classic's GLSL 3.30 shaders are compiled as GLSL ES 3.20, the few desktop-only calls are mapped to their ES equivalents or skipped (`glPolygonMode`, `glDrawBuffer`, seamless cube maps, ...), and texture formats ES does not accept are given ES ones. It needs an ES 3.2 context.
+- Classic loads the engine's own assets (sprites, fonts, noise, water normals, blood decals) by their project paths; staging copies them into the APK (`stage_runtime.classic_assets`). A played package's assets are read in place (`engine.asset_archives.set_package`).
+- `player/render/renderer.py: GLESRenderer` owns the frame: adaptive resolution (an offscreen target, blitted up), the HUD and pause menu painted with PIL into one texture, and the touch controls. A lost GL context makes a new Classic and rebuilds the rest.
+- Quality levels (`player/render/quality.py`): `reference` (Classic's defaults, a 4096-unit horizon) and `mobile` (Classic's low-power lighting with 48 lights, 512 shadow maps and a 256 sky cube map; a 1280-unit horizon; 67% resolution, adaptive).
 
 ## Input, menus, plugins
 

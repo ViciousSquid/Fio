@@ -1,7 +1,11 @@
-"""Player-only quality budgets; shared desktop shaders remain unchanged."""
-from dataclasses import dataclass
+"""The player's quality levels: resolution, horizon and Classic's settings.
 
-from engine.shaders import MAX_LIGHTS_PLAYER
+Classic (``engine.renderer.forward``) draws the world at every level; a
+level picks the resolution it draws at, how far the world is simulated and
+drawn, and the ``[Renderer]`` settings Classic is made with (desktop's
+settings.ini section; anything unset takes Classic's own default).
+"""
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -9,20 +13,22 @@ class RenderQuality:
     name: str = 'reference'
     render_scale: float = 1.0
     adaptive: bool = False
-    shadow_samples: int = 20
-    fog_steps: int = 16
-    #: Every light the player draws; anything smaller ranks lights per batch.
-    lights_per_batch: int = MAX_LIGHTS_PLAYER
-    static_cell_size: int = 0
-    animation_mipmaps: bool = True
     view_distance: float = 4096.0
+    #: ``(key, value)`` pairs of Classic's ``[Renderer]`` settings.
+    classic_settings: tuple = ()
 
+
+#: Classic's low-power lighting, and smaller shadow and sky maps.
+MOBILE_CLASSIC = (
+    ('lowpower_mode', 'True'),
+    ('shadows_enabled', 'True'),
+    ('shadow_map_size', '512'),
+    ('sky_cubemap_size', '256'),
+)
 
 REFERENCE = RenderQuality()
 MOBILE = RenderQuality(name='mobile', render_scale=.67, adaptive=True,
-                       shadow_samples=8, fog_steps=8, lights_per_batch=8,
-                       static_cell_size=512, animation_mipmaps=False,
-                       view_distance=1280.0)
+                       view_distance=1280.0, classic_settings=MOBILE_CLASSIC)
 
 
 def resolve(name='reference'):

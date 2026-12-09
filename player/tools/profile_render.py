@@ -4,13 +4,10 @@ Run from the Android-private staged runtime, with PYOPENGL_PLATFORM=egl,
 EGL_PLATFORM=surfaceless and SDL_AUDIODRIVER=dummy.
 """
 import argparse
-from collections import Counter
-from contextlib import ExitStack
 import ctypes
 import json
 from pathlib import Path
 import time
-from unittest.mock import patch
 
 
 def main(argv=None):
@@ -48,37 +45,28 @@ def main(argv=None):
         (ctypes.c_int * 5)(EGL.EGL_WIDTH,args.width,EGL.EGL_HEIGHT,args.height,EGL.EGL_NONE))
     EGL.eglMakeCurrent(display,surface,surface,context)
     app = FioPlayerApp(FioPackage.open(args.package))
-    frames, counts = [], Counter()
+    frames = []
     try:
         app.renderer = GLESRenderer(quality=resolve(args.quality))
         app.renderer.on_gl_ready()
         app.renderer.resize(args.width,args.height)
         app._load_level(app.package.start_map_path())
-        with ExitStack() as patches:
-            for name in ('glDrawArrays','glGetUniformLocation','glGenerateMipmap'):
-                original = getattr(GL,name)
-                def counted(*values, _name=name, _original=original, **kwargs):
-                    counts[_name] += 1
-                    return _original(*values,**kwargs)
-                patches.enter_context(patch.object(GL,name,counted))
-            for index in range(args.frames):
-                counts.clear()
-                start = time.perf_counter()
-                app.world.step(1/60,InputState(),app.cam_yaw,app.cam_pitch)
-                simulation_end = time.perf_counter()
-                app.renderer.render(app._render_state())
-                submitted = time.perf_counter()
-                # Benchmark-only completion fence; never used in the live player.
-                GL.glFinish()
-                completed = time.perf_counter()
-                frames.append(dict(frame=index, **counts, **app.renderer.frame_stats,
-                    simulation_cpu_ms=(simulation_end-start)*1000,
-                    render_submit_ms=(submitted-simulation_end)*1000,
-                    render_complete_ms=(completed-simulation_end)*1000))
+        for index in range(args.frames):
+            start = time.perf_counter()
+            app.world.step(1/60,InputState(),app.cam_yaw,app.cam_pitch)
+            simulation_end = time.perf_counter()
+            app.renderer.render(app._render_state())
+            submitted = time.perf_counter()
+            # Benchmark-only completion fence; never used in the live player.
+            GL.glFinish()
+            completed = time.perf_counter()
+            frames.append(dict(frame=index, **app.renderer.frame_stats,
+                simulation_cpu_ms=(simulation_end-start)*1000,
+                render_submit_ms=(submitted-simulation_end)*1000,
+                render_complete_ms=(completed-simulation_end)*1000))
         assert GL.glGetError() == GL.GL_NO_ERROR
         result = dict(quality=args.quality, surface=[args.width,args.height],
             gl_renderer=GL.glGetString(GL.GL_RENDERER).decode(),
-            total_batches=len(app.renderer._batches),
             missing_images=sorted(app.renderer._images.missing), frames=frames,
             render_complete_p50_ms=float(np.percentile([f['render_complete_ms'] for f in frames],50)),
             render_complete_p95_ms=float(np.percentile([f['render_complete_ms'] for f in frames],95)))

@@ -92,7 +92,7 @@ After a `FadeOut` the light's `intensity` is 0. `TurnOn` only sets `state`, so i
 
 * In the editor every such light is submitted.
 * In Play only lights within `ACTIVE_LIGHT_RANGE` = 2048 units of the player are used, nearest first (`LightStream`), so a map may contain more lights than the shaders can evaluate. A lit light stays lit until it is 2304 units away (`DEACTIVATION_RANGE`, hysteresis), and its rendered intensity eases to zero over the last 256 units inside the activation boundary; the authored `intensity` is not changed.
-* Shader capacity is `MAX_LIGHTS` = 128 per frame (`engine/shaders.py`); water and terrain shaders use the nearest 8 (`MAX_LIGHTS_WATER`, `MAX_LIGHTS_TERRAIN`), the main brush shaders 48 (`MAX_LIGHTS_ARM`) when the renderer is in low-power mode, and the Android player 32 (`MAX_LIGHTS_PLAYER`).
+* Shader capacity is `MAX_LIGHTS` = 128 per frame (`engine/shaders.py`); water and terrain shaders use the nearest 8 (`MAX_LIGHTS_WATER`, `MAX_LIGHTS_TERRAIN`), and the main brush shaders 48 (`MAX_LIGHTS_ARM`) when the renderer is in low-power mode (the Android player's mobile quality).
 * The [HD_High renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) uses Forward+ when 10 or more lamps are in the frame: lamps are sorted into clusters (a 32 × 32 grid over the floor plan, 4 layers high), each listing at most 32 lamps, and a pixel only tests its cluster's lamps. Where a cluster is reached by more lamps than that, or with fewer than 10 lamps, every lamp is tested.
 * Shadows: of the active lights with `casts_shadows`, the `MAX_SHADOW_LIGHTS` = 8 nearest the camera get a depth cube-map each, at the light's own `shadow_map_size` or the global one.
 

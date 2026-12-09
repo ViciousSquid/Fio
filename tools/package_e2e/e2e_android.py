@@ -70,8 +70,8 @@ def columns(table):
 
 # -- the dense data, as the engine itself projects it in this runtime ---------
 # The engine's own dense tables, filled directly from the loaded world (the
-# player's renderer fills the EntityTable the same way every frame:
-# player/render/projection.py). The desktop side makes the same two calls.
+# player's logic publishes them the same way every frame, for Classic:
+# LogicThread.publish_frame_now). The desktop side makes the same two calls.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e_common                                     # noqa: E402
 dense = e2e_common.direct_tables(world.state.brushes, world.state.things,

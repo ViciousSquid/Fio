@@ -12,7 +12,6 @@ import numpy as np
 from player.runtime.fiopak import FioPackage, PackageError
 from player.platform.documents import copy_package
 from player.render import glmath
-from player.render.scene import build_textured_batches
 from player.world import PlayerWorld
 from player.input.state import InputState, ACTION_JUMP
 from player.platform.base import HostConfig, FrameCallbacks
@@ -124,18 +123,6 @@ finally:
             self.assertFalse(path.with_suffix(".partial").exists())
             copy_package(io.BytesIO(b"replacement"), path)
             self.assertEqual(path.read_bytes(), b"replacement")
-
-    def test_clipped_brush_uses_engine_surface_not_bounding_box(self):
-        from engine.brush_geometry import box_to_geometry, clip_brush, get_convex
-        brush = {"pos": [0, 0, 0], "size": [100, 100, 100]}
-        box_to_geometry(brush)
-        clip_brush(brush, [1, 1, 0], 20)
-        vertices = np.concatenate(list(build_textured_batches({"brushes": [brush]}).values())).reshape(-1, 8)
-        self.assertGreater(len(vertices), 0)
-        # Actual vertex positions must belong to the engine convex geometry.
-        corners = get_convex(brush).verts
-        for point in vertices[:, :3]:
-            self.assertLess(np.linalg.norm(corners - point, axis=1).min(), 0.001)
 
     def test_engine_controller_lands_jumps_and_collides(self):
         data = {"brushes": [

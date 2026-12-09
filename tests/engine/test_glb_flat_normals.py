@@ -5,8 +5,7 @@ MUST calculate flat normals." The desktop loader gave every such vertex the
 normal (0, 1, 0) instead: the model was lit as one flat colour whatever way a
 face pointed, and a spinning model turned that "up" with it -- the bundled
 tape reels (assets/models_reel2reel.fiopak, no NORMAL attribute) went
-dark and light once a turn. The Android player already made flat normals
-(player/render/models.py).
+dark and light once a turn.
 """
 
 import json

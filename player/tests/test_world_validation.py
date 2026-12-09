@@ -40,3 +40,17 @@ def test_a_map_the_editor_would_refuse_is_refused(level, names):
 def test_a_sound_map_still_loads():
     world = PlayerWorld(_level())
     world.close()
+
+
+def test_a_world_from_a_newer_fio_is_refused():
+    from engine import brush_placement
+
+    data = dict(_level(), version=brush_placement.MAP_VERSION + 1)
+    with pytest.raises(PackageError, match="newer version of Fio"):
+        PlayerWorld(data)
+
+
+def test_a_world_with_an_entity_nothing_knows_is_refused():
+    with pytest.raises(PackageError, match="Unknown entity type"):
+        PlayerWorld(_level(things=[{"type": "gravity_well_from_a_plugin", "pos": [0, 0, 0],
+                                    "properties": {}}]))

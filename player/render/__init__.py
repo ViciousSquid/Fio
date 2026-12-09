@@ -1,13 +1,8 @@
-"""OpenGL ES rendering layer for the Fio Player.
+"""The player's frame on OpenGL ES (or desktop GL, in the harness).
 
-This layer bootstraps an ES 3.x pipeline (shader compilation, an offscreen
-render target for adaptive resolution) and is the seam where the desktop
-``engine/renderer/`` geometry/light/portal code is bridged onto ES.
-
-Milestone 1 ships a minimal, self-checking renderer (clear + a reference
-triangle drawn through the translated ``simple`` shader) that proves the whole
-chain — context, shader translation, VBO/VAO, draw, present — works on the
-device before the heavier engine renderer is wired in.
+Classic, the desktop's renderer, draws the world (:mod:`.classic_view`, with
+:mod:`.classic_gles` on ES); :mod:`.renderer` adds adaptive resolution, the
+HUD and pause menu, and the touch controls (:mod:`.overlay`).
 """
 
 from .gles_context import (

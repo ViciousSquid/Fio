@@ -90,16 +90,6 @@ def test_every_lighting_shader_reads_colour_and_shadow_through_the_cookie():
 
 
 @pytest.mark.qt
-def test_the_player_shader_keeps_the_cookie_in_its_packed_block():
-    from player.render import world_shaders
-    source = world_shaders.FRAGMENT
-    assert 'fioLightColor(i, worldPos)' in source
-    assert 'lights[i].indices.z' in source
-    assert '(float(lights[i].indices.w) * 0.001)' in source
-    assert '.params' not in source
-
-
-@pytest.mark.qt
 def test_an_ordinary_frame_loads_nothing():
     """No light with a cookie: one ``any`` over the column, no array."""
     class Fake:

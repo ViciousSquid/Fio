@@ -1,5 +1,19 @@
 # Android rebuild validation
 
+## Classic draws the player's worlds
+
+The player's own world renderer (brush batches, lighting, shadows, fog, water,
+decals, models, terrain under `player/render/`) is gone: worlds are drawn by
+Classic, the desktop's renderer, on OpenGL ES 3.2 (`player/render/classic_view.py`,
+`player/render/classic_gles.py`). The sections below that describe the
+player's own passes, and the pixel checks that tested them, record that
+renderer's history. Under Mesa (ES 3.2, desktop GL 4.5, and mobile quality),
+`smoke_gles` passes: Classic draws a package's texture lit, survives a
+recreated context, and draws under the HUD, pause menu and touch controls; a
+packaged OBJ loads and a level change plays. The showcase drew the same on
+Mesa ES 3.2 as Classic on desktop GL. On-device (Pixel 8a, Mali-G715) results
+are pending.
+
 ## 1280-unit mobile horizon
 
 The Android mobile view distance is now **1280 units**, reduced from 2048.

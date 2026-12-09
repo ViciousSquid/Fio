@@ -88,3 +88,20 @@ def test_staged_sprites_match_play_passes():
     assert classic_sprite_files(project) == sprite_files()
     for relative in classic_assets(project):
         assert (project / relative).is_file(), relative
+
+
+def test_a_played_world_hides_the_editor_s_models_only():
+    """The player start's sign is editor artwork: hidden in a played game,
+    and nothing else is hidden by it."""
+    import numpy as np
+    from types import SimpleNamespace
+    from engine.entity_table import ENT_EDITOR_MODEL
+    from player.render.classic_view import play_hidden
+    bits = np.array([0, ENT_EDITOR_MODEL, 0, 0], dtype=np.uint32)
+    table = SimpleNamespace(count=3, class_bits=bits)
+    assert play_hidden(table, None).tolist() == [False, True, False, False]
+    hidden = np.array([True, False, False, False])
+    assert play_hidden(table, hidden).tolist() == [True, True, False, False]
+    assert hidden.tolist() == [True, False, False, False], 'the world\'s own mask is not changed'
+    plain = SimpleNamespace(count=3, class_bits=np.zeros(4, dtype=np.uint32))
+    assert play_hidden(plain, hidden) is hidden

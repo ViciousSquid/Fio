@@ -147,7 +147,7 @@ See [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plug
 - **Water caustics.** Water brushes can cast moving caustic light: **Caustics** Off, Top, Side or Both, with **Caustic Reach** (16 to 4096) and **Caustic Strength**, in the light of the water's tint, on brushes and terrain, in both renderers.
 - **Seamless water.** Touching water brushes meet without a seam and share one reflection probe chosen for the body of water they make.
 - **Light volumes.** An idTech 4-style light that lights exactly a box from a source point that can be anywhere. Right-click a brush and choose **Convert To: > Light Volume**. See [Light Volumes and Cookies](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies).
-- **Light budgets.** Low-power GPUs keep 48 lights and the Android player 32.
+- **Light budgets.** Low-power GPUs, and the Android player, keep 48 lights.
 - **Pickup look.** Settings > Appearance > **Pickups** draws the weapon pickups as **Neon** tiles (the default) or the **Flat** badges, with **Rotates** for their spin. Collectible Props are lit by the world unless **Lit by world** is off.
 - **Showcase map.** Updated showcase map.
 
@@ -220,7 +220,7 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 - **2D paint safety.** Both 2D paint paths end their painter whatever happens.
 - **Asset archives.** A backslash in an archive member name is now caught on Windows as well.
 - **Wide lines.** Line widths above 1.0 are no longer requested in forward-compatible OpenGL contexts (macOS, Mesa), which refuse them.
-- **Android player.** The strata-wall shader is built by the player's own GLES compiler.
+- **Android player draws with Classic.** The player's own world renderer is gone: worlds on Android are drawn by Classic, the desktop's renderer, unchanged, on OpenGL ES 3.2. A world looks on a phone as it does in Play on the desktop. The phone uses Classic's low-power lighting with smaller shadow and sky maps.
 - **Android player starts on a real phone.** Builds could link the Java bridge (pyjnius) to the wrong Android host, so the player quit as it started on a Pixel 8a while the emulator was fine. It is now pinned, and the APK check refuses such a build.
 - **Android start page.** With no world open, the player shows the Fio logo, what it plays (worlds made in the Fio editor, as `.fiopak` files), a link to github.com/vicioussquid/fio, and **Open a world (.fiopak)**. The file picker opens only from that button.
 - **Android player on Mali GPUs.** The menu and HUD failed to draw on Mali GPUs (such as the Pixel 8a's) with a GL error, because two kinds of texture shared one texture unit. Each kind now has its own unit.

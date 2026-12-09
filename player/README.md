@@ -10,8 +10,8 @@ releases; Android reads its assets directly from the ZIP archive.
 - [Validation results and outstanding checks](VALIDATION.md)
 
 The committed APK is a signed **debug/test build**. `_SHOWCASE.fiopak` is a
-separate download and is excluded from the APK. The current renderer has host
-GLES coverage.
+separate download and is excluded from the APK. Worlds are drawn by Classic,
+the desktop's renderer, on OpenGL ES 3.2.
 
 ## Android system requirements
 
@@ -136,59 +136,19 @@ moving brushes, cutscenes and linked-level simulation. Fixed simulation ticks an
 AI run on the app thread. Playback includes audio, weapon and muzzle-flash HUD,
 health/ammo display, touch controls, pause menus and GL context recreation.
 
-Android renders through **OpenGL ES 3**. Existing desktop production rendering
-continues through **OpenGL 3.3 Core Profile**. The player supports textured box
-and convex brushes with authored UV transforms, animated sprites and effects,
-OBJ/GLB models, point lights and terrain.
+Worlds are drawn by **Classic**, the desktop's renderer
+(`engine/renderer/forward`), unmodified, on **OpenGL ES 3.2**
+(`player/render/classic_view.py`). The player has no world renderer of its
+own: what a world looks like on desktop in Play -- brushes, models, sprites,
+effects, lights and shadows, fog, water, glass, decals, terrain, portals, GUI
+screens -- is what it looks like here. `player/render/classic_gles.py` compiles
+Classic's GLSL 3.30 shaders as GLSL ES 3.20 and maps its few desktop-only GL
+calls and texture formats to ES ones; it is installed only on an ES context.
+The player start's sign, editor artwork, is hidden.
 
-- `nodraw` and `caulk` faces emit no visible geometry. Bare names, image
-  extensions, packaged paths and case variants are recognized. Other faces
-  and the brush's collision bounds remain intact.
-- North/south materials follow the desktop face convention. Brush back faces
-  are culled; models and transparent billboards remain double-sided.
-- Camera distance/frustum culling and radial fog use the engine's existing
-  `ViewDistance` and frustum rules. Android mobile quality defaults to **1280
-  units**; reference quality retains 4096 units. Automatic fog
-  begins at 60% and becomes opaque at 92% (768–1177.6 units on mobile).
-  Terrain receives the same environment
-  values; HUD and touch controls remain clear.
-- World lighting reuses desktop ambient, diffuse falloff and radial shadow depth.
-  A uniform buffer retains **32 lights**, with up to **eight shadow lights**.
-  Android uses the mobile quality preset described below. Reference quality
-  retains 20-sample filtering, 384-pixel cube faces and 16 fog steps; smaller
-  GPUs can reduce the shadow face size. Both presets use the shared fog noise.
-- Effect lights illuminate nearby geometry as well as drawing the effect's
-  animated sprite. The authoritative engine projection supplies their colour,
-  radius, enabled state and flicker.
-- Lights beyond 4096 units from the player are excluded before selection.
-  During cutscenes the cutoff follows the camera and retains lights whose
-  influence still reaches visible geometry in front of opaque fog.
-
-Water brushes use the shared water shader's cheap tier: animated waves,
-normal detail, refraction, sky Fresnel reflection, authored tint/opacity and
-up to eight contributing lights. Water is excluded from ordinary textured
-batches and shadow casters, so editor TRIGGER materials never appear on it.
-One scene-colour capture per visible water pass uses the current world target
-size; hidden or distant water requires no capture. A bounded surface grid
-keeps geometry costs low. Depth-based absorption, caustics and screen-space
-reflections are disabled in the player. The normal map is a renderer-owned
-resource copied into the private Android runtime, independent of map assets.
-
-Decals -- placed image and wet decals, and blood -- use the shared decal
-shader: each box projects its image onto whatever opaque surface lies inside
-it (brushes, models, terrain), under water and billboards. Boxes out of view
-or under a pixel across are culled before upload, and the rest are one
-instanced draw (two with wet decals). A frame with a decal on screen draws
-the world into its offscreen target, whose depth texture the pass reads directly;
-a frame without one does no decal work. Wet decals darken the surface but
-reflect nothing (screen-space reflections are disabled, as for water). Placed
-decals read their images from the package's `textures/decals`; the blood
-images ship in the private Android runtime.
-
-Portal virtual views and advanced desktop glass passes remain absent.
-Shared simulation and matching lighting formulas do not establish complete
-visual parity or equivalent performance on every device. See
-[VALIDATION.md](VALIDATION.md) for the scope of the evidence.
+Classic loads the engine's own assets (sprites, fonts, noise, the water normal
+map, blood decals) by their project paths; staging copies them into the APK.
+A played package's assets are read in place.
 
 ### Mobile performance
 
@@ -198,22 +158,10 @@ Android automatically selects `mobile` quality. It starts world rendering at
 HUD and touch controls**. Startup and background/resume frames are excluded
 from adaptation. Simulation remains at the existing 60 Hz fixed timestep.
 
-Mobile quality evaluates up to **eight contributing lights per spatial batch**,
-uses **eight shadow filter taps**, **256-pixel shadow faces**, and **eight local
-fog steps**. Authored lights, including effect lights and lights behind the
-camera, remain candidates when their influence reaches the batch. More than
-eight overlapping influences are ranked by estimated contribution. These
-budgets trade some lighting/fog detail for sustained rendering performance.
-
-Both presets cache uniform locations and per-face static shadow depth, update
-only affected shadow faces, and reject casters by light radius and face frustum.
-Mobile also combines stationary brushes by material within 512-unit cells;
-doors and movers keep separate transforms. Visible animation frames share a
-bounded GPU cache of eight textures across phase-shifted instances. Mobile
-animations use linear filtering without per-frame mipmap generation. Invisible
-effects are culled before image decoding/upload. A shared GIF retains four
-decoded RGBA frames and at most eight phase-specific compositor cursors, avoiding
-repeated backward seeks while keeping decoded memory independent of animation length.
+Mobile quality makes Classic with its **low-power lighting** (48 lights in the
+main brush shaders), **512-pixel shadow maps** and a **256-pixel sky cube map**
+(`player/render/quality.py`), and a **1280-unit** horizon; reference quality
+uses Classic's defaults and 4096 units.
 
 Compare presets in the staged development harness:
 
@@ -226,8 +174,9 @@ python -m player.main world.fiopak --quality mobile --render-scale .5
 `--render-scale` fixes the scale between 0.5 and 1; `--no-adaptive-resolution`
 keeps a preset's starting scale. `HostConfig` exposes the same overrides for
 Android builds. The existing validation intent reports frame interval, CPU
-simulation/submission time, internal resolution, light budget and shadow work.
-Submission time does not measure GPU completion.
+simulation/submission time, internal resolution, and Classic's draw calls,
+shadow draws, visible triangles and per-pass CPU milliseconds. Submission time
+does not measure GPU completion.
 
 ## Build APKs with GitHub Actions
 
@@ -343,16 +292,16 @@ For repeatable off-device workload counts, run from the staged tree:
 PYOPENGL_PLATFORM=egl EGL_PLATFORM=surfaceless SDL_AUDIODRIVER=dummy python -m player.tools.profile_render /tmp/_SHOWCASE.fiopak --quality mobile --frames 120 --output /tmp/fio-mobile-profile.json
 ```
 
-The JSON records draw calls, uniform lookups, mipmap generations, shadow work,
+The JSON records Classic's draw calls, shadow draws and per-pass CPU time,
 CPU simulation/submission time and render completion percentiles. Its completion
 fence is benchmark-only. Software Mesa timings are not Pixel FPS; use on-device
 traces to assess the same camera route and sustained frame-time percentiles.
 
 Mesa EGL/GLES is required for the graphics checks. The Core harness is a
-development check and does not replace desktop Fio. Pixel checks cover nodraw,
-back-face/distance culling, ambient colour, the 64th light, shadow bias and
-occlusion, local/radial/density fog, effect illumination, animation and context
-recreation. The showcase exporter automation uses the real desktop editor,
+development check and does not replace desktop Fio. `smoke_gles` checks pixels
+of Classic's frame (a package's texture, lit), a lost and recreated context,
+the HUD, pause menu and touch controls, a packaged OBJ and a level change;
+Classic's own rendering is covered by the desktop's renderer tests and goldens. The showcase exporter automation uses the real desktop editor,
 loader and export dialog; it automates the destination chooser.
 
 **Android runs the same Fio engine the desktop does.** `android_hooks.py`
