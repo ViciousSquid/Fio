@@ -204,3 +204,62 @@ def test_a_text_can_sit_on_a_strip():
     # No fill: no strip.
     layout['elements'][0].pop('fill')
     assert gs.bake(layout, scale=1.0).getpixel((10, 10))[:3] != (0, 0, 0)
+
+
+def _keypad(**params):
+    brush, layout = _panel(params=dict(params))
+    for digit in '0123456789':
+        layout['elements'].append(gs.new_element('button', 'Key' + digit, [0, 0, 1, 1],
+                                                 action='type', value=digit))
+    layout['elements'].append(gs.new_element('button', 'Clear', [0, 0, 1, 1], action='clear'))
+    layout['elements'].append(gs.new_element('button', 'Enter', [0, 0, 1, 1], action='enter'))
+    return brush, layout
+
+
+def _key(layout, name):
+    index = next(i for i, e in enumerate(layout['elements']) if e['name'] == name)
+    return gs.press_element(layout, index)
+
+
+def test_keypad_types_up_to_its_code_length_and_masks():
+    _brush, layout = _keypad(code='42', mask='yes')
+    for name in ('Key4', 'Key2', 'Key7'):
+        assert _key(layout, name) == [('On' + name, None)]
+    held = gs.params_of(layout)
+    assert held['typed'] == '42' and held['entry'] == '**'
+
+
+def test_keypad_enter_fires_correct_or_wrong_and_says_so():
+    brush, layout = _keypad(code='1234', correct_message='WELCOME')
+    for name in ('Key1', 'Key2', 'Key3', 'Key4'):
+        _key(layout, name)
+    assert ('OnCodeCorrect', '1234') in _key(layout, 'Enter')
+    assert gs.params_of(layout)['message'] == 'WELCOME'
+    assert gs.params_of(layout)['typed'] == ''
+    _key(layout, 'Key9')
+    assert ('OnCodeWrong', '9') in _key(layout, 'Enter')
+    assert gs.params_of(layout)['message'] == gs.CODE_WRONG_MESSAGE
+    names = [name for name, _ in gs.brush_outputs(brush)]
+    assert names.count('OnCodeCorrect') == 1 and 'OnCodeWrong' in names
+
+
+def test_keypad_without_a_code_is_always_wrong_and_clear_and_reset_forget():
+    _brush, layout = _keypad()
+    _key(layout, 'Key1')
+    assert ('OnCodeWrong', '1') in _key(layout, 'Enter')
+    assert gs.reset_keypad(layout) is True        # the message was still up
+    assert gs.reset_keypad(layout) is False
+    _key(layout, 'Key5')
+    _key(layout, 'Clear')
+    assert gs.params_of(layout)['typed'] == ''
+    assert gs.reset_keypad(layout) is False
+    for _ in range(gs.KEYPAD_MAX_LENGTH + 3):
+        _key(layout, 'Key8')
+    assert len(gs.params_of(layout)['typed']) == gs.KEYPAD_MAX_LENGTH
+
+
+def test_a_plain_button_does_not_touch_the_keypad():
+    _brush, layout = _panel(params={'code': '1'})
+    layout['elements'].append(gs.new_element('button', 'Go', [0, 0, 1, 1]))
+    assert _key(layout, 'Go') == [('OnGo', None)]
+    assert 'typed' not in gs.params_of(layout)

@@ -446,6 +446,72 @@ def row_page(item):
     return parts[1].strip() if len(parts) > 1 else ''
 
 
+#: A button's ``action``: ``''`` fires its output alone; a keypad's keys
+#: also ``type`` their ``value`` into the screen's entry, ``clear`` it, or
+#: ``enter`` it -- checked against the screen's ``code`` parameter.
+BUTTON_ACTIONS = ('', 'type', 'clear', 'enter')
+#: Fired by an ``enter`` key (value: what was typed).
+CODE_CORRECT_OUTPUT = 'OnCodeCorrect'
+CODE_WRONG_OUTPUT = 'OnCodeWrong'
+#: The longest entry a keypad without a ``code`` takes.
+KEYPAD_MAX_LENGTH = 12
+#: What a keypad says after ``enter``, unless its parameters ``correct_message``
+#: and ``wrong_message`` say otherwise.
+CODE_CORRECT_MESSAGE = 'ACCESS GRANTED'
+CODE_WRONG_MESSAGE = 'WRONG CODE'
+#: The keypad's parameters it writes itself: ``typed`` (what was typed),
+#: ``entry`` (what it shows: ``typed``, or one ``*`` a character while the
+#: parameter ``mask`` is yes) and ``message`` (after ``enter``).
+KEYPAD_STATE = ('typed', 'entry', 'message')
+
+
+def _truthy(value):
+    return str(value or '').strip().lower() in ('1', 'yes', 'true', 'on')
+
+
+def _keypad_set(layout, typed, message=''):
+    held = dict(params_of(layout))
+    held['typed'] = typed
+    held['entry'] = '*' * len(typed) if _truthy(held.get('mask')) else typed
+    held['message'] = message
+    layout['params'] = held
+    touch()
+
+
+def reset_keypad(layout):
+    """Forget what a keypad has typed and said (Preview's typing, say);
+    returns whether there was anything to forget."""
+    held = params_of(layout)
+    if not any(held.get(key) for key in KEYPAD_STATE):
+        return False
+    _keypad_set(layout, '')
+    return True
+
+
+def _keypad_press(layout, element):
+    """What a keypad key does; returns the outputs it fires besides its own."""
+    action = str(element.get('action', '') or '').lower()
+    if action not in ('type', 'clear', 'enter'):
+        return []
+    held = params_of(layout)
+    typed = str(held.get('typed', '') or '')
+    code = str(held.get('code', '') or '')
+    if action == 'type':
+        limit = len(code) if code else KEYPAD_MAX_LENGTH
+        if len(typed) < limit:
+            typed += str(element.get('value', '') or '')
+        _keypad_set(layout, typed)
+        return []
+    if action == 'clear':
+        _keypad_set(layout, '')
+        return []
+    correct = bool(code) and typed == code
+    message = held.get('correct_message' if correct else 'wrong_message') or (
+        CODE_CORRECT_MESSAGE if correct else CODE_WRONG_MESSAGE)
+    _keypad_set(layout, '', str(message))
+    return [(CODE_CORRECT_OUTPUT if correct else CODE_WRONG_OUTPUT, typed)]
+
+
 def press_element(layout, index, row=-1, lookup=None):
     """Press element *index* (row *row* of a list): select the row, show
     the page it goes to. Returns ``[(output, value)]`` to fire on the
@@ -461,6 +527,7 @@ def press_element(layout, index, row=-1, lookup=None):
     goto = ''
     if kind == 'button':
         fired.append((button_output(element.get('name', '')), None))
+        fired += _keypad_press(layout, element)
         goto = str(element.get('goto', '') or '')
     elif kind == 'list':
         values = list(element.get('items') or ())
@@ -800,6 +867,13 @@ def brush_outputs(brush):
                                   "is chosen (value: the row's text)"))
             else:
                 out.append((name, f"Fired when button '{element.get('name')}' is pressed"))
+        if (any(str(e.get('action', '')).lower() == 'enter' for e in elements(layout))
+                and CODE_CORRECT_OUTPUT.lower() not in seen):
+            seen.update((CODE_CORRECT_OUTPUT.lower(), CODE_WRONG_OUTPUT.lower()))
+            out.append((CODE_CORRECT_OUTPUT, "Fired when the keypad's code is entered "
+                                             "(its parameter code; value: what was typed)"))
+            out.append((CODE_WRONG_OUTPUT, "Fired when a wrong code is entered "
+                                           "(value: what was typed)"))
     return out
 
 

@@ -21,7 +21,15 @@
     "rotation": 0,
     "cursor": true,
     "enabled": true,
-    "params": {},
+    "params": {
+      "code": "1234",
+      "mask": "no",
+      "correct_message": "ACCESS GRANTED",
+      "wrong_message": "WRONG CODE",
+      "typed": "",
+      "entry": "",
+      "message": ""
+    },
     "style": "modern",
     "phosphor": "green",
     "columns": 48,
@@ -36,21 +44,21 @@
     "elements": [
       {
         "type": "text",
-        "name": "Code",
+        "name": "Entry",
         "visible": true,
         "rect": [
           6.0,
           6.0,
           372.0,
-          80.0
+          72.0
         ],
         "visible_if": "",
         "animation": "none",
         "anim_speed": 60.0,
         "page": "",
-        "text": "",
+        "text": "{param.entry}",
         "font": "Fio UI Bold",
-        "size": 48,
+        "size": 56,
         "colour": [
           255,
           255,
@@ -67,14 +75,41 @@
         ]
       },
       {
+        "type": "text",
+        "name": "Message",
+        "visible": true,
+        "rect": [
+          6.0,
+          80.0,
+          372.0,
+          24.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "{param.message}",
+        "font": "Fio UI",
+        "size": 20,
+        "colour": [
+          255,
+          196,
+          0
+        ],
+        "align": "center",
+        "frame": false,
+        "inverse": false,
+        "large": false
+      },
+      {
         "type": "button",
         "name": "Key1",
         "visible": true,
         "rect": [
           24.0,
+          112.0,
           104.0,
-          104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -102,6 +137,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "1",
         "cut_corner": "top_left"
       },
       {
@@ -110,9 +147,9 @@
         "visible": true,
         "rect": [
           140.0,
+          112.0,
           104.0,
-          104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -140,6 +177,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "2",
         "cut_corner": "top_left"
       },
       {
@@ -148,9 +187,9 @@
         "visible": true,
         "rect": [
           256.0,
+          112.0,
           104.0,
-          104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -178,6 +217,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "3",
         "cut_corner": "top_left"
       },
       {
@@ -186,9 +227,9 @@
         "visible": true,
         "rect": [
           24.0,
-          204.0,
+          210.0,
           104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -216,6 +257,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "4",
         "cut_corner": "top_left"
       },
       {
@@ -224,9 +267,9 @@
         "visible": true,
         "rect": [
           140.0,
-          204.0,
+          210.0,
           104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -254,6 +297,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "5",
         "cut_corner": "top_left"
       },
       {
@@ -262,9 +307,9 @@
         "visible": true,
         "rect": [
           256.0,
-          204.0,
+          210.0,
           104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -292,6 +337,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "6",
         "cut_corner": "top_left"
       },
       {
@@ -300,9 +347,9 @@
         "visible": true,
         "rect": [
           24.0,
-          304.0,
+          308.0,
           104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -330,6 +377,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "7",
         "cut_corner": "top_left"
       },
       {
@@ -338,9 +387,9 @@
         "visible": true,
         "rect": [
           140.0,
-          304.0,
+          308.0,
           104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -368,6 +417,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "8",
         "cut_corner": "top_left"
       },
       {
@@ -376,9 +427,9 @@
         "visible": true,
         "rect": [
           256.0,
-          304.0,
+          308.0,
           104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -406,6 +457,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "9",
         "cut_corner": "top_left"
       },
       {
@@ -414,9 +467,9 @@
         "visible": true,
         "rect": [
           24.0,
-          404.0,
+          406.0,
           104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -444,6 +497,7 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "clear",
         "cut_corner": "top_left"
       },
       {
@@ -452,9 +506,9 @@
         "visible": true,
         "rect": [
           140.0,
-          404.0,
+          406.0,
           104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -482,6 +536,8 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "type",
+        "value": "0",
         "cut_corner": "top_left"
       },
       {
@@ -490,9 +546,9 @@
         "visible": true,
         "rect": [
           256.0,
-          404.0,
+          406.0,
           104.0,
-          88.0
+          86.0
         ],
         "visible_if": "",
         "animation": "none",
@@ -520,6 +576,7 @@
         "enabled_if": "",
         "goto": "",
         "align": "center",
+        "action": "enter",
         "cut_corner": "top_left"
       }
     ]

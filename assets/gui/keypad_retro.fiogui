@@ -1,0 +1,670 @@
+{
+  "format": "fiogui",
+  "version": 1,
+  "layout": {
+    "size": [
+      640,
+      360
+    ],
+    "background": "decals/compscreen01.jpg",
+    "background_colour": [
+      0,
+      0,
+      0
+    ],
+    "border": [
+      90,
+      160,
+      210
+    ],
+    "border_width": 0,
+    "rotation": 0,
+    "cursor": true,
+    "enabled": true,
+    "params": {
+      "code": "1234",
+      "mask": "no",
+      "correct_message": "ACCESS GRANTED",
+      "wrong_message": "WRONG CODE",
+      "typed": "",
+      "entry": "",
+      "message": ""
+    },
+    "style": "modern",
+    "phosphor": "green",
+    "columns": 48,
+    "bezel": true,
+    "bezel_colour": [
+      40,
+      38,
+      35
+    ],
+    "pages": [],
+    "page": "",
+    "elements": [
+      {
+        "type": "text",
+        "name": "Title",
+        "visible": true,
+        "rect": [
+          72.0,
+          44.0,
+          240.0,
+          36.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": " SECURITY LOCK",
+        "font": "VT323",
+        "size": 30,
+        "colour": [
+          0,
+          0,
+          0
+        ],
+        "align": "left",
+        "frame": false,
+        "inverse": false,
+        "large": false,
+        "fill": [
+          225,
+          255,
+          230
+        ]
+      },
+      {
+        "type": "text",
+        "name": "Prompt",
+        "visible": true,
+        "rect": [
+          72.0,
+          96.0,
+          240.0,
+          28.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "ENTER CODE:",
+        "font": "VT323",
+        "size": 26,
+        "colour": [
+          150,
+          230,
+          170
+        ],
+        "align": "left",
+        "frame": false,
+        "inverse": false,
+        "large": false
+      },
+      {
+        "type": "text",
+        "name": "Entry",
+        "visible": true,
+        "rect": [
+          72.0,
+          128.0,
+          240.0,
+          56.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "{param.entry}",
+        "font": "VT323",
+        "size": 52,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "align": "left",
+        "frame": false,
+        "inverse": false,
+        "large": false,
+        "fill": [
+          14,
+          52,
+          28
+        ]
+      },
+      {
+        "type": "text",
+        "name": "Message",
+        "visible": true,
+        "rect": [
+          72.0,
+          196.0,
+          240.0,
+          32.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "{param.message}",
+        "font": "VT323",
+        "size": 28,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "align": "left",
+        "frame": false,
+        "inverse": false,
+        "large": false
+      },
+      {
+        "type": "text",
+        "name": "Help",
+        "visible": true,
+        "rect": [
+          72.0,
+          268.0,
+          240.0,
+          48.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "CLR  CLEARS\nOK   ENTERS",
+        "font": "VT323",
+        "size": 22,
+        "colour": [
+          150,
+          230,
+          170
+        ],
+        "align": "left",
+        "frame": false,
+        "inverse": false,
+        "large": false
+      },
+      {
+        "type": "button",
+        "name": "Key1",
+        "visible": true,
+        "rect": [
+          330.0,
+          44.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "1",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "1"
+      },
+      {
+        "type": "button",
+        "name": "Key2",
+        "visible": true,
+        "rect": [
+          412.0,
+          44.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "2",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "2"
+      },
+      {
+        "type": "button",
+        "name": "Key3",
+        "visible": true,
+        "rect": [
+          494.0,
+          44.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "3",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "3"
+      },
+      {
+        "type": "button",
+        "name": "Key4",
+        "visible": true,
+        "rect": [
+          330.0,
+          114.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "4",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "4"
+      },
+      {
+        "type": "button",
+        "name": "Key5",
+        "visible": true,
+        "rect": [
+          412.0,
+          114.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "5",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "5"
+      },
+      {
+        "type": "button",
+        "name": "Key6",
+        "visible": true,
+        "rect": [
+          494.0,
+          114.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "6",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "6"
+      },
+      {
+        "type": "button",
+        "name": "Key7",
+        "visible": true,
+        "rect": [
+          330.0,
+          184.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "7",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "7"
+      },
+      {
+        "type": "button",
+        "name": "Key8",
+        "visible": true,
+        "rect": [
+          412.0,
+          184.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "8",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "8"
+      },
+      {
+        "type": "button",
+        "name": "Key9",
+        "visible": true,
+        "rect": [
+          494.0,
+          184.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "9",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "9"
+      },
+      {
+        "type": "button",
+        "name": "Clear",
+        "visible": true,
+        "rect": [
+          330.0,
+          254.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "CLR",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "clear"
+      },
+      {
+        "type": "button",
+        "name": "Key0",
+        "visible": true,
+        "rect": [
+          412.0,
+          254.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "0",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "type",
+        "value": "0"
+      },
+      {
+        "type": "button",
+        "name": "Enter",
+        "visible": true,
+        "rect": [
+          494.0,
+          254.0,
+          72.0,
+          62.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "OK",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none",
+        "action": "enter"
+      }
+    ]
+  }
+}

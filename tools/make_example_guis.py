@@ -16,8 +16,14 @@ Modern screens:
 * ``light_switch``   -- ON / OFF (``OnLightsOn``, ``OnLightsOff``).
 * ``confirm``        -- a question (``{param.message}``), YES / NO
   (``OnYes``, ``OnNo``).
-* ``keypad``         -- a ``Code`` display, keys 0-9 (``OnKey0`` ...),
-  CLR (``OnClear``) and OK (``OnEnter``).
+* ``keypad``         -- a door keypad, ready to use: set its parameter
+  ``code`` (1234) and wire ``OnCodeCorrect`` (``OnCodeWrong`` too, if you
+  like). Keys 0-9 type, CLR clears, OK enters; it shows what is typed
+  (``mask=yes`` shows stars) and ACCESS GRANTED / WRONG CODE.
+* ``lock_screen``    -- a door's sign: LOCK, ``{param.title}`` (SECURITY
+  DOOR), ``{param.zone}``, ``{param.notice}`` (RESTRICTED ACCESS) and a red
+  LOCKED strip; ``HideElement Locked`` + ``ShowElement Unlocked`` turn it
+  green.
 * ``counter``        -- a ``Value`` display with - / + (``OnDecrease``,
   ``OnIncrease``).
 * ``info_sign``      -- a banner and a paragraph (``{param.title}``,
@@ -25,6 +31,12 @@ Modern screens:
 * ``warning_sign``   -- a blinking WARNING banner over ``{param.text}``.
 * ``menu``           -- pages: a main menu whose buttons go to a status
   page and a log page (``OnLogsSelect``), each with BACK.
+
+Green screens on an old monitor (compscreen01; green only):
+
+* ``keypad_retro``   -- the keypad above, in green on the monitor.
+* ``crt_status``     -- a systems readout (``{param.title}``,
+  ``{param.status}``) with an ACK button (``OnAcknowledge``).
 
 Retro terminals:
 
@@ -115,24 +127,146 @@ def confirm():
     return lay
 
 
+KEYPAD_KEYS = (('1', 'Key1'), ('2', 'Key2'), ('3', 'Key3'),
+               ('4', 'Key4'), ('5', 'Key5'), ('6', 'Key6'),
+               ('7', 'Key7'), ('8', 'Key8'), ('9', 'Key9'),
+               ('CLR', 'Clear'), ('0', 'Key0'), ('OK', 'Enter'))
+
+
+def keypad_key(label, name, rect, **values):
+    """A keypad key: the digits type themselves, CLR clears, OK enters."""
+    if name == 'Clear':
+        values['action'] = 'clear'
+    elif name == 'Enter':
+        values['action'] = 'enter'
+    else:
+        values.update(action='type', value=label)
+    return button(name, rect, label, **values)
+
+
+def keypad_params(code='1234'):
+    """A keypad's parameters: its code, and what it has typed and said
+    (written by the keypad itself)."""
+    return {'code': code, 'mask': 'no', 'correct_message': 'ACCESS GRANTED',
+            'wrong_message': 'WRONG CODE', 'typed': '', 'entry': '', 'message': ''}
+
+
 def keypad():
-    lay = layout(384, 512)
-    elements = [gs.new_element('text', 'Code', [6, 6, 372, 80], text='', size=48,
-                               font='Fio UI Bold', colour=list(WHITE), fill=list(BLACK))]
-    keys = [('1', 'Key1'), ('2', 'Key2'), ('3', 'Key3'),
-            ('4', 'Key4'), ('5', 'Key5'), ('6', 'Key6'),
-            ('7', 'Key7'), ('8', 'Key8'), ('9', 'Key9'),
-            ('CLR', 'Clear'), ('0', 'Key0'), ('OK', 'Enter')]
-    for i, (label, name) in enumerate(keys):
+    lay = layout(384, 512, params=keypad_params())
+    elements = [
+        gs.new_element('text', 'Entry', [6, 6, 372, 72], text='{param.entry}', size=56,
+                       font='Fio UI Bold', colour=list(WHITE), fill=list(BLACK)),
+        gs.new_element('text', 'Message', [6, 80, 372, 24], text='{param.message}',
+                       size=20, colour=[255, 196, 0]),
+    ]
+    for i, (label, name) in enumerate(KEYPAD_KEYS):
         row, col = divmod(i, 3)
         extra = {}
         if name == 'Clear':
             extra = {'fill': list(RED), 'border': list(RED_EDGE), 'size': 30}
         elif name == 'Enter':
             extra = {'fill': list(GREEN), 'border': list(GREEN_EDGE), 'size': 30}
-        elements.append(button(name, [24 + col * 116, 104 + row * 100, 104, 88], label,
-                               **extra))
+        elements.append(keypad_key(label, name, [24 + col * 116, 112 + row * 98, 104, 86],
+                                   **extra))
     lay['elements'] = elements
+    return lay
+
+
+# compscreen01: an old monitor; its glass is about x 52..586, y 21..339 of
+# the 640 x 360 picture, so everything stays inside x 72..566, y 40..320.
+# Green phosphor only.
+CRT_BACKGROUND = 'decals/compscreen01.jpg'
+CRT_TEXT = [225, 255, 230]
+CRT_DIM = [150, 230, 170]
+CRT_KEY = [14, 52, 28]
+CRT_EDGE = [120, 220, 140]
+CRT_FONT = 'VT323'
+
+
+def crt_layout(**values):
+    """A green screen drawn on the monitor picture compscreen01."""
+    lay = gs.new_layout([640, 360])
+    lay.update(background=CRT_BACKGROUND, background_colour=[0, 0, 0], border_width=0)
+    lay.update(values)
+    return lay
+
+
+def crt_text(name, rect, text, **values):
+    values.setdefault('font', CRT_FONT)
+    values.setdefault('colour', list(CRT_TEXT))
+    values.setdefault('align', 'left')
+    return gs.new_element('text', name, rect, text=text, **values)
+
+
+def keypad_retro():
+    lay = crt_layout(params=keypad_params())
+    elements = [
+        crt_text('Title', [72, 44, 240, 36], ' SECURITY LOCK', size=30,
+                 colour=[0, 0, 0], fill=list(CRT_TEXT)),
+        crt_text('Prompt', [72, 96, 240, 28], 'ENTER CODE:', size=26, colour=list(CRT_DIM)),
+        crt_text('Entry', [72, 128, 240, 56], '{param.entry}', size=52, fill=list(CRT_KEY)),
+        crt_text('Message', [72, 196, 240, 32], '{param.message}', size=28),
+        crt_text('Help', [72, 268, 240, 48], 'CLR  CLEARS\nOK   ENTERS', size=22,
+                 colour=list(CRT_DIM)),
+    ]
+    for i, (label, name) in enumerate(KEYPAD_KEYS):
+        row, col = divmod(i, 3)
+        elements.append(keypad_key(label, name, [330 + col * 82, 44 + row * 70, 72, 62],
+                                   size=34, font=CRT_FONT, colour=list(CRT_TEXT),
+                                   fill=list(CRT_KEY), border=list(CRT_EDGE),
+                                   cut_corner='none'))
+    lay['elements'] = elements
+    return lay
+
+
+def crt_status():
+    lay = crt_layout(params={'title': 'STATION 7  SYSTEMS', 'status': 'ALL SYSTEMS NORMAL'})
+    lay['elements'] = [
+        crt_text('Title', [72, 44, 494, 36], ' {param.title}', size=30, colour=[0, 0, 0],
+                 fill=list(CRT_TEXT)),
+        crt_text('Body', [72, 92, 494, 150],
+                 'POWER ........... ONLINE\n'
+                 'AIR ............. 98%\n'
+                 'PRESSURE ........ NOMINAL\n'
+                 'LIFTS ........... 2 OF 3', size=30),
+        crt_text('Status', [72, 248, 300, 64], '{param.status}', size=26,
+                 colour=list(CRT_DIM)),
+        button('Acknowledge', [386, 256, 180, 58], 'ACK', size=34, font=CRT_FONT,
+               colour=list(CRT_TEXT), fill=list(CRT_KEY), border=list(CRT_EDGE),
+               cut_corner='none'),
+    ]
+    return lay
+
+
+LOCK_RED = [150, 18, 18]
+LOCK_DARK = [36, 6, 6]
+LOCK_PALE = [255, 190, 190]
+
+
+def lock_screen():
+    """A locked door's sign: LOCKED in red until the map shows Unlocked
+    (``HideElement Locked``, ``ShowElement Unlocked``)."""
+    lay = layout(512, 384, cursor=False, background_colour=list(LOCK_DARK),
+                 border=list(RED_EDGE),
+                 params={'title': 'SECURITY DOOR', 'zone': 'SECTOR 4',
+                         'notice': 'RESTRICTED ACCESS'})
+    lay['elements'] = [
+        gs.new_element('text', 'Badge', [6, 6, 132, 84], text='LOCK', size=40,
+                       font='Fio UI Bold', colour=list(WHITE), fill=list(LOCK_RED)),
+        gs.new_element('text', 'Title', [144, 6, 362, 84], text='{param.title}', size=38,
+                       font='Fio UI Bold', colour=list(WHITE), fill=list(BLACK)),
+        gs.new_element('text', 'Zone', [24, 110, 464, 40], text='{param.zone}', size=30,
+                       colour=list(LOCK_PALE)),
+        gs.new_element('text', 'Notice', [24, 156, 464, 40], text='{param.notice}',
+                       size=30, font='Fio UI Bold', colour=list(WHITE)),
+        gs.new_element('text', 'Locked', [6, 226, 500, 104], text='LOCKED', size=80,
+                       font='Fio UI Bold', colour=list(WHITE), fill=list(RED)),
+        gs.new_element('text', 'Unlocked', [6, 226, 500, 104], text='UNLOCKED', size=72,
+                       font='Fio UI Bold', colour=list(WHITE), fill=list(GREEN),
+                       visible=False),
+        gs.new_element('text', 'Hint', [24, 338, 464, 32], text='USE THE KEYPAD', size=22,
+                       colour=list(LOCK_PALE)),
+    ]
     return lay
 
 
@@ -283,10 +417,13 @@ EXAMPLES = {
     'light_switch': light_switch,
     'confirm': confirm,
     'keypad': keypad,
+    'keypad_retro': keypad_retro,
+    'lock_screen': lock_screen,
     'counter': counter,
     'info_sign': info_sign,
     'warning_sign': warning_sign,
     'menu': menu,
+    'crt_status': crt_status,
     'terminal_mail': terminal_mail,
     'terminal_notes': terminal_notes,
 }

@@ -1,0 +1,166 @@
+{
+  "format": "fiogui",
+  "version": 1,
+  "layout": {
+    "size": [
+      640,
+      360
+    ],
+    "background": "decals/compscreen01.jpg",
+    "background_colour": [
+      0,
+      0,
+      0
+    ],
+    "border": [
+      90,
+      160,
+      210
+    ],
+    "border_width": 0,
+    "rotation": 0,
+    "cursor": true,
+    "enabled": true,
+    "params": {
+      "title": "STATION 7  SYSTEMS",
+      "status": "ALL SYSTEMS NORMAL"
+    },
+    "style": "modern",
+    "phosphor": "green",
+    "columns": 48,
+    "bezel": true,
+    "bezel_colour": [
+      40,
+      38,
+      35
+    ],
+    "pages": [],
+    "page": "",
+    "elements": [
+      {
+        "type": "text",
+        "name": "Title",
+        "visible": true,
+        "rect": [
+          72.0,
+          44.0,
+          494.0,
+          36.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": " {param.title}",
+        "font": "VT323",
+        "size": 30,
+        "colour": [
+          0,
+          0,
+          0
+        ],
+        "align": "left",
+        "frame": false,
+        "inverse": false,
+        "large": false,
+        "fill": [
+          225,
+          255,
+          230
+        ]
+      },
+      {
+        "type": "text",
+        "name": "Body",
+        "visible": true,
+        "rect": [
+          72.0,
+          92.0,
+          494.0,
+          150.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "POWER ........... ONLINE\nAIR ............. 98%\nPRESSURE ........ NOMINAL\nLIFTS ........... 2 OF 3",
+        "font": "VT323",
+        "size": 30,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "align": "left",
+        "frame": false,
+        "inverse": false,
+        "large": false
+      },
+      {
+        "type": "text",
+        "name": "Status",
+        "visible": true,
+        "rect": [
+          72.0,
+          248.0,
+          300.0,
+          64.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "{param.status}",
+        "font": "VT323",
+        "size": 26,
+        "colour": [
+          150,
+          230,
+          170
+        ],
+        "align": "left",
+        "frame": false,
+        "inverse": false,
+        "large": false
+      },
+      {
+        "type": "button",
+        "name": "Acknowledge",
+        "visible": true,
+        "rect": [
+          386.0,
+          256.0,
+          180.0,
+          58.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "ACK",
+        "font": "VT323",
+        "size": 34,
+        "colour": [
+          225,
+          255,
+          230
+        ],
+        "fill": [
+          14,
+          52,
+          28
+        ],
+        "border": [
+          120,
+          220,
+          140
+        ],
+        "enabled": true,
+        "enabled_if": "",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "none"
+      }
+    ]
+  }
+}

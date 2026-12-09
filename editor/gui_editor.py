@@ -803,6 +803,9 @@ class GuiEditorWindow(QDialog):
 
     def _set_preview(self, on):
         self.preview = bool(on)
+        # What Preview typed into a keypad is not part of the design.
+        if not self.preview and gs.reset_keypad(self.layout):
+            self._commit()
         self.canvas._hover = None
         self.canvas._pressed = None
         self.canvas.update()
@@ -1485,6 +1488,18 @@ class GuiEditorWindow(QDialog):
                 box_.setChecked(bool(element.get(field)))
                 box_.toggled.connect(lambda on, f=field: self.set_field(f, bool(on)))
                 form.addRow('', box_)
+        if kind == 'button':
+            # A keypad key: types its value, clears, or enters the code
+            # (the screen's parameter code) -- see gs.BUTTON_ACTIONS.
+            plain = '(output only)'
+            action = str(element.get('action', '') or '').lower()
+            form.addRow('Action', self._combo(
+                [plain] + [a for a in gs.BUTTON_ACTIONS if a],
+                action if action in gs.BUTTON_ACTIONS and action else plain,
+                lambda v: self.set_field('action', '' if v == plain else v, rebuild=True)))
+            if action == 'type':
+                form.addRow('Value', self._text_edit(
+                    element.get('value', ''), lambda v: self.set_field('value', v)))
         if kind == 'button' and pages:
             none = '(stay)'
             form.addRow('Go to page', self._combo(
