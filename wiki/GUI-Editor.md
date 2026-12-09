@@ -139,7 +139,7 @@ In play the entity is the live one; in the editor, the authored one, so the GUI 
 | Portal | `active` (also `open`, `enabled`), `target` |
 | Spawner | `spawned` (also `count`), `max`, `remaining` (missing when unlimited), `full`, `spawn_type` |
 | Door | `state` (`open`, `closed`, `opening`, `closing`), `open`, `closed`, `moving` |
-| Mover | `node` (the PathNode it last reached), `waiting`, `moving` |
+| Mover | `node` (the PathNode it last reached), `target` (the one it is heading for, while it moves), `waiting`, `moving` |
 | Monster | `health`, `dead`, `alive` |
 | `player` | `health`, `max_health`, `armor`, `dead`, `alive`, `keys`, `key_count`, `has_<key>`, `x` `y` `z` |
 
@@ -316,12 +316,12 @@ A brush that is a mover carries its screens with it: a panel inside a lift car m
 | `counter` | A number between - and + | `OnDecrease`, `OnIncrease` | `{param.label}`; `SetGuiText "Value,..."` |
 | `info_sign` | A banner and a paragraph | | `{param.title}`, `{param.text}` (`\n` for a new line) |
 | `warning_sign` | A blinking WARNING banner | | `{param.text}` |
-| `menu` | Pages: STATUS and LOGS from a main page, each with BACK | `OnLogsSelect` (the row's text) | `{param.title}`; `SetGuiText "Status,..."` |
+| `menu` | Pages: STATUS and LOGS from a main page, each with BACK | `OnLogsSelect` (the row's text) | `{param.title}`; `SetGuiText "Status,..."`; `SetListItems "Logs,..."`, `AddListItem "Logs,..."` |
 | `crt_status` | A green systems readout on the old monitor, with ACK | `OnAcknowledge` | `{param.title}`, `{param.status}` |
 | `terminal_mail` | A green terminal: an inbox, each message on its own page | `OnItemsSelect` | Edit the rows and pages in the GUI Editor |
 | `terminal_notes` | An amber terminal: notes, the same way | `OnItemsSelect` | Edit the rows and pages in the GUI Editor |
 
-`lift_tablet` is the tablet from `Elevator_Test`.
+`lift_tablet` is the tablet from `Elevator_Test`: buttons `Floor1`-`Floor3` (`OnFloor1`-`OnFloor3`) under a `Floor` banner and a `Status` line. Its buttons' **Enabled if** is `!Lift_Ride.enabled`, so they grey out while that map's `Lift_Ride` relay is on; change it to your own relay, or leave it, and on a map with no `Lift_Ride` the buttons are always usable.
 
 The old monitor (`decals/compscreen01`) is only used for green screens, and only for some: `terminal_mail` keeps the terminal look. Everything on it stays inside the monitor's glass.
 

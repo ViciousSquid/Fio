@@ -236,13 +236,28 @@ def _door_value(entity, props, key):
     return name in ('opening', 'closing')
 
 
+def _mover_reached(entity):
+    movers = getattr(_world, 'mover_runtime', None)
+    if movers is None:
+        return ''
+    try:
+        for index, brush in getattr(movers, 'movers', ()) or ():
+            if brush is entity:
+                return str(getattr(movers, 'reached_nodes', {}).get(index, '') or '')
+    except Exception:
+        pass
+    return ''
+
+
 def _mover_value(entity, props, key):
-    if key not in ('node', 'waiting', 'moving'):
+    if key not in ('node', 'target', 'waiting', 'moving'):
         return MISSING
+    if key == 'node':
+        return _mover_reached(entity)
     state = _mover_node(entity)
     if state is MISSING:
-        return '' if key == 'node' else False
-    if key == 'node':
+        return '' if key == 'target' else False
+    if key == 'target':
         return str(state.get('current_node', '') or '')
     if key == 'waiting':
         return bool(state.get('waiting', False))
@@ -275,7 +290,8 @@ def entity_value(entity, key):
     more: a Portal ``active`` and ``target``; a LogicSpawner ``spawned``,
     ``max``, ``remaining`` (none while unlimited), ``full`` and
     ``spawn_type``; a door ``state`` (closed, opening, open, closing),
-    ``open``, ``closed`` and ``moving``; a mover on a path ``node``,
+    ``open``, ``closed`` and ``moving``; a mover on a path ``node`` (the
+    PathNode it last reached), ``target`` (the one it is heading for),
     ``waiting`` and ``moving``; a Monster ``health``, ``dead`` and
     ``alive``. Anything else is the entity's own property of that name
     (one whose name starts with ``_`` is the engine's, and is not shown).

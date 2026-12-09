@@ -1376,6 +1376,7 @@ def register_default_io():
             IODef('OnWaitStart',      'Fires when a monster begins waiting at this node'),
             IODef('OnWaitEnd',        'Fires when a monster finishes waiting and advances to next node'),
             IODef('OnCameraArrived',  'Fires when a LogicCamera arrives at this node'),
+            IODef('OnMoverArrived',   'Fires when a mover reaches this node (value: the mover\'s name)'),
         ]
     )
 

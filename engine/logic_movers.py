@@ -46,6 +46,9 @@ class LogicMovers:
         self.movers = []
         self.doors = []
         self.mover_path_states = {}
+        #: ``index -> name`` of the PathNode each mover last reached (a GUI's
+        #: ``{Lift.node}``, engine.gui_bindings).
+        self.reached_nodes = {}
         self._mover_brush_list = []
         self._door_brush_list = []
         from engine.logic_groups import LogicGroups
@@ -79,6 +82,7 @@ class LogicMovers:
         # entered as movers before the rows are built (engine.logic_groups).
         self.groups.attach()
         self.mover_path_states = {}
+        self.reached_nodes = {}
         self.movers = []
         states = {}
         for i, brush in enumerate(logic.editor_state.brushes):
@@ -108,6 +112,7 @@ class LogicMovers:
         logic = self.logic
         self.movers = []
         self.mover_states = {}
+        self.reached_nodes = {}
         self._mover_brush_list = []
         self._movers().reset()
         for brush in logic.editor_state.brushes:
@@ -280,11 +285,17 @@ class LogicMovers:
                     float(move_delta[2]),
                 )
 
+            self.reached_nodes[idx] = node_name
             if logic.io_manager:
                 logic.io_manager.fire_output(
                     brush, "OnPathNodeReached", value=node_name
                 )
                 logic.io_manager.fire_output(brush, "OnFullyOpen")
+                # The node hears it too, so each node can be wired on its
+                # own (an elevator floor opening its door): value, the mover.
+                logic.io_manager.fire_output(
+                    node, "OnMoverArrived", value=brush.get("name", "")
+                )
 
             if state.get("stop_here"):
                 # MoveToPathNode: there, and stays (an elevator's floor).

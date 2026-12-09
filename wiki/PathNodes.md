@@ -39,5 +39,6 @@ Inputs: `Enable`, `Disable`, `Toggle` (whether patrolling monsters accept the no
 | `OnMonsterArrived` / `OnMonsterLeft` | A patrolling monster reaches / leaves the node. |
 | `OnWaitStart` / `OnWaitEnd` | A wait begins / ends. |
 | `OnCameraArrived` | A LogicCamera reaches the node. |
+| `OnMoverArrived` | A mover reaches the node, following its path or sent by `MoveToPathNode` (value: the mover's name). Each node can then be wired on its own: in `maps/Elevator_Test.json` each floor's node opens that floor's door. |
 
 Lights and movers report their own arrivals: both fire `OnPathNodeReached` with the node's name. The Deathmatch plugin's bot navigation uses its own waypoint entities, not PathNodes ([Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin)).

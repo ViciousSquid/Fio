@@ -12,33 +12,35 @@ floor so its top is flush with it.
 
 * The lift is worked by GUIs alone (``tools/gui`` faces). Beside each doorway,
   a small call panel (``FloorN_Panel``) is one CALL button, nothing else.
-  Inside the car, a tablet on its
-  west wall (``Lift_Tablet``, in the car's brush group, so it rides with the
-  lift) has buttons 1/2/3 and shows the floor the lift is at, and "Waiting
-  for doors to close" from a press until the lift moves off. Every button
-  greys out while the lift is on its way, and the tablet's button for the
-  floor it is at stays grey. A floor's CALL works while the lift waits there:
-  it opens that floor's shaft door. Each screen lights its surroundings with a soft blue light
+  Inside the car, a tablet on its west wall (``Lift_Tablet``, in the car's
+  brush group, so it rides with the lift) has buttons 1/2/3, shows the floor
+  the lift is at, and "Waiting for doors to close" from a press until the
+  lift moves off. Each screen lights its surroundings with a soft blue light
   (``Lift_Tablet_Glow`` rides the lift).
-* A CALL goes through two relays: ``Call_FloorN`` (off while the lift is at
-  N) triggers ``Goto_FloorN``; ``Open_FloorN`` (on only while the lift is at
-  N) opens ``Door_FN``. Arriving at N turns them round; any ``Goto`` turns
-  every ``Call`` relay on and every ``Open`` relay off.
-* Every ride goes through one relay per floor, ``Goto_FloorN``: it closes
-  the shaft doors, arms ``Arrive_FloorN`` and ``Depart_FloorN`` (disarming
-  the others) and, a moment later, triggers ``Depart_FloorN``.
-* ``Depart_FloorN`` sends ``Lift`` -> ``MoveToPathNode`` -> ``FloorN`` and
-  disarms itself. Every shaft door's ``OnFullyClosed`` triggers the armed
-  one, so the lift leaves as soon as the open door is shut; the delayed
-  trigger covers a press with every door already shut.
+
+The logic is two relays, and reads top to bottom:
+
+1. **A button** (any CALL, or the tablet's 1/2/3) tells the lift where to go
+   (``Lift`` -> ``SetPathTarget`` -> ``FloorN``) and triggers ``Lift_Go``.
+2. **Lift_Go** closes the three shaft doors, enables ``Lift_Ride``, says
+   "Waiting for doors to close" and triggers ``Lift_Ride`` a second later
+   (for when every door was already shut).
+3. **Lift_Ride** (enabled only while a ride is under way) sends the lift
+   (``MoveToPathNode`` with no parameter: to its path target). Each shaft
+   door's ``OnFullyClosed`` triggers it too, so the lift leaves as soon as
+   the open door is shut.
+4. **The PathNode** ``FloorN`` fires ``OnMoverArrived`` when the lift gets
+   there: it opens ``Door_FN``, rings, sets the indicators above the doors
+   and the tablet to N, and disables ``Lift_Ride``.
+
+* Every button is greyed out while a ride is under way: its **Enabled if**
+  is ``!Lift_Ride.enabled``, read straight from the relay (no wiring).
+* CALL on the floor where the lift waits, or the tablet's button for it,
+  is a ride of no distance: it opens that floor's door.
 * A shaft door closing on someone in the doorway gives way and opens again
-  (an engine door rule). Its ``OnOpen`` cancels the ``Goto`` relays' pending
-  departure, so the lift never leaves with a door open: it goes when that
-  door does shut (``OnFullyClosed``), its open time after the doorway is
-  clear.
-* ``Lift.OnPathNodeReached`` triggers the three ``Arrive_Floor`` relays; only
-  the armed one passes: it opens that floor's shaft door (``Door_FN``), plays
-  its ding and sets the floor indicators above the doors to N.
+  (an engine door rule). Its ``OnOpen`` cancels ``Lift_Go``'s pending
+  trigger, so the lift never leaves with a door open: it goes when that door
+  does shut (``OnFullyClosed``), its open time after the doorway is clear.
 * Shaft doors are locked doors (only I/O opens them, never the use key) that
   close on their own a few seconds after the lift arrives. The lift waits,
   doors shut, until called.
@@ -169,6 +171,8 @@ for side, sx in (('W', -1.0), ('E', 1.0)):
 # GUI face (tools/gui) with a button per floor and the floor the lift is at.
 # In the car's group, so it rides with the lift and is used where it is.
 WAITING_TEXT = 'Waiting for doors to close'
+#: Every button's Enabled if: no ride under way (the Lift_Ride relay is off).
+IDLE = '!Lift_Ride.enabled'
 TABLET_X0 = -CAR_X + 4.0                  # on the wall's inner side
 TABLET_Y0, TABLET_H, TABLET_W = FLOORS[0] + 96.0, 60.0, 96.0
 tablet = span('Lift_Tablet', TABLET_X0, TABLET_X0 + 3.0, TABLET_Y0, TABLET_Y0 + TABLET_H,
@@ -184,16 +188,14 @@ tablet_gui['elements'] = [
     # moving off.
     gs.new_element('text', 'Status', [16, 96, 480, 40], text='', size=28),
 ] + [gs.new_element('button', 'Floor%d' % n, [24 + (n - 1) * 160, 156, 144, 136],
-                    text=str(n), size=56, enabled=(n != 1), cut_corner='top_left')
+                    text=str(n), size=56, enabled_if=IDLE, cut_corner='top_left')
      for n in (1, 2, 3)]
-# Greyed out: every button while the lift is on its way, and the button of the
-# floor it is at (floor 1 to begin with). See the wiring below.
 gs.set_layout(tablet, 'east', tablet_gui)
 # Also kept as a GUI file, to load onto any face (GUI Editor > GUI > Load GUI).
 gs.save_gui_file(tablet_gui, str(ROOT / 'assets' / 'gui' / 'lift_tablet.fiogui'))
 
 # Each floor's call panel: a small GUI beside the shaft door that is just one
-# CALL button, greyed out while the lift moves and while it is at this floor.
+# CALL button, greyed out while a ride is under way.
 PANEL_X, PANEL_W, PANEL_H, PANEL_Y0 = 112.0, 36.0, 48.0, 44.0
 
 
@@ -202,7 +204,7 @@ def call_gui(n):
     layout['border_width'] = 6
     layout['elements'] = [
         gs.new_element('button', 'Call', [32, 32, 320, 448], text='CALL', size=96,
-                       font='Fio UI Bold', cut_corner='top_left'),
+                       font='Fio UI Bold', enabled_if=IDLE, cut_corner='top_left'),
     ]
     return layout
 
@@ -277,16 +279,10 @@ for i, f in enumerate(FLOORS):
                              text_colour='White', width=64.0, height=64.0, depth=8.0,
                              yaw=-90.0, pitch=0.0, emissive=True,
                              emissive_intensity=0.3, emissive_radius=96.0))
-    things.append(make_thing(LogicRelay, 'Goto_Floor%d' % n, (-200.0, f + 120.0, 300.0)))
-    things.append(make_thing(LogicRelay, 'Arrive_Floor%d' % n, (-240.0, f + 120.0, 300.0),
-                             disabled=(n != 1)))
-    things.append(make_thing(LogicRelay, 'Depart_Floor%d' % n, (-280.0, f + 120.0, 300.0),
-                             disabled=True))
-    # A CALL: a ride from elsewhere, or the door where the lift waits.
-    things.append(make_thing(LogicRelay, 'Call_Floor%d' % n, (-320.0, f + 120.0, 300.0),
-                             disabled=(n == 1)))
-    things.append(make_thing(LogicRelay, 'Open_Floor%d' % n, (-360.0, f + 120.0, 300.0),
-                             disabled=(n != 1)))
+# The lift's logic: two relays beside the shaft on floor 1 (see the wiring).
+things.append(make_thing(LogicRelay, 'Lift_Go', (-200.0, FLOORS[0] + 120.0, 300.0)))
+things.append(make_thing(LogicRelay, 'Lift_Ride', (-240.0, FLOORS[0] + 120.0, 300.0),
+                         disabled=True))
 things.append(make_thing(Light, 'Lift_Light', (0.0, FLOORS[0] + 170.0, car_cz),
                          radius=420.0, intensity=1.4, colour=[255, 240, 215],
                          parent_mover='Lift',
@@ -354,66 +350,42 @@ def wire(source, output, target, input_name, parameter='', delay=0.0):
 
 
 ALL = range(1, len(FLOORS) + 1)
+
+# 1. The buttons: where to go, then go.
 for n in ALL:
-    # The only controls: each floor's CALL, and the tablet's floor buttons.
-    # CALL sends for the lift, or, while it waits at this floor, opens its door.
-    wire('Floor%d_Panel' % n, 'OnCall', 'Call_Floor%d' % n, 'Trigger')
-    wire('Floor%d_Panel' % n, 'OnCall', 'Open_Floor%d' % n, 'Trigger')
-    wire('Call_Floor%d' % n, 'OnTrigger', 'Goto_Floor%d' % n, 'Trigger')
-    wire('Open_Floor%d' % n, 'OnTrigger', 'Door_F%d' % n, 'Open')
-    wire('Lift_Tablet', 'OnFloor%d' % n, 'Goto_Floor%d' % n, 'Trigger')
+    for source, output in (('Floor%d_Panel' % n, 'OnCall'), ('Lift_Tablet', 'OnFloor%d' % n)):
+        wire(source, output, 'Lift', 'SetPathTarget', 'Floor%d' % n)
+        wire(source, output, 'Lift_Go', 'Trigger')
 
-    goto = 'Goto_Floor%d' % n
-    for m in ALL:
-        wire(goto, 'OnTrigger', 'Door_F%d' % m, 'Close')
-    for m in ALL:
-        wire(goto, 'OnTrigger', 'Arrive_Floor%d' % m, 'Enable' if m == n else 'Disable')
-    for m in ALL:
-        wire(goto, 'OnTrigger', 'Depart_Floor%d' % m, 'Enable' if m == n else 'Disable')
-    # Leaving: no floor has the lift waiting at it.
-    for m in ALL:
-        wire(goto, 'OnTrigger', 'Call_Floor%d' % m, 'Enable')
-        wire(goto, 'OnTrigger', 'Open_Floor%d' % m, 'Disable')
-    # Queued by the Goto relay itself, so a door reopening for a player
-    # (its OnOpen, below) can cancel it.
-    wire(goto, 'OnTrigger', 'Depart_Floor%d' % n, 'Trigger', delay=DEPART_DELAY)
-    # On its way: every button greys out until it arrives.
-    for m in ALL:
-        wire(goto, 'OnTrigger', 'Lift_Tablet', 'DisableElement', 'Floor%d' % m)
-        wire(goto, 'OnTrigger', 'Floor%d_Panel' % m, 'DisableElement', 'Call')
-    # Until the doors are shut and it moves off, the tablet says why it waits.
-    wire(goto, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Status,' + WAITING_TEXT)
+# 2. Lift_Go: shut the doors, start the ride, and send it in a moment if
+#    every door was already shut.
+for n in ALL:
+    wire('Lift_Go', 'OnTrigger', 'Door_F%d' % n, 'Close')
+wire('Lift_Go', 'OnTrigger', 'Lift_Ride', 'Enable')
+wire('Lift_Go', 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Status,' + WAITING_TEXT)
+wire('Lift_Go', 'OnTrigger', 'Lift_Ride', 'Trigger', delay=DEPART_DELAY)
 
-    depart = 'Depart_Floor%d' % n
-    wire(depart, 'OnTrigger', 'Lift', 'MoveToPathNode', 'Floor%d' % n)
-    wire(depart, 'OnTrigger', depart, 'Disable')
-    wire(depart, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,IN MOTION')
-    wire(depart, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Status,')
-
+# 3. Lift_Ride: off the lift goes, to its path target.
+wire('Lift_Ride', 'OnTrigger', 'Lift', 'MoveToPathNode')
+wire('Lift_Ride', 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,IN MOTION')
+wire('Lift_Ride', 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Status,')
+for n in ALL:
     door = 'Door_F%d' % n
-    for m in ALL:
-        # The open door shut: the armed departure goes now.
-        wire(door, 'OnFullyClosed', 'Depart_Floor%d' % m, 'Trigger')
-    for m in ALL:
-        # A door opening -- on arrival, or for someone in the doorway --
-        # holds any departure until it shuts again.
-        wire(door, 'OnOpen', 'Goto_Floor%d' % m, 'CancelPending')
+    # The open door shut: the ride goes now.
+    wire(door, 'OnFullyClosed', 'Lift_Ride', 'Trigger')
+    # A door opening (for someone in the doorway) holds the ride until it
+    # shuts again.
+    wire(door, 'OnOpen', 'Lift_Go', 'CancelPending')
 
-    arrive = 'Arrive_Floor%d' % n
-    wire('Lift', 'OnPathNodeReached', arrive, 'Trigger')
-    wire(arrive, 'OnTrigger', door, 'Open')
-    wire(arrive, 'OnTrigger', 'Ding_F%d' % n, 'PlaySound')
+# 4. Arrived: the floor's PathNode opens its door and says where the lift is.
+for n in ALL:
+    node = 'Floor%d' % n
+    wire(node, 'OnMoverArrived', 'Door_F%d' % n, 'Open')
+    wire(node, 'OnMoverArrived', 'Ding_F%d' % n, 'PlaySound')
     for m in ALL:
-        wire(arrive, 'OnTrigger', 'F%d_Indicator' % m, 'SetText', str(n))
-    wire(arrive, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,FLOOR %d' % n)
-    # Arrived: every CALL comes back (this floor's now opens the door), and
-    # the tablet's other floors; its button for this floor stays grey.
-    wire(arrive, 'OnTrigger', 'Call_Floor%d' % n, 'Disable')
-    wire(arrive, 'OnTrigger', 'Open_Floor%d' % n, 'Enable')
-    for m in ALL:
-        wire(arrive, 'OnTrigger', 'Floor%d_Panel' % m, 'EnableElement', 'Call')
-        if m != n:
-            wire(arrive, 'OnTrigger', 'Lift_Tablet', 'EnableElement', 'Floor%d' % m)
+        wire(node, 'OnMoverArrived', 'F%d_Indicator' % m, 'SetText', str(n))
+    wire(node, 'OnMoverArrived', 'Lift_Tablet', 'SetGuiText', 'Floor,FLOOR %d' % n)
+    wire(node, 'OnMoverArrived', 'Lift_Ride', 'Disable')
 
 # Saved as the editor saves a map (version 5).
 data = state.get_level_data()

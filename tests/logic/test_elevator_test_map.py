@@ -2,8 +2,8 @@
 
 The map's own wiring is exercised, never a stand-in for it: a button's
 ``OnTrigger`` output is fired, or the player presses use in front of it,
-and the relays, doors and ``MoveToPathNode`` connections saved in the map
-do the rest. (``tools/make_elevator_test_map.py`` rebuilds the map.)
+and the two relays (``Lift_Go``, ``Lift_Ride``), the doors and the
+PathNodes' ``OnMoverArrived`` saved in the map do the rest. (``tools/make_elevator_test_map.py`` rebuilds the map.)
 
 Layout: floor tops at y 0, 256 and 512; the lift (``Lift``, a 16-unit
 platform) stops at PathNodes ``Floor1``-``Floor3``, 8 units below each, so
@@ -74,15 +74,26 @@ def test_the_editor_loads_it_with_no_io_problems():
     assert report['io_count'] > 0
     names = {b.get('name') for b in state.brushes} | {t.name for t in state.things}
     for n in (1, 2, 3):
-        assert {'Floor%d' % n, 'Floor%d_Panel' % n, 'Door_F%d' % n,
-                'Goto_Floor%d' % n, 'Depart_Floor%d' % n, 'Arrive_Floor%d' % n} <= names
+        assert {'Floor%d' % n, 'Floor%d_Panel' % n, 'Door_F%d' % n} <= names
     lift = next(b for b in state.brushes if b.get('name') == 'Lift')
     assert lift.get('is_mover') and not lift.get('start_on')
-    # Every button reaches a floor through MoveToPathNode in the end.
+    # The logic is two relays, and nothing else.
     by_name = {t.name: t for t in state.things}
-    moves = {c.parameter for c in get_connections(by_name['Depart_Floor2'])
-             if c.input_name == 'MoveToPathNode'}
-    assert moves == {'Floor2'}
+    relays = sorted(t.name for t in state.things
+                    if t.properties.get('type') == 'logic_relay')
+    assert relays == ['Lift_Go', 'Lift_Ride']
+    # A button names the floor (SetPathTarget) and goes (Lift_Go); the ride
+    # sends the lift to its path target.
+    panel = next(b for b in state.brushes if b.get('name') == 'Floor2_Panel')
+    assert [(c.target_name, c.input_name, c.parameter) for c in get_connections(panel)] == [
+        ('Lift', 'SetPathTarget', 'Floor2'), ('Lift_Go', 'Trigger', '')]
+    moves = [c.parameter for c in get_connections(by_name['Lift_Ride'])
+             if c.input_name == 'MoveToPathNode']
+    assert moves == ['']
+    # Each floor's PathNode opens its own door when the lift arrives.
+    arrived = {(c.output_name, c.target_name, c.input_name)
+               for c in get_connections(by_name['Floor2'])}
+    assert ('OnMoverArrived', 'Door_F2', 'Open') in arrived
 
 
 def test_the_lift_is_worked_by_guis_alone():
@@ -103,9 +114,10 @@ def test_the_lift_is_worked_by_guis_alone():
         # Too small for words: it is just one CALL button.
         assert [(e['type'], e['name']) for e in layout['elements']] == [('button', 'Call')]
         assert gs.find_element(layout, 'Call')['text'] == 'CALL'
-        # Every CALL can be pressed from the start: floor 1's, where the
-        # lift waits, opens its door.
+        # Every CALL can be pressed from the start (floor 1's, where the
+        # lift waits, opens its door), and greys itself out during a ride.
         assert gs.find_element(layout, 'Call')['enabled'] is True
+        assert gs.find_element(layout, 'Call')['enabled_if'] == '!Lift_Ride.enabled'
         assert list(gs.face_frame(panel, 'south').normal) == [0.0, 0.0, -1.0]
         assert panel.get('brush_group') in (None, '')
     # The tablet: its floor, a status line and the three buttons; no title.
@@ -181,6 +193,11 @@ class _Building:
             self.runtime._update_doors(DT)
             self.logic.io_manager.update(DT)
 
+    def lookup(self):
+        """What the screens read (engine.gui_surface.store_lookup)."""
+        from engine import gui_surface as gs
+        return gs.store_lookup(self.state.things, self.state.brushes)
+
     def call(self, floor):
         """Floor *floor*'s CALL pressed: its panel's output, as a press on
         the screen fires it."""
@@ -242,11 +259,11 @@ def test_call_where_the_lift_waits_opens_its_door(building):
         assert building.door(1) == 'closed'
         call = gs.find_element(gs.layout_for(building.brushes['Floor1_Panel'], 'south'),
                                'Call')
-        assert call['enabled']
+        assert gs.element_enabled(call, building.lookup())
         building.call(1)
-        building.tick(1.0)
+        building.tick(2.0)
         assert building.door(1) in ('opening', 'open')
-        assert building.reached == [] and building.y() == pytest.approx(LIFT_Y[1])
+        assert building.y() == pytest.approx(LIFT_Y[1])
         building.tick(10.0)                     # it shuts on its own
     assert building.opened == ['Door_F1', 'Door_F1']
     assert all(building.door(n) == 'closed' for n in (2, 3))
@@ -261,16 +278,48 @@ def test_call_opens_the_door_wherever_the_lift_has_come_to(building):
     assert building.y() == pytest.approx(LIFT_Y[3]) and building.door(3) == 'closed'
     for n in (1, 2, 3):
         layout = gs.layout_for(building.brushes['Floor%d_Panel' % n], 'south')
-        assert gs.find_element(layout, 'Call')['enabled'], n
-    reached = len(building.reached)
+        assert gs.element_enabled(gs.find_element(layout, 'Call'), building.lookup()), n
     building.call(3)
-    building.tick(1.0)
-    assert building.door(3) in ('opening', 'open') and len(building.reached) == reached
+    building.tick(2.0)
+    assert building.door(3) in ('opening', 'open')
+    assert building.y() == pytest.approx(LIFT_Y[3])
     building.tick(10.0)
     building.call(1)
     building.tick(RIDE)
     assert building.y() == pytest.approx(LIFT_Y[1])
     assert building.door(1) in ('opening', 'open')
+
+
+def test_screens_read_where_the_lift_is_and_where_it_is_going(building):
+    """A GUI reads the lift itself: ``{Lift.target}`` while it rides,
+    ``{Lift.node}`` (the PathNode it last reached) once it is there; and
+    the floor's PathNode hears it arrive (``OnMoverArrived``)."""
+    from engine import gui_bindings
+    gui_bindings.bind_world(building.logic)
+    try:
+        lookup = building.lookup()
+        heard = []
+        real = building.logic.io_manager.fire_output
+
+        def fire(entity, output, *args, **kwargs):
+            if output == 'OnMoverArrived':
+                heard.append((entity.name, kwargs.get('value')))
+            return real(entity, output, *args, **kwargs)
+
+        building.logic.io_manager.fire_output = fire
+        building.call(3)
+        building.tick(2.5)
+        assert lookup('Lift', 'moving') is True
+        assert lookup('Lift', 'target') == 'Floor3'
+        assert lookup('Lift', 'node') == ''
+        assert lookup('Lift_Ride', 'enabled') is True
+        building.tick(RIDE)
+        assert lookup('Lift', 'moving') is False
+        assert lookup('Lift', 'node') == 'Floor3'
+        assert lookup('Lift_Ride', 'enabled') is False
+        assert heard == [('Floor3', 'Lift')]
+    finally:
+        gui_bindings.unbind_world(building.logic)
 
 
 def test_the_call_buttons_one_after_another(building):
@@ -479,7 +528,7 @@ def test_played_call_on_the_first_floor_lets_the_player_in(fio_session):
     session.step(20)
     assert _door(session, 1) == 'closed'
     _press_gui(session, 'Floor1_Panel', 'south', 'Call', back=80.0)
-    session.step(60)
+    session.step(120)
     assert _door(session, 1) in ('opening', 'open')
     assert _lift_y(session) == pytest.approx(LIFT_Y[1])
     _place(session, 0.0, FLOOR_Y[1] + 50.0, 150.0)
@@ -571,7 +620,7 @@ def test_the_tablet_rides_the_lift(building):
 def _tablet_enabled(building):
     from engine import gui_surface as gs
     layout = gs.layout_for(building.brushes['Lift_Tablet'], 'east')
-    return [bool(gs.find_element(layout, 'Floor%d' % n).get('enabled', True))
+    return [gs.element_enabled(gs.find_element(layout, 'Floor%d' % n), building.lookup())
             for n in (1, 2, 3)]
 
 
@@ -606,9 +655,9 @@ def test_the_tablet_says_it_waits_for_the_doors_to_close(building):
     assert _tablet_floor_text(building) == 'IN MOTION'
 
 
-def test_the_tablet_greys_its_buttons_on_the_way_and_its_floor_after(building):
+def test_the_tablet_greys_its_buttons_while_a_ride_is_under_way(building):
     tablet = building.brushes['Lift_Tablet']
-    assert _tablet_enabled(building) == [False, True, True], "it starts at floor 1"
+    assert _tablet_enabled(building) == [True, True, True]
     building.logic.io_manager.fire_output(tablet, 'OnFloor3')
     building.tick(2.5)                                  # on its way
     assert LIFT_Y[1] < building.y() < LIFT_Y[3]
@@ -617,10 +666,10 @@ def test_the_tablet_greys_its_buttons_on_the_way_and_its_floor_after(building):
     building.tick(RIDE)
     assert building.y() == pytest.approx(LIFT_Y[3])
     assert _tablet_floor_text(building) == 'FLOOR 3'
-    assert _tablet_enabled(building) == [True, True, False]
+    assert _tablet_enabled(building) == [True, True, True]
     # Called from floor 2 by its call button: the tablet follows too.
     building.call(2)
     building.tick(0.5)
     assert _tablet_enabled(building) == [False, False, False]
     building.tick(RIDE)
-    assert _tablet_enabled(building) == [True, False, True]
+    assert _tablet_enabled(building) == [True, True, True]

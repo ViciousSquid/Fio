@@ -276,6 +276,9 @@ class ReferenceLogic:
                 # plus OnFullyOpen for backward compatibility with existing maps.
                 self.io_manager.fire_output(brush, 'OnPathNodeReached', value=node_name)
                 self.io_manager.fire_output(brush, 'OnFullyOpen')
+                # The node hears it too (path_node OnMoverArrived).
+                self.io_manager.fire_output(node, 'OnMoverArrived',
+                                            value=brush.get('name', ''))
 
             wait_time = node.get_wait_time()
             if wait_time > 0.0:

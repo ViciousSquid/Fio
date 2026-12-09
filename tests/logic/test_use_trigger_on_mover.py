@@ -92,12 +92,12 @@ def test_the_tablet_is_used_where_the_lift_has_carried_it(fio_session):
 
 def _with_car_button():
     """The map, with a use trigger in the lift's brush group that sends it
-    to floor 1 (as Goto_Floor1 does)."""
+    to floor 1 (as the map's buttons do)."""
     with open(os.path.join(os.path.dirname(__file__), '..', '..', MAP)) as handle:
         data = json.load(handle)
-    goto = next(t for t in data['things']
-                if t.get('properties', {}).get('name') == 'Goto_Floor1')
-    goto_id = goto['properties']['id']
+    ids = {e.get('name') or e.get('properties', {}).get('name'):
+           e.get('id') or e.get('properties', {}).get('id')
+           for e in data['things'] + data['brushes']}
     data['brushes'].append({
         'id': 'car-button-0000-0000-000000000001', 'name': 'Car_Button',
         'pos': [0.0, 56.0, 362.0], 'size': [20.0, 20.0, 12.0],
@@ -106,9 +106,12 @@ def _with_car_button():
         'is_trigger': True, 'trigger_type': 'Multiple', 'trigger_activation': 'use',
         'use_label': 'Floor 1', 'use_radius': 54.0, 'trigger_poll_interval': 0.25,
         'brush_group': 'LiftCar',
-        'io_connections': [{'output': 'OnTrigger', 'target': 'Goto_Floor1',
+        'io_connections': [{'output': 'OnTrigger', 'target': 'Lift',
+                            'input': 'SetPathTarget', 'parameter': 'Floor1', 'delay': 0.0,
+                            'fire_once': False, 'target_id': ids['Lift']},
+                           {'output': 'OnTrigger', 'target': 'Lift_Go',
                             'input': 'Trigger', 'parameter': '', 'delay': 0.0,
-                            'fire_once': False, 'target_id': goto_id}],
+                            'fire_once': False, 'target_id': ids['Lift_Go']}],
     })
     return data
 
