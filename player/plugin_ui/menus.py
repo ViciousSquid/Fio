@@ -136,8 +136,9 @@ class PluginMenus:
 
     # -- actions -------------------------------------------------------
     def activate(self, key, app):
-        """Perform *key*; return ``'resume'``/``'open'``/``'exit'`` for the app."""
-        if key in ('resume', 'open', 'exit'):
+        """Perform *key*; return ``'resume'``/``'open'``/``'exit'``/``'website'``
+        for the app."""
+        if key in ('resume', 'open', 'exit', 'website'):
             self.editing = None
             return key
         if key.startswith('page:'):

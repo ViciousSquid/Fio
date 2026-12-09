@@ -941,6 +941,13 @@ def paint_menu(image, page):
         if style == 'label':
             draw.text((x + w / 2, y + h / 2), label, font=small, anchor='mm', fill=(200, 210, 220))
             continue
+        if style == 'link':
+            colour = (110, 180, 255)
+            draw.text((x + w / 2, y + h / 2), label, font=font, anchor='mm', fill=colour)
+            left, _top, right, bottom = draw.textbbox((x + w / 2, y + h / 2), label, font=font,
+                                                      anchor='mm')
+            draw.line((left, bottom + 3, right, bottom + 3), fill=colour, width=2)
+            continue
         draw.rectangle((x, y, x + w, y + h), fill=fills.get(style, fills['button']),
                                outline=(140, 160, 180, 255) if style != 'disabled' else (70, 75, 85, 255),
                                width=2)

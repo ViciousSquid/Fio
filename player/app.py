@@ -12,6 +12,22 @@ from .plugin_ui import arena
 from .plugin_ui.menus import PluginMenus
 
 
+def open_website(url=None):
+    """Open Fio's website (the start page's link) in the browser."""
+    from .menu import WEBSITE
+    url = url or WEBSITE
+    if is_android():
+        from jnius import autoclass
+        Intent = autoclass('android.content.Intent')
+        Uri = autoclass('android.net.Uri')
+        intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        autoclass('org.kivy.android.PythonActivity').mActivity.startActivity(intent)
+        return
+    import webbrowser
+    webbrowser.open(url)
+
+
 def is_android():
     return bool(os.environ.get('ANDROID_ARGUMENT')) or 'android' in sys.platform
 
@@ -333,6 +349,8 @@ class FioPlayerApp:
                     self.host.request_quit()
                 elif action == 'open':
                     self._open_dialog()
+                elif action == 'website':
+                    self._guarded('website link', open_website)
             self.host.ui_events.clear()
         self._plugin_frame(dt, inp)
         if self.world and not self._paused:

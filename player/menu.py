@@ -6,13 +6,14 @@ renderer draws and :func:`hit_test` resolves taps against, so the two can
 never disagree.
 
 Item styles: ``button`` (default), ``selected`` (a highlighted choice),
-``field`` (a text field; tap to type), ``label`` (inert text) and
-``disabled`` (shown, not tappable).
+``field`` (a text field; tap to type), ``label`` (inert text), ``link``
+(underlined text; tap to open it in the browser) and ``disabled`` (shown,
+not tappable).
 """
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
-TAPPABLE = ('button', 'selected', 'field')
+TAPPABLE = ('button', 'selected', 'field', 'link')
 #: Where the start page's logo sits, as fractions of the screen height:
 #: its top and bottom.
 LOGO_BAND = (.05, .27)
@@ -35,6 +36,9 @@ class Page:
     logo: bool = False
 
 
+#: Fio's home, linked from the start page.
+WEBSITE = 'https://github.com/ViciousSquid/Fio'
+WEBSITE_LABEL = 'github.com/vicioussquid/fio'
 #: What the player is, on its start page (no world open yet).
 WELCOME = ('Plays worlds made in the Fio editor.',
            'Export a world as a .fiopak file, copy it to this device,',
@@ -45,7 +49,8 @@ def root_page(has_world=True, extra=()):
     """The top pause page: Resume, any extra pages, Open world, Exit.
     With no world open it is the start page: what the player plays, first."""
     if not has_world:
-        items = [Item('', line, 'label') for line in WELCOME]
+        items = [Item('', WELCOME[0], 'label'), Item('website', WEBSITE_LABEL, 'link')]
+        items += [Item('', line, 'label') for line in WELCOME[1:]]
         items += list(extra)
         items += [Item('open', 'Open a world (.fiopak)'), Item('exit', 'Exit')]
         return Page('Fio Player', tuple(items), logo=True)

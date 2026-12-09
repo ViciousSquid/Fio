@@ -61,3 +61,20 @@ def test_the_start_page_shows_the_fio_logo_above_its_title():
     first_top = layout(page, 2400, 1080)[0][2][1]
     assert 1080 * LOGO_BAND[1] < first_top
     assert _logo_path() is not None
+
+
+def test_the_website_link_sits_under_the_first_line_and_opens(monkeypatch):
+    from player import app as player_app
+    from player.menu import WEBSITE
+    page = root_page(False)
+    assert [item.style for item in page.items[:2]] == ['label', 'link']
+    assert page.items[1].key == 'website' and page.items[1].label == 'github.com/vicioussquid/fio'
+    assert WEBSITE == 'https://github.com/ViciousSquid/Fio'
+    opened = []
+    monkeypatch.setattr(player_app, 'is_android', lambda: False)
+    import webbrowser
+    monkeypatch.setattr(webbrowser, 'open', opened.append)
+    player_app.open_website()
+    assert opened == [WEBSITE]
+    from player.plugin_ui.menus import PluginMenus
+    assert PluginMenus().activate('website', None) == 'website'
