@@ -23,7 +23,8 @@ Moving brushes are never written to while they move: the mover table holds where
 
 | Key | Editor | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `door_direction` | **Open Direction** | `up` | `up`, `down`, `north` (+Z), `south` (-Z), `east` (+X), `west` (-X) |
+| `door_mode` | **Mode** | `slide` | `slide`: the leaf moves along **Open Direction**. `swing`: it turns on a hinge like a real door (below) |
+| `door_direction` | **Open Direction** (slide) | `up` | `up`, `down`, `north` (+Z), `south` (-Z), `east` (+X), `west` (-X) |
 | `door_distance` | **Open Distance** | `128.0` (else the brush's `distance`) | How far it travels, units |
 | `door_lip` | **Lip (stay closed)** | absent (the field shows 8) | Subtracted from the distance, so this much of the door stays in the opening. Travel never drops below 1 unit |
 | `door_speed` | **Speed** | the brush's `speed`, else `128` (the field shows 64) | Units a second |
@@ -32,6 +33,9 @@ Moving brushes are never written to while they move: the mover table holds where
 | `door_needs_key` | **Requires key to open** | `false` | The player needs a key to open it |
 | `door_key_name` | **Key Name** (shown with **Requires key**) | `blue_key` | `blue_key`, `red_key`, `yellow_key` or `custom` |
 | `door_link` | **Linked Doors** | `""` | A name shared by doors that give way together: a double door's leaves (see below) |
+| `door_hinge` | **Hinge** (swing) | `min` | The end of the leaf's long side it hangs from: `min` the -X / -Z end, `max` the +X / +Z end |
+| `door_swing_angle` | **Swing Angle** (swing) | `90` | How wide it opens, 1 – 180 degrees |
+| `door_swing_side` | **Opens** (swing) | `away` | `away`: away from whoever opens it (the player; I/O opens it away from the player too). `positive` / `negative`: always towards + / - its thin axis |
 | `open_time` | — (map file) | `3.0` | Seconds it stays fully open before it closes |
 
 **▶ Preview Door** plays the door in the editor. With a key set, the tab says which key collectable gives it and **Select Key Prop ▸** selects that Prop.
@@ -54,7 +58,14 @@ The player gets a key by collecting a key collectable (`collect_type: key` with 
 
 **Doors give way to the player.** A door never moves into a player. One that is closing across a player turns back and opens again (firing `OnOpen`, as a lift's doors do); one that is opening into a player stops and waits until the way is clear. A player standing on a door is carried by it instead, and a player with physics off (noclip, a spectator) is in no door's way.
 
-**Double doors.** Give each leaf its own `door_direction` (`west` and `east` to part from the middle) and the same **Linked Doors** name (`door_link`). Wire `Open` and `Close` to both leaves. When one leaf turns back for a player, every closing leaf of its link turns back with it, firing `OnOpen` too. The leaves then stay in step, and none shuts while another has opened again. Without the link, a player in front of one leaf stops only that leaf, and the other one shuts.
+**Swinging doors.** With **Mode** `swing` the same door brush turns on a hinge instead of sliding: the vertical edge at its **Hinge** end, on the face it swings towards, so the leaf clears its frame. It opens by **Swing Angle**; **Speed** is the speed of its free edge, and the distance is that edge's arc (the slide settings are not used). It opens away from the player who opens it, unless **Opens** fixes the way, and keeps that way until it is shut again. Everything else is a door's: `open_time`, locks and keys, the I/O, giving way (a leaf that would swing into a player waits, one closing on them opens again) and **Preview Door**. The leaf is drawn turned and collides as its turned box; mid-swing that box is wider than the leaf. `Office_Corridor`'s four doors in the south wall are swinging doors. Hang a leaf from the end away from its handle: both faces map the texture along +X (or +Z), so a handle on the image's left is at the leaf's -X (-Z) end from either side, and the leaf hangs from `max`.
+
+**Sounds.** A swinging door plays `door_swing_open.wav` as it starts to open (nothing as it shuts); a sliding door plays `door_slide.wav` each time it starts to open or to close. Both come from the door, heard out to 900 units (`engine/gameplay_sounds.py`). A door that waited for a player and then goes on is not a new start.
+
+| `door_link` | **Linked Doors** | `""` | A name shared by doors that give way together: a double door's leaves (see below) |
+| `door_hinge` | **Hinge** (swing) | `min` | The end of the leaf's long side it hangs from: `min` the -X / -Z end, `max` the +X / +Z end |
+| `door_swing_angle` | **Swing Angle** (swing) | `90` | How wide it opens, 1 – 180 degrees |
+| `door_swing_side` | **Opens** (swing) | `away` | `away`: away from whoever opens it (the player; I/O opens it away from the player too). `positive` / `negative`: always towards + / - its thin axis | its own `door_direction` (`west` and `east` to part from the middle) and the same **Linked Doors** name (`door_link`). Wire `Open` and `Close` to both leaves. When one leaf turns back for a player, every closing leaf of its link turns back with it, firing `OnOpen` too. The leaves then stay in step, and none shuts while another has opened again. Without the link, a player in front of one leaf stops only that leaf, and the other one shuts.
 
 ### Door inputs
 

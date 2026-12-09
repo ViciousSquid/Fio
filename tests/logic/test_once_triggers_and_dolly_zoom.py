@@ -234,13 +234,14 @@ def _widened(logic, x, seconds=1.0):
 
 
 def test_a_set_direction_decides_the_walk_whatever_the_player_faces_on_entry():
-    # Entering facing backwards (-x): auto would take the walk to run west,
-    # towards no wall. Set east, it runs at the wall at x = 1000.
+    # Walking in backwards (east, facing -x): auto would take the walk to
+    # run west, towards no wall. Set east, it runs at the wall at x = 1000.
     logic, _ = _logic('Once', dolly=True, dolly_direction='east', dolly_ease_in=0.0,
                       trigger_poll_interval=0.05)
     logic.camera.frustum_fov = 90.0
     player = logic.player_runtime.player
     player.angle = -math.pi / 2.0
+    player.velocity = glm.vec3(150.0, 0.0, 0.0)
     _widened(logic, IN, 0.3)
     walk = next(iter(logic.trigger_runtime.dolly.passes.values()))
     assert (walk.axis, walk.sign) == (0, 1.0)
@@ -294,3 +295,42 @@ def test_the_2d_views_draw_a_set_direction_as_arrows():
     assert dolly_view_mark(dict(brush, dolly_direction='west'), 'front') == ('arrow', -1.0, 0.0)
     assert dolly_view_mark(dict(brush, dolly_direction='auto'), 'top') is None
     assert dolly_view_mark(dict(brush, dolly_zoom=False), 'top') is None
+
+
+def test_a_set_direction_is_the_way_in_the_other_way_sets_nothing_off():
+    # The corridor's trigger: Once, east. Walked west first it plays
+    # nothing, fires nothing and is still to come; walked east it plays,
+    # once.
+    logic, _ = _logic('Once', dolly=True, dolly_direction='east', dolly_ease_in=0.0,
+                      trigger_poll_interval=0.05)
+    logic.camera.frustum_fov = 90.0
+    player = logic.player_runtime.player
+    player.angle = -math.pi / 2.0                # facing west
+    player.velocity = glm.vec3(-150.0, 0.0, 0.0)
+    player.pos = glm.vec3(990.0, 0.0, 0.0)       # past the far end: outside
+    _view_fov(logic, 0.3)
+    for x in (700.0, 300.0, -300.0, -750.0):     # in at the east end, west through it
+        assert _widened(logic, x, 0.3) == 0.0
+    _widened(logic, OUT, 0.3)                     # out at the west end
+    assert logic.io_manager.fired == []
+    assert not logic.trigger_runtime.fired_once_triggers
+    player.angle = math.pi / 2.0                 # turn round, walk east
+    player.velocity = glm.vec3(150.0, 0.0, 0.0)
+    _widened(logic, IN, 0.3)
+    assert _widened(logic, 500.0) > 100.0
+    assert logic.io_manager.fired == ['OnStartTouch', 'OnTrigger']
+    _widened(logic, OUT, 2.0)
+    _widened(logic, IN, 0.3)                     # and never again
+    assert _widened(logic, 500.0) == 0.0
+
+
+def test_which_way_a_player_heads_moving_or_standing():
+    from engine.dolly_zoom import heads_its_way
+    east = {'dolly_zoom': True, 'dolly_direction': 'east'}
+    auto = {'dolly_zoom': True, 'dolly_direction': 'auto'}
+    facing_west, facing_east = -math.pi / 2.0, math.pi / 2.0
+    assert heads_its_way(auto, (-300.0, 0.0, 0.0), facing_west)
+    assert heads_its_way(east, (150.0, 0.0, 0.0), facing_west)        # backwards, east
+    assert not heads_its_way(east, (-150.0, 0.0, 0.0), facing_east)   # backing west
+    assert heads_its_way(east, (0.0, -400.0, 0.0), facing_east)       # standing: facing
+    assert not heads_its_way(east, (5.0, 0.0, 0.0), facing_west)

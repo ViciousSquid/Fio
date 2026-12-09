@@ -7,13 +7,17 @@ door activation, and per-tick advancement.
 
 from __future__ import annotations
 
+import math
 import weakref
 
 import glm
 import numpy as np
 
 from .change_journal import moved, touch
-from .mover_table import MoverTable
+from . import brush_placement
+from .gameplay_sounds import (DOOR_SLIDE_SOUND, DOOR_SOUND_RADIUS, DOOR_SOUND_VOLUME,
+                              DOOR_SWING_SOUND)
+from .mover_table import CLOSED, CLOSING, OPEN, OPENING, MoverTable, swing_settings
 
 try:
     from editor.debug_console import debug_log
@@ -51,6 +55,8 @@ class LogicMovers:
         self.reached_nodes = {}
         self._mover_brush_list = []
         self._door_brush_list = []
+        #: The doors' state codes at the end of the last tick (_door_sounds).
+        self._door_codes = None
         from engine.logic_groups import LogicGroups
         self.groups = LogicGroups(logic)
 
@@ -123,6 +129,7 @@ class LogicMovers:
     def _init_doors(self):
         logic = self.logic
         self.doors = []
+        self._door_codes = None
         states = {}
         for i, brush in enumerate(logic.editor_state.brushes):
             if brush.get("is_door"):
@@ -134,6 +141,13 @@ class LogicMovers:
                 if "door_lip" in brush:
                     lip = float(brush.get("door_lip", 0.0))
                     distance = max(1.0, distance - lip)
+                swing = swing_settings(brush)
+                if swing is not None:
+                    # A swinging leaf: the arc its free edge travels, so its
+                    # speed is that edge's speed.
+                    box = brush_placement.authored_box(brush)
+                    width = 2.0 * max(box[3], box[5])
+                    distance = max(1.0, width * math.radians(swing[0]))
 
                 self.doors.append((i, brush))
 
@@ -158,6 +172,7 @@ class LogicMovers:
     def _reset_doors(self):
         logic = self.logic
         self.doors = []
+        self._door_codes = None
         self.door_states = {}
         self._door_brush_list = []
         self._movers().reset()
@@ -172,10 +187,57 @@ class LogicMovers:
             return
         state = self.door_states[door_idx]
         if state["state"] in ("closed", "closing"):
+            self.aim_door_swing(door_idx)
             state["state"] = "opening"
             if logic.io_manager:
                 logic.io_manager.fire_output(brush, "OnOpen")
             logic._plugin_emit("door_open", door=brush, door_idx=door_idx)
+
+    def aim_door_swing(self, door_idx: int, at=None):
+        """A swinging door about to open: it opens away from *at* (x, y, z),
+        by default the player, unless it always opens one way. A slide door,
+        or one already part open, is left as it is."""
+        doors = self._movers().doors
+        row = doors.row_of_index.get(door_idx)
+        if row is None or not doors.is_swing(row):
+            return
+        if at is None:
+            player = self.logic.player_runtime.player
+            if player is not None:
+                at = (float(player.pos.x), float(player.pos.y), float(player.pos.z))
+        doors.aim_swing(row, at)
+
+    def _door_sounds(self):
+        """A door that has just started to move makes its sound, where it
+        is: a swinging door as it starts to open (DOOR_SWING_SOUND), a
+        sliding door each time it starts to open or to close
+        (DOOR_SLIDE_SOUND). Seen by the state codes changing since the last
+        tick, whatever started the move (use, a trigger, an input, its
+        timer); a door resuming after it waited for someone is not a start."""
+        doors = self._movers().doors
+        code = doors.code
+        last = self._door_codes
+        self._door_codes = code.copy()
+        if last is None or len(last) != len(code):
+            return
+        changed = np.flatnonzero(code != last)
+        if not len(changed):
+            return
+        queue = getattr(self.logic.game_state, 'queue_sound', None)
+        if queue is None:
+            return
+        for row in changed.tolist():
+            was, now = int(last[row]), int(code[row])
+            opens = was in (CLOSED, CLOSING) and now in (OPENING, OPEN)
+            closes = was in (OPEN, OPENING) and now in (CLOSING, CLOSED)
+            if doors.is_swing(row):
+                sound = DOOR_SWING_SOUND if opens else None
+            else:
+                sound = DOOR_SLIDE_SOUND if opens or closes else None
+            if sound:
+                queue({'file': sound, 'volume': DOOR_SOUND_VOLUME,
+                       'position': [float(v) for v in doors.pos[row]],
+                       'radius': DOOR_SOUND_RADIUS})
 
     def _reindex_moving_brushes(self):
         """Re-key mover and door state after the brush list changes in play.
@@ -342,6 +404,7 @@ class LogicMovers:
     def _update_doors(self, delta: float):
         """Advance every door one tick."""
         self._movers().tick_doors(self.logic, delta)
+        self._door_sounds()
         # Movers and doors are where this tick put them: carry what is
         # grouped with them.
         self.groups.update()

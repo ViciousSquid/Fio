@@ -35,6 +35,13 @@ WEAPON_SWITCH_SOUND = 'weaponswitch.mp3'
 #: (engine/logic_gui.py), quiet: GUI_BEEP_VOLUME.
 GUI_BEEP_SOUND = 'gui_beep.wav'
 GUI_BEEP_VOLUME = 0.5
+#: Doors starting to move (engine/logic_movers.py): a swinging door's latch
+#: and creak as it starts to open; a sliding door's hiss each time it starts
+#: to open or to close. Heard from the door, out to DOOR_SOUND_RADIUS.
+DOOR_SWING_SOUND = 'door_swing_open.wav'
+DOOR_SLIDE_SOUND = 'door_slide.wav'
+DOOR_SOUND_VOLUME = 1.0
+DOOR_SOUND_RADIUS = 900.0
 
 _cache = []
 
@@ -56,6 +63,7 @@ def gameplay_sounds():
                                               MONSTER_SHOOT_SOUND_DEFAULT)
         names = [ENTER_WATER_SOUND, EXIT_WATER_SOUND, WATER_WALK_SOUND,
                  *PAIN_SOUNDS, DEATH_SOUND, HIT_SOUND, WEAPON_SWITCH_SOUND, GUI_BEEP_SOUND,
+                 DOOR_SWING_SOUND, DOOR_SLIDE_SOUND,
                  EXPLOSION_SOUND,
                  MONSTER_SHOOT_SOUND_DEFAULT, *MONSTER_SHOOT_SOUNDS.values()]
         names += [definition.get('weapon', {}).get('sound')

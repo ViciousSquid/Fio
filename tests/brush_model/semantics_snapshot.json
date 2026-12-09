@@ -84,10 +84,10 @@
   "inconsistencies": {}
  },
  "Office_Corridor.json": {
-  "brushes": 27,
-  "digest": "76c2379e818083991701775bc7fea255fc3dd372be80cb426e723e355fc04571",
+  "brushes": 97,
+  "digest": "dc530e65e0e2d4cba0fb4c427a5ce85d9101ebff539d7822d1adaebbfec7611b",
   "encodings": {
-   "box": 27
+   "box": 97
   },
   "inconsistencies": {}
  },
@@ -102,7 +102,7 @@
  },
  "Reel_To_Reel_Test.json": {
   "brushes": 10,
-  "digest": "56d730c94e1fffbbb76c4c2de85b7c410612cd7b24f8a186946de9d14556d188",
+  "digest": "021c6628b7efbb28ca48122e56f69b1b7f4501bf4c75d8f951d07c7ff9ac4df4",
   "encodings": {
    "box": 10
   },
@@ -254,6 +254,14 @@
   "digest": "cb135571679bb92452f47d3c1237c367a2e84186811da5addbb205c2a6e1fe8a",
   "encodings": {
    "box": 12
+  },
+  "inconsistencies": {}
+ },
+ "splitflap_test.json": {
+  "brushes": 15,
+  "digest": "4f981a945d27db717e99aea54d9421f021d5a54f5139740508d55109731fbcda",
+  "encodings": {
+   "box": 15
   },
   "inconsistencies": {}
  }

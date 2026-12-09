@@ -35,7 +35,10 @@ comes in over the first ``ease_in`` units of the trigger, and eases back to
 the player's own view over ``return_time`` seconds once they step out (or
 back). Overlapping triggers: the widest view wins. The trigger's Once /
 Multiple decides whether it plays again: a Once trigger plays the first
-time it is entered, and never again.
+time it is entered, and never again. With a set direction the trigger only
+counts a player walking that way (:func:`heads_its_way`): one walking
+through it the other way sets nothing off -- no dolly, no outputs -- and a
+Once trigger is still to come.
 
 The view angle is published to the renderer each frame
 (``render_state.view_fov``); the player's own field of view -- the one
@@ -116,6 +119,28 @@ def direction(brush):
     ``auto``."""
     word = str(brush.get('dolly_direction') or 'auto').strip().lower()
     return DIRECTIONS.get(word)
+
+
+#: Moving slower than this along a set direction (units a second), the
+#: player's facing says which way they are going instead.
+HEADING_SPEED = 20.0
+
+
+def heads_its_way(brush, velocity, angle):
+    """Whether a player stepping into dolly trigger *brush* is going its
+    way: always for ``auto``; for a set direction, moving along it
+    (*velocity* (x, y, z)), or, all but standing still, facing along it
+    (*angle*, radians, forward ``(sin, 0, cos)``). A set direction is also
+    the way in: a walk the other way through the trigger is not an entry."""
+    walk = direction(brush)
+    if walk is None:
+        return True
+    axis, sign = walk
+    moving = float(velocity[axis]) * sign
+    if abs(moving) >= HEADING_SPEED:
+        return moving > 0.0
+    facing = (math.sin(angle), 0.0, math.cos(angle))[axis] * sign
+    return facing > 0.0
 
 
 def look_weight(forward, axis, sign):

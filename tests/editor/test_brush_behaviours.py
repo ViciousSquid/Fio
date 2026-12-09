@@ -321,3 +321,23 @@ def test_the_2d_views_physics_toggle_leaves_a_plain_brush(main_window):
     assert view.set_brush_physics(brush, True) and brush_body.is_physics_brush(brush)
     assert view.set_brush_physics(brush, False)
     assert _plain(brush) == before
+
+
+def test_a_triggers_dolly_settings_show_only_while_dolly_zoom_is_ticked(main_window):
+    from engine.brush_kinds import make_trigger
+    trigger = box_brush('corridor', (0.0, 64.0, 0.0), (512.0, 128.0, 128.0))
+    make_trigger(trigger)
+    _scene(main_window, trigger)
+    editor = _panel(main_window, trigger)
+    settings = editor._widgets['trigger_dolly_settings']
+    assert settings.isHidden()                       # off: no Direction, Strength ...
+    editor._widgets['trigger_dolly_cb'].setChecked(True)
+    assert not settings.isHidden()
+    assert trigger['dolly_zoom'] is True
+    assert editor._widgets['trigger_dolly_direction_combo'].isEnabled()
+    editor._widgets['trigger_dolly_cb'].setChecked(False)
+    assert settings.isHidden()
+    # A trigger saved with it on opens with them showing.
+    trigger['dolly_zoom'] = True
+    editor = _panel(main_window, trigger)
+    assert not editor._widgets['trigger_dolly_settings'].isHidden()

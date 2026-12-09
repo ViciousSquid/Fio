@@ -1998,10 +1998,14 @@ class PropertyEditor(QWidget):
         on.setToolTip(
             "The player's view widens as they walk towards the wall ahead,\n"
             "in the trigger's Direction, while they look down it; they keep\n"
-            "control. Once: the first walk through only. Multiple: every time.")
+            "control. Once: the first walk through only. Multiple: every time.\n"
+            "Classic and HD_High both draw it.")
         box.addWidget(on)
         self._widgets['trigger_dolly_cb'] = on
-        form = QFormLayout()
+        # Its settings show only while it is ticked.
+        settings = QWidget()
+        form = QFormLayout(settings)
+        form.setContentsMargins(0, 0, 0, 0)
         names = [n.capitalize() for n in DIRECTION_NAMES]
         current = str(brush.get('dolly_direction') or D['dolly_direction']).strip().lower()
         way = _make_combo(
@@ -2011,8 +2015,10 @@ class PropertyEditor(QWidget):
                     "East +X, West -X, North +Z, South -Z; the 2D views draw it as\n"
                     "orange arrows on the trigger. The effect fades while the player\n"
                     "looks away from it, and comes back when they look down it again.\n"
+                    "A set direction is also the way in: a player walking through the\n"
+                    "other way sets nothing off (no zoom, no outputs), and a Once\n"
+                    "trigger is still to come.\n"
                     "Auto: the trigger's long side, the way the player faces on entry.")
-        way.setEnabled(on.isChecked())
         form.addRow("Direction:", way)
         self._widgets['trigger_dolly_direction_combo'] = way
         rows = (
@@ -2027,7 +2033,6 @@ class PropertyEditor(QWidget):
             ('dolly_return_time', "Return Time:", RETURN_TIME_RANGE, 2, 0.1, " s",
              "Seconds back to the player's own view after they step out."),
         )
-        spins = []
         for key, label, bounds, decimals, step, suffix, tip in rows:
             value = brush.get(key, D[key])
             try:
@@ -2041,12 +2046,12 @@ class PropertyEditor(QWidget):
                               decimals=decimals, step=step, tooltip=tip)
             spin.editingFinished.connect(
                 lambda k=key, sp=spin: self.update_object_prop(k, float(sp.value())))
-            spin.setEnabled(on.isChecked())
             form.addRow(label, spin)
             self._widgets['trigger_' + key + '_spin'] = spin
-            spins.append(spin)
-        on.toggled.connect(lambda c: [w.setEnabled(c) for w in spins + [way]])
-        box.addLayout(form)
+        settings.setHidden(not on.isChecked())
+        on.toggled.connect(lambda c: settings.setHidden(not c))
+        box.addWidget(settings)
+        self._widgets['trigger_dolly_settings'] = settings
         return group
 
     def _disable_trigger_damage_if_props(self, props_selected):
@@ -2164,12 +2169,24 @@ class PropertyEditor(QWidget):
         form = QFormLayout()
         form.setSpacing(8)
 
+        # One door brush, two ways to open: slide along a direction, or
+        # swing on a hinge at one end of the leaf like a real door.
+        modes = {'slide': "Slide", 'swing': "Swing (hinged)"}
+        current_mode = str(brush.get('door_mode', 'slide') or 'slide').lower()
+        mode_combo = _make_combo(list(modes.values()), modes.get(current_mode, "Slide"),
+                                 tooltip="Slide: the leaf moves along Open Direction.\n"
+                                         "Swing: it turns on a hinge at one end of its\n"
+                                         "long side, like a real door.")
+        form.addRow("Mode:", mode_combo)
+        self._widgets['door_mode_combo'] = mode_combo
+
         dir_combo = _make_combo(['up', 'down', 'north', 'south', 'east', 'west'],
                                 brush.get('door_direction', 'up'),
                                 lambda t: self.update_object_prop('door_direction', t))
         form.addRow("Open Direction:", dir_combo)
         self._widgets['door_dir_combo'] = dir_combo
 
+        slide_rows = [dir_combo]
         for key, label, default in (('door_distance', "Open Distance:", 128.0),
                                     ('door_lip', "Lip (stay closed):", 8.0),
                                     ('door_speed', "Speed:", 64.0)):
@@ -2178,6 +2195,60 @@ class PropertyEditor(QWidget):
                                       self.update_object_prop(k, float(le.text()) if le.text() else d))
             form.addRow(label, inp)
             self._widgets[f'{key}_input'] = inp
+            if key != 'door_speed':
+                slide_rows.append(inp)
+
+        hinges = {'min': "-X / -Z end", 'max': "+X / +Z end"}
+        hinge_combo = _make_combo(
+            list(hinges.values()), hinges.get(str(brush.get('door_hinge', 'min')).lower(),
+                                              hinges['min']),
+            lambda t: self.update_object_prop(
+                'door_hinge', next(k for k, v in hinges.items() if v == t)),
+            tooltip="The end of the leaf's long side it hangs from.")
+        form.addRow("Hinge:", hinge_combo)
+        self._widgets['door_hinge_combo'] = hinge_combo
+
+        angle_spin = _make_spin(int(round(float(brush.get('door_swing_angle', 90.0)))), 1, 180,
+                                suffix="\u00b0", tooltip="How wide it opens.")
+        angle_spin.editingFinished.connect(
+            lambda sp=angle_spin: self.update_object_prop('door_swing_angle',
+                                                          float(sp.value())))
+        form.addRow("Swing Angle:", angle_spin)
+        self._widgets['door_swing_angle_spin'] = angle_spin
+
+        sides = {'away': "Away from the opener", 'positive': "Towards +X / +Z",
+                 'negative': "Towards -X / -Z"}
+        side_combo = _make_combo(
+            list(sides.values()), sides.get(str(brush.get('door_swing_side', 'away')).lower(),
+                                            sides['away']),
+            lambda t: self.update_object_prop(
+                'door_swing_side', next(k for k, v in sides.items() if v == t)),
+            tooltip="Away: it swings away from whoever opens it (a\n"
+                    "double-acting door). Or always the one way.")
+        form.addRow("Opens:", side_combo)
+        self._widgets['door_swing_side_combo'] = side_combo
+        swing_rows = [hinge_combo, angle_spin, side_combo]
+
+        def show_mode(text):
+            swing = text == modes['swing']
+            for widget in swing_rows:
+                widget.setVisible(swing)
+                label = form.labelForField(widget)
+                if label is not None:
+                    label.setVisible(swing)
+            for widget in slide_rows:
+                widget.setVisible(not swing)
+                label = form.labelForField(widget)
+                if label is not None:
+                    label.setVisible(not swing)
+
+        def on_mode(text):
+            self.update_object_prop(
+                'door_mode', next(k for k, v in modes.items() if v == text))
+            show_mode(text)
+
+        mode_combo.currentTextChanged.connect(on_mode)
+        show_mode(mode_combo.currentText())
 
         # Doors with the same link name give way together (a double door's
         # leaves): one that reopens for a player takes the others with it.

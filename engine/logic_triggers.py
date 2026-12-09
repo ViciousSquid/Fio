@@ -94,6 +94,9 @@ class LogicTriggers:
         #: Once triggers whose firing pass is still open: their one
         #: OnEndTouch is still to come.
         self._once_open = set()
+        #: Triggers the player walked into the wrong way (_going_its_way):
+        #: their entry did not count, nor will their exit.
+        self._wrong_way = set()
         #: Dolly zoom view effects (engine.dolly_zoom) of the triggers the
         #: player is walking through.
         from .dolly_zoom import DollyZoomRuntime
@@ -162,6 +165,7 @@ class LogicTriggers:
         self._trigger_poll_elapsed = 0.0
         fresh('_trigger_poll_elapsed_by_bid')
         fresh('_once_open')
+        fresh('_wrong_way')
         self.dolly.reset()
         # Each use-key press gets a generation number consumed independently
         # per trigger, so a fast trigger cannot steal a slower one's press.
@@ -836,6 +840,11 @@ class LogicTriggers:
         once = _trigger_is_once(brush)
         if once and trigger_id in self.fired_once_triggers:
             return
+        if activator_type == 'player' and not self._going_its_way(brush):
+            # A dolly trigger with a set direction, walked the other way:
+            # not an entry (engine.dolly_zoom.heads_its_way).
+            self._wrong_way.add(trigger_id)
+            return
 
         action = brush.get('trigger_action', 'target')
 
@@ -942,6 +951,18 @@ class LogicTriggers:
             self.fired_once_triggers.discard(key)
             self._once_open.discard(key)
 
+    def _going_its_way(self, brush):
+        if not brush.get('dolly_zoom'):
+            return True
+        from .dolly_zoom import heads_its_way
+        player = self.logic.player_runtime.player
+        if player is None:
+            return True
+        velocity = getattr(player, 'velocity', None)
+        velocity = (0.0, 0.0, 0.0) if velocity is None else (
+            float(velocity.x), float(velocity.y), float(velocity.z))
+        return heads_its_way(brush, velocity, float(player.angle))
+
     def _begin_dolly(self, brush, trigger_id):
         player = self.logic.player_runtime.player
         if player is None or self.logic.camera.is_overhead():
@@ -962,6 +983,10 @@ class LogicTriggers:
     ):
         if activator_type == 'player':
             self.dolly.end(trigger_id)
+            if trigger_id in self._wrong_way:
+                # Its entry did not count; nor does leaving.
+                self._wrong_way.discard(trigger_id)
+                return
         if _trigger_is_once(brush):
             # A Once trigger's one OnEndTouch closes the pass it fired on;
             # leaving it on any later pass is nothing.

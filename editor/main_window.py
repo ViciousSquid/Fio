@@ -37,6 +37,7 @@ from engine.glasses import DEFAULT_GLASSES, normalize_glasses
 from engine import brush_faces, brush_geometry, brush_placement
 from engine import player_starts as start_rules
 from engine import hd_graphics
+from engine.mover_table import swing_pose, swing_settings
 from engine.change_journal import moved, touch
 from engine.spatial import set_live_flag
 from engine.fileio import atomic_output, write_json_atomic, write_text_atomic
@@ -2868,8 +2869,14 @@ class MainWindow(CurveCommands, QMainWindow):
             'distance': distance,
             'speed': speed,
             'time': 0.0,
-            'is_door': brush.get('is_door', False)
+            'is_door': brush.get('is_door', False),
+            'swing': bool(brush.get('is_door')) and swing_settings(brush) is not None,
         }
+        if self.preview_data['swing']:
+            # The sine runs over the arc the leaf's free edge travels.
+            box = brush_placement.authored_box(brush)
+            self.preview_data['distance'] = max(
+                1.0, 2.0 * max(box[3], box[5]) * math.radians(swing_settings(brush)[0]))
         norm = np.linalg.norm(self.preview_data['direction'])
         if norm > 0:
             self.preview_data['direction'] /= norm
@@ -3069,7 +3076,13 @@ class MainWindow(CurveCommands, QMainWindow):
             movement_vector = data['direction'] * current_offset
             original_pos = np.array(data['original_pos'])
             new_pos = original_pos + movement_vector
-            self._preview_place(brush, new_pos)
+            if data.get('swing'):
+                # A swinging door: its leaf turns on its hinge, as in play.
+                centre, angle = swing_pose(brush, progress)
+                brush_placement.PREVIEW.set(brush, centre=centre,
+                                            spin=((0.0, 1.0, 0.0), angle))
+            else:
+                self._preview_place(brush, new_pos)
             self.update_views()
 
     def load_config(self):
