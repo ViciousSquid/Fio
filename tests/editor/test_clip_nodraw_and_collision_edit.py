@@ -105,14 +105,16 @@ MODEL = 'Retro_Office_Desk.obj'
 
 @pytest.fixture
 def desk(main_window, tmp_path, monkeypatch):
-    import shutil
+    import zipfile
     from engine import collision_file
     from engine.prop_entity import Prop
     # The window works in tmp_path: the model is read from its assets.
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     models = tmp_path / 'assets' / 'models'
     models.mkdir(parents=True, exist_ok=True)
-    shutil.copy(os.path.join(root, 'assets', 'models', MODEL), models / MODEL)
+    # The desk ships in the office pack (assets/models_office.fiopak).
+    with zipfile.ZipFile(os.path.join(root, 'assets', 'models_office.fiopak')) as pack:
+        (models / MODEL).write_bytes(pack.read('assets/models/' + MODEL))
     target = tmp_path / 'desk.collision.json'
     monkeypatch.setattr(collision_file, 'collision_path', lambda _model: str(target))
     prop = Prop.for_model(MODEL, pos=[100.0, 0.0, 50.0])

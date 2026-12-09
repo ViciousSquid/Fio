@@ -1,7 +1,7 @@
-"""The bundled reel-to-reel pack and the map that shows it off.
+"""The bundled tape mainframes and the map that shows it off.
 
-``assets/models_reel2reel.fiopak`` is a user pack shipped with Fio: two
-mainframes and three tape reels (GLB). ``maps/Reel_To_Reel_Test.json``
+``assets/models_office.fiopak`` (the office and computer-room user pack
+shipped with Fio) holds two mainframes and three tape reels (GLB). ``maps/Reel_To_Reel_Test.json``
 (built by ``tools/make_reel_to_reel_test_map.py``) mounts two reels on each
 mainframe's hubs; one machine's reels run from the start of Play, a button
 toggles the other's and a second button reverses the first's.
@@ -14,7 +14,7 @@ import pytest
 
 from tests.helpers.paths import REPO_ROOT
 
-PACK = os.path.join(REPO_ROOT, "assets", "models_reel2reel.fiopak")
+PACK = os.path.join(REPO_ROOT, "assets", "models_office.fiopak")
 MAP = os.path.join(REPO_ROOT, "maps", "Reel_To_Reel_Test.json")
 MODELS = tuple("assets/models/%s.glb" % name for name in (
     "reel_mainframe_tall", "reel_mainframe_wide",
@@ -44,20 +44,21 @@ def _named(state, name):
 
 # -- the pack ---------------------------------------------------------------
 
-def test_the_pack_is_a_data_only_zip_of_models():
+def test_the_pack_is_a_data_only_zip_holding_the_reels():
     import zipfile
     with zipfile.ZipFile(PACK) as pack:
         assert pack.testzip() is None
-        assert sorted(pack.namelist()) == sorted(MODELS)
+        assert set(MODELS) <= set(pack.namelist())
+        assert all(name.startswith("assets/models/") for name in pack.namelist())
 
 
 def test_the_pack_models_resolve_through_the_asset_reader():
     from engine import asset_archives
     asset_archives.prepare_asset_archives(REPO_ROOT)
-    assert "models_reel2reel.fiopak" in asset_archives.user_packs()
+    assert "models_office.fiopak" in asset_archives.user_packs()
     for model in MODELS:
         assert asset_archives.asset_exists(model), model
-        assert asset_archives.asset_archive_name(model) == "models_reel2reel.fiopak"
+        assert asset_archives.asset_archive_name(model) == "models_office.fiopak"
         assert asset_archives.asset_bytes(model)[:4] == b"glTF"
     listed = {p.replace(os.sep, "/")              # a backslash on Windows
               for p in asset_archives.asset_files("assets/models", (".glb",))}

@@ -32,7 +32,7 @@ def _reference_exists(value):
     if os.path.isfile(full):
         return True
     # Models, textures and the rest may be served from a category archive or
-    # a user pack (assets/models_furniture.fiopak): ask the reader the
+    # a user pack (assets/models_office.fiopak): ask the reader the
     # renderer and the editor use.
     from engine.asset_archives import asset_exists, prepare_asset_archives
     prepare_asset_archives(ROOT)
