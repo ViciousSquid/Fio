@@ -3,9 +3,16 @@ name: Before / after on real hardware
 # Compares a branch with the commit it left the default branch at, on the
 # runner's own hardware:
 #
-# * macOS: the hosted runner's GPU (Apple's OpenGL 4.1 over Metal) -- the one
-#   hosted runner with a GPU. Windows and Linux hosted runners have none, so
-#   Linux runs here on Mesa's software rasteriser as the cross-check.
+# * macOS (Apple GPU): the self-hosted Mac (runs-on: self-hosted, macOS,
+#   ARM64) -- Apple's OpenGL 4.1 over Metal on a real Apple GPU. This is the
+#   job that runs the OpenGL tests on a Mac.
+# * macOS (Apple software GL): GitHub's hosted Mac. It is a virtual machine
+#   with no GPU, so macOS draws with "Apple Software Renderer", which
+#   crashes inside its own rasteriser (GLRendererFloat) on draws a real GPU
+#   runs. The gl test tier skips itself there (conftest.py); everything
+#   else -- frames, simulation, physics, AI, benchmarks -- still runs.
+# * Linux: Mesa's software rasteriser, the cross-check (no hosted runner but
+#   the Mac has a GPU).
 #
 # Each job draws the stock maps from both checkouts and requires Classic's
 # frames to be pixel-identical (tools/hd_golden.py --base) apart from changes
@@ -35,6 +42,8 @@ on:
     paths:
       - 'engine/**'
       - 'editor/**'
+      - 'conftest.py'
+      - '.github/workflows/before-after-hardware.yml'
 
 permissions:
   contents: read
@@ -50,9 +59,15 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          - { name: "macOS (GPU)", os: macos-latest, id: macos }
-          - { name: "Linux (software rasteriser)", os: ubuntu-24.04, id: linux }
-    runs-on: ${{ matrix.platform.os }}
+          # runs_on is JSON (a label list for the self-hosted Mac).
+          # real_gl: whether the OpenGL tests must run here (FIO_REQUIRE_GL).
+          - { name: "macOS (Apple GPU, self-hosted)", runs_on: '["self-hosted", "macOS", "ARM64"]',
+              id: macos, self_hosted: true, real_gl: true }
+          - { name: "macOS (Apple software GL, hosted)", runs_on: '"macos-latest"',
+              id: macos, self_hosted: false, real_gl: false }
+          - { name: "Linux (software rasteriser)", runs_on: '"ubuntu-24.04"',
+              id: linux, self_hosted: false, real_gl: true }
+    runs-on: ${{ fromJSON(matrix.platform.runs_on) }}
     timeout-minutes: 75
     env:
       SDL_AUDIODRIVER: dummy
@@ -70,9 +85,21 @@ jobs:
           # none of it needs the token left in the git config.
           persist-credentials: false
       - uses: actions/setup-python@v7
+        if: ${{ !matrix.platform.self_hosted }}
         with:
           python-version: '3.14'
           cache: pip
+      - name: Python environment (self-hosted Mac)
+        # The Mac's own Python 3.13+ in a fresh environment each run, as the
+        # full build's self-hosted job does (actions/setup-python installs
+        # builds made for GitHub's hosted Macs).
+        if: ${{ matrix.platform.self_hosted }}
+        run: |
+          PY="$(command -v python3.14 || command -v python3)"
+          "$PY" -c 'import sys; assert sys.version_info >= (3, 13), sys.version'
+          "$PY" -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
       - name: Install Fio's desktop dependencies
         run: python -m pip install -r requirements.txt pytest
       - name: Linux - Mesa and a virtual display
@@ -125,9 +152,18 @@ jobs:
               print("OpenGL renderer: `%s`  " % text(gl.GL_RENDERER))
               print("OpenGL version: `%s`  " % text(gl.GL_VERSION))
               print("Vendor: `%s`" % text(gl.GL_VENDOR))
+              renderer = text(gl.GL_RENDERER)
           sys.stdout.flush()
+          # The self-hosted Mac must draw on its GPU: software there means the
+          # job is not testing what it says.
+          if os.environ.get("FIO_EXPECT_GPU") == "1" and "Software" in renderer:
+              print("Expected the Apple GPU, got a software renderer")
+              sys.stdout.flush()
+              os._exit(1)
           os._exit(0)
           PY
+        env:
+          FIO_EXPECT_GPU: ${{ matrix.platform.self_hosted && '1' || '0' }}
 
       - name: Classic draws the same pictures (pixel-identical, or as recorded)
         # On macOS this is a report, not a gate: Apple's renderer draws the same
@@ -188,7 +224,9 @@ jobs:
       - name: The renderer tests on this GPU
         # The stored Classic frames were drawn by Mesa's llvmpipe: another
         # rasteriser rounds differently, so that one comparison is left to
-        # the Tests workflow. Everything else must pass here.
+        # the Tests workflow. Everything else must pass here. Not on the
+        # hosted Mac: its software renderer is not one the tier runs on.
+        if: ${{ matrix.platform.real_gl }}
         env:
           FIO_REQUIRE_GL: '1'
         run: |
@@ -213,6 +251,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: before-after-${{ matrix.platform.id }}
+          name: before-after-${{ matrix.platform.id }}-${{ matrix.platform.self_hosted && 'self-hosted' || 'hosted' }}
           path: ${{ runner.temp }}/out
           if-no-files-found: warn

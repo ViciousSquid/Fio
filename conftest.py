@@ -809,9 +809,40 @@ def gl_availability():
     if not ctx.makeCurrent(surface):
         _GL_PROBE = (False, "could not make a GL context current")
         return _GL_PROBE
+    renderer = _current_gl_renderer()
     ctx.doneCurrent()
+    if is_apple_software_renderer(renderer):
+        _GL_PROBE = (False, APPLE_SOFTWARE_REASON % renderer)
+        return _GL_PROBE
     _GL_PROBE = (True, "")
     return _GL_PROBE
+
+
+#: Why the tier does not run on Apple's software OpenGL renderer.
+APPLE_SOFTWARE_REASON = (
+    "the OpenGL renderer is %r: Apple's CPU fallback, which macOS uses where "
+    "there is no GPU (GitHub's hosted Mac runners). It crashes inside its own "
+    "rasteriser (GLRendererFloat) on draws that a real Apple GPU runs, so the "
+    "tier is left to a Mac with a GPU (the self-hosted runner) and to Mesa")
+
+
+def is_apple_software_renderer(renderer):
+    """Whether *renderer* (``GL_RENDERER``) is Apple's software renderer.
+    Mesa's llvmpipe is software too, but it is the reference the stored
+    frames were drawn by, and it is not this."""
+    return "apple software renderer" in (renderer or "").lower()
+
+
+def _current_gl_renderer():
+    """``GL_RENDERER`` of the current context, or '' when it cannot be read."""
+    try:
+        import OpenGL.GL as gl
+        value = gl.glGetString(gl.GL_RENDERER)
+    except Exception:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("latin-1", "replace")
+    return value or ""
 
 
 @pytest.fixture(autouse=True)
