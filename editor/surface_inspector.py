@@ -62,6 +62,16 @@ ACTION_TEXT_BUTTON_STYLE = ACTION_BUTTON_STYLE + """
 """
 
 
+#: The GUI button: the blue of the tools/gui texture (#8CC8F0) with its
+#: white lettering while the face is painted with it; ghosted (the action
+#: bar's disabled grey) otherwise.
+GUI_TEXTURE_BLUE = '#8CC8F0'
+GUI_BUTTON_STYLE = ACTION_TEXT_BUTTON_STYLE + """
+    QPushButton:enabled { background-color: #8CC8F0; color: white; border-color: #5E9FCC; }
+    QPushButton:enabled:hover { background-color: #A2D4F4; border-color: #F08000; }
+    QPushButton:enabled:pressed { background-color: #6FB4E4; }
+"""
+
 # Fio's accent orange, as the Settings window and the Asset Browser use it.
 ACCENT_BUTTON_STYLE = """
     QPushButton {
@@ -176,13 +186,17 @@ class SurfaceInspector(QDialog):
         # Fit W / H below.)
 
         # --- What is being edited ---
+        # One grid, so Pick and GUI line up over Apply:
+        #   Texture   name
+        #   Face      [list]            [Pick] [GUI]
+        #   Apply to  (o) face (o) brush [  Apply  ]
         head = QGridLayout()
         head.setColumnStretch(1, 1)
         head.addWidget(QLabel("Texture"), 0, 0)
         self.tex_label = QLabel("(none)")
         self.tex_label.setStyleSheet("font-weight: bold;")
         self.tex_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        head.addWidget(self.tex_label, 0, 1)
+        head.addWidget(self.tex_label, 0, 1, 1, 3)
         self.apply_tex_btn = QPushButton("Apply")
         self.apply_tex_btn.setStyleSheet(APPLY_BUTTON_STYLE)
         self.apply_tex_btn.setToolTip(
@@ -214,28 +228,26 @@ class SurfaceInspector(QDialog):
             "Shift+arrows (or Page Up / Page Down) rotate the selected face's texture;\n"
             "arrows nudge it; Shift+5 fits it")
         self.pick_btn.clicked.connect(self._on_pick_clicked)
-        face_row = QHBoxLayout()
-        face_row.setContentsMargins(0, 0, 0, 0)
-        face_row.addWidget(self.face_combo, 1)
-        face_row.addWidget(self.pick_btn)
-        # GUI: the GUI Editor for this face -- shown only while the face is
-        # painted with tools/gui (_sync_gui_button).
+        head.addWidget(self.face_combo, 1, 1)
+        head.addWidget(self.pick_btn, 1, 2)
+        # GUI: the GUI Editor for this face. Always there; live (in the
+        # tools/gui texture's blue) only while the face is painted with
+        # tools/gui, ghosted otherwise (_sync_gui_button).
         self.gui_btn = QPushButton("GUI")
-        self.gui_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
+        self.gui_btn.setStyleSheet(GUI_BUTTON_STYLE)
         self.gui_btn.setMinimumHeight(26)
         self.gui_btn.setToolTip(
             "Open the GUI Editor for this face: the interactive screen on a\n"
             "tools/gui face -- text, buttons, images and lists, wired to I/O\n"
             "and LogicState")
         self.gui_btn.clicked.connect(self._edit_gui)
-        self.gui_btn.hide()
-        face_row.addWidget(self.gui_btn)
-        head.addLayout(face_row, 1, 1)
-        outer.addLayout(head)
+        self.gui_btn.setEnabled(False)
+        head.addWidget(self.gui_btn, 1, 3)
 
         # --- Scope: this face, or every face of the selection ---
+        head.addWidget(QLabel("Apply to"), 2, 0)
         scope_row = QHBoxLayout()
-        scope_row.addWidget(QLabel("Apply to"))
+        scope_row.setContentsMargins(0, 0, 0, 0)
         self.scope_face = QRadioButton("This face")
         self.scope_brush = QRadioButton("Whole brush")
         self.scope_face.setChecked(True)
@@ -244,11 +256,14 @@ class SurfaceInspector(QDialog):
         self.scope_group.addButton(self.scope_brush)
         scope_row.addWidget(self.scope_face)
         scope_row.addWidget(self.scope_brush)
-        # Apply: the texture selected in the Asset Browser put on the target
-        # -- this face or the whole brush, as the buttons beside it say.
-        scope_row.addWidget(self.apply_tex_btn)
         scope_row.addStretch(1)
-        outer.addLayout(scope_row)
+        head.addLayout(scope_row, 2, 1)
+        # Apply: the texture selected in the Asset Browser put on the target
+        # -- this face or the whole brush, as the buttons beside it say --
+        # under Pick and GUI, as wide as the two.
+        self.apply_tex_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        head.addWidget(self.apply_tex_btn, 2, 2, 1, 2)
+        outer.addLayout(head)
 
         outer.addWidget(self._separator())
 
@@ -538,13 +553,14 @@ class SurfaceInspector(QDialog):
         self._sync_gui_button()
 
     def _sync_gui_button(self):
-        """GUI shows only while the face is painted with tools/gui."""
+        """GUI is live only while the face is painted with tools/gui; it is
+        ghosted otherwise (and with no face)."""
         from engine import gui_surface
         shown = False
         if self.target:
             brush, face_key = self.target
             shown = gui_surface.is_gui_texture(gui_surface.face_texture(brush, face_key))
-        self.gui_btn.setVisible(shown)
+        self.gui_btn.setEnabled(shown)
 
     def _edit_gui(self):
         if not self.target:
@@ -566,7 +582,7 @@ class SurfaceInspector(QDialog):
                        self.hstretch_step, self.vstretch_step,
                        self.fit_w, self.fit_h,
                        self.natural_btn, self.axial_btn, self.match_grid_btn,
-                       self.flip_h_btn, self.flip_v_btn, self.gui_btn):
+                       self.flip_h_btn, self.flip_v_btn):
             widget.setEnabled(editable)
 
     def sync_face_mode(self, active):

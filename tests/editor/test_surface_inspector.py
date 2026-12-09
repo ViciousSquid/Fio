@@ -295,17 +295,20 @@ def test_pick_sits_right_of_the_face_list(inspector):
                - combo.mapTo(panel, combo.rect().center()).y()) <= 4
 
 
-def test_gui_shows_only_on_a_tools_gui_face(inspector):
+def test_gui_is_always_shown_but_ghosted_unless_tools_gui(inspector):
+    from editor.surface_inspector import GUI_TEXTURE_BLUE
     host, panel, brush = inspector
     panel.show()
-    assert not panel.gui_btn.isVisible()                # tex_north.png
+    gui = panel.gui_btn
+    assert gui.isVisible() and not gui.isEnabled()      # tex_north.png
+    assert GUI_TEXTURE_BLUE.lower() in gui.styleSheet().lower()
     ft.set_transform(brush, 'north', texture='tools/gui.png')
     panel.refresh_from_face()
-    assert panel.gui_btn.isVisible()
+    assert gui.isVisible() and gui.isEnabled()
     panel.set_target(brush, 'south')                    # another texture
-    assert not panel.gui_btn.isVisible()
+    assert gui.isVisible() and not gui.isEnabled()
     panel.set_target(None, None)
-    assert not panel.gui_btn.isVisible()
+    assert gui.isVisible() and not gui.isEnabled()
 
 
 def test_gui_sits_beside_pick_and_opens_the_gui_editor(inspector, monkeypatch):
@@ -325,12 +328,17 @@ def test_gui_sits_beside_pick_and_opens_the_gui_editor(inspector, monkeypatch):
     assert opened == [(host, brush, 'north')]
 
 
-def test_apply_sits_right_of_whole_brush(inspector):
+def test_apply_spans_pick_and_gui_underneath(inspector):
     _, panel, _ = inspector
     panel.show()
-    apply_btn, brush_radio = panel.apply_tex_btn, panel.scope_brush
-    assert apply_btn.mapTo(panel, apply_btn.rect().topLeft()).x() > \
-        brush_radio.mapTo(panel, brush_radio.rect().topRight()).x()
+    apply_btn, pick, gui = panel.apply_tex_btn, panel.pick_btn, panel.gui_btn
+    left = lambda w: w.mapTo(panel, w.rect().topLeft()).x()
+    right = lambda w: w.mapTo(panel, w.rect().topRight()).x()
+    top = lambda w: w.mapTo(panel, w.rect().topLeft()).y()
+    assert top(apply_btn) > top(pick)
+    assert abs(left(apply_btn) - left(pick)) <= 1
+    assert abs(right(apply_btn) - right(gui)) <= 1
+    brush_radio = panel.scope_brush
     assert abs(apply_btn.mapTo(panel, apply_btn.rect().center()).y()
                - brush_radio.mapTo(panel, brush_radio.rect().center()).y()) <= 6
 
