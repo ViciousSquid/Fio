@@ -51,19 +51,52 @@ CLASSIC_FONTS = ('assets/fonts/editor/FioUI-Regular.ttf', 'assets/fonts/editor/F
                  'assets/fonts/VT323-Regular.ttf')
 
 
+def _literal_values(path, *names):
+    """Top-level ``NAME = literal`` values of a source file, read without
+    importing it (the build's staging Python has no numpy, which the engine
+    modules pull in). A dict with non-literal keys yields its values only."""
+    import ast
+    tree = ast.parse(Path(path).read_text(encoding='utf-8'))
+    found = {}
+    for node in tree.body:
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, (ast.Constant, ast.Tuple, ast.List, ast.Dict)):
+            continue
+        for target in node.targets:
+            if isinstance(target, ast.Name) and target.id in names:
+                value = node.value
+                if isinstance(value, ast.Dict):
+                    found[target.id] = [ast.literal_eval(item) for item in value.values]
+                else:
+                    found[target.id] = ast.literal_eval(value)
+    missing = set(names) - set(found)
+    if missing:
+        raise ValueError(f'{path}: no literal {", ".join(sorted(missing))}')
+    return found
+
+
+def classic_sprite_files(project):
+    """``(subfolder, file)`` of every sprite Classic's Play passes load:
+    :func:`engine.play_passes.sprite_files`, read from the sources."""
+    project = Path(project)
+    passes = _literal_values(project / 'engine/play_passes.py', 'THING_SPRITES', 'KEY_SPRITES')
+    glasses = _literal_values(project / 'engine/glasses.py', 'GLASSES_STYLES', 'GLASSES_SUBFOLDER')
+    alerts = _literal_values(project / 'engine/monster_constants.py', 'ALERT_ICON_FILES')
+    files = [('sprites', name) for name in passes['THING_SPRITES']]
+    files += [(glasses['GLASSES_SUBFOLDER'], name) for _style, _label, name in glasses['GLASSES_STYLES']]
+    files += [('sprites', name) for name in passes['KEY_SPRITES']]
+    files += [('sprites', 'projectile.png'), ('sprites', 'rocket.png')]
+    files += [('sprites', name) for name in alerts['ALERT_ICON_FILES']]
+    return files
+
+
 def classic_assets(project):
     """The engine's own assets Classic and its host passes load by project
     path in Play, relative to the checkout: what no world package carries."""
-    import sys
     project = Path(project).resolve()
-    if str(project) not in sys.path:
-        # The build's staging hook runs outside the checkout.
-        sys.path.insert(0, str(project))
-    from engine.play_passes import sprite_files
     files = ['assets/noise_3d.bin', 'assets/textures/water_normal.png']
     files += sorted(f'assets/textures/decals/{path.name}'
                     for path in (project / 'assets/textures/decals').glob('blood_*.png'))
-    files += [f'assets/{folder}/{name}' for folder, name in sprite_files()]
+    files += [f'assets/{folder}/{name}' for folder, name in classic_sprite_files(project)]
     files += list(CLASSIC_FONTS)
     return list(dict.fromkeys(files))
 

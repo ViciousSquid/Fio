@@ -76,3 +76,15 @@ def test_renderbuffers_are_sized():
     assert es_renderbuffer_format(GL_DEPTH_COMPONENT) == GL_DEPTH_COMPONENT24
     assert es_renderbuffer_format(GL_RGBA) == GL_RGBA8
     assert es_renderbuffer_format(GL_DEPTH_COMPONENT24) == GL_DEPTH_COMPONENT24
+
+
+def test_staged_sprites_match_play_passes():
+    """The staging hook reads the sprite lists from the sources (its Python
+    has no numpy); they must be the ones Classic's passes load."""
+    from pathlib import Path
+    from engine.play_passes import sprite_files
+    from player.tools.stage_runtime import classic_assets, classic_sprite_files
+    project = Path(__file__).resolve().parents[2]
+    assert classic_sprite_files(project) == sprite_files()
+    for relative in classic_assets(project):
+        assert (project / relative).is_file(), relative
