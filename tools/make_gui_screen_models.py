@@ -1,5 +1,6 @@
 """Build ``assets/models/Flat_Panel_Monitor.obj``: a black 16:9 flat panel on a
-metal stand, a GUI screen model.
+metal stand, a GUI screen model. It ships in ``assets/models_office.fiopak``
+(tools/make_office_pack.py), where this writes it.
 
 ``Retro_CRT_Monitor.obj`` and ``Info_Kiosk.obj``, the other two GUI screen
 models, were first built here too, and have since been replaced by hand-made
@@ -16,13 +17,15 @@ Play.
 Fio units (the player is 100 tall); front is +Z, the base on y = 0. Place at
 scale ``[1, 1, 1]``.
 
-usage: python tools/make_gui_screen_models.py [OUT_DIR] [--all]   (default assets/models)
+usage: python tools/make_gui_screen_models.py [OUT_DIR] [--all]
+(default: into assets/models_office.fiopak; with OUT_DIR, loose files there)
 """
 import os
 import sys
 
 _ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
-OUT = _ARGS[0] if _ARGS else 'assets/models'
+#: Where the models go: a folder, or None for the office pack.
+OUT = _ARGS[0] if _ARGS else None
 
 #: The screen material, shared by every model: white, so the GUI texture
 #: shows as it is.
@@ -122,11 +125,19 @@ class Mesh:
             obj.append(f'usemtl {material}')
             for corners in self.faces[material]:
                 obj.append('f ' + ' '.join('%d/%d/%d' % c for c in corners))
-        os.makedirs(OUT, exist_ok=True)
-        with open(os.path.join(OUT, name + '.obj'), 'w', newline='\n') as f:
-            f.write('\n'.join(obj) + '\n')
-        with open(os.path.join(OUT, name + '.mtl'), 'w', newline='\n') as f:
-            f.write(f'# Fio / Wavefront materials -- {name}\n' + mtl_text + '\n' + SCREEN_MTL)
+        files = {name + '.obj': '\n'.join(obj) + '\n',
+                 name + '.mtl': (f'# Fio / Wavefront materials -- {name}\n'
+                                 + mtl_text + '\n' + SCREEN_MTL)}
+        if OUT is None:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import make_office_pack
+            make_office_pack.update({make_office_pack.member(file): text.encode('utf-8')
+                                     for file, text in files.items()})
+        else:
+            os.makedirs(OUT, exist_ok=True)
+            for file, text in files.items():
+                with open(os.path.join(OUT, file), 'w', newline='\n') as f:
+                    f.write(text)
         print(f'{name}: {len(self.verts)} vertices, '
               f'{sum(len(v) for v in self.faces.values())} faces')
 
@@ -258,7 +269,7 @@ def info_kiosk():
 if __name__ == '__main__':
     flat_panel()
     if '--all' in sys.argv[1:]:
-        if os.path.abspath(OUT) == os.path.abspath('assets/models'):
-            sys.exit('--all would overwrite the hand-made CRT and kiosk: give another folder')
+        if OUT is None:
+            sys.exit('--all would overwrite the hand-made CRT and kiosk: give a folder')
         retro_crt()
         info_kiosk()

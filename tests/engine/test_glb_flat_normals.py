@@ -4,7 +4,7 @@ glTF 2.0 (3.7.2.1): "When normals are not specified, client implementations
 MUST calculate flat normals." The desktop loader gave every such vertex the
 normal (0, 1, 0) instead: the model was lit as one flat colour whatever way a
 face pointed, and a spinning model turned that "up" with it -- the bundled
-tape reels (assets/models_reel2reel.fiopak, no NORMAL attribute) went
+tape reels (assets/models_office.fiopak, no NORMAL attribute) went
 dark and light once a turn.
 """
 

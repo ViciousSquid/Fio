@@ -37,12 +37,12 @@ A model can carry a screen too. A [Prop](https://github.com/ViciousSquid/Fio/wik
 
 <img src="images/gui-editor/gui-screen-models.png" width="600" alt="The three screen models: a beige CRT with a brown bezel, a black flat panel on a stand and a standing information kiosk">
 
-`assets/models` has three ready to place (front +Z, at scale `[1, 1, 1]`):
+Three ship in the office models pack, `assets/models_office.fiopak` (the Asset Browser lists them under Models like loose files), ready to place (front +Z, at scale `[1, 1, 1]`):
 
 | Model | Looks like | Screen |
 | :--- | :--- | :--- |
 | `Retro_CRT_Monitor.obj` | A low-poly beige desk CRT with a bezel round the screen, on a stand | 4:3, 30 x 22.5 |
-| `Flat_Panel_Monitor.obj` | A black flat panel on a metal stand (built by `tools/make_gui_screen_models.py`) | 16:9, 53.2 x 29.9 |
+| `Flat_Panel_Monitor.obj` | A black flat panel on a metal stand (built by `tools/make_gui_screen_models.py`, which writes it into the pack) | 16:9, 53.2 x 29.9 |
 | `Info_Kiosk.obj` | A low-poly black standing information display, the player's height, on a pedestal | 9:16 portrait, 34 x 60.4, at eye level, leaning back a little |
 
 To use one, place it (Asset Browser → Models, or a Prop's **Model** row), then press **Edit GUI...** on the **GUI Screen** row of its Properties. The GUI Editor opens on the screen, with a new GUI whose canvas is the screen's shape, and everything else is as for a face: its buttons fire `On<Name>` on the **Prop**, the Prop's I/O tab lists them, the GUI inputs (`SetGuiText`, `GuiOff`, `ToggleGui`...) reach it, and it is aimed at, used through portals and kept by save games in the same way.

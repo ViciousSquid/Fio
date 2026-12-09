@@ -1,10 +1,10 @@
 """GUI screens on models (engine.gui_models): a Prop whose OBJ model has a
 ``tools/gui`` material holds a GUI for it, as a brush holds one for a face."""
 
-import filecmp
 import os
 import subprocess
 import sys
+import zipfile
 
 import glm
 import numpy as np
@@ -88,10 +88,11 @@ def test_the_flat_panel_is_the_one_the_tool_writes(tmp_path):
     # Only the flat panel: the CRT and the kiosk are hand-made now.
     assert sorted(p.name for p in tmp_path.iterdir()) == [
         'Flat_Panel_Monitor.mtl', 'Flat_Panel_Monitor.obj']
-    for ext in ('.obj', '.mtl'):
-        assert filecmp.cmp(tmp_path / ('Flat_Panel_Monitor' + ext),
-                           repo_path('assets', 'models', 'Flat_Panel_Monitor' + ext),
-                           shallow=False)
+    # The same bytes as ship in the office pack.
+    with zipfile.ZipFile(repo_path('assets', 'models_office.fiopak')) as pack:
+        for ext in ('.obj', '.mtl'):
+            name = 'Flat_Panel_Monitor' + ext
+            assert (tmp_path / name).read_bytes() == pack.read('assets/models/' + name)
 
 
 def test_a_model_without_a_gui_material_has_no_screen():
