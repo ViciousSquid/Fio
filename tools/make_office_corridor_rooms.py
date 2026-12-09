@@ -50,6 +50,7 @@ FLOOR = 16.0                 # the corridor's floor top
 CEILING = 176.0              # the ceiling's underside
 WALL_TOP = 232.0
 T = 32.0                     # wall thickness
+TILE = 32.0                  # one ceiling tile (ceiling_tile.png at 64 per repeat)
 
 # The corridor's south wall (x -480..864, z -448..-416) and its doorways.
 SOUTH_WALL = (-480.0, 864.0, -448.0, -416.0)
@@ -84,7 +85,29 @@ def tiled(size_u, size_v, per):
     return [round(size_u / per, 3), round(size_v / per, 3)]
 
 
+def box_tiling(lo, hi, per, faces=FACES):
+    """``uv_scale`` for *faces* of the box *lo*..*hi*: *per* units a repeat."""
+    dx, dy, dz = (hi[i] - lo[i] for i in range(3))
+    extent = {'north': (dx, dy), 'south': (dx, dy), 'east': (dz, dy), 'west': (dz, dy),
+              'top': (dx, dz), 'down': (dx, dz)}
+    return {f: tiled(*extent[f], per) for f in faces}
+
+
+def frame_brush(name, lo, hi):
+    """A piece of a door frame: painted steel on every face."""
+    return brush(name, lo, hi, FRAME, uv_scale=box_tiling(lo, hi, FRAME_TILE))
+
+
 # --- what replaces the corridor's south wall ---------------------------------
+
+#: The doorways' steel frames: the jambs and head lining the opening, the
+#: threshold under it, and a casing round it on both faces of the wall,
+#: CASING wide and standing CASING_DEPTH proud.
+FRAME = 'door_frame.png'
+FRAME_TILE = 32.0
+CASING = 6.0
+CASING_DEPTH = 1.5
+
 
 def south_wall():
     x0, x1, z0, z1 = SOUTH_WALL
@@ -92,21 +115,56 @@ def south_wall():
     edges = [x0] + [v for d in DOORWAYS for v in d] + [x1]
     for i in range(0, len(edges), 2):
         a, b = edges[i], edges[i + 1]
-        out.append(brush('South_Wall_%d' % (i // 2), (a, -16.0, z0), (b, WALL_TOP, z1)))
+        # The wall's ends in the doorways are the frame's jambs.
+        tex = {f: 'default.png' for f in FACES}
+        tex['east'] = tex['west'] = FRAME
+        lo, hi = (a, -16.0, z0), (b, WALL_TOP, z1)
+        out.append(brush('South_Wall_%d' % (i // 2), lo, hi, tex,
+                         uv_scale=box_tiling(lo, hi, FRAME_TILE, ('east', 'west'))))
     for k, (a, b) in enumerate(DOORWAYS):
-        out.append(brush('Lintel_%d' % k, (a, DOOR_TOP, z0), (b, WALL_TOP, z1)))
+        head = {f: 'default.png' for f in FACES}
+        head['down'] = FRAME
+        lo, hi = (a, DOOR_TOP, z0), (b, WALL_TOP, z1)
+        out.append(brush('Lintel_%d' % k, lo, hi, head,
+                         uv_scale=box_tiling(lo, hi, FRAME_TILE, ('down',))))
+        out.append(frame_brush('Threshold_%d' % k, (a, -16.0, z0), (b, FLOOR, z1)))
+        out += door_casing(k, a, b)
+    return out
+
+
+def door_casing(k, a, b):
+    """The casing round doorway *k* (x *a*..*b*) on both faces of the wall:
+    two legs and a head across them."""
+    _, _, z0, z1 = SOUTH_WALL
+    out = []
+    for side, (lo, hi) in (('N', (z1, z1 + CASING_DEPTH)), ('S', (z0 - CASING_DEPTH, z0))):
+        name = 'Casing_%d%s_' % (k, side)
+        out.append(frame_brush(name + 'W', (a - CASING, FLOOR, lo), (a, DOOR_TOP, hi)))
+        out.append(frame_brush(name + 'E', (b, FLOOR, lo), (b + CASING, DOOR_TOP, hi)))
+        out.append(frame_brush(name + 'Head', (a - CASING, DOOR_TOP, lo),
+                               (b + CASING, DOOR_TOP + CASING, hi)))
     return out
 
 
 def doors():
-    """The door leaves, standing closed in their doorways: the office door
-    on both faces, its edges dark."""
+    """The door leaves, closed in their doorways: the office door on both
+    faces, its edges dark. Real doors on hinges: each hangs from its east
+    edge and swings 90 degrees away from whoever opens it (use), stays open
+    a few seconds and swings shut."""
     out = []
     zc = (SOUTH_WALL[2] + SOUTH_WALL[3]) / 2
     for k, (a, b) in enumerate(DOORWAYS):
         tex = {f: 'black.jpeg' for f in FACES}
         tex['north'] = tex['south'] = 'office_door.png'
-        out.append(brush('Door_S%d' % k, (a, FLOOR, zc - 3.0), (b, DOOR_TOP, zc + 3.0), tex))
+        # Both faces map u along +X, so the handle (on the texture's left)
+        # is at the west end from either side: the leaf hangs from its east
+        # end, away from the handle.
+        leaf = brush('Door_S%d' % k, (a, FLOOR, zc - 3.0), (b, DOOR_TOP, zc + 3.0), tex)
+        leaf.update({'is_door': True, 'door_mode': 'swing', 'door_hinge': 'max',
+                     'door_swing_angle': 90.0, 'door_swing_side': 'away',
+                     'door_speed': 150.0, 'open_time': 4.0, 'door_locked': False,
+                     'door_auto_open': False})
+        out.append(leaf)
     return out
 
 
@@ -114,7 +172,8 @@ def doors():
 
 #: Over the long corridor's east stretch, east of the junction the player
 #: starts by: walking east, the view widens and the end wall shrinks away --
-#: the corridor grows longer (engine.dolly_zoom). Once: the first walk only.
+#: the corridor grows longer (engine.dolly_zoom). Once, east: the first walk
+#: east only -- walking west through it sets nothing off.
 DOLLY_X = (128.0, 812.0)
 
 
@@ -147,12 +206,17 @@ def machine_room():
     out.append(brush('S360_Wall_W', (RX0 - T, -16.0, RZ0 - T), (RX0, WALL_TOP, RZ1)))
     out.append(brush('S360_Wall_E', (RX1, -16.0, RZ0 - T), (RX1 + T, WALL_TOP, RZ1)))
     out.append(brush('S360_Wall_S', (RX0 - T, -16.0, RZ0 - T), (RX1 + T, WALL_TOP, RZ0)))
-    # Fluorescent panels, 2 by 4 feet (32 by 64), in rows across the room.
+    # Fluorescent panels, 2 by 4 feet (32 by 64), in rows across the room,
+    # each filling two ceiling tiles exactly. The tile grid (32 square, two
+    # tiles to a repeat of ceiling_tile.png) runs from the ceiling face's UV
+    # origin: its west edge in x, its north edge in z (v runs along -Z).
     k = 0
-    for x in range(int(RX0) + 64, int(RX1) - 32, 128):
-        for z in range(int(RZ0) + 64, int(RZ1) - 32, 128):
-            out.append(brush('S360_Lamp_%02d' % k, (x - 16.0, CEILING - 1.0, z - 32.0),
-                             (x + 16.0, CEILING, z + 32.0), 'default.png',
+    for i in range(2, int((RX1 - RX0) // TILE), 4):
+        x0 = RX0 + i * TILE
+        for j in range(1, int((RZ1 - RZ0) // TILE) - 2, 4):
+            z1 = RZ1 - j * TILE
+            out.append(brush('S360_Lamp_%02d' % k, (x0, CEILING - 1.0, z1 - 2.0 * TILE),
+                             (x0 + TILE, CEILING, z1), 'default.png',
                              shader='Glow', colour=[1.0, 0.99, 0.95], glow_intensity=1.6))
             k += 1
     return out
@@ -282,6 +346,10 @@ SOURCE_Y = CEILING - 40.0
 #: faces (z -429); each fades out inside the wall.
 LEAF_SOUTH, LEAF_NORTH = -435.0, -429.0
 
+#: How bright a doorway's own volume is: its floor is lit by the corridor's
+#: or the room's as well.
+DOORWAY_LIGHT = 0.7
+
 #: The corridors' floors (x0, x1, z0, z1), as the map has them; the first's
 #: south side taken in to the door leaves.
 CORRIDORS = [(-480.0, 832.0, LEAF_NORTH, -192.0), (-96.0, 128.0, -192.0, 128.0),
@@ -324,6 +392,12 @@ def volume_lights(things):
     _volumes(things, 'Corridor_Volume_B', *CORRIDORS[1], 224.0, 160.0, ('z0',), 1.0)
     _volumes(things, 'Corridor_Volume_C', *CORRIDORS[2], 224.0, 213.0, ('z0', 'x0'), 1.0)
     _volumes(things, 'Corridor_Volume_D', *CORRIDORS[3], 208.0, 224.0, ('x1',), 1.0)
+    # Each doorway its own, lit from over its middle: the jambs face along
+    # the wall, side on to the corridor's and the room's sources (one jamb
+    # of a doorway with its source behind it, unlit), but both face this.
+    _, _, z0, z1 = SOUTH_WALL
+    for k, (a, b) in enumerate(DOORWAYS):
+        things.volume('Doorway_Volume_%d' % k, (a, FLOOR, z0), (b, DOOR_TOP, z1), DOORWAY_LIGHT)
 
 
 def furnish(things):
@@ -369,7 +443,8 @@ def furnish(things):
                      yaw=DESK_YAW + 180.0)
         things.model('Chair_S%d' % k, 'Retro_Chocolate_Swivel_Chair.obj', x, -655.0)
     things.model('Plant_0', 'Retro_Rubber_Plant.obj', RX1 - 30.0, RZ1 - 30.0)
-    things.model('Plant_1', 'Retro_Rubber_Plant.obj', RX0 + 30.0, RZ1 - 120.0)
+    # Against the west wall, clear of the walk in from Door_S1.
+    things.model('Plant_1', 'Retro_Rubber_Plant.obj', RX0 + 30.0, -650.0)
 
 
 def point_lights(things):

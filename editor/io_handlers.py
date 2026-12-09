@@ -329,6 +329,9 @@ def register_all_input_handlers(io_manager: IOManager):
         # accepted only 'closed', so a door caught mid-close ignored the input
         # until it had finished shutting.
         if state['state'] in ('closed', 'closing', 'stopped'):
+            aim = getattr(logic.mover_runtime, 'aim_door_swing', None)
+            if aim is not None:
+                aim(idx)                    # a swinging door opens away from the player
             state['state'] = 'opening'
             logic.io_manager.fire_output(entity, 'OnOpen')
 

@@ -178,6 +178,15 @@ def travel_range(brush):
             radius = math.sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2])
             return lo, hi, True, (radius, radius, radius)
         return lo, hi, False, (float(half[0]), float(half[1]), float(half[2]))
+    if brush.get('is_door') and not brush.get('is_mover') and swing_settings(brush):
+        # A swinging leaf's centre stays within a leaf's length of where it
+        # stands, either way, and it turns: its box's radius from there.
+        reach_out = 2.0 * max(half[0], half[2]) + 2.0 * min(half[0], half[2])
+        margin = 1.0 + 1e-6 * max(abs(v) for v in origin)
+        lo = (origin[0] - reach_out - margin, origin[1] - margin, origin[2] - reach_out - margin)
+        hi = (origin[0] + reach_out + margin, origin[1] + margin, origin[2] + reach_out + margin)
+        radius = math.sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2])
+        return lo, hi, True, (radius, radius, radius)
     ends = [origin]
     if brush.get('is_mover'):
         direction = _unit_direction(brush.get('direction', [0, 1, 0]))
@@ -200,6 +209,65 @@ def travel_range(brush):
     else:
         reach = (float(half[0]), float(half[1]), float(half[2]))
     return lo, hi, turns, reach
+
+
+#: ``door_mode``: how a door opens.
+DOOR_MODES = ('slide', 'swing')
+#: ``door_hinge``: the end of its long side a swinging leaf hangs from.
+DOOR_HINGES = ('min', 'max')
+#: ``door_swing_side``: which way a swinging leaf opens.
+DOOR_SWING_SIDES = {'away': 0, 'positive': 1, 'negative': -1}
+#: The widest a leaf may open, degrees.
+SWING_ANGLE_RANGE = (1.0, 180.0)
+
+
+def swing_settings(brush):
+    """``(angle, hinge end, side)`` of a swinging door brush, or None for
+    one that slides.
+
+    *angle* is the widest it opens (degrees, ``door_swing_angle``, default
+    90); *hinge end* -1 or +1, the end of its long horizontal side it hangs
+    from (``door_hinge``: ``min`` the -X / -Z end, ``max`` the +X / +Z end);
+    *side* 0 to open away from whoever opens it, or +1 / -1 always towards
+    + / - its thin axis (``door_swing_side``: away, positive, negative)."""
+    if str(brush.get('door_mode', 'slide') or 'slide').strip().lower() != 'swing':
+        return None
+    try:
+        angle = float(brush.get('door_swing_angle', 90.0))
+    except (TypeError, ValueError):
+        angle = 90.0
+    if not math.isfinite(angle):
+        angle = 90.0
+    angle = min(max(angle, SWING_ANGLE_RANGE[0]), SWING_ANGLE_RANGE[1])
+    hinge = -1 if str(brush.get('door_hinge', 'min')).strip().lower() == 'min' else 1
+    side = DOOR_SWING_SIDES.get(str(brush.get('door_swing_side', 'away')).strip().lower(), 0)
+    return angle, hinge, side
+
+
+def swing_pose(brush, progress, side=1.0):
+    """``(centre, angle_degrees)`` of swinging door *brush* opened to
+    *progress* (0..1) towards *side* (+1 / -1 along its thin axis): the
+    pose :class:`Doors` gives its row, from the authored brush alone (the
+    editor's preview). None for a door that slides."""
+    cfg = swing_settings(brush)
+    if cfg is None:
+        return None
+    angle, hinge_end, fixed = cfg
+    if fixed:
+        side = float(fixed)
+    cx, cy, cz, hx, hy, hz = brush_placement.authored_box(brush)
+    long_axis, thin_axis = (0, 2) if hx >= hz else (2, 0)
+    half = (hx, hy, hz)
+    hinge = [cx, cy, cz]
+    hinge[long_axis] += hinge_end * half[long_axis]
+    hinge[thin_axis] += side * half[thin_axis]
+    vx, vz = cx - hinge[0], cz - hinge[2]
+    tx, tz = (1.0, 0.0) if thin_axis == 0 else (0.0, 1.0)
+    push = (vz * tx - vx * tz) * side
+    theta = (1.0 if push >= 0.0 else -1.0) * angle * float(progress)
+    r = math.radians(theta)
+    c, s = math.cos(r), math.sin(r)
+    return ((hinge[0] + vx * c + vz * s, cy, hinge[2] - vx * s + vz * c), theta)
 
 
 def _publish_slot(brush, transform):
@@ -816,6 +884,8 @@ class _Group:
             return
         if centre is not None:
             points = (centre,)
+        elif getattr(self, 'any_swing', False) and self.swing_max[row] > 0.0:
+            points = (self.original[row].tolist(),)     # its arc is filed whole
         else:
             origin = self.original[row].tolist()
             distance = float(self.distance[row])
@@ -1495,7 +1565,7 @@ class Doors(_Group):
     """Doors: open, wait, close, on a progress value from 0 to 1."""
 
     KEYS = ('progress', 'state', 'open_timer', 'speed', 'distance', 'direction',
-            '_direction_np')
+            '_direction_np', 'swing_side')
 
     #: Measured as for LinearMovers: 1 / 2 / 4 / 8 / 12 cycling doors cost 14
     #: / 22 / 37 / 69 / 109 us walked and 65 / 67 / 75 / 78 / 86 us planned;
@@ -1513,12 +1583,113 @@ class Doors(_Group):
         self.distance = np.full(n, 128.0)
         self.raw_direction = [None] * n
         self.open_time = np.zeros(n)
+        # Swinging doors (``door_mode`` 'swing'): the leaf turns about a
+        # vertical hinge at one end instead of sliding. Its progress runs
+        # 0..1 as for any door; ``distance`` is the arc its free edge
+        # travels, so ``speed`` is that edge's speed.
+        #: The widest it opens, degrees; 0: it slides.
+        self.swing_max = np.zeros(n)
+        #: Which way it opens: 0 away from whoever opens it, +1 / -1 always
+        #: towards + / - its thin axis.
+        self.swing_cfg = np.zeros(n, dtype=np.int8)
+        #: The way this opening goes (+1 / -1), chosen as it starts; 0: not
+        #: yet (it is closed).
+        self.swing_side = np.zeros(n)
+        #: From the leaf's authored centre to its hinge end, along the leaf.
+        self.hinge_long = np.zeros((n, 3))
+        #: The leaf's thin axis (unit) and half its thickness.
+        self.thin = np.zeros((n, 3))
+        self.half_thin = np.zeros(n)
+        #: How far it has turned now, degrees about +Y.
+        self.swing_now = np.zeros(n)
+        self.any_swing = False
 
     def resync(self, row):
         super().resync(row)
         self.open_time[row] = self.brushes[row].get('open_time', 3.0)
+        self._swing_setup(row)
         if self.dir_valid[row]:
             self.check_range(row)
+
+    # -- swinging doors -------------------------------------------------------
+
+    def _swing_setup(self, row):
+        """Read row *row*'s swing settings from its brush (see
+        :func:`swing_settings`)."""
+        cfg = swing_settings(self.brushes[row])
+        if cfg is None:
+            self.swing_max[row] = 0.0
+            return
+        angle, hinge_end, side = cfg
+        hx, hy, hz = self.half[row].tolist()
+        long_axis, thin_axis = (0, 2) if hx >= hz else (2, 0)
+        hinge = [0.0, 0.0, 0.0]
+        hinge[long_axis] = hinge_end * (hx if long_axis == 0 else hz)
+        thin = [0.0, 0.0, 0.0]
+        thin[thin_axis] = 1.0
+        self.hinge_long[row] = hinge
+        self.thin[row] = thin
+        self.half_thin[row] = hz if thin_axis == 2 else hx
+        self.swing_max[row] = angle
+        self.swing_cfg[row] = side
+        self.any_swing = True
+
+    def is_swing(self, row):
+        return bool(self.any_swing and self.swing_max[row] > 0.0)
+
+    def aim_swing(self, row, at):
+        """A swinging door about to open for someone at *at* (x, y, z):
+        choose the way it goes -- away from them, or its fixed way. Only a
+        door that is shut chooses; one still open keeps its way."""
+        if not self.is_swing(row) or float(self.progress[row]) > 0.0:
+            return
+        fixed = int(self.swing_cfg[row])
+        if fixed:
+            self.swing_side[row] = float(fixed)
+            return
+        if at is None:
+            self.swing_side[row] = 1.0
+            return
+        offset = sum((float(self.original[row][k]) - float(at[k])) * float(self.thin[row][k])
+                     for k in range(3))
+        self.swing_side[row] = 1.0 if offset >= 0.0 else -1.0
+
+    def _swing_pose(self, rows, progress):
+        """``(centres, angles)`` of swinging *rows* at *progress*: each
+        leaf turned about its hinge -- the vertical edge at its hinge end, on
+        the face it swings towards, so the leaf clears its frame -- by
+        progress x its widest angle (degrees about +Y), the way it goes."""
+        rows = np.atleast_1d(rows)
+        progress = np.atleast_1d(np.asarray(progress, dtype=np.float64))
+        side = self.swing_side[rows]
+        cfg = self.swing_cfg[rows].astype(np.float64)
+        side = np.where(side != 0.0, side, np.where(cfg != 0.0, cfg, 1.0))
+        original = self.original[rows]
+        thin = self.thin[rows]
+        hinge = original + self.hinge_long[rows] + thin * (self.half_thin[rows] * side)[:, None]
+        v = original - hinge
+        # Turning by +a about +Y first moves a point at v along (v.z, -v.x):
+        # the turn whose free edge heads to the chosen face.
+        push = (v[:, 2] * thin[:, 0] - v[:, 0] * thin[:, 2]) * side
+        theta = np.where(push >= 0.0, 1.0, -1.0) * self.swing_max[rows] * progress
+        r = np.radians(theta)
+        c, sn = np.cos(r), np.sin(r)
+        turned = np.stack([v[:, 0] * c + v[:, 2] * sn, v[:, 1],
+                           -v[:, 0] * sn + v[:, 2] * c], axis=1)
+        return hinge + turned, theta
+
+    def _swing_store(self, rows, theta, progress):
+        """Keep swinging *rows*' angles and turned boxes; a leaf back shut
+        forgets the way it went."""
+        turn = brush_placement.turned_half_now
+        for row, angle, at in zip(np.atleast_1d(rows).tolist(),
+                                  np.atleast_1d(theta).tolist(),
+                                  np.atleast_1d(progress).tolist()):
+            self.swing_now[row] = angle
+            hx, hy, hz = self.half[row].tolist()
+            self.turned[row] = turn(hx, hy, hz, 0.0, 1.0, 0.0, angle)
+            if at <= 0.0:
+                self.swing_side[row] = 0.0
 
     def _authored_direction(self, row):
         raw = self.raw_direction[row]
@@ -1621,12 +1792,20 @@ class Doors(_Group):
         after = min(1.0, progress + step) if opening else max(0.0, progress - step)
         if after == progress:
             return False
-        move = distance * (after - progress)
-        dx, dy, dz = self.direction[row].tolist()
-        shift = (dx * move, dy * move, dz * move)
-        box = brush_placement.world_bounds(brush)
-        lo = (box[0] + shift[0], box[1] + shift[1], box[2] + shift[2])
-        hi = (box[3] + shift[0], box[4] + shift[1], box[5] + shift[2])
+        if self.is_swing(row):
+            centre, angle = self._swing_pose(row, after)
+            cx, cy, cz = centre[0].tolist()
+            hx, hy, hz = self.half[row].tolist()
+            hx, hy, hz = brush_placement.turned_half_now(hx, hy, hz, 0.0, 1.0, 0.0,
+                                                         float(angle[0]))
+            lo, hi = (cx - hx, cy - hy, cz - hz), (cx + hx, cy + hy, cz + hz)
+        else:
+            move = distance * (after - progress)
+            dx, dy, dz = self.direction[row].tolist()
+            shift = (dx * move, dy * move, dz * move)
+            box = brush_placement.world_bounds(brush)
+            lo = (box[0] + shift[0], box[1] + shift[1], box[2] + shift[2])
+            hi = (box[3] + shift[0], box[4] + shift[1], box[5] + shift[2])
         touch = self.TOUCH
         for p_lo, p_hi, ground in players:
             if ground is brush:
@@ -1644,6 +1823,8 @@ class Doors(_Group):
         self.distance[row] = 128.0
         self.raw_direction[row] = None
         self.dir_valid[row] = False
+        self.swing_side[row] = 0.0
+        self.swing_now[row] = 0.0
 
     def _get(self, row, key):
         if key == 'progress':
@@ -1659,6 +1840,8 @@ class Doors(_Group):
             return float(self.distance[row])
         if key == 'direction':
             return self.raw_direction[row]
+        if key == 'swing_side':
+            return float(self.swing_side[row])
         return tuple(float(v) for v in self.direction[row])
 
     def _set(self, row, key, value):
@@ -1678,6 +1861,8 @@ class Doors(_Group):
                 self.check_range(row)
         elif key == 'direction':
             self.raw_direction[row] = value
+        elif key == 'swing_side':
+            self.swing_side[row] = float(value or 0.0)
         else:
             self.direction[row] = value
             self.dir_valid[row] = True
@@ -1690,6 +1875,8 @@ class Doors(_Group):
             self.distance[row] = 128.0
         elif key == 'direction':
             self.raw_direction[row] = None
+        elif key == 'swing_side':
+            self.swing_side[row] = 0.0
         elif key == '_direction_np':
             self.dir_valid[row] = False
 
@@ -1760,8 +1947,15 @@ class Doors(_Group):
             event[done] = _FULLY_CLOSED
 
         pos = self.original[rows] + (self.direction[rows] * distance[:, None]) * progress[:, None]
-        return {'code': code, 'progress': progress, 'timer': timer,
-                'event': event, 'pos': pos}
+        out = {'code': code, 'progress': progress, 'timer': timer,
+               'event': event, 'pos': pos}
+        if self.any_swing:
+            swing = self.swing_max[rows] > 0.0
+            if swing.any():
+                angle = np.zeros(len(rows))
+                pos[swing], angle[swing] = self._swing_pose(rows[swing], progress[swing])
+                out['swing'] = (swing, angle)
+        return out
 
     def _commit(self, plan, start, stop, ride):
         rows = plan['rows']
@@ -1773,7 +1967,15 @@ class Doors(_Group):
         self.code[rows] = plan['code'][pick]
         self.progress[rows] = plan['progress'][pick]
         self.open_timer[rows] = plan['timer'][pick]
-        self._write_positions(rows, plan['pos'][pick], ride)
+        swing = plan.get('swing')
+        spin = None
+        if swing is not None:
+            spin = swing[0][pick]
+            if spin.any():
+                self._swing_store(rows[spin], swing[1][pick][spin], plan['progress'][pick][spin])
+            else:
+                spin = None
+        self._write_positions(rows, plan['pos'][pick], ride, spin)
 
     # -- a parked row, worked out ---------------------------------------------
 
@@ -1830,6 +2032,10 @@ class Doors(_Group):
         out['centre'] = [original[0] + (direction[0] * distance) * progress,
                       original[1] + (direction[1] * distance) * progress,
                       original[2] + (direction[2] * distance) * progress]
+        if self.is_swing(row):
+            centre, angle = self._swing_pose(row, progress)
+            out['centre'] = centre[0].tolist()
+            out['swing'] = float(angle[0])
         return out
 
     def _catch_up(self, row, n, dt):
@@ -1842,6 +2048,8 @@ class Doors(_Group):
         self.progress[row] = out['progress']
         self.open_timer[row] = out['timer']
         self.pos[row] = out['centre']
+        if 'swing' in out:
+            self._swing_store(row, out['swing'], out['progress'])
 
     def _one(self, logic, row, delta, io, ride):
         brush = self.brushes[row]
@@ -1880,6 +2088,10 @@ class Doors(_Group):
         new = (original[0] + (direction[0] * distance) * progress,
                original[1] + (direction[1] * distance) * progress,
                original[2] + (direction[2] * distance) * progress)
+        if self.is_swing(row):
+            centre, angle = self._swing_pose(row, progress)
+            new = tuple(centre[0].tolist())
+            self._swing_store(row, angle, progress)
         if ride is not None and ride[1] == row:
             self._carry(ride[0], row, new)
         self._store_one(row, new, original)
@@ -2027,6 +2239,15 @@ class MoverTable:
             twins = group.twin_row[pick]
             spin_at = np.where(twins >= 0, twins, 0)
             angle = np.where(twins >= 0, movers.rot_angle[spin_at], 0.0)
+        swung = None
+        if group is self.doors and group.any_swing:
+            # A swinging door's leaf turns about +Y (and is never a mover).
+            swing = group.swing_now[pick]
+            swung = swing != 0.0
+            if swung.any():
+                angle = swing if angle is None else np.where(swung, swing, angle)
+            else:
+                swung = None
         live = (here != group.original[pick]).any(axis=1)
         x, y, z = here.T.tolist()
         turned = None if angle is None else angle != 0.0
@@ -2036,8 +2257,11 @@ class MoverTable:
                          repeat(0.0) if angle is None else angle.tolist())
         else:
             live |= turned
-            axes = movers.rot_axis[spin_at]
+            axes = (movers.rot_axis[spin_at] if spin_at is not None
+                    else np.tile(_UP, (count, 1)))
             axes[~turned] = _UP
+            if swung is not None:
+                axes[swung] = _UP
             ax, ay, az = axes.T.tolist()
             values = zip(x, y, z, ax, ay, az, angle.tolist())
         group.live[pick] = live
@@ -2078,7 +2302,12 @@ class MoverTable:
         else:
             spin_row = -1
         angle = float(movers.rot_angle[spin_row]) if spin_row >= 0 else 0.0
-        if angle:
+        swing = (float(group.swing_now[row])
+                 if group is self.doors and group.any_swing else 0.0)
+        if swing:
+            angle = swing
+            ax, ay, az = 0.0, 1.0, 0.0
+        elif angle:
             ax, ay, az = movers.rot_axis[spin_row].tolist()
         else:
             rx, ry, rz = group.original[row].tolist() if rest is None else rest
@@ -2445,7 +2674,27 @@ class MoverTable:
         if len(slots_d):
             written += len(slots_d)
             # Doors last: a brush that is both is left as the door put it.
-            writes.append((slots_d, doors.pos[rows_d], None, index_d))
+            swing = (doors.swing_max[rows_d] > 0.0) if doors.any_swing else None
+            if swing is None or not swing.any():
+                writes.append((slots_d, doors.pos[rows_d], None, index_d))
+            else:
+                # Swinging leaves turn about +Y (all zeros while shut); the
+                # rest leave the column as it is. (Every row held: the rows
+                # are a slice, picked here as indices.)
+                if isinstance(rows_d, slice):
+                    rows_d = np.arange(len(doors.brushes))[rows_d]
+                if not swing.all():
+                    keep = ~swing
+                    writes.append((slots_d[keep], doors.pos[rows_d[keep]], None, None))
+                turned_rows = rows_d[swing]
+                angle = doors.swing_now[turned_rows]
+                rot = np.zeros((len(turned_rows), 4), dtype=table.rot.dtype)
+                rot[:, 1] = np.where(angle != 0.0, 1.0, 0.0)
+                rot[:, 3] = angle
+                if angle.any():
+                    table.turning = True
+                writes.append((slots_d[swing], doors.pos[turned_rows], rot,
+                               index_d if swing.all() else None))
         if writes:
             table.write_transforms_many(writes)
         # The rows written: those published since this table was last
