@@ -45,6 +45,25 @@ def player_source_hashes(project):
             not in ('tests', 'tools', 'p4a-recipes', '.buildozer', 'bin')}
 
 
+#: Fonts GUI screens and text decals fall back to when a world brings none
+#: (engine.decal_text's default, engine.gui_surface's terminal font).
+CLASSIC_FONTS = ('assets/fonts/editor/FioUI-Regular.ttf', 'assets/fonts/editor/FioUI-Bold.ttf',
+                 'assets/fonts/VT323-Regular.ttf')
+
+
+def classic_assets(project):
+    """The engine's own assets Classic and its host passes load by project
+    path in Play, relative to the checkout: what no world package carries."""
+    from engine.play_passes import sprite_files
+    project = Path(project).resolve()
+    files = ['assets/noise_3d.bin', 'assets/textures/water_normal.png']
+    files += sorted(f'assets/textures/decals/{path.name}'
+                    for path in (project / 'assets/textures/decals').glob('blood_*.png'))
+    files += [f'assets/{folder}/{name}' for folder, name in sprite_files()]
+    files += list(CLASSIC_FONTS)
+    return list(dict.fromkeys(files))
+
+
 def prepare_runtime(private, project=None):
     project = Path(project or Path(__file__).resolve().parents[2]).resolve()
     private = Path(private).resolve()
@@ -108,6 +127,10 @@ def prepare_runtime(private, project=None):
     # Blood decals are the engine's, not a map's: they ship with the player.
     for path in sorted((project / 'assets/textures/decals').glob('blood_*.png')):
         copy_source(f'assets/textures/decals/{path.name}', f'player/runtime/decals/{path.name}')
+    # Classic (player/render/classic_view.py) loads the engine's own assets
+    # by their project paths, as it does on desktop.
+    for relative in classic_assets(project):
+        copy_source(relative, relative)
     for source, digest in sources.items():
         if hashlib.sha256((project / source).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f'Project source changed during staging: {source}')

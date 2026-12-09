@@ -69,6 +69,43 @@ class WorldState(SimpleNamespace):
     def get_level_data(self):
         return copy.deepcopy(self._level)
 
+    # -- the frame projection's scene owner (engine.logic_render) ----------
+    # Classic draws from the RenderTable / EntityTable the logic thread
+    # projects each frame, and the projection asks its scene owner what
+    # changed. The editor tracks edits; nothing edits a played world, and
+    # what play changes reaches the projection through the change journal.
+    # So a projection buffer is rebuilt once, when it is first built, and
+    # is otherwise never told of a dirty row.
+
+    def render_dirty_snapshot(self):
+        return self.world_epoch, set()
+
+    def render_dirty_since(self, epoch, through_epoch=None):
+        limit = self.world_epoch if through_epoch is None else min(self.world_epoch, int(through_epoch))
+        return limit, (None if epoch is None else set())
+
+    def clear_render_dirty(self, snapshot=None):
+        pass
+
+    def edited_objects(self):
+        return ()
+
+    def ensure_entity_ids(self):
+        """Stamp an id on any brush or Thing without one, as the editor
+        state does; returns how many it stamped."""
+        import uuid
+        assigned = 0
+        for brush in self.brushes:
+            if 'id' not in brush:
+                brush['id'] = str(uuid.uuid4())
+                assigned += 1
+        for thing in self.things:
+            props = getattr(thing, 'properties', None)
+            if isinstance(props, dict) and 'id' not in props:
+                props['id'] = str(uuid.uuid4())
+                assigned += 1
+        return assigned
+
 
 class PlayerWorld:
     STEP = 1 / 60

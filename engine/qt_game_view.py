@@ -89,6 +89,7 @@ from .view_gizmo import ViewGizmo
 from . import view_light_volumes
 from .view_debug_draw import ViewDebugDraw
 from .terrain_frame import frustum_planes
+from engine import play_passes
 from .overlay_geometry import (
     collision_wireframes, connection_segments, face_highlight_triangles)
 from .floating_windows import CallbackWindow, WindowManager
@@ -1456,43 +1457,17 @@ class QtGameView(QOpenGLWidget):
 
 
     def _gui_brushes(self, render_state):
-        """The brushes carrying GUI layouts (engine.gui_surface), in row
-        order: the published render table's ``gui_slots`` (rows classified
-        ``CLASS_GUI`` when they are read). A map with no GUI has none, and
-        this costs nothing more there."""
-        table = getattr(render_state, 'render_table', None)
-        slots = getattr(table, 'gui_slots', None)
-        if slots is None or not len(slots):
-            return ()
-        refs = render_state.render_refs
-        count = len(refs)
-        return [refs[slot] for slot in slots.tolist() if slot < count]
+        """The brushes carrying GUI layouts (engine.play_passes.gui_brushes)."""
+        return play_passes.gui_brushes(render_state)
 
     def _draw_gui_surfaces(self, render_state, projection, view, eye):
-        """The GUI screens on tools/gui faces (engine.gui_surface_gl), over
-        the scene and depth-tested against it."""
-        if render_state is None:
-            return
-        brushes = self._gui_brushes(render_state)
-        if not brushes:
-            return
-        try:
-            from engine import gui_surface, gui_surface_gl
-            if hasattr(eye, 'x'):
-                eye = (float(eye.x), float(eye.y), float(eye.z))
-            faces = gui_surface_gl.collect(brushes, eye)
-            if not faces:
-                return
-            screens = getattr(self, '_gui_renderer', None)
-            if screens is None:
-                screens = self._gui_renderer = gui_surface_gl.GuiSurfaceRenderer()
-            things = getattr(getattr(self.editor, 'state', None), 'things', ()) or ()
-            screens.draw(projection, view, faces, gui_surface.store_lookup(things),
-                          getattr(render_state, 'gui_focus', None))
-        except Exception as exc:
-            if not getattr(self, '_gui_draw_failed', False):
-                self._gui_draw_failed = True
-                print(f'[GUI] drawing screens failed: {exc}')
+        """The GUI screens on tools/gui faces (engine.play_passes.GuiScreens),
+        over the scene and depth-tested against it."""
+        screens = getattr(self, '_gui_screens', None)
+        if screens is None:
+            screens = self._gui_screens = play_passes.GuiScreens()
+        things = getattr(getattr(self.editor, 'state', None), 'things', ()) or ()
+        screens.draw(render_state, projection, view, eye, things)
 
     def _draw_clip_brushes(self, render_state):
         """Clip brushes (engine.brush_faces.is_clip), see-through: every
@@ -2254,40 +2229,7 @@ class QtGameView(QOpenGLWidget):
         return self.renderer.load_texture(texture_name, subfolder) if self.renderer else 0
 
     def load_all_sprite_textures(self):
-        things = {
-            'Light': 'light.png',
-            'Monster': 'monster.png',
-            'Prop': 'pickup.png',
-            'Speaker': 'speaker.png',
-            'LevelChanger': 'levelchanger.png',
-            'LogicCommand': 'logic_command.png',
-        }
-        for cls, fname in things.items():
-            tid = self.load_texture(fname, 'sprites')
-            if tid:
-                self.sprite_textures[cls] = tid
-        # Every glasses style, so changing Appearance needs no reload.
-        for style, _label, fname in GLASSES_STYLES:
-            tid = self.load_texture(fname, GLASSES_SUBFOLDER)
-            if tid:
-                self.sprite_textures[glasses_sprite_key(style)] = tid
-        key_textures = {'blue_key': 'bluekey.png', 'red_key': 'redkey.png', 'yellow_key': 'yellowkey.png', 'green_key': 'greenkey.png'}
-        for key_name, fname in key_textures.items():
-            tid = self.load_texture(fname, 'sprites')
-            if tid:
-                self.sprite_textures[f'key_{key_name}'] = tid
-        proj_tid = self.load_texture('projectile.png', 'sprites')
-        if proj_tid:
-            self.sprite_textures['projectile'] = proj_tid
-        # A rocket in flight (engine.items gun3): a hot glow, drawn additive.
-        rocket_tid = self.load_texture('rocket.png', 'sprites')
-        if rocket_tid:
-            self.sprite_textures['rocket'] = rocket_tid
-        # The "!" / "?" over alerted monsters (engine.monster_alert).
-        for icon, fname in ALERT_ICON_FILES.items():
-            tid = self.load_texture(fname, 'sprites')
-            if tid:
-                self.sprite_textures['alert_icon_%d' % icon] = tid
+        self.sprite_textures.update(play_passes.load_sprite_textures(self.load_texture))
         if self.renderer:
             self.renderer.set_sprite_textures(self.sprite_textures)
 

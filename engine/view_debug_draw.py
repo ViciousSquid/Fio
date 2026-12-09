@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import QOpenGLWidget, QApplication, QLineEdit
 from PyQt5.QtCore import Qt, QTimer, QPoint, QRect, QEvent, QThread, pyqtSignal
 from PyQt5.QtGui import QOpenGLContext, QPainter, QColor, QFont, QCursor, QPen, QBrush, QKeySequence, QPixmap, QSurfaceFormat, QFontMetrics, QImage, QLinearGradient, QFontDatabase
 import OpenGL.GL as gl
+from engine import play_passes
 from engine.renderer.core import gl_state
 from OpenGL.GL.shaders import compileProgram, compileShader
 import glm
@@ -222,104 +223,33 @@ class ViewDebugDraw:
             return
         if not positions or not self.view.renderer:
             return
-        self.view.renderer.draw_player_glasses(
-            proj_matrix,
-            view_matrix,
-            positions,
-            width=40.0,
-            height=18.0,
-            sprites=self.view._render_config.get("player_glasses_sprites", ()) if sprites is None else sprites,
-        )
-        # render_scene leaves depth testing disabled; restore that state after
-        # this explicit post-scene billboard pass.
-        gl_state.glDisable(gl.GL_DEPTH_TEST)
+        play_passes.draw_player_glasses(
+            self.view.renderer, proj_matrix, view_matrix, positions,
+            self.view._render_config.get("player_glasses_sprites", ()) if sprites is None else sprites)
 
     #: A rocket's billboard (world units): small and hot, drawn additive.
-    ROCKET_SPRITE_SIZE = (18.0, 18.0)
+    ROCKET_SPRITE_SIZE = play_passes.ROCKET_SPRITE_SIZE
 
     def _projectile_sprite_texture(self, sprite):
-        """The GL texture of a monster's Projectile Sprite (an assets path
-        such as ``assets/sprites/monsters/fireball.png``), loaded once;
-        0 when it cannot be."""
-        textures = self.view.sprite_textures
-        key = 'projectile:' + sprite
-        tex_id = textures.get(key)
-        if tex_id is None:
-            path = sprite.replace('\\', '/')
-            if path.startswith('assets/'):
-                path = path[len('assets/'):]
-            folder, _sep, name = path.rpartition('/')
-            tex_id = self.view.load_texture(name, folder) if name else 0
-            textures[key] = tex_id or 0
-        return tex_id
+        """The GL texture of a monster's Projectile Sprite, loaded once;
+        0 when it cannot be (engine.play_passes.projectile_sprite_texture)."""
+        return play_passes.projectile_sprite_texture(
+            self.view.sprite_textures, self.view.load_texture, sprite)
 
     def _render_projectiles(self, projectiles, proj_matrix, view_matrix, rockets=(),
                             sprite_batches=()):
-        if len(rockets):
-            tex_id = self.view.sprite_textures.get('rocket')
-            if tex_id:
-                gl_state.glEnable(gl.GL_BLEND)
-                gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE)
-                self.view.renderer.draw_billboards(
-                    proj_matrix, view_matrix, rockets, self.ROCKET_SPRITE_SIZE, tex_id)
-                gl_state.glDisable(gl.GL_BLEND)
-        if not len(projectiles) and not sprite_batches:
-            return
-        default_tex = (self.view.sprite_textures.get('projectile') or
-                       self.view.sprite_textures.get('Monster'))
-        # One instanced draw per texture: the default sprite's projectiles,
-        # then each Projectile Sprite a monster set.
-        draws = []
-        if len(projectiles) and default_tex:
-            draws.append((projectiles, default_tex))
-        for sprite, positions in sprite_batches:
-            if len(positions):
-                draws.append((positions, self._projectile_sprite_texture(sprite) or default_tex))
-        draws = [(positions, tex) for positions, tex in draws if tex]
-        if not draws:
-            return
-        from engine.monster_constants import MONSTER_PROJECTILE_SPRITE_SIZE
-        gl_state.glEnable(gl.GL_BLEND)
-        gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-        for positions, tex_id in draws:
-            self.view.renderer.draw_billboards(
-                proj_matrix, view_matrix, positions, MONSTER_PROJECTILE_SPRITE_SIZE,
-                tex_id)
-        gl_state.glDisable(gl.GL_BLEND)
+        play_passes.draw_projectiles(
+            self.view.renderer, self.view.sprite_textures, self.view.load_texture,
+            proj_matrix, view_matrix, projectiles, rockets, sprite_batches)
 
     def _render_alert_icons(self, proj_matrix, view_matrix):
-        """The "!" / "?" over alerted monsters' heads (engine.monster_alert):
-        one instanced billboard draw per icon shown, of the flagged rows
-        only; nothing at all while no monster is alerted."""
+        """The "!" / "?" over alerted monsters' heads
+        (engine.play_passes.draw_alert_icons)."""
         view = self.view
         if not view.play_mode or not view.renderer:
             return 0
-        config = view._render_config
-        table = config.get('entity_table')
-        if table is None:
-            return 0
-        from engine.monster_alert import icon_batches
-        batches = icon_batches(table, config.get('thing_hidden'), config.get('time', 0.0))
-        if not batches:
-            return 0
-        from engine.monster_constants import ALERT_ICON_SIZE
-        drawn = 0
-        gl_state.glEnable(gl.GL_DEPTH_TEST)
-        gl_state.glDepthFunc(gl.GL_LESS)
-        gl_state.glDepthMask(gl.GL_FALSE)
-        gl_state.glEnable(gl.GL_BLEND)
-        gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-        try:
-            for icon, positions in batches:
-                tex_id = view.sprite_textures.get('alert_icon_%d' % icon)
-                if tex_id:
-                    drawn += view.renderer.draw_billboards(
-                        proj_matrix, view_matrix, positions, ALERT_ICON_SIZE, tex_id)
-        finally:
-            gl_state.glDepthMask(gl.GL_TRUE)
-            gl_state.glDisable(gl.GL_BLEND)
-            gl_state.glDisable(gl.GL_DEPTH_TEST)
-        return drawn
+        return play_passes.draw_alert_icons(
+            view.renderer, view.sprite_textures, view._render_config, proj_matrix, view_matrix)
 
     def _render_monster_debug_rays(self, rays, proj_matrix, view_matrix):
         if not rays or not self.view.debug_shader:

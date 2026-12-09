@@ -64,6 +64,14 @@ class GLESRenderer:
         self._fallback_runtime = LogicRender(None)
         self._fallback_runtime.view_distance.distance = self.quality.view_distance
         self.frame_stats = {}
+        #: Classic (engine.renderer.forward) draws the world
+        #: (player/render/classic_view.py). FIO_WORLD_RENDERER=player keeps
+        #: the player's own world renderer, for comparison while it remains.
+        import os
+        self.classic = None
+        if os.environ.get('FIO_WORLD_RENDERER', 'classic').strip().lower() != 'player':
+            from .classic_view import ClassicView
+            self.classic = ClassicView(gles=gles)
 
     # ------------------------------------------------------------------
     # GL lifecycle
@@ -124,7 +132,9 @@ class GLESRenderer:
             self.decals.forget()        # a lost context's names are never reused
         self.decals = PlayerDecals(gl, self.gles)
 
-        if self._scene is not None:
+        if self.classic is not None:
+            self.classic.on_gl_ready()
+        elif self._scene is not None:
             self._upload_scene()
         self._context_lost = False
 
@@ -145,7 +155,7 @@ class GLESRenderer:
         # target can give portably: a frame with any draws through it.
         from .decals import has_decals
         world = self._scene.get('world') if self._scene else None
-        frame = getattr(world, 'decal_frame', None)
+        frame = getattr(world, 'decal_frame', None) if self.classic is None else None
         self._frame_decals = frame() if frame else None
         offscreen = scaled or has_decals(self._frame_decals)
         if scaled:
@@ -164,7 +174,9 @@ class GLESRenderer:
             color = distance.fog_color if distance.fog_enabled else (0.06, 0.07, 0.09)
             gl.glClearColor(*color, 1.)
         gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT)
-        if self._scene is not None:
+        if self._scene is not None and self.classic is not None and world is not None:
+            self.classic.render(world, self.width, self.height, (render_state or {}).get('fov', 70))
+        elif self._scene is not None:
             self.render_scene(render_state)
         if offscreen:
             self._target.present(self.panel_width, self.panel_height)
@@ -189,6 +201,10 @@ class GLESRenderer:
             # Set each new level's simulation and rendering horizon together.
             # ViewDistance also derives the projection far plane and fog range.
             world.logic.render_runtime.view_distance.distance = self.quality.view_distance
+        if self.classic is not None:
+            # Classic builds what it draws from the logic's tables itself.
+            self.classic.use_package(package)
+            return
         self._upload_scene()
 
     def _render_runtime(self):
@@ -226,6 +242,8 @@ class GLESRenderer:
 
     def close(self):
         self.clear_scene()
+        if self.classic is not None:
+            self.classic.close()
         if self._target:
             self._target.close()
         if self.shadows:

@@ -542,6 +542,30 @@ class LogicThread(threading.Thread):
         that took. Call with the tick lock held."""
         self._clock_resync = True
 
+    def publish_frame_now(self) -> bool:
+        """Project the world and publish the frame, on the calling thread.
+
+        For a host that ticks the logic itself rather than running this
+        thread (the Android player): what the loop does after its ticks, so
+        ``game_state.get_render_state()`` then holds this frame. Returns
+        whether it was published; a projection that raises is logged once
+        per kind and publishes nothing, as in the loop.
+        """
+        try:
+            with self._tick_lock:
+                self.render_runtime.prepare_render_state()
+            self._frame_prepared = True
+        except Exception:
+            self._frame_prepared = False
+            import traceback
+            trace = traceback.format_exc()
+            key = trace.strip().splitlines()[-1]
+            if key != getattr(self, '_last_prepare_error', None):
+                self._last_prepare_error = key
+                debug_log("LogicThread", "Unhandled exception preparing a frame:\n" + trace)
+            return False
+        return self._publish_frame()
+
     def _publish_frame(self) -> bool:
         """Hand the frame just prepared to the renderer, if it is not reading.
 
