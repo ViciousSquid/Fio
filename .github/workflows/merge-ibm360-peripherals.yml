@@ -7,6 +7,7 @@ on:
       - ibm360-system360-peripherals
     paths:
       - 'tools/ibm360_system360_source.zip'
+      - 'tools/merge-ibm360-trigger.txt'
       - '.github/workflows/merge-ibm360-peripherals.yml'
 
 permissions:
@@ -89,6 +90,7 @@ jobs:
           temporary.replace(target)
           source.unlink()
           workflow.unlink()
+          Path("tools/merge-ibm360-trigger.txt").unlink(missing_ok=True)
           print(f"Preserved {len(original)} original entries and added {len(additions)} IBM System/360 assets.")
           print(f"Verified merged archive: {target} ({target.stat().st_size:,} bytes)")
           PY
