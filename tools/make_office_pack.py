@@ -8,7 +8,8 @@ furniture, chairs and computer equipment:
 * computers: the retro CRT monitor and keyboard, the flat-panel monitor and
   the information kiosk (all three carry a GUI ``screen`` material), the two
   tape mainframes and three tape reels, and the IBM System/360-era equipment
-  under ``assets/models/ibm360/`` (unpacked once from the uploaded
+  under ``assets/models/ibm360/`` (the IBM 1052 printer-keyboard among them;
+  the others were unpacked once from the uploaded
   ``tools/ibm360_system360_source.zip``; it lives only in the pack now).
 
 Every member is stored at its project path (``assets/models/...``), so a
@@ -55,6 +56,13 @@ LOOSE = (
     'Retro_CRT_Keyboard.obj', 'Retro_CRT_Keyboard.mtl',
     'Flat_Panel_Monitor.obj', 'Flat_Panel_Monitor.mtl',
     'Info_Kiosk.obj', 'Info_Kiosk.mtl',
+)
+
+#: Loose IBM System/360-era models (relative to assets/models) and where in
+#: the pack they go, beside the others in ibm360/.
+LOOSE_IBM = (
+    'IBM_1052_IO_Printer_Keyboard.obj', 'IBM_1052_IO_Printer_Keyboard.mtl',
+    'IBM_1052_IO_Printer_Keyboard_README.md',
 )
 
 #: Where the IBM System/360-era models sit in the pack.
@@ -121,7 +129,15 @@ def build(remove_sources=False):
         if os.path.isfile(path):
             with open(path, 'rb') as handle:
                 data[member(name)] = handle.read()
+    loose_ibm = [os.path.join(ASSETS, 'models', name) for name in LOOSE_IBM]
+    for name, path in zip(LOOSE_IBM, loose_ibm):
+        if os.path.isfile(path):
+            with open(path, 'rb') as handle:
+                data[member('ibm360/' + name)] = handle.read()
+    loose += loose_ibm
     missing = [member(name) for name in LOOSE if member(name) not in data]
+    missing += [member('ibm360/' + name) for name in LOOSE_IBM
+                if member('ibm360/' + name) not in data]
     if missing:
         raise SystemExit('missing: ' + ', '.join(missing))
     write(data)

@@ -20,7 +20,7 @@ OBJS = ('Retro_Office_Desk', 'Retro_Chocolate_Swivel_Chair', 'Retro_Office_Filin
         'ibm360/ibm360_mainframe_cabinet', 'ibm360/ibm360_peripheral_control_cabinet',
         'ibm360/ibm360_magnetic_tape_drive', 'ibm360/ibm360_line_printer',
         'ibm360/ibm360_card_reader', 'ibm360/ibm360_disk_storage_unit',
-        'ibm360/ibm360_operator_console')
+        'ibm360/ibm360_operator_console', 'ibm360/IBM_1052_IO_Printer_Keyboard')
 GLBS = ('reel_mainframe_tall', 'reel_mainframe_wide',
         'tape_reel_blue', 'tape_reel_cream', 'tape_reel_orange')
 
@@ -56,6 +56,26 @@ def test_each_model_loads_through_the_asset_reader(name):
     assert loader.vertices
     # Its materials came from the MTL in the pack, not the fallback grey.
     assert loader.materials
+
+
+def test_the_crt_keyboard_keys_are_laid_out_under_their_legends():
+    """Its 102 key caps were all stacked at the middle, under 102 legends
+    laid out across the board: each now sits under its own legend."""
+    from engine.asset_archives import prepare_asset_archives
+    from engine.obj_loader import OBJLoader
+    prepare_asset_archives(REPO_ROOT)
+    loader = OBJLoader()
+    assert loader.load('assets/models/Retro_CRT_Keyboard.obj')
+    corners, materials = loader._faces.triangles()
+    names = loader._faces.material_names
+    def xs(material):
+        index = names.index(material)
+        return [loader.vertices[c[0]][0] for tri, m in zip(corners, materials)
+                if m == index for c in tri]
+    keys = xs('key_alpha') + xs('key_function') + xs('key_modifier')
+    legends = xs('key_legend')
+    assert max(keys) - min(keys) > 30.0
+    assert min(keys) < min(legends) and max(legends) < max(keys)
 
 
 def test_the_operator_console_is_the_original_file():
