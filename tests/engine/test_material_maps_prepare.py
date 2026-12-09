@@ -116,3 +116,11 @@ def test_a_whole_load_keeps_one_label(tmp_path, monkeypatch):
                lambda *a: texts.append(mm.progress_text(*a)),
                cache=str(tmp_path / 'cache'))
     assert len({text.split(' 1/')[0].split(' 2/')[0].split(' 3/')[0] for text in texts}) == 1
+
+
+def test_an_animated_gif_gets_maps_only_with_a_sidecar():
+    """A GIF with a .mat.json beside it (the LED wall's smoke) is a surface
+    texture -- its emission map lets HD light it; other GIFs are not."""
+    from engine import material_maps
+    assert material_maps.is_surface_texture('led_smoke.gif')
+    assert not material_maps.is_surface_texture('no_such_animation.gif')

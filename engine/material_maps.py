@@ -185,7 +185,9 @@ def is_surface_texture(rel_path):
     lower = rel.lower()
     name = lower.rsplit('/', 1)[-1]
     _stem, ext = _stem_ext(name)
-    if ext not in IMAGE_EXTENSIONS or ext == '.gif':
+    if ext not in IMAGE_EXTENSIONS:
+        return False
+    if ext == '.gif' and not _gif_has_sidecar(rel):
         return False
     if is_companion(rel):
         return False
@@ -193,6 +195,15 @@ def is_surface_texture(rel_path):
         return False
     folders = lower.split('/')[:-1]
     return 'cookies' not in folders and 'effects' not in folders
+
+
+def _gif_has_sidecar(rel):
+    """Whether the animated GIF *rel* has a ``.mat.json`` sidecar: only then
+    does it get maps (an LED wall's emission, say). Its maps are made from
+    its first frame; the frames still play over them."""
+    from engine.asset_archives import asset_exists
+    path = _texture_file(rel)
+    return path is not None and asset_exists(os.path.splitext(path)[0] + SIDECAR_SUFFIX)
 
 
 def _rel_to_textures(path):
