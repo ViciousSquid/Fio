@@ -19,11 +19,12 @@ IBM_PACK = repo_path('assets', 'models_IBM360.fiopak')
 OBJS = ('Retro_Office_Desk', 'Retro_Chocolate_Swivel_Chair', 'Retro_Office_Filing_Cabinet',
         'Retro_Dining_Chair_Cream', 'Retro_Dining_Chair_Orange', 'Retro_Simple_Dining_Table',
         'Retro_Rubber_Plant', 'Retro_CRT_Monitor', 'Retro_CRT_Keyboard',
-        'Flat_Panel_Monitor', 'Info_Kiosk', 'IBM_1052_IO_Printer_Keyboard', 'IBM_1052_Desktop')
+        'Flat_Panel_Monitor', 'Info_Kiosk', 'IBM_1052_IO_Printer_Keyboard', 'IBM_1052_Desktop',
+        'tape_reel_rack')
 IBM_OBJS = ('ibm360/ibm360_mainframe_cabinet', 'ibm360/ibm360_peripheral_control_cabinet',
         'ibm360/ibm360_magnetic_tape_drive', 'ibm360/ibm360_line_printer',
         'ibm360/ibm360_card_reader', 'ibm360/ibm360_disk_storage_unit',
-        'ibm360/ibm360_operator_console')
+        'ibm360/ibm360_operator_console', 'ibm360/ibm360_control_console')
 GLBS = ('reel_mainframe_tall', 'reel_mainframe_wide',
         'tape_reel_blue', 'tape_reel_cream', 'tape_reel_orange')
 
@@ -51,7 +52,8 @@ def test_every_member_is_at_its_project_path():
 def test_the_ibm_pack_holds_every_system_360_machine():
     names = set(_names(IBM_PACK))
     assert names == {'assets/models/%s.obj' % n for n in IBM_OBJS} | {
-        'assets/models/ibm360/ibm_system360.mtl', 'assets/models/ibm360/README.md'}
+        'assets/models/ibm360/ibm_system360.mtl', 'assets/models/ibm360/README.md',
+        'assets/models/ibm360/ibm360_control_console.mtl'}
 
 
 @pytest.mark.parametrize('name', OBJS + IBM_OBJS)
@@ -115,6 +117,59 @@ def test_the_desktop_1052_stands_on_the_desk_without_its_pedestal(tmp_path):
     with zipfile.ZipFile(PACK) as pack:
         assert (tmp_path / 'IBM_1052_Desktop.obj').read_bytes() == \
             pack.read('assets/models/IBM_1052_Desktop.obj')
+
+
+@pytest.mark.parametrize('tool, pack, folder, name', (
+    ('make_ibm360_console.py', IBM_PACK, 'ibm360/', 'ibm360_control_console'),
+    ('make_reel_rack.py', PACK, '', 'tape_reel_rack')))
+def test_the_built_models_are_the_ones_their_tools_write(tmp_path, tool, pack, folder, name):
+    subprocess.run([sys.executable, repo_path('tools', tool), str(tmp_path)],
+                   check=True, cwd=REPO_ROOT, capture_output=True)
+    with zipfile.ZipFile(pack) as archive:
+        for ext in ('.obj', '.mtl'):
+            assert (tmp_path / (name + ext)).read_bytes() == \
+                archive.read('assets/models/' + folder + name + ext)
+
+
+def test_the_control_console_faces_front_with_its_panel_laid_out_from_the_left():
+    """Front -Z like the other machines; the power section (red lamps) is on
+    the left as you face it, which is +x."""
+    from engine.asset_archives import prepare_asset_archives
+    from engine.obj_loader import OBJLoader
+    prepare_asset_archives(REPO_ROOT)
+    loader = OBJLoader()
+    assert loader.load('assets/models/ibm360/ibm360_control_console.obj')
+    xs = [v[0] for v in loader.vertices]
+    ys = [v[1] for v in loader.vertices]
+    zs = [v[2] for v in loader.vertices]
+    assert min(ys) == pytest.approx(0.0, abs=1e-6)
+    assert 190.0 < max(ys) < 200.0 and 160.0 < max(xs) - min(xs) < 175.0
+    assert loader.materials['lamp_on'].get('hd_emissive')
+    corners, materials = loader._faces.triangles()
+    names = loader._faces.material_names
+    def centre(material):
+        index = names.index(material)
+        pts = [loader.vertices[c[0]] for tri, mat in zip(corners, materials) if mat == index
+               for c in tri]
+        return [sum(p[k] for p in pts) / len(pts) for k in range(3)]
+    # The panel leans back: its lamps are in front of the base's middle.
+    assert centre('lamp_on')[2] < 0.0
+    # The name plate's posts stand over the left half, seen from the front.
+    assert centre('sign')[0] > 0.0
+
+
+def test_the_reel_rack_is_mostly_cream_reels():
+    from engine.asset_archives import prepare_asset_archives
+    from engine.obj_loader import OBJLoader
+    prepare_asset_archives(REPO_ROOT)
+    loader = OBJLoader()
+    assert loader.load('assets/models/tape_reel_rack.obj')
+    corners, materials = loader._faces.triangles()
+    names = loader._faces.material_names
+    count = {name: sum(1 for m in materials if names[m] == name)
+             for name in ('reel_cream', 'reel_orange', 'reel_blue')}
+    assert count['reel_cream'] > 3 * (count['reel_orange'] + count['reel_blue'])
+    assert count['reel_orange'] and count['reel_blue']
 
 
 def test_the_operator_console_is_the_original_file():

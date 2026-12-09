@@ -149,7 +149,7 @@ def test_the_shipped_packs_holding_models(qt_app):
     # models_office.fiopak: 4 dining-room pieces, the desk, swivel chair,
     # filing cabinet, CRT monitor and keyboard, flat panel and kiosk (7), the
     # IBM 1052 printer-keyboard (floor and desktop) and 5 tape mainframes
-    # and reels;
-    # models_IBM360.fiopak: 7 System/360-era machines.
-    assert packs == {"models_catwalks.fiopak": 5, "models_office.fiopak": 18,
-                     "models_IBM360.fiopak": 7, "models_railings.fiopak": 3}
+    # and reels, and the reel rack;
+    # models_IBM360.fiopak: 8 System/360-era machines.
+    assert packs == {"models_catwalks.fiopak": 5, "models_office.fiopak": 19,
+                     "models_IBM360.fiopak": 8, "models_railings.fiopak": 3}
