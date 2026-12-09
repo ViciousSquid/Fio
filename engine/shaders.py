@@ -520,6 +520,18 @@ def _floor_cookie_shadows(source):
     return "".join(out)
 
 
+#: A shader that decodes a lamp's colour to linear light before it adds the
+#: lamps up (HD's surface shader, fioToLinear: a 2.2 power) would take a
+#: light volume's edge fade to that power too: two volumes meeting across
+#: VOLUME_EDGE, a half each, would add to 0.44 -- a dark line along the
+#: seam. In such a shader fioVolumeFalloff takes the fade to the 1 / 2.2
+#: power first (VOLUME_LINEAR_GLSL), so the decoded fade is the fade and the
+#: halves add to one, as in Classic. Classic's shaders are left as they were.
+_DECODES_LIGHT_RE = re.compile(r"fioToLinear\(\s*lights\[")
+_VOLUME_BOX_RETURN = "    if (fioVolumeShape[i].w > 1.5 || box <= 0.0) return box;\n"
+VOLUME_LINEAR_GLSL = "    box = pow(max(box, 0.0), 1.0 / 2.2);  // decoded linear: the fade itself\n"
+
+
 def light_ubo_source(source, caustics=True, volumes=False):
     """Rewrite a legacy Light[] fragment shader to the shared std140 UBO.
 
@@ -611,6 +623,9 @@ def light_ubo_source(source, caustics=True, volumes=False):
     lighting = ""
     if main is not None:
         lighting = LIGHT_VOLUME_GLSL if volumes else ""
+        if volumes and _DECODES_LIGHT_RE.search(source):
+            lighting = lighting.replace(_VOLUME_BOX_RETURN,
+                                        VOLUME_LINEAR_GLSL + _VOLUME_BOX_RETURN)
         if caustics:
             lighting += (CAUSTIC_LOW_GLSL if caustics == 'low' else "") + CAUSTIC_GLSL
         if caustics or volumes:
