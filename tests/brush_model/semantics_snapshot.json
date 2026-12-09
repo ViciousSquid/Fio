@@ -21,18 +21,19 @@
   "inconsistencies": {}
  },
  "DevTest.json": {
-  "brushes": 4,
-  "digest": "6d2cd3d3726212d0d6c0142076bd9034de69f88070bba63b9f19402d07fad497",
+  "brushes": 6,
+  "digest": "ff7926fc58533bf6c58dd71a22e8f61741bcad5a61fd965cd9b8d9c7eb073571",
   "encodings": {
-   "box": 4
+   "box": 5,
+   "convex": 1
   },
   "inconsistencies": {}
  },
  "Elevator_Test.json": {
-  "brushes": 77,
-  "digest": "81d22da69cd500d299fdfa974e893a6f121dab609e02d4bb88784899d41f3141",
+  "brushes": 78,
+  "digest": "06a50100f4231dc978fd1b9a0a9e4157dd17109499e5c47ab80200ea26386537",
   "encodings": {
-   "box": 77
+   "box": 78
   },
   "inconsistencies": {}
  },

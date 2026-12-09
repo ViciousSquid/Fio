@@ -448,3 +448,42 @@ def test_played_the_lift_waits_for_someone_in_the_doorway(fio_session):
     assert shut is not None and moved is not None
     assert moved >= shut, "it left before the door was shut"
     assert _lift_y(session) == pytest.approx(LIFT_Y[3])
+
+
+# --- The tablet: a GUI riding the car -------------------------------------------
+
+def test_the_tablet_is_a_gui_in_the_car_group():
+    from engine import gui_surface as gs
+    state = EditorState()
+    state.load_from_data(_level(), save_undo=False)
+    tablet = next(b for b in state.brushes if b.get('name') == 'Lift_Tablet')
+    assert tablet.get('brush_group') == 'LiftCar'
+    assert gs.is_gui_texture(gs.face_texture(tablet, 'east'))
+    layout = gs.layout_for(tablet, 'east')
+    buttons = [e['name'] for e in gs.elements(layout) if e['type'] == 'button']
+    assert buttons == ['Floor1', 'Floor2', 'Floor3']
+    # It faces into the car, from its west wall.
+    assert list(gs.face_frame(tablet, 'east').normal) == [1.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize("target", [3, 2])
+def test_the_tablet_buttons_send_the_lift_and_show_the_floor(building, target):
+    from engine import gui_surface as gs
+    tablet = building.brushes['Lift_Tablet']
+    building.logic.io_manager.fire_output(tablet, 'OnFloor%d' % target)
+    building.tick(RIDE)
+    assert building.y() == pytest.approx(LIFT_Y[target])
+    floor = gs.find_element(gs.layout_for(tablet, 'east'), 'Floor')
+    assert floor['text'] == 'FLOOR %d' % target
+
+
+def test_the_tablet_rides_the_lift(building):
+    from engine import gui_surface as gs
+    tablet = building.brushes['Lift_Tablet']
+    before = gs.face_frame(tablet, 'east').origin[1]
+    building.press('Floor3_Call')
+    building.tick(RIDE)
+    rise = LIFT_Y[3] - LIFT_Y[1]
+    assert building.y('Lift_Tablet') == pytest.approx(tablet['pos'][1] + rise)
+    # The screen itself -- where it is drawn and aimed at -- went up with it.
+    assert gs.face_frame(tablet, 'east').origin[1] == pytest.approx(before + rise)

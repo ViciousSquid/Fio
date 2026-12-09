@@ -17,6 +17,9 @@ floor so its top is flush with it.
   in the car's brush group, so they ride with it and are used where it has
   carried them; their number labels are decals attached to ``Lift``
   (``parent_mover``).
+* A tablet on the car's west wall (``Lift_Tablet``, a ``tools/gui`` face in
+  the car's group, so it rides with the lift) has buttons 1/2/3 that do
+  what the board's buttons do, and shows the floor the lift is at.
 * Every button goes through one relay per floor, ``Goto_FloorN``: it closes
   the shaft doors, arms ``Arrive_FloorN`` and ``Depart_FloorN`` (disarming
   the others) and, a moment later, triggers ``Depart_FloorN``.
@@ -49,6 +52,7 @@ from editor.io_system import OutputConnection, add_connection  # noqa: E402
 from editor.things import (Decal, Light, LogicRelay, PathNode,  # noqa: E402
                            PlayerStart, Prop, Speaker)
 from engine import brush_geometry as bg  # noqa: E402
+from engine import gui_surface as gs  # noqa: E402
 from tests.helpers.worlds import box_brush, make_thing, stable_id  # noqa: E402
 
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -83,6 +87,7 @@ PLATE_TEX = 'sci_fi_metal_panel01.jpg'
 LAMP_TEX = 'scifi_light_wht.png'
 SCREEN_TEX = 'black.jpeg'
 TRIGGER_TEX = 'tools/trigger.jpg'
+GUI_TEX = 'tools/gui.png'
 
 CALL_COLOUR = [1.0, 0.55, 0.08]       # amber
 PANEL_COLOUR = [0.25, 0.85, 1.0]      # cyan
@@ -189,6 +194,24 @@ for k in range(3):
          BOARD_Z0 - 7.0, BOARD_Z0 - 4.0, PANEL_COLOUR, brush_group='LiftCar')
     use_trigger('Car_Panel_%d' % (k + 1), (px, PANEL_Y, BOARD_Z0 - 6.0), (20.0, 20.0, 12.0),
                 'Floor %d' % (k + 1), 54.0)['brush_group'] = 'LiftCar'
+
+# A tablet on the car's west wall, above the handrail, facing into the car: a
+# GUI face (tools/gui) with a button per floor and the floor the lift is at.
+# In the car's group, so it rides with the lift and is used where it is.
+TABLET_X0 = -CAR_X + 4.0                  # on the wall's inner side
+TABLET_Y0, TABLET_H, TABLET_W = FLOORS[0] + 96.0, 60.0, 96.0
+tablet = span('Lift_Tablet', TABLET_X0, TABLET_X0 + 3.0, TABLET_Y0, TABLET_Y0 + TABLET_H,
+              car_cz - TABLET_W / 2, car_cz + TABLET_W / 2, TRIM_TEX,
+              textures=tex(TRIM_TEX, east=GUI_TEX), brush_group='LiftCar')
+tablet_gui = gs.new_layout(gs.canvas_for(TABLET_W, TABLET_H))   # 512 x 320
+tablet_gui['border_width'] = 6
+tablet_gui['elements'] = [
+    gs.new_element('text', 'Title', [16, 14, 480, 50], text='LIFT', size=34),
+    gs.new_element('text', 'Floor', [16, 70, 480, 70], text='FLOOR 1', size=48,
+                   font='Fio UI Bold'),
+] + [gs.new_element('button', 'Floor%d' % n, [24 + (n - 1) * 160, 176, 144, 112],
+                    text=str(n), size=56) for n in (1, 2, 3)]
+gs.set_layout(tablet, 'east', tablet_gui)
 
 # --- Each floor: shaft door, frame, call button, panel, lamps -----------------
 DOOR_Z0, DOOR_Z1 = RZ1 + 12.0, RZ1 + 20.0     # inside the north wall
@@ -336,6 +359,8 @@ ALL = range(1, len(FLOORS) + 1)
 for n in ALL:
     wire('Floor%d_Call' % n, 'OnTrigger', 'Goto_Floor%d' % n, 'Trigger')
     wire('Car_Panel_%d' % n, 'OnTrigger', 'Goto_Floor%d' % n, 'Trigger')
+    # The tablet's buttons do what the car's buttons do.
+    wire('Lift_Tablet', 'OnFloor%d' % n, 'Goto_Floor%d' % n, 'Trigger')
 
     goto = 'Goto_Floor%d' % n
     for m in ALL:
@@ -367,6 +392,7 @@ for n in ALL:
     wire(arrive, 'OnTrigger', 'Ding_F%d' % n, 'PlaySound')
     for m in ALL:
         wire(arrive, 'OnTrigger', 'F%d_Indicator' % m, 'SetText', str(n))
+    wire(arrive, 'OnTrigger', 'Lift_Tablet', 'SetGuiText', 'Floor,FLOOR %d' % n)
 
 # Saved as the editor saves a map (version 5).
 data = state.get_level_data()

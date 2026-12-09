@@ -909,6 +909,260 @@
             ]
         },
         {
+            "id": "2313742a-d801-5aaa-b6c0-d885287b1891",
+            "name": "Lift_Tablet",
+            "pos": [
+                -118.5,
+                126.0,
+                300.0
+            ],
+            "size": [
+                3.0,
+                60.0,
+                96.0
+            ],
+            "textures": {
+                "east": "tools/gui.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "Metal_08-512x512.png",
+                "south": "Metal_08-512x512.png"
+            },
+            "brush_group": "LiftCar",
+            "gui_faces": {
+                "east": {
+                    "size": [
+                        512,
+                        320
+                    ],
+                    "background": "",
+                    "background_colour": [
+                        22,
+                        26,
+                        32
+                    ],
+                    "border": [
+                        90,
+                        160,
+                        210
+                    ],
+                    "border_width": 6,
+                    "rotation": 0,
+                    "cursor": true,
+                    "enabled": true,
+                    "params": {},
+                    "style": "modern",
+                    "phosphor": "green",
+                    "columns": 48,
+                    "bezel": true,
+                    "bezel_colour": [
+                        40,
+                        38,
+                        35
+                    ],
+                    "pages": [],
+                    "page": "",
+                    "elements": [
+                        {
+                            "type": "text",
+                            "name": "Title",
+                            "visible": true,
+                            "rect": [
+                                16.0,
+                                14.0,
+                                480.0,
+                                50.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "LIFT",
+                            "font": "Fio UI",
+                            "size": 34,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        },
+                        {
+                            "type": "text",
+                            "name": "Floor",
+                            "visible": true,
+                            "rect": [
+                                16.0,
+                                70.0,
+                                480.0,
+                                70.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "FLOOR 1",
+                            "font": "Fio UI Bold",
+                            "size": 48,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        },
+                        {
+                            "type": "button",
+                            "name": "Floor1",
+                            "visible": true,
+                            "rect": [
+                                24.0,
+                                176.0,
+                                144.0,
+                                112.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "1",
+                            "font": "Fio UI Bold",
+                            "size": 56,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Floor2",
+                            "visible": true,
+                            "rect": [
+                                184.0,
+                                176.0,
+                                144.0,
+                                112.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "2",
+                            "font": "Fio UI Bold",
+                            "size": 56,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Floor3",
+                            "visible": true,
+                            "rect": [
+                                344.0,
+                                176.0,
+                                144.0,
+                                112.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "3",
+                            "font": "Fio UI Bold",
+                            "size": 56,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center"
+                        }
+                    ]
+                }
+            },
+            "io_connections": [
+                {
+                    "output": "OnFloor1",
+                    "target": "Goto_Floor1",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "f95a2ba3-1d7e-54a8-a9b5-4be0fe4b1de5"
+                },
+                {
+                    "output": "OnFloor2",
+                    "target": "Goto_Floor2",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "26e4d8a9-4d8e-57b2-a82e-0a854ae4e512"
+                },
+                {
+                    "output": "OnFloor3",
+                    "target": "Goto_Floor3",
+                    "input": "Trigger",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "219386d6-b8e4-5b82-a65d-41a96eb8c1f7"
+                }
+            ]
+        },
+        {
             "id": "6a4dd36e-dd8d-53e1-a7df-1d3333c3bfba",
             "name": "Door_F1",
             "pos": [
@@ -2599,6 +2853,15 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "de40e911-a23c-5928-99ce-afc8a6bcb7ef"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "SetGuiText",
+                    "parameter": "Floor,FLOOR 1",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -3124,6 +3387,15 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "de40e911-a23c-5928-99ce-afc8a6bcb7ef"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "SetGuiText",
+                    "parameter": "Floor,FLOOR 2",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
@@ -3649,6 +3921,15 @@
                     "delay": 0.0,
                     "fire_once": false,
                     "target_id": "de40e911-a23c-5928-99ce-afc8a6bcb7ef"
+                },
+                {
+                    "output": "OnTrigger",
+                    "target": "Lift_Tablet",
+                    "input": "SetGuiText",
+                    "parameter": "Floor,FLOOR 3",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "2313742a-d801-5aaa-b6c0-d885287b1891"
                 }
             ]
         },
