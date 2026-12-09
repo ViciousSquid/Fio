@@ -5587,6 +5587,14 @@ class MainWindow(CurveCommands, QMainWindow):
             event.accept()
             return
 
+        # F: the Asset Browser's FACE button -- Face Mode on, or off again.
+        if (not user_bound and event.key() == Qt.Key_F and not event.modifiers()
+                and not self.view_3d.play_mode):
+            if not event.isAutoRepeat():
+                self.toggle_face_mode(not self.view_3d.face_mode_active)
+            event.accept()
+            return
+
         if not user_bound and event.modifiers() == Qt.ShiftModifier and \
                 event.key() in (Qt.Key_V, Qt.Key_E, Qt.Key_F):
             self.set_component_mode({Qt.Key_V: MODE_VERTEX,

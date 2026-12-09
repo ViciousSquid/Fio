@@ -145,6 +145,8 @@ From here, try texturing the walls from the [Asset Browser](https://github.com/V
 | X, then Enter / Shift+Enter | Clip: keep one side / keep both sides |
 | 1 2 3 4 5 | Select tool, Brush tool, Vertex, Edge, Face mode |
 | Page Up / Page Down | Rotate the selected face's texture 90° |
+| F | Face Mode for texturing, on or off: the same as the Asset Browser's **FACE** button |
+| Middle click a face (3D view) | Pick it: each texture then clicked in the Asset Browser goes on it. Middle click on nothing clears it |
 | T | Surface Inspector ([Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing)) |
 
 ### View and panels

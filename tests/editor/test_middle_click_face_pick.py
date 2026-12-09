@@ -77,3 +77,23 @@ def test_a_removed_brush_takes_no_texture(scene):
     tab.select_item(_tile(os.path.join('assets', 'textures', 'brick.png')))
     assert window.texture_pick is None
     assert _texture(brush, 'north') == 'tex_north.png'
+
+
+def _key(window, key=Qt.Key_F, modifiers=Qt.NoModifier):
+    from PyQt5.QtGui import QKeyEvent
+    window.keyPressEvent(QKeyEvent(QEvent.KeyPress, key, modifiers))
+
+
+def test_f_is_the_face_button(main_window):
+    view = main_window.view_3d
+    button = main_window.asset_browser.tab_textures.face_btn
+    assert not view.face_mode_active
+    _key(main_window)
+    assert view.face_mode_active and button.isChecked()
+    _key(main_window)
+    assert not view.face_mode_active and not button.isChecked()
+
+
+def test_shift_f_is_still_face_component_mode(main_window):
+    _key(main_window, Qt.Key_F, Qt.ShiftModifier)
+    assert not main_window.view_3d.face_mode_active

@@ -9,7 +9,7 @@ Every face of a brush has its own texture and its own mapping: shift, scale and 
 The **FACE** button in the Asset Browser turns Face Mode on and off.
 
 1. Select a texture in the Asset Browser.
-2. Press **FACE**. The cursor becomes a crosshair, the selection is cleared, and a toast says Face Mode is on.
+2. Press **FACE** (or **F**). The cursor becomes a crosshair, the selection is cleared, and a toast says Face Mode is on.
 3. Click a face in the 3D view. It gets the selected texture, and the Surface Inspector opens on it.
 
 In Face Mode:
@@ -17,6 +17,8 @@ In Face Mode:
 - A click puts the texture on the face. A small mouse movement during the click (up to 12 pixels) still counts as a click.
 - A drag moves the face's plane. With **Ctrl** held, the drag shears it instead.
 - **Esc** leaves Face Mode.
+
+Or the other way round: **middle click** a face in the 3D view to pick it (Face Mode stays off and nothing is applied yet), then click textures in the Asset Browser. Each one goes on the picked face, so you can try several. A middle click on nothing clears the pick.
 
 This texturing Face Mode is not **Select > Face Mode (geometry)** (`Shift+F`), which selects faces to edit the brush's shape.
 
