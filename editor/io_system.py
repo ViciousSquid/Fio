@@ -1032,7 +1032,10 @@ def register_default_io():
             IODef('Enable', 'Enable this trigger'),
             IODef('Disable', 'Disable this trigger'),
             IODef('Toggle', 'Toggle enabled state'),
-            IODef('TouchTest', 'Fire OnTrigger if a filtered activator is inside'),
+            IODef('TouchTest', 'Fire OnTrigger if a filtered activator is inside '
+                  '(a Once trigger that has fired: nothing)'),
+            IODef('Reset', 'Re-arm a Once trigger that has fired: it may fire '
+                  'once more, on the next entry (a Multiple trigger ignores it)'),
             IODef('Teleport', 'Teleport the touching activator to target_node'),
             IODef('SetTargetNode', 'Change the target PathNode name', 'string'),
             IODef('Hide', 'Hide this trigger'),

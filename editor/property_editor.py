@@ -1979,9 +1979,63 @@ class PropertyEditor(QWidget):
             self._disable_trigger_damage_if_props(props_filter_cb.isChecked())
 
         layout.addWidget(dmg_group)
+        layout.addWidget(self._trigger_dolly_group(brush))
         layout.addStretch()
 
         return w
+
+    def _trigger_dolly_group(self, brush):
+        """The trigger's Dolly Zoom (engine.dolly_zoom): the player's view
+        widens as they walk through it, the far wall held or shrinking."""
+        from engine.dolly_zoom import (DOLLY_DEFAULTS as D, STRENGTH_RANGE,
+                                       MAX_FOV_RANGE, EASE_IN_RANGE, RETURN_TIME_RANGE)
+        group = QGroupBox("Dolly Zoom")
+        group.setStyleSheet(_Style.group_box("#F08000"))
+        box = QVBoxLayout(group)
+        on = _make_checkbox(
+            "Dolly zoom while walking through", bool(brush.get('dolly_zoom', False)),
+            lambda c: self.update_object_prop('dolly_zoom', bool(c)), _Style.CHECKBOX)
+        on.setToolTip(
+            "The player's view widens as they walk towards the wall ahead,\n"
+            "along the trigger's length; they keep control. Once: the first\n"
+            "walk through only. Multiple: every time.")
+        box.addWidget(on)
+        self._widgets['trigger_dolly_cb'] = on
+        form = QFormLayout()
+        rows = (
+            ('dolly_strength', "Strength:", STRENGTH_RANGE, 2, 0.1, "",
+             "1: the far wall keeps its size (the classic dolly zoom).\n"
+             "Above 1: the far wall shrinks as the player nears it -- the\n"
+             "corridor grows longer. Below 1: a gentler stretch."),
+            ('dolly_max_fov', "Max FOV:", MAX_FOV_RANGE, 0, 5, "\u00b0",
+             "The widest the view goes (degrees)."),
+            ('dolly_ease_in', "Ease In:", EASE_IN_RANGE, 0, 16, " u",
+             "How far into the trigger the effect takes to come in (world units)."),
+            ('dolly_return_time', "Return Time:", RETURN_TIME_RANGE, 2, 0.1, " s",
+             "Seconds back to the player's own view after they step out."),
+        )
+        spins = []
+        for key, label, bounds, decimals, step, suffix, tip in rows:
+            value = brush.get(key, D[key])
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                value = float(D[key])
+            lo, hi = bounds
+            if not decimals:
+                value, lo, hi = int(round(value)), int(lo), int(hi)
+            spin = _make_spin(value, lo, hi, suffix=suffix,
+                              decimals=decimals, step=step, tooltip=tip)
+            spin.editingFinished.connect(
+                lambda k=key, sp=spin: self.update_object_prop(k, float(sp.value())))
+            spin.setEnabled(on.isChecked())
+            form.addRow(label, spin)
+            self._widgets['trigger_' + key + '_spin'] = spin
+            spins.append(spin)
+        on.toggled.connect(lambda c: [sp.setEnabled(c) for sp in spins])
+        box.addLayout(form)
+        return group
+
     def _disable_trigger_damage_if_props(self, props_selected):
         """Temporarily clear trigger damage while Props detection is selected."""
         hurt_cb = self._widgets.get('hurt_cb')

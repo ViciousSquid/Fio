@@ -648,6 +648,11 @@ class PassesMixin(PickupPassMixin):
         lit = 'lit_instanced' if programs[0] else None
         tex = 'textured_instanced' if programs[1] else None
         black = (0.0, 0.0, 0.0)
+        # Room for every run's vertex array before the first is aimed: the
+        # set starting again part way through would delete the arrays of the
+        # runs already planned, and the pass would bind deleted names.
+        if len(stream.run_vaos) + len(starts) - 1 > self.MODEL_RUN_VAOS:
+            self._release_model_run_vaos(stream)
         for start, end in zip(starts[:-1], starts[1:]):
             if start == end:
                 continue
@@ -696,7 +701,7 @@ class PassesMixin(PickupPassMixin):
                         group.start * 4 if group.indexed else group.start, group.count))
             plan.sources.append((recipe_id, recipe, obj, groups, manual))
             if items:
-                plan.runs.append((self._model_run_vao(stream, obj, int(start)),
+                plan.runs.append((self._model_run_vao(stream, obj, int(start), room=False),
                                   instances, tuple(items)))
         stream.plan = plan if complete else None
         return plan

@@ -620,6 +620,7 @@ class LogicRender:
         write_state.is_play_mode = logic.session_runtime.play_mode
         write_state.light_fade_range = (
             getattr(logic, 'light_fade_range', None) if write_state.is_play_mode else None)
+        view_fov = 0.0
 
         if logic.session_runtime.play_mode and logic.player_runtime.player:
             cs = logic.cutscene_runtime.state
@@ -718,6 +719,12 @@ class LogicRender:
                         glm.vec3(0, 1, 0),
                     )
                     fov = logic.camera.frustum_fov
+                    # A dolly zoom trigger widens the first-person view (and
+                    # so the frustum culled against below); the player's
+                    # own angle is untouched.
+                    view_fov = logic.trigger_runtime.dolly.fov(fov)
+                    if view_fov:
+                        fov = view_fov
                 player = logic.player_runtime.player
                 if ((player.gravity_frame is not None or player.view_up is not None)
                         and not ct and not logic.camera.is_overhead()):
@@ -742,6 +749,8 @@ class LogicRender:
             view_matrix = editor_camera.get_view_matrix()
             fov = editor_camera.fov
 
+        # The view angle a view effect asks for (0.0: the player's own).
+        write_state.view_fov = view_fov
         # A Shake (purely visual) wobbles the view and nothing else.
         view_matrix = logic.shake_runtime.apply(view_matrix)
         write_state.camera_view_matrix = view_matrix

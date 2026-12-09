@@ -210,3 +210,22 @@ def test_the_runs_vertex_arrays_leave_the_models_own_alone_and_are_released(cont
     finally:
         renderer.cleanup()
     assert not any(gl.glIsVertexArray(name) for name in names)
+
+
+@pytest.mark.parametrize("hd", [False, True])
+def test_a_full_set_of_run_arrays_starts_again_before_a_plan_not_inside_it(context, hd):
+    """The set of run vertex arrays is deleted to start again when full. It
+    used to happen while a plan was being made: the runs planned before it
+    named deleted arrays and the pass failed binding one (GL_INVALID_OPERATION
+    walking into a room with many models)."""
+    renderer = glh.make_renderer(name='HD_High') if hd else _renderer()
+    renderer.shadows_enabled = False
+    renderer.MODEL_RUN_VAOS = 1                 # the scene has two runs
+    try:
+        _draw(renderer, context, _config())     # raises on a GL error
+        _draw(renderer, context, _config(SCENE[1:]))
+        for stream in renderer._model_instance_streams.values():
+            for vao, _instances, _items in (stream.plan.runs if stream.plan else ()):
+                assert gl.glIsVertexArray(vao)
+    finally:
+        renderer.cleanup()

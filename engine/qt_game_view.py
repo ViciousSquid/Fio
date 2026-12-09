@@ -1765,7 +1765,15 @@ class QtGameView(QOpenGLWidget):
         # With fog off this is just the background colour, as before.
         _bg = self.view_distance.fog_color
         gl.glClearColor(_bg[0], _bg[1], _bg[2], 1.0)
-        self.projection_matrix = perspective_projection(self.camera.fov, self._cached_aspect_ratio, _near, _far)
+        # A dolly zoom trigger (engine.dolly_zoom) draws Play wider than the
+        # player's own view; culling is told the player's own (the logic
+        # widens its frustum by the same effect itself).
+        _view_fov = self.camera.fov
+        if self.play_mode:
+            _effect_fov = float(getattr(render_state, 'view_fov', 0.0) or 0.0)
+            if _effect_fov > 0.0:
+                _view_fov = _effect_fov
+        self.projection_matrix = perspective_projection(_view_fov, self._cached_aspect_ratio, _near, _far)
         _set_fov = self.logic_thread.camera.set_frustum_fov if self.logic_thread is not None else None
         if self.play_mode and _set_fov is not None:
             # Culling and the overhead ground footprint must see the frustum

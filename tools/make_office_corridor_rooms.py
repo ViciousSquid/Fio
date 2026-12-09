@@ -110,6 +110,27 @@ def doors():
     return out
 
 
+# --- the long corridor's dolly zoom -----------------------------------------
+
+#: Over the long corridor's east stretch, east of the junction the player
+#: starts by: walking east, the view widens and the end wall shrinks away --
+#: the corridor grows longer (engine.dolly_zoom). Once: the first walk only.
+DOLLY_X = (128.0, 812.0)
+
+
+def dolly_trigger():
+    sys.path.insert(0, ROOT)
+    from engine.brush_kinds import make_trigger
+    b = brush('Dolly_Trigger', (DOLLY_X[0], FLOOR, -410.0), (DOLLY_X[1], CEILING - 8.0, -198.0))
+    b['lock'] = False
+    make_trigger(b)
+    b.update({'trigger_type': 'Once', 'trigger_poll_interval': 0.1,
+              'trigger_activation': 'touch', 'trigger_action': 'target',
+              'dolly_zoom': True, 'dolly_strength': 1.4, 'dolly_max_fov': 150.0,
+              'dolly_ease_in': 96.0, 'dolly_return_time': 0.8})
+    return b
+
+
 # --- the machine room --------------------------------------------------------
 
 def machine_room():
@@ -394,7 +415,7 @@ def build(lighting='volumes', out=MAP):
 
     data['brushes'] = [b for b in data['brushes'] if not ours(b) and not replaced(b)]
     data['things'] = [t for t in data['things'] if not ours(t)]
-    data['brushes'] += south_wall() + doors() + machine_room()
+    data['brushes'] += south_wall() + doors() + machine_room() + [dolly_trigger()]
     things = Things(prop, light)
     furnish(things)
     (volume_lights if lighting == 'volumes' else point_lights)(things)

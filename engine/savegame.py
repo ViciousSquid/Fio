@@ -542,6 +542,9 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
         "player2_max_health": logic.player_runtime.player2_max_health,
         "player2_dead": bool(logic.player_runtime.player2_dead),
         "collected_keys": sorted(str(k) for k in logic.player_runtime.collected_keys),
+        # A Once trigger that has fired never fires again: loading the game
+        # must not re-arm it (only its Reset input does).
+        "fired_once_triggers": sorted(logic.trigger_runtime.fired_once_triggers, key=str),
         "door_states": {str(i): _public_state(s) for i, s in logic.mover_runtime.door_states.items()},
         "mover_states": {str(i): _public_state(s) for i, s in logic.mover_runtime.mover_states.items()},
         "monster_states": monster_states,
@@ -990,6 +993,14 @@ def _restore_runtime_and_players(logic, data: dict) -> None:
     ):
         if attr in runtime:
             setattr(player_runtime, attr, runtime[attr])
+
+    if "fired_once_triggers" in runtime:
+        triggers = logic.trigger_runtime
+        triggers.fired_once_triggers.clear()
+        triggers.fired_once_triggers.update(
+            v for v in (runtime["fired_once_triggers"] or ()) if isinstance(v, (str, int)))
+        # Whatever pass was open closed with the game it was saved in.
+        triggers._once_open.clear()
 
     interaction = logic.interaction_runtime
     if "current_hud_message" in runtime:
