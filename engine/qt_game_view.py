@@ -2886,6 +2886,15 @@ class QtGameView(QOpenGLWidget):
                                               additive=additive):
                     return
 
+        if not self.play_mode and event.button() == Qt.MiddleButton:
+            # Middle click: a second FACE button. The face under the cursor
+            # is picked, as Face Mode's click picks it, without turning Face
+            # Mode on or applying anything: the next texture clicked in the
+            # Asset Browser goes on it (MainWindow.pick_face_for_texture).
+            pick = getattr(self.editor, 'pick_face_for_texture', None)
+            if pick is not None:
+                pick(self.picking.get_brush_face_at_coords(event.x(), event.y()))
+                return
         if self.face_mode_active and event.button() == Qt.LeftButton:
             # A press whose release never came (a popup took it, the window
             # lost the mouse) must not be finished by this one's release, on

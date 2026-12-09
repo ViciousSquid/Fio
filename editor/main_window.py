@@ -3476,6 +3476,46 @@ class MainWindow(CurveCommands, QMainWindow):
 
         self.view_3d.update()
 
+    #: The face a middle click in the 3D view picked, ``(brush, face key)``:
+    #: the next texture clicked in the Asset Browser is applied to it.
+    texture_pick = None
+
+    def pick_face_for_texture(self, hit):
+        """A middle click in the 3D view, a second FACE button: *hit*
+        ``(brush, face key)`` becomes the face the next texture clicked in
+        the Asset Browser goes on, and the Surface Inspector shows it if it
+        is open. A middle click on nothing lets the pick go."""
+        if not hit:
+            if self.texture_pick is not None:
+                self.texture_pick = None
+                self.show_toast("Face pick cleared")
+            return
+        brush, face = hit
+        self.texture_pick = (brush, face)
+        self.face_texture_target = (brush, face)
+        inspector = self.surface_inspector
+        if inspector is not None and inspector.isVisible():
+            inspector.set_target(brush, face, raise_window=False, reveal=False)
+        self.show_toast(f"Picked {face}: click a texture to apply it")
+        self.update_views()
+
+    def apply_texture_to_picked_face(self):
+        """The texture just clicked in the Asset Browser onto the face a
+        middle click picked (:meth:`pick_face_for_texture`). False when no
+        face is picked, or its brush is no longer in the map."""
+        pick = self.texture_pick
+        if pick is None:
+            return False
+        brush, face = pick
+        if not any(b is brush for b in self.state.brushes):
+            self.texture_pick = None
+            return False
+        self.apply_texture_to_specific_face(brush, face)
+        inspector = self.surface_inspector
+        if inspector is not None and inspector.isVisible():
+            inspector.set_target(brush, face, raise_window=False, reveal=False)
+        return True
+
     def apply_texture_to_specific_face(self, brush, face_name):
         """Applies currently selected asset texture to the specific face of a brush."""
         texture_path = self.asset_browser.get_selected_filepath()

@@ -2173,6 +2173,13 @@ class AssetBrowserTab(QWidget):
             if tile is not None:
                 self.model.refresh_path(tile.file_path)
         self.update_buttons_enabled()
+        # A face picked by a middle click in the 3D view takes the texture
+        # clicked here (MainWindow.pick_face_for_texture).
+        browser = getattr(self.editor, 'asset_browser', None)
+        if (item is not None and browser is not None
+                and getattr(browser, 'tab_textures', None) is self
+                and getattr(self.editor, 'texture_pick', None) is not None):
+            self.editor.apply_texture_to_picked_face()
         # Placing decals: the Decal tool takes the picked image's size.
         tool = getattr(getattr(self.editor, 'view_3d', None), 'decal_tool', None)
         if item is not None and item is not previous and getattr(tool, 'active', False):
