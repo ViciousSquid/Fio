@@ -47,6 +47,22 @@ from engine import gui_surface as gs
 _CLIPBOARD = {'layout': None}
 
 HANDLE = 7          # half-size of a resize handle, screen pixels
+
+#: The Elements tab's + (add) and - (delete) buttons: square, green and red.
+_ADD_STYLE = ('QToolButton { background-color: #2E7D32; color: white; font-weight: bold;'
+              ' border: 1px solid #4CAF50; border-radius: 0px; padding: 2px 10px; }'
+              ' QToolButton:hover { background-color: #388E3C; }'
+              ' QToolButton:pressed { background-color: #1B5E20; }'
+              ' QToolButton::menu-indicator { image: none; width: 0px; }')
+#: Apply, at the right of that bar: square, Fio orange.
+_APPLY_STYLE = ('QPushButton { background-color: #F08000; color: black; font-weight: bold;'
+                ' border: 1px solid #FFA040; border-radius: 0px; padding: 3px 14px; }'
+                ' QPushButton:hover { background-color: #FF9A30; }'
+                ' QPushButton:pressed { background-color: #C06600; }')
+_DELETE_STYLE = ('QToolButton { background-color: #C62828; color: white; font-weight: bold;'
+                 ' border: 1px solid #B71C1C; border-radius: 0px; padding: 2px 10px; }'
+                 ' QToolButton:hover { background-color: #D32F2F; }'
+                 ' QToolButton:pressed { background-color: #B71C1C; }')
 UNDO_IDLE_MS = 600
 
 
@@ -617,15 +633,8 @@ class GuiEditorWindow(QDialog):
             return button
 
         from PyQt5.QtWidgets import QMenu
-        add = tool('Add', tip='Add an element')
-        add_menu = QMenu(add)
-        for label, kind in (('Text', 'text'), ('Button', 'button'),
-                            ('Image', 'image'), ('List', 'list')):
-            add_menu.addAction(label, lambda k=kind: self.add_element(k))
-        add.setMenu(add_menu)
-        add.setPopupMode(QToolButton.InstantPopup)
+        # Adding and deleting are the Elements tab's + and - buttons.
         tool('Dup', self.duplicate_element, 'Duplicate the element (Ctrl+D)')
-        tool('Del', self.delete_element, 'Delete the element (Delete)')
         tool('Up', lambda: self.move_element(1), 'Draw it later (over the others)', icon=_icon('up'))
         tool('Down', lambda: self.move_element(-1), 'Draw it sooner (under the others)',
              icon=_icon('down'))
@@ -708,11 +717,46 @@ class GuiEditorWindow(QDialog):
         self.element_list.itemDoubleClicked.connect(
             lambda _item: self.tabs.setCurrentWidget(self.props_area))
         elements_box.addWidget(self.element_list, 1)
-        self.screen_button = QPushButton('Screen settings')
-        self.screen_button.clicked.connect(self._show_screen_settings)
-        elements_box.addWidget(self.screen_button)
         self.tabs.addTab(elements, 'Elements')
-        split.addWidget(self.tabs)
+        # Under the tabs, on both of them: + (adds an element: a menu of
+        # kinds) and - (deletes the selected one) at the left, Apply at the
+        # right. (The screen's settings: click an empty part of the canvas.)
+        list_bar = QHBoxLayout()
+        list_bar.setContentsMargins(4, 4, 4, 4)
+        list_bar.setSpacing(3)
+        self.apply_button = QPushButton('Apply')
+        self.apply_button.setDefault(True)
+        self.apply_button.setStyleSheet(_APPLY_STYLE)
+        self.apply_button.setToolTip('Finish: offers to reshape the brush to the GUI\'s '
+                                     'proportions, then closes the editor (every edit is '
+                                     'already on the brush)')
+        self.apply_button.clicked.connect(self.apply)
+        self.add_button = QToolButton()
+        self.add_button.setText('+')
+        self.add_button.setToolTip('Add an element')
+        self.add_button.setStyleSheet(_ADD_STYLE)
+        add_menu = QMenu(self.add_button)
+        for label, kind in (('Text', 'text'), ('Button', 'button'),
+                            ('Image', 'image'), ('List', 'list')):
+            add_menu.addAction(label, lambda k=kind: self.add_element(k))
+        self.add_button.setMenu(add_menu)
+        self.add_button.setPopupMode(QToolButton.InstantPopup)
+        list_bar.addWidget(self.add_button)
+        self.delete_button = QToolButton()
+        self.delete_button.setText('-')
+        self.delete_button.setToolTip('Delete the element (Delete)')
+        self.delete_button.setStyleSheet(_DELETE_STYLE)
+        self.delete_button.clicked.connect(self.delete_element)
+        list_bar.addWidget(self.delete_button)
+        list_bar.addStretch(1)
+        list_bar.addWidget(self.apply_button)
+        column = QWidget()
+        column_box = QVBoxLayout(column)
+        column_box.setContentsMargins(0, 0, 0, 0)
+        column_box.setSpacing(0)
+        column_box.addWidget(self.tabs, 1)
+        column_box.addLayout(list_bar)
+        split.addWidget(column)
         split.setCollapsible(0, False)
         split.setStretchFactor(0, 1)
         split.setStretchFactor(1, 0)
@@ -726,15 +770,6 @@ class GuiEditorWindow(QDialog):
         self.status = QLabel()
         _dim(self.status)
         footer.addWidget(self.status, 1)
-        apply = QPushButton('Apply')
-        apply.setDefault(True)
-        # Fio green, as the Surface Inspector's and Asset Browser's Apply.
-        from editor.surface_inspector import APPLY_BUTTON_STYLE
-        apply.setStyleSheet(APPLY_BUTTON_STYLE)
-        apply.setToolTip('Finish: offers to reshape the brush to the GUI\'s proportions, '
-                         'then closes the editor (every edit is already on the brush)')
-        apply.clicked.connect(self.apply)
-        footer.addWidget(apply)
         outer.addLayout(footer)
 
         QShortcut(QKeySequence('Ctrl+D'), self, activated=self.duplicate_element)
@@ -757,10 +792,6 @@ class GuiEditorWindow(QDialog):
         toggle.blockSignals(True)
         toggle.setChecked(size > 0)
         toggle.blockSignals(False)
-
-    def _show_screen_settings(self):
-        self.select(None)
-        self.tabs.setCurrentWidget(self.props_area)
 
     def _set_grid_step(self, step):
         self.canvas.grid = int(step)
@@ -1152,7 +1183,7 @@ class GuiEditorWindow(QDialog):
         element = self.selected_element()
         if element is None:
             self.status.setText(f'Canvas {cw} x {ch}. Click an element to edit it, '
-                                'or add one above.')
+                                'or add one with +.')
         else:
             x, y, w, h = gs.element_rect(element)
             self.status.setText(f"{element.get('name')}: {int(x)}, {int(y)}  "
@@ -1646,7 +1677,8 @@ class GuiEditorWindow(QDialog):
                 self, 'GUI shape',
                 f'The GUI is {cw} x {ch} but the face is {frame.width:g} x {frame.height:g}, '
                 'so the GUI is stretched on it.\n\nOnly a box brush can be reshaped here; '
-                'Screen settings > Match the face\'s shape fits the GUI to the face instead.')
+                'the screen\'s settings (click an empty part of the canvas) > Match the face\'s '
+                'shape fits the GUI to the face instead.')
             self._declined_shape = asked
             return
         pos, size = fitted

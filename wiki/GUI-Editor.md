@@ -42,8 +42,7 @@ The GUI Editor is a window of its own. There is one per face: opening a face who
 
 | Control | What it does |
 | :--- | :--- |
-| **Add** | Adds a Text, Button, Image or List element in the middle of the canvas, on the page being viewed |
-| **Dup** / **Del** | Duplicates (**Ctrl+D**) or deletes (**Delete**) the selected element |
+| **Dup** | Duplicates the selected element (**Ctrl+D**) |
 | **Up** / **Down** arrows | Draws the element later (over the others) or sooner (under them) |
 | **Grid** | Snap to grid, show the grid, and the grid step (2, 4, 8, 16 or 32 GUI pixels) |
 | Page list | The page being viewed (see [Pages](#pages)) |
@@ -64,13 +63,21 @@ The GUI Editor is a window of its own. There is one per face: opening a face who
 The column has two tabs.
 
 - **Properties**: the selected element's settings, or the screen's when nothing is selected. A click on the canvas always shows this tab.
-- **Elements**: every element, top of the list drawn last. Each row shows the element's name, type, page (`@Page`) and output (`-> OnName`); `~` marks an animated element. Click a row to select the element; double-click it to also open its Properties. **Screen settings** opens the screen's properties.
+- **Elements**: every element, top of the list drawn last. Each row shows the element's name, type, page (`@Page`) and output (`-> OnName`); `~` marks an animated element. Click a row to select the element; double-click it to also open its Properties.
+
+Under both tabs is a bar:
+
+| Button | What it does |
+| :--- | :--- |
+| **+** (green, left) | Adds a Text, Button, Image or List element in the middle of the canvas, on the page being viewed |
+| **−** (red, left) | Deletes the selected element (also **Delete**) |
+| **Apply** (orange, right) | Finishes editing (see [Apply](#apply)) |
 
 <img src="images/gui-editor/gui-editor-elements-tab.png" width="700" alt="The Elements tab listing every element of a terminal GUI">
 
 ### Apply
 
-**Apply**, the green button at the bottom right, finishes editing. Every edit is already on the brush, so Apply only checks the face's shape and closes the editor. Closing the window makes the same check.
+**Apply**, the orange button at the right of the bar under the tabs, finishes editing. Every edit is already on the brush, so Apply only checks the face's shape and closes the editor. Closing the window makes the same check.
 
 ## Elements
 

@@ -1441,10 +1441,9 @@ def _draw_element(image, element, lookup, scale, rect, layout=None):
             draw.polygon(outline, fill=tuple(fill) + (255,),
                          outline=tuple(border) + (255,), width=line)
         else:
-            radius = max(0.0, min(x1 - x0, y1 - y0) * 0.15)
-            draw.rounded_rectangle((x0, y0, x1 - 1, y1 - 1), radius=radius,
-                                   fill=tuple(fill) + (255,),
-                                   outline=tuple(border) + (255,), width=line)
+            # Square corners.
+            draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=tuple(fill) + (255,),
+                           outline=tuple(border) + (255,), width=line)
         text = format_text(element.get('text', ''), lookup)
         _draw_text(draw, (x0, y0, x1, y1), text, _font(element.get('font'), size),
                    tuple(colour) + (255,), 'center')

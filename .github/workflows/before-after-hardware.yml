@@ -122,7 +122,11 @@ jobs:
           if [ -z "$base" ]; then
             base=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)
           fi
-          git worktree add "$RUNNER_TEMP/base" "$base"
+          # The self-hosted Mac keeps its checkout between runs, and with it
+          # the last run's worktree registration (its folder, in the emptied
+          # temp folder, is gone): forget it, or the add is refused.
+          git worktree prune
+          git worktree add --force "$RUNNER_TEMP/base" "$base"
           echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
           echo "OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/out"
