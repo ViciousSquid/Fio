@@ -1349,9 +1349,9 @@ class DebugConsole(QWidget):
         if count > 1:
             rows[0] += f'&nbsp;&nbsp;<b>\u00d7{count}</b>'
         # Only an error has the copy button (to put it on the clipboard);
-        # a success, warning or note is just its words.
-        copy = (f'&nbsp;&nbsp;<a href="{_TOAST_COPY_LINK}{serial}" '
-                f'title="Copy the error">'
+        # a success, warning or note is just its words. No tooltip, like
+        # the close button: one popping over the toasts gets in the way.
+        copy = (f'&nbsp;&nbsp;<a href="{_TOAST_COPY_LINK}{serial}">'
                 f'<img src="{_TOAST_COPY_IMAGE}" width="16" height="16" '
                 f'style="vertical-align: middle;"></a>'
                 if level == 'error' else '')

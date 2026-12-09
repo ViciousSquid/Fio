@@ -20,7 +20,7 @@ from PyQt5.QtGui import (QPixmap, QColor, QPainter, QFont, QFontMetrics, QPen, Q
                          QStandardItemModel)
 from engine.glb_loader import render_glb_thumbnail
 from engine.prop_entity import is_preset_only_model
-# Fio green, as the Surface Inspector defines it: the FACE and INSPECT
+# Fio green, as the Surface Inspector defines it: the FACE and FIT
 # buttons wear it (FACE brighter, with a white rim, while it is on).
 from editor.surface_inspector import FACE_BUTTON_STYLE as INSPECTOR_BUTTON_STYLE
 from editor.surface_inspector import FIO_GREEN
@@ -1422,6 +1422,48 @@ def browser_order(name):
     return (name.lower().startswith('blood_'), name.casefold())
 
 
+#: The Surface Inspector (magnifying glass) button: the folder toggle's dark
+#: grey, so it sits in the action bar rather than on a light native button.
+INSPECTOR_ICON_BUTTON_STYLE = """
+    QPushButton {
+        background-color: #4A4A4A;
+        border: 1px solid #3A3A3A;
+        border-radius: 4px;
+    }
+    QPushButton:hover { background-color: #5A5A5A; border-color: #6A6A6A; }
+    QPushButton:pressed { background-color: #3A3A3A; }
+"""
+
+
+def magnifier_icon(color=FIO_ORANGE):
+    """The Surface Inspector button's icon: a magnifying glass in Fio's
+    accent orange, drawn here (at several sizes) so it stays crisp however
+    big the action bar's buttons are."""
+    icon = QIcon()
+    for size in (24, 32, 48, 64, 96):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pen = QPen(QColor(color), size * 0.13)
+        pen.setCapStyle(Qt.RoundCap)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        # The lens: a ring in the upper left, the handle down to the right.
+        radius = size * 0.29
+        centre = QPointF(size * 0.41, size * 0.41)
+        painter.drawEllipse(centre, radius, radius)
+        handle = QPen(QColor(color), size * 0.19)
+        handle.setCapStyle(Qt.RoundCap)
+        painter.setPen(handle)
+        reach = radius * 0.7071 + size * 0.07
+        painter.drawLine(QPointF(centre.x() + reach, centre.y() + reach),
+                         QPointF(size * 0.86, size * 0.86))
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
+
+
 def side_button_metrics(size_name):
     """``(button size, Tint icon size, DECAL icon size)`` for the Textures
     tab's Tint and DECAL buttons at 'small' or 'large': exactly the main
@@ -1500,10 +1542,9 @@ class AssetBrowserTab(QWidget):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        # 1. Action bar — the folder toggle and the Surface Inspector button.
-        #    Every texture control lives in the Inspector; FIT and TILE used
-        #    to sit here and duplicated its Fit and Natural, one baking a
-        #    scale the other keeps live.
+        # 1. Action bar — the folder toggle, FACE, FIT (the Inspector's Fit,
+        #    moved here) and the magnifying glass that opens the Surface
+        #    Inspector, where every other texture control lives.
         self.action_bar = QFrame()
         self.action_bar.setFixedHeight(self.ACTION_BAR_HEIGHT)
         self.action_bar.setStyleSheet("""
@@ -1518,7 +1559,6 @@ class AssetBrowserTab(QWidget):
 
         # Tree panel toggle button (collapsible left column)
         self.tree_toggle_btn = QPushButton("☰")
-        self.tree_toggle_btn.setFixedSize(32, 32)
         self.tree_toggle_btn.setToolTip("Toggle Folder Panel")
         self.tree_toggle_btn.setStyleSheet("""
             QPushButton {
@@ -1556,14 +1596,15 @@ class AssetBrowserTab(QWidget):
         self.add_btn = None
         self.inspector_btn = None
         self.face_btn = None
+        self.fit_btn = None
         self.tint_btn = None
         self.decal_btn = None
         #: The folder shown before the Decal tool switched to textures/decals.
         self._folder_before_decals = None
 
         # Create a container widget for buttons to allow stretching.
-        # The texture tab keeps INSPECT, Tint and Decal together on the right;
-        # the stretch before them follows the browser width.
+        # The texture tab keeps FACE, FIT, the Inspector, Tint and Decal
+        # together on the right; the stretch before them follows the width.
         button_container = QWidget()
         button_layout = QHBoxLayout(button_container)
         button_layout.setContentsMargins(0, 0, 0, 0)
@@ -1603,7 +1644,6 @@ class AssetBrowserTab(QWidget):
             self.face_btn = QPushButton("FACE")
             self.face_btn.setCheckable(True)
             self.face_btn.setStyleSheet(INSPECTOR_BUTTON_STYLE)
-            self.face_btn.setFixedHeight(32)
             self.face_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.face_btn.setToolTip(
                 "Toggle Face Selection Mode\n"
@@ -1614,9 +1654,25 @@ class AssetBrowserTab(QWidget):
             self.face_btn.clicked.connect(self.on_face_clicked)
             button_layout.addWidget(self.face_btn)
 
-            self.inspector_btn = QPushButton("INSPECT")
-            self.inspector_btn.setStyleSheet(INSPECTOR_BUTTON_STYLE)
-            self.inspector_btn.setFixedHeight(32)
+            # FIT: the Surface Inspector's Fit (Shift+5), at hand beside FACE
+            # -- the picked face, or every face of the selected brushes,
+            # spanned the Inspector's W x H times.
+            self.fit_btn = QPushButton("FIT")
+            self.fit_btn.setStyleSheet(INSPECTOR_BUTTON_STYLE)
+            self.fit_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            self.fit_btn.setToolTip(
+                "Fit (Shift+5)\n"
+                "Stretch the texture to span the face exactly -- the face picked\n"
+                "in Face Mode, or every face of the selected brushes. The\n"
+                "Surface Inspector's Fit W / H set how many times it repeats.")
+            self.fit_btn.clicked.connect(self.on_fit_clicked)
+            button_layout.addWidget(self.fit_btn)
+
+            # The Surface Inspector: an orange magnifying glass.
+            self.inspector_btn = QPushButton(magnifier_icon(), "")
+            # Dark, like the folder toggle and the bar itself, so the orange
+            # glass is what stands out.
+            self.inspector_btn.setStyleSheet(INSPECTOR_ICON_BUTTON_STYLE)
             self.inspector_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             self.inspector_btn.setToolTip(
                 "Open the Surface Inspector (T)\n"
@@ -1662,10 +1718,14 @@ class AssetBrowserTab(QWidget):
             banner_layout.addWidget(button_container, stretch=1)
             banner_layout.addStretch()
         else:
-            # The container's own leading stretch fills the bar, so INSPECT,
+            # The container's own leading stretch fills the bar, so the Inspector,
             # Tint and Decal sit together at the right at their natural
             # widths: nothing centres them and nothing stretches them.
             banner_layout.addWidget(button_container, stretch=1)
+
+        if self.tint_btn is None:
+            # Tabs without Tint / DECAL: their buttons at the small size.
+            self.match_action_bar_heights(side_button_metrics('small')[0].height())
 
         main_layout.addWidget(self.action_bar)
 
@@ -2231,6 +2291,15 @@ class AssetBrowserTab(QWidget):
     def on_add_clicked(self):
         self.add_current_model()
 
+    def on_fit_clicked(self):
+        """FIT: the editor's Fit (the Surface Inspector's, and Shift+5)."""
+        fit = getattr(self.editor, 'fit_textures', None)
+        if fit is None or fit():
+            return
+        toast = getattr(self.editor, 'show_toast', None)
+        if toast is not None:
+            toast("Fit: select a brush or pick a face first")
+
     def on_inspector_clicked(self):
         """Open (or close) the Surface Inspector."""
         self.editor.toggle_surface_inspector()
@@ -2269,10 +2338,26 @@ class AssetBrowserTab(QWidget):
         self.decal_btn.setIconSize(decal_icon)
         for widget in (self.tint_btn, self.decal_btn):
             widget.setFixedSize(button)
+        self.match_action_bar_heights(button.height())
         # The bar grows to hold large buttons (and keeps its usual height).
         margins = self.action_bar.layout().contentsMargins()
         self.action_bar.setFixedHeight(max(
             self.ACTION_BAR_HEIGHT, button.height() + margins.top() + margins.bottom() + 4))
+
+    def match_action_bar_heights(self, height):
+        """Every button in the action bar one height: Tint and DECAL's (the
+        Small / Large setting). The folder toggle and the Inspector's
+        magnifying glass are square; the text buttons keep their widths."""
+        for square in (self.tree_toggle_btn, self.inspector_btn):
+            if square is not None:
+                square.setFixedSize(height, height)
+        if self.inspector_btn is not None:
+            glyph = height - 10
+            self.inspector_btn.setIconSize(QSize(glyph, glyph))
+        for text_button in (self.face_btn, self.fit_btn, self.add_btn,
+                            self.assign_btn):
+            if text_button is not None:
+                text_button.setFixedHeight(height)
 
     def set_side_button_size(self, size_name):
         """Resize the Tint and DECAL buttons and keep it in settings.ini."""

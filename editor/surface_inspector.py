@@ -30,11 +30,11 @@ from PyQt5.QtGui import QImageReader
 from editor import face_texture as ft
 
 
-#: Fio green: the Play button's, the Asset Browser's FACE / INSPECT / apply
+#: Fio green: the Play button's, the Asset Browser's FACE / FIT / apply
 #: buttons' and its OBJ model tiles' border.
 FIO_GREEN = '#2E7D32'
 
-# The look of the Asset Browser's FACE and INSPECT buttons: Fio green (the
+# The look of the Asset Browser's FACE and FIT buttons: Fio green (the
 # Play button's), brighter with a white rim while checked (Face Mode on).
 FACE_BUTTON_STYLE = """
     QPushButton {
@@ -162,7 +162,7 @@ class SurfaceInspector(QDialog):
         outer.setSpacing(8)
 
         # (Face Mode is switched on and off by the Asset Browser's FACE
-        # button, beside INSPECT.)
+        # button; its FIT button applies the Fit W / H below.)
 
         # --- What is being edited ---
         head = QGridLayout()
@@ -243,7 +243,10 @@ class SurfaceInspector(QDialog):
 
         # --- Fit: span the face a given number of times ---
         fit_row = QHBoxLayout()
-        fit_row.addWidget(QLabel("Fit"))
+        fit_label = QLabel("Fit")
+        fit_label.setToolTip("Times the texture repeats when the Asset Browser's "
+                             "FIT button (or Shift+5) fits it to the face")
+        fit_row.addWidget(fit_label)
         self.fit_w = QDoubleSpinBox()
         self.fit_w.setRange(0.01, 256.0)
         self.fit_w.setDecimals(2)
@@ -258,11 +261,6 @@ class SurfaceInspector(QDialog):
         fit_row.addWidget(self.fit_w)
         fit_row.addWidget(QLabel("H"))
         fit_row.addWidget(self.fit_h)
-        self.fit_btn = QPushButton("Fit")
-        self.fit_btn.setStyleSheet(ACCENT_BUTTON_STYLE)
-        self.fit_btn.setToolTip("Stretch the texture to span the face exactly")
-        self.fit_btn.clicked.connect(self._apply_fit)
-        fit_row.addWidget(self.fit_btn)
         fit_row.addStretch(1)
         outer.addLayout(fit_row)
 
@@ -537,7 +535,7 @@ class SurfaceInspector(QDialog):
                        self.hshift, self.vshift, self.hstretch, self.vstretch,
                        self.rotate, self.hshift_step, self.vshift_step,
                        self.hstretch_step, self.vstretch_step,
-                       self.fit_w, self.fit_h, self.fit_btn,
+                       self.fit_w, self.fit_h,
                        self.natural_btn, self.axial_btn, self.match_grid_btn,
                        self.flip_h_btn, self.flip_v_btn):
             widget.setEnabled(editable)
