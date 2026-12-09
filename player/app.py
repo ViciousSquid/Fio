@@ -48,6 +48,7 @@ class FioPlayerApp:
         self._validation_elapsed = 1.
         self._quality_frames = 0
         self.menus = PluginMenus()
+        self._focus = None            # the menu item a pad has picked
         from .messages import Messages
         self.messages = Messages()
         self._lan_active = False
@@ -275,6 +276,53 @@ class FioPlayerApp:
         self._paused = True
         return 'Left the LAN game.'
 
+    def _choose_menu(self, key):
+        """Do what the menu item *key* does (tapped, or chosen on a pad)."""
+        action = self._activate_menu(key)
+        if action == 'resume':
+            self._paused = False
+            self.menus.reset()
+        elif action == 'exit':
+            self.host.request_quit()
+        elif action == 'open':
+            self._open_dialog()
+        elif action == 'website':
+            self._guarded('website link', open_website)
+
+    def _menu_keys(self):
+        """The current menu page's items a pad can choose, in order."""
+        from .menu import TAPPABLE
+        page = self.menus.current(self)
+        return [item.key for item in page.items if item.style in TAPPABLE and item.key]
+
+    def menu_focus(self):
+        """The item a pad has picked (the first, until it moves)."""
+        keys = self._menu_keys()
+        if self._focus not in keys:
+            self._focus = keys[0] if keys else None
+        return self._focus
+
+    def _navigate_menu(self, move):
+        """A pad's move on the menu: up/down/left/right pick an item, A
+        chooses it, B steps back (out of a page, else back to the game)."""
+        if move == 'back':
+            self.menus.editing = None
+            if self.menus.page != 'root':
+                self.menus.back()
+            elif self.world is not None:
+                self._paused = False
+                self.menus.reset()
+            return
+        focus = self.menu_focus()
+        if focus is None:
+            return
+        if move == 'accept':
+            self._choose_menu(focus)
+            return
+        keys = self._menu_keys()
+        step = -1 if move in ('up', 'left') else 1
+        self._focus = keys[(keys.index(focus) + step) % len(keys)]
+
     def _activate_menu(self, key):
         try:
             return self.menus.activate(key, self)
@@ -338,25 +386,22 @@ class FioPlayerApp:
                 # With no world open the start page stays up.
                 self._paused = not self._paused
                 self.menus.reset()
+        was_paused = self._paused
         if self.host:
             self.host.set_mouse_captured(bool(self.world and not self._paused))
             from .menu import hit_test
             for point in self.host.ui_events:
                 page = self.menus.current(self) if self._paused else None
                 key = hit_test(point, self.host.width, self.host.height, self.world is not None, page) if self._paused else None
-                action = self._activate_menu(key) if key else None
-                if action == 'resume':
-                    self._paused = False
-                    self.menus.reset()
-                elif action == 'exit':
-                    self.host.request_quit()
-                elif action == 'open':
-                    self._open_dialog()
-                elif action == 'website':
-                    self._guarded('website link', open_website)
+                if key:
+                    self._choose_menu(key)
             self.host.ui_events.clear()
+            if self._paused:
+                for move in getattr(self.host, 'nav_events', ()):
+                    self._navigate_menu(move)
         self._plugin_frame(dt, inp)
-        if self.world and not self._paused:
+        # The press that closed the menu is not also a jump or a shot.
+        if self.world and not self._paused and not was_paused:
             self.cam_yaw += inp.look_x * 120 * dt + inp.look_delta_x
             self.cam_pitch = max(-89, min(89, self.cam_pitch + inp.look_y * 120 * dt + inp.look_delta_y))
             simulation_start = time.perf_counter()
@@ -380,9 +425,10 @@ class FioPlayerApp:
             render_start = time.perf_counter()
             state = self._render_state()
             self.renderer.render(state)
-            state["control_buttons"] = tuple((b.action, b.cx, b.cy) for b in self.host.touch.buttons) if self.config.show_touch_controls else ()
+            touch = self.touch_controls_shown()
+            state["control_buttons"] = tuple((b.action, b.cx, b.cy) for b in self.host.touch.buttons) if touch else ()
             self.renderer.render_ui(state, self.host.width, self.host.height, self.world is not None)
-            if self.config.show_touch_controls and self.host and not self._paused:
+            if touch and not self._paused:
                 self.renderer.render_overlay(self.host.touch, inp, self.host.width, self.host.height)
             self.renderer.frame_stats.update(frame_ms=frame_ms, simulation_cpu_ms=simulation_ms,
                 render_submit_ms=(time.perf_counter()-render_start)*1000)
@@ -432,6 +478,16 @@ class FioPlayerApp:
             self._load_level(path, spawn)
             self.world.logic.session_runtime.restore_loadout(loadout)
 
+    def input_device(self):
+        """What the player is using: ``touch``, ``gamepad`` or ``keyboard``."""
+        return getattr(self.host, 'input_device', 'touch' if self.config.show_touch_controls else 'keyboard')
+
+    def touch_controls_shown(self):
+        """The on-screen controls, hidden while a gamepad is in use (a touch
+        brings them back)."""
+        return bool(self.config.show_touch_controls and self.host
+                    and self.input_device() != 'gamepad')
+
     def _render_state(self):
         state = dict(cam_pos=self.cam_pos, cam_yaw=self.cam_yaw, cam_pitch=self.cam_pitch,
                      paused=self._paused, hud=self.world.hud if self.world else 'Open a .fiopak world',
@@ -440,15 +496,23 @@ class FioPlayerApp:
             from .menu import root_page
             state['menu'] = self._guarded('pause menu', self.menus.current, self,
                                           default=root_page(self.world is not None))
+            if self.input_device() == 'gamepad':
+                # The item A chooses, outlined; touch needs no cursor.
+                state['menu_focus'] = self._guarded('menu focus', self.menu_focus)
         if self.world:
             eye, direction, up, fov = self.world.camera()
             from .render import glmath
             from .plugin_ui import bigworld, scoreboard
             from engine.glasses import glasses_path
             game_hud = dict(self.world.hud_state)
+            # Name the button that does it on what the player is using.
+            from .input import prompts
+            device, pad = self.input_device(), getattr(self.host, 'pad_family', 'xbox')
+            game_hud['prompt'] = prompts.prompt(game_hud.get('prompt'), device, pad)
             match = self._guarded('scoreboard', arena.snapshot, self.world, default={})
             if match:
-                game_hud['prompt'] = scoreboard.prompt(game_hud.get('prompt'))
+                game_hud['prompt'] = scoreboard.prompt(game_hud.get('prompt'),
+                                                       prompts.scores_button(device, pad))
             full = bool(self.host and self.host.input_state.is_down(ACTION_SCORES))
             panel = self._guarded('Bigworld panel', bigworld.state, self.world)
             glasses = self._guarded('spectator glasses', arena.spectator_glasses, self.world, default=())

@@ -25,7 +25,8 @@ from ..input.state import (
     ACTION_RESTART,
 )
 from ..input.touch import TouchControls
-from ..input.gamepad import GamepadMapping, GamepadSnapshot, apply_gamepad
+from ..input.gamepad import (GamepadMapping, MenuNavigation, apply_gamepad, controller_snapshot,
+                             family, in_use, joystick_snapshot)
 
 
 class DesktopHost(PlatformHost):
@@ -43,6 +44,11 @@ class DesktopHost(PlatformHost):
         "r": ACTION_RESTART,
     }
 
+    #: The input device before any is used.
+    DEFAULT_DEVICE = 'keyboard'
+    #: Whether a bare joystick numbers its buttons in SDL's order (Android).
+    ANDROID_JOYSTICKS = False
+
     def __init__(self, config: HostConfig, callbacks: FrameCallbacks):
         super().__init__(config, callbacks)
         self.lifecycle = LifecycleState()
@@ -56,9 +62,17 @@ class DesktopHost(PlatformHost):
         self._late_lifts: set = set()
         self._pg = None
         self._surface = None
-        self._joysticks: list = []
+        self._joysticks: list = []          # (SDL controller or joystick, is_controller)
         self._mouse_look = False
         self.ui_events = []
+        #: What the player used last: ``touch``, ``gamepad`` or ``keyboard``.
+        #: The touch controls are hidden while it is ``gamepad``.
+        self.input_device = self.DEFAULT_DEVICE
+        #: The pad in use's family (:func:`player.input.gamepad.family`).
+        self.pad_family = 'xbox'
+        #: Menu moves from the pad this frame ('up', 'accept', 'back', ...).
+        self.nav_events = []
+        self._menu_navigation = MenuNavigation()
         #: ``('text', str)``, ``('backspace',)`` and ``('enter',)`` while a
         #: menu text field has the soft keyboard open.
         self.text_events = []
@@ -216,6 +230,7 @@ class DesktopHost(PlatformHost):
                 continue
             if et == getattr(pg, "FINGERDOWN", -1):
                 self.ui_events.append((event.x * self.width, event.y * self.height))
+                self.use_device('touch')
             if et == pg.QUIT:
                 self.request_quit()
             elif et == pg.VIDEORESIZE:
@@ -252,58 +267,71 @@ class DesktopHost(PlatformHost):
             mx -= 1.0
         if mx or my:
             self.input_state.add_move(mx, my)
+        pressed = False
         for keyname, action in self._KEY_ACTIONS.items():
             if keys[pg.key.key_code(keyname)]:
                 self.input_state.set_button(action, True)
+                pressed = True
         if pg.mouse.get_pressed()[0]:
             self.input_state.set_button(ACTION_FIRE, True)
+            pressed = True
+        if pressed or mx or my:
+            self.use_device('keyboard')
 
     # ------------------------------------------------------------------
     # Gamepad
     # ------------------------------------------------------------------
+    def use_device(self, device: str) -> None:
+        """Note what the player used last (see :attr:`input_device`)."""
+        if device != self.input_device:
+            self.input_device = device
+            if device == 'gamepad':
+                # Let go of any stick or button the touch controls held.
+                self.touch.reset()
+
     def _open_gamepads(self) -> None:
+        """Open every pad: as an SDL game controller (buttons by name)
+        where SDL has a mapping for it, else as a bare joystick."""
         pg = self._pg
+        controller = _controller_module()
         self._joysticks = []
         for i in range(pg.joystick.get_count()):
+            try:
+                if controller is not None and controller.is_controller(i):
+                    pad = controller.Controller(i)
+                    self._joysticks.append((pad, True))
+                    continue
+            except Exception as exc:
+                print(f"[Input] pad {i} as a controller failed: {exc}", flush=True)
             js = pg.joystick.Joystick(i)
             js.init()
-            self._joysticks.append(js)
-        print(f"[Input] controllers: {[js.get_name() for js in self._joysticks]}", flush=True)
+            self._joysticks.append((js, False))
+        names = [self._pad_name(pad) for pad, _ in self._joysticks]
+        print(f"[Input] controllers: {names}", flush=True)
+        if self._joysticks:
+            self.pad_family = family(names[0])
+        elif self.input_device == 'gamepad':
+            self.use_device(self.DEFAULT_DEVICE)
+
+    @staticmethod
+    def _pad_name(pad):
+        name = getattr(pad, 'name', '')
+        return name() if callable(name) else (name or pad.get_name())
 
     def _read_gamepads(self) -> None:
+        self.nav_events = []
         if not self._joysticks:
             return
-        js = self._joysticks[0]
+        pad, is_controller = self._joysticks[0]
         try:
-            snap = GamepadSnapshot(
-                left_x=js.get_axis(0),
-                left_y=js.get_axis(1),
-                right_x=js.get_axis(2) if js.get_numaxes() > 2 else 0.0,
-                right_y=js.get_axis(3) if js.get_numaxes() > 3 else 0.0,
-                left_trigger=self._axis01(js, 4),
-                right_trigger=self._axis01(js, 5),
-                buttons=self._gamepad_buttons(js),
-            )
+            snap = (controller_snapshot(pad, self._pg) if is_controller
+                    else joystick_snapshot(pad, self.ANDROID_JOYSTICKS))
         except Exception:
             return
+        if in_use(snap, self.gamepad_mapping):
+            self.use_device('gamepad')
+        self.nav_events = self._menu_navigation.events(snap)
         apply_gamepad(self.input_state, snap, self.gamepad_mapping)
-
-    @staticmethod
-    def _axis01(js, idx: int) -> float:
-        if js.get_numaxes() <= idx:
-            return 0.0
-        # SDL triggers rest at -1 and press to +1; remap to 0..1.
-        return (js.get_axis(idx) + 1.0) * 0.5
-
-    @staticmethod
-    def _gamepad_buttons(js) -> Dict[str, bool]:
-        names = ["a", "b", "x", "y", "leftshoulder", "rightshoulder",
-                 "back", "start", "leftstick", "rightstick"]
-        out: Dict[str, bool] = {}
-        for i, name in enumerate(names):
-            if i < js.get_numbuttons():
-                out[name] = bool(js.get_button(i))
-        return out
 
     def _finger_moved(self, event, down: bool) -> None:
         self._pointers[event.finger_id] = (event.x * self.width, event.y * self.height)
@@ -346,3 +374,20 @@ class DesktopHost(PlatformHost):
     def _resume(self) -> None:
         self.lifecycle.on_resume()
         self.callbacks.on_resume()
+
+
+def _controller_module():
+    """pygame's SDL game-controller module (the APK's pygame-ce has the
+    older build of it), initialised; None without one."""
+    try:
+        from pygame._sdl2 import controller
+    except ImportError:
+        try:
+            from pygame._sdl2 import controller_old as controller
+        except ImportError:
+            return None
+    try:
+        controller.init()
+    except Exception:
+        return None
+    return controller

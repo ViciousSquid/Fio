@@ -194,7 +194,7 @@ class GLESRenderer:
         page = state.get('menu') or root_page(has_world)
         key = (tuple(state.get('game_hud', {}).items()), state.get('hud', ''), state.get('paused', False),
                width, height, has_world, state.get('control_buttons', ()),
-               page if state.get('paused') else None, state.get('plugin_ui_key'),
+               page if state.get('paused') else None, state.get('menu_focus'), state.get('plugin_ui_key'),
                state.get('messages', ()),
                tuple((name, placement, size, opacity) for name, _image, placement, size, opacity
                      in state.get('cutscene_images', ())))
@@ -202,7 +202,7 @@ class GLESRenderer:
             self._ui_key = key
             image = Image.new('RGBA', (width, height), (0, 0, 0, 0))
             if state.get('paused'):
-                paint_menu(image, page)
+                paint_menu(image, page, state.get('menu_focus'))
             else:
                 paint_hud(image, state, self._images)
             if self._ui_texture:
@@ -279,8 +279,9 @@ def _paint_logo(image, height):
     image.alpha_composite(logo, (round((image.width - logo.width) / 2), round(top)))
 
 
-def paint_menu(image, page):
-    """Draw a pause-menu page; the same layout resolves taps (player.menu)."""
+def paint_menu(image, page, focus=None):
+    """Draw a pause-menu page; the same layout resolves taps (player.menu).
+    *focus* is the item a gamepad has picked: outlined, so A's choice shows."""
     from PIL import ImageDraw, ImageFont
     from ..menu import layout
     width, height = image.size
@@ -295,7 +296,7 @@ def paint_menu(image, page):
     draw.text((width / 2, title_y), page.title, font=font, anchor='mm', fill='white')
     fills = {'button': (45, 65, 90, 255), 'selected': (40, 120, 110, 255),
              'field': (25, 32, 44, 255), 'disabled': (35, 40, 48, 255)}
-    for _, label, (x, y, w, h), style in placed:
+    for key, label, (x, y, w, h), style in placed:
         if style == 'label':
             draw.text((x + w / 2, y + h / 2), label, font=small, anchor='mm', fill=(200, 210, 220))
             continue
@@ -305,10 +306,15 @@ def paint_menu(image, page):
             left, _top, right, bottom = draw.textbbox((x + w / 2, y + h / 2), label, font=font,
                                                       anchor='mm')
             draw.line((left, bottom + 3, right, bottom + 3), fill=colour, width=2)
+            if focus is not None and key == focus:
+                draw.rectangle((left - 10, _top - 8, right + 10, bottom + 10),
+                               outline=(240, 128, 0, 255), width=4)
             continue
         draw.rectangle((x, y, x + w, y + h), fill=fills.get(style, fills['button']),
                                outline=(140, 160, 180, 255) if style != 'disabled' else (70, 75, 85, 255),
                                width=2)
+        if focus is not None and key == focus:
+            draw.rectangle((x - 5, y - 5, x + w + 5, y + h + 5), outline=(240, 128, 0, 255), width=4)
         color = 'white' if style != 'disabled' else (120, 125, 135)
         if style == 'field':
             draw.text((x + 14, y + h / 2), label, font=font, anchor='lm', fill=color)

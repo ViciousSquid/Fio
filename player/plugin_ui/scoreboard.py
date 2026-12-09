@@ -23,9 +23,10 @@ def clock(remaining):
     return 'Unlimited' if remaining is None else f'{remaining // 60}:{remaining % 60:02d}'
 
 
-def prompt(text):
-    """Translate the plugin's desktop key hint in its HUD prompt."""
-    return str(text or '').replace('TAB: scoreboard', 'Hold SCORES')
+def prompt(text, button='SCORES'):
+    """Translate the plugin's desktop key hint in its HUD prompt: *button*
+    is what shows the scores on what the player is using."""
+    return str(text or '').replace('TAB: scoreboard', f'Hold {button}')
 
 
 def paint(canvas, state, *, full=False):

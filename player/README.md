@@ -99,7 +99,7 @@ Game Package...**, and open the `.fiopak` on the phone.
 | --- | --- |
 | Scoreboard overlay, Tab for the full table | Top-left leaders; hold **Scores** for the full table |
 | Number keys 1/2 | **Weapon** cycles owned weapons (gamepad Y) |
-| R after a match | **Restart** button after a match |
+| R after a match | **Restart** button after a match (gamepad left shoulder) |
 | Console `addbot`, `removebot`, `fraglimit`, `dflaglight`; Restart Deathmatch | **Pause → Match…** (runs the same plugin commands) |
 | Spectator dialog, `spectate` | **Pause → Spectator…**: free camera, previous/next, watch a player, join |
 | LAN Multiplayer dialog | **Pause → LAN multiplayer…** |

@@ -22,6 +22,10 @@ from .desktop import DesktopHost
 class AndroidHost(DesktopHost):
     """Desktop pygame loop + Android lifecycle wiring."""
 
+    DEFAULT_DEVICE = 'touch'
+    #: SDL's Android joysticks number buttons in SDL's own order.
+    ANDROID_JOYSTICKS = True
+
     def __init__(self, config: HostConfig, callbacks: FrameCallbacks):
         # Force native full-screen; the panel size is discovered at surface
         # creation from the SDL display mode.
@@ -79,6 +83,7 @@ class AndroidHost(DesktopHost):
                 continue
             if et == getattr(pg, "FINGERDOWN", -1):
                 self.ui_events.append((event.x * self.width, event.y * self.height))
+                self.use_device('touch')
             if et == pg.QUIT:
                 self.request_quit()
             elif et == getattr(pg, "KEYDOWN", -1) and event.key == getattr(pg, "K_AC_BACK", -2):
