@@ -34,6 +34,34 @@ from editor import face_texture as ft
 #: OBJ model tiles' border.
 FIO_GREEN = '#2E7D32'
 
+#: Every Asset Browser action bar button, and the Inspector's Pick: dark grey, a shade off the bar itself, with Fio
+#: orange for its highlights -- an orange rim on hover, and an orange face
+#: while pressed or on (FACE in Face Mode, DECAL while its window is open,
+#: the folder toggle while the folder panel shows). Square corners.
+ACTION_BUTTON_STYLE = """
+    QPushButton {
+        background-color: #3A3A3A;
+        color: white;
+        font: 9pt;
+        font-weight: bold;
+        padding: 0px;
+        border: 1px solid #505050;
+        border-radius: 0px;
+    }
+    QPushButton:hover { background-color: #444444; border-color: #F08000; }
+    QPushButton:pressed { background-color: #B35F00; border-color: #F08000; }
+    QPushButton:checked { background-color: #F08000; border-color: #FFB060; }
+    QPushButton:checked:hover { background-color: #FF8C00; }
+    QPushButton:disabled { background-color: #333333; color: #777777; border-color: #444444; }
+"""
+
+#: The same for the buttons with words on them (FACE, FIT, Add to Scene,
+#: Give to Speaker): room either side of the words.
+ACTION_TEXT_BUTTON_STYLE = ACTION_BUTTON_STYLE + """
+    QPushButton { padding: 0px 12px; }
+"""
+
+
 # Fio's accent orange, as the Settings window and the Asset Browser use it.
 ACCENT_BUTTON_STYLE = """
     QPushButton {
@@ -143,8 +171,9 @@ class SurfaceInspector(QDialog):
         outer = QVBoxLayout(self)
         outer.setSpacing(8)
 
-        # (Face Mode is switched on and off by the Asset Browser's FACE
-        # button; its FIT button applies the Fit W / H below.)
+        # (Face Mode is switched on and off by Pick, beside the Face list,
+        # and the Asset Browser's FACE button; its FIT button applies the
+        # Fit W / H below.)
 
         # --- What is being edited ---
         head = QGridLayout()
@@ -172,7 +201,25 @@ class SurfaceInspector(QDialog):
             "while another is Fit.")
         self.face_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.face_combo.currentIndexChanged.connect(self._on_face_picked)
-        head.addWidget(self.face_combo, 1, 1)
+        # Pick: Face Mode, as the Asset Browser's FACE button -- click a face
+        # in the 3D view to edit it here. Live with no face: it is how one
+        # gets picked.
+        self.pick_btn = QPushButton("Pick")
+        self.pick_btn.setCheckable(True)
+        self.pick_btn.setStyleSheet(ACTION_TEXT_BUTTON_STYLE)
+        self.pick_btn.setMinimumHeight(26)
+        self.pick_btn.setToolTip(
+            "Toggle Face Selection Mode (as the Asset Browser's FACE)\n"
+            "Click a face in the 3D view to texture it; drag it to move its "
+            "plane\n"
+            "Shift+arrows (or Page Up / Page Down) rotate the selected face's texture;\n"
+            "arrows nudge it; Shift+5 fits it")
+        self.pick_btn.clicked.connect(self._on_pick_clicked)
+        face_row = QHBoxLayout()
+        face_row.setContentsMargins(0, 0, 0, 0)
+        face_row.addWidget(self.face_combo, 1)
+        face_row.addWidget(self.pick_btn)
+        head.addLayout(face_row, 1, 1)
         self.size_label = QLabel("")
         self.size_label.setStyleSheet("color: #888;")
         head.addWidget(self.size_label, 1, 2)
@@ -524,8 +571,19 @@ class SurfaceInspector(QDialog):
 
     def sync_face_mode(self, active):
         """Face Mode was switched on or off (the Asset Browser's FACE button,
-        Esc, a shortcut): remembered, so that closing the panel can leave it."""
+        Pick, Esc, a shortcut): remembered, so that closing the panel can
+        leave it, and shown on Pick."""
         self.face_mode_on = bool(active)
+        if self.pick_btn.isChecked() != self.face_mode_on:
+            self.pick_btn.blockSignals(True)
+            self.pick_btn.setChecked(self.face_mode_on)
+            self.pick_btn.blockSignals(False)
+
+    def _on_pick_clicked(self, checked):
+        """Pick: hand the toggle to the editor's Face Mode, as FACE does."""
+        toggle = getattr(self.editor, 'toggle_face_mode', None)
+        if toggle is not None:
+            toggle(bool(checked))
 
     def keyPressEvent(self, event):
         """Escape backs out of a mode; it never closes the panel.

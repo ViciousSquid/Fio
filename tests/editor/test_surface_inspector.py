@@ -265,9 +265,40 @@ def test_fit_switches_natural_off(inspector):
 # Face Mode (its toggle is the Asset Browser's FACE button, beside INSPECT)
 # ---------------------------------------------------------------------------
 
-def test_the_panel_has_no_face_button(inspector):
+def test_pick_toggles_face_mode_like_face(inspector):
+    host, panel, _ = inspector
+    tab = host.asset_browser.tab_textures
+    assert panel.pick_btn.text() == 'Pick' and panel.pick_btn.isCheckable()
+    panel.pick_btn.click()
+    assert host.view_3d.face_mode_active
+    assert panel.pick_btn.isChecked() and tab.face_btn.isChecked()
+    panel.pick_btn.click()
+    assert not host.view_3d.face_mode_active
+    assert not panel.pick_btn.isChecked() and not tab.face_btn.isChecked()
+
+
+def test_pick_follows_face(inspector):
+    host, panel, _ = inspector
+    host.asset_browser.tab_textures.face_btn.click()
+    assert panel.pick_btn.isChecked()
+    host.toggle_face_mode(False)
+    assert not panel.pick_btn.isChecked()
+
+
+def test_pick_sits_right_of_the_face_list(inspector):
     _, panel, _ = inspector
-    assert not hasattr(panel, 'face_btn')
+    panel.show()
+    combo, pick = panel.face_combo, panel.pick_btn
+    assert pick.mapTo(panel, pick.rect().topLeft()).x() > \
+        combo.mapTo(panel, combo.rect().topRight()).x()
+    assert abs(pick.mapTo(panel, pick.rect().center()).y()
+               - combo.mapTo(panel, combo.rect().center()).y()) <= 4
+
+
+def test_pick_stays_live_with_no_face(inspector):
+    _, panel, _ = inspector
+    panel.set_target(None, None)
+    assert panel.pick_btn.isEnabled()
 
 
 def test_the_panel_follows_face_mode_toggled_elsewhere(inspector):

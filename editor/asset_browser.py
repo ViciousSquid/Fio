@@ -21,6 +21,8 @@ from PyQt5.QtGui import (QPixmap, QColor, QPainter, QFont, QFontMetrics, QPen, Q
 from engine.glb_loader import render_glb_thumbnail
 from engine.prop_entity import is_preset_only_model
 from editor.surface_inspector import FIO_GREEN
+# Shared with the Surface Inspector's Pick button.
+from editor.surface_inspector import ACTION_BUTTON_STYLE, ACTION_TEXT_BUTTON_STYLE
 from editor.loading_overlay import FIO_ORANGE
 from engine.gameplay_sounds import is_gameplay_sound
 from engine.speaker_audio import (AUDIO_EXTENSIONS, SPEAKER_AUDIO_FOLDERS,
@@ -1417,34 +1419,6 @@ def browser_order(name):
     """The order the browser lists a folder in: by name, except blood decal
     images (``blood_*``, gore's own) always last, after the decals you place."""
     return (name.lower().startswith('blood_'), name.casefold())
-
-
-#: Every action bar button: dark grey, a shade off the bar itself, with Fio
-#: orange for its highlights -- an orange rim on hover, and an orange face
-#: while pressed or on (FACE in Face Mode, DECAL while its window is open,
-#: the folder toggle while the folder panel shows). Square corners.
-ACTION_BUTTON_STYLE = """
-    QPushButton {
-        background-color: #3A3A3A;
-        color: white;
-        font: 9pt;
-        font-weight: bold;
-        padding: 0px;
-        border: 1px solid #505050;
-        border-radius: 0px;
-    }
-    QPushButton:hover { background-color: #444444; border-color: #F08000; }
-    QPushButton:pressed { background-color: #B35F00; border-color: #F08000; }
-    QPushButton:checked { background-color: #F08000; border-color: #FFB060; }
-    QPushButton:checked:hover { background-color: #FF8C00; }
-    QPushButton:disabled { background-color: #333333; color: #777777; border-color: #444444; }
-"""
-
-#: The same for the buttons with words on them (FACE, FIT, Add to Scene,
-#: Give to Speaker): room either side of the words.
-ACTION_TEXT_BUTTON_STYLE = ACTION_BUTTON_STYLE + """
-    QPushButton { padding: 0px 12px; }
-"""
 
 
 def magnifier_icon(color=FIO_ORANGE):
