@@ -146,9 +146,9 @@ Everything carried is put back where it was authored when Play stops.
 
 | Part | What it is |
 | :--- | :--- |
-| `Lift` | The car floor: a mover with `distance` 0, `speed` 110, `start_on` off and `brush_group` `LiftCar`. Its walls, rails, Glow lamps and tablet share the group and ride it |
+| `Lift` | The car floor of a cargo lift, about 432 × 344 inside behind a 256-wide shaft door: a mover with `distance` 0, `speed` 110, `start_on` off and `brush_group` `LiftCar`. Its walls, rails, Glow lamps and tablet share the group and ride it |
 | `Floor1`, `Floor2`, `Floor3` | PathNodes at each floor's height, with no `next_node`. Each fires `OnMoverArrived` when the lift gets there |
-| `Door_F1` … `Door_F3` | Shaft doors: `door_locked`, `door_direction` east, `door_distance` 128, `door_lip` 8, `door_speed` 160, `open_time` 5 |
+| `Door_F1` … `Door_F3` | Shaft doors: `door_locked`, `door_direction` east, `door_distance` 256, `door_lip` 8, `door_speed` 300, `open_time` 5 |
 | `Floor1_Panel` … `Floor3_Panel` | A small GUI face beside each door: one **CALL** button (`OnCall`) |
 | `Lift_Tablet` | A GUI face on the car's west wall, in the `LiftCar` group so it rides with it and is used where it is: buttons 1/2/3 (`OnFloorN`), the floor it is at (IN MOTION on the way) and "Waiting for doors to close" from a press until it moves off. Also saved as `assets/gui/lift_tablet.fiogui` |
 | `Lift_Go` | Relay: closes all three doors, enables `Lift_Ride`, puts "Waiting for doors to close" on the tablet and triggers `Lift_Ride` after 1 s |

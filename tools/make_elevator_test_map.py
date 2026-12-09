@@ -67,17 +67,20 @@ out_path = Path(args[0]) if args else ROOT / 'maps' / 'Elevator_Test.json'
 FLOORS = (0.0, 256.0, 512.0)          # floor tops, floors 1..3
 STOREY, SLAB, WALL = 256.0, 32.0, 32.0
 ROOF = FLOORS[-1] + STOREY            # 768: top of the roof slab
-RX, RZ0, RZ1 = 320.0, -320.0, 192.0   # room interior: |x| < RX, RZ0 < z < RZ1
+# A cargo lift: a car about 432 x 344 inside, behind a 256-wide shaft door.
+RX, RZ0, RZ1 = 448.0, -320.0, 192.0   # room interior: |x| < RX, RZ0 < z < RZ1
 NZ1 = RZ1 + WALL                      # 224: shaft side of the north wall
-SX, SZ1 = 128.0, 384.0                # shaft interior: |x| < SX, NZ1 < z < SZ1
+SX, SZ1 = 224.0, 576.0                # shaft interior: |x| < SX, NZ1 < z < SZ1
 PIT = -64.0                           # shaft pit floor's underside
-DOOR_W, DOOR_H = 128.0, 176.0         # doorway in the north wall
-CAR_X, CAR_Z0, CAR_Z1 = 124.0, 228.0, 372.0   # lift platform footprint
+DOOR_W, DOOR_H = 256.0, 176.0         # doorway in the north wall; the door
+                                      # slides east into it, so RX >= 1.5 DOOR_W
+CAR_X, CAR_Z0, CAR_Z1 = 220.0, 228.0, 572.0   # lift platform footprint
 CAR_T = 16.0                          # platform thickness
 CAR_WALL_H = 200.0
 LIFT_SPEED = 110.0
-DOOR_SPEED = 160.0                    # 120 units of travel: 0.75 s
-DEPART_DELAY = 1.0                    # the doors are shut before it goes
+DOOR_SPEED = 300.0                    # 248 units of travel: 0.83 s
+DEPART_DELAY = 1.0                    # longer than a door takes to shut, so
+                                      # the lift never leaves on a closing door
 DOOR_OPEN_TIME = 5.0                  # then they close on their own
 
 WALL_TEX = 'sci_fi_metal_wall_panel.jpg'
@@ -196,7 +199,8 @@ gs.save_gui_file(tablet_gui, str(ROOT / 'assets' / 'gui' / 'lift_tablet.fiogui')
 
 # Each floor's call panel: a small GUI beside the shaft door that is just one
 # CALL button, greyed out while a ride is under way.
-PANEL_X, PANEL_W, PANEL_H, PANEL_Y0 = 112.0, 36.0, 48.0, 44.0
+PANEL_W, PANEL_H, PANEL_Y0 = 36.0, 48.0, 44.0
+PANEL_X = DOOR_W / 2 + 64.0               # right of the door and its frame
 
 
 def call_gui(n):
@@ -210,6 +214,7 @@ def call_gui(n):
 
 
 # --- Each floor: shaft door, frame, call panel, lamps -------------------------
+LAMPS = ((-224.0, -64.0), (224.0, -64.0), (0.0, -220.0))   # ceiling lamps (x, z)
 DOOR_Z0, DOOR_Z1 = RZ1 + 12.0, RZ1 + 20.0     # inside the north wall
 for i, f in enumerate(FLOORS):
     n = i + 1
@@ -238,7 +243,7 @@ for i, f in enumerate(FLOORS):
     gs.set_layout(panel, 'south', call_gui(n))
 
     # Ceiling lamps.
-    for j, (lx, lz) in enumerate(((-160.0, -64.0), (160.0, -64.0), (0.0, -220.0))):
+    for j, (lx, lz) in enumerate(LAMPS):
         span('F%d_Lamp_%d' % (n, j + 1), lx - 64.0, lx + 64.0, f + STOREY - SLAB - 4.0,
              f + STOREY - SLAB, lz - 24.0, lz + 24.0,
              textures=tex(TRIM_TEX, down=LAMP_TEX))
@@ -253,7 +258,7 @@ things = [make_thing(PlayerStart, 'PlayerStart_1', (40.0, 52.0, -170.0),
 for i, f in enumerate(FLOORS):
     n = i + 1
     things.append(make_thing(PathNode, 'Floor%d' % n, (0.0, f - CAR_T / 2, car_cz)))
-    for j, (lx, lz) in enumerate(((-160.0, -64.0), (160.0, -64.0), (0.0, -220.0))):
+    for j, (lx, lz) in enumerate(LAMPS):
         things.append(make_thing(Light, 'F%d_Light_%d' % (n, j + 1),
                                  (lx, f + 176.0, lz), radius=520.0, intensity=0.9))
     things.append(make_thing(Light, 'F%d_Light_Shaft' % n, (0.0, f + 150.0, SZ1 - 40.0),
@@ -265,7 +270,7 @@ for i, f in enumerate(FLOORS):
                              sound_file='activate.wav', radius=700.0, volume=0.8))
     # Signs: the floor's number left of the door, the indicator above it,
     # and the floor's number on the shaft's back wall (seen from the car).
-    things.append(make_thing(Decal, 'F%d_Sign' % n, (-130.0, f + 110.0, RZ1),
+    things.append(make_thing(Decal, 'F%d_Sign' % n, (-DOOR_W / 2 - 72.0, f + 110.0, RZ1),
                              texture='', text='FLOOR\n%d' % n, font='Fio UI Bold',
                              text_colour='Black', width=72.0, height=96.0, depth=8.0,
                              yaw=-90.0, pitch=0.0))
@@ -280,11 +285,11 @@ for i, f in enumerate(FLOORS):
                              yaw=-90.0, pitch=0.0, emissive=True,
                              emissive_intensity=0.3, emissive_radius=96.0))
 # The lift's logic: two relays beside the shaft on floor 1 (see the wiring).
-things.append(make_thing(LogicRelay, 'Lift_Go', (-200.0, FLOORS[0] + 120.0, 300.0)))
-things.append(make_thing(LogicRelay, 'Lift_Ride', (-240.0, FLOORS[0] + 120.0, 300.0),
+things.append(make_thing(LogicRelay, 'Lift_Go', (-SX - WALL - 40.0, FLOORS[0] + 120.0, 300.0)))
+things.append(make_thing(LogicRelay, 'Lift_Ride', (-SX - WALL - 80.0, FLOORS[0] + 120.0, 300.0),
                          disabled=True))
 things.append(make_thing(Light, 'Lift_Light', (0.0, FLOORS[0] + 170.0, car_cz),
-                         radius=420.0, intensity=1.4, colour=[255, 240, 215],
+                         radius=560.0, intensity=1.4, colour=[255, 240, 215],
                          parent_mover='Lift',
                          parent_offset=[0.0, 170.0 + CAR_T / 2, 0.0]))
 # The tablet's own glow: a soft light the screen's blue, just in front of it,
@@ -296,8 +301,8 @@ things.append(make_thing(Light, 'Lift_Tablet_Glow', SCREEN_GLOW,
                          parent_mover='Lift',
                          parent_offset=[SCREEN_GLOW[0], SCREEN_GLOW[1] - (FLOORS[0] - CAR_T / 2),
                                         0.0]))
-things.append(make_thing(Light, 'Shaft_Top_Light', (0.0, ROOF - 80.0, 300.0),
-                         radius=520.0, intensity=0.7, colour=[200, 230, 255]))
+things.append(make_thing(Light, 'Shaft_Top_Light', (0.0, ROOF - 80.0, (NZ1 + SZ1) / 2),
+                         radius=640.0, intensity=0.7, colour=[200, 230, 255]))
 
 # --- Furniture: a little of the bundled furniture pack on each floor ----------
 PLANT = 'assets/models/Retro_Rubber_Plant.obj'
