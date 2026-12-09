@@ -7,8 +7,7 @@ import sys
 
 import pytest
 
-pytest.importorskip('PyQt5')
-from engine import gui_surface as gs                  # noqa: E402
+from engine import gui_surface as gs
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
