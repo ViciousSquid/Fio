@@ -27,7 +27,7 @@ Beside a texture `<name>.<ext>` there can be up to three files:
 |---|---|
 | Surface textures (anything under `assets/textures`, including `terrain/` and `decals/`, and model textures) | Yes. |
 | Tool textures: `nodraw*`, `trigger*`, `clip*`, `gravity*`, everything under `tools/` and `Dev/`, `default.png`, `black.jpeg` | No: flat on purpose (flat normal, no occlusion, fully rough, not metal, not emissive, no parallax). See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures). |
-| `water_normal.png` (already a normal map), light cookies (`cookies/`), effect sprites (`effects/`), GIFs | No: not surfaces. |
+| `water_normal.png` (already a normal map), light cookies (`cookies/`), effect sprites (`effects/`), GIFs | No: not surfaces. An animated GIF with a `.mat.json` beside it is the exception: it gets maps, made from its first frame, while its frames still play over them. That is how an LED wall glows (see `led_smoke.mat.json`: `emission_threshold` -1 makes every texel emit). |
 
 ## The sidecar: `<name>.mat.json`
 
@@ -123,7 +123,7 @@ To tune a texture: run the tool once so it has a sidecar, edit the sidecar, run 
 | **Generated maps (committed)** | Baked by the tool and beside the texture. |
 | **Hand-made maps** | Maps beside it with no `"generated"` block. |
 | **Tool texture (flat)** | Flat on purpose. |
-| **Not a surface (no maps)** | Never gets maps (cookies, effects, GIFs). |
+| **Not a surface (no maps)** | Never gets maps (cookies, effects, GIFs without a sidecar). |
 
 The rows are in that order, so the textures that most want attention come first; a line above the table counts each status.
 

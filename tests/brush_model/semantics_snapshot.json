@@ -84,10 +84,11 @@
   "inconsistencies": {}
  },
  "Office_Corridor.json": {
-  "brushes": 97,
-  "digest": "dc530e65e0e2d4cba0fb4c427a5ce85d9101ebff539d7822d1adaebbfec7611b",
+  "brushes": 247,
+  "digest": "26e3333962efac81f81c581189fa5c40d9631ba645b4d437fd3aa85576b3f71b",
   "encodings": {
-   "box": 97
+   "box": 233,
+   "convex": 14
   },
   "inconsistencies": {}
  },
@@ -184,6 +185,15 @@
   "digest": "b89b314bf40cabb67892ec31774c6b2be8a0dffcf8d45c6074aa76c4ab5740f7",
   "encodings": {
    "box": 11
+  },
+  "inconsistencies": {}
+ },
+ "conference_room.json": {
+  "brushes": 68,
+  "digest": "8ce24fa071b269399455c4ca91030ac5896177fe16172f6e43fd6afd45181acc",
+  "encodings": {
+   "box": 54,
+   "convex": 14
   },
   "inconsistencies": {}
  },
