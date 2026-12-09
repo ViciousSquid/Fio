@@ -23,6 +23,15 @@ usage: python tools/make_gui_screen_models.py [OUT_DIR] [--all]
 import os
 import sys
 
+
+def _scale_lines(name):
+    """The model's ``# fio:scale=`` line (tools/make_office_pack.SCALES), as
+    a list: empty when it has none."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import make_office_pack
+    line = make_office_pack.scale_line(name)
+    return [line] if line else []
+
 _ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
 #: Where the models go: a folder, or None for the office pack.
 OUT = _ARGS[0] if _ARGS else None
@@ -117,7 +126,7 @@ class Mesh:
 
     def write(self, name, header, mtl_text):
         obj = [f'# {line}' if line else '#' for line in header.splitlines()]
-        obj += ['# fio:up=y', f'mtllib {name}.mtl', f'o {name}']
+        obj += ['# fio:up=y'] + _scale_lines(name + '.obj') + [f'mtllib {name}.mtl', f'o {name}']
         obj += ['v %g %g %g' % v for v in self.verts]
         obj += ['vt %g %g' % t for t in self.uvs]
         obj += ['vn %g %g %g' % n for n in self.normals]

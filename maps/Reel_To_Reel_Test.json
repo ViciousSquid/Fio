@@ -1,5 +1,6 @@
 {
     "version": 4,
+    "mass_unit": "kg",
     "things": [
         {
             "type": "playerstart",
@@ -103,12 +104,12 @@
             "type": "prop",
             "pos": [
                 -120.0,
-                0.5,
-                -224.0
+                0.232,
+                -240.348
             ],
             "properties": {
                 "render_mode": "model",
-                "collision_shape": "mesh",
+                "collision_shape": "simple",
                 "no_collision": false,
                 "name": "Mainframe_Tall",
                 "id": "606a6a3f-7e17-52bb-aa7c-440976a2735c",
@@ -150,12 +151,12 @@
             "type": "prop",
             "pos": [
                 120.0,
-                1.0,
-                -226.0
+                0.464,
+                -241.276
             ],
             "properties": {
                 "render_mode": "model",
-                "collision_shape": "mesh",
+                "collision_shape": "simple",
                 "no_collision": false,
                 "name": "Mainframe_Wide",
                 "id": "4934cbf5-cddd-5e56-8423-2cd7e54ca97b",
@@ -196,13 +197,13 @@
         {
             "type": "prop",
             "pos": [
-                -142.0,
-                151.5,
-                -186.95
+                -130.208,
+                70.296,
+                -223.157
             ],
             "properties": {
                 "render_mode": "model",
-                "collision_shape": "mesh",
+                "collision_shape": "simple",
                 "no_collision": true,
                 "name": "Tall_Reel_Supply",
                 "id": "7aa85a0c-540a-5803-9ded-a7c88c1f7250",
@@ -243,13 +244,13 @@
         {
             "type": "prop",
             "pos": [
-                -98.0,
-                151.5,
-                -186.95
+                -109.792,
+                70.296,
+                -223.157
             ],
             "properties": {
                 "render_mode": "model",
-                "collision_shape": "mesh",
+                "collision_shape": "simple",
                 "no_collision": true,
                 "name": "Tall_Reel_Takeup",
                 "id": "f6e86e1d-e02a-5693-a15f-d4a1872fce73",
@@ -290,13 +291,13 @@
         {
             "type": "prop",
             "pos": [
-                93.0,
-                143.0,
-                -190.15
+                107.472,
+                66.352,
+                -224.642
             ],
             "properties": {
                 "render_mode": "model",
-                "collision_shape": "mesh",
+                "collision_shape": "simple",
                 "no_collision": true,
                 "name": "Wide_Reel_Supply",
                 "id": "c852b518-093f-5182-b7cb-53603c825c58",
@@ -337,13 +338,13 @@
         {
             "type": "prop",
             "pos": [
-                147.0,
-                143.0,
-                -190.15
+                132.528,
+                66.352,
+                -224.642
             ],
             "properties": {
                 "render_mode": "model",
-                "collision_shape": "mesh",
+                "collision_shape": "simple",
                 "no_collision": true,
                 "name": "Wide_Reel_Takeup",
                 "id": "d988de22-f062-542a-82ab-0d680bdb39f4",
@@ -556,12 +557,12 @@
                 12.0
             ],
             "textures": {
-                "east": "trigger.jpg",
-                "west": "trigger.jpg",
-                "top": "trigger.jpg",
-                "down": "trigger.jpg",
-                "north": "trigger.jpg",
-                "south": "trigger.jpg"
+                "east": "tools/trigger.jpg",
+                "west": "tools/trigger.jpg",
+                "top": "tools/trigger.jpg",
+                "down": "tools/trigger.jpg",
+                "north": "tools/trigger.jpg",
+                "south": "tools/trigger.jpg"
             },
             "is_trigger": true,
             "trigger_type": "Multiple",
@@ -629,12 +630,12 @@
                 12.0
             ],
             "textures": {
-                "east": "trigger.jpg",
-                "west": "trigger.jpg",
-                "top": "trigger.jpg",
-                "down": "trigger.jpg",
-                "north": "trigger.jpg",
-                "south": "trigger.jpg"
+                "east": "tools/trigger.jpg",
+                "west": "tools/trigger.jpg",
+                "top": "tools/trigger.jpg",
+                "down": "tools/trigger.jpg",
+                "north": "tools/trigger.jpg",
+                "south": "tools/trigger.jpg"
             },
             "is_trigger": true,
             "trigger_type": "Multiple",

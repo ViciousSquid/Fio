@@ -15,10 +15,14 @@ from engine import gui_surface as gs
 from engine import gui_surface_gl
 from tests.helpers.paths import REPO_ROOT, repo_path
 
+#: The monitors were modelled in centimetres and load at the player's scale
+#: (their ``# fio:scale=``); the kiosk was made at the player's height.
+CM = 0.5556
+
 MODELS = {
     # model: (screen width / height, size of the screen in units)
-    'Retro_CRT_Monitor.obj': (4 / 3, (30.0, 22.5)),
-    'Flat_Panel_Monitor.obj': (16 / 9, (53.2, 29.925)),
+    'Retro_CRT_Monitor.obj': (4 / 3, (30.0 * CM, 22.5 * CM)),
+    'Flat_Panel_Monitor.obj': (16 / 9, (53.2 * CM, 29.925 * CM)),
     'Info_Kiosk.obj': (9 / 16, (34.0, 60.44)),
 }
 
@@ -123,7 +127,7 @@ def test_a_sprite_prop_shows_no_screen():
 def test_the_screen_moves_turns_and_scales_with_the_prop():
     prop = _Prop('Flat_Panel_Monitor.obj', pos=(100.0, 40.0, 120.0))
     before = gs.face_frame(prop, 'screen')
-    assert np.allclose(before.origin, (100.0 - 26.6, 40.0 + 46.125, 121.0))
+    assert np.allclose(before.origin, (100.0 - 26.6 * CM, 40.0 + 46.125 * CM, 120.0 + 1.0 * CM))
     prop.properties['rotation'] = [0.0, 180.0, 0.0]
     turned = gs.face_frame(prop, 'screen')
     assert np.allclose(turned.normal, (0.0, 0.0, -1.0), atol=1e-6)
@@ -138,8 +142,8 @@ def test_the_screen_moves_turns_and_scales_with_the_prop():
 def test_a_quarter_turned_gui_lies_across_the_screen():
     prop = _Prop('Flat_Panel_Monitor.obj')
     frame = gs.face_frame(prop, 'screen', {'rotation': 90})
-    assert frame.width == pytest.approx(29.925)
-    assert frame.height == pytest.approx(53.2)
+    assert frame.width == pytest.approx(29.925 * CM)
+    assert frame.height == pytest.approx(53.2 * CM)
     assert np.allclose(frame.normal, (0.0, 0.0, 1.0))
 
 
@@ -292,7 +296,7 @@ def test_use_on_a_props_screen_fires_its_button_on_the_prop():
 
 def test_the_props_own_collision_does_not_hide_its_screen_but_a_wall_does():
     prop, _layout = _gui_prop()
-    own = {'pos': [0, 30, 0], 'size': [56, 47, 16], '_model_collision': True,
+    own = {'pos': [0, 17, 0], 'size': [31, 26, 9], '_model_collision': True,
            '_physics_entity': prop}
     gui, _fired = _played(prop, _Rows([(own, 5.0)]))
     assert gui.find_focus() is not None

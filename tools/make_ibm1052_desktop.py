@@ -25,6 +25,11 @@ import make_office_pack  # noqa: E402
 SOURCE = make_office_pack.member('IBM_1052_IO_Printer_Keyboard.obj')
 NAME = 'IBM_1052_Desktop.obj'
 
+
+def _scale_lines(name):
+    line = make_office_pack.scale_line(name)
+    return [line] if line else []
+
 #: The objects of the floor-standing model that a desk takes the place of.
 DROPPED = ('Support pedestal', 'Support braces', 'Thick mains cable', 'Signal cable')
 #: The feet: (x, z) centres under the shell's corners, their half-size, and
@@ -63,8 +68,8 @@ def desktop(text):
     top = min(vertices[i - 1][1] for kind, f in shell['faces'] if kind == 'f' for i in f) - drop
     lines = ['# IBM 1052 I/O Printer-Keyboard, desktop version (no pedestal)',
              '# Made from IBM_1052_IO_Printer_Keyboard.obj by tools/make_ibm1052_desktop.py.',
-             '# Y-up; desk origin; operator/front side faces +Z; centimetres.',
-             'mtllib IBM_1052_IO_Printer_Keyboard.mtl']
+             '# Y-up; desk origin; operator/front side faces +Z; centimetres.'] + _scale_lines(
+                 NAME) + ['mtllib IBM_1052_IO_Printer_Keyboard.mtl']
     index = {}
     for old in used:
         x, y, z = vertices[old - 1]

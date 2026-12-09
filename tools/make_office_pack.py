@@ -72,6 +72,120 @@ IBM_FOLDER = 'assets/models/ibm360/'
 
 _DATE = (1980, 1, 1, 0, 0, 0)
 
+#: A model modelled in centimetres, at Fio's scale: the player is 100 units
+#: tall, 1.8 m, so a centimetre is 100 / 180 of a unit.
+CM = 0.5556
+
+#: Each model's scale to the player, by file name: written into the model
+#: (``# fio:scale=`` in an OBJ, ``asset.extras.fio_scale`` in a GLB), which
+#: the loaders apply, so the file keeps the coordinates it was modelled in.
+#:
+#: The furniture was modelled in centimetres, near enough; each is set so it
+#: sits right beside a 100-unit player and fits what it goes with: the swivel
+#: chair slides under the desk between its pedestals (arms 30.2 wide and 37
+#: high into a knee space 31.4 by 41), a dining chair's seat (28.6) under the
+#: dining table's apron (30.4). The info kiosk and the rubber plant were made
+#: at the player's height (100) and keep it.
+#:
+#: The System/360 machines are generic recreations: each is sized to the
+#: real unit it stands for (approximate, from period dimensions and
+#: photographs with people beside them): a tape unit with its control box
+#: 168 cm tall, about a person's height; a CPU frame 152; the big lamp-panel
+#: console 183 (its panel stands above head height); a control unit 152; a
+#: 1403 printer 127; a card reader 122; a 2311 disk drive 97. The
+#: reel-to-reel machines are tape units too (168 cm), and their reels, and
+#: the rack of reels, take the same factor so the reels stay on their hubs.
+TAPE = 0.464
+SCALES = {
+    'Retro_Office_Desk.obj': 0.57,
+    'Retro_Chocolate_Swivel_Chair.obj': 0.52,
+    'Retro_Office_Filing_Cabinet.obj': CM,
+    'Retro_Dining_Chair_Cream.obj': 0.68,
+    'Retro_Dining_Chair_Orange.obj': 0.68,
+    'Retro_Simple_Dining_Table.obj': 0.95,
+    'Retro_Rubber_Plant.obj': 1.0,
+    'Retro_CRT_Monitor.obj': CM,
+    'Retro_CRT_Keyboard.obj': CM,
+    'Flat_Panel_Monitor.obj': CM,
+    'IBM_1052_IO_Printer_Keyboard.obj': CM,
+    'IBM_1052_Desktop.obj': CM,
+    'ibm360_magnetic_tape_drive.obj': 0.648,
+    'ibm360_mainframe_cabinet.obj': 0.571,
+    'ibm360_control_console.obj': CM,
+    'ibm360_peripheral_control_cabinet.obj': CM,
+    'ibm360_line_printer.obj': 0.716,
+    'ibm360_card_reader.obj': CM,
+    'ibm360_disk_storage_unit.obj': 0.442,
+    'ibm360_operator_console.obj': CM,
+    'tape_reel_rack.obj': TAPE,
+    'reel_mainframe_tall.glb': TAPE,
+    'reel_mainframe_wide.glb': TAPE,
+    'tape_reel_blue.glb': TAPE,
+    'tape_reel_cream.glb': TAPE,
+    'tape_reel_orange.glb': TAPE,
+}
+
+
+def scale_for(name):
+    """The scale of the model *name* (a file or project path), or None."""
+    name = name.replace('\\', '/')
+    base = name.rsplit('/', 1)[-1]
+    if base in SCALES:
+        return SCALES[base]
+    if base.startswith('ibm360_') and base.endswith('.obj'):
+        return CM                               # a System/360 machine not listed
+    return None
+
+
+def scale_line(name):
+    """The ``# fio:scale=`` line for the OBJ *name*, or None."""
+    factor = scale_for(name)
+    return None if factor is None else '# fio:scale=%g' % factor
+
+
+def _obj_tagged(text, line):
+    lines = text.split('\n')
+    tagged = [i for i, l in enumerate(lines)
+              if l.strip().lower().replace(' ', '').startswith('#fio:scale=')]
+    if tagged:
+        # A scale changed in SCALES replaces the one written before.
+        lines[tagged[0]] = line
+        return '\n'.join(lines)
+    at = 0
+    while at < len(lines) and lines[at].startswith('#'):
+        at += 1
+    return '\n'.join(lines[:at] + [line] + lines[at:])
+
+
+def _glb_tagged(data, factor):
+    import json
+    import struct
+    length = struct.unpack('<I', data[12:16])[0]
+    document = json.loads(data[20:20 + length])
+    extras = document.setdefault('asset', {}).setdefault('extras', {})
+    if extras.get('fio_scale') == factor:
+        return data
+    extras['fio_scale'] = factor
+    chunk = json.dumps(document, separators=(',', ':')).encode('utf-8')
+    chunk += b' ' * (-len(chunk) % 4)
+    rest = data[20 + length:]
+    total = 12 + 8 + len(chunk) + len(rest)
+    return (data[:4] + struct.pack('<II', struct.unpack('<I', data[4:8])[0], total)
+            + struct.pack('<I', len(chunk)) + b'JSON' + chunk + rest)
+
+
+def tagged(name, payload):
+    """*payload* (the member *name*) carrying its scale: unchanged when it
+    has none or carries it already."""
+    factor = scale_for(name)
+    if factor is None:
+        return payload
+    if name.endswith('.obj'):
+        return _obj_tagged(payload.decode('utf-8'), scale_line(name)).encode('utf-8')
+    if name.endswith('.glb'):
+        return _glb_tagged(payload, factor)
+    return payload
+
 
 def member(name):
     """The project path of a model file named relative to assets/models."""
@@ -124,7 +238,7 @@ def update(changes):
     """Replace or add members (``{project path: bytes}``), each in its pack."""
     for path in sorted({pack_for(name) for name in changes}):
         data = current(path)
-        data.update({name: payload for name, payload in changes.items()
+        data.update({name: tagged(name, payload) for name, payload in changes.items()
                      if pack_for(name) == path})
         write(data, path)
 
@@ -146,7 +260,8 @@ def build(remove_sources=False):
     if missing:
         raise SystemExit('missing: ' + ', '.join(missing))
     for path in (PACK, IBM_PACK):
-        data = {name: payload for name, payload in found.items() if pack_for(name) == path}
+        data = {name: tagged(name, payload) for name, payload in found.items()
+                if pack_for(name) == path}
         write(data, path)
         print(f'{path}: {len(data)} files')
     if remove_sources:

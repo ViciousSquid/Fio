@@ -25,6 +25,10 @@ IBM_OBJS = ('ibm360/ibm360_mainframe_cabinet', 'ibm360/ibm360_peripheral_control
         'ibm360/ibm360_magnetic_tape_drive', 'ibm360/ibm360_line_printer',
         'ibm360/ibm360_card_reader', 'ibm360/ibm360_disk_storage_unit',
         'ibm360/ibm360_operator_console', 'ibm360/ibm360_control_console')
+#: Models made in centimetres load at the player's scale (100 units, 1.8 m):
+#: tools/make_office_pack.SCALES, written into each as ``# fio:scale=``.
+CM = 0.5556
+
 GLBS = ('reel_mainframe_tall', 'reel_mainframe_wide',
         'tape_reel_blue', 'tape_reel_cream', 'tape_reel_orange')
 
@@ -87,7 +91,7 @@ def test_the_crt_keyboard_keys_are_laid_out_under_their_legends():
                 if m == index for c in tri]
     keys = xs('key_alpha') + xs('key_function') + xs('key_modifier')
     legends = xs('key_legend')
-    assert max(keys) - min(keys) > 30.0
+    assert max(keys) - min(keys) > 30.0 * CM
     assert min(keys) < min(legends) and max(legends) < max(keys)
     # No empty strip in front of the keys: the key well ends as close to
     # the front row as to the back one.
@@ -109,7 +113,7 @@ def test_the_desktop_1052_stands_on_the_desk_without_its_pedestal(tmp_path):
     desk_y = [v[1] for v in desk.vertices]
     assert min(desk_y) == pytest.approx(0.0, abs=1e-6)
     # About 57 lower: the pedestal's height, less the feet.
-    assert max(floor_y) - max(desk_y) == pytest.approx(57.0, abs=0.01)
+    assert max(floor_y) - max(desk_y) == pytest.approx(57.0 * CM, abs=0.01)
     assert set(desk.materials) == set(floor.materials)
     # The pack holds what the tool writes.
     subprocess.run([sys.executable, repo_path('tools', 'make_ibm1052_desktop.py'), str(tmp_path)],
@@ -143,7 +147,8 @@ def test_the_control_console_faces_front_with_its_panel_laid_out_from_the_left()
     ys = [v[1] for v in loader.vertices]
     zs = [v[2] for v in loader.vertices]
     assert min(ys) == pytest.approx(0.0, abs=1e-6)
-    assert 180.0 < max(ys) < 190.0 and 160.0 < max(xs) - min(xs) < 175.0
+    s = CM              # a 183 cm console (make_office_pack.SCALES)
+    assert 180.0 * s < max(ys) < 190.0 * s and 160.0 * s < max(xs) - min(xs) < 175.0 * s
     assert loader.materials['lamp_on'].get('hd_emissive')
     corners, materials = loader._faces.triangles()
     names = loader._faces.material_names
@@ -158,8 +163,8 @@ def test_the_control_console_faces_front_with_its_panel_laid_out_from_the_left()
     # amber ones low on the panel, is on the left seen from the front.
     index = names.index('lamp_red_on')
     low = [loader.vertices[c[0]] for tri, mat in zip(corners, materials) if mat == index
-           for c in tri if loader.vertices[c[0]][1] < 130.0]
-    assert low and sum(p[0] for p in low) / len(low) > 30.0
+           for c in tri if loader.vertices[c[0]][1] < 130.0 * s]
+    assert low and sum(p[0] for p in low) / len(low) > 30.0 * s
     # No wheels and no name plate: it stands on its base.
     assert 'sign' not in loader.materials and 'steel' not in loader.materials
 
@@ -180,9 +185,12 @@ def test_the_reel_rack_is_mostly_cream_reels():
 
 def test_the_operator_console_is_the_original_file():
     """It arrived with a damaged stream; tools/make_ibm360_models.py writes
-    it again byte for byte (the CRC-32 and size the uploaded zip recorded)."""
+    it again byte for byte (the CRC-32 and size the uploaded zip recorded),
+    with its scale to the player (``# fio:scale=``) added."""
     with zipfile.ZipFile(IBM_PACK) as pack:
         data = pack.read('assets/models/ibm360/ibm360_operator_console.obj')
+    assert b'\n# fio:scale=0.5556\n' in data
+    data = data.replace(b'# fio:scale=0.5556\n', b'', 1)
     assert (zlib.crc32(data), len(data)) == (0xeb29857d, 12834)
 
 

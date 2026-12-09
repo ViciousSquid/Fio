@@ -38,6 +38,8 @@ Select a model and press **Add to Scene** to add it as a model [Prop](https://gi
 
 A Z-up OBJ is turned Y-up when it loads; `# fio:up=y` (or `=z`) in the file overrides the guess.
 
+A model made in other units says how big it is: `# fio:scale=0.5556` in an OBJ (a model made in centimetres: the player is 100 units, 1.8 m), or `"asset": {"extras": {"fio_scale": 0.5556}}` in a GLB. It loads at that size everywhere, drawn, collided and framed for GUIs, and its file keeps the coordinates it was modelled in. Every model in the shipped packs carries one, set in `tools/make_office_pack.py` (`SCALES`).
+
 <img src="https://github.com/user-attachments/assets/3ecabc99-2b3f-46ac-b06e-3d3ff670db81" width="350">
 
 ## Maps

@@ -960,16 +960,20 @@ def model_file_bounds(path):
             text = asset_bytes(candidate).decode('utf-8', 'replace')
         except Exception:
             continue
+        from engine.obj_loader import scale_tag
         verts = []
+        scale = None
         for line in text.splitlines():
-            if line.startswith('v '):
+            if line.startswith('#'):
+                scale = scale_tag(line) or scale
+            elif line.startswith('v '):
                 parts = line.split()
                 try:
                     verts.append((float(parts[1]), float(parts[2]), float(parts[3])))
                 except (IndexError, ValueError):
                     continue
         if verts:
-            v = np.asarray(verts, dtype=float)
+            v = np.asarray(verts, dtype=float) * (scale or 1.0)
             return v.min(axis=0), v.max(axis=0)
     return None
 
