@@ -93,7 +93,7 @@ See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Colli
 - **GUI faces.** A face painted with `tools/gui` becomes an interactive, glowing screen in the manner of Doom 3: text, buttons, images and lists that the player uses by aiming and pressing Use or Fire. Buttons fire outputs on the brush, and text and conditions read [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) stores. The GUI is stored on the brush.
 - **GUI Editor.** Opened from the Surface Inspector's **GUI** button. It lays out elements on a canvas, with Properties and Elements as tabs, and **Apply** offers to reshape the brush to the GUI's proportions.
 - **GUI look and feel.** Modern buttons have square corners. A text element can sit on a strip (a banner), a button can have a corner cut off, and coming onto a usable button plays a gentle beep. In the GUI Editor, a bar under the tabs holds **+** and **−** (add and delete an element) and **Apply**.
-- **GUI files.** **New GUI** starts a blank GUI on the face. **Save GUI As...** and **Load GUI...** keep a GUI as a `.fiogui` file in `assets/gui`, to use again on any face.
+- **GUI files.** **New GUI** starts a blank GUI on the face. `assets/gui` has eleven example GUIs to start from: call, door, light and keypad panels, signs, a paged menu, and green and amber terminals with mail and notes. **Save GUI As...** and **Load GUI...** keep a GUI as a `.fiogui` file in `assets/gui`, to use again on any face.
 
 See [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor).
 

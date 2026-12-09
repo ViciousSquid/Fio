@@ -245,12 +245,34 @@ The wiring:
 
 GUIs are made to be reused across a map.
 
-- **Parameters.** Screen settings → **Parameters** holds `name=value` lines, one per line, which a text shows as `{param.name}`. Make the GUI once with `{param.title}` in its header, then give each face its own title.
+- **Parameters.** The screen's settings (click an empty part of the canvas) → **Parameters** holds `name=value` lines, one per line, which a text shows as `{param.name}`. Make the GUI once with `{param.title}` in its header, then give each face its own title.
 - **Copy GUI / Paste GUI** (the **GUI** menu) carries a whole GUI from one face to another, ready to have its parameters changed.
 - **Save GUI As... / Load GUI...** (the **GUI** menu) keeps a GUI as a `.fiogui` file, offered in `assets/gui`, and puts it on another face, in this map or any other. Loading is one undo step. The face keeps its own copy, so the map never needs the file, and changing one does not change the other. `assets/gui/lift_tablet.fiogui` is the tablet from `Elevator_Test`.
 - **SetGuiParam** changes a parameter from I/O.
 
 A brush that is a mover carries its screens with it: a panel inside a lift car moves and turns with the car.
+
+### Example GUIs
+
+`assets/gui` comes with ready-made screens to load (**GUI > Load GUI...**) and wire up. They are rebuilt by `tools/make_example_guis.py`.
+
+<img src="images/gui-editor/example-guis.png" width="900" alt="The example GUIs: call button, door control, light switch, confirm, keypad, counter, information and warning signs, a menu with pages, and green and amber terminals">
+
+| File | What it is | Outputs | Change with |
+| :--- | :--- | :--- | :--- |
+| `call_button` | One big CALL button | `OnCall` | |
+| `door_control` | OPEN and CLOSE under a banner | `OnOpen`, `OnClose` | `{param.title}`; `SetGuiText "Status,..."` |
+| `light_switch` | ON and OFF | `OnLightsOn`, `OnLightsOff` | `{param.title}` |
+| `confirm` | A question with YES and NO | `OnYes`, `OnNo` | `{param.message}` |
+| `keypad` | Keys 0-9, CLR and OK over a display | `OnKey0` … `OnKey9`, `OnClear`, `OnEnter` | `SetGuiText "Code,..."` |
+| `counter` | A number between - and + | `OnDecrease`, `OnIncrease` | `{param.label}`; `SetGuiText "Value,..."` |
+| `info_sign` | A banner and a paragraph | | `{param.title}`, `{param.text}` (`\n` for a new line) |
+| `warning_sign` | A blinking WARNING banner | | `{param.text}` |
+| `menu` | Pages: STATUS and LOGS from a main page, each with BACK | `OnLogsSelect` (the row's text) | `{param.title}`; `SetGuiText "Status,..."` |
+| `terminal_mail` | A green terminal: an inbox, each message on its own page | `OnItemsSelect` | Edit the rows and pages in the GUI Editor |
+| `terminal_notes` | An amber terminal: notes, the same way | `OnItemsSelect` | Edit the rows and pages in the GUI Editor |
+
+`lift_tablet` is the tablet from `Elevator_Test`.
 
 ## The shape of the face
 

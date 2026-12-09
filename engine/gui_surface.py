@@ -94,7 +94,7 @@ ANIMATIONS = ('none', 'scroll_up', 'scroll_down', 'scroll_left', 'scroll_right',
 SYMBOLS = ('@arrow_up', '@arrow_down', '@arrow_left', '@arrow_right',
            '@chevron_up', '@chevron_down', '@dot', '@block')
 
-#: How a GUI looks: ``modern`` (colours, fonts and rounded buttons as set)
+#: How a GUI looks: ``modern`` (colours, fonts and square buttons as set)
 #: or ``terminal`` (an old CRT: one phosphor colour on dark glass, one
 #: monospaced face, thin line boxes, inverse video; glow, grain and
 #: scanlines).
