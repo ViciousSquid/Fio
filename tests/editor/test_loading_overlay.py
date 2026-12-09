@@ -165,3 +165,35 @@ def test_file_load_uses_progress_without_starting_another_process(main_window, t
     assert 'Reading the map' in stages
     assert 'Drawing the world' in stages
     assert not overlay.active
+
+
+def test_a_map_load_makes_missing_material_maps_and_says_so(main_window, tmp_path, monkeypatch):
+    from engine import material_maps
+    level = tmp_path / 'map.json'
+    level.write_text(json.dumps({'version': 3, 'things': [], 'brushes': [
+        {'pos': [0, 0, 0], 'size': [64, 64, 64], 'textures': {'north': 'new_panel.png'}}]}))
+    asked = []
+
+    def prepare(textures, progress=None, **_k):
+        asked.append(list(textures))
+        progress(0, 2, 'new_panel.png')
+        progress(1, 2, 'other.png')
+        return 2
+
+    monkeypatch.setattr(material_maps, 'prepare', prepare)
+    stages = []
+    overlay = main_window.loading_overlay
+    original_step = overlay.step
+
+    def track(stage, percent=None):
+        stages.append(stage)
+        assert overlay.active
+        original_step(stage, percent)
+
+    monkeypatch.setattr(overlay, 'step', track)
+    assert main_window.load_level_file(str(level))
+    assert asked == [['new_panel.png']]
+    assert 'Generating materials 1/2: new_panel' in stages
+    assert 'Generating materials 2/2: other' in stages
+    # Before the world is drawn: nothing draws flat for want of maps.
+    assert stages.index('Generating materials 2/2: other') < stages.index('Drawing the world')

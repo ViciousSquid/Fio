@@ -322,6 +322,18 @@ if __name__ == "__main__":
     splash.show()
     splash.set_progress(5, "Configuring OpenGL...")
 
+    # Material maps the stock textures are missing (a texture added without
+    # them) are made now, saying so, not while the first map is drawn.
+    try:
+        from engine import material_maps
+        material_maps.prepare(
+            material_maps.stock_textures(),
+            lambda done, total, name: splash.set_progress(
+                5 + (20 * done) // max(1, total),
+                material_maps.progress_text(done, total, name)))
+    except Exception as exc:
+        print(f"[Startup] material maps not prepared: {exc}")
+
     splash.set_progress(25, "Building editor UI...")
 
     window = MainWindow(root_directory)

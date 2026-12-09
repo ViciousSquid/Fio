@@ -645,3 +645,149 @@ def matches_any(rel_path, patterns):
     name = rel.rsplit('/', 1)[-1]
     return any(fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(name, pattern)
                for pattern in patterns)
+
+
+# -- generating ahead of time ---------------------------------------------------
+
+def _texture_file(rel_path):
+    """The asset path of texture *rel_path* (relative to ``assets/textures``),
+    or None when it would leave the folder."""
+    from engine.asset_paths import confined_path
+    return confined_path('assets', 'textures', _norm_rel(rel_path))
+
+
+def _has_companions(path):
+    """Whether *path* has a normal and a material map beside it (loose or in
+    an archive), as the renderer looks for them."""
+    from engine.asset_archives import asset_exists
+    base = os.path.splitext(path)[0]
+    return all(any(asset_exists(base + suffix + ext) for ext in COMPANION_EXTENSIONS)
+               for suffix in ('_n', '_m'))
+
+
+def _cached(data, cache=None):
+    folder = cache or cache_dir()
+    key = cache_key(data)
+    return (os.path.isfile(os.path.join(folder, key + '_n.png'))
+            and os.path.isfile(os.path.join(folder, key + '_m.png')))
+
+
+def missing(rel_paths, cache=None):
+    """``[(rel_path, image bytes)]`` of the textures in *rel_paths* (relative
+    to ``assets/textures``) whose maps the HD renderer would have to make:
+    surface textures with no maps beside them and none in the cache yet.
+    Tool textures, effects, cookies and companions are left out, and so is
+    a file that cannot be read."""
+    from engine.asset_archives import asset_bytes, asset_exists
+    found, seen = [], set()
+    for rel in rel_paths:
+        rel = _norm_rel(rel)
+        if not rel or rel.lower() in seen:
+            continue
+        seen.add(rel.lower())
+        if is_tool_texture(rel) or not is_surface_texture(rel):
+            continue
+        path = _texture_file(rel)
+        if path is None or not asset_exists(path) or _has_companions(path):
+            continue
+        try:
+            data = asset_bytes(path)
+        except Exception:
+            continue
+        if data and not _cached(data, cache):
+            found.append((rel, data))
+    return found
+
+
+def stock_textures(root='assets'):
+    """Every surface texture under ``<root>/textures``, loose or archived,
+    relative to that folder."""
+    from engine.asset_archives import asset_files
+    folder = os.path.join(root, 'textures')
+    out = []
+    for path in asset_files(folder, IMAGE_EXTENSIONS):
+        rel = os.path.relpath(path, folder).replace(os.sep, '/')
+        if is_surface_texture(rel) and not is_tool_texture(rel):
+            out.append(rel)
+    return out
+
+
+def level_textures(level_data):
+    """The textures a map's brushes are painted with (``texture``, every
+    face's in ``textures`` and every cut face's in ``geometry.planes``), relative to ``assets/textures``, in first-use
+    order."""
+    out, seen = [], set()
+
+    def add(value):
+        if isinstance(value, str) and value.strip():
+            rel = _norm_rel(value.strip())
+            if rel.lower().startswith('textures/'):
+                rel = rel[len('textures/'):]
+            if rel.lower() not in seen:
+                seen.add(rel.lower())
+                out.append(rel)
+
+    brushes = level_data.get('brushes') if isinstance(level_data, dict) else None
+    for brush in brushes or ():
+        if not isinstance(brush, dict):
+            continue
+        add(brush.get('texture'))
+        faces = brush.get('textures')
+        if isinstance(faces, dict):
+            for value in faces.values():
+                add(value.get('texture') if isinstance(value, dict) else value)
+        geometry = brush.get('geometry')
+        planes = geometry.get('planes') if isinstance(geometry, dict) else None
+        for plane in planes if isinstance(planes, list) else ():
+            if isinstance(plane, dict):
+                add(plane.get('texture'))
+    return out
+
+
+def prepare(rel_paths, progress=None, cache=None, workers=2):
+    """Make, now, the maps the HD renderer would otherwise make while
+    drawing (each surface then draws flat until its maps are in): for every
+    texture of *rel_paths* that :func:`missing` names, :func:`ensure_cached`
+    on *workers* threads.
+
+    *progress* is called on this thread as ``progress(done, total, name)``
+    -- before the first texture (``done`` 0) and as each one finishes, and
+    also every tenth of a second while one is being made, so a loading
+    screen can say what is happening and keep moving. Returns how many
+    textures were made."""
+    todo = missing(rel_paths, cache)
+    if not todo:
+        return 0
+    total = len(todo)
+    if progress is not None:
+        progress(0, total, todo[0][0])
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    made = 0
+    with ThreadPoolExecutor(max_workers=max(1, int(workers)),
+                            thread_name_prefix='fio-material-prepare') as pool:
+        pending = {pool.submit(ensure_cached, data, None, cache): rel
+                   for rel, data in todo}
+        done_count, last = 0, todo[0][0]
+        while pending:
+            finished, _left = wait(list(pending), timeout=0.1,
+                                   return_when=FIRST_COMPLETED)
+            for job in finished:
+                rel = pending.pop(job)
+                done_count += 1
+                try:
+                    if job.result():
+                        made += 1
+                except Exception:
+                    pass
+                last = rel
+            if progress is not None:
+                name = (next(iter(pending.values())) if pending
+                        else last)
+                progress(done_count, total, name)
+    return made
+
+
+def progress_text(done, total, name):
+    """What a loading screen says while :func:`prepare` works."""
+    shown = os.path.splitext(name.rsplit('/', 1)[-1])[0]
+    return f"Generating materials {min(done + 1, total)}/{total}: {shown}"

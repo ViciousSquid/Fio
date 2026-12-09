@@ -68,10 +68,11 @@ Example, a metal panel with glowing lights:
 |---|---|
 | **Hand-made** | `_n` and `_m` beside the texture, made by a person. Used as they are. |
 | **Generated (committed)** | Baked beside the texture by `tools/make_material_maps.py`, tunable in the sidecar. The stock textures have these. |
-| **Generated at load** | No maps beside the texture: HD_High makes them from the picture when it is first drawn, with the default parameters, and keeps them in a cache. Correct, but the first load pays for it, the result cannot be tuned, and it gets no parallax (a guessed height is not worth relief). |
+| **Generated at load** | No maps beside the texture: Fio makes them from the picture with the default parameters, and keeps them in a cache: at startup for the stock textures and while a map loads for its textures, with the startup splash and the loading panel saying so ("Generating materials 2/5: ship-panel"), or else when HD_High first draws it. Correct, but the first load pays for it, the result cannot be tuned, and it gets no parallax (a guessed height is not worth relief). |
 
 ### Generation at load: worker thread and cache
 
+- **Ahead of time.** At startup Fio makes the maps every stock texture under `assets/textures` is missing, and opening a map (including a level change in Play) makes those its brushes' textures are missing, before the map is drawn. Each texture is named on the splash or the loading panel as it is made. Only textures with no maps beside them and none in the cache are made, so after the first time there is nothing to do and nothing is shown (`material_maps.prepare`).
 - Making maps is NumPy and file work only, so it runs on a pool of two worker threads (`fio-materials`); no OpenGL happens off the drawing thread. A surface is drawn flat until its maps are in.
 - Decoding and uploading are spread out: at most two textures' maps are uploaded a frame, so a texture coming into view never stalls the frame.
 - The cache is `$FIO_MATERIAL_CACHE` when that environment variable is set, otherwise `cache/materials` in Fio's per-user data folder, never the install folder. The cache is disposable and per machine; deleting it only means the maps are made again.

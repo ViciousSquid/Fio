@@ -173,6 +173,20 @@ def _loading_step(window, stage, percent=None):
         overlay.step(stage, percent)
 
 
+def _prepare_material_maps(window, level_data):
+    """Make the material maps a map's textures are missing now, under the
+    loading panel and saying so, rather than while the map is drawn (each
+    surface draws flat until its maps are in): engine.material_maps.prepare."""
+    try:
+        from engine import material_maps
+        material_maps.prepare(
+            material_maps.level_textures(level_data),
+            lambda done, total, name: _loading_step(
+                window, material_maps.progress_text(done, total, name)))
+    except Exception as exc:                    # never stops a map loading
+        print(f"[MainWindow] material maps not prepared: {exc}")
+
+
 def _non_finite_at(value, path=""):
     """Where in *value* the first NaN or infinite number is (for example
     ``brushes[3] ('wall').pos[1]``), or None."""
@@ -6642,6 +6656,7 @@ class MainWindow(CurveCommands, QMainWindow):
                 print(f"ERROR loading level {map_path}: {e}")
                 self.show_toast(f"Failed to load level: {e}", is_error=True)
                 return False
+            _prepare_material_maps(self, level_data)
             if not self._load_level(level_data, None, destination_spawn, from_game):
                 return False
         self.unsaved_changes = False
@@ -6679,6 +6694,7 @@ class MainWindow(CurveCommands, QMainWindow):
                     report_missing(filePath, 'map', 'a level change' if from_game else 'open map')
                 self.show_toast(f"Failed to load level: {e}", is_error=True)
                 return False
+            _prepare_material_maps(self, level_data)
             loaded = self._load_level(level_data, filePath, destination_spawn, from_game)
             if loaded:
                 self.map_minified = minified
