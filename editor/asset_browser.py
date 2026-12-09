@@ -1599,8 +1599,8 @@ class AssetBrowserTab(QWidget):
         self._folder_before_decals = None
 
         # Create a container widget for buttons to allow stretching.
-        # The texture tab keeps FACE, FIT, the Inspector, Tint and Decal
-        # together on the right; the stretch before them follows the width.
+        # The texture tab has FACE and FIT on the left and the Inspector, Tint
+        # and Decal on the right; the stretch between them follows the width.
         button_container = QWidget()
         button_layout = QHBoxLayout(button_container)
         button_layout.setContentsMargins(0, 0, 0, 0)
@@ -1633,8 +1633,8 @@ class AssetBrowserTab(QWidget):
             self.add_btn.clicked.connect(self.on_add_clicked)
             button_layout.addWidget(self.add_btn)
         else:
-            button_layout.addStretch()
-
+            # FACE and FIT on the left, beside the folder toggle; the
+            # Inspector, Tint and DECAL on the right.
             # Face Mode's toggle, beside the button that opens the panel a
             # picked face is edited in.
             self.face_btn = QPushButton("FACE")
@@ -1663,6 +1663,7 @@ class AssetBrowserTab(QWidget):
                 "Surface Inspector's Fit W / H set how many times it repeats.")
             self.fit_btn.clicked.connect(self.on_fit_clicked)
             button_layout.addWidget(self.fit_btn)
+            button_layout.addStretch()
 
             # The Surface Inspector: an orange magnifying glass.
             self.inspector_btn = QPushButton(magnifier_icon(), "")
@@ -1714,9 +1715,9 @@ class AssetBrowserTab(QWidget):
             banner_layout.addWidget(button_container, stretch=1)
             banner_layout.addStretch()
         else:
-            # The container's own leading stretch fills the bar, so the Inspector,
-            # Tint and Decal sit together at the right at their natural
-            # widths: nothing centres them and nothing stretches them.
+            # The container's stretch (after FIT) fills the bar, so the
+            # Inspector, Tint and Decal sit together at the right at their
+            # natural widths: nothing centres them and nothing stretches them.
             banner_layout.addWidget(button_container, stretch=1)
 
         if self.tint_btn is None:

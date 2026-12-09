@@ -615,7 +615,7 @@ def test_the_asset_browser_action_bar_keeps_only_the_expected_buttons(qt_app, tm
             == {tab.inspector_btn, tab.tint_btn, tab.decal_btn})
 
 
-def test_inspect_sits_at_the_right_with_tint_and_decal(qt_app, tmp_path):
+def test_face_and_fit_sit_left_and_the_inspector_right(qt_app, tmp_path):
     from editor.asset_browser import AssetBrowserTab
 
     tab = AssetBrowserTab(str(tmp_path), ['.png'], editor=None)
@@ -630,17 +630,18 @@ def test_inspect_sits_at_the_right_with_tint_and_decal(qt_app, tmp_path):
     def right(button):
         return button.mapTo(bar, button.rect().topRight()).x()
 
-    assert (left(tab.face_btn) < left(tab.fit_btn) < left(tab.inspector_btn)
-            < left(tab.tint_btn) < left(tab.decal_btn))
-    # FACE, FIT and the Inspector sit side by side, all as tall.
+    assert (left(tab.tree_toggle_btn) < left(tab.face_btn) < left(tab.fit_btn)
+            < left(tab.inspector_btn) < left(tab.tint_btn) < left(tab.decal_btn))
+    # FACE and FIT at the left, just after the folder toggle, side by side.
+    assert 0 <= left(tab.face_btn) - right(tab.tree_toggle_btn) < 40
     assert 0 <= left(tab.fit_btn) - right(tab.face_btn) < 30
-    assert 0 <= left(tab.inspector_btn) - right(tab.fit_btn) < 30
+    assert right(tab.fit_btn) < bar.width() / 2
+    # The Inspector, Tint and Decal together at the right edge.
+    assert left(tab.inspector_btn) > bar.width() / 2
+    assert left(tab.tint_btn) - right(tab.inspector_btn) < 30
+    assert bar.width() - right(tab.decal_btn) < 30
     assert (tab.face_btn.height() == tab.fit_btn.height()
             == tab.inspector_btn.height() == tab.tint_btn.height())
-    # Together at the right edge: the slack is before INSPECT, not after it.
-    assert left(tab.tint_btn) - right(tab.inspector_btn) < 30
-    assert left(tab.face_btn) > bar.width() / 2
-    assert bar.width() - right(tab.decal_btn) < 30
     tab.close()
 
 
