@@ -177,6 +177,32 @@ def extensions(gl):
     return names
 
 
+def es_function(gl, name, restype, *argtypes):
+    """*name* from the ES library itself when PyOpenGL will not call it.
+
+    PyOpenGL gates a function on the desktop version that introduced it,
+    read from the context's version string; on "OpenGL ES 3.2" that leaves
+    ES 3.0 core calls desktop added later (``glDepthRangef`` is GL 4.1) as
+    undefined, although the driver has them. Classic's portals call it.
+    """
+    import ctypes
+    function = getattr(gl, name, None)
+    if function is not None and bool(function):
+        return function
+    prototype = ctypes.CFUNCTYPE(restype, *argtypes)
+    from OpenGL import platform
+    library = getattr(platform.PLATFORM, 'GL', None)
+    try:
+        return prototype((name, library))
+    except (AttributeError, TypeError):
+        pass
+    from OpenGL import EGL
+    address = EGL.eglGetProcAddress(name.encode())
+    if not address:
+        raise RuntimeError(f'{name} is not in this OpenGL ES driver')
+    return prototype(ctypes.cast(address, ctypes.c_void_p).value)
+
+
 def _install_calls(gl):
     import ctypes
 
@@ -203,7 +229,7 @@ def _install_calls(gl):
     def gl_draw_buffer(buffer):
         gl.glDrawBuffers(1, (ctypes.c_uint * 1)(int(buffer)))
 
-    depth_range_f = gl.glDepthRangef
+    depth_range_f = es_function(gl, 'glDepthRangef', None, ctypes.c_float, ctypes.c_float)
 
     def gl_depth_range(near, far):
         depth_range_f(float(near), float(far))

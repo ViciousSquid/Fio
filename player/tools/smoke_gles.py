@@ -104,6 +104,23 @@ def main():
         renderer.on_gl_ready()
         renderer.resize(SIZE, SIZE)
 
+        # Every GL call Classic and the host passes make is callable here.
+        # PyOpenGL leaves a call undefined when the context's version is older
+        # than the desktop GL that added it ("OpenGL ES 3.2" < 4.1 for
+        # glDepthRangef, which portals use); the ES layer binds those itself.
+        import re
+        import OpenGL.GL as gl
+        sources = [*Path('engine/renderer/forward').glob('*.py'), *Path('engine/renderer/core').glob('*.py'),
+                   Path('engine/play_passes.py'), Path('engine/gui_surface_gl.py')]
+        assert len(sources) > 10, 'Run from the staged runtime'
+        calls = {name for path in sources
+                 for name in re.findall(r'\bgl\.(gl[A-Z]\w*)\(', path.read_text(encoding='utf-8'))}
+        undefined = sorted(name for name in calls if not bool(getattr(gl, name, None)))
+        assert not undefined, f'GL calls undefined on this context: {undefined}'
+        gl.glDepthRange(1.0, 1.0)
+        gl.glDepthRange(0.0, 1.0)
+        no_gl_error('glDepthRange')
+
         def recreate_context():
             """Android's lost surface: a new context, every GL name gone."""
             nonlocal context
@@ -182,7 +199,7 @@ def main():
         renderer.close()
         no_gl_error('close')
         print("PASS: Classic world (package texture, lit), lost context, HUD/menu/controls, "
-              "packaged OBJ, level change, GL errors")
+              "packaged OBJ, level change, every GL call defined, GL errors")
     finally:
         EGL.eglMakeCurrent(display, EGL.EGL_NO_SURFACE, EGL.EGL_NO_SURFACE, EGL.EGL_NO_CONTEXT)
         EGL.eglDestroySurface(display, surface)
