@@ -355,7 +355,8 @@ class SettingsWindow(QDialog):
         self.anisotropy_combo.setToolTip(
             "Anisotropic filtering keeps floors and long walls sharp when seen\n"
             "at a grazing angle. Higher looks better and costs a little more;\n"
-            "the graphics driver's own limit still applies. Applies at once.")
+            "the graphics driver's own limit still applies, and the Classic\n"
+            "renderer uses at most 4x. Applies at once.")
         filtering_form.addRow("Anisotropy:", self.anisotropy_combo)
         filtering_group.setLayout(filtering_form)
         layout.addWidget(filtering_group)

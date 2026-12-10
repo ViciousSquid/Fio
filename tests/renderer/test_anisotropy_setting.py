@@ -33,6 +33,49 @@ def test_hd_material_maps_are_reset_when_the_setting_changes():
     assert all(v is None for _t, _n, v in names), "they take the surfaces' amount"
 
 
+def _fake_gl(monkeypatch, calls):
+    class FakeGL:
+        GL_TEXTURE_2D = 0x0DE1
+        GL_NO_ERROR = 0
+
+        def glGetFloatv(self, _name):
+            return 16.0
+
+        def glGetError(self):
+            return 0
+
+        def glTexParameterf(self, target, name, value):
+            calls.append((target, name, value))
+
+    monkeypatch.setattr(resources, "gl", FakeGL())
+    monkeypatch.setattr(resources.gl_state, "glBindTexture", lambda *_a: None)
+    return FakeGL
+
+
+@pytest.mark.parametrize("setting, ceiling, expected", [
+    (16, 16.0, 16.0), (8, 16.0, 8.0), (16, 4.0, 4.0), (8, 4.0, 4.0), (2, 4.0, 2.0)])
+def test_a_renderer_takes_no_more_than_its_ceiling(cap, monkeypatch, setting, ceiling, expected):
+    calls = []
+    _fake_gl(monkeypatch, calls)
+
+    class R(resources.ResourcesMixin):
+        ANISOTROPY_CEILING = ceiling
+        texture_manager = {"a.png": 5}
+
+    R().set_surface_anisotropy(setting)
+    assert [v for _t, _n, v in calls] == [expected]
+    calls.clear()
+    resources.apply_surface_anisotropy(ceiling)
+    assert [v for _t, _n, v in calls] == [expected], "textures loaded later too"
+
+
+def test_classic_keeps_to_4x_and_hd_high_goes_to_16x():
+    from engine.renderer.forward.renderer import ForwardRenderer
+    from engine.renderer.hd_high.renderer import HDHighRenderer
+    assert ForwardRenderer.ANISOTROPY_CEILING == 4.0
+    assert HDHighRenderer.ANISOTROPY_CEILING == 16.0
+
+
 def test_set_surface_anisotropy_resets_the_renderers_own_textures(cap, monkeypatch):
     calls = []
 

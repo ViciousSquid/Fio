@@ -79,9 +79,10 @@ def set_surface_anisotropy_cap(amount):
     return SURFACE_ANISOTROPY
 
 
-def apply_surface_anisotropy():
-    """Anisotropic filtering on the bound GL_TEXTURE_2D, if there is any."""
-    amount = surface_anisotropy()
+def apply_surface_anisotropy(ceiling=16.0):
+    """Anisotropic filtering on the bound GL_TEXTURE_2D, if there is any:
+    at most *ceiling* (the renderer's own, ``ANISOTROPY_CEILING``)."""
+    amount = min(surface_anisotropy(), float(ceiling))
     if amount > 1.0:
         gl.glTexParameterf(gl.GL_TEXTURE_2D, _TEXTURE_MAX_ANISOTROPY, amount)
 
@@ -244,6 +245,11 @@ class ModelDrawGroup:
 
 class ResourcesMixin:
     """Textures, models, effect frames and shader helpers."""
+
+    #: The most anisotropic filtering this renderer's surfaces take, whatever
+    #: Settings > Advanced > Anisotropy asks: Classic (engine.renderer.forward)
+    #: keeps to 4x for its low-power targets.
+    ANISOTROPY_CEILING = 16.0
 
     def _upload_volume_ubo(self, table, active_lights):
         """The light volumes' boxes for the lights the light block holds, in
@@ -461,7 +467,7 @@ class ResourcesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_REPEAT)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
-            apply_surface_anisotropy()
+            apply_surface_anisotropy(self.ANISOTROPY_CEILING)
             gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, img.width, img.height, 0,
                            gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, img.tobytes())
             gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
@@ -852,7 +858,7 @@ class ResourcesMixin:
         filtering on surface textures (2x to 16x), for those loaded from now on
         and, with the GL context current, every one already loaded."""
         set_surface_anisotropy_cap(amount)
-        limit = surface_anisotropy()
+        limit = min(surface_anisotropy(), float(self.ANISOTROPY_CEILING))
         if not getattr(self, 'texture_manager', None):
             return
         try:
@@ -1054,7 +1060,7 @@ class ResourcesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_REPEAT)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
-            apply_surface_anisotropy()
+            apply_surface_anisotropy(self.ANISOTROPY_CEILING)
             gl.glTexImage2D(
                 gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, img.width, img.height, 0,
                 gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, img.tobytes())

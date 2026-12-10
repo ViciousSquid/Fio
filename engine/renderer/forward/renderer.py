@@ -80,6 +80,9 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
     #: diffuse, 2 glass scene, 3 water depth, 4..11 shadow cube-maps, 12..13
     #: terrain height and paint (terrain program only).
     GEO_TRANSFORM_UNIT = 14
+    #: Classic is for low-power targets too: Settings > Advanced > Anisotropy
+    #: above 4x is 4x here (core.resources.ResourcesMixin).
+    ANISOTROPY_CEILING = 4.0
     #: Default per-face resolution of the sky's cube map ([Renderer]
     #: sky_cubemap_size), as SHADOW_MAP_SIZE is the shadow cube maps'.
     SKY_CUBEMAP_SIZE = 384
