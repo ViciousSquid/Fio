@@ -1333,6 +1333,8 @@ class LogicTimer(Thing):
         'timer_enabled',
         'start_on',
         'one_shot',
+        'show_on_screen',
+        'screen_text',
     )
     
     def __init__(self, pos=None, properties=None):
@@ -1345,6 +1347,12 @@ class LogicTimer(Thing):
         # one-off event does not need the chain it drives to remember to stop
         # it.  Defaults off: an existing timer keeps repeating as it always did.
         self.properties.setdefault('one_shot', False)
+        # In Play, its time since it started counts up top left of the view
+        # and swells once each time it fires, with screen_text beside it:
+        # one line, where {time_of_day} is the sky cycle's current stage
+        # (engine.view_hud). The SetScreenText input changes the line.
+        self.properties.setdefault('show_on_screen', False)
+        self.properties.setdefault('screen_text', '')
     
     def get_instance_pixmap(self):
         pix = super().get_instance_pixmap()

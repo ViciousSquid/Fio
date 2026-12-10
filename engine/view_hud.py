@@ -99,6 +99,8 @@ def prompt_place(config):
 #: A HUD message that names a key first -- ``[E] Open`` -- is drawn as that
 #: key's keycap with what it does beside it (ViewHud._draw_key_prompt).
 KEY_PROMPT = re.compile(r'^\s*\[([^\]]{1,8})\]\s*(.*)$', re.S)
+#: In a shown logic_timer's screen_text: the sky cycle's current stage.
+SCREEN_TIMER_TIME_OF_DAY = '{time_of_day}'
 
 
 class ViewHud:
@@ -111,15 +113,15 @@ class ViewHud:
     #: key prompt, for this many seconds, fading in and out over these.
     KEY_TIP_SECONDS = 6.0
     KEY_TIP_FADE = 0.6
-    #: The cycle timer (the ``cycletimer`` command): the sky cycle's clock
-    #: top left, faded in over CYCLE_TIMER_FADE seconds. On each whole
-    #: minute it swells to CYCLE_TIMER_PULSE times its size over
-    #: CYCLE_TIMER_RISE seconds and eases back over CYCLE_TIMER_FALL, counting
-    #: all the while: the minutes the cycle's lighting turns on.
-    CYCLE_TIMER_FADE = 1.0
-    CYCLE_TIMER_PULSE = 1.6
-    CYCLE_TIMER_RISE = 0.12
-    CYCLE_TIMER_FALL = 0.5
+    #: A logic_timer shown on screen (show_on_screen): its time since it
+    #: started, top left, faded in over SCREEN_TIMER_FADE seconds. Each time
+    #: it fires it swells to SCREEN_TIMER_PULSE times its size over
+    #: SCREEN_TIMER_RISE seconds and eases back over SCREEN_TIMER_FALL,
+    #: counting all the while.
+    SCREEN_TIMER_FADE = 1.0
+    SCREEN_TIMER_PULSE = 1.6
+    SCREEN_TIMER_RISE = 0.12
+    SCREEN_TIMER_FALL = 0.5
     #: The weapon-slot flash: seconds to fade in, to hold, and to fade out.
     WEAPON_SWITCH_FADE_IN = 0.08
     WEAPON_SWITCH_HOLD = 0.35
@@ -747,7 +749,7 @@ class ViewHud:
             painter.drawLine(cx, cy - size, cx, cy + size)
         msg = self.view._cached_hud_message
         prompt_key = render_state.hud_prompt_key if render_state is not None else None
-        self._draw_cycle_timer(painter, render_state, hud_margin)
+        self._draw_screen_timer(painter, render_state, hud_margin)
         key_prompt = self._key_prompt(msg, prompt_key)
         if key_prompt is None:
             key_prompt = self._key_tip()
@@ -988,25 +990,20 @@ class ViewHud:
             return None
         return held + (alpha,)
 
-    def show_cycle_timer(self, on=True, now=None):
-        """Show the sky cycle's clock top left from now (fading in), or
-        hide it (*on* false)."""
-        self.view._cycle_timer_at = (
-            (time.monotonic() if now is None else now) if on else None)
-
-    def cycle_timer_clock(self, render_state, now=None):
-        """The sky cycle's clock as the view should show it now: the
-        published one (it moves every engine.sky_cycle.UPDATE_INTERVAL),
-        carried on smoothly until the next arrives. None without a cycle."""
-        frame = getattr(render_state, 'sky_cycle', None) if render_state is not None else None
-        if frame is None:
+    def screen_timer_elapsed(self, render_state, now=None):
+        """The shown logic_timer's elapsed seconds as the view should show
+        them now: the published value, carried on smoothly (at most 0.2 s)
+        until the next arrives. None without a timer on screen."""
+        timer = getattr(render_state, 'screen_timer', None) if render_state is not None else None
+        if timer is None:
+            self.view._screen_timer_seen = None
             return None
-        clock = float(frame.clock)
+        elapsed = float(timer[0])
         now = time.monotonic() if now is None else now
-        held = getattr(self.view, '_cycle_timer_seen', None)
-        if held is None or held[0] != clock:
-            held = self.view._cycle_timer_seen = (clock, now)
-        return clock + min(0.2, max(0.0, now - held[1]))
+        held = getattr(self.view, '_screen_timer_seen', None)
+        if held is None or held[0] != elapsed:
+            held = self.view._screen_timer_seen = (elapsed, now)
+        return elapsed + min(0.2, max(0.0, now - held[1]))
 
     @staticmethod
     def cycle_stage(frame):
@@ -1016,33 +1013,40 @@ class ViewHud:
         return label.split(' -> ', 1)[0].strip()
 
     @classmethod
-    def cycle_timer_look(cls, clock, shown_for):
-        """``(text, scale, opacity)`` of the timer at *clock* seconds of the
-        cycle, *shown_for* seconds after it was asked for."""
-        whole = int(clock)
+    def screen_timer_text(cls, text, frame):
+        """A shown timer's ``screen_text`` as drawn: one line, with
+        ``{time_of_day}`` the sky cycle's current stage (empty without one)."""
+        line = str(text or '').splitlines()[0] if text else ''
+        if SCREEN_TIMER_TIME_OF_DAY in line:
+            line = line.replace(SCREEN_TIMER_TIME_OF_DAY, cls.cycle_stage(frame))
+        return line.strip()
+
+    @classmethod
+    def screen_timer_look(cls, elapsed, last_fire):
+        """``(text, scale, opacity)`` of a shown timer *elapsed* seconds
+        after it started, which last fired at *last_fire* (-1 before its
+        first): fading in from its start, swelling once each time it fires."""
+        whole = int(elapsed)
         text = "%d:%02d" % (whole // 60, whole % 60)
-        opacity = max(0.0, min(1.0, shown_for / cls.CYCLE_TIMER_FADE))
+        opacity = max(0.0, min(1.0, elapsed / cls.SCREEN_TIMER_FADE))
         scale = 1.0
-        into = clock - 60.0 * int(clock // 60.0)
-        if clock >= 60.0 and into < cls.CYCLE_TIMER_RISE + cls.CYCLE_TIMER_FALL:
-            grow = cls.CYCLE_TIMER_PULSE - 1.0
-            if into < cls.CYCLE_TIMER_RISE:
-                t = into / cls.CYCLE_TIMER_RISE
+        into = elapsed - last_fire
+        if last_fire >= 0.0 and 0.0 <= into < cls.SCREEN_TIMER_RISE + cls.SCREEN_TIMER_FALL:
+            grow = cls.SCREEN_TIMER_PULSE - 1.0
+            if into < cls.SCREEN_TIMER_RISE:
+                t = into / cls.SCREEN_TIMER_RISE
                 scale = 1.0 + grow * (1.0 - (1.0 - t) ** 2)
             else:
-                t = (into - cls.CYCLE_TIMER_RISE) / cls.CYCLE_TIMER_FALL
+                t = (into - cls.SCREEN_TIMER_RISE) / cls.SCREEN_TIMER_FALL
                 scale = 1.0 + grow * (1.0 - t * t * (3.0 - 2.0 * t))
         return text, scale, opacity
 
-    def _draw_cycle_timer(self, painter, render_state, margin, now=None):
-        started = getattr(self.view, '_cycle_timer_at', None)
-        if started is None:
+    def _draw_screen_timer(self, painter, render_state, margin, now=None):
+        elapsed = self.screen_timer_elapsed(render_state, now)
+        if elapsed is None:
             return
-        now = time.monotonic() if now is None else now
-        clock = self.cycle_timer_clock(render_state, now)
-        if clock is None:
-            return
-        text, scale, opacity = self.cycle_timer_look(clock, now - started)
+        _, last_fire, line = render_state.screen_timer
+        text, scale, opacity = self.screen_timer_look(elapsed, float(last_fire))
         if opacity <= 0.0:
             return
         font = self.view._hud_msg_font
@@ -1061,8 +1065,8 @@ class ViewHud:
         painter.setPen(self.view._hud_grey_pen)
         painter.drawText(QPointF(0.0, baseline), text)
         painter.restore()
-        # The lighting's current stage, after the clock, smaller and dimmer.
-        stage = self.cycle_stage(getattr(render_state, 'sky_cycle', None))
+        # The timer's line, after the clock, smaller and dimmer.
+        stage = self.screen_timer_text(line, getattr(render_state, 'sky_cycle', None))
         if stage:
             small = QFont(font)
             small.setPointSizeF(max(7.0, font.pointSizeF() * 0.75))

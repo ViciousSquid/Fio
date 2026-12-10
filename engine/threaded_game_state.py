@@ -56,6 +56,9 @@ class RenderState:
         self.light_fade_range = None  # optional live-world boundary, in world units
         #: The map's sky cycle now (engine.sky_cycle.Frame), in play; None without one.
         self.sky_cycle = None
+        #: The logic_timer shown on screen: ``(elapsed, last_fire, text)``
+        #: (engine.logic_timing.LogicTiming.screen_timer); None without one.
+        self.screen_timer = None
         #: Seconds of unpaused play: the frame animated textures show (and the
         #: texture-following lights' colours, engine.texture_light); None outside play.
         self.texture_clock = None
@@ -203,6 +206,9 @@ class RenderState:
         self.light_fade_range = None  # optional live-world boundary, in world units
         #: The map's sky cycle now (engine.sky_cycle.Frame), in play; None without one.
         self.sky_cycle = None
+        #: The logic_timer shown on screen: ``(elapsed, last_fire, text)``
+        #: (engine.logic_timing.LogicTiming.screen_timer); None without one.
+        self.screen_timer = None
         #: Seconds of unpaused play: the frame animated textures show (and the
         #: texture-following lights' colours, engine.texture_light); None outside play.
         self.texture_clock = None

@@ -648,6 +648,10 @@ class LogicRender:
         cycle = getattr(logic, 'sky_cycle_runtime', None)
         write_state.sky_cycle = (
             cycle.frame if cycle is not None and write_state.is_play_mode else None)
+        # The logic_timer shown on screen (show_on_screen), in play.
+        timing = getattr(logic, 'timing_runtime', None)
+        write_state.screen_timer = (
+            timing.screen_timer() if timing is not None and write_state.is_play_mode else None)
         # The clock animated textures show their frames by, in play: the one
         # the texture-following lights took their colours by this tick.
         textures = getattr(logic, 'texture_light_runtime', None)

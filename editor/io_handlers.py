@@ -1067,6 +1067,12 @@ def register_all_input_handlers(io_manager: IOManager):
     io_manager.register_input_handler('logic_timer', 'firetimer', timer_fire)
     io_manager.register_input_handler('logic_timer', 'settime', timer_set_time)
     io_manager.register_input_handler('logic_timer', 'resettimer', timer_reset)
+
+    def timer_set_screen_text(entity, param, logic):
+        """The line shown beside the timer on screen (show_on_screen)."""
+        entity.properties['screen_text'] = '' if param is None else str(param)
+
+    io_manager.register_input_handler('logic_timer', 'setscreentext', timer_set_screen_text)
     
 
     # ==========================================================================
