@@ -3716,20 +3716,31 @@ class MainWindow(CurveCommands, QMainWindow):
                 target = (brushes[0], keys[0])
 
         if target is None:
-            self.show_toast("Select a face painted with tools/gui first",
-                            is_error=True)
+            self._refuse_gui_editor(
+                "No face selected",
+                "Select a face painted with tools/gui, then choose "
+                "Tools > GUI Editor again.")
             return None
 
         brush, face_key = target
         from engine import gui_surface
         if not gui_surface.is_gui_texture(
                 gui_surface.face_texture(brush, face_key)):
-            self.show_toast("Select a face painted with tools/gui first",
-                            is_error=True)
+            self._refuse_gui_editor(
+                "Not a GUI face",
+                "The selected face is not painted with tools/gui. Paint it "
+                "with tools/gui (or select one that is), then choose "
+                "Tools > GUI Editor again.")
             return None
 
         from editor.gui_editor import open_gui_editor
         return open_gui_editor(self, brush, face_key)
+
+    def _refuse_gui_editor(self, title, detail):
+        """Tools > GUI Editor had no GUI face to open: say so in a dialog."""
+        box = QMessageBox(QMessageBox.Information, title, title, QMessageBox.Ok, self)
+        box.setInformativeText(detail)
+        box.exec_()
 
     def show_entity_inspector(self, entity):
         """Open (or raise) the Entity Inspector for *entity*.
