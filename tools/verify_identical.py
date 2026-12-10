@@ -1,7 +1,7 @@
 """Prove a change to Fio draws the same frames from the same tables.
 
     xvfb-run -a python tools/verify_identical.py --base OTHER_CHECKOUT
-        [--renderers Classic,HD_High] [--maps Office_Corridor,_SHOWCASE,...]
+        [--renderers Classic,HD_High] [--maps Office_Floor,_SHOWCASE,...]
         [--hd-sky procedural] [--out DIR]
 
 Each checkout (this one and ``--base``) is run in a process of its own. For

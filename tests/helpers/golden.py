@@ -32,7 +32,7 @@ SIZE = (320, 180)
 #: map -> (editor camera (x, y, z, yaw, pitch) or None for "above the
 #: PlayerStart / the brushes", play ticks at which a frame is taken).
 MAPS = {
-    "Office_Corridor": (None, (2, 24)),
+    "Office_Floor": (None, (2, 24)),
     "Fog_Test": (None, (2, 24)),
     "Light_Test": ((0.0, 220.0, 520.0, -90.0, -18.0), ()),
     "Glass_Test": ((0.0, 180.0, 420.0, -90.0, -15.0), ()),

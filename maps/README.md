@@ -7,7 +7,7 @@ Demonstrates how to attach a light entity to a moving brush to create a moving l
 
 The player must pick up the blue key to open the blue door - _demonstrates a collectible **Prop** and a **door brush**_
 
-### `Office_Corridor.json`
+### `Office_Floor.json`
 
 Hub map with doors, one of them leads to `map_test_Extended` - _demonstrates the **levelchanger** entity_
 

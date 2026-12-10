@@ -441,7 +441,7 @@ def probe_frames(out, frames=150):
 # ---------------------------------------------------------------------------
 
 GAMEPLAY_MAPS = (('show', '_SHOWCASE.json'), ('monster', 'MonsterTest.json'),
-                 ('big', 'BigWorld_streaming_test.json'), ('office', 'Office_Corridor.json'))
+                 ('big', 'BigWorld_streaming_test.json'), ('office', 'Office_Floor.json'))
 
 
 def probe_gameplay(out, frames=240):

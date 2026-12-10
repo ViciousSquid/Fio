@@ -76,6 +76,25 @@ GL_TEXTURE_FREE_MEMORY_ATI = 0x87FC
 GL_RENDERBUFFER_FREE_MEMORY_ATI = 0x87FD
 
 
+
+#: Play's opening hint: (key, what it does), drawn as keycaps.
+PLAY_MODE_KEYS = (('ESC', 'Pause'), ('F12', 'Fullscreen'))
+#: Where the hint goes: settings.ini ``[Display] prompt``.
+PROMPT_PLACES = ('top', 'bottom', 'off')
+DEFAULT_PROMPT_PLACE = 'top'
+
+
+def prompt_place(config):
+    """``[Display] prompt``: ``top`` (the default) puts Play's key hint
+    right at the top of the view, ``bottom`` at the very bottom, ``off``
+    shows none. Anything else reads as the default."""
+    try:
+        value = str(config.get('Display', 'prompt', fallback=DEFAULT_PROMPT_PLACE))
+    except Exception:
+        value = DEFAULT_PROMPT_PLACE
+    value = value.strip().lower()
+    return value if value in PROMPT_PLACES else DEFAULT_PROMPT_PLACE
+
 class ViewHud:
     #: The weapon-slot flash: seconds to fade in, to hold, and to fade out.
     WEAPON_SWITCH_FADE_IN = 0.08
@@ -261,6 +280,7 @@ class ViewHud:
         # HUD style/font are deliberately runtime-only.  A Play start or
         # settings reload returns to the normal Rushford style rather than
         # resurrecting a previous console command from settings.ini.
+        self.view._hud_prompt_place = prompt_place(config)
         self.view._hud_style = 1
         self.view._hud_opacity = opacity
         self.view._hud_fade_enabled = fade
@@ -759,12 +779,25 @@ class ViewHud:
                         prompt_size,
                     )
         hint = self.view._play_mode_hint
-        if hint and not msg:
+        place = getattr(self.view, '_hud_prompt_place', DEFAULT_PROMPT_PLACE)
+        if hint and not msg and isinstance(hint, tuple):
+            if place != 'off':
+                self._draw_key_hint(painter, hint, viewport_width, viewport_height,
+                                    max(int(hud_margin), 8), top=place == 'top')
+        elif hint and not msg:
             if self.view._cached_hint_text != hint:
                 self.view._cached_hint_text = hint
                 self.view._cached_hint_width = QFontMetrics(self.view._hud_msg_font).horizontalAdvance(hint)
+            # At the very bottom of the screen, centred: out of the view's
+            # middle, where the player is looking.
+            # A message (Play stopping, say) shows wherever the prompt does,
+            # and at the bottom when the prompt is off.
             cx = viewport_width // 2
-            cy = viewport_height // 2 + 50
+            hint_metrics = QFontMetrics(self.view._hud_msg_font)
+            if place == 'top':
+                cy = max(int(hud_margin), 8) + hint_metrics.ascent()
+            else:
+                cy = viewport_height - max(int(hud_margin), 8) - hint_metrics.descent()
             tw = self.view._cached_hint_width
             painter.setFont(self.view._hud_msg_font)
             painter.setPen(self.view._hud_shadow_pen)
@@ -928,6 +961,105 @@ class ViewHud:
         painter.drawText(sub_x + 2, sub_y + 2, "Press Escape to return to the editor")
         painter.setPen(QColor(220, 180, 180))
         painter.drawText(sub_x, sub_y, "Press Escape to return to the editor")
+
+    def _draw_key_hint(self, painter, pairs, viewport_width, viewport_height, margin,
+                       top=False):
+        """Play's opening hint, centred right at the top of the view (*top*)
+        or at the very bottom: each
+        key as a keycap with its word beside it -- ``[ESC] Pause`` and
+        ``[F12] Fullscreen`` -- the pairs a wide gap apart."""
+        font = self.view._hud_msg_font
+        metrics = QFontMetrics(font)
+        cap_h = int(round(metrics.height() * 1.6))
+        space = int(round(cap_h * 0.35))
+        gap = max(int(viewport_width * 0.14), cap_h * 3)
+        widths = []
+        for key, word in pairs:
+            cap_w = self._keycap_width(key, cap_h)
+            widths.append((cap_w, metrics.horizontalAdvance(word)))
+        total = sum(c + space + w for c, w in widths) + gap * (len(pairs) - 1)
+        x = (viewport_width - total) // 2
+        top = margin if top else viewport_height - margin - cap_h
+        baseline = top + (cap_h + metrics.ascent() - metrics.descent()) // 2
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        for (key, word), (cap_w, word_w) in zip(pairs, widths):
+            self._draw_keycap(painter, x, top, cap_w, cap_h, key)
+            x += cap_w + space
+            painter.setFont(font)
+            painter.setPen(self.view._hud_shadow_pen)
+            self._text(painter, x + 2, baseline + 2, word)
+            painter.setPen(self.view._hud_grey_pen)
+            self._text(painter, x, baseline, word)
+            x += word_w + gap
+        painter.restore()
+
+    @staticmethod
+    def _keycap_font(cap_h):
+        font = QFont("Fio UI")
+        font.setPixelSize(max(8, int(round(cap_h * 0.36))))
+        font.setBold(True)
+        return font
+
+    def _keycap_width(self, label, cap_h):
+        if self._key_image(label) is not None:
+            return cap_h
+        text_w = QFontMetrics(self._keycap_font(cap_h)).horizontalAdvance(label)
+        return max(cap_h, text_w + int(round(cap_h * 0.7)))
+
+    #: The keys' pictures (tools/make_key_images.py), in editor.fiopak:
+    #: the key's body is KEY_IMAGE_BODY of the picture, the rest its shadow.
+    KEY_IMAGE = 'assets/editor/keys/%s.png'
+    KEY_IMAGE_BODY = 200.0 / 256.0
+
+    def _key_image(self, label):
+        cache = self.view.__dict__.setdefault('_key_image_cache', {})
+        if label not in cache:
+            try:
+                pixmap = load_pixmap(self.KEY_IMAGE % label.lower())
+            except Exception:
+                pixmap = None
+            cache[label] = pixmap if pixmap is not None and not pixmap.isNull() else None
+        return cache[label]
+
+    def _draw_keycap(self, painter, x, y, w, h, label):
+        """A keyboard key: its picture (a black keycap with its legend),
+        or, when the picture cannot be had, a drawn one."""
+        pixmap = self._key_image(label)
+        if pixmap is not None:
+            side = h / self.KEY_IMAGE_BODY
+            target = QRectF(x + w / 2.0 - side / 2.0, y + h / 2.0 - side / 2.0, side, side)
+            painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
+            return
+        self._draw_drawn_keycap(painter, x, y, w, h, label)
+
+    def _draw_drawn_keycap(self, painter, x, y, w, h, label):
+        """A black keyboard key seen from above: a dark skirt, a lighter
+        dished top face inset from it, a soft shadow under it and its
+        legend in white."""
+        r = h * 0.2
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 110))
+        painter.drawRoundedRect(QRectF(x + 1.5, y + 3.0, w, h), r, r)
+        skirt = QLinearGradient(x, y, x, y + h)
+        skirt.setColorAt(0.0, QColor(58, 58, 60))
+        skirt.setColorAt(1.0, QColor(12, 12, 13))
+        painter.setBrush(QBrush(skirt))
+        painter.setPen(QPen(QColor(0, 0, 0, 200), 1.0))
+        painter.drawRoundedRect(QRectF(x, y, w, h), r, r)
+        inset = h * 0.1
+        face = QRectF(x + inset, y + inset * 0.7, w - 2 * inset, h - inset * 2.2)
+        top = QLinearGradient(face.left(), face.top(), face.left(), face.bottom())
+        top.setColorAt(0.0, QColor(70, 70, 73))
+        top.setColorAt(0.55, QColor(40, 40, 42))
+        top.setColorAt(1.0, QColor(30, 30, 32))
+        painter.setBrush(QBrush(top))
+        painter.setPen(QPen(QColor(95, 95, 100, 160), 1.0))
+        painter.drawRoundedRect(face, r * 0.75, r * 0.75)
+        painter.setFont(self._keycap_font(h))
+        painter.setPen(QColor(242, 242, 242))
+        painter.drawText(face, int(Qt.AlignCenter), label)
 
     def _draw_key_fallback(self, painter, key_name, x, y, size):
         color, pen, brush = self.view._key_fallback_cache.get(key_name, self.view._key_fallback_default)

@@ -103,7 +103,7 @@ A short swap does not mean the frame reached the display sooner: a driver may qu
 
 ### Results so far (not the target)
 
-These were measured on x86, Mesa llvmpipe (software GL) under Xvfb, `Office_Corridor` at 960×540, vsync off, 3 runs per path. Values are the median over runs, with the range in brackets:
+These were measured on x86, Mesa llvmpipe (software GL) under Xvfb, `Office_Floor` at 960×540, vsync off, 3 runs per path. Values are the median over runs, with the range in brackets:
 
 | | widget | native |
 |---|---|---|

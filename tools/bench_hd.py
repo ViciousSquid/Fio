@@ -1,6 +1,6 @@
 """What HD_High costs beside Classic, measured.
 
-    xvfb-run -a python tools/bench_hd.py [--maps Office_Corridor,_SHOWCASE,...]
+    xvfb-run -a python tools/bench_hd.py [--maps Office_Floor,_SHOWCASE,...]
         [--sizes 1280x720,1920x1080] [--frames 24] [--json OUT] [--images DIR]
 
 Each stock map is loaded as its brushes, things and terrain-free scene (the
@@ -45,7 +45,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..'))
 if os.environ.get('FIO_GL_DEBUG') != '1':
     os.environ.setdefault('PYOPENGL_ERROR_CHECKING', '0')
 
-DEFAULT_MAPS = 'Office_Corridor,_SHOWCASE,MonsterTest,Light_Test'
+DEFAULT_MAPS = 'Office_Floor,_SHOWCASE,MonsterTest,Light_Test'
 PASSES = ('sun shadows', 'scene', 'ambient occlusion', 'reflections', 'blended',
           'bloom', 'sun shafts', 'compose')
 

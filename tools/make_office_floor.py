@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add the rooms off ``maps/Office_Corridor.json``: the System/360 machine room
+"""Add the rooms off ``maps/Office_Floor.json``: the System/360 machine room
 behind the corridor's south wall, through its three middle doors.
 
 The room follows 1960s machine-room photographs: a bright white room on a
@@ -16,7 +16,7 @@ added before and what it replaces (the corridor's south wall, cut now for
 the doorways, and the door pictures on it), so running it again rebuilds
 the rooms from the map as the user left it otherwise.
 
-    python3 tools/make_office_corridor_rooms.py
+    python3 tools/make_office_floor.py
 
 Lighting comes in two versions. ``volumes`` (the default): light volumes
 (editor.things.LightVolume), flat boxes tiling the room and the corridors,
@@ -25,8 +25,8 @@ corridor's own point lights are switched off (not removed). ``points``:
 point lights over the room, the corridor's point lights on. ``--out``
 writes the result to another map:
 
-    python3 tools/make_office_corridor_rooms.py --lighting points \
-        --out maps/Office_Corridor_Points.json
+    python3 tools/make_office_floor.py --lighting points \
+        --out maps/Office_Floor_Points.json
 """
 import argparse
 import copy
@@ -42,7 +42,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 import make_office_pack  # noqa: E402
 
-MAP = os.path.join(ROOT, 'maps', 'Office_Corridor.json')
+MAP = os.path.join(ROOT, 'maps', 'Office_Floor.json')
 PREFIX = 'Rooms/'
 FACES = ('north', 'south', 'east', 'west', 'top', 'down')
 

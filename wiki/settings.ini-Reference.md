@@ -53,6 +53,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `show_hud` | bool | `True` | `True` | Settings > Play Modes > **Show HUD** | The Play HUD |
 | `hudopacity` | float 0–100 | `100` | `100` | Console `hudopacity` | HUD opacity in percent |
 | `hudfade` | bool | `True` | `True` | Console `hudfade 0\|1` | The health HUD fades in when you take damage |
+| `prompt` | `top`, `bottom` or `off` | `top` | `top` | Edit settings.ini | Where Play's opening hint (the **ESC** Pause and **F12** Fullscreen keycaps) shows: right at the top of the view, at the very bottom, or not at all. Read when Play starts |
 | `damage_indicators` | bool | `True` | `True` | By hand | Marks at the edge of player one's view pointing towards where damage came from |
 | `show_glasses` | bool | `True` | `True` | Settings > Play Modes > **Show glasses** | Draw the player's glasses in Play (split-screen and portal views) |
 | `show_whole_world` | bool | | `True` | **View > Show whole world** | Big World maps: load every editor cell. Off, cells stream around the 3D camera ([BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin)) |

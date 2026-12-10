@@ -10,7 +10,7 @@ from PyQt5.QtGui import QKeyEvent                   # noqa: E402
 
 pytestmark = [pytest.mark.qt, pytest.mark.integration]
 
-MAP = "maps/Office_Corridor.json"
+MAP = "maps/Office_Floor.json"
 
 
 def _press(window, key, modifiers=Qt.NoModifier):
