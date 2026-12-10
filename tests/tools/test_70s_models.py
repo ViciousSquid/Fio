@@ -83,6 +83,9 @@ HEIGHTS = {
     'Red_Lamp_70s': 10.0,            # 18 cm
     'Pneumatic_Station_70s': 166.7,  # its tubes 300 cm up
     'Key_Phone_70s': 7.6,
+    'Radiator_70s': 40.0,            # 72 cm on its pipes
+    'Binder_Shelf_70s': 28.6,
+    'Binder_Shelf_70s_B': 28.8,
 }
 FABRIC_VARIANTS = ('_Brown', '_Olive', '_Rust', '_Mustard')
 #: Fittings that hang from the ceiling: their origin is the ceiling, their

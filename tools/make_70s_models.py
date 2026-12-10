@@ -3313,6 +3313,64 @@ def key_phone():
     return parts
 
 
+
+def radiator(length=160.0):
+    """A pressed-steel panel radiator under a window, cream, 60 cm high:
+    a double panel with its vertical channels, the convector fins showing
+    at the top, a valve and a lockshield at the ends, wall brackets. Its
+    back 4 cm off the wall at z 0; front +Z; standing 12 cm off the floor
+    on its pipes."""
+    e = 'enamel_cream'
+    L = length / 2.0
+    parts = []
+    for z0 in (4.0, 9.0):
+        parts.append(box(e, (-L, 12.0, z0), (L, 72.0, z0 + 2.2), 0.8, rounds=2))
+        for x in np.arange(-L + 3.0, L - 2.0, 3.4):
+            parts.append(cb(e, (x - 0.6, 13.0, z0 + 2.1), (x + 0.6, 71.0, z0 + 2.6)))
+    parts.append(cb('recess_dark', (-L + 1.0, 71.5, 6.2), (L - 1.0, 71.9, 9.0)))
+    for x in np.arange(-L + 2.0, L - 1.0, 1.6):
+        parts.append(cb(e, (x - 0.1, 66.0, 6.2), (x + 0.1, 71.9, 9.0)))
+    for sx in (-1.0, 1.0):
+        x = sx * (L + 4.0)
+        parts += [cylinder('chrome', (x, 0.0, 8.0), 20.0, 1.1, 10),
+                  cylinder('chrome', (sx * L, 18.0, 8.0), sx * 4.0, 1.6, 12, axis=0) if sx > 0 else
+                  cylinder('chrome', (x, 18.0, 8.0), 4.0, 1.6, 12, axis=0),
+                  cylinder('plastic_cream' if sx < 0 else 'plastic_black', (x, 20.0, 8.0), 5.0, 2.0, 14)]
+        parts.append(cb('steel_dark', (sx * (L - 20.0) - 2.0, 60.0, 0.0), (sx * (L - 20.0) + 2.0, 64.0, 4.0)))
+    return parts
+
+
+def binder_shelf(seed=0):
+    """A wall shelf 120 cm of manuals and ring binders: two steel brackets,
+    a teak board, lever-arch files and ring binders in the colours of the
+    time with label spines, a few manuals. Back at z 0, faces +Z, the
+    brackets' feet on y 0 and the board's underside 18 cm up."""
+    rng = np.random.default_rng(60 + seed)
+    parts = [cb('teak', (-60.0, 0.0, 0.0), (60.0, 2.0, 26.0))]
+    for x in (-44.0, 44.0):
+        parts += [cb('steel_dark', (x - 1.0, -18.0, 0.0), (x + 1.0, 0.0, 1.5)),
+                  cb('steel_dark', (x - 1.0, -1.5, 0.0), (x + 1.0, 0.0, 24.0))]
+    mats = ('boxfile_marble', 'book_red', 'book_blue', 'book_black', 'enamel_orange', 'plastic_avocado',
+            'book_cream', 'boxfile_red', 'fabric_mustard')
+    x = -58.0
+    while x < 56.0:
+        if rng.random() < 0.08:
+            x += rng.uniform(4.0, 10.0)
+            continue
+        mat = mats[int(rng.integers(0, len(mats)))]
+        t = rng.uniform(4.0, 8.0) if rng.random() < 0.7 else rng.uniform(1.5, 3.0)
+        h = rng.uniform(28.0, 32.0) if t > 3.5 else rng.uniform(22.0, 28.0)
+        if x + t > 58.0:
+            break
+        lean = 0.0 if rng.random() < 0.85 else rng.uniform(-8.0, 8.0)
+        b = [cb(mat, (x, 2.0, 2.0), (x + t - 0.2, 2.0 + h, 25.0))]
+        if t > 3.5:
+            b.append(cb('label_card', (x + 0.8, 2.0 + h * 0.55, 25.0), (x + t - 1.0, 2.0 + h * 0.8, 25.1)))
+            b.append(cylinder('chrome', (x + t / 2.0, 2.0 + h * 0.2, 25.0), 0.2, 0.9, 10, axis=2))
+        parts += xfs(b, rot('z', lean), pivot=(x, 2.0, 0.0))
+        x += t
+    return xfs(parts, None, offset=(0.0, 18.0, 0.0))
+
 MODELS.update({
     'Dome_Pendant_70s_White.obj': (dome_pendant_white, 'White enamel dome pendant on a 40 cm rod, lamp lit; hangs -Y.'),
     'I_Beam_70s.obj': (i_beam, 'Dark steel I-beam 300 cm with round lightening holes, along X; hangs -Y.'),
@@ -3329,6 +3387,9 @@ MODELS.update({
     'Blast_Door_70s.obj': (blast_door, 'Heavy ribbed steel door in a deep frame, shut; back at z=0, faces +Z.'),
     'Red_Lamp_70s.obj': (red_lamp, 'Caged bulkhead lamp, red glass lit; back at z=0, faces +Z.'),
     'Pneumatic_Station_70s.obj': (pneumatic_station, 'Pneumatic-tube message station with basket and carrier, tubes up.'),
+    'Radiator_70s.obj': (radiator, 'Cream double panel radiator 160 cm under a window, back 4 cm off z=0, front +Z.'),
+    'Binder_Shelf_70s.obj': (binder_shelf, 'Wall shelf 120 cm of ring binders and manuals, back at z=0, faces +Z.'),
+    'Binder_Shelf_70s_B.obj': ((lambda: binder_shelf(1)), 'Wall shelf 120 cm of other binders, back at z=0.'),
     'Key_Phone_70s.obj': (key_phone, 'Cream push-button key telephone with six line keys, keys face +Z.'),
 })
 
