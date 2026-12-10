@@ -170,7 +170,7 @@ Tests: `tests/editor/test_hide_shortcuts.py`.
 | Save Layout / Restore Layout / Reset Layout | Dock layout (Save Layout is `Ctrl+Shift+S`); see [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus) |
 | Opaque Triggers | Checkable; draws trigger brushes solid in the 3D view |
 
-**Show whole world** applies to Big World maps that are camera-streamed in the editor (`EditorState.editor_stream`). Ticked (the default, `[Display] show_whole_world = True`), every editor cell is loaded. Cleared, only the cells around the 3D camera are resident and they follow the camera (`EditorState.stream_editor_camera`); selected objects are kept resident. `MainWindow.set_show_whole_world` stores the setting, then calls `EditorState.set_editor_whole_world`, which switches residency without replacing objects or adding undo entries. The entry is disabled in Play and has no effect on maps that are not streamed. See [BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin).
+**Show whole world** applies to Big World maps that are camera-streamed in the editor (`EditorState.editor_stream`). Ticked (`[Display] show_whole_world = True`), every editor cell is loaded. Cleared (the default), only the cells around the 3D camera are resident and they follow the camera (`EditorState.stream_editor_camera`); selected objects are kept resident. `MainWindow.set_show_whole_world` stores the setting, then calls `EditorState.set_editor_whole_world`, which switches residency without replacing objects or adding undo entries. The entry is disabled in Play and has no effect on maps that are not streamed. See [BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin).
 
 ## Console commands
 

@@ -823,7 +823,7 @@ class Ui_MainWindow(object):
         MainWindow.show_whole_world_action = QAction(
             'Show whole world', MainWindow, checkable=True)
         MainWindow.show_whole_world_action.setChecked(
-            MainWindow.config.getboolean('Display', 'show_whole_world', fallback=True))
+            MainWindow.config.getboolean('Display', 'show_whole_world', fallback=False))
         MainWindow.show_whole_world_action.setToolTip(
             "Big World maps: load every editor cell. Clear to stream cells "
             "around the 3D camera.")

@@ -56,7 +56,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `prompt` | `top`, `bottom` or `off` | `top` | `top` | Edit settings.ini | Where Play's opening hint (the **ESC** Pause and **F12** Fullscreen keycaps) shows: right at the top of the view, at the very bottom, or not at all. Read when Play starts |
 | `damage_indicators` | bool | `True` | `True` | By hand | Marks at the edge of player one's view pointing towards where damage came from |
 | `show_glasses` | bool | `True` | `True` | Settings > Play Modes > **Show glasses** | Draw the player's glasses in Play (split-screen and portal views) |
-| `show_whole_world` | bool | | `True` | **View > Show whole world** | Big World maps: load every editor cell. Off, cells stream around the 3D camera ([BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin)) |
+| `show_whole_world` | bool | | `False` | **View > Show whole world** | Big World maps: load every editor cell. Off (the default), a map whose BigWorldSettings has `editor_streaming` on keeps only the cells around the 3D camera loaded ([BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin)) |
 | `show_model_collision` | bool | | `False` | Property Editor > a model's **Collision** section > **Show** | Draw the selected model's collision shape in the views |
 | `disable_toasts` | bool | `False` | — | — | In the shipped file; not read |
 

@@ -358,7 +358,7 @@ The checkable **View > Show whole world** action (`editor/ui.py`, `MainWindow.sh
 
 | | |
 |---|---|
-| Setting | `[Display] show_whole_world` in `settings.ini`, default `True` |
+| Setting | `[Display] show_whole_world` in `settings.ini`, default `False` |
 | Handler | `MainWindow.set_show_whole_world(shown)` -> `EditorState.set_editor_whole_world(shown, camera_pos)` |
 | Checked | every editor cell of a Big World map is loaded |
 | Cleared | cells are streamed around the 3D editor camera |
