@@ -460,8 +460,9 @@ class MainWindow(CurveCommands, QMainWindow):
             "Triggers activate movers, doors, etc.",
             "F5: Enter/Exit Play Mode",
             "F3: Toggle System Monitor",
-            "F4: Toggle sprite visibility",
-            "F1: Toggle connection lines",
+            "F11: Switch to the next renderer",
+            "F12: Toggle connection lines",
+            "F1: Fullscreen in Play mode",
             "Ctrl+Click: Multi-select",
             "Ctrl+C/V: Copy & Paste brushes",
             "T: Toggle Asset Browser",
@@ -3252,6 +3253,8 @@ class MainWindow(CurveCommands, QMainWindow):
         try:
             failed_name = hd_graphics.display_name(failed)
             active_name = hd_graphics.display_name(active)
+            # F11 passes over it for the rest of the session (cycle_renderer).
+            self.__dict__.setdefault('_renderers_failed', set()).add(failed_name)
             if not self.config.has_section('Renderer'):
                 self.config.add_section('Renderer')
             self.config.set('Renderer', 'renderer', active_name)
@@ -3300,6 +3303,54 @@ class MainWindow(CurveCommands, QMainWindow):
         self.config.set('Renderer', 'renderer', name)
         self.save_config()
         self.apply_renderer_setting()
+
+    #: Seconds F11 (cycle_renderer) waits after a switch before another.
+    CYCLE_RENDERER_GAP = 0.5
+
+    def cycle_renderer(self):
+        """F11 (``[Shortcuts] key_cycle_renderer``): switch to the next
+        renderer in the bottom bar's Renderer box -- Classic, HD_High and
+        any other registered -- round to the first after the last. The box
+        makes the switch (:meth:`set_renderer_from_bar`), so it, the setting
+        and the view never disagree, and a renderer that cannot start leaves
+        all three with the one drawing (then passed over by later presses).
+        Returns the renderer drawing, or None for a press ignored."""
+        box = getattr(self, 'renderer_combobox', None)
+        if box is None:
+            return None
+        # Presses closer together than CYCLE_RENDERER_GAP are ignored: a
+        # renderer switch tears one renderer down and builds the next, and a
+        # key held, hammered or scripted must not stack them up.
+        now = time.monotonic()
+        last = getattr(self, '_renderer_cycled_at', None)
+        if last is not None and now - last < self.CYCLE_RENDERER_GAP:
+            return None
+        self._renderer_cycled_at = now
+        self.sync_renderer_combobox()
+        count = box.count()
+        # A renderer that could not start or draw this session is passed
+        # over: going back to the one drawing, the box would otherwise offer
+        # it again at the next press, and F11 could never get past it.
+        failed = getattr(self, '_renderers_failed', set())
+        current = box.currentIndex()
+        for step in range(1, count):
+            index = (current + step) % count
+            if box.itemData(index) not in failed:
+                box.setCurrentIndex(index)
+                break
+        # The switch says what is drawing (a Renderer toast), or why not.
+        view = getattr(self, 'view_3d', None)
+        active = getattr(view, 'renderer_mode', None)
+        return hd_graphics.display_name(active) if active else box.currentData()
+
+    def is_cycle_renderer_key(self, event):
+        """Whether the key *event* is the Next renderer shortcut (F11)."""
+        from PyQt5.QtGui import QKeySequence
+        from editor.shortcuts import configured_keys
+        keys = configured_keys(self.config, 'key_cycle_renderer', 'F11')
+        if not keys:
+            return False
+        return QKeySequence(event.key() | int(event.modifiers())) == QKeySequence(keys)
 
     def set_hd_preview(self, shown):
         """View > HD preview: whether HD_High draws the editor's 3D view in
@@ -5538,6 +5589,12 @@ class MainWindow(CurveCommands, QMainWindow):
                 self.toggle_debug_console()
             event.accept()
             return
+        # F11, in the editor and in Play: the next renderer.
+        if self.is_cycle_renderer_key(event):
+            if not event.isAutoRepeat():
+                self.cycle_renderer()
+            event.accept()
+            return
 
         # ------------------------------------------------------------------
         # PLAY MODE HANDLING (hardcoded shortcuts first)
@@ -5580,13 +5637,13 @@ class MainWindow(CurveCommands, QMainWindow):
                 self.view_3d.update()
                 return
 
-            elif event.key() == Qt.Key_F1:
+            elif event.key() == Qt.Key_F12:
                 # As the 3D view does when it has the keyboard (QtGameView.
-                # keyPressEvent): F1 shows or hides the connection lines.
+                # keyPressEvent): F12 shows or hides the connection lines.
                 self.set_connection_links_enabled(not self.show_logic_links)
                 return
 
-            elif event.key() == Qt.Key_F12:
+            elif event.key() == Qt.Key_F1:
                 if getattr(self, 'is_kiosk_mode', False):
                     self.exit_kiosk_mode(keep_play_mode=True)
                 else:
@@ -7452,7 +7509,7 @@ class MainWindow(CurveCommands, QMainWindow):
     def set_music_volume(self, percent):
         self._set_audio_volume('music_volume', percent)
 
-    # -- Game window mode (Settings > Play Modes > Display Mode, F12) ---------
+    # -- Game window mode (Settings > Play Modes > Display Mode, F1) ---------
 
     KIOSK_WINDOW_MODES = ("Fullscreen", "Borderless", "Windowed")
 
@@ -7464,7 +7521,7 @@ class MainWindow(CurveCommands, QMainWindow):
         """Pick the game window mode, and show the game in it now.
 
         The same setting as Settings > Play Modes > Display Mode. In Play
-        outside the game window, choosing a mode switches to it (as F12 does).
+        outside the game window, choosing a mode switches to it (as F1 does).
         """
         if mode not in self.KIOSK_WINDOW_MODES:
             return
@@ -7638,7 +7695,7 @@ class MainWindow(CurveCommands, QMainWindow):
         """Restore editor UI and exit play mode.
 
         Args:
-            keep_play_mode: If True, stay in play mode (F12 toggle).
+            keep_play_mode: If True, stay in play mode (F1 toggle).
                             If False, also exit play mode (ESC quit).
             confirm: If True, show a "Quit? Are you sure?" dialog before
                     exiting. Only applies when keep_play_mode=False (ESC flow).
@@ -7664,14 +7721,14 @@ class MainWindow(CurveCommands, QMainWindow):
             self.view_3d.end_native_presentation()
             self.show()
 
-        # Exit play mode only if not keeping it (F12 toggle vs Escape)
+        # Exit play mode only if not keeping it (F1 toggle vs Escape)
         if not keep_play_mode and self.view_3d.play_mode:
             self._exit_play_mode()
         else:
             # --- Restore previous tab ---
             self._restore_properties_tab()
 
-        # Frames go on being painted when published while Play goes on (F12
+        # Frames go on being painted when published while Play goes on (F1
         # back to the editor); leaving Play turned it off.
         self.view_3d.set_paint_on_publish(bool(self.view_3d.play_mode))
 
@@ -7696,7 +7753,7 @@ class MainWindow(CurveCommands, QMainWindow):
             self.play_button.setVisible(True)
 
         # Update play button and mode label — only reset to editor state if
-        # we are actually leaving play mode (not an F12 fullscreen toggle).
+        # we are actually leaving play mode (not an F1 fullscreen toggle).
         # Note: _exit_play_mode() already handles button/mode updates when keep_play_mode=False
 
         # If keeping play mode, recapture mouse for seamless FPS control

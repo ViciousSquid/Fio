@@ -3869,7 +3869,8 @@ class QtGameView(QOpenGLWidget):
                 return
 
         def check_key(cfg_key, default):
-            key_str = self.editor.config.get('Shortcuts', cfg_key, fallback=default)
+            from editor.shortcuts import configured_keys
+            key_str = configured_keys(self.editor.config, cfg_key, default)
             seq = QKeySequence(key_str)
             return QKeySequence(event.key() | int(event.modifiers())) == seq
 
@@ -3881,7 +3882,7 @@ class QtGameView(QOpenGLWidget):
             return
         if self.console_overlay_active:
             return
-        if check_key('key_show_connections', 'F1'):
+        if check_key('key_show_connections', 'F12'):
             current_state = self.editor.show_logic_links
             self.editor.set_connection_links_enabled(not current_state)
             return
@@ -3896,6 +3897,12 @@ class QtGameView(QOpenGLWidget):
             return
         if check_key('key_sysmon', 'F3'):
             self.editor.toggle_system_monitor()
+            return
+        if check_key('key_cycle_renderer', 'F11'):
+            # The next renderer, as the bottom bar's Renderer box shows it.
+            cycle = getattr(self.editor, 'cycle_renderer', None)
+            if cycle is not None and not event.isAutoRepeat():
+                cycle()
             return
         if self.play_mode and event.key() == Qt.Key_F7:
             # The Monster Debug window, with the sight lines it switches on.
@@ -3915,7 +3922,7 @@ class QtGameView(QOpenGLWidget):
         if self.play_mode and event.key() == Qt.Key_F9:
             self._toggle_splitscreen()
             return
-        if self.play_mode and event.key() == Qt.Key_F12:
+        if self.play_mode and event.key() == Qt.Key_F1:
             if getattr(self.editor, 'is_kiosk_mode', False):
                 self.editor.exit_kiosk_mode(keep_play_mode=True)
             else:

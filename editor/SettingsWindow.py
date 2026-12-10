@@ -361,18 +361,25 @@ class SettingsWindow(QDialog):
         filtering_group.setLayout(filtering_form)
         layout.addWidget(filtering_group)
 
-        sync_group = QGroupBox("Frame Pacing")
-        sync_layout = QVBoxLayout()
+        # V-Sync and Native Surface side by side, no box of their own.
+        sync_row = QHBoxLayout()
         self.vsync_checkbox = QCheckBox("Enable V-Sync")
         self.vsync_checkbox.setToolTip(
             "Wait for the display before showing each frame: no tearing, and\n"
             "the frame rate is held to the display's refresh rate.")
-        sync_layout.addWidget(self.vsync_checkbox)
-        sync_group.setLayout(sync_layout)
-        layout.addWidget(sync_group)
+        sync_row.addWidget(self.vsync_checkbox)
+        self.native_surface_checkbox = QCheckBox("Native Surface")
+        self.native_surface_checkbox.setToolTip(
+            "Kiosk mode draws on a native window of its own instead of through\n"
+            "the editor's 3D view, so the frame is not composited a second time.\n"
+            "The same renderer draws either way; if the platform cannot, kiosk\n"
+            "mode carries on in the 3D view. On by default, for every renderer.")
+        sync_row.addWidget(self.native_surface_checkbox)
+        sync_row.addStretch()
+        layout.addLayout(sync_row)
 
         # Also the pause menu's Options > Video.
-        mode_group = QGroupBox("Window Mode (Fullscreen Mode F12)")
+        mode_group = QGroupBox("Window Mode (Fullscreen Mode F1)")
         mode_layout = QFormLayout()
         self.kiosk_mode_combo = QComboBox()
         self.kiosk_mode_combo.addItems(["Fullscreen", "Borderless", "Windowed"])
@@ -547,14 +554,6 @@ class SettingsWindow(QDialog):
         audio_layout.addRow("Music volume:", music_row)
         audio_group.setLayout(audio_layout)
         layout.addWidget(audio_group)
-
-        self.native_surface_checkbox = QCheckBox("Present the game on its own window")
-        self.native_surface_checkbox.setToolTip(
-            "Kiosk mode draws on a native window of its own instead of through\n"
-            "the editor's 3D view, so the frame is not composited a second time.\n"
-            "The same renderer draws either way; if the platform cannot, kiosk\n"
-            "mode carries on in the 3D view. On by default, for every renderer.")
-        layout.addWidget(self.native_surface_checkbox)
 
         self.launch_in_editor_checkbox = QCheckBox("Launch packages in editor mode")
         self.launch_in_editor_checkbox.setToolTip(

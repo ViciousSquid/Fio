@@ -1376,7 +1376,8 @@ class Ui_MainWindow(object):
             "original renderer; HD_High is physically based (sun, sky, HDR);\n"
             "any other renderer added to Fio is listed here too.\n"
             "Changes at once; a renderer that cannot start or draw leaves the "
-            "current one drawing.\nLow-power Mode always draws with Classic.")
+            "current one drawing.\nLow-power Mode always draws with Classic.\n"
+            "F11 switches to the next one.")
         MainWindow.renderer_combobox.currentIndexChanged.connect(
             MainWindow.set_renderer_from_bar)
         bottom_layout.addSpacing(BAR_GAP)

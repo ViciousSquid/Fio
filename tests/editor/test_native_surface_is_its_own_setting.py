@@ -74,3 +74,26 @@ def test_the_bar_and_a_fallback_leave_it(main_window, monkeypatch):
         hd_graphics.REGISTRY_NAME[hd_graphics.CLASSIC])
     assert main_window.config.get('Renderer', 'renderer') == hd_graphics.CLASSIC
     assert asked == []
+
+
+def test_the_box_sits_beside_vsync_on_the_advanced_tab(main_window):
+    from PyQt5.QtWidgets import QGroupBox
+    from editor.SettingsWindow import SettingsWindow
+    _unsaid(main_window.config)
+    window = SettingsWindow(main_window.config, main_window)
+    try:
+        box, vsync = window.native_surface_checkbox, window.vsync_checkbox
+        assert box.isChecked() is True
+        assert box.text() == "Native Surface"
+        assert window.advanced_tab.isAncestorOf(box)
+        assert box.parentWidget() is vsync.parentWidget() is window.advanced_tab
+        row = next(window.advanced_tab.layout().itemAt(i).layout()
+                   for i in range(window.advanced_tab.layout().count())
+                   if window.advanced_tab.layout().itemAt(i).layout() is not None
+                   and window.advanced_tab.layout().itemAt(i).layout().indexOf(box) >= 0)
+        assert row.indexOf(vsync) >= 0
+        titles = [g.title() for g in window.findChildren(QGroupBox)]
+        assert "Frame Pacing" not in titles
+    finally:
+        window.close()
+        window.deleteLater()
