@@ -231,12 +231,46 @@ class BigWorldSession:
         # ---- persistent cell delta registry -----------------------------
         # The world-level record of gameplay changes, bucketed by cell id and
         # independent of which cells are currently streamed in. Survives cell
-        # unload: a cell's changes are committed here before it is parked, and
+        # unload: a cell's changes are committed here once it is parked, and
         # stay here for the save even once the cell is inactive.
-        self.registry: dict = {}
+        self._registry: dict = {}
+        #: Cells left since their last commit, oldest first: committed one a
+        #: tick after the crossing (a crossing leaves several, and committing
+        #: them all on its own tick was half its cost), or all at once as soon
+        #: as anything reads :attr:`registry`. A parked cell's objects hold
+        #: still, so a commit a few ticks later records the same changes.
+        self._pending_commits: dict = {}
         #: The pristine world serialized at start() (pre-gameplay, pre-parking),
         #: the base each cell's delta is measured against.
         self._base_level: Optional[dict] = None
+
+    @property
+    def registry(self) -> dict:
+        """The persistent cell delta registry, every cell left so far in it."""
+        self._flush_commits()
+        return self._registry
+
+    @registry.setter
+    def registry(self, value) -> None:
+        # Replaced whole (a fresh base, a loaded save): what was waiting to
+        # be committed into the old one is moot.
+        self._pending_commits.clear()
+        self._registry = value
+
+    def _defer_commit(self, coord) -> None:
+        """Queue the cell at *coord*, just left, for :meth:`commit_cell`."""
+        coord = (int(coord[0]), int(coord[1]))
+        self._pending_commits.pop(coord, None)
+        self._pending_commits[coord] = None
+
+    def _commit_next(self) -> None:
+        """Commit the cell left longest ago (one a tick, from :meth:`tick`)."""
+        coord = next(iter(self._pending_commits))
+        self.commit_cell(coord)
+
+    def _flush_commits(self) -> None:
+        while self._pending_commits:
+            self._commit_next()
 
     # ------------------------------------------------------------------
     # Residency / camera cooperation
@@ -569,6 +603,8 @@ class BigWorldSession:
         px, pz = _xz(pos)
         if self._pending_builds:
             self._drain_builds(px, pz)
+        if self._pending_commits:
+            self._commit_next()
         radius_changed = self._sync_visual_horizon()
 
         crossed = (cell_of_point(px, pz, self.manager.cell_size)
@@ -603,7 +639,7 @@ class BigWorldSession:
             radius_delta = self.manager.update(pos, force=True)
             if radius_delta.changed:
                 for coord in radius_delta.leaving_cells:
-                    self.commit_cell(coord)
+                    self._defer_commit(coord)
                 self._apply_delta(radius_delta)
 
         if not crossed:
@@ -614,12 +650,13 @@ class BigWorldSession:
 
         delta = self.manager.update(pos)
         if delta.changed:
-            # Commit the persistent state of every cell that is about to leave
-            # the active set into the registry *before* it is parked, so its
-            # changes outlive the unload (the core invariant of a Big World
-            # save).
+            # Every cell leaving the active set is committed into the registry,
+            # so its changes outlive the unload (the core invariant of a Big
+            # World save): over the next ticks, one a tick, or at once when the
+            # registry is read. Parking leaves only streaming markers, which
+            # the commit normalises away.
             for coord in delta.leaving_cells:
-                self.commit_cell(coord)
+                self._defer_commit(coord)
             self._apply_delta(delta)
 
         # The entering/leaving stamps were written by _set_thing_active above,
@@ -1184,9 +1221,10 @@ class BigWorldSession:
         if self._base_level is None:
             return
         coord = (int(coord[0]), int(coord[1]))
+        self._pending_commits.pop(coord, None)
         cell = self.manager.cells.get(coord)
         key = f"{coord[0]},{coord[1]}"
-        self.registry.pop(key, None)
+        self._registry.pop(key, None)
         if cell is None:
             return
         # Serialized just now, so a shallow normalise does (it rewrites only
@@ -1205,7 +1243,7 @@ class BigWorldSession:
         for k, entry in sub.items():
             if entry.get("things") or entry.get("brushes"):
                 # Each record copied on its own, as the deep normalise did.
-                self.registry[k] = {kind: [copy.deepcopy(record) for record in records]
+                self._registry[k] = {kind: [copy.deepcopy(record) for record in records]
                                     for kind, records in entry.items()}
 
     def _base_subset(self, live: dict) -> dict:
