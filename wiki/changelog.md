@@ -240,6 +240,7 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 
 ## MAPS AND ASSETS
 
+- **1970s office plants.** Twenty potted plants in `assets/1970s.fiopak` under `assets/models/1970s/plants/`, grown by `tools/make_70s_plants.py` from fixed seeds: rubber plants, snake plant, spider plants (one in a macrame hanger), yucca canes, a red-edged dragon tree, kentia and parlour palms, a split-leaf plant on a moss pole, a Boston fern on a walnut stand, an umbrella tree, trailing pothos, cacti, succulents, a cast-iron plant, a weeping fig and two planted troughs for office-landscape dividers, in glazed ceramic, terracotta, white fibreglass, orange lacquer, chrome, copper, wicker and walnut slats. They share `office_1970s.mtl`.
 - **button_test.** The red button is replaced by a keypad: type 1234 to open the locked door, and the lock screen beside it turns from LOCKED to UNLOCKED.
 - **gui_screens_test.** GUIs on models: a CRT terminal reading mail, a flat panel that switches a lamp and the kiosk's screen, a spare panel with no GUI (dark in Play) and an information kiosk with pages.
 - **gui_control_test.** One GUI panel opens portals, spawns props, flips gravity and opens a door through plain I/O, and shows what it has done without a LogicState.
