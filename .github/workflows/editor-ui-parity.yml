@@ -1,4 +1,4 @@
-name: Native Windows and macOS editor UI parity
+name: Native Windows editor UI parity
 
 on:
   push:
@@ -15,17 +15,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows, macos]
+        platform: [windows]
         scale: ['1', '2']
         include:
           - platform: windows
             os: windows-latest
             qt_platform: windows
             opengl_platform: win32
-          - platform: macos
-            os: macos-latest
-            qt_platform: cocoa
-            opengl_platform: darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:

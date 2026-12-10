@@ -9,10 +9,12 @@ on:
     paths:
       - 'engine/**'
       - 'editor/**'
+      - 'tests/**'
   pull_request:
     paths:
       - 'engine/**'
       - 'editor/**'
+      - 'tests/**'
   workflow_dispatch:
   workflow_call:
 

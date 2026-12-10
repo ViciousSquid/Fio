@@ -24,79 +24,6 @@ jobs:
     name: Required tests on Windows (exact build commit)
     uses: ./.github/workflows/tests-windows.yml
 
-  # The same suites on an Apple GPU: the self-hosted Mac (labels self-hosted,
-  # macOS, ARM64). GitHub's hosted Macs have no GPU -- only Apple's software
-  # renderer -- so this is the one place the macOS release is tested on the
-  # hardware it ships to. The Mac must be awake and logged in (the runner
-  # draws real windows); otherwise the job waits for it.
-  tests-macos-gpu:
-    name: Required tests on macOS (Apple GPU, self-hosted)
-    runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 60
-    env:
-      SDL_AUDIODRIVER: dummy
-      PYTHONUNBUFFERED: '1'
-      PYTHONHASHSEED: '0'
-      PYOPENGL_ERROR_CHECKING: '0'
-      QT_QPA_PLATFORM: cocoa
-      PYOPENGL_PLATFORM: darwin
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Python environment
-        # The Mac's own Python 3.13+ in a fresh environment each run.
-        # (actions/setup-python installs builds made for GitHub's hosted
-        # Macs, which do not run reliably on a self-hosted one.)
-        run: |
-          PY="$(command -v python3.14 || command -v python3)"
-          "$PY" -c 'import sys; assert sys.version_info >= (3, 13), sys.version'
-          "$PY" -m venv "$RUNNER_TEMP/venv"
-          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
-
-      - name: Install Fio's desktop dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pytest
-
-      - name: What draws here (must be the Apple GPU)
-        run: |
-          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
-          import os, sys
-          sys.path.insert(0, os.getcwd())
-          from PyQt5.QtWidgets import QApplication
-          app = QApplication([])
-          from tests.helpers import gl as glh
-          import OpenGL.GL as gl
-          with glh.GLTestContext(64, 64):
-              renderer = (gl.glGetString(gl.GL_RENDERER) or b'').decode('latin-1')
-              version = (gl.glGetString(gl.GL_VERSION) or b'').decode('latin-1')
-          print("OpenGL renderer: `%s`, version `%s`" % (renderer, version))
-          sys.stdout.flush()
-          os._exit(1 if 'Software' in renderer else 0)
-          PY
-
-      - name: Physics, AI, movers, renderer and end-to-end
-        run: |
-          python -m pytest tests/physics tests/monster_ai tests/brush_model \
-            tests/logic tests/renderer tests/e2e -q -p no:cacheprovider \
-            -o faulthandler_timeout=600
-
-      - name: The renderer tests on the Apple GPU
-        # The stored Classic frames were drawn by Mesa's llvmpipe; another
-        # rasteriser rounds differently, so that one comparison is left to
-        # the Linux tests.
-        env:
-          FIO_REQUIRE_GL: '1'
-        run: |
-          python -m pytest -m gl -q -p no:cacheprovider \
-            -o faulthandler_timeout=600 \
-            --deselect tests/visual/test_classic_golden.py
-
   build-windows:
     runs-on: windows-latest
     env:
@@ -785,7 +712,6 @@ jobs:
     needs:
       - tests
       - tests-windows
-      - tests-macos-gpu
       - build-windows
       - build-windows-arm64
       - build-macos

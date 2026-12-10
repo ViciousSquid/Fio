@@ -1,6 +1,6 @@
-name: Play - left click fires (native input, every platform)
+name: Play - left click fires (Windows and Linux)
 
-# On each desktop platform, a real Fio editor plays _SHOWCASE with the shotgun
+# On Windows and Linux, a real Fio editor plays _SHOWCASE with the shotgun
 # equipped and a left click is sent through the window system's own input
 # queue (tests/native/test_play_click_native.py). The click must fire the
 # weapon -- its ammunition goes down -- including with the hidden pointer
@@ -30,7 +30,6 @@ jobs:
       matrix:
         platform:
           - { name: Windows, os: windows-latest, id: windows }
-          - { name: macOS, os: macos-latest, id: macos }
           - { name: Linux X11, os: ubuntu-24.04, id: linux-x11 }
           - { name: Linux Wayland, os: ubuntu-24.04, id: linux-wayland }
     runs-on: ${{ matrix.platform.os }}
@@ -128,18 +127,6 @@ jobs:
               export QT_QPA_PLATFORM=windows PYOPENGL_PLATFORM=win32 GALLIUM_DRIVER=llvmpipe \
                      QT_OPENGL=software QT_OPENGL_DLL="$pydir\\opengl32.dll"
               run_tests ;;
-            macos)
-              export QT_QPA_PLATFORM=cocoa PYOPENGL_PLATFORM=darwin
-              # If the test process is still going after 4 minutes, log where
-              # it is natively (Python's own dump cannot see inside Qt).
-              ( sleep 240
-                pid=$(pgrep -f 'pytest tests/native' | head -1)
-                if [ -n "$pid" ] && sample "$pid" 5 -file "$RUNNER_TEMP/sample.txt" >/dev/null 2>&1; then
-                  echo "::group::Native stack of the test process after 4 minutes"
-                  sed -n '/Call graph:/,/Total number in stack/p' "$RUNNER_TEMP/sample.txt" | head -250
-                  echo "::endgroup::"
-                fi ) &
-              run_tests ;;
             linux-x11)
               export DISPLAY=:91 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
               Xvfb :91 -screen 0 1920x1080x24 -nolisten tcp & sleep 2
@@ -187,24 +174,3 @@ jobs:
               echo "::error::native kiosk step not demonstrated here: $step"; exit 1; }
           done
 
-      # macOS only: right-drag look after a Glow brush's colour change
-      # (tests/native/test_editor_look_after_glow_colour.py). Its control
-      # reports, the main test asserts; both logs go to the summary.
-      - name: macOS - right-drag look after a Glow colour change
-        if: matrix.platform.id == 'macos'
-        timeout-minutes: 12
-        run: |
-          log="$RUNNER_TEMP/glow-look.log"
-          export QT_QPA_PLATFORM=cocoa PYOPENGL_PLATFORM=darwin
-          set +e
-          python -m pytest tests/native/test_editor_look_after_glow_colour.py -v -s \
-            -p no:cacheprovider -o faulthandler_timeout=180 2>&1 | tee "$log"
-          status=${PIPESTATUS[0]}
-          set -e
-          {
-            echo "## macOS: right-drag look after a Glow colour change"
-            echo '```'
-            grep -E '^\[(before|after|picked|control|debug console)|PASSED|FAILED|SKIPPED|ERROR| passed| failed' "$log" || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"

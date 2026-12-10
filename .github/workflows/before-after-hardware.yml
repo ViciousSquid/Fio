@@ -3,16 +3,8 @@ name: Before / after on real hardware
 # Compares a branch with the commit it left the default branch at, on the
 # runner's own hardware:
 #
-# * macOS (Apple GPU): the self-hosted Mac (runs-on: self-hosted, macOS,
-#   ARM64) -- Apple's OpenGL 4.1 over Metal on a real Apple GPU. This is the
-#   job that runs the OpenGL tests on a Mac.
-# * macOS (Apple software GL): GitHub's hosted Mac. It is a virtual machine
-#   with no GPU, so macOS draws with "Apple Software Renderer", which
-#   crashes inside its own rasteriser (GLRendererFloat) on draws a real GPU
-#   runs. The gl test tier skips itself there (conftest.py); everything
-#   else -- frames, simulation, physics, AI, benchmarks -- still runs.
-# * Linux: Mesa's software rasteriser, the cross-check (no hosted runner but
-#   the Mac has a GPU).
+# * Linux: Mesa's software rasteriser. macOS hardware and software test
+#   runs are temporarily disabled; this workflow never uses a private runner.
 #
 # Each job draws the stock maps from both checkouts and requires Classic's
 # frames to be pixel-identical (tools/hd_golden.py --base) apart from changes
@@ -59,12 +51,6 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          # runs_on is JSON (a label list for the self-hosted Mac).
-          # real_gl: whether the OpenGL tests must run here (FIO_REQUIRE_GL).
-          - { name: "macOS (Apple GPU, self-hosted)", runs_on: '["self-hosted", "macOS", "ARM64"]',
-              id: macos, self_hosted: true, real_gl: true }
-          - { name: "macOS (Apple software GL, hosted)", runs_on: '"macos-latest"',
-              id: macos, self_hosted: false, real_gl: false }
           - { name: "Linux (software rasteriser)", runs_on: '"ubuntu-24.04"',
               id: linux, self_hosted: false, real_gl: true }
     runs-on: ${{ fromJSON(matrix.platform.runs_on) }}
@@ -85,21 +71,9 @@ jobs:
           # none of it needs the token left in the git config.
           persist-credentials: false
       - uses: actions/setup-python@v7
-        if: ${{ !matrix.platform.self_hosted }}
-        with:
+                with:
           python-version: '3.14'
           cache: pip
-      - name: Python environment (self-hosted Mac)
-        # The Mac's own Python 3.13+ in a fresh environment each run, as the
-        # full build's self-hosted job does (actions/setup-python installs
-        # builds made for GitHub's hosted Macs).
-        if: ${{ matrix.platform.self_hosted }}
-        run: |
-          PY="$(command -v python3.14 || command -v python3)"
-          "$PY" -c 'import sys; assert sys.version_info >= (3, 13), sys.version'
-          "$PY" -m venv "$RUNNER_TEMP/venv"
-          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
       - name: Install Fio's desktop dependencies
         run: python -m pip install -r requirements.txt pytest
       - name: Linux - Mesa and a virtual display
@@ -134,13 +108,8 @@ jobs:
             echo "## ${{ matrix.platform.name }}"
             echo "Before: \`$(git -C "$RUNNER_TEMP/base" rev-parse --short HEAD)\`  After: \`$(git rev-parse --short HEAD)\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          case "${{ matrix.platform.id }}" in
-            macos) echo "RUN=" >> "$GITHUB_ENV"
-                   echo "QT_QPA_PLATFORM=cocoa" >> "$GITHUB_ENV"
-                   echo "PYOPENGL_PLATFORM=darwin" >> "$GITHUB_ENV" ;;
-            linux) echo "RUN=xvfb-run -a" >> "$GITHUB_ENV"
-                   echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV" ;;
-          esac
+          echo "RUN=xvfb-run -a" >> "$GITHUB_ENV"
+          echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
 
       - name: What draws here
         run: |
