@@ -175,8 +175,25 @@ def beam(name, cx, density=0.55):
     return b
 
 
+#: Pot plants, in the 1970s pack: (model, x from the room's centre, z, yaw).
+#: The two big ones stand either side of the screen, where its light finds
+#: them; smaller ones by the door.
+PLANTS = (
+    ('1970s/Ficus_Planter.obj', -138.0, DEPTH - 44.0, 20.0),
+    ('1970s/Orange_Planter.obj', 140.0, DEPTH - 40.0, 75.0),
+    ('1970s/Orange_Planter.obj', -146.0, 36.0, 200.0),
+    ('1970s/Ficus_Planter.obj', 144.0, 40.0, 130.0),
+)
+
+
+def plants(things, p, cx):
+    for k, (path, dx, z, yaw) in enumerate(PLANTS):
+        things.model(p + 'Plant%d' % k, path, cx + dx, z, yaw=yaw)
+
+
 def furnish(things, key, cx):
     p = 'PT_%s_' % key
+    plants(things, p, cx)
     tz = LENS_Z + 120.0
     things.model(p + 'Table', 'Boardroom_Table.obj', cx, tz, yaw=0.0)
     for k, dz in enumerate((-70.0, -24.0, 24.0, 70.0)):
