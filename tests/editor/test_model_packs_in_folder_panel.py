@@ -146,10 +146,11 @@ def test_the_shipped_packs_holding_models(qt_app):
     model.pack_extensions = {'.obj', '.glb', '.gltf'}
     model.setRootPath(os.path.join(root, "assets", "models"))
     packs = {pack: len(held) for pack, held in model._packs()}
-    # models_office.fiopak: 4 dining-room pieces, the desk, swivel chair,
-    # filing cabinet, CRT monitor and keyboard, flat panel and kiosk (7), the
-    # IBM 1052 printer-keyboard (floor and desktop) and 5 tape mainframes
-    # and reels, and the reel rack;
-    # models_IBM360.fiopak: 8 System/360-era machines.
-    assert packs == {"models_catwalks.fiopak": 5, "models_office.fiopak": 19,
-                     "models_IBM360.fiopak": 8, "models_railings.fiopak": 3}
+    # models_office.fiopak: the office furniture, CRT, keyboards, flat panel,
+    # kiosk, 1052 printer-keyboards, tape mainframes, reels and the reel rack;
+    # models_IBM360.fiopak: 8 System/360-era machines; models_plants.fiopak:
+    # every plant (20 from tools/make_70s_plants.py, its two planters and
+    # the rubber plant); 1970s.fiopak: the late-1970s furniture and fittings.
+    assert packs == {"models_catwalks.fiopak": 5, "models_office.fiopak": 25,
+                     "models_IBM360.fiopak": 8, "models_railings.fiopak": 3,
+                     "models_plants.fiopak": 23, "1970s.fiopak": 36}

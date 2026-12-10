@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make late-1970s office and interior plants into ``assets/1970s.fiopak``.
+"""Make late-1970s office and interior plants into ``assets/models_plants.fiopak``.
 
 Rubber plants, snake plants, spider plants (one in a macrame hanger), yucca
 canes, a dragon tree, kentia and parlour palms, a split-leaf plant on a moss
@@ -10,7 +10,7 @@ terracotta, white fibreglass, orange lacquer, chrome, copper, wicker and
 walnut slats.
 
 Built on tools/make_70s_models.py (its lathes, sweeps, tubes and leaves, its
-writer and its shared ``office_1970s.mtl``) with leaf shapes made here: bent
+writer and its materials) with leaf shapes made here: bent
 blades whose midrib droops and twists, edges that fold, cup and ripple and
 variegation by strips, bands and streaks (``blade``); heart and split leaves
 on a polar grid (``polar_leaf``); feathery fronds (``frond``); rounded
@@ -24,9 +24,15 @@ spread mostly along X) and the troughs (long along X).
 The hanging spider plant's lowest point (its tassel) is at y 0 and its ring
 at the top: hang it by the ring.
 
+Every plant is in the plants pack, ``assets/models_plants.fiopak``, under
+``assets/models/plants/`` (see tools/make_office_pack.py), with its own
+material library ``plants_1970s.mtl`` (the materials the plants use, from
+tools/make_70s_models.py's list). The ficus and the orange planter, made by
+tools/make_70s_models.py (``PLANTERS``), are written here too.
+
     python3 tools/make_70s_plants.py [OUT_DIR]
-    (default: into assets/1970s.fiopak under assets/models/1970s/plants/;
-    with OUT_DIR, OUT_DIR/office_1970s.mtl and OUT_DIR/plants/*.obj)
+    (default: into assets/models_plants.fiopak under assets/models/plants/;
+    with OUT_DIR, OUT_DIR/plants_1970s.mtl and OUT_DIR/*.obj)
 """
 
 from __future__ import annotations
@@ -46,9 +52,12 @@ from make_70s_models import (  # noqa: E402
     wind_by_normals)
 
 CM = m70.CM
-MTL = m70.MTL
-FOLDER = m70.FOLDER + 'plants/'
-PACK = m70.PACK
+MTL = 'plants_1970s.mtl'
+FOLDER = make_office_pack.PLANTS_FOLDER
+PACK = make_office_pack.PLANTS_PACK
+#: Where the plants were before they had a pack of their own: taken out of
+#: the 1970s pack when the plants are written.
+OLD_MEMBERS = (m70.FOLDER + 'plants/', m70.FOLDER + 'Ficus_Planter.obj', m70.FOLDER + 'Orange_Planter.obj')
 UP = np.array([0.0, 1.0, 0.0])
 
 
@@ -1590,9 +1599,14 @@ PLANTS = {
 
 # --- writing ----------------------------------------------------------------------
 
+def _own_library(text):
+    """*text* (an OBJ by make_70s_models' writer) naming the plants' library."""
+    return text.replace(f'mtllib {m70.MTL}', f'mtllib {MTL}', 1)
+
+
 def obj_text(name, comment, parts):
-    """The OBJ of *parts* (centimetres) in Fio units, its material library
-    one folder up (the 1970s pack's shared one)."""
+    """The OBJ of *parts* (centimetres) in Fio units, naming the plants'
+    material library beside it."""
     meshes = []
     for p in m70.flatten(parts):
         if len(p.f):
@@ -1601,18 +1615,38 @@ def obj_text(name, comment, parts):
             v[:, 1] = np.where(v[:, 1] < 0.0, 0.15 + 0.02 * np.abs(v[:, 1]) ** 0.5, v[:, 1])
             meshes.append(Mesh(p.material, v, p.n, p.f))
     text = m70.obj_text(name, comment, meshes)
-    return (text.replace('# Made by tools/make_70s_models.py', '# Made by tools/make_70s_plants.py', 1)
-            .replace(f'mtllib {MTL}', f'mtllib ../{MTL}', 1))
+    return _own_library(text.replace('# Made by tools/make_70s_models.py', '# Made by tools/make_70s_plants.py', 1))
+
+
+def _used(text):
+    return {line.split()[1] for line in text.splitlines() if line.startswith('usemtl ')}
 
 
 def files(names=None):
-    """``{relative path: text}``: the shared material library and the
-    plants under ``plants/``."""
-    out = {MTL: m70.mtl_text()}
+    """``{file name: text}``: the plants (and make_70s_models' planters) and
+    the material library they use, all in one folder."""
+    out = {}
     for name, (make, comment) in PLANTS.items():
         if names is None or name in names:
-            out['plants/' + name] = obj_text(name, comment, make())
+            out[name] = obj_text(name, comment, make())
+    for name, (make, comment) in m70.PLANTERS.items():
+        if names is None or name in names:
+            out[name] = _own_library(m70.obj_text(name, comment, make()))
+    # The library has every material any plant uses (not only those written
+    # now, so building a few never drops another's).
+    used = set().union(*(_used(text) for text in out.values())) if out else set()
+    used |= PLANT_MATERIALS
+    out[MTL] = m70.mtl_text(used, '# Plants and planters (tools/make_70s_plants.py).')
     return out
+
+
+#: The materials the plants use (checked by tests/tools/test_70s_plants.py).
+PLANT_MATERIALS = {
+    'bark', 'brass', 'cactus_green', 'ceramic_brown', 'ceramic_cream', 'ceramic_mustard', 'ceramic_olive', 'chrome',
+    'copper', 'enamel_putty', 'fibreglass_white', 'lacquer_orange', 'leaf_cream', 'leaf_dark', 'leaf_dry',
+    'leaf_fern', 'leaf_greygreen', 'leaf_light', 'leaf_mid', 'leaf_midrib', 'leaf_palm', 'leaf_red', 'leaf_rubber',
+    'leaf_yellow', 'macrame_cord', 'moss', 'plastic_beige', 'plastic_black', 'recess_dark', 'soil', 'spine',
+    'stem_green', 'succulent_blue', 'terracotta', 'walnut', 'walnut_dark', 'walnut_veneer', 'wicker'}
 
 
 def build(out_dir=None, names=None):
@@ -1626,9 +1660,17 @@ def build(out_dir=None, names=None):
             print(path)
         return
     data = make_office_pack._read_pack(PACK)
-    data.update({m70.FOLDER + name: text.encode('utf-8') for name, text in made.items()})
+    data.update({FOLDER + name: text.encode('utf-8') for name, text in made.items()})
     make_office_pack.write(data, PACK)
     print('%s: %s' % (PACK, ', '.join(sorted(made))))
+    # Nothing of the plants stays in the 1970s pack.
+    old = make_office_pack._read_pack(m70.PACK)
+    stale = [n for n in old if n.startswith(OLD_MEMBERS)]
+    if stale:
+        for n in stale:
+            del old[n]
+        make_office_pack.write(old, m70.PACK)
+        print('%s: removed %d old plant members' % (m70.PACK, len(stale)))
 
 
 if __name__ == '__main__':

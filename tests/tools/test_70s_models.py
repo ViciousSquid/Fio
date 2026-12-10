@@ -22,8 +22,6 @@ HEIGHTS = {
     'Partition_Glazed_70s': 83.3,
     'Workstation_70s': 83.3,
     'Terminal_70s': 22.8,
-    'Ficus_Planter': 122.0,          # ~2.2 m
-    'Orange_Planter': 72.0,
     'Water_Cooler_70s': 86.0,
     'Fire_Extinguisher': 33.6,       # ~60 cm
     'Overhead_Projector_70s': 46.0,
@@ -119,11 +117,6 @@ def test_models_parse_and_have_their_size(tool, built):
         want = HEIGHTS[base]
         assert abs(hi[1] - want) <= 0.12 * want, (path.name, hi[1], want)
         assert len(faces) < 60000, path.name
-
-
-def test_ficus_stays_light(built):
-    _, _, faces, _ = _parse(built / 'Ficus_Planter.obj')
-    assert len(faces) < 40000
 
 
 def test_pieces_face_and_sit_where_documented(built):

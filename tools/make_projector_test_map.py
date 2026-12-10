@@ -346,10 +346,10 @@ def details(p, cx, key):
 
 
 PLANTS = (
-    ('1970s/Ficus_Planter.obj', -138.0, DEPTH - 44.0, 20.0),
-    ('1970s/Orange_Planter.obj', 140.0, DEPTH - 40.0, 75.0),
-    ('1970s/Orange_Planter.obj', -146.0, 36.0, 200.0),
-    ('1970s/Ficus_Planter.obj', 148.0, 122.0, 130.0),
+    ('plants/Ficus_Planter.obj', -138.0, DEPTH - 44.0, 20.0),
+    ('plants/Orange_Planter.obj', 140.0, DEPTH - 40.0, 75.0),
+    ('plants/Orange_Planter.obj', -146.0, 36.0, 200.0),
+    ('plants/Ficus_Planter.obj', 148.0, 122.0, 130.0),
 )
 
 

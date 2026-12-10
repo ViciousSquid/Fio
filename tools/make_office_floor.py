@@ -432,7 +432,7 @@ def conference_furnish(things):
     things.model('Conf_Coffee_Table', 'Coffee_Table.obj', -300.0, -868.0)
     for k, (x, z) in enumerate(((CX0 + 26.0, CZ0 + 26.0), (CX0 + 26.0, CZ1 - 30.0),
                                 (CX1 - 26.0, CZ0 + 26.0))):
-        things.model('Conf_Plant_%d' % k, 'Retro_Rubber_Plant.obj', x, z)
+        things.model('Conf_Plant_%d' % k, 'plants/Retro_Rubber_Plant.obj', x, z)
     # The LED wall's light on the room: blue and violet, low and wide.
     things.lamp('LED_Spill_0', CX1 - 80.0, 110.0, -740.0, radius=300.0, intensity=0.6,
                 colour=[110, 140, 255])
@@ -570,13 +570,13 @@ def area_furnish(things):
                                            (-44.0, 0.0, 90.0), (44.0, 0.0, -90.0))):
             things.model('Fishbowl_%d_Chair_%d' % (n, k), 'Meeting_Chair.obj',
                          cx + dx, cz + dz, yaw=yaw + (7.0 * k - 10.0))
-        things.model('Fishbowl_%d_Plant' % n, 'Retro_Rubber_Plant.obj', x1 - 24.0,
+        things.model('Fishbowl_%d_Plant' % n, 'plants/Retro_Rubber_Plant.obj', x1 - 24.0,
                      z1 - 24.0 if n == 0 else z0 + 24.0)
     # A waiting corner by the corridor: two leather armchairs and a plant.
     things.model('Area_Armchair_0', 'Leather_Armchair.obj', 900.0, AZ1 - 34.0, yaw=180.0)
     things.model('Area_Armchair_1', 'Leather_Armchair.obj', 970.0, AZ1 - 34.0, yaw=180.0)
-    things.model('Area_Plant_0', 'Retro_Rubber_Plant.obj', 1030.0, AZ1 - 26.0)
-    things.model('Area_Plant_1', 'Retro_Rubber_Plant.obj', 1030.0, AZ0 + 26.0)
+    things.model('Area_Plant_0', 'plants/Retro_Rubber_Plant.obj', 1030.0, AZ1 - 26.0)
+    things.model('Area_Plant_1', 'plants/Retro_Rubber_Plant.obj', 1030.0, AZ0 + 26.0)
 
 
 # --- props -----------------------------------------------------------------
@@ -822,9 +822,9 @@ def furnish(things):
         things.model('Desk_S%d' % k, 'Retro_Office_Desk.obj', x, -625.0,
                      yaw=DESK_YAW + 180.0)
         things.model('Chair_S%d' % k, 'Retro_Chocolate_Swivel_Chair.obj', x, -655.0)
-    things.model('Plant_0', 'Retro_Rubber_Plant.obj', RX1 - 30.0, RZ1 - 30.0)
+    things.model('Plant_0', 'plants/Retro_Rubber_Plant.obj', RX1 - 30.0, RZ1 - 30.0)
     # Against the west wall, clear of the walk in from Door_S1.
-    things.model('Plant_1', 'Retro_Rubber_Plant.obj', RX0 + 30.0, -650.0)
+    things.model('Plant_1', 'plants/Retro_Rubber_Plant.obj', RX0 + 30.0, -650.0)
 
 
 def point_lights(things):

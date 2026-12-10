@@ -4,8 +4,9 @@
 Typist's swivel chair, shell lounge chair, fat club chair, a celadon steel
 desk, a walnut executive desk with a striped orange front, lateral files,
 office-landscape partitions (straight and quarter-round), a white
-workstation with an overhead bin, a beige computer terminal, a ficus and a
-tropical plant in planters, a water cooler, a fire extinguisher, an overhead
+workstation with an overhead bin, a beige computer terminal (a ficus and a
+tropical plant in planters, too, packed with the plants by
+tools/make_70s_plants.py), a water cooler, a fire extinguisher, an overhead
 projector and its screen, a rotary telephone and an electric typewriter --
 generic period pieces, no makes or marks.
 
@@ -1945,6 +1946,14 @@ def carafe_tray():
     return parts
 
 
+#: Plants made here but packed with the other plants, in
+#: ``assets/models_plants.fiopak`` (tools/make_70s_plants.py writes them).
+PLANTERS = {
+    'Ficus_Planter.obj': (ficus_planter, 'Tall indoor ficus tree, about 2.2 m, in a round white planter.'),
+    'Orange_Planter.obj': (orange_planter, 'Burnt-orange cylindrical planter with a split-leaf tropical plant.'),
+}
+
+
 MODELS = {
     'Task_Chair_70s.obj': (task_chair, "Typist's swivel chair: orange seat pad, cream back shell, chrome base (faces +Z)."),
     'Shell_Lounge_Chair.obj': (shell_lounge_chair, 'Swivel bucket-shell lounge chair, cream shell, burnt-orange lining (faces +Z).'),
@@ -1958,8 +1967,6 @@ MODELS = {
     'Partition_Glazed_70s.obj': (partition_glazed, 'Partition 120x150 cm: taupe fabric to 80 cm, glass above, in XY.'),
     'Workstation_70s.obj': (workstation, 'White workstation 160 cm with pedestal and overhead bin; back (-Z) to partitions.'),
     'Terminal_70s.obj': (terminal, 'Beige 1970s computer terminal and keyboard, screen faces +Z.'),
-    'Ficus_Planter.obj': (ficus_planter, 'Tall indoor ficus tree, about 2.2 m, in a round white planter.'),
-    'Orange_Planter.obj': (orange_planter, 'Burnt-orange cylindrical planter with a split-leaf tropical plant.'),
     'Water_Cooler_70s.obj': (water_cooler, 'Cream bottled water cooler with a pale-blue bottle, taps to +Z.'),
     'Fire_Extinguisher.obj': (fire_extinguisher, 'Red wall-mounted fire extinguisher, back at z=0, facing +Z.'),
     'Overhead_Projector_70s.obj': (overhead_projector, 'Grey overhead projector, lens faces +Z, head tilted up %g degrees.' % HEAD_TILT),
@@ -2033,9 +2040,12 @@ def obj_text(name, comment, parts):
     return '\n'.join(lines) + '\n'
 
 
-def mtl_text():
-    lines = ['# Late-1970s office models (tools/make_70s_models.py).']
+def mtl_text(names=None, title='# Late-1970s office models (tools/make_70s_models.py).'):
+    """The material library: every material, or only those in *names*."""
+    lines = [title]
     for name, spec in sorted(MATERIALS.items()):
+        if names is not None and name not in names:
+            continue
         kd, ks, ns, pr, pm = spec[:5]
         extra = list(spec[5]) if len(spec) > 5 else ['d 1.0']
         lines += ['', f'newmtl {name}', 'Kd %.4f %.4f %.4f' % kd, 'Ks %.4f %.4f %.4f' % ks,

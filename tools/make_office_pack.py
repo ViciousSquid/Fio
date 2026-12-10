@@ -5,11 +5,14 @@ User packs (engine.asset_archives reads them in place):
 
 * ``models_office.fiopak``, the office furniture, chairs and computer
   equipment: the retro office desk, swivel chair, filing cabinet, the two
-  dining chairs, the dining table and the rubber plant; the retro CRT monitor
+  dining chairs and the dining table; the retro CRT monitor
   and keyboard, the flat-panel monitor and the information kiosk (all three
   carry a GUI ``screen`` material), the IBM 1052 printer-keyboard (and its
   desktop version, tools/make_ibm1052_desktop.py), and the
   two tape mainframes and three tape reels;
+* ``models_plants.fiopak``, every plant, under ``assets/models/plants/``:
+  the rubber plant and the late-1970s plants and planters
+  (tools/make_70s_plants.py writes those with :func:`update`);
 * ``models_IBM360.fiopak``, the IBM System/360-era machines under
   ``assets/models/ibm360/`` (unpacked once from the uploaded
   ``tools/ibm360_system360_source.zip``, which lives only in the pack now;
@@ -47,6 +50,8 @@ PACK_NAME = 'models_office.fiopak'
 PACK = os.path.join(ASSETS, PACK_NAME)
 IBM_PACK_NAME = 'models_IBM360.fiopak'
 IBM_PACK = os.path.join(ASSETS, IBM_PACK_NAME)
+PLANTS_PACK_NAME = 'models_plants.fiopak'
+PLANTS_PACK = os.path.join(ASSETS, PLANTS_PACK_NAME)
 
 #: The packs whose members moved into this one.
 REPLACED_PACKS = ('models_furniture.fiopak', 'models_reel2reel.fiopak')
@@ -69,6 +74,11 @@ LOOSE = (
 #: Where the IBM System/360-era models sit: every member under it is in the
 #: IBM pack, every other in the office pack.
 IBM_FOLDER = 'assets/models/ibm360/'
+#: Where every plant sits: each member under it is in the plants pack
+#: (tools/make_70s_plants.py writes most of them).
+PLANTS_FOLDER = 'assets/models/plants/'
+#: Plants that once sat in the office pack at the top of assets/models.
+MOVED_PLANTS = ('Retro_Rubber_Plant.obj', 'Retro_Rubber_Plant.mtl')
 
 _DATE = (1980, 1, 1, 0, 0, 0)
 
@@ -214,7 +224,11 @@ def current(path=PACK):
 
 def pack_for(name):
     """The pack the member *name* (a project path) belongs in."""
-    return IBM_PACK if name.startswith(IBM_FOLDER) else PACK
+    if name.startswith(IBM_FOLDER):
+        return IBM_PACK
+    if name.startswith(PLANTS_FOLDER):
+        return PLANTS_PACK
+    return PACK
 
 
 def write(data, path=PACK):
@@ -245,8 +259,12 @@ def update(changes):
 
 def build(remove_sources=False):
     found = {}
-    for path in (PACK, IBM_PACK) + tuple(os.path.join(ASSETS, name) for name in REPLACED_PACKS):
+    for path in (PACK, IBM_PACK, PLANTS_PACK) + tuple(os.path.join(ASSETS, name) for name in REPLACED_PACKS):
         found.update(_read_pack(path))
+    # The rubber plant moved to the plants pack, beside the other plants.
+    for name in MOVED_PLANTS:
+        if member(name) in found:
+            found[PLANTS_FOLDER + name] = found.pop(member(name))
     # The 1052 printer-keyboard was once packed with the System/360 machines;
     # as a keyboard it belongs with the office models, at its own path.
     for name in [n for n in found if n.startswith(IBM_FOLDER + 'IBM_1052_')]:
@@ -259,7 +277,7 @@ def build(remove_sources=False):
     missing = [member(name) for name in LOOSE if member(name) not in found]
     if missing:
         raise SystemExit('missing: ' + ', '.join(missing))
-    for path in (PACK, IBM_PACK):
+    for path in (PACK, IBM_PACK, PLANTS_PACK):
         data = {name: tagged(name, payload) for name, payload in found.items()
                 if pack_for(name) == path}
         write(data, path)

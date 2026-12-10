@@ -18,7 +18,7 @@ IBM_PACK = repo_path('assets', 'models_IBM360.fiopak')
 
 OBJS = ('Retro_Office_Desk', 'Retro_Chocolate_Swivel_Chair', 'Retro_Office_Filing_Cabinet',
         'Retro_Dining_Chair_Cream', 'Retro_Dining_Chair_Orange', 'Retro_Simple_Dining_Table',
-        'Retro_Rubber_Plant', 'Retro_CRT_Monitor', 'Retro_CRT_Keyboard',
+        'Retro_CRT_Monitor', 'Retro_CRT_Keyboard',
         'Flat_Panel_Monitor', 'Info_Kiosk', 'IBM_1052_IO_Printer_Keyboard', 'IBM_1052_Desktop',
         'tape_reel_rack')
 IBM_OBJS = ('ibm360/ibm360_mainframe_cabinet', 'ibm360/ibm360_peripheral_control_cabinet',
@@ -73,6 +73,18 @@ def test_each_model_loads_through_the_asset_reader(name):
     assert loader.vertices
     # Its materials came from the MTL in the pack, not the fallback grey.
     assert loader.materials
+
+
+def test_the_rubber_plant_moved_to_the_plants_pack():
+    from engine.asset_archives import asset_archive_name, prepare_asset_archives
+    from engine.obj_loader import OBJLoader
+    prepare_asset_archives(REPO_ROOT)
+    path = 'assets/models/plants/Retro_Rubber_Plant.obj'
+    assert asset_archive_name(path) == 'models_plants.fiopak'
+    loader = OBJLoader()
+    assert loader.load(path)
+    assert loader.materials
+    assert 'assets/models/Retro_Rubber_Plant.obj' not in _names()
 
 
 def test_the_crt_keyboard_keys_are_laid_out_under_their_legends():
