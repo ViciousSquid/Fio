@@ -61,6 +61,7 @@ MATERIAL = {
     'door_walnut': (0.45, 0.15, 0.6, 0.7, 0.5, 0.0),
     'ceiling_suspended': (0.92, 0.05, 0.5, 0.6, 0.0, 0.0),
     'prismatic_lens_off': (0.3, 0.05, 0.6, 0.9, 0.0, 0.0),
+    'troffer_lens_off': (0.3, 0.05, 0.6, 0.9, 0.0, 0.0),
     'ohp_screen': (0.85, 0.0, 0.0, 0.0, 0.0, 0.0),
     'ohp_screen_lit': (0.85, 0.0, 0.0, 0.0, 0.0, 0.0),
     'ohp_sheet': (0.2, 0.0, 0.0, 0.0, 0.0, 0.0),
@@ -274,6 +275,41 @@ def prismatic_lens_off(size=256, seed=79):
     return Image.fromarray(to_srgb8(srgb((196, 198, 196)) * v[..., None]))
 
 
+def troffer_lens_off(width=256, height=512, seed=83):
+    """One whole 2' x 4' troffer lens with its tubes off, mapped once over
+    the fitting (U across it, V along it): the fine prismatic pyramids in a
+    cool grey-white, and behind the diffuser, faintly, what is in the box --
+    two dead tubes along its length with their dark lampholders at the
+    ends, the ballast channel between them, a little dust and a shadow
+    where the lens meets its frame."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+    p = 6.0
+    fx, fy = np.abs(np.mod(x, p) - p / 2) / (p / 2), np.abs(np.mod(y, p) - p / 2) / (p / 2)
+    v = 0.80 + 0.20 * (1.0 - np.maximum(fx, fy))
+    u, w = x / width, y / height
+    # The tubes, seen through a diffuser: soft dark bands, slightly bluish.
+    shadow = np.zeros_like(u)
+    for c in (0.31, 0.69):
+        band = np.exp(-((u - c) / 0.045) ** 2)
+        ends = np.clip((w - 0.035) / 0.02, 0, 1) * np.clip((0.965 - w) / 0.02, 0, 1)
+        shadow += 0.16 * band * ends
+        # Lampholders: short darker blocks at each end of a tube.
+        holder = np.exp(-((u - c) / 0.06) ** 2) * (np.exp(-((w - 0.03) / 0.012) ** 2)
+                                                  + np.exp(-((w - 0.97) / 0.012) ** 2))
+        shadow += 0.22 * holder
+    # The ballast channel down the middle, and a cross-strap at mid-length.
+    shadow += 0.07 * np.exp(-((u - 0.5) / 0.07) ** 2)
+    shadow += 0.05 * np.exp(-((w - 0.5) / 0.01) ** 2) * np.exp(-((u - 0.5) / 0.35) ** 2)
+    # The frame's shadow at the edges, dust gathered in them.
+    edge = np.minimum(np.minimum(u, 1 - u) * width, np.minimum(w, 1 - w) * height)
+    shadow += 0.22 * np.exp(-edge / 7.0)
+    dust = band_noise(rng, (height, width), 2, 24, 1.0)
+    v = v * (1.0 - shadow) * (1.0 + 0.025 * dust)
+    tint = srgb((200, 203, 204))
+    return Image.fromarray(to_srgb8(tint * v[..., None]))
+
+
 def prismatic_lens(size=256, seed=79):
     """A fluorescent fitting's prismatic diffuser, lit from behind: a fine
     grid of little pyramids, brighter over the tubes."""
@@ -403,6 +439,7 @@ MAKERS = {
     'ceiling_perforated.png': ceiling_perforated,
     'prismatic_lens.png': prismatic_lens,
     'prismatic_lens_off.png': prismatic_lens_off,
+    'troffer_lens_off.png': troffer_lens_off,
     'ceiling_suspended.png': ceiling_suspended,
     'fabric_taupe.png': fabric_taupe,
     'brick_brown.png': brick_brown,
