@@ -102,6 +102,8 @@ CLERESTORY_Y0, CLERESTORY_Y1 = 470.0, 620.0
 
 TERMINAL_BASE = 10000
 DESK_TOP = 41.1
+#: How strongly each terminal's screen lights its desk (screen lights).
+TERMINAL_GLOW = 0.45
 PREFIX = 'Halls/'
 T = '1970s/'
 
@@ -109,7 +111,7 @@ T = '1970s/'
 #: west-south-west, through the windows across the columns. A map that
 #: uses the halls puts these on its PlayerStart (with the city panorama).
 SUN = {'hd_sky': 'panorama', 'hd_sun': True, 'hd_sun_azimuth': 252.0, 'hd_sun_elevation': 27.0,
-       'hd_sun_intensity': 4.2, 'hd_sun_color': [255, 226, 186]}
+       'hd_sun_intensity': 6.0, 'hd_sun_color': [255, 226, 186]}
 
 GLASS = {'shader': 'Glass', 'glass_color': [0.90, 0.95, 0.96], 'glass_opacity': 0.06,
          'glass_distortion': 0.03, 'glass_refraction': 1.04, 'glass_roughness': 0.0,
@@ -192,7 +194,10 @@ class Kit:
     def face(self, name, lo, hi, face, picture, back='steel_dark', scale=(1.0, 1.0), **extra):
         """A thin box showing *picture* once on *face*."""
         b = self.box(name, lo, hi, {'*': back, face: picture}, 16.0, **extra)
-        b['uv_scale'][face] = list(scale)
+        # Seen from in front, a south or east face runs its u backwards:
+        # mirrored there, the picture reads the right way round.
+        flip = -1.0 if face in ('south', 'east') else 1.0
+        b['uv_scale'][face] = [flip * scale[0], scale[1]]
         return b
 
     def clip(self, name, lo, hi):
@@ -232,6 +237,7 @@ class Kit:
         if office_emails is not None:
             props = office_emails.terminal_props(TERMINAL_BASE + self.terminals)
         self.terminals += 1
+        props.setdefault('emissive_intensity', TERMINAL_GLOW)
         return self.model(name, 'Terminal_70s.obj', x, y, z, yaw, **props)
 
     def volume(self, name, lo, hi, intensity, colour, source, falloff='flat'):
@@ -508,7 +514,9 @@ def rot(dx, dz, yaw):
 DESK_SLOTS = {'LF': (-31.0, -9.0), 'LN': (-30.0, 9.0), 'RF': (31.0, -9.0), 'RN': (30.0, 9.0)}
 FAR_THINGS = ['Wire_Tray_70s.obj', 'Rotary_Phone_70s_Black.obj', 'Card_File_Box_70s.obj', 'Wire_Tray_70s.obj',
               'Rotary_Phone_70s_Cream.obj', 'Fanfold_Stack_70s.obj', 'Punch_Card_Tray_70s.obj',
-              'Rotary_Phone_70s.obj', 'props/Paper_Reams.obj', 'Wire_Tray_70s.obj']
+              'Rotary_Phone_70s.obj', 'props/Paper_Reams.obj', 'Wire_Tray_70s.obj', 'In_Tray_70s.obj',
+              'Rolodex_70s.obj', 'Desk_Kit_70s.obj', 'Desk_Lamp_70s_On.obj', 'Box_File_70s.obj',
+              'Desk_Kit_70s_B.obj']
 NEAR_THINGS = ['props/Mug_Stoneware_Drip.obj', 'props/Ashtray_Glass_Amber.obj', 'props/Clipboard_Carbon_Set.obj',
                None, 'props/Mug_Burnt_Orange.obj', 'props/Ashtray_Melamine_Orange.obj',
                'props/Coffee_Ring_Stain.obj', 'props/Mug_Mustard_Stained.obj', 'props/Clipboard_Hardboard.obj',
@@ -634,6 +642,16 @@ def filing_block(k, tag, zx, c, r):
                     no_collision=True)
     k.model('%s_Spoiled' % tag, 'props/Spoiled_Copies.obj', zx - 30.0, 0.0, c + 185.0, r * 47.0, no_collision=True)
     k.model('%s_Bin' % tag, 'Waste_Bin_70s.obj', zx + 70.0, 0.0, c + 190.0)
+    # Archive boxes waiting to go down to the stacks, one fallen over; an
+    # in-tray on a bank; a box file left on top.
+    k.model('%s_Archive' % tag, 'Archive_Box_70s_Stack%s.obj' % ('_Mug' if r % 3 == 0 else ''),
+            zx - 72.0, 0.0, c + 40.0, r * 23.0)
+    if r % 2:
+        k.model('%s_Archive_Tipped' % tag, 'Archive_Box_70s_Tipped.obj', zx + 40.0, 0.0, c + 36.0, 180.0 + r * 9.0)
+    else:
+        k.model('%s_Archive2' % tag, 'Archive_Box_70s.obj', zx + 50.0, 0.0, c + 40.0, r * 17.0)
+    k.model('%s_InTray' % tag, 'In_Tray_70s.obj', zx - 43.5, 73.3, c + 100.0, 90.0, no_collision=True)
+    k.model('%s_BoxFile' % tag, 'Box_File_70s.obj', zx + 43.5, 73.3, c + 140.0, 90.0 + r * 5.0, no_collision=True)
     group = 'W' if zx < 0 else 'E'
     pendant(k, '%s_Pendant0' % tag, zx, c + 120.0, group)
     pendant(k, '%s_Pendant1' % tag, zx, c + 250.0, group)
@@ -699,7 +717,11 @@ def gallery_railings(k, side, z0, z1, x=None, skip=()):
 #: Things on the walls: picture, width, height (units).
 NOTICES = [('wall_planner', 90.0, 45.0), ('duty_rota', 40.0, 30.0), ('org_chart', 40.0, 30.0),
            ('poster_security', 30.0, 40.0), ('throughput_chart', 40.0, 30.0), ('poster_clear_desk', 30.0, 40.0),
-           ('poster_punctual', 30.0, 40.0)]
+           ('poster_punctual', 30.0, 40.0), ('poster_switch_off', 30.0, 42.0), ('poster_shut_doors', 30.0, 42.0),
+           ('poster_save_paper', 30.0, 42.0), ('poster_close_blinds', 30.0, 42.0),
+           ('poster_lock_it_away', 30.0, 42.0), ('poster_no_smoking', 30.0, 42.0),
+           ('poster_report_faults', 30.0, 42.0), ('poster_tidy_desk', 30.0, 42.0), ('poster_level_4', 30.0, 42.0),
+           ('poster_discretion', 30.0, 42.0)]
 
 
 def notice(k, name, side, z, y, picture, w, h, plane=None):
@@ -1268,16 +1290,18 @@ def displays(k):
     k.map_display = k.box('Disp_Map', (mx0, 150.0, z), (mx1, 510.0, z + 4.0),
                           {'*': 'steel_dark', 'south': 'tools/gui.png'}, 64.0)
     k.map_display['gui_faces'] = {'south': display_gui('display_world_map', (1024, 512))}
+    k.map_display.update(emissive=True, emissive_intensity=1.6, emissive_radius=900.0)
     k.status_display = k.box('Disp_Status', (305.0, 290.0, z), (505.0, 390.0, z + 4.0),
                              {'*': 'steel_dark', 'south': 'tools/gui.png'}, 64.0)
     k.status_display['gui_faces'] = {'south': display_gui('display_status', (1024, 512))}
+    k.status_display.update(emissive=True, emissive_intensity=1.4, emissive_radius=500.0)
     k.face('Disp_Status2', (305.0, 160.0, z), (505.0, 260.0, z + 4.0), 'south', 'display_circuits')
     k.face('Disp_Traffic', (-661.0, 290.0, z), (-461.0, 390.0, z + 4.0), 'south', 'display_traffic')
     k.face('Disp_Circuits', (-661.0, 160.0, z), (-461.0, 260.0, z + 4.0), 'south', 'display_circuits')
     k.face('Disp_Clocks', (CTRL_MID_X - 320.0, 530.0, z), (CTRL_MID_X + 320.0, 618.0, z + 4.0), 'south',
            'display_clocks')
     # Their glow on the floor and consoles before them.
-    k.volume('Disp_Glow', (CTRL_GAL_W, 0.0, 5300.0), (CTRL_GAL_E, 560.0, z - 2.0), 0.7, (120, 200, 190),
+    k.volume('Disp_Glow', (CTRL_GAL_W, 0.0, 5300.0), (CTRL_GAL_E, 560.0, z - 2.0), 0.4, (120, 200, 190),
              (CTRL_MID_X, 330.0, z - 20.0), 'round')
 
 
@@ -1481,12 +1505,12 @@ def deep_lights(k):
         c = COL_Z0 + BAY * r
         for zname, zx in ZONES:
             group = 'W' if zx < 0 else 'E'
-            lamp(k, 'Lamp_%d%s' % (r, zname), zx, 236.0, c + 160.0, 300.0, 0.85, WARM, group)
+            lamp(k, 'Lamp_%d%s' % (r, zname), zx, 236.0, c + 160.0, 340.0, 1.35, WARM, group)
     for j in range(4):
         z0, z1 = COL_Z0 + j * 3 * BAY, min(COL_Z0 + (j + 1) * 3 * BAY, DEEP_Z1)
         for side in (-1, 1):
             a, b = sorted((side * 2.0, side * GAL_X))
-            k.volume('Fill_%d_%d' % (j, side), (a, 0.0, z0), (b, DEEP_CEIL, z1), 0.16, (228, 234, 246),
+            k.volume('Fill_%d_%d' % (j, side), (a, 0.0, z0), (b, DEEP_CEIL, z1), 0.09, (222, 230, 246),
                      (side * 228.0, 380.0, (z0 + z1) / 2.0))
             k.volume('Bounce_%d_%d' % (j, side), (a, 240.0, z0), (b, DEEP_CEIL, z1), 0.22, (255, 196, 140),
                      (side * 200.0, -400.0, (z0 + z1) / 2.0))
@@ -1595,6 +1619,53 @@ def wire_panels(k, master, initiate):
             wire(master, 'OnHallLights', off, 'ToggleVisibility')
 
 
+# --- the control hall's west gallery and the way out --------------------------------
+
+def ctrl_west_gallery(k):
+    """The control hall's west gallery: the shift's working wall -- lateral
+    files with boxes and trays on them, the tally and backlog blackboards
+    over them, notices and posters, a radiator and its thermostat, coat
+    hooks at the end; ashtrays on stands and bins along the rail."""
+    y0 = MEZZANINE
+    x = -IN_X
+    for j, z in enumerate((4420.0, 4560.0, 5040.0, 5180.0, 5560.0, 5700.0)):
+        k.model('CWG_Files%d' % j, 'Lateral_Files_70s.obj', x + 14.5, y0, z, 90.0)
+        top = y0 + 55.6
+        thing = ('Archive_Box_70s_Stack.obj', 'In_Tray_70s.obj', 'Box_Files_70s_Row.obj', 'Fanfold_Stack_70s.obj',
+                 'Archive_Box_70s.obj', 'Card_File_Box_70s.obj')[j]
+        k.model('CWG_Files%d_Top' % j, thing, x + 14.0, top, z + (j % 3 - 1) * 30.0, 90.0 + j * 7.0,
+                no_collision=True)
+    k.fixed('CWG_Tally', 'Blackboard_70s_Tally.obj', x, y0 + 72.0, 4490.0, 90.0)
+    k.fixed('CWG_Backlog', 'Blackboard_Section_70s.obj', x, y0 + 72.0, 5110.0, 90.0)
+    k.fixed('CWG_Ops', 'Blackboard_Ops_70s.obj', x, y0 + 72.0, 5630.0, 90.0)
+    for j, (z, pic) in enumerate(((4790.0, 'poster_level_4'), (4850.0, 'poster_discretion'),
+                                  (5330.0, 'poster_lock_it_away'), (5390.0, 'poster_report_faults'),
+                                  (5860.0, 'poster_no_smoking'))):
+        notice(k, 'CWG_Poster%d' % j, -1, z, y0 + 96.0, pic, 30.0, 42.0)
+    notice(k, 'CWG_Rota', -1, 4930.0, y0 + 92.0, 'duty_rota', 40.0, 30.0)
+    notice(k, 'CWG_Chart', -1, 5470.0, y0 + 92.0, 'throughput_chart', 40.0, 30.0)
+    k.fixed('CWG_Radiator', 'Radiator_70s.obj', x, y0 + 10.0, 4820.0, 90.0)
+    k.fixed('CWG_Thermostat', 'Thermostat_70s.obj', x, y0 + 74.0, 4900.0, 90.0)
+    k.fixed('CWG_Radiator2', 'Radiator_70s.obj', x, y0 + 10.0, 5360.0, 90.0)
+    k.fixed('CWG_Hooks', 'Coat_Hooks_70s.obj', x, y0 + 76.0, 5840.0, 90.0)
+    for j, z in enumerate((4700.0, 5000.0, 5450.0, 5800.0)):
+        k.model('CWG_Ashtray%d' % j, 'props/Ashtray_Pedestal_Chrome.obj' if j % 2 else
+                'props/Ashtray_Pedestal_Sand.obj', CTRL_GAL_W - 28.0, y0, z)
+        if j % 2 == 0:
+            k.model('CWG_Bin%d' % j, 'Waste_Bin_70s.obj', CTRL_GAL_W - 30.0, y0, z + 40.0)
+
+
+def exit_signs(k):
+    """Lit exit signs over the ways out: the halls' two doorways and the
+    passages through the wall between the halls, on both sides of it."""
+    k.fixed('Exit_Door', 'Exit_Sign_70s.obj', 0.0, DOOR_H + 30.0, WALL, 0.0)
+    k.fixed('Exit_MezzDoor', 'Exit_Sign_70s.obj', 0.0, MEZZANINE + MEZZ_DOOR_H + 22.0, WALL, 0.0)
+    for j, (a, b, ya, yb) in enumerate(PASSAGES):
+        xc = (a + b) / 2.0
+        k.fixed('Exit_Pass%dS' % j, 'Exit_Sign_70s.obj', xc, yb + 6.0, DEEP_Z1, 180.0)
+        k.fixed('Exit_Pass%dN' % j, 'Exit_Sign_70s.obj', xc, yb + 6.0, DIVIDE_Z1, 0.0)
+
+
 # --- building it --------------------------------------------------------------------
 
 #: The last build's Kit (counts, terminals) for the test map and the tests.
@@ -1618,6 +1689,8 @@ def build(things, origin=(0.0, 0.0, 0.0)):
     vault_end(k)
     ctrl_shell(k)
     consoles(k)
+    ctrl_west_gallery(k)
+    exit_signs(k)
     initiate = initiate_pedestal(k)
     master = office(k)
     deep_lights(k)

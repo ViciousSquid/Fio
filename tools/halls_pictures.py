@@ -5,8 +5,8 @@ back-lit wall displays -- a lamp-matrix world map with its routing lines,
 the traffic charts, the bank of world-time clocks, the master status board
 and the circuit board -- and a few signs.
 
-Packed by tools/make_70s_textures.py (its ``HALLS_MAKERS`` block) into
-``assets/1970s.fiopak`` as ``1970s/<name>.png``. Every picture is drawn
+Packed by tools/make_70s_halls_models.py into
+``assets/models_1970s_halls.fiopak`` as ``1970s_halls/<name>.png``. Every picture is drawn
 here, deterministic from its seed: no real company, product or person.
 Lettering is URW Gothic (tools/fonts); typed text FreeMono.
 """
@@ -674,6 +674,8 @@ for _name in list(DISPLAYS) + list(SIGNS):
     MATERIAL[_name[:-4]] = (0.35 if _name.startswith('display') else 0.7, 0.0, 0.0, 0.0, 0.0, 0.0)
 #: The displays glow (HD_High).
 EXTRA = {name[:-4]: {'emission_threshold': -1.0, 'emission': 2.4} for name in DISPLAYS}
+#: The clock faces are white: lit as brightly as the rest they burn out.
+EXTRA['display_clocks']['emission'] = 0.8
 
 
 # --- what is pinned and hung on the walls ---------------------------------------------------
