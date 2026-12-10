@@ -465,6 +465,8 @@ class QtGameView(QOpenGLWidget):
         #: Seconds of unpaused Play, for animated textures (_animate_textures).
         self._texture_clock = 0.0
         self._texture_clock_last = None
+        #: The logic thread's animation clock in the publication being drawn.
+        self._published_texture_clock = None
         #: The menu's floating window (SysMon-style), and where it was left.
         self._pause_window = None
         self._pause_window_pos = None
@@ -1611,6 +1613,8 @@ class QtGameView(QOpenGLWidget):
             return
         paint_succeeded = False
         try:
+            #: The animation clock this publication carries (engine.texture_light).
+            self._published_texture_clock = getattr(render_state, 'texture_clock', None)
             self._animate_textures()
             self._paint_frame(render_state)
             paint_succeeded = True
@@ -1649,18 +1653,30 @@ class QtGameView(QOpenGLWidget):
         if self._muzzle_flash_counter > 0:
             self._muzzle_flash_counter -= 1
 
-    def _animate_textures(self):
+    def _animate_textures(self, render_state=None):
         """Advance animated (GIF) textures by the play clock.
 
         The clock runs only in Play and stops while the world is paused (the
         pause menu, an actor pick); outside Play every animated texture shows
         its first frame. A renderer without ``animate_textures`` has none.
+
+        In Play it is the clock the drawn publication carries (*render_state*,
+        or the one paintGL noted: ``texture_clock``, the logic thread's,
+        engine.texture_light), so a light that follows a texture's colour and
+        the texture on the brushes show the same frame. Without one the view
+        keeps its own.
         """
         animate = getattr(self.renderer, 'animate_textures', None)
         now = time.perf_counter()
         last, self._texture_clock_last = self._texture_clock_last, now
+        if render_state is not None:
+            published = getattr(render_state, 'texture_clock', None)
+        else:
+            published = getattr(self, '_published_texture_clock', None)
         if not self.play_mode:
             self._texture_clock = 0.0
+        elif published is not None:
+            self._texture_clock = float(published)
         elif last is not None:
             logic = self.logic_thread
             paused = logic is not None and logic.session_runtime.world_paused

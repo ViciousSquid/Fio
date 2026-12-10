@@ -15,7 +15,7 @@ ASSET_KEYS = {'texture', 'texture_path', 'sprite_2d', 'custom_idle', 'custom_sho
               'custom_dead', 'model_path', 'mesh', 'sound_file', 'sound', 'audio',
               'sprite_path', 'collect_custom_sprite', 'world_sprite', 'hud_sprite',
               'muzzle_flash', 'fire_texture', 'orb_texture', 'custom_gif', 'sky_image',
-              'cookie_texture'}
+              'cookie_texture', 'colour_from_texture'}
 
 
 def map_assets(node):
