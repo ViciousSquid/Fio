@@ -20,6 +20,38 @@ from engine.glasses import (
     DEFAULT_GLASSES, GLASSES_STYLES, glasses_path, normalize_glasses,
 )
 
+class TwoColumns(QGridLayout):
+    """Checkboxes two to a row, the second column starting halfway, so
+    every box's columns line up. A layout, or addWide, takes a whole row."""
+
+    def __init__(self):
+        super().__init__()
+        self.setColumnStretch(0, 1)
+        self.setColumnStretch(1, 1)
+        self._next = 0
+
+    def addWidget(self, widget, *args):
+        if args:
+            return super().addWidget(widget, *args)
+        row, column = divmod(self._next, 2)
+        self._next += 1
+        super().addWidget(widget, row, column)
+
+    def addLayout(self, layout, *args):
+        if args:
+            return super().addLayout(layout, *args)
+        super().addLayout(layout, self._wide_row(), 0, 1, 2)
+
+    def addWide(self, widget):
+        super().addWidget(widget, self._wide_row(), 0, 1, 2)
+
+    def _wide_row(self):
+        self._next += self._next % 2
+        row = self._next // 2
+        self._next += 2
+        return row
+
+
 class SettingsWindow(QDialog):
     """
     A dialog window for editing application settings, built with PyQt5.
@@ -122,36 +154,33 @@ class SettingsWindow(QDialog):
         layout.addWidget(autosave_group)
 
         view_3d_group = QGroupBox("3D View")
-        view_3d_layout = QVBoxLayout()
-        # The four switches two by two.
-        view_3d_grid = QGridLayout()
+        view_3d_layout = TwoColumns()
         
         self.sync_selection_checkbox = QCheckBox("Highlight selected brushes")
         self.sync_selection_checkbox.setToolTip(
             "Tint the selected brush and outline it in yellow in the 3D view.\n"
             "Off: the selection shows only by its transform gizmo.")
-        view_3d_grid.addWidget(self.sync_selection_checkbox, 0, 0)
+        view_3d_layout.addWidget(self.sync_selection_checkbox)
         
         self.click_select_3d_checkbox = QCheckBox("Click to select in 3D view")
         self.click_select_3d_checkbox.setToolTip(
             "Select brushes and things with a plain left click in the 3D view.\n"
             "Off: Shift+click selects (Shift+Alt+click cycles through what is behind).")
-        view_3d_grid.addWidget(self.click_select_3d_checkbox, 0, 1)
+        view_3d_layout.addWidget(self.click_select_3d_checkbox)
 
         self.hide_hidden_lights_checkbox = QCheckBox("Hidden lights give no light")
         self.hide_hidden_lights_checkbox.setToolTip(
             "When enabled, a light hidden with H stops lighting the 3D view until\n"
             "it is shown again (Shift+H). Off: a hidden light still lights the\n"
             "editor, as before. In Play a hidden light never lights.")
-        view_3d_grid.addWidget(self.hide_hidden_lights_checkbox, 1, 0)
+        view_3d_layout.addWidget(self.hide_hidden_lights_checkbox)
 
         self.place_camera_at_player_start_checkbox = QCheckBox("Focus Player_Start on load")
         self.place_camera_at_player_start_checkbox.setToolTip(
             "When enabled, loading a map moves the 3D editor camera to the Player Start location\n"
             "and centers the 2D views on it. This helps preview the map from the player's perspective."
         )
-        view_3d_grid.addWidget(self.place_camera_at_player_start_checkbox, 1, 1)
-        view_3d_layout.addLayout(view_3d_grid)
+        view_3d_layout.addWidget(self.place_camera_at_player_start_checkbox)
 
         # [Display] ToolOpacity: clip, trigger and gravity brushes are always
         # see-through while editing (engine.tool_textures.opacity).
@@ -188,7 +217,7 @@ class SettingsWindow(QDialog):
         layout.addWidget(browser_group)
         
         view_2d_group = QGroupBox("2D Views")
-        view_2d_layout = QVBoxLayout()
+        view_2d_layout = TwoColumns()
         
         self.show_connections_checkbox = QCheckBox("Show connection lines")
         self.show_connections_checkbox.setToolTip(
@@ -204,7 +233,7 @@ class SettingsWindow(QDialog):
         layout.addWidget(view_2d_group)
 
         tooltips_group = QGroupBox("Tooltips")
-        tooltips_layout = QVBoxLayout()
+        tooltips_layout = TwoColumns()
 
         self.property_editor_tooltips_checkbox = QCheckBox("Property Editor")
         self.property_editor_tooltips_checkbox.setToolTip(
@@ -260,16 +289,18 @@ class SettingsWindow(QDialog):
     def _create_display_tab(self):
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        checks = TwoColumns()
+        layout.addLayout(checks)
         
         self.show_fps_checkbox = QCheckBox("Show FPS Counter")
-        layout.addWidget(self.show_fps_checkbox)
+        checks.addWidget(self.show_fps_checkbox)
         
         self.always_show_sysmon_checkbox = QCheckBox("Always Show System Monitor (F3)")
-        layout.addWidget(self.always_show_sysmon_checkbox)
+        checks.addWidget(self.always_show_sysmon_checkbox)
         
         self.always_show_io_debug_checkbox = QCheckBox("Always Show IO Debug Console")
         self.always_show_io_debug_checkbox.setToolTip("If enabled, the debug console will open automatically when the app starts.")
-        layout.addWidget(self.always_show_io_debug_checkbox)
+        checks.addWidget(self.always_show_io_debug_checkbox)
         
 
         font_layout = QHBoxLayout()
@@ -277,9 +308,10 @@ class SettingsWindow(QDialog):
         self.font_size_spinbox = QSpinBox()
         self.font_size_spinbox.setRange(8, 24)
         font_layout.addWidget(self.font_size_spinbox)
+        font_layout.addSpacing(16)
         layout.addLayout(font_layout)
 
-        scale_layout = QHBoxLayout()
+        scale_layout = font_layout          # one row: font size, then scale
         scale_layout.addWidget(QLabel("UI Scale:"))
         self.ui_scale_combo = QComboBox()
         self.ui_scale_combo.addItem("Auto", "auto")
@@ -290,13 +322,13 @@ class SettingsWindow(QDialog):
             "the UI Font Size (restart required). Auto is 100%, except on "
             "macOS where controls shrink to suit the screen.")
         scale_layout.addWidget(self.ui_scale_combo)
-        layout.addLayout(scale_layout)
+        scale_layout.addStretch(1)
         
         self.dpi_scaling_checkbox = QCheckBox("Enable High DPI Scaling")
-        layout.addWidget(self.dpi_scaling_checkbox)
+        checks.addWidget(self.dpi_scaling_checkbox)
 
         self.big_toolbar_buttons_checkbox = QCheckBox("Large Toolbar Buttons")
-        layout.addWidget(self.big_toolbar_buttons_checkbox)
+        checks.addWidget(self.big_toolbar_buttons_checkbox)
 
         
         conn_group = QGroupBox("Connection Visualization")
@@ -471,11 +503,11 @@ class SettingsWindow(QDialog):
         """Renderer Performance (the bottom of the Advanced tab): low-power
         detection and mode, dynamic shadows, auto-detect."""
         renderer_group = QGroupBox("Renderer Performance")
-        renderer_layout = QVBoxLayout()
+        renderer_layout = TwoColumns()
         
         self.lowpower_detected_label = QLabel()
         self._update_lowpower_detection_label()
-        renderer_layout.addWidget(self.lowpower_detected_label)
+        renderer_layout.addWide(self.lowpower_detected_label)
         
         self.lowpower_mode_checkbox = QCheckBox("Low-power Mode (reduced shaders)")
         self.lowpower_mode_checkbox.setToolTip(
@@ -496,7 +528,7 @@ class SettingsWindow(QDialog):
 
         auto_detect_btn = QPushButton("Auto-Detect Best Settings")
         auto_detect_btn.clicked.connect(self._auto_detect_renderer_settings)
-        renderer_layout.addWidget(auto_detect_btn)
+        renderer_layout.addWide(auto_detect_btn)
         
         renderer_group.setLayout(renderer_layout)
         return renderer_group
@@ -511,7 +543,7 @@ class SettingsWindow(QDialog):
         self.tabs.addTab(widget, "Play Modes")
         
         gameplay_group = QGroupBox("Gameplay")
-        gameplay_layout = QVBoxLayout()
+        gameplay_layout = TwoColumns()
         
         from engine.physics import PHYSICS_MODES, PHYSICS_MODE_LABELS
         physics_row = QHBoxLayout()
@@ -526,7 +558,7 @@ class SettingsWindow(QDialog):
             "Soma: Fio's physics: reliable body-on-body collision, momentum "
             "and settling, at 30 Hz.")
         physics_row.addWidget(self.physics_combo)
-        physics_row.addStretch(1)
+        physics_row.addSpacing(16)
         gameplay_layout.addLayout(physics_row)
         
         self.show_hud_checkbox = QCheckBox("Show HUD (health, etc.)")
@@ -535,7 +567,7 @@ class SettingsWindow(QDialog):
         # Gore: how much blood an actor throws when shot (projected decals
         # on the world behind and under it). Off draws and traces nothing.
         from engine.logic_combat import LogicCombat
-        gore_row = QHBoxLayout()
+        gore_row = physics_row             # one row: Physics, then Gore
         gore_row.addWidget(QLabel("Gore:"))
         self.gore_combo = QComboBox()
         self.gore_combo.addItems(list(LogicCombat.GORE_NAMES))
@@ -545,7 +577,6 @@ class SettingsWindow(QDialog):
             "of it, and bigger.")
         gore_row.addWidget(self.gore_combo)
         gore_row.addStretch(1)
-        gameplay_layout.addLayout(gore_row)
 
         self.show_glasses_checkbox = QCheckBox("Show glasses")
         self.show_glasses_checkbox.setToolTip(
@@ -645,7 +676,7 @@ class SettingsWindow(QDialog):
         self.tabs.addTab(widget, "Mouse")
         
         mouse_group = QGroupBox("Mouse")
-        mouse_layout = QVBoxLayout()
+        mouse_layout = TwoColumns()
         
         self.invert_mouse_checkbox = QCheckBox("Invert Mouse Look")
         self.invert_mouse_checkbox.setToolTip(
