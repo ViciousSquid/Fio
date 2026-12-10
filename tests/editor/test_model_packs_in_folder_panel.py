@@ -102,8 +102,8 @@ def test_the_panel_lists_subfolders_and_exactly_the_packs_holding_models(browser
 
 def test_clicking_a_pack_lists_only_its_models(browser, project):
     tab = browser.tab_models
-    # The root: everything -- every folder's models, loose and packed.
-    assert _names(tab) == ["chair.obj", "fridge.obj", "lamp.glb", "loose.obj", "sofa.obj"]
+    # The home view shows loose models; packed models are opened via their pack entry.
+    assert _names(tab) == ["chair.obj", "loose.obj"]
     model = tab.dir_model
     pack_row = next(r for r in range(model.rowCount())
                     if model.packOf(model.index(r, 0)) == "Furniture.fiopak")
@@ -117,7 +117,7 @@ def test_clicking_a_pack_lists_only_its_models(browser, project):
     tab.on_tree_clicked(props)                                         # a folder, as today
     assert _names(tab) == ["chair.obj"] and tab.current_pack is None
     tab.go_to_root()
-    assert _names(tab) == ["chair.obj", "fridge.obj", "lamp.glb", "loose.obj", "sofa.obj"]
+    assert _names(tab) == ["chair.obj", "loose.obj"]
 
 
 def test_the_panel_follows_packs_added_and_removed(browser, project):

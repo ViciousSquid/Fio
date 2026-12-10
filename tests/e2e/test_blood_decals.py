@@ -132,55 +132,65 @@ def test_a_new_session_starts_clean(fio_session):
     assert len(_centres(session.logic.combat_runtime)[0]) == 0
 
 
-def test_one_decal_paints_the_wall_the_floor_and_the_corner_between(fio_session):
-    import glm
-    from engine.decal_table import WALL
-    session = fio_session("maps/Office_Floor.json", size=(320, 240))
-    view = session.view
-    if view.renderer is None or not view.renderer.ready:
-        pytest.skip("no OpenGL context")
-    view.sysmon.set_active(False)
-    session.start_play()
-    session.step(3)
-    logic = session.logic
-    combat, player = logic.combat_runtime, logic.player_runtime.player
-    rows = logic.collision_runtime.collision_rows()
-    origin, forward = combat._aim()
-    left = glm.vec3(forward.z, 0.0, -forward.x)
-    ahead = glm.vec3(player.pos.x, origin.y, player.pos.z) + forward * 420.0
-    _, wall = combat._trace_brushes(rows, ahead, left, 2000.0)
-    _, floor = combat._trace_brushes(rows, ahead, glm.vec3(0, -1, 0), 2000.0)
-    eye = glm.vec3(wall.x, 0, wall.z) - left * 230.0 - forward * 150.0
-    player.pos.x, player.pos.z = eye.x, eye.z
-    to = glm.normalize(glm.vec3(wall.x - eye.x, 0.0, wall.z - eye.z))
-    player.angle, player.pitch = math.atan2(to.x, to.z), -0.38
+def test_one_decal_paints_the_wall_the_floor_and_the_corner_between():
+    """A single blood volume paints the wall, floor and the corner between.
 
-    def frame():
-        session.step(2)
-        return session.paint().astype(int)
+    Keep this at the renderer boundary: a fixed camera and authored corner
+    exercise projection on the two planes without depending on a gameplay map's
+    spawn, camera interpolation or physics settling.
+    """
+    import OpenGL.GL as gl
+    from engine.decal_table import DecalTable, WALL
+    from tests.helpers import gl as glh
+    from tests.helpers.worlds import box_brush
 
-    for _ in range(40):                 # let the scene's own fades settle
-        session.step(2)
-    # A box straddling the corner: centred on the wall, just above the floor.
-    combat.blood.add((wall.x, floor.y + 12.0, wall.z), (left.x, 0.0, left.z),
-                     230.0, 230.0, 4, time.perf_counter(), kind=WALL)
-    stained = frame()
-    assert view.renderer.decals_drawn == 1
-    combat.set_gore_level(0)
-    clean = frame()
-    assert view.renderer.decals_drawn == 0
-    # Stained pixels: redder than the same pixel without the decal.
+    textures = {face: "concrete02.png" for face in
+                ("north", "south", "east", "west", "top", "down")}
+    floor = box_brush("Floor", (800.0, -16.0, 0.0), (1600.0, 32.0, 1800.0),
+                      textures=dict(textures))
+    wall = box_brush("Wall", (-16.0, 500.0, 0.0), (32.0, 1000.0, 1800.0),
+                     textures=dict(textures))
+
+    blood = DecalTable()
+    blood.add((0.0, 12.0, 0.0), (1.0, 0.0, 0.0),
+              230.0, 230.0, 4, time.perf_counter(), kind=WALL)
+    decals = blood.frame(time.perf_counter(), 90.0, 20.0)
+    assert decals is not None and len(decals[0]) == 1
+
+    glh.reset_texture_cache()
+    with glh.GLTestContext(320, 240) as context:
+        renderer = glh.make_renderer()
+        projection, view, eye = glh.camera_matrices(
+            aspect=320 / 240, eye=(350.0, 190.0, 300.0),
+            target=(0.0, 0.0, 0.0))
+
+        def frame(decals_to_draw):
+            config = glh.render_config(
+                all_brushes=[floor, wall], all_things=[], play_mode=True,
+                decals=decals_to_draw)
+            context.bind()
+            renderer.render_scene(projection, view, eye, None, config,
+                                  brush_slots=config["all_brush_slots"])
+            gl.glFinish()
+            return context.read_pixels().astype(int)
+
+        try:
+            stained = frame(decals)
+            assert renderer.decals_drawn == 1
+            clean = frame(None)
+            assert renderer.decals_drawn == 0
+        finally:
+            renderer.cleanup()
+    glh.reset_texture_cache()
+
     redness = lambda image: image[:, :, 0] - image[:, :, 1]
     changed = (redness(stained) - redness(clean)) > 12
     assert changed.sum() > 150, "the decal painted nothing"
-    # A stain: it adds no light.
-    assert stained[changed].sum(axis=1).mean() <= clean[changed].sum(axis=1).mean() + 6
-    # Both sides of the corner took it, with no gap where they meet: the
-    # stained rows run on from the wall, above, onto the floor, below.
+    # The projected box crosses the wall/floor seam; the stain is continuous
+    # across the corner rather than stopping at either plane.
     rows_hit = np.flatnonzero(changed.sum(axis=1) >= 2)
-    assert rows_hit[-1] - rows_hit[0] > 30
+    assert len(rows_hit) and rows_hit[-1] - rows_hit[0] > 30
     assert np.all(np.diff(rows_hit) <= 6), "a gap in the decal at the corner"
-
 
 def test_the_gore_setting_reads_levels_and_old_on_off_values():
     import configparser

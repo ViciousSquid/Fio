@@ -46,9 +46,9 @@ class _CountingRays:
         self.real = grid.ray_hit_distances
         self.calls = 0
 
-    def __call__(self, origin, dirs, reach):
+    def __call__(self, origin, dirs, reach, doors=True):
         self.calls += 1
-        return self.real(origin, dirs, reach)
+        return self.real(origin, dirs, reach, doors=doors)
 
 
 def _shoot(session):

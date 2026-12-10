@@ -14,6 +14,8 @@ pytest.importorskip("PyQt5", reason="the Asset Browser is a Qt widget")
 
 from editor.asset_browser import AssetBrowser               # noqa: E402
 from editor.things import Speaker                            # noqa: E402
+from engine import asset_archives                            # noqa: E402
+from engine.asset_archives import prepare_asset_archives     # noqa: E402
 
 pytestmark = pytest.mark.qt
 
@@ -31,10 +33,13 @@ def project(tmp_path):
 
 @pytest.fixture
 def browser(project, main_window, monkeypatch):
+    saved = dict(asset_archives._state)
     monkeypatch.setattr(main_window, "root_dir", str(project))
+    prepare_asset_archives(project)
     b = AssetBrowser(str(project / "assets" / "textures"), editor=main_window)
     yield b
     b.deleteLater()
+    asset_archives._state.update(saved)
 
 
 def _names(tab):
@@ -161,6 +166,7 @@ def test_audio_tab_lists_fiopak_members_and_keeps_project_relative_paths(
         archive.writestr("assets/sounds/ui/click.ogg", b"ogg")
         archive.writestr("assets/music/theme.mp3", b"wrong archive root")
 
+    prepare_asset_archives(project)
     tab = browser.tab_audio
     tab.load_directory(str(project / "assets" / "sounds"))
 

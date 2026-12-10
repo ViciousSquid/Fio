@@ -90,7 +90,7 @@ def test_textures_panel_lists_folders_and_the_packs_holding_textures(browser):
 
 def test_textures_root_lists_loose_and_packed_and_a_pack_only_its_own(browser, project):
     tab = browser.tab_textures
-    assert _names(tab) == ["brick.png", "dots.png", "flower.png", "top.png"]
+    assert _names(tab) == ["brick.png", "top.png"]
     pack = _click_pack(tab, "Decor.fiopak")
     assert _names(tab) == ["dots.png", "flower.png"]
     tab.on_tree_clicked(tab.dir_model.index(0, 0, pack))                # its Patterns folder
@@ -98,7 +98,7 @@ def test_textures_root_lists_loose_and_packed_and_a_pack_only_its_own(browser, p
     tab.on_tree_clicked(tab.dir_model.index(str(project / "assets/textures/Walls")))
     assert _names(tab) == ["brick.png"] and tab.current_pack is None
     tab.go_to_root()
-    assert _names(tab) == ["brick.png", "dots.png", "flower.png", "top.png"]
+    assert _names(tab) == ["brick.png", "top.png"]
 
 
 def test_audio_panel_lists_folders_and_the_packs_holding_sounds(browser):

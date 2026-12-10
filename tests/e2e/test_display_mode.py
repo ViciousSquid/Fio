@@ -90,6 +90,10 @@ def test_the_display_box_reaches_any_renderer_on_the_next_frame(fio_session, fla
 
     # The renderer was told nothing out of band: only its frame log moved.
     after = dict(vars(renderer))
+    # The host may attach this documented per-frame portal callback after the
+    # snapshot; it is not renderer-owned Display-mode state.
+    after.pop("portal_scene_overlay", None)
+    before.pop("portal_scene_overlay", None)
     after.pop("frames"), before.pop("frames")
     assert after.keys() == before.keys()
 

@@ -1,6 +1,11 @@
 """settings.ini [Display] prompt: where Play's key hint shows."""
 import configparser
 
+import pytest
+
+pytest.importorskip("PyQt5", reason="the Play HUD lives in the Qt view")
+pytestmark = pytest.mark.qt
+
 from engine.view_hud import PLAY_MODE_KEYS, prompt_place
 
 

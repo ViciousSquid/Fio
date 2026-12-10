@@ -219,12 +219,13 @@ def test_an_edited_models_old_version_is_dropped_from_the_cache(tmp_path):
     model_path = _write_obj(tmp_path / "wedge.obj")
     runtime = _logic(_prop(model_path, [0.0, 0.0, 0.0])).collision_runtime
     runtime.build_model_collision_brushes()
-    mine = [k for k in logic_collision._MODEL_MESHES if k[0] == model_path]
+    model_key = model_path.replace("\\", "/")
+    mine = [k for k in logic_collision._MODEL_MESHES if k[0] == model_key]
     assert len(mine) == 1
     with open(model_path, "a") as handle:
         handle.write("# changed\n")
     runtime.build_model_collision_brushes()
-    now = [k for k in logic_collision._MODEL_MESHES if k[0] == model_path]
+    now = [k for k in logic_collision._MODEL_MESHES if k[0] == model_key]
     assert len(now) == 1 and now != mine
 
 
@@ -240,4 +241,6 @@ def test_warming_another_level_forgets_what_only_the_last_one_used(tmp_path):
     for future in logic_collision._WARM_BATCH:
         future.result(timeout=30)
     warmed = {k[0][0] for k in logic_collision._WARMING}
-    assert str(tmp_path / "b.obj") in warmed and str(tmp_path / "a.obj") not in warmed
+    model_a = str(tmp_path / "a.obj").replace("\\", "/")
+    model_b = str(tmp_path / "b.obj").replace("\\", "/")
+    assert model_b in warmed and model_a not in warmed

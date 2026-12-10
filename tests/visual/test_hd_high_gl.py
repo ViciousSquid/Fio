@@ -429,7 +429,7 @@ def test_a_texture_without_maps_gets_them_made_and_kept(monkeypatch, tmp_path):
     made = sorted(os.listdir(cache))
     assert len(made) == 2 and made[0].endswith("_m.png") and made[1].endswith("_n.png")
     assert sorted(os.path.basename(p) for p in world.loaded) == made
-    stamps = [os.path.getmtime(cache / n) for n in made]
+    stamps = [(cache / n).stat().st_mtime_ns for n in made]
     # A second renderer finds them on disk: nothing is generated again.
     again = _Maps([name], monkeypatch)
     assert again.maps(name, wait=True) is not None
