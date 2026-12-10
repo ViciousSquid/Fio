@@ -43,6 +43,18 @@ from ..core.raw_calls import (
     buffer_data, buffer_sub_data, draw_elements_instanced, uniform_matrix4)
 
 ENV_MAP_SIZE = (512, 256)
+#: While a sky cycle fades one panorama into the next, the environment map
+#: and the sky light follow it in steps of this much of the fade.
+ENV_FADE_STEP = 1.0 / 64.0
+
+
+def _mix_light(light, fade):
+    """A panorama's measured light ``(up, side, down, mean)`` with the
+    next one's mixed in by *fade* ``(held panorama, how far)`` (or none)."""
+    if fade is None:
+        return light
+    other, t = fade[0].measured, fade[1]
+    return tuple(tuple(a + (b - a) * t for a, b in zip(x, y)) for x, y in zip(light, other))
 
 #: Four values as GL holds them: 32-bit floats (the clear colour).
 _FOUR_FLOATS = struct.Struct('4f')
@@ -86,7 +98,8 @@ uniform vec4 uSkyParams2;       // sky gain, sun disc gain, cloud brightness, un
 uniform vec3 uGroundColor;
 uniform highp vec3 uCamPos;
 uniform sampler2D uSource;      // mode 2: a display-referred equirectangular image
-uniform vec4 uSourceParams;     // x gain on its linear colour, y 1: flip v
+uniform sampler2D uSourceNext;  // mode 2: the panorama fading in over it (a sky cycle)
+uniform vec4 uSourceParams;     // x gain on its linear colour, y 1: flip v, z how far faded in
 """ + surface.ENV_GLSL + surface.CLOUD_GLSL + """
 const float E_CUT = 1.6110731556870734;
 const vec3 TOTAL_RAYLEIGH = vec3(5.804542996261093E-6, 1.3562911419845635E-5, 3.0265902468824876E-5);
@@ -118,7 +131,12 @@ void main() {
     vec3 dir;
     if (uMode == 2) {
         vec2 uv = vec2(vUV.x, uSourceParams.y > 0.5 ? vUV.y : 1.0 - vUV.y);
-        FragColor = vec4(fioToLinear(textureLod(uSource, uv, 0.0).rgb) * uSourceParams.x, 1.0);
+        vec3 source = textureLod(uSource, uv, 0.0).rgb;
+        if (uSourceParams.z > 0.0) {
+            // Mixed as the sky pass mixes them (display colours).
+            source = mix(source, textureLod(uSourceNext, uv, 0.0).rgb, uSourceParams.z);
+        }
+        FragColor = vec4(fioToLinear(source) * uSourceParams.x, 1.0);
         return;
     }
     if (uMode == 1) {
@@ -887,7 +905,15 @@ class EnvironmentMixin:
         terrain = config.get('terrain', None)
         terrain = bool(terrain is not None and getattr(terrain, 'enabled', False)) or any(
             getattr(other, 'enabled', False) for other in (config.get('terrains') or ()))
-        key = (self._env_map_key, ambient, self._env_lamps_key, env.exposure, terrain)
+        # A sky cycle holds the exposure of its first keyframe's sky (the
+        # host names it: set_background_blend's exposure_sky) for the whole
+        # cycle: the evening is darker than the day, by the keyframes'
+        # exposure compensation, instead of exposed back up to it.
+        held = None
+        if env.sky_mode == hd_graphics.SKY_PANORAMA and self._sky_exposure_path:
+            held = self._sky_measured.get(self._sky_exposure_path)
+        key = (self._env_map_key, ambient, self._env_lamps_key, env.exposure, terrain,
+               self._sky_exposure_path if held is not None else None)
         if key != self._env_exposure_key:
             self._env_exposure_key = key
             own = hd_graphics.scene_light(ambient=tuple(a + 0.1 for a in ambient)) + lamps
@@ -897,9 +923,14 @@ class EnvironmentMixin:
                 # The terrain's own stand-in sun (surface.py).
                 sun = hd_graphics.TERRAIN_SUN_RADIANCE
                 elevation = hd_graphics.TERRAIN_SUN_ELEVATION
+            sky_irradiance = self._env_ambient[0]
+            if held is not None:
+                gain = (float(env.sky_intensity) * hd_graphics.PANORAMA_SKY_GAIN
+                        * float(env.ambient_intensity))
+                sky_irradiance = tuple(c * gain for c in held[0])
             self._env_exposure_outdoor = hd_graphics.base_exposure(
                 hd_graphics.scene_light(
-                    sky_irradiance=self._env_ambient[0], sun_radiance=sun,
+                    sky_irradiance=sky_irradiance, sun_radiance=sun,
                     sun_elevation=elevation,
                     ambient=tuple(a + 0.1 for a in ambient)))
             # Where no sky can be seen and the frame has no answer, a
@@ -1122,12 +1153,26 @@ class EnvironmentMixin:
     def _env_measure_panorama(self, image):
         """Sky light of the panorama just loaded (a PIL image)."""
         try:
-            small = image.convert("RGB").resize((64, 32))
-            self._env_panorama_light = hd_graphics.panorama_irradiance(np.asarray(small))
+            self._env_panorama_light = self._sky_measure(image)
         except Exception as exc:
             print(f"[Environment] could not measure the panorama: {exc}")
             self._env_panorama_light = None
+        if self._env_panorama_light is not None:
+            self._sky_measured[self._background_image_path] = self._env_panorama_light
         self._env_map_key = None
+
+    # A sky cycle's panoramas (core.sky_blend): each measured as it is
+    # decoded, on the decoding thread, and its light taken with it.
+    def _sky_measure(self, image):
+        small = image.convert("RGB").resize((64, 32))
+        return hd_graphics.panorama_irradiance(np.asarray(small))
+
+    def _sky_adopted(self, path, measured):
+        self._env_panorama_light = measured
+        self._env_map_key = None
+
+    def _sky_base_measured(self):
+        return self._env_panorama_light
 
     def _env_draw_sky(self, projection, view, behind=False):
         """The sky, behind everything drawn so far (*behind*) or over the
@@ -1195,12 +1240,22 @@ class EnvironmentMixin:
         measured on the CPU (hd_graphics), never read back from the GPU."""
         env = self.environment
         mode = env.sky_mode
+        fade = None
         if mode == hd_graphics.SKY_PANORAMA:
             panorama = self._background_panorama_texture()
             if not panorama or self._env_panorama_light is None:
                 mode = hd_graphics.SKY_NONE         # no image to be a sky
+            # A sky cycle's next panorama fading in (core.sky_blend): the map
+            # and the sky light are those of the two mixed, redrawn in steps
+            # of ENV_FADE_STEP (a fade takes minutes; a step is not seen).
+            fading = self._sky_fading()
+            if fading is not None and fading[0].measured is not None:
+                step = round(fading[1] / ENV_FADE_STEP) * ENV_FADE_STEP
+                if step > 0.0:
+                    fade = (fading[0], step)
             key = (mode, self._background_image_path, panorama, env.sky_intensity,
-                   env.ambient_intensity)
+                   env.ambient_intensity,
+                   None if fade is None else (self._sky_next_path, fade[1]))
         elif mode == hd_graphics.SKY_PROCEDURAL:
             key = (mode, env.sun_azimuth, env.sun_elevation, env.sun_color,
                    env.sun_intensity, env.sun_enabled,
@@ -1231,7 +1286,7 @@ class EnvironmentMixin:
         elif mode == hd_graphics.SKY_PANORAMA:
             sky_gain = float(env.sky_intensity) * hd_graphics.PANORAMA_SKY_GAIN
             gain = sky_gain * float(env.ambient_intensity)
-            up, side, down, _mean = self._env_panorama_light
+            up, side, down, _mean = _mix_light(self._env_panorama_light, fade)
             self._env_ambient = tuple(tuple(c * gain for c in colour)
                                       for colour in (up, side, down))
             self._env_ground = tuple(c * sky_gain for c in down)
@@ -1269,10 +1324,15 @@ class EnvironmentMixin:
                 if mode == hd_graphics.SKY_PANORAMA:
                     self._env_image_uniforms(
                         program, panorama,
-                        float(env.sky_intensity) * hd_graphics.PANORAMA_SKY_GAIN, flip=False)
+                        float(env.sky_intensity) * hd_graphics.PANORAMA_SKY_GAIN, flip=False,
+                        fade=fade)
                 else:
                     self._env_sky_uniforms(program, 1, camera)
                 self._env_fullscreen()
+            if fade is not None:
+                gl_state.glActiveTexture(gl.GL_TEXTURE1)
+                gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
+                gl_state.glActiveTexture(gl.GL_TEXTURE0)
             gl_state.glBindTexture(gl.GL_TEXTURE_2D, self._env_map)
             gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
         finally:
@@ -1290,13 +1350,20 @@ class EnvironmentMixin:
         self._env_drift = self._env_drift_now()
         self._env_surface_state.clear()
 
-    def _env_image_uniforms(self, program, texture, gain, flip):
+    def _env_image_uniforms(self, program, texture, gain, flip, fade=None):
         """Sky program, mode 2: an equirectangular display image (the
-        panorama, a reflection probe) into the environment map, linear."""
+        panorama, a reflection probe) into the environment map, linear;
+        *fade* ``(held panorama, how far)`` mixes the next panorama of a sky
+        cycle in (texture unit 1, which the caller unbinds)."""
         gl_state.glUniform1i(program['uMode'], 2)
-        gl_state.glUniform4f(program['uSourceParams'], gain, 1.0 if flip else 0.0, 0.0, 0.0)
+        gl_state.glUniform4f(program['uSourceParams'], gain, 1.0 if flip else 0.0,
+                             0.0 if fade is None else float(fade[1]), 0.0)
         gl_state.glUniform1i(program['uSource'], 0)
         gl_state.glUniform1i(program['uNoise'], surface.NOISE_UNIT)
+        if fade is not None:
+            gl_state.glUniform1i(program['uSourceNext'], 1)
+            gl_state.glActiveTexture(gl.GL_TEXTURE1)
+            gl_state.glBindTexture(gl.GL_TEXTURE_2D, int(fade[0].texture))
         gl_state.glActiveTexture(gl.GL_TEXTURE0)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, int(texture))
 

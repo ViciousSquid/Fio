@@ -366,6 +366,9 @@ class LogicThread(threading.Thread):
         #: Lights travelling along path-node chains (engine.light_paths).
         from .light_paths import LightPaths
         self.light_path_runtime = LightPaths(self, light_type=Light)
+        #: The map's sky cycle: the time of day passing (engine.sky_cycle).
+        from .sky_cycle import SkyCycleRuntime
+        self.sky_cycle_runtime = SkyCycleRuntime(self)
         # LogicCombat owns weapons, projectiles, bullet marks and noise.
         self.combat_runtime = LogicCombat(self)
         #: Explosive Props: damage taken, explosions due, what Stop puts back.
@@ -797,6 +800,10 @@ class LogicThread(threading.Thread):
 
         # Update light FadeIn/FadeOut transitions
         self.timing_runtime.update_light_fades(delta)
+
+        # The time of day (a map with a sky cycle): after the light fades,
+        # so the lights it drives are its own this tick.
+        self.sky_cycle_runtime.update(delta)
 
         # ---- Camera transition (First Person <-> Overhead tween) ----
         # Advances even while a cinematic runs so a queued toggle resolves; it

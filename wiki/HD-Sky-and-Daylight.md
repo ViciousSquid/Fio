@@ -114,11 +114,60 @@ Classic draws the sky from the same **Sky image** on the primary PlayerStart (`s
 
 HD_High draws a panorama the same way, and under **Panorama** also lights the map with it.
 
+## Sky cycle (time of day)
+
+A map can let the time of day pass while it is played: its primary PlayerStart's `sky_cycle` property is a list of **keyframes**, each a moment of the day with its own sky panorama, HD look and lighting. In Play the map moves from each keyframe to the next, slowly and continuously, over `stage_seconds` of real time (210 by default: a new time of day every three and a half minutes), then holds at the last one, or goes round to the first again with `loop`. It runs only in Play, stops while the game is paused and is kept in a [save](https://github.com/ViciousSquid/Fio/wiki/Save-Games). Leaving Play puts every light back as authored. `maps/conference_room.json` goes from a bright day to the evening this way.
+
+```json
+"sky_cycle": {
+  "stage_seconds": 210,
+  "loop": false,
+  "ease": "smooth",
+  "keyframes": [
+    {"name": "Day",
+     "sky_image": "assets/backgrounds/city_day_panorama.webp",
+     "hd": {"hd_tint": [246, 250, 255], "hd_exposure": 0.0, "hd_bloom": 0.10},
+     "lights": [
+       {"match": "Rooms/Conf_Daylight_*", "colour": [236, 243, 255], "intensity": 1.0},
+       {"match": "Rooms/LED_Spill_*", "intensity": 1.0}]},
+    {"name": "Evening",
+     "sky_image": "assets/backgrounds/city_evening_panorama.webp",
+     "seconds": 300,
+     "hd": {"hd_tint": [214, 224, 255], "hd_exposure": -0.35, "hd_bloom": 0.32},
+     "lights": [
+       {"match": "Rooms/Conf_Daylight_*", "colour": [120, 140, 220], "intensity": 0.05},
+       {"match": "Rooms/LED_Spill_*", "intensity": 2.2}]}
+  ]
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `stage_seconds` | 210 | Real seconds from one keyframe to the next (at least 0.5). A keyframe's own `seconds` sets the change that follows it. |
+| `loop` | `false` | After the last keyframe: hold there, or change back to the first and go round again. |
+| `ease` | `"smooth"` | `"smooth"` eases each change in and out; `"linear"` is even. |
+| `enabled` | `true` | `false` keeps the cycle with the map without running it. |
+| keyframe `name` | | Shown by the `skycycle` console command and the editor. |
+| keyframe `sky_image` | the one before | The panorama of this moment; a keyframe without one keeps the previous keyframe's (the first: the map's **Sky image**). |
+| keyframe `hd` | | Any `hd_*` field above. Numbers and colours blend from keyframe to keyframe; a choice or a switch (`hd_sky`, `hd_sun`) changes half way. A field a keyframe leaves out has the map's own value there. |
+| keyframe `lights` | | Entries `{"match": <name or pattern>, "colour": [r, g, b], "intensity": <multiplier>}` for the map's `light` and `light_volume` entities. `match` is an `fnmatch` pattern on the entity's name (case-sensitive; the first entry that matches is used). `colour` (0–255) replaces the light's colour, `intensity` multiplies its authored intensity. A light a keyframe does not match has its authored colour and intensity there. |
+
+How it is drawn:
+
+- **Both renderers** cross-fade the sky from one panorama to the next as the cycle moves (`set_background_blend`, `engine/renderer/core/sky_blend.py`). The coming panoramas are decoded on a worker thread and uploaded one a frame before they are needed, then held: nothing is loaded or uploaded again while a fade runs, and when it ends the held panorama becomes the sky.
+- **Lights** change in both renderers: the cycle writes the matched lights' colour and intensity ten times a second (light volumes and lamps are lit live, nothing is baked).
+- **HD_High** also blends the `hd` look (tint, saturation, contrast, exposure, bloom...) and lights the map from the panoramas as they blend: its environment map and sky light follow the fade. Its exposure is measured from the **first** keyframe's panorama for the whole cycle, so a darker evening sky makes a darker frame instead of being exposed back up to the day's; each keyframe's `hd_exposure` sets how much darker. Classic draws the panoramas and the lights and ignores `hd`.
+
+Editing: the primary PlayerStart's **Sky cycle** row shows the keyframes and the length of the cycle; **Edit...** opens the value as JSON, checked as you type (it cannot be stored while something is wrong), and **Clear** removes it. Making another start primary moves the cycle to it. In Play the `skycycle` console command previews it: `skycycle speed 60`, `skycycle stage 3`, `skycycle hold` (see [Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands#rendering)). Panoramas a cycle names are listed by **Missing Files** and packed with the map like the sky image.
+
+`tools/make_city_evening_panoramas.py` made the conference room's late-afternoon, golden-hour, dusk and evening panoramas from `assets/backgrounds/city_day_panorama.webp`: it separates the sky from the buildings, paints a new sky for each time, regrades the city, and lights windows, street lights and roof beacons as it gets dark. It is deterministic; run it again to remake them.
+
 ## How it works
 
 - `engine/hd_graphics.py`: the fields (key, kind, default, label, range, which skies use it), how they are read from the PlayerStarts (`resolve_properties`, `sky_settings`) and how they reach the renderer (`apply`).
 - `editor/hd_sky_panel.py`: the **HD Sky** section.
 - `engine/renderer/hd_high/environment.py`: sun, sky, haze, exposure; `skylight.py`: the sky light volume.
 - `engine/renderer/forward/renderer.py`: Classic's panorama (`set_background_image`, `_build_sky_cube`).
+- `engine/sky_cycle.py`: the sky cycle (parsing, timing, blending, the Play runtime); `engine/renderer/core/sky_blend.py`: the panorama cross-fade both renderers share; `editor/sky_cycle_panel.py`: the **Sky cycle** row.
 
 See also: [Material Maps](https://github.com/ViciousSquid/Fio/wiki/Material-Maps), [Renderer Technical overview](https://github.com/ViciousSquid/Fio/wiki/Renderer-Technical-overview), [settings.ini Reference](https://github.com/ViciousSquid/Fio/wiki/settings.ini-Reference).

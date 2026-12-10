@@ -197,8 +197,14 @@ def _pile(rng, size, colour, spread=0.10):
     tuft = band_noise(rng, (size, size), size / 6, size / 2, 0.0)
     tips = np.clip(band_noise(rng, (size, size), size / 4, size / 2, 0.0), 0, None)
     shading = band_noise(rng, (size, size), 1, 6, 1.0)
+    # Heather: flecks of darker and lighter yarn a few tufts across. Unlike
+    # the tufts they survive the smaller mip levels, so the pile still reads
+    # as carpet across a room instead of smearing into a few broad patches
+    # (which, foreshortened on a floor, look stretched).
+    heather = band_noise(rng, (size, size), size / 40, size / 12, 0.0)
+    flecks = np.clip(np.abs(heather) - 1.3, 0, None) * np.sign(heather)
     base = srgb(colour)
-    v = 1.0 + spread * tuft + 0.08 * tips + 0.05 * shading
+    v = 1.0 + spread * tuft + 0.08 * tips + 0.025 * shading + 0.035 * heather + 0.05 * flecks
     return base * v[..., None]
 
 
