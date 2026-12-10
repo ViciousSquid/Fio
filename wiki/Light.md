@@ -39,6 +39,9 @@ To light exactly a box and nothing outside it, use a [Light Volume](https://gith
 | `cookie_enabled` | bool | `false` | **Project Image (Cookie)** checkbox | Project `cookie_texture` onto everything around the light. Independent of `casts_shadows`; without shadows the image lights through walls, as any non-shadow light does |
 | `cookie_texture` | string | `""` | cookie image field with **Browse...** and **Clear** | A square image laid out as an octahedral map. See [Light Volumes and Cookies](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies#light-cookies) |
 | `cookie_shadow_floor` | float | `0.15` | **Cookie Shadow Floor** (0–1) | How bright the image stays inside this light's own shadow (needs `casts_shadows`): 0 erases it, 1 ignores the shadow |
+| `colour_from_texture` | string | absent | **Colour from texture** field with **Browse...** and **Clear** | A texture (named as a brush face names it, e.g. `led_smoke.gif`) whose colour the light takes in Play, frame by frame if it is animated. See [Colour from a texture](#colour-from-a-texture) |
+| `colour_region` | `[u0, v0, u1, v1]`, 0–1 | absent (all of it) | **Texture region** (four spin boxes) | The part of the picture measured; v runs down from its top. A full or malformed region is the whole picture |
+| `colour_gain` | float | `1.0` | **Texture colour gain** (0–64) | Multiplies the measured colour; a colour brighter than full is scaled down as a whole, keeping its hue |
 | `parent_mover` | string | `""` | *Attach to Mover* checkbox + *Parent Mover* list | Name of a mover brush the light follows during Play |
 | `parent_offset` | `[x, y, z]` | `[0.0, 0.0, 0.0]` | — | Offset from the mover's centre. When empty or all zero at Play start it is computed from the light's current position and written back |
 | `path_target` | string | `""` | **Follow Path** checkbox + **Path Start** list | The PathNode the light travels to first. Empty: the light stays put |
@@ -100,6 +103,20 @@ After a `FadeOut` the light's `intensity` is 0. `TurnOn` only sets `state`, so i
 
 **Paths.** A light whose `path_target` names a PathNode glides from where it was placed to that node, then on along each node's `next_node`, at `path_speed` times each node's Speed, pausing for each node's Wait Time. A chain that leads back to an earlier node loops for ever; at the end of an open chain the light stays and fires `OnPathEnd`. Unlike a mover, a light glides at constant speed rather than easing in and out of each node. Only its position moves, and it returns to where it was placed when Play stops.
 
+### Colour from a texture
+
+A light (or [Light Volume](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies#light-volume)) with `colour_from_texture` lights the room in the colour of that picture, so a screen showing an animated GIF lights what is in front of it in the colours it is showing (`engine/texture_light.py`).
+
+* **Measured once.** When Play starts, each frame's mean colour is worked out once per picture and region, in linear light (the picture's bright parts count for more than its dark ones), and cached for the process. Play then only looks a colour up.
+* **In step with the picture.** The logic thread keeps the animation clock (unpaused Play time, `TextureLights.clock`). Each tick it picks the frame with the same function and the same frame times the renderer uses (`engine.animated_texture.frame_at`) and writes the light's colour when it changes. The render state publishes that clock as `texture_clock`, and in Play the view animates every GIF texture by it, so each drawn frame shows the picture and its light from the same moment, in both renderers. The clock stops while the game is paused.
+* **The colour written** is `frame colour × colour_gain × (the light's colour / 255)`: an authored white light takes the picture's colour as it is, a warm one warms it. The light's intensity is never changed.
+* **With a [sky cycle](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight#sky-cycle-time-of-day)** the cycle's `colour` for such a light becomes that tint, and its `intensity` multiplies the light's intensity as usual. The cycle sets how bright the light is and the picture sets its hue.
+* An I/O `SetColor` is replaced by the picture's colour at its next frame.
+* Outside Play nothing changes: the editor shows the light's own colour. Leaving Play puts the authored colour back. A save keeps the clock and the lights' own colours (`texture_lights`, [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games)).
+* The picture is listed by **Missing Files** and packed with the map. A picture that cannot be read leaves the light as an ordinary one.
+
+`maps/conference_room.json` has four lamps in front of its LED wall, each following its own quarter of the picture (`colour_region`) with `colour_gain` 3.2.
+
 **Persistence.** I/O inputs write the authored properties (`state`, `intensity`, `colour`, `casts_shadows`). Unless *Settings → Play Modes → Restore the world when leaving Play* is on, the editor keeps those values after Play and a subsequent save writes them.
 
 ## In the map file
@@ -127,7 +144,7 @@ From `maps/Light_Test.json`:
 
 ## Tests
 
-`tests/renderer/test_light_budget.py` (shader light caps), `tests/renderer/test_light_fade.py` (range fade and streaming), `tests/renderer/test_entity_table.py`, `tests/io/test_io_contract.py`, `tests/console/test_console_undo_and_io.py`.
+`tests/renderer/test_light_budget.py` (shader light caps), `tests/renderer/test_light_fade.py` (range fade and streaming), `tests/renderer/test_entity_table.py`, `tests/io/test_io_contract.py`, `tests/console/test_console_undo_and_io.py`. Colour from a texture: `tests/engine/test_texture_light.py`, `tests/engine/test_texture_light_session.py`, `tests/editor/test_texture_light_panel.py`, `tests/visual/test_texture_light_gl.py`.
 
 ## See also
 

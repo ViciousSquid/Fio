@@ -624,6 +624,11 @@ class LogicRender:
         cycle = getattr(logic, 'sky_cycle_runtime', None)
         write_state.sky_cycle = (
             cycle.frame if cycle is not None and write_state.is_play_mode else None)
+        # The clock animated textures show their frames by, in play: the one
+        # the texture-following lights took their colours by this tick.
+        textures = getattr(logic, 'texture_light_runtime', None)
+        write_state.texture_clock = (
+            textures.clock if textures is not None and write_state.is_play_mode else None)
         view_fov = 0.0
 
         if logic.session_runtime.play_mode and logic.player_runtime.player:
