@@ -40,6 +40,38 @@ _RENDERER_PREFIX = "\x1b[38;2;240;128;0m[Renderer]\x1b[0m"
 _MODEL_RETRY_S = 5.0
 
 
+#: GL_TEXTURE_MAX_ANISOTROPY and its limit (EXT and 4.6 core share values).
+_TEXTURE_MAX_ANISOTROPY = 0x84FE
+_MAX_TEXTURE_MAX_ANISOTROPY = 0x84FF
+#: The most anisotropic filtering a surface texture asks for.
+SURFACE_ANISOTROPY = 16.0
+_anisotropy_limit = None
+
+
+def surface_anisotropy():
+    """How much anisotropic filtering surface textures get: the driver's
+    limit, at most :data:`SURFACE_ANISOTROPY`; 0 where it has none. Without
+    it a floor or a long wall seen at a grazing angle drops to a blurred
+    mip level and looks stretched along the view."""
+    global _anisotropy_limit
+    if _anisotropy_limit is None:
+        try:
+            value = float(gl.glGetFloatv(_MAX_TEXTURE_MAX_ANISOTROPY))
+        except Exception:
+            value = 0.0
+        while gl.glGetError() != gl.GL_NO_ERROR:
+            pass
+        _anisotropy_limit = max(0.0, min(SURFACE_ANISOTROPY, value))
+    return _anisotropy_limit
+
+
+def apply_surface_anisotropy():
+    """Anisotropic filtering on the bound GL_TEXTURE_2D, if there is any."""
+    amount = surface_anisotropy()
+    if amount > 1.0:
+        gl.glTexParameterf(gl.GL_TEXTURE_2D, _TEXTURE_MAX_ANISOTROPY, amount)
+
+
 def texture_cache_key(subfolder, name):
     """The texture cache's key for *name* in *subfolder*: one per file.
 
@@ -409,6 +441,7 @@ class ResourcesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_REPEAT)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
+            apply_surface_anisotropy()
             gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, img.width, img.height, 0,
                            gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, img.tobytes())
             gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
@@ -934,6 +967,7 @@ class ResourcesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_REPEAT)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
+            apply_surface_anisotropy()
             gl.glTexImage2D(
                 gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, img.width, img.height, 0,
                 gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, img.tobytes())
