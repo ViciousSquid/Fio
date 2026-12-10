@@ -3060,6 +3060,12 @@ def build(out_path=OUT, seed=1978):
     data = {k: v for k, v in base.items() if k not in ('brushes', 'things')}
     data['brushes'] = BRUSHES + list(hall_brushes)
     data['things'] = [start] + THINGS.out
+    try:
+        import office_1970s_speakers
+    except ImportError:
+        office_1970s_speakers = None
+    if office_1970s_speakers is not None:
+        print('speakers: %s' % office_1970s_speakers.add(data))
     with open(out_path, 'w') as handle:
         json.dump(data, handle, separators=(',', ':'))
     kinds = {}

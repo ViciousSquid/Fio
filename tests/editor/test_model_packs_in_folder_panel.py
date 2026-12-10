@@ -150,7 +150,9 @@ def test_the_shipped_packs_holding_models(qt_app):
     # kiosk, 1052 printer-keyboards, tape mainframes, reels and the reel rack;
     # models_IBM360.fiopak: 8 System/360-era machines; models_plants.fiopak:
     # every plant (20 from tools/make_70s_plants.py, its two planters and
-    # the rubber plant); 1970s.fiopak: the late-1970s furniture and fittings.
+    # the rubber plant); 1970s.fiopak: the late-1970s furniture and fittings;
+    # models_1970s_sounds.fiopak: its ceiling PA grille and hi-fi speaker.
     assert packs == {"models_catwalks.fiopak": 5, "models_office.fiopak": 25,
                      "models_IBM360.fiopak": 8, "models_railings.fiopak": 3,
-                     "models_plants.fiopak": 23, "1970s.fiopak": 229}
+                     "models_plants.fiopak": 23, "1970s.fiopak": 229,
+                     "models_1970s_sounds.fiopak": 2}
