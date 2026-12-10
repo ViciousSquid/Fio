@@ -218,6 +218,7 @@ class SettingsWindow(QDialog):
         layout.addWidget(tooltips_group)
 
         cache_group = QGroupBox("Cache")
+        cache_group.setObjectName("cacheGroup")    # its own border colour
         cache_layout = QHBoxLayout()
         self.cache_size_label = QLabel()
         cache_layout.addWidget(self.cache_size_label)
@@ -814,6 +815,11 @@ class SettingsWindow(QDialog):
                 subcontrol-origin: margin;
                 left: 10px;
                 padding: 0 5px;
+            }
+            /* Clearing deletes files: a border unlike any other box's, as
+               clear on the dark theme as on the light one. */
+            QGroupBox#cacheGroup {
+                border-color: #C8503C;
             }
             /* The tab shown: orange, as the 2D view tabs are (editor/ui.py). */
             QTabBar::tab:selected {
