@@ -173,6 +173,7 @@ Written when the layout is saved (**View > Save Layout**, entering kiosk mode, c
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `thumbnail_size` | `medium` / `small` / `smallest` | | `smallest` | Right-click blank space in a grid | Thumbnail size: 90, 72 or 58 pixels |
 | `WireframePreviews` | bool | `False` | `False` | By hand | Model thumbnails drawn as wireframes instead of rendered, shaded and textured |
+| `HideFiopakModels` | bool | `True` | `True` | By hand | Hide models supplied by `.fiopak` archives from the Models tab's home view; opening a pack or folder still shows them. `False` shows all models in the home view |
 | `asset_browser_toolbar_size` | `small` / `large` | | `small` | Right-click the space beside the **Tint** and **DECAL** buttons | Size of those two buttons |
 
 See [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser).
