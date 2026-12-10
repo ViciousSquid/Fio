@@ -74,6 +74,9 @@ def project(tmp_path, monkeypatch):
     fake = _FakeGL()
     monkeypatch.setattr(resources, "gl", fake)
     monkeypatch.setattr(gl_state, "gl", fake)     # bindings go through core.gl_state
+    # The fake's glGetError never answers GL_NO_ERROR: asking the driver's
+    # anisotropy limit would drain errors forever. Say there is none.
+    monkeypatch.setattr(resources, "_anisotropy_limit", 0.0)
     monkeypatch.setattr(asset_paths, "_warned", set())
     opened = []
     real_open = Image.open
@@ -121,6 +124,21 @@ def test_a_hostile_sprite_folder_is_refused_too(project):
     assert renderer.load_texture("secret.png", str(outside)) == default
     assert renderer.load_texture("secret.png", "../../outside") == default
     assert opened == [], f"opened {opened}"
+
+
+def test_a_plugins_own_sprite_loads_from_its_folder(project):
+    # A plugin entity's sprite_path (BigWorldSettings':
+    # plugins/bigworld/assets/bigworldsettings.png) is a project path, not an
+    # assets/ one: refused, it drew as the white 1x1 default.
+    root, outside, fake, opened = project
+    renderer = _Renderer()
+    default = renderer.load_texture("default.png", "textures")
+    assert renderer.load_texture("skin.png", "plugins/demo/assets") != default
+    assert renderer.load_texture("skin.png", str(root / "plugins" / "demo" / "assets")) != default
+    assert fake.uploads == [(8, 2), (8, 2)]
+    assert renderer.load_texture("secret.png", "plugins/../../outside") == default
+    assert renderer.load_texture("secret.png", "plugins/demo/../../../outside") == default
+    assert not any("secret" in path for path in opened), opened
 
 
 def test_names_with_subfolders_still_load(project):

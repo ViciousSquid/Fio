@@ -405,8 +405,14 @@ class ResourcesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_NEAREST)
             return tex_id
 
-        # Both names can come from a map: never leave the assets folder.
-        texture_path = confined_path('assets', subfolder, texture_name)
+        # Both names can come from a map: never leave the assets folder --
+        # or, for a plugin's own picture (``plugins/<name>/assets/...``, a
+        # plugin entity's sprite), the project's plugins folder.
+        folder = str(subfolder or '').replace('\\', '/')
+        if folder.startswith('plugins/') or os.path.isabs(folder):
+            texture_path = project_asset_path(folder + '/' + str(texture_name))
+        else:
+            texture_path = confined_path('assets', subfolder, texture_name)
         if texture_path is None:
             if not str(texture_name).startswith('data:'):
                 warn_refused(os.path.join(str(subfolder), str(texture_name)), 'texture')
@@ -808,14 +814,43 @@ class ResourcesMixin:
         normalized_filename = os.path.normpath(
             original_filename.replace('/', os.sep).replace('\\', os.sep)
         )
-        cache_key = os.path.normcase(normalized_filename)
-
-        model = self.loaded_models.get(cache_key)
+        model = self.loaded_models.get(os.path.normcase(normalized_filename))
         if model is not None:
-            # Alias this exact authored path so subsequent frames stay on the
-            # one-dictionary-lookup path above.
             self.loaded_models[filename] = model
             return model
+        budget = self.__dict__.get('_model_load_budget')
+        if budget is not None:
+            # A frame with a load budget (begin_model_loads): once it is
+            # spent, what is not loaded yet waits for the next frame, which
+            # every caller already allows for (a model still loading).
+            if budget[1] >= budget[0]:
+                budget[2] += 1
+                return None
+            started = time.perf_counter()
+            try:
+                return self._load_model_file(filename, original_filename)
+            finally:
+                budget[1] += time.perf_counter() - started
+        return self._load_model_file(filename, original_filename)
+
+    def begin_model_loads(self, seconds):
+        """Limit the model files this frame reads to about *seconds* of
+        loading (one at least): the play view, where a Big World crossing can
+        bring a hundred new models in sight at once. Those left are read on
+        the frames that follow (end_model_loads says how many waited)."""
+        self._model_load_budget = [float(seconds), 0.0, 0]
+
+    def end_model_loads(self):
+        """End the frame's load budget; how many model loads it put off."""
+        budget = self.__dict__.pop('_model_load_budget', None)
+        return budget[2] if budget is not None else 0
+
+    def _load_model_file(self, filename, original_filename):
+        """load_model past its cache: find the file and read it."""
+        normalized_filename = os.path.normpath(
+            original_filename.replace('/', os.sep).replace('\\', os.sep)
+        )
+        cache_key = os.path.normcase(normalized_filename)
 
         # A model path is map data: a bare name is looked up in
         # assets/models, anything else must be a project asset path. An

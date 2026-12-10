@@ -24,6 +24,24 @@ class SettingsWindow(QDialog):
     """
     A dialog window for editing application settings, built with PyQt5.
     """
+    def _fit_tab_titles(self):
+        """Make the window wide enough for the whole tab bar."""
+        # A style change (the stylesheet, on show) puts the style's elide
+        # mode back: set it each time.
+        self.tabs.setElideMode(Qt.ElideNone)
+        self.tabs.setUsesScrollButtons(False)
+        bar = self.tabs.tabBar()
+        bar.ensurePolished()
+        wanted = bar.sizeHint().width()
+        margins = self.layout.contentsMargins()
+        wanted += margins.left() + margins.right() + 16
+        self.setMinimumWidth(max(600, wanted))
+
+    def showEvent(self, event):
+        # The stylesheet (and so each tab's padding) is final once shown.
+        self._fit_tab_titles()
+        super().showEvent(event)
+
     def __init__(self, config, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
@@ -41,7 +59,11 @@ class SettingsWindow(QDialog):
         self._create_controls_tab()
         self._create_split_screen_tab()   # new tab
         self._create_appearance_tab()
-        
+        # Every tab title in full: never elided, and the window at least as
+        # wide as the tab bar wants (the app stylesheet pads the tabs).
+        self.tabs.tabBar().setExpanding(False)
+        self._fit_tab_titles()
+
         button_layout = QHBoxLayout()
         
         self.restart_button = QPushButton("Apply && Restart")

@@ -290,9 +290,10 @@ class LogicSession:
             logic.timing_runtime.timer_states.clear()
 
             # The session's items, compiled once from the world's definitions;
-            # the player starts unarmed.
+            # the player starts unarmed, or with the weapon the spawn awards.
             logic.combat_runtime.items = logic.editor_state.item_definitions.registry()
             logic.combat_runtime.reset_weapons()
+            logic.combat_runtime.award_starting_weapon(self.spawn_start)
 
             # Reset visual FX.
             logic.combat_runtime.bullet_marks = []

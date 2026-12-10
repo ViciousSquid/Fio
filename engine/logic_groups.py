@@ -475,6 +475,20 @@ class LogicGroups:
             return False
         return self.models.carry(proxies, carried, self._leader_of)
 
+    def would_carry(self, proxies):
+        """Whether :meth:`carry_models` would carry any of *proxies*: one of
+        a solid model in a group, or turning about its own axis. When none
+        would, proxies only added need not be handed to it at all -- what it
+        carries already is unchanged."""
+        grouped = {id(thing) for thing in self._entities}
+        for proxy in proxies or ():
+            thing = proxy.get('_physics_entity')
+            if thing is None or proxy.get('_physics_body') or not proxy.get('_model_collision'):
+                continue
+            if id(thing) in grouped or _turn_basis(thing) is not None:
+                return True
+        return False
+
     def follow_models(self):
         """The carried or turning models' collision where they are drawn
         now (a turn has just been stepped: PropSession.update_rotations)."""

@@ -66,3 +66,15 @@ def release() -> None:
     """Unfreeze everything (the editor window is closing): what it held,
     cycles included, is collectable again."""
     gc.unfreeze()
+
+
+def keep() -> None:
+    """Freeze what is tracked now, without collecting: for a streaming layer
+    that has just built part of the world while the game runs (Big World
+    building a cell's collision). Left in the young generations, a few
+    hundred thousand triangle lists are walked again by every full
+    collection that follows -- a second's pause on a large map, at a
+    moment nobody chose. Frozen, they are freed by reference counting as
+    anything is; only a reference cycle made since the last settle waits
+    for the next one (as play stops)."""
+    gc.freeze()

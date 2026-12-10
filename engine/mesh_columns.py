@@ -31,6 +31,21 @@ _EDGE = 1e-6
 _CHUNK = 1 << 20
 
 
+def proxy_triangles(brush):
+    """A mesh proxy's triangles as :func:`prepare` reads them fastest: the
+    ``(m, 3, 3)`` corner array the proxy's list was made from
+    (``_mesh_arrays``: engine.logic_collision, engine.brush_placement) when
+    the proxy keeps it, else the list itself. Reading tens of thousands of
+    triangles back out of the list was most of what registering a detailed
+    model's physics body cost."""
+    triangles = brush.get('_mesh_triangles')
+    arrays = brush.get('_mesh_arrays')
+    if (arrays is not None and len(arrays) > 1 and arrays[0] is triangles
+            and isinstance(arrays[1], np.ndarray)):
+        return arrays[1]
+    return triangles
+
+
 def prepare(triangles):
     """*triangles* -- ``[((v0, v1, v2), normal), ...]`` as a collision proxy
     holds them, or an ``(n, 3, 3)`` array -- as the arrays :func:`column`

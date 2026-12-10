@@ -130,3 +130,26 @@ def test_click_to_select_lets_a_plain_click_select_in_3d(main_window, monkeypatc
     monkeypatch.setattr(view.gizmo, 'press', lambda x, y: True)   # on a handle
     QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(20, 20))
     assert window.primary_selection() is not brush, "a press on the gizmo drags it"
+
+
+def test_every_tab_title_is_shown_in_full_whatever_the_font(qt_app):
+    # macOS draws the tab titles larger than Linux: the window grows to the
+    # whole tab bar rather than eliding them ("Edi...", "Displ...").
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtGui import QFont
+    dialog = _dialog(configparser.ConfigParser())
+    try:
+        font = QFont(dialog.font())
+        font.setPointSize(max(font.pointSize(), 1) * 2)
+        dialog.tabs.tabBar().setFont(font)
+        dialog.show()
+        qt_app.processEvents()
+        bar = dialog.tabs.tabBar()
+        assert dialog.tabs.elideMode() == Qt.ElideNone
+        assert dialog.width() >= bar.sizeHint().width()
+        metrics = bar.fontMetrics()
+        for i in range(bar.count()):
+            assert bar.tabRect(i).width() >= metrics.horizontalAdvance(bar.tabText(i)), bar.tabText(i)
+    finally:
+        dialog.close()
+        dialog.deleteLater()

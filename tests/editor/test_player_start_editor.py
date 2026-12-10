@@ -108,6 +108,30 @@ def test_the_primary_checkbox_moves_the_primary_and_is_undoable(window):
     assert _primaries(window) == ["A"]
 
 
+def test_the_starting_weapon_dropdown_lists_none_and_the_three_guns(window):
+    start = _create(window, "A")
+    window.set_selected_objects([start])
+    combo = window.property_editor._widgets["player_start_weapon"]
+    items = [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())]
+    assert items == [("None", "none"), ("Pistol", "gun1"), ("Shotgun", "gun2"),
+                     ("Rocket Launcher", "gun3")]
+    assert combo.currentData() == "none", "a start without the key means None"
+    assert "starting_weapon" not in start.properties
+
+
+def test_the_starting_weapon_dropdown_stores_the_item_id_and_is_undoable(window):
+    start = _create(window, "A")
+    window.set_selected_objects([start])
+    combo = window.property_editor._widgets["player_start_weapon"]
+    combo.setCurrentIndex(combo.findData("gun2"))
+    assert start.properties["starting_weapon"] == "gun2"
+    window.set_selected_objects([start])
+    assert window.property_editor._widgets["player_start_weapon"].currentData() == "gun2"
+    window.undo()
+    start = window.state.player_starts()[0]
+    assert start.properties.get("starting_weapon", "none") == "none"
+
+
 # -- deleting ------------------------------------------------------------------
 
 def test_deleting_the_primary_promotes_the_earliest_created_remaining(window):

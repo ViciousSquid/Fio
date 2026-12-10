@@ -795,6 +795,8 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
             return
         if not self._background_image_texture and not self._load_background_image():
             return
+        if getattr(self, '_sky_opacity', 1.0) <= 0.0:
+            return                      # faded out (core.sky_blend opacity)
         if not self._background_image_program:
             from OpenGL.GL.shaders import compileProgram, compileShader
             vertex = compileShader(
@@ -827,7 +829,8 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         else:
             gl_state.glDisable(gl.GL_DEPTH_TEST)
         gl_state.glDepthMask(gl.GL_FALSE)
-        gl_state.glDisable(gl.GL_BLEND)
+        # Opaque, or mixed over the clear colour while a sky fades in or out.
+        opacity = self._sky_blend_on()
         gl_state.glUseProgram(program)
         uniform_matrix4(inv_projection_loc, glm.value_ptr(inverse_projection))
         uniform_matrix4(inv_view_loc, glm.value_ptr(inverse_view))
@@ -853,6 +856,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         gl_state.glBindTexture(gl.GL_TEXTURE_CUBE_MAP, 0)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
         gl_state.glUseProgram(0)
+        self._sky_blend_off(opacity)
         gl_state.glDepthMask(gl.GL_TRUE)
         gl_state.glEnable(gl.GL_DEPTH_TEST)
         gl_state.glDepthFunc(gl.GL_LESS)

@@ -400,6 +400,28 @@ class RendererOptions(Protocol):
         selected: world-space ``triangles`` (n, 3) float32, as
         :meth:`Renderer.draw_face_highlight` takes."""
 
+    def set_background_opacity(self, opacity: float = 1.0) -> None:
+        """How much of the sky panorama is seen over the clear colour
+        (0..1): the host fades a sky in from nothing and out to nothing
+        (engine.sky_fade) rather than snapping it. 1 draws it as ever.
+        Called before each frame, after ``set_background_image``."""
+
+    def background_ready(self) -> bool:
+        """Whether the panorama ``set_background_image`` named is loaded
+        (or cannot be): a fade-in waits for it."""
+
+    def sky_blend_ready(self) -> bool:
+        """Whether the panorama the last ``set_background_blend`` named is
+        ready, so its fade is drawn (until then it is being decoded)."""
+
+    def begin_model_loads(self, seconds: float) -> None:
+        """Limit the model files read this frame to about *seconds* of
+        loading (one at least); the rest wait for the frames after
+        (``load_model`` answers None for them, as for a model loading)."""
+
+    def end_model_loads(self) -> int:
+        """End the frame's load budget; how many model loads it put off."""
+
     def draw_clip_faces(self, projection, view, vertices, version=None,
                         both_sides=False, alpha=None) -> None:
         """The editor's see-through view of clip brushes: *vertices*

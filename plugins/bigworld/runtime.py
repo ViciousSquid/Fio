@@ -37,8 +37,10 @@ from __future__ import annotations
 
 import copy
 import math
+import time
 from typing import Optional
 
+from engine import gc_policy
 from engine.change_journal import VISIBILITY, touch
 
 from .cell import cell_of_point
@@ -129,6 +131,20 @@ class BigWorldSession:
     #: Fitted radii are rounded up to this, so a resize jitter is not a
     #: residency change.
     FIT_QUANTUM = 64.0
+    #: Seconds of a logic tick spent building the collision of props that
+    #: came into the live region (:meth:`_drain_builds`). A crossing brings
+    #: in hundreds of props at the activation radius, far from the player:
+    #: built a few a tick, nearest first, instead of all in the tick that
+    #: crossed (a second or more on the 1970s office).
+    BUILD_BUDGET = 0.004
+    #: A prop still unbuilt this close to the player (a fast mover, a
+    #: teleport) is built at once, whatever the budget.
+    BUILD_URGENT_RADIUS = 768.0
+    #: The queue is re-sorted nearest first when the player has moved this
+    #: far since it last was.
+    BUILD_RESORT = 256.0
+    #: Props built per budget check.
+    BUILD_CHUNK = 4
 
     def __init__(self, logic, activation_radius: float = DEFAULT_ACTIVATION_RADIUS,
                  deactivation_radius: float = DEFAULT_DEACTIVATION_RADIUS,
@@ -201,6 +217,12 @@ class BigWorldSession:
         self._parked_brushes = {}
         self._parked_things = {}
         self._parked_lights = {}
+        #: Props that came into the live region with their collision still
+        #: unbuilt, by id, waiting for :meth:`_drain_builds`; the order it
+        #: builds them in (nearest first) and where that was worked out.
+        self._pending_builds = {}
+        self._build_order = []
+        self._build_order_at = None
 
         # ---- persistent cell delta registry -----------------------------
         # The world-level record of gameplay changes, bucketed by cell id and
@@ -493,6 +515,9 @@ class BigWorldSession:
         self._parked_brushes.clear()
         self._parked_things.clear()
         self._parked_lights.clear()
+        self._pending_builds = {}
+        self._build_order = []
+        self._build_order_at = None
         self._clear_transient_markers()   # includes every tier stamp
         self.tiers.clear(())
         # Hand the camera-fitted tiers back: the host keeps no trace of this
@@ -538,6 +563,8 @@ class BigWorldSession:
         if pos is None:
             return False
         px, pz = _xz(pos)
+        if self._pending_builds:
+            self._drain_builds(px, pz)
         radius_changed = self._sync_visual_horizon()
 
         crossed = (cell_of_point(px, pz, self.manager.cell_size)
@@ -720,7 +747,7 @@ class BigWorldSession:
             self._set_light_active(light, False)
         for light in delta.lights_entering:
             self._set_light_active(light, True)
-        self._build_deferred(delta.things_entering)
+        self._queue_builds(delta.things_entering, delta.things_leaving)
 
     def _apply_active_snapshot(self) -> None:
         """Turn on everything the manager currently marks active (post-start)."""
@@ -732,6 +759,92 @@ class BigWorldSession:
         for light in self.manager.active_lights():
             self._set_light_active(light, True)
         self._build_deferred(active)
+
+    def _queue_builds(self, entering, leaving=()) -> None:
+        """Queue the props of *entering* whose collision is still unbuilt for
+        :meth:`_drain_builds`; drop those of *leaving* from the queue (parked
+        again, they stay unbuilt until they next come in)."""
+        pending = self._pending_builds
+        for thing in leaving:
+            pending.pop(id(thing), None)
+        runtime = getattr(self.logic, "collision_runtime", None)
+        deferred = getattr(runtime, "is_model_collision_deferred", None)
+        if deferred is None:
+            return
+        added = False
+        for thing in entering:
+            if id(thing) not in pending and deferred(thing):
+                pending[id(thing)] = thing
+                added = True
+        if added:
+            self._build_order_at = None      # re-sort with the newcomers
+        if pending and self._started:
+            pos = self._player_pos()
+            if pos is not None:
+                # What is close enough to matter is built now; the rest waits
+                # for the next ticks.
+                self._drain_builds(*_xz(pos), budget=0.0)
+
+    def _drain_builds(self, px, pz, budget=None) -> None:
+        """Build queued props' collision, nearest first: every one within
+        :attr:`BUILD_URGENT_RADIUS` of the player, then more until *budget*
+        seconds (:attr:`BUILD_BUDGET`) have gone. The proxies are filed in the
+        spatial grid once the queue is empty, or straight away when an urgent
+        one is among them; what was built is frozen out of the cyclic
+        collector (engine.gc_policy.keep)."""
+        pending = self._pending_builds
+        runtime = getattr(self.logic, "collision_runtime", None)
+        build = getattr(runtime, "build_deferred_model_collision", None)
+        if build is None:
+            pending.clear()
+            return
+        if budget is None:
+            budget = self.BUILD_BUDGET
+        at = self._build_order_at
+        if (at is None or abs(px - at[0]) > self.BUILD_RESORT
+                or abs(pz - at[1]) > self.BUILD_RESORT):
+            def distance(thing):
+                x, z = _xz(getattr(thing, "pos", (0.0, 0.0, 0.0)))
+                return (x - px) ** 2 + (z - pz) ** 2
+            # Farthest first: the nearest are popped off the end.
+            self._build_order = sorted(pending.values(), key=distance, reverse=True)
+            self._build_order_at = (px, pz)
+        order = self._build_order
+        urgent2 = self.BUILD_URGENT_RADIUS ** 2
+        started = time.perf_counter()
+        built = 0
+        urgent = False
+        try:
+            while order:
+                over = time.perf_counter() - started >= budget
+                chunk = []
+                while order and len(chunk) < self.BUILD_CHUNK:
+                    thing = order[-1]
+                    if id(thing) not in pending:
+                        order.pop()             # parked again, or built
+                        continue
+                    x, z = _xz(getattr(thing, "pos", (0.0, 0.0, 0.0)))
+                    near = (x - px) ** 2 + (z - pz) ** 2 <= urgent2
+                    if over and not near:
+                        break                   # nearest first: the rest wait
+                    order.pop()
+                    del pending[id(thing)]
+                    urgent = urgent or near
+                    chunk.append(thing)
+                if not chunk:
+                    break
+                built += build(chunk, file=False)
+            if urgent or not pending:
+                runtime.file_built_collision()
+        except Exception as exc:
+            # Never let a late build take the streaming tick down.
+            print(f"[bigworld] building deferred collision failed: {exc}")
+            pending.clear()
+            self._build_order = []
+        if not pending:
+            self._build_order = []
+        if built:
+            gc_policy.keep()
 
     def _build_deferred(self, things) -> None:
         """Build the collision the session left unbuilt for *things* that
@@ -1062,8 +1175,12 @@ class BigWorldSession:
         # copying the whole cell first copied everything a cell holds to keep
         # the one or two that differ (usually none).
         live = normalize_streaming_state(self._cell_live_level(cell), deep=False)
+        states = getattr(self, "_base_states", None)
+        if states is None or states[0] is not self._base_level:
+            states = self._base_states = (self._base_level, {})
         sub = build_cell_delta_registry(
-            self._base_subset(live), live, self.manager.cell_size)
+            self._base_subset(live), live, self.manager.cell_size,
+            base_states=states[1])
         for k, entry in sub.items():
             if entry.get("things") or entry.get("brushes"):
                 # Each record copied on its own, as the deep normalise did.

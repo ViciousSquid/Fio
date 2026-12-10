@@ -121,6 +121,8 @@ _COLLISION_SETTINGS = frozenset((
 
 
 class QtGameView(QOpenGLWidget):
+    #: Seconds of model-file reading one play frame may spend (_paint_frame).
+    MODEL_LOAD_BUDGET = 0.008
     _logic_tick_fault_signal = pyqtSignal(str)
     #: Emitted by whichever thread publishes a frame while frames are
     #: painted on publication (kiosk mode: :meth:`set_paint_on_publish`).
@@ -290,6 +292,10 @@ class QtGameView(QOpenGLWidget):
         self.renderer = None
         #: Panorama authored on the current map's Primary PlayerStart.
         self.sky_image_path = ""
+        #: What the sky shown is doing (engine.sky_fade): never snapped.
+        from engine.sky_fade import SkyFade
+        self._sky_fade = SkyFade()
+        self._sky_cycle_next = ""
         #: The map's HD sky (engine.hd_graphics.sky_settings), from the
         #: Primary PlayerStart like the panorama; None is the defaults.
         self.hd_sky_settings = None
@@ -1711,6 +1717,17 @@ class QtGameView(QOpenGLWidget):
         self.tips.begin_frame()                 # each tip re-registers its button
         painter.beginNativePainting()
         self._native_painting = True
+        # In play, a frame reads model files for about MODEL_LOAD_BUDGET at
+        # most: a Big World crossing brings a hundred new models into sight
+        # at once, and reading them all in one paint froze it for seconds.
+        # The rest are read over the frames that follow (play repaints
+        # continuously, and a model not read yet is simply not drawn yet).
+        begin = (getattr(self.renderer, 'begin_model_loads', None)
+                 if self.play_mode and self.renderer is not None else None)
+        end = getattr(self.renderer, 'end_model_loads', None) if begin is not None else None
+        budgeted = begin is not None and end is not None
+        if budgeted:
+            begin(self.MODEL_LOAD_BUDGET)
         try:
             self._draw_frame(painter, render_state)
         except BaseException:
@@ -1725,6 +1742,9 @@ class QtGameView(QOpenGLWidget):
             if painter.isActive():
                 painter.end()
             raise
+        finally:
+            if budgeted:
+                end()
 
     def _draw_frame(self, painter, render_state):
         """The frame :meth:`_paint_frame` opened *painter* for: the world
@@ -1892,12 +1912,31 @@ class QtGameView(QOpenGLWidget):
         # The map's Primary PlayerStart owns the panorama in both editor and Play.
         # In Play a map's sky cycle (engine.sky_cycle) moves it, and the HD
         # look with it, through the day: one panorama fading into the next.
+        # A sky chosen, changed or cleared never snaps (engine.sky_fade): it
+        # fades in over the clear colour, blends into the next, fades out.
         _cycle = render_state.sky_cycle if self.play_mode else None
-        self.renderer.set_background_image(
-            (_cycle.sky or self.sky_image_path) if _cycle is not None else self.sky_image_path)
+        _wanted = ((_cycle.sky or self.sky_image_path) if _cycle is not None
+                   else self.sky_image_path)
+        _fade = self._sky_fade
+        if (_cycle is not None and _fade.steady and _wanted != _fade.base
+                and _wanted == self._sky_cycle_next):
+            _fade.adopt(_wanted)        # the cycle's own fade ended on it
+        self._sky_cycle_next = _cycle.next_sky if _cycle is not None else ""
+        _ready = getattr(self.renderer, 'background_ready', None)
+        _next_ready = getattr(self.renderer, 'sky_blend_ready', None)
+        _sky, _opacity, _next_sky, _next_blend = _fade.update(
+            _wanted,
+            _ready() if _ready is not None else True,
+            _next_ready() if _next_ready is not None else True)
+        self.renderer.set_background_image(_sky)
+        _set_opacity = getattr(self.renderer, 'set_background_opacity', None)
+        if _set_opacity is not None:
+            _set_opacity(_opacity)
         _blend = getattr(self.renderer, 'set_background_blend', None)
         if _blend is not None:
-            if _cycle is not None:
+            if _next_sky:
+                _blend(_next_sky, _next_blend, (), "")
+            elif _cycle is not None and _fade.steady and _fade.base == _cycle.sky:
                 _blend(_cycle.next_sky, _cycle.blend, _cycle.preload, _cycle.exposure_sky)
             else:
                 _blend("", 0.0, (), "")
@@ -2953,6 +2992,13 @@ class QtGameView(QOpenGLWidget):
                 return
             published = self.game_state.published
             if published('player_dead', False):
+                return
+            if published('gui_focus') is not None:
+                # Aimed at a screen, the click is the screen's: it presses
+                # the button under the cursor, armed or not and whatever the
+                # weapon's cooldown (the logic hands a shot to the screen
+                # before the weapon ever sees it).
+                self.game_state.queue_shot()
                 return
             if published('active_weapon'):
                 # shot_ready is the held weapon's own verdict: False for an item

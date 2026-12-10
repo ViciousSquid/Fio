@@ -843,7 +843,7 @@ class Soma:
         body.rest_callback = rest_callback
         body._fresh = True
         centre = origin + rigid.qmat(q[None])[0] @ offset
-        body._mesh = (mesh_columns.prepare(brush.get('_mesh_triangles'))
+        body._mesh = (mesh_columns.prepare(mesh_columns.proxy_triangles(brush))
                       if brush.get('_collision_mode') == 'mesh' else None)
         body._mesh_frame = (centre, rigid.qmat(q[None])[0]) if body._mesh is not None else None
         body._brush = brush if getattr(entity, 'brush', None) is brush else None

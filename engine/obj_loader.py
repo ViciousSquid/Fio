@@ -110,12 +110,19 @@ def detect_up_axis(vertices, tag=None):
     """'z' for a model authored Z-up, else 'y' (see above)."""
     if tag in ('y', 'z'):
         return tag
-    if not vertices:
+    if isinstance(vertices, np.ndarray):
+        if not len(vertices):
+            return 'y'
+        ys, zs = vertices[:, 1], vertices[:, 2]
+        y_min, y_size = float(ys.min()), float(ys.max() - ys.min())
+        z_min, z_size = float(zs.min()), float(zs.max() - zs.min())
+    elif not vertices:
         return 'y'
-    ys = [v[1] for v in vertices]
-    zs = [v[2] for v in vertices]
-    y_min, y_size = min(ys), max(ys) - min(ys)
-    z_min, z_size = min(zs), max(zs) - min(zs)
+    else:
+        ys = [v[1] for v in vertices]
+        zs = [v[2] for v in vertices]
+        y_min, y_size = min(ys), max(ys) - min(ys)
+        z_min, z_size = min(zs), max(zs) - min(zs)
     if z_size <= 0.0 or y_size <= 0.0:
         return 'y'
     stands_on_z = abs(z_min) <= _BASE_TOLERANCE * z_size
@@ -123,6 +130,57 @@ def detect_up_axis(vertices, tag=None):
     hangs_below_y = y_min < -_BASE_TOLERANCE * y_size
     deep_along_z = z_size >= 0.5 * y_size
     return 'z' if stands_on_z and not stands_on_y and hangs_below_y and deep_along_z else 'y'
+
+
+_VERTEX_LINE = re.compile(r'^[ \t]*v[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)', re.M)
+
+
+def _comment_lines(text):
+    """The lines of *text* that are comments (start with ``#`` after any
+    blanks), found from the ``#`` characters rather than by testing every
+    line: a model has a handful among tens of thousands."""
+    at = text.find('#')
+    while at != -1:
+        start = text.rfind('\n', 0, at) + 1
+        end = text.find('\n', at)
+        if end == -1:
+            end = len(text)
+        if not text[start:at].strip():
+            yield text[at:end].strip()
+        at = text.find('#', end)
+
+
+def obj_vertices(filepath):
+    """An OBJ file's vertices as ``OBJLoader.load`` leaves ``vertices`` --
+    its up-axis and scale tags applied -- as an ``(n, 3)`` float64 array,
+    reading nothing else: no faces, normals, texture coordinates or
+    material library. For what needs only a model's extent (collision
+    bounds), at a fraction of a full parse. None when the file cannot be
+    read, or holds what only the full parser handles the same way (a
+    coordinate that does not parse, more vertices than it reads): the caller
+    loads it with :class:`OBJLoader` instead.
+    """
+    text = _read_text(filepath)
+    if text is None:
+        return None
+    if '\r' in text:
+        text = text.replace('\r\n', '\n').replace('\r', '\n')
+    up_tag = scale = None
+    for comment in _comment_lines(text):
+        up_tag = up_axis_tag(comment) or up_tag
+        scale = scale_tag(comment) or scale
+    rows = _VERTEX_LINE.findall(text)
+    if len(rows) > MAX_OBJ_VERTEX_RECORDS:
+        return None
+    try:
+        vertices = np.array(rows, dtype=np.float64).reshape(-1, 3)
+    except ValueError:
+        return None
+    if detect_up_axis(vertices, up_tag) == 'z':
+        vertices = np.stack((vertices[:, 0], vertices[:, 2], -vertices[:, 1]), axis=1)
+    if scale and scale != 1.0:
+        vertices = vertices * scale
+    return vertices
 
 
 def z_up_to_y_up(v):

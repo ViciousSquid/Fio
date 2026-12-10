@@ -238,7 +238,13 @@ class PlayerWorld:
         self.player = Player(pos[0], pos[2], math.radians(270 - authored_angle))
         self.player.pos = glm.vec3(*pos)
         self.logic.player_runtime.player = self.player
-        self.logic.session_runtime.apply_play_mode(True)
+        # The start spawned at (its OnPlayerSpawn, its Starting Weapon): the
+        # world's own entity for the record, else the primary as before.
+        start_id = start.get('properties', {}).get('id')
+        spawn_start = next(
+            (t for t in self.logic.editor_state.things
+             if start_id and getattr(t, 'properties', {}).get('id') == start_id), None)
+        self.logic.session_runtime.apply_play_mode(True, spawn_start=spawn_start)
         self.grid = self.logic.session_runtime.spatial_grid
 
     def request_level_change(self, target, spawn=''):

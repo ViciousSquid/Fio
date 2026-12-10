@@ -260,7 +260,7 @@ def cell_key_for_pos(pos, cell_size: float = CELL_SIZE) -> str:
 
 
 def build_cell_delta_registry(base_level: dict, live_level: dict,
-                              cell_size: float = CELL_SIZE) -> dict:
+                              cell_size: float = CELL_SIZE, base_states=None) -> dict:
     """Bucket the world's UUID delta (live − base) into per-cell deltas.
 
     *live_level* should already be :func:`normalize_streaming_state`-d. Returns
@@ -268,9 +268,11 @@ def build_cell_delta_registry(base_level: dict, live_level: dict,
     actually changed — unchanged cells are never emitted. Each entry stores the
     same records ``engine.savegame`` would (full changed-thing dicts; brush
     overlay slices), so restoration overlays them by UUID with the core code.
+    *base_states* is :func:`engine.savegame.compute_delta_level`'s.
     """
     from engine import savegame  # engine-free at import time; safe headless
-    delta = savegame.compute_delta_level(base_level or {}, live_level or {})
+    delta = savegame.compute_delta_level(base_level or {}, live_level or {},
+                                         base_states=base_states)
 
     registry: Dict[str, dict] = {}
 
