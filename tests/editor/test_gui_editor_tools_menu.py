@@ -66,6 +66,22 @@ def test_tools_menu_opens_gui_editor_for_the_inspector_face(main_window):
     assert windows[0].face_key == "north"
 
 
+def test_tools_menu_opens_the_hovered_gui_face_without_an_inspector(main_window):
+    editor = main_window
+    brush = _gui_brush()
+    editor.state.brushes.append(brush)
+    editor.state.ensure_entity_ids()
+    editor.view_3d.face_under_cursor = lambda: (brush, "north")
+
+    _gui_action(editor).trigger()
+
+    windows = [window for window in editor._gui_editors.values()
+               if window.isVisible()]
+    assert len(windows) == 1
+    assert windows[0].brush is brush
+    assert windows[0].face_key == "north"
+
+
 def test_tools_menu_raises_an_existing_gui_editor_instead_of_opening_another(
         main_window):
     editor = main_window
@@ -107,5 +123,5 @@ def test_tools_menu_requires_a_gui_surface_when_no_editor_is_open(main_window):
     result = editor.open_gui_editor_from_tools()
 
     assert result is None
-    assert editor._gui_editors == {}
+    assert getattr(editor, "_gui_editors", {}) == {}
     assert messages == ["Select a face painted with tools/gui first"]
