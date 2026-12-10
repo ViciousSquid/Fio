@@ -28,12 +28,13 @@ from ..api import RenderStats
 from .geometry import GeometryMixin
 from .overlays import OverlaysMixin
 from .resources import ResourcesMixin, ShaderLoader
+from .sky_blend import SkyBlendMixin
 from .tables import TablesMixin
 from .visibility import VisibilityMixin
 
 
 class RendererCore(ResourcesMixin, GeometryMixin, TablesMixin, VisibilityMixin,
-                   OverlaysMixin):
+                   OverlaysMixin, SkyBlendMixin):
     """Renderer-independent state and helpers; see the module docstring."""
 
     def __init__(self, texture_loader=None):
@@ -58,6 +59,8 @@ class RendererCore(ResourcesMixin, GeometryMixin, TablesMixin, VisibilityMixin,
         #: ``overlay(projection, view, eye)`` (the GUI screens,
         #: engine.play_passes.GuiScreens.attach_portals), or None.
         self.portal_scene_overlay = None
+        # A second sky panorama fading in over the first (sky_blend).
+        self._init_sky_blend()
 
         # How far this camera draws, and the fog that hides its far plane.
         # A renderer/camera setting, never a world-streaming one: it changes

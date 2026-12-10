@@ -43,7 +43,9 @@ Snapshot shape::
         "collected_keys": [ ... ],
         "door_states":   { "<index>": {"state", "progress"} },
         "mover_states":  { "<index>": {"progress", "forward"} },
-        "monster_states": { "<entity id>": { ... } }
+        "monster_states": { "<entity id>": { ... } },
+        "sky_cycle": { "clock", "speed", "held",
+                       "lights": { "<entity id>": {"colour", "intensity"} } }
       }
     }
 
@@ -436,6 +438,15 @@ def _capture_light_paths(logic) -> dict:
         return {}
 
 
+def _capture_sky_cycle(logic) -> dict:
+    """The sky cycle's clock (engine.sky_cycle), when the map has one."""
+    cycle = getattr(logic, "sky_cycle_runtime", None)
+    try:
+        return _jsonify(cycle.snapshot()) if cycle is not None else {}
+    except Exception:
+        return {}
+
+
 def _restore_moving_brushes(logic, saved) -> None:
     """Put mover and door brushes back where :func:`_capture_moving_brushes`
     found them: into the mover table, which owns their runtime transform
@@ -553,6 +564,7 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
         "pending_io_events": _capture_pending_events(logic),
         "moving_brushes": _capture_moving_brushes(logic),
         "light_paths": _capture_light_paths(logic),
+        "sky_cycle": _capture_sky_cycle(logic),
         "rotations": _capture_rotations(logic),
         "explosions": _capture_explosions(logic),
         "mover_path_states": {
@@ -1044,6 +1056,14 @@ def _restore_runtime_and_players(logic, data: dict) -> None:
         paths = getattr(logic, "light_path_runtime", None)
         if paths is not None:
             paths.restore(runtime.get("light_paths"))
+    except Exception:
+        pass
+    # The time of day: after the entity overlay, which put back the lights'
+    # values of the moment saved; the cycle writes them from its clock again.
+    try:
+        cycle = getattr(logic, "sky_cycle_runtime", None)
+        if cycle is not None:
+            cycle.restore(runtime.get("sky_cycle"))
     except Exception:
         pass
     # Rotating models: where each had turned to, or a valve opened after

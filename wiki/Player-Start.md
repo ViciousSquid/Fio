@@ -15,6 +15,7 @@ A **Player Start** (`type: "playerstart"`, class `editor.things.PlayerStart`) is
 | `io_enabled` | bool | `true` | Whether its outputs fire. |
 | `sky_image` | string | absent | On the primary start only: the level's background panorama, shown in the editor and Play. **Sky image** offers None, Clouds (`assets/backgrounds/cloudy-sky-panorama.webp`), Space (`assets/backgrounds/void-panorama-q80.webp`), or **Browse...** to import a custom 360-degree image into `assets/backgrounds/`. |
 | `hd_*` | | absent | On the primary start only: the level's **HD Sky** settings (see below). |
+| `sky_cycle` | object | absent | On the primary start only: the time of day passing in Play -- keyframes with a sky panorama, an HD look and light colours and intensities, moved through slowly. Edited with the **Sky cycle** row (**Edit...** opens it as checked JSON). See [Sky cycle](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight#sky-cycle-time-of-day). |
 
 ## Which start is used
 
