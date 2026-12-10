@@ -88,13 +88,27 @@ def pytest_addoption(parser):
         help="run the soak tier (long repeated cycles that check memory, "
              "resource counts and per-cycle cost stay flat; excluded from the "
              "normal suite). FIO_SOAK_SCALE multiplies the cycle counts.")
+    parser.addoption(
+        "--run-map-content", action="store_true", default=False,
+        help="run the map content tier: tests/map_content/, the checks of a "
+             "map being built and its model packs (excluded from the normal "
+             "suite and CI).")
+
+
+#: The map content tier's folder: every test in it is marked ``map_content``.
+MAP_CONTENT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "map_content")
 
 
 def pytest_collection_modifyitems(config, items):
+    for item in items:
+        if os.path.abspath(str(item.fspath)).startswith(MAP_CONTENT_DIR + os.sep):
+            item.add_marker(pytest.mark.map_content)
     opt_in = (
         ("benchmark", "--run-benchmarks",
          "benchmark tier: pass --run-benchmarks to run it"),
         ("soak", "--run-soak", "soak tier: pass --run-soak to run it"),
+        ("map_content", "--run-map-content",
+         "map content tier: pass --run-map-content to run it"),
     )
     for keyword, option, reason in opt_in:
         if config.getoption(option):
