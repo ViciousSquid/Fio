@@ -106,7 +106,7 @@ class ViewHud:
     #: how far down the view its row is centred.
     KEY_PROMPT_FADE_IN = 0.15
     KEY_PROMPT_FADE_OUT = 0.3
-    KEY_PROMPT_HEIGHT = 0.85
+    KEY_PROMPT_HEIGHT = 0.80
     #: The weapon-slot flash: seconds to fade in, to hold, and to fade out.
     WEAPON_SWITCH_FADE_IN = 0.08
     WEAPON_SWITCH_HOLD = 0.35
