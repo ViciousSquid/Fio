@@ -17,6 +17,11 @@ every three and a half minutes, the city panorama, the daylight through
 the glass, the room's own lights and the HD grade changing with it. The
 panoramas are made by ``tools/make_city_evening_panoramas.py``.
 
+The LED wall lights the room in front of it in the colours it is showing
+(``led_lights``: lamps that follow the picture, :mod:`engine.texture_light`),
+and the linear pendant over the table gives off its warm light
+(``pendant_lamps``).
+
     python3 tools/make_conference_room_map.py
 """
 import copy
@@ -103,6 +108,82 @@ def brushes():
     return out + rooms.conference_room() + rooms.conference_lights([])
 
 
+#: The linear pendant over the table (rooms.conference_lights: x -412..-232
+#: at z -660, its underside CONF_CEILING - 34) gives off its warm light:
+#: PENDANT_LAMPS lamps in a row just under it, in its colour. (Lamps rather
+#: than an emissive brush, which Classic would draw unlit, dimmer than the
+#: strip looks now.) Not in the sky cycle: it is on all day.
+PENDANT_LAMPS = 3
+PENDANT_X = (-412.0, -232.0)
+PENDANT_Z = -660.0
+PENDANT_COLOUR = [255, 219, 168]
+PENDANT_INTENSITY = 0.7
+PENDANT_RADIUS = 300.0
+
+
+def pendant_lamps(things):
+    y = rooms.CONF_CEILING - 34.0 - 6.0
+    step = (PENDANT_X[1] - PENDANT_X[0]) / PENDANT_LAMPS
+    for k in range(PENDANT_LAMPS):
+        x = PENDANT_X[0] + step * (k + 0.5)
+        things.lamp('Conf_Pendant_Light_%d' % k, x, y, PENDANT_Z, radius=PENDANT_RADIUS,
+                    intensity=PENDANT_INTENSITY, colour=PENDANT_COLOUR)
+
+
+#: The LED wall lights the room in front of it in the colours it is
+#: showing: LED_LIGHTS lamps along it, each a little way out from its own
+#: stretch of the screen and taking its colour from that stretch of the
+#: picture, frame by frame (engine.texture_light). The sky cycle's
+#: ``Rooms/LED_Spill_*`` entries scale them, brightest in the evening.
+LED_LIGHTS = 4
+LED_LIGHT_OUT = 72.0
+LED_LIGHT_RADIUS = 380.0
+LED_LIGHT_INTENSITY = 1.3
+#: The picture is dark smoke on black: its mean colour is about a fifth of
+#: full. The gain brings its brightest frames near full colour.
+LED_LIGHT_GAIN = 3.2
+
+
+def _along_led(distance):
+    """The LED wall's face *distance* along it from its south end: the
+    point and the heading of the piece there (rooms.led_wall)."""
+    import math
+    for (px, pz), heading, length in rooms._led_path():
+        if distance <= length:
+            phi = math.radians(heading)
+            return (px - math.sin(phi) * distance, pz + math.cos(phi) * distance), phi
+        distance -= length
+    return (px - math.sin(phi) * length, pz + math.cos(phi) * length), phi
+
+
+def led_lights(things):
+    """Replace the LED wall's fixed blue and violet spills with lamps that
+    follow the picture (see LED_LIGHTS)."""
+    import math
+    things.out = [t for t in things.out
+                  if not t['properties'].get('name', '').startswith(rooms.PREFIX + 'LED_Spill')]
+    total = sum(length for _p, _h, length in rooms._led_path())
+    height = total / rooms.LED_ASPECT
+    for k in range(LED_LIGHTS):
+        s0, s1 = total * k / LED_LIGHTS, total * (k + 1) / LED_LIGHTS
+        (x, z), phi = _along_led((s0 + s1) / 2.0)
+        back = (math.cos(phi), math.sin(phi))           # into the wall
+        x, z = x - back[0] * LED_LIGHT_OUT, z - back[1] * LED_LIGHT_OUT
+        things.lamp('LED_Spill_%d' % k, round(x, 1), round(rooms.LED_Y0 + height * 0.45, 1),
+                    round(z, 1), radius=LED_LIGHT_RADIUS, intensity=LED_LIGHT_INTENSITY,
+                    colour=[255, 255, 255])
+        # The stretch of the picture on this stretch of the wall (led_wall
+        # lays the picture's U along the wall from its south end).
+        u0, u1 = s0 / total, s1 / total
+        if not rooms.LED_FLIP:
+            u0, u1 = 1.0 - u1, 1.0 - u0
+        things.out[-1]['properties'].update({
+            'colour_from_texture': rooms.LED_TEXTURE,
+            'colour_region': [round(u0, 4), 0.0, round(u1, 4), 1.0],
+            'colour_gain': LED_LIGHT_GAIN,
+        })
+
+
 def build(out_path=OUT):
     with open(rooms.MAP) as handle:
         base = json.load(handle)
@@ -113,6 +194,8 @@ def build(out_path=OUT):
     start['properties']['sky_cycle'] = copy.deepcopy(SKY_CYCLE)
     things = rooms.Things(prop, light)
     rooms.conference_furnish(things)
+    led_lights(things)
+    pendant_lamps(things)
     rooms.conference_volumes(things)
     data = {k: v for k, v in base.items() if k not in ('brushes', 'things')}
     data['brushes'] = brushes()

@@ -91,3 +91,36 @@ def test_the_panoramas_darken_through_the_day():
         image = Image.open(tool.output_path(stage)).convert("L").resize((128, 64))
         means.append(sum(image.getdata()) / (128 * 64))
     assert means == sorted(means, reverse=True)
+
+
+def test_the_led_wall_lights_the_room_in_the_colours_it_shows():
+    from engine import texture_light
+    data, _player_start = _start()
+    texture = next(p["texture"] for b in data["brushes"]
+                   if b["name"].startswith("Rooms/LED_Panel_")
+                   for p in b["geometry"]["planes"] if p.get("face") == "west")
+    spills = [t["properties"] for t in data["things"]
+              if t["properties"].get("name", "").startswith("Rooms/LED_Spill_")]
+    assert len(spills) >= 3
+    regions = sorted(texture_light.region_of(p["colour_region"]) for p in spills)
+    assert all(p["colour_from_texture"] == texture for p in spills)
+    assert regions[0][0] == 0.0 and regions[-1][2] == 1.0
+    for a, b in zip(regions, regions[1:]):
+        assert a[2] == pytest.approx(b[0])                  # the whole picture, once
+    assert all(texture_light.frame_colours(texture, r) is not None for r in regions)
+
+
+def test_the_strip_light_gives_off_its_warm_light():
+    data, _player_start = _start()
+    pendant = next(b for b in data["brushes"] if b["name"] == "Rooms/Conf_Pendant")
+    lo = [pendant["pos"][i] - pendant["size"][i] / 2 for i in range(3)]
+    hi = [pendant["pos"][i] + pendant["size"][i] / 2 for i in range(3)]
+    lamps = [t for t in data["things"]
+             if t["properties"].get("name", "").startswith("Rooms/Conf_Pendant_Light_")]
+    assert len(lamps) >= 2
+    for lamp in lamps:
+        x, y, z = lamp["pos"]
+        assert lo[0] <= x <= hi[0] and lo[2] - 8 <= z <= hi[2] + 8 and lo[1] - 16 < y < lo[1]
+        r, g, b = lamp["properties"]["colour"]
+        assert r > g > b                                    # warm, as the strip glows
+        assert lamp["properties"]["state"] == "on"

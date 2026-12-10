@@ -38,6 +38,7 @@ The volume is a row of the frame's light list, like any Light, so it counts towa
 | `falloff` | `round` / `flat` | `round` | **Falloff** | `round`: brightest at the centre, fading towards the corners (the middle of each face keeps about half), a point light stretched to the box. `flat`: even through the box |
 | `colour` | `[r, g, b]`, 0–255 | `[255, 255, 255]` | | Light colour |
 | `intensity` | float | `1.0` | **Intensity** | Brightness |
+| `colour_from_texture`, `colour_region`, `colour_gain` | | absent | **Colour from texture**, **Texture region**, **Texture colour gain** | In Play, take the colour of a (usually animated) texture, frame by frame, in step with it on the brushes. As a Light's: see [Colour from a texture](https://github.com/ViciousSquid/Fio/wiki/Light#colour-from-a-texture) |
 | `state` | `on` / `off` | `on` | **Enabled** checkbox | As a Light's |
 | `casts_shadows` | bool | `false` | **Casts Shadows** | Depth cube-map shadows cast from the light source |
 | `shadow_map_size` | int | `0` | **Shadow Map Size** (0 = **Default (settings)**) | As a Light's |
