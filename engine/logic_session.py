@@ -205,6 +205,7 @@ class LogicSession:
             logic.mover_runtime._init_doors()
             logic.parenting_runtime._init_parented_lights()
             logic.light_path_runtime.start()
+            logic.sky_cycle_runtime.start()
             logic.parenting_runtime._init_parented_portals()
             logic.parenting_runtime._init_parented_decals()
 
@@ -419,6 +420,7 @@ class LogicSession:
             logic.mover_runtime._reset_doors()
             logic.parenting_runtime._reset_parented_lights()
             logic.light_path_runtime.stop()
+            logic.sky_cycle_runtime.stop()
             logic.parenting_runtime._reset_parented_portals()
             logic.parenting_runtime._reset_parented_decals()
             logic.collision_runtime.clear_angled_brush_collision()

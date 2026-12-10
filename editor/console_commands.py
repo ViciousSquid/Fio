@@ -161,6 +161,8 @@ class ConsoleCommandHandler:
             'r_fogcolor': self.cmd_fog_color,
             'r_fogcolour': self.cmd_fog_color,
             'r_ambient': self.cmd_ambient,
+            'skycycle': self.cmd_sky_cycle,
+            'r_skycycle': self.cmd_sky_cycle,
 
             # Short aliases
             'wireframe': self.cmd_render_wireframe,
@@ -1204,6 +1206,11 @@ class ConsoleCommandHandler:
                                                                      'Fog colour, and the sky behind it'),
             (('r_ambient', 'ambient'), '&lt;level&gt; | &lt;R&gt; &lt;G&gt; &lt;B&gt; | off — '
                                        'Global omnidirectional light (no entity added)'),
+            (('skycycle', 'r_skycycle'), '[speed &lt;x&gt; | stage &lt;n&gt; | seek &lt;seconds&gt; | '
+                                         'hold | go | restart] — Play: the map\'s sky cycle '
+                                         '(time of day): where it is; speed it up, jump to a '
+                                         'keyframe (2.5: half way from the third to the '
+                                         'fourth), hold it or let it go on'),
         ]),
         ('Movement &amp; Physics', None, [
             (('physics',), 'on/off/toggle — Player movement physics'),
@@ -1764,6 +1771,54 @@ class ConsoleCommandHandler:
         self._refresh_view()
         r, g, b = vd.ambient
         debug_log("Info", f"Ambient light: [{r:.2f}, {g:.2f}, {b:.2f}]")
+
+    def cmd_sky_cycle(self, args):
+        """skycycle [speed <x> | stage <n> | seek <seconds> | hold | go | restart]
+
+        The map's sky cycle (engine.sky_cycle), for previewing it: with no
+        argument, where it is. ``speed 60`` runs an hour of it in a minute,
+        ``stage 2.5`` jumps half way from the third keyframe to the fourth,
+        ``hold`` freezes it and ``go`` lets it carry on. Play only."""
+        if not self._require_play_mode('skycycle'):
+            return
+        logic = self.main_window.view_3d.logic_thread
+        cycle = getattr(logic, 'sky_cycle_runtime', None)
+        if cycle is None or not cycle.active:
+            debug_log("Info", "This map has no sky cycle.")
+            return
+        parts = args.split()
+        usage = "Usage: skycycle [speed <x> | stage <n> | seek <seconds> | hold | go | restart]"
+        with logic._tick_lock:
+            if parts:
+                word = parts[0].lower()
+                value = None
+                if len(parts) > 1:
+                    try:
+                        value = float(parts[1])
+                    except ValueError:
+                        debug_log("Error", usage)
+                        return
+                    if not math.isfinite(value):
+                        debug_log("Error", usage)
+                        return
+                if word == 'speed' and value is not None:
+                    cycle.speed = max(0.0, min(10000.0, value))
+                elif word == 'stage' and value is not None:
+                    cycle.seek_stage(value)
+                elif word == 'seek' and value is not None:
+                    cycle.seek(value)
+                elif word in ('hold', 'pause', 'freeze'):
+                    cycle.held = True
+                elif word in ('go', 'resume', 'run'):
+                    cycle.held = False
+                elif word == 'restart':
+                    cycle.speed = 1.0
+                    cycle.held = False
+                    cycle.seek(0.0)
+                else:
+                    debug_log("Error", usage)
+                    return
+            debug_log("Info", cycle.status())
 
     # ===================================================================
     # EXISTING COMMANDS (unchanged)

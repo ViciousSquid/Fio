@@ -3191,6 +3191,8 @@ class PropertyEditor(QWidget):
         if isinstance(thing, PlayerStart):
             self._build_player_start_primary(form, thing)
             self._build_player_start_sky_image(form, thing)
+            from editor.sky_cycle_panel import build_sky_cycle_row
+            build_sky_cycle_row(self, form, thing)
             from editor.hd_sky_panel import build_hd_sky_section
             build_hd_sky_section(self, form, thing, CollapsibleSection)
 
@@ -5566,8 +5568,12 @@ class PropertyEditor(QWidget):
             return
         sky_image = self.editor.sky_image_path_from_map()
         hd_sky = self.editor.hd_sky_properties_from_map()
+        old_primary = self.editor.state.resolve_player_start()
         self.editor.save_state()
         self.editor.state.set_primary_player_start(thing)
+        from editor.sky_cycle_panel import move_to_primary
+        if move_to_primary(old_primary, thing):
+            self.editor.state.mark_world_changed([old_primary, thing])
         self.editor.canonicalize_sky_image_ownership(sky_image)
         self.editor.canonicalize_hd_sky_ownership(hd_sky)
         self.editor.mark_as_modified()
