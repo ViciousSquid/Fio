@@ -76,11 +76,11 @@ def limit_mb(config):
     return max(low, min(high, value))
 
 
-def prune(folders, limit, now=None):
-    """Hold *folders* together under *limit* bytes: past it, delete the
-    least recently used files (cache hits touch them) until no more than
-    KEEP of it is left; delete temp files a crash left too. Returns the
-    bytes freed."""
+def prune(folders, limit, now=None, on_full=None):
+    """Hold *folders* together under *limit* bytes: past it, call
+    *on_full(total, limit)* first, then delete the least recently used files
+    (cache hits touch them) until no more than KEEP of it is left; delete
+    temp files a crash left too. Returns the bytes freed."""
     now = time.time() if now is None else now
     files, total, freed = [], 0, 0
     for folder in folders:
@@ -98,6 +98,8 @@ def prune(folders, limit, now=None):
                 files.append((info.st_mtime, info.st_size, path))
                 total += info.st_size
     if total > limit:
+        if on_full is not None:
+            on_full(total, limit)
         files.sort()
         for _when, size, path in files:
             if total <= limit * KEEP:
@@ -108,14 +110,29 @@ def prune(folders, limit, now=None):
     return freed
 
 
-def prune_caches(limit_in_mb=DEFAULT_LIMIT_MB):
+def prune_caches(limit_in_mb=DEFAULT_LIMIT_MB, on_full=None):
     """Hold the disk caches under *limit_in_mb*. Returns the bytes freed."""
-    return prune(cache_folders(), limit_in_mb << 20)
+    return prune(cache_folders(), limit_in_mb << 20, on_full=on_full)
+
+
+def full_message(total, limit):
+    return (f"Cache full ({size_text(total)} of {size_text(limit)}): "
+            "deleting the oldest files.")
+
+
+def _toast_full(total, limit):
+    """A gentle toast (info) as the cap is reached; any thread."""
+    try:
+        from editor.debug_console import debug_log_toast
+        debug_log_toast(full_message(total, limit), 'info')
+    except Exception:
+        print(f"[Cache] {full_message(total, limit)}")
 
 
 def prune_in_background(limit_in_mb=DEFAULT_LIMIT_MB):
-    """prune_caches on a thread of its own: as the editor starts, and when
-    the cap is saved."""
+    """prune_caches on a thread of its own: as the editor starts, when a map
+    has loaded (its textures and thumbnails are new), and when the cap is
+    saved."""
     import threading
     threading.Thread(target=_prune_quietly, args=(limit_in_mb,),
                      name='cache-prune', daemon=True).start()
@@ -123,7 +140,7 @@ def prune_in_background(limit_in_mb=DEFAULT_LIMIT_MB):
 
 def _prune_quietly(limit_in_mb):
     try:
-        freed = prune_caches(limit_in_mb)
+        freed = prune_caches(limit_in_mb, on_full=_toast_full)
     except Exception as exc:
         print(f"[Cache] Could not tidy the caches: {exc}")
         return

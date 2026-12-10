@@ -155,3 +155,34 @@ def test_the_cap_is_saved_with_the_settings(caches):
     window.cache_limit_spin.setValue(2048)
     window._save_settings()
     assert config.get('Editor', 'cache_limit_mb') == '2048'
+
+
+def test_the_toast_comes_before_any_file_is_deleted(tmp_path):
+    a = _aged(tmp_path / 'a.png', 400, 1000)
+    _aged(tmp_path / 'b.png', 400, 2000)
+    _aged(tmp_path / 'c.png', 400, 3000)
+    seen = []
+
+    def on_full(total, limit):
+        seen.append((total, limit, a.exists()))
+
+    cache_housekeeping.prune([tmp_path], 1000, now=4000, on_full=on_full)
+    assert seen == [(1200, 1000, True)]
+    assert not a.exists()
+
+
+def test_no_toast_under_the_cap(tmp_path):
+    _aged(tmp_path / 'a.png', 400, 1000)
+    seen = []
+    cache_housekeeping.prune([tmp_path], 1000, now=4000,
+                             on_full=lambda *args: seen.append(args))
+    assert seen == []
+
+
+def test_the_toast_is_gentle_and_says_what_happens(tmp_path, monkeypatch):
+    from editor import debug_console
+    toasts = []
+    monkeypatch.setattr(debug_console, 'debug_log_toast',
+                        lambda message, level='info', category=None: toasts.append((message, level)))
+    cache_housekeeping._toast_full(1100 << 20, 1 << 30)
+    assert toasts == [("Cache full (1.1 GB of 1.0 GB): deleting the oldest files.", 'info')]

@@ -7118,6 +7118,8 @@ class MainWindow(CurveCommands, QMainWindow):
             # Every model file its collision reads in Play, read now on the
             # background thread, so Play (and a Big World walk) reads none.
             self._warm_level_collision()
+            from editor import cache_housekeeping
+            cache_housekeeping.prune_in_background(cache_housekeeping.limit_mb(self.config))
 
             return True
 
