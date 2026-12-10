@@ -293,6 +293,8 @@ class MainWindow(CurveCommands, QMainWindow):
         # folder), or the per-user copy when that folder is read-only.
         self.config_path = settings_path(os.getcwd())
         self.load_config()
+        from editor import cache_housekeeping
+        cache_housekeeping.prune_in_background(cache_housekeeping.limit_mb(self.config))
         from editor.desktop_style import install_editor_style
         install_editor_style(QApplication.instance())
         self.load_key_bindings()

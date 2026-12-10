@@ -75,3 +75,83 @@ def test_the_settings_button_clears_and_says_how_much(caches):
     window.clear_cache_button.click()
     assert window.cache_size_label.text() == 'Cleared 2.9 KB'
     assert cache_housekeeping.disk_cache_bytes() == 0
+
+
+def _aged(path, size, mtime):
+    path.write_bytes(b'x' * size)
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def test_past_the_cap_the_least_recently_used_go_first(tmp_path):
+    a, b = tmp_path / 'a', tmp_path / 'b'
+    a.mkdir()
+    b.mkdir()
+    old = _aged(a / 'old.png', 400, 1000)
+    middle = _aged(b / 'middle.png', 400, 2000)
+    new = _aged(a / 'new.png', 400, 3000)
+    # 1200 bytes against a cap of 1000: down to no more than 750.
+    assert cache_housekeeping.prune([a, b], 1000, now=4000) == 800
+    assert not old.exists() and not middle.exists() and new.exists()
+
+
+def test_under_the_cap_nothing_goes(tmp_path):
+    kept = _aged(tmp_path / 'k.png', 400, 1000)
+    assert cache_housekeeping.prune([tmp_path], 1000, now=4000) == 0
+    assert kept.exists()
+
+
+def test_a_crashed_runs_temp_files_go_after_a_day(tmp_path):
+    day = cache_housekeeping.STALE_TEMP_SECONDS
+    stale = _aged(tmp_path / 'x.png.9.tmp', 10, 0)
+    fresh = _aged(tmp_path / 'y.png.9.tmp', 10, day)
+    assert cache_housekeeping.prune([tmp_path], 1 << 20, now=day + 1) == 10
+    assert not stale.exists() and fresh.exists()
+
+
+def test_using_a_cached_material_map_marks_it_recent(tmp_path):
+    from engine import material_maps
+    import io
+    from PIL import Image
+    buffer = io.BytesIO()
+    Image.new('RGBA', (8, 8), (120, 80, 40, 255)).save(buffer, format='PNG')
+    paths = material_maps.ensure_cached(buffer.getvalue(), cache=str(tmp_path))
+    for path in paths:
+        os.utime(path, (1000, 1000))
+    material_maps.ensure_cached(buffer.getvalue(), cache=str(tmp_path))
+    assert all(os.path.getmtime(path) > 1000 for path in paths)
+
+
+class _Config:
+    def __init__(self, value):
+        self.value = value
+
+    def getint(self, section, key, fallback=None):
+        if self.value is None:
+            return fallback
+        return int(self.value)
+
+
+@pytest.mark.parametrize('value, mb', [(None, 1024), ('2048', 2048), ('1', 128),
+                                       ('999999', 65536), ('lots', 1024)])
+def test_the_cap_comes_from_settings_within_its_range(value, mb):
+    assert cache_housekeeping.limit_mb(_Config(value)) == mb
+
+
+@pytest.mark.qt
+def test_the_cap_is_saved_with_the_settings(caches):
+    import configparser
+    pytest.importorskip("PyQt5")
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt5.QtWidgets import QApplication
+    from editor.SettingsWindow import SettingsWindow
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    config = configparser.ConfigParser()
+    config.optionxform = str
+    config['Editor'] = {'cache_limit_mb': '512'}
+    window = SettingsWindow(config)
+    assert window.cache_limit_spin.value() == 512
+    window.cache_limit_spin.setValue(2048)
+    window._save_settings()
+    assert config.get('Editor', 'cache_limit_mb') == '2048'

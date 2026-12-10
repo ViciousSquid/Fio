@@ -6,6 +6,19 @@ when next wanted.
 """
 
 import os
+import time
+
+#: [Editor] cache_limit_mb: the most the disk caches may hold together
+#: (Settings > Editor > Cache). This project's whole set is about 3 MB of
+#: thumbnails and 7 MB of maps; a map for a 4K texture is about 30 MB.
+#: Past it the least recently used files are deleted until no more than
+#: KEEP of it is left.
+LIMIT_KEY = 'cache_limit_mb'
+DEFAULT_LIMIT_MB = 1024
+LIMIT_RANGE_MB = (128, 65536)
+KEEP = 0.75
+#: A write in progress left this long by a crashed run is deleted.
+STALE_TEMP_SECONDS = 24 * 3600
 
 
 def cache_folders():
@@ -50,6 +63,79 @@ def clear_caches():
                 continue
             freed += size
     return freed
+
+
+def limit_mb(config):
+    """The cap *config* sets, in MB, within LIMIT_RANGE_MB."""
+    try:
+        value = config.getint('Editor', LIMIT_KEY, fallback=DEFAULT_LIMIT_MB)
+    except (ValueError, AttributeError):
+        value = DEFAULT_LIMIT_MB
+    low, high = LIMIT_RANGE_MB
+    return max(low, min(high, value))
+
+
+def prune(folders, limit, now=None):
+    """Hold *folders* together under *limit* bytes: past it, delete the
+    least recently used files (cache hits touch them) until no more than
+    KEEP of it is left; delete temp files a crash left too. Returns the
+    bytes freed."""
+    now = time.time() if now is None else now
+    files, total, freed = [], 0, 0
+    for folder in folders:
+        for root, _dirs, names in os.walk(folder):
+            for name in names:
+                path = os.path.join(root, name)
+                try:
+                    info = os.stat(path)
+                except OSError:
+                    continue
+                if name.endswith('.tmp'):
+                    if now - info.st_mtime > STALE_TEMP_SECONDS and _remove(path):
+                        freed += info.st_size
+                    continue
+                files.append((info.st_mtime, info.st_size, path))
+                total += info.st_size
+    if total > limit:
+        files.sort()
+        for _when, size, path in files:
+            if total <= limit * KEEP:
+                break
+            if _remove(path):
+                total -= size
+                freed += size
+    return freed
+
+
+def prune_caches(limit_in_mb=DEFAULT_LIMIT_MB):
+    """Hold the disk caches under *limit_in_mb*. Returns the bytes freed."""
+    return prune(cache_folders(), limit_in_mb << 20)
+
+
+def prune_in_background(limit_in_mb=DEFAULT_LIMIT_MB):
+    """prune_caches on a thread of its own: as the editor starts, and when
+    the cap is saved."""
+    import threading
+    threading.Thread(target=_prune_quietly, args=(limit_in_mb,),
+                     name='cache-prune', daemon=True).start()
+
+
+def _prune_quietly(limit_in_mb):
+    try:
+        freed = prune_caches(limit_in_mb)
+    except Exception as exc:
+        print(f"[Cache] Could not tidy the caches: {exc}")
+        return
+    if freed:
+        print(f"[Cache] Deleted {size_text(freed)} of least recently used cache files")
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        return False
+    return True
 
 
 def size_text(count):

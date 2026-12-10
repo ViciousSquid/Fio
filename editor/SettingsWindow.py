@@ -225,10 +225,21 @@ class SettingsWindow(QDialog):
         self.cache_size_label = QLabel()
         cache_layout.addWidget(self.cache_size_label)
         cache_layout.addStretch()
+        from editor.cache_housekeeping import DEFAULT_LIMIT_MB, LIMIT_RANGE_MB
+        cache_layout.addWidget(QLabel("Max size:"))
+        self.cache_limit_spin = QSpinBox()
+        self.cache_limit_spin.setRange(*LIMIT_RANGE_MB)
+        self.cache_limit_spin.setSingleStep(256)
+        self.cache_limit_spin.setSuffix(" MB")
+        self.cache_limit_spin.setValue(DEFAULT_LIMIT_MB)
+        self.cache_limit_spin.setToolTip(
+            "Past this, the least recently used cache files are deleted.")
+        cache_layout.addWidget(self.cache_limit_spin)
         self.clear_cache_button = QPushButton("Clear Cache")
         self.clear_cache_button.setToolTip(
             "Delete cached thumbnails, material maps and model collision.\n"
             "They are made again when needed.")
+
         self.clear_cache_button.clicked.connect(self._clear_cache)
         cache_layout.addWidget(self.clear_cache_button)
         cache_group.setLayout(cache_layout)
@@ -835,6 +846,8 @@ class SettingsWindow(QDialog):
             self.config.getboolean('Editor', 'autosave_enabled', fallback=True))
         self.autosave_interval_spin.setValue(max(5, min(60, self.config.getint(
             'Editor', 'autosave_interval', fallback=10))))
+        from editor.cache_housekeeping import limit_mb
+        self.cache_limit_spin.setValue(limit_mb(self.config))
         self.sync_selection_checkbox.setChecked(self.config.getboolean('Display', 'sync_selection', fallback=True))
         self.click_select_3d_checkbox.setChecked(self.config.getboolean('Display', 'click_select_3d', fallback=False))
         self.hide_hidden_lights_checkbox.setChecked(
@@ -980,6 +993,9 @@ class SettingsWindow(QDialog):
             self.config.add_section('Editor')
         self.config.set('Editor', 'autosave_enabled', str(self.autosave_checkbox.isChecked()))
         self.config.set('Editor', 'autosave_interval', str(self.autosave_interval_spin.value()))
+        from editor import cache_housekeeping
+        self.config.set('Editor', cache_housekeeping.LIMIT_KEY, str(self.cache_limit_spin.value()))
+        cache_housekeeping.prune_in_background(self.cache_limit_spin.value())
         
         self.config.set('Display', 'sync_selection', str(self.sync_selection_checkbox.isChecked()))
         self.config.set('Display', 'click_select_3d', str(self.click_select_3d_checkbox.isChecked()))

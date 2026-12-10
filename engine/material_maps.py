@@ -596,6 +596,16 @@ def cache_dir():
     return os.path.join(_user_data_dir(), 'cache', 'materials')
 
 
+def touch(*paths):
+    """Mark cache files used now: the size cap drops the least recently
+    used first (editor/cache_housekeeping.py)."""
+    for path in paths:
+        try:
+            os.utime(path)
+        except OSError:
+            pass
+
+
 def _decode(image_bytes):
     """The image in *image_bytes* as an RGBA array, or None if unreadable."""
     try:
@@ -633,6 +643,7 @@ def ensure_cached(diffuse_bytes, params=None, cache=None, mask_bytes=None):
         normal_path = os.path.join(folder, key + '_n.png')
         material_path = os.path.join(folder, key + '_m.png')
         if os.path.isfile(normal_path) and os.path.isfile(material_path):
+            touch(normal_path, material_path)
             return normal_path, material_path
         rgba = _decode(diffuse_bytes)
         if rgba is None:
