@@ -108,6 +108,8 @@ class ConsoleCommandHandler:
             'hudopacity': self.cmd_hudopacity,
             'hudfade': self.cmd_hudfade,
             'message': self.cmd_message,
+            'tip': self.cmd_tip,
+            'cycletimer': self.cmd_cycletimer,
             'message2': self.cmd_message2,
             'message3': self.cmd_message3,
 
@@ -1081,6 +1083,35 @@ class ConsoleCommandHandler:
         """Draw a transient message on the first play-view message line."""
         self._cmd_view_message(args, "")
 
+    def cmd_tip(self, args):
+        """``tip "[F11] Toggle Renderer"``: the key's keycap with the words
+        beside it, where the use prompt goes, fading in and out."""
+        text = (args or "").strip()
+        if len(text) >= 2 and text[0] in ('"', "'") and text[-1] == text[0]:
+            text = text[1:-1].strip()
+        view_3d = self.main_window.view_3d
+        if not view_3d.play_mode:
+            debug_log("Error", "tip is only available in Play Mode.")
+            return
+        show = getattr(view_3d, 'show_key_tip', None)
+        if not callable(show) or not show(text[:50]):
+            debug_log("Error", 'Usage: tip "[KEY] words"')
+
+    def cmd_cycletimer(self, args):
+        """``cycletimer [on|off]``: the sky cycle's clock top left, pulsing on
+        each whole minute (in Play, on a map with a sky cycle)."""
+        word = (args or "on").strip().strip('"\'').lower() or "on"
+        if word not in ("on", "off", "1", "0"):
+            debug_log("Error", "Usage: cycletimer [on|off]")
+            return
+        view_3d = self.main_window.view_3d
+        if not view_3d.play_mode:
+            debug_log("Error", "cycletimer is only available in Play Mode.")
+            return
+        show = getattr(view_3d, 'show_cycle_timer', None)
+        if callable(show):
+            show(word in ("on", "1"))
+
     def cmd_message2(self, args):
         """Draw a transient message on the second play-view message line."""
         self._cmd_view_message(args, "2")
@@ -1117,6 +1148,8 @@ class ConsoleCommandHandler:
             (('hudopacity',), '0..100 — Set HUD opacity'),
             (('hudfade',), '0|1 — Enable/disable damage-driven HUD fading'),
             (('message',), '&quot;text&quot; — Show a timed message on the first play-view line'),
+            (('tip',), '&quot;[KEY] words&quot; — Show a key tip: the keycap with the words beside it'),
+            (('cycletimer',), '[on|off] — Show the sky cycle\'s clock top left, pulsing each minute'),
             (('message2',), '&quot;text&quot; — Show a timed message on the second play-view line'),
             (('message3',), '&quot;text&quot; — Show a timed Rushford-font message on the third play-view line'),
             (('map',), '&lt;name&gt; — Load a different map'),

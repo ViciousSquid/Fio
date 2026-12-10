@@ -62,7 +62,8 @@ def test_the_cache_is_bounded(qt_app, monkeypatch):
 @pytest.mark.gl
 def test_a_prompt_is_centred_on_the_screen(fio_session):
     """The prompt's width was never measured (it compared the message with
-    itself), so "[E] Open" started at the centre of the screen."""
+    itself), so a prompt started at the centre of the screen. (A message
+    that names a key, "[E] Open", is a keycap prompt: see below.)"""
     from PyQt5.QtGui import QColor, QImage, QPainter
     from editor.things import PlayerStart
     from tests.helpers.worlds import level_data, make_thing, room
@@ -73,7 +74,7 @@ def test_a_prompt_is_centred_on_the_screen(fio_session):
     session.step(5)
     view.hud.set_hud_style(1)
     session.paint()                 # the frame read fills the HUD's cached values
-    view._cached_hud_message = "[E] Open"
+    view._cached_hud_message = "Locked"
     width, height = 800, 400
     image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
     image.fill(QColor(0, 0, 0))
@@ -88,3 +89,147 @@ def test_a_prompt_is_centred_on_the_screen(fio_session):
     centre = (min(ink) + max(ink)) / 2.0
     assert abs(centre - width / 2) <= 4, (min(ink), max(ink))
     session.stop_play()
+
+
+def _hud(view=None):
+    from types import SimpleNamespace
+    from engine.view_hud import ViewHud
+    return ViewHud(view or SimpleNamespace())
+
+
+def test_a_key_prompt_fades_in_and_then_out_as_it_last_read():
+    hud = _hud()
+    fade_in, fade_out = hud.KEY_PROMPT_FADE_IN, hud.KEY_PROMPT_FADE_OUT
+    assert hud._key_prompt("[E] Open", None, now=10.0) is None      # starts unseen
+    half = hud._key_prompt("[E] Open", None, now=10.0 + fade_in / 2)
+    assert half[:3] == ("E", "Open", None)
+    assert 0.4 < half[3] < 0.6
+    assert hud._key_prompt("[E] Open", None, now=10.0 + fade_in * 1.2)[3] == 1.0
+    t = 10.0 + fade_in * 1.2
+    going = hud._key_prompt("", None, now=t + fade_out / 2)
+    assert going[:2] == ("E", "Open") and 0.4 < going[3] < 0.6
+    assert hud._key_prompt("", None, now=t + fade_out * 1.1) is None
+    # Not a key prompt: nothing to fade.
+    assert hud._key_prompt("Locked", None, now=t + 5.0) is None
+    assert hud._key_prompt("[E] Pick up Shotgun", "red", now=t + 5.1)[:3] == (
+        "E", "Pick up Shotgun", "red")
+
+
+@pytest.mark.gl
+def test_a_key_prompt_is_the_keycap_with_the_action_beside_it(fio_session):
+    """"[E] Open": the E keycap with "Open" to its right, the row centred
+    across the view, low down (ViewHud.KEY_PROMPT_HEIGHT) -- no
+    "[E] Open" text where plain messages go."""
+    from PyQt5.QtGui import QColor, QImage, QPainter
+    from editor.things import PlayerStart
+    from tests.helpers.worlds import level_data, make_thing, room
+    session = fio_session(level_data(brushes=room(), things=[
+        make_thing(PlayerStart, "start", (0.0, 8.0, 0.0))]))
+    view = session.view
+    session.start_play()
+    session.step(5)
+    view.hud.set_hud_style(1)
+    session.paint()
+    view._cached_hud_message = "[E] Open"
+    view._key_prompt_alpha = 1.0            # fully faded in
+    width, height = 800, 400
+    image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+    image.fill(QColor(0, 0, 0))
+    with session.render_state() as frame:
+        frame.hud_prompt_key = None
+        painter = QPainter(image)
+        view.hud._draw_hud(painter, frame, width, height)
+        painter.end()
+    prompt = view.hud._key_prompt("[E] Open", None)
+    (cx, cy, cw, ch), text_x, baseline, _ix, _iy = view.hud._key_prompt_layout(
+        prompt, width, height)
+    assert abs((cy + ch / 2) - height * view.hud.KEY_PROMPT_HEIGHT) <= 1
+    assert view.hud.KEY_PROMPT_HEIGHT > 0.75
+    assert text_x > cx + cw                      # the action is right of the key
+
+    def lit(x0, x1, y0, y1):
+        return [(x, y) for x in range(x0, x1) for y in range(y0, y1)
+                if max(image.pixelColor(x, y).getRgb()[:3]) > 90]
+    text = lit(int(text_x), width, int(cy), int(cy + ch))
+    assert text, "the action was not drawn"
+    cap = [(x, y) for x in range(int(cx), int(cx + cw)) for y in range(int(cy), int(cy + ch))
+           if image.pixelColor(x, y).getRgb()[:3] != (0, 0, 0)]
+    assert cap, "the keycap was not drawn"
+    left = min(x for x, _ in cap)
+    right = max(x for x, _ in text)
+    assert abs((left + right) / 2.0 - width / 2) <= 12, (left, right)
+    plain_cy = height // 2 + 50
+    assert not lit(0, width, plain_cy - 20, plain_cy + 4), "drawn as plain text too"
+    session.stop_play()
+
+
+def test_a_key_tip_shows_as_the_prompt_for_its_seconds_fading_in_and_out():
+    hud = _hud()
+    assert hud.show_key_tip("[F11] Toggle Renderer", now=50.0)
+    assert not hud.show_key_tip("no key here", now=50.0)
+    total, fade = hud.KEY_TIP_SECONDS, hud.KEY_TIP_FADE
+    start = hud._key_tip(now=50.0 + fade / 2)
+    assert start[:3] == ("F11", "Toggle Renderer", None) and 0.4 < start[3] < 0.6
+    assert hud._key_tip(now=50.0 + total / 2)[3] == 1.0
+    assert 0.4 < hud._key_tip(now=50.0 + total - fade / 2)[3] < 0.6
+    assert hud._key_tip(now=50.0 + total + 0.1) is None
+    assert hud._key_tip(now=50.0 + 1.0) is None          # over: forgotten
+
+
+def test_the_tip_command_reaches_the_view(main_window, monkeypatch):
+    from editor.console_commands import ConsoleCommandHandler
+    view = main_window.view_3d
+    shown = []
+    monkeypatch.setattr(type(view), 'play_mode', property(lambda self: True), raising=False)
+    monkeypatch.setattr(view, 'show_key_tip', lambda text: shown.append(text) or True)
+    ConsoleCommandHandler(main_window).handle_command('tip "[F11] Toggle Renderer"')
+    assert shown == ["[F11] Toggle Renderer"]
+
+
+def test_the_cycle_timer_counts_and_swells_once_on_each_minute():
+    from engine.view_hud import ViewHud
+    look = ViewHud.cycle_timer_look
+    assert look(0.0, 0.0) == ("0:00", 1.0, 0.0)            # fading in
+    assert look(59.9, 5.0) == ("0:59", 1.0, 1.0)            # no swell before the first minute
+    rise, fall = ViewHud.CYCLE_TIMER_RISE, ViewHud.CYCLE_TIMER_FALL
+    for minute in (60.0, 120.0, 180.0):
+        text, top, _ = look(minute + rise, 5.0)
+        assert top == pytest.approx(ViewHud.CYCLE_TIMER_PULSE)
+        assert text == "%d:00" % (minute // 60)               # still counting
+        assert 1.0 < look(minute + rise + fall / 2, 5.0)[1] < top
+        assert look(minute + rise + fall + 0.01, 5.0)[1] == 1.0
+    assert look(61.0, 5.0) == ("1:01", 1.0, 1.0)
+    assert look(125.4, 5.0)[0] == "2:05"
+
+
+def test_the_cycle_timer_follows_the_cycle_clock_smoothly():
+    from types import SimpleNamespace
+    hud = _hud()
+    state = SimpleNamespace(sky_cycle=SimpleNamespace(clock=30.0, label="Day"))
+    assert hud.cycle_timer_clock(state, now=1.0) == 30.0
+    assert hud.cycle_timer_clock(state, now=1.05) == pytest.approx(30.05)
+    assert hud.cycle_timer_clock(state, now=9.0) == pytest.approx(30.2)   # waits for the next
+    state.sky_cycle = SimpleNamespace(clock=30.1, label="Day")
+    assert hud.cycle_timer_clock(state, now=9.0) == 30.1
+    assert hud.cycle_timer_clock(SimpleNamespace(sky_cycle=None), now=9.0) is None
+
+
+def test_the_cycletimer_command_reaches_the_view(main_window, monkeypatch):
+    from editor.console_commands import ConsoleCommandHandler
+    view = main_window.view_3d
+    asked = []
+    monkeypatch.setattr(type(view), 'play_mode', property(lambda self: True), raising=False)
+    monkeypatch.setattr(view, 'show_cycle_timer', asked.append)
+    handler = ConsoleCommandHandler(main_window)
+    handler.handle_command('cycletimer on')
+    handler.handle_command('cycletimer off')
+    handler.handle_command('cycletimer')
+    assert asked == [True, False, True]
+
+
+def test_the_timer_names_the_lightings_current_stage():
+    from types import SimpleNamespace
+    from engine.view_hud import ViewHud
+    assert ViewHud.cycle_stage(SimpleNamespace(label="Day")) == "Day"
+    assert ViewHud.cycle_stage(SimpleNamespace(label="Golden hour -> Dusk 42%")) == "Golden hour"
+    assert ViewHud.cycle_stage(None) == ""

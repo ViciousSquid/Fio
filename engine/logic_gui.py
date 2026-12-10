@@ -45,6 +45,8 @@ class LogicGui:
         self._pressed_until = 0.0
         self._pressed_hit = None
         self._boards = {}          # (key, index) -> [BoardMotion, next sound time]
+        self._board_key = None
+        self._board_carriers = ()
 
     def reset(self):
         self._index_key = None
@@ -53,6 +55,8 @@ class LogicGui:
         self._pressed_until = 0.0
         self._pressed_hit = None
         self._boards = {}
+        self._board_key = None
+        self._board_carriers = ()
 
     # -- the GUI brushes ---------------------------------------------------------
     def brushes(self):
@@ -72,6 +76,21 @@ class LogicGui:
                              + [t for t in all_things
                                 if gs.is_thing(t) and gs.carries_layouts(t)])
         return self._brushes
+
+    def board_carriers(self):
+        """The GUI carriers with a split-flap board on any face, found again
+        with :meth:`brushes` (each tick reads only these: hundreds of
+        screens, every element of each, were ~0.4 ms a tick)."""
+        carriers = self.brushes()
+        if self._board_key != self._index_key:
+            self._board_key = self._index_key
+            self._board_carriers = [
+                carrier for carrier in carriers
+                if any(isinstance(layout, dict)
+                       and any(element.get('type') == 'flapboard'
+                               for element in gs.elements(layout))
+                       for layout in gs.layouts(carrier).values())]
+        return self._board_carriers
 
     def lookup(self):
         state = getattr(self.logic, 'editor_state', None)
@@ -381,9 +400,7 @@ class LogicGui:
         does, and clatter while its flaps fall: a burst every
         :data:`BOARD_SOUND_STEP`, from the board, as busy and as loud as the
         number of flaps falling."""
-        carriers = self.brushes()
-        if not carriers:
-            return
+        carriers = self.board_carriers()
         boards = []
         for carrier in carriers:
             for face, layout in gs.layouts(carrier).items():

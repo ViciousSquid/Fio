@@ -3141,9 +3141,16 @@ class MainWindow(CurveCommands, QMainWindow):
         old_autosave = self.config.getboolean('Editor', 'autosave_enabled', fallback=True)
         old_autosave_interval = self.config.getint('Editor', 'autosave_interval', fallback=10)
 
+        old_pack_textures = self.config.getboolean(
+            'AssetBrowser', 'HideFiopakTextures', fallback=True)
         dialog = SettingsWindow(self.config, self)
         if dialog.exec_():
             self.save_config()
+            if self.config.getboolean('AssetBrowser', 'HideFiopakTextures',
+                                      fallback=True) != old_pack_textures:
+                tab = getattr(getattr(self, 'asset_browser', None), 'tab_textures', None)
+                if tab is not None:
+                    tab.reload()
             self.update_shortcuts()
             self.apply_gore_setting()
             self.apply_tooltip_settings()

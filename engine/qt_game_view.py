@@ -2383,6 +2383,8 @@ class QtGameView(QOpenGLWidget):
             self.stop_editor_mouselook()
             self.decal_tool.set_active(False)
         self.play_mode = not self.play_mode
+        # A cycle timer (the cycletimer command) is the session's own.
+        self._cycle_timer_at = None
         # In Play each frame is painted when it is published (in kiosk mode
         # and in the editor alike): see set_paint_on_publish.
         self.set_paint_on_publish(self.play_mode)
@@ -4129,6 +4131,17 @@ class QtGameView(QOpenGLWidget):
 
     def show_view_message(self, *args, **kwargs):
         return self.messages.show_view_message(*args, **kwargs)
+
+    def show_cycle_timer(self, on=True):
+        """Show (or hide) the sky cycle's clock top left (engine.view_hud)."""
+        self.hud.show_cycle_timer(on)
+        self.update()
+
+    def show_key_tip(self, text):
+        """A key tip ("[F11] Toggle Renderer"), drawn as the use prompt."""
+        shown = self.hud.show_key_tip(text)
+        self.update()
+        return shown
 
     def show_view_message2(self, *args, **kwargs):
         return self.messages.show_view_message2(*args, **kwargs)

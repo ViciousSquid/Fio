@@ -153,3 +153,53 @@ def test_a_turning_board_clatters_from_where_it_is():
         for take in (1, 2, 3):
             assert os.path.isfile(os.path.join('assets', 'sounds',
                                                f'splitflap_{density}_{take}.wav'))
+
+
+def _board_world(*brushes):
+    from engine.logic_gui import LogicGui
+    logic = _Bag()
+    logic.editor_state = _Bag()
+    logic.editor_state.brushes = list(brushes)
+    logic.editor_state.things = []
+    sounds = []
+    logic.game_state = _Bag()
+    logic.game_state.queue_sound = sounds.append
+    return LogicGui(logic), sounds
+
+
+def _screen(name, *elements):
+    brush = {'id': name, 'name': name, 'pos': [0.0, 100.0, 0.0], 'size': [200.0, 80.0, 4.0],
+             'textures': {'north': gs.GUI_TEXTURE}, gs.LAYOUTS_KEY: {}}
+    layout = gs.new_layout([640, 256])
+    layout['elements'].extend(elements)
+    gs.set_layout(brush, 'north', layout)
+    return brush, layout
+
+
+def test_only_screens_with_a_board_are_followed_each_tick():
+    """A tick reads the screens that hold a split-flap board, not every
+    screen; a board the GUI Editor adds (gs.touch) is followed from then."""
+    board, _ = _screen('board', gs.new_element('flapboard', 'Flaps', [0, 0, 640, 256]))
+    plain, plain_layout = _screen('plain', gs.new_element('button', 'Go', [0, 0, 64, 32]))
+    gui, _sounds = _board_world(board, plain)
+    gui._tick_boards()
+    assert gui.board_carriers() == [board]
+    assert {key[0][0] for key in gui._boards} == {gs.carrier_id(board)}
+    plain_layout['elements'].append(gs.new_element('flapboard', 'More', [0, 64, 640, 128]))
+    gs.touch()
+    gui._tick_boards()
+    assert gui.board_carriers() == [board, plain]
+
+
+def test_a_board_switched_off_at_run_time_is_left_alone():
+    """GuiOff by I/O changes no index: the board is skipped all the same."""
+    board, layout = _screen('board', gs.new_element('flapboard', 'Flaps', [0, 0, 640, 256]))
+    gui, _sounds = _board_world(board)
+    gui._tick_boards()
+    assert gui._boards
+    assert gs.apply_input(board, 'GuiOff', None)
+    gui._tick_boards()
+    assert gui._boards == {}
+    assert gs.apply_input(board, 'GuiOn', None)
+    gui._tick_boards()
+    assert gui._boards

@@ -256,14 +256,11 @@ _terminal = [TERMINAL_START]
 
 
 def terminal(name, x, z, yaw=0.0, y=FLOOR):
-    """A Terminal_70s, numbered: its index's e-mail screen when
-    office_emails is there."""
-    props = {}
-    try:
-        import office_emails
-        props = office_emails.terminal_props(_terminal[0])
-    except ImportError:
-        props = {}
+    """A Terminal_70s, numbered. Its screen is the shared built-in terminal
+    picture (engine.gui_models.shared_screen), not a GUI of its own: far too
+    small to use, and 366 of them cost the engine for nothing. (The e-mail
+    GUIs, tools/office_emails.py, are on the Email_Terminals_Test map.)"""
+    props = {'screen_picture': 'terminal'}
     _terminal[0] += 1
     return M70(name, 'Terminal_70s', x, z, yaw, y, **props)
 
@@ -3004,6 +3001,7 @@ def halls(things):
         import office_1970s_halls
     except ImportError:
         return []
+    office_1970s_halls.STATIC_TERMINALS = True
     return office_1970s_halls.build(things, HALLS_ORIGIN) or []
 
 

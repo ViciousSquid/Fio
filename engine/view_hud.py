@@ -17,6 +17,7 @@ import weakref
 import os
 import sys
 import math
+import re
 from collections import deque
 import numpy as np
 import ctypes
@@ -95,7 +96,30 @@ def prompt_place(config):
     value = value.strip().lower()
     return value if value in PROMPT_PLACES else DEFAULT_PROMPT_PLACE
 
+#: A HUD message that names a key first -- ``[E] Open`` -- is drawn as that
+#: key's keycap with what it does beside it (ViewHud._draw_key_prompt).
+KEY_PROMPT = re.compile(r'^\s*\[([^\]]{1,8})\]\s*(.*)$', re.S)
+
+
 class ViewHud:
+    #: The key prompt ("[E] Open"): seconds to fade in and to fade out, and
+    #: how far down the view its row is centred.
+    KEY_PROMPT_FADE_IN = 0.15
+    KEY_PROMPT_FADE_OUT = 0.3
+    KEY_PROMPT_HEIGHT = 0.80
+    #: A key tip (the ``tip`` command, "[F11] Toggle Renderer"): drawn as the
+    #: key prompt, for this many seconds, fading in and out over these.
+    KEY_TIP_SECONDS = 6.0
+    KEY_TIP_FADE = 0.6
+    #: The cycle timer (the ``cycletimer`` command): the sky cycle's clock
+    #: top left, faded in over CYCLE_TIMER_FADE seconds. On each whole
+    #: minute it swells to CYCLE_TIMER_PULSE times its size over
+    #: CYCLE_TIMER_RISE seconds and eases back over CYCLE_TIMER_FALL, counting
+    #: all the while: the minutes the cycle's lighting turns on.
+    CYCLE_TIMER_FADE = 1.0
+    CYCLE_TIMER_PULSE = 1.6
+    CYCLE_TIMER_RISE = 0.12
+    CYCLE_TIMER_FALL = 0.5
     #: The weapon-slot flash: seconds to fade in, to hold, and to fade out.
     WEAPON_SWITCH_FADE_IN = 0.08
     WEAPON_SWITCH_HOLD = 0.35
@@ -723,7 +747,13 @@ class ViewHud:
             painter.drawLine(cx, cy - size, cx, cy + size)
         msg = self.view._cached_hud_message
         prompt_key = render_state.hud_prompt_key if render_state is not None else None
-        if msg:
+        self._draw_cycle_timer(painter, render_state, hud_margin)
+        key_prompt = self._key_prompt(msg, prompt_key)
+        if key_prompt is None:
+            key_prompt = self._key_tip()
+        if key_prompt is not None:
+            self._draw_key_prompt(painter, key_prompt, viewport_width, viewport_height)
+        if msg and not KEY_PROMPT.match(msg):
             # Measured once per message text. (This compared the message with
             # itself -- the frame read stores it in _cached_hud_message -- so
             # the width stayed 0 and every prompt started at the centre of
@@ -746,38 +776,9 @@ class ViewHud:
                 # the icon directly underneath the prompt rather than relying
                 # on a font-independent magic Y offset.
                 text_bottom = QFontMetrics(self.view._hud_msg_font).tightBoundingRect(msg).bottom()
-                prompt_y = cy + text_bottom + 8
                 prompt_size = self.view._cached_prompt_key_size
-                if self.view._cached_prompt_key != prompt_key:
-                    self.view._cached_prompt_key = prompt_key
-                    self.view._cached_prompt_key_pixmap = None
-                    self.view._cached_prompt_key_loaded = False
-                if not self.view._cached_prompt_key_loaded:
-                    self.view._cached_prompt_key_loaded = True
-                    try:
-                        pixmap = Prop.get_key_pixmap(prompt_key)
-                        if pixmap and not pixmap.isNull():
-                            self.view._cached_prompt_key_pixmap = pixmap.scaled(
-                                prompt_size, prompt_size,
-                                Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                    except Exception:
-                        self.view._cached_prompt_key_pixmap = None
-                if (self.view._cached_prompt_key_pixmap is not None
-                        and not self.view._cached_prompt_key_pixmap.isNull()):
-                    scaled = self.view._cached_prompt_key_pixmap
-                    painter.drawPixmap(
-                        cx - scaled.width() // 2,
-                        prompt_y,
-                        scaled,
-                    )
-                else:
-                    self._draw_key_fallback(
-                        painter,
-                        prompt_key,
-                        cx - prompt_size // 2,
-                        prompt_y,
-                        prompt_size,
-                    )
+                self._draw_item_key(painter, prompt_key, cx - prompt_size // 2,
+                                    cy + text_bottom + 8)
         hint = self.view._play_mode_hint
         place = getattr(self.view, '_hud_prompt_place', DEFAULT_PROMPT_PLACE)
         if hint and not msg and isinstance(hint, tuple):
@@ -961,6 +962,215 @@ class ViewHud:
         painter.drawText(sub_x + 2, sub_y + 2, "Press Escape to return to the editor")
         painter.setPen(QColor(220, 180, 180))
         painter.drawText(sub_x, sub_y, "Press Escape to return to the editor")
+
+    def _key_prompt(self, msg, item_key, now=None):
+        """``(key, action, item key, opacity)`` of the key prompt to draw
+        now, or None: a ``[E] Open`` message fades in while it is shown and
+        fades out, as it last read, once it is gone."""
+        view = self.view
+        now = time.monotonic() if now is None else now
+        last = getattr(view, '_key_prompt_at', None)
+        dt = 0.0 if last is None else min(0.25, max(0.0, now - last))
+        view._key_prompt_at = now
+        held = getattr(view, '_key_prompt_held', None)
+        alpha = getattr(view, '_key_prompt_alpha', 0.0)
+        match = KEY_PROMPT.match(msg) if msg else None
+        if match:
+            held = (match.group(1).strip(), match.group(2).strip(), item_key or None)
+            alpha = min(1.0, alpha + dt / self.KEY_PROMPT_FADE_IN)
+        else:
+            alpha = max(0.0, alpha - dt / self.KEY_PROMPT_FADE_OUT)
+            if alpha <= 0.0:
+                held = None
+        view._key_prompt_held = held
+        view._key_prompt_alpha = alpha
+        if held is None or alpha <= 0.0:
+            return None
+        return held + (alpha,)
+
+    def show_cycle_timer(self, on=True, now=None):
+        """Show the sky cycle's clock top left from now (fading in), or
+        hide it (*on* false)."""
+        self.view._cycle_timer_at = (
+            (time.monotonic() if now is None else now) if on else None)
+
+    def cycle_timer_clock(self, render_state, now=None):
+        """The sky cycle's clock as the view should show it now: the
+        published one (it moves every engine.sky_cycle.UPDATE_INTERVAL),
+        carried on smoothly until the next arrives. None without a cycle."""
+        frame = getattr(render_state, 'sky_cycle', None) if render_state is not None else None
+        if frame is None:
+            return None
+        clock = float(frame.clock)
+        now = time.monotonic() if now is None else now
+        held = getattr(self.view, '_cycle_timer_seen', None)
+        if held is None or held[0] != clock:
+            held = self.view._cycle_timer_seen = (clock, now)
+        return clock + min(0.2, max(0.0, now - held[1]))
+
+    @staticmethod
+    def cycle_stage(frame):
+        """The name of the stage the sky cycle's lighting is in now (while
+        passing to the next, the one it is leaving)."""
+        label = str(getattr(frame, 'label', '') or '')
+        return label.split(' -> ', 1)[0].strip()
+
+    @classmethod
+    def cycle_timer_look(cls, clock, shown_for):
+        """``(text, scale, opacity)`` of the timer at *clock* seconds of the
+        cycle, *shown_for* seconds after it was asked for."""
+        whole = int(clock)
+        text = "%d:%02d" % (whole // 60, whole % 60)
+        opacity = max(0.0, min(1.0, shown_for / cls.CYCLE_TIMER_FADE))
+        scale = 1.0
+        into = clock - 60.0 * int(clock // 60.0)
+        if clock >= 60.0 and into < cls.CYCLE_TIMER_RISE + cls.CYCLE_TIMER_FALL:
+            grow = cls.CYCLE_TIMER_PULSE - 1.0
+            if into < cls.CYCLE_TIMER_RISE:
+                t = into / cls.CYCLE_TIMER_RISE
+                scale = 1.0 + grow * (1.0 - (1.0 - t) ** 2)
+            else:
+                t = (into - cls.CYCLE_TIMER_RISE) / cls.CYCLE_TIMER_FALL
+                scale = 1.0 + grow * (1.0 - t * t * (3.0 - 2.0 * t))
+        return text, scale, opacity
+
+    def _draw_cycle_timer(self, painter, render_state, margin, now=None):
+        started = getattr(self.view, '_cycle_timer_at', None)
+        if started is None:
+            return
+        now = time.monotonic() if now is None else now
+        clock = self.cycle_timer_clock(render_state, now)
+        if clock is None:
+            return
+        text, scale, opacity = self.cycle_timer_look(clock, now - started)
+        if opacity <= 0.0:
+            return
+        font = self.view._hud_msg_font
+        metrics = QFontMetrics(font)
+        # Grown about its left edge's middle, so it swells into the view.
+        x = float(margin)
+        mid = float(margin) + metrics.height() / 2.0
+        painter.save()
+        painter.setOpacity(painter.opacity() * opacity)
+        painter.translate(x, mid)
+        painter.scale(scale, scale)
+        baseline = (metrics.ascent() - metrics.descent()) / 2.0
+        painter.setFont(font)
+        painter.setPen(self.view._hud_shadow_pen)
+        painter.drawText(QPointF(2.0, baseline + 2.0), text)
+        painter.setPen(self.view._hud_grey_pen)
+        painter.drawText(QPointF(0.0, baseline), text)
+        painter.restore()
+        # The lighting's current stage, after the clock, smaller and dimmer.
+        stage = self.cycle_stage(getattr(render_state, 'sky_cycle', None))
+        if stage:
+            small = QFont(font)
+            small.setPointSizeF(max(7.0, font.pointSizeF() * 0.75))
+            painter.save()
+            painter.setOpacity(painter.opacity() * opacity * 0.75)
+            painter.setFont(small)
+            # Moved along as the clock swells, so the two never meet.
+            sx = x + (metrics.horizontalAdvance(text) + 2) * scale + metrics.horizontalAdvance('  ')
+            sy = mid + baseline
+            painter.setPen(self.view._hud_shadow_pen)
+            painter.drawText(QPointF(sx + 1.0, sy + 1.0), stage)
+            painter.setPen(self.view._hud_grey_pen)
+            painter.drawText(QPointF(sx, sy), stage)
+            painter.restore()
+
+    def show_key_tip(self, text, now=None):
+        """Show *text* -- ``[F11] Toggle Renderer`` -- as a key prompt for
+        :attr:`KEY_TIP_SECONDS`: the keycap with the words beside it, where
+        and as the use prompt is drawn. Returns whether it named a key."""
+        match = KEY_PROMPT.match(str(text or ''))
+        if not match:
+            return False
+        started = time.monotonic() if now is None else now
+        self.view._key_tip = (match.group(1).strip(), match.group(2).strip(), started)
+        return True
+
+    def _key_tip(self, now=None):
+        """``(key, action, None, opacity)`` of the key tip showing now, or
+        None (a use prompt being shown wins: see _draw_hud)."""
+        tip = getattr(self.view, '_key_tip', None)
+        if tip is None:
+            return None
+        key, action, started = tip
+        elapsed = (time.monotonic() if now is None else now) - started
+        total, fade = self.KEY_TIP_SECONDS, self.KEY_TIP_FADE
+        if elapsed < 0.0 or elapsed >= total:
+            self.view._key_tip = None
+            return None
+        alpha = min(1.0, elapsed / fade, (total - elapsed) / fade)
+        if alpha <= 0.0:
+            return None
+        return (key, action, None, alpha)
+
+    def _key_prompt_layout(self, prompt, viewport_width, viewport_height):
+        """``(cap rect (x, y, w, h), text x, baseline, item key x, item key y)``
+        of *prompt*: the keycap and its action side by side, the item key
+        (if any) after them, the row centred across the view at
+        :attr:`KEY_PROMPT_HEIGHT` of its height."""
+        key, action, item_key, _alpha = prompt
+        metrics = QFontMetrics(self.view._hud_msg_font)
+        cap_h = int(round(metrics.height() * 1.8))
+        cap_w = self._keycap_width(key, cap_h)
+        space = int(round(cap_h * 0.35))
+        text_w = metrics.horizontalAdvance(action) if action else 0
+        item_size = self.view._cached_prompt_key_size if item_key else 0
+        total = (cap_w + (space + text_w if action else 0)
+                 + (space + item_size if item_key else 0))
+        x = (viewport_width - total) // 2
+        top = int(viewport_height * self.KEY_PROMPT_HEIGHT) - cap_h // 2
+        baseline = top + (cap_h + metrics.ascent() - metrics.descent()) // 2
+        text_x = x + cap_w + space
+        item_x = text_x + (text_w + space if action else 0)
+        item_y = top + (cap_h - item_size) // 2
+        return (x, top, cap_w, cap_h), text_x, baseline, item_x, item_y
+
+    def _draw_key_prompt(self, painter, prompt, viewport_width, viewport_height):
+        """``[E] Open`` as the E keycap with "Open" to its right, at the
+        prompt's opacity (it fades in and out)."""
+        key, action, item_key, alpha = prompt
+        cap, text_x, baseline, item_x, item_y = self._key_prompt_layout(
+            prompt, viewport_width, viewport_height)
+        painter.save()
+        painter.setOpacity(painter.opacity() * alpha)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        self._draw_keycap(painter, *cap, key)
+        if action:
+            painter.setFont(self.view._hud_msg_font)
+            painter.setPen(self.view._hud_shadow_pen)
+            self._text(painter, text_x + 2, baseline + 2, action)
+            painter.setPen(self.view._hud_grey_pen)
+            self._text(painter, text_x, baseline, action)
+        if item_key:
+            self._draw_item_key(painter, item_key, item_x, item_y)
+        painter.restore()
+
+    def _draw_item_key(self, painter, prompt_key, x, y):
+        """The picture of the key item *prompt_key* (a door's key) at
+        (*x*, *y*), the prompt key size square; a drawn key without one."""
+        prompt_size = self.view._cached_prompt_key_size
+        if self.view._cached_prompt_key != prompt_key:
+            self.view._cached_prompt_key = prompt_key
+            self.view._cached_prompt_key_pixmap = None
+            self.view._cached_prompt_key_loaded = False
+        if not self.view._cached_prompt_key_loaded:
+            self.view._cached_prompt_key_loaded = True
+            try:
+                pixmap = Prop.get_key_pixmap(prompt_key)
+                if pixmap and not pixmap.isNull():
+                    self.view._cached_prompt_key_pixmap = pixmap.scaled(
+                        prompt_size, prompt_size,
+                        Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            except Exception:
+                self.view._cached_prompt_key_pixmap = None
+        scaled = self.view._cached_prompt_key_pixmap
+        if scaled is not None and not scaled.isNull():
+            painter.drawPixmap(x + (prompt_size - scaled.width()) // 2, y, scaled)
+        else:
+            self._draw_key_fallback(painter, prompt_key, x, y, prompt_size)
 
     def _draw_key_hint(self, painter, pairs, viewport_width, viewport_height, margin,
                        top=False):

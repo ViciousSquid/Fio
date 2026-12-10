@@ -443,6 +443,71 @@ def for_model_screen(layout):
     return layout
 
 
+#: A Prop's property naming a built-in picture its model's screens show
+#: when it holds no GUI for them (:func:`shared_screen`).
+SHARED_SCREEN_KEY = 'screen_picture'
+
+#: The built-in pictures, built once each: one layout object every Prop that
+#: names it shows -- baked once, one texture, drawn in one batch, measured
+#: once for its light (engine.screen_light), and nothing to aim at or tick.
+_SHARED_SCREENS = {}
+
+
+def _terminal_picture():
+    """A crude green terminal: a title bar, a few lines of text and a
+    prompt. The same on every screen: from across a room it reads as a
+    terminal at work, and its light never changes."""
+    from engine.gui_surface import new_element, new_layout
+    layout = new_layout([640, 480])
+    layout.update(background_colour=[22, 26, 32], cursor=False, style='terminal',
+                  phosphor='green', columns=80, bezel=False)
+
+    def line(name, rect, text, inverse=False):
+        layout['elements'].append(new_element(
+            'text', name, rect, text=text, align='left', colour=[235, 240, 245],
+            inverse=inverse))
+    line('Title', [8, 0, 624, 20],
+         'HCMAIL V2.3   HALVERSON-CREE                           MESSAGE 1 OF 4',
+         inverse=True)
+    line('Page', [16, 40, 608, 180], '\n'.join((
+        'Date:    26 Oct 1978 0914-BST',
+        'From:    ADMIN at HQ',
+        'To:      ALL STAFF',
+        'Subject: WEEKLY BULLETIN',
+        '-' * 76,
+        'Please note the canteen will close early on Friday.',
+        'Timesheets are due with section heads by noon.',
+        'The lift in the north core is out of service.')))
+    line('Commands', [8, 440, 624, 20],
+         ' N=NEXT  P=PREV  R=REPLY  F=FORWARD  D=DELETE  Q=QUIT', inverse=True)
+    line('Prompt', [16, 460, 608, 20], 'MAIL> _')
+    return layout
+
+
+#: name -> what builds it.
+SHARED_SCREEN_BUILDERS = {'terminal': _terminal_picture}
+
+
+def shared_screen(thing):
+    """The built-in picture a Prop names (:data:`SHARED_SCREEN_KEY`, one of
+    :data:`SHARED_SCREEN_BUILDERS`) for its model's screens that hold no
+    GUI, or None. The same layout object for every Prop naming it."""
+    props = getattr(thing, 'properties', None)
+    if not isinstance(props, dict):
+        return None
+    name = props.get(SHARED_SCREEN_KEY)
+    if not name:
+        return None
+    name = str(name).strip().lower()
+    layout = _SHARED_SCREENS.get(name)
+    if layout is None:
+        build = SHARED_SCREEN_BUILDERS.get(name)
+        if build is None:
+            return None
+        layout = _SHARED_SCREENS[name] = build()
+    return layout
+
+
 def dark_layout():
     """What a screen with no GUI shows in Play: a GUI switched off (dark)."""
     from engine.gui_surface import new_layout

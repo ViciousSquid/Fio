@@ -116,7 +116,7 @@ class _CellRows:
     something may have moved (:meth:`refresh_movers`).
     """
 
-    __slots__ = ('keys', 'starts', 'rows', 'lo', 'hi', 'movers', 'brushes',
+    __slots__ = ('keys', 'starts', 'rows', 'lo', 'hi', 'movers', 'brushes', 'row_of',
                  '_unpacked_cells', '_mover_rows', '_seen', '_lock', '_mover_boxes',
                  '_mover_at', '_asleep', 'shaped', 'curves', '_slices',
                  'passes', 'any_passes', 'any_curves')
@@ -184,6 +184,8 @@ class _CellRows:
         self.hi = centre + half
         #: row -> the brush, for the per-brush predicates a caller still asks.
         self.brushes = brushes
+        #: id(brush) -> its row.
+        self.row_of = row_of
         #: row -> whether the brush may be something other than its box: an
         #: angled (convex) brush, or a mover or door, which may be turning.
         #: What it is now is asked of it (SpatialGrid.columns).
@@ -227,6 +229,90 @@ class _CellRows:
         # The gather shared with the collision rows (the same movers).
         self._mover_boxes, self._mover_rows, self._mover_at = shared_bulk_boxes(
             [brush for _row, brush in self.movers], self._mover_rows)
+
+    def extended(self, cells, touched):
+        """These rows with the cells *touched* filed again from *cells*, for
+        static brushes added since (:meth:`SpatialGrid.add_static`): a new
+        rows object, every other cell and every brush already here kept as
+        it is, the new brushes given rows after the old ones. None when it
+        cannot be done this way -- a cell outside the packed range, or a new
+        brush that moves -- and the rows are built whole instead. A Big World
+        streams props in for as long as it is walked; rebuilding every row
+        for each handful was ~65 ms a time."""
+        slices = self._slices
+        if slices is None:
+            return None
+        row_of = dict(self.row_of)
+        brushes = list(self.brushes)
+        first = len(brushes)
+        slices = dict(slices)
+        for coord in touched:
+            cx, cz = coord
+            if not (-_CELL_OFFSET <= cx < _CELL_OFFSET and -_CELL_OFFSET <= cz < _CELL_OFFSET):
+                return None
+            key = int(_cell_keys(cx, cz))
+            bucket = cells.get(coord)
+            if bucket is None:
+                slices.pop(key, None)
+                continue
+            rows = []
+            for brush in bucket:
+                row = row_of.get(id(brush))
+                if row is None:
+                    if brush.get('is_mover') or brush.get('is_door'):
+                        return None
+                    row = row_of[id(brush)] = len(brushes)
+                    brushes.append(brush)
+                rows.append(row)
+            slices[key] = rows
+        added = brushes[first:]
+        new = _CellRows.__new__(_CellRows)
+        keys = sorted(slices)
+        starts = [0]
+        flat = []
+        for key in keys:
+            flat.extend(slices[key])
+            starts.append(len(flat))
+        new.keys = np.asarray(keys, dtype=np.int64)
+        new.starts = np.asarray(starts, dtype=np.int64)
+        new.rows = np.asarray(flat, dtype=np.int64)
+        new._slices = slices
+        new._unpacked_cells = None
+        new.brushes = brushes
+        new.row_of = row_of
+        count = len(added)
+        if count:
+            centre = _vectors([b['pos'] for b in added])
+            half = _vectors([b['size'] for b in added]) * 0.5
+            new.lo = np.concatenate((self.lo, centre - half))
+            new.hi = np.concatenate((self.hi, centre + half))
+            for row, brush in enumerate(added, first):
+                if 'geometry' in brush or '_mesh_bounds' in brush:
+                    new._resolve(row, brush)
+            shaped = np.fromiter(
+                ('geometry' in b or b.get('_collision_mode') == 'mesh' for b in added),
+                dtype=np.bool_, count=count)
+            curves = np.fromiter((b.get('_curve_collision') is not None for b in added),
+                                 dtype=np.bool_, count=count)
+            passes = np.fromiter((b.get('_passes', 0) for b in added),
+                                 dtype=np.uint8, count=count)
+            new.shaped = np.concatenate((self.shaped, shaped))
+            new.curves = np.concatenate((self.curves, curves))
+            new.passes = np.concatenate((self.passes, passes))
+            new.any_curves = self.any_curves or bool(curves.any())
+            new.any_passes = self.any_passes or bool(passes.any())
+        else:
+            new.lo, new.hi = self.lo.copy(), self.hi.copy()
+            new.shaped, new.curves, new.passes = self.shaped, self.curves, self.passes
+            new.any_curves, new.any_passes = self.any_curves, self.any_passes
+        # The movers are the same brushes in the same rows.
+        new.movers = self.movers
+        new._mover_boxes, new._mover_rows, new._mover_at = (
+            self._mover_boxes, self._mover_rows, self._mover_at)
+        new._seen = None
+        new._asleep = None
+        new._lock = threading.Lock()
+        return new
 
     def _resolve(self, row, brush):
         # Planes, a mesh or a runtime transform: the resolver's bounds.
@@ -486,6 +572,36 @@ class _BoxRows:
                 moving[coord] = tuple(live)
         self.statics = statics
         self.moving = moving
+
+
+    def extended(self, cells, cell_rows, stamp, touched):
+        """These rows with the cells *touched* worked out again from *cells*
+        and *cell_rows* (:meth:`_CellRows.extended`); every other cell's are
+        kept as they are."""
+        new = _BoxRows.__new__(_BoxRows)
+        new.stamp = stamp
+        statics, moving = dict(self.statics), dict(self.moving)
+        row_of, lo, hi = cell_rows.row_of, cell_rows.lo, cell_rows.hi
+        for coord in touched:
+            still, live = [], []
+            for brush in cells.get(coord, ()):
+                if brush.get('is_mover') or brush.get('is_door'):
+                    live.append(brush)
+                    continue
+                row = row_of[id(brush)]
+                a, b = lo[row].tolist(), hi[row].tolist()
+                still.append((id(brush), a[0], a[1], a[2], b[0], b[1], b[2]))
+            if still:
+                statics[coord] = tuple(still)
+            else:
+                statics.pop(coord, None)
+            if live:
+                moving[coord] = tuple(live)
+            else:
+                moving.pop(coord, None)
+        new.statics = statics
+        new.moving = moving
+        return new
 
 
 _EMPTY_BOX_ROWS = _BoxRows({}, _EMPTY_CELL_ROWS, None)
@@ -916,10 +1032,21 @@ class SpatialGrid:
                 for cz in range(cz0, cz1 + 1):
                     touched.add((cx, cz))
         self._los_rows = self._add_los_rows(touched)
-        # Rebuilt from the buckets when a batched query next asks (_rows_now,
-        # _boxes): a stamp that matches nothing.
-        self._cell_stamp = None
-        self._box_rows = _EMPTY_BOX_ROWS
+        # The batched query rows: extended for the touched cells when they
+        # are current, else rebuilt from the buckets when a query next asks
+        # (_rows_now, _boxes) -- a stamp that matches nothing.
+        stamp = _placement.authored_generation
+        rows = (self._cell_rows.extended(self.cells, touched)
+                if self._cell_stamp == stamp else None)
+        if rows is None:
+            self._cell_stamp = None
+            self._box_rows = _EMPTY_BOX_ROWS
+            return True
+        boxes = self._box_rows
+        boxes = (boxes.extended(self.cells, rows, stamp, touched)
+                 if boxes.stamp == stamp else _EMPTY_BOX_ROWS)
+        self._cell_rows = rows
+        self._box_rows = boxes
         return True
 
     def _add_los_rows(self, touched):

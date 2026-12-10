@@ -104,6 +104,10 @@ TERMINAL_BASE = 10000
 DESK_TOP = 41.1
 #: How strongly each terminal's screen lights its desk (screen lights).
 TERMINAL_GLOW = 0.45
+#: Set by tools/make_office_1970s.py: the office's terminals show the shared
+#: built-in picture (engine.gui_models.shared_screen), not a GUI each. The
+#: halls built on their own (their test map) keep their e-mail GUIs.
+STATIC_TERMINALS = False
 PREFIX = 'Halls/'
 T = '1970s/'
 
@@ -234,7 +238,9 @@ class Kit:
 
     def terminal(self, name, x, y, z, yaw=180.0):
         props = {}
-        if office_emails is not None:
+        if STATIC_TERMINALS:
+            props = {'screen_picture': 'terminal'}
+        elif office_emails is not None:
             props = office_emails.terminal_props(TERMINAL_BASE + self.terminals)
         self.terminals += 1
         props.setdefault('emissive_intensity', TERMINAL_GLOW)

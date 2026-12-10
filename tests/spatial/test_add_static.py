@@ -113,3 +113,57 @@ def test_every_populate_is_counted():
     grid.add_static(_props(3))
     grid.populate(room())
     assert grid.populations == 2
+
+
+def _rows_by_brush(grid):
+    """Every cell's brushes, each with its box, from the batched rows and
+    from the per-query rows: what both say, whatever rows they are in."""
+    rows = grid._rows_now()
+    cells = {}
+    for i, key in enumerate(rows.keys.tolist()):
+        picked = rows.rows[rows.starts[i]:rows.starts[i + 1]].tolist()
+        cells[key] = [(id(rows.brushes[r]), tuple(rows.lo[r]), tuple(rows.hi[r]),
+                       bool(rows.shaped[r]), int(rows.passes[r])) for r in picked]
+    boxes = grid._boxes()
+    return (cells, {c: sorted(v) for c, v in boxes.statics.items()},
+            {c: sorted(map(id, v)) for c, v in boxes.moving.items()})
+
+
+def test_rows_in_use_are_extended_not_rebuilt_and_match_a_rebuild():
+    """Rows a query already built are extended for the cells the new props
+    cover: what they hold is what rows built whole hold."""
+    from engine import spatial_grid
+    lift = box_brush("lift", (-300, 32, -300), (128, 16, 128))
+    lift['is_mover'] = True
+    world = room() + [box_brush("pillar", (600, 64, 600), (64, 128, 64)), lift]
+    props = _props(120)
+    added = SpatialGrid()
+    added.populate(world)
+    built = []
+    real = spatial_grid._CellRows.__init__
+
+    def counted(self, cells):
+        built.append(1)
+        real(self, cells)
+
+    for part in (props[:40], props[40:41], props[41:]):
+        added._boxes()                  # both rows current, as in play
+        built.clear()
+        spatial_grid._CellRows.__init__ = counted
+        try:
+            assert added.add_static(part)
+            got = _rows_by_brush(added)
+        finally:
+            spatial_grid._CellRows.__init__ = real
+        assert built == [], "extended, not built whole"
+        whole = SpatialGrid()
+        whole.populate(world + props[:props.index(part[-1]) + 1])
+        assert got == _rows_by_brush(whole)
+    rng = random.Random(5)
+    xs = np.array([rng.uniform(-1700, 1700) for _ in range(64)])
+    zs = np.array([rng.uniform(-1700, 1700) for _ in range(64)])
+    a = added.raycast_down_batch(xs, zs, np.full(64, 1000.0))
+    w = whole.raycast_down_batch(xs, zs, np.full(64, 1000.0))
+    assert np.array_equal(np.nan_to_num(a, nan=-1.0), np.nan_to_num(w, nan=-1.0))
+    for x, z in zip(xs.tolist(), zs.tolist()):
+        assert added.overlaps_wall(x, 20.0, z, 16.0) == whole.overlaps_wall(x, 20.0, z, 16.0)
