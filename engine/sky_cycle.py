@@ -22,6 +22,7 @@ The stored shape (the property's value, a dict; a JSON string is read too)::
          "sky_image": "assets/backgrounds/city_day_panorama.webp",
          "seconds": 210,             # optional: this keyframe's own transition time
          "hd": {"hd_exposure": 0.0, "hd_tint": [255, 255, 255]},
+         "classic": {"tint": [255, 214, 160], "strength": 0.3},
          "lights": [
            {"match": "Rooms/Conf_Daylight_*", "colour": [236, 243, 255], "intensity": 1.0},
            {"match": "Rooms/LED_Spill_0", "intensity": 0.5}]},
@@ -34,6 +35,11 @@ The stored shape (the property's value, a dict; a JSON string is read too)::
 * ``hd`` holds any ``hd_*`` PlayerStart property. Numbers and colours are
   blended between keyframes; a choice or a switch changes half way. A key a
   keyframe leaves out has the map's own value there.
+* ``classic`` is Classic's grade of the moment: the frame multiplied by
+  ``tint`` (0-255), ``strength`` of the way (0-1, 1 by default). Blended
+  between keyframes like the rest; a keyframe without one is untinted
+  there, and a moment with no tint draws nothing more (the frame is exactly
+  as without a cycle). HD_High ignores it: its grade is ``hd``.
 * ``lights`` are matched against the names of ``light`` and
   ``light_volume`` entities (``fnmatch`` patterns, case-sensitive; the first
   entry that matches a light is the one used). ``colour`` replaces the
@@ -98,6 +104,8 @@ class Keyframe:
     seconds: Optional[float] = None
     hd: dict = field(default_factory=dict)
     lights: tuple = ()
+    #: Classic's tint: the multiplier (r, g, b, 0..1) it makes, or None.
+    classic: Optional[tuple] = None
 
 
 @dataclass(frozen=True)
@@ -165,6 +173,30 @@ def _light_override(entry):
     return LightOverride(pattern, colour, intensity)
 
 
+def _classic(entry):
+    """A keyframe's ``classic`` value as the frame multiplier it makes
+    (r, g, b, 0..1), or None for none (or an unreadable one)."""
+    if not isinstance(entry, dict):
+        return None
+    tint = display_colour(entry.get("tint"))
+    if tint is None:
+        return None
+    strength = max(0.0, min(1.0, _finite(entry.get("strength"), 1.0)))
+    return tuple(1.0 + (c / 255.0 - 1.0) * strength for c in tint)
+
+
+def blend_classic(cycle, a, b, t):
+    """Classic's frame multiplier between keyframes *a* and *b*, *t* of the
+    way, or None where it would change nothing."""
+    first, second = cycle.keyframes[a].classic, cycle.keyframes[b].classic
+    if first is None and second is None:
+        return None
+    first = first or (1.0, 1.0, 1.0)
+    second = second or (1.0, 1.0, 1.0)
+    out = tuple(round(_lerp(x, y, t), 4) for x, y in zip(first, second))
+    return None if all(c >= 1.0 for c in out) and all(c <= 1.0 for c in out) else out
+
+
 def _keyframe(entry):
     if not isinstance(entry, dict):
         return None
@@ -180,7 +212,8 @@ def _keyframe(entry):
     sky = entry.get("sky_image")
     return Keyframe(name=str(entry.get("name") or ""),
                     sky_image=sky.strip() if isinstance(sky, str) else "",
-                    seconds=seconds, hd=hd, lights=lights)
+                    seconds=seconds, hd=hd, lights=lights,
+                    classic=_classic(entry.get("classic")))
 
 
 def parse(value):
@@ -233,6 +266,10 @@ def problems(value):
         for key in (entry.get("hd") or {}):
             if not hd_graphics.is_hd_key(str(key)):
                 out.append("%s: \"%s\" is not an hd_* property." % (label, key))
+        classic = entry.get("classic")
+        if classic is not None and _classic(classic) is None:
+            out.append("%s: \"classic\" is {\"tint\": [r, g, b], \"strength\": 0..1}."
+                       % label)
         for light in entry.get("lights") or ():
             if _light_override(light) is None:
                 out.append("%s: a light entry needs a \"match\" and a colour or "
@@ -440,6 +477,8 @@ class Frame:
     stage: float = 0.0
     clock: float = 0.0
     label: str = ""
+    #: Classic's frame multiplier (r, g, b) now, or None: none.
+    classic_tint: Optional[tuple] = None
 
 
 def _base_light(props):
@@ -621,7 +660,9 @@ class SkyCycleRuntime:
                  else "%s -> %s %d%%" % (names[a], names[b], int(t * 100)))
         frame = Frame(sky=sky_a, next_sky=next_sky, blend=blend, preload=preload,
                       exposure_sky=self._skies[0], hd_sky=settings,
-                      stage=stage_of(cycle, self.clock), clock=self.clock, label=label)
+                      stage=stage_of(cycle, self.clock), clock=self.clock, label=label,
+                      classic_tint=blend_classic(
+                          cycle, a, b, round(t / BLEND_STEP) * BLEND_STEP))
         if frame != self.frame:
             self.frame = frame
 

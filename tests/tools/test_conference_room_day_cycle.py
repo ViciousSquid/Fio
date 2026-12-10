@@ -81,6 +81,23 @@ def test_the_night_is_lit_by_the_room_not_the_daylight():
     assert night.hd["hd_exposure"] < day.hd["hd_exposure"]
 
 
+def test_classic_is_graded_through_the_day():
+    _data, start = _start()
+    cycle = sky_cycle.parse(start["properties"]["sky_cycle"])
+    tint = {k.name: k.classic for k in cycle.keyframes}
+    assert tint["Day"] is None
+    golden = tint["Golden hour"]
+    assert golden[0] == 1.0 and golden[0] > golden[1] > golden[2]
+    dusk = tint["Dusk"]
+    assert dusk[0] == 1.0 and dusk[2] > dusk[1]
+    night = tint["Night"]
+    assert night[2] == 1.0 and night[0] < night[1] < 1.0 and night[0] > 0.9
+    dawn = tint["Dawn"]
+    assert dawn[2] > dawn[1] and dawn[0] > dawn[1]
+    for name, value in tint.items():
+        assert value is None or min(value) > 0.6, name
+
+
 def test_the_loop_ramps_the_rooms_lights_up_to_the_night_and_back():
     _data, start = _start()
     cycle = sky_cycle.parse(start["properties"]["sky_cycle"])
