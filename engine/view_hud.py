@@ -103,11 +103,10 @@ KEY_PROMPT = re.compile(r'^\s*\[([^\]]{1,8})\]\s*(.*)$', re.S)
 
 class ViewHud:
     #: The key prompt ("[E] Open"): seconds to fade in and to fade out, and
-    #: how far down the view its row is centred (halfway from the middle to
-    #: the bottom).
+    #: how far down the view its row is centred.
     KEY_PROMPT_FADE_IN = 0.15
     KEY_PROMPT_FADE_OUT = 0.3
-    KEY_PROMPT_HEIGHT = 0.75
+    KEY_PROMPT_HEIGHT = 0.85
     #: The weapon-slot flash: seconds to fade in, to hold, and to fade out.
     WEAPON_SWITCH_FADE_IN = 0.08
     WEAPON_SWITCH_HOLD = 0.35

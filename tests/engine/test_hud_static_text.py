@@ -118,7 +118,7 @@ def test_a_key_prompt_fades_in_and_then_out_as_it_last_read():
 @pytest.mark.gl
 def test_a_key_prompt_is_the_keycap_with_the_action_beside_it(fio_session):
     """"[E] Open": the E keycap with "Open" to its right, the row centred
-    across the view halfway between its middle and its bottom -- no
+    across the view, low down (ViewHud.KEY_PROMPT_HEIGHT) -- no
     "[E] Open" text where plain messages go."""
     from PyQt5.QtGui import QColor, QImage, QPainter
     from editor.things import PlayerStart
@@ -143,7 +143,8 @@ def test_a_key_prompt_is_the_keycap_with_the_action_beside_it(fio_session):
     prompt = view.hud._key_prompt("[E] Open", None)
     (cx, cy, cw, ch), text_x, baseline, _ix, _iy = view.hud._key_prompt_layout(
         prompt, width, height)
-    assert abs((cy + ch / 2) - height * 0.75) <= 1
+    assert abs((cy + ch / 2) - height * view.hud.KEY_PROMPT_HEIGHT) <= 1
+    assert view.hud.KEY_PROMPT_HEIGHT > 0.75
     assert text_x > cx + cw                      # the action is right of the key
 
     def lit(x0, x1, y0, y1):
