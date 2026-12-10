@@ -3702,8 +3702,7 @@ class MainWindow(CurveCommands, QMainWindow):
         target = self.selected_face_target()
         if target is None:
             hovered = getattr(self.view_3d, 'face_under_cursor', None)
-            target = (hovered() if hovered is not None else None) \\
-                or self.face_texture_target
+            target = (hovered() if hovered is not None else None) or self.face_texture_target
         if target is None:
             brushes = self._selected_brushes()
             keys = face_texture.face_keys(brushes[0]) if brushes else []
