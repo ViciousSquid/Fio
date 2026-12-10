@@ -123,33 +123,35 @@ class SettingsWindow(QDialog):
 
         view_3d_group = QGroupBox("3D View")
         view_3d_layout = QVBoxLayout()
+        # The four switches two by two.
+        view_3d_grid = QGridLayout()
         
         self.sync_selection_checkbox = QCheckBox("Highlight selected brushes")
         self.sync_selection_checkbox.setToolTip(
             "Tint the selected brush and outline it in yellow in the 3D view.\n"
             "Off: the selection shows only by its transform gizmo.")
-        view_3d_layout.addWidget(self.sync_selection_checkbox)
+        view_3d_grid.addWidget(self.sync_selection_checkbox, 0, 0)
         
         self.click_select_3d_checkbox = QCheckBox("Click to select in 3D view")
         self.click_select_3d_checkbox.setToolTip(
             "Select brushes and things with a plain left click in the 3D view.\n"
             "Off: Shift+click selects (Shift+Alt+click cycles through what is behind).")
-        view_3d_layout.addWidget(self.click_select_3d_checkbox)
+        view_3d_grid.addWidget(self.click_select_3d_checkbox, 0, 1)
 
         self.hide_hidden_lights_checkbox = QCheckBox("Hidden lights give no light")
         self.hide_hidden_lights_checkbox.setToolTip(
             "When enabled, a light hidden with H stops lighting the 3D view until\n"
             "it is shown again (Shift+H). Off: a hidden light still lights the\n"
             "editor, as before. In Play a hidden light never lights.")
-        view_3d_layout.addWidget(self.hide_hidden_lights_checkbox)
+        view_3d_grid.addWidget(self.hide_hidden_lights_checkbox, 1, 0)
 
         self.place_camera_at_player_start_checkbox = QCheckBox("Focus Player_Start on load")
         self.place_camera_at_player_start_checkbox.setToolTip(
             "When enabled, loading a map moves the 3D editor camera to the Player Start location\n"
             "and centers the 2D views on it. This helps preview the map from the player's perspective."
         )
-        view_3d_layout.addWidget(self.place_camera_at_player_start_checkbox)
-        
+        view_3d_grid.addWidget(self.place_camera_at_player_start_checkbox, 1, 1)
+        view_3d_layout.addLayout(view_3d_grid)
 
         # [Display] ToolOpacity: clip, trigger and gravity brushes are always
         # see-through while editing (engine.tool_textures.opacity).
