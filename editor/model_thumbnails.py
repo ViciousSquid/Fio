@@ -94,6 +94,8 @@ def thumbnail(path, stamp=None, edge=THUMBNAIL_EDGE):
         size = (image.width(), image.height())
         if not image.isNull() and size in ((edge, edge), (1, 1)):
             stats['disk_hits'] += 1
+            from engine.material_maps import touch
+            touch(cached)                  # used: the size cap keeps it
             # A 1x1 marker: this version of the model could not be drawn.
             return image if size == (edge, edge) else QImage()
         # Unreadable, truncated or the wrong size: made again.

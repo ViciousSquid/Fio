@@ -8,6 +8,18 @@ from __future__ import annotations
 from .change_journal import touch
 
 
+def new_timer_state(interval):
+    """A countdown armed at its full *interval*: ``elapsed`` counts up from
+    its start and ``last_fire`` is the elapsed time it last fired at (-1.0
+    before its first), which a timer shown on screen is drawn by."""
+    return {
+        "remaining": interval,
+        "interval": interval,
+        "elapsed": 0.0,
+        "last_fire": -1.0,
+    }
+
+
 class LogicTiming:
     """Runtime for timers and time-based light transitions."""
 
@@ -27,10 +39,24 @@ class LogicTiming:
             interval = max(0.01, float(thing.properties.get('interval', 1.0)))
         except (TypeError, ValueError):
             interval = 1.0
-        self.timer_states[self.timer_key(thing)] = {
-            'remaining': interval,
-            'interval': interval,
-        }
+        self.timer_states[self.timer_key(thing)] = new_timer_state(interval)
+
+    def screen_timer(self):
+        """``(elapsed, last_fire, text)`` of the first running timer with
+        ``show_on_screen`` set, for the HUD's clock: seconds since it
+        started, the elapsed time it last fired at (-1.0 before its first),
+        and its ``screen_text``, the line beside it. None without one."""
+        for thing in self.logic.world_runtime.timer_things:
+            props = thing.properties
+            if not props.get('show_on_screen') or not props.get('timer_enabled'):
+                continue
+            state = self.timer_states.get(self.timer_key(thing))
+            if state is None:
+                continue
+            return (float(state.get('elapsed', 0.0)),
+                    float(state.get('last_fire', -1.0)),
+                    str(props.get('screen_text') or ''))
+        return None
 
     def start_light_fade(self, entity, target, duration, end_off):
         """Start one light fade, or apply it immediately when duration is zero."""
@@ -73,10 +99,7 @@ class LogicTiming:
                 interval = 1.0
 
             thing.properties["timer_enabled"] = True
-            self.timer_states[self.timer_key(thing)] = {
-                "remaining": interval,
-                "interval": interval,
-            }
+            self.timer_states[self.timer_key(thing)] = new_timer_state(interval)
 
     def update_logic_timers(self, delta: float):
         """Advance enabled timers and fire their I/O outputs."""
@@ -98,15 +121,15 @@ class LogicTiming:
                     )
                 except (TypeError, ValueError):
                     interval = 1.0
-                state = {
-                    "remaining": interval,
-                    "interval": interval,
-                }
+                state = new_timer_state(interval)
                 self.timer_states[key] = state
 
             state["remaining"] -= delta
+            state["elapsed"] = state.get("elapsed", 0.0) + delta
             if state["remaining"] > 0:
                 continue
+
+            state["last_fire"] = state["elapsed"]
 
             if logic.io_manager:
                 logic.io_manager.fire_output(thing, "OnTimer")

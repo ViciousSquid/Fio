@@ -41,7 +41,7 @@ import time
 from typing import Optional
 
 from engine import gc_policy
-from engine.change_journal import VISIBILITY, touch
+from engine.change_journal import VISIBILITY, batched, touch
 
 from .cell import cell_of_point
 from .manager import (BigWorldManager, DEFAULT_ACTIVATION_RADIUS,
@@ -145,6 +145,10 @@ class BigWorldSession:
     BUILD_RESORT = 256.0
     #: Props built per budget check.
     BUILD_CHUNK = 4
+    #: The nearest queued props whose model files are read ahead, on the
+    #: collision runtime's background thread (LogicCollision.read_ahead),
+    #: each drain; one not urgent waits in the queue until its read is done.
+    READ_AHEAD = 32
 
     def __init__(self, logic, activation_radius: float = DEFAULT_ACTIVATION_RADIUS,
                  deactivation_radius: float = DEFAULT_DEACTIVATION_RADIUS,
@@ -227,12 +231,46 @@ class BigWorldSession:
         # ---- persistent cell delta registry -----------------------------
         # The world-level record of gameplay changes, bucketed by cell id and
         # independent of which cells are currently streamed in. Survives cell
-        # unload: a cell's changes are committed here before it is parked, and
+        # unload: a cell's changes are committed here once it is parked, and
         # stay here for the save even once the cell is inactive.
-        self.registry: dict = {}
+        self._registry: dict = {}
+        #: Cells left since their last commit, oldest first: committed one a
+        #: tick after the crossing (a crossing leaves several, and committing
+        #: them all on its own tick was half its cost), or all at once as soon
+        #: as anything reads :attr:`registry`. A parked cell's objects hold
+        #: still, so a commit a few ticks later records the same changes.
+        self._pending_commits: dict = {}
         #: The pristine world serialized at start() (pre-gameplay, pre-parking),
         #: the base each cell's delta is measured against.
         self._base_level: Optional[dict] = None
+
+    @property
+    def registry(self) -> dict:
+        """The persistent cell delta registry, every cell left so far in it."""
+        self._flush_commits()
+        return self._registry
+
+    @registry.setter
+    def registry(self, value) -> None:
+        # Replaced whole (a fresh base, a loaded save): what was waiting to
+        # be committed into the old one is moot.
+        self._pending_commits.clear()
+        self._registry = value
+
+    def _defer_commit(self, coord) -> None:
+        """Queue the cell at *coord*, just left, for :meth:`commit_cell`."""
+        coord = (int(coord[0]), int(coord[1]))
+        self._pending_commits.pop(coord, None)
+        self._pending_commits[coord] = None
+
+    def _commit_next(self) -> None:
+        """Commit the cell left longest ago (one a tick, from :meth:`tick`)."""
+        coord = next(iter(self._pending_commits))
+        self.commit_cell(coord)
+
+    def _flush_commits(self) -> None:
+        while self._pending_commits:
+            self._commit_next()
 
     # ------------------------------------------------------------------
     # Residency / camera cooperation
@@ -565,6 +603,8 @@ class BigWorldSession:
         px, pz = _xz(pos)
         if self._pending_builds:
             self._drain_builds(px, pz)
+        if self._pending_commits:
+            self._commit_next()
         radius_changed = self._sync_visual_horizon()
 
         crossed = (cell_of_point(px, pz, self.manager.cell_size)
@@ -599,7 +639,7 @@ class BigWorldSession:
             radius_delta = self.manager.update(pos, force=True)
             if radius_delta.changed:
                 for coord in radius_delta.leaving_cells:
-                    self.commit_cell(coord)
+                    self._defer_commit(coord)
                 self._apply_delta(radius_delta)
 
         if not crossed:
@@ -610,12 +650,13 @@ class BigWorldSession:
 
         delta = self.manager.update(pos)
         if delta.changed:
-            # Commit the persistent state of every cell that is about to leave
-            # the active set into the registry *before* it is parked, so its
-            # changes outlive the unload (the core invariant of a Big World
-            # save).
+            # Every cell leaving the active set is committed into the registry,
+            # so its changes outlive the unload (the core invariant of a Big
+            # World save): over the next ticks, one a tick, or at once when the
+            # registry is read. Parking leaves only streaming markers, which
+            # the commit normalises away.
             for coord in delta.leaving_cells:
-                self.commit_cell(coord)
+                self._defer_commit(coord)
             self._apply_delta(delta)
 
         # The entering/leaving stamps were written by _set_thing_active above,
@@ -733,8 +774,12 @@ class BigWorldSession:
 
         Shared by the residency delta and the moved-entity delta because they
         are the same statement — *these objects entered the live region, those
-        left it* — reached by two different routes.
+        left it* — reached by two different routes. Journalled as one batch.
         """
+        with batched():
+            self._apply_delta_now(delta)
+
+    def _apply_delta_now(self, delta) -> None:
         for brush in delta.brushes_leaving:
             self._set_brush_active(brush, False)
         for brush in delta.brushes_entering:
@@ -811,6 +856,13 @@ class BigWorldSession:
             self._build_order_at = (px, pz)
         order = self._build_order
         urgent2 = self.BUILD_URGENT_RADIUS ** 2
+        # The nearest props' model files, read on a background thread before
+        # they are built: a first read of a detailed model is a stall.
+        read_ahead = getattr(runtime, "read_ahead", None)
+        ready = getattr(runtime, "read_ready", None)
+        if read_ahead is not None and order:
+            read_ahead(order[-1:-self.READ_AHEAD - 1:-1])
+        waiting = []
         started = time.perf_counter()
         built = 0
         urgent = False
@@ -828,18 +880,28 @@ class BigWorldSession:
                     if over and not near:
                         break                   # nearest first: the rest wait
                     order.pop()
+                    if not near and ready is not None and not ready(thing):
+                        # Its model is still being read: it waits, the
+                        # props behind it go on.
+                        waiting.append(thing)
+                        if len(waiting) >= self.READ_AHEAD:
+                            break
+                        continue
                     del pending[id(thing)]
                     urgent = urgent or near
                     chunk.append(thing)
                 if not chunk:
                     break
                 built += build(chunk, file=False)
+            order.extend(reversed(waiting))     # nearest stays last
+            waiting = []
             if urgent or not pending:
                 runtime.file_built_collision()
         except Exception as exc:
             # Never let a late build take the streaming tick down.
             print(f"[bigworld] building deferred collision failed: {exc}")
             pending.clear()
+            waiting = []
             self._build_order = []
         if not pending:
             self._build_order = []
@@ -1163,9 +1225,10 @@ class BigWorldSession:
         if self._base_level is None:
             return
         coord = (int(coord[0]), int(coord[1]))
+        self._pending_commits.pop(coord, None)
         cell = self.manager.cells.get(coord)
         key = f"{coord[0]},{coord[1]}"
-        self.registry.pop(key, None)
+        self._registry.pop(key, None)
         if cell is None:
             return
         # Serialized just now, so a shallow normalise does (it rewrites only
@@ -1184,7 +1247,7 @@ class BigWorldSession:
         for k, entry in sub.items():
             if entry.get("things") or entry.get("brushes"):
                 # Each record copied on its own, as the deep normalise did.
-                self.registry[k] = {kind: [copy.deepcopy(record) for record in records]
+                self._registry[k] = {kind: [copy.deepcopy(record) for record in records]
                                     for kind, records in entry.items()}
 
     def _base_subset(self, live: dict) -> dict:

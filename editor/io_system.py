@@ -1246,6 +1246,10 @@ def register_default_io():
             IODef('Stop', 'Stop the timer (same as Disable)'),
             IODef('SetTime', 'Set interval in seconds', 'float'),
             IODef('ResetTimer', 'Reset to initial time'),
+            IODef('SetScreenText', 'Set the line shown beside it on screen', 'string'),
+            IODef('ShowOnScreen', 'Show it on screen (fades in)'),
+            IODef('HideOnScreen', 'Hide it from the screen (fades out)'),
+            IODef('ToggleOnScreen', 'Show or hide it on screen'),
         ],
         outputs=[
             IODef('OnTimer', 'Fired when timer elapses'),

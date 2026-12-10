@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 pytest.importorskip("PyQt5", reason="Qt is not available in this environment")
 
 from PyQt5.QtWidgets import (  # noqa: E402
-    QApplication, QCheckBox, QGroupBox, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QGroupBox, QPushButton, QVBoxLayout, QWidget,
 )
 
 from editor.property_editor import PropertyEditor  # noqa: E402
@@ -148,45 +148,50 @@ def test_the_editor_tab_has_a_tooltips_section(qt_app):
     assert 'Tooltips' in titles
 
 
-def test_the_section_holds_the_two_switches(qt_app):
+def test_the_section_is_one_dropdown(qt_app):
     dialog = _settings(configparser.ConfigParser())
     tab = _editor_tab(dialog)
     group = next(g for g in tab.findChildren(QGroupBox) if g.title() == 'Tooltips')
 
-    labels = [c.text() for c in group.findChildren(QCheckBox)]
+    combo = group.findChildren(QComboBox)[0]
+    labels = [combo.itemText(i) for i in range(combo.count())]
 
-    assert labels == ['Property Editor', 'Toolbar']
+    assert labels == ['Property Editor', 'Toolbar', 'Both', 'None']
+    assert group.findChildren(QCheckBox) == []
 
 
-def test_both_default_to_on(qt_app):
+def test_both_by_default(qt_app):
     dialog = _settings(configparser.ConfigParser())
 
-    assert dialog.property_editor_tooltips_checkbox.isChecked()
-    assert dialog.toolbar_tooltips_checkbox.isChecked()
+    assert dialog.tooltips_combo.currentText() == 'Both'
 
 
-def test_the_settings_are_read_back(qt_app):
+@pytest.mark.parametrize('property_editor, toolbar, label', [
+    ('False', 'True', 'Toolbar'), ('True', 'False', 'Property Editor'),
+    ('False', 'False', 'None'), ('True', 'True', 'Both')])
+def test_the_settings_are_read_back(qt_app, property_editor, toolbar, label):
     config = configparser.ConfigParser()
     config.add_section('Editor')
-    config.set('Editor', 'property_editor_tooltips', 'False')
-    config.set('Editor', 'toolbar_tooltips', 'True')
+    config.set('Editor', 'property_editor_tooltips', property_editor)
+    config.set('Editor', 'toolbar_tooltips', toolbar)
 
     dialog = _settings(config)
 
-    assert not dialog.property_editor_tooltips_checkbox.isChecked()
-    assert dialog.toolbar_tooltips_checkbox.isChecked()
+    assert dialog.tooltips_combo.currentText() == label
 
 
-def test_the_settings_are_written_out(qt_app):
+@pytest.mark.parametrize('label, property_editor, toolbar', [
+    ('None', False, False), ('Property Editor', True, False),
+    ('Toolbar', False, True), ('Both', True, True)])
+def test_the_settings_are_written_out(qt_app, label, property_editor, toolbar):
     config = configparser.ConfigParser()
     dialog = _settings(config)
 
-    dialog.property_editor_tooltips_checkbox.setChecked(False)
-    dialog.toolbar_tooltips_checkbox.setChecked(False)
+    dialog.tooltips_combo.setCurrentText(label)
     dialog._save_settings()
 
-    assert not config.getboolean('Editor', 'property_editor_tooltips')
-    assert not config.getboolean('Editor', 'toolbar_tooltips')
+    assert config.getboolean('Editor', 'property_editor_tooltips') is property_editor
+    assert config.getboolean('Editor', 'toolbar_tooltips') is toolbar
 
 
 def test_saving_does_not_disturb_the_autosave_settings(qt_app):

@@ -115,6 +115,16 @@ def _count_reads(monkeypatch):
         reads.append(path)
         return real(self, path, *args, **kwargs)
     monkeypatch.setattr(obj_loader.OBJLoader, "load", load)
+    # Collision reads positions and faces with the bulk reader, the full
+    # loader only for what that leaves to it: a read is either.
+    quick = obj_loader.obj_collision_mesh
+
+    def collision_mesh(path):
+        found = quick(path)
+        if found is not None:
+            reads.append(path)
+        return found
+    monkeypatch.setattr(obj_loader, "obj_collision_mesh", collision_mesh)
     return reads
 
 
@@ -128,14 +138,36 @@ def test_a_model_file_is_read_once_for_all_the_props_that_use_it(tmp_path, monke
     assert len({id(b['_mesh_triangles']) for b in brushes}) == 12, "each its own place"
 
 
-def test_outside_play_each_build_reads_the_file_again(tmp_path, monkeypatch):
-    """The editor: the file may have been changed between two builds."""
+def test_outside_play_a_build_reads_the_file_again_once_it_has_changed(tmp_path, monkeypatch):
+    """The editor: the file may have been changed between two builds. What
+    was read is kept for each version of the file (its stamp), so the
+    models a map opened in the editor read are not read again in Play."""
     model_path = _write_obj(tmp_path / "wedge.obj")
     runtime = _logic(_prop(model_path, [0.0, 0.0, 0.0])).collision_runtime
     reads = _count_reads(monkeypatch)
     first = runtime.build_model_collision_brushes()[0]['_mesh_triangles']
     second = runtime.build_model_collision_brushes()[0]['_mesh_triangles']
-    assert len(reads) == 2 and first is not second and first == second
+    assert len(reads) == 1 and first is not second and first == second
+    with open(model_path, "a") as handle:
+        handle.write("# changed\n")
+    third = runtime.build_model_collision_brushes()[0]['_mesh_triangles']
+    assert len(reads) == 2 and third == first
+
+
+def test_a_level_warmed_in_the_editor_is_not_read_again(tmp_path, monkeypatch):
+    from engine import logic_collision
+    model_path = _write_obj(tmp_path / "wedge.obj")
+    prop = _prop(model_path, [0.0, 0.0, 0.0])
+    runtime = _logic(prop).collision_runtime
+    assert logic_collision.warm_level_collision([prop]) == 1
+    for future in logic_collision._WARM_BATCH:
+        future.result(timeout=30)
+    assert logic_collision.warming_progress() == (1, 1)
+    assert logic_collision.warm_level_collision([prop]) == 0      # already read
+    reads = _count_reads(monkeypatch)
+    runtime.forget_model_files()                                  # as Play start does
+    assert runtime.build_model_collision_brushes()[0]['_mesh_triangles']
+    assert reads == []
 
 
 def test_in_play_a_rebuild_keeps_the_triangles_of_what_has_not_moved(tmp_path, monkeypatch):
@@ -180,3 +212,32 @@ def test_a_windows_model_path_collides_as_its_model(tmp_path):
     (record,) = runtime.build_model_collision_brushes()
     assert record['size'] == pytest.approx([320.0, 160.0, 48.0])
     assert record['pos'] == pytest.approx([160.0, 80.0, 24.0])
+
+
+def test_an_edited_models_old_version_is_dropped_from_the_cache(tmp_path):
+    from engine import logic_collision
+    model_path = _write_obj(tmp_path / "wedge.obj")
+    runtime = _logic(_prop(model_path, [0.0, 0.0, 0.0])).collision_runtime
+    runtime.build_model_collision_brushes()
+    mine = [k for k in logic_collision._MODEL_MESHES if k[0] == model_path]
+    assert len(mine) == 1
+    with open(model_path, "a") as handle:
+        handle.write("# changed\n")
+    runtime.build_model_collision_brushes()
+    now = [k for k in logic_collision._MODEL_MESHES if k[0] == model_path]
+    assert len(now) == 1 and now != mine
+
+
+def test_warming_another_level_forgets_what_only_the_last_one_used(tmp_path):
+    from engine import logic_collision
+    first = _prop(_write_obj(tmp_path / "a.obj"), [0.0, 0.0, 0.0])
+    second = _prop(_write_obj(tmp_path / "b.obj"), [0.0, 0.0, 0.0])
+    _logic(first, second)
+    logic_collision.warm_level_collision([first])
+    for future in logic_collision._WARM_BATCH:
+        future.result(timeout=30)
+    logic_collision.warm_level_collision([second])
+    for future in logic_collision._WARM_BATCH:
+        future.result(timeout=30)
+    warmed = {k[0][0] for k in logic_collision._WARMING}
+    assert str(tmp_path / "b.obj") in warmed and str(tmp_path / "a.obj") not in warmed

@@ -145,3 +145,47 @@ def test_a_map_without_big_world_builds_everything():
     finally:
         logic.session_runtime.apply_play_mode(False)
         logic.stop()
+
+
+def test_a_prop_whose_model_is_still_being_read_waits_unless_it_is_near(session, monkeypatch):
+    """The nearest queued props' model files are read on a background thread
+    (LogicCollision.read_ahead) before they are built; one not urgent waits
+    in the queue until its read is done, the props behind it go on."""
+    logic, props, run, stand_at = session
+    collision = logic.collision_runtime
+    far = props['far_scenery']
+    reading = {id(far)}
+    monkeypatch.setattr(collision, 'read_ready', lambda thing: id(thing) not in reading)
+    # Close enough for its cell to come in, not so close it is urgent.
+    stand_at(6400 - 900)
+    run(10)
+    assert id(far) not in _proxied(logic)
+    assert collision.is_model_collision_deferred(far)
+    reading.clear()                     # its read is done
+    run(3)
+    assert id(far) in _proxied(logic)
+
+
+def test_reading_ahead_fills_what_the_build_reads(session):
+    logic, props, _run, _stand_at = session
+    collision = logic.collision_runtime
+    collision.forget_model_files()
+    far = props['far_scenery']
+    key = collision.read_key(far)
+    assert key == (MODEL, 'aabb', False)
+    collision.read_ahead([far])
+    collision._reads[key].result(timeout=30)
+    assert collision.read_ready(far)
+    assert collision._model_file_bounds.get(MODEL) is not None
+
+
+def test_what_reads_nothing_has_no_read_key():
+    from engine.logic_collision import LogicCollision
+    from engine.prop_entity import Prop
+    sized = Prop(pos=[0, 0, 0], properties={'model_path': MODEL, 'collision_size': [8, 8, 8]})
+    sprite = Prop(pos=[0, 0, 0], properties={'model_path': MODEL, 'render_mode': 'billboard'})
+    body = Prop(pos=[0, 0, 0], properties={'model_path': MODEL, 'collision_shape': 'simple'})
+    body.properties['type'] = 'prop_physics'
+    assert LogicCollision.read_key(sized) is None
+    assert LogicCollision.read_key(sprite) is None
+    assert LogicCollision.read_key(body)[1:] == ('simple', True)

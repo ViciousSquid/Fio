@@ -2168,6 +2168,26 @@ class Soma:
             self._accumulator = 0.0
         self.interpolation_alpha = min(1.0, self._accumulator / dt)
 
+    def prepare(self):
+        """Do the first step's one-off work now (Play entry, once the world
+        is parked and tiered): wake the near bodies placed in the air and
+        part every pair placed inside each other. Both look at every body
+        once -- over 100 ms on a big map -- and on the first step they were
+        a hitch as Play began; done here they cost the step what any step
+        costs. Changes nothing a step would not."""
+        self._pack()
+        if not self._entities:
+            return
+        self._refresh_flags()
+        self._pack()
+        if not self._entities:
+            return
+        if self._wake_floating_pending:
+            self._wake_floating_pending = False
+            self._wake_floating_near_bodies()
+        if self._recover_rows is None:
+            self._recover()
+
     def _fixed_step(self, player):
         self._pack()
         self.physics_steps += 1

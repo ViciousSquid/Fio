@@ -1067,6 +1067,27 @@ def register_all_input_handlers(io_manager: IOManager):
     io_manager.register_input_handler('logic_timer', 'firetimer', timer_fire)
     io_manager.register_input_handler('logic_timer', 'settime', timer_set_time)
     io_manager.register_input_handler('logic_timer', 'resettimer', timer_reset)
+
+    def timer_set_screen_text(entity, param, logic):
+        """The line shown beside the timer on screen (show_on_screen)."""
+        entity.properties['screen_text'] = '' if param is None else str(param)
+
+    io_manager.register_input_handler('logic_timer', 'setscreentext', timer_set_screen_text)
+
+    def timer_show_on_screen(entity, param, logic):
+        """Show the timer top left of the view (it fades in)."""
+        entity.properties['show_on_screen'] = True
+
+    def timer_hide_on_screen(entity, param, logic):
+        """Hide the timer (it fades out)."""
+        entity.properties['show_on_screen'] = False
+
+    def timer_toggle_on_screen(entity, param, logic):
+        entity.properties['show_on_screen'] = not entity.properties.get('show_on_screen', False)
+
+    io_manager.register_input_handler('logic_timer', 'showonscreen', timer_show_on_screen)
+    io_manager.register_input_handler('logic_timer', 'hideonscreen', timer_hide_on_screen)
+    io_manager.register_input_handler('logic_timer', 'toggleonscreen', timer_toggle_on_screen)
     
 
     # ==========================================================================

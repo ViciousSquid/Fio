@@ -90,7 +90,7 @@ from __future__ import annotations
 
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from engine.change_journal import touch
+from engine.change_journal import batched, touch
 from engine.spatial import (PARKED_DISABLED_KEY, PARKED_HIDDEN_KEY,
                             SIM_TIER_KEY, TIER_ACTIVE, TIER_DISTANT,
                             TIER_DORMANT, TIER_NAMES, TIER_NEAR,
@@ -280,8 +280,13 @@ class TierClassifier:
         changed by more than the cell granularity the model already accepts.
 
         Cost is ``O(active cells)`` to measure plus ``O(entities in cells whose
-        tier changed)`` to stamp. Neither term mentions the world.
+        tier changed)`` to stamp. Neither term mentions the world. The
+        stamps are journalled as one batch.
         """
+        with batched():
+            return self._update(manager, px, pz)
+
+    def _update(self, manager, px: float, pz: float) -> TierDelta:
         delta = TierDelta()
         self.authoritative = True
         cell_size = manager.cell_size

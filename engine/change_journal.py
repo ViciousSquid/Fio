@@ -52,6 +52,7 @@ cannot grow without bound.
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import weakref
 import numpy as np
@@ -318,9 +319,44 @@ class ChangeJournal:
 JOURNAL = ChangeJournal()
 
 
+#: Per thread: ``{id(obj): [obj, flags]}`` while a :func:`batched` scope is
+#: open, else None.
+_BATCH = threading.local()
+
+
+@contextlib.contextmanager
+def batched():
+    """Journal every :func:`touch` inside as one :meth:`ChangeJournal.
+    record_many` per set of flags, when the scope ends: one lock and one
+    pass per subscriber where thousands of touches took a lock each (a Big
+    World crossing parks and unparks thousands of objects). Only for code
+    that does not drain the journal before the scope ends. Nests."""
+    if getattr(_BATCH, 'pending', None) is not None:
+        yield
+        return
+    _BATCH.pending = pending = {}
+    try:
+        yield
+    finally:
+        _BATCH.pending = None
+        groups = {}
+        for obj, flags in pending.values():
+            groups.setdefault(flags, []).append(obj)
+        for flags, objs in groups.items():
+            JOURNAL.record_many(objs, flags)
+
+
 def touch(obj, flags: int = STATE) -> None:
     """Tell the render projections that *obj* changed in a way they resolve."""
-    JOURNAL.record(obj, flags)
+    pending = getattr(_BATCH, 'pending', None)
+    if pending is None:
+        JOURNAL.record(obj, flags)
+        return
+    entry = pending.get(id(obj))
+    if entry is None:
+        pending[id(obj)] = [obj, flags]
+    else:
+        entry[1] |= flags
 
 
 def moved(obj) -> None:

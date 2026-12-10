@@ -179,3 +179,18 @@ def test_each_map_is_read_once_and_only_models_are_scanned(project, tmp_path, mo
     # Loose files are copied with zf.write, so a texture is never read
     # through the asset source at all.
     assert "assets/textures/floor.png" not in read
+
+
+def test_a_models_collision_file_goes_with_it(project, tmp_path):
+    """A model's collision file (engine.collision_file) is the shape it
+    collides as in Play: the package carries it beside the model."""
+    (project / "assets" / "models" / "chair.collision.json").write_text(
+        json.dumps({"version": 1, "pieces": []}))
+    out = tmp_path / "game.fiopak"
+    ok, errors = PackageExporter(None, str(project)).export(
+        str(out), {"title": "T"}, str(project / "maps" / "start.json"))
+    assert ok, errors
+    with zipfile.ZipFile(out) as package:
+        names = set(package.namelist())
+    assert "assets/models/chair.collision.json" in names
+    assert "assets/models/far.collision.json" not in names

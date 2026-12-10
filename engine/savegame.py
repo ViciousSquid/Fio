@@ -611,7 +611,48 @@ def _jsonify(value):
     loaded from disk don't register a false difference purely from their runtime
     type. Used only for *comparison*; the stored data is the original value.
     """
+    return _plain(value)
+
+
+def _jsonify_slow(value):
     return json.loads(json.dumps(value, default=_json_default))
+
+
+_JSON_KEYS = {True: "true", False: "false", None: "null"}
+
+
+def _plain(value):
+    """:func:`_jsonify` without the text in between: the same plain value the
+    JSON round trip gives, built directly (a Big World cell commit compares a
+    few thousand records). Anything it does not know is round-tripped."""
+    kind = type(value)
+    if kind is str or value is None or kind is bool or kind is int:
+        return value
+    if kind is float:
+        return value
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            if type(key) is not str:
+                if key is True or key is False or key is None:
+                    key = _JSON_KEYS[key]
+                elif type(key) is int:
+                    key = str(key)
+                else:
+                    return _jsonify_slow(value)      # the encoder's own rules
+            out[key] = _plain(item)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, str):
+        return str.__str__(value)
+    if isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, int):
+        return int.__index__(value)
+    if isinstance(value, float):
+        return float(value)
+    return _jsonify_slow(value)
 
 
 def _thing_state(t_data: dict) -> dict:

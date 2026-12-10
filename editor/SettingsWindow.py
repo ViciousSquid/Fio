@@ -20,6 +20,48 @@ from engine.glasses import (
     DEFAULT_GLASSES, GLASSES_STYLES, glasses_path, normalize_glasses,
 )
 
+#: Settings > Editor > Tooltips: label -> (Property Editor, Toolbar) shown,
+#: kept as [Editor] property_editor_tooltips and toolbar_tooltips.
+TOOLTIP_CHOICES = (
+    ("Property Editor", (True, False)),
+    ("Toolbar", (False, True)),
+    ("Both", (True, True)),
+    ("None", (False, False)),
+)
+
+
+class TwoColumns(QGridLayout):
+    """Checkboxes two to a row, the second column starting halfway, so
+    every box's columns line up. A layout, or addWide, takes a whole row."""
+
+    def __init__(self):
+        super().__init__()
+        self.setColumnStretch(0, 1)
+        self.setColumnStretch(1, 1)
+        self._next = 0
+
+    def addWidget(self, widget, *args):
+        if args:
+            return super().addWidget(widget, *args)
+        row, column = divmod(self._next, 2)
+        self._next += 1
+        super().addWidget(widget, row, column)
+
+    def addLayout(self, layout, *args):
+        if args:
+            return super().addLayout(layout, *args)
+        super().addLayout(layout, self._wide_row(), 0, 1, 2)
+
+    def addWide(self, widget):
+        super().addWidget(widget, self._wide_row(), 0, 1, 2)
+
+    def _wide_row(self):
+        self._next += self._next % 2
+        row = self._next // 2
+        self._next += 2
+        return row
+
+
 class SettingsWindow(QDialog):
     """
     A dialog window for editing application settings, built with PyQt5.
@@ -57,7 +99,6 @@ class SettingsWindow(QDialog):
         self._create_display_tab()
         self._create_play_modes_tab()
         self._create_controls_tab()
-        self._create_split_screen_tab()   # new tab
         self._create_appearance_tab()
         self._create_advanced_tab()
         # Every tab title in full: never elided, and the window at least as
@@ -122,7 +163,7 @@ class SettingsWindow(QDialog):
         layout.addWidget(autosave_group)
 
         view_3d_group = QGroupBox("3D View")
-        view_3d_layout = QVBoxLayout()
+        view_3d_layout = TwoColumns()
         
         self.sync_selection_checkbox = QCheckBox("Highlight selected brushes")
         self.sync_selection_checkbox.setToolTip(
@@ -149,7 +190,6 @@ class SettingsWindow(QDialog):
             "and centers the 2D views on it. This helps preview the map from the player's perspective."
         )
         view_3d_layout.addWidget(self.place_camera_at_player_start_checkbox)
-        
 
         # [Display] ToolOpacity: clip, trigger and gravity brushes are always
         # see-through while editing (engine.tool_textures.opacity).
@@ -176,17 +216,30 @@ class SettingsWindow(QDialog):
 
         browser_group = QGroupBox("Asset Browser")
         browser_layout = QVBoxLayout()
-        self.show_pack_textures_checkbox = QCheckBox(
-            "Show .fiopak textures in the Textures tab")
+        self.show_pack_textures_checkbox = QCheckBox(".fiopak textures on Home")
         self.show_pack_textures_checkbox.setToolTip(
-            "List textures from .fiopak packs too.\n"
+            "List textures from .fiopak packs on the Textures tab's home view too.\n"
             "Off: pick a pack in the folder panel to see its textures.")
         browser_layout.addWidget(self.show_pack_textures_checkbox)
         browser_group.setLayout(browser_layout)
-        layout.addWidget(browser_group)
+
+        # Tooltips beside the Asset Browser: one row for both boxes.
+        tooltips_group = QGroupBox("Tooltips")
+        tooltips_layout = QHBoxLayout()
+        self.tooltips_combo = QComboBox()
+        for label, _shown in TOOLTIP_CHOICES:
+            self.tooltips_combo.addItem(label)
+        self.tooltips_combo.setToolTip("Where tooltips show.")
+        tooltips_layout.addWidget(self.tooltips_combo)
+        tooltips_group.setLayout(tooltips_layout)
+
+        browser_row = QHBoxLayout()
+        browser_row.addWidget(browser_group, 1)     # halves, as TwoColumns
+        browser_row.addWidget(tooltips_group, 1)
+        layout.addLayout(browser_row)
         
         view_2d_group = QGroupBox("2D Views")
-        view_2d_layout = QVBoxLayout()
+        view_2d_layout = TwoColumns()
         
         self.show_connections_checkbox = QCheckBox("Show connection lines")
         self.show_connections_checkbox.setToolTip(
@@ -201,37 +254,59 @@ class SettingsWindow(QDialog):
         view_2d_group.setLayout(view_2d_layout)
         layout.addWidget(view_2d_group)
 
-        tooltips_group = QGroupBox("Tooltips")
-        tooltips_layout = QVBoxLayout()
+        cache_group = QGroupBox("Cache")
+        cache_group.setObjectName("cacheGroup")    # its own border colour
+        cache_layout = QHBoxLayout()
+        self.cache_size_label = QLabel()
+        cache_layout.addWidget(self.cache_size_label)
+        cache_layout.addStretch()
+        from editor.cache_housekeeping import DEFAULT_LIMIT_MB, LIMIT_RANGE_MB
+        cache_layout.addWidget(QLabel("Max size:"))
+        self.cache_limit_spin = QSpinBox()
+        self.cache_limit_spin.setRange(*LIMIT_RANGE_MB)
+        self.cache_limit_spin.setSingleStep(256)
+        self.cache_limit_spin.setSuffix(" MB")
+        self.cache_limit_spin.setValue(DEFAULT_LIMIT_MB)
+        self.cache_limit_spin.setToolTip(
+            "Past this, the least recently used cache files are deleted.")
+        cache_layout.addWidget(self.cache_limit_spin)
+        self.clear_cache_button = QPushButton("Clear Cache")
+        self.clear_cache_button.setToolTip(
+            "Delete cached thumbnails, material maps and model collision.\n"
+            "They are made again when needed.")
 
-        self.property_editor_tooltips_checkbox = QCheckBox("Property Editor")
-        self.property_editor_tooltips_checkbox.setToolTip(
-            "Show tooltips on the Property Editor's fields and buttons")
-        tooltips_layout.addWidget(self.property_editor_tooltips_checkbox)
-
-        self.toolbar_tooltips_checkbox = QCheckBox("Toolbar")
-        self.toolbar_tooltips_checkbox.setToolTip(
-            "Show tooltips on the editor toolbar's buttons")
-        tooltips_layout.addWidget(self.toolbar_tooltips_checkbox)
-
-        tooltips_group.setLayout(tooltips_layout)
-        layout.addWidget(tooltips_group)
+        self.clear_cache_button.clicked.connect(self._clear_cache)
+        cache_layout.addWidget(self.clear_cache_button)
+        cache_group.setLayout(cache_layout)
+        layout.addWidget(cache_group)
+        self._show_cache_size()
 
         layout.addStretch()
+
+    def _show_cache_size(self):
+        from editor.cache_housekeeping import disk_cache_bytes, size_text
+        self.cache_size_label.setText(f"On disk: {size_text(disk_cache_bytes())}")
+
+    def _clear_cache(self):
+        from editor.cache_housekeeping import clear_caches, size_text
+        freed = clear_caches()
+        self.cache_size_label.setText(f"Cleared {size_text(freed)}")
 
     def _create_display_tab(self):
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        checks = TwoColumns()
+        layout.addLayout(checks)
         
         self.show_fps_checkbox = QCheckBox("Show FPS Counter")
-        layout.addWidget(self.show_fps_checkbox)
+        checks.addWidget(self.show_fps_checkbox)
         
         self.always_show_sysmon_checkbox = QCheckBox("Always Show System Monitor (F3)")
-        layout.addWidget(self.always_show_sysmon_checkbox)
+        checks.addWidget(self.always_show_sysmon_checkbox)
         
         self.always_show_io_debug_checkbox = QCheckBox("Always Show IO Debug Console")
         self.always_show_io_debug_checkbox.setToolTip("If enabled, the debug console will open automatically when the app starts.")
-        layout.addWidget(self.always_show_io_debug_checkbox)
+        checks.addWidget(self.always_show_io_debug_checkbox)
         
 
         font_layout = QHBoxLayout()
@@ -239,9 +314,10 @@ class SettingsWindow(QDialog):
         self.font_size_spinbox = QSpinBox()
         self.font_size_spinbox.setRange(8, 24)
         font_layout.addWidget(self.font_size_spinbox)
+        font_layout.addSpacing(16)
         layout.addLayout(font_layout)
 
-        scale_layout = QHBoxLayout()
+        scale_layout = font_layout          # one row: font size, then scale
         scale_layout.addWidget(QLabel("UI Scale:"))
         self.ui_scale_combo = QComboBox()
         self.ui_scale_combo.addItem("Auto", "auto")
@@ -252,13 +328,13 @@ class SettingsWindow(QDialog):
             "the UI Font Size (restart required). Auto is 100%, except on "
             "macOS where controls shrink to suit the screen.")
         scale_layout.addWidget(self.ui_scale_combo)
-        layout.addLayout(scale_layout)
+        scale_layout.addStretch(1)
         
         self.dpi_scaling_checkbox = QCheckBox("Enable High DPI Scaling")
-        layout.addWidget(self.dpi_scaling_checkbox)
+        checks.addWidget(self.dpi_scaling_checkbox)
 
         self.big_toolbar_buttons_checkbox = QCheckBox("Large Toolbar Buttons")
-        layout.addWidget(self.big_toolbar_buttons_checkbox)
+        checks.addWidget(self.big_toolbar_buttons_checkbox)
 
         
         conn_group = QGroupBox("Connection Visualization")
@@ -433,11 +509,11 @@ class SettingsWindow(QDialog):
         """Renderer Performance (the bottom of the Advanced tab): low-power
         detection and mode, dynamic shadows, auto-detect."""
         renderer_group = QGroupBox("Renderer Performance")
-        renderer_layout = QVBoxLayout()
+        renderer_layout = TwoColumns()
         
         self.lowpower_detected_label = QLabel()
         self._update_lowpower_detection_label()
-        renderer_layout.addWidget(self.lowpower_detected_label)
+        renderer_layout.addWide(self.lowpower_detected_label)
         
         self.lowpower_mode_checkbox = QCheckBox("Low-power Mode (reduced shaders)")
         self.lowpower_mode_checkbox.setToolTip(
@@ -458,7 +534,7 @@ class SettingsWindow(QDialog):
 
         auto_detect_btn = QPushButton("Auto-Detect Best Settings")
         auto_detect_btn.clicked.connect(self._auto_detect_renderer_settings)
-        renderer_layout.addWidget(auto_detect_btn)
+        renderer_layout.addWide(auto_detect_btn)
         
         renderer_group.setLayout(renderer_layout)
         return renderer_group
@@ -473,7 +549,7 @@ class SettingsWindow(QDialog):
         self.tabs.addTab(widget, "Play Modes")
         
         gameplay_group = QGroupBox("Gameplay")
-        gameplay_layout = QVBoxLayout()
+        gameplay_layout = TwoColumns()
         
         from engine.physics import PHYSICS_MODES, PHYSICS_MODE_LABELS
         physics_row = QHBoxLayout()
@@ -488,7 +564,7 @@ class SettingsWindow(QDialog):
             "Soma: Fio's physics: reliable body-on-body collision, momentum "
             "and settling, at 30 Hz.")
         physics_row.addWidget(self.physics_combo)
-        physics_row.addStretch(1)
+        physics_row.addSpacing(16)
         gameplay_layout.addLayout(physics_row)
         
         self.show_hud_checkbox = QCheckBox("Show HUD (health, etc.)")
@@ -497,7 +573,7 @@ class SettingsWindow(QDialog):
         # Gore: how much blood an actor throws when shot (projected decals
         # on the world behind and under it). Off draws and traces nothing.
         from engine.logic_combat import LogicCombat
-        gore_row = QHBoxLayout()
+        gore_row = physics_row             # one row: Physics, then Gore
         gore_row.addWidget(QLabel("Gore:"))
         self.gore_combo = QComboBox()
         self.gore_combo.addItems(list(LogicCombat.GORE_NAMES))
@@ -507,14 +583,7 @@ class SettingsWindow(QDialog):
             "of it, and bigger.")
         gore_row.addWidget(self.gore_combo)
         gore_row.addStretch(1)
-        gameplay_layout.addLayout(gore_row)
 
-        self.show_glasses_checkbox = QCheckBox("Show glasses")
-        self.show_glasses_checkbox.setToolTip(
-            "Show the player's glasses representation in play mode, "
-            "including split-screen and portal views."
-        )
-        gameplay_layout.addWidget(self.show_glasses_checkbox)
 
         self.restore_world_checkbox = QCheckBox("Restore the world when leaving Play")
         self.restore_world_checkbox.setToolTip(
@@ -607,7 +676,7 @@ class SettingsWindow(QDialog):
         self.tabs.addTab(widget, "Mouse")
         
         mouse_group = QGroupBox("Mouse")
-        mouse_layout = QVBoxLayout()
+        mouse_layout = TwoColumns()
         
         self.invert_mouse_checkbox = QCheckBox("Invert Mouse Look")
         self.invert_mouse_checkbox.setToolTip(
@@ -617,19 +686,13 @@ class SettingsWindow(QDialog):
         self.middle_click_drag_checkbox = QCheckBox("Middle Click to Drag in 2D Views")
         mouse_layout.addWidget(self.middle_click_drag_checkbox)
         
-        # Player 2 sensitivity has been moved to the Split Screen tab.
-        
         mouse_group.setLayout(mouse_layout)
         layout.addWidget(mouse_group)
         
         layout.addStretch()
 
-    def _create_split_screen_tab(self):
-        """Split Screen settings tab."""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        self.tabs.addTab(widget, "Split Screen")
-        
+    def _create_split_screen_group(self):
+        """Appearance > Player 2 (Split-Screen), at the bottom."""
         p2_group = QGroupBox("Player 2 (Split‑Screen)")
         p2_layout = QVBoxLayout()
         
@@ -644,20 +707,26 @@ class SettingsWindow(QDialog):
             "How many degrees per second Player 2 turns when pressing Left/Right or using the gamepad right stick."
         )
         sens_layout.addWidget(self.p2_turn_sensitivity_spin)
+        sens_layout.addStretch(1)
         p2_layout.addLayout(sens_layout)
         
         p2_group.setLayout(p2_layout)
-        layout.addWidget(p2_group)
-        layout.addStretch()
+        return p2_group
 
     def _create_appearance_tab(self):
-        """Appearance tab: the glasses that represent player 1 in the world."""
+        """Appearance tab: player 1's glasses, pickups, player 2 (split-screen)."""
         widget = QWidget()
         layout = QVBoxLayout(widget)
         self.tabs.addTab(widget, "Appearance")
 
         group = QGroupBox("Glasses (Player 1)")
         group_layout = QVBoxLayout()
+        self.show_glasses_checkbox = QCheckBox("Show glasses")
+        self.show_glasses_checkbox.setToolTip(
+            "Show the player's glasses representation in play mode, "
+            "including split-screen and portal views."
+        )
+        group_layout.addWidget(self.show_glasses_checkbox)
         note = QLabel(
             "Choose the glasses other players see you as - in split-screen\n"
             "and reflected in portals. Player 2 always wears the classic pair."
@@ -666,19 +735,19 @@ class SettingsWindow(QDialog):
         group_layout.addWidget(note)
 
         grid = QGridLayout()
-        grid.setSpacing(8)
+        grid.setSpacing(6)
         self.glasses_buttons = QButtonGroup(self)
         self.glasses_buttons.setExclusive(True)
         self._glasses_button_for = {}
-        columns = 3
+        columns = 6                    # all in one row
         for index, (style, label, _fname) in enumerate(GLASSES_STYLES):
             button = QToolButton()
             button.setCheckable(True)
             button.setToolTip(label)
             button.setIcon(QIcon(load_pixmap(glasses_path(style))))
-            button.setIconSize(QSize(150, 64))
+            button.setIconSize(QSize(72, 31))
             button.setToolButtonStyle(Qt.ToolButtonIconOnly)
-            button.setMinimumSize(170, 84)
+            button.setMinimumSize(84, 44)
             button.setProperty('glasses_style', style)
             button.setStyleSheet("""
                 QToolButton {
@@ -686,7 +755,7 @@ class SettingsWindow(QDialog):
                     color: #1e2b2a;
                     border: 2px solid #555;
                     border-radius: 0px;
-                    padding: 6px;
+                    padding: 3px;
                 }
                 QToolButton:hover { border: 2px solid #4A6B73; }
                 QToolButton:checked { border: 3px solid #F08000; }
@@ -699,6 +768,7 @@ class SettingsWindow(QDialog):
         layout.addWidget(group)
 
         layout.addWidget(self._create_pickup_group())
+        layout.addWidget(self._create_split_screen_group())
 
         layout.addStretch()
 
@@ -722,13 +792,14 @@ class SettingsWindow(QDialog):
             "Neon: square glowing tiles.\n"
             "Flat: the round badges.")
         row.addWidget(self.pickup_style_combo)
-        row.addStretch()
-        group_layout.addLayout(row)
+        row.addSpacing(16)
 
         self.pickup_rotates_checkbox = QCheckBox("Rotates")
         self.pickup_rotates_checkbox.setToolTip(
             "Weapon pickups spin about their vertical axis during Play.")
-        group_layout.addWidget(self.pickup_rotates_checkbox)
+        row.addWidget(self.pickup_rotates_checkbox)
+        row.addStretch()
+        group_layout.addLayout(row)
 
         group.setLayout(group_layout)
         return group
@@ -791,6 +862,11 @@ class SettingsWindow(QDialog):
                 left: 10px;
                 padding: 0 5px;
             }
+            /* Clearing deletes files: a border unlike any other box's, as
+               clear on the dark theme as on the light one. */
+            QGroupBox#cacheGroup {
+                border-color: #C8503C;
+            }
             /* The tab shown: orange, as the 2D view tabs are (editor/ui.py). */
             QTabBar::tab:selected {
                 background: #F08000;
@@ -803,6 +879,8 @@ class SettingsWindow(QDialog):
             self.config.getboolean('Editor', 'autosave_enabled', fallback=True))
         self.autosave_interval_spin.setValue(max(5, min(60, self.config.getint(
             'Editor', 'autosave_interval', fallback=10))))
+        from editor.cache_housekeeping import limit_mb
+        self.cache_limit_spin.setValue(limit_mb(self.config))
         self.sync_selection_checkbox.setChecked(self.config.getboolean('Display', 'sync_selection', fallback=True))
         self.click_select_3d_checkbox.setChecked(self.config.getboolean('Display', 'click_select_3d', fallback=False))
         self.hide_hidden_lights_checkbox.setChecked(
@@ -814,10 +892,11 @@ class SettingsWindow(QDialog):
         self.show_connections_checkbox.setChecked(self.config.getboolean('Display', 'show_connections', fallback=True))
         self.locked_not_selectable_checkbox.setChecked(self.config.getboolean('Display', 'locked_not_selectable_2d', fallback=True))
         
-        self.property_editor_tooltips_checkbox.setChecked(
-            self.config.getboolean('Editor', 'property_editor_tooltips', fallback=True))
-        self.toolbar_tooltips_checkbox.setChecked(
-            self.config.getboolean('Editor', 'toolbar_tooltips', fallback=True))
+        shown = (self.config.getboolean('Editor', 'property_editor_tooltips', fallback=True),
+                 self.config.getboolean('Editor', 'toolbar_tooltips', fallback=True))
+        # By position: Qt does not find tuples as item data.
+        self.tooltips_combo.setCurrentIndex(
+            [choice for _label, choice in TOOLTIP_CHOICES].index(shown))
 
         self.show_fps_checkbox.setChecked(self.config.getboolean('Display', 'show_fps', fallback=True))
         self.always_show_sysmon_checkbox.setChecked(self.config.getboolean('Display', 'always_show_sysmon', fallback=False))
@@ -948,6 +1027,9 @@ class SettingsWindow(QDialog):
             self.config.add_section('Editor')
         self.config.set('Editor', 'autosave_enabled', str(self.autosave_checkbox.isChecked()))
         self.config.set('Editor', 'autosave_interval', str(self.autosave_interval_spin.value()))
+        from editor import cache_housekeeping
+        self.config.set('Editor', cache_housekeeping.LIMIT_KEY, str(self.cache_limit_spin.value()))
+        cache_housekeeping.prune_in_background(self.cache_limit_spin.value())
         
         self.config.set('Display', 'sync_selection', str(self.sync_selection_checkbox.isChecked()))
         self.config.set('Display', 'click_select_3d', str(self.click_select_3d_checkbox.isChecked()))
@@ -973,10 +1055,9 @@ class SettingsWindow(QDialog):
         
         if not self.config.has_section('Editor'):
             self.config.add_section('Editor')
-        self.config.set('Editor', 'property_editor_tooltips',
-                        str(self.property_editor_tooltips_checkbox.isChecked()))
-        self.config.set('Editor', 'toolbar_tooltips',
-                        str(self.toolbar_tooltips_checkbox.isChecked()))
+        property_editor, toolbar = TOOLTIP_CHOICES[self.tooltips_combo.currentIndex()][1]
+        self.config.set('Editor', 'property_editor_tooltips', str(property_editor))
+        self.config.set('Editor', 'toolbar_tooltips', str(toolbar))
 
         if not self.config.has_section('Renderer'): 
             self.config.add_section('Renderer')

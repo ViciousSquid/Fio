@@ -109,7 +109,6 @@ class ConsoleCommandHandler:
             'hudfade': self.cmd_hudfade,
             'message': self.cmd_message,
             'tip': self.cmd_tip,
-            'cycletimer': self.cmd_cycletimer,
             'message2': self.cmd_message2,
             'message3': self.cmd_message3,
 
@@ -1097,21 +1096,6 @@ class ConsoleCommandHandler:
         if not callable(show) or not show(text[:50]):
             debug_log("Error", 'Usage: tip "[KEY] words"')
 
-    def cmd_cycletimer(self, args):
-        """``cycletimer [on|off]``: the sky cycle's clock top left, pulsing on
-        each whole minute (in Play, on a map with a sky cycle)."""
-        word = (args or "on").strip().strip('"\'').lower() or "on"
-        if word not in ("on", "off", "1", "0"):
-            debug_log("Error", "Usage: cycletimer [on|off]")
-            return
-        view_3d = self.main_window.view_3d
-        if not view_3d.play_mode:
-            debug_log("Error", "cycletimer is only available in Play Mode.")
-            return
-        show = getattr(view_3d, 'show_cycle_timer', None)
-        if callable(show):
-            show(word in ("on", "1"))
-
     def cmd_message2(self, args):
         """Draw a transient message on the second play-view message line."""
         self._cmd_view_message(args, "2")
@@ -1149,7 +1133,6 @@ class ConsoleCommandHandler:
             (('hudfade',), '0|1 — Enable/disable damage-driven HUD fading'),
             (('message',), '&quot;text&quot; — Show a timed message on the first play-view line'),
             (('tip',), '&quot;[KEY] words&quot; — Show a key tip: the keycap with the words beside it'),
-            (('cycletimer',), '[on|off] — Show the sky cycle\'s clock top left, pulsing each minute'),
             (('message2',), '&quot;text&quot; — Show a timed message on the second play-view line'),
             (('message3',), '&quot;text&quot; — Show a timed Rushford-font message on the third play-view line'),
             (('map',), '&lt;name&gt; — Load a different map'),
@@ -1193,8 +1176,10 @@ class ConsoleCommandHandler:
             (('monster_kill', 'kill_monster'), '&lt;name&gt; — Instantly kill a named monster'),
             (('monster_revive',), '&lt;name&gt; — Restore a named monster to full health'),
             (('monster_revive_all',), '— Restore every monster in the level'),
-            (('pick',), '— Play: freeze and click a monster, Deathmatch bot, door or mover; then kill, '
-                        'unkill, clone, debug (monsters), open, close (doors) or fire (movers). They '
+            (('pick',), '— Play: freeze and click a monster, Deathmatch bot, door, mover or physics '
+                        'prop; then kill, unkill, clone, debug (monsters), open, close (doors), fire '
+                        '(movers) or freeze, unfreeze, save (physics props: save makes where it is '
+                        'its place in the map). They '
                         'happen when the console closes; pick again, Esc or a click on empty space resumes. A picked bot '
                         'shows its fuzzy-logic state, health, armour, ammo, desired item, target, '
                         'route, hearing and sidestep in a panel'),
@@ -2235,6 +2220,7 @@ class ConsoleCommandHandler:
         'monster': ('kill', 'unkill', 'clone', 'debug'),
         'door': ('open', 'close'),
         'mover': ('fire',),
+        'physics': ('freeze', 'unfreeze', 'save', 'clone'),
         'thing': ('clone',),
     }
     PICK_VERBS = frozenset(v for verbs in PICK_COMMANDS.values() for v in verbs)
@@ -2256,13 +2242,17 @@ class ConsoleCommandHandler:
         pick = self._pick_state()
         return pick['target'] if pick is not None else None
 
-    @staticmethod
-    def pick_kind(target):
-        """'monster', 'door', 'mover' or 'thing'."""
+    def pick_kind(self, target):
+        """'monster', 'door', 'mover', 'physics' (a body) or 'thing'."""
         if isinstance(target, dict):
             return 'door' if target.get('is_door') else 'mover'
         from editor.things import Monster
-        return 'monster' if isinstance(target, Monster) else 'thing'
+        if isinstance(target, Monster):
+            return 'monster'
+        world = self._get_physics_world()
+        if world is not None and world.get_body(target) is not None:
+            return 'physics'
+        return 'thing'
 
     @staticmethod
     def _pick_uuid(target):
@@ -2271,7 +2261,7 @@ class ConsoleCommandHandler:
         return str((getattr(target, 'properties', {}) or {}).get('id') or '')
 
     def cmd_pick(self, args):
-        """pick — freeze the world and click a monster, door or mover; type
+        """pick — freeze the world and click a monster, door, mover or physics prop; type
         what to do to it; it happens when the console closes."""
         if not self._in_play_mode():
             debug_log("Error", "pick works in Play: start Play first")
@@ -2292,11 +2282,11 @@ class ConsoleCommandHandler:
             self.reset_pick()
             debug_log("Error", "pick: nothing to pick from")
             return
-        debug_log("Info", "pick: click a monster, door or mover (Esc cancels)")
+        debug_log("Info", "pick: click a monster, door, mover or physics prop (Esc cancels)")
 
     def _pick_missed(self):
         """A click on nothing: say so; the pick stays armed."""
-        debug_log("Info", "pick: no bot there -- click a bot, monster, door or mover (Esc cancels)")
+        debug_log("Info", "pick: no bot there -- click a bot, monster, door, mover or physics prop (Esc cancels)")
 
     def pick_clicked(self, target):
         """A click in Play once something is selected: on empty space
@@ -2416,6 +2406,9 @@ class ConsoleCommandHandler:
         elif verb == 'clone':
             self._clone_picked(target)
             return
+        elif verb in ('freeze', 'unfreeze', 'save'):
+            self._pick_physics(verb, target, name)
+            return
         elif verb == 'debug':
             from editor.monster_debug import show_monster_debug
             show_monster_debug(self.main_window, focus=target)
@@ -2429,6 +2422,25 @@ class ConsoleCommandHandler:
             with self._io_dispatch_lock():
                 io._deliver_input(target, name, io_input, "", None, "", "")
         debug_log("Info", f"pick: {verb} '{name}'")
+
+    def _pick_physics(self, verb, target, name):
+        """freeze / unfreeze / save a picked physics Prop."""
+        logic = self.main_window.view_3d.logic_thread
+        props = logic.prop_runtime
+        with self._io_dispatch_lock():
+            if verb == 'freeze':
+                done = props.freeze(target)
+                said = (f"froze '{name}' where it is until Play stops" if done
+                        else f"'{name}' has no physics body to freeze")
+            elif verb == 'unfreeze':
+                done = props.unfreeze(target)
+                said = f"let '{name}' go" if done else f"'{name}' is not frozen"
+            else:
+                self.main_window.save_play_placement(target)
+                x, y, z = (round(float(v)) for v in target.pos)
+                said = (f"'{name}' saved at ({x}, {y}, {z}): the map has unsaved "
+                        "changes")
+        debug_log("Info", f"pick: {said}")
 
     def _clone_picked(self, target):
         """A copy of *target* PICK_CLONE_OFFSET units away, with its own UUID

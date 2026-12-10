@@ -507,11 +507,27 @@ class LogicSession:
                 )
             logic._plugin_emit("play_start" if enabled else "play_stop")
 
+        if enabled:
+            self.prepare_first_tick()
+
         # The AI thread starts last, once the session -- plugins' play-start
         # included -- is complete: it reads the world under the monster lock
         # alone, not the tick lock held for the rest of this.
         if enabled:
             self.start_monster_ai()
+
+    def prepare_first_tick(self):
+        """The first ticks' one-off work, done while Play starts (the world
+        parked and tiered by the plugins' play-start): physics wakes what
+        floats and parts what overlaps, and the level's kill height is
+        measured. Each was a hitch on the first ticks of Play."""
+        logic = self.logic
+        try:
+            if self.physics_world is not None:
+                self.physics_world.prepare()
+            logic.player_runtime.kill_height()
+        except Exception as exc:            # the first tick does it instead
+            print(f"[LogicThread] first tick not prepared: {exc}")
 
     #: What the player intentionally carries through a level change: the
     #: weapons they have, the one in hand, and their ammunition.

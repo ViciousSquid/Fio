@@ -167,6 +167,10 @@ def _loading_overlay(window):
     return overlay_for(window)
 
 
+#: How often the status bar's "Reading model collision" count is updated.
+WARM_PROGRESS_MS = 250
+
+
 def _loading_step(window, stage, percent=None):
     """Name the stage of a long load on *window*'s loading bar, if one is up."""
     overlay = getattr(window, '_loading_overlay', None)
@@ -289,6 +293,8 @@ class MainWindow(CurveCommands, QMainWindow):
         # folder), or the per-user copy when that folder is read-only.
         self.config_path = settings_path(os.getcwd())
         self.load_config()
+        from editor import cache_housekeeping
+        cache_housekeeping.prune_in_background(cache_housekeeping.limit_mb(self.config))
         from editor.desktop_style import install_editor_style
         install_editor_style(QApplication.instance())
         self.load_key_bindings()
@@ -4228,6 +4234,34 @@ class MainWindow(CurveCommands, QMainWindow):
             self.unsaved_changes,
         )
 
+    def save_play_placement(self, thing):
+        """`pick` save: where *thing* stands in Play now becomes its authored
+        place -- Stop leaves it there (with or without "Restore the world when
+        leaving Play") and the map has unsaved changes. Its rotation too.
+        Call between logic ticks."""
+        pos = [float(v) for v in thing.pos]
+        rotation = thing.properties.get('rotation')
+        rotation = ([float(v) for v in rotation]
+                    if isinstance(rotation, (list, tuple)) else None)
+        logic = self.view_3d.logic_thread
+        if logic is not None:
+            logic.prop_runtime.save_home(thing)
+        captured = getattr(self, '_pre_play_world', None)
+        if captured is not None:
+            world, undo, redo, _unsaved = captured
+            data = json.loads(world)
+            uuid = thing.properties.get('id')
+            for record in data.get('things', ()):
+                if uuid and (record.get('properties') or {}).get('id') == uuid:
+                    record['pos'] = pos
+                    if rotation is not None:
+                        record['properties']['rotation'] = rotation
+            self._pre_play_world = (
+                json.dumps(data, separators=(',', ':'), check_circular=False),
+                undo, redo, True)
+        self.unsaved_changes = True
+        self.update_title()
+
     def _restore_pre_play_world(self):
         """Put back the world captured by :meth:`_capture_pre_play_world`.
 
@@ -6695,6 +6729,33 @@ class MainWindow(CurveCommands, QMainWindow):
             self.show_toast(f"Error saving: {e}", is_error=True)
             print(f"Error saving level: {e}")
 
+    def _warm_level_collision(self):
+        """Read the open map's model collision ahead of Play, on the
+        background thread (engine.logic_collision.warm_level_collision),
+        saying how far it has got in the status bar."""
+        try:
+            from engine import logic_collision
+            if not logic_collision.warm_level_collision(self.state.things):
+                return
+        except Exception as exc:                # never stops a map loading
+            print(f"[MainWindow] model collision not read ahead: {exc}")
+            return
+        timer = getattr(self, '_warm_timer', None)
+        if timer is None:
+            timer = self._warm_timer = QTimer(self)
+            timer.timeout.connect(self._show_warm_progress)
+        timer.start(WARM_PROGRESS_MS)
+        self._show_warm_progress()
+
+    def _show_warm_progress(self):
+        from engine import logic_collision
+        done, total = logic_collision.warming_progress()
+        if done >= total:
+            self._warm_timer.stop()
+            self.statusBar().showMessage(f"Model collision read: {total} models.", 3000)
+            return
+        self.statusBar().showMessage(f"Reading model collision: {done} of {total} models...")
+
     def load_level(self):
         """Opens the file dialog to select a level, then loads it."""
         # 1. Check for unsaved changes first
@@ -7082,6 +7143,11 @@ class MainWindow(CurveCommands, QMainWindow):
                 self.scan_missing_files()
             # The map's textures, here rather than in its first frame.
             self.view_3d.preload_level_textures()
+            # Every model file its collision reads in Play, read now on the
+            # background thread, so Play (and a Big World walk) reads none.
+            self._warm_level_collision()
+            from editor import cache_housekeeping
+            cache_housekeeping.prune_in_background(cache_housekeeping.limit_mb(self.config))
 
             return True
 

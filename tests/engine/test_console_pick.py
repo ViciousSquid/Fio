@@ -295,3 +295,102 @@ def test_pick_is_refused_outside_play_and_from_map_logic(play):
     view.play_mode = True
     host.console_handler.handle_command("pick", from_map=True)
     assert not logic.session_runtime.world_paused
+
+
+# ---------------------------------------------------------------------------
+# physics props: freeze, unfreeze, save
+# ---------------------------------------------------------------------------
+
+def _physics_play(play, pos=(500.0, 64.0, 0.0), brushes=()):
+    """A play view with one ball Prop in front of the eye, its body in a
+    physics world the session holds."""
+    from engine.physics.soma import Soma
+    from engine.prop_entity import BALL_MODEL_PATH, prop_physics
+    from engine.spatial_grid import SpatialGrid
+    ball = prop_physics.for_model(BALL_MODEL_PATH, pos=list(pos))
+    ball.name = "ball1"
+    ball.properties['carry_enabled'] = True
+    host, view, logic = play([ball], brushes)
+    grid = SpatialGrid(cell_size=512.0)
+    grid.populate([])
+    world = Soma(grid)
+    world.rebuild([{'pos': list(pos), 'size': [50.0] * 3, '_physics_body': True,
+                    '_physics_entity': ball, '_collision_mode': 'aabb'}])
+    logic.session_runtime.physics_world = world
+    logic.prop_runtime.rebuild()                 # adopted: a home to go back to
+    return host, view, logic, ball, world
+
+
+def test_a_physics_prop_can_be_picked_and_offers_freeze_and_save(play):
+    host, view, logic, ball, _world = _physics_play(play)
+    _pick(host, view)
+    assert host.console_handler.pick_selected is ball
+    name, _uuid, commands = view.console_pick_label
+    assert name == "ball1"
+    assert commands == "freeze, unfreeze, save or clone"
+
+
+def test_a_wall_in_front_hides_a_physics_prop(play):
+    wall = box_brush("wall", (200, 64, 0), (16, 400, 400))
+    host, view, logic, ball, _world = _physics_play(play, brushes=[wall])
+    logic.render_runtime.prepare_render_state()
+    assert view.game_state.request_swap() is True
+    assert view.picking.actor_at(view.width() // 2, view.height() // 2, brushes=True) is None
+
+
+def test_freeze_holds_it_until_unfreeze_and_it_cannot_be_carried(play):
+    host, view, logic, ball, world = _physics_play(play)
+    _pick(host, view)
+    _console(host, "freeze")
+    assert not world.get_body(ball).kinematic          # only when the console closes
+    _close_console(view)
+    assert world.get_body(ball).kinematic
+    assert id(ball) in logic.prop_runtime.frozen
+    eye, forward = (400.0, 64.0, 0.0), (1.0, 0.0, 0.0)
+    assert logic.prop_runtime._carry_in_view(eye, forward) is None
+    _pick(host, view)
+    _console(host, "unfreeze")
+    _close_console(view)
+    assert not world.get_body(ball).kinematic
+    assert id(ball) not in logic.prop_runtime.frozen
+
+
+def test_play_stopping_forgets_what_was_frozen(play):
+    host, view, logic, ball, _world = _physics_play(play)
+    _pick(host, view)
+    _console(host, "freeze")
+    _close_console(view)
+    logic.prop_runtime.stop()
+    assert logic.prop_runtime.frozen == {}
+
+
+def test_save_makes_where_it_is_its_place_and_marks_the_map_changed(play):
+    host, view, logic, ball, _world = _physics_play(play)
+    host.unsaved_changes = False
+    ball.pos = [520.0, 40.0, 12.0]                     # where play took it
+    ball.properties['rotation'] = [0.0, 30.0, 0.0]
+    _pick(host, view)
+    _console(host, "save")
+    _close_console(view)
+    assert ball.properties['_prop_home_pos'] == [520.0, 40.0, 12.0]
+    assert ball.properties['_prop_home_rotation'] == [0.0, 30.0, 0.0]
+    assert host.unsaved_changes
+    logic.prop_runtime.stop()                          # Stop puts it back: here
+    assert list(ball.pos) == [520.0, 40.0, 12.0]
+    assert ball.properties['rotation'] == [0.0, 30.0, 0.0]
+
+
+def test_save_reaches_the_world_restored_on_stop(play):
+    import json
+    host, view, logic, ball, _world = _physics_play(play)
+    host._pre_play_world = (host.state.snapshot(), [], [], False)
+    ball.pos = [520.0, 40.0, 12.0]
+    _pick(host, view)
+    _console(host, "save")
+    _close_console(view)
+    world, _undo, _redo, unsaved = host._pre_play_world
+    record, = [r for r in json.loads(world)['things']
+               if r['properties'].get('id') == ball.properties['id']]
+    assert record['pos'] == [520.0, 40.0, 12.0]
+    assert unsaved is True                             # still unsaved after Stop
+    host._pre_play_world = None

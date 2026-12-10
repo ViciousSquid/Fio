@@ -522,7 +522,7 @@ class ViewPicking:
         ray = self._pick_ray(mx, my)
         if ray is None:
             return None
-        from engine.actor_pick import NO_SLOT, pick_actor, pick_target
+        from engine.actor_pick import NO_SLOT, nearest_wall, pick_actor, pick_target_hit
         pick = self.view._actor_pick
         with_brushes = bool(pick and pick.get('brushes')) if brushes is None else bool(brushes)
         render_state = self.view.game_state.get_render_state() if self.view.logic_thread else None
@@ -532,11 +532,16 @@ class ViewPicking:
             table = render_state.entity_table
             walls = render_state.render_table
             if with_brushes:
-                # Doors and movers too: the nearest of an actor or one of them.
-                hit = pick_target(ray[0], ray[1], table, walls)
+                # Doors, movers and physics bodies too: the nearest of an
+                # actor or one of them.
+                hit = pick_target_hit(ray[0], ray[1], table, walls)
+                limit = hit[2] if hit is not None else nearest_wall(ray[0], ray[1], walls)
+                body = self._physics_body_at(ray, limit)
+                if body is not None:
+                    return body
                 if hit is None:
                     return None
-                kind, index = hit
+                kind, index, _distance = hit
                 if kind == 'brush':
                     rows = getattr(walls, 'brushes', None) or ()
                     return rows[index] if index < len(rows) else None
@@ -551,6 +556,33 @@ class ViewPicking:
         finally:
             if render_state is not None:
                 self.view.game_state.release_render_state(render_state)
+
+    def _physics_body_at(self, ray, limit):
+        """The physics Prop the ray meets before *limit* (the nearest wall,
+        actor, door or mover), or None: what `pick` freezes and saves."""
+        logic = self.view.logic_thread
+        session = getattr(logic, 'session_runtime', None)
+        world = getattr(session, 'physics_world', None)
+        if world is None:
+            return None
+        try:
+            reach = float(limit)
+            if not reach < float('inf'):
+                reach = 1e6
+            # The arrays are the logic thread's: read between its ticks.
+            with logic._tick_lock:
+                met = world.raycast(ray[0], ray[1], reach)
+        except Exception:
+            return None
+        if met is None:
+            return None
+        entity, distance = met
+        props = getattr(entity, 'properties', None)
+        if isinstance(entity, dict) or not isinstance(props, dict):
+            return None                 # a physics brush: not for `pick`
+        if props.get('hidden') or props.get('disabled') or distance > reach:
+            return None
+        return entity
 
     def _update_actor_pick_hover(self, mx, my):
         hovered = self.actor_at(mx, my)
@@ -591,7 +623,7 @@ class ViewPicking:
             text = (f"{name} - click to open" if name
                     else "Paused: click an actor")
         else:
-            what = "a monster, door or mover" if pick.get('brushes') else "an actor"
+            what = "a monster, door, mover or prop" if pick.get('brushes') else "an actor"
             text = (f"{name} - click to select" if name
                     else f"Paused: click {what}")
         self.view.tips.paint(painter, 'actor_pick', verb.upper(), text,

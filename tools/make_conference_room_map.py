@@ -252,11 +252,25 @@ def sun_patch(things):
 
 
 #: Run when the player spawns, in turn: a key tip -- the F11 keycap with
-#: "Toggle Renderer", drawn as the use prompt -- a message on the play
-#: view's message line (shown for seven seconds), and the cycle timer: the
-#: sky cycle's clock top left, pulsing on each minute the lighting turns.
-NOTICES = ('tip "[F11] Toggle Renderer"', 'message "2 minute mini engine showcase"',
-           'cycletimer on')
+#: "Toggle Renderer", drawn as the use prompt -- and a message on the play
+#: view's message line (shown for seven seconds).
+NOTICES = ('tip "[F11] Toggle Renderer"', 'message "2 minute mini engine showcase"')
+
+#: The showcase timer: a logic_timer shown on screen, started with Play as
+#: the sky cycle is, so its count top left is the cycle's clock. It fires
+#: (and swells) on each minute the lighting turns, its line the time of day:
+#: the lighting's current stage.
+SHOWCASE_TIMER_SECONDS = 60.0
+
+
+def showcase_timer():
+    name = 'Conf_Showcase_Timer'
+    return {'type': 'logic_timer', 'pos': [-288.0, 56.0, -500.0],
+            'properties': {'type': 'logic_timer', 'io_enabled': True, 'name': name,
+                           'id': rooms._id(name), 'interval': SHOWCASE_TIMER_SECONDS,
+                           'timer_enabled': False, 'start_on': True, 'one_shot': False,
+                           'show_on_screen': True, 'screen_text': '{time_of_day}'},
+            'io_connections': []}
 
 
 def spawn_notices(start):
@@ -291,7 +305,7 @@ def build(out_path=OUT):
     rooms.conference_volumes(things)
     data = {k: v for k, v in base.items() if k not in ('brushes', 'things')}
     data['brushes'] = brushes()
-    data['things'] = [start] + spawn_notices(start) + things.out
+    data['things'] = [start] + spawn_notices(start) + [showcase_timer()] + things.out
     with open(out_path, 'w') as handle:
         json.dump(data, handle, separators=(',', ':'))
     print('%s: %d brushes, %d things' % (os.path.relpath(out_path, ROOT),
