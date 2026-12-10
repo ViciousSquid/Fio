@@ -7,6 +7,8 @@ import pytest
 from engine import gui_models
 from engine import screen_light as sl
 
+pytestmark = pytest.mark.qt
+
 
 @pytest.fixture
 def qapp():

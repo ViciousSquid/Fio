@@ -24,6 +24,7 @@ python -m pytest                     # everything except the benchmarks
 | Performance guards | `python -m pytest -m perf` |
 | Renderer benchmark (reports timings) | `xvfb-run -a python -m pytest -m benchmark --run-benchmarks -s` |
 | Soak (long repeated cycles; leaks, growth) | `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python -m pytest tests/soak --run-soak -s` |
+| Map content (the map being built and its model packs, in `tests/map_content/`; CI skips them) | `python -m pytest tests/map_content --run-map-content` |
 | One area | `python -m pytest tests/geometry` |
 
 On a machine with no GPU, `LIBGL_ALWAYS_SOFTWARE=1` in front of the `xvfb-run`
