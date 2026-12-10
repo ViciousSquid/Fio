@@ -103,7 +103,7 @@ class LogicPlayer:
         if cached is not None:
             if cached[0] == key:
                 return cached[1]
-            if cached[0][2:] == key[2:] and now - cached[2] < self.KILL_REFRESH:
+            if cached[0][2:] == key[2:] and 0.0 <= now - cached[2] < self.KILL_REFRESH:
                 return cached[1]       # only the collision list: soon enough
 
         from .brush_placement import world_bounds

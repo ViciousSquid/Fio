@@ -4234,6 +4234,34 @@ class MainWindow(CurveCommands, QMainWindow):
             self.unsaved_changes,
         )
 
+    def save_play_placement(self, thing):
+        """`pick` save: where *thing* stands in Play now becomes its authored
+        place -- Stop leaves it there (with or without "Restore the world when
+        leaving Play") and the map has unsaved changes. Its rotation too.
+        Call between logic ticks."""
+        pos = [float(v) for v in thing.pos]
+        rotation = thing.properties.get('rotation')
+        rotation = ([float(v) for v in rotation]
+                    if isinstance(rotation, (list, tuple)) else None)
+        logic = self.view_3d.logic_thread
+        if logic is not None:
+            logic.prop_runtime.save_home(thing)
+        captured = getattr(self, '_pre_play_world', None)
+        if captured is not None:
+            world, undo, redo, _unsaved = captured
+            data = json.loads(world)
+            uuid = thing.properties.get('id')
+            for record in data.get('things', ()):
+                if uuid and (record.get('properties') or {}).get('id') == uuid:
+                    record['pos'] = pos
+                    if rotation is not None:
+                        record['properties']['rotation'] = rotation
+            self._pre_play_world = (
+                json.dumps(data, separators=(',', ':'), check_circular=False),
+                undo, redo, True)
+        self.unsaved_changes = True
+        self.update_title()
+
     def _restore_pre_play_world(self):
         """Put back the world captured by :meth:`_capture_pre_play_world`.
 

@@ -135,6 +135,7 @@ def test_a_changing_collision_list_is_rescanned_at_most_twice_a_second(world, mo
     clock = [100.0]
     import engine.logic_player as logic_player
     monkeypatch.setattr(logic_player.time, "monotonic", lambda: clock[0])
+    runtime._kill_height = None         # measured at Play entry, on the real clock
     first = runtime.kill_height()
     deep = box_brush("deep", (0, -5016, 0), (64, 32, 64))
     collision._collision_brushes_cache = list(collision._collision_brushes_cache) + [deep]
