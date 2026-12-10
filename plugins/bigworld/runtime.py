@@ -41,7 +41,7 @@ import time
 from typing import Optional
 
 from engine import gc_policy
-from engine.change_journal import VISIBILITY, touch
+from engine.change_journal import VISIBILITY, batched, touch
 
 from .cell import cell_of_point
 from .manager import (BigWorldManager, DEFAULT_ACTIVATION_RADIUS,
@@ -774,8 +774,12 @@ class BigWorldSession:
 
         Shared by the residency delta and the moved-entity delta because they
         are the same statement — *these objects entered the live region, those
-        left it* — reached by two different routes.
+        left it* — reached by two different routes. Journalled as one batch.
         """
+        with batched():
+            self._apply_delta_now(delta)
+
+    def _apply_delta_now(self, delta) -> None:
         for brush in delta.brushes_leaving:
             self._set_brush_active(brush, False)
         for brush in delta.brushes_entering:
