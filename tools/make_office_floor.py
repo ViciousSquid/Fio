@@ -587,11 +587,43 @@ def load_templates(data):
     return prop, light
 
 
+#: Desk things a hand picks up: mugs, cups, clipboards and small ashtrays
+#: (by model file name), with their mass in the physics' units (an oil drum
+#: is 20). A little grip, so a mug set down does not skate off a desk.
+CARRIED = (('Mug_', 1.0), ('Cup_And_Saucer', 1.0), ('Clipboard_', 1.0), ('Ashtray_', 1.5))
+#: Floor-standing things a shove knocks over (``topples``), and that stand
+#: up again in the player's hands: the pedestal ashtrays.
+TOPPLED = (('Ashtray_Pedestal_', 8.0),)
+#: The clipboard hung on its nail stays put: with gravity it would drop
+#: off the wall as the map loads.
+FIXED = ('Clipboard_Hanging.obj',)
+
+
+def physics_of(path):
+    """The physics settings a model at *path* is placed with, or None for a
+    model that stays a plain Prop."""
+    base = path.replace('\\', '/').rsplit('/', 1)[-1]
+    if base in FIXED:
+        return None
+    for prefix, mass in TOPPLED:
+        if base.startswith(prefix):
+            return {'mass': mass, 'topples': True, 'friction': 0.6}
+    for prefix, mass in CARRIED:
+        if base.startswith(prefix):
+            return {'mass': mass, 'friction': 0.6, 'carry_distance': 40}
+    return None
+
+
 class Things:
     def __init__(self, prop, light):
         self.prop, self.light, self.out = prop, light, []
 
     def model(self, name, path, x, z, yaw=0.0, y=FLOOR, **props):
+        """A model Prop; a model the hand picks up or a shove knocks over
+        (:func:`physics_of`) becomes a physics prop instead."""
+        physics = physics_of(path)
+        if physics is not None:
+            return self.physics_model(name, path, x, z, yaw=yaw, y=y, **{**physics, **props})
         t = copy.deepcopy(self.prop)
         pid = _id(name)
         t['pos'] = [round(x, 3), round(y, 3), round(z, 3)]
@@ -603,6 +635,36 @@ class Things:
         t['io_connections'] = []
         if 'id' in t:
             t['id'] = pid
+        self.out.append(t)
+        return t
+
+    #: A physics prop's properties beside its model (editor prop_physics):
+    #: it sits under gravity, can be pushed and carried, and keeps upright.
+    PHYSICS = {
+        'collision_shape': 'aabb', 'render_mode': 'model', 'sprite_path': 'assets/sprites/pickup.png',
+        'sprite_size': [32, 32], 'collision_size': [0, 0, 0], 'physics_enabled': True, 'no_collision': False,
+        'gravity': True, 'friction': 0.3, 'linear_damping': 0.6, 'angular_damping': 0.8,
+        'carry_distance': 55, 'carry_offset': [0, -6, 0], 'drop_velocity': 0, 'drop_angular_velocity': [0, 0, 0],
+        'disabled': False, 'hidden': False, 'carry_enabled': True, 'carry_reach': 110,
+        'collect_enabled': False, 'collect_type': 'health', 'collect_value': 25, 'collect_activation': 'walk_over',
+        'collect_collected': False, 'collect_respawns': False, 'collect_respawn_time': 20.0,
+        'collect_key_name': 'blue_key', 'collect_item': 'gun1', 'collect_custom_sprite': '', 'topples': False,
+        'rotate_enabled': False, 'rotate_mode': 'continuous', 'rotate_axis': 'auto', 'rotate_speed': 90.0,
+        'rotate_angle': 90.0, 'rotate_ease': 0.6, 'rotate_autostart': False, 'io_enabled': True}
+
+    def physics_model(self, name, path, x, z, yaw=0.0, y=FLOOR, mass=12.0, **props):
+        """A model the player can push about and pick up (a ``prop_physics``):
+        a chair on castors, say. *mass* in the physics' units (an oil drum
+        is 20); low friction and high damping, so it rolls a little and
+        stops, and it does not topple."""
+        pid = _id(name)
+        p = dict(self.PHYSICS)
+        p.update({'type': 'prop_physics', 'name': PREFIX + name, 'id': pid,
+                  'model_path': 'assets/models/' + path, 'rotation': [0, float(yaw), 0],
+                  'scale': [1, 1, 1], 'mass': float(mass)})
+        p.update(props)
+        t = {'type': 'prop_physics', 'pos': [round(x, 3), round(y, 3), round(z, 3)],
+             'properties': p, 'io_connections': []}
         self.out.append(t)
         return t
 

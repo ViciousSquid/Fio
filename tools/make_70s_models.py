@@ -73,6 +73,9 @@ MATERIALS = {
     'key_dark': ((0.10, 0.095, 0.09), (0.25, 0.25, 0.25), 50.0, 0.50, 0.0),
     'key_grey': ((0.48, 0.46, 0.42), (0.25, 0.25, 0.25), 50.0, 0.50, 0.0),
     'crt_glass': ((0.045, 0.06, 0.055), (1.0, 1.0, 1.0), 900.0, 0.05, 0.0),
+    # A GUI screen (engine.gui_models): a Prop with this model shows the GUI
+    # it holds for 'terminal_screen' here, dark in Play when it holds none.
+    'terminal_screen': ((1.0, 1.0, 1.0), (0.3, 0.3, 0.3), 60.0, 0.15, 0.0, ('d 1.0', 'map_Kd tools/gui.png')),
     'crt_mask': ((0.015, 0.015, 0.015), (0.05, 0.05, 0.05), 10.0, 0.80, 0.0),
     'recess_dark': ((0.05, 0.05, 0.05), (0.05, 0.05, 0.05), 10.0, 0.80, 0.0),
     'glass_clear': ((0.86, 0.91, 0.91), (1.0, 1.0, 1.0), 900.0, 0.03, 0.0, ('d 0.25',)),
@@ -1160,9 +1163,13 @@ def _keys(rows, origin, frame, pitch=1.9, size=1.65, height=1.0):
     return parts
 
 
+#: The terminal's screen, in centimetres: 4:3.
+SCREEN_W, SCREEN_H = 33.6, 25.2
+
+
 def terminal():
     """A 1970s computer terminal: a boxy beige CRT housing, tapering at the
-    back, a dark curved screen in a rounded bezel, controls under it, side
+    back, a flat GUI screen (material ``terminal_screen``) in a rounded bezel, controls under it, side
     vents, and a separate low keyboard with dark keys on a
     cable. Screen faces +Z."""
     b = 'plastic_beige'
@@ -1173,17 +1180,12 @@ def terminal():
     sc = [(21.0, 17.0), (18.0, 15.0), (14.0, 11.5), (13.2, 10.8), (11.0, 9.0), (8.0, 6.4), (4.0, 3.0)]
     parts += sweep(b, path, rrect(1.0, 1.0, 0.25, 3), up=(0, 1, 0), scale=sc, caps=True, smooth_after=True)
     parts.append(box('plastic_beige_dark', (-19.0, 0.0, -24.0), (19.0, 3.4, 11.0), 1.0))
-    # Screen: a dark mask, a gently domed glass, a rounded bezel ring.
+    # Screen: a dark mask, a flat GUI screen set into it (the whole GUI
+    # texture across it, 4:3, 33.6 by 25.2 cm), a rounded bezel ring.
     cx, cy, zf = 0.0, 24.0, 15.0
     parts.append(box('crt_mask', (-17.4, cy - 13.4, zf - 0.2), (17.4, cy + 13.4, zf + 0.35), 0.3, rounds=1))
-    nu, nv = 24, 18
-    P = np.zeros((nu, nv, 3))
-    for i in range(nu):
-        x = -16.6 + 33.2 * i / (nu - 1.0)
-        for j in range(nv):
-            y = -12.6 + 25.2 * j / (nv - 1.0)
-            P[i, j] = (cx + x, cy + y, zf + 0.4 + 1.2 * (1 - (x / 19.0) ** 2) * (1 - (y / 15.0) ** 2))
-    parts += surface('crt_glass', P)
+    parts.append(textured_quad('terminal_screen', (cx - SCREEN_W / 2.0, cy - SCREEN_H / 2.0, zf + 0.5),
+                               (SCREEN_W, 0.0, 0.0), (0.0, SCREEN_H, 0.0)))
     loop = rounded_loop(16.2, 12.2, 3.2, 5)
     path = [(cx + a, cy + b_, zf + 0.9) for a, b_ in loop]
     parts += sweep('plastic_beige', path, rrect(1.7, 1.1, 0.8, 3), up=(0, 0, 1), closed=True)
@@ -1966,7 +1968,8 @@ MODELS = {
     'Partition_Curved_70s.obj': (partition_curved, 'Quarter-circle mustard partition, radius 120 cm, centre of curvature at origin.'),
     'Partition_Glazed_70s.obj': (partition_glazed, 'Partition 120x150 cm: taupe fabric to 80 cm, glass above, in XY.'),
     'Workstation_70s.obj': (workstation, 'White workstation 160 cm with pedestal and overhead bin; back (-Z) to partitions.'),
-    'Terminal_70s.obj': (terminal, 'Beige 1970s computer terminal and keyboard, screen faces +Z.'),
+    'Terminal_70s.obj': (terminal, 'Beige 1970s computer terminal and keyboard, screen faces +Z; '
+                                   'the screen is a GUI screen (material terminal_screen).'),
     'Water_Cooler_70s.obj': (water_cooler, 'Cream bottled water cooler with a pale-blue bottle, taps to +Z.'),
     'Fire_Extinguisher.obj': (fire_extinguisher, 'Red wall-mounted fire extinguisher, back at z=0, facing +Z.'),
     'Overhead_Projector_70s.obj': (overhead_projector, 'Grey overhead projector, lens faces +Z, head tilted up %g degrees.' % HEAD_TILT),
