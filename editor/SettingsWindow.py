@@ -216,10 +216,9 @@ class SettingsWindow(QDialog):
 
         browser_group = QGroupBox("Asset Browser")
         browser_layout = QVBoxLayout()
-        self.show_pack_textures_checkbox = QCheckBox(
-            "Show .fiopak textures in the Textures tab")
+        self.show_pack_textures_checkbox = QCheckBox("Show .fiopak textures")
         self.show_pack_textures_checkbox.setToolTip(
-            "List textures from .fiopak packs too.\n"
+            "List textures from .fiopak packs in the Textures tab too.\n"
             "Off: pick a pack in the folder panel to see its textures.")
         browser_layout.addWidget(self.show_pack_textures_checkbox)
         browser_group.setLayout(browser_layout)
@@ -235,7 +234,7 @@ class SettingsWindow(QDialog):
         tooltips_group.setLayout(tooltips_layout)
 
         browser_row = QHBoxLayout()
-        browser_row.addWidget(browser_group, 2)
+        browser_row.addWidget(browser_group, 1)     # halves, as TwoColumns
         browser_row.addWidget(tooltips_group, 1)
         layout.addLayout(browser_row)
         
