@@ -881,6 +881,15 @@ class Ui_MainWindow(object):
 
         # --- Tools Menu Actions ---
 
+        MainWindow.gui_editor_action = QAction('GUI Editor', MainWindow)
+        MainWindow.gui_editor_action.setToolTip(
+            'Open the GUI Editor for the current GUI face, or bring an open '
+            'GUI Editor to the front')
+        MainWindow.gui_editor_action.triggered.connect(
+            MainWindow.open_gui_editor_from_tools)
+        MainWindow.tools_menu.addAction(MainWindow.gui_editor_action)
+        MainWindow.tools_menu.addSeparator()
+
         autocaulk_action = QAction("Autocaulk", MainWindow)
         autocaulk_action.setToolTip("Apply nodraw to all invisible brush faces")
         autocaulk_action.triggered.connect(MainWindow.autocaulk)
