@@ -432,14 +432,13 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         path = str(path or "").strip()
         if path == self._background_image_path:
             return
+        old = self._background_image_path
         self._background_image_path = path
         self._background_failed_path = None
-        if self._background_image_texture:
-            gl_state.glDeleteTextures([self._background_image_texture])
-            self._background_image_texture = 0
-        if self._background_cube_texture:
-            gl_state.glDeleteTextures([self._background_cube_texture])
-            self._background_cube_texture = 0
+        # A sky fading to the next (core.sky_blend) holds the panoramas it
+        # has made ready: the new one is taken from there, not loaded again,
+        # and the old one is kept while it is still wanted.
+        self._sky_swap_base(old, path)
 
     def _load_background_image(self):
         """Decode and upload the selected panorama once for this renderer."""
@@ -814,7 +813,13 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
 
         inverse_projection = glm.inverse(projection)
         inverse_view = glm.inverse(view)
+        program = self._background_image_program
         inv_projection_loc, inv_view_loc, sky_loc = self._background_image_uniforms
+        # While the next panorama fades in (core.sky_blend): both cube maps.
+        fading = self._sky_fading()
+        if fading is not None:
+            program, (inv_projection_loc, inv_view_loc, sky_loc, next_loc,
+                      blend_loc) = self._sky_blend_program_ready()
         if behind:
             # The triangle is at the far plane: depth 1.0, as cleared.
             gl_state.glEnable(gl.GL_DEPTH_TEST)
@@ -823,10 +828,15 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
             gl_state.glDisable(gl.GL_DEPTH_TEST)
         gl_state.glDepthMask(gl.GL_FALSE)
         gl_state.glDisable(gl.GL_BLEND)
-        gl_state.glUseProgram(self._background_image_program)
+        gl_state.glUseProgram(program)
         uniform_matrix4(inv_projection_loc, glm.value_ptr(inverse_projection))
         uniform_matrix4(inv_view_loc, glm.value_ptr(inverse_view))
         gl_state.glUniform1i(sky_loc, 0)
+        if fading is not None:
+            gl_state.glUniform1i(next_loc, 1)
+            gl_state.glUniform1f(blend_loc, fading[1])
+            gl_state.glActiveTexture(gl.GL_TEXTURE1)
+            gl_state.glBindTexture(gl.GL_TEXTURE_CUBE_MAP, fading[0].cube)
         gl_state.glActiveTexture(gl.GL_TEXTURE0)
         gl_state.glBindTexture(gl.GL_TEXTURE_CUBE_MAP, self._background_cube_texture)
         gl_state.glBindVertexArray(self._background_image_vao)
@@ -836,6 +846,10 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
         gl_state.glDisable(gl.GL_TEXTURE_CUBE_MAP_SEAMLESS)
         gl_state.glBindVertexArray(0)
+        if fading is not None:
+            gl_state.glActiveTexture(gl.GL_TEXTURE1)
+            gl_state.glBindTexture(gl.GL_TEXTURE_CUBE_MAP, 0)
+            gl_state.glActiveTexture(gl.GL_TEXTURE0)
         gl_state.glBindTexture(gl.GL_TEXTURE_CUBE_MAP, 0)
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
         gl_state.glUseProgram(0)
@@ -865,6 +879,7 @@ class ForwardRenderer(TexturedMixin, SolidLitMixin, WireframeMixin, OverlayMixin
         self._sky_cube_program = 0
         self._probe_equirect_program = 0
         self._background_image_uniforms = None
+        self._sky_cleanup()
 
     def render_scene(self, projection, view, camera_pos,
                      primary_selection, config, clear=True, brush_slots=None):

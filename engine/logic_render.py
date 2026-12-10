@@ -620,6 +620,10 @@ class LogicRender:
         write_state.is_play_mode = logic.session_runtime.play_mode
         write_state.light_fade_range = (
             getattr(logic, 'light_fade_range', None) if write_state.is_play_mode else None)
+        # The sky cycle's moment (engine.sky_cycle.Frame, immutable), in play.
+        cycle = getattr(logic, 'sky_cycle_runtime', None)
+        write_state.sky_cycle = (
+            cycle.frame if cycle is not None and write_state.is_play_mode else None)
         view_fov = 0.0
 
         if logic.session_runtime.play_mode and logic.player_runtime.player:

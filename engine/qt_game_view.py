@@ -1859,10 +1859,22 @@ class QtGameView(QOpenGLWidget):
         # events in the plugin API. The manager handle is fetched once per frame.
         _pmgr = self.logic_thread.plugins if self.logic_thread is not None else None
         # The map's Primary PlayerStart owns the panorama in both editor and Play.
-        self.renderer.set_background_image(self.sky_image_path)
+        # In Play a map's sky cycle (engine.sky_cycle) moves it, and the HD
+        # look with it, through the day: one panorama fading into the next.
+        _cycle = render_state.sky_cycle if self.play_mode else None
+        self.renderer.set_background_image(
+            (_cycle.sky or self.sky_image_path) if _cycle is not None else self.sky_image_path)
+        _blend = getattr(self.renderer, 'set_background_blend', None)
+        if _blend is not None:
+            if _cycle is not None:
+                _blend(_cycle.next_sky, _cycle.blend, _cycle.preload, _cycle.exposure_sky)
+            else:
+                _blend("", 0.0, (), "")
         # The map's HD sky rides in the frame input like everything else a
         # renderer is told: plain data, for a renderer that lights from it.
-        self._render_config["hd_sky"] = self.hd_sky_settings
+        self._render_config["hd_sky"] = (
+            _cycle.hd_sky if _cycle is not None and _cycle.hd_sky is not None
+            else self.hd_sky_settings)
         self._render_config["hd_preview"] = self.hd_preview
         # The clear colour just set, for a renderer that reads it back (an
         # HD frame) instead of asking GL; a pre_scene listener may set another.

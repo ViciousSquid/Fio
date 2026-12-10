@@ -4020,6 +4020,20 @@ void main() {
     frag_colour = vec4(texture(u_sky, v_direction).rgb, 1.0);
 }
 """
+# The sky while a second panorama fades in over it (a map's sky cycle,
+# engine/renderer/core/sky_blend.py): both cube maps, one read each.
+DEFAULT_SHADERS['void_background_blend.frag'] = """#version 330 core
+in vec3 v_direction;
+out vec4 frag_colour;
+uniform samplerCube u_sky;
+uniform samplerCube u_sky_next;
+uniform float u_sky_blend;
+void main() {
+    vec3 sky = texture(u_sky, v_direction).rgb;
+    vec3 next = texture(u_sky_next, v_direction).rgb;
+    frag_colour = vec4(mix(sky, next, clamp(u_sky_blend, 0.0, 1.0)), 1.0);
+}
+"""
 # Made once when a panorama loads: each face of the sky's cube map drawn
 # from the equirectangular image, by the mapping the water reflects it with
 # (panoramaUV), so the sky and its reflection agree.

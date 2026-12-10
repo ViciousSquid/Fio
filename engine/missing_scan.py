@@ -325,6 +325,13 @@ class _Scan:
         sky = props.get('sky_image')
         if isinstance(sky, str) and sky.strip():
             self.panorama(sky.strip(), who)
+        if props.get('sky_cycle'):
+            # The panoramas of a sky cycle's keyframes (engine.sky_cycle).
+            from engine.sky_cycle import parse
+            cycle = parse(props.get('sky_cycle'))
+            for keyframe in (cycle.keyframes if cycle is not None else ()):
+                if keyframe.sky_image:
+                    self.panorama(keyframe.sky_image, who)
         if props.get('target_map') and type(thing).__name__ == 'LevelChanger':
             self.level_map(thing, props.get('target_map'), who)
         if props.get('cutscene_file'):

@@ -54,6 +54,8 @@ class RenderState:
         # Player
         self.player_pos = glm.vec3(0, 0, 0)
         self.light_fade_range = None  # optional live-world boundary, in world units
+        #: The map's sky cycle now (engine.sky_cycle.Frame), in play; None without one.
+        self.sky_cycle = None
         self.player_angle = 0.0
         self.player_pitch = 0.0
         self.player_health = 100
@@ -196,6 +198,8 @@ class RenderState:
         self.view_fov = 0.0
         self.player_pos = _ORIGIN
         self.light_fade_range = None  # optional live-world boundary, in world units
+        #: The map's sky cycle now (engine.sky_cycle.Frame), in play; None without one.
+        self.sky_cycle = None
         self.player_angle = 0.0
         self.player_pitch = 0.0
         self.player_health = 100

@@ -9,6 +9,14 @@ Physics is now **Soma**, a rigid-body engine in the core of Fio. The world also 
 
 The underlying philosophy remains unchanged: **the map is the program, the editor is the engine, and the world is executable without a compile or bake stage.**
 
+## TIME OF DAY: SKY CYCLES
+
+- **Sky cycles.** A map's primary PlayerStart can hold a `sky_cycle`: keyframes of the time of day, each with a sky panorama, an HD look and the colour and intensity of named lights and light volumes. In Play the map moves slowly from one to the next (every three and a half minutes by default), then holds or loops. It pauses with the game and is kept in saves. Edit it with the **Sky cycle** row on the PlayerStart, and preview it in Play with `skycycle speed 60` or `skycycle stage 3`.
+- **Sky cross-fades in both renderers.** Classic and HD_High fade one panorama into the next, with the next ones decoded on a worker thread and uploaded ahead of time, so nothing hitches. HD_High's sky lighting and look follow the fade, and its exposure stays anchored to the day, so the evening really is darker.
+- **The conference room's day.** `maps/conference_room.json` goes from cool daylight through late afternoon, golden hour and dusk to an evening lit by the room's LED wall, its warm ceiling fills and the city's lights. The four new city panoramas are made from the day one by `tools/make_city_evening_panoramas.py`.
+
+See [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight#sky-cycle-time-of-day).
+
 ## TWO RENDERERS: CLASSIC AND HD_HIGH
 
 - **Classic and HD_High.** Two separate renderers, chosen with `[Renderer] renderer = Classic | HD_High` in settings.ini, in the Settings window or with `r_renderer`. They can be swapped live, with no restart. **Classic remains the default.**
@@ -240,6 +248,7 @@ See [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal).
 
 ## MAPS AND ASSETS
 
+- **1970s desk props and photocopiers.** Thirty-eight procedural models in `assets/1970s.fiopak` under `assets/models/1970s/props/`, made by `tools/make_70s_props.py`: stoneware, glazed, flower-band, diner, smoked-glass and enamel mugs (some with black or milky coffee, one drunk down to a stain), a cup and saucer, a coffee ring stain and a coffee set on a tray; hardboard, plastic and aluminium clipboards with spring clips, printed forms, a carbon-copy set, a pencil and a biro; cut-glass, brass, copper, melamine, ceramic, spinning, beanbag and floor-standing ashtrays with butts, ash and a lit cigarette; a plain cigarette packet and a box of matches; a console photocopier (cover closed, lifted, and OUT OF ORDER with its fault lamp lit), a desktop copier on a steel stand, reams of paper, a torn ream wrapper and spoiled copies. Their materials are in `office_1970s_props.mtl` and their small printed pictures beside them; no makes or brands.
 - **All plants have a pack of their own: `assets/models_plants.fiopak`**, under `assets/models/plants/`: the twenty 1970s plants, the ficus and orange planters (once in `1970s.fiopak`) and the rubber plant (once in `models_office.fiopak`). Their materials are in `plants_1970s.mtl` beside them. The shipped maps point at the new paths (`assets/models/plants/Retro_Rubber_Plant.obj`, `assets/models/plants/Ficus_Planter.obj`); a map of your own that names an old path needs the same change.
 - **1970s office plants.** Twenty potted plants in `assets/models_plants.fiopak` under `assets/models/plants/`, grown by `tools/make_70s_plants.py` from fixed seeds: rubber plants, snake plant, spider plants (one in a macrame hanger), yucca canes, a red-edged dragon tree, kentia and parlour palms, a split-leaf plant on a moss pole, a Boston fern on a walnut stand, an umbrella tree, trailing pothos, cacti, succulents, a cast-iron plant, a weeping fig and two planted troughs for office-landscape dividers, in glazed ceramic, terracotta, white fibreglass, orange lacquer, chrome, copper, wicker and walnut slats. They share `plants_1970s.mtl`.
 - **button_test.** The red button is replaced by a keypad: type 1234 to open the locked door, and the lock screen beside it turns from LOCKED to UNLOCKED.
