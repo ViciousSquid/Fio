@@ -464,3 +464,27 @@ def test_a_resting_body_is_left_asleep_as_play_starts():
     _run(world, 30)
     assert not world.get_body(ball).awake
     assert rested == []
+
+
+def test_prepared_at_play_entry_a_floating_ball_is_awake_before_any_step():
+    """Soma.prepare (Play entry) does the first step's wake-and-part work."""
+    world, ball = _ball_world(pos=(0.0, 200.0, 0.0))
+    assert not world.get_body(ball).awake
+    world.prepare()
+    assert world.get_body(ball).awake
+    assert not world._wake_floating_pending
+    assert world._recover_rows is not None  # the full first pass is done
+    _run(world, 120)
+    assert ball.pos[1] == pytest.approx(25.0, abs=2.0 * Soma.PENETRATION_SLOP)
+
+
+def test_prepare_leaves_a_resting_ball_asleep_and_in_place():
+    world, ball = _ball_world(pos=(0.0, 25.0, 0.0))
+    world.prepare()
+    assert not world.get_body(ball).awake
+    assert ball.pos[1] == pytest.approx(25.0)
+
+
+def test_prepare_with_no_bodies_does_nothing():
+    world = Soma(SpatialGrid(cell_size=512.0))
+    world.prepare()
