@@ -3153,6 +3153,10 @@ class PropertyEditor(QWidget):
             self._build_attach_to_mover(form, thing)
             self._build_follow_path(form, thing)
 
+        if isinstance(thing, (Light, LightVolume)):
+            from editor.texture_light_panel import build_texture_colour_rows
+            build_texture_colour_rows(self, form, thing)
+
         if isinstance(thing, Decal):
             # Rides the mover in play: slid and turned with it (a sign on a
             # lift's wall, a mark on a turning door).

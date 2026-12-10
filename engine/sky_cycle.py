@@ -589,6 +589,9 @@ class SkyCycleRuntime:
         if cycle is None:
             return
         a, b, t = position(cycle, self.clock)
+        # A light that follows a picture's colour (engine.texture_light) is
+        # tinted by the cycle's colour; the picture's frame decides its hue.
+        textures = getattr(self.logic, "texture_light_runtime", None)
         for index, (thing, _name, colour, intensity) in enumerate(self._lights):
             value = light_at(colour, intensity, self._matches[a][index],
                              self._matches[b][index], t)
@@ -596,7 +599,8 @@ class SkyCycleRuntime:
             if self._written.get(id(thing)) == value:
                 continue
             self._written[id(thing)] = value
-            thing.properties["colour"] = list(value[0])
+            if textures is None or not textures.set_tint(thing, value[0]):
+                thing.properties["colour"] = list(value[0])
             thing.properties["intensity"] = value[1]
             touch(thing)
         sky_a, sky_b = self._skies[a], self._skies[b]

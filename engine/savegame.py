@@ -45,7 +45,9 @@ Snapshot shape::
         "mover_states":  { "<index>": {"progress", "forward"} },
         "monster_states": { "<entity id>": { ... } },
         "sky_cycle": { "clock", "speed", "held",
-                       "lights": { "<entity id>": {"colour", "intensity"} } }
+                       "lights": { "<entity id>": {"colour", "intensity"} } },
+        "texture_lights": { "clock",
+                            "lights": { "<entity id>": {"authored", "tint"} } }
       }
     }
 
@@ -447,6 +449,16 @@ def _capture_sky_cycle(logic) -> dict:
         return {}
 
 
+def _capture_texture_lights(logic) -> dict:
+    """The animation clock and the texture-following lights' own colours
+    (engine.texture_light)."""
+    lights = getattr(logic, "texture_light_runtime", None)
+    try:
+        return _jsonify(lights.snapshot()) if lights is not None else {}
+    except Exception:
+        return {}
+
+
 def _restore_moving_brushes(logic, saved) -> None:
     """Put mover and door brushes back where :func:`_capture_moving_brushes`
     found them: into the mover table, which owns their runtime transform
@@ -565,6 +577,7 @@ def _build_full_snapshot(logic, *, map_name: str = "") -> dict:
         "moving_brushes": _capture_moving_brushes(logic),
         "light_paths": _capture_light_paths(logic),
         "sky_cycle": _capture_sky_cycle(logic),
+        "texture_lights": _capture_texture_lights(logic),
         "rotations": _capture_rotations(logic),
         "explosions": _capture_explosions(logic),
         "mover_path_states": {
@@ -1056,6 +1069,14 @@ def _restore_runtime_and_players(logic, data: dict) -> None:
         paths = getattr(logic, "light_path_runtime", None)
         if paths is not None:
             paths.restore(runtime.get("light_paths"))
+    except Exception:
+        pass
+    # The animation clock and the lights that follow a picture's colour:
+    # their own colours back (the overlay put back a frame's colour).
+    try:
+        textures = getattr(logic, "texture_light_runtime", None)
+        if textures is not None:
+            textures.restore(runtime.get("texture_lights"))
     except Exception:
         pass
     # The time of day: after the entity overlay, which put back the lights'

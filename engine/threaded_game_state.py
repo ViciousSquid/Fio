@@ -56,6 +56,9 @@ class RenderState:
         self.light_fade_range = None  # optional live-world boundary, in world units
         #: The map's sky cycle now (engine.sky_cycle.Frame), in play; None without one.
         self.sky_cycle = None
+        #: Seconds of unpaused play: the frame animated textures show (and the
+        #: texture-following lights' colours, engine.texture_light); None outside play.
+        self.texture_clock = None
         self.player_angle = 0.0
         self.player_pitch = 0.0
         self.player_health = 100
@@ -200,6 +203,9 @@ class RenderState:
         self.light_fade_range = None  # optional live-world boundary, in world units
         #: The map's sky cycle now (engine.sky_cycle.Frame), in play; None without one.
         self.sky_cycle = None
+        #: Seconds of unpaused play: the frame animated textures show (and the
+        #: texture-following lights' colours, engine.texture_light); None outside play.
+        self.texture_clock = None
         self.player_angle = 0.0
         self.player_pitch = 0.0
         self.player_health = 100
