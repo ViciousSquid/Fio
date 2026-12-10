@@ -105,10 +105,105 @@ _SIMPLE_MESH_LIMIT = 256
 #: corner, so many more than the meshes.
 _MODEL_BOUNDS = {}
 _MODEL_BOUNDS_LIMIT = 4096
+#: (model path, file stamp) -> ``(vertices, triangles)`` as
+#: _read_model_file_mesh gives them: kept between collision builds and play
+#: sessions (LogicCollision._kept_model_mesh), so the models a map opened in
+#: the editor has read (warm_level_collision) are not read again in Play.
+#: The oldest are dropped past either limit.
+_MODEL_MESHES = {}
+_MODEL_MESH_LIMIT = 1024
+_MODEL_MESH_BYTES = 256 * 1024 * 1024
+_model_mesh_bytes = 0
+#: Guards the caches above, which the background reader fills too.
+_CACHE_LOCK = threading.Lock()
 #: The one background thread model files are read on ahead of a deferred
-#: build (LogicCollision.read_ahead), made when first wanted.
+#: build (LogicCollision.read_ahead) or of Play (warm_level_collision),
+#: made when first wanted.
 _READER = None
 _READER_LOCK = threading.Lock()
+#: warm_level_collision's reads: (read key, stamps) -> future, and the
+#: futures of the level it was last asked about (for its progress).
+_WARMING = {}
+_WARM_BATCH = []
+_WARM_READER = None
+
+
+def _cache_put(cache, limit, key, value):
+    """File *value* under *key* -- ``(model path, stamps...)`` -- in a module
+    cache of at most *limit* entries (under _CACHE_LOCK): what an older
+    version of the same file left is dropped, then the oldest entries."""
+    with _CACHE_LOCK:
+        _drop_old_versions(cache, key)
+        while len(cache) >= limit:
+            cache.pop(next(iter(cache)))
+        cache[key] = value
+
+
+def _drop_old_versions(cache, key):
+    """Drop *cache*'s entries for *key*'s file under other stamps, and
+    return them: a file edited in the editor is read afresh (its stamp
+    changed) and what was read of it before is never looked up again."""
+    stale = [k for k in cache if k[0] == key[0] and k != key]
+    return [cache.pop(k) for k in stale]
+
+
+def _mesh_bytes(mesh):
+    return 0 if mesh is None else int(mesh[0].nbytes + mesh[1].nbytes)
+
+
+def warm_level_collision(things):
+    """Read, on the background thread, every model file the collision of
+    *things* will read in Play -- meshes, bounds, simplified pieces -- into
+    the caches kept between sessions, so that Play (and a Big World walk)
+    reads none. Each model once per version of its files. Returns how many
+    reads it queued. Not for a game package (its reader is the session's)."""
+    from .asset_archives import asset_stamp
+    from .collision_file import collision_path, resolved_model_path
+    global _WARM_BATCH
+    keys = {LogicCollision.read_key(thing) for thing in things or ()}
+    keys.discard(None)
+    # What earlier levels warmed that this one does not use, and is done, is
+    # in the caches (or dropped from them): forgotten.
+    for done in [k for k, f in _WARMING.items() if f.done() and k[0] not in keys]:
+        del _WARMING[done]
+    batch, queued = [], 0
+    for key in sorted(keys):
+        try:
+            stamps = (asset_stamp(resolved_model_path(key[0])),
+                      asset_stamp(collision_path(key[0])))
+        except Exception:
+            continue
+        if stamps[0] is None:
+            continue                    # no such model: the build reports it
+        future = _WARMING.get((key, stamps))
+        if future is None or future.cancelled():
+            future = _WARMING[(key, stamps)] = _reader().submit(_warm, key)
+            queued += 1
+        batch.append(future)
+    _WARM_BATCH = batch
+    return queued
+
+
+def warming_progress():
+    """``(done, total)`` of the reads of the level warm_level_collision was
+    last asked about."""
+    batch = _WARM_BATCH
+    return sum(1 for f in batch if f.done()), len(batch)
+
+
+def _warm(key):
+    """One warm_level_collision read, on the background thread."""
+    global _WARM_READER
+    from types import SimpleNamespace
+    if _WARM_READER is None:
+        _WARM_READER = LogicCollision.__new__(LogicCollision)
+        _WARM_READER.logic = SimpleNamespace(package=None)
+    reader = _WARM_READER
+    reader.forget_model_files()         # the module caches keep what it reads
+    reader._read_for(key)
+
+
+_MISSING = object()
 
 
 def _finite_nonzero(value):
@@ -933,9 +1028,7 @@ class LogicCollision:
         found = _SIMPLE_MESHES.get(key)
         if found is None:
             found = self._read_simple_mesh(model_path)
-            if len(_SIMPLE_MESHES) >= _SIMPLE_MESH_LIMIT:
-                _SIMPLE_MESHES.pop(next(iter(_SIMPLE_MESHES)))
-            _SIMPLE_MESHES[key] = found
+            _cache_put(_SIMPLE_MESHES, _SIMPLE_MESH_LIMIT, key, found)
         return found
 
     def _read_simple_mesh(self, model_path):
@@ -996,8 +1089,33 @@ class LogicCollision:
         cache = self._model_file_meshes
         if model_path in cache:
             return cache[model_path]
-        mesh = cache[model_path] = self._read_model_file_mesh(model_path)
+        mesh = cache[model_path] = self._kept_model_mesh(model_path)
         return mesh
+
+    def _kept_model_mesh(self, model_path):
+        """:meth:`_read_model_file_mesh`, kept between builds and play
+        sessions for each version of the file (``_MODEL_MESHES``)."""
+        global _model_mesh_bytes
+        if getattr(self.logic, 'package', None):
+            return self._read_model_file_mesh(model_path)
+        from .asset_archives import asset_stamp
+        from .collision_file import resolved_model_path
+        key = (model_path, asset_stamp(resolved_model_path(model_path)))
+        found = _MODEL_MESHES.get(key, _MISSING)
+        if found is not _MISSING:
+            return found
+        found = self._read_model_file_mesh(model_path)
+        size = _mesh_bytes(found)
+        with _CACHE_LOCK:
+            for old in _drop_old_versions(_MODEL_MESHES, key):
+                _model_mesh_bytes -= _mesh_bytes(old)
+            while _MODEL_MESHES and (len(_MODEL_MESHES) >= _MODEL_MESH_LIMIT
+                                     or _model_mesh_bytes + size > _MODEL_MESH_BYTES):
+                _model_mesh_bytes -= _mesh_bytes(_MODEL_MESHES.pop(next(iter(_MODEL_MESHES))))
+            if key not in _MODEL_MESHES:
+                _MODEL_MESHES[key] = found
+                _model_mesh_bytes += size
+        return found
 
     def _read_model_file_mesh(self, model_path):
         logic = self.logic
@@ -1166,9 +1284,7 @@ class LogicCollision:
         if key in _MODEL_BOUNDS:
             return _MODEL_BOUNDS[key]
         found = self._read_model_bounds(model_path)
-        if len(_MODEL_BOUNDS) >= _MODEL_BOUNDS_LIMIT:
-            _MODEL_BOUNDS.pop(next(iter(_MODEL_BOUNDS)))
-        _MODEL_BOUNDS[key] = found
+        _cache_put(_MODEL_BOUNDS, _MODEL_BOUNDS_LIMIT, key, found)
         return found
 
     def _read_model_bounds(self, model_path):

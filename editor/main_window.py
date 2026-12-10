@@ -167,6 +167,10 @@ def _loading_overlay(window):
     return overlay_for(window)
 
 
+#: How often the status bar's "Reading model collision" count is updated.
+WARM_PROGRESS_MS = 250
+
+
 def _loading_step(window, stage, percent=None):
     """Name the stage of a long load on *window*'s loading bar, if one is up."""
     overlay = getattr(window, '_loading_overlay', None)
@@ -6695,6 +6699,33 @@ class MainWindow(CurveCommands, QMainWindow):
             self.show_toast(f"Error saving: {e}", is_error=True)
             print(f"Error saving level: {e}")
 
+    def _warm_level_collision(self):
+        """Read the open map's model collision ahead of Play, on the
+        background thread (engine.logic_collision.warm_level_collision),
+        saying how far it has got in the status bar."""
+        try:
+            from engine import logic_collision
+            if not logic_collision.warm_level_collision(self.state.things):
+                return
+        except Exception as exc:                # never stops a map loading
+            print(f"[MainWindow] model collision not read ahead: {exc}")
+            return
+        timer = getattr(self, '_warm_timer', None)
+        if timer is None:
+            timer = self._warm_timer = QTimer(self)
+            timer.timeout.connect(self._show_warm_progress)
+        timer.start(WARM_PROGRESS_MS)
+        self._show_warm_progress()
+
+    def _show_warm_progress(self):
+        from engine import logic_collision
+        done, total = logic_collision.warming_progress()
+        if done >= total:
+            self._warm_timer.stop()
+            self.statusBar().showMessage(f"Model collision read: {total} models.", 3000)
+            return
+        self.statusBar().showMessage(f"Reading model collision: {done} of {total} models...")
+
     def load_level(self):
         """Opens the file dialog to select a level, then loads it."""
         # 1. Check for unsaved changes first
@@ -7082,6 +7113,9 @@ class MainWindow(CurveCommands, QMainWindow):
                 self.scan_missing_files()
             # The map's textures, here rather than in its first frame.
             self.view_3d.preload_level_textures()
+            # Every model file its collision reads in Play, read now on the
+            # background thread, so Play (and a Big World walk) reads none.
+            self._warm_level_collision()
 
             return True
 
