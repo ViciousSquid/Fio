@@ -70,7 +70,18 @@ def test_pack_textures_models_and_sounds_are_listed(browser, project):
     assert [os.path.basename(model.filePath(model.index(r, 0, packs[0])))
             for r in range(model.rowCount(packs[0]))] == ["Brick"]
 
-    assert _names(browser.tab_models) == ["crate.obj"]
+    models = browser.tab_models
+    # Archive-backed models are hidden from the home view by default.
+    assert _names(models) == []
+    # Turning the setting off restores the complete home listing.
+    config = browser.editor.config
+    config.set("AssetBrowser", "HideFiopakModels", "False")
+    models.load_directory(models.root_path)
+    assert _names(models) == ["crate.obj"]
+    # A deliberate selection of the pack still shows its models.
+    config.set("AssetBrowser", "HideFiopakModels", "True")
+    models.load_directory(models.root_path, pack="MyPack.fiopak")
+    assert _names(models) == ["crate.obj"]
     assert _names(browser.tab_audio) == ["beep.wav", "door.ogg"]
     door = next(i for i in browser.tab_audio.items if i.name_text == "door.ogg")
     browser.tab_audio.select_item(door)
