@@ -20,6 +20,16 @@ from engine.glasses import (
     DEFAULT_GLASSES, GLASSES_STYLES, glasses_path, normalize_glasses,
 )
 
+#: Settings > Editor > Tooltips: label -> (Property Editor, Toolbar) shown,
+#: kept as [Editor] property_editor_tooltips and toolbar_tooltips.
+TOOLTIP_CHOICES = (
+    ("Property Editor", (True, False)),
+    ("Toolbar", (False, True)),
+    ("Both", (True, True)),
+    ("None", (False, False)),
+)
+
+
 class TwoColumns(QGridLayout):
     """Checkboxes two to a row, the second column starting halfway, so
     every box's columns line up. A layout, or addWide, takes a whole row."""
@@ -213,7 +223,21 @@ class SettingsWindow(QDialog):
             "Off: pick a pack in the folder panel to see its textures.")
         browser_layout.addWidget(self.show_pack_textures_checkbox)
         browser_group.setLayout(browser_layout)
-        layout.addWidget(browser_group)
+
+        # Tooltips beside the Asset Browser: one row for both boxes.
+        tooltips_group = QGroupBox("Tooltips")
+        tooltips_layout = QHBoxLayout()
+        self.tooltips_combo = QComboBox()
+        for label, _shown in TOOLTIP_CHOICES:
+            self.tooltips_combo.addItem(label)
+        self.tooltips_combo.setToolTip("Where tooltips show.")
+        tooltips_layout.addWidget(self.tooltips_combo)
+        tooltips_group.setLayout(tooltips_layout)
+
+        browser_row = QHBoxLayout()
+        browser_row.addWidget(browser_group, 2)
+        browser_row.addWidget(tooltips_group, 1)
+        layout.addLayout(browser_row)
         
         view_2d_group = QGroupBox("2D Views")
         view_2d_layout = TwoColumns()
@@ -230,22 +254,6 @@ class SettingsWindow(QDialog):
         
         view_2d_group.setLayout(view_2d_layout)
         layout.addWidget(view_2d_group)
-
-        tooltips_group = QGroupBox("Tooltips")
-        tooltips_layout = TwoColumns()
-
-        self.property_editor_tooltips_checkbox = QCheckBox("Property Editor")
-        self.property_editor_tooltips_checkbox.setToolTip(
-            "Show tooltips on the Property Editor's fields and buttons")
-        tooltips_layout.addWidget(self.property_editor_tooltips_checkbox)
-
-        self.toolbar_tooltips_checkbox = QCheckBox("Toolbar")
-        self.toolbar_tooltips_checkbox.setToolTip(
-            "Show tooltips on the editor toolbar's buttons")
-        tooltips_layout.addWidget(self.toolbar_tooltips_checkbox)
-
-        tooltips_group.setLayout(tooltips_layout)
-        layout.addWidget(tooltips_group)
 
         cache_group = QGroupBox("Cache")
         cache_group.setObjectName("cacheGroup")    # its own border colour
@@ -885,10 +893,11 @@ class SettingsWindow(QDialog):
         self.show_connections_checkbox.setChecked(self.config.getboolean('Display', 'show_connections', fallback=True))
         self.locked_not_selectable_checkbox.setChecked(self.config.getboolean('Display', 'locked_not_selectable_2d', fallback=True))
         
-        self.property_editor_tooltips_checkbox.setChecked(
-            self.config.getboolean('Editor', 'property_editor_tooltips', fallback=True))
-        self.toolbar_tooltips_checkbox.setChecked(
-            self.config.getboolean('Editor', 'toolbar_tooltips', fallback=True))
+        shown = (self.config.getboolean('Editor', 'property_editor_tooltips', fallback=True),
+                 self.config.getboolean('Editor', 'toolbar_tooltips', fallback=True))
+        # By position: Qt does not find tuples as item data.
+        self.tooltips_combo.setCurrentIndex(
+            [choice for _label, choice in TOOLTIP_CHOICES].index(shown))
 
         self.show_fps_checkbox.setChecked(self.config.getboolean('Display', 'show_fps', fallback=True))
         self.always_show_sysmon_checkbox.setChecked(self.config.getboolean('Display', 'always_show_sysmon', fallback=False))
@@ -1047,10 +1056,9 @@ class SettingsWindow(QDialog):
         
         if not self.config.has_section('Editor'):
             self.config.add_section('Editor')
-        self.config.set('Editor', 'property_editor_tooltips',
-                        str(self.property_editor_tooltips_checkbox.isChecked()))
-        self.config.set('Editor', 'toolbar_tooltips',
-                        str(self.toolbar_tooltips_checkbox.isChecked()))
+        property_editor, toolbar = TOOLTIP_CHOICES[self.tooltips_combo.currentIndex()][1]
+        self.config.set('Editor', 'property_editor_tooltips', str(property_editor))
+        self.config.set('Editor', 'toolbar_tooltips', str(toolbar))
 
         if not self.config.has_section('Renderer'): 
             self.config.add_section('Renderer')
