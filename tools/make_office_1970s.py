@@ -204,17 +204,14 @@ class Things(rooms.Things):
     """make_office_floor's helper, with castor chairs as physics props."""
 
     def model(self, name, path, x, z, yaw=0.0, y=FLOOR, physics=False, mass=12.0, **props):
-        t = super().model(uname(name), path, x, z, yaw, y, **props)
+        """A model Prop; with *physics*, a prop_physics the player can push
+        about (castor chairs). Mugs, clipboards and ashtrays go physical
+        by themselves (make_office_floor.physics_of)."""
         if physics:
-            t['type'] = 'prop_physics'
-            t['properties'].update({
-                'type': 'prop_physics', 'render_mode': 'model', 'mass': float(mass), 'physics_enabled': True,
-                'no_collision': False, 'gravity': True, 'friction': 0.35, 'linear_damping': 0.6,
-                'angular_damping': 0.8, 'topples': False, 'carry_enabled': False, 'carry_reach': 110.0,
-                'carry_distance': 55.0, 'carry_offset': [0.0, -6.0, 0.0], 'drop_velocity': 0.0,
-                'drop_angular_velocity': [0.0, 0.0, 0.0], 'collect_enabled': False, 'bounciness': 0.0,
-                'rolls': False})
-        return t
+            props.setdefault('friction', 0.35)
+            props.setdefault('carry_enabled', False)
+            return super().physics_model(uname(name), path, x, z, yaw, y, mass=mass, **props)
+        return super().model(uname(name), path, x, z, yaw, y, **props)
 
     def lamp(self, name, x, y, z, radius=420.0, intensity=1.0, colour=None):
         super().lamp(uname(name), x, y, z, radius, intensity, colour)

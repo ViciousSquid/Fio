@@ -1400,3 +1400,245 @@ def campaign_poster(name, width=384, height=576, seed=None, age=0.3):
 def poster_maker(name):
     """A maker for the texture builder: the named campaign poster."""
     return lambda: campaign_poster(name)
+
+
+# --- blackboards, flip charts, the woodland photograph ----------------------
+
+SLATE = (38, 46, 42)
+CHALK = (228, 226, 214)
+
+
+def _slate(width, height, rng, base=SLATE):
+    """A worn slate: green-black, the haze of old wiping in broad arcs,
+    duster smears, a few scratches."""
+    a = np.empty((height, width, 3))
+    a[...] = base
+    a *= (1.0 + rng.normal(0.0, 0.035, (height, width)))[..., None]
+    haze = Image.new('L', (width, height), 0)
+    g = ImageDraw.Draw(haze)
+    for _ in range(30):
+        x, y = rng.uniform(-100, width), rng.uniform(0, height)
+        scribble_line(g, x, y, x + rng.uniform(120, 420), rng.uniform(18, 34), rng, 90, 6)
+    for _ in range(9):
+        cx, cy, r = rng.uniform(0, width), rng.uniform(0, height), rng.uniform(80, 220)
+        g.arc((cx - r, cy - r * 0.5, cx + r, cy + r * 0.5), rng.uniform(0, 180), rng.uniform(180, 360),
+              fill=70, width=int(rng.uniform(26, 60)))
+    haze = np.asarray(haze.filter(ImageFilter.GaussianBlur(9)), dtype=np.float64) / 255.0
+    a = a + (np.array(CHALK) - a) * (0.16 * haze)[..., None]
+    for _ in range(40):
+        x, y = rng.uniform(0, width), rng.uniform(0, height)
+        dx, dy = rng.uniform(-60, 60), rng.uniform(-8, 8)
+        xs = np.linspace(x, x + dx, 30).astype(int).clip(0, width - 1)
+        ys = np.linspace(y, y + dy, 30).astype(int).clip(0, height - 1)
+        a[ys, xs] = a[ys, xs] * 0.8 + np.array(CHALK) * 0.2
+    return a
+
+
+def _chalk(im, rng):
+    """Make what was drawn in CHALK on *im* dusty: broken strokes, grain."""
+    a = np.asarray(im, dtype=np.float64)
+    ink = np.clip((a.mean(axis=2) - 120.0) / 100.0, 0, 1)
+    grain = rng.random(ink.shape)
+    keep = np.where(grain < 0.22, 0.35, 1.0) * (0.75 + 0.25 * rng.random(ink.shape))
+    blur = np.asarray(Image.fromarray((ink * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5)),
+                      dtype=np.float64) / 255.0
+    return keep, ink, blur
+
+
+def _finish_chalk(base, drawn, rng):
+    """Lay the chalk drawn white-on-black in *drawn* over the slate *base*."""
+    d = np.asarray(drawn, dtype=np.float64) / 255.0
+    lum = d.mean(axis=2)
+    grain = np.where(rng.random(lum.shape) < 0.2, 0.4, 1.0) * (0.78 + 0.22 * rng.random(lum.shape))
+    halo = np.asarray(drawn.convert('L').filter(ImageFilter.GaussianBlur(2.5)), dtype=np.float64) / 255.0
+    alpha = np.clip(lum * grain * 0.92 + halo * 0.12, 0, 1)
+    colour = np.where(lum[..., None] > 0.02, d * 255.0, np.array(CHALK))
+    out = base + (colour - base) * alpha[..., None]
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def chalk_notes(width=1024, height=683, seed=91):
+    """A meeting's blackboard: a heading underlined, a numbered list in
+    a quick hand, a box-and-arrow sum of who sends what to whom, a column
+    of figures added up, a ringed date and a few words in yellow chalk."""
+    rng = np.random.default_rng(seed)
+    base = _slate(width, height, rng)
+    im = Image.new('RGB', (width, height), (0, 0, 0))
+    d = ImageDraw.Draw(im)
+    white, yellow = (236, 234, 222), (236, 214, 120)
+    d.text((60, 36), 'RETURNS: FORM 7', fill=white, font=gothic(54, demi=True))
+    underline(d, 56, 520, 104, rng, white, 5)
+    y = 160
+    for k in range(5):
+        d.text((62, y - 30), '%d.' % (k + 1), fill=white, font=gothic(34))
+        scribble_line(d, 112, y, 112 + rng.uniform(200, 360), 26, rng, white, 4)
+        y += 56
+    # Boxes and arrows.
+    pts = ((600, 60), (820, 60), (710, 230))
+    for k, (x, yy) in enumerate(pts):
+        d.rectangle((x, yy, x + 150, yy + 80), outline=white, width=4)
+        scribble_line(d, x + 16, yy + 50, x + 130, 20, rng, white, 3)
+    d.line((750, 100, 820, 100), fill=white, width=4)
+    d.line((675, 140, 760, 230), fill=white, width=4)
+    d.line((895, 140, 820, 230), fill=white, width=4)
+    for ax, ay, bx, by in ((812, 100, 820, 100), (752, 222, 760, 230), (828, 222, 820, 230)):
+        d.polygon([(bx, by), (bx - 16, by - 8), (bx - 10, by + 10)], fill=white)
+    # A column of figures, added.
+    f = gothic(32)
+    y = 380
+    for k in range(5):
+        d.text((640, y), '%d' % int(rng.uniform(100, 9999)), fill=white, font=f)
+        y += 40
+    d.line((620, y + 4, 760, y + 4), fill=white, width=4)
+    d.text((640, y + 12), '%d' % int(rng.uniform(10000, 40000)), fill=yellow, font=gothic(36, demi=True))
+    d.ellipse((840, 420, 990, 490), outline=yellow, width=4)
+    d.text((862, 436), '14/3', fill=yellow, font=gothic(32))
+    scribble_line(d, 60, 520, 470, 28, rng, yellow, 4)
+    scribble_line(d, 60, 580, 380, 28, rng, white, 4)
+    return _finish_chalk(base, im, rng)
+
+
+def chalk_tally(width=2048, height=512, seed=93):
+    """A long blackboard covered edge to edge in chalk tally marks, gate
+    after gate of five, rows of them, some rows in yellow, a ringed group
+    here and there and, at the end, one word underlined: the count of
+    something nobody is told about."""
+    rng = np.random.default_rng(seed)
+    base = _slate(width, height, rng)
+    im = Image.new('RGB', (width, height), (0, 0, 0))
+    d = ImageDraw.Draw(im)
+    white, yellow = (236, 234, 222), (236, 214, 120)
+    y = 34
+    row = 0
+    while y < height - 50:
+        x = 24 + rng.uniform(0, 14)
+        hh = rng.uniform(46, 56)
+        colour = yellow if row % 5 == 3 else white
+        while x < width - 50:
+            slope = rng.uniform(-3, 3)
+            for k in range(4):
+                xx = x + k * 9
+                d.line((xx, y + rng.uniform(-2, 2), xx + slope, y + hh + rng.uniform(-2, 2)), fill=colour, width=3)
+            d.line((x - 5, y + hh * 0.75, x + 34, y + hh * 0.2), fill=colour, width=3)
+            if rng.random() < 0.02:
+                d.ellipse((x - 10, y - 6, x + 44, y + hh + 6), outline=yellow, width=3)
+            x += rng.uniform(48, 56)
+        y += hh + rng.uniform(14, 20)
+        row += 1
+    return _finish_chalk(base, im, rng)
+
+
+def flipchart_plans(width=512, height=704, seed=95):
+    """The top sheet of a flip chart, worked over: a heading, arrows
+    crossing and recrossing, a circled word, figures crossed out and
+    written again, STAGE 1-2-3 boxes, exclamation marks, and a gummed gold
+    star in the corner. Felt pen: black, red and blue."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (240, 238, 228))
+    d = ImageDraw.Draw(im)
+    black, red, blue = (30, 30, 34), (190, 34, 30), (34, 58, 150)
+    d.text((30, 20), 'PHASE II', fill=black, font=gothic(56, demi=True))
+    underline(d, 28, 300, 86, rng, red, 5)
+    for k in range(3):
+        x, y = 34 + k * 156, 130
+        d.rectangle((x, y, x + 128, y + 80), outline=blue, width=4)
+        d.text((x + 14, y + 20), str(k + 1), fill=blue, font=gothic(40, demi=True))
+        if k < 2:
+            d.line((x + 128, y + 40, x + 156, y + 40), fill=blue, width=4)
+    for _ in range(9):
+        p0 = (rng.uniform(30, width - 30), rng.uniform(240, height - 120))
+        p1 = (rng.uniform(30, width - 30), rng.uniform(240, height - 120))
+        d.line((p0, p1), fill=red if rng.random() < 0.5 else black, width=4)
+        d.polygon([p1, (p1[0] - 12, p1[1] - 8), (p1[0] - 6, p1[1] + 10)], fill=red)
+    for k in range(6):
+        y = 270 + k * 62
+        scribble_line(d, 40, y, 40 + rng.uniform(150, 320), 24, rng, black, 3)
+        if rng.random() < 0.4:
+            d.line((36, y - 10, 300, y - 14), fill=red, width=4)
+    d.ellipse((290, 420, 480, 500), outline=red, width=5)
+    scribble_word(d, 312, 472, 140, 26, rng, red, 4)
+    d.text((410, 560), '!!!', fill=red, font=gothic(60, demi=True))
+    # The gold star.
+    cx, cy, r = 430, 70, 38
+    pts = []
+    for k in range(10):
+        a = math.radians(-90 + 36 * k)
+        rr = r if k % 2 == 0 else r * 0.42
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    d.polygon(pts, fill=(212, 168, 40), outline=(160, 120, 20))
+    d.polygon([(x - 4, y - 4) for x, y in pts[::2]][:1] + pts[1:3], fill=(240, 206, 90))
+    return _paper_grain(im, rng, 3.0)
+
+
+def photo_woodland(width=512, height=384, seed=97):
+    """A framed print of a woodland path in a white mount: a sunlit track
+    between trunks, the canopy, light falling through; soft and faded, as
+    a picture that has hung in a corridor for years. No people."""
+    rng = np.random.default_rng(seed)
+    w, h = width, height
+    m = 44
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    a = np.empty((h, w, 3))
+    # Canopy above, light through it towards the vanishing point.
+    vx, vy = w * 0.52, h * 0.48
+    dist = np.hypot((xx - vx) / w, (yy - vy) / h)
+    canopy = np.array([70, 92, 52])
+    glow = np.array([224, 222, 170])
+    a[...] = canopy + (glow - canopy) * np.clip(1.0 - dist * 2.6, 0, 1)[..., None] ** 1.6
+    # Ground: the path, mossy sides.
+    ground = yy > vy
+    t = np.clip((yy - vy) / (h - vy), 0, 1)
+    half = 8 + t * w * 0.34
+    path = np.abs(xx - vx - (t ** 2) * 30) < half
+    a[ground & ~path] = (np.array([84, 102, 48]) * (0.8 + 0.3 * rng.random(((ground & ~path).sum(), 1)))) * 1.0
+    a[ground & path] = np.array([178, 156, 112]) * (0.85 + 0.2 * rng.random(((ground & path).sum(), 1)))
+    a += (rng.random((h, w, 1)) - 0.5) * 28
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    for k in range(14):
+        side = -1 if k % 2 else 1
+        x = vx + side * rng.uniform(20, w * 0.5)
+        tw = rng.uniform(6, 26) * (abs(x - vx) / (w * 0.5) + 0.3)
+        d.rectangle((x - tw / 2, rng.uniform(0, vy * 0.6), x + tw / 2, vy + (abs(x - vx) / w) * h * 0.9),
+                    fill=tuple(int(c) for c in rng.uniform([44, 40, 34], [74, 66, 54])))
+    im = im.filter(ImageFilter.GaussianBlur(1.6))
+    a = np.asarray(im, dtype=np.float64)
+    a = a * 0.82 + np.array([238, 226, 196]) * 0.18          # faded
+    a[:m] = a[-m:] = 244
+    a[:, :m] = a[:, -m:] = 244
+    a[m - 2:m] = a[h - m:h - m + 2] = 200
+    a[:, m - 2:m] = a[:, w - m:w - m + 2] = 200
+    a[:m, :] = a[:m, :] * 1.0
+    return _paper_grain(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), rng, 3.0)
+
+
+def calendar_sheet(width=384, height=576, seed=99, month=3):
+    """A wall calendar: a soft landscape picture above, the month's grid
+    below in Gothic, a few days ringed in biro, one crossed off."""
+    rng = np.random.default_rng(seed + month)
+    im = Image.new('RGB', (width, height), (244, 240, 230))
+    top = photo_woodland(width, int(height * 0.5), seed + month * 3).resize((width, int(height * 0.5)))
+    top = top.crop((22, 22, width - 22, int(height * 0.5) - 22)).resize((width - 24, int(height * 0.5) - 20))
+    im.paste(top, (12, 10))
+    d = ImageDraw.Draw(im)
+    names = ('JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER',
+             'OCTOBER', 'NOVEMBER', 'DECEMBER')
+    f = gothic(30, demi=True)
+    t = names[month % 12]
+    b = d.textbbox((0, 0), t, font=f)
+    y0 = int(height * 0.5) + 6
+    d.text(((width - (b[2] - b[0])) / 2, y0), t, fill=(150, 50, 30), font=f)
+    fs = gothic(20)
+    cw, ch = (width - 24) / 7.0, 38
+    for k, day in enumerate('MTWTFSS'):
+        d.text((14 + k * cw + cw * 0.35, y0 + 44), day, fill=(80, 80, 80), font=fs)
+    start = int(rng.integers(0, 7))
+    for n in range(1, 31):
+        i = start + n - 1
+        x, y = 14 + (i % 7) * cw, y0 + 72 + (i // 7) * ch
+        d.text((x + 8, y), str(n), fill=(150, 40, 30) if i % 7 == 6 else (40, 40, 40), font=fs)
+        if rng.random() < 0.1:
+            d.ellipse((x + 2, y - 4, x + cw - 6, y + 28), outline=BIRO_BLUE, width=2)
+        if n < 12:
+            d.line((x + 4, y + 22, x + cw - 6, y + 2), fill=BIRO_BLACK, width=2)
+    return _paper_grain(im, rng, 3.0)

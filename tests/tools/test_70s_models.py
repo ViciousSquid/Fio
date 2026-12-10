@@ -10,6 +10,40 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Expected height of each model in Fio units (a player is 100), +/- 12%.
 HEIGHTS = {
+    'Blackboard_70s': 70.5,
+    'Blackboard_70s_Small': 53.8,
+    'Blackboard_70s_Tally': 59.3,
+    'Filing_Cabinet_70s_Open': 73.3,
+    'Filing_Cabinet_70s_Open_B': 73.3,
+    'Filing_Cabinet_70s_5D_Open': 88.9,
+    'Filing_Bank_70s_Open': 88.9,
+    'Filing_Bank_70s_Open_B': 88.9,
+    'Archive_Box_70s': 14.4,
+    'Archive_Box_70s_Stack': 43.3,
+    'Archive_Box_70s_Stack_Mug': 48.7,
+    'Archive_Box_70s_Tipped': 22.4,
+    'Box_File_70s': 19.4,
+    'Box_Files_70s_Row': 20.0,
+    'Waiting_Chairs_70s': 47.5,
+    'Flip_Chart_70s': 100.3,
+    'Desk_Lamp_70s': 30.1,
+    'Desk_Lamp_70s_On': 30.1,
+    'Mop_Bucket_70s': 77.8,
+    'Wall_Clock_70s_T0': 16.7,
+    'Wall_Clock_70s_T1': 16.7,
+    'Wall_Clock_70s_T2': 16.7,
+    'Wall_Clock_70s_T3': 16.7,
+    'Wall_Clock_70s_T4': 16.7,
+    'Wall_Clock_70s_T5': 16.7,
+    'Wall_Clock_70s_Fallen': 5.8,
+    'Leaning_Frame_70s': 44.0,
+    'Leaning_Mirror_70s': 44.0,
+    'Partition_Leaning_70s': 86.4,
+    'Emergency_Light_70s': 5.6,
+    'Thermostat_70s': 6.7,
+    'Umbrella_Stand_70s': 55.0,
+    'Coat_Hooks_70s': 61.1,
+    'Kettle_Tray_70s': 11.7,
     'Task_Chair_70s': 49.0,          # ~88 cm to the top of the back
     'Shell_Lounge_Chair': 48.0,
     'Club_Chair_70s': 41.0,
@@ -90,7 +124,9 @@ HEIGHTS = {
 FABRIC_VARIANTS = ('_Brown', '_Olive', '_Rust', '_Mustard')
 #: Fittings that hang from the ceiling: their origin is the ceiling, their
 #: top at y 0, and this is how far they hang.
-HANGING = {'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1,
+HANGING = {'Panel_Light_70s': 6.4, 'Panel_Light_70s_Off': 6.4, 'Panel_Light_70s_Long': 6.4,
+           'Panel_Light_70s_Long_Off': 6.4, 'Smoke_Detector_70s': 2.6, 'Sprinkler_70s': 3.5,
+           'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1,
            'Venetian_Blind_70s': 118.8, 'Venetian_Blind_70s_Shut': 117.4,     # 200 cm and the bottom rail
            'Venetian_Blind_70s_Half': 70.2, 'Venetian_Blind_70s_Up': 60.2,    # the tilt wand's length
            'Exit_Sign_70s_Hanging': 27.2, 'Fluorescent_Wrap_70s': 6.3, 'Fluorescent_Wrap_70s_Off': 6.3,

@@ -3397,6 +3397,559 @@ MODELS.update({
 })
 
 
+# --- blackboards, ceiling panels, the forgotten office and the clutter ---------
+
+MATERIALS.update({
+    'chalk_notes': ((0.80, 0.80, 0.78), (0.1, 0.1, 0.1), 10.0, 0.92, 0.0, ('d 1.0', 'map_Kd chalk_notes.png')),
+    'chalk_tally': ((0.80, 0.80, 0.78), (0.1, 0.1, 0.1), 10.0, 0.92, 0.0, ('d 1.0', 'map_Kd chalk_tally.png')),
+    'chalk_white': ((0.93, 0.92, 0.88), (0.02, 0.02, 0.02), 4.0, 0.95, 0.0),
+    'chalk_yellow': ((0.93, 0.84, 0.48), (0.02, 0.02, 0.02), 4.0, 0.95, 0.0),
+    'felt_grey': ((0.36, 0.35, 0.33), (0.02, 0.02, 0.02), 4.0, 0.96, 0.0),
+    'oak_frame': ((0.52, 0.36, 0.20), (0.4, 0.4, 0.4), 120.0, 0.36, 0.0),
+    'flip_sheet': ((0.95, 0.94, 0.90), (0.05, 0.05, 0.05), 8.0, 0.90, 0.0, ('d 1.0', 'map_Kd flipchart_plans.png')),
+    'photo_woodland': ((0.95, 0.95, 0.93), (0.6, 0.6, 0.6), 300.0, 0.20, 0.0,
+                       ('d 1.0', 'map_Kd photo_woodland.png')),
+    'steel_lightgrey': ((0.58, 0.59, 0.58), (0.5, 0.5, 0.5), 140.0, 0.34, 0.3),
+    'manila': ((0.86, 0.74, 0.50), (0.05, 0.05, 0.05), 8.0, 0.90, 0.0),
+    'folder_green': ((0.42, 0.56, 0.38), (0.05, 0.05, 0.05), 8.0, 0.90, 0.0),
+    'boxfile_yellow': ((0.86, 0.68, 0.10), (0.3, 0.3, 0.3), 60.0, 0.45, 0.0),
+    'plastic_yellow': ((0.92, 0.72, 0.06), (0.5, 0.5, 0.5), 150.0, 0.30, 0.0),
+    'plastic_orange_shell': ((0.84, 0.40, 0.10), (0.6, 0.6, 0.6), 200.0, 0.28, 0.0),
+    'mop_head': ((0.78, 0.74, 0.64), (0.02, 0.02, 0.02), 4.0, 0.96, 0.0),
+    'mirror': ((0.80, 0.82, 0.82), (1.0, 1.0, 1.0), 900.0, 0.02, 1.0),
+    'brass': ((0.70, 0.52, 0.22), (0.9, 0.8, 0.5), 300.0, 0.25, 1.0),
+    'umbrella_navy': ((0.08, 0.10, 0.20), (0.2, 0.2, 0.2), 30.0, 0.60, 0.0),
+    'umbrella_black': ((0.03, 0.03, 0.03), (0.2, 0.2, 0.2), 30.0, 0.60, 0.0),
+    'cardigan_brown': ((0.40, 0.26, 0.14), (0.02, 0.02, 0.02), 4.0, 0.96, 0.0),
+    'towel_check': ((0.80, 0.30, 0.22), (0.02, 0.02, 0.02), 4.0, 0.96, 0.0),
+})
+
+
+def ground(parts):
+    """*parts* moved up so their lowest point stands on y 0."""
+    lo = min(float(p.v[:, 1].min()) for p in parts)
+    return xfs(parts, None, offset=(0.0, -lo + 0.05, 0.0))
+
+
+def blackboard(w=180.0, h=120.0, picture='chalk_notes', y0=6.0, seed=0):
+    """A wall blackboard: green-black slate (*picture*, chalk on it) in a
+    plain oak frame, a chalk ledge along the foot with sticks of chalk, a
+    stub of yellow and a felt duster. Back at z = 0, the ledge's bracket
+    feet on y 0; faces +Z."""
+    rng = np.random.default_rng(seed)
+    parts = [box('steel_dark', (-w / 2.0 + 1.0, y0 + 1.0, 0.0), (w / 2.0 - 1.0, y0 + h - 1.0, 1.4), 0.3, rounds=1),
+             textured_quad(picture, (-w / 2.0 + 2.5, y0 + 2.5, 1.45), (w - 5.0, 0, 0), (0, h - 5.0, 0),
+                           steps=(max(1, int(w / 60)), 2))]
+    loop = rounded_loop(w / 2.0 - 1.6, h / 2.0 - 1.6, 0.6, 2)
+    path = [(a, y0 + h / 2.0 + b, 1.6) for a, b in loop]
+    parts += sweep('oak_frame', path, rrect(2.4, 1.6, 0.4, 2), up=(0, 0, 1), closed=True)
+    parts += [box('oak_frame', (-w / 2.0 + 4.0, y0 - 1.0, 0.0), (w / 2.0 - 4.0, y0 + 0.8, 7.5), 0.4, rounds=2),
+              box('oak_frame', (-w / 2.0 + 4.0, y0 - 1.0, 6.6), (w / 2.0 - 4.0, y0 + 2.0, 7.8), 0.4, rounds=2)]
+    for x in (-w / 2.0 + 8.0, w / 2.0 - 10.0):
+        parts.append(box('oak_frame', (x, 0.0, 0.0), (x + 2.0, y0, 5.5), 0.4, rounds=2))
+    for k in range(4 + int(rng.integers(0, 3))):
+        x = rng.uniform(-w / 2.0 + 14.0, w / 2.0 - 14.0)
+        length = rng.uniform(3.0, 8.0)
+        mat = 'chalk_yellow' if k == 2 else 'chalk_white'
+        stick = cylinder(mat, (0.0, 0.0, 0.0), length, 0.55, 10, axis=0)
+        parts.append(xf(stick, rot('y', rng.uniform(-25, 25)), offset=(x, y0 + 1.4, 3.5)))
+    # The duster: a wooden back on a grey felt pad.
+    dx = rng.uniform(-w / 2.0 + 20.0, -10.0)
+    parts += [box('felt_grey', (dx, y0 + 0.8, 1.4), (dx + 15.0, y0 + 2.2, 6.2), 0.4, rounds=2),
+              box('oak_frame', (dx + 0.6, y0 + 2.2, 1.8), (dx + 14.4, y0 + 4.6, 5.8), 0.8, rounds=2)]
+    # Chalk dust along the ledge.
+    parts.append(cb('chalk_white', (-w / 2.0 + 6.0, y0 + 0.81, 0.8), (w / 2.0 - 6.0, y0 + 0.86, 6.0)))
+    return parts
+
+
+def panel_light(w=60.0, d=60.0, lit=True):
+    """A big square (or oblong) surface panel: a satin aluminium frame
+    round an opal acrylic diffuser, held a little off the ceiling on four
+    exposed standoff bolts. Hangs -Y from y 0."""
+    lens = 'diffuser_lit' if lit else 'diffuser_off'
+    hw, hd = w / 2.0, d / 2.0
+    drop = 4.0
+    parts = []
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            x, z = sx * (hw - 6.0), sz * (hd - 6.0)
+            parts.append(cylinder('aluminium_satin', (x, -drop - 0.5, z), drop + 0.5, 0.9, 12))
+            parts.append(cylinder('chrome', (x, -drop - 0.9, z), 0.6, 1.6, 12))
+            parts.append(cylinder('aluminium_satin', (x, -0.6, z), 0.6, 2.2, 12))
+    t = 7.0
+    parts += [box('aluminium_satin', (-hw, -drop - t, -hd), (hw, -drop - t + 1.6, hd), 0.5, rounds=2)]
+    # The frame round the edge, a step down to the lens.
+    for lo, hi in (((-hw, -drop - t - 0.6, -hd), (hw, -drop, -hd + 3.0)),
+                   ((-hw, -drop - t - 0.6, hd - 3.0), (hw, -drop, hd)),
+                   ((-hw, -drop - t - 0.6, -hd), (-hw + 3.0, -drop, hd)),
+                   ((hw - 3.0, -drop - t - 0.6, -hd), (hw, -drop, hd))):
+        parts.append(box('aluminium_satin', lo, hi, 0.5, rounds=2))
+    parts.append(cb(lens, (-hw + 2.8, -drop - t - 0.3, -hd + 2.8), (hw - 2.8, -drop - t + 1.0, hd - 2.8)))
+    if not lit:
+        for x in np.linspace(-hw + 10.0, hw - 10.0, 3):
+            parts.append(cb('recess_dark', (x - 1.4, -drop - t - 0.34, -hd + 6.0), (x + 1.4, -drop - t - 0.31, hd - 6.0)))
+    return parts
+
+
+def _cabinet_drawer(parts, g, x0, x1, y0, y1, zf, out, rng, depth=56.0, folder=False):
+    """One drawer of a cabinet, *out* pulled out from the front *zf*: the
+    front with its handle and card, and when open the drawer's sides and
+    the tops of the suspension files in it."""
+    z = zf + out
+    parts.append(box(g, (x0, y0, z - 1.6), (x1, y1, z), 0.5, rounds=2))
+    yc = y1 - 9.0
+    parts += [cb('chrome', (-7.0, yc - 1.0, z), (7.0, yc + 1.0, z + 2.2)),
+              cb('chrome', (-4.5, yc + 3.0, z), (4.5, yc + 6.4, z + 0.3)),
+              cb('label_card', (-4.0, yc + 3.4, z + 0.3), (4.0, yc + 6.0, z + 0.4))]
+    if out < 4.0:
+        return
+    top = y1 - 3.0
+    parts += [cb(g, (x0 + 0.5, y0 + 1.0, z - out - 1.6), (x0 + 1.2, top, z - 1.6)),
+              cb(g, (x1 - 1.2, y0 + 1.0, z - out - 1.6), (x1 - 0.5, top, z - 1.6)),
+              cb(g, (x0 + 0.5, y0 + 1.0, z - out - 1.6), (x1 - 0.5, y0 + 1.6, z - 1.6)),
+              cb('recess_dark', (x0 + 1.2, y0 + 1.6, z - out - 1.6), (x1 - 1.2, top - 6.0, z - 1.6))]
+    zz = z - 3.0
+    while zz > z - out - 1.0:
+        mat = ('manila', 'folder_green', 'manila', 'paper_white')[int(rng.integers(0, 4))]
+        hgt = top - 2.0 + rng.uniform(-1.5, 1.5)
+        parts.append(cb(mat, (x0 + 2.0, y0 + 2.0, zz - 0.5), (x1 - 2.0, hgt, zz)))
+        if rng.random() < 0.4:
+            tx = rng.uniform(x0 + 4.0, x1 - 10.0)
+            parts.append(cb('label_card', (tx, hgt, zz - 0.4), (tx + 6.0, hgt + 1.6, zz)))
+        zz -= rng.uniform(1.2, 3.0)
+    if folder:
+        f = cb('manila', (-14.0, 0.0, -0.3), (14.0, 26.0, 0.3))
+        parts.append(xf(f, rot('x', -28.0) @ rot('z', rng.uniform(-8, 8)),
+                        offset=(rng.uniform(-4, 4), top - 8.0, z - out * 0.4)))
+
+
+def filing_cabinet_open(drawers=4, seed=0, colour='steel_cabinet', height=132.0):
+    """A steel filing cabinet with drawers pulled out to different amounts,
+    files in them, a folder half out of one. Front +Z."""
+    rng = np.random.default_rng(seed)
+    w, h, d = 47.0, height, 62.0
+    g = colour
+    parts = [box(g, (-w / 2.0, 2.0, -d / 2.0), (w / 2.0, h, d / 2.0 - 1.4), 0.6, rounds=2),
+             cb('recess_dark', (-w / 2.0 + 1.0, 0.0, -d / 2.0 + 1.0), (w / 2.0 - 1.0, 2.0, d / 2.0 - 3.0))]
+    pitch = (h - 4.0) / drawers
+    outs = [0.0] * drawers
+    for k in rng.choice(drawers, size=max(1, drawers // 2), replace=False):
+        outs[k] = float(rng.choice([8.0, 14.0, 22.0, 34.0, 44.0]))
+    if drawers > 1 and max(outs[:drawers - 1]) < 6.0:
+        outs[1] = 26.0
+    fold = int(np.argmax(outs))
+    for k in range(drawers):
+        y0, y1 = 3.0 + k * pitch, 3.0 + (k + 1) * pitch - 0.8
+        _cabinet_drawer(parts, g, -w / 2.0 + 0.6, w / 2.0 - 0.6, y0, y1, d / 2.0, outs[k], rng, folder=k == fold)
+    parts.append(cylinder('chrome', (w / 2.0 - 5.0, h - 6.0, d / 2.0 - 1.0), 1.6, 1.2, 14, axis=2))
+    return parts
+
+
+def filing_bank_open(seed=0):
+    """Four cabinets back to back with four more (eight), 4- and 5-drawer
+    mixed, drawers out here and there. 188 x 124 cm on the floor."""
+    parts = []
+    for k in range(4):
+        x = -70.5 + k * 47.0
+        five = (k + seed) % 3 == 1
+        cab = filing_cabinet_open(5 if five else 4, seed * 10 + k, 'steel_lightgrey' if five else 'steel_cabinet',
+                                  160.0 if five else 132.0)
+        parts += xfs(cab, None, offset=(x, 0.0, 31.0))
+        cab = filing_cabinet_open(4, seed * 10 + k + 5)
+        parts += xfs(cab, rot('y', 180.0), offset=(x, 0.0, -31.0))
+    return parts
+
+
+def archive_box(lid=True, label=True):
+    """A buff archive box 40 x 26 x 32 cm with a lid over it, hand holes
+    and a white label on the end (+Z)."""
+    w, h, d = 26.0, 26.0, 40.0
+    parts = [box('cardboard', (-w / 2.0, 0.0, -d / 2.0), (w / 2.0, h - 1.0, d / 2.0), 0.4, rounds=2)]
+    if lid:
+        parts.append(box('cardboard', (-w / 2.0 - 0.5, h - 6.0, -d / 2.0 - 0.5), (w / 2.0 + 0.5, h, d / 2.0 + 0.5),
+                         0.4, rounds=2))
+    else:
+        parts.append(cb('recess_dark', (-w / 2.0 + 0.6, h - 1.2, -d / 2.0 + 0.6), (w / 2.0 - 0.6, h - 0.9, d / 2.0 - 0.6)))
+    for s in (-1, 1):
+        parts.append(cb('recess_dark', (-5.0, h - 10.0, s * d / 2.0 - 0.1), (5.0, h - 7.5, s * d / 2.0 + 0.1)))
+    if label:
+        parts.append(cb('label_card', (-8.0, 6.0, d / 2.0), (8.0, 14.0, d / 2.0 + 0.15)))
+        parts += [cb('book_black', (-6.0, 11.0 - k * 2.2, d / 2.0 + 0.15), (6.0 - k * 2.5, 11.6 - k * 2.2, d / 2.0 + 0.2))
+                  for k in range(3)]
+    return parts
+
+
+def archive_stack(seed=0, mug=False):
+    """Archive boxes stacked three and two, a little askew, and on top
+    (with *mug*) a mug left there."""
+    rng = np.random.default_rng(seed)
+    parts = []
+    for col, n in enumerate((3, 2)):
+        for k in range(n):
+            b = archive_box(lid=True, label=k != 1)
+            parts += xfs(b, rot('y', rng.uniform(-5, 5)), offset=(col * 28.0 - 14.0, k * 26.0, rng.uniform(-2, 2)))
+    if mug:
+        parts += [cylinder('vinyl_orange', (-14.0, 78.0, 4.0), 9.5, 4.0, 20),
+                  cylinder('recess_dark', (-14.0, 87.0, 4.0), 0.6, 3.4, 20)]
+        parts += tube('vinyl_orange', [(-10.2, 85.0, 4.0), (-7.4, 83.0, 4.0), (-10.2, 80.0, 4.0)], 0.6, 8)
+    return parts
+
+
+def archive_box_tipped(seed=4):
+    """An archive box dropped on its side, the lid off beside it, its
+    papers spilled out across the floor in front (+Z)."""
+    rng = np.random.default_rng(seed)
+    parts = xfs(ground(xfs(archive_box(lid=False), rot('x', 90.0))), None, offset=(0.0, 0.0, -8.0))
+    parts += xfs([box('cardboard', (-13.5, 0.0, -20.5), (13.5, 6.0, 20.5), 0.4, rounds=2)],
+                 rot('y', 32.0) @ rot('z', 180.0), offset=(40.0, 6.0, 10.0))
+    for k in range(26):
+        mat = ('paper_white', 'paper_white', 'manila', 'paper_yellow', 'paper_pink')[k % 5]
+        x, z = rng.normal(0.0, 22.0), 18.0 + abs(rng.normal(0.0, 30.0))
+        sheet = cb(mat, (-10.5, 0.0, -14.8), (10.5, 0.12, 14.8))
+        parts.append(xf(sheet, rot('y', rng.uniform(0, 180)), offset=(x, 0.05 + k * 0.13, z)))
+    return parts
+
+
+def box_file(colour='boxfile_yellow'):
+    """A lever-arch box file standing on its foot: 35 x 28 x 8 cm, a
+    marbled-board yellow, the finger hole and the label on its spine
+    (+Z)."""
+    w, h, d = 8.0, 35.0, 28.0
+    parts = [box(colour, (-w / 2.0, 0.0, -d / 2.0), (w / 2.0, h, d / 2.0), 0.3, rounds=2),
+             cb('label_card', (-3.0, 18.0, d / 2.0), (3.0, 30.0, d / 2.0 + 0.1)),
+             cylinder('recess_dark', (0.0, 9.0, d / 2.0 - 0.5), 0.7, 1.8, 16, axis=2),
+             cylinder('chrome', (0.0, 9.0, d / 2.0 + 0.1), 0.2, 2.1, 16, axis=2)]
+    return parts
+
+
+def box_files_row(seed=0):
+    """Five box files leaning on each other along X, mostly yellow."""
+    rng = np.random.default_rng(seed)
+    parts = []
+    for k in range(5):
+        c = ('boxfile_yellow', 'boxfile_yellow', 'boxfile_marble', 'boxfile_yellow', 'boxfile_red')[(k + seed) % 5]
+        lean = 0.0 if k < 4 else 14.0
+        parts += xfs(box_file(c), rot('z', -lean), offset=(k * 8.4 + (3.0 if lean else 0.0), 0.0, rng.uniform(-1, 1)))
+    return ground(parts)
+
+
+def waiting_chairs(n=4):
+    """A row of linked waiting chairs: moulded orange shells on a chrome
+    beam, two T legs with glides, a shared arm between each. Seats face
+    +Z, the row along X, 54 cm a seat."""
+    pitch = 54.0
+    L = (n - 1) * pitch / 2.0
+    parts = [box('chrome', (-L - 22.0, 34.0, -4.0), (L + 22.0, 38.0, 0.0), 1.0, rounds=2)]
+    for x in (-L - 6.0, L + 6.0):
+        parts += [box('chrome', (x - 1.5, 2.0, -2.0), (x + 1.5, 36.0, 1.0), 0.6, rounds=2),
+                  box('chrome', (x - 1.5, 0.0, -24.0), (x + 1.5, 3.0, 24.0), 0.6, rounds=2)]
+        for z in (-22.0, 22.0):
+            parts.append(cylinder('rubber_black', (x, 0.0, z), 1.2, 2.2, 12))
+    for k in range(n):
+        x = -L + k * pitch
+        P = []
+        for t in np.linspace(0.0, 1.0, 9):
+            row = []
+            for s in np.linspace(-1.0, 1.0, 9):
+                sx = s * 23.0
+                curl = 2.5 * s * s
+                if t < 0.5:
+                    u = t / 0.5
+                    row.append((x + sx, 43.0 + curl + 2.0 * u, 22.0 - 42.0 * u))
+                else:
+                    u = (t - 0.5) / 0.5
+                    row.append((x + sx * (1.0 - 0.08 * u), 45.0 + curl + 38.0 * u, -20.0 - 6.0 * u))
+            P.append(row)
+        parts += surface('plastic_orange_shell', np.array(P).transpose(1, 0, 2), double=True, gap=1.0)
+        parts.append(box('chrome', (x - 8.0, 38.0, -8.0), (x + 8.0, 42.0, 6.0), 0.8, rounds=2))
+        if k < n - 1:
+            ax = x + pitch / 2.0
+            parts += [box('chrome', (ax - 1.0, 38.0, 4.0), (ax + 1.0, 62.0, 6.0), 0.5, rounds=2),
+                      box('plastic_black', (ax - 2.5, 62.0, -14.0), (ax + 2.5, 64.5, 8.0), 1.0, rounds=2)]
+    return parts
+
+
+def flip_chart(seed=0):
+    """A flip chart on a steel tripod easel: a pad of 70 x 100 cm sheets,
+    the top one covered in frantic plans with a gold star, two used sheets
+    flipped back over the top. Faces +Z, leaning back a little."""
+    rng = np.random.default_rng(seed)
+    parts = []
+    tilt = 8.0
+    for x in (-34.0, 34.0):
+        parts += tube('steel_dark', [(x, 0.0, 10.0), (x * 0.9, 180.0, -6.0)], 1.2, 10)
+    parts += tube('steel_dark', [(0.0, 0.0, -60.0), (0.0, 170.0, -8.0)], 1.2, 10)
+    board = [box('enamel_white', (-37.0, 70.0, -1.4), (37.0, 176.0, 0.0), 0.4, rounds=2),
+             box('steel_dark', (-38.0, 68.0, -2.0), (38.0, 71.0, 4.0), 0.5, rounds=2),
+             box('steel_dark', (-38.0, 174.0, -2.0), (38.0, 178.0, 1.2), 0.5, rounds=2)]
+    board.append(cb('paper_white', (-35.0, 72.0, 0.0), (35.0, 174.0, 1.0)))
+    board.append(textured_quad('flip_sheet', (-35.0, 72.0, 1.05), (70.0, 0, 0), (0, 102.0, 0)))
+    # Two sheets flipped back over the top.
+    for k in range(2):
+        pts = []
+        for t in np.linspace(0.0, 1.0, 8):
+            a = math.pi * t
+            pts.append([(x, 174.0 + 4.0 * math.sin(a) + 0.8 * k, 1.0 - 4.0 * (1.0 - math.cos(a)) - 0.6 * k)
+                        for x in (-35.0, 0.0, 35.0)])
+        tail = [[(x, 174.0 - 60.0 * u - 2.0 * k, -7.0 - 0.6 * k - 2.0 * u) for x in (-35.0, 0.0, 35.0)]
+                for u in np.linspace(0.1, 1.0, 5)]
+        parts += surface('paper_white', np.array(pts + tail).transpose(1, 0, 2), double=True, gap=0.1)
+    parts += xfs(board, rot('x', -tilt), pivot=(0.0, 68.0, 0.0))
+    # Felt pens on the tray.
+    for k in range(3):
+        parts.append(cylinder(('plastic_red', 'plastic_black', 'enamel_bluegrey')[k],
+                              (-20.0 + k * 9.0, 70.4, 1.5), 12.0, 0.8, 10, axis=0))
+    return ground(parts)
+
+
+def desk_lamp(lit=False):
+    """A sprung, jointed desk lamp in cream enamel: a weighted round base,
+    two arms and a conical shade, angled down over the work to +Z."""
+    c = 'enamel_white'
+    parts = [lathe(c, [(0, 0.0), (9.0, 0.0), (9.5, 1.0), (9.0, 3.0), (2.0, 4.0), (0, 4.0)], 32)]
+    j1 = np.array([0.0, 4.0, 0.0])
+    j2 = np.array([0.0, 38.0, -8.0])
+    j3 = np.array([0.0, 52.0, 18.0])
+    for a, b in ((j1, j2), (j2, j3)):
+        for s in (-1.2, 1.2):
+            parts += tube('steel_dark', [a + (s, 0, 0), b + (s, 0, 0)], 0.45, 8)
+        parts += tube('chrome', [a + (0, 2.0, 0) + (b - a) * 0.2, b - (b - a) * 0.3], 0.35, 6)
+    for j in (j2, j3):
+        parts.append(cylinder('steel_dark', j - (2.0, 0, 0), 4.0, 1.4, 12, axis=0))
+    shade = lathe(c, [(1.6, 0.0), (2.2, -2.0), (5.0, -6.0), (8.5, -13.0), (8.8, -14.0), (8.2, -14.0),
+                      (4.6, -6.2), (1.6, -1.4)], 32)
+    parts.append(xf(shade, rot('x', 50.0), offset=tuple(j3 + (0.0, 1.0, 2.0))))
+    parts.append(sphere('bulb_lit' if lit else 'enamel_white', tuple(j3 + (0.0, -6.0, 7.0)), 3.0, 8, 14))
+    return parts
+
+
+def mop_bucket():
+    """A yellow mop bucket on castors with a wringer on one end and the
+    mop standing in it, its handle leaning on the wringer."""
+    parts = [lathe('plastic_yellow', [(0, 4.0), (16.0, 4.0), (18.0, 30.0), (18.6, 31.0), (17.6, 31.0),
+                                      (15.4, 5.2), (0, 5.2)], 32)]
+    parts = xfs(parts, np.diag([1.4, 1.0, 1.0]))
+    parts.append(cb('recess_dark', (-22.0, 24.0, -14.0), (22.0, 24.2, 14.0)))
+    for x in (-18.0, 18.0):
+        for z in (-12.0, 12.0):
+            parts += [cylinder('plastic_black', (x, 0.0, z), 4.0, 2.0, 12), cylinder('steel_dark', (x, 3.6, z), 1.0, 2.6, 12)]
+    parts += [box('plastic_yellow', (12.0, 26.0, -12.0), (26.0, 50.0, 12.0), 1.5, rounds=2),
+              box('plastic_black', (14.0, 46.0, -10.0), (24.0, 49.0, 10.0), 0.8, rounds=2)]
+    parts += tube('plastic_yellow', [(26.0, 48.0, 0.0), (40.0, 62.0, 0.0), (44.0, 76.0, 0.0)], 1.2, 10)
+    parts += tube('steel_dark', [(-6.0, 8.0, 2.0), (2.0, 140.0, -4.0)], 1.3, 10)
+    for k in range(14):
+        a = k * 2.0 * math.pi / 14.0
+        parts += tube('mop_head', [(-6.0, 14.0, 2.0), (-6.0 + 9.0 * math.cos(a), 6.0, 2.0 + 9.0 * math.sin(a))], 1.0, 6)
+    return parts
+
+
+def clock_at(hours=10.0, minutes=10.0, seconds=35.0):
+    """The wall clock (:func:`wall_clock`) showing *hours*:*minutes*."""
+    parts = wall_clock()
+    # wall_clock's last pieces: hour, minute, second hands, boss, glass.
+    hands = parts[-5:-2]
+    body = parts[:-5] + parts[-2:]
+    cy, face_z = 15.0, 1.65
+    a_h = (hours % 12 + minutes / 60.0) * 30.0
+    a_m = minutes * 6.0
+    a_s = seconds * 6.0
+    out = list(body)
+    for ang, length, width, z in ((a_h, 7.8, 0.75, 0.15), (a_m, 11.4, 0.55, 0.3)):
+        hand = box('plastic_black', (-width / 2.0, -1.6, 0.0), (width / 2.0, length, 0.12), 0.05, rounds=1)
+        out.append(xf(hand, rot('z', -ang), offset=(0.0, cy, face_z + z)))
+    sec = box('plastic_red', (-0.12, -3.0, 0.0), (0.12, 12.0, 0.08), 0.03, rounds=1)
+    out.append(xf(sec, rot('z', -a_s), offset=(0.0, cy, face_z + 0.5)))
+    del hands
+    return out
+
+
+def clock_fallen():
+    """The clock come off its nail: face up on the floor, propped on its
+    rim at a slant against nothing much, the glass cracked across."""
+    parts = xfs(clock_at(3.0, 47.0, 12.0), rot('x', -78.0) @ rot('z', 14.0))
+    parts = ground(parts)
+    parts.append(xf(cb('glass_clear', (-12.0, -0.05, -0.2), (12.0, 0.05, 0.2)), rot('y', 30.0),
+                    offset=(0.0, 4.6, 0.0)))
+    return parts
+
+
+def leaning_frame(mirror=False):
+    """A big frame taken off the wall and stood on the floor against it:
+    a woodland path in a white mount (or, *mirror*, a looking glass) in a
+    thin dark frame, 60 x 80 cm, its top against the wall (z = 0) and its
+    foot 14 cm out. Faces +Z."""
+    w, h = 60.0, 80.0
+    face = ([cb('mirror', (-w / 2.0 + 3.0, 3.0, 1.0), (w / 2.0 - 3.0, h - 3.0, 1.3))] if mirror else
+            [textured_quad('photo_woodland', (-w / 2.0 + 3.0, 3.0, 1.3), (w - 6.0, 0, 0), (0, h - 6.0, 0)),
+             cb('glass_clear', (-w / 2.0 + 3.0, 3.0, 1.5), (w / 2.0 - 3.0, h - 3.0, 1.6))])
+    parts = [box('wood_desk_dark', (-w / 2.0, 0.0, 0.0), (w / 2.0, h, 1.0), 0.3, rounds=2)]
+    loop = rounded_loop(w / 2.0 - 1.5, h / 2.0 - 1.5, 0.4, 2)
+    parts += sweep('wood_desk_dark', [(a, h / 2.0 + b, 1.2) for a, b in loop], rrect(1.5, 1.3, 0.3, 2),
+                   up=(0, 0, 1), closed=True)
+    parts += face
+    lean = math.degrees(math.asin(14.0 / h))
+    parts = xfs(parts, rot('x', -lean), offset=(0.0, 0.0, 14.0))
+    return ground(parts)
+
+
+def partition_leaning():
+    """A spare screen panel stood against the wall, out of use: oatmeal
+    fabric over a yellow kick panel, aluminium edge, 100 x 150 cm, leaning
+    with its foot out 16 cm. Faces +Z."""
+    w, h = 100.0, 150.0
+    parts = [box('aluminium_satin', (-w / 2.0, 0.0, -2.5), (w / 2.0, h, 2.5), 0.8, rounds=2),
+             cb('fabric_oatmeal', (-w / 2.0 + 2.0, 22.0, 2.5), (w / 2.0 - 2.0, h - 2.0, 2.6)),
+             cb('fabric_oatmeal', (-w / 2.0 + 2.0, 22.0, -2.6), (w / 2.0 - 2.0, h - 2.0, -2.5)),
+             cb('plastic_yellow', (-w / 2.0 + 2.0, 2.0, 2.5), (w / 2.0 - 2.0, 20.0, 2.8)),
+             cb('plastic_yellow', (-w / 2.0 + 2.0, 2.0, -2.8), (w / 2.0 - 2.0, 20.0, -2.5))]
+    for x in (-w / 2.0 + 8.0, w / 2.0 - 8.0):
+        parts.append(cylinder('aluminium_satin', (x, -6.0, 0.0), 6.0, 1.5, 12))
+    lean = math.degrees(math.asin(16.0 / h))
+    parts = xfs(parts, rot('x', -lean), offset=(0.0, 6.0, 19.0))
+    return ground(parts)
+
+
+def smoke_detector():
+    """A ceiling smoke detector: a cream disc with vents and a red lamp.
+    Hangs -Y from y 0."""
+    parts = [lathe('plastic_offwhite', [(0, 0.0), (7.5, 0.0), (7.5, -2.0), (6.8, -3.6), (4.0, -4.2), (0, -4.2)], 32)]
+    for k in range(12):
+        a = k * 30.0
+        parts.append(xf(cb('recess_dark', (5.0, -3.2, -0.4), (7.0, -2.0, 0.4)), rot('y', a)))
+    parts.append(sphere('lamp_red', (2.5, -4.2, 0.0), 0.5, 6, 8))
+    return parts
+
+
+def sprinkler():
+    """A brass ceiling sprinkler head with its glass bulb and deflector.
+    Hangs -Y from y 0."""
+    parts = [lathe('enamel_white', [(0, 0.0), (4.0, 0.0), (4.0, -0.6), (1.2, -1.2), (0, -1.2)], 24),
+             cylinder('brass', (0.0, -3.0, 0.0), 2.0, 1.0, 16),
+             cylinder('lamp_red', (0.0, -5.0, 0.0), 2.0, 0.35, 10)]
+    parts += tube('brass', [(-1.0, -2.8, 0.0), (-1.2, -5.6, 0.0), (0.0, -6.0, 0.0), (1.2, -5.6, 0.0), (1.0, -2.8, 0.0)],
+                  0.25, 6, caps=True)
+    parts.append(lathe('brass', [(0, -6.0), (2.2, -6.0), (2.2, -6.3), (0, -6.3)], 24))
+    return parts
+
+
+def emergency_light():
+    """A wall emergency light: a white box with an opal lens and a little
+    green charge lamp. Back at z = 0, faces +Z."""
+    return [box('plastic_offwhite', (-16.0, 0.0, 0.0), (16.0, 10.0, 6.0), 1.2, rounds=2),
+            box('diffuser_off', (-14.0, 1.4, 5.0), (14.0, 8.6, 7.2), 1.2, rounds=2),
+            sphere('lamp_green', (12.0, 1.0, 6.2), 0.5, 6, 8),
+            cb('label_card', (-6.0, 8.8, 6.0), (6.0, 9.6, 6.1))]
+
+
+def thermostat():
+    """A room thermostat: a cream case, a ring dial, a little window with
+    a needle. Back at z = 0, faces +Z, 5 cm up."""
+    return [box('plastic_offwhite', (-4.5, 0.0, 0.0), (4.5, 12.0, 3.0), 0.8, rounds=3),
+            xf(lathe('plastic_beige', [(0, 0.0), (3.2, 0.0), (3.3, 0.6), (3.0, 1.2), (0, 1.2)], 32), rot('x', 90.0),
+               offset=(0.0, 7.5, 3.0)),
+            cb('glass_clear', (-2.5, 1.5, 3.0), (2.5, 3.5, 3.1)),
+            cb('plastic_red', (-0.1, 1.6, 2.9), (0.1, 3.2, 2.95))]
+
+
+def umbrella_stand():
+    """A chrome umbrella stand with two umbrellas in it, one rolled, one
+    loose, and a walking stick."""
+    parts = [lathe('chrome', [(0, 0.0), (11.0, 0.0), (12.0, 2.0), (11.5, 52.0), (12.5, 54.0), (11.0, 54.0),
+                              (10.4, 3.0), (0, 3.0)], 32)]
+    parts += tube('umbrella_navy', [(-3.0, 3.0, 1.0), (-6.0, 90.0, 3.0)], 2.2, 10)
+    parts += tube('wood_desk_dark', [(-6.0, 88.0, 3.0), (-6.5, 94.0, 3.2), (-3.0, 98.0, 3.0), (0.0, 95.0, 3.0)], 1.0, 8)
+    parts += tube('umbrella_black', [(3.0, 3.0, -2.0), (5.0, 50.0, -3.0), (7.0, 82.0, -4.0)], 3.4, 10)
+    parts += tube('chrome', [(7.0, 82.0, -4.0), (7.5, 92.0, -4.2)], 0.6, 6)
+    parts += tube('teak', [(1.0, 3.0, 4.0), (2.0, 86.0, 7.0), (5.0, 90.0, 7.0), (7.0, 87.0, 7.0)], 0.9, 8)
+    return parts
+
+
+def coat_hooks(seed=0):
+    """A teak rail of five brass coat hooks, a cardigan and a mac on two.
+    Back at z = 0, faces +Z; the rail 20 cm below its top."""
+    parts = [box('teak', (-50.0, 0.0, 0.0), (50.0, 10.0, 2.0), 0.6, rounds=2)]
+    for k in range(5):
+        x = -40.0 + k * 20.0
+        parts += tube('brass', [(x, 5.0, 2.0), (x, 4.0, 6.0), (x, 6.5, 8.0)], 0.5, 8)
+        parts.append(sphere('brass', (x, 7.0, 8.0), 0.9, 6, 8))
+    for x, mat, length in ((-20.0, 'cardigan_brown', 60.0), (20.0, 'mac_beige', 100.0)):
+        rows = []
+        for y in np.linspace(0.0, 1.0, 8):
+            row = []
+            for s in np.linspace(-1.0, 1.0, 10):
+                width = 4.0 + 18.0 * y ** 0.5
+                row.append((x + s * width, 5.0 - length * y, 6.0 + 2.0 * y + 1.6 * math.sin(s * 6.0 + y * 3.0) * y))
+            rows.append(row)
+        parts += surface(mat, np.array(rows).transpose(1, 0, 2), double=True, gap=0.4)
+    return xfs(parts, None, offset=(0.0, length if False else 100.0, 0.0))
+
+
+def kettle_tray():
+    """A tea tray: a cream electric kettle with its lead, two mugs, a
+    teaspoon in a jar of sugar and a checked tea towel folded beside it."""
+    parts = [box('teak', (-30.0, 0.0, -18.0), (30.0, 1.2, 18.0), 0.4, rounds=2)]
+    parts.append(lathe('plastic_offwhite', [(0, 1.2), (8.0, 1.2), (9.0, 6.0), (8.5, 16.0), (6.0, 20.0), (3.0, 21.0),
+                                            (0, 21.0)], 32, centre=(-14.0, 0.0, 0.0)))
+    parts += tube('plastic_offwhite', [(-22.5, 6.0, 0.0), (-26.0, 12.0, 0.0), (-24.0, 19.0, 0.0), (-18.0, 19.5, 0.0)],
+                  1.3, 8)
+    parts += tube('plastic_offwhite', [(-6.0, 12.0, 0.0), (-1.0, 16.0, 0.0)], 1.0, 8)
+    parts += tube('plastic_black', [(-22.0, 3.0, -4.0), (-28.0, 1.5, -12.0), (-36.0, 0.6, -20.0)], 0.4, 6)
+    for k, (x, mat) in enumerate(((6.0, 'vinyl_orange'), (16.0, 'enamel_bluegrey'))):
+        parts += [cylinder(mat, (x, 1.2, 8.0), 9.5, 4.0, 20), cylinder('recess_dark', (x, 10.6, 8.0), 0.2, 3.4, 20)]
+    parts += [cylinder('glass_clear', (14.0, 1.2, -8.0), 10.0, 4.0, 20),
+              cylinder('paper_white', (14.0, 1.3, -8.0), 6.0, 3.6, 20)]
+    parts += tube('chrome', [(14.0, 4.0, -8.0), (15.5, 15.0, -7.0)], 0.3, 6)
+    parts.append(box('towel_check', (28.0, 0.0, -16.0), (48.0, 2.5, 4.0), 0.6, rounds=2))
+    return parts
+
+
+MODELS.update({
+    'Blackboard_70s.obj': (blackboard, 'Wall blackboard 180x120 cm, slate with chalk notes, oak frame, chalk ledge; back z=0.'),
+    'Blackboard_70s_Small.obj': ((lambda: blackboard(120.0, 90.0, 'chalk_notes', seed=3)),
+                                 'Wall blackboard 120x90 cm, slate with chalk notes; back z=0.'),
+    'Blackboard_70s_Tally.obj': ((lambda: blackboard(400.0, 100.0, 'chalk_tally', seed=5)),
+                                 'Long blackboard 400x100 cm covered in chalk tally marks; back z=0.'),
+    'Panel_Light_70s.obj': (panel_light, 'Square 60x60 cm surface panel light on four standoffs, lit; hangs -Y.'),
+    'Panel_Light_70s_Off.obj': ((lambda: panel_light(lit=False)), 'Square 60x60 cm surface panel, off; hangs -Y.'),
+    'Panel_Light_70s_Long.obj': ((lambda: panel_light(120.0, 60.0)), 'Panel light 120x60 cm (long along X), lit; hangs -Y.'),
+    'Panel_Light_70s_Long_Off.obj': ((lambda: panel_light(120.0, 60.0, False)), 'Panel light 120x60 cm, off; hangs -Y.'),
+    'Filing_Cabinet_70s_Open.obj': (filing_cabinet_open, '4-drawer grey filing cabinet, drawers out, a folder out; front +Z.'),
+    'Filing_Cabinet_70s_Open_B.obj': ((lambda: filing_cabinet_open(4, 7)), '4-drawer filing cabinet, other drawers out.'),
+    'Filing_Cabinet_70s_5D_Open.obj': ((lambda: filing_cabinet_open(5, 3, 'steel_lightgrey', 160.0)),
+                                       '5-drawer light grey filing cabinet 160 cm, drawers out; front +Z.'),
+    'Filing_Bank_70s_Open.obj': (filing_bank_open, 'Island of eight filing cabinets back to back, drawers out.'),
+    'Filing_Bank_70s_Open_B.obj': ((lambda: filing_bank_open(1)), 'Island of eight filing cabinets, other drawers out.'),
+    'Archive_Box_70s.obj': (archive_box, 'Buff archive box 40x26x26 cm with lid and label; label end +Z.'),
+    'Archive_Box_70s_Stack.obj': (archive_stack, 'Archive boxes stacked three and two, askew.'),
+    'Archive_Box_70s_Stack_Mug.obj': ((lambda: archive_stack(2, True)), 'Archive boxes stacked, a mug left on top.'),
+    'Archive_Box_70s_Tipped.obj': (archive_box_tipped, 'Archive box dropped on its side, lid off, papers spilled to +Z.'),
+    'Box_File_70s.obj': (box_file, 'Yellow lever-arch box file standing, spine +Z.'),
+    'Box_Files_70s_Row.obj': (box_files_row, 'Five box files in a row along X, the last leaning.'),
+    'Waiting_Chairs_70s.obj': (waiting_chairs, 'Four linked orange waiting chairs on a chrome beam, along X, seats +Z.'),
+    'Flip_Chart_70s.obj': (flip_chart, 'Flip chart on a tripod easel, frantic plans and a gold star; faces +Z.'),
+    'Desk_Lamp_70s.obj': (desk_lamp, 'Cream jointed desk lamp, off, shade over +Z.'),
+    'Desk_Lamp_70s_On.obj': ((lambda: desk_lamp(True)), 'Cream jointed desk lamp, lit, shade over +Z.'),
+    'Mop_Bucket_70s.obj': (mop_bucket, 'Yellow mop bucket on castors with wringer and mop.'),
+    'Wall_Clock_70s_T0.obj': ((lambda: clock_at(9.0, 5.0, 0.0)), 'Wall clock at 9:05; back z=0.'),
+    'Wall_Clock_70s_T1.obj': ((lambda: clock_at(2.0, 40.0, 20.0)), 'Wall clock at 2:40; back z=0.'),
+    'Wall_Clock_70s_T2.obj': ((lambda: clock_at(6.0, 15.0, 45.0)), 'Wall clock at 6:15; back z=0.'),
+    'Wall_Clock_70s_T3.obj': ((lambda: clock_at(11.0, 55.0, 5.0)), 'Wall clock at 11:55; back z=0.'),
+    'Wall_Clock_70s_T4.obj': ((lambda: clock_at(4.0, 25.0, 50.0)), 'Wall clock at 4:25; back z=0.'),
+    'Wall_Clock_70s_T5.obj': ((lambda: clock_at(7.0, 32.0, 30.0)), 'Wall clock at 7:32; back z=0.'),
+    'Wall_Clock_70s_Fallen.obj': (clock_fallen, 'Wall clock fallen on the floor, face up, propped on its rim.'),
+    'Leaning_Frame_70s.obj': (leaning_frame, 'Framed woodland print 60x80 cm in a white mount, leaning on a wall.'),
+    'Leaning_Mirror_70s.obj': ((lambda: leaning_frame(True)), 'Mirror 60x80 cm in a dark frame, leaning on a wall.'),
+    'Partition_Leaning_70s.obj': (partition_leaning, 'Spare oatmeal screen panel, yellow kick panel, leaning on a wall.'),
+    'Smoke_Detector_70s.obj': (smoke_detector, 'Cream ceiling smoke detector; hangs -Y.'),
+    'Sprinkler_70s.obj': (sprinkler, 'Brass ceiling sprinkler head; hangs -Y.'),
+    'Emergency_Light_70s.obj': (emergency_light, 'Wall emergency light box with green charge lamp; back z=0.'),
+    'Thermostat_70s.obj': (thermostat, 'Cream room thermostat with a ring dial; back z=0.'),
+    'Umbrella_Stand_70s.obj': (umbrella_stand, 'Chrome umbrella stand, two umbrellas and a stick.'),
+    'Coat_Hooks_70s.obj': (coat_hooks, 'Teak rail of five brass hooks with a cardigan and a mac; back z=0, rail at 100 cm.'),
+    'Kettle_Tray_70s.obj': (kettle_tray, 'Tea tray: kettle, two mugs, sugar jar, folded tea towel.'),
+})
+
+
 # --- writing ----------------------------------------------------------------
 
 def flatten(parts):
@@ -3457,6 +4010,8 @@ PICTURES = {'whiteboard_notes.png': office_paper.whiteboard_notes, 'clock_face.p
 PICTURES.update({'scope_sine.png': office_paper.scope_sine, 'scope_radar.png': office_paper.scope_radar,
                  'cabinet_plate.png': office_paper.cabinet_plate, 'cctv_bank.png': office_paper.cctv_bank})
 PICTURES['exit_sign.png'] = office_paper.exit_sign
+PICTURES.update({'chalk_notes.png': office_paper.chalk_notes, 'chalk_tally.png': office_paper.chalk_tally,
+                 'flipchart_plans.png': office_paper.flipchart_plans, 'photo_woodland.png': office_paper.photo_woodland})
 
 
 def _png(image):
