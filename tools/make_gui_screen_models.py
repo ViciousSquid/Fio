@@ -37,11 +37,13 @@ _ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
 OUT = _ARGS[0] if _ARGS else None
 
 #: The screen material, shared by every model: white, so the GUI texture
-#: shows as it is.
+#: shows as it is. Its ``Ke`` marks it emissive: the screen lights what is in
+#: front of it in its GUI's colour (engine.screen_light).
 SCREEN_MTL = '''newmtl screen
 Ka 0.00 0.00 0.00
 Kd 1.00 1.00 1.00
 Ks 0.30 0.30 0.30
+Ke 0.30 0.30 0.30
 Pr 0.15
 Pm 0.00
 map_Kd tools/gui.png

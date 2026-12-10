@@ -75,7 +75,10 @@ MATERIALS = {
     'crt_glass': ((0.045, 0.06, 0.055), (1.0, 1.0, 1.0), 900.0, 0.05, 0.0),
     # A GUI screen (engine.gui_models): a Prop with this model shows the GUI
     # it holds for 'terminal_screen' here, dark in Play when it holds none.
-    'terminal_screen': ((1.0, 1.0, 1.0), (0.3, 0.3, 0.3), 60.0, 0.15, 0.0, ('d 1.0', 'map_Kd tools/gui.png')),
+    # Its Ke marks it emissive: it lights the desk in its GUI's colour
+    # (engine.screen_light).
+    'terminal_screen': ((1.0, 1.0, 1.0), (0.3, 0.3, 0.3), 60.0, 0.15, 0.0,
+                        ('d 1.0', 'map_Kd tools/gui.png', 'Ke %.2f %.2f %.2f' % ((0.3,) * 3))),
     'crt_mask': ((0.015, 0.015, 0.015), (0.05, 0.05, 0.05), 10.0, 0.80, 0.0),
     'recess_dark': ((0.05, 0.05, 0.05), (0.05, 0.05, 0.05), 10.0, 0.80, 0.0),
     'glass_clear': ((0.86, 0.91, 0.91), (1.0, 1.0, 1.0), 900.0, 0.03, 0.0, ('d 0.25',)),
