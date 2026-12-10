@@ -14,7 +14,9 @@ editor's Tools > Autocaulk does with one sample at the face's centre.
 Which faces can be seen is decided by tools/inside_outside.py, which works
 out the inside, the outdoors, where a player can stand outside and which
 panes they can look through. Only static opaque brushes are changed; GUI,
-glass, glow, door, mover and trigger brushes keep every face.
+glass, glow, door, mover and trigger brushes keep every face, and so does a
+brush of only default textures, which nodraw would move from the colour-lit
+path to the textured one (drawn_textured).
 
 ``apply(data)`` changes the map in place and returns the count of faces.
 Run as a script on map files: ``python tools/nodraw_outside.py maps/X.json``.
@@ -29,6 +31,17 @@ from engine import brush_faces, brush_kinds  # noqa: E402
 from engine.tool_textures import NODRAW  # noqa: E402
 
 
+def drawn_textured(brush):
+    """Whether *brush* is already drawn on the textured path. A brush of
+    only default (or skip) faces is drawn lit in its colour instead, and one
+    nodraw face would move it to the textured path, changing how every
+    other face of it looks (engine.render_table, CLASS_TEXTURED): such a
+    brush is left alone."""
+    from engine.render_table import TEX_DEFAULT, TEX_SKIP
+    return any(tex and tex not in (TEX_DEFAULT, TEX_SKIP) and not brush_faces.is_nodraw_texture(tex)
+               for tex in (brush.get('textures') or {}).values())
+
+
 def apply(data, buried=False, verbose=False):
     """Make every face turned to the void nodraw; with *buried*, also every
     face other brushes press against whole (as Tools > Autocaulk does)."""
@@ -38,7 +51,7 @@ def apply(data, buried=False, verbose=False):
     wanted = ('void', 'buried') if buried else ('void',)
     changed = 0
     for brush in data.get('brushes') or []:
-        if id(brush) not in space.opaque_ids:
+        if id(brush) not in space.opaque_ids or not drawn_textured(brush):
             continue
         textures = brush['textures']
         for tag in inside_outside.FACES:
