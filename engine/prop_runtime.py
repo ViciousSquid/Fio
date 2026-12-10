@@ -115,6 +115,9 @@ class PropSession:
         self.props = []
         self.held = None
         self.collected_ids = CollectedIds()
+        #: Props `pick` froze (id -> Prop): held where they are, never
+        #: carried, until Play stops.
+        self.frozen = {}
         self.respawn_timers = {}
         #: Props already reported as giving an item that does not resolve.
         self._reported_items = set()
@@ -229,6 +232,37 @@ class PropSession:
             self.physics.set_rest_callback(prop, self._on_rest)
             self.physics.set_kinematic(prop, False)
 
+    # -- `pick`: freeze, save -------------------------------------------------
+
+    def freeze(self, prop):
+        """Hold *prop*'s body where it is until Play stops (or unfreeze):
+        still in the way of others, never moved by them, never carried.
+        False when it has no body."""
+        physics = self.physics
+        if physics is None or physics.get_body(prop) is None:
+            return False
+        if self.held is prop:
+            self.held = None
+        physics.set_kinematic(prop, True)
+        self.frozen[id(prop)] = prop
+        return True
+
+    def unfreeze(self, prop):
+        """Let a frozen *prop* go: it falls and can be carried again."""
+        if self.frozen.pop(id(prop), None) is None:
+            return False
+        if self.physics is not None:
+            self.physics.set_kinematic(prop, False)
+        return True
+
+    def save_home(self, prop):
+        """Make where *prop* is now the place Stop puts it back to."""
+        if "_prop_home_pos" in prop.properties:
+            prop.properties["_prop_home_pos"] = list(prop.pos)
+        rotation = prop.properties.get("rotation")
+        if "_prop_home_rotation" in prop.properties and isinstance(rotation, (list, tuple)):
+            prop.properties["_prop_home_rotation"] = list(rotation)
+
     def _release(self, prop, restore_home=True):
         home = prop.properties.pop("_prop_home_pos", None)
         home_rotation = prop.properties.pop("_prop_home_rotation", None)
@@ -340,6 +374,7 @@ class PropSession:
         self._stop_rotations()
         self.pickup_clock = 0.0
         self.held = None
+        self.frozen = {}
         self.props = []
         self._by_id = {}
         self.collected_ids.clear()
@@ -543,6 +578,8 @@ class PropSession:
         for prop in candidates:
             p = prop.properties
             if p.get("disabled") or not p.get("carry_enabled", False):
+                continue
+            if id(prop) in self.frozen:
                 continue
             if p.get("collect_collected", False):
                 continue

@@ -125,13 +125,20 @@ def pick_target(ray_o, ray_d, entity_table, render_table=None,
     """What a click picks when doors and movers count too: ``('actor',
     slot)``, ``('brush', row)`` (a door or mover of *render_table*) or None,
     whichever the ray reaches first."""
+    hit = pick_target_hit(ray_o, ray_d, entity_table, render_table, min_radius)
+    return None if hit is None else hit[:2]
+
+
+def pick_target_hit(ray_o, ray_d, entity_table, render_table=None,
+                    min_radius: float = MIN_PICK_RADIUS):
+    """:func:`pick_target` with the distance: ``(kind, index, distance)``."""
     slot, t_actor = pick_actor_hit(ray_o, ray_d, entity_table, render_table, min_radius)
     row, t_brush = pick_moving_brush(ray_o, ray_d, render_table)
     if slot == NO_SLOT and row == NO_SLOT:
         return None
     if row != NO_SLOT and (slot == NO_SLOT or t_brush < t_actor):
-        return ('brush', row)
-    return ('actor', slot)
+        return ('brush', row, t_brush)
+    return ('actor', slot, t_actor)
 
 
 def pick_actor_hit(ray_o, ray_d, entity_table, render_table=None,
