@@ -111,6 +111,15 @@ class ViewHud:
     #: key prompt, for this many seconds, fading in and out over these.
     KEY_TIP_SECONDS = 6.0
     KEY_TIP_FADE = 0.6
+    #: The cycle timer (the ``cycletimer`` command): the sky cycle's clock
+    #: top left, faded in over CYCLE_TIMER_FADE seconds. On each whole
+    #: minute it swells to CYCLE_TIMER_PULSE times its size over
+    #: CYCLE_TIMER_RISE seconds and eases back over CYCLE_TIMER_FALL, counting
+    #: all the while: the minutes the cycle's lighting turns on.
+    CYCLE_TIMER_FADE = 1.0
+    CYCLE_TIMER_PULSE = 1.6
+    CYCLE_TIMER_RISE = 0.12
+    CYCLE_TIMER_FALL = 0.5
     #: The weapon-slot flash: seconds to fade in, to hold, and to fade out.
     WEAPON_SWITCH_FADE_IN = 0.08
     WEAPON_SWITCH_HOLD = 0.35
@@ -738,6 +747,7 @@ class ViewHud:
             painter.drawLine(cx, cy - size, cx, cy + size)
         msg = self.view._cached_hud_message
         prompt_key = render_state.hud_prompt_key if render_state is not None else None
+        self._draw_cycle_timer(painter, render_state, hud_margin)
         key_prompt = self._key_prompt(msg, prompt_key)
         if key_prompt is None:
             key_prompt = self._key_tip()
@@ -977,6 +987,96 @@ class ViewHud:
         if held is None or alpha <= 0.0:
             return None
         return held + (alpha,)
+
+    def show_cycle_timer(self, on=True, now=None):
+        """Show the sky cycle's clock top left from now (fading in), or
+        hide it (*on* false)."""
+        self.view._cycle_timer_at = (
+            (time.monotonic() if now is None else now) if on else None)
+
+    def cycle_timer_clock(self, render_state, now=None):
+        """The sky cycle's clock as the view should show it now: the
+        published one (it moves every engine.sky_cycle.UPDATE_INTERVAL),
+        carried on smoothly until the next arrives. None without a cycle."""
+        frame = getattr(render_state, 'sky_cycle', None) if render_state is not None else None
+        if frame is None:
+            return None
+        clock = float(frame.clock)
+        now = time.monotonic() if now is None else now
+        held = getattr(self.view, '_cycle_timer_seen', None)
+        if held is None or held[0] != clock:
+            held = self.view._cycle_timer_seen = (clock, now)
+        return clock + min(0.2, max(0.0, now - held[1]))
+
+    @staticmethod
+    def cycle_stage(frame):
+        """The name of the stage the sky cycle's lighting is in now (while
+        passing to the next, the one it is leaving)."""
+        label = str(getattr(frame, 'label', '') or '')
+        return label.split(' -> ', 1)[0].strip()
+
+    @classmethod
+    def cycle_timer_look(cls, clock, shown_for):
+        """``(text, scale, opacity)`` of the timer at *clock* seconds of the
+        cycle, *shown_for* seconds after it was asked for."""
+        whole = int(clock)
+        text = "%d:%02d" % (whole // 60, whole % 60)
+        opacity = max(0.0, min(1.0, shown_for / cls.CYCLE_TIMER_FADE))
+        scale = 1.0
+        into = clock - 60.0 * int(clock // 60.0)
+        if clock >= 60.0 and into < cls.CYCLE_TIMER_RISE + cls.CYCLE_TIMER_FALL:
+            grow = cls.CYCLE_TIMER_PULSE - 1.0
+            if into < cls.CYCLE_TIMER_RISE:
+                t = into / cls.CYCLE_TIMER_RISE
+                scale = 1.0 + grow * (1.0 - (1.0 - t) ** 2)
+            else:
+                t = (into - cls.CYCLE_TIMER_RISE) / cls.CYCLE_TIMER_FALL
+                scale = 1.0 + grow * (1.0 - t * t * (3.0 - 2.0 * t))
+        return text, scale, opacity
+
+    def _draw_cycle_timer(self, painter, render_state, margin, now=None):
+        started = getattr(self.view, '_cycle_timer_at', None)
+        if started is None:
+            return
+        now = time.monotonic() if now is None else now
+        clock = self.cycle_timer_clock(render_state, now)
+        if clock is None:
+            return
+        text, scale, opacity = self.cycle_timer_look(clock, now - started)
+        if opacity <= 0.0:
+            return
+        font = self.view._hud_msg_font
+        metrics = QFontMetrics(font)
+        # Grown about its left edge's middle, so it swells into the view.
+        x = float(margin)
+        mid = float(margin) + metrics.height() / 2.0
+        painter.save()
+        painter.setOpacity(painter.opacity() * opacity)
+        painter.translate(x, mid)
+        painter.scale(scale, scale)
+        baseline = (metrics.ascent() - metrics.descent()) / 2.0
+        painter.setFont(font)
+        painter.setPen(self.view._hud_shadow_pen)
+        painter.drawText(QPointF(2.0, baseline + 2.0), text)
+        painter.setPen(self.view._hud_grey_pen)
+        painter.drawText(QPointF(0.0, baseline), text)
+        painter.restore()
+        # The lighting's current stage, after the clock, smaller and dimmer.
+        stage = self.cycle_stage(getattr(render_state, 'sky_cycle', None))
+        if stage:
+            small = QFont(font)
+            small.setPointSizeF(max(7.0, font.pointSizeF() * 0.75))
+            painter.save()
+            painter.setOpacity(painter.opacity() * opacity * 0.75)
+            painter.setFont(small)
+            # Moved along as the clock swells, so the two never meet.
+            sx = x + (metrics.horizontalAdvance(text) + 2) * scale + metrics.horizontalAdvance('  ')
+            sy = mid + baseline
+            painter.setPen(self.view._hud_shadow_pen)
+            painter.drawText(QPointF(sx + 1.0, sy + 1.0), stage)
+            painter.setPen(self.view._hud_grey_pen)
+            painter.drawText(QPointF(sx, sy), stage)
+            painter.restore()
 
     def show_key_tip(self, text, now=None):
         """Show *text* -- ``[F11] Toggle Renderer`` -- as a key prompt for

@@ -184,3 +184,52 @@ def test_the_tip_command_reaches_the_view(main_window, monkeypatch):
     monkeypatch.setattr(view, 'show_key_tip', lambda text: shown.append(text) or True)
     ConsoleCommandHandler(main_window).handle_command('tip "[F11] Toggle Renderer"')
     assert shown == ["[F11] Toggle Renderer"]
+
+
+def test_the_cycle_timer_counts_and_swells_once_on_each_minute():
+    from engine.view_hud import ViewHud
+    look = ViewHud.cycle_timer_look
+    assert look(0.0, 0.0) == ("0:00", 1.0, 0.0)            # fading in
+    assert look(59.9, 5.0) == ("0:59", 1.0, 1.0)            # no swell before the first minute
+    rise, fall = ViewHud.CYCLE_TIMER_RISE, ViewHud.CYCLE_TIMER_FALL
+    for minute in (60.0, 120.0, 180.0):
+        text, top, _ = look(minute + rise, 5.0)
+        assert top == pytest.approx(ViewHud.CYCLE_TIMER_PULSE)
+        assert text == "%d:00" % (minute // 60)               # still counting
+        assert 1.0 < look(minute + rise + fall / 2, 5.0)[1] < top
+        assert look(minute + rise + fall + 0.01, 5.0)[1] == 1.0
+    assert look(61.0, 5.0) == ("1:01", 1.0, 1.0)
+    assert look(125.4, 5.0)[0] == "2:05"
+
+
+def test_the_cycle_timer_follows_the_cycle_clock_smoothly():
+    from types import SimpleNamespace
+    hud = _hud()
+    state = SimpleNamespace(sky_cycle=SimpleNamespace(clock=30.0, label="Day"))
+    assert hud.cycle_timer_clock(state, now=1.0) == 30.0
+    assert hud.cycle_timer_clock(state, now=1.05) == pytest.approx(30.05)
+    assert hud.cycle_timer_clock(state, now=9.0) == pytest.approx(30.2)   # waits for the next
+    state.sky_cycle = SimpleNamespace(clock=30.1, label="Day")
+    assert hud.cycle_timer_clock(state, now=9.0) == 30.1
+    assert hud.cycle_timer_clock(SimpleNamespace(sky_cycle=None), now=9.0) is None
+
+
+def test_the_cycletimer_command_reaches_the_view(main_window, monkeypatch):
+    from editor.console_commands import ConsoleCommandHandler
+    view = main_window.view_3d
+    asked = []
+    monkeypatch.setattr(type(view), 'play_mode', property(lambda self: True), raising=False)
+    monkeypatch.setattr(view, 'show_cycle_timer', asked.append)
+    handler = ConsoleCommandHandler(main_window)
+    handler.handle_command('cycletimer on')
+    handler.handle_command('cycletimer off')
+    handler.handle_command('cycletimer')
+    assert asked == [True, False, True]
+
+
+def test_the_timer_names_the_lightings_current_stage():
+    from types import SimpleNamespace
+    from engine.view_hud import ViewHud
+    assert ViewHud.cycle_stage(SimpleNamespace(label="Day")) == "Day"
+    assert ViewHud.cycle_stage(SimpleNamespace(label="Golden hour -> Dusk 42%")) == "Golden hour"
+    assert ViewHud.cycle_stage(None) == ""

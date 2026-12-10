@@ -252,9 +252,11 @@ def sun_patch(things):
 
 
 #: Run when the player spawns, in turn: a key tip -- the F11 keycap with
-#: "Toggle Renderer", drawn as the use prompt -- and a message on the play
-#: view's message line (shown for seven seconds).
-NOTICES = ('tip "[F11] Toggle Renderer"', 'message "A day/night cycle takes 1 minute"')
+#: "Toggle Renderer", drawn as the use prompt -- a message on the play
+#: view's message line (shown for seven seconds), and the cycle timer: the
+#: sky cycle's clock top left, pulsing on each minute the lighting turns.
+NOTICES = ('tip "[F11] Toggle Renderer"', 'message "2 minute mini engine showcase"',
+           'cycletimer on')
 
 
 def spawn_notices(start):
