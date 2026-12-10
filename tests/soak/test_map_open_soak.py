@@ -25,7 +25,7 @@ from engine.change_journal import JOURNAL     # noqa: E402
 pytestmark = [pytest.mark.qt, pytest.mark.soak, pytest.mark.slow]
 
 MAPS = ("maps/_SHOWCASE.json", "maps/MonsterTest.json",
-        "maps/Office_Corridor.json", "maps/Portal_Test.json")
+        "maps/Office_Floor.json", "maps/Portal_Test.json")
 
 
 def _live_sinks():

@@ -4,7 +4,7 @@
 
 # LevelChanger
 
-A **LevelChanger** (`type: "levelchanger"`, class `editor.things.LevelChanger`) takes the player to another map, optionally to a named [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start) there. Place one with 2D view right-click on empty space → **LevelChanger**. Examples: `maps/Office_Corridor.json`, `maps/Simple_Map_Test_Extended.json`.
+A **LevelChanger** (`type: "levelchanger"`, class `editor.things.LevelChanger`) takes the player to another map, optionally to a named [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start) there. Place one with 2D view right-click on empty space → **LevelChanger**. Examples: `maps/Office_Floor.json`, `maps/Simple_Map_Test_Extended.json`.
 
 ## Properties
 

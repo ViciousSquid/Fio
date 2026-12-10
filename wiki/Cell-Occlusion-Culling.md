@@ -415,8 +415,8 @@ Readable attributes on the renderer instance (used by tools and tests; private n
 Drives the real editor host (load map, enter Play, step the logic thread by hand, paint) for a fixed frame count and prints one JSON object per map. `--occlusion` sets `renderer.occlusion_culling` after Play starts; without it `settings.ini` decides. Needs a display with OpenGL:
 
 ```bash
-xvfb-run -a python tools/bench_compare.py --occlusion off --json off.json maps/Office_Corridor.json
-xvfb-run -a python tools/bench_compare.py --occlusion on  --json on.json  maps/Office_Corridor.json
+xvfb-run -a python tools/bench_compare.py --occlusion off --json off.json maps/Office_Floor.json
+xvfb-run -a python tools/bench_compare.py --occlusion on  --json on.json  maps/Office_Floor.json
 ```
 
 Occlusion fields in each result (present when the renderer has `occlusion_book`):

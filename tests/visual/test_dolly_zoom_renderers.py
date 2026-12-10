@@ -3,7 +3,7 @@
 The widened angle is published with the frame (``render_state.view_fov``)
 and QtGameView builds the frame's projection from it before handing the
 frame to whichever renderer draws, so Classic and HD_High draw the same
-wider lens. Walked east through Office_Corridor's Dolly_Trigger, each
+wider lens. Walked east through Office_Floor's Dolly_Trigger, each
 renderer's frame is drawn with the projection of the widened angle.
 """
 
@@ -23,7 +23,7 @@ pytestmark = [pytest.mark.gl, pytest.mark.qt]
 def test_the_dolly_widens_the_lens_each_renderer_draws_with(fio_session, renderer, tmp_path):
     from engine.qt_game_view import perspective_projection
 
-    with open(repo_path('maps', 'Office_Corridor.json'), encoding='utf-8') as handle:
+    with open(repo_path('maps', 'Office_Floor.json'), encoding='utf-8') as handle:
         level = json.load(handle)
     start = next(t for t in level['things'] if t['type'] == 'playerstart')
     start['pos'] = [-60.0, 96.0, -304.0]

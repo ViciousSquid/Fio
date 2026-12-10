@@ -8,7 +8,7 @@ pytest.importorskip("PyQt5")
 
 pytestmark = [pytest.mark.qt, pytest.mark.integration]
 
-MAP = "maps/Office_Corridor.json"
+MAP = "maps/Office_Floor.json"
 
 
 def _frames(session, count):

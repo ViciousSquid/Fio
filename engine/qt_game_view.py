@@ -79,7 +79,7 @@ from engine.kiosk_surface import (NativeKioskSurface, NativePresentationError,
                                   PresentationStats)
 from .sysmon import SysMon
 from .view_audio import ViewAudio
-from .view_hud import ViewHud
+from .view_hud import PLAY_MODE_KEYS, ViewHud
 from .view_messages import ViewMessages
 from .view_pause import ViewPause
 from .view_terrain_edit import ViewTerrainEdit
@@ -2319,7 +2319,8 @@ class QtGameView(QOpenGLWidget):
             self.game_state.consume_mouse_delta()
             self.game_state.set_mouse_delta(0.0, 0.0)
 
-            self._play_mode_hint = "ESC to Pause, F12 Fullscreen"
+            # Drawn as keycaps, each with its word (engine.view_hud).
+            self._play_mode_hint = PLAY_MODE_KEYS
             self._play_mode_hint_timer.start(3000)
 
             self.hud._reload_hud_settings()

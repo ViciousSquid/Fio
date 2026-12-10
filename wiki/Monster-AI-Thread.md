@@ -233,7 +233,9 @@ Noise events are recorded by the logic thread in `LogicCombat._emit_noise_event(
 | `explosion` | An explosion, at its centre | `2.0` |
 | `portal` | The player passing through a portal, at both ends | `0.6` |
 
-Only monsters with `can_hear` true hear. A monster's hearing range is its **`sight` property** (default `MONSTER_SIGHT_RANGE`), times `ALERTED_HEARING_MULT` while it is more alert, times the event's loudness. It hears the nearest event within that reach, no older than `NOISE_HEARD_SECONDS`, that reaches it along a clear line: sound does not travel through walls. The line runs from `SOUND_RISE` above where the sound was made to the listener (`sound_reaches`, the same wall test monster sight uses), so an open doorway lets a sound through and a closed door blocks it. The console command `debugsounds [on|off]` draws each noise's reach on the floor in Play, cut by walls.
+Only monsters with `can_hear` true hear. A monster's hearing range is its **`sight` property** (default `MONSTER_SIGHT_RANGE`), times `ALERTED_HEARING_MULT` while it is more alert, times the event's loudness. It hears the nearest event within that reach, no older than `NOISE_HEARD_SECONDS`, that reaches it along a clear line: sound does not travel through walls. The line runs from `SOUND_RISE` above where the sound was made to the listener (`sound_reaches` over `SpatialGrid.has_line_of_sound`: the wall test monster sight uses, with every door left out), so a doorway lets a sound through whether its door is open or shut. The console command `debugsounds [on|off]` draws each noise's reach on the floor in Play, cut by walls and not by doors.
+
+Human type monsters open doors as they walk and remember the doors they went through while investigating, to go back through them before walking home or resuming a patrol (`engine/monster_doors.py`; see [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster#doors)). The AI thread only reads door state; it asks for a door to open through `LogicMovers.request_monster_open`, a queue the logic thread drains at the start of its door tick.
 
 ### Alert constants
 

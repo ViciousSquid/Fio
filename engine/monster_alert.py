@@ -68,13 +68,20 @@ once it has settled): suspicious, hearing ALERTED_HEARING_MULT further, its
 ``alert`` phase ALERTED_ALERT_SECONDS long. Then calm. That spell changes
 behaviour, not the icon.
 
-Sound does not travel through walls: a noise or a shout reaches a listener
-in reach only along a clear line from (just above) where the sound was made
-to the listener's position (:func:`sound_reaches`, over
-``MonsterAI._has_line_of_sight``: SpatialGrid.has_line_of_sight, the wall
-test monster sight uses), tested once per noise and listener and only for
-listeners already in reach. An open
-doorway on the line lets it through; a closed door blocks it.
+Sound does not travel through walls, but it does through doors: a noise or
+a shout reaches a listener in reach only along a line from (just above)
+where the sound was made to the listener's position that meets no wall
+(:func:`sound_reaches`, over ``MonsterAI._has_line_of_sound``:
+SpatialGrid.has_line_of_sound, the wall test monster sight uses with every
+door left out), tested once per noise and listener and only for listeners
+already in reach. A doorway on the line lets it through, its door open or
+shut; a mover blocks it as a wall does.
+
+A human type monster opens the doors in its way as it walks (investigating,
+hunting, going home, patrolling), and remembers the doors it went through
+while investigating, to go back through them before it walks home or
+resumes its patrol: engine.monster_doors. A walk waiting at a door is not
+stuck.
 
 Sleeping and parked (BigWorld distant or dormant) monsters notice none of
 this but a noise (a sleeping monster still wakes to the player's own noises,
@@ -102,7 +109,11 @@ savegame keeps it):
   'elapsed', 'stuck', 'best', 'look', 'look_from', 'patrol'}``, phase
   ``alert`` (standing, "!"), ``investigate`` (walking, "?"), ``look``
   (turning, "?"), ``hunt`` (walking at the player it glanced, red "!") or
-  ``return`` (walking home).
+  ``return`` (walking home; or, ``patrol`` true, back through the doors it
+  went through before it resumes its route; ``leg`` names the stretch it
+  walks);
+* ``door_trail``: the doors it went through investigating, its way back
+  (engine.monster_doors).
 """
 
 from __future__ import annotations
@@ -202,9 +213,10 @@ def hearing_range(props, state):
 
 def sound_reaches(line_of_sight, source, point):
     """Whether a sound made at *source* reaches *point* (a listener's
-    position) along a clear line: *line_of_sight* is the wall test monster
-    sight uses (``MonsterAI._has_line_of_sight``, i.e.
-    SpatialGrid.has_line_of_sight), from SOUND_RISE above *source*. Every
+    position) along a line that meets no wall: *line_of_sight* is the wall
+    test for sound (``MonsterAI._has_line_of_sound``, i.e.
+    SpatialGrid.has_line_of_sound: line of sight's, doors left out), from
+    SOUND_RISE above *source*. Every
     sound test is this one function, and the ``debugsounds`` overlay is meant
     to cut its discs with it too, so what it shows is what monsters hear.
 
@@ -451,9 +463,10 @@ class MonsterAlerts:
 
     def _line_of_sound(self, source, listener):
         """Whether the sound made at *source* reaches *listener* (its
-        position) along a clear line: :func:`sound_reaches`."""
+        position) through no wall (doors let it through):
+        :func:`sound_reaches`."""
         self.sound_line_tests += 1
-        return sound_reaches(self.ai._has_line_of_sight, source, listener.pos)
+        return sound_reaches(self.ai._has_line_of_sound, source, listener.pos)
 
     # -- who is about -----------------------------------------------------------
 
@@ -521,7 +534,7 @@ class MonsterAlerts:
             if dist_sq > reach * reach:
                 continue
             if not self._line_of_sound(at, listener):
-                continue                # the shout does not go through walls
+                continue                # the shout does not go through walls (doors, it does)
             self.perceived(listener, 'shout', at, state=st, shouter=shouter)
 
     # -- reactions hooked into what already happens ------------------------------
@@ -685,6 +698,7 @@ class MonsterAlerts:
             st.pop('alertness', None)
             st.pop('chasing', None)
             st.pop('seen_icon', None)
+            self.ai.doors.clear(st)
             st['awareness'] = AWARENESS_CALM
         self.active.pop(id(monster), None)
         if monster.properties.get('alert_icon'):
@@ -741,14 +755,14 @@ class MonsterAlerts:
                 self._start_look(monster, st, inv)
             else:
                 moved = (can_walk and self._reachable(monster, here, target, inv)
-                         and self._walk(monster, target, here, mtype, delta))
+                         and self._walk(monster, target, here, mtype, delta, st))
                 if moved:
                     dist = self._distance(target, glm.vec3(monster.pos), mtype)
                 best = inv.get('best')
                 if best is None or dist < best - INVESTIGATE_PROGRESS:
                     inv['best'] = dist
                     inv['stuck'] = 0.0
-                else:
+                elif moved is not None:         # None: waiting at a door
                     inv['stuck'] = float(inv.get('stuck', 0.0)) + delta
                     if inv['stuck'] >= INVESTIGATE_STUCK_SECONDS:
                         self._start_look(monster, st, inv)
@@ -780,39 +794,60 @@ class MonsterAlerts:
 
     def _give_up(self, monster, st, inv):
         """Done looking (or out of time): back to the route, or home; more
-        alert for a while."""
+        alert for a while. Back through any doors it went through first."""
         st['alertness'] = ALERTED_SECONDS
         self.active[id(monster)] = monster
-        if inv.get('patrol') or 'home' not in st:
+        patrol = bool(inv.get('patrol'))
+        if 'home' not in st or (patrol and not st.get('door_trail')):
             st.pop('investigation', None)
             self._show(monster, st)
             return False            # the patrol carries on this very tick
         st['investigation'] = {'kind': inv.get('kind'), 'phase': 'return',
-                               'patrol': False, 'stuck': 0.0, 'best': None}
+                               'patrol': patrol, 'stuck': 0.0, 'best': None}
         self._show(monster, st)
         return True
 
     def _return_home(self, monster, st, inv, mtype, delta, can_walk):
-        home = glm.vec3(*st['home'])
+        """Walking home -- back through the doors it went through first
+        (engine.monster_doors.MonsterDoors.way_back); a patrolling monster
+        back through them resumes its route."""
         here = glm.vec3(monster.pos)
-        dist = self._distance(home, here, mtype)
-        if dist <= HOME_ARRIVE_DISTANCE:
+        back = self.ai.doors.way_back(st, here) if st.get('door_trail') else None
+        if back is None:
+            if inv.get('patrol'):
+                st.pop('investigation', None)
+                self._show(monster, st)
+                return False            # the patrol carries on this very tick
+            goal, leg = glm.vec3(*st['home']), 'home'
+        else:
+            goal, leg = back
+        if inv.get('leg') != leg:
+            inv['leg'] = leg            # a new stretch: its own progress
+            inv['best'] = None
+            inv['stuck'] = 0.0
+        dist = self._distance(goal, here, mtype)
+        if back is None and dist <= HOME_ARRIVE_DISTANCE:
             set_angle(monster, st.get('home_angle', monster.properties.get('angle', 0.0)))
             st.pop('investigation', None)
             self._show(monster, st)
             return True
-        moved = (can_walk and self._reachable(monster, here, home, inv)
-                 and self._walk(monster, home, here, mtype, delta))
+        moved = (can_walk and self._reachable(monster, here, goal, inv)
+                 and self._walk(monster, goal, here, mtype, delta, st))
         if moved:
-            dist = self._distance(home, glm.vec3(monster.pos), mtype)
+            dist = self._distance(goal, glm.vec3(monster.pos), mtype)
         best = inv.get('best')
         if best is None or dist < best - INVESTIGATE_PROGRESS:
             inv['best'] = dist
             inv['stuck'] = 0.0
-        else:
+        elif moved is not None:             # None: waiting at a door
             inv['stuck'] = float(inv.get('stuck', 0.0)) + delta
             if inv['stuck'] >= RETURN_STUCK_SECONDS:
+                if back is not None:
+                    self.ai.doors.drop_leg(st)    # that way back is lost
+                    inv['leg'] = None
+                    return True
                 st.pop('investigation', None)     # cannot get home: stays
+                self.ai.doors.clear(st)
                 self._show(monster, st)
         return True
 
@@ -830,7 +865,7 @@ class MonsterAlerts:
         here = glm.vec3(monster.pos)
         target = glm.vec3(player_pos)
         if can_walk and self._reachable(monster, here, target, inv):
-            self._walk(monster, target, here, mtype, delta)
+            self._walk(monster, target, here, mtype, delta, st)
         return True
 
     def _reachable(self, monster, here, target, inv):
@@ -884,8 +919,11 @@ class MonsterAlerts:
             return glm.length(target - here)
         return glm.length(self.ai._ground_vector(target, here))
 
-    def _walk(self, monster, target, here, mtype, delta):
-        """One step toward *target*, sliding along walls; True if it moved."""
+    def _walk(self, monster, target, here, mtype, delta, st=None):
+        """One step toward *target*, sliding along walls; True if it moved,
+        False if it did not, None if it waits at a door (a human type
+        monster, state *st*, opens the doors in its way and remembers those
+        it went through: engine.monster_doors)."""
         ai = self.ai
         direction = target - here
         length = glm.length(direction)
@@ -897,12 +935,18 @@ class MonsterAlerts:
             if direction is None:
                 return False
         face_direction(monster, direction)
+        doors = ai.doors
+        door_work = st is not None and doors.wanted(monster)
+        if door_work and doors.before_step(monster, st, here, direction, length, delta):
+            return None                 # waiting, facing the door
         moved = ai._try_step(here, direction * MONSTER_MOVE_SPEED * delta)
         if moved is None:
             return False
         if mtype == 'flying' and moved.y < here.y:
             moved = ai._floor_clamp(monster, moved)      # never into the floor
         monster.pos = [moved.x, moved.y, moved.z]
+        if door_work:
+            doors.after_step(monster, st, here, moved)
         return True
 
     def _sees_player(self, monster, player_pos, cone):

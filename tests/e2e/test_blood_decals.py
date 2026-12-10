@@ -135,7 +135,7 @@ def test_a_new_session_starts_clean(fio_session):
 def test_one_decal_paints_the_wall_the_floor_and_the_corner_between(fio_session):
     import glm
     from engine.decal_table import WALL
-    session = fio_session("maps/Office_Corridor.json", size=(320, 240))
+    session = fio_session("maps/Office_Floor.json", size=(320, 240))
     view = session.view
     if view.renderer is None or not view.renderer.ready:
         pytest.skip("no OpenGL context")

@@ -4,10 +4,11 @@ Experimental debug overlay. A noise event (engine.logic_combat:
 ``LogicCombat.get_recent_noise_events``) reaches ``MONSTER_SIGHT_RANGE *
 loudness`` -- a monster's hearing range is its ``sight`` property, which
 defaults to that (engine.monster_alert: ``hearing_range``) -- and is stopped by
-walls the way line of sight is. :func:`sound_reach_polygon` is that shape: rays
-fanned out in the horizontal plane, each cut where line of sight's own test
-(``SpatialGrid.ray_hit_distances``) meets a wall. A monster standing inside it,
-within its own range, has a clear line to the noise.
+walls the way line of sight is -- but not by doors, open or shut, which a sound
+goes through. :func:`sound_reach_polygon` is that shape: rays fanned out in the
+horizontal plane, each cut where line of sight's own test with doors left out
+(``SpatialGrid.sound_hit_distances``) meets a wall. A monster standing inside
+it, within its own range, has a clear line to the noise.
 
 :class:`SoundReachOverlay` keeps one polygon per live event, computed once when
 the event first appears and dropped when it ages out; drawing only fades it.

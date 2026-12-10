@@ -83,7 +83,7 @@
   },
   "inconsistencies": {}
  },
- "Office_Corridor.json": {
+ "Office_Floor.json": {
   "brushes": 247,
   "digest": "26e3333962efac81f81c581189fa5c40d9631ba645b4d437fd3aa85576b3f71b",
   "encodings": {
@@ -97,6 +97,15 @@
   "digest": "ab24241a4d6cde876dc7730c50b33ee3e1ac2b0aa5f31b5b6416b52438c0d65d",
   "encodings": {
    "box": 15,
+   "convex": 2
+  },
+  "inconsistencies": {}
+ },
+ "Projector_Test.json": {
+  "brushes": 56,
+  "digest": "d5bb4f0d4327e5177ed43119a4490fe1e5fd331f595734d2963b235863afb9b3",
+  "encodings": {
+   "box": 54,
    "convex": 2
   },
   "inconsistencies": {}

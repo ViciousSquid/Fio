@@ -5,9 +5,9 @@ brick, a black marble floor, a giant curved LED wall in the north-east
 corner with smoke drifting over it, the boardroom table and black leather
 sofas.
 
-It is the room as it was first built off ``maps/Office_Corridor.json``
+It is the room as it was first built off ``maps/Office_Floor.json``
 (the corridor is going 1970s; this one stays as it is). The pieces come
-from ``tools/make_office_corridor_rooms.py``: the room, its north wall and
+from ``tools/make_office_floor.py``: the room, its north wall and
 door (locked: there is no corridor behind it here), its east wall, the
 furniture and the lights. The PlayerStart stands inside the door.
 
@@ -21,7 +21,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-import make_office_corridor_rooms as rooms  # noqa: E402
+import make_office_floor as rooms  # noqa: E402
 
 OUT = os.path.join(ROOT, 'maps', 'conference_room.json')
 #: The pieces of the corridor's south wall that close the room's north side:

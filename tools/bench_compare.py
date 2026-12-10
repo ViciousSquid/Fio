@@ -60,7 +60,7 @@ DEFAULT_MAPS = [
     "maps/MonsterTest.json",
     "maps/Terrain_Test_medium.json",
     "maps/Portal_Test.json",
-    "maps/Office_Corridor.json",
+    "maps/Office_Floor.json",
 ]
 
 

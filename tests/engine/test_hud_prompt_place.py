@@ -1,0 +1,28 @@
+"""settings.ini [Display] prompt: where Play's key hint shows."""
+import configparser
+
+from engine.view_hud import PLAY_MODE_KEYS, prompt_place
+
+
+def _config(value=None):
+    config = configparser.ConfigParser()
+    config.add_section('Display')
+    if value is not None:
+        config.set('Display', 'prompt', value)
+    return config
+
+
+def test_the_hint_is_escape_and_f12():
+    assert PLAY_MODE_KEYS == (('ESC', 'Pause'), ('F12', 'Fullscreen'))
+
+
+def test_top_is_the_default_and_any_other_value_reads_as_it():
+    assert prompt_place(_config()) == 'top'
+    assert prompt_place(_config('sideways')) == 'top'
+    assert prompt_place(configparser.ConfigParser()) == 'top'
+
+
+def test_bottom_and_off_and_case():
+    assert prompt_place(_config('bottom')) == 'bottom'
+    assert prompt_place(_config(' Off ')) == 'off'
+    assert prompt_place(_config('TOP')) == 'top'

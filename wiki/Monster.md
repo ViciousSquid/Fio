@@ -56,7 +56,7 @@ An awake monster reacts to what it notices, and an icon over its head shows what
 
 Things that start an investigation:
 
-- a player noise (gunfire, a splash, a portal transit, an explosion), if **Can hear gunfire** is ticked and the noise is within its hearing range (the **Hearing range** value, scaled by how loud the noise is) along a clear line;
+- a player noise (gunfire, a splash, a portal transit, an explosion), if **Can hear gunfire** is ticked and the noise is within its hearing range (the **Hearing range** value, scaled by how loud the noise is) along a line through no wall (doors, open or shut, let sound through);
 - a shout from a monster that has just spotted the player (shouts do not chain);
 - a dead monster seen while patrolling or investigating (once per body; the look-around lasts longer);
 - another monster dying in view;
@@ -64,6 +64,17 @@ Things that start an investigation:
 - a player's bullet striking, or projectile passing, within 192 units of it.
 
 While it investigates, a monster also glances along its facing: the player within 2048 units, within 50° of its facing and in clear line of sight, is spotted even beyond sight range. An investigation never lasts longer than 20 s. Afterwards a patrolling monster resumes its route; any other walks back to where it started and faces the way it faced. For 30 s after giving up it is more alert: it hears 1.5 times as far and its yellow "!" phase is shorter.
+
+## Doors
+
+A human type monster (`monster_type` `human`; a flyer is not one) opens doors (`engine/monster_doors.py`):
+
+- **Opening.** Walking (investigating, hunting, going home or patrolling), it looks for a door just ahead of it: within 64 units of its box, found through the spatial grid among the doors near it. A shut door that is neither locked nor needs a key is opened (a swinging door opens away from the monster); the monster stops facing it and waits until it is fully open, then walks through. While it is in the doorway the door is kept open a little longer, so it does not shut on it. A locked door is a wall to it, and a door that does not open within 6 s is given up on: the monster carries on as it would without doors. Waiting at a door does not count as being stuck.
+- **The way back.** A monster that goes through a door while investigating remembers it (up to 8 doors). When it gives up, it first goes back through those doors in reverse order, opening any that have shut, and only then walks home or resumes its patrol route. Going back through a door during a new investigation forgets it.
+- **Hearing.** Sound travels through doors, so a monster may hear the player behind a shut door, open it and come to look.
+- **Cost.** Only a walking monster looks for doors, and only at the doors near it. There is no path-finding: each stretch is the same straight walk monsters always take, so a doorway has to be in line with where the monster is going and wide enough for its 200-unit box.
+
+The AI thread never changes a door itself. It asks the logic thread, which opens the door at its next door tick, as if the door had been used (`OnOpen` fires).
 
 ## Movement and physics
 
@@ -89,6 +100,9 @@ While it investigates, a monster also glances along its facing: the player withi
 | `INVESTIGATE_LOOK_RANGE`, `INVESTIGATE_LOOK_HALF_ANGLE` | 2048, 50° |
 | `ALERTED_SECONDS`, `ALERTED_HEARING_MULT` | 30.0, 1.5 |
 | `SHOT_NOTICE_RADIUS` | 192 |
+| `MONSTER_OPENS_DOORS` | `human`: yes, `flying`: no |
+| `DOOR_REACH`, `DOOR_WAIT_SECONDS`, `DOOR_HOLD_SECONDS` | 64, 6.0 s, 1.0 s |
+| `DOOR_TRAIL_MAX`, `DOOR_TRAIL_CLEAR`, `DOOR_TRAIL_ARRIVE` | 8, 32, 32 |
 
 ## Inputs
 
