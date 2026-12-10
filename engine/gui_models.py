@@ -209,6 +209,7 @@ def forget():
     """Read every model's screens again (a model file changed)."""
     _SCREENS.clear()
     _BY_NAME.clear()
+    _FRAMES.clear()
 
 
 def screen_things(things):
@@ -269,13 +270,47 @@ def _unturn(u, v):
     return v, 1.0 - u
 
 
+#: ``(id(thing), material) -> (signature, FaceFrame, thing, Screen)``: the frames worked
+#: out last, reused while the Prop has not moved, turned or changed model.
+#: The view asks every frame and the GUI's aim test every tick, for every
+#: screen of the map; working one out is ~40 us, comparing ~4 us.
+_FRAMES = {}
+#: The cache is dropped whole past this many entries (a map's screens are
+#: far fewer; this only bounds a long session of spawns and deletions).
+_FRAMES_MAX = 8192
+
+
 def face_frame(thing, material, layout=None):
     """The :class:`engine.gui_surface.FaceFrame` of the screen *material*
     of the model *thing* shows, where the Prop is now; None if there is none."""
-    from engine.gui_surface import FaceFrame, _number
+    from engine.gui_surface import _number
     screen = screens(model_path_of(thing)).get(material) if _properties(thing) is not None else None
     if screen is None:
         return None
+    from engine.entity_table import _model_transform_columns
+    try:
+        columns = tuple(_model_transform_columns(thing)[0])
+        pos = tuple(float(v) for v in list(thing.pos)[:3])
+    except (TypeError, ValueError, AttributeError):
+        return _face_frame(thing, screen, layout)
+    turns = int(round(_number((layout or {}).get('rotation', 0), 0) / 90.0)) % 4
+    signature = (turns, columns, pos)
+    key = (id(thing), material)
+    held = _FRAMES.get(key)
+    # The thing and the screen themselves are held and compared, so an id
+    # reused by another object never finds this one's frame.
+    if (held is not None and held[0] == signature and held[2] is thing
+            and held[3] is screen):
+        return held[1]
+    frame = _face_frame(thing, screen, layout)
+    if len(_FRAMES) >= _FRAMES_MAX:
+        _FRAMES.clear()
+    _FRAMES[key] = (signature, frame, thing, screen)
+    return frame
+
+
+def _face_frame(thing, screen, layout):
+    from engine.gui_surface import FaceFrame, _number
     basis, pos = _placement(thing)
     try:
         inverse_t = np.linalg.inv(basis).T

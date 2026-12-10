@@ -788,6 +788,37 @@ def layout_bindings(layout):
     return found
 
 
+#: Element types the player uses or that move on their own.
+INTERACTIVE_TYPES = ('button', 'list', 'flapboard')
+#: ``id(layout) -> (revision, layout, interactive)``: see :func:`is_interactive`.
+_INTERACTIVE = {}
+
+
+def is_interactive(layout):
+    """Whether *layout* can change while it is shown, so the view must work
+    it out again every frame: it has something to use (a button, a list), a
+    split-flap board, text or a condition bound to a value, or pages.
+
+    Anything else -- a terminal's mail, a sign -- looks the same every frame:
+    it is baked once (its animations drawn in, as a still) and then drawn as
+    a picture, with no lookups, hover or animation per frame
+    (engine.gui_surface_gl). Remembered per layout until any GUI changes
+    (:data:`revision`)."""
+    if not isinstance(layout, dict):
+        return False
+    held = _INTERACTIVE.get(id(layout))
+    if held is not None and held[0] == revision and held[1] is layout:
+        return held[2]
+    interactive = bool(
+        layout.get('pages')
+        or any(e.get('type') in INTERACTIVE_TYPES for e in elements(layout))
+        or layout_bindings(layout))
+    if len(_INTERACTIVE) > 4096:
+        _INTERACTIVE.clear()
+    _INTERACTIVE[id(layout)] = (revision, layout, interactive)
+    return interactive
+
+
 def bound_values(layout, lookup):
     """The values the layout reads now, as a hashable tuple: a bake made
     from other values is out of date."""

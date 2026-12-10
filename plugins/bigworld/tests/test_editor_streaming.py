@@ -190,11 +190,13 @@ def test_whole_world_toggle_keeps_edits_and_history_and_returns_to_local_cells(m
 
 
 @pytest.mark.parametrize('show_whole_world', [True, False])
-def test_map_load_shows_the_whole_world_by_default_and_honours_opt_out(main_window, show_whole_world):
+def test_map_load_streams_cells_by_default_and_honours_opt_in(main_window, show_whole_world):
+    # Streaming is the default: a map's own editor_streaming setting is what
+    # decides, rather than a global preference loading every cell anyway.
     action = main_window.show_whole_world_action
-    assert action.isChecked()
-    if not show_whole_world:
-        _show_whole_world(action, False)
+    assert not action.isChecked()
+    if show_whole_world:
+        _show_whole_world(action, True)
     assert main_window._load_level(level())
     assert main_window.state.editor_stream.whole_world is show_whole_world
     assert ('far-brush' in ids(main_window.state)) is show_whole_world

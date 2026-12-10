@@ -212,6 +212,18 @@ class LogicSession:
             logic.parenting_runtime._init_parented_portals()
             logic.parenting_runtime._init_parented_decals()
 
+            # Before any of the world is built: a streaming plugin (Big World)
+            # says what need not be built up-front -- the props far from the
+            # start -- and builds it as the player comes near.
+            logic.collision_runtime.clear_deferred_models()
+            prepare = getattr(logic.plugins, 'dispatch_play_prepare', None)
+            if prepare is not None:
+                try:
+                    prepare(logic)
+                except Exception as exc:
+                    print("[LogicThread] plugin play-prepare dispatch failed: "
+                          f"{exc}")
+
             # Bake swept-mesh collision for angled (clipped/convex) brushes so
             # they collide as real slopes/wedges. Must run before the spatial
             # grid is populated below so the grid indexes them by true bounds.
@@ -429,6 +441,7 @@ class LogicSession:
             logic.parenting_runtime._reset_parented_decals()
             logic.collision_runtime.clear_angled_brush_collision()
             logic.collision_runtime.forget_model_files()
+            logic.collision_runtime.clear_deferred_models()
             logic.interaction_runtime.current_hud_message = ""
             logic.interaction_runtime.reset_hints()
             logic.interaction_runtime.current_hud_key_name = None

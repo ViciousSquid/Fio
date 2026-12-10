@@ -168,24 +168,37 @@ class _Scan:
     def model(self, name, wanted_by):
         """A model, as the renderer's ``load_model`` finds it, then the
         material library and textures it names."""
-        from engine.asset_paths import confined_path, project_asset_path
         if not name:
             return
         text = str(name)
+        # Resolved once per name: a map places the same few hundred models
+        # thousands of times, and resolving one is a realpath and a lookup.
+        # A missing one is still reported for every thing that wants it.
+        resolved = self.__dict__.setdefault('_models', {})
+        found = resolved.get(text)
+        if found is None:
+            found = resolved[text] = self._resolve_model(text)
+        full, missing = found
+        if missing:
+            self.report(missing, 'model', wanted_by)
+        elif full:
+            self.model_companions(full, wanted_by)
+
+    def _resolve_model(self, text):
+        """``(path, None)`` of the model file *text* names, ``(None,
+        missing path)`` when it is not there, or ``(None, None)`` for a name
+        that resolves to nothing to report."""
+        from engine.asset_paths import confined_path, project_asset_path
         normalised = os.path.normpath(text.replace('/', os.sep).replace('\\', os.sep))
         bare = None if os.path.isabs(normalised) else confined_path('assets', 'models', text)
         if bare and self.exists(bare):
-            full = bare
-        else:
-            full = project_asset_path(text)
-            if full is None:
-                if bare:
-                    self.report(bare, 'model', wanted_by)
-                return
-            if not self.exists(full):
-                self.report(full, 'model', wanted_by)
-                return
-        self.model_companions(full, wanted_by)
+            return bare, None
+        full = project_asset_path(text)
+        if full is None:
+            return None, bare or None
+        if not self.exists(full):
+            return None, full
+        return full, None
 
     def model_companions(self, path, wanted_by):
         """An OBJ's material library and its map_Kd/map_Ka textures, a glTF's

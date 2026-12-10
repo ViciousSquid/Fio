@@ -56,7 +56,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `prompt` | `top`, `bottom` or `off` | `top` | `top` | Edit settings.ini | Where Play's opening hint (the **ESC** Pause and **F12** Fullscreen keycaps) shows: right at the top of the view, at the very bottom, or not at all. Read when Play starts |
 | `damage_indicators` | bool | `True` | `True` | By hand | Marks at the edge of player one's view pointing towards where damage came from |
 | `show_glasses` | bool | `True` | `True` | Settings > Play Modes > **Show glasses** | Draw the player's glasses in Play (split-screen and portal views) |
-| `show_whole_world` | bool | | `True` | **View > Show whole world** | Big World maps: load every editor cell. Off, cells stream around the 3D camera ([BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin)) |
+| `show_whole_world` | bool | | `False` | **View > Show whole world** | Big World maps: load every editor cell. Off (the default), a map whose BigWorldSettings has `editor_streaming` on keeps only the cells around the 3D camera loaded ([BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin)) |
 | `show_model_collision` | bool | | `False` | Property Editor > a model's **Collision** section > **Show** | Draw the selected model's collision shape in the views |
 | `disable_toasts` | bool | `False` | — | — | In the shipped file; not read |
 
@@ -114,6 +114,7 @@ Console commands bound to keys with the console's `bind` command, one per line: 
 | `shadow_map_size` | int | `1024` | `1024` | By hand | Resolution of shadow cube maps, clamped to 256–2048. A [Light](https://github.com/ViciousSquid/Fio/wiki/Light) whose own `shadow_map_size` is 0 (Default) uses it |
 | `sky_cubemap_size` | int | `512` | `384` | By hand | Per-face resolution of the sky cube map made from a panorama, clamped to 64–2048 |
 | `occlusion_culling` | bool | `True` | `True` | By hand | GPU occlusion queries cull hidden cells |
+| `gui_draw_distance` | float | | `1024` | By hand | How near (world units) a GUI screen must be to the camera to show its GUI, in Play and in the editor; further away it is a blank screen. `0` shows every screen's GUI |
 | `geo_batching` | `elements` / `multidraw` / `off` | | `elements` | By hand | How angled brushes' faces are batched; an unknown value is `elements` |
 
 The Settings window removes an old `water_quality` key when it saves (water quality is set per water brush). The old `arm_mode` key is not read; use `lowpower_mode`.

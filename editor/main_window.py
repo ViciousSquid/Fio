@@ -6679,7 +6679,7 @@ class MainWindow(CurveCommands, QMainWindow):
                 terrain.cleanup()
             raise
         self.state.set_editor_whole_world(
-            self.config.getboolean('Display', 'show_whole_world', fallback=True),
+            self.config.getboolean('Display', 'show_whole_world', fallback=False),
             self.view_3d.camera.pos)
         self.state.mark_lighting_dirty()
 

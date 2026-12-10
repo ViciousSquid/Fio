@@ -1117,6 +1117,15 @@ class PluginManager:
             self._active_cache[hook] = cached
         return cached
 
+    def dispatch_play_prepare(self, logic):
+        """The session is about to build its world (see
+        :meth:`FioPlugin.on_play_prepare`): before any of it is built."""
+        for plugin in self._active_for("on_play_prepare"):
+            try:
+                plugin.on_play_prepare(logic)
+            except Exception:
+                self._log(f"on_play_prepare() failed for '{plugin.name}':\n{traceback.format_exc()}")
+
     def dispatch_play_start(self, logic):
         self._play_logic = logic
         # Every enabled plugin is "in" this session from here, whether or not

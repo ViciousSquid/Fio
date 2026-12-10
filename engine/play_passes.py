@@ -15,6 +15,8 @@ the GUI screens' own pass (``engine.gui_surface_gl``):
 
 from __future__ import annotations
 
+import math
+
 #: A rocket's billboard (world units): small and hot, drawn additive.
 ROCKET_SPRITE_SIZE = (18.0, 18.0)
 
@@ -195,6 +197,29 @@ def model_screens(things):
     return gui_models.screen_things(things)
 
 
+#: How near (world units) a GUI screen must be to show its GUI, in Play and
+#: in the editor (settings.ini ``[Renderer] gui_draw_distance``). One further
+#: away is a blank screen, sharing one picture with every other: a terminal's text is
+#: too small to read from across the room, and a map of hundreds of
+#: screens would otherwise bake and draw every one of them.
+GUI_DRAW_DISTANCE = 1024.0
+
+
+def far_plane(projection):
+    """The far clip distance of a perspective *projection* (a glm mat4), or
+    None for one that has none (orthographic, infinite) or is not a matrix.
+    Screens past it are not drawn, so they need not be collected."""
+    try:
+        m22 = float(projection[2][2])
+        m32 = float(projection[3][2])
+        if float(projection[3][3]) != 0.0 or abs(m22 + 1.0) < 1e-12:
+            return None
+        far = m32 / (m22 + 1.0)
+    except Exception:
+        return None
+    return far if math.isfinite(far) and far > 0.0 else None
+
+
 class GuiScreens:
     """The GUI screens on tools/gui faces (engine.gui_surface_gl), drawn over
     the scene and depth-tested against it -- in the main view, and in each
@@ -206,13 +231,15 @@ class GuiScreens:
         self._reported = False
 
     def draw(self, render_state, projection, view, eye, things, brushes=(), portal=False,
-             play=True):
+             play=True, near_distance=GUI_DRAW_DISTANCE):
         """Draw the screens *eye* sees: on brush faces, and on the screens
         of models (engine.gui_models) among *things*. *brushes*: the world's
         (the editor's named brushes a GUI may read); *portal*: this is a
         portal's view, drawn inside the frame's main one (its screens'
         pictures are kept for the main view's pass); *play*: a model screen
-        with no GUI is drawn dark (in the editor it shows the GUI texture)."""
+        with no GUI is drawn dark (in the editor it shows the GUI texture);
+        *near_distance*: screens further than it from *eye* are blank, in
+        Play and in the editor (None: every screen shows its GUI)."""
         if render_state is None:
             return
         gui = gui_brushes(render_state)
@@ -223,21 +250,32 @@ class GuiScreens:
             from engine import gui_surface, gui_surface_gl
             if hasattr(eye, 'x'):
                 eye = (float(eye.x), float(eye.y), float(eye.z))
-            faces = gui_surface_gl.collect(gui, eye, models, dark=play)
+            culled = []
+            faces = gui_surface_gl.collect(gui, eye, models, dark=play,
+                                           max_distance=far_plane(projection),
+                                           culled=culled,
+                                           near_distance=near_distance)
             if not faces:
                 return
+            if len(faces) > 1:
+                # Nearest first: a frame's bake budget
+                # (GuiSurfaceRenderer.BAKES_PER_DRAW) goes to what is closest.
+                faces.sort(key=lambda f: (f.frame.origin[0] - eye[0]) ** 2
+                           + (f.frame.origin[1] - eye[1]) ** 2
+                           + (f.frame.origin[2] - eye[2]) ** 2)
             if self._renderer is None:
                 self._renderer = gui_surface_gl.GuiSurfaceRenderer()
             self._renderer.draw(projection, view, faces,
                                 gui_surface.store_lookup(things or (), brushes or ()),
                                 getattr(render_state, 'gui_focus', None),
-                                forget=not portal)
+                                forget=not portal, keep=culled)
         except Exception as exc:
             if not self._reported:
                 self._reported = True
                 print(f'[GUI] drawing screens failed: {exc}')
 
-    def attach_portals(self, renderer, render_state, things, brushes=(), play=True):
+    def attach_portals(self, renderer, render_state, things, brushes=(), play=True,
+                       near_distance=GUI_DRAW_DISTANCE):
         """Have *renderer* draw the screens in every portal's view this frame
         (its ``portal_scene_overlay``, engine.renderer.api), so a screen seen
         through a portal is there, lit and animated, as it is face to face.
@@ -250,7 +288,7 @@ class GuiScreens:
 
         def overlay(projection, view, eye):
             self.draw(render_state, projection, view, eye, things, brushes, portal=True,
-                      play=play)
+                      play=play, near_distance=near_distance)
 
         renderer.portal_scene_overlay = overlay
 

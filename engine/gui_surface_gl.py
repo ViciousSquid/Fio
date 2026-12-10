@@ -165,41 +165,104 @@ def _quad(out, corners, uv, shade):
 class GuiFace:
     """One GUI face to draw this frame."""
 
-    __slots__ = ('key', 'brush', 'face', 'layout', 'frame')
+    __slots__ = ('key', 'brush', 'face', 'layout', 'frame', 'shared')
 
-    def __init__(self, key, brush, face, layout, frame):
+    def __init__(self, key, brush, face, layout, frame, shared=False):
         self.key = key
         self.brush = brush
         self.face = face
         self.layout = layout
         self.frame = frame
+        #: Drawn with a picture every such face shares (a far screen's blank
+        #: one, :func:`collect`'s *near_distance*), not one of its own.
+        self.shared = shared
 
 
-def collect(brushes, eye=None, things=(), dark=False):
+#: How far a Prop's screen may lie from the Prop's origin, for the coarse
+#: distance test of :func:`collect` (generous: a model may be scaled).
+THING_SCREEN_SLACK = 512.0
+
+
+def _far(centre, slack, eye, max_distance):
+    """Whether a carrier at *centre*, its faces within *slack* of it, is
+    wholly beyond *max_distance* of *eye*."""
+    d = np.asarray(centre, dtype=np.float64) - eye
+    limit = max_distance + slack
+    return float(d @ d) > limit * limit
+
+
+def collect(brushes, eye=None, things=(), dark=False, max_distance=None, culled=None,
+            near_distance=None):
     """The GUI faces of *brushes* -- and of the screens of the Props in
     *things* (engine.gui_models) -- facing *eye* (an (x, y, z), or None for
-    all): a list of :class:`GuiFace`. *dark*: a model screen with no GUI is
-    drawn as a screen switched off (Play); otherwise it is left as the model
-    draws it, the GUI texture (the editor)."""
+    all): a list of :class:`GuiFace`. *dark*: a model screen
+    with no GUI is drawn as a screen switched off (Play); otherwise it is left
+    as the model draws it, the GUI texture (the editor).
+
+    A hidden carrier -- hidden by I/O, or parked by Big World -- is not drawn,
+    so neither is its screen. *max_distance* (with an *eye*): screens wholly
+    beyond it (the far plane) are left out, their faces never worked out.
+    *culled*: a list given the keys of the faces in range that were left out
+    only for facing away, so a view can keep their pictures for when it
+    turns back to them.
+
+    *near_distance* (with an *eye*): only the screens within it show their
+    GUIs. One further away is a blank screen -- the switched-off picture
+    every such face shares, baked once -- so the map's distant screens cost
+    no bake, no lookup and no texture of their own."""
     faces = []
     eye = None if eye is None else np.asarray(eye, dtype=np.float64)
+    if eye is None:
+        max_distance = near_distance = None
 
     def add(carrier, face, layout):
         frame = gs.face_frame(carrier, face, layout)
         if frame is None:
             return
         if eye is not None and float(np.dot(eye - frame.origin, frame.normal)) <= 0.0:
+            if culled is not None:
+                culled.append((gs.carrier_id(carrier), face))
             return
+        if near_distance is not None:
+            centre = frame.origin + (frame.right + frame.down) * 0.5
+            reach = near_distance + 0.5 * (frame.width + frame.height)
+            offset = centre - eye
+            if float(offset @ offset) > reach * reach:
+                faces.append(GuiFace((gs.carrier_id(carrier), face), carrier, face,
+                                     _dark(), frame, shared=True))
+                return
         faces.append(GuiFace((gs.carrier_id(carrier), face), carrier, face, layout, frame))
 
     for brush in brushes:
         if not isinstance(brush, dict) or gs.LAYOUTS_KEY not in brush:
             continue
+        if brush.get('hidden'):
+            continue
+        if max_distance is not None:
+            try:
+                from engine import brush_placement
+                cx, cy, cz, hx, hy, hz = brush_placement.placed_box(brush)
+                if _far((cx, cy, cz), math.sqrt(hx * hx + hy * hy + hz * hz),
+                        eye, max_distance):
+                    continue
+            except Exception:
+                pass
         for face, layout in gs.gui_faces(brush):
             add(brush, face, layout)
     if things:
         from engine import gui_models
         for thing in things:
+            props = getattr(thing, 'properties', None)
+            if isinstance(props, dict) and props.get('hidden'):
+                continue
+            if max_distance is not None:
+                try:
+                    pos = thing.pos
+                    if _far((float(pos[0]), float(pos[1]), float(pos[2])),
+                            THING_SCREEN_SLACK, eye, max_distance):
+                        continue
+                except (TypeError, ValueError, IndexError, AttributeError):
+                    pass
             held = gs.layouts(thing)
             for material in gui_models.screen_names(thing):
                 layout = held.get(material)
@@ -245,6 +308,10 @@ class GuiSurfaceRenderer:
         self._flap_vao = None
         self._flap_vbo = None
         self._started = time.perf_counter()
+        #: Bakes left to the draw running now; unlimited outside a draw.
+        self._bakes_left = math.inf
+        #: id(layout) -> (bake key, texture) of pictures faces share.
+        self._shared = {}
 
     # -- setup -------------------------------------------------------------------
     def _init_gl(self):
@@ -328,15 +395,41 @@ class GuiSurfaceRenderer:
     def _face_texture(self, face, lookup):
         from engine.renderer.core import gl_state
         layout = face.layout
+        if face.shared:
+            return self._shared_texture(layout)
         # Every change to a layout goes through gs.touch() (the GUI Editor,
         # the GUI inputs); undo swaps in a new dict.
-        bake_key = (gs.revision, id(layout), gs.bound_values(layout, lookup))
+        static = not gs.is_interactive(layout)
+        if static:
+            # Nothing on it changes while it is shown: baked once, its
+            # animations drawn in as a still, never looked at again.
+            bake_key = (gs.revision, id(layout), 'still')
+        else:
+            bake_key = (gs.revision, id(layout), gs.bound_values(layout, lookup))
         held = self._faces.get(face.key)
         if held is not None and held[0] == bake_key:
             return held[1]
-        image = gs.bake(layout, lookup)
+        if self._bakes_left <= 0:
+            # This draw has baked its share: the face keeps the picture it
+            # has until a later frame's, or waits for one (None: not drawn).
+            return held[1] if held is not None else None
+        self._bakes_left -= 1
+        image = gs.bake(layout, lookup, animated=static)
         texture = _upload(self._gl, gl_state, image, held[1] if held else None)
         self._faces[face.key] = (bake_key, texture)
+        return texture
+
+    def _shared_texture(self, layout):
+        """The picture every face showing *layout* shares (a far screen's
+        blank one): baked once, and again only when the GUIs change."""
+        from engine.renderer.core import gl_state
+        key = (gs.revision, id(layout))
+        held = self._shared.get(id(layout))
+        if held is not None and held[0] == key:
+            return held[1]
+        image = gs.bake(layout, None, animated=True)
+        texture = _upload(self._gl, gl_state, image, held[1] if held else None)
+        self._shared[id(layout)] = (key, texture)
         return texture
 
     def _element_texture(self, face, index, element, lookup):
@@ -393,8 +486,15 @@ class GuiSurfaceRenderer:
         gl.glBufferData(gl.GL_ARRAY_BUFFER, vertices.nbytes, vertices, gl.GL_DYNAMIC_DRAW)
         gl.glDrawArrays(gl.GL_TRIANGLE_FAN, 0, len(vertices))
 
+    #: Pictures one :meth:`draw` bakes at most. A terminal's text is drawn by
+    #: PIL in tens of milliseconds; a room of screens coming into view at once
+    #: would otherwise stall that frame for all of them. The view hands the
+    #: faces nearest first (engine.play_passes.GuiScreens), so the near ones
+    #: are baked first and the rest over the next few frames.
+    BAKES_PER_DRAW = 2
+
     def draw(self, projection, view, faces, lookup=None, focus=None, seconds=None,
-             forget=True):
+             forget=True, keep=()):
         """Draw *faces*. *focus*: the aimed-at face's ``(key, u, v, hit,
         pressed)`` (see engine.logic_gui), or None. *forget*: drop the
         pictures of faces not drawn -- the frame's last pass (the main
@@ -412,6 +512,7 @@ class GuiSurfaceRenderer:
         gl = self._gl
         if seconds is None:
             seconds = time.perf_counter() - self._started
+        self._bakes_left = self.BAKES_PER_DRAW
         try:
             import glm
             mvp = projection * view
@@ -442,12 +543,17 @@ class GuiSurfaceRenderer:
             if drawn is None:
                 drawn = self._kept = set()
             drawn.update(f.key for f in faces)
+            # Faces in range that only face away this frame keep their
+            # pictures: turning back to them must not bake them all again.
+            drawn.update(keep)
             if forget:
                 self.forget(keep=list(drawn))
                 drawn.clear()
         except Exception as exc:
             print(f'[GUI] screens disabled: {exc}')
             self._ok = False
+        finally:
+            self._bakes_left = math.inf
 
     def _draw_face(self, face, lookup, focus, seconds):
         from engine.renderer.core import gl_state
@@ -455,12 +561,16 @@ class GuiSurfaceRenderer:
         loc = self._loc
         layout = face.layout
         cw, ch = gs.canvas_size(layout)
-        full = gs.layout_lookup(layout, lookup)
         hover = (-1.0, -1.0, -1.0, -1.0)
         hover_cut = (0.0, 0.0)
         pressed = 0.0
         cursor = (0.0, 0.0, 0.0)
-        on = layout.get('enabled', True)
+        # A far screen's blank picture, or a GUI nothing on which can change
+        # (gs.is_interactive): one baked picture, drawn as it is -- no
+        # lookups, hover, cursor or animation this frame.
+        still = face.shared or not gs.is_interactive(layout)
+        on = layout.get('enabled', True) and not still
+        full = None if still else gs.layout_lookup(layout, lookup)
         if focus is not None and focus[0] == face.key and on:
             _, u, v, hit, is_pressed = focus
             rect = gs.highlight_rect(layout, hit, lookup)
@@ -473,7 +583,10 @@ class GuiSurfaceRenderer:
                 pressed = 1.0 if is_pressed else 0.0
             if layout.get('cursor', True):
                 cursor = (u, v, 1.0)
-        gl_state.glBindTexture(gl.GL_TEXTURE_2D, self._face_texture(face, lookup))
+        texture = self._face_texture(face, lookup)
+        if texture is None:
+            return              # not baked yet: a later frame draws it
+        gl_state.glBindTexture(gl.GL_TEXTURE_2D, texture)
         gl.glUniform2f(loc['offset'], 0.0, 0.0)
         gl.glUniform1f(loc['alpha'], 1.0)
         gl.glUniform4f(loc['hover'], *hover)

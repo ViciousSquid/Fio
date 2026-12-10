@@ -407,6 +407,8 @@ class BigWorldSession:
         self._setup_terrain()
 
         if not self.streaming:
+            # Inert: the whole world is live, so nothing may stay unbuilt.
+            self._build_deferred(things)
             self._started = True
             return
 
@@ -718,15 +720,39 @@ class BigWorldSession:
             self._set_light_active(light, False)
         for light in delta.lights_entering:
             self._set_light_active(light, True)
+        self._build_deferred(delta.things_entering)
 
     def _apply_active_snapshot(self) -> None:
         """Turn on everything the manager currently marks active (post-start)."""
         for brush in self.manager.active_brushes():
             self._set_brush_active(brush, True)
-        for thing in self.manager.active_things():
+        active = self.manager.active_things()
+        for thing in active:
             self._set_thing_active(thing, True)
         for light in self.manager.active_lights():
             self._set_light_active(light, True)
+        self._build_deferred(active)
+
+    def _build_deferred(self, things) -> None:
+        """Build the collision the session left unbuilt for *things* that
+        have just come into the live region.
+
+        The plugin's ``on_play_prepare`` deferred every prop outside the
+        starting cells before the world was built; here, as their cells come
+        in, their proxies and physics bodies are built -- once: a prop that
+        leaves and comes back keeps what it was given.
+        """
+        if not things:
+            return
+        build = getattr(getattr(self.logic, "collision_runtime", None),
+                        "build_deferred_model_collision", None)
+        if build is None:
+            return
+        try:
+            build(things)
+        except Exception as exc:
+            # Never let a late build take the streaming tick down.
+            print(f"[bigworld] building deferred collision failed: {exc}")
 
     # ------------------------------------------------------------------
     # Terrain fill / streaming

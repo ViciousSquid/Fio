@@ -116,6 +116,59 @@ class BigWorldPlugin(FioPlugin):
         return False
 
     # -- play lifecycle -----------------------------------------------------
+    def on_play_prepare(self, logic):
+        """Park before the world is built: only the starting cells are built.
+
+        Runs before the session builds model collision, physics bodies and
+        the spatial grid. Every prop outside the cells around the PlayerStart
+        has its model collision deferred -- no model file read, no proxy, no
+        body -- and the session builds each as its cell comes in
+        (:meth:`BigWorldSession._build_deferred`). On a map of thousands of
+        props this is most of the time Play took to start.
+        """
+        things = logic.editor_state.things
+        if not self.map_uses_bigworld(things):
+            return
+        from .persistence import config_from_settings, find_settings_thing
+        settings = find_settings_thing(things)
+        if settings is None:
+            return
+        cfg = config_from_settings(settings)
+        if not cfg["enabled"] or cfg.get("disk_streaming"):
+            return
+        collision = getattr(logic, "collision_runtime", None)
+        defer = getattr(collision, "defer_model_collision", None)
+        if defer is None:
+            return
+        pos = self._start_pos(logic)
+        if pos is None:
+            return
+        from .manager import BigWorldManager
+        manager = BigWorldManager(
+            activation_radius=cfg["activation_radius"],
+            deactivation_radius=cfg["deactivation_radius"],
+        )
+        manager.index_world(logic.editor_state.brushes, things)
+        manager.update(pos, force=True)
+        defer([t for t in things
+               if (getattr(t, "properties", None) or {}).get("model_path")
+               and manager.registered(t) and not manager.is_thing_active(t)])
+
+    @staticmethod
+    def _start_pos(logic):
+        """Where the player starts: the chosen PlayerStart, or the player."""
+        start = getattr(logic.session_runtime, "spawn_start", None)
+        pos = getattr(start, "pos", None)
+        if pos is None:
+            player = getattr(logic.player_runtime, "player", None)
+            pos = getattr(player, "pos", None)
+        if pos is None:
+            return None
+        try:
+            return (float(pos[0]), float(pos[1]), float(pos[2]))
+        except (TypeError, ValueError, IndexError):
+            return None
+
     def on_play_start(self, logic):
         things = logic.editor_state.things
         if not self.map_uses_bigworld(things):

@@ -109,7 +109,7 @@ def test_show_whole_world_is_a_checkable_view_menu_action(main_window, monkeypat
     assert action.isCheckable()
     assert not hasattr(host, 'show_whole_world_checkbox')
 
-    initial = host.config.getboolean('Display', 'show_whole_world', fallback=True)
+    initial = host.config.getboolean('Display', 'show_whole_world', fallback=False)
     assert action.isChecked() == initial
 
     saved = []

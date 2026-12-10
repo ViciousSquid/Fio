@@ -238,11 +238,16 @@ asks it when a level loads (`auto_enable_for_map`) and switches a
 disabled-by-default plugin on; an exception is logged and treated as False.
 
 ```python
+def on_play_prepare(self, logic) -> None
 def on_play_start(self, logic) -> None
 def on_play_stop(self, logic) -> None
 def on_tick(self, logic, ctx: TickContext) -> None
 ```
-The play lifecycle. `on_play_start` initialises per-session state; `on_tick`
+The play lifecycle. `on_play_prepare` runs as Play starts but *before* the
+session builds its world (model collision, physics bodies, spatial grid): a
+streaming plugin uses it to defer what need not be built up-front (see
+`collision_runtime.defer_model_collision`). `on_play_start` initialises
+per-session state once the world is built; `on_tick`
 runs every tick after core gameplay handling; `on_play_stop` restores any edited
 entity state so the map is left unchanged. → `on_tick` receives a
 [`TickContext`](#tickcontext--the-per-tick-object).
@@ -312,6 +317,8 @@ PLUGIN = CoinsPlugin()
        │
        ├─ register_runtime(RuntimeAPI)   ── I/O input handlers + services
        ├─ connect(PluginHost)            ── event subscriptions, services
+       │
+       ├─ on_play_prepare(logic)         ── before the world is built
        │
        ├─ on_play_start(logic)
        │

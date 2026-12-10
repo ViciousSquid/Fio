@@ -40,9 +40,13 @@ OUT = os.path.join(ROOT, 'maps', 'conference_room.json')
 #: the wall either side of the doorway, its lintel, threshold and casing.
 NORTH_WALL = ('South_Wall_0', 'South_Wall_1', 'Lintel_0', 'Threshold_0', 'Casing_0')
 
-#: Real seconds from one time of day to the next: the whole day, round from
-#: daylight through the night and back, takes eight of them, 28 minutes.
-STAGE_SECONDS = 210
+#: Real seconds from one time of day to the next on the way down: the five
+#: steps from Day to Night take a minute.
+STAGE_SECONDS = 12
+#: Real seconds per step on the way back up: the three steps from Night,
+#: through Dawn and Morning, round to Day take another minute -- the whole
+#: day, daylight to dark and back, every two minutes.
+NIGHT_STAGE_SECONDS = 20
 DAYLIGHT = 'Rooms/Conf_Daylight_*'
 FILL = 'Rooms/Conf_Fill_*'
 LED = 'Rooms/LED_Spill_*'
@@ -50,7 +54,8 @@ PENDANT = 'Rooms/Conf_Pendant_Light_*'
 SUN = 'Rooms/Conf_Sun_Patch'
 
 
-def _stage(name, sky, look, daylight, fill, led, pendant, sun, classic=None):
+def _stage(name, sky, look, daylight, fill, led, pendant, sun, classic=None,
+           seconds=None):
     """One keyframe: *look* the HD grade (tint, saturation, contrast,
     exposure, bloom, vignette), the lights as (colour, intensity
     multiplier) pairs for the daylight volumes and the warm ceiling fills,
@@ -58,12 +63,15 @@ def _stage(name, sky, look, daylight, fill, led, pendant, sun, classic=None):
     screen's) and the pendant strip's lamps (their own warm white), and the
     sun patch's (colour, intensity multiplier): the low sun's light across
     the floor and the table from the glass. *classic* is Classic's grade
-    (tint, strength), which has no ``hd`` look: None, none."""
+    (tint, strength), which has no ``hd`` look: None, none. *seconds* is
+    this keyframe's own transition time to the next, None: STAGE_SECONDS."""
     tint, saturation, contrast, exposure, bloom, vignette = look
     extra = ({} if classic is None else
              {'classic': {'tint': list(classic[0]), 'strength': classic[1]}})
+    own = {} if seconds is None else {'seconds': seconds}
     return dict({
         'name': name,
+        **own,
         'sky_image': 'assets/backgrounds/city_%s_panorama.webp' % sky,
         'hd': {'hd_tint': list(tint), 'hd_saturation': saturation,
                'hd_contrast': contrast, 'hd_exposure': exposure,
@@ -120,17 +128,20 @@ SKY_CYCLE = {
                ((236, 236, 255), 1.12, 1.10, -0.22, 0.32, 0.29),
                ((70, 92, 180), 0.04), ((255, 166, 92), 5.0), 2.0, 2.1,
                ((255, 128, 100), 0.0),
-               ((196, 210, 255), 0.25)),
+               ((196, 210, 255), 0.25),
+               seconds=NIGHT_STAGE_SECONDS),
         _stage('Dawn', 'dawn',
                ((230, 228, 255), 1.06, 1.06, -0.24, 0.22, 0.25),
                ((176, 172, 232), 0.30), ((255, 190, 132), 3.0), 1.5, 1.55,
                ((255, 186, 170), 0.15),
-               ((236, 206, 248), 0.36)),
+               ((236, 206, 248), 0.36),
+               seconds=NIGHT_STAGE_SECONDS),
         _stage('Morning', 'day',
                ((255, 246, 236), 1.04, 1.05, -0.06, 0.12, 0.21),
                ((255, 240, 226), 0.78), ((255, 226, 196), 1.3), 1.15, 1.1,
                ((255, 236, 216), 0.8),
-               ((255, 240, 224), 0.2)),
+               ((255, 240, 224), 0.2),
+               seconds=NIGHT_STAGE_SECONDS),
     ],
 }
 
@@ -242,7 +253,7 @@ def sun_patch(things):
 
 #: Shown when the player spawns, in turn: the play view's message line
 #: queues each behind the one before (a message shows for seven seconds).
-NOTICES = ('best experienced with HD_High renderer', 'Lighting changes over 3.5 minutes...')
+NOTICES = ('best experienced with HD_High renderer', 'Lighting changes every minute...')
 
 
 def spawn_notices(start):
