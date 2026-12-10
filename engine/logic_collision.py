@@ -184,6 +184,21 @@ def warm_level_collision(things):
     return queued
 
 
+def clear_caches():
+    """Forget every model read the module caches keep, and the reads queued
+    to fill them (Settings > Clear Cache): each is read again when wanted."""
+    global _model_mesh_bytes, _WARM_BATCH
+    for future in list(_WARMING.values()):
+        future.cancel()
+    _WARMING.clear()
+    _WARM_BATCH = []
+    with _CACHE_LOCK:
+        _MODEL_MESHES.clear()
+        _model_mesh_bytes = 0
+        _SIMPLE_MESHES.clear()
+        _MODEL_BOUNDS.clear()
+
+
 def warming_progress():
     """``(done, total)`` of the reads of the level warm_level_collision was
     last asked about."""

@@ -217,7 +217,31 @@ class SettingsWindow(QDialog):
         tooltips_group.setLayout(tooltips_layout)
         layout.addWidget(tooltips_group)
 
+        cache_group = QGroupBox("Cache")
+        cache_layout = QHBoxLayout()
+        self.cache_size_label = QLabel()
+        cache_layout.addWidget(self.cache_size_label)
+        cache_layout.addStretch()
+        self.clear_cache_button = QPushButton("Clear Cache")
+        self.clear_cache_button.setToolTip(
+            "Delete cached thumbnails, material maps and model collision.\n"
+            "They are made again when needed.")
+        self.clear_cache_button.clicked.connect(self._clear_cache)
+        cache_layout.addWidget(self.clear_cache_button)
+        cache_group.setLayout(cache_layout)
+        layout.addWidget(cache_group)
+        self._show_cache_size()
+
         layout.addStretch()
+
+    def _show_cache_size(self):
+        from editor.cache_housekeeping import disk_cache_bytes, size_text
+        self.cache_size_label.setText(f"On disk: {size_text(disk_cache_bytes())}")
+
+    def _clear_cache(self):
+        from editor.cache_housekeeping import clear_caches, size_text
+        freed = clear_caches()
+        self.cache_size_label.setText(f"Cleared {size_text(freed)}")
 
     def _create_display_tab(self):
         tab = QWidget()
