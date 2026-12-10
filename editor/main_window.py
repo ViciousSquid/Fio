@@ -3681,6 +3681,51 @@ class MainWindow(CurveCommands, QMainWindow):
         self.surface_inspector.set_target(brush, face_name,
                                           raise_window=raise_window)
 
+    def open_gui_editor_from_tools(self):
+        """Open the current GUI face in the GUI Editor, or raise an open one.
+
+        The Tools menu is independent of the Surface Inspector, but follows
+        its target when it is open. With no inspector face, use the hovered
+        face, the last textured face, then the first face of the selection --
+        the same order used when opening the Surface Inspector.
+        """
+        windows = getattr(self, '_gui_editors', {})
+        for window in reversed(list(windows.values())):
+            if window is not None and window.isVisible():
+                window.raise_()
+                window.activateWindow()
+                return window
+
+        if self.view_3d.play_mode:
+            return None
+
+        target = self.selected_face_target()
+        if target is None:
+            hovered = getattr(self.view_3d, 'face_under_cursor', None)
+            target = (hovered() if hovered is not None else None) \\
+                or self.face_texture_target
+        if target is None:
+            brushes = self._selected_brushes()
+            keys = face_texture.face_keys(brushes[0]) if brushes else []
+            if keys:
+                target = (brushes[0], keys[0])
+
+        if target is None:
+            self.show_toast("Select a face painted with tools/gui first",
+                            is_error=True)
+            return None
+
+        brush, face_key = target
+        from engine import gui_surface
+        if not gui_surface.is_gui_texture(
+                gui_surface.face_texture(brush, face_key)):
+            self.show_toast("Select a face painted with tools/gui first",
+                            is_error=True)
+            return None
+
+        from editor.gui_editor import open_gui_editor
+        return open_gui_editor(self, brush, face_key)
+
     def show_entity_inspector(self, entity):
         """Open (or raise) the Entity Inspector for *entity*.
 
