@@ -302,6 +302,8 @@ class Space:
         self.openings = {s: [] for s in SIDES}
         self.no_ceiling = False
         self.no_floor = False
+        self.no_walls = set()        # sides with no wall of their own (outdoors)
+        self.ext_span = {}           # side: (a, b), where only part of it is outside
         self.taken = {s: [] for s in SIDES}       # wall stretches used by dressing
         SPACES.append(self)
 
@@ -375,7 +377,8 @@ def shell(space):
         box(p + 'Ceiling', (s.x0, s.top, s.z0), (s.x1, s.top + 16.0, s.z1),
             {'down': s.ceiling, 'default': T + 'soffit_dark.png'}, per=s.ceiling_per)
     for side in SIDES:
-        _wall(s, side)
+        if side not in s.no_walls:
+            _wall(s, side)
 
 
 def _cut(a, b, openings):
@@ -496,7 +499,26 @@ def portal_frame(o):
     return g0, g1
 
 
-def door_leaf(o, state='shut', locked=False, tex=None, kick=True):
+def _numbered(b, faces, number):
+    """Show room *number*'s door (the door_numbers atlas) on the leaf's
+    *faces*, each mirrored to read from its own side."""
+    cols, rows, first = 8, 6, 401
+    k = int(number) - first
+    if not (0 <= k < cols * rows) or not have_texture(T + 'door_numbers.png'):
+        return False
+    c, r = k % cols, k // cols
+    sx, sy = 1.0 / cols, 1.0 / rows
+    b.setdefault('uv_scale', {})
+    b.setdefault('uv_shift', {})
+    b.setdefault('textures', {})
+    for f in faces:
+        flip = f in ('south', 'east')
+        b['uv_scale'][f] = [(-sx if flip else sx), sy]
+        b['uv_shift'][f] = [(-(c + 1) * sx if flip else c * sx), r * sy]
+    return True
+
+
+def door_leaf(o, state='shut', locked=False, tex=None, kick=True, number=None):
     """The leaf in opening *o*: shut (a working swing door, maybe locked)
     or standing open against the wall (a static leaf)."""
     a, side = o['space'], o['side']
@@ -505,6 +527,10 @@ def door_leaf(o, state='shut', locked=False, tex=None, kick=True):
     lo_u, hi_u = o['a'], o['b']
     y = a.y
     top = y + o['y1'] - 1.2
+    if number is not None and have_texture(T + 'door_numbers.png') and 0 <= int(number) - 401 < 48:
+        tex = T + 'door_numbers.png'
+    else:
+        number = None
     tex = tex or T + ('door_walnut_kick.png' if kick else 'door_walnut.png')
     along_x = side in ('S', 'N')
     leaf_faces = ('north', 'south') if along_x else ('east', 'west')
@@ -520,6 +546,8 @@ def door_leaf(o, state='shut', locked=False, tex=None, kick=True):
         b = rooms.brush(uname(name), lo, hi, textures)
         u = hi_u - lo_u - 2.4
         b['uv_scale'] = {f: [1.0, 1.0] for f in leaf_faces}
+        if number is not None:
+            _numbered(b, leaf_faces, number)
         b.update({'is_door': True, 'door_mode': 'swing', 'door_hinge': 'max', 'door_swing_angle': 95.0,
                   'door_swing_side': 'away', 'door_speed': 140.0, 'open_time': 5.0, 'door_locked': bool(locked),
                   'door_auto_open': False})
@@ -545,6 +573,8 @@ def door_leaf(o, state='shut', locked=False, tex=None, kick=True):
         textures[f] = tex
     b = rooms.brush(uname(name + '_Open'), lo, hi, textures)
     b['uv_scale'] = {f: [1.0, 1.0] for f in faces}
+    if number is not None:
+        _numbered(b, faces, number)
     return add(b)
 
 
@@ -569,6 +599,9 @@ GALLERY_Y = FLOOR + MEZZANINE_RISE      # the gallery's floor top (208)
 CORRIDOR_H = 160.0
 OFFICE_H = 168.0
 OPEN_H = 180.0
+ATRIUM_Z0 = -1000.0          # the atrium's south side: the curtain wall onto the terrace
+CORRIDOR_FLOOR = T + 'lino_greygreen.png'
+CORRIDOR_WALL = T + 'plaster_sage.png'
 SERVICE_BANDS = [(12.0, T + 'paint_grey_dark.png'), (44.0, T + 'paint_orange.png'), (1e6, T + 'paint_beige.png')]
 
 
@@ -580,8 +613,9 @@ def mirror(sx, a, b):
 def layout():
     """Every space and the openings between them."""
     S = {}
-    S['atrium'] = Space('Atrium', -HALLS_HALF_W, HALLS_HALF_W, SOUTH, -16.0, h=ATRIUM_H, floor=T + 'terrazzo.png',
-                        floor_per=160.0, wall=T + 'hessian_wall.png', ceiling=T + 'ceiling_linear.png',
+    S['atrium'] = Space('Atrium', -HALLS_HALF_W, HALLS_HALF_W, ATRIUM_Z0, -16.0, h=ATRIUM_H,
+                        floor=T + ('terrazzo_polished.png' if have_texture(T + 'terrazzo_polished.png')
+                                   else 'terrazzo.png'), floor_per=96.0, wall=T + 'hessian_wall.png', ceiling=T + 'ceiling_linear.png',
                         style='atrium', lights='atrium', exterior=('S',))
     for sx, key in ((-1.0, 'W'), (1.0, 'E')):
         x0, x1 = mirror(sx, -OPEN_X, -724.0)
@@ -593,18 +627,31 @@ def layout():
                              wall=T + 'plaster_cream.png', style='corridor', lights='troffer',
                              exterior=('W' if sx < 0 else 'E',), dado=T + 'walnut_panel.png')
         c0, c1 = mirror(sx, -840.0, -724.0)
-        S['c' + key] = Space('Corridor_' + key, c0, c1, 0.0, WING_END, h=CORRIDOR_H, floor=T + 'carpet_brown.png',
-                             wall=T + 'plaster_cream.png', style='corridor', lights='troffer',
-                             dado=T + 'walnut_panel.png')
+        S['c' + key] = Space('Corridor_' + key, c0, c1, 0.0, WING_END, h=CORRIDOR_H, floor=CORRIDOR_FLOOR,
+                             floor_per=68.0, wall=CORRIDOR_WALL, style='corridor', lights='panel',
+                             dado=T + 'walnut_panel.png', exterior=('N',))
     a = S['atrium']
+    # The terrace: the roof of the floor below, open to the sky between
+    # the two open plans, the city over its parapet.
+    te = Space('Terrace', -HALLS_HALF_W - GAP, HALLS_HALF_W + GAP, SOUTH, ATRIUM_Z0 - WT, h=OPEN_H,
+               floor=T + 'quarry_tiles.png', floor_per=96.0, style='terrace', lights='none')
+    te.no_ceiling = True
+    te.no_walls = set(SIDES)
+    S['terrace'] = te
+    for key, sx in (('W', -1.0), ('E', 1.0)):
+        o = S['open' + key]
+        side = 'E' if sx < 0 else 'W'
+        o.exterior.add(side)
+        o.ext_span[side] = (SOUTH, ATRIUM_Z0 - WT)
+    connect(a, 'S', te, -100.0, 100.0, y1=DOOR_H + 10.0, kind='terrace')
     for key, sx in (('W', -1.0), ('E', 1.0)):
         connect(S['x' + key], 'E' if sx < 0 else 'W', a, -140.0, -16.0, y1=150.0, kind='arch', casing=False)
         connect(S['x' + key], 'N', S['c' + key], *sorted((sx * 840.0, sx * 724.0)), y1=150.0, kind='arch',
                 casing=False)
         o = S['open' + key]
         side = 'E' if sx < 0 else 'W'
-        connect(o, side, a, -1500.0, -760.0, y1=150.0, kind='glass')
-        connect(o, side, a, -700.0, -600.0, y1=DOOR_H + 10.0, kind='arch')
+        connect(o, side, a, -940.0, -720.0, y1=150.0, kind='glass')
+        connect(o, side, a, -660.0, -580.0, y1=DOOR_H + 10.0, kind='arch')
         for xa in (-2100.0, -1300.0):
             lo, hi = mirror(sx, xa, xa + 110.0)
             connect(o, 'N', S['x' + key], lo, hi, y1=DOOR_H + 10.0, kind='arch')
@@ -819,13 +866,17 @@ def windows(S):
     """Window bays along every exterior side, round what is already open."""
     for s in SPACES:
         for side in s.exterior:
-            a, b = s.span(side)
+            a, b = s.ext_span.get(side, s.span(side))
+            if s.style == 'terrace':
+                continue
             if s.style == 'atrium':
-                y0, y1 = 30.0, s.h - 24.0
+                y0, y1 = 4.0, s.h - 20.0         # the curtain wall, floor to ceiling
             elif s.style == 'corridor':
-                y0, y1 = 40.0, s.h - 18.0
+                y0, y1 = 14.0, s.h - 10.0        # a tall light at the corridor's end
+            elif s.style == 'forgotten':
+                y0, y1 = 30.0, s.h - 8.0
             else:
-                y0, y1 = 52.0, s.h - 18.0
+                y0, y1 = 40.0, s.h - 10.0        # ribbon windows, sill to ceiling
             width = b - a
             if width < BAY + 30.0:
                 continue
@@ -964,12 +1015,13 @@ def openings_details(S, rng):
         s = o['space']
         if kind == 'door':
             locked = getattr(o.get('other'), 'style', '') == 'corridor' and rng.random() < 0.55
-            if s.style in ('office',) and rng.random() < 0.35:
-                door_leaf(o, 'open')
+            number = getattr(s, 'number', None)
+            if s.style in ('office',) and rng.random() < 0.3:
+                door_leaf(o, 'open', number=number)
             else:
-                door_leaf(o, 'shut', locked=(s.style == 'office' and locked))
-        elif kind == 'door2':
-            _double_doors(o, rng)
+                door_leaf(o, 'shut', locked=(s.style == 'office' and locked), number=number)
+        elif kind in ('door2', 'terrace'):
+            _double_doors(o, rng, glazed=kind == 'terrace')
         elif kind == 'fire':
             _fire_doors(o)
         elif kind == 'fire_well':
@@ -995,7 +1047,7 @@ def openings_details(S, rng):
         box(n + '_CasingH', (o['a'], y1, a.z1 - 1.5), (o['b'], y1 + 6.0, a.z1), T + 'bronze_anodised.png', per=32.0)
 
 
-def _double_doors(o, rng):
+def _double_doors(o, rng, glazed=False):
     """Two leaves meeting in the middle, each hung from its outer jamb;
     the pair sometimes propped open."""
     a, side = o['space'], o['side']
@@ -1011,7 +1063,14 @@ def _double_doors(o, rng):
             tex[f] = T + 'door_walnut_kick.png'
         lo, hi = ((u0, a.y + 0.4, mid - 2.0), (u1, top, mid + 2.0)) if along_x else \
             ((mid - 2.0, a.y + 0.4, u0), (mid + 2.0, top, u1))
+        if glazed:
+            tex = {f: T + 'bronze_anodised.png' for f in FACES}
         b = rooms.brush(uname('Door2_%s_%s_%d%s' % (a.name, side, int(o['a']), half)), lo, hi, tex)
+        if glazed:
+            # A bronze frame round a big pane: the leaf brush is the frame's
+            # stile; the glass goes in as a door of its own, moving with it?
+            # No -- a leaf is one brush: the glass door is the whole leaf.
+            b.update(WINDOW_GLASS)
         b['uv_scale'] = {f: [(-1.0 if half == 'A' else 1.0), 1.0] for f in faces}
         b.update({'is_door': True, 'door_mode': 'swing', 'door_hinge': hinge, 'door_swing_angle': 95.0,
                   'door_swing_side': 'away', 'door_speed': 140.0, 'open_time': 5.0, 'door_locked': False,
@@ -2329,13 +2388,14 @@ def signage(S, rng):
         u = (o['a'] + o['b']) / 2.0
         wall_model(st, 'N', u, 'Exit_Sign_70s', DOOR_H + 8.0, 0.0, 0.0)
         sign(st, 'N', u - 13.0, 0, y0=DOOR_H + 26.0)
-    # The steel door at the end of the west corridor, the red lamp over it.
-    c = S['cW']
-    M70('Steel_Door', 'Blast_Door_70s', c.cx, c.z1, 180.0)
-    M70('Red_Lamp', 'Red_Lamp_70s', c.cx, c.z1, 180.0, y=c.y + 140.0)
-    THINGS.lamp('Red_Lamp_Glow', c.cx, c.y + 145.0, c.z1 - 12.0, radius=140.0, intensity=0.9, colour=[255, 60, 40])
-    M70('Steel_Door_Reader', 'Keycard_Reader_70s', c.x1 - 6.0, c.z1, 180.0, y=c.y + 58.0)
-    c.take('N', c.x0, c.x1)
+    # The unmarked steel door at the dead end of the security corridor,
+    # the red lamp over it.
+    c = S['security']
+    M70('Steel_Door', 'Blast_Door_70s', c.cx, c.z0, 0.0)
+    M70('Red_Lamp', 'Red_Lamp_70s', c.cx, c.z0, 0.0, y=c.y + 128.0)
+    THINGS.lamp('Red_Lamp_Glow', c.cx, c.y + 133.0, c.z0 + 12.0, radius=160.0, intensity=1.0, colour=[255, 60, 40])
+    M70('Steel_Door_Reader', 'Keycard_Reader_70s', c.x1 - 6.0, c.z0, 0.0, y=c.y + 58.0)
+    c.take('S', c.x0, c.x1)
     # The direction signs where the corridors begin.
     for key, idx in (('cW', 26), ('cE', 24)):
         c = S[key]
@@ -2351,7 +2411,7 @@ def roof():
     y = FLOOR + ATRIUM_H + 24.0
     for lo, hi in (((-OPEN_X - 24.0, y, SOUTH - 24.0), (-HALLS_HALF_W, y + 16.0, WING_END + 400.0)),
                    ((HALLS_HALF_W, y, SOUTH - 24.0), (OPEN_X + 24.0, y + 16.0, WING_END + 400.0)),
-                   ((-HALLS_HALF_W, y, SOUTH - 24.0), (HALLS_HALF_W, y + 16.0, 0.0))):
+                   ((-HALLS_HALF_W, y, ATRIUM_Z0 - 2.0 * WT), (HALLS_HALF_W, y + 16.0, 0.0))):
         box('Roof', lo, hi, T + 'concrete_board.png', per=256.0)
 
 
@@ -2390,7 +2450,7 @@ def build(out_path=OUT, seed=1978):
     S = layout()
     # The office nobody comes to: the last of the west's second row, by
     # the long corridor.
-    forgotten = S['officesW2'][3]
+    forgotten = S['officesW2'][4]
     forgotten.style = 'forgotten'
     forgotten.floor = T + ('lino_greygreen.png' if have_texture(T + 'lino_greygreen.png') else 'vinyl_tiles.png')
     windows(S)

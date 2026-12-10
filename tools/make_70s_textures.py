@@ -132,6 +132,19 @@ MATERIAL = {
     **{name: (0.8, 0.04, 0.1, 0.5, 0.0, 0.0) for name in paper.CAMPAIGN},
 }
 #: Extra sidecar settings: the light panels' lens glows in HD_High.
+MATERIAL.update({
+    'terrazzo_polished': (0.08, 0.05, 0.15, 0.5, 0.0, 0.0),
+    'lino_greygreen': (0.16, 0.08, 0.15, 0.6, 0.0, 0.0),
+    'plaster_sage': (0.85, 0.08, 0.4, 0.8, 0.5, 0.0),
+    'carpet_ochre_grid': (0.95, 0.05, 1.4, 0.9, 1.5, 0.0),
+    'paving_slabs': (0.8, 0.1, 0.8, 0.8, 0.6, 0.0),
+    'door_numbers': (0.4, 0.1, 0.3, 0.6, 0.3, 0.0),
+    'photo_woodland': (0.3, 0.05, 0.1, 0.5, 0.0, 0.0),
+    'wall_calendar': (0.85, 0.05, 0.2, 0.6, 0.0, 0.0),
+    'chalk_notes': (0.9, 0.05, 0.2, 0.6, 0.0, 0.0),
+    'flipchart_plans': (0.9, 0.05, 0.2, 0.6, 0.0, 0.0),
+})
+
 EXTRA = {'prismatic_lens': {'emission_threshold': -1.0, 'emission': 1.6},
          'ohp_screen': {'emission_threshold': -1.0, 'emission': 3.0},
          'ohp_sheet': {'emission_threshold': -1.0, 'emission': 9.0},
@@ -798,6 +811,150 @@ def steel_plate(size=256, seed=228):
     out = np.where(seam[..., None], out * 0.5, out)
     return Image.fromarray(to_srgb8(out))
 
+# --- the daylit building: polished floors, sage plaster, numbered doors -----------
+
+def terrazzo_polished(size=1024, seed=231):
+    """Terrazzo ground fine and polished for the reception hall: a warm
+    cream matrix, small chips of brown, rust, white and grey marble (a few
+    larger), the odd brass divider strip at the edge of a bay."""
+    rng = np.random.default_rng(seed)
+    n = size
+    out = np.ones((n, n, 3)) * srgb((222, 212, 192))
+    out *= (1.0 + 0.035 * band_noise(rng, (n, n), 2, 10, 1.0) + 0.02 * band_noise(rng, (n, n), 20, 80, 0.3))[..., None]
+    img = Image.fromarray(to_srgb8(out))
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(img)
+    cols = [(128, 82, 54), (176, 98, 56), (244, 240, 232), (136, 132, 124), (82, 64, 52), (206, 178, 140),
+            (236, 228, 214)]
+    for _ in range(14000):
+        cx, cy = rng.uniform(0, n), rng.uniform(0, n)
+        r = rng.uniform(0.8, 3.0) if rng.random() < 0.93 else rng.uniform(4.0, 7.0)
+        c = cols[int(rng.integers(0, len(cols)))]
+        pts = [(cx + r * math.cos(a) * rng.uniform(0.6, 1.2), cy + r * math.sin(a) * rng.uniform(0.6, 1.2))
+               for a in np.linspace(0, 2 * math.pi, 6)[:-1]]
+        for ox in (-n, 0, n):
+            for oy in (-n, 0, n):
+                if -12 < cx + ox < n + 12 and -12 < cy + oy < n + 12:
+                    d.polygon([(px + ox, py + oy) for px, py in pts], fill=c)
+    a = np.asarray(img, dtype=np.float64)
+    a[:3, :] = a[:3, :] * 0.4 + np.array([196, 152, 72]) * 0.6
+    a[:, :3] = a[:, :3] * 0.4 + np.array([196, 152, 72]) * 0.6
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+def lino_greygreen(size=512, seed=232):
+    """Sheet linoleum, pale grey-green and marbled, waxed to a dull shine:
+    a seam across the repeat, scuffs and a darker worn path."""
+    rng = np.random.default_rng(seed)
+    n = size
+    marble = band_noise(rng, (n, n), 4, 40, 0.7)
+    fine = band_noise(rng, (n, n), 60, 200, 0.3)
+    v = 1.0 + 0.06 * marble + 0.02 * fine
+    out = srgb((176, 188, 170)) * v[..., None]
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    out = np.where((np.abs(x - n * 0.5) < 0.8)[..., None], out * 0.8, out)
+    scuff = np.clip(band_noise(rng, (n, n), 16, 80, 0.3) - 1.7, 0, 1)
+    out = out * (1.0 - 0.22 * scuff)[..., None]
+    return Image.fromarray(to_srgb8(out))
+
+
+def plaster_sage(size=512, seed=233):
+    """Painted plaster in a pale sage, olive-cream: a fine roller stipple,
+    soft clouding, a few faint scuffs low down."""
+    rng = np.random.default_rng(seed)
+    stipple = band_noise(rng, (size, size), 40, 160, 0.3)
+    cloud = band_noise(rng, (size, size), 1, 6, 1.0)
+    v = 1.0 + 0.022 * stipple + 0.025 * cloud
+    return Image.fromarray(to_srgb8(srgb((204, 206, 176)) * v[..., None]))
+
+
+def carpet_ochre_grid(size=512, seed=234):
+    """Mustard-ochre loop pile in a fine woven grid, a worn, flattened
+    path through it, a few stains."""
+    rng = np.random.default_rng(seed)
+    n = size
+    pile = _pile(rng, n, (184, 142, 54), spread=0.07)
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    pitch = n / 32.0
+    grid = (np.minimum(np.mod(x, pitch), pitch - np.mod(x, pitch)) < 1.2) | \
+           (np.minimum(np.mod(y, pitch), pitch - np.mod(y, pitch)) < 1.2)
+    pile = np.where(grid[..., None], pile * 0.82, pile)
+    wear = np.clip(band_noise(rng, (n, n), 1, 4, 1.0) * 0.5 + 0.5, 0, 1)
+    pile = pile * (1.0 - 0.08 * wear)[..., None] + srgb((200, 180, 130)) * (0.06 * wear)[..., None]
+    for _ in range(4):
+        cx, cy, r = rng.uniform(0, n), rng.uniform(0, n), rng.uniform(6, 18)
+        m = np.hypot(x - cx, y - cy) < r * (1 + 0.3 * band_noise(rng, (n, n), 4, 12, 0.5))
+        pile = np.where(m[..., None], pile * 0.86, pile)
+    return Image.fromarray(to_srgb8(pile))
+
+
+def paving_slabs(size=512, seed=235):
+    """Pale concrete paving slabs on a roof terrace, two across, weathered,
+    the joints dark and mossy."""
+    rng = np.random.default_rng(seed)
+    n = size
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    t = n / 2.0
+    ix, iy = np.floor(x / t).astype(int), np.floor(y / t).astype(int)
+    tone = rng.uniform(0.9, 1.08, (2, 2))[iy, ix]
+    grit = band_noise(rng, (n, n), 60, 220, 0.4)
+    stain = band_noise(rng, (n, n), 2, 12, 1.0)
+    out = srgb((178, 174, 162)) * (tone * (1.0 + 0.05 * grit + 0.06 * stain))[..., None]
+    jx, jy = np.mod(x, t), np.mod(y, t)
+    joint = (np.minimum(jx, t - jx) < 2.5) | (np.minimum(jy, t - jy) < 2.5)
+    out = np.where(joint[..., None], out * 0.45 + srgb((60, 70, 40)) * 0.15, out)
+    return Image.fromarray(to_srgb8(out))
+
+
+#: The numbered doors: room numbers 401..448 in an 8 x 6 atlas, a door to
+#: a cell (see door_numbers).
+DOOR_NUMBERS = (8, 6, 401)
+
+
+def door_numbers(cell=(160, 320)):
+    """Flush doors, painted a warm grey-white, each its room number stencilled
+    big at head height in black; a steel kick plate, a finger plate and a
+    lever handle. Cell k (left to right, top down) is room 401 + k."""
+    from PIL import ImageDraw
+    cols, rows, first = DOOR_NUMBERS
+    w, h = cell
+    out = Image.new('RGB', (w * cols, h * rows))
+    rng = np.random.default_rng(236)
+    font = paper.gothic(int(w * 0.34), demi=True)
+    for k in range(cols * rows):
+        base = srgb((222, 222, 212)) * (1.0 + 0.015 * band_noise(rng, (h, w), 10, 60, 0.4))[..., None]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+        edge = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
+        base = base * (0.8 + 0.2 * np.clip(edge / 3.0, 0, 1))[..., None]
+        grime = np.clip(1.0 - np.abs(xx - w * 0.12) / (w * 0.12), 0, 1) * np.clip(1.0 - np.abs(yy - h * 0.52) / (h * 0.2), 0, 1)
+        base = base * (1.0 - 0.10 * grime)[..., None]
+        img = Image.fromarray(to_srgb8(base))
+        d = ImageDraw.Draw(img)
+        # Kick plate and finger plate.
+        d.rectangle((4, int(h * 0.9), w - 4, h - 3), fill=(150, 152, 150))
+        d.rectangle((int(w * 0.05), int(h * 0.36), int(w * 0.14), int(h * 0.48)), fill=(170, 172, 170))
+        # The lever, at hand height by the free edge.
+        cy = int(h * 0.52)
+        d.ellipse((int(w * 0.07), cy - 6, int(w * 0.15), cy + 6), fill=(120, 120, 118))
+        d.rectangle((int(w * 0.11), cy - 2, int(w * 0.32), cy + 2), fill=(150, 150, 148))
+        # The number, stencilled: drawn, then cut by the stencil's bridges.
+        text = str(first + k)
+        box = d.textbbox((0, 0), text, font=font)
+        tw, th = box[2] - box[0], box[3] - box[1]
+        tx, ty = (w - tw) / 2 - box[0], h * 0.17 - box[1]
+        layer = Image.new('L', (w, h), 0)
+        ImageDraw.Draw(layer).text((tx, ty), text, fill=255, font=font)
+        m = np.asarray(layer, dtype=np.float64) / 255.0
+        for j in range(len(text)):
+            bx = (w - tw) / 2 + tw * (j + 0.5) / len(text)
+            m[:, int(bx - 1):int(bx + 2)] *= np.where((yy[:, :1] > ty + th * 0.42) & (yy[:, :1] < ty + th * 0.58), 0.0, 1.0)
+        m = m * (0.85 + 0.15 * rng.random((h, w)))
+        a = np.asarray(img, dtype=np.float64)
+        a = a * (1.0 - m[..., None]) + np.array([28, 28, 30]) * m[..., None]
+        out.paste(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), ((k % cols) * w, (k // cols) * h))
+    return out
+
+
 MAKERS = {
     'walnut_panel.png': walnut_panel,
     'carpet_orange.png': carpet_orange,
@@ -877,6 +1034,16 @@ MAKERS = {
     'ledger_page.png': paper.ledger_page,
     'corkboard_d.png': paper.corkboard_d,
     **{name + '.png': paper.poster_maker(name) for name in paper.CAMPAIGN},
+    'terrazzo_polished.png': terrazzo_polished,
+    'lino_greygreen.png': lino_greygreen,
+    'plaster_sage.png': plaster_sage,
+    'carpet_ochre_grid.png': carpet_ochre_grid,
+    'paving_slabs.png': paving_slabs,
+    'door_numbers.png': door_numbers,
+    'photo_woodland.png': paper.photo_woodland,
+    'wall_calendar.png': paper.wall_calendar,
+    'chalk_notes.png': paper.chalk_notes,
+    'flipchart_plans.png': paper.flipchart_plans,
     'quarry_tiles.png': quarry_tiles,
     'paint_orange.png': paint_orange,
     'paint_grey_dark.png': paint_grey_dark,

@@ -153,4 +153,4 @@ def test_the_shipped_packs_holding_models(qt_app):
     # the rubber plant); 1970s.fiopak: the late-1970s furniture and fittings.
     assert packs == {"models_catwalks.fiopak": 5, "models_office.fiopak": 25,
                      "models_IBM360.fiopak": 8, "models_railings.fiopak": 3,
-                     "models_plants.fiopak": 23, "1970s.fiopak": 36}
+                     "models_plants.fiopak": 23, "1970s.fiopak": 124}

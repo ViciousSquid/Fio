@@ -1612,7 +1612,7 @@ def photo_woodland(width=512, height=384, seed=97):
     return _paper_grain(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), rng, 3.0)
 
 
-def calendar_sheet(width=384, height=576, seed=99, month=3):
+def wall_calendar(width=384, height=576, seed=99, month=3):
     """A wall calendar: a soft landscape picture above, the month's grid
     below in Gothic, a few days ringed in biro, one crossed off."""
     rng = np.random.default_rng(seed + month)

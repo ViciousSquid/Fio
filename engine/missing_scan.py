@@ -322,6 +322,10 @@ class _Scan:
         if 'effect_type' in props:
             self.effect(props, who)
         self.cookie(props, who)
+        follow = props.get('colour_from_texture')
+        if isinstance(follow, str) and follow.strip():
+            # A light lit in a texture's colours (engine.texture_light).
+            self.texture(follow.strip(), 'textures', who)
         sky = props.get('sky_image')
         if isinstance(sky, str) and sky.strip():
             self.panorama(sky.strip(), who)
