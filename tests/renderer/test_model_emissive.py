@@ -2,6 +2,8 @@
 
 import pytest
 
+pytestmark = pytest.mark.gl
+
 pytest.importorskip("OpenGL", reason="renderer resources require PyOpenGL")
 
 from types import SimpleNamespace

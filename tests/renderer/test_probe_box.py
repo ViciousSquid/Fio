@@ -11,6 +11,8 @@ import glm
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.gl
+
 # The no-GPU CI tier deliberately omits PyOpenGL. This matrix test needs
 # renderer imports but no actual context; the OpenGL tier runs it.
 pytest.importorskip("OpenGL.GL")

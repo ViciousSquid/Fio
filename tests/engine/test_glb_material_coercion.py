@@ -18,6 +18,8 @@ import struct
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.gl
+
 pytest.importorskip("OpenGL", reason="engine.glb_loader imports PyOpenGL")
 
 from engine.glb_loader import GLBLoader          # noqa: E402

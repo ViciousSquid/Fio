@@ -4,6 +4,8 @@
 
 import pytest
 
+pytestmark = pytest.mark.gl
+
 pytest.importorskip("OpenGL")
 
 from engine.renderer.core import resources

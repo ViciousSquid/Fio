@@ -15,6 +15,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 import pytest
 
+pytestmark = pytest.mark.gl
+
 # Headless core CI has no PyOpenGL; the renderer tier verifies this fake
 # context negotiation test without requiring a live GPU.
 pytest.importorskip("OpenGL.GL")

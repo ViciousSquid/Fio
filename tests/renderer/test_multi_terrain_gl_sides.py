@@ -10,6 +10,8 @@ being built again. No GL is needed: the GL sides are stand-ins.
 
 import pytest
 
+pytestmark = pytest.mark.gl
+
 pytest.importorskip("OpenGL")
 
 from engine.renderer.forward import passes as forward_passes   # noqa: E402
