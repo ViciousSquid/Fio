@@ -2383,6 +2383,9 @@ class QtGameView(QOpenGLWidget):
             self.stop_editor_mouselook()
             self.decal_tool.set_active(False)
         self.play_mode = not self.play_mode
+        # A timer shown on screen (engine.view_hud) is the session's own.
+        self._screen_timer_held = self._screen_timer_seen = self._screen_timer_at = None
+        self._screen_timer_alpha = 0.0
         # In Play each frame is painted when it is published (in kiosk mode
         # and in the editor alike): see set_paint_on_publish.
         self.set_paint_on_publish(self.play_mode)

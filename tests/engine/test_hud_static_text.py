@@ -189,11 +189,11 @@ def test_the_tip_command_reaches_the_view(main_window, monkeypatch):
 def test_a_shown_timer_counts_and_swells_once_each_time_it_fires():
     from engine.view_hud import ViewHud
     look = ViewHud.screen_timer_look
-    assert look(0.0, -1.0) == ("0:00", 1.0, 0.0)           # fading in
-    assert look(59.9, -1.0) == ("0:59", 1.0, 1.0)          # no swell before it fires
+    assert look(0.0, -1.0) == ("0:00", 1.0)
+    assert look(59.9, -1.0) == ("0:59", 1.0)               # no swell before it fires
     rise, fall = ViewHud.SCREEN_TIMER_RISE, ViewHud.SCREEN_TIMER_FALL
     for fired in (60.0, 120.0, 180.0):
-        text, top, _ = look(fired + rise, fired)
+        text, top = look(fired + rise, fired)
         assert top == pytest.approx(ViewHud.SCREEN_TIMER_PULSE)
         assert text == "%d:00" % (fired // 60)               # still counting
         assert 1.0 < look(fired + rise + fall / 2, fired)[1] < top
@@ -202,16 +202,48 @@ def test_a_shown_timer_counts_and_swells_once_each_time_it_fires():
     assert look(125.4, 120.0)[0] == "2:05"
 
 
-def test_a_shown_timer_counts_on_smoothly_between_ticks():
+def test_a_shown_timer_fades_in_counts_on_smoothly_and_fades_out():
     from types import SimpleNamespace
     hud = _hud()
-    state = SimpleNamespace(screen_timer=(30.0, -1.0, False))
-    assert hud.screen_timer_elapsed(state, now=1.0) == 30.0
-    assert hud.screen_timer_elapsed(state, now=1.05) == pytest.approx(30.05)
-    assert hud.screen_timer_elapsed(state, now=9.0) == pytest.approx(30.2)   # waits for the next
-    state.screen_timer = (30.1, -1.0, False)
-    assert hud.screen_timer_elapsed(state, now=9.0) == 30.1
-    assert hud.screen_timer_elapsed(SimpleNamespace(screen_timer=None), now=9.0) is None
+    fade = hud.SCREEN_TIMER_FADE
+    state = SimpleNamespace(screen_timer=(30.0, -1.0, "Day"))
+    assert hud.screen_timer_shown(state, now=1.0) == (30.0, -1.0, "Day", 0.0)
+    elapsed, _, _, alpha = hud.screen_timer_shown(state, now=1.05)
+    assert elapsed == pytest.approx(30.05) and alpha == pytest.approx(0.05 / fade)
+    for k in range(1, 60):
+        hud.screen_timer_shown(state, now=1.05 + 0.05 * k)
+    state.screen_timer = (34.0, -1.0, "Day")
+    assert hud.screen_timer_shown(state, now=5.0) == (34.0, -1.0, "Day", 1.0)
+    assert hud.screen_timer_shown(state, now=5.1)[0] == pytest.approx(34.1)
+    # Hidden (by I/O, or it stopped): drawn as it last read, fading out.
+    hidden = SimpleNamespace(screen_timer=None)
+    for k in range(1, 11):
+        elapsed, _, text, alpha = hud.screen_timer_shown(hidden, now=5.1 + fade * 0.05 * k)
+    assert (elapsed, text) == (34.0, "Day") and alpha == pytest.approx(0.5, abs=0.01)
+    for k in range(1, 20):
+        last = hud.screen_timer_shown(hidden, now=5.1 + fade / 2 + fade * 0.05 * k)
+    assert last is None
+    assert hud.screen_timer_shown(hidden, now=9.0) is None
+
+
+def test_io_shows_and_hides_a_timer_on_screen():
+    from editor.io_handlers import register_all_input_handlers
+    from editor.things import LogicTimer
+    handlers = {}
+    class Manager:
+        _input_handlers = handlers
+        def register_input_handler(self, kind, name, fn):
+            handlers[(kind, name)] = fn
+    register_all_input_handlers(Manager())
+    timer = LogicTimer(properties={'name': 't'})
+    handlers[('logic_timer', 'showonscreen')](timer, None, None)
+    assert timer.properties['show_on_screen'] is True
+    handlers[('logic_timer', 'hideonscreen')](timer, None, None)
+    assert timer.properties['show_on_screen'] is False
+    handlers[('logic_timer', 'toggleonscreen')](timer, None, None)
+    assert timer.properties['show_on_screen'] is True
+    handlers[('logic_timer', 'setscreentext')](timer, 'Lights out', None)
+    assert timer.properties['screen_text'] == 'Lights out'
 
 
 def test_the_logic_timer_publishes_itself_only_when_shown_and_running():

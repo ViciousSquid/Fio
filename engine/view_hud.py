@@ -114,7 +114,8 @@ class ViewHud:
     KEY_TIP_SECONDS = 6.0
     KEY_TIP_FADE = 0.6
     #: A logic_timer shown on screen (show_on_screen): its time since it
-    #: started, top left, faded in over SCREEN_TIMER_FADE seconds. Each time
+    #: started, top left, faded in and out over SCREEN_TIMER_FADE seconds
+    #: as it is shown and hidden (by property or I/O). Each time
     #: it fires it swells to SCREEN_TIMER_PULSE times its size over
     #: SCREEN_TIMER_RISE seconds and eases back over SCREEN_TIMER_FALL,
     #: counting all the while.
@@ -990,20 +991,38 @@ class ViewHud:
             return None
         return held + (alpha,)
 
-    def screen_timer_elapsed(self, render_state, now=None):
-        """The shown logic_timer's elapsed seconds as the view should show
-        them now: the published value, carried on smoothly (at most 0.2 s)
-        until the next arrives. None without a timer on screen."""
+    def screen_timer_shown(self, render_state, now=None):
+        """``(elapsed, last_fire, text, opacity)`` of the shown logic_timer as
+        the view should draw it now, or None. It fades in over
+        SCREEN_TIMER_FADE seconds when one is shown (show_on_screen, by
+        property or I/O) and out as long when it is hidden or stops, still
+        drawn as it last read. Elapsed is carried on smoothly (at most 0.2 s)
+        between the logic thread's ticks."""
+        view = self.view
         timer = getattr(render_state, 'screen_timer', None) if render_state is not None else None
-        if timer is None:
-            self.view._screen_timer_seen = None
-            return None
-        elapsed = float(timer[0])
         now = time.monotonic() if now is None else now
-        held = getattr(self.view, '_screen_timer_seen', None)
-        if held is None or held[0] != elapsed:
-            held = self.view._screen_timer_seen = (elapsed, now)
-        return elapsed + min(0.2, max(0.0, now - held[1]))
+        last = getattr(view, '_screen_timer_at', None)
+        view._screen_timer_at = now
+        step = 0.0 if last is None else min(0.25, max(0.0, now - last)) / self.SCREEN_TIMER_FADE
+        alpha = getattr(view, '_screen_timer_alpha', 0.0)
+        if timer is not None:
+            view._screen_timer_held = timer
+            alpha = min(1.0, alpha + step)
+            elapsed = float(timer[0])
+            seen = getattr(view, '_screen_timer_seen', None)
+            if seen is None or seen[0] != elapsed:
+                seen = view._screen_timer_seen = (elapsed, now)
+            elapsed += min(0.2, max(0.0, now - seen[1]))
+        else:
+            timer = getattr(view, '_screen_timer_held', None)
+            alpha = max(0.0, alpha - step)
+            if timer is None or alpha <= 0.0:
+                view._screen_timer_alpha = 0.0
+                view._screen_timer_held = view._screen_timer_seen = None
+                return None
+            elapsed = float(timer[0])
+        view._screen_timer_alpha = alpha
+        return elapsed, float(timer[1]), timer[2], alpha
 
     @staticmethod
     def cycle_stage(frame):
@@ -1023,12 +1042,11 @@ class ViewHud:
 
     @classmethod
     def screen_timer_look(cls, elapsed, last_fire):
-        """``(text, scale, opacity)`` of a shown timer *elapsed* seconds
-        after it started, which last fired at *last_fire* (-1 before its
-        first): fading in from its start, swelling once each time it fires."""
+        """``(text, scale)`` of a shown timer *elapsed* seconds after it
+        started, which last fired at *last_fire* (-1 before its first):
+        swelling once each time it fires."""
         whole = int(elapsed)
         text = "%d:%02d" % (whole // 60, whole % 60)
-        opacity = max(0.0, min(1.0, elapsed / cls.SCREEN_TIMER_FADE))
         scale = 1.0
         into = elapsed - last_fire
         if last_fire >= 0.0 and 0.0 <= into < cls.SCREEN_TIMER_RISE + cls.SCREEN_TIMER_FALL:
@@ -1039,14 +1057,14 @@ class ViewHud:
             else:
                 t = (into - cls.SCREEN_TIMER_RISE) / cls.SCREEN_TIMER_FALL
                 scale = 1.0 + grow * (1.0 - t * t * (3.0 - 2.0 * t))
-        return text, scale, opacity
+        return text, scale
 
     def _draw_screen_timer(self, painter, render_state, margin, now=None):
-        elapsed = self.screen_timer_elapsed(render_state, now)
-        if elapsed is None:
+        shown = self.screen_timer_shown(render_state, now)
+        if shown is None:
             return
-        _, last_fire, line = render_state.screen_timer
-        text, scale, opacity = self.screen_timer_look(elapsed, float(last_fire))
+        elapsed, last_fire, line, opacity = shown
+        text, scale = self.screen_timer_look(elapsed, last_fire)
         if opacity <= 0.0:
             return
         font = self.view._hud_msg_font
