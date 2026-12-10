@@ -240,28 +240,25 @@ def sun_patch(things):
     things.out[-1]['properties']['falloff'] = 'round'
 
 
-#: Shown when the player spawns, each after its delay in seconds: the room
-#: is lit and graded for HD_High, and its light moves through the day.
-RENDERER_NOTICE = 'best experienced with HD_High renderer'
-NOTICES = ((0.0, 'Conf_Renderer_Notice', RENDERER_NOTICE),
-           (5.0, 'Conf_Lighting_Notice', 'Lighting changes over 3.5 minutes...'))
+#: Shown when the player spawns, in turn: the play view's message line
+#: queues each behind the one before (a message shows for seven seconds).
+NOTICES = ('best experienced with HD_High renderer', 'Lighting changes over 3.5 minutes...')
 
 
 def spawn_notices(start):
-    """LogicCommands that the spawn PlayerStart's ``OnPlayerSpawn`` runs,
-    each after its delay, putting :data:`NOTICES` on the play view's
-    message line in turn."""
-    out = []
-    for k, (delay, name, text) in enumerate(NOTICES):
-        pid = rooms._id(name)
+    """One LogicCommand that the spawn PlayerStart's ``OnPlayerSpawn`` runs
+    once per notice, each connection's parameter a ``message`` command line,
+    in order: the message line shows :data:`NOTICES` one after another."""
+    name = 'Conf_Spawn_Notices'
+    pid = rooms._id(name)
+    for text in NOTICES:
         start.setdefault('io_connections', []).append({
-            'output': 'OnPlayerSpawn', 'target': name, 'input': 'RunCommand', 'parameter': '',
-            'delay': delay, 'fire_once': False, 'target_id': pid})
-        out.append({'type': 'logic_command', 'pos': [-288.0 + 24.0 * k, 40.0, -500.0],
-                    'properties': {'type': 'logic_command', 'io_enabled': True, 'name': name,
-                                   'id': pid, 'command': 'message "%s"' % text, 'disabled': False},
-                    'io_connections': []})
-    return out
+            'output': 'OnPlayerSpawn', 'target': name, 'input': 'RunCommand',
+            'parameter': 'message "%s"' % text, 'delay': 0.0, 'fire_once': False, 'target_id': pid})
+    return [{'type': 'logic_command', 'pos': [-288.0, 40.0, -500.0],
+             'properties': {'type': 'logic_command', 'io_enabled': True, 'name': name, 'id': pid,
+                            'command': '', 'disabled': False},
+             'io_connections': []}]
 
 
 def build(out_path=OUT):

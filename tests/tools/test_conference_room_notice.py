@@ -1,7 +1,8 @@
 """Spawning into the conference room puts "best experienced with HD_High
-renderer" on the play view's message line, then five seconds later
-"Lighting changes over 3.5 minutes...": the spawn PlayerStart's
-OnPlayerSpawn runs two LogicCommands' ``message`` commands."""
+renderer" on the play view's message line, then "Lighting changes over 3.5
+minutes...": the spawn PlayerStart's OnPlayerSpawn runs one LogicCommand
+once per message, in order, and the message line queues the second behind
+the first."""
 
 import json
 import os
@@ -27,13 +28,13 @@ def test_the_map_wires_the_notice_to_the_spawn():
     with open(MAP) as handle:
         things = json.load(handle)['things']
     start = next(t for t in things if t['type'] == 'playerstart')
-    runs = {}
-    for wire in start['io_connections']:
-        if wire['output'] == 'OnPlayerSpawn' and wire['input'] == 'RunCommand':
-            command = next(t for t in things if t['properties'].get('id') == wire['target_id'])
-            assert command['type'] == 'logic_command'
-            runs[command['properties']['command']] = wire['delay']
-    assert runs == {COMMAND: 0.0, LATER: 5.0}
+    wires = [w for w in start['io_connections']
+             if w['output'] == 'OnPlayerSpawn' and w['input'] == 'RunCommand']
+    assert [w['parameter'] for w in wires] == [COMMAND, LATER]
+    assert len({w['target_id'] for w in wires}) == 1
+    command = next(t for t in things if t['properties'].get('id') == wires[0]['target_id'])
+    assert command['type'] == 'logic_command'
+    assert sum(t['type'] == 'logic_command' for t in things) == 1
 
 
 def test_spawning_queues_the_message():
@@ -53,10 +54,8 @@ def test_spawning_queues_the_message():
                 queued += logic.game_state.consume_console_commands()
             return queued
 
-        first = run(0.5)
-        assert COMMAND in first and LATER not in first
-        assert LATER not in run(4.0)
-        assert LATER in run(1.5)
+        queued = run(0.5)
+        assert queued.index(COMMAND) < queued.index(LATER)
     finally:
         logic.session_runtime.apply_play_mode(False)
         logic.stop()
