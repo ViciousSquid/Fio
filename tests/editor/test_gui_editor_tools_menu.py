@@ -19,7 +19,7 @@ def main_window(qt_app):
         try:
             window.close()
             window.deleteLater()
-        except RuntimeError:
+        except (RuntimeError, AttributeError):
             pass
     editor.unsaved_changes = False
     editor.close()
