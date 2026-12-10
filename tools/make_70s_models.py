@@ -40,6 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import make_office_pack  # noqa: E402
 import make_conference_models as conference  # noqa: E402
+import ohp_slides  # noqa: E402
 from make_conference_models import Mesh, cylinder, rounded_box, sphere  # noqa: E402
 
 CM = make_office_pack.CM
@@ -114,9 +115,12 @@ MATERIALS = {
     'stem_green': ((0.36, 0.45, 0.20), (0.2, 0.2, 0.2), 30.0, 0.60, 0.0),
     'bark': ((0.40, 0.33, 0.24), (0.05, 0.05, 0.05), 6.0, 0.90, 0.0),
     'soil': ((0.17, 0.12, 0.08), (0.02, 0.02, 0.02), 2.0, 1.00, 0.0),
+    # light fittings, switched off
+    'bulb_opal': ((0.88, 0.87, 0.84), (0.7, 0.7, 0.7), 300.0, 0.18, 0.0),
+    'baffle_black': ((0.025, 0.025, 0.027), (0.7, 0.7, 0.7), 260.0, 0.22, 0.0),
     # the overhead projector's lit parts (emission set by the map)
-    'ohp_stage': ((0.95, 0.96, 0.96), (1.0, 1.0, 1.0), 900.0, 0.06, 0.0),
-    'ohp_lens': ((0.94, 0.95, 0.96), (1.0, 1.0, 1.0), 900.0, 0.05, 0.0),
+    'ohp_stage': ((0.95, 0.96, 0.96), (1.0, 1.0, 1.0), 900.0, 0.06, 0.0, ('d 1.0', 'Ke 2.6 2.5 2.3')),
+    'ohp_lens': ((0.94, 0.95, 0.96), (1.0, 1.0, 1.0), 900.0, 0.05, 0.0, ('d 1.0', 'Ke 4.0 3.9 3.6')),
 }
 
 
@@ -1424,13 +1428,20 @@ def fire_extinguisher():
     return parts
 
 
+#: The overhead projector's lens centre (cm, model space, before CM), its
+#: head's centre, and how far the head tilts up: as the projection does.
+LENS_LOCAL = np.array([0.0, 0.0, 8.5])
+HEAD_CENTRE = np.array([0.0, 77.0, 0.0])
+HEAD_TILT = ohp_slides.TILT
+
+
 def overhead_projector():
     """An overhead projector: a light-grey enamel base box with a darker
     tray, side vents and a rocker switch; a glass stage with corner clips;
     a charcoal post at the back right with a focus knob, an arm over the
-    stage and a grey head whose lens looks forward (+Z), tilted up 20
-    degrees. The lens centre is at (0, 79.9, 8.0) cm: (0, 44.4, 4.44) in
-    Fio units (see lens_centre)."""
+    stage and a grey head whose lens looks forward (+Z), tilted up HEAD_TILT
+    degrees (the projection's own tilt, tools/ohp_slides.py). The lens
+    centre is :func:`lens_centre`."""
     parts = [box('enamel_grey_dark', (-20.0, 0.0, -20.0), (20.0, 4.0, 20.0), 1.6, rounds=3)]
     body = box('enamel_grey', (-19.0, 3.0, -19.0), (19.0, 30.0, 19.0), 2.6, rounds=4)
     parts.append(deform(body, lambda v: v * np.stack([1.0 - 0.06 * (v[:, 1] - 3.0) / 27.0, np.ones(len(v)),
@@ -1457,9 +1468,9 @@ def overhead_projector():
               cylinder('chrome', (px + 4.4, 48.0, pz), 0.3, 1.6, 20, axis=0)]
     arm = bezier((px, 74.0, pz), (px, 80.0, pz), (6.0, 80.5, -6.0), (0.0, 77.5, 0.0), 14)
     parts += sweep('plastic_charcoal', arm, rrect(1.4, 1.4, 0.5, 3), caps=True, up=transport_ups(arm))
-    # The head: a grey box, tilted up 20 degrees, lens forward.
-    head_c = np.array([0.0, 77.0, 0.0])
-    m = rot('x', -20.0)
+    # The head: a grey box, tilted up HEAD_TILT degrees, lens forward.
+    head_c = HEAD_CENTRE
+    m = rot('x', -HEAD_TILT)
     head = [box('enamel_grey', (-6.0, -6.0, -6.0), (6.0, 6.0, 6.0), 1.6, rounds=3),
             box('enamel_grey_dark', (-6.2, -6.3, -4.0), (6.2, -4.8, 4.0), 0.5, rounds=2)]
     ring = lathe('plastic_black', [(0, 0.0), (4.2, 0.0), (4.4, 1.0), (4.0, 2.2), (3.2, 2.4), (0, 2.4)], 32)
@@ -1470,14 +1481,11 @@ def overhead_projector():
     return [p for p in parts if len(p.f)]
 
 
-#: The overhead projector's lens centre (cm, model space, before CM).
-LENS_LOCAL = np.array([0.0, 0.0, 8.5])
-HEAD_CENTRE = np.array([0.0, 77.0, 0.0])
 
 
 def lens_centre():
     """The overhead projector's lens centre in Fio units."""
-    return (HEAD_CENTRE + rot('x', -20.0) @ LENS_LOCAL) * CM
+    return (HEAD_CENTRE + rot('x', -HEAD_TILT) @ LENS_LOCAL) * CM
 
 
 def projection_screen():
@@ -1808,6 +1816,32 @@ def walnut_cupboard_wall():
     return parts
 
 
+# --- light fittings ---------------------------------------------------------
+
+def downlight(shell='enamel_white'):
+    """A surface-mounted cylinder downlight, switched off: a 16 cm can
+    hanging 18 cm from a ceiling canopy, open below, with a ribbed black
+    baffle inside and an opal lamp up in it. The origin is the ceiling: the
+    can hangs down -Y from y = 0."""
+    r, depth, inner = 8.0, 18.0, 7.3
+    parts = [lathe(shell, [(inner, -depth - 0.2), (r - 0.2, -depth), (r, -depth + 0.4), (r, -2.2),
+                           (r + 0.3, -1.8), (r + 1.5, -1.2), (r + 1.5, -0.2), (r + 1.2, 0.0), (0, 0.0)],
+                   48, smooth=40.0)]
+    # The baffle: stepped black rings, each a little ledge catching light.
+    profile = [(0, -5.5), (inner - 0.6, -5.5)]
+    y = -5.5
+    while y - 1.6 > -depth:
+        profile += [(inner - 0.6, y - 1.0), (inner, y - 1.1), (inner, y - 1.6)]
+        y -= 1.6
+    profile += [(inner, -depth - 0.2)]
+    parts.append(lathe('baffle_black', profile, 48, smooth=30.0))
+    # The lamp: a holder and an opal reflector bulb, cold.
+    parts.append(cylinder('steel_dark', (0.0, -7.6, 0.0), 2.2, 1.6, 20))
+    parts.append(lathe('bulb_opal', [(0, -14.2), (2.6, -13.9), (4.4, -12.6), (4.9, -11.0), (3.6, -9.2),
+                                     (1.7, -8.2), (1.5, -7.4), (0, -7.4)], 32, smooth=60.0))
+    return parts
+
+
 MODELS = {
     'Task_Chair_70s.obj': (task_chair, "Typist's swivel chair: orange seat pad, cream back shell, chrome base (faces +Z)."),
     'Shell_Lounge_Chair.obj': (shell_lounge_chair, 'Swivel bucket-shell lounge chair, cream shell, burnt-orange lining (faces +Z).'),
@@ -1825,7 +1859,7 @@ MODELS = {
     'Orange_Planter.obj': (orange_planter, 'Burnt-orange cylindrical planter with a split-leaf tropical plant.'),
     'Water_Cooler_70s.obj': (water_cooler, 'Cream bottled water cooler with a pale-blue bottle, taps to +Z.'),
     'Fire_Extinguisher.obj': (fire_extinguisher, 'Red wall-mounted fire extinguisher, back at z=0, facing +Z.'),
-    'Overhead_Projector_70s.obj': (overhead_projector, 'Grey overhead projector, lens faces +Z tilted up 20 degrees.'),
+    'Overhead_Projector_70s.obj': (overhead_projector, 'Grey overhead projector, lens faces +Z, head tilted up %g degrees.' % HEAD_TILT),
     'Projection_Screen_70s.obj': (projection_screen, 'Tripod roller projection screen 180x180 cm, faces +Z.'),
     'Tub_Swivel_Chair_70s.obj': (tub_swivel_chair, 'Burnt-orange tub swivel armchair on a chrome five-star base (faces +Z).'),
     'Boat_Table_70s.obj': (boat_table, 'Boat-shaped conference table 360x130 cm, walnut edge, length along Z.'),
@@ -1833,6 +1867,9 @@ MODELS = {
     'Whiteboard_70s.obj': (whiteboard, 'Whiteboard 180x120 cm in a walnut frame, back at z=0, faces +Z.'),
     'Walnut_Cupboard_Wall_70s.obj': (walnut_cupboard_wall, 'Wall of four walnut cupboard doors, 240x240 cm, doors face +Z.'),
     'Rotary_Phone_70s.obj': (rotary_phone, 'Avocado-green rotary desk telephone, dial faces +Z.'),
+    'Downlight_70s.obj': (downlight, 'Surface-mounted white cylinder downlight, off; hangs -Y from the ceiling at y 0.'),
+    'Downlight_70s_Orange.obj': ((lambda: downlight('lacquer_orange')),
+                                 'Surface-mounted orange cylinder downlight, off; hangs -Y from the ceiling at y 0.'),
     'Typewriter_70s.obj': (typewriter, 'Golfball-style electric typewriter, off-white and beige, keys face +Z.'),
 }
 

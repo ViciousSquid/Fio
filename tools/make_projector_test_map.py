@@ -56,7 +56,7 @@ def room(key, cx):
     """The shell, the screen and a placeholder projector of room *key*."""
     x0, x1 = cx - HALF_W, cx + HALF_W
     p = 'PT_%s_' % key
-    walnut, carpet = T70 + 'walnut_panel.png', T70 + 'carpet_orange.png'
+    walnut, carpet = T70 + 'plaster_cream.png', T70 + 'carpet_orange.png'
     ceiling = T70 + 'ceiling_suspended.png'
     out = [
         _box(p + 'Floor', (x0 - WALL, 0.0, -WALL), (x1 + WALL, FLOOR, DEPTH + WALL),
@@ -73,9 +73,6 @@ def room(key, cx):
         _box(p + 'Wall_E', (x1, FLOOR, -WALL), (x1 + WALL, CEILING, DEPTH + WALL),
              {'west': walnut}, per=128.0),
     ]
-    for b in out:
-        if b['name'].endswith(('Wall_W', 'Wall_E')):
-            b['uv_angle'] = {'east': 90.0, 'west': 90.0}     # boards stand upright
     # The screen: a white fabric surround on the wall, the picture on it.
     sx0, sx1, sy0, sy1 = ohp.screen_rect()
     lo_y = FLOOR + sy0
@@ -93,23 +90,50 @@ def room(key, cx):
     out.append(_box(p + 'Screen_Roller', (cx + sx0 - 14.0, FLOOR + sy1 + 8.0, SCREEN_Z - 4.0),
                     (cx + sx1 + 14.0, FLOOR + sy1 + 16.0, DEPTH), T70 + 'aluminium_satin.png',
                     per=32.0))
-    # Two 2' x 4' troffers, each in a grid cell, their prismatic lenses
-    # dark (the lights are off for the show), in aluminium frames.
-    for k, (ix, iz) in enumerate(((3, 2), (6, 4))):
-        lx0, lz0 = x0 + ix * TILE_W, iz * GRID
-        out.append(_box(p + 'Troffer_%d' % k, (lx0, CEILING - 0.6, lz0),
-                        (lx0 + TILE_W, CEILING, lz0 + GRID),
-                        {'down': T70 + 'prismatic_lens_off.png'}, per=16.0))
-        for j, (a, b, c, d) in enumerate(((0, 1.2, 0, GRID), (TILE_W - 1.2, TILE_W, 0, GRID),
-                                          (0, TILE_W, 0, 1.2), (0, TILE_W, GRID - 1.2, GRID))):
-            out.append(_box(p + 'Troffer_%d_Frame_%d' % (k, j),
-                            (lx0 + a, CEILING - 1.0, lz0 + c), (lx0 + b, CEILING, lz0 + d),
-                            T70 + 'aluminium_satin.png', per=16.0))
+    out += ceiling_lights(p, x0)
+    out += fittings(p, cx)
     out += projector(p, cx)
     out.append(beam(p + 'Beam_Haze', cx))
     return out
 
 
+
+
+#: The troffers' grid cells (x in 2' tiles from the west wall, z in 4'
+#: cells from the south): two rows of three, the room's ordinary light,
+#: off for the show.
+TROFFERS = ((2, 1), (7, 1), (2, 3), (7, 3), (2, 5), (7, 5))
+#: How far a troffer hangs below the tiles: a surface-mounted box.
+TROFFER_DEPTH = 4.0
+
+
+def ceiling_lights(p, x0):
+    """The room's 2' x 4' fluorescent troffers, switched off: an aluminium
+    box on the tiles, its frame a little proud of the prismatic lens, which
+    shows the dead tubes behind it."""
+    out = []
+    alu = T70 + 'aluminium_satin.png'
+    bottom = CEILING - TROFFER_DEPTH
+    rim = 1.2
+    for k, (ix, iz) in enumerate(TROFFERS):
+        lx0, lz0 = x0 + ix * TILE_W, iz * GRID
+        lx1, lz1 = lx0 + TILE_W, lz0 + GRID
+        lens = rooms.brush(p + 'Troffer_%d' % k, (lx0 + rim, bottom + 1.0, lz0 + rim),
+                           (lx1 - rim, CEILING, lz1 - rim),
+                           dict({f: alu for f in rooms.FACES}, down=T70 + 'troffer_lens_off.png'),
+                           uv_scale={'down': [1.0, 1.0]})
+        out.append(lens)
+        for j, (a, b, c, d) in enumerate(((0, rim, 0, GRID), (TILE_W - rim, TILE_W, 0, GRID),
+                                          (rim, TILE_W - rim, 0, rim),
+                                          (rim, TILE_W - rim, GRID - rim, GRID))):
+            out.append(_box(p + 'Troffer_%d_Frame_%d' % (k, j),
+                            (lx0 + a, bottom, lz0 + c), (lx0 + b, CEILING, lz0 + d), alu, per=16.0))
+    return out
+
+
+#: Cylinder downlights along the side walls, washing the walnut (off), in
+#: the cells between the troffers: (x from the room's centre, z).
+DOWNLIGHTS = tuple((sx * (HALF_W - 26.0), GRID * (k + 0.5)) for k in range(7) for sx in (-1.0, 1.0))
 
 
 def stage(name, lo, hi):
@@ -118,33 +142,82 @@ def stage(name, lo, hi):
     return b
 
 
+#: The overhead projector model's lens centre, in its own space (Fio units).
+OHP_LENS = (0.0, 43.682, 4.636)
+#: Its stage glass's top, above its base.
+OHP_STAGE_TOP = 16.862
+
+
+#: The boat table: its centre, and its top (the model's, 72 cm).
+TABLE_Z = LENS_Z - OHP_LENS[2] + 20.0 - 100.0
+TABLE_TOP = 40.0
+
+
+def projector_origin(cx):
+    """Where the projector model stands: on the north end of the table,
+    its lens over the shared lens point (to within its 0.3-unit stance)."""
+    return (cx - OHP_LENS[0], FLOOR + TABLE_TOP, LENS_Z - OHP_LENS[2])
+
+
 def projector(p, cx):
-    """A stand-in overhead projector (until the model): a grey base with
-    its glowing stage on a trolley, a post and arm, the head over the stage
-    with its lens at the shared lens point, aimed at the screen."""
-    grey = T70 + 'aluminium_satin.png'
-    lens_y = FLOOR + ohp.LENS_Y
-    z = LENS_Z
-    top = lens_y - 34.0                          # the trolley's top
-    out = [
-        _box(p + 'Trolley', (cx - 26.0, top - 2.0, z - 40.0), (cx + 26.0, top, z + 6.0),
-             T70 + 'walnut_panel.png', per=48.0),
-        _box(p + 'Trolley_Leg', (cx - 2.0, FLOOR, z - 19.0), (cx + 2.0, top - 2.0, z - 15.0), grey),
-        _box(p + 'OHP_Base', (cx - 11.0, top, z - 28.0), (cx + 11.0, top + 15.0, z - 6.0), grey,
-             per=24.0),
-        _box(p + 'OHP_Post', (cx + 9.0, top + 15.0, z - 10.0), (cx + 11.0, lens_y + 6.0, z - 8.0),
-             T70 + 'bronze_anodised.png'),
-        _box(p + 'OHP_Arm', (cx - 1.0, lens_y + 4.0, z - 10.0), (cx + 11.0, lens_y + 6.0, z - 8.0),
-             T70 + 'bronze_anodised.png'),
-        _box(p + 'OHP_Head', (cx - 4.0, lens_y - 4.0, z - 8.0), (cx + 4.0, lens_y + 4.0, z - 1.0),
-             grey, per=8.0),
-        # The glass with the transparency on it, its top towards the room,
-        # away from the screen.
-        stage(p + 'OHP_Stage', (cx - 8.5, top + 15.0, z - 25.5), (cx + 8.5, top + 15.3, z - 8.5)),
-        rooms.brush(p + 'OHP_Lens', (cx - 2.5, lens_y - 2.5, z - 1.0),
-                    (cx + 2.5, lens_y + 2.5, z - 0.6), shader='Glow',
-                    colour=[1.0, 0.97, 0.9], glow_intensity=3.0),
-    ]
+    """What goes with the projector (itself a model, see furnish): the
+    transparency on its stage glass, and the next ones beside it on the
+    table in white card frames, a little askew."""
+    ox, top, oz = projector_origin(cx)
+    out = []
+    for k in range(4):
+        sx = ox - 27.0 + 0.4 * k
+        out.append(_box(p + 'Slide_Stack_%d' % k, (sx, top + 0.25 * k, oz - 30.0 + 0.3 * k),
+                        (sx + 13.0, top + 0.25 * (k + 1), oz - 13.0 + 0.3 * k),
+                        T70 + 'laminate_white.png', per=16.0))
+    st = top + OHP_STAGE_TOP
+    out.append(stage(p + 'OHP_Sheet', (ox - 7.6, st + 0.02, oz - 7.6), (ox + 7.6, st + 0.12, oz + 7.6)))
+    return out
+
+
+#: The door into each room, in its south wall (x from the room's centre).
+DOOR_X0, DOOR_X1, DOOR_H = 92.0, 142.0, 116.0
+
+
+def fittings(p, cx):
+    """The finish that makes a room: walnut skirting, the ceiling's angle
+    trim where the tiles meet the walls, a door in a painted frame on the
+    south wall and the light switch beside it, in the off position."""
+    x0, x1 = cx - HALF_W, cx + HALF_W
+    walnut, trim = T70 + 'walnut_panel.png', T70 + 'laminate_white.png'
+    out = []
+    sk = 7.0
+    for name, lo, hi in (('S', (x0, FLOOR, 0.0), (x1, FLOOR + sk, 1.0)),
+                         ('N', (x0, FLOOR, DEPTH - 1.0), (x1, FLOOR + sk, DEPTH)),
+                         ('W', (x0, FLOOR, 0.0), (x0 + 1.0, FLOOR + sk, DEPTH)),
+                         ('E', (x1 - 1.0, FLOOR, 0.0), (x1, FLOOR + sk, DEPTH))):
+        if name == 'S':
+            # Broken by the door.
+            out.append(_box(p + 'Skirting_S0', lo, (cx + DOOR_X0 - 4.0, hi[1], hi[2]), walnut, per=48.0))
+            out.append(_box(p + 'Skirting_S1', (cx + DOOR_X1 + 4.0, lo[1], lo[2]), hi, walnut, per=48.0))
+            continue
+        out.append(_box(p + 'Skirting_' + name, lo, hi, walnut, per=48.0))
+    for name, lo, hi in (('S', (x0, CEILING - 1.0, 0.0), (x1, CEILING, 1.0)),
+                         ('N', (x0, CEILING - 1.0, DEPTH - 1.0), (x1, CEILING, DEPTH)),
+                         ('W', (x0, CEILING - 1.0, 0.0), (x0 + 1.0, CEILING, DEPTH)),
+                         ('E', (x1 - 1.0, CEILING - 1.0, 0.0), (x1, CEILING, DEPTH))):
+        out.append(_box(p + 'Ceiling_Trim_' + name, lo, hi, trim, per=32.0))
+    # The door: a walnut slab in a frame, shut, a satin lever handle.
+    dx0, dx1 = cx + DOOR_X0, cx + DOOR_X1
+    out += [_box(p + 'Door_Frame_W', (dx0 - 4.0, FLOOR, 0.0), (dx0, FLOOR + DOOR_H + 4.0, 1.6), trim),
+            _box(p + 'Door_Frame_E', (dx1, FLOOR, 0.0), (dx1 + 4.0, FLOOR + DOOR_H + 4.0, 1.6), trim),
+            _box(p + 'Door_Frame_Top', (dx0, FLOOR + DOOR_H, 0.0), (dx1, FLOOR + DOOR_H + 4.0, 1.6), trim),
+            _box(p + 'Door', (dx0, FLOOR, 0.0), (dx1, FLOOR + DOOR_H, 0.8),
+                 T70 + 'door_walnut.png', per=DOOR_H),
+            _box(p + 'Door_Rose', (dx0 + 4.0, FLOOR + 55.0, 0.8), (dx0 + 7.0, FLOOR + 58.0, 1.2),
+                 T70 + 'aluminium_satin.png', per=8.0),
+            _box(p + 'Door_Lever', (dx0 + 5.0, FLOOR + 56.0, 1.2), (dx0 + 13.0, FLOOR + 57.0, 2.6),
+                 T70 + 'aluminium_satin.png', per=8.0),
+            # The light switch: a cream plate, its rocker down (off).
+            _box(p + 'Switch_Plate', (dx0 - 11.0, FLOOR + 62.0, 0.0), (dx0 - 6.0, FLOOR + 67.0, 0.5),
+                 T70 + 'plaster_cream.png', per=8.0),
+            _box(p + 'Switch_Rocker', (dx0 - 9.3, FLOOR + 63.0, 0.5), (dx0 - 7.7, FLOOR + 64.6, 0.9),
+                 trim, per=4.0)]
     return out
 
 
@@ -182,8 +255,13 @@ PLANTS = (
     ('1970s/Ficus_Planter.obj', -138.0, DEPTH - 44.0, 20.0),
     ('1970s/Orange_Planter.obj', 140.0, DEPTH - 40.0, 75.0),
     ('1970s/Orange_Planter.obj', -146.0, 36.0, 200.0),
-    ('1970s/Ficus_Planter.obj', 144.0, 40.0, 130.0),
+    ('1970s/Ficus_Planter.obj', 148.0, 122.0, 130.0),
 )
+
+
+def downlights(things, p, cx):
+    for k, (dx, z) in enumerate(DOWNLIGHTS):
+        things.model(p + 'Downlight_%d' % k, '1970s/Downlight_70s.obj', cx + dx, z, y=CEILING)
 
 
 def plants(things, p, cx):
@@ -194,13 +272,21 @@ def plants(things, p, cx):
 def furnish(things, key, cx):
     p = 'PT_%s_' % key
     plants(things, p, cx)
-    tz = LENS_Z + 120.0
-    things.model(p + 'Table', 'Boardroom_Table.obj', cx, tz, yaw=0.0)
-    for k, dz in enumerate((-70.0, -24.0, 24.0, 70.0)):
-        things.model(p + 'Chair_W%d' % k, 'Retro_Dining_Chair_Orange.obj', cx - 62.0, tz + dz,
-                     yaw=90.0)
-        things.model(p + 'Chair_E%d' % k, 'Retro_Dining_Chair_Orange.obj', cx + 62.0, tz + dz,
-                     yaw=-90.0)
+    downlights(things, p, cx)
+    # The boat table, the projector on its north end; tub chairs round it.
+    tz = TABLE_Z
+    things.model(p + 'Table', '1970s/Boat_Table_70s.obj', cx, tz)
+    for k, (dz, dx) in enumerate(((-62.0, 50.0), (0.0, 54.0), (52.0, 50.0))):
+        things.model(p + 'Chair_W%d' % k, '1970s/Tub_Swivel_Chair_70s.obj', cx - dx, tz + dz,
+                     yaw=90.0 + (6.0 * k - 5.0))
+        things.model(p + 'Chair_E%d' % k, '1970s/Tub_Swivel_Chair_70s.obj', cx + dx, tz + dz,
+                     yaw=-90.0 + (4.0 - 5.0 * k))
+    things.model(p + 'Chair_S', '1970s/Tub_Swivel_Chair_70s.obj', cx + 3.0, tz - 122.0, yaw=8.0)
+    # The back wall: walnut cupboards, the clock; a whiteboard on the west.
+    things.model(p + 'Cupboards', '1970s/Walnut_Cupboard_Wall_70s.obj', cx - 30.0, 16.8)
+    things.model(p + 'Clock', '1970s/Wall_Clock_70s.obj', cx + 60.0, 0.0, y=FLOOR + 128.0)
+    things.model(p + 'Whiteboard', '1970s/Whiteboard_70s.obj', cx - HALF_W, 190.0, y=FLOOR + 46.0,
+                 yaw=90.0)
     lens = (cx, FLOOR + ohp.LENS_Y, LENS_Z)
     if key == 'B':
         # The projector's light: out through the projected square only.
@@ -212,7 +298,9 @@ def furnish(things, key, cx):
                      'cookie_shadow_floor': 0.0, 'casts_shadows': True,
                      'shadow_map_size': 1024, 'shadow_softness': 0.6})
     # The stage's glow on the ceiling and the presenter: warm, short.
-    things.lamp(p + 'Stage_Glow', cx, FLOOR + ohp.LENS_Y - 18.0, LENS_Z - 17.0, radius=150.0,
+    ox, otop, oz = projector_origin(cx)
+    things.model(p + 'Projector', '1970s/Overhead_Projector_70s.obj', ox, oz, y=otop)
+    things.lamp(p + 'Stage_Glow', ox, otop + OHP_STAGE_TOP + 6.0, oz, radius=150.0,
                 intensity=0.5, colour=[255, 236, 200])
     # What the screen throws back into the room: faint, warm, wide.
     sx0, sx1, sy0, sy1 = ohp.screen_rect()
@@ -225,9 +313,9 @@ def build(out_path=OUT):
         base = json.load(handle)
     prop, light = rooms.load_templates(base)
     start = json.loads(json.dumps(next(t for t in base['things'] if t['type'] == 'playerstart')))
-    start['pos'] = [ROOMS['A'], 96.0, 40.0]
+    start['pos'] = [ROOMS['A'] + 60.0, 96.0, 70.0]
     start['properties'].pop('sky_image', None)
-    start['properties']['angle'] = 0.0
+    start['properties']['angle'] = 270.0
     things = rooms.Things(prop, light)
     out = []
     for key, cx in ROOMS.items():

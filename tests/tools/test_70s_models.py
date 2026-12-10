@@ -37,6 +37,9 @@ HEIGHTS = {
     'Walnut_Cupboard_Wall_70s': 133.3,   # 240 cm
 }
 FABRIC_VARIANTS = ('_Brown', '_Olive', '_Rust', '_Mustard')
+#: Fittings that hang from the ceiling: their origin is the ceiling, their
+#: top at y 0, and this is how far they hang.
+HANGING = {'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1}
 
 
 @pytest.fixture(scope='module')
@@ -79,7 +82,7 @@ def _parse(path):
 
 def test_every_model_is_written(tool, built):
     names = {p.stem for p in built.glob('*.obj')}
-    expected = set(HEIGHTS) | {f'Partition_{kind}_70s{v}' for kind in ('Panel', 'Corner')
+    expected = set(HEIGHTS) | set(HANGING) | {f'Partition_{kind}_70s{v}' for kind in ('Panel', 'Corner')
                                for v in FABRIC_VARIANTS}
     assert expected <= names
     assert (built / tool.MTL).is_file()
@@ -101,6 +104,11 @@ def test_models_parse_and_have_their_size(tool, built):
         assert np.isfinite(verts).all(), path.name
         assert used <= materials, (path.name, used - materials)
         lo, hi = verts.min(axis=0), verts.max(axis=0)
+        assert len(faces) < 60000, path.name
+        if path.stem in HANGING:
+            assert abs(hi[1]) < 0.05, (path.name, hi[1])   # its top on the ceiling
+            assert abs(-lo[1] - HANGING[path.stem]) <= 0.12 * HANGING[path.stem], (path.name, lo[1])
+            continue
         assert lo[1] > -0.05, (path.name, lo[1])         # stands on the floor
         base = path.stem
         for suffix in FABRIC_VARIANTS:
