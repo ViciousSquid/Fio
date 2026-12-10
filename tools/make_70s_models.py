@@ -1998,6 +1998,1341 @@ for _suffix, _fabric in FABRICS.items():
             f'Quarter-round {_colour} partition, radius 60 cm, centre of curvature at origin.')
 
 
+# --- the whole floor (tools/make_office_1970s.py) ------------------------------
+#
+# The reception, the lifts, the windows, the general office and the long
+# hall, the records, the library and the directors: furniture, fittings
+# and the things on the desks. Same conventions as above (centimetres, Y
+# up, standing on y 0, fronts to +Z); fittings that hang from the ceiling
+# hang -Y from y 0, and those on a wall have their backs at z 0.
+
+MATERIALS.update({
+    'bronze_satin': ((0.42, 0.30, 0.17), (0.8, 0.7, 0.5), 220.0, 0.30, 1.0),
+    'bronze_dark': ((0.24, 0.17, 0.10), (0.6, 0.5, 0.4), 160.0, 0.36, 1.0),
+    'leather_brown': ((0.30, 0.16, 0.08), (0.5, 0.4, 0.3), 120.0, 0.42, 0.0),
+    'vinyl_orange': ((0.80, 0.36, 0.10), (0.6, 0.6, 0.6), 220.0, 0.30, 0.0),
+    'envelope_buff': ((0.86, 0.76, 0.56), (0.05, 0.05, 0.05), 8.0, 0.90, 0.0),
+    'paper_pink': ((0.95, 0.82, 0.82), (0.05, 0.05, 0.05), 8.0, 0.90, 0.0),
+    'paper_yellow': ((0.96, 0.90, 0.60), (0.05, 0.05, 0.05), 8.0, 0.90, 0.0),
+    'paper_blue': ((0.78, 0.86, 0.94), (0.05, 0.05, 0.05), 8.0, 0.90, 0.0),
+    'diffuser_lit': ((0.98, 0.97, 0.94), (0.3, 0.3, 0.3), 60.0, 0.40, 0.0, ('d 1.0', 'Ke 2.4 2.3 2.1')),
+    'diffuser_off': ((0.80, 0.81, 0.80), (0.5, 0.5, 0.5), 120.0, 0.30, 0.0),
+    'bulb_lit': ((1.0, 0.96, 0.86), (0.3, 0.3, 0.3), 60.0, 0.40, 0.0, ('d 1.0', 'Ke 4.0 3.6 3.0')),
+    'exit_face': ((0.95, 0.98, 0.95), (0.3, 0.3, 0.3), 60.0, 0.40, 0.0,
+                  ('d 1.0', 'map_Kd exit_sign.png', 'Ke 1.6 1.6 1.6')),
+    'glass_smoked': ((0.20, 0.15, 0.11), (1.0, 1.0, 1.0), 900.0, 0.04, 0.0, ('d 0.55',)),
+    'enamel_black': ((0.04, 0.04, 0.045), (0.8, 0.8, 0.8), 400.0, 0.20, 0.0),
+    'enamel_bluegrey': ((0.42, 0.48, 0.52), (0.5, 0.5, 0.5), 140.0, 0.34, 0.0),
+    'enamel_greygreen': ((0.45, 0.50, 0.44), (0.5, 0.5, 0.5), 140.0, 0.34, 0.0),
+    'steel_cabinet': ((0.24, 0.25, 0.26), (0.5, 0.5, 0.5), 140.0, 0.36, 0.3),
+    'wood_desk_dark': ((0.17, 0.10, 0.06), (0.5, 0.5, 0.5), 160.0, 0.30, 0.0),
+    'linoleum_green': ((0.24, 0.33, 0.27), (0.3, 0.3, 0.3), 60.0, 0.45, 0.0),
+    'teak': ((0.45, 0.26, 0.13), (0.5, 0.5, 0.5), 150.0, 0.32, 0.0),
+    'book_red': ((0.52, 0.10, 0.08), (0.2, 0.2, 0.2), 30.0, 0.6, 0.0),
+    'book_blue': ((0.10, 0.18, 0.38), (0.2, 0.2, 0.2), 30.0, 0.6, 0.0),
+    'book_green': ((0.14, 0.30, 0.18), (0.2, 0.2, 0.2), 30.0, 0.6, 0.0),
+    'book_brown': ((0.36, 0.22, 0.12), (0.2, 0.2, 0.2), 30.0, 0.6, 0.0),
+    'book_cream': ((0.82, 0.76, 0.62), (0.2, 0.2, 0.2), 30.0, 0.6, 0.0),
+    'book_black': ((0.06, 0.06, 0.06), (0.2, 0.2, 0.2), 30.0, 0.6, 0.0),
+    'boxfile_marble': ((0.16, 0.20, 0.16), (0.2, 0.2, 0.2), 40.0, 0.55, 0.0),
+    'boxfile_red': ((0.46, 0.12, 0.10), (0.2, 0.2, 0.2), 40.0, 0.55, 0.0),
+    'cardboard': ((0.62, 0.48, 0.32), (0.05, 0.05, 0.05), 6.0, 0.90, 0.0),
+    'mac_beige': ((0.66, 0.56, 0.40), (0.05, 0.05, 0.05), 8.0, 0.85, 0.0),
+    'scarf_red': ((0.55, 0.12, 0.10), (0.03, 0.03, 0.03), 4.0, 0.95, 0.0),
+    'photo_sky': ((0.55, 0.70, 0.84), (0.6, 0.6, 0.6), 300.0, 0.15, 0.0),
+    'photo_sea': ((0.18, 0.38, 0.52), (0.6, 0.6, 0.6), 300.0, 0.15, 0.0),
+    'photo_sand': ((0.86, 0.76, 0.56), (0.6, 0.6, 0.6), 300.0, 0.15, 0.0),
+    'photo_grass': ((0.32, 0.48, 0.22), (0.6, 0.6, 0.6), 300.0, 0.15, 0.0),
+    'photo_figure': ((0.62, 0.30, 0.20), (0.6, 0.6, 0.6), 300.0, 0.15, 0.0),
+    'photo_figure_b': ((0.20, 0.26, 0.50), (0.6, 0.6, 0.6), 300.0, 0.15, 0.0),
+    'leatherette_black': ((0.07, 0.065, 0.06), (0.3, 0.3, 0.3), 40.0, 0.55, 0.0),
+    'lamp_red': ((0.85, 0.12, 0.08), (0.5, 0.5, 0.5), 200.0, 0.25, 0.0, ('d 1.0', 'Ke 1.2 0.15 0.1')),
+    'lamp_amber': ((0.95, 0.62, 0.18), (0.5, 0.5, 0.5), 200.0, 0.25, 0.0, ('d 1.0', 'Ke 1.4 0.8 0.2')),
+})
+
+
+def cb(material, lo, hi):
+    """A plain box, flat faces, twelve triangles: for the many small
+    pieces (slats, books, envelopes) where rounding would cost too much."""
+    lo, hi = np.asarray(lo, dtype=np.float64), np.asarray(hi, dtype=np.float64)
+    verts, norms, faces = [], [], []
+    for axis in range(3):
+        a, b = [i for i in range(3) if i != axis]
+        for sign in (-1.0, 1.0):
+            n = np.zeros(3)
+            n[axis] = sign
+            base = len(verts)
+            for u, v in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                p = np.zeros(3)
+                p[axis] = hi[axis] if sign > 0 else lo[axis]
+                p[a] = hi[a] if u else lo[a]
+                p[b] = hi[b] if v else lo[b]
+                verts.append(p)
+                norms.append(n)
+            faces += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
+    return wind_by_normals(Mesh(material, verts, norms, faces))
+
+
+def _bar_pull(material, x0, x1, y, z, depth=2.2, r=0.5):
+    """A bar pull: a round bar on two posts, standing *depth* off z."""
+    return ([tube(material, [(x0, y, z + depth), (x1, y, z + depth)], r, 10)[0]]
+            + [cylinder(material, (x, y, z), depth, r * 0.8, 8, axis=2) for x in (x0 + 1.0, x1 - 1.0)])
+
+
+def reception_desk():
+    """The reception desk of the photograph: 220 cm across, 76 high, a
+    thick walnut top over a front of burnt orange in raised strips that
+    fan out from the lower left corner like a sunburst, framed in walnut;
+    a walnut end slab, the receptionist's side (-Z) a walnut return with
+    a drawer pedestal. Front to +Z."""
+    w, h, d = 220.0, 76.0, 80.0
+    x0, x1 = -w / 2.0, w / 2.0
+    parts = [box('walnut', (x0 - 2.0, h - 4.5, -d / 2.0), (x1 + 2.0, h, d / 2.0 + 3.0), 1.6, rounds=4),
+             box('walnut_end', (x1 - 5.0, 0.0, -d / 2.0), (x1, h - 4.4, d / 2.0), 1.0, rounds=3),
+             box('walnut_end', (x0, 0.0, -d / 2.0), (x0 + 5.0, h - 4.4, d / 2.0), 1.0, rounds=3),
+             box('plastic_black', (x0 + 5.0, 0.0, d / 2.0 - 8.0), (x1 - 5.0, 5.0, d / 2.0 - 2.0), 0.5),
+             box('walnut', (-40.0, 4.0, -d / 2.0 + 2.0), (x1 - 5.0, h - 4.4, -d / 2.0 + 40.0), 0.6)]
+    # The fan: raised orange strips radiating from the panel's lower left.
+    px0, px1, py0, py1, zb = x0 + 8.0, x1 - 8.0, 8.0, h - 9.0, d / 2.0 - 2.0
+    parts.append(box('lacquer_groove', (px0, py0, zb - 0.4), (px1, py1, zb + 0.3), 0.15, rounds=1))
+    width, height = px1 - px0, py1 - py0
+    rect = [(0.0, 0.0), (width, 0.0), (width, height), (0.0, height)]
+    n = 34
+    for k in range(n):
+        a0 = math.radians(90.0 * k / n + 0.35)
+        a1 = math.radians(90.0 * (k + 1) / n - 0.35)
+        # The wedge between two rays from the corner: clipped by two lines.
+        poly = clip_poly(rect, -math.sin(a0), math.cos(a0), 0.0)
+        poly = clip_poly(poly, math.sin(a1), -math.cos(a1), 0.0) if len(poly) >= 3 else []
+        if len(poly) >= 3:
+            parts.append(prism('lacquer_orange', poly, (px0, py0, zb + 0.2), (1, 0, 0), (0, 1, 0), 0.4))
+    for lo, hi in (((px0 - 2.5, py0 - 3.0, zb - 0.5), (px1 + 2.5, py0, zb + 1.6)),
+                   ((px0 - 2.5, py1, zb - 0.5), (px1 + 2.5, py1 + 3.0, zb + 1.6)),
+                   ((px0 - 2.5, py0, zb - 0.5), (px0, py1, zb + 1.6)),
+                   ((px1, py0, zb - 0.5), (px1 + 2.5, py1, zb + 1.6))):
+        parts.append(box('walnut', lo, hi, 0.5, rounds=2))
+    # Drawers on the receptionist's side, bronze bar pulls.
+    for k, (a, b) in enumerate(((6.0, 28.0), (28.4, 50.0), (50.4, 70.0))):
+        parts.append(box('walnut', (x1 - 48.0, a, -d / 2.0 - 1.6), (x1 - 6.0, b, -d / 2.0 + 0.4), 0.5, rounds=2))
+        parts += _bar_pull('bronze_satin', x1 - 34.0, x1 - 20.0, b - 6.0, -d / 2.0 - 1.6, depth=-2.0)
+    return parts
+
+
+def cube_lounge_chair(fabric='velour_tan'):
+    """The reception's lounge chair: a low, deep, rounded-cube armchair, its
+    arms and back one thick upholstered rim, a plump seat cushion, no legs.
+    Faces +Z."""
+    parts = [box('recess_dark', (-36.0, 0.0, -34.0), (36.0, 3.0, 34.0), 1.0),
+             box(fabric, (-41.0, 2.0, -39.0), (41.0, 34.0, 39.0), 9.0, puff=1.6, rounds=5),
+             box(fabric, (-41.0, 30.0, -39.0), (41.0, 70.0, -21.0), 9.0, puff=2.0, rounds=5),
+             box(fabric, (-41.0, 30.0, -30.0), (-25.0, 56.0, 39.0), 7.5, puff=1.8, rounds=5),
+             box(fabric, (25.0, 30.0, -30.0), (41.0, 56.0, 39.0), 7.5, puff=1.8, rounds=5),
+             box(fabric, (-26.0, 30.0, -22.0), (26.0, 44.0, 38.0), 6.0, puff=2.4, rounds=5, inner=8)]
+    back = box(fabric, (-25.0, 40.0, -24.0), (25.0, 66.0, -12.0), 5.5, puff=2.4, rounds=5, inner=8)
+    parts.append(xf(back, rot('x', -8.0), pivot=(0.0, 42.0, -18.0)))
+    return parts
+
+
+def filing_wall():
+    """A module of the reception's walnut filing wall, 240 cm wide, 110
+    high, 60 deep: four columns of four deep drawers in walnut veneer, each
+    with a long bronze bar pull and a card holder, on a recessed black
+    plinth, a walnut top. Drawers face +Z; modules stand side by side."""
+    w, h, d = 240.0, 110.0, 60.0
+    parts = [box('walnut_end', (-w / 2.0, 8.0, -d / 2.0), (w / 2.0, h - 3.0, d / 2.0 - 2.0), 0.4),
+             box('plastic_black', (-w / 2.0 + 0.5, 0.0, -d / 2.0 + 2.0), (w / 2.0 - 0.5, 8.5, d / 2.0 - 7.0), 0.3),
+             box('walnut', (-w / 2.0 - 0.5, h - 3.2, -d / 2.0), (w / 2.0 + 0.5, h, d / 2.0 + 0.6), 0.8, rounds=3),
+             cb('recess_dark', (-w / 2.0 + 0.3, 8.2, d / 2.0 - 2.1), (w / 2.0 - 0.3, h - 3.2, d / 2.0 - 1.9))]
+    cols, rows = 4, 4
+    cw, rh = w / cols, (h - 11.2) / rows
+    for c in range(cols):
+        for r in range(rows):
+            x0, x1 = -w / 2.0 + c * cw + 0.3, -w / 2.0 + (c + 1) * cw - 0.3
+            y0, y1 = 8.2 + r * rh + 0.3, 8.2 + (r + 1) * rh - 0.3
+            parts.append(box('walnut', (x0, y0, d / 2.0 - 2.0), (x1, y1, d / 2.0), 0.3, rounds=2))
+            yc = y1 - 6.0
+            parts += _bar_pull('bronze_satin', (x0 + x1) / 2.0 - 16.0, (x0 + x1) / 2.0 + 16.0, yc, d / 2.0)
+            parts.append(cb('bronze_satin', ((x0 + x1) / 2.0 - 4.5, yc - 6.4, d / 2.0), ((x0 + x1) / 2.0 + 4.5,
+                                                                                        yc - 3.4, d / 2.0 + 0.3)))
+            parts.append(cb('label_card', ((x0 + x1) / 2.0 - 3.9, yc - 6.0, d / 2.0 + 0.25),
+                            ((x0 + x1) / 2.0 + 3.9, yc - 3.8, d / 2.0 + 0.35)))
+    return parts
+
+
+def lift_doors():
+    """A lift's doors in a bronze surround, set in a wall: two satin bronze
+    leaves meeting in the middle (shut), a deep bronze frame round them, a
+    lit floor indicator over the opening and a call-button plate to the
+    right with an up and a down button. Its back is at z 0; it stands
+    out from the wall along +Z; 200 cm wide, 260 high."""
+    ow, oh = 110.0, 215.0
+    parts = [cb('recess_dark', (-ow / 2.0, 0.0, -1.0), (ow / 2.0, oh, 0.5))]
+    for sx in (-1.0, 1.0):
+        x0, x1 = sorted((0.0 + sx * 0.4, sx * ow / 2.0))
+        parts.append(box('bronze_satin', (x0, 0.5, 0.5), (x1, oh, 3.0), 0.4, rounds=2))
+        # A brushed vertical reveal line down each leaf.
+        parts.append(cb('bronze_dark', (x0 + 6.0, 6.0, 2.95), (x0 + 6.6, oh - 6.0, 3.1)))
+    # The surround: jambs, head, a sill in the floor.
+    parts += [box('bronze_dark', (-ow / 2.0 - 16.0, 0.0, 0.0), (-ow / 2.0, oh + 16.0, 12.0), 1.0, rounds=3),
+              box('bronze_dark', (ow / 2.0, 0.0, 0.0), (ow / 2.0 + 16.0, oh + 16.0, 12.0), 1.0, rounds=3),
+              box('bronze_dark', (-ow / 2.0 - 16.0, oh, 0.0), (ow / 2.0 + 16.0, oh + 16.0, 12.0), 1.0, rounds=3),
+              cb('aluminium_satin', (-ow / 2.0, 0.0, 0.0), (ow / 2.0, 0.4, 14.0))]
+    # The indicator: a bronze box with lamps for floors G..6, the 4 lit.
+    parts.append(box('bronze_dark', (-30.0, oh + 22.0, 0.0), (30.0, oh + 38.0, 6.0), 1.0, rounds=3))
+    parts.append(cb('recess_dark', (-27.0, oh + 25.0, 5.9), (27.0, oh + 35.0, 6.2)))
+    for k in range(7):
+        x = -22.0 + k * 7.33
+        parts.append(cylinder('lamp_amber' if k == 4 else 'bulb_opal', (x, oh + 30.0, 6.0), 0.6, 2.2, 16, axis=2))
+    # The call plate.
+    parts += [box('bronze_satin', (ow / 2.0 + 26.0, 95.0, 0.0), (ow / 2.0 + 40.0, 125.0, 1.4), 0.5, rounds=2),
+              cylinder('plastic_cream', (ow / 2.0 + 33.0, 115.0, 1.2), 1.0, 2.2, 20, axis=2),
+              cylinder('lamp_red', (ow / 2.0 + 33.0, 105.0, 1.2), 1.0, 2.2, 20, axis=2)]
+    return parts
+
+
+#: A window bay: the blinds are this wide (the map's mullions are as far
+#: apart), and drop this far from the head.
+BLIND_W, BLIND_DROP = 118.0, 200.0
+
+
+def venetian_blind(lowered=1.0, tilt=20.0, seed=0):
+    """A metal venetian blind for one window bay, 118 cm wide: a head rail,
+    2.5 cm slats in pale aluminium lowered *lowered* of the drop and
+    turned *tilt* degrees (0 open flat, 80 shut), the raised slats stacked
+    tight under the head, cord ladders, a bottom rail, the pull cords and
+    the tilt wand. It hangs -Y from y 0 (the window head) with its back
+    at z 0, in front along +Z."""
+    rng = np.random.default_rng(seed)
+    w, drop = BLIND_W, BLIND_DROP
+    parts = [box('enamel_white', (-w / 2.0, -5.0, 0.0), (w / 2.0, 0.0, 5.0), 0.6, rounds=2)]
+    pitch = 2.2
+    count = int(drop / pitch)
+    down = int(count * lowered)
+    stack = count - down
+    y = -5.5
+    for k in range(stack):
+        y -= 0.35
+        parts.append(cb('aluminium_satin', (-w / 2.0 + 0.5, y - 0.12, 0.6), (w / 2.0 - 0.5, y, 4.4)))
+    for k in range(down):
+        y -= pitch
+        # A slat 2.5 deep, turned about its long axis.
+        slat = cb('aluminium_satin', (-w / 2.0 + 0.5, y - 0.06, 1.25), (w / 2.0 - 0.5, y + 0.06, 3.75))
+        parts.append(xf(slat, rot('x', -tilt), pivot=(0.0, y, 2.5)))
+    bottom = y - 1.2
+    parts.append(box('enamel_white', (-w / 2.0 + 0.3, bottom - 1.2, 1.0), (w / 2.0 - 0.3, bottom, 4.0), 0.4, rounds=2))
+    for x in (-w / 2.0 + 14.0, 0.0, w / 2.0 - 14.0):
+        for z in (0.9, 4.1):
+            parts.append(cb('fabric_oatmeal', (x - 0.1, bottom, z - 0.05), (x + 0.1, -5.0, z + 0.05)))
+    # Pull cords on the right, the wand on the left.
+    cord_end = min(bottom, -95.0) - rng.uniform(0, 10)
+    for dx in (0.0, 0.6):
+        parts.append(cb('fabric_oatmeal', (w / 2.0 - 6.0 + dx, cord_end, 5.0), (w / 2.0 - 5.8 + dx, -3.0, 5.2)))
+    parts.append(cylinder('plastic_beige', (w / 2.0 - 5.6, cord_end - 4.0, 5.1), 4.0, 0.7, 10))
+    parts.append(cylinder('plastic_cream', (-w / 2.0 + 6.0, -95.0, 5.5), 92.0, 0.45, 8))
+    return parts
+
+
+def exit_sign_box(hanging=False):
+    """An illuminated box exit sign: a white enamel box, 38 x 19 cm, its
+    face the green EXIT panel (``exit_sign.png``), lit from inside. On the
+    wall its back is at z 0 and the face looks along +Z; hanging, it hangs
+    -Y from y 0 on two chains with a face both ways."""
+    w, h, d = 38.0, 19.0, 9.0
+    if not hanging:
+        parts = [box('enamel_white', (-w / 2.0, 0.0, 0.0), (w / 2.0, h, d), 1.0, rounds=3),
+                 textured_quad('exit_face', (-w / 2.0 + 1.5, 1.5, d + 0.05), (w - 3.0, 0, 0), (0, h - 3.0, 0))]
+        return parts
+    y0 = -30.0 - h
+    parts = [box('enamel_white', (-w / 2.0, y0, -d / 2.0), (w / 2.0, y0 + h, d / 2.0), 1.0, rounds=3),
+             textured_quad('exit_face', (-w / 2.0 + 1.5, y0 + 1.5, d / 2.0 + 0.05), (w - 3.0, 0, 0), (0, h - 3.0, 0)),
+             textured_quad('exit_face', (w / 2.0 - 1.5, y0 + 1.5, -d / 2.0 - 0.05), (-(w - 3.0), 0, 0),
+                           (0, h - 3.0, 0))]
+    for x in (-w / 2.0 + 5.0, w / 2.0 - 5.0):
+        parts.append(cylinder('chrome', (x, y0 + h, 0.0), 30.0, 0.35, 8))
+        parts.append(cylinder('enamel_white', (x, -1.0, 0.0), 1.0, 2.5, 16))
+    return parts
+
+
+def pigeonholes():
+    """The mail room's pigeonholes: a teak unit 120 wide, 100 high, 35 deep,
+    six by six open boxes, envelopes and folded papers in most, a label
+    strip under each row."""
+    rng = np.random.default_rng(31)
+    w, h, d = 120.0, 100.0, 35.0
+    t = 1.2
+    parts = [cb('teak', (-w / 2.0, 0.0, -d / 2.0), (w / 2.0, h, -d / 2.0 + 0.8))]
+    cols, rows = 6, 6
+    cw, rh = (w - t) / cols, (h - t) / rows
+    for c in range(cols + 1):
+        x = -w / 2.0 + c * cw
+        parts.append(cb('teak', (x, 0.0, -d / 2.0), (x + t, h, d / 2.0)))
+    for r in range(rows + 1):
+        y = r * rh
+        parts.append(cb('teak', (-w / 2.0, y, -d / 2.0), (w / 2.0, y + t, d / 2.0)))
+        if r < rows:
+            parts.append(cb('label_card', (-w / 2.0 + 2.0, y + t - 1.6, d / 2.0), (w / 2.0 - 2.0, y + t, d / 2.0 + 0.1)))
+    for c in range(cols):
+        for r in range(rows):
+            if rng.random() < 0.2:
+                continue
+            x0 = -w / 2.0 + c * cw + t + 0.4
+            y0 = r * rh + t
+            for k in range(int(rng.integers(1, 5))):
+                mat = ('envelope_buff', 'paper_white', 'envelope_buff', 'paper_blue', 'paper_pink')[int(rng.integers(0, 5))]
+                lean = rng.uniform(-0.5, 0.5)
+                ew = rng.uniform(cw * 0.6, cw - 2.0)
+                hh = rng.uniform(rh * 0.3, rh * 0.8) if rng.random() < 0.5 else rng.uniform(0.3, 1.2)
+                ex = x0 + rng.uniform(0, cw - t - 0.8 - ew)
+                if hh < 2.0:
+                    parts.append(cb(mat, (ex, y0 + k * 0.4, -d / 2.0 + 2.0), (ex + ew, y0 + k * 0.4 + 0.3,
+                                                                              d / 2.0 - rng.uniform(2, 10))))
+                else:
+                    z = d / 2.0 - rng.uniform(4, 16)
+                    p = cb(mat, (ex, y0, z), (ex + ew, y0 + hh, z + 0.3))
+                    parts.append(xf(p, rot('x', lean * 10.0), pivot=(ex, y0, z)))
+    return xfs(parts, None, offset=(0.0, 0.4, 0.0))
+
+
+def franking_machine():
+    """A franking machine: a blue-grey enamel body 45 cm long with a feed
+    deck, the meter's dials in a window on top, a lever, a stack of
+    letters waiting on the deck. Front +Z."""
+    g = 'enamel_bluegrey'
+    parts = [box(g, (-22.0, 0.0, -13.0), (14.0, 22.0, 13.0), 2.0, rounds=3),
+             box(g, (14.0, 0.0, -13.0), (24.0, 9.0, 13.0), 1.2, rounds=3),
+             box('steel_dark', (-24.0, 8.0, -14.0), (24.0, 10.0, 14.0), 0.6, rounds=2),
+             box('enamel_grey_dark', (-18.0, 22.0, -8.0), (8.0, 27.0, 8.0), 1.2, rounds=3),
+             cb('glass_clear', (-15.0, 26.9, -5.0), (5.0, 27.2, 5.0))]
+    for k in range(5):
+        parts.append(cylinder('gauge_face', (-12.5 + k * 4.0, 26.0, 0.0), 1.0, 1.5, 14))
+    parts += [cylinder('chrome', (-22.0, 15.0, 0.0), -6.0, 0.6, 10, axis=0),
+              sphere('plastic_black', (-28.5, 15.0, 0.0), 1.8, 8, 12)]
+    for k in range(6):
+        parts.append(cb('envelope_buff' if k % 2 else 'paper_white', (16.0 + k * 0.1, 9.0 + k * 0.5, -11.0),
+                        (23.0, 9.4 + k * 0.5, 11.0 - k * 0.3)))
+    return parts
+
+
+def guillotine():
+    """A paper guillotine: a grey-green enamel board 45 x 38 cm with a
+    rule and a back fence, the long blade arm raised on its pivot, a
+    black handle."""
+    parts = [box('enamel_greygreen', (-22.5, 0.0, -19.0), (22.5, 2.5, 19.0), 0.6, rounds=2),
+             cb('paper_white', (-20.0, 2.5, -17.0), (20.0, 2.55, 17.0)),
+             cb('aluminium_satin', (-22.5, 2.5, -19.0), (22.5, 5.0, -17.6)),
+             cb('steel_dark', (21.6, 2.5, -19.0), (22.5, 5.0, 19.0))]
+    for k in range(20):
+        parts.append(cb('recess_dark', (-20.0 + k * 2.0, 2.55, -17.0), (-19.8 + k * 2.0, 2.6, -14.0)))
+    arm = [box('steel_dark', (0.0, -1.2, -0.8), (48.0, 1.6, 0.8), 0.5, rounds=2),
+           box('chrome', (2.0, -2.2, 0.7), (46.0, -0.6, 1.0), 0.2, rounds=1),
+           cylinder('plastic_black', (44.0, 0.0, -0.6), 12.0, 1.6, 14, axis=0)]
+    parts += xfs(arm, rot('z', 38.0), offset=(-21.5, 4.5, 18.0))
+    parts.append(cylinder('chrome', (-21.5, 4.5, 16.5), 3.0, 2.0, 16, axis=2))
+    return parts
+
+
+def radio():
+    """A transistor radio, 26 cm wide, in black leatherette with a chrome
+    grille and a tuning dial, a telescopic aerial half up. Front +Z."""
+    parts = [box('leatherette_black', (-13.0, 0.0, -4.0), (13.0, 16.0, 4.0), 1.6, rounds=4),
+             box('chrome', (-12.0, 2.0, 3.6), (2.0, 14.0, 4.2), 0.8, rounds=2),
+             box('gauge_face', (4.0, 8.0, 3.8), (12.0, 14.0, 4.3), 0.4, rounds=2),
+             cylinder('chrome', (8.0, 4.5, 3.5), 1.4, 1.8, 18, axis=2),
+             cylinder('chrome', (-10.0, 16.0, 0.0), 4.0, 0.6, 10)]
+    for k in range(9):
+        parts.append(cb('recess_dark', (-11.5, 3.0 + k * 1.25, 4.15), (1.5, 3.5 + k * 1.25, 4.3)))
+    parts.append(xf(cylinder('chrome', (0.0, 0.0, 0.0), 34.0, 0.3, 6), rot('z', -24.0), offset=(-10.0, 19.5, 0.0)))
+    handle = arc_path((0.0, 16.0, 0.0), 9.0, 0.0, 180.0, 12, plane='xy')
+    parts += tube('leatherette_black', handle, 0.6, 8)
+    return parts
+
+
+def fluorescent_wrap(lit=True, length=122.0):
+    """A surface-mounted fluorescent fitting, the general office's: a
+    white enamel batten 122 cm long and a deep opal wrap-around diffuser
+    under it, its end caps; *lit* glows. It hangs -Y from y 0."""
+    lens = 'diffuser_lit' if lit else 'diffuser_off'
+    L = length / 2.0
+    parts = [box('enamel_white', (-L, -4.0, -9.0), (L, 0.0, 9.0), 0.6, rounds=2)]
+    prof = [(-8.5, -4.0), (-8.8, -6.0), (-8.0, -9.0), (-5.0, -10.8), (0.0, -11.3), (5.0, -10.8), (8.0, -9.0),
+            (8.8, -6.0), (8.5, -4.0)]
+    P = np.array([[(x, y, z) for z, y in prof] for x in np.linspace(-L + 2.0, L - 2.0, 3)])
+    parts += surface(lens, P, double=True)
+    for x0, x1 in ((-L, -L + 2.2), (L - 2.2, L)):
+        parts.append(box('enamel_white', (x0, -11.0, -8.8), (x1, -3.8, 8.8), 0.8, rounds=2))
+    return parts
+
+
+def troffer(lit=True):
+    """A 2' x 4' (60 x 120 cm) surface-mounted troffer, the corridors' and
+    rooms': a shallow white box, its prismatic lens a little recessed,
+    lit or dead. It hangs -Y from y 0, long along Z."""
+    lens = 'diffuser_lit' if lit else 'diffuser_off'
+    parts = [box('enamel_white', (-30.0, -8.0, -60.0), (30.0, 0.0, 60.0), 0.8, rounds=2),
+             cb(lens, (-27.0, -8.3, -57.0), (27.0, -7.4, 57.0))]
+    if lit:
+        return parts
+    # Dead: the tubes dark shadows behind the lens.
+    for x in (-9.0, 9.0):
+        parts.append(cb('recess_dark', (x - 1.5, -8.35, -55.0), (x + 1.5, -8.32, 55.0)))
+    return parts
+
+
+#: The door openings the casing fits: 90 x 210 cm (50 x 116.7 units), in a
+#: wall WALL_CM thick.
+DOOR_W, DOOR_H, WALL_CM = 90.0, 210.0, 28.8
+
+
+def door_casing():
+    """The frame of an office door: a hardwood lining the depth of the
+    wall, a stop bead, and moulded walnut architraves on both faces; a
+    hardwood threshold. Its origin is the opening's middle at the floor,
+    the wall's centre plane z 0, the opening along X."""
+    w, h, t = DOOR_W, DOOR_H, WALL_CM
+    parts = []
+    a = 8.0                      # architrave width
+    for side in (-1.0, 1.0):
+        z0, z1 = sorted((side * t / 2.0, side * (t / 2.0 + 1.8)))
+        parts += [box('walnut_dark', (-w / 2.0 - a, 0.0, z0), (-w / 2.0, h + a, z1), 0.5, rounds=2),
+                  box('walnut_dark', (w / 2.0, 0.0, z0), (w / 2.0 + a, h + a, z1), 0.5, rounds=2),
+                  box('walnut_dark', (-w / 2.0 - a, h, z0), (w / 2.0 + a, h + a, z1), 0.5, rounds=2)]
+    parts += [cb('walnut', (-w / 2.0 - 0.2, 0.0, -t / 2.0), (-w / 2.0 + 1.8, h, t / 2.0)),
+              cb('walnut', (w / 2.0 - 1.8, 0.0, -t / 2.0), (w / 2.0 + 0.2, h, t / 2.0)),
+              cb('walnut', (-w / 2.0, h - 1.8, -t / 2.0), (w / 2.0, h + 0.2, t / 2.0)),
+              cb('walnut_end', (-w / 2.0, 0.0, -t / 2.0), (w / 2.0, 1.0, t / 2.0)),
+              cb('walnut_dark', (-w / 2.0 + 1.8, 0.0, -1.0), (-w / 2.0 + 3.0, h - 1.8, 1.0)),
+              cb('walnut_dark', (w / 2.0 - 3.0, 0.0, -1.0), (w / 2.0 - 1.8, h - 1.8, 1.0)),
+              cb('walnut_dark', (-w / 2.0 + 1.8, h - 3.0, -1.0), (w / 2.0 - 1.8, h - 1.8, 1.0))]
+    # Hinges on the +X jamb.
+    for y in (20.0, 100.0, 185.0):
+        parts.append(cylinder('brass', (w / 2.0 - 2.0, y, 1.0), 10.0, 0.7, 10))
+    return parts
+
+
+def fire_door_pair():
+    """A pair of fire doors across a corridor, held open: a painted steel
+    frame for an opening 180 x 210 cm with a transom panel over it, and two
+    cream leaves swung back flat to +Z, each with a tall wired-glass vision
+    panel, a push plate and a kick plate, an overhead closer arm, and a
+    magnetic hold-open on the wall behind. The frame's plane is z 0, the
+    opening along X, the origin its middle at the floor."""
+    w, h = 180.0, 210.0
+    parts = [box('enamel_cream', (-w / 2.0 - 6.0, 0.0, -4.0), (-w / 2.0, h + 6.0, 4.0), 0.6, rounds=2),
+             box('enamel_cream', (w / 2.0, 0.0, -4.0), (w / 2.0 + 6.0, h + 6.0, 4.0), 0.6, rounds=2),
+             box('enamel_cream', (-w / 2.0 - 6.0, h, -4.0), (w / 2.0 + 6.0, h + 6.0, 4.0), 0.6, rounds=2),
+             box('enamel_cream', (-w / 2.0 - 6.0, h + 6.0, -3.0), (w / 2.0 + 6.0, h + 60.0, 3.0), 0.4, rounds=2)]
+    leaf_w = w / 2.0 - 1.0
+    for sx in (-1.0, 1.0):
+        hinge_x = sx * (w / 2.0 - 1.0)
+        leaf = [box('enamel_cream', (0.0, 1.0, -2.2), (leaf_w, h - 1.0, 2.2), 0.5, rounds=2),
+                cb('aluminium_satin', (2.0, 1.0, -2.3), (leaf_w - 2.0, 26.0, 2.3)),
+                cb('aluminium_satin', (leaf_w - 14.0, 95.0, -2.35), (leaf_w - 4.0, 125.0, 2.35))]
+        gx0, gx1, gy0, gy1 = leaf_w * 0.3, leaf_w * 0.7, 120.0, 185.0
+        leaf += [cb('recess_dark', (gx0 - 1.2, gy0 - 1.2, -2.3), (gx1 + 1.2, gy1 + 1.2, 2.3)),
+                 cb('glass_clear', (gx0, gy0, -0.3), (gx1, gy1, 0.3))]
+        # The wire mesh in the glass: a square grid 2.5 cm.
+        for gx in np.arange(gx0, gx1, 2.5):
+            leaf.append(cb('steel_dark', (gx, gy0, -0.05), (gx + 0.1, gy1, 0.05)))
+        for gy in np.arange(gy0, gy1, 2.5):
+            leaf.append(cb('steel_dark', (gx0, gy, -0.05), (gx1, gy + 0.1, 0.05)))
+        # The leaf swung open 90 degrees, along +Z from its hinge.
+        m = rot('y', -90.0 * sx) @ np.diag([-sx, 1.0, 1.0])
+        parts += xfs(leaf, m, offset=(hinge_x, 0.0, 4.0))
+        parts += [box('steel_dark', (hinge_x - 2.0, h - 8.0, 3.0), (hinge_x + 2.0, h - 2.0, 30.0), 0.5, rounds=2),
+                  box('steel_dark', (hinge_x - sx * 12.0 - 2.0, h - 10.0, 3.0), (hinge_x - sx * 12.0 + 2.0, h - 4.0,
+                                                                               10.0), 0.5, rounds=2)]
+        parts.append(cb('steel_dark', (hinge_x + sx * 2.5 - 1.5, 38.0, leaf_w + 2.0),
+                        (hinge_x + sx * 2.5 + 1.5, 46.0, leaf_w + 6.0)))
+    return parts
+
+
+def rolling_stacks(seed=5):
+    """One carriage of the records hall's mobile shelving: a double-sided
+    run 300 cm long, 225 high, 90 deep, in putty enamel on a base that runs
+    on floor rails, six shelves each side packed with box files, bundles
+    and archive boxes, an end panel with a three-spoke wheel at +X and a
+    card label holder. Length along X; shelves face +Z and -Z."""
+    rng = np.random.default_rng(seed)
+    L, H, D = 300.0, 225.0, 90.0
+    e = 'enamel_putty'
+    parts = [cb(e, (-L / 2.0, 0.0, -D / 2.0), (L / 2.0, 10.0, D / 2.0)),
+             cb('recess_dark', (-L / 2.0 + 1.0, 10.0, -0.6), (L / 2.0 - 1.0, H - 2.0, 0.6)),
+             cb(e, (-L / 2.0, H - 2.0, -D / 2.0), (L / 2.0, H, D / 2.0))]
+    for x in np.linspace(-L / 2.0, L / 2.0, 4):
+        parts.append(cb(e, (x - 1.0, 0.0, -D / 2.0), (x + 1.0, H, D / 2.0)))
+    # End panel and handle at +X.
+    parts += [box(e, (L / 2.0, 0.0, -D / 2.0 - 1.0), (L / 2.0 + 3.0, H + 1.0, D / 2.0 + 1.0), 0.8, rounds=2),
+              cb('label_card', (L / 2.0 + 2.9, 150.0, -12.0), (L / 2.0 + 3.2, 165.0, 12.0)),
+              cylinder('chrome', (L / 2.0 + 3.0, 110.0, 0.0), 8.0, 2.0, 16, axis=0),
+              cylinder('plastic_black', (L / 2.0 + 10.0, 110.0, 0.0), 2.5, 3.0, 16, axis=0)]
+    for k in range(3):
+        a = math.radians(90.0 + 120.0 * k)
+        tip = (L / 2.0 + 11.0, 110.0 + 20.0 * math.sin(a), 20.0 * math.cos(a))
+        parts += tube('chrome', [(L / 2.0 + 11.0, 110.0, 0.0), tip], 0.9, 8)
+        parts.append(sphere('plastic_black', tip, 2.0, 8, 10))
+    parts += tube('chrome', ring_yz((L / 2.0 + 11.0, 110.0, 0.0), 20.0, 30), 0.7, 8, caps=False)
+    shelf_ys = np.linspace(12.0, H - 38.0, 6)
+    mats = ('boxfile_marble', 'boxfile_marble', 'boxfile_red', 'cardboard', 'book_black', 'cardboard',
+            'boxfile_marble', 'envelope_buff')
+    for y in shelf_ys:
+        parts.append(cb(e, (-L / 2.0, y - 1.5, -D / 2.0), (L / 2.0, y, D / 2.0)))
+        for side in (-1.0, 1.0):
+            x = -L / 2.0 + 2.0
+            while x < L / 2.0 - 8.0:
+                if rng.random() < 0.06:
+                    x += rng.uniform(6, 20)
+                    continue
+                mat = mats[int(rng.integers(0, len(mats)))]
+                bw = 8.0 if mat.startswith('boxfile') else rng.uniform(10, 26)
+                bh = rng.uniform(26, 33) if mat.startswith('boxfile') else rng.uniform(14, 30)
+                bd = rng.uniform(26, 40)
+                z0, z1 = sorted((side * 1.0, side * (1.0 + bd)))
+                if x + bw > L / 2.0 - 2.0:
+                    break
+                parts.append(cb(mat, (x, y, z0), (x + bw - 0.4, y + bh, z1)))
+                if mat.startswith('boxfile'):
+                    zf = z1 if side > 0 else z0
+                    parts.append(cb('label_card', (x + 1.5, y + bh * 0.6, zf - 0.05), (x + bw - 1.9, y + bh * 0.8,
+                                                                                    zf + 0.05)))
+                x += bw
+    return parts
+
+
+def bookcase(seed=3):
+    """A teak bookcase 90 wide, 180 high, 32 deep: five shelves of books in
+    the bindings of the time, leaning, a few laid flat, a gap here and
+    there. Front +Z."""
+    rng = np.random.default_rng(seed)
+    w, h, d = 90.0, 180.0, 32.0
+    parts = [cb('teak', (-w / 2.0, 0.0, -d / 2.0), (-w / 2.0 + 2.0, h, d / 2.0)),
+             cb('teak', (w / 2.0 - 2.0, 0.0, -d / 2.0), (w / 2.0, h, d / 2.0)),
+             cb('teak', (-w / 2.0, 0.0, -d / 2.0), (w / 2.0, h, -d / 2.0 + 1.0)),
+             cb('teak', (-w / 2.0, h - 2.0, -d / 2.0), (w / 2.0, h, d / 2.0)),
+             cb('recess_dark', (-w / 2.0 + 2.0, 0.0, d / 2.0 - 3.0), (w / 2.0 - 2.0, 8.0, d / 2.0 - 2.0))]
+    books = ('book_red', 'book_blue', 'book_green', 'book_brown', 'book_cream', 'book_black', 'book_brown')
+    for y in np.linspace(8.0, h - 36.0, 5):
+        parts.append(cb('teak', (-w / 2.0, y - 2.0, -d / 2.0), (w / 2.0, y, d / 2.0)))
+        x = -w / 2.0 + 2.5
+        while x < w / 2.0 - 6.0:
+            if rng.random() < 0.07:
+                # A few laid flat.
+                for k in range(int(rng.integers(2, 5))):
+                    t = rng.uniform(2.0, 3.5)
+                    parts.append(cb(books[int(rng.integers(0, 7))], (x, y + k * t, -d / 2.0 + 3.0),
+                                    (min(x + 22.0, w / 2.0 - 2.5), y + (k + 1) * t - 0.1, d / 2.0 - 4.0)))
+                x += 24.0
+                continue
+            t = rng.uniform(2.0, 5.0)
+            bh = rng.uniform(18.0, 28.0)
+            bd = rng.uniform(15.0, 24.0)
+            if x + t > w / 2.0 - 2.5:
+                break
+            parts.append(cb(books[int(rng.integers(0, 7))], (x, y, d / 2.0 - 3.0 - bd), (x + t - 0.15, y + bh,
+                                                                                     d / 2.0 - 3.0)))
+            x += t
+    return parts
+
+
+def side_chair(seat='vinyl_orange'):
+    """A side chair: a bent chrome tube frame, a moulded seat and back in
+    orange vinyl (or brown leather). Faces +Z."""
+    parts = []
+    for sx in (-1.0, 1.0):
+        x = sx * 21.0
+        path = [(x, 0.6, 22.0), (x, 0.6, -20.0), (x, 3.0, -22.0), (x, 42.0, -22.0), (x, 80.0, -26.0)]
+        parts += tube('chrome', bezier(path[0], path[0], path[1], path[1], 2), 1.1, 10)
+        parts += tube('chrome', bezier(path[1], (x, 0.6, -24.0), (x, 1.0, -22.0), path[2], 6), 1.1, 10)
+        parts += tube('chrome', [path[2], path[3], path[4]], 1.1, 10)
+        parts += tube('chrome', [(x, 0.6, 22.0), (x, 0.6, 19.0), (x, 42.0, 18.0)], 1.1, 10)
+        parts.append(sphere('rubber_black', (x, 0.6, 22.0), 1.2, 6, 8))
+    parts += tube('chrome', [(-21.0, 40.0, -20.0), (21.0, 40.0, -20.0)], 0.9, 8)
+    parts += tube('chrome', [(-21.0, 40.0, 16.0), (21.0, 40.0, 16.0)], 0.9, 8)
+    parts.append(box(seat, (-22.0, 41.0, -20.0), (22.0, 46.0, 21.0), 2.5, puff=0.8, rounds=4))
+    back = box(seat, (-21.0, 56.0, -27.5), (21.0, 79.0, -23.5), 2.0, puff=0.5, rounds=4)
+    parts.append(xf(back, rot('x', -6.0), pivot=(0.0, 56.0, -25.0)))
+    return xfs(parts, None, offset=(0.0, 0.6, 0.0))
+
+
+def bench():
+    """A corridor bench, 150 cm: teak slats on a black steel frame."""
+    parts = []
+    for x in (-62.0, 62.0):
+        parts += [cb('steel_dark', (x - 2.0, 0.0, -18.0), (x + 2.0, 42.0, -15.0)),
+                  cb('steel_dark', (x - 2.0, 0.0, 15.0), (x + 2.0, 42.0, 18.0)),
+                  cb('steel_dark', (x - 2.0, 38.0, -18.0), (x + 2.0, 41.0, 18.0)),
+                  cb('rubber_black', (x - 2.0, 0.0, -18.0), (x + 2.0, 0.8, 18.0))]
+    parts.append(cb('steel_dark', (-62.0, 36.0, -1.5), (62.0, 39.0, 1.5)))
+    for k in range(5):
+        z = -19.0 + k * 7.8
+        parts.append(box('teak', (-75.0, 41.0, z), (75.0, 44.0, z + 6.6), 0.8, rounds=2))
+    return parts
+
+
+def bird_sculpture():
+    """The reception's bronze: a stylised long-legged bird, a crane or a
+    roadrunner, in dark patinated bronze on a walnut block. 70 cm."""
+    parts = [box('walnut', (-14.0, 0.0, -10.0), (14.0, 8.0, 10.0), 0.8, rounds=3)]
+    body = lathe('bronze_dark', [(0, -14.0), (3.0, -12.0), (6.0, -6.0), (7.0, 0.0), (5.5, 7.0), (2.5, 13.0), (0, 16.0)],
+                 24, smooth=60.0)
+    body = xf(body, rot('z', -70.0) @ np.diag([1.0, 1.0, 0.75]), offset=(0.0, 42.0, 0.0))
+    parts.append(body)
+    parts += tube('bronze_dark', bezier((10.0, 44.0, 0.0), (17.0, 52.0, 0.0), (18.0, 62.0, 0.0), (22.0, 66.0, 0.0), 10),
+                  np.linspace(2.4, 1.4, 10), 10)
+    parts += tube('bronze_dark', [(22.0, 66.0, 0.0), (34.0, 64.0, 0.0)], np.array([1.4, 0.2]), 8)
+    parts += tube('bronze_dark', bezier((-12.0, 40.0, 0.0), (-20.0, 42.0, 0.0), (-26.0, 48.0, 0.0), (-30.0, 50.0, 0.0), 8),
+                  np.linspace(2.0, 0.5, 8), 8)
+    for sz in (-2.5, 2.5):
+        parts += tube('bronze_dark', [(0.0, 36.0, sz), (-2.0, 22.0, sz * 1.6), (1.0, 8.0, sz * 2.0)], 0.8, 8)
+    return parts
+
+
+def photo_frame(variant=0):
+    """A snapshot in a stand-up frame on a desk, 13 x 18 cm: a holiday
+    view in flat colour -- sky, sea, a beach -- and two small figures far
+    off, too small for faces. Its front looks +Z, leaning back."""
+    w, h = 13.0, 18.0
+    parts = [box('chrome' if variant % 2 else 'teak', (-w / 2.0, 0.0, -0.8), (w / 2.0, h, 0.4), 0.3, rounds=2)]
+    bands = ((('photo_sky', 0.55, 1.0), ('photo_sea', 0.35, 0.55), ('photo_sand', 0.0, 0.35)),
+             (('photo_sky', 0.6, 1.0), ('photo_grass', 0.0, 0.6)))[variant % 2]
+    for mat, a, b in bands:
+        parts.append(cb(mat, (-w / 2.0 + 1.2, 1.2 + (h - 2.4) * a, 0.4), (w / 2.0 - 1.2, 1.2 + (h - 2.4) * b, 0.5)))
+    for k, (x, mat) in enumerate(((-1.5, 'photo_figure'), (1.0, 'photo_figure_b'))):
+        hh = 4.0 - k * 0.8
+        parts.append(cb(mat, (x - 0.5, 3.0, 0.5), (x + 0.5, 3.0 + hh, 0.55)))
+        parts.append(cylinder(mat, (x, 3.0 + hh + 0.6, 0.5), 0.06, 0.6, 10, axis=2))
+    parts.append(cb('glass_clear', (-w / 2.0 + 0.8, 0.8, 0.55), (w / 2.0 - 0.8, h - 0.8, 0.6)))
+    parts = xfs(parts, rot('x', -12.0))
+    parts.append(xf(cb('teak' if variant % 2 == 0 else 'steel_dark', (-1.0, 0.0, -7.0), (1.0, 12.0, -6.4)),
+                    rot('x', 20.0), pivot=(0.0, 0.0, -6.7)))
+    return xfs(parts, None, offset=(0.0, 0.2, 0.0))
+
+
+def in_tray():
+    """A two-tier chrome wire letter tray, IN over OUT, papers in both,
+    some hanging over the front."""
+    rng = np.random.default_rng(12)
+    parts = []
+    w, d = 26.0, 34.0
+    for tier, y in enumerate((0.0, 9.0)):
+        for x in (-w / 2.0, w / 2.0):
+            for k in range(4):
+                parts.append(cb('chrome', (x - 0.15, y + 0.5 + k * 1.5, -d / 2.0), (x + 0.15, y + 0.8 + k * 1.5, d / 2.0)))
+        for z in np.linspace(-d / 2.0, d / 2.0, 9):
+            parts.append(cb('chrome', (-w / 2.0, y + 0.3, z - 0.15), (w / 2.0, y + 0.6, z + 0.15)))
+        parts.append(cb('chrome', (-w / 2.0, y, -d / 2.0), (w / 2.0, y + 6.0, -d / 2.0 + 0.3)))
+        n = int(rng.integers(3, 14))
+        for k in range(n):
+            mat = ('paper_white', 'paper_white', 'paper_yellow', 'paper_pink', 'envelope_buff')[int(rng.integers(0, 5))]
+            dx, dz = rng.uniform(-1.5, 1.5), rng.uniform(-1.0, 3.5)
+            parts.append(cb(mat, (-10.5 + dx, y + 0.7 + k * 0.25, -14.8 + dz), (10.5 + dx, y + 0.9 + k * 0.25, 14.8 + dz)))
+    for x in (-w / 2.0, w / 2.0):
+        for z in (-d / 2.0, d / 2.0):
+            parts.append(cb('chrome', (x - 0.3, 0.0, z - 0.3), (x + 0.3, 9.4, z + 0.3)))
+    return parts
+
+
+def adding_machine():
+    """An electric adding machine: a beige body sloping to the keys, a
+    column of square keys, a crank bar, a paper roll on its arm at the
+    back with the printed tape curling out over the top."""
+    b = 'plastic_beige'
+    body = box(b, (-12.0, 0.0, -14.0), (12.0, 12.0, 14.0), 2.0, rounds=3)
+    body = deform(body, lambda v: v - np.stack([np.zeros(len(v)), 0.35 * np.clip(v[:, 2] + 2.0, 0, None)
+                                                * (v[:, 1] > 6.0), np.zeros(len(v))], 1))
+    parts = [body]
+    for r in range(5):
+        for c in range(4):
+            x, z = -9.0 + c * 3.0, 1.0 + r * 2.6
+            y = 12.0 - 0.35 * (z + 2.0) + 0.1
+            parts.append(box('key_grey' if c < 3 else 'plastic_red' if r == 0 else 'key_dark', (x, y, z),
+                             (x + 2.2, y + 1.2, z + 2.0), 0.3, rounds=1))
+    parts += [cylinder('steel_dark', (-12.0, 18.0, -12.0), 24.0, 0.6, 10, axis=0),
+              cylinder('paper_white', (-5.5, 18.0, -12.0), 11.0, 4.0, 24, axis=0)]
+    tape = bezier((0.0, 22.0, -12.0), (0.0, 26.0, -6.0), (0.0, 18.0, 2.0), (0.0, 8.0, 18.0), 12)
+    P = np.array([[p + (dx, 0.0, 0.0) for p in tape] for dx in (-2.8, 2.8)])
+    parts += surface('paper_white', P, double=True)
+    return parts
+
+
+def desk_kit(variant=0):
+    """The small things of a desk: a stapler, a hole punch, a heavy tape
+    dispenser, and (variant 1) a spike file of chits and a pen pot."""
+    rng = np.random.default_rng(40 + variant)
+    parts = []
+    # Stapler, angled.
+    st = [box('enamel_black', (-2.0, 0.0, -9.0), (2.0, 1.6, 9.0), 0.6, rounds=2),
+          box('enamel_black', (-1.8, 1.8, -8.6), (1.8, 4.2, 8.6), 0.8, rounds=3),
+          cb('chrome', (-1.6, 1.6, -8.0), (1.6, 1.9, 8.0))]
+    parts += xfs(st, rot('y', 25.0 + variant * 40.0), offset=(-12.0, 0.0, 2.0))
+    # Hole punch.
+    parts += [box('enamel_grey_dark', (-4.0, 0.0, -6.0), (4.0, 3.0, 6.0), 0.8, rounds=2),
+              box('chrome', (-3.5, 3.0, -5.0), (3.5, 6.0, 3.0), 1.2, rounds=3)]
+    # Tape dispenser.
+    parts += [box('enamel_black', (8.0, 0.0, -5.0), (13.0, 6.0, 5.0), 1.5, rounds=3),
+              cylinder('glass_clear', (8.0, 5.0, 0.0), 5.0, 3.0, 20, axis=0)]
+    if variant:
+        parts += [cylinder('steel_dark', (4.0, 0.0, 10.0), 0.6, 4.5, 20), cylinder('chrome', (4.0, 0.6, 10.0), 14.0, 0.15, 6)]
+        for k in range(int(rng.integers(6, 14))):
+            mat = ('paper_white', 'paper_yellow', 'paper_pink')[k % 3]
+            a = rng.uniform(0, 180)
+            parts.append(xf(cb(mat, (-4.0, 0.0, -3.0), (4.0, 0.06, 3.0)), rot('y', a), offset=(4.0, 1.0 + k * 0.6, 10.0)))
+        parts.append(lathe('ceramic_brown', [(0, 0.0), (3.2, 0.0), (3.6, 10.0), (3.0, 10.0), (2.8, 1.0), (0, 1.0)], 24,
+                           centre=(-6.0, 0.0, 12.0)))
+        for k in range(4):
+            a = k * 1.6
+            parts.append(xf(cylinder(('plastic_red', 'plastic_blue', 'plastic_black', 'plastic_charcoal')[k], (0.0, 0.0, 0.0), 14.0, 0.45, 6),
+                            rot('z', 8.0 * math.cos(a)) @ rot('x', 8.0 * math.sin(a)),
+                            offset=(-6.0 + math.cos(a), 1.0, 12.0 + math.sin(a))))
+    return parts
+
+
+def rolodex():
+    """A rotary card file: chrome end frames and a knob, a drum of buff
+    cards fanned on it, on a black base."""
+    parts = [box('plastic_black', (-9.0, 0.0, -6.0), (9.0, 2.0, 6.0), 0.6, rounds=2)]
+    for x in (-8.0, 8.0):
+        parts.append(xf(box('chrome', (-0.4, 0.0, -1.5), (0.4, 11.0, 1.5), 0.3, rounds=1), offset=(x, 1.5, 0.0)))
+    parts.append(cylinder('chrome', (-9.0, 11.0, 0.0), 18.0, 0.5, 10, axis=0))
+    parts.append(cylinder('plastic_black', (9.0, 11.0, 0.0), 1.2, 1.8, 14, axis=0))
+    for k in range(60):
+        a = math.radians(-70.0 + k * 3.0 + (k % 5) * 0.3)
+        card = cb('envelope_buff' if k % 9 else 'paper_blue', (-7.0, 0.0, -0.04), (7.0, 7.0, 0.04))
+        parts.append(xf(card, rot('x', math.degrees(a) - 90.0), offset=(0.0, 11.0, 0.0)))
+    return parts
+
+
+def fire_bell():
+    """A red fire-alarm bell on the wall: a domed gong 15 cm across over a
+    round back box, the striker under it. Back at z 0, faces +Z."""
+    parts = [cylinder('enamel_red', (0.0, 10.0, 0.0), 5.0, 6.0, 24, axis=2)]
+    gong = lathe('enamel_red', [(0, 0.0), (7.5, 0.0), (7.8, 0.8), (7.0, 2.8), (4.0, 4.0), (0, 4.4)], 32, smooth=40.0)
+    parts.append(xf(gong, rot('x', 90.0), offset=(0.0, 10.0, 5.0)))
+    parts.append(cylinder('chrome', (0.0, 10.0, 9.0), 0.8, 1.2, 16, axis=2))
+    parts.append(cb('steel_dark', (-0.6, 2.4, 4.0), (0.6, 4.0, 6.4)))
+    return parts
+
+
+def fire_call_point():
+    """A break-glass fire-alarm call point: a red box 9 cm square, a white
+    glass in its face with a black ring. Back at z 0, faces +Z; its
+    bottom on y 0."""
+    return [box('enamel_red', (-4.5, 0.0, 0.0), (4.5, 9.0, 4.0), 0.8, rounds=3),
+            cb('paper_white', (-3.0, 1.5, 3.95), (3.0, 7.5, 4.1)),
+            cylinder('plastic_black', (0.0, 4.5, 4.05), 0.1, 1.6, 20, axis=2),
+            cylinder('paper_white', (0.0, 4.5, 4.1), 0.1, 1.2, 20, axis=2),
+            cb('plastic_black', (-2.0, 0.5, 3.95), (2.0, 1.2, 4.15))]
+
+
+def coat_stand_coat():
+    """The chrome coat stand with a beige raincoat on one hook, hanging in
+    folds, a red scarf on another and the felt hat on top."""
+    parts = coat_stand()
+    a = 0.3 + math.pi / 3.0 * 3
+    hook = np.array([13.0 * math.cos(a), 163.0, 13.0 * math.sin(a)])
+    out = np.array([math.cos(a), 0.0, math.sin(a)])
+    side = np.array([-math.sin(a), 0.0, math.cos(a)])
+    # The coat: a sheet hanging from the hook, widening and folding.
+    rows = []
+    for y in np.linspace(0.0, 1.0, 12):
+        row = []
+        for s in np.linspace(-1.0, 1.0, 14):
+            width = 6.0 + 24.0 * y ** 0.6
+            fold = 2.6 * math.sin(s * 5.0 + y * 2.0) * y
+            row.append(hook + side * s * width + out * (4.0 + 6.0 * y + fold) - np.array([0, 2.0 + 108.0 * y, 0]))
+        rows.append(row)
+    P = np.array(rows).transpose(1, 0, 2)
+    parts += surface('mac_beige', P, double=True, gap=0.4)
+    b = 0.3 + math.pi / 3.0 * 1
+    hook2 = np.array([13.0 * math.cos(b), 163.0, 13.0 * math.sin(b)])
+    parts += tube('scarf_red', [hook2 - (0, 2.0, 0), hook2 + (2.0, -30.0, 3.0), hook2 + (3.0, -58.0, 2.0)], 2.2, 8)
+    parts += tube('scarf_red', [hook2 - (0, 2.0, 0), hook2 + (-3.0, -26.0, -2.0), hook2 + (-4.0, -44.0, -3.0)], 2.2, 8)
+    return parts
+
+
+def exec_chair():
+    """A director's high-back swivel chair in buttoned brown leather on a
+    chrome five-star base, padded arms. Faces +Z."""
+    L = 'leather_brown'
+    parts = _five_star(33.0, 13.0, 9.6, 7.2, caster_seed=21)
+    parts += [cylinder('chrome', (0, 13.0, 0), 14.0, 2.9, 24),
+              box('steel_dark', (-14.0, 26.0, -14.0), (14.0, 30.0, 14.0), 0.8, rounds=2),
+              box(L, (-26.0, 30.0, -22.0), (26.0, 46.0, 26.0), 5.0, puff=1.6, rounds=4, inner=6)]
+    back = box(L, (-25.0, 42.0, -30.0), (25.0, 118.0, -16.0), 6.0, puff=2.6, rounds=4, inner=8)
+    parts.append(xf(back, rot('x', -9.0), pivot=(0.0, 44.0, -23.0)))
+    for sx in (-1.0, 1.0):
+        parts += [box('chrome', (sx * 27.0 - 1.0, 30.0, -10.0), (sx * 27.0 + 1.0, 60.0, -6.0), 0.5, rounds=2),
+                  box(L, (sx * 27.0 - 4.0, 58.0, -18.0), (sx * 27.0 + 4.0, 64.0, 20.0), 2.5, puff=0.5, rounds=3)]
+    for y in (64.0, 82.0, 100.0):
+        for x in (-12.0, 0.0, 12.0):
+            p = np.array([x, y, -16.0 - 0.16 * (y - 44.0)])
+            parts.append(sphere('leather_brown', tuple(p + (0, 0, 1.6)), 0.8, 6, 8))
+    return parts
+
+
+def smoked_glass_table():
+    """A low coffee table: smoked glass on a chrome square-tube frame,
+    110 x 60 cm, 40 high."""
+    parts = [cb('glass_smoked', (-55.0, 38.0, -30.0), (55.0, 40.0, 30.0))]
+    for x in (-52.0, 52.0):
+        for z in (-27.0, 27.0):
+            parts.append(box('chrome', (x - 1.5, 0.0, z - 1.5), (x + 1.5, 38.0, z + 1.5), 0.6, rounds=2))
+    for z in (-27.0, 27.0):
+        parts.append(box('chrome', (-52.0, 35.0, z - 1.5), (52.0, 38.0, z + 1.5), 0.6, rounds=2))
+    for x in (-52.0, 52.0):
+        parts.append(box('chrome', (x - 1.5, 35.0, -27.0), (x + 1.5, 38.0, 27.0), 0.6, rounds=2))
+    return parts
+
+
+def dome_pendant(rod=110.0, shell='enamel_black'):
+    """A black enamel dome pendant, the long hall's: a 45 cm shade with a
+    white inside and an opal lamp, on a steel rod *rod* cm long from a
+    canopy. It hangs -Y from y 0."""
+    parts = [cylinder(shell, (0.0, -2.0, 0.0), 2.0, 6.0, 20),
+             cylinder('steel_dark', (0.0, -rod, 0.0), rod - 1.0, 0.6, 8)]
+    y = -rod
+    parts.append(lathe(shell, [(0, y + 2.0), (3.0, y + 2.0), (4.0, y - 2.0), (10.0, y - 8.0), (18.0, y - 15.0),
+                                        (22.5, y - 21.0), (23.0, y - 22.0), (22.2, y - 22.0), (17.4, y - 15.6),
+                                        (9.6, y - 8.8), (3.6, y - 3.0), (0, y - 3.0)], 40, smooth=40.0))
+    parts.append(lathe('enamel_white', [(0, y - 3.2), (3.4, y - 3.2), (9.4, y - 9.0), (17.2, y - 15.8),
+                                        (21.9, y - 21.9), (0, y - 21.9)][::-1], 40, smooth=40.0))
+    parts.append(lathe('bulb_lit', [(0, y - 14.0), (3.0, y - 13.4), (4.2, y - 11.0), (3.2, y - 8.0), (1.6, y - 6.4),
+                                    (0, y - 6.2)], 24, smooth=60.0))
+    return parts
+
+
+def filing_cabinet(drawers=4):
+    """A dark grey steel filing cabinet, 4 drawers, 47 wide, 132 high, 62
+    deep, label holders and handles, front +Z."""
+    w, h, d = 47.0, 132.0, 62.0
+    g = 'steel_cabinet'
+    parts = [box(g, (-w / 2.0, 2.0, -d / 2.0), (w / 2.0, h, d / 2.0 - 1.4), 0.6, rounds=2),
+             cb('recess_dark', (-w / 2.0 + 1.0, 0.0, -d / 2.0 + 1.0), (w / 2.0 - 1.0, 2.0, d / 2.0 - 3.0))]
+    pitch = (h - 4.0) / drawers
+    for k in range(drawers):
+        y0, y1 = 3.0 + k * pitch, 3.0 + (k + 1) * pitch - 0.8
+        parts.append(box(g, (-w / 2.0 + 0.6, y0, d / 2.0 - 1.6), (w / 2.0 - 0.6, y1, d / 2.0), 0.5, rounds=2))
+        yc = y1 - 9.0
+        parts += [cb('chrome', (-7.0, yc - 1.0, d / 2.0), (7.0, yc + 1.0, d / 2.0 + 2.2)),
+                  cb('chrome', (-4.5, yc + 3.0, d / 2.0), (4.5, yc + 6.4, d / 2.0 + 0.3)),
+                  cb('label_card', (-4.0, yc + 3.4, d / 2.0 + 0.3), (4.0, yc + 6.0, d / 2.0 + 0.4))]
+    parts.append(cylinder('chrome', (w / 2.0 - 5.0, h - 6.0, d / 2.0 - 1.0), 1.6, 1.2, 14, axis=2))
+    return parts
+
+
+def filing_bank():
+    """A bank of the hall's filing cabinets, four wide and back to back
+    (eight), 188 x 124 cm on the floor: one model for the many banks."""
+    parts = []
+    cab = filing_cabinet()
+    for k in range(4):
+        x = -70.5 + k * 47.0
+        parts += xfs(cab, None, offset=(x, 0.0, 31.0))
+        parts += xfs(cab, rot('y', 180.0), offset=(x, 0.0, -31.0))
+    return parts
+
+
+def clerk_desk():
+    """A clerk's desk of the long hall: dark-stained hardwood, 140 x 76 cm,
+    74 high, two drawer pedestals with brass pulls, a green linoleum
+    writing top. Its user sits on the +Z side."""
+    wd = 'wood_desk_dark'
+    parts = [box(wd, (-70.0, 70.0, -38.0), (70.0, 74.0, 38.0), 1.0, rounds=3),
+             cb('linoleum_green', (-62.0, 74.0, -30.0), (62.0, 74.15, 30.0)),
+             box(wd, (-70.0, 2.0, -36.0), (-34.0, 70.0, 36.0), 0.8),
+             box(wd, (34.0, 2.0, -36.0), (70.0, 70.0, 36.0), 0.8),
+             box(wd, (-34.0, 20.0, -36.0), (34.0, 70.0, -34.0), 0.6),
+             box(wd, (-34.0, 62.0, -36.0), (34.0, 70.0, 36.0), 0.5)]
+    for x0, x1 in ((-69.0, -35.0), (35.0, 69.0)):
+        for k, (a, b) in enumerate(((4.0, 26.0), (26.5, 46.0), (46.5, 69.0))):
+            parts.append(box(wd, (x0, a, 36.0), (x1, b, 37.6), 0.4, rounds=2))
+            parts += _bar_pull('brass', (x0 + x1) / 2.0 - 5.0, (x0 + x1) / 2.0 + 5.0, b - 6.0, 37.6, depth=1.6, r=0.45)
+    for x in (-68.0, -36.0, 36.0, 68.0):
+        for z in (-34.0, 34.0):
+            parts.append(cylinder('rubber_black', (x, 0.0, z), 2.0, 1.4, 10))
+    return parts
+
+
+def card_file():
+    """A card index drawer out on a desk: an oak tray 15 x 40 cm full of
+    buff cards with coloured guide tabs and a brass rod."""
+    rng = np.random.default_rng(77)
+    parts = [box('teak', (-8.0, 0.0, -21.0), (8.0, 12.0, 21.0), 0.5, rounds=2),
+             cb('recess_dark', (-7.0, 1.0, -20.0), (7.0, 12.05, 20.0)),
+             cylinder('brass', (0.0, 3.0, -21.5), 43.0, 0.3, 8, axis=2),
+             cb('brass', (-2.5, 6.0, 21.0), (2.5, 9.0, 21.6))]
+    for k in range(80):
+        z = -19.5 + k * 0.48
+        tall = rng.random() < 0.08
+        mat = 'paper_blue' if tall else 'envelope_buff'
+        parts.append(cb(mat, (-6.6, 1.0, z), (6.6, 13.5 + (1.4 if tall else rng.uniform(-0.3, 0.3)), z + 0.12)))
+    return parts
+
+
+def phone_drop():
+    """A telephone wire strung from the ceiling down to a desk, as in the
+    long hall's photograph: a black cord 200 cm, a ceiling rose at the top.
+    It hangs -Y from y 0 (scale it in Y for other drops)."""
+    parts = [cylinder('enamel_white', (0.0, -1.5, 0.0), 1.5, 3.5, 16)]
+    parts += tube('plastic_black', bezier((0.0, -1.5, 0.0), (0.8, -70.0, 0.6), (-0.6, -140.0, 0.4), (0.0, -200.0, 0.0), 10),
+                  0.35, 6, caps=False)
+    return parts
+
+
+MODELS.update({
+    'Reception_Desk_70s.obj': (reception_desk, 'Reception desk 220 cm, walnut top, orange sunburst-strip front to +Z.'),
+    'Cube_Lounge_Chair_70s.obj': (cube_lounge_chair, 'Low rounded-cube lounge armchair in tan velour (faces +Z).'),
+    'Cube_Lounge_Chair_70s_Orange.obj': ((lambda: cube_lounge_chair('fabric_orange')),
+                                         'Low rounded-cube lounge armchair in orange (faces +Z).'),
+    'Filing_Wall_70s.obj': (filing_wall, 'Walnut filing wall module 240x110 cm, 16 drawers, bronze pulls, front +Z.'),
+    'Lift_Doors_70s.obj': (lift_doors, 'Bronze lift doors in a surround with indicator and call plate; back at z=0.'),
+    'Venetian_Blind_70s.obj': ((lambda: venetian_blind(1.0, 22.0, 1)), 'Venetian blind 118 cm, fully down, slats open; hangs -Y.'),
+    'Venetian_Blind_70s_Shut.obj': ((lambda: venetian_blind(1.0, 72.0, 2)), 'Venetian blind 118 cm, down, slats shut; hangs -Y.'),
+    'Venetian_Blind_70s_Half.obj': ((lambda: venetian_blind(0.5, 30.0, 3)), 'Venetian blind 118 cm, half down; hangs -Y.'),
+    'Venetian_Blind_70s_Up.obj': ((lambda: venetian_blind(0.06, 10.0, 4)), 'Venetian blind 118 cm, raised; hangs -Y.'),
+    'Exit_Sign_70s.obj': (exit_sign_box, 'Illuminated box EXIT sign, green face, on a wall (back z=0, faces +Z).'),
+    'Exit_Sign_70s_Hanging.obj': ((lambda: exit_sign_box(True)), 'Illuminated box EXIT sign, two faces, hangs -Y.'),
+    'Pigeonholes_70s.obj': (pigeonholes, 'Teak pigeonholes 6x6, envelopes and papers in them, front +Z.'),
+    'Franking_Machine_70s.obj': (franking_machine, 'Blue-grey franking machine with meter dials and letters.'),
+    'Guillotine_70s.obj': (guillotine, 'Paper guillotine, grey-green board, blade arm raised.'),
+    'Radio_70s.obj': (radio, 'Black leatherette transistor radio with chrome grille, front +Z.'),
+    'Fluorescent_Wrap_70s.obj': (fluorescent_wrap, 'Surface fluorescent fitting 122 cm, opal wrap diffuser, lit; hangs -Y.'),
+    'Fluorescent_Wrap_70s_Off.obj': ((lambda: fluorescent_wrap(False)), 'Surface fluorescent fitting 122 cm, off; hangs -Y.'),
+    'Troffer_70s.obj': (troffer, "Surface 2'x4' troffer, prismatic lens lit, long along Z; hangs -Y."),
+    'Troffer_70s_Off.obj': ((lambda: troffer(False)), "Surface 2'x4' troffer, dead tubes; hangs -Y."),
+    'Door_Casing_70s.obj': (door_casing, 'Walnut door lining and architraves for a 90x210 cm opening, wall plane z=0.'),
+    'Fire_Door_Pair_70s.obj': (fire_door_pair, 'Pair of cream fire doors with wired glass, held open to +Z; frame at z=0.'),
+    'Rolling_Stacks_70s.obj': (rolling_stacks, 'Mobile shelving carriage 300 cm, box files both sides, wheel at +X.'),
+    'Rolling_Stacks_70s_B.obj': ((lambda: rolling_stacks(9)), 'Mobile shelving carriage 300 cm, another filling.'),
+    'Bookcase_70s.obj': (bookcase, 'Teak bookcase 90x180 cm full of books, front +Z.'),
+    'Bookcase_70s_B.obj': ((lambda: bookcase(8)), 'Teak bookcase 90x180 cm, other books, front +Z.'),
+    'Side_Chair_70s.obj': (side_chair, 'Chrome tube side chair, orange vinyl seat and back (faces +Z).'),
+    'Side_Chair_70s_Brown.obj': ((lambda: side_chair('leather_brown')), 'Chrome tube side chair in brown leather.'),
+    'Bench_70s.obj': (bench, 'Corridor bench 150 cm, teak slats on a black steel frame.'),
+    'Bird_Sculpture_70s.obj': (bird_sculpture, 'Stylised bronze long-legged bird on a walnut block, 70 cm.'),
+    'Photo_Frame_70s.obj': (photo_frame, 'Desk photo frame: a beach view, two tiny far figures, faces +Z.'),
+    'Photo_Frame_70s_B.obj': ((lambda: photo_frame(1)), 'Desk photo frame in chrome: a green field view, faces +Z.'),
+    'In_Tray_70s.obj': (in_tray, 'Two-tier chrome wire letter tray full of papers.'),
+    'Adding_Machine_70s.obj': (adding_machine, 'Beige electric adding machine with a paper roll, keys to +Z.'),
+    'Desk_Kit_70s.obj': (desk_kit, 'Stapler, hole punch and tape dispenser.'),
+    'Desk_Kit_70s_B.obj': ((lambda: desk_kit(1)), 'Stapler, hole punch, tape, a spike file of chits and a pen pot.'),
+    'Rolodex_70s.obj': (rolodex, 'Rotary card file, chrome frame, buff cards.'),
+    'Fire_Bell_70s.obj': (fire_bell, 'Red fire-alarm bell, back at z=0, faces +Z.'),
+    'Fire_Call_Point_70s.obj': (fire_call_point, 'Red break-glass call point, back at z=0, faces +Z.'),
+    'Coat_Stand_70s_Coat.obj': (coat_stand_coat, 'Chrome coat stand with a beige raincoat, a red scarf and a hat.'),
+    'Exec_Chair_70s.obj': (exec_chair, "Director's high-back swivel chair in buttoned brown leather (faces +Z)."),
+    'Smoked_Glass_Table_70s.obj': (smoked_glass_table, 'Low coffee table, smoked glass on chrome, 110x60 cm.'),
+    'Dome_Pendant_70s.obj': (dome_pendant, 'Black enamel dome pendant on a 110 cm rod, lamp lit; hangs -Y.'),
+    'Filing_Cabinet_70s.obj': (filing_cabinet, 'Dark grey steel 4-drawer filing cabinet, front +Z.'),
+    'Filing_Bank_70s.obj': (filing_bank, 'Eight dark grey filing cabinets, four wide, back to back.'),
+    'Clerk_Desk_70s.obj': (clerk_desk, 'Dark hardwood double-pedestal clerk desk 140 cm, green lino top; user at +Z.'),
+    'Card_File_70s.obj': (card_file, 'Card index tray full of buff cards with guide tabs.'),
+    'Phone_Drop_70s.obj': (phone_drop, 'Telephone wire from a ceiling rose, 200 cm; hangs -Y.'),
+})
+
+
+# --- back of house, and the machines -----------------------------------------
+
+MATERIALS.update({
+    'paint_pipe_orange': ((0.78, 0.34, 0.10), (0.6, 0.6, 0.6), 200.0, 0.30, 0.0),
+    'lagging_canvas': ((0.84, 0.80, 0.70), (0.05, 0.05, 0.05), 6.0, 0.90, 0.0),
+    'galv': ((0.62, 0.64, 0.64), (0.6, 0.6, 0.6), 120.0, 0.40, 0.8),
+    'enamel_teal': ((0.16, 0.42, 0.42), (0.5, 0.5, 0.5), 160.0, 0.30, 0.0),
+    'lamp_green': ((0.30, 0.85, 0.35), (0.5, 0.5, 0.5), 200.0, 0.25, 0.0, ('d 1.0', 'Ke 0.3 1.3 0.35')),
+    'lamp_white': ((0.98, 0.96, 0.88), (0.5, 0.5, 0.5), 200.0, 0.25, 0.0, ('d 1.0', 'Ke 1.4 1.3 1.1')),
+    'lamp_red_bright': ((0.95, 0.10, 0.06), (0.5, 0.5, 0.5), 200.0, 0.25, 0.0, ('d 1.0', 'Ke 3.0 0.25 0.15')),
+    'scope_amber': ((0.95, 0.70, 0.35), (0.6, 0.6, 0.6), 400.0, 0.10, 0.0,
+                    ('d 1.0', 'map_Kd scope_sine.png', 'Ke 1.4 1.4 1.4')),
+    'scope_green': ((0.70, 0.95, 0.70), (0.6, 0.6, 0.6), 400.0, 0.10, 0.0,
+                    ('d 1.0', 'map_Kd scope_radar.png', 'Ke 1.4 1.4 1.4')),
+    'cabinet_plate': ((0.80, 0.78, 0.70), (0.3, 0.3, 0.3), 60.0, 0.45, 0.0, ('d 1.0', 'map_Kd cabinet_plate.png')),
+    'cctv_screens': ((0.85, 0.88, 0.85), (0.6, 0.6, 0.6), 400.0, 0.10, 0.0,
+                     ('d 1.0', 'map_Kd cctv_bank.png', 'Ke 1.2 1.2 1.2')),
+    'tape_brown': ((0.22, 0.13, 0.08), (0.4, 0.4, 0.4), 120.0, 0.35, 0.0),
+    'steel_door': ((0.33, 0.36, 0.34), (0.5, 0.5, 0.5), 120.0, 0.40, 0.6),
+})
+
+
+def dome_pendant_white():
+    """A white enamel dome pendant on a short rod, the service corridors'."""
+    return dome_pendant(40.0, 'enamel_white')
+
+
+def _web_cell(material, cx, yc, half, r, t, segments=16):
+    """A square of web 2*half across round a hole of radius *r*, both faces."""
+    parts = []
+    for k in range(segments):
+        a0, a1 = 2 * math.pi * k / segments, 2 * math.pi * (k + 1) / segments
+        quad = []
+        for a in (a0, a1):
+            c, s = math.cos(a), math.sin(a)
+            m = half / max(abs(c), abs(s))
+            quad.append((cx + r * c, yc + r * s, cx + m * c, yc + m * s))
+        poly = [(quad[0][0], quad[0][1]), (quad[1][0], quad[1][1]), (quad[1][2], quad[1][3]), (quad[0][2], quad[0][3])]
+        parts.append(prism(material, poly, (0.0, 0.0, -t / 2.0), (1, 0, 0), (0, 1, 0), t))
+        parts.append(prism(material, [(-u, v) for u, v in poly][::-1], (0.0, 0.0, t / 2.0), (-1, 0, 0), (0, 1, 0), t))
+    return parts
+
+
+def i_beam(length=300.0):
+    """A dark steel I-beam across a service corridor's ceiling, 36 cm deep:
+    flanges 18 cm, a web pierced with round lightening holes, bolted
+    cleats at the ends. Length along X; it hangs -Y from y 0."""
+    h, fw, ft, wt = 36.0, 18.0, 1.8, 1.2
+    g = 'steel_dark'
+    parts = [cb(g, (-length / 2.0, -ft, -fw / 2.0), (length / 2.0, 0.0, fw / 2.0)),
+             cb(g, (-length / 2.0, -h, -fw / 2.0), (length / 2.0, -h + ft, fw / 2.0))]
+    web = h - 2.0 * ft
+    yc = -h / 2.0
+    pitch = web
+    n = int((length - 40.0) // pitch)
+    x0 = -n * pitch / 2.0
+    parts += [cb(g, (-length / 2.0, -h + ft, -wt / 2.0), (x0, -ft, wt / 2.0)),
+              cb(g, (-x0, -h + ft, -wt / 2.0), (length / 2.0, -ft, wt / 2.0))]
+    for k in range(n):
+        parts += _web_cell(g, x0 + (k + 0.5) * pitch, yc, pitch / 2.0, web * 0.32, wt)
+    for sx in (-1.0, 1.0):
+        x = sx * (length / 2.0 - 8.0)
+        for sz in (-1.0, 1.0):
+            parts.append(cb(g, (x - 5.0, -h + ft, sz * 0.6), (x + 5.0, -ft, sz * 2.0)))
+            for y in (-10.0, -26.0):
+                parts.append(cylinder('steel_dark', (x, y, 2.0 if sz > 0 else -3.2), 1.2, 1.1, 6, axis=2))
+    return parts
+
+
+def pipe_run(length=300.0):
+    """Pipes along a service corridor's ceiling: two orange-painted pipes and
+    one in canvas lagging, on drop rods and strap hangers every metre, a
+    flanged joint, a gate valve with its handwheel. Along X; hangs -Y from
+    y 0, the pipes standing off a wall at z 0 toward +Z."""
+    L = length / 2.0
+    runs = [('paint_pipe_orange', 6.0, -22.0, 12.0), ('paint_pipe_orange', 3.5, -20.0, 30.0),
+            ('lagging_canvas', 7.0, -40.0, 20.0)]
+    parts = []
+    for mat, r, y, z in runs:
+        parts.append(cylinder(mat, (-L, y, z), length, r, 16, axis=0))
+        for x in (-L + 40.0, L - 60.0):
+            parts.append(cylinder(mat if mat != 'lagging_canvas' else 'aluminium_satin', (x, y, z), 3.0, r + 2.4, 16,
+                                  axis=0))
+    for x in np.arange(-L + 30.0, L, 100.0):
+        parts.append(cb('steel_dark', (x - 1.5, -50.0, 2.0), (x + 1.5, -48.0, 40.0)))
+        for z in (4.0, 38.0):
+            parts.append(cylinder('steel_dark', (x, -50.0, z), 50.0, 0.6, 6))
+        for mat, r, y, z in runs:
+            if y > -45.0:
+                parts += tube('steel_dark', ring_yz((x, y, z), r + 0.5, 14), 0.4, 6, caps=False)
+    vx = L * 0.3
+    parts += [cylinder('paint_pipe_orange', (vx - 6.0, -22.0, 12.0), 12.0, 8.5, 16, axis=0),
+              cylinder('steel_dark', (vx, -22.0, 12.0 + 6.0), 18.0, 1.0, 8, axis=2)]
+    parts += tube('enamel_red', arc_path((vx, -22.0, 36.0), 8.0, 0.0, 360.0, 24, plane='xy'), 0.8, 8, caps=False)
+    for k in range(3):
+        a = math.radians(90.0 + 120.0 * k)
+        parts += tube('enamel_red', [(vx, -22.0, 36.0), (vx + 8.0 * math.cos(a), -22.0 + 8.0 * math.sin(a), 36.0)],
+                      0.6, 6)
+    return parts
+
+
+def duct_run(length=300.0):
+    """A galvanised sheet-metal duct, 60 x 40 cm, with flanged joints every
+    120 cm and angle-iron hangers on drop rods. Along X; hangs -Y from y 0."""
+    L = length / 2.0
+    parts = [cb('galv', (-L, -60.0, -30.0), (L, -20.0, 30.0))]
+    for x in np.arange(-L + 30.0, L, 120.0):
+        parts.append(cb('galv', (x - 1.5, -61.5, -31.5), (x + 1.5, -18.5, 31.5)))
+    for x in np.arange(-L + 70.0, L, 120.0):
+        parts.append(cb('steel_dark', (x - 2.0, -63.0, -36.0), (x + 2.0, -60.0, 36.0)))
+        for z in (-34.0, 34.0):
+            parts.append(cylinder('steel_dark', (x, -63.0, z), 63.0, 0.6, 6))
+    return parts
+
+
+def vent_unit():
+    """A hanging ventilation unit: a grey-green enamel cabinet 110 x 55 x 70
+    with a louvred grille to +Z, an access panel, a round spigot up to the
+    duct and four drop rods. It hangs -Y from y 0."""
+    g = 'enamel_greygreen'
+    y0, y1 = -90.0, -35.0
+    parts = [box(g, (-55.0, y0, -35.0), (55.0, y1, 35.0), 1.5, rounds=2),
+             cb('recess_dark', (-45.0, y0 + 8.0, 34.9), (45.0, y1 - 8.0, 35.4)),
+             cylinder('galv', (25.0, y1, 0.0), 35.0, 14.0, 24),
+             box(g, (-50.0, y0 + 4.0, -36.0), (10.0, y1 - 4.0, -34.6), 0.5, rounds=1)]
+    for k in range(10):
+        y = y0 + 10.0 + k * 3.6
+        parts.append(xf(cb(g, (-44.0, y - 0.2, 34.0), (44.0, y + 0.2, 37.0)), rot('x', -35.0),
+                        pivot=(0.0, y, 35.5)))
+    for x in (-50.0, 50.0):
+        for z in (-30.0, 30.0):
+            parts.append(cylinder('steel_dark', (x, y1, z), -y1, 0.6, 6))
+    for x, y in ((-48.0, y0 + 7.0), (4.0, y0 + 7.0), (-48.0, y1 - 7.0), (4.0, y1 - 7.0)):
+        parts.append(cylinder('chrome', (x, y, -36.2), 0.6, 0.8, 8, axis=2))
+    return parts
+
+
+def louvre_vent():
+    """A cream louvred vent in the dado, 60 x 30 cm: a pressed frame and
+    seven slanted blades over a dark throat. Back at z 0, faces +Z."""
+    e = 'enamel_cream'
+    parts = [cb('recess_dark', (-27.0, 2.0, -0.5), (27.0, 28.0, 0.6)),
+             box(e, (-30.0, 0.0, 0.0), (30.0, 3.0, 2.0), 0.4, rounds=2),
+             box(e, (-30.0, 27.0, 0.0), (30.0, 30.0, 2.0), 0.4, rounds=2),
+             box(e, (-30.0, 0.0, 0.0), (-27.0, 30.0, 2.0), 0.4, rounds=2),
+             box(e, (27.0, 0.0, 0.0), (30.0, 30.0, 2.0), 0.4, rounds=2)]
+    for k in range(7):
+        y = 5.0 + k * 3.3
+        parts.append(xf(cb(e, (-27.0, y - 0.15, 0.2), (27.0, y + 0.15, 3.4)), rot('x', -40.0), pivot=(0.0, y, 1.0)))
+    return parts
+
+
+def _lamp_field(parts, rng, x0, y0, cols, rows, pitch, z):
+    lit = ('lamp_amber', 'lamp_amber', 'lamp_white', 'lamp_green', 'lamp_red')
+    for c in range(cols):
+        for r in range(rows):
+            on = rng.random() < 0.45
+            mat = lit[int(rng.integers(0, len(lit)))] if on else 'bulb_opal'
+            parts.append(cylinder(mat, (x0 + c * pitch, y0 + r * pitch, z), 0.8, pitch * 0.32, 10, axis=2))
+
+
+def ring_yz(centre, radius, count=16):
+    """A closed ring of points round the X axis through *centre*."""
+    a = np.linspace(0.0, 2.0 * math.pi, count + 1)
+    return np.stack([np.full_like(a, centre[0]), centre[1] + radius * np.cos(a), centre[2] + radius * np.sin(a)], 1)
+
+
+def computer_cabinet(variant=0, controls=True):
+    """A freestanding computer cabinet, ours, 76 wide, 180 high, 70 deep:
+    walnut-veneer sides and cap, a putty top panel with its scope (an
+    amber trace, or a round green scope) and stencilled plate, a dark
+    panel of lamps, push-buttons and knobs, and teal doors below with
+    chrome handles and louvres. Front +Z."""
+    rng = np.random.default_rng(90 + variant)
+    w, h, d = 76.0, 180.0, 70.0
+    zf = d / 2.0
+    parts = [box('walnut_veneer', (-w / 2.0, 4.0, -d / 2.0), (-w / 2.0 + 3.0, h, d / 2.0), 0.6, rounds=2),
+             box('walnut_veneer', (w / 2.0 - 3.0, 4.0, -d / 2.0), (w / 2.0, h, d / 2.0), 0.6, rounds=2),
+             box('walnut_veneer', (-w / 2.0 - 0.5, h - 4.0, -d / 2.0 - 0.5), (w / 2.0 + 0.5, h + 1.0, d / 2.0 + 0.5), 0.8,
+                 rounds=2),
+             cb('recess_dark', (-w / 2.0 + 2.0, 0.0, -d / 2.0 + 3.0), (w / 2.0 - 2.0, 4.0, d / 2.0 - 4.0)),
+             cb('enamel_grey_dark', (-w / 2.0 + 3.0, 4.0, -d / 2.0), (w / 2.0 - 3.0, h - 4.0, d / 2.0 - 1.0))]
+    # Top panel: scope and plate.
+    parts.append(box('enamel_putty', (-w / 2.0 + 3.0, 118.0, zf - 1.5), (w / 2.0 - 3.0, h - 4.0, zf), 0.5, rounds=2))
+    parts.append(textured_quad('cabinet_plate', (-25.0, h - 13.0, zf + 0.05), (50.0, 0, 0), (0, 7.0, 0)))
+    if variant == 0:
+        parts += [box('plastic_black', (-22.0, 126.0, zf - 0.5), (10.0, 160.0, zf + 2.5), 1.2, rounds=3),
+                  textured_quad('scope_amber', (-19.0, 129.0, zf + 2.0), (26.0, 0, 0), (0, 28.0, 0))]
+        for k in range(4):
+            parts.append(cylinder('plastic_black', (18.0 + (k % 2) * 9.0, 132.0 + (k // 2) * 14.0, zf), 2.4, 2.6, 18,
+                                  axis=2))
+            parts.append(cylinder('chrome', (18.0 + (k % 2) * 9.0, 132.0 + (k // 2) * 14.0, zf + 2.4), 0.3, 1.0, 12,
+                                  axis=2))
+    elif variant == 1:
+        parts += [cylinder('chrome', (-6.0, 142.0, zf - 0.5), 3.0, 16.0, 40, axis=2),
+                  cylinder('plastic_black', (-6.0, 142.0, zf + 2.4), 0.3, 14.0, 40, axis=2),
+                  textured_disc('scope_green', (-6.0, 142.0, zf + 2.8), 12.5)]
+        _lamp_field(parts, rng, 18.0, 126.0, 2, 8, 4.2, zf)
+    # Lamp field and controls.
+    if controls:
+        _lamp_field(parts, rng, -w / 2.0 + 8.0, 94.0, 13, 4, 4.6, zf - 1.0)
+        for k in range(10):
+            mat = ('plastic_cream', 'plastic_cream', 'plastic_red', 'lamp_green', 'plastic_cream')[k % 5]
+            x = -w / 2.0 + 8.0 + k * 6.3
+            parts.append(box(mat, (x - 2.2, 82.0, zf - 1.0), (x + 2.2, 87.0, zf + 1.6), 0.5, rounds=2))
+        for k in range(5):
+            x = -26.0 + k * 13.0
+            parts += [cylinder('plastic_black', (x, 76.0, zf - 1.0), 2.8, 2.0, 16, axis=2),
+                      cb('label_card', (x - 3.0, 71.0, zf - 1.0), (x + 3.0, 72.6, zf - 0.9))]
+    # Teal doors.
+    for sx in (-1.0, 1.0):
+        x0, x1 = sorted((sx * 0.4, sx * (w / 2.0 - 3.0)))
+        parts.append(box('enamel_teal', (x0, 6.0, zf - 1.5), (x1, 66.0, zf + 0.5), 0.5, rounds=2))
+        parts.append(cb('chrome', (sx * 4.0 - 0.6, 30.0, zf + 0.4), (sx * 4.0 + 0.6, 44.0, zf + 2.4)))
+        for k in range(6):
+            y = 10.0 + k * 2.2
+            parts.append(cb('recess_dark', (x0 + 5.0, y, zf + 0.45), (x1 - 5.0, y + 0.9, zf + 0.55)))
+    return parts
+
+
+def tape_drive():
+    """A tape drive in the same cabinet: two reels behind a smoked glass
+    door, the vacuum columns under them, a few buttons, teal doors below."""
+    w, h, d = 76.0, 180.0, 70.0
+    zf = d / 2.0
+    parts = flatten(computer_cabinet(2, controls=False))
+    parts.append(box('enamel_putty', (-w / 2.0 + 3.0, 70.0, zf - 1.0), (w / 2.0 - 3.0, h - 4.0, zf + 0.6), 0.5,
+                     rounds=2))
+    for x in (-17.0, 17.0):
+        parts += [cylinder('plastic_black', (x, 145.0, zf + 0.5), 2.2, 14.0, 40, axis=2),
+                  cylinder('tape_brown', (x, 145.0, zf + 0.6), 1.9, 9.0 if x < 0 else 6.0, 40, axis=2),
+                  cylinder('chrome', (x, 145.0, zf + 2.6), 1.0, 2.6, 16, axis=2),
+                  cb('recess_dark', (x - 5.0, 90.0, zf + 0.5), (x + 5.0, 124.0, zf + 0.7))]
+    parts += [cb('glass_smoked', (-w / 2.0 + 6.0, 74.0, zf + 4.0), (w / 2.0 - 6.0, h - 18.0, zf + 4.4)),
+              cb('chrome', (-w / 2.0 + 5.0, 74.0, zf + 0.6), (-w / 2.0 + 6.0, h - 18.0, zf + 4.6)),
+              cb('chrome', (w / 2.0 - 6.0, 74.0, zf + 0.6), (w / 2.0 - 5.0, h - 18.0, zf + 4.6))]
+    for k, mat in enumerate(('lamp_white', 'plastic_cream', 'lamp_amber', 'plastic_cream', 'plastic_red')):
+        parts.append(box(mat, (-20.0 + k * 9.0, 78.0, zf + 0.5), (-15.0 + k * 9.0, 83.0, zf + 2.6), 0.5, rounds=2))
+    parts.append(textured_quad('cabinet_plate', (-25.0, h - 13.0, zf + 0.7), (50.0, 0, 0), (0, 7.0, 0)))
+    return parts
+
+
+def monitor_bank():
+    """The security desk's bank of small monitors: six 9-inch CRTs, three by
+    two, in a black steel frame, each showing one camera (``cctv_bank.png``),
+    and a switcher of push-buttons under them. 110 wide; front +Z."""
+    parts = [cb('steel_dark', (-55.0, 0.0, -18.0), (55.0, 2.0, 18.0)),
+             cb('steel_dark', (-55.0, 31.0, -18.0), (55.0, 33.0, 18.0)),
+             cb('steel_dark', (-55.0, 62.0, -18.0), (55.0, 64.0, 18.0))]
+    for x in (-55.0, 53.0):
+        parts.append(cb('steel_dark', (x, 0.0, -18.0), (x + 2.0, 64.0, 18.0)))
+    for k in range(6):
+        c, r = k % 3, k // 3
+        cx, y0 = -36.0 + c * 36.0, 2.0 + (1 - r) * 31.0
+        parts += [box('plastic_charcoal', (cx - 16.0, y0, -16.0), (cx + 16.0, y0 + 28.0, 14.0), 1.5, rounds=3),
+                  cb('crt_mask', (cx - 13.0, y0 + 5.0, 13.9), (cx + 13.0, y0 + 25.0, 14.3)),
+                  textured_quad('cctv_screens', (cx - 11.5, y0 + 6.5, 14.4), (23.0, 0, 0), (0, 17.0, 0),
+                                uv=((c / 3.0, 0.5 * r), ((c + 1) / 3.0, 0.5 * (r + 1)))),
+                  cylinder('plastic_black', (cx + 12.0, y0 + 2.5, 14.0), 0.8, 0.9, 10, axis=2)]
+    for k in range(12):
+        parts.append(box('plastic_cream' if k != 3 else 'lamp_amber', (-50.0 + k * 8.3, -6.0, 16.0),
+                         (-45.0 + k * 8.3, -1.0, 20.0), 0.5, rounds=2))
+    parts.append(cb('steel_dark', (-55.0, -8.0, 12.0), (55.0, 0.0, 22.0)))
+    return [xf(p, offset=(0.0, 8.0, 0.0)) for p in flatten(parts)]
+
+
+def keycard_reader():
+    """A card reader by a door: a beige box 9 x 15 cm with a slot down its
+    face, a red lamp lit and a green one dark. Back at z 0, faces +Z,
+    bottom on y 0."""
+    return [box('plastic_beige_dark', (-4.5, 0.0, 0.0), (4.5, 15.0, 4.0), 1.0, rounds=3),
+            cb('recess_dark', (-0.4, 3.0, 3.9), (0.4, 11.0, 4.2)),
+            cylinder('lamp_red', (-2.5, 13.0, 3.8), 0.6, 0.6, 10, axis=2),
+            cylinder('bulb_opal', (2.5, 13.0, 3.8), 0.6, 0.6, 10, axis=2),
+            cb('label_card', (-3.5, 1.0, 3.95), (3.5, 2.4, 4.1))]
+
+
+def blast_door():
+    """A heavy steel door with no name on it: a deep steel frame for an
+    opening 120 x 220, a ribbed grey-green leaf, three massive hinge
+    knuckles, a lever handle and a small wired vision slot, shut. Back at
+    z 0 (the wall's face); it stands out along +Z."""
+    s = 'steel_door'
+    parts = [box(s, (-74.0, 0.0, 0.0), (-60.0, 236.0, 14.0), 1.0, rounds=2),
+             box(s, (60.0, 0.0, 0.0), (74.0, 236.0, 14.0), 1.0, rounds=2),
+             box(s, (-74.0, 222.0, 0.0), (74.0, 236.0, 14.0), 1.0, rounds=2),
+             box(s, (-60.0, 0.5, 2.0), (60.0, 222.0, 10.0), 0.8, rounds=2),
+             cb('steel_dark', (-74.0, 0.0, 0.0), (74.0, 1.0, 20.0))]
+    for y in (30.0, 75.0, 120.0, 165.0, 205.0):
+        parts.append(box(s, (-56.0, y - 3.0, 9.0), (56.0, y + 3.0, 12.0), 0.8, rounds=2))
+    for y in (25.0, 110.0, 195.0):
+        parts.append(cylinder('steel_dark', (-58.0, y, 12.0), 22.0, 4.0, 16))
+    parts += [box('steel_dark', (-14.0, 150.0, 9.0), (14.0, 170.0, 12.5), 0.5, rounds=2),
+              cb('recess_dark', (-12.0, 152.0, 12.4), (12.0, 168.0, 12.6)),
+              cb('glass_clear', (-12.0, 152.0, 12.6), (12.0, 168.0, 12.8))]
+    for k in range(5):
+        parts.append(cb('steel_dark', (-12.0 + k * 6.0, 152.0, 12.65), (-11.8 + k * 6.0, 168.0, 12.75)))
+    parts += [cylinder('steel_dark', (44.0, 104.0, 10.0), 6.0, 3.2, 16, axis=2),
+              box('steel_dark', (30.0, 102.0, 15.0), (46.0, 106.5, 18.0), 1.0, rounds=2),
+              cylinder('steel_dark', (44.0, 88.0, 10.0), 3.0, 2.0, 12, axis=2)]
+    return parts
+
+
+def red_lamp():
+    """A caged bulkhead lamp with a red glass, lit: a cast base, a domed
+    red glass and a wire guard over it, 18 cm across. Back at z 0, faces
+    +Z, its bottom on y 0."""
+    parts = [cylinder('steel_dark', (0.0, 0.0, 0.0), 4.0, 9.0, 24, axis=2)]
+    glass = lathe('lamp_red_bright', [(0, 0.0), (7.0, 0.0), (6.6, 3.0), (5.0, 6.0), (2.6, 7.4), (0, 7.8)], 24, smooth=50.0)
+    parts.append(xf(glass, rot('x', 90.0), offset=(0.0, 0.0, 4.0)))
+    for k in range(4):
+        a = k * 45.0
+        arc = arc_path((0.0, 0.0, 4.0), 8.2, 0.0, 180.0, 10, plane='xy')
+        arc = np.array([(p[0], 0.0, 4.0 + p[1]) for p in arc])
+        parts += tube('steel_dark', (rot('z', a) @ (arc - (0, 0, 4.0)).T).T + (0, 0, 4.0), 0.35, 6)
+    return xfs(parts, None, offset=(0.0, 9.0, 0.0))
+
+
+def pneumatic_station():
+    """A pneumatic-tube message station on a wall: a cream despatch unit
+    with a hinged chrome mouth, destination buttons and a label strip, a
+    wire basket under it with a carrier in it, and the two tubes going up
+    into the ceiling (300 cm up). Back at z 0, faces +Z, on the floor."""
+    e = 'enamel_cream'
+    parts = [box(e, (-22.0, 100.0, 0.0), (22.0, 150.0, 28.0), 2.0, rounds=3),
+             cylinder('chrome', (-8.0, 150.0, 14.0), 150.0, 4.5, 20),
+             cylinder('chrome', (12.0, 150.0, 10.0), 150.0, 4.5, 20),
+             cylinder('chrome', (-8.0, 136.0, 28.0), 3.0, 6.5, 24, axis=2),
+             cylinder('recess_dark', (-8.0, 136.0, 30.5), 0.6, 5.0, 24, axis=2),
+             box('chrome', (-15.0, 128.0, 30.6), (-1.0, 144.0, 31.8), 2.0, rounds=2)]
+    for k in range(8):
+        x, y = 6.0 + (k % 4) * 3.6, 140.0 - (k // 4) * 5.0
+        parts.append(box('plastic_cream' if k != 2 else 'plastic_red', (x - 1.3, y - 1.3, 27.6), (x + 1.3, y + 1.3, 29.4),
+                         0.4, rounds=1))
+    parts.append(cb('label_card', (3.0, 124.0, 27.9), (19.0, 129.0, 28.2)))
+    parts.append(cylinder('lamp_amber', (16.0, 113.0, 27.8), 0.8, 1.0, 10, axis=2))
+    # The basket and a carrier in it.
+    for x in np.linspace(-18.0, 18.0, 7):
+        parts.append(cb('chrome', (x - 0.2, 72.0, 4.0), (x + 0.2, 84.0, 30.0)))
+    for z in np.linspace(4.0, 30.0, 6):
+        parts.append(cb('chrome', (-18.0, 72.0, z - 0.2), (18.0, 72.4, z + 0.2)))
+    parts += [cb('chrome', (-18.0, 72.0, 0.0), (18.0, 74.0, 4.0)),
+              cb('chrome', (-18.0, 83.6, 29.6), (18.0, 84.0, 30.0))]
+    carrier = [cylinder('leather_brown', (-12.0, 0.0, 0.0), 24.0, 4.0, 18, axis=0),
+               cylinder('chrome', (-13.0, 0.0, 0.0), 2.0, 4.4, 18, axis=0),
+               cylinder('chrome', (11.0, 0.0, 0.0), 2.0, 4.4, 18, axis=0)]
+    parts += xfs(carrier, rot('y', 12.0), offset=(0.0, 77.0, 16.0))
+    for y in (190.0, 250.0):
+        parts.append(cb('steel_dark', (-14.0, y, 0.0), (18.0, y + 3.0, 16.0)))
+    return parts
+
+
+def key_phone():
+    """A key telephone of the period: a cream push-button set, twelve keys
+    on the front slope, a row of six clear line keys across the front (one
+    lit), the handset across the cradle. Keys face +Z."""
+    a = 'plastic_cream'
+    body = box(a, (-13.0, 0.6, -11.0), (13.0, 9.5, 11.0), 3.0, rounds=4, inner=4)
+
+    def slope(v):
+        w = np.clip((v[:, 2] + 11.0) / 22.0, 0.0, 1.0)
+        v = v.copy()
+        v[:, 1] -= 0.25 * np.maximum(v[:, 1] - 1.5, 0.0) * w
+        return v
+    parts = [deform(body, slope), box('plastic_black', (-12.0, 0.0, -10.0), (12.0, 0.9, 10.0), 0.4, rounds=2)]
+    tilt = math.degrees(math.atan(0.35))
+    keys = []
+    for r in range(4):
+        for c in range(3):
+            keys.append(box('key_grey' if r < 3 else 'key_dark', (-3.6 + c * 2.6 - 1.0, -0.6, -3.0 + r * 2.3 - 0.9),
+                            (-3.6 + c * 2.6 + 1.0, 0.5, -3.0 + r * 2.3 + 0.9), 0.3, rounds=1))
+    parts += xfs(keys, rot('x', tilt), offset=(0.0, 7.0, 5.0))
+    for k in range(6):
+        x = -10.0 + k * 4.0
+        parts.append(box('lamp_white' if k == 1 else 'glass_clear', (x - 1.4, 2.0, 10.4), (x + 1.4, 4.4, 11.8), 0.4,
+                         rounds=2))
+    hp = bezier((-11.0, 11.0, -5.0), (-5.0, 12.6, -5.0), (5.0, 12.6, -5.0), (11.0, 11.0, -5.0), 12)
+    parts += sweep(a, hp, squircle(1.0, 1.0, 3.0, 14), up=(0, 0, 1), scale=[(1.4, 2.2)] * 12, caps=True)
+    for sx in (-1.0, 1.0):
+        parts.append(box(a, (sx * 11.0 - 3.0, 7.0, -8.5), (sx * 11.0 + 3.0, 11.2, -1.5), 1.6, rounds=3))
+    return parts
+
+
+MODELS.update({
+    'Dome_Pendant_70s_White.obj': (dome_pendant_white, 'White enamel dome pendant on a 40 cm rod, lamp lit; hangs -Y.'),
+    'I_Beam_70s.obj': (i_beam, 'Dark steel I-beam 300 cm with round lightening holes, along X; hangs -Y.'),
+    'Pipe_Run_70s.obj': (pipe_run, 'Orange-painted and lagged pipes on hangers, 300 cm along X, a valve; hangs -Y.'),
+    'Duct_Run_70s.obj': (duct_run, 'Galvanised duct 60x40 cm, 300 cm along X, on rod hangers; hangs -Y.'),
+    'Vent_Unit_70s.obj': (vent_unit, 'Hanging grey-green ventilation unit with louvred front; hangs -Y.'),
+    'Louvre_Vent_70s.obj': (louvre_vent, 'Cream louvred wall vent 60x30 cm, back at z=0, faces +Z.'),
+    'Computer_Cabinet_70s.obj': (computer_cabinet, 'Freestanding computer cabinet, amber scope, lamp field, teal doors.'),
+    'Computer_Cabinet_70s_Scope.obj': ((lambda: computer_cabinet(1)),
+                                       'Freestanding computer cabinet with a round green scope and lamp fields.'),
+    'Tape_Drive_70s.obj': (tape_drive, 'Tape drive cabinet: two reels behind smoked glass, teal doors.'),
+    'Monitor_Bank_70s.obj': (monitor_bank, 'Six small security monitors in a steel frame with a switcher, front +Z.'),
+    'Keycard_Reader_70s.obj': (keycard_reader, 'Beige card reader with a slot and lamps; back at z=0, faces +Z.'),
+    'Blast_Door_70s.obj': (blast_door, 'Heavy ribbed steel door in a deep frame, shut; back at z=0, faces +Z.'),
+    'Red_Lamp_70s.obj': (red_lamp, 'Caged bulkhead lamp, red glass lit; back at z=0, faces +Z.'),
+    'Pneumatic_Station_70s.obj': (pneumatic_station, 'Pneumatic-tube message station with basket and carrier, tubes up.'),
+    'Key_Phone_70s.obj': (key_phone, 'Cream push-button key telephone with six line keys, keys face +Z.'),
+})
+
+
 # --- writing ----------------------------------------------------------------
 
 def flatten(parts):
@@ -2055,6 +3390,9 @@ def mtl_text(names=None, title='# Late-1970s office models (tools/make_70s_model
 
 #: The pictures the MTL maps, beside it.
 PICTURES = {'whiteboard_notes.png': office_paper.whiteboard_notes, 'clock_face.png': office_paper.clock_face}
+PICTURES.update({'scope_sine.png': office_paper.scope_sine, 'scope_radar.png': office_paper.scope_radar,
+                 'cabinet_plate.png': office_paper.cabinet_plate, 'cctv_bank.png': office_paper.cctv_bank})
+PICTURES['exit_sign.png'] = office_paper.exit_sign
 
 
 def _png(image):

@@ -36,11 +36,64 @@ HEIGHTS = {
     'Waste_Bin_70s': 19.5,           # 33 cm, paper heaped over
     'Coat_Stand_70s': 99.0,          # 178 cm
     'Carafe_Tray_70s': 14.6,         # 26 cm
+    # the whole floor (tools/make_office_1970s.py)
+    'Reception_Desk_70s': 42.2,      # 76 cm
+    'Cube_Lounge_Chair_70s': 40.0,
+    'Cube_Lounge_Chair_70s_Orange': 40.0,
+    'Filing_Wall_70s': 61.1,         # 110 cm
+    'Lift_Doors_70s': 140.6,         # the indicator over a 215 cm opening
+    'Exit_Sign_70s': 10.6,
+    'Pigeonholes_70s': 55.6,         # 100 cm
+    'Franking_Machine_70s': 15.1,
+    'Guillotine_70s': 22.4,          # the arm raised
+    'Radio_70s': 28.2,               # the aerial up
+    'Door_Casing_70s': 121.1,        # 210 cm and the architrave
+    'Fire_Door_Pair_70s': 150.0,     # 270 cm with its transom
+    'Rolling_Stacks_70s': 125.6,     # 225 cm
+    'Rolling_Stacks_70s_B': 125.6,
+    'Bookcase_70s': 100.0,           # 180 cm
+    'Bookcase_70s_B': 100.0,
+    'Side_Chair_70s': 44.8,
+    'Side_Chair_70s_Brown': 44.8,
+    'Bench_70s': 24.4,
+    'Bird_Sculpture_70s': 37.4,
+    'Photo_Frame_70s': 10.0,
+    'Photo_Frame_70s_B': 10.0,
+    'In_Tray_70s': 8.3,
+    'Adding_Machine_70s': 12.8,
+    'Desk_Kit_70s': 4.4,
+    'Desk_Kit_70s_B': 8.3,
+    'Rolodex_70s': 10.0,
+    'Fire_Bell_70s': 9.9,
+    'Fire_Call_Point_70s': 5.0,
+    'Coat_Stand_70s_Coat': 99.0,
+    'Exec_Chair_70s': 66.5,
+    'Smoked_Glass_Table_70s': 22.2,  # 40 cm
+    'Filing_Cabinet_70s': 73.3,      # 132 cm
+    'Filing_Bank_70s': 73.3,
+    'Clerk_Desk_70s': 41.2,
+    'Card_File_70s': 8.3,
+    'Louvre_Vent_70s': 16.7,         # 30 cm
+    'Computer_Cabinet_70s': 100.6,   # 180 cm
+    'Computer_Cabinet_70s_Scope': 100.6,
+    'Tape_Drive_70s': 100.6,
+    'Monitor_Bank_70s': 40.0,
+    'Keycard_Reader_70s': 8.3,       # 15 cm
+    'Blast_Door_70s': 131.1,         # 236 cm
+    'Red_Lamp_70s': 10.0,            # 18 cm
+    'Pneumatic_Station_70s': 166.7,  # its tubes 300 cm up
+    'Key_Phone_70s': 7.6,
 }
 FABRIC_VARIANTS = ('_Brown', '_Olive', '_Rust', '_Mustard')
 #: Fittings that hang from the ceiling: their origin is the ceiling, their
 #: top at y 0, and this is how far they hang.
-HANGING = {'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1}
+HANGING = {'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1,
+           'Venetian_Blind_70s': 118.8, 'Venetian_Blind_70s_Shut': 117.4,     # 200 cm and the bottom rail
+           'Venetian_Blind_70s_Half': 70.2, 'Venetian_Blind_70s_Up': 60.2,    # the tilt wand's length
+           'Exit_Sign_70s_Hanging': 27.2, 'Fluorescent_Wrap_70s': 6.3, 'Fluorescent_Wrap_70s_Off': 6.3,
+           'Troffer_70s': 4.6, 'Troffer_70s_Off': 4.6, 'Dome_Pendant_70s': 73.3, 'Dome_Pendant_70s_White': 34.4,
+           'Phone_Drop_70s': 111.1, 'I_Beam_70s': 20.0, 'Pipe_Run_70s': 27.8, 'Duct_Run_70s': 35.0,
+           'Vent_Unit_70s': 50.0}
 
 
 @pytest.fixture(scope='module')
