@@ -25,6 +25,7 @@ No Qt, no OpenGL.
 from __future__ import annotations
 
 import os
+import re
 
 import numpy as np
 
@@ -144,11 +145,92 @@ def fit_screen(material, positions, texcoords, windings):
                   np.asarray(hull, dtype=np.float64))
 
 
+#: material library path -> the names of its materials that may be GUI
+#: screens (any of whose lines says ``gui``): see :func:`may_have_screens`.
+_LIBRARY_SCREENS = {}
+
+
+def _keyword_values(text, keyword):
+    """The values of every *keyword* line of an OBJ/MTL *text*, found with
+    plain string searches (a regular expression over a 4 MB model is tens of
+    milliseconds). A keyword inside a comment may be among them: that only
+    ever makes :func:`may_have_screens` read a model whole."""
+    values = []
+    at = text.find(keyword)
+    size = len(keyword)
+    while at != -1:
+        end = text.find('\n', at)
+        if end == -1:
+            end = len(text)
+        if at == 0 or text[at - 1] in '\n\r \t':
+            value = text[at + size:end].strip()
+            if value:
+                values.append(value)
+        at = text.find(keyword, end)
+    return values
+
+
+def _library_screens(mtl_path):
+    """The materials of the library at *mtl_path* that may be GUI screens,
+    or None when it cannot be read."""
+    held = _LIBRARY_SCREENS.get(mtl_path)
+    if held is not None:
+        return held
+    from engine.obj_loader import _read_text
+    text = _read_text(mtl_path)
+    if text is None:
+        return None
+    found = set()
+    current = None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('newmtl'):
+            current = line[6:].strip()
+            if 'gui' in current.lower():
+                found.add(current)
+        elif current is not None and 'gui' in line.lower():
+            found.add(current)
+    held = _LIBRARY_SCREENS[mtl_path] = frozenset(found)
+    return held
+
+
+def may_have_screens(path):
+    """Whether the OBJ model at *path* may have a GUI screen, read from its
+    ``usemtl`` names and its material library alone: a screen is a material
+    named after, or textured with, the GUI texture (``tools/gui``), so a
+    model using no material that says ``gui`` has none. Parsing a model
+    whole only to learn that cost up to 200 ms (the 1970s office's 235
+    models: seven seconds), on the UI thread, as each came into view. True
+    whenever it cannot tell (no library, or one that cannot be read): the
+    model is then read whole."""
+    from engine.obj_loader import _read_text
+    text = _read_text(path)
+    if text is None:
+        return True
+    used = set(_keyword_values(text, 'usemtl'))
+    if any('gui' in name.lower() for name in used):
+        return True
+    libraries = _keyword_values(text, 'mtllib')
+    if not libraries:
+        return True             # a texture found beside the model: read it
+    from engine.asset_paths import companion_path
+    mtl_path = companion_path(path, libraries[0])
+    if mtl_path is None:
+        return True
+    screens_in = _library_screens(os.path.normpath(mtl_path))
+    return screens_in is None or bool(screens_in & used)
+
+
 def read_screens(path):
     """``{material: Screen}`` for the OBJ model at *path* (read now)."""
     from engine.obj_loader import OBJLoader, import_origin_offset
     if os.path.splitext(path)[1].lower() != '.obj':
         return {}
+    try:
+        if not may_have_screens(path):
+            return {}
+    except Exception:
+        pass                    # read it whole, as before
     loader = OBJLoader()
     try:
         if not loader.load(path):
@@ -208,6 +290,7 @@ def screens(model_path):
 def forget():
     """Read every model's screens again (a model file changed)."""
     _SCREENS.clear()
+    _LIBRARY_SCREENS.clear()
     _BY_NAME.clear()
     _FRAMES.clear()
 

@@ -285,8 +285,15 @@ def _sprite_recipe(custom, sprite_type, mtype, variant, rotation):
 
 
 def _split_asset_path(path):
-    """Return ``(filename, subfolder)`` for an authored ``assets/`` path."""
-    rel = str(path).replace('assets/', '', 1)
+    """Return ``(filename, subfolder)`` for an authored ``assets/`` path.
+
+    Only a leading ``assets/`` is the textures root; a plugin's own path
+    (``plugins/<name>/assets/x.png``) keeps its folders, which
+    ``load_texture`` resolves as a project path.
+    """
+    rel = str(path).replace('\\', '/')
+    if rel.startswith('assets/'):
+        rel = rel[len('assets/'):]
     return os.path.basename(rel), os.path.dirname(rel)
 
 def sprite_candidates(thing):

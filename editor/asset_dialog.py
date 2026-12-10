@@ -19,10 +19,12 @@ from __future__ import annotations
 import os
 import re
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QLabel,
-                             QLineEdit, QPushButton, QTreeWidget,
-                             QTreeWidgetItem, QVBoxLayout, QHBoxLayout)
+from PyQt5.QtCore import QObject, QRunnable, QThreadPool, Qt, pyqtSignal
+from PyQt5.QtGui import QImage, QPixmap
+from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFrame,
+                             QLabel, QLineEdit, QPushButton, QSizePolicy,
+                             QToolButton, QTreeWidget, QTreeWidgetItem,
+                             QVBoxLayout, QHBoxLayout, QWidget)
 
 from engine.asset_archives import (asset_archive_name, asset_isdir,
                                    asset_listdir)
@@ -41,6 +43,67 @@ def suffixes_from_filter(name_filter):
     return tuple(s.lower() for s in found)
 
 
+#: The preview's picture edge, in pixels: a model drawn (shaded, textured,
+#: editor.model_thumbnails) or an image decoded at no more than this.
+PREVIEW_EDGE = 256
+#: What the preview can draw.
+MODEL_SUFFIXES = ('.obj', '.glb')
+IMAGE_SUFFIXES = ('.png', '.jpg', '.jpeg', '.bmp', '.gif', '.webp', '.tga')
+#: Whether the preview pane is shown: the last choice, for the session.
+_preview_open = [True]
+
+
+def set_preview_default(open_):
+    """Whether the next dialog shows its preview pane (tests; the user's
+    collapse/restore sets it too)."""
+    _preview_open[0] = bool(open_)
+
+
+def preview_kind(path):
+    """``'model'``, ``'image'`` or None: what kind of preview *path* gets."""
+    ext = os.path.splitext(str(path or ''))[1].lower()
+    if ext in MODEL_SUFFIXES:
+        return 'model'
+    if ext in IMAGE_SUFFIXES:
+        return 'image'
+    return None
+
+
+def preview_image(path, edge=PREVIEW_EDGE):
+    """The preview ``QImage`` of the asset at *path*: a model drawn as the
+    Asset Browser draws it (cached on disk per version of the model), an
+    image decoded small. Null when it cannot be drawn. Any thread."""
+    kind = preview_kind(path)
+    try:
+        if kind == 'model':
+            from editor.model_thumbnails import thumbnail
+            return thumbnail(path, edge=edge)
+        if kind == 'image':
+            from editor.asset_thumbnails import decode_image
+            return decode_image(path, edge)
+    except Exception as exc:                 # a preview never breaks the dialog
+        print(f"[AssetDialog] Could not preview '{path}': {exc}")
+    return QImage()
+
+
+class _PreviewSignals(QObject):
+    #: path, QImage
+    ready = pyqtSignal(str, object)
+
+
+class _PreviewJob(QRunnable):
+    """Draw one preview on a pool thread (a large model takes a moment)."""
+
+    def __init__(self, path, signals):
+        super().__init__()
+        # The job keeps its signals alive: a dialog closed meanwhile is
+        # simply no longer connected to them.
+        self.path, self.signals = path, signals
+
+    def run(self):
+        self.signals.ready.emit(self.path, preview_image(self.path))
+
+
 def _norm(path):
     return os.path.normpath(path).replace('\\', '/')
 
@@ -52,7 +115,7 @@ class AssetFileDialog(QDialog):
                  name_filter=""):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.resize(460, 560)
+        self.resize(760, 560)
         self.name_filter = name_filter or ""
         self.suffixes = suffixes_from_filter(self.name_filter)
         self.selected_path = ""
@@ -68,7 +131,13 @@ class AssetFileDialog(QDialog):
         self.tree.itemExpanded.connect(self._load_children)
         self.tree.itemDoubleClicked.connect(self._double_clicked)
         self.tree.currentItemChanged.connect(self._current_changed)
-        layout.addWidget(self.tree, 1)
+        self.tree.setMinimumWidth(220)
+
+        body = QHBoxLayout()
+        body.setSpacing(6)
+        body.addWidget(self.tree, 1)
+        body.addWidget(self._build_preview())
+        layout.addLayout(body, 1)
 
         self.where = QLabel("")
         self.where.setStyleSheet("color: #aaaaaa;")
@@ -91,6 +160,96 @@ class AssetFileDialog(QDialog):
         root.setExpanded(True)
         self._reveal(start)
         self._current_changed(self.tree.currentItem(), None)
+
+    # -- preview ----------------------------------------------------------
+    def _build_preview(self):
+        """The pane right of the tree: the chosen file's picture, with a
+        button that collapses it to a narrow strip and restores it."""
+        self._preview_path = ""
+        self._preview_signals = _PreviewSignals()
+        self._preview_signals.ready.connect(self._preview_ready)
+        self.preview_pane = QFrame()
+        self.preview_pane.setFrameShape(QFrame.StyledPanel)
+        pane = QVBoxLayout(self.preview_pane)
+        pane.setContentsMargins(4, 4, 4, 4)
+        header = QHBoxLayout()
+        self.preview_title = QLabel("Preview")
+        header.addWidget(self.preview_title)
+        header.addStretch(1)
+        self.preview_toggle = QToolButton()
+        self.preview_toggle.setAutoRaise(True)
+        self.preview_toggle.clicked.connect(
+            lambda: self.set_preview_open(not self.preview_open))
+        header.addWidget(self.preview_toggle)
+        pane.addLayout(header)
+        self.preview_body = QWidget()
+        body = QVBoxLayout(self.preview_body)
+        body.setContentsMargins(0, 0, 0, 0)
+        self.preview_label = QLabel()
+        self.preview_label.setAlignment(Qt.AlignCenter)
+        self.preview_label.setFixedSize(PREVIEW_EDGE, PREVIEW_EDGE)
+        # Framed and coloured by the application's dark stylesheet
+        # (main.dark_stylesheet), as every other panel is.
+        self.preview_label.setFrameShape(QFrame.StyledPanel)
+        body.addWidget(self.preview_label)
+        self.preview_name = QLabel("")
+        self.preview_name.setWordWrap(True)
+        self.preview_name.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        self.preview_name.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        body.addWidget(self.preview_name)
+        body.addStretch(1)
+        pane.addWidget(self.preview_body)
+        pane.addStretch(1)               # collapsed, the button stays at the top
+        self.set_preview_open(_preview_open[0])
+        return self.preview_pane
+
+    @property
+    def preview_open(self):
+        return not self.preview_body.isHidden()
+
+    def set_preview_open(self, open_):
+        """Show the preview pane, or collapse it to its restore button
+        (remembered for the next dialog this session)."""
+        open_ = bool(open_)
+        _preview_open[0] = open_
+        self.preview_body.setVisible(open_)
+        self.preview_title.setVisible(open_)
+        self.preview_toggle.setArrowType(Qt.RightArrow if open_ else Qt.LeftArrow)
+        self.preview_toggle.setToolTip("Collapse the preview" if open_ else "Restore the preview")
+        if open_:
+            self.preview_pane.setFixedWidth(PREVIEW_EDGE + 12)
+            self._show_preview(self._preview_path, force=True)
+        else:
+            self.preview_pane.setFixedWidth(self.preview_toggle.sizeHint().width() + 10)
+
+    def _show_preview(self, path, force=False):
+        """Draw *path*'s preview (off the UI thread); a folder or another
+        kind of file shows none."""
+        path = path or ""
+        if path == self._preview_path and not force:
+            return
+        self._preview_path = path
+        if not self.preview_open:
+            return
+        kind = preview_kind(path) if path else None
+        self.preview_name.setText(path.rsplit('/', 1)[-1] if path else "")
+        if kind is None:
+            self.preview_label.setPixmap(QPixmap())
+            self.preview_label.setText("No preview" if path else "")
+            return
+        self.preview_label.setPixmap(QPixmap())
+        self.preview_label.setText("Drawing\u2026")
+        QThreadPool.globalInstance().start(_PreviewJob(path, self._preview_signals))
+
+    def _preview_ready(self, path, image):
+        if path != self._preview_path or not self.preview_open:
+            return                                   # the choice moved on
+        if image is None or image.isNull():
+            self.preview_label.setPixmap(QPixmap())
+            self.preview_label.setText("Cannot draw this file")
+            return
+        self.preview_label.setText("")
+        self.preview_label.setPixmap(QPixmap.fromImage(image))
 
     # -- tree -------------------------------------------------------------
     def _folder_item(self, parent, label, path):
@@ -179,6 +338,7 @@ class AssetFileDialog(QDialog):
         is_file = current is not None and not current.data(0, _DIR_ROLE)
         self.buttons.button(QDialogButtonBox.Open).setEnabled(is_file)
         self.where.setText(current.data(0, _PATH_ROLE) if current is not None else "")
+        self._show_preview(current.data(0, _PATH_ROLE) if is_file else "")
 
     def _double_clicked(self, item, _column):
         if not item.data(0, _DIR_ROLE):

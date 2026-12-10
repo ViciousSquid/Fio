@@ -92,7 +92,7 @@ def test_kiosk_frames_are_painted_when_published(kiosk, monkeypatch, qt_app):
     assert paints, "a published frame did not ask for a paint"
     assert not view.game_state.try_swap(), "the frame was taken for that paint"
 
-    # F12 back to the editor: Play goes on, and so does painting on publish;
+    # F1 back to the editor: Play goes on, and so does painting on publish;
     # leaving Play stops it.
     window.exit_kiosk_mode(keep_play_mode=True, confirm=False)
     assert view.game_state.publish_listener is not None

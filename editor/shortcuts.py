@@ -108,17 +108,36 @@ DECLARED = (
     ('Play mode', 'F6', 'Toggle model collision'),
     ('Play mode', 'F7', 'Monster Debug window (and its sight lines)'),
     ('Play mode', 'F9', 'Toggle split-screen'),
-    ('Play mode', 'F12', 'Leave kiosk mode'),
+    ('Play mode', 'F1', 'Fullscreen (kiosk mode) on or off'),
     ('Play mode', '1 2 3 4', 'Select weapon'),
 )
 
 #: Config keys in [Shortcuts], with their labels and defaults.
 _CONFIG_SHORTCUTS = (
-    ('key_show_connections', 'View', 'Show connection lines', 'F1'),
+    ('key_show_connections', 'View', 'Show connection lines', 'F12'),
     ('key_toggle_wireframe', 'View', 'Toggle wireframe', 'F2'),
     ('key_sysmon', 'Panels', 'System monitor', 'F3'),
     ('key_play_mode', 'Play mode', 'Enter play mode', 'F5'),
+    ('key_cycle_renderer', 'View', 'Next renderer (Classic, HD_High, ...)', 'F11'),
 )
+
+
+#: ``(config key, keys)`` once a default and since moved: F1 became Play's
+#: fullscreen key and Show connection lines went to F12, so a settings.ini
+#: still holding the old default is read as the new one.
+_MOVED_DEFAULTS = {('key_show_connections', 'F1'): 'F12'}
+
+
+def configured_keys(config, key, default):
+    """The keys ``[Shortcuts] <key>`` names (*default* when it names none),
+    with a since-moved default read as where it went."""
+    keys = default
+    try:
+        if config is not None and config.has_section('Shortcuts'):
+            keys = config.get('Shortcuts', key, fallback=default)
+    except Exception:
+        keys = default
+    return _MOVED_DEFAULTS.get((key, str(keys).strip()), keys)
 
 
 class Shortcut:
@@ -218,9 +237,7 @@ def _from_config(config):
     if config is None:
         return
     for key, category, label, default in _CONFIG_SHORTCUTS:
-        keys = default
-        if config.has_section('Shortcuts'):
-            keys = config.get('Shortcuts', key, fallback=default)
+        keys = configured_keys(config, key, default)
         if keys:
             yield Shortcut(category, keys, label, 'config')
 

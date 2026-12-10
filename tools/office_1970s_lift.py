@@ -101,6 +101,7 @@ SURROUND = 'assets/models/1970s_lift/Lift_Surround_70s.obj'
 # --- dimensions (Fio units; the player is 100 tall) ---------------------------
 
 DOOR_W, DOOR_H = 64.0, 120.0          # each landing's doorway: two 32 leaves
+DOOR_GROW = 1.0                       # each leaf this much larger on every side: no gap at the frame
 WIDTH = 140.0                         # the core along the wall (lift pitch)
 FRONT = 16.0                          # the front wall's depth (behind the face)
 FACE = 0.5                            # how far its face stands proud of the wall
@@ -616,8 +617,14 @@ def build(things, brushes, x, z, yaw, floors, name='Lift', start=None, surround=
             low_side = (lo[along] < fr.point(0, 0, 0)[along] - 1e-6)
             shift = 0.0 if low_side else 0.5
             faces = (fr.face('front'), fr.face('back'))
-            B.box('Door_%s_%s' % (lab, side), (lx0, lx1, y, y + DOOR_H, leaf_d - 2.0, leaf_d + 2.0), DOOR_TEX,
-                  64.0, is_door=True, door_direction=direction, door_distance=DOOR_W / 2.0 - 1.0,
+            # Each leaf is DOOR_GROW larger on every side than its opening,
+            # so no light shows between it and the frame (the two leaves
+            # overlap at the seam); it slides the extra DOOR_GROW further, so
+            # it opens to the same place.
+            g = DOOR_GROW
+            B.box('Door_%s_%s' % (lab, side),
+                  (lx0 - g, lx1 + g, y - g, y + DOOR_H + g, leaf_d - 2.0 - g, leaf_d + 2.0 + g), DOOR_TEX,
+                  64.0, is_door=True, door_direction=direction, door_distance=DOOR_W / 2.0 - 1.0 + g,
                   door_lip=1.0, door_speed=DOOR_SPEED, door_locked=True, open_time=DOOR_OPEN_TIME,
                   door_link='%s_Doors_%s' % (n, lab))
             leaf = B.out[-1]

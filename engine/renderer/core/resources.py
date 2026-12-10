@@ -43,16 +43,15 @@ _MODEL_RETRY_S = 5.0
 #: GL_TEXTURE_MAX_ANISOTROPY and its limit (EXT and 4.6 core share values).
 _TEXTURE_MAX_ANISOTROPY = 0x84FE
 _MAX_TEXTURE_MAX_ANISOTROPY = 0x84FF
-#: The most anisotropic filtering a surface texture asks for.
-SURFACE_ANISOTROPY = 16.0
+#: Settings > Advanced > Anisotropy: what surface textures ask for, 2x to
+#: 16x, or 0 for the drawing renderer's own default (``ANISOTROPY_DEFAULT``).
+SURFACE_ANISOTROPY = 0.0
 _anisotropy_limit = None
 
 
-def surface_anisotropy():
-    """How much anisotropic filtering surface textures get: the driver's
-    limit, at most :data:`SURFACE_ANISOTROPY`; 0 where it has none. Without
-    it a floor or a long wall seen at a grazing angle drops to a blurred
-    mip level and looks stretched along the view."""
+def driver_anisotropy():
+    """The driver's anisotropic filtering limit (0 where it has none),
+    measured once per setting change."""
     global _anisotropy_limit
     if _anisotropy_limit is None:
         try:
@@ -61,15 +60,40 @@ def surface_anisotropy():
             value = 0.0
         while gl.glGetError() != gl.GL_NO_ERROR:
             pass
-        _anisotropy_limit = max(0.0, min(SURFACE_ANISOTROPY, value))
+        _anisotropy_limit = max(0.0, min(16.0, value))
     return _anisotropy_limit
 
 
-def apply_surface_anisotropy():
-    """Anisotropic filtering on the bound GL_TEXTURE_2D, if there is any."""
-    amount = surface_anisotropy()
+def surface_anisotropy(default=16.0, ceiling=16.0):
+    """How much anisotropic filtering surface textures get: the setting
+    (*default* when it is the renderer's default), at most *ceiling* and
+    the driver's limit; 0 where the driver has none. Without it a floor or a
+    long wall seen at a grazing angle drops to a blurred mip level and
+    looks stretched along the view."""
+    wanted = SURFACE_ANISOTROPY or float(default)
+    return max(0.0, min(driver_anisotropy(), wanted, float(ceiling)))
+
+
+def set_surface_anisotropy_cap(amount):
+    """Settings > Advanced > Anisotropy: ask surface textures for *amount*
+    anisotropic filtering, 2x to 16x, or the renderer's default for 0 (or
+    anything not a number); the renderer's ceiling and the driver's limit
+    still bound it. Returns the setting kept."""
+    global SURFACE_ANISOTROPY, _anisotropy_limit
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        amount = 0.0
+    SURFACE_ANISOTROPY = 0.0 if amount <= 0.0 else max(2.0, min(16.0, amount))
+    _anisotropy_limit = None          # measured against the driver again
+    return SURFACE_ANISOTROPY
+
+
+def apply_surface_anisotropy(amount):
+    """*amount* anisotropic filtering (``ResourcesMixin._surface_anisotropy``)
+    on the bound GL_TEXTURE_2D, if it is more than none."""
     if amount > 1.0:
-        gl.glTexParameterf(gl.GL_TEXTURE_2D, _TEXTURE_MAX_ANISOTROPY, amount)
+        gl.glTexParameterf(gl.GL_TEXTURE_2D, _TEXTURE_MAX_ANISOTROPY, float(amount))
 
 
 def texture_cache_key(subfolder, name):
@@ -230,6 +254,17 @@ class ModelDrawGroup:
 
 class ResourcesMixin:
     """Textures, models, effect frames and shader helpers."""
+
+    #: Anisotropic filtering on this renderer's surfaces when Settings >
+    #: Advanced > Anisotropy is Default, and the most it takes whatever the
+    #: setting asks: Classic (engine.renderer.forward) has 2x and 4x, for
+    #: its low-power targets.
+    ANISOTROPY_DEFAULT = 8.0
+    ANISOTROPY_CEILING = 16.0
+
+    def _surface_anisotropy(self):
+        """The anisotropic filtering this renderer's surfaces get now."""
+        return surface_anisotropy(self.ANISOTROPY_DEFAULT, self.ANISOTROPY_CEILING)
 
     def _upload_volume_ubo(self, table, active_lights):
         """The light volumes' boxes for the lights the light block holds, in
@@ -405,8 +440,14 @@ class ResourcesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_NEAREST)
             return tex_id
 
-        # Both names can come from a map: never leave the assets folder.
-        texture_path = confined_path('assets', subfolder, texture_name)
+        # Both names can come from a map: never leave the assets folder --
+        # or, for a plugin's own picture (``plugins/<name>/assets/...``, a
+        # plugin entity's sprite), the project's plugins folder.
+        folder = str(subfolder or '').replace('\\', '/')
+        if folder.startswith('plugins/') or os.path.isabs(folder):
+            texture_path = project_asset_path(folder + '/' + str(texture_name))
+        else:
+            texture_path = confined_path('assets', subfolder, texture_name)
         if texture_path is None:
             if not str(texture_name).startswith('data:'):
                 warn_refused(os.path.join(str(subfolder), str(texture_name)), 'texture')
@@ -441,7 +482,7 @@ class ResourcesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_REPEAT)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
-            apply_surface_anisotropy()
+            apply_surface_anisotropy(self._surface_anisotropy())
             gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, img.width, img.height, 0,
                            gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, img.tobytes())
             gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
@@ -808,14 +849,82 @@ class ResourcesMixin:
         normalized_filename = os.path.normpath(
             original_filename.replace('/', os.sep).replace('\\', os.sep)
         )
-        cache_key = os.path.normcase(normalized_filename)
-
-        model = self.loaded_models.get(cache_key)
+        model = self.loaded_models.get(os.path.normcase(normalized_filename))
         if model is not None:
-            # Alias this exact authored path so subsequent frames stay on the
-            # one-dictionary-lookup path above.
             self.loaded_models[filename] = model
             return model
+        budget = self.__dict__.get('_model_load_budget')
+        if budget is not None:
+            # A frame with a load budget (begin_model_loads): once it is
+            # spent, what is not loaded yet waits for the next frame, which
+            # every caller already allows for (a model still loading).
+            if budget[1] >= budget[0]:
+                budget[2] += 1
+                return None
+            started = time.perf_counter()
+            try:
+                return self._load_model_file(filename, original_filename)
+            finally:
+                budget[1] += time.perf_counter() - started
+        return self._load_model_file(filename, original_filename)
+
+    def set_surface_anisotropy(self, amount):
+        """Settings > Advanced > Anisotropy: *amount* anisotropic filtering
+        on surface textures (2x to 16x; 0: this renderer's default), at most
+        its ceiling, for those loaded from now on and, with the GL context
+        current, every one already loaded."""
+        set_surface_anisotropy_cap(amount)
+        limit = self._surface_anisotropy()
+        if not getattr(self, 'texture_manager', None):
+            return
+        try:
+            driver_has_it = float(gl.glGetFloatv(_MAX_TEXTURE_MAX_ANISOTROPY)) > 0.0
+        except Exception:
+            driver_has_it = False
+        while gl.glGetError() != gl.GL_NO_ERROR:
+            pass
+        if not driver_has_it:
+            return
+        value = limit if limit > 1.0 else 1.0       # 1.0: the driver has none
+        targets = [(gl.GL_TEXTURE_2D, name, value)
+                   for name in set(self.texture_manager.values())]
+        # A renderer's own textures (HD_High's normal/material maps) follow
+        # the setting too; an amount of None takes the surfaces'.
+        extra = getattr(self, '_extra_anisotropic_textures', None)
+        if extra is not None:
+            try:
+                targets.extend((t, n, value if v is None else max(1.0, min(v, value)))
+                               for t, n, v in extra())
+            except Exception:
+                pass
+        for target, name, amount in targets:
+            try:
+                gl_state.glBindTexture(target, int(name))
+                gl.glTexParameterf(target, _TEXTURE_MAX_ANISOTROPY, float(amount))
+            except Exception:
+                pass
+        gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
+        while gl.glGetError() != gl.GL_NO_ERROR:
+            pass
+
+    def begin_model_loads(self, seconds):
+        """Limit the model files this frame reads to about *seconds* of
+        loading (one at least): the play view, where a Big World crossing can
+        bring a hundred new models in sight at once. Those left are read on
+        the frames that follow (end_model_loads says how many waited)."""
+        self._model_load_budget = [float(seconds), 0.0, 0]
+
+    def end_model_loads(self):
+        """End the frame's load budget; how many model loads it put off."""
+        budget = self.__dict__.pop('_model_load_budget', None)
+        return budget[2] if budget is not None else 0
+
+    def _load_model_file(self, filename, original_filename):
+        """load_model past its cache: find the file and read it."""
+        normalized_filename = os.path.normpath(
+            original_filename.replace('/', os.sep).replace('\\', os.sep)
+        )
+        cache_key = os.path.normcase(normalized_filename)
 
         # A model path is map data: a bare name is looked up in
         # assets/models, anything else must be a project asset path. An
@@ -967,7 +1076,7 @@ class ResourcesMixin:
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_REPEAT)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR)
             gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
-            apply_surface_anisotropy()
+            apply_surface_anisotropy(self._surface_anisotropy())
             gl.glTexImage2D(
                 gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, img.width, img.height, 0,
                 gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, img.tobytes())

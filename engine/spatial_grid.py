@@ -626,8 +626,13 @@ class SpatialGrid:
         self._gravity_index = CellIndex(cell_size)
         #: Bumped by every populate: tells the gravity runtime to re-read.
         self.gravity_epoch = 0
+        #: Bumped by every populate: what was filed before it was filed again
+        #: by it (LogicCollision.file_built_collision).
+        self.populations = 0
         # What line of sight reads, built once per populate: see _build_los_rows.
         self._los_rows = _EMPTY_LOS_ROWS
+        #: id(brush) -> its row in the line-of-sight rows (add_static).
+        self._los_row_of = {}
         # What the batched point/box queries read, built with it.
         self._cell_rows = _EMPTY_CELL_ROWS
         self._cell_stamp = None
@@ -707,7 +712,7 @@ class SpatialGrid:
                 mesh = brush.get('_mesh_columns')
                 if mesh is None:
                     mesh = brush['_mesh_columns'] = (
-                        mesh_columns.prepare(brush.get('_mesh_triangles')),)
+                        mesh_columns.prepare(mesh_columns.proxy_triangles(brush)),)
                 if mesh[0] is None:
                     continue                # nothing usable: its box
                 # A model carried by its group's mover, or turning about its
@@ -840,6 +845,7 @@ class SpatialGrid:
                 doors = tuple(b for b in moving if b.get('is_door'))
                 if doors:
                     doors_by_cell[coord] = doors
+        self._los_row_of = row_of
         box = np.asarray(bounds, dtype=np.float64).reshape(-1, 6)
         return _LosRows(np.ascontiguousarray(box[:, :3]),
                         np.ascontiguousarray(box[:, 3:]),
@@ -862,6 +868,107 @@ class SpatialGrid:
             return
         self._index.insert(brush, lo_x, lo_z, hi_x, hi_z)
 
+    def add_static(self, brushes):
+        """File more solid brushes that never move -- a streamed-in prop's
+        collision proxies -- without rebuilding the grid: only the cells they
+        cover are filed and re-derived for line of sight, and the batched
+        query rows are rebuilt when next asked for.
+
+        Returns False, having filed nothing, when one of *brushes* is a kind
+        only :meth:`populate` files (a mover or door, water, a gravity
+        volume, a trigger, a curve): the caller populates instead. Repopulating
+        a large world for every handful of props cost ~150 ms a time.
+        """
+        filed = []
+        for brush in brushes:
+            if (brush.get('is_gravity_volume') or is_water_brush(brush)
+                    or brush.get('is_mover') or brush.get('is_door')
+                    or brush.get('is_trigger') or is_curve_brush(brush)):
+                return False
+        for brush in brushes:
+            mark_passes(brush)
+            if authored_hidden(brush) or brush.get('is_fog') or brush.get('_physics_body'):
+                continue
+            if 'geometry' in brush or '_mesh_bounds' in brush:
+                lo_x, _lo_y, lo_z, hi_x, _hi_y, hi_z = world_bounds(brush)
+            else:
+                pos, size = brush['pos'], brush['size']
+                lo_x, lo_z = pos[0] - size[0] * 0.5, pos[2] - size[2] * 0.5
+                hi_x, hi_z = pos[0] + size[0] * 0.5, pos[2] + size[2] * 0.5
+            if (_travel_cells((lo_x, 0.0, lo_z, hi_x, 0.0, hi_z), self.cell_size)
+                    > MAX_STATIC_CELLS):
+                self._file_static(brush, lo_x, lo_z, hi_x, hi_z)   # says why not
+                continue
+            self._index.insert(brush, lo_x, lo_z, hi_x, hi_z)
+            filed.append((brush, cell_range(lo_x, lo_z, hi_x, hi_z, self.cell_size)))
+        if not filed:
+            return True
+        touched = set()
+        pass_ids = self._pass_ids
+        for brush, (cx0, cz0, cx1, cz1) in filed:
+            self._all_solid.append(brush)
+            mask = brush.get('_passes', 0)
+            if mask:
+                for bit in (PASS_PLAYER, PASS_PROPS, PASS_MONSTERS, PASS_SHOTS):
+                    if mask & bit:
+                        pass_ids.setdefault(bit, set()).add(id(brush))
+            for cx in range(cx0, cx1 + 1):
+                for cz in range(cz0, cz1 + 1):
+                    touched.add((cx, cz))
+        self._los_rows = self._add_los_rows(touched)
+        # Rebuilt from the buckets when a batched query next asks (_rows_now,
+        # _boxes): a stamp that matches nothing.
+        self._cell_stamp = None
+        self._box_rows = _EMPTY_BOX_ROWS
+        return True
+
+    def _add_los_rows(self, touched):
+        """:meth:`_build_los_rows` for the *touched* cells only, every other
+        cell's rows kept as they are: a new rows object, published by one
+        assignment as populate publishes its own."""
+        old = self._los_rows
+        row_of = self._los_row_of
+        static_by_cell = dict(old.static_by_cell)
+        static_bounds_by_cell = dict(old.static_bounds_by_cell)
+        brushes_by_cell = dict(old.brushes_by_cell)
+        count = len(old.lo)
+        added = []
+        for coord in touched:
+            bucket = self.cells.get(coord, ())
+            known = {entry[0]: entry[1:] for entry in old.static_bounds_by_cell.get(coord, ())}
+            brushes_by_cell[coord] = tuple(
+                b for b in bucket if not b.get('_passes', 0) & PASS_SHOTS)
+            rows, entries = [], []
+            for brush in bucket:
+                if brush.get('_passes', 0) & PASS_SHOTS:
+                    continue
+                if brush.get('is_mover') or brush.get('is_door'):
+                    continue            # unchanged: moving_by_cell is kept
+                row = row_of.get(id(brush))
+                if row is None:
+                    row = row_of[id(brush)] = count + len(added)
+                    bounds = tuple(brush_aabb_bounds(brush))
+                    added.append(bounds)
+                elif row in known:
+                    bounds = known[row]
+                elif row < count:
+                    bounds = tuple(old.lo[row].tolist() + old.hi[row].tolist())
+                else:
+                    bounds = added[row - count]
+                rows.append(row)
+                entries.append((row,) + bounds)
+            if rows:
+                static_by_cell[coord] = np.asarray(rows, dtype=np.intp)
+                static_bounds_by_cell[coord] = tuple(entries)
+        if added:
+            box = np.asarray(added, dtype=np.float64).reshape(-1, 6)
+            lo = np.ascontiguousarray(np.concatenate((old.lo, box[:, :3])))
+            hi = np.ascontiguousarray(np.concatenate((old.hi, box[:, 3:])))
+        else:
+            lo, hi = old.lo, old.hi
+        return _LosRows(lo, hi, static_by_cell, old.moving_by_cell, brushes_by_cell,
+                        static_bounds_by_cell, old.doors_by_cell)
+
     def populate(self, brushes):
         """Builds the grid from a list of brushes.  Call once on play-mode enter
         and again whenever the static brush list changes (rare).
@@ -876,6 +983,7 @@ class SpatialGrid:
         self.gravity_volumes = []
         self._gravity_index.clear()
         self.gravity_epoch += 1
+        self.populations += 1
         for brush in brushes:
             # What passes through it, worked out once here: a clip brush's
             # actors outside its Blocks filter, and bullets, projectiles and

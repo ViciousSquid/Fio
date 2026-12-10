@@ -490,8 +490,10 @@ class GuiSurfaceRenderer:
     #: PIL in tens of milliseconds; a room of screens coming into view at once
     #: would otherwise stall that frame for all of them. The view hands the
     #: faces nearest first (engine.play_passes.GuiScreens), so the near ones
-    #: are baked first and the rest over the next few frames.
-    BAKES_PER_DRAW = 2
+    #: are baked first and the rest over the next few frames. One: a bake
+    #: is a frame's worth of time on its own, and a Big World crossing on
+    #: the 1970s office brings a dozen screens into range at once.
+    BAKES_PER_DRAW = 1
 
     def draw(self, projection, view, faces, lookup=None, focus=None, seconds=None,
              forget=True, keep=()):

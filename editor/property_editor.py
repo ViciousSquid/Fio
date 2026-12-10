@@ -3194,6 +3194,7 @@ class PropertyEditor(QWidget):
 
         if isinstance(thing, PlayerStart):
             self._build_player_start_primary(form, thing)
+            self._build_player_start_weapon(form, thing)
             self._build_player_start_sky_image(form, thing)
             from editor.sky_cycle_panel import build_sky_cycle_row
             build_sky_cycle_row(self, form, thing)
@@ -5460,6 +5461,23 @@ class PropertyEditor(QWidget):
             lambda on: self._make_primary_start(thing) if on else None)
         form.addRow("Start:", primary_cb)
         self._widgets['player_start_primary'] = primary_cb
+
+    def _build_player_start_weapon(self, form, thing):
+        """Starting Weapon: what the player is given on spawning here (None
+        unless set; a start from before the setting means None)."""
+        from engine.logic_combat import STARTING_WEAPON_KEY, STARTING_WEAPONS
+        combo = QComboBox()
+        for value, label in STARTING_WEAPONS:
+            combo.addItem(label, value)
+        current = str(thing.properties.get(STARTING_WEAPON_KEY) or 'none').strip().lower()
+        combo.setCurrentIndex(max(0, combo.findData(current)))
+        combo.setToolTip(
+            "The weapon the player is given, with its ammunition, on "
+            "spawning at this PlayerStart.")
+        combo.currentIndexChanged.connect(
+            lambda _index: self.update_object_prop(STARTING_WEAPON_KEY, combo.currentData()))
+        form.addRow("Starting Weapon:", combo)
+        self._widgets['player_start_weapon'] = combo
 
     def _build_player_start_sky_image(self, form, thing):
         """Choose a built-in or project-owned panorama for the Primary start."""

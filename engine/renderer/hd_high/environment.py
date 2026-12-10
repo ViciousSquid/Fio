@@ -737,7 +737,18 @@ class EnvironmentMixin:
             while gl.glGetError() != gl.GL_NO_ERROR:
                 pass
             self._env_anisotropy = max(0.0, min(16.0, value))
-        return self._env_anisotropy
+        # Settings > Advanced > Anisotropy, as the surfaces have it.
+        surfaces = getattr(self, '_surface_anisotropy', None)
+        return self._env_anisotropy if surfaces is None else min(
+            self._env_anisotropy, surfaces())
+
+    def _extra_anisotropic_textures(self):
+        """The normal and material maps, for set_surface_anisotropy: they
+        follow Settings > Advanced > Anisotropy like the surfaces do."""
+        for found in self._material_maps.values():
+            if found:
+                yield gl.GL_TEXTURE_2D, found[0], None
+                yield gl.GL_TEXTURE_2D, found[1], None
 
     def _env_noise(self):
         """A 256x256 tileable texture of random values, for the clouds, the

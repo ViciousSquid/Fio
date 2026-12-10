@@ -117,11 +117,30 @@ def test_tools_menu_requires_a_gui_surface_when_no_editor_is_open(main_window):
     editor.state.brushes.append(brush)
     editor.state.ensure_entity_ids()
     editor.show_surface_inspector(brush, "north")
-    messages = []
-    editor.show_toast = lambda message, *args, **kwargs: messages.append(message)
+    dialogs = []
+    editor._refuse_gui_editor = lambda title, detail: dialogs.append(title)
 
     result = editor.open_gui_editor_from_tools()
 
     assert result is None
     assert getattr(editor, "_gui_editors", {}) == {}
-    assert messages == ["Select a face painted with tools/gui first"]
+    assert dialogs == ["Not a GUI face"]
+
+
+def test_tools_menu_with_no_face_says_no_face_selected_in_a_dialog(main_window, monkeypatch):
+    from PyQt5.QtWidgets import QMessageBox
+    editor = main_window
+    editor.selected_face_target = lambda: None
+    editor.face_texture_target = None
+    monkeypatch.setattr(editor.view_3d, "face_under_cursor", lambda: None, raising=False)
+    monkeypatch.setattr(editor, "_selected_brushes", lambda: [])
+    shown = []
+    monkeypatch.setattr(QMessageBox, "exec_", lambda box: shown.append(
+        (box.windowTitle(), box.text(), box.informativeText())) or QMessageBox.Ok)
+    toasts = []
+    editor.show_toast = lambda message, *args, **kwargs: toasts.append(message)
+
+    assert editor.open_gui_editor_from_tools() is None
+    assert len(shown) == 1 and shown[0][:2] == ("No face selected", "No face selected")
+    assert "tools/gui" in shown[0][2]
+    assert toasts == [], "a dialog, not a Debug Console toast"

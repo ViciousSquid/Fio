@@ -117,6 +117,62 @@ def test_a_material_named_after_the_gui_texture_is_a_screen_too(tmp_path):
     assert np.allclose(screens['tools/gui'].normal, (0.0, 0.0, 1.0))
 
 
+_QUAD = ('v 0 0 0\nv 10 0 0\nv 10 5 0\nv 0 5 0\n'
+         'vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n')
+
+
+def _library(tmp_path):
+    (tmp_path / 'shared.mtl').write_text(
+        'newmtl Wood\nKd 0.5 0.3 0.1\nmap_Kd wood.png\n'
+        'newmtl Screen\nKd 1 1 1\nmap_Kd ../textures/tools/gui.png\n', encoding='utf-8')
+
+
+def test_a_model_using_no_screen_material_of_a_shared_library_is_not_read_whole(tmp_path, monkeypatch):
+    # The 1970s office's models share libraries that hold a terminal's screen
+    # material: one using only wood is known to have no screen from its
+    # material names, without parsing it (seconds over a map's models).
+    _library(tmp_path)
+    desk = tmp_path / 'desk.obj'
+    desk.write_text('mtllib shared.mtl\n' + _QUAD + 'usemtl Wood\nf 1/1 2/2 3/3 4/4\n',
+                    encoding='utf-8')
+    gui_models._LIBRARY_SCREENS.clear()
+    assert gui_models.may_have_screens(str(desk)) is False
+    import engine.obj_loader as obj_loader
+    monkeypatch.setattr(obj_loader.OBJLoader, 'load',
+                        lambda *_a: pytest.fail('read whole'))
+    assert gui_models.read_screens(str(desk)) == {}
+
+
+def test_a_model_using_a_shared_librarys_screen_material_still_has_its_screen(tmp_path):
+    _library(tmp_path)
+    terminal = tmp_path / 'terminal.obj'
+    terminal.write_text('mtllib shared.mtl\n' + _QUAD + 'usemtl Screen\nf 1/1 2/2 3/3 4/4\n',
+                        encoding='utf-8')
+    gui_models._LIBRARY_SCREENS.clear()
+    assert gui_models.may_have_screens(str(terminal)) is True
+    assert list(gui_models.read_screens(str(terminal))) == ['Screen']
+
+
+@pytest.mark.parametrize("head", ["", "mtllib missing.mtl\n"])
+def test_a_model_whose_materials_cannot_be_told_is_read_whole(tmp_path, head):
+    obj = tmp_path / 'plain.obj'
+    obj.write_text(head + _QUAD + 'usemtl Wood\nf 1/1 2/2 3/3 4/4\n', encoding='utf-8')
+    assert gui_models.may_have_screens(str(obj)) is True
+
+
+def test_every_shipped_model_has_the_screens_a_whole_read_finds(monkeypatch):
+    import glob
+    models = sorted(glob.glob(repo_path('assets', 'models', '**', '*.obj'), recursive=True))
+    if not models:
+        pytest.skip('no loose models')
+    real = gui_models.may_have_screens
+    for path in models:
+        monkeypatch.setattr(gui_models, 'may_have_screens', lambda _p: True)
+        whole = sorted(gui_models.read_screens(path))
+        monkeypatch.setattr(gui_models, 'may_have_screens', real)
+        assert sorted(gui_models.read_screens(path)) == whole, path
+
+
 def test_a_sprite_prop_shows_no_screen():
     prop = _Prop('Flat_Panel_Monitor.obj', render_mode='billboard')
     assert gui_models.screen_names(prop) == []

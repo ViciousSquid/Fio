@@ -78,7 +78,7 @@ GL_RENDERBUFFER_FREE_MEMORY_ATI = 0x87FD
 
 
 #: Play's opening hint: (key, what it does), drawn as keycaps.
-PLAY_MODE_KEYS = (('ESC', 'Pause'), ('F12', 'Fullscreen'))
+PLAY_MODE_KEYS = (('ESC', 'Pause'), ('F1', 'Fullscreen'))
 #: Where the hint goes: settings.ini ``[Display] prompt``.
 PROMPT_PLACES = ('top', 'bottom', 'off')
 DEFAULT_PROMPT_PLACE = 'top'
@@ -967,7 +967,7 @@ class ViewHud:
         """Play's opening hint, centred right at the top of the view (*top*)
         or at the very bottom: each
         key as a keycap with its word beside it -- ``[ESC] Pause`` and
-        ``[F12] Fullscreen`` -- the pairs a wide gap apart."""
+        ``[F1] Fullscreen`` -- the pairs a wide gap apart."""
         font = self.view._hud_msg_font
         metrics = QFontMetrics(font)
         cap_h = int(round(metrics.height() * 1.6))

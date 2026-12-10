@@ -417,6 +417,7 @@ class PassesMixin(PickupPassMixin):
                 terrain_gl = more[key] = TerrainGL()
                 terrain_gl.caustics = getattr(self.shader_loader, 'caustics', False)
                 terrain_gl.volumes = bool(getattr(self.shader_loader, 'volumes', False))
+                self._cap_paint_anisotropy(terrain_gl)
             return terrain_gl
         held = self._terrain_gl_state
         if held is None or held[0] != key:
@@ -431,7 +432,21 @@ class PassesMixin(PickupPassMixin):
             # With caustics if the renderer's programs carry them.
             held[1].caustics = getattr(self.shader_loader, 'caustics', False)
             held[1].volumes = bool(getattr(self.shader_loader, 'volumes', False))
+            # Classic's anisotropy ceiling holds for its paint layers too.
+            self._cap_paint_anisotropy(held[1])
         return held[1]
+
+    def _cap_paint_anisotropy(self, terrain_gl):
+        """Classic's anisotropy on *terrain_gl*'s paint layers: its ceiling,
+        and its default while Settings > Advanced > Anisotropy is Default."""
+        from engine.renderer.core import resources
+        paint = getattr(terrain_gl, 'PAINT_ANISOTROPY', None)
+        if paint is None:
+            return
+        cap = getattr(self, 'ANISOTROPY_CEILING', paint)
+        if not resources.SURFACE_ANISOTROPY:
+            cap = min(cap, getattr(self, 'ANISOTROPY_DEFAULT', cap))
+        terrain_gl.PAINT_ANISOTROPY = min(float(paint), float(cap))
 
     def _more_terrain_gl(self):
         """The GL sides of the map's terrains after the first, by key."""

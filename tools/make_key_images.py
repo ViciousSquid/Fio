@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draw the keyboard-key pictures the Play hint shows (engine/view_hud.py):
-``assets/editor/keys/esc.png`` and ``f12.png``, packed into
+``assets/editor/keys/esc.png`` and ``f1.png`` (F1: fullscreen), packed into
 ``assets/editor.fiopak`` (editor artwork: never listed in the asset browser).
 
 Each is a black keycap seen from a little above and in front: a sculpted
@@ -26,7 +26,7 @@ SIZE = 256
 #: The key's body, as a fraction of the picture (view_hud scales by it).
 KEY_FRACTION = 200.0 / 256.0
 SS = 4                                  # supersampling
-KEYS = {'esc': 'ESC', 'f12': 'F12'}
+KEYS = {'esc': 'ESC', 'f1': 'F1'}
 
 
 def _rounded(size, box, radius):
@@ -90,7 +90,7 @@ def keycap(label):
     # The legend, white, a hair raised from the dish.
     text = Image.new('L', (n, n), 0)
     d = ImageDraw.Draw(text)
-    font = ImageFont.truetype(str(HERE / 'fonts' / 'URWGothic-Demi.otf'), 46 * SS)
+    font = ImageFont.truetype(str(HERE / 'fonts' / 'URWGothic-Demi.otf'), 54 * SS)
     w = d.textlength(label, font=font)
     box = d.textbbox((0, 0), label, font=font)
     cx, cy = (f0x + f1x) / 2, (f0y + f1y) / 2

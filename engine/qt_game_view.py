@@ -64,6 +64,7 @@ def restore_default_pixel_store():
     gl.glPixelStorei(gl.GL_UNPACK_SKIP_PIXELS, 0)
 
 from engine import brush_geometry, brush_placement
+from engine.texture_filtering import read_anisotropy
 from editor import component_edit
 from engine.threaded_game_state import ThreadedGameState, RenderState
 from engine.view_distance import ViewDistance
@@ -121,6 +122,8 @@ _COLLISION_SETTINGS = frozenset((
 
 
 class QtGameView(QOpenGLWidget):
+    #: Seconds of model-file reading one play frame may spend (_paint_frame).
+    MODEL_LOAD_BUDGET = 0.008
     _logic_tick_fault_signal = pyqtSignal(str)
     #: Emitted by whichever thread publishes a frame while frames are
     #: painted on publication (kiosk mode: :meth:`set_paint_on_publish`).
@@ -290,6 +293,10 @@ class QtGameView(QOpenGLWidget):
         self.renderer = None
         #: Panorama authored on the current map's Primary PlayerStart.
         self.sky_image_path = ""
+        #: What the sky shown is doing (engine.sky_fade): never snapped.
+        from engine.sky_fade import SkyFade
+        self._sky_fade = SkyFade()
+        self._sky_cycle_next = ""
         #: The map's HD sky (engine.hd_graphics.sky_settings), from the
         #: Primary PlayerStart like the panorama; None is the defaults.
         self.hd_sky_settings = None
@@ -745,6 +752,8 @@ class QtGameView(QOpenGLWidget):
                     wanted, DEFAULT_RENDERER))
         if self.renderer is None:
             self.renderer = create_renderer(DEFAULT_RENDERER, config)
+        # Before any texture loads: Settings > Advanced > Anisotropy.
+        self.apply_texture_anisotropy(read_anisotropy(config), current=True)
         if not self.renderer.ready:
             debug_log("Error", "3D view: the renderer's shaders did not build, so "
                                "the view stays empty; the error is in the "
@@ -760,6 +769,23 @@ class QtGameView(QOpenGLWidget):
         self.debug_draw._init_debug_resources()
         if hasattr(self, 'debug_console_window'):
             QTimer.singleShot(1000, self.debug_console_window.show)
+
+    def apply_texture_anisotropy(self, amount, current=False):
+        """Settings > Advanced > Anisotropy on the renderer drawing: textures
+        loaded from now on, and those loaded already. *current*: the GL
+        context is current (initializeGL); else it is made so here."""
+        self.texture_anisotropy = amount
+        setter = getattr(self.renderer, 'set_surface_anisotropy', None)
+        if setter is None:
+            return
+        if current:
+            setter(amount)
+            return
+        self.makeCurrent()
+        try:
+            setter(amount)
+        finally:
+            self.doneCurrent()
 
     def _log_gl_context(self):
         """Name the OpenGL driver in the Debug Console.
@@ -1711,6 +1737,17 @@ class QtGameView(QOpenGLWidget):
         self.tips.begin_frame()                 # each tip re-registers its button
         painter.beginNativePainting()
         self._native_painting = True
+        # In play, a frame reads model files for about MODEL_LOAD_BUDGET at
+        # most: a Big World crossing brings a hundred new models into sight
+        # at once, and reading them all in one paint froze it for seconds.
+        # The rest are read over the frames that follow (play repaints
+        # continuously, and a model not read yet is simply not drawn yet).
+        begin = (getattr(self.renderer, 'begin_model_loads', None)
+                 if self.play_mode and self.renderer is not None else None)
+        end = getattr(self.renderer, 'end_model_loads', None) if begin is not None else None
+        budgeted = begin is not None and end is not None
+        if budgeted:
+            begin(self.MODEL_LOAD_BUDGET)
         try:
             self._draw_frame(painter, render_state)
         except BaseException:
@@ -1725,6 +1762,9 @@ class QtGameView(QOpenGLWidget):
             if painter.isActive():
                 painter.end()
             raise
+        finally:
+            if budgeted:
+                end()
 
     def _draw_frame(self, painter, render_state):
         """The frame :meth:`_paint_frame` opened *painter* for: the world
@@ -1892,12 +1932,31 @@ class QtGameView(QOpenGLWidget):
         # The map's Primary PlayerStart owns the panorama in both editor and Play.
         # In Play a map's sky cycle (engine.sky_cycle) moves it, and the HD
         # look with it, through the day: one panorama fading into the next.
+        # A sky chosen, changed or cleared never snaps (engine.sky_fade): it
+        # fades in over the clear colour, blends into the next, fades out.
         _cycle = render_state.sky_cycle if self.play_mode else None
-        self.renderer.set_background_image(
-            (_cycle.sky or self.sky_image_path) if _cycle is not None else self.sky_image_path)
+        _wanted = ((_cycle.sky or self.sky_image_path) if _cycle is not None
+                   else self.sky_image_path)
+        _fade = self._sky_fade
+        if (_cycle is not None and _fade.steady and _wanted != _fade.base
+                and _wanted == self._sky_cycle_next):
+            _fade.adopt(_wanted)        # the cycle's own fade ended on it
+        self._sky_cycle_next = _cycle.next_sky if _cycle is not None else ""
+        _ready = getattr(self.renderer, 'background_ready', None)
+        _next_ready = getattr(self.renderer, 'sky_blend_ready', None)
+        _sky, _opacity, _next_sky, _next_blend = _fade.update(
+            _wanted,
+            _ready() if _ready is not None else True,
+            _next_ready() if _next_ready is not None else True)
+        self.renderer.set_background_image(_sky)
+        _set_opacity = getattr(self.renderer, 'set_background_opacity', None)
+        if _set_opacity is not None:
+            _set_opacity(_opacity)
         _blend = getattr(self.renderer, 'set_background_blend', None)
         if _blend is not None:
-            if _cycle is not None:
+            if _next_sky:
+                _blend(_next_sky, _next_blend, (), "")
+            elif _cycle is not None and _fade.steady and _fade.base == _cycle.sky:
                 _blend(_cycle.next_sky, _cycle.blend, _cycle.preload, _cycle.exposure_sky)
             else:
                 _blend("", 0.0, (), "")
@@ -2954,6 +3013,13 @@ class QtGameView(QOpenGLWidget):
             published = self.game_state.published
             if published('player_dead', False):
                 return
+            if published('gui_focus') is not None:
+                # Aimed at a screen, the click is the screen's: it presses
+                # the button under the cursor, armed or not and whatever the
+                # weapon's cooldown (the logic hands a shot to the screen
+                # before the weapon ever sees it).
+                self.game_state.queue_shot()
+                return
             if published('active_weapon'):
                 # shot_ready is the held weapon's own verdict: False for an item
                 # that never fires, during a cooldown, or out of ammunition --
@@ -3803,7 +3869,8 @@ class QtGameView(QOpenGLWidget):
                 return
 
         def check_key(cfg_key, default):
-            key_str = self.editor.config.get('Shortcuts', cfg_key, fallback=default)
+            from editor.shortcuts import configured_keys
+            key_str = configured_keys(self.editor.config, cfg_key, default)
             seq = QKeySequence(key_str)
             return QKeySequence(event.key() | int(event.modifiers())) == seq
 
@@ -3815,7 +3882,7 @@ class QtGameView(QOpenGLWidget):
             return
         if self.console_overlay_active:
             return
-        if check_key('key_show_connections', 'F1'):
+        if check_key('key_show_connections', 'F12'):
             current_state = self.editor.show_logic_links
             self.editor.set_connection_links_enabled(not current_state)
             return
@@ -3830,6 +3897,12 @@ class QtGameView(QOpenGLWidget):
             return
         if check_key('key_sysmon', 'F3'):
             self.editor.toggle_system_monitor()
+            return
+        if check_key('key_cycle_renderer', 'F11'):
+            # The next renderer, as the bottom bar's Renderer box shows it.
+            cycle = getattr(self.editor, 'cycle_renderer', None)
+            if cycle is not None and not event.isAutoRepeat():
+                cycle()
             return
         if self.play_mode and event.key() == Qt.Key_F7:
             # The Monster Debug window, with the sight lines it switches on.
@@ -3849,7 +3922,7 @@ class QtGameView(QOpenGLWidget):
         if self.play_mode and event.key() == Qt.Key_F9:
             self._toggle_splitscreen()
             return
-        if self.play_mode and event.key() == Qt.Key_F12:
+        if self.play_mode and event.key() == Qt.Key_F1:
             if getattr(self.editor, 'is_kiosk_mode', False):
                 self.editor.exit_kiosk_mode(keep_play_mode=True)
             else:

@@ -62,6 +62,13 @@ NO_MARKS.flags.writeable = False
 #: down. Going down eases in (``offset = x ** SWITCH_LOWER_EASE``, slow then
 #: fast); coming up eases out (``offset = (1 - x) ** SWITCH_RAISE_EASE``,
 #: fast then settling). 1 for either is linear.
+#: A PlayerStart's ``starting_weapon``: the weapon the spawn awards, by item
+#: id, with the label the editor lists it under. ``none`` is the default, and
+#: what a start without the key (a map from before it) means.
+STARTING_WEAPON_KEY = 'starting_weapon'
+STARTING_WEAPONS = (('none', 'None'), ('gun1', 'Pistol'), ('gun2', 'Shotgun'),
+                    ('gun3', 'Rocket Launcher'))
+
 SWITCH_TIME = 0.4
 SWITCH_LOWER_SHARE = 0.44
 SWITCH_LOWER_EASE = 2.0
@@ -146,6 +153,10 @@ class LogicCombat:
         self._switch = None
         self.hud_weapon = None
         self.weapon_offset = 0.0
+        #: How far the weapon is lowered for a screen the player aims at
+        #: (Doom 3 style) or a body the player carries: 0 up, 1 out of sight. The linear time share; the
+        #: drawn offset eases it (:meth:`shown_weapon`).
+        self.gui_lower = 0.0
 
     # -- the player's weapons -------------------------------------------------
 
@@ -158,6 +169,21 @@ class LogicCombat:
         self._switch = None
         self.hud_weapon = None
         self.weapon_offset = 0.0
+        self.gui_lower = 0.0
+
+    def award_starting_weapon(self, start):
+        """Give the weapon PlayerStart *start* awards (its ``starting_weapon``),
+        in hand at once with its ammunition; nothing for ``none``, a missing
+        key, an unknown value or an item that is not a weapon."""
+        if start is None:
+            return
+        properties = getattr(start, 'properties', None) or {}
+        value = str(properties.get(STARTING_WEAPON_KEY) or 'none').strip().lower()
+        if value == 'none' or value not in dict(STARTING_WEAPONS):
+            return
+        item = self.items.resolve(value) if self.items is not None else None
+        if item is not None and getattr(item, 'weapon', None) is not None:
+            self.give_weapon(item)
 
     def give_weapon(self, item, switch=False):
         """The player picks up weapon *item* and takes it in hand.
@@ -220,10 +246,13 @@ class LogicCombat:
         return self._switch is not None
 
     def shown_weapon(self):
-        """``(item id, offset)`` the HUD draws: the weapon in hand at rest."""
+        """``(item id, offset)`` the HUD draws: the weapon in hand at rest,
+        lowered while a screen has the cursor or a body is carried."""
+        lower = self.gui_lower
+        screen = lower * lower * (3.0 - 2.0 * lower) if lower else 0.0
         if self._switch is None:
-            return self.active_weapon, 0.0
-        return self.hud_weapon, self.weapon_offset
+            return self.active_weapon, screen
+        return self.hud_weapon, max(self.weapon_offset, screen)
 
     def advance_switch(self, delta):
         """Run a weapon switch on by *delta* seconds of play (once a play
@@ -253,6 +282,17 @@ class LogicCombat:
             return
         self.weapon_offset = (1.0 - t / raise_time) ** SWITCH_RAISE_EASE
 
+    def advance_gui_lower(self, delta, screen_focused):
+        """Lower the weapon while *screen_focused* (a screen has the cursor,
+        or the player carries a body), raise it once not: over the down and
+        up times of a weapon switch. Nothing at rest."""
+        lower = self.gui_lower
+        if screen_focused:
+            if lower < 1.0:
+                self.gui_lower = min(1.0, lower + delta / (SWITCH_TIME * SWITCH_LOWER_SHARE))
+        elif lower > 0.0:
+            self.gui_lower = max(0.0, lower - delta / (SWITCH_TIME * (1.0 - SWITCH_LOWER_SHARE)))
+
     def held_weapon(self):
         """The :class:`~engine.items.WeaponSpec` in hand, or None."""
         item = self.items.resolve(self.active_weapon) if self.active_weapon else None
@@ -262,6 +302,7 @@ class LogicCombat:
         """Whether a shot fired at *now* would go off."""
         weapon = self.held_weapon()
         return (weapon is not None and weapon.fires and self._switch is None
+                and self.gui_lower == 0.0
                 and now - self._last_player_shot_time >= weapon.cooldown
                 and int(self.player_ammo) >= weapon.ammo_per_shot)
 

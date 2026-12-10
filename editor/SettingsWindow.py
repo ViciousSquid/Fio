@@ -24,6 +24,24 @@ class SettingsWindow(QDialog):
     """
     A dialog window for editing application settings, built with PyQt5.
     """
+    def _fit_tab_titles(self):
+        """Make the window wide enough for the whole tab bar."""
+        # A style change (the stylesheet, on show) puts the style's elide
+        # mode back: set it each time.
+        self.tabs.setElideMode(Qt.ElideNone)
+        self.tabs.setUsesScrollButtons(False)
+        bar = self.tabs.tabBar()
+        bar.ensurePolished()
+        wanted = bar.sizeHint().width()
+        margins = self.layout.contentsMargins()
+        wanted += margins.left() + margins.right() + 16
+        self.setMinimumWidth(max(600, wanted))
+
+    def showEvent(self, event):
+        # The stylesheet (and so each tab's padding) is final once shown.
+        self._fit_tab_titles()
+        super().showEvent(event)
+
     def __init__(self, config, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
@@ -41,7 +59,12 @@ class SettingsWindow(QDialog):
         self._create_controls_tab()
         self._create_split_screen_tab()   # new tab
         self._create_appearance_tab()
-        
+        self._create_advanced_tab()
+        # Every tab title in full: never elided, and the window at least as
+        # wide as the tab bar wants (the app stylesheet pads the tabs).
+        self.tabs.tabBar().setExpanding(False)
+        self._fit_tab_titles()
+
         button_layout = QHBoxLayout()
         
         self.restart_button = QPushButton("Apply && Restart")
@@ -220,9 +243,6 @@ class SettingsWindow(QDialog):
         scale_layout.addWidget(self.ui_scale_combo)
         layout.addLayout(scale_layout)
         
-        self.vsync_checkbox = QCheckBox("Enable V-Sync")
-        layout.addWidget(self.vsync_checkbox)
-        
         self.dpi_scaling_checkbox = QCheckBox("Enable High DPI Scaling")
         layout.addWidget(self.dpi_scaling_checkbox)
 
@@ -239,55 +259,17 @@ class SettingsWindow(QDialog):
         conn_group.setLayout(conn_layout)
         layout.addWidget(conn_group)
         
-        renderer_group = QGroupBox("Renderer Performance")
-        renderer_layout = QVBoxLayout()
-        
-        self.lowpower_detected_label = QLabel()
-        self._update_lowpower_detection_label()
-        renderer_layout.addWidget(self.lowpower_detected_label)
-        
-        self.lowpower_mode_checkbox = QCheckBox("Low-power Mode (reduced shaders)")
-        self.lowpower_mode_checkbox.setToolTip(
-            "Use the low-power lighting shaders: cheaper per fragment, and a\n"
-            "smaller dynamic-light budget (%d lights instead of %d).\n"
-            "Recommended for low-power ARM devices (Surface Pro X/9, handhelds)\n"
-            "and x64 emulation. Leave off on desktops and Apple Silicon."
-            % (shaders.MAX_LIGHTS_ARM, shaders.MAX_LIGHTS)
-        )
-        renderer_layout.addWidget(self.lowpower_mode_checkbox)
-        
-        from engine import hd_graphics
-        renderer_row = QHBoxLayout()
-        renderer_row.addWidget(QLabel("Renderer:"))
-        from editor.renderer_choice import RendererComboBox
-        self.renderer_combo = RendererComboBox(labelled=True)
-        self.renderer_combo.setToolTip(
-            "Classic is Fio's original renderer.\n"
-            "HD_High is a separate, physically based renderer: a sun with shadows,\n"
-            "sky light, material maps and HDR post-processing, set per map on the\n"
-            "primary PlayerStart (HD Sky).\n"
-            "Any other renderer added to Fio is listed here too.\n\n"
-            "The change applies at once: Fio swaps renderers while running, and a\n"
-            "renderer that cannot start or draw leaves the current one drawing.\n"
-            "Low-power Mode always uses Classic.")
-        renderer_row.addWidget(self.renderer_combo, 1)
-        renderer_layout.addLayout(renderer_row)
-
-        self.shadows_enabled_checkbox = QCheckBox("Enable Dynamic Shadows")
-        self.shadows_enabled_checkbox.setToolTip(
-            "Enable depth cube-map shadows from lights with 'casts_shadows' enabled.\n"
-            "Disable for better performance on slower devices."
-        )
-        renderer_layout.addWidget(self.shadows_enabled_checkbox)
-
-        auto_detect_btn = QPushButton("Auto-Detect Best Settings")
-        auto_detect_btn.clicked.connect(self._auto_detect_renderer_settings)
-        renderer_layout.addWidget(auto_detect_btn)
-        
-        renderer_group.setLayout(renderer_layout)
-        layout.addWidget(renderer_group)
 
         layout.addStretch()
+        # The very bottom: the Advanced tab (anisotropy, V-Sync, window
+        # mode, resolution, the renderer Fio starts with, its performance).
+        advanced_button = QPushButton("Advanced Graphics Settings...")
+        advanced_button.setToolTip(
+            "Anisotropy, V-Sync, window mode, resolution, the renderer Fio\n"
+            "starts with, low-power mode and dynamic shadows")
+        advanced_button.clicked.connect(self.show_advanced_tab)
+        layout.addWidget(advanced_button)
+        self.advanced_graphics_button = advanced_button
         self.tabs.addTab(tab, "Display")
     
     def _detect_lowpower_platform(self):
@@ -309,33 +291,173 @@ class SettingsWindow(QDialog):
             self.lowpower_detected_label.setText(f"✓ {reason}")
             self.lowpower_detected_label.setStyleSheet("color: #90EE90;")
     
-    def _auto_detect_renderer_settings(self):
-        is_low_power, reason = self._detect_lowpower_platform()
-        
+    def _auto_detect_settings_for(self, is_low_power):
+        """(checkbox, suggested value, setting, why) Auto-Detect suggests."""
         if is_low_power:
-            self.lowpower_mode_checkbox.setChecked(True)
-            self.shadows_enabled_checkbox.setChecked(False)
+            return [
+                (self.lowpower_mode_checkbox, True, "Low-power Mode",
+                 "a smaller light budget, for low-power hardware"),
+                (self.shadows_enabled_checkbox, False, "Dynamic Shadows",
+                 "shadow maps cost the most on low-power hardware"),
+            ]
+        return [
+            (self.lowpower_mode_checkbox, False, "Low-power Mode",
+             "the full light budget"),
+            (self.shadows_enabled_checkbox, True, "Dynamic Shadows",
+             "this hardware can afford shadow maps"),
+        ]
+
+    def _auto_detect_renderer_settings(self):
+        """Detect the hardware and offer each setting that suits it, one
+        Yes/No at a time: a setting changes only when the user says yes to
+        it. Returns the names of the settings changed."""
+        is_low_power, reason = self._detect_lowpower_platform()
+        offers = [o for o in self._auto_detect_settings_for(is_low_power)
+                  if o[0].isChecked() != o[1]]
+        title = "Auto-Detect Best Settings"
+        if not offers:
             QMessageBox.information(
-                self,
-                "Auto-Detect Complete",
+                self, title,
+                f"Detected: {reason}\n\nThe current settings already suit it; "
+                "nothing to change.")
+            return []
+        changed = []
+        for index, (checkbox, value, name, why) in enumerate(offers, 1):
+            now = "ON" if checkbox.isChecked() else "OFF"
+            then = "ON" if value else "OFF"
+            answer = QMessageBox.question(
+                self, f"{title} ({index} of {len(offers)})",
                 f"Detected: {reason}\n\n"
-                "Applied low-power settings:\n"
-                "• Low-power Mode: ON\n"
-                "• Dynamic Shadows: OFF\n\n"
-                "These settings improve performance on low-power hardware."
-            )
-        else:
-            self.lowpower_mode_checkbox.setChecked(False)
-            self.shadows_enabled_checkbox.setChecked(True)
-            QMessageBox.information(
-                self,
-                "Auto-Detect Complete", 
-                f"Detected: {reason}\n\n"
-                "Applied standard settings:\n"
-                "• Low-power Mode: OFF (full light budget)\n"
-                "• Dynamic Shadows: ON\n\n"
-                "Full quality rendering enabled."
-            )
+                f"Suggested: {name} {then} (now {now})\n"
+                f"Why: {why}.\n\n"
+                f"Turn {name} {then}?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer == QMessageBox.Yes:
+                checkbox.setChecked(value)
+                changed.append(name)
+        return changed
+
+    def _create_advanced_tab(self):
+        """Advanced graphics: texture filtering, the window Play's kiosk mode
+        uses (also the pause menu's Options > Video) and its resolution, and
+        the renderer Fio starts with."""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        self.advanced_tab = widget
+        self.tabs.addTab(widget, "Advanced")
+
+        filtering_group = QGroupBox("Texture Filtering")
+        filtering_form = QFormLayout()
+        from engine.texture_filtering import ANISOTROPY_CHOICES
+        self.anisotropy_combo = QComboBox()
+        for value, label in ANISOTROPY_CHOICES:
+            self.anisotropy_combo.addItem(label, value)
+        self.anisotropy_combo.setToolTip(
+            "Anisotropic filtering keeps floors and long walls sharp when seen\n"
+            "at a grazing angle. Higher looks better and costs a little more;\n"
+            "the graphics driver's own limit still applies. Default: 2x on\n"
+            "Classic, 8x on HD_High. Classic uses at most 4x. Applies at once.")
+        filtering_form.addRow("Anisotropy:", self.anisotropy_combo)
+        filtering_group.setLayout(filtering_form)
+        layout.addWidget(filtering_group)
+
+        # V-Sync and Native Surface side by side, no box of their own.
+        sync_row = QHBoxLayout()
+        self.vsync_checkbox = QCheckBox("Enable V-Sync")
+        self.vsync_checkbox.setToolTip(
+            "Wait for the display before showing each frame: no tearing, and\n"
+            "the frame rate is held to the display's refresh rate.")
+        sync_row.addWidget(self.vsync_checkbox)
+        self.native_surface_checkbox = QCheckBox("Native Surface")
+        self.native_surface_checkbox.setToolTip(
+            "Kiosk mode draws on a native window of its own instead of through\n"
+            "the editor's 3D view, so the frame is not composited a second time.\n"
+            "The same renderer draws either way; if the platform cannot, kiosk\n"
+            "mode carries on in the 3D view. On by default, for every renderer.")
+        sync_row.addWidget(self.native_surface_checkbox)
+        sync_row.addStretch()
+        layout.addLayout(sync_row)
+
+        # Also the pause menu's Options > Video.
+        mode_group = QGroupBox("Window Mode (Fullscreen Mode F1)")
+        mode_layout = QFormLayout()
+        self.kiosk_mode_combo = QComboBox()
+        self.kiosk_mode_combo.addItems(["Fullscreen", "Borderless", "Windowed"])
+        mode_layout.addRow("Display Mode:", self.kiosk_mode_combo)
+        mode_group.setLayout(mode_layout)
+        layout.addWidget(mode_group)
+
+        self.res_group = QGroupBox("Resolution (Windowed Only)")
+        res_layout = QFormLayout()
+        self.kiosk_res_w = QSpinBox()
+        self.kiosk_res_w.setRange(640, 7680)
+        self.kiosk_res_h = QSpinBox()
+        self.kiosk_res_h.setRange(480, 4320)
+        res_layout.addRow("Width:", self.kiosk_res_w)
+        res_layout.addRow("Height:", self.kiosk_res_h)
+        self.res_group.setLayout(res_layout)
+        layout.addWidget(self.res_group)
+        self.kiosk_mode_combo.currentTextChanged.connect(self._toggle_resolution_visibility)
+        self._toggle_resolution_visibility()
+
+        renderer_group = QGroupBox("Renderer")
+        renderer_form = QFormLayout()
+        from editor.renderer_choice import RendererComboBox
+        self.renderer_combo = RendererComboBox(labelled=True)
+        self.renderer_combo.setToolTip(
+            "The renderer Fio starts with (also the bottom bar's Renderer box).\n"
+            "Classic is Fio's forward renderer, for low-power targets too.\n"
+            "HD_High is a separate, physically based renderer: a sun with shadows,\n"
+            "sky light, material maps and HDR post-processing, set per map on the\n"
+            "primary PlayerStart (HD Sky).\n"
+            "Any other renderer added to Fio is listed here too.\n\n"
+            "The change applies at once: Fio swaps renderers while running, and a\n"
+            "renderer that cannot start or draw leaves the current one drawing.\n"
+            "Low-power Mode always uses Classic.")
+        renderer_form.addRow("Default renderer:", self.renderer_combo)
+        renderer_group.setLayout(renderer_form)
+        layout.addWidget(renderer_group)
+
+        layout.addWidget(self._build_renderer_performance_group())
+        layout.addStretch()
+
+    def _build_renderer_performance_group(self):
+        """Renderer Performance (the bottom of the Advanced tab): low-power
+        detection and mode, dynamic shadows, auto-detect."""
+        renderer_group = QGroupBox("Renderer Performance")
+        renderer_layout = QVBoxLayout()
+        
+        self.lowpower_detected_label = QLabel()
+        self._update_lowpower_detection_label()
+        renderer_layout.addWidget(self.lowpower_detected_label)
+        
+        self.lowpower_mode_checkbox = QCheckBox("Low-power Mode (reduced shaders)")
+        self.lowpower_mode_checkbox.setToolTip(
+            "Use the low-power lighting shaders: cheaper per fragment, and a\n"
+            "smaller dynamic-light budget (%d lights instead of %d).\n"
+            "Recommended for low-power ARM devices (Surface Pro X/9, handhelds)\n"
+            "and x64 emulation. Leave off on desktops and Apple Silicon."
+            % (shaders.MAX_LIGHTS_ARM, shaders.MAX_LIGHTS)
+        )
+        renderer_layout.addWidget(self.lowpower_mode_checkbox)
+        
+        self.shadows_enabled_checkbox = QCheckBox("Enable Dynamic Shadows")
+        self.shadows_enabled_checkbox.setToolTip(
+            "Enable depth cube-map shadows from lights with 'casts_shadows' enabled.\n"
+            "Disable for better performance on slower devices."
+        )
+        renderer_layout.addWidget(self.shadows_enabled_checkbox)
+
+        auto_detect_btn = QPushButton("Auto-Detect Best Settings")
+        auto_detect_btn.clicked.connect(self._auto_detect_renderer_settings)
+        renderer_layout.addWidget(auto_detect_btn)
+        
+        renderer_group.setLayout(renderer_layout)
+        return renderer_group
+
+    def show_advanced_tab(self):
+        """Display > Advanced Graphics Settings: go to the Advanced tab."""
+        self.tabs.setCurrentWidget(self.advanced_tab)
 
     def _create_play_modes_tab(self):
         widget = QWidget()
@@ -433,43 +555,12 @@ class SettingsWindow(QDialog):
         audio_group.setLayout(audio_layout)
         layout.addWidget(audio_group)
 
-        # Also the pause menu's Options > Video.
-        mode_group = QGroupBox("Window Mode (Fullscreen Mode F12)")
-        mode_layout = QFormLayout()
-        self.kiosk_mode_combo = QComboBox()
-        self.kiosk_mode_combo.addItems(["Fullscreen", "Borderless", "Windowed"])
-        mode_layout.addRow("Display Mode:", self.kiosk_mode_combo)
-        mode_group.setLayout(mode_layout)
-        layout.addWidget(mode_group)
-
-        self.res_group = QGroupBox("Resolution (Windowed Only)")
-        res_layout = QFormLayout()
-        self.kiosk_res_w = QSpinBox()
-        self.kiosk_res_w.setRange(640, 7680)
-        self.kiosk_res_h = QSpinBox()
-        self.kiosk_res_h.setRange(480, 4320)
-        res_layout.addRow("Width:", self.kiosk_res_w)
-        res_layout.addRow("Height:", self.kiosk_res_h)
-        self.res_group.setLayout(res_layout)
-        layout.addWidget(self.res_group)
-
-        self.native_surface_checkbox = QCheckBox("Present the game on its own window")
-        self.native_surface_checkbox.setToolTip(
-            "Kiosk mode draws on a native window of its own instead of through\n"
-            "the editor's 3D view, so the frame is not composited a second time.\n"
-            "The same renderer draws either way; if the platform cannot, kiosk\n"
-            "mode carries on in the 3D view. On by default, for every renderer.")
-        layout.addWidget(self.native_surface_checkbox)
-
         self.launch_in_editor_checkbox = QCheckBox("Launch packages in editor mode")
         self.launch_in_editor_checkbox.setToolTip(
             "When enabled, opening a .fiopak loads the map in the editor\n"
             "instead of launching kiosk mode."
         )
         layout.addWidget(self.launch_in_editor_checkbox)
-
-        self.kiosk_mode_combo.currentTextChanged.connect(self._toggle_resolution_visibility)
-        self._toggle_resolution_visibility()
 
         layout.addStretch()
 
@@ -692,6 +783,11 @@ class SettingsWindow(QDialog):
                 left: 10px;
                 padding: 0 5px;
             }
+            /* The tab shown: orange, as the 2D view tabs are (editor/ui.py). */
+            QTabBar::tab:selected {
+                background: #F08000;
+                color: white;
+            }
         """)
 
     def load_settings(self):
@@ -781,6 +877,9 @@ class SettingsWindow(QDialog):
             slider.setValue(max(0, min(100, volume)))
             slider.label.setText(f"{slider.value()}%")
 
+        from engine.texture_filtering import read_anisotropy
+        self.anisotropy_combo.setCurrentIndex(max(0, self.anisotropy_combo.findData(
+            read_anisotropy(self.config))))
         k_mode = self.config.get('Kiosk', 'window_mode', fallback='Fullscreen')
         idx = self.kiosk_mode_combo.findText(k_mode)
         if idx >= 0:
@@ -875,6 +974,7 @@ class SettingsWindow(QDialog):
         self.config.set('Renderer', 'shadows_enabled', str(self.shadows_enabled_checkbox.isChecked()))
         self.config.set('Renderer', 'renderer',
                         self.renderer_combo.currentData() or hd_graphics.DEFAULT_RENDERER)
+        self.config.set('Renderer', 'anisotropy', str(self.anisotropy_combo.currentData()))
         # Water quality is per water brush now; drop the old global key.
         self.config.remove_option('Renderer', 'water_quality')
         

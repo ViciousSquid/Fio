@@ -269,3 +269,73 @@ def test_a_saved_renderer_that_cannot_start_is_replaced_at_startup(fio_session, 
     assert session.view.renderer_mode == "Forward"
     assert _shown(session) == ("Classic", "Classic")
     assert _draws(session)
+
+
+def _f11(session):
+    """Press F11 in the 3D view, as a person does."""
+    from PyQt5.QtCore import QEvent, Qt
+    from PyQt5.QtGui import QKeyEvent
+    session.view.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_F11, Qt.NoModifier))
+    session.app.processEvents()
+
+
+def test_f11_round_renderers_that_cannot_start_never_breaks_fio(fio_session, renderers):
+    """F11 goes on to the next renderer in the box; one that cannot start
+    leaves the one drawing (box and setting with it), is said why, and is
+    passed over by the presses after -- F11 is never stuck on it."""
+    session = _open(fio_session)
+    session.window.CYCLE_RENDERER_GAP = 0.0          # presses as fast as a test
+    view = session.view
+    box = session.window.renderer_combobox
+    box.refill()
+    names = [box.itemData(i) for i in range(box.count())]
+    broken = {"Shattered", "Raises", "Exits", "NotARenderer", "FailsToTakeOver",
+              "CannotSayIfReady"}
+    assert broken <= set(names)
+    toasts = len(_renderer_toasts())
+    reached = []
+    for _ in range(2 * len(names)):
+        _f11(session)
+        assert view.renderer is not None and view.renderer.ready
+        drawing = __import__('engine.hd_graphics', fromlist=['x']).display_name(view.renderer_mode)
+        assert _shown(session) == (drawing, drawing)
+        reached.append(drawing)
+    # Every renderer that can start was reached, none that cannot ...
+    assert broken.isdisjoint(reached)
+    assert {"Classic", "HD_High", "Flat", "Tinted"} <= set(reached)
+    # ... and each that cannot was tried once and said so once.
+    errors = [text for level, text in _renderer_toasts()[toasts:] if level == "error"]
+    for name in broken:
+        assert sum(name in text for text in errors) == 1, (name, errors)
+    assert all(r in FlatRenderer.cleaned for r in FlatRenderer.created
+               if type(r).__name__ != "TintedRenderer" and r is not view.renderer
+               and type(r) is not FlatRenderer)
+    _choose(session, "Classic")
+    assert _draws(session)
+    # DrawsNothing starts, so F11 reaches it: Qt's own paints of it fail
+    # (expected) until it falls back.
+    _take_paint_errors("cannot draw")
+
+
+def test_f11_onto_one_that_cannot_draw_falls_back_and_then_passes_it_over(fio_session, renderers):
+    session = _open(fio_session)
+    session.window.CYCLE_RENDERER_GAP = 0.0
+    view = session.view
+    box = session.window.renderer_combobox
+    box.refill()
+    _choose(session, "CannotSayIfReady")          # refused: Classic stays
+    names = [box.itemData(i) for i in range(box.count())]
+    before = names[(names.index("DrawsNothing") - 1) % len(names)]
+    _choose(session, before)
+    _f11(session)
+    assert view.renderer_mode == "DrawsNothing"
+    session.publish()
+    for _ in range(view.RENDERER_FALLBACK_FAILURES):
+        with pytest.raises(RuntimeError, match="cannot draw"):
+            session.paint()
+    session.app.processEvents()
+    _take_paint_errors("cannot draw")
+    fell_to = _shown(session)[0]
+    assert fell_to == before and _draws(session)
+    _f11(session)
+    assert view.renderer_mode != "DrawsNothing", "passed over once it has failed"

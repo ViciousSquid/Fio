@@ -127,7 +127,7 @@ def test_bigworld_settings_is_a_3d_billboard_entity():
     assert bits & et.ENT_MODE_BILLBOARD
     assert model_slots.tolist() == []
     assert sprite_slots.tolist() == [0]
-    assert et.sprite_candidates(settings)[0][1] == "bigworldsettings.png"
+    assert et.sprite_candidates(settings)[0][1:3] == ("bigworldsettings.png", "plugins/bigworld/assets")
 
 
 def test_render_mode_resolves_the_same_way_the_loop_read_it():

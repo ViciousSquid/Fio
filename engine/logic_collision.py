@@ -99,6 +99,11 @@ def body_local_box(bounds, scale):
 #: simple_mesh), the oldest dropped past the limit.
 _SIMPLE_MESHES = {}
 _SIMPLE_MESH_LIMIT = 256
+#: (model path, file stamp) -> bounds as _read_model_bounds gives them: kept
+#: between play sessions (LogicCollision._kept_model_bounds). Two floats a
+#: corner, so many more than the meshes.
+_MODEL_BOUNDS = {}
+_MODEL_BOUNDS_LIMIT = 4096
 
 
 COLLISION_KEYS = (
@@ -324,6 +329,11 @@ class LogicCollision:
         #: the start before the session builds its world, and builds each
         #: when it is needed (defer_model_collision).
         self._deferred_models = {}
+        #: Scenery proxies built by a deferred build that left the grid
+        #: alone (``file=False``), and the grid's populate count then: filed
+        #: together by file_built_collision.
+        self._unfiled = []
+        self._unfiled_at = None
 
     # -- deferred model collision -----------------------------------------
     def defer_model_collision(self, things):
@@ -340,23 +350,46 @@ class LogicCollision:
 
     def clear_deferred_models(self):
         self._deferred_models = {}
+        self._unfiled = []
+        self._unfiled_at = None
 
     def is_model_collision_deferred(self, thing) -> bool:
         return id(thing) in self._deferred_models
 
-    def build_deferred_model_collision(self, things) -> int:
+    def build_deferred_model_collision(self, things, file=True) -> int:
         """Build the collision of those of *things* still deferred (their
         proxies, physics bodies and the grid, as :meth:`sync_things`), and
         stop deferring them. Returns how many were built; the rest of
-        *things* are left exactly as they are."""
+        *things* are left exactly as they are.
+
+        With *file* False the spatial grid is left as it is: the scenery
+        proxies built wait for :meth:`file_built_collision`, so a streaming
+        layer building a cell's props a few at a time files them in the grid
+        once, not once a few."""
         deferred = self._deferred_models
         if not deferred:
             return 0
         present = [thing for thing in things
                    if deferred.pop(id(thing), None) is not None]
         if present:
-            self.sync_things(present=present)
+            self.sync_things(present=present, file=file, fresh=True)
         return len(present)
+
+    def file_built_collision(self) -> int:
+        """File in the spatial grid the scenery proxies deferred builds made
+        with ``file=False``; how many were waiting. Those a populate has
+        filed since (an entity spawning, a model-collision toggle) are not
+        filed twice."""
+        waiting, self._unfiled = self._unfiled, []
+        at, self._unfiled_at = self._unfiled_at, None
+        grid = self.logic.session_runtime.spatial_grid
+        if not waiting or grid is None or getattr(grid, 'populations', None) != at:
+            return len(waiting)
+        built = {id(b) for b in self._model_collision_brushes}
+        waiting = [b for b in waiting if id(b) in built]
+        if waiting and not grid.add_static(waiting):
+            grid.populate(self.world_collision_brushes())
+        return len(waiting)
 
     def mark_dirty(self):
         self._dirty = True
@@ -1016,8 +1049,25 @@ class LogicCollision:
             return None
         cache = self._model_file_bounds
         if model_path not in cache:
-            cache[model_path] = self._read_model_bounds(model_path)
+            cache[model_path] = self._kept_model_bounds(model_path)
         return cache[model_path]
+
+    def _kept_model_bounds(self, model_path):
+        """:meth:`_read_model_bounds`, kept between play sessions for each
+        version of the file (as simplified meshes are, :meth:`simple_collision`):
+        a large map's first build in a session reads a few hundred models."""
+        if getattr(self.logic, 'package', None):
+            return self._read_model_bounds(model_path)
+        from .asset_archives import asset_stamp
+        from .collision_file import resolved_model_path
+        key = (model_path, asset_stamp(resolved_model_path(model_path)))
+        if key in _MODEL_BOUNDS:
+            return _MODEL_BOUNDS[key]
+        found = self._read_model_bounds(model_path)
+        if len(_MODEL_BOUNDS) >= _MODEL_BOUNDS_LIMIT:
+            _MODEL_BOUNDS.pop(next(iter(_MODEL_BOUNDS)))
+        _MODEL_BOUNDS[key] = found
+        return found
 
     def _read_model_bounds(self, model_path):
         logic = self.logic
@@ -1048,13 +1098,19 @@ class LogicCollision:
             elif ext == '.obj':
                 # OBJ collision only needs CPU geometry.  Do not instantiate the
                 # OpenGL-backed OBJ model on the logic thread.
-                from .obj_loader import OBJLoader
-                loader = OBJLoader()
-                from .model_source import load_model
-                if package:
-                    loader = load_model(model_path, package)
-                if loader is not None and (package or loader.load(full_path)):
-                    source_vertices = np.asarray(loader.vertices, dtype=np.float32)
+                from .obj_loader import OBJLoader, obj_vertices
+                # Only the vertices are wanted: read without parsing the
+                # faces and materials, else by the full loader.
+                source_vertices = None if package else obj_vertices(full_path)
+                if source_vertices is None:
+                    loader = OBJLoader()
+                    from .model_source import load_model
+                    if package:
+                        loader = load_model(model_path, package)
+                    if loader is not None and (package or loader.load(full_path)):
+                        source_vertices = loader.vertices
+                if source_vertices is not None:
+                    source_vertices = np.asarray(source_vertices, dtype=np.float32).reshape(-1, 3)
                     if source_vertices.size == 0:
                         verts = None
                     else:
@@ -1068,14 +1124,13 @@ class LogicCollision:
                             source_centre,
                             0.0,
                         ).astype(np.float32)
-                        corrected = source_vertices - offset
-                        verts = corrected.tolist()
+                        verts = source_vertices - offset
                 else:
                     verts = None
             else:
                 return None
 
-            if verts:
+            if verts is not None and len(verts):
                 values = np.asarray(verts, dtype=np.float64)
                 if (values.ndim != 2 or values.shape[1] < 3
                         or not np.isfinite(values[:, :3]).all()):
@@ -1177,7 +1232,7 @@ class LogicCollision:
                     physics.add_body(brush)
         self.refresh_collision_brushes_cache()
 
-    def sync_things(self, present=(), gone=()):
+    def sync_things(self, present=(), gone=(), file=True, fresh=False):
         """:meth:`sync_bodies` for the named entities only.
 
         *present* came into the scene or changed what they collide as (a
@@ -1200,8 +1255,13 @@ class LogicCollision:
         if not keys:
             return
         old, kept = [], []
-        for brush in self._model_collision_brushes:
-            (old if id(brush.get('_physics_entity')) in keys else kept).append(brush)
+        if fresh and not gone:
+            # *present* never had collision built (a deferred build): there
+            # is nothing of theirs to find among the proxies.
+            kept = self._model_collision_brushes
+        else:
+            for brush in self._model_collision_brushes:
+                (old if id(brush.get('_physics_entity')) in keys else kept).append(brush)
         if not old and not present:
             return
         # As sync_bodies: with model collision off there are no proxies.
@@ -1212,15 +1272,29 @@ class LogicCollision:
             b.get('_physics_body') for b in new)
         if changed_bodies:
             self._physics_body_brushes = self._bodies_of(self._model_collision_brushes)
-        scenery_changed = any(not b.get('_physics_body') for b in old) or any(
-            not b.get('_physics_body') for b in new)
-        if scenery_changed:
-            # Rare (physics off, or a solid model): the grid has no removal of
-            # its own, and a carried proxy must be handed to its group.
-            self.carry_moving_models()
-            if session.spatial_grid is not None:
-                session.spatial_grid.populate(
-                    self.world_collision_brushes())
+        scenery_gone = any(not b.get('_physics_body') for b in old)
+        scenery_new = [b for b in new if not b.get('_physics_body')]
+        if scenery_gone or scenery_new:
+            # The grid has no removal of its own, and a carried proxy must be
+            # handed to its group: either repopulates. Proxies that only
+            # came (a streamed-in cell's props) are added to it.
+            if scenery_gone or self._would_carry(scenery_new):
+                carried = self.carry_moving_models()
+            else:
+                carried = False     # what is carried already is unchanged
+            grid = session.spatial_grid
+            if grid is not None:
+                if scenery_gone or carried or self._unfiled:
+                    if not file and not scenery_gone and not carried:
+                        self._unfiled.extend(scenery_new)
+                    else:
+                        self._unfiled, self._unfiled_at = [], None
+                        grid.populate(self.world_collision_brushes())
+                elif not file:
+                    self._unfiled = scenery_new
+                    self._unfiled_at = getattr(grid, 'populations', None)
+                elif not grid.add_static(scenery_new):
+                    grid.populate(self.world_collision_brushes())
         physics = session.physics_world
         if physics is not None and changed_bodies:
             before = {id(b.get('_physics_entity')): b for b in old if b.get('_physics_body')}
@@ -1236,6 +1310,11 @@ class LogicCollision:
                 for brush in added:
                     physics.add_body(brush)
         self.refresh_collision_brushes_cache()
+
+    def _would_carry(self, proxies):
+        groups = getattr(getattr(self.logic, 'mover_runtime', None), 'groups', None)
+        would = getattr(groups, 'would_carry', None)
+        return True if would is None else would(proxies)
 
     def carry_moving_models(self):
         """Hand the model collision proxies just built to the brush groups,

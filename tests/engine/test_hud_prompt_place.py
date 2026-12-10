@@ -12,8 +12,15 @@ def _config(value=None):
     return config
 
 
-def test_the_hint_is_escape_and_f12():
-    assert PLAY_MODE_KEYS == (('ESC', 'Pause'), ('F12', 'Fullscreen'))
+def test_the_hint_is_escape_and_f1():
+    assert PLAY_MODE_KEYS == (('ESC', 'Pause'), ('F1', 'Fullscreen'))
+
+
+def test_every_hint_key_has_its_keycap_picture():
+    from engine.asset_archives import asset_exists
+    from engine.view_hud import ViewHud
+    for key, _word in PLAY_MODE_KEYS:
+        assert asset_exists(ViewHud.KEY_IMAGE % key.lower()), key
 
 
 def test_top_is_the_default_and_any_other_value_reads_as_it():

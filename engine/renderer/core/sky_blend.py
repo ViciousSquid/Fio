@@ -147,6 +147,47 @@ class SkyBlendMixin:
         self._sky_next_path = next_path if ready else ""
         self._sky_blend = blend if ready else 0.0
 
+    def set_background_opacity(self, opacity=1.0):
+        """How much of the sky is seen over the clear colour (0..1): a host
+        fades a sky in from nothing and out to nothing rather than snapping
+        it (engine.sky_fade). 1, the default, draws it as ever."""
+        try:
+            opacity = max(0.0, min(1.0, float(opacity)))
+        except (TypeError, ValueError):
+            opacity = 1.0
+        self._sky_opacity = opacity
+
+    def sky_blend_ready(self):
+        """Whether the panorama the last :meth:`set_background_blend` named
+        is held, so its fade is drawn (until then it is decoding)."""
+        return bool(getattr(self, '_sky_next_path', ''))
+
+    def background_ready(self):
+        """Whether the base panorama is uploaded (or there is none to
+        load): a fade-in waits for it rather than running on unseen."""
+        return bool(getattr(self, '_background_image_texture', 0)) or (
+            getattr(self, '_background_failed_path', None)
+            == getattr(self, '_background_image_path', ''))
+
+    def _sky_blend_on(self):
+        """Set the sky draw's blending for :meth:`set_background_opacity`:
+        the panorama mixed over the clear colour by a constant alpha (no
+        program change). Returns the opacity; 0 draws nothing."""
+        opacity = getattr(self, '_sky_opacity', 1.0)
+        if opacity >= 1.0:
+            gl_state.glDisable(gl.GL_BLEND)
+            return 1.0
+        gl_state.glEnable(gl.GL_BLEND)
+        gl.glBlendColor(0.0, 0.0, 0.0, opacity)
+        gl_state.glBlendFunc(gl.GL_CONSTANT_ALPHA, gl.GL_ONE_MINUS_CONSTANT_ALPHA)
+        return opacity
+
+    def _sky_blend_off(self, opacity):
+        """Undo :meth:`_sky_blend_on`'s blending."""
+        if opacity < 1.0:
+            gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+            gl_state.glDisable(gl.GL_BLEND)
+
     def _sky_fading(self):
         """The held panorama fading in now and how far, or None."""
         if not getattr(self, '_sky_next_path', '') or self._sky_blend <= 0.0:

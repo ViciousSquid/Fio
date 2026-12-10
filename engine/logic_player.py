@@ -7,6 +7,7 @@ orchestrator.
 """
 
 import math
+import time
 import threading
 import glm
 
@@ -69,6 +70,8 @@ class LogicPlayer:
     #: height is: room for a pit the terrain's coarse height estimate missed,
     #: and for a fall to look like one before the respawn.
     KILL_MARGIN = 1024.0
+    #: Seconds a kill height stands when only the collision list changed.
+    KILL_REFRESH = 0.5
 
     def kill_height(self):
         """The height below which a player or a falling Prop has left the
@@ -77,8 +80,14 @@ class LogicPlayer:
         with none of these keeps the old fixed clamp
         (:data:`engine.player.Player.KILL_HEIGHT_DEFAULT`).
 
-        Worked out again only when the collision cache, the terrain, the
-        world epoch or the spawn changes -- not per tick."""
+        Worked out again when the terrain, the world epoch or the spawn
+        changes, and when the collision cache has, at most every
+        :data:`KILL_REFRESH` seconds: Big World replaces that list nearly
+        every tick while props stream in (far from the player, at the
+        activation radius), and scanning a map's tens of thousands of
+        brushes for it each tick was the logic thread's largest steady cost.
+        Physics bodies are left out: they are not the level's geometry, and a
+        falling Prop's own low point would keep the height under it."""
         from .player import Player
         logic = self.logic
         collision = getattr(logic, 'collision_runtime', None)
@@ -90,8 +99,12 @@ class LogicPlayer:
         epoch = getattr(getattr(logic, 'editor_state', None), 'world_epoch', 0)
         key = (id(brushes), len(brushes), id(terrain), epoch, id(start))
         cached = self._kill_height
-        if cached is not None and cached[0] == key:
-            return cached[1]
+        now = time.monotonic()
+        if cached is not None:
+            if cached[0] == key:
+                return cached[1]
+            if cached[0][2:] == key[2:] and now - cached[2] < self.KILL_REFRESH:
+                return cached[1]       # only the collision list: soon enough
 
         from .brush_placement import world_bounds
         # Each static brush's low point is measured once per world epoch: the
@@ -108,6 +121,8 @@ class LogicPlayer:
         for brush in brushes:
             key_id = id(brush)
             entry = known.get(key_id)
+            if entry is None and brush.get('_physics_body'):
+                continue
             if entry is not None and entry[0] is brush:
                 live.add(key_id)
                 if entry[1] is not None:
@@ -117,8 +132,7 @@ class LogicPlayer:
                 low = float(world_bounds(brush)[1])
             except (KeyError, TypeError, ValueError, IndexError):
                 low = None
-            if not (brush.get('is_mover') or brush.get('is_door')
-                    or brush.get('_physics_body')):
+            if not (brush.get('is_mover') or brush.get('is_door')):
                 known[key_id] = (brush, low)
                 live.add(key_id)
             if low is not None:
@@ -139,7 +153,7 @@ class LogicPlayer:
                 pass
         lows = [v for v in lows if math.isfinite(v)]
         height = (min(lows) - self.KILL_MARGIN) if lows else Player.KILL_HEIGHT_DEFAULT
-        self._kill_height = (key, height)
+        self._kill_height = (key, height, now)
         return height
 
     def _place_void_exit(self, player, offset=0.0):

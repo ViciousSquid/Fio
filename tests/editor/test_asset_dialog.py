@@ -83,3 +83,62 @@ def test_files_of_other_kinds_are_left_out(qt_app, packed_model):
                              "Model Files (*.obj *.glb)")
     assert "assets/models/notes.txt" not in _files(dialog)
     dialog.deleteLater()
+
+
+# -- the preview pane -------------------------------------------------------
+
+def test_preview_kinds():
+    from editor.asset_dialog import preview_kind
+    assert preview_kind("assets/models/a.OBJ") == "model"
+    assert preview_kind("assets/models/a.glb") == "model"
+    assert preview_kind("assets/textures/a.png") == "image"
+    assert preview_kind("assets/sounds/a.wav") is None
+    assert preview_kind("") is None
+
+
+def _wait(qt_app, condition, seconds=20.0):
+    import time
+    end = time.time() + seconds
+    while time.time() < end and not condition():
+        qt_app.processEvents()
+        time.sleep(0.02)
+    return condition()
+
+
+def test_choosing_a_model_shows_its_picture(qt_app, packed_model, tmp_path, monkeypatch):
+    monkeypatch.setenv("FIO_THUMBNAIL_CACHE", str(tmp_path / "thumbs"))
+    from editor.asset_dialog import PREVIEW_EDGE, AssetFileDialog, set_preview_default
+    set_preview_default(True)
+    dialog = AssetFileDialog(None, "Select Model", "assets/models", "Model Files (*.obj *.glb)")
+    root = dialog.tree.currentItem()
+    loose = next(root.child(i) for i in range(root.childCount())
+                 if root.child(i).data(0, dialog_path_role()).endswith("loose.obj"))
+    packed = [p for p in _files(dialog) if p.endswith("packed_chair.obj")][0]
+    dialog.tree.setCurrentItem(loose)
+    assert dialog.preview_name.text() == "loose.obj"
+    # One vertex draws nothing: said so, not left blank.
+    assert _wait(qt_app, lambda: dialog.preview_label.text() == "Cannot draw this file")
+    dialog._show_preview(packed)
+    assert _wait(qt_app, lambda: dialog.preview_label.pixmap() is not None
+                 and not dialog.preview_label.pixmap().isNull())
+    pixmap = dialog.preview_label.pixmap()
+    assert (pixmap.width(), pixmap.height()) == (PREVIEW_EDGE, PREVIEW_EDGE)
+    dialog.tree.setCurrentItem(root)
+    assert dialog.preview_label.pixmap() is None or dialog.preview_label.pixmap().isNull()
+    dialog.deleteLater()
+
+
+def test_the_preview_collapses_and_restores_and_is_remembered(qt_app, packed_model):
+    from editor.asset_dialog import PREVIEW_EDGE, AssetFileDialog, set_preview_default
+    set_preview_default(True)
+    dialog = AssetFileDialog(None, "Select Model", "assets/models", "Model Files (*.obj *.glb)")
+    assert dialog.preview_open and dialog.preview_pane.width() >= PREVIEW_EDGE
+    dialog.preview_toggle.click()
+    assert not dialog.preview_open
+    assert dialog.preview_pane.maximumWidth() < 60, "collapsed to its restore button"
+    again = AssetFileDialog(None, "Select Model", "assets/models", "Model Files (*.obj *.glb)")
+    assert not again.preview_open, "the next dialog opens as it was left"
+    again.preview_toggle.click()
+    assert again.preview_open and again.preview_pane.maximumWidth() >= PREVIEW_EDGE
+    dialog.deleteLater()
+    again.deleteLater()

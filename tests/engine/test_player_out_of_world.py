@@ -126,6 +126,32 @@ def test_kill_height_is_worked_out_once_per_world(world, monkeypatch):
     assert calls == []
 
 
+def test_a_changing_collision_list_is_rescanned_at_most_twice_a_second(world, monkeypatch):
+    # Big World replaces the collision list nearly every tick while props
+    # stream in: the kill height follows it, but not by a scan every tick.
+    logic = world([box_brush("floor", (0, -16, 0), (512, 32, 512))])
+    runtime = logic.player_runtime
+    collision = logic.collision_runtime
+    clock = [100.0]
+    import engine.logic_player as logic_player
+    monkeypatch.setattr(logic_player.time, "monotonic", lambda: clock[0])
+    first = runtime.kill_height()
+    deep = box_brush("deep", (0, -5016, 0), (64, 32, 64))
+    collision._collision_brushes_cache = list(collision._collision_brushes_cache) + [deep]
+    assert runtime.kill_height() == first, "within KILL_REFRESH: the last one stands"
+    clock[0] += LogicPlayer.KILL_REFRESH
+    assert runtime.kill_height() == pytest.approx(-5032.0 - LogicPlayer.KILL_MARGIN)
+
+
+def test_a_physics_body_does_not_lower_the_kill_height(world):
+    logic = world([box_brush("floor", (0, -16, 0), (512, 32, 512))])
+    collision = logic.collision_runtime
+    barrel = box_brush("barrel", (0, -9000, 0), (32, 32, 32))
+    barrel["_physics_body"] = object()          # falling, far below the floor
+    collision._collision_brushes_cache = list(collision._collision_brushes_cache) + [barrel]
+    assert logic.player_runtime.kill_height() == pytest.approx(-32.0 - LogicPlayer.KILL_MARGIN)
+
+
 def test_a_sphere_on_a_degenerate_triangles_edge_gets_a_finite_normal():
     """The hit point lands exactly on the edge (here its end, a vertex): the
     edge-to-centre vector is zero, and normalising it was NaN."""

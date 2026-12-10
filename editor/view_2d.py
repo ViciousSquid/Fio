@@ -1426,8 +1426,15 @@ class View2D(QWidget):
                     self.main_window.set_clip_mode(False)  # exit clip mode
                 return
 
-        # F1 Synchronization ---
-        if event.key() == Qt.Key_F1:
+        # F11: the next renderer (MainWindow.cycle_renderer).
+        is_cycle = getattr(self.main_window, 'is_cycle_renderer_key', None)
+        if is_cycle is not None and is_cycle(event):
+            if not event.isAutoRepeat():
+                self.main_window.cycle_renderer()
+            return
+
+        # F12 (Show connection lines) Synchronization ---
+        if event.key() == Qt.Key_F12:
             # Keep the View-menu action and the 2D/3D shortcut in sync.
             current_state = self.editor.show_logic_links
             self.main_window.set_connection_links_enabled(not current_state)

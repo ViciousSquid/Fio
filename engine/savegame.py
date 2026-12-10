@@ -698,7 +698,7 @@ def _things_by_id(things) -> dict:
     return out
 
 
-def compute_delta_level(base_level: dict, live_level: dict) -> dict:
+def compute_delta_level(base_level: dict, live_level: dict, base_states=None) -> dict:
     """A partial level holding only entities/brushes that changed from *base*.
 
     Both arguments are level documents in :meth:`EditorState.get_level_data`
@@ -712,7 +712,27 @@ def compute_delta_level(base_level: dict, live_level: dict) -> dict:
     duplicated. Entities that exist live but not in the base (e.g. spawned at
     runtime) are recorded best-effort; the UUID overlay simply skips them if the
     base map can't supply a match on restore.
+
+    *base_states*, a dict the caller keeps, holds what is compared of each
+    base record between calls (keyed by the record, which must not change
+    while it is used): a streaming layer diffing one cell at a time against
+    the same base works each base record out once, not once a commit.
     """
+    if base_states is None:
+        thing_base, brush_base = _thing_state, lambda b: _jsonify(_brush_overlay(b))
+    else:
+        def thing_base(record):
+            kept = base_states.get(id(record))
+            if kept is None or kept[0] is not record:
+                kept = base_states[id(record)] = (record, _thing_state(record))
+            return kept[1]
+
+        def brush_base(record):
+            key = ('brush', id(record))
+            kept = base_states.get(key)
+            if kept is None or kept[0] is not record:
+                kept = base_states[key] = (record, _jsonify(_brush_overlay(record)))
+            return kept[1]
     base_things = _things_by_id((base_level or {}).get("things", []))
     delta_things: List[dict] = []
     for t in (live_level or {}).get("things", []):
@@ -720,7 +740,7 @@ def compute_delta_level(base_level: dict, live_level: dict) -> dict:
         if not tid:
             continue
         base_t = base_things.get(tid)
-        if base_t is None or _thing_state(base_t) != _thing_state(t):
+        if base_t is None or thing_base(base_t) != _thing_state(t):
             delta_things.append(t)
 
     base_brushes = _brushes_by_id((base_level or {}).get("brushes", []))
@@ -731,8 +751,7 @@ def compute_delta_level(base_level: dict, live_level: dict) -> dict:
             continue
         base_b = base_brushes.get(bid)
         live_ov = _brush_overlay(b)
-        base_ov = _brush_overlay(base_b) if base_b is not None else {}
-        if base_b is None or _jsonify(live_ov) != _jsonify(base_ov):
+        if base_b is None or _jsonify(live_ov) != brush_base(base_b):
             entry = {"id": bid}
             entry.update(live_ov)
             if b.get("is_gravity_volume"):

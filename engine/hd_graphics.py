@@ -37,8 +37,8 @@ HD_HIGH_NAME = "HD_High"
 RENDERERS = (CLASSIC, HD_HIGH_NAME)
 REGISTRY_NAME = {CLASSIC: "Forward", HD_HIGH_NAME: "HD_High"}
 RENDERER_LABELS = {
-    CLASSIC: "Classic (the original Fio renderer)",
-    HD_HIGH_NAME: "HD_High (physically based: sun, sky, HDR post-processing)",
+    CLASSIC: "Classic (Forward renderer, low-power targets)",
+    HD_HIGH_NAME: "HD_High (Forward+ with advanced lighting)",
 }
 DEFAULT_RENDERER = CLASSIC
 
