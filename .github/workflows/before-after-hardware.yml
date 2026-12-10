@@ -71,7 +71,7 @@ jobs:
           # none of it needs the token left in the git config.
           persist-credentials: false
       - uses: actions/setup-python@v7
-                with:
+        with:
           python-version: '3.14'
           cache: pip
       - name: Install Fio's desktop dependencies
