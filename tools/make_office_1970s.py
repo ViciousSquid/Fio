@@ -2076,7 +2076,9 @@ def dress_atrium(s, rng):
     for side in ('W', 'E'):
         for k, zc in enumerate((-560.0, -420.0, -280.0)):
             x, z = wall_point(s, side, zc, 0.0)
-            M70('Lift_%s%d' % (side, k), 'Lift_Doors_70s', x, z, YAW_IN[side])
+            import office_1970s_lift as lift70     # the working lifts: tools/office_1970s_lift.py
+            BRUSHES.extend(lift70.build(THINGS, BRUSHES, x, z, YAW_IN[side], lift70.office_floors(
+                BASEMENT, FLOOR, globals().get('ATRIUM_MEZZANINE_Y', FLOOR + 720.0)), 'Lift_%s%d' % (side, k)))
             s.take(side, zc - 62.0, zc + 62.0)
         u = -360.0 + 13.0 if side == 'W' else -500.0
         # The directory between two lifts, the odd notices by the other.
