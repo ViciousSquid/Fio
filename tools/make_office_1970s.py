@@ -49,6 +49,9 @@ import make_office_floor as rooms  # noqa: E402
 import office_paper  # noqa: E402
 
 OUT = os.path.join(ROOT, 'maps', 'Office_1970s.json')
+# Retexture faces no player can see (turned to the void, or buried) with
+# nodraw. False restores every face's texture on the next run.
+NODRAW_OUTSIDE = False   # off until the audit finds no visible nodraw face
 T = '1970s/'
 FACES = rooms.FACES
 FLOOR = 16.0
@@ -3063,6 +3066,9 @@ def build(out_path=OUT, seed=1978):
         office_1970s_speakers = None
     if office_1970s_speakers is not None:
         print('speakers: %s' % office_1970s_speakers.add(data))
+    if NODRAW_OUTSIDE:
+        import nodraw_outside               # unseen faces -> nodraw: tools/nodraw_outside.py
+        print('nodraw: %d faces' % nodraw_outside.apply(data))
     with open(out_path, 'w') as handle:
         json.dump(data, handle, separators=(',', ':'))
     kinds = {}
