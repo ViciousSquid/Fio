@@ -455,3 +455,571 @@ def wall_socket(size=128):
                     outline=(160, 150, 130))
         d.rectangle((x + 0.6 * size, 0.46 * size, x + 0.74 * size, 0.6 * size), fill=(200, 60, 40))
     return im
+
+
+# --- the building's signs, notices and pictures (tools/make_office_1970s.py) ---
+#
+# Period lettering throughout: URW Gothic for signs and print, the typewriter
+# face only for typed sheets. The wording is of the late 1970s (dates in
+# 1978-79, prices in new pence); no real firm, place, product or person.
+
+def _centred(d, box, text, font, fill):
+    x0, y0, x1, y1 = box
+    bb = d.textbbox((0, 0), text, font=font)
+    w, h = bb[2] - bb[0], bb[3] - bb[1]
+    d.text(((x0 + x1 - w) / 2 - bb[0], (y0 + y1 - h) / 2 - bb[1]), text, fill=fill, font=font)
+
+
+def _fit(d, text, width, height, demi=True, start=None):
+    """The biggest Gothic that sets *text* within width x height."""
+    size = int(start or height)
+    while size > 6:
+        f = gothic(size, demi)
+        bb = d.textbbox((0, 0), text, font=f)
+        if bb[2] - bb[0] <= width and bb[3] - bb[1] <= height:
+            return f
+        size -= 2
+    return gothic(6, demi)
+
+
+#: Room numbers on the door plates, a cell each in room_plates.png (eight
+#: across, eight down); tools/make_office_1970s.py picks a cell by index.
+ROOM_PLATES = ['%d' % n for n in range(401, 465)]
+PLATE_GRID = (8, 8)
+
+
+def room_plates(cell=(192, 96)):
+    """Door plates: engraved laminate, cream figures cut through a dark
+    brown face, a bevelled edge and two screw heads; one plate a cell."""
+    cols, rows = PLATE_GRID
+    cw, ch = cell
+    im = Image.new('RGB', (cw * cols, ch * rows), (60, 38, 24))
+    d = ImageDraw.Draw(im)
+    f = gothic(int(ch * 0.58), demi=True)
+    for k, number in enumerate(ROOM_PLATES[:cols * rows]):
+        x0, y0 = (k % cols) * cw, (k // cols) * ch
+        d.rectangle((x0, y0, x0 + cw - 1, y0 + ch - 1), fill=(84, 54, 32))
+        d.rectangle((x0 + 4, y0 + 4, x0 + cw - 5, y0 + ch - 5), fill=(62, 39, 23), outline=(110, 76, 48), width=2)
+        _centred(d, (x0 + 18, y0, x0 + cw - 18, y0 + ch), number, f, (236, 228, 208))
+        for sx in (x0 + 12, x0 + cw - 12):
+            d.ellipse((sx - 4, y0 + ch / 2 - 4, sx + 4, y0 + ch / 2 + 4), fill=(176, 150, 104))
+            d.line((sx - 3, y0 + ch / 2, sx + 3, y0 + ch / 2), fill=(96, 72, 40), width=1)
+    return im
+
+
+#: The signs on the walls, a cell each in signs_70s.png (four across, eight
+#: down, each 2:1): (words, ground colour, letter colour); | breaks a line.
+SIGNS = [
+    ('STAIRS', (24, 96, 60), (240, 240, 232)),
+    ('GENTLEMEN', (64, 42, 28), (236, 228, 210)),
+    ('LADIES', (64, 42, 28), (236, 228, 210)),
+    ('CLEANER', (64, 42, 28), (236, 228, 210)),
+    ('FIRE DOOR|KEEP SHUT', (22, 70, 150), (244, 244, 240)),
+    ('NO SMOKING', (200, 36, 28), (248, 246, 240)),
+    ('FIRE ALARM|BREAK GLASS', (196, 34, 28), (248, 246, 240)),
+    ('MAIL ROOM', (64, 42, 28), (236, 228, 210)),
+    ('REPROGRAPHICS', (64, 42, 28), (236, 228, 210)),
+    ('RECORDS', (64, 42, 28), (236, 228, 210)),
+    ('TYPING POOL', (64, 42, 28), (236, 228, 210)),
+    ('DATA PREPARATION', (64, 42, 28), (236, 228, 210)),
+    ('CONFERENCE A', (64, 42, 28), (236, 228, 210)),
+    ('CONFERENCE B', (64, 42, 28), (236, 228, 210)),
+    ('LIBRARY', (64, 42, 28), (236, 228, 210)),
+    ('RECEPTION', (64, 42, 28), (236, 228, 210)),
+    ('PRIVATE', (64, 42, 28), (236, 228, 210)),
+    ('ACCOUNTS', (64, 42, 28), (236, 228, 210)),
+    ('PERSONNEL', (64, 42, 28), (236, 228, 210)),
+    ('PLANT ROOM|NO ADMITTANCE', (232, 190, 40), (30, 28, 26)),
+    ('AUTHORISED|STAFF ONLY', (232, 190, 40), (30, 28, 26)),
+    ('PLEASE KEEP|THIS DOOR CLOSED', (236, 232, 220), (40, 38, 36)),
+    ('STAFF ROOM', (64, 42, 28), (236, 228, 210)),
+    ('DIRECTOR', (64, 42, 28), (236, 228, 210)),
+    ('< RECORDS    TYPING >', (236, 228, 206), (70, 44, 28)),
+    ('< CONFERENCE    LIFTS >', (236, 228, 206), (70, 44, 28)),
+    ('< DATA PREP    OFFICES >', (236, 228, 206), (70, 44, 28)),
+    ('FIRE EXIT|KEEP CLEAR', (24, 96, 60), (240, 240, 232)),
+    ('SWITCH OFF|LIGHTS', (236, 232, 220), (180, 60, 30)),
+    ('FIRE POINT', (196, 34, 28), (248, 246, 240)),
+    ('ESTIMATING', (64, 42, 28), (236, 228, 210)),
+    ('WAGES', (64, 42, 28), (236, 228, 210)),
+]
+SIGN_GRID = (4, 8)
+
+
+def signs_70s(cell=(256, 128)):
+    """The building's signs: Gothic capitals on enamelled or engraved
+    plates, a thin border inset, the odd chip at a corner."""
+    cols, rows = SIGN_GRID
+    cw, ch = cell
+    rng = np.random.default_rng(97)
+    im = Image.new('RGB', (cw * cols, ch * rows), (200, 200, 200))
+    d = ImageDraw.Draw(im)
+    for k, (words, ground, ink) in enumerate(SIGNS[:cols * rows]):
+        x0, y0 = (k % cols) * cw, (k // cols) * ch
+        d.rectangle((x0, y0, x0 + cw - 1, y0 + ch - 1), fill=ground)
+        d.rectangle((x0 + 7, y0 + 7, x0 + cw - 8, y0 + ch - 8), outline=ink, width=2)
+        lines = words.split('|')
+        lh = (ch - 30) / len(lines)
+        for j, line in enumerate(lines):
+            f = _fit(d, line, cw - 36, lh * 0.70, start=lh * 0.8)
+            _centred(d, (x0 + 12, y0 + 15 + j * lh, x0 + cw - 12, y0 + 15 + (j + 1) * lh), line, f, ink)
+        if rng.random() < 0.4:
+            cx, cy = x0 + int(rng.choice([4, cw - 6])), y0 + int(rng.choice([4, ch - 6]))
+            d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=(40, 36, 34))
+    return _paper_grain(im, rng, 2.0)
+
+
+def exit_sign(width=256, height=128):
+    """The illuminated box sign's face: white EXIT on green, and an arrow."""
+    im = Image.new('RGB', (width, height), (22, 132, 70))
+    d = ImageDraw.Draw(im)
+    _centred(d, (0, 0, width * 0.76, height), 'EXIT', gothic(int(height * 0.56), demi=True), (246, 252, 244))
+    ax, ay = width * 0.86, height / 2
+    d.polygon([(ax + 18, ay), (ax - 6, ay - 22), (ax - 6, ay - 9), (ax - 22, ay - 9), (ax - 22, ay + 9),
+               (ax - 6, ay + 9), (ax - 6, ay + 22)], fill=(246, 252, 244))
+    return im
+
+
+def floor_directory(width=512, height=768, seed=101):
+    """The floor's directory: a black felt letter board, the departments
+    and their rooms in white push-in Gothic letters, slightly uneven,
+    under a brown heading bar."""
+    rng = np.random.default_rng(seed)
+    a = np.full((height, width, 3), 26.0) + rng.normal(0, 3.0, (height, width, 1))
+    for y in range(0, height, 12):
+        a[y:y + 2] *= 0.6
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, width, 96), fill=(64, 40, 24))
+    _centred(d, (0, 4, width, 54), 'FOURTH FLOOR', gothic(40, demi=True), (232, 210, 160))
+    _centred(d, (0, 54, width, 90), 'DIRECTORY', gothic(26), (220, 200, 156))
+    rows = [('RECEPTION', 'LIFTS'), ('GENERAL OFFICE', 'EAST/WEST'), ('ACCOUNTS', '410-414'),
+            ('PERSONNEL', '415-418'), ('DATA PREPARATION', '420'), ('TYPING POOL', '424'),
+            ('RECORDS', '430'), ('CONFERENCE A', '402'), ('CONFERENCE B', '436'),
+            ('CONFERENCE C', '446'), ('LIBRARY', '440'), ('DIRECTORS', '450-452'), ('WAGES', '405'),
+            ('ESTIMATING', '407'), ('REPROGRAPHICS', '421'), ('MAIL ROOM', '422'), ('STAFF ROOM', '426')]
+    f = gothic(22)
+    y = 116
+    for name, room in rows:
+        jitter = rng.uniform(-1.4, 1.4)
+        d.text((28, y + jitter), name, fill=(236, 236, 232), font=f)
+        bb = d.textbbox((0, 0), room, font=f)
+        d.text((width - 28 - (bb[2] - bb[0]), y - jitter), room, fill=(236, 236, 232), font=f)
+        y += 36
+    return im
+
+
+def floor_plan(width=512, height=384, seed=102):
+    """The fire plan by the lifts: the floor in brown line, the ways out
+    as green lines to the boxed stairs, a red YOU ARE HERE, and the
+    instructions in a printed panel."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (240, 236, 222))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, width, 44), fill=(196, 34, 28))
+    _centred(d, (0, 0, width, 44), 'IN CASE OF FIRE', gothic(28, demi=True), (250, 248, 240))
+    ox, oy, w, h = 24, 64, width * 0.66, height - 90
+    d.rectangle((ox, oy, ox + w, oy + h), outline=(90, 60, 40), width=3)
+    for k in range(1, 4):
+        d.line((ox, oy + h * k / 4, ox + w, oy + h * k / 4), fill=(140, 110, 80), width=2)
+        d.line((ox + w * k / 4, oy, ox + w * k / 4, oy + h), fill=(140, 110, 80), width=1)
+    for _ in range(18):
+        x, y = rng.uniform(ox + 6, ox + w - 30), rng.uniform(oy + 6, oy + h - 20)
+        d.rectangle((x, y, x + rng.uniform(14, 40), y + rng.uniform(10, 24)), outline=(160, 130, 100))
+    for sx, sy in ((ox + 6, oy + 6), (ox + w - 36, oy + h - 30)):
+        d.rectangle((sx, sy, sx + 30, sy + 24), fill=(40, 120, 70))
+    for x0, y0, x1, y1 in ((ox + w / 2, oy + h / 2, ox + 24, oy + 20), (ox + w / 2, oy + h / 2, ox + w - 30, oy + h - 20)):
+        d.line((x0, y0, x1, y1), fill=(40, 140, 70), width=4)
+    d.ellipse((ox + w / 2 - 7, oy + h / 2 - 7, ox + w / 2 + 7, oy + h / 2 + 7), fill=(210, 30, 24))
+    d.text((ox + w / 2 + 10, oy + h / 2 - 8), 'YOU ARE HERE', fill=(200, 30, 24), font=gothic(12, demi=True))
+    f = gothic(13)
+    y = 70
+    for line in ('1. RAISE THE ALARM', '   AT THE NEAREST', '   CALL POINT', '2. LEAVE BY THE', '   NEAREST STAIRS',
+                 '3. DO NOT USE', '   THE LIFTS', '4. ASSEMBLE IN THE', '   CAR PARK', '5. DO NOT RETURN',
+                 '   FOR BELONGINGS'):
+        d.text((width * 0.72, y), line, fill=(40, 36, 34), font=f)
+        y += 22
+    return _paper_grain(im, rng, 2.5)
+
+
+def _typed_sheet(width, height, seed, title, rows, cols_x, header=None):
+    """A typed table on a sheet: a Gothic heading, typed rows, ruled; '~'
+    in a cell is a name written in biro."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (242, 238, 226))
+    d = ImageDraw.Draw(im)
+    _centred(d, (0, height * 0.02, width, height * 0.1), title, _fit(d, title, width * 0.86, height * 0.07),
+             (36, 34, 36))
+    f = typewriter(max(8, width // 30))
+    y = height * 0.13
+    if header:
+        for x, text in zip(cols_x, header):
+            d.text((width * x, y), text, fill=(40, 40, 44), font=f)
+        y += f.size * 1.4
+        d.line((width * 0.05, y - 3, width * 0.95, y - 3), fill=(60, 60, 60), width=1)
+    for row in rows:
+        if y > height * 0.92:
+            break
+        for x, text in zip(cols_x, row):
+            if text == '~':
+                scribble_word(d, width * x, y + f.size * 0.9, width * 0.18, f.size * 0.9, rng, BIRO_BLUE, 1)
+            elif text:
+                d.text((width * x, y), text, fill=(52, 50, 56), font=f)
+        d.line((width * 0.05, y + f.size * 1.25, width * 0.95, y + f.size * 1.25), fill=(170, 166, 156), width=1)
+        y += f.size * 1.45
+    return im, d, rng
+
+
+def rota(width=256, height=340, seed=111):
+    """The tea and washing-up rota, typed, names written in, some crossed."""
+    days = ('MON', 'TUE', 'WED', 'THU', 'FRI')
+    weeks = ['5 MAR', '', '', '', '', '12 MAR', '', '', '', '', '19 MAR', '', '', '', '']
+    rows = [(w, days[k % 5], '~', '~') for k, w in enumerate(weeks)]
+    im, d, rng = _typed_sheet(width, height, seed, 'TEA ROTA 1979', rows, (0.06, 0.28, 0.45, 0.72),
+                              ('WEEK', 'DAY', 'TEA', 'WASH UP'))
+    for _ in range(3):
+        y = rng.uniform(height * 0.2, height * 0.9)
+        d.line((width * 0.44, y, width * 0.66, y + 2), fill=RED_PEN, width=2)
+    return _paper_grain(im, rng, 3.0)
+
+
+def holiday_sheet(width=256, height=340, seed=112):
+    """The summer holiday list: typed weeks, names written in biro."""
+    weeks = ['%d %s' % (d, m) for m, ds in (('JUN', (4, 11, 18, 25)), ('JUL', (2, 9, 16, 23, 30)),
+                                            ('AUG', (6, 13, 20, 27)), ('SEP', (3, 10))) for d in ds]
+    pick = np.random.default_rng(seed + 1)
+    rows = [(w, '~' if pick.random() < 0.7 else '', '~' if pick.random() < 0.4 else '') for w in weeks]
+    im, d, rng = _typed_sheet(width, height, seed, 'HOLIDAYS 1979', rows, (0.06, 0.32, 0.64),
+                              ('W/C', 'NAME', 'NAME'))
+    d.text((width * 0.06, height * 0.95), 'MAX. 2 PER SECTION AT ONE TIME', fill=(60, 58, 60),
+           font=typewriter(max(7, width // 36)))
+    return _paper_grain(im, rng, 3.0)
+
+
+def price_list(width=256, height=340, seed=113):
+    """The staff room's typed price list, in new pence."""
+    rows = [('TEA', '6p'), ('COFFEE', '8p'), ('SOUP & ROLL', '18p'), ('SANDWICH (CHEESE)', '22p'),
+            ('SANDWICH (HAM)', '26p'), ('PIE & CHIPS', '45p'), ('FISH & CHIPS', '52p'), ('SPONGE & CUSTARD', '14p'),
+            ('BISCUITS (2)', '3p'), ('ORANGE SQUASH', '5p'), ('', ''), ('LUNCHEON VOUCHERS', 'TAKEN')]
+    im, d, rng = _typed_sheet(width, height, seed, 'STAFF CANTEEN', rows, (0.08, 0.74))
+    return _paper_grain(im, rng, 3.0)
+
+
+def requisition_form(width=256, height=340, seed=114, tint=(246, 226, 226)):
+    """A printed stationery requisition (the pink carbon copy): boxes in
+    brown print, filled in by typewriter, signed."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), tint)
+    d = ImageDraw.Draw(im)
+    ink = (120, 70, 50)
+    _centred(d, (0, 6, width, 30), 'STATIONERY REQUISITION', _fit(d, 'STATIONERY REQUISITION', width * 0.9, 20), ink)
+    d.text((width * 0.66, 34), 'No. %05d' % rng.integers(10000, 99999), fill=(170, 40, 30), font=gothic(12))
+    y = 56
+    f = typewriter(max(8, width // 26))
+    items = [('BALL PENS (BLUE)', '2 BOX', '0.84'), ('TYPEWRITER RIBBON', '6', '2.10'), ('CARBON PAPER', '1 BOX', '1.35'),
+             ('PAPER CLIPS', '4 BOX', '0.48'), ('BANK PAPER', '2 REAM', '3.20'), ('ELASTIC BANDS', '1', '0.22'),
+             ('CORRECTION FLUID', '3', '0.66'), ('', '', '')]
+    d.rectangle((10, y, width - 10, height - 60), outline=ink, width=1)
+    for x in (0.62, 0.8):
+        d.line((width * x, y, width * x, height - 60), fill=ink, width=1)
+    for k, (a, b, c) in enumerate(items):
+        yy = y + 8 + k * 26
+        d.line((10, yy + 18, width - 10, yy + 18), fill=(200, 160, 150), width=1)
+        d.text((16, yy), a, fill=(50, 48, 54), font=f)
+        d.text((width * 0.64, yy), b, fill=(50, 48, 54), font=f)
+        d.text((width * 0.82, yy), c, fill=(50, 48, 54), font=f)
+    d.text((16, height - 52), 'AUTHORISED:', fill=ink, font=gothic(11))
+    scribble_word(d, 110, height - 36, 90, 14, rng, BIRO_BLUE, 2)
+    return _paper_grain(im, rng, 3.0)
+
+
+def wall_planner(width=768, height=384, seed=115):
+    """A year planner for 1979: twelve rows of days, weekends shaded,
+    coloured sticky dots and felt-pen bars for holidays and audits."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (246, 244, 234))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, width, 34), fill=ORANGE)
+    _centred(d, (0, 0, width, 34), '1979', gothic(26, demi=True), (252, 248, 236))
+    months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+    first = [0, 3, 3, 6, 1, 4, 6, 2, 5, 0, 3, 5]          # 1 January 1979 was a Monday
+    lengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    x0, y0 = 46, 40
+    cw, rh = (width - x0 - 6) / 37.0, (height - y0 - 6) / 12.0
+    f = gothic(11, demi=True)
+    for m in range(12):
+        y = y0 + m * rh
+        d.text((6, y + rh * 0.25), months[m], fill=BROWN, font=f)
+        for k in range(lengths[m]):
+            c = first[m] + k
+            x = x0 + c * cw
+            weekend = c % 7 in (5, 6)
+            d.rectangle((x, y, x + cw, y + rh), fill=(214, 206, 190) if weekend else (246, 244, 234),
+                        outline=(190, 180, 166))
+    colours = [(220, 40, 40), (40, 90, 200), (40, 160, 70), (240, 190, 30)]
+    for _ in range(26):
+        m, c = int(rng.integers(0, 12)), int(rng.integers(0, 33))
+        x, y = x0 + c * cw + cw / 2, y0 + m * rh + rh / 2
+        col = colours[int(rng.integers(0, 4))]
+        if rng.random() < 0.5:
+            d.ellipse((x - 5, y - 5, x + 5, y + 5), fill=col)
+        else:
+            d.rectangle((x - cw / 2, y - 3, x + cw * int(rng.integers(2, 8)), y + 3), fill=col)
+    return _paper_grain(im, rng, 2.0)
+
+
+def poster_travel(width=384, height=576, seed=116, title='THE LAKES', sub='BY RAIL', palette=None):
+    """A travel poster in the decade's flat style: hills in bands, a sun,
+    the title in Gothic. An invented place; no carrier named."""
+    rng = np.random.default_rng(seed)
+    pal = palette or [(250, 214, 120), (232, 150, 60), (190, 90, 50), (110, 70, 50), (70, 110, 120), (40, 70, 90)]
+    im = Image.new('RGB', (width, height), pal[0])
+    d = ImageDraw.Draw(im)
+    d.ellipse((width * 0.55, height * 0.08, width * 0.85, height * 0.08 + width * 0.3), fill=(252, 240, 200))
+    for k, c in enumerate(pal[1:]):
+        base = height * (0.32 + k * 0.1)
+        pts = [(0, height)] + [(x, base + 30 * math.sin(x / width * math.pi * (2 + k) + k) + rng.uniform(-4, 4))
+                               for x in np.linspace(0, width, 24)] + [(width, height)]
+        d.polygon(pts, fill=c)
+    d.rectangle((0, height * 0.8, width, height), fill=(246, 238, 216))
+    _centred(d, (0, height * 0.8, width, height * 0.92), title, _fit(d, title, width * 0.88, height * 0.09),
+             (60, 40, 30))
+    _centred(d, (0, height * 0.92, width, height * 0.99), sub, gothic(int(height * 0.035)), (120, 70, 40))
+    return _paper_grain(im, rng, 3.0)
+
+
+def poster_coast(width=384, height=576):
+    return poster_travel(width, height, 131, 'THE NORTH COAST', 'HOLIDAYS 1979',
+                         [(160, 210, 230), (250, 236, 200), (236, 200, 140), (60, 130, 170), (30, 90, 140),
+                          (220, 190, 130)])
+
+
+def poster_typography(width=384, height=576, seed=117, words=('QUIET', 'PLEASE'), colours=(ORANGE, BROWN)):
+    """A Gothic word poster: big stacked letters in two colours on cream."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (240, 230, 206))
+    d = ImageDraw.Draw(im)
+    n = len(words)
+    for k, word in enumerate(words):
+        box = (width * 0.06, height * (0.08 + 0.8 * k / n), width * 0.94, height * (0.08 + 0.8 * (k + 1) / n))
+        f = _fit(d, word, box[2] - box[0], (box[3] - box[1]) * 0.8)
+        _centred(d, box, word, f, colours[k % len(colours)])
+    d.line((width * 0.06, height * 0.93, width * 0.94, height * 0.93), fill=colours[-1], width=3)
+    return _paper_grain(im, rng, 3.0)
+
+
+def poster_tidy(width=384, height=576):
+    return poster_typography(width, height, 132, ('A TIDY', 'DESK IS', 'A TIDY', 'MIND'), (BROWN, ORANGE, RUST))
+
+
+def poster_safety(width=384, height=576, seed=118):
+    """A safety poster: BEND YOUR KNEES / NOT YOUR BACK, a stick figure
+    lifting a box, black and red on yellow."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (244, 206, 60))
+    d = ImageDraw.Draw(im)
+    _centred(d, (0, height * 0.03, width, height * 0.17), 'BEND YOUR KNEES',
+             _fit(d, 'BEND YOUR KNEES', width * 0.9, height * 0.1), (30, 26, 24))
+    cx, cy = width * 0.36, height * 0.5
+    k = (20, 18, 16)
+    d.ellipse((cx - 22, cy - 120, cx + 22, cy - 76), fill=k)
+    d.line((cx, cy - 76, cx + 10, cy), fill=k, width=14)
+    d.line((cx + 10, cy, cx + 60, cy + 30), fill=k, width=14)
+    d.line((cx + 60, cy + 30, cx + 40, cy + 90), fill=k, width=14)
+    d.line((cx + 4, cy - 50, cx + 70, cy - 10), fill=k, width=12)
+    d.rectangle((cx + 66, cy - 36, cx + 150, cy + 40), fill=(150, 100, 50), outline=k, width=4)
+    _centred(d, (0, height * 0.76, width, height * 0.88), 'NOT YOUR BACK',
+             _fit(d, 'NOT YOUR BACK', width * 0.9, height * 0.09), (196, 30, 24))
+    _centred(d, (0, height * 0.9, width, height * 0.97), 'SAFETY FIRST', gothic(int(height * 0.035), True), (30, 26, 24))
+    return _paper_grain(im, rng, 3.0)
+
+
+def poster_energy(width=384, height=576, seed=119):
+    """The energy-saving notice of the oil-crisis years: SAVE ENERGY /
+    SWITCH OFF, a light bulb."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (32, 30, 34))
+    d = ImageDraw.Draw(im)
+    _centred(d, (0, height * 0.05, width, height * 0.2), 'SAVE ENERGY',
+             _fit(d, 'SAVE ENERGY', width * 0.9, height * 0.11), (250, 200, 50))
+    cx, cy = width / 2, height * 0.47
+    d.ellipse((cx - 80, cy - 100, cx + 80, cy + 60), fill=(250, 220, 90))
+    d.rectangle((cx - 40, cy + 50, cx + 40, cy + 110), fill=(180, 180, 176))
+    for k in range(4):
+        d.line((cx - 40, cy + 62 + k * 12, cx + 40, cy + 62 + k * 12), fill=(110, 110, 106), width=3)
+    _centred(d, (0, height * 0.72, width, height * 0.86), 'SWITCH OFF',
+             _fit(d, 'SWITCH OFF', width * 0.9, height * 0.11), (250, 250, 244))
+    _centred(d, (0, height * 0.86, width, height * 0.95), 'WHEN NOT IN USE', gothic(int(height * 0.04)), (250, 200, 50))
+    return _paper_grain(im, rng, 2.5)
+
+
+def painting_field(width=512, height=384, seed=120):
+    """An oil sketch of a wheat field under a pale sky: broad dabs of ochre,
+    straw and umber, a line of trees; an office's bought-in picture."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (214, 206, 180))
+    d = ImageDraw.Draw(im)
+    for _ in range(1400):
+        y = rng.uniform(0, height)
+        x = rng.uniform(0, width)
+        if y < height * 0.42:
+            c = (200 + rng.integers(-12, 20), 200 + rng.integers(-10, 20), 180 + rng.integers(-10, 30))
+        elif y < height * 0.5:
+            c = (90 + rng.integers(-20, 20), 96 + rng.integers(-20, 20), 50 + rng.integers(-10, 10))
+        else:
+            c = (196 + rng.integers(-40, 30), 150 + rng.integers(-40, 30), 70 + rng.integers(-30, 30))
+        w, h = rng.uniform(6, 26), rng.uniform(3, 9)
+        d.ellipse((x - w, y - h, x + w, y + h), fill=tuple(int(v) for v in c))
+    im = im.filter(ImageFilter.GaussianBlur(1.2))
+    return _paper_grain(im, rng, 4.0)
+
+
+def painting_stripes(width=384, height=512, seed=121):
+    """A hard-edge abstract: tall bands of brown, rust, orange, mustard and
+    cream with a thin avocado line, and a cream ring across them."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), CREAM)
+    d = ImageDraw.Draw(im)
+    x = 0.0
+    for c, w in zip([BROWN, RUST, ORANGE, MUSTARD, CREAM, AVOCADO, BROWN], [0.2, 0.12, 0.18, 0.14, 0.1, 0.04, 0.22]):
+        d.rectangle((x, 0, x + w * width, height), fill=c)
+        x += w * width
+    d.ellipse((width * 0.2, height * 0.5, width * 0.8, height * 0.5 + width * 0.6), outline=CREAM, width=10)
+    return _paper_grain(im, rng, 3.0)
+
+
+def poster_conference(width=384, height=576, seed=122):
+    """A notice of the staff conference in bold printed bands of red and
+    blue, Gothic dates."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (240, 236, 226))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, width, height * 0.36), fill=(200, 40, 34))
+    d.rectangle((0, height * 0.36, width, height * 0.5), fill=(30, 70, 150))
+    for text, y0, y1 in (('ANNUAL', 0.04, 0.2), ('STAFF', 0.19, 0.34), ('CONFERENCE', 0.37, 0.49)):
+        _centred(d, (0, height * y0, width, height * y1), text, _fit(d, text, width * 0.86, height * (y1 - y0) * 0.8),
+                 (250, 246, 236))
+    f = gothic(int(height * 0.04))
+    y = height * 0.56
+    for line in ('THURSDAY 14 JUNE 1979', 'MAIN CANTEEN  2.30 P.M.', '', 'ALL SECTIONS', 'PLEASE ATTEND'):
+        _centred(d, (0, y, width, y + height * 0.06), line, f, (40, 40, 44))
+        y += height * 0.07
+    return _paper_grain(im, rng, 3.0)
+
+
+def cartoon_strip(width=256, height=320, seed=123):
+    """A cartoon cut from the paper and taped up, yellowing."""
+    im = _cartoon(width, height, seed).convert('RGB')
+    a = np.asarray(im, dtype=np.float64) * np.array([1.0, 0.97, 0.86])
+    d = ImageDraw.Draw(im)
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+def calendar_1979(width=256, height=330, seed=124):
+    """The wall calendar turned to March 1979 (the 1st a Thursday)."""
+    return calendar_sheet(width, height, month='MARCH', year='1979', first=3, days=31, seed=seed)
+
+
+def _pin_up(base, papers, slots, rng):
+    for paper, (x, y) in zip(papers, slots):
+        rgba = paper.convert('RGBA').rotate(rng.uniform(-4, 4), expand=True, resample=Image.BICUBIC)
+        shadow = Image.new('RGBA', rgba.size, (0, 0, 0, 0))
+        shadow.putalpha(rgba.getchannel('A').point(lambda v: v * 0.45))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(4))
+        base.paste(shadow, (x + 5, y + 6), shadow)
+        base.paste(rgba, (x, y), rgba)
+        d = ImageDraw.Draw(base)
+        px, py = x + rgba.width // 2, y + 8
+        colour = tuple(int(c) for c in rng.choice([(200, 40, 30), (30, 90, 170), (230, 190, 40), (240, 240, 236)]))
+        d.ellipse((px - 6, py - 6, px + 6, py + 6), fill=colour, outline=(40, 30, 20))
+    return base
+
+
+def corkboard_b(width=768, height=512, seed=141):
+    """A second noticeboard: the tea rota, the holiday list, the canteen's
+    prices, a requisition, a postcard and a sticky note."""
+    rng = np.random.default_rng(seed + 7)
+    base = Image.new('RGB', (width, height))
+    base.paste(corkboard(width, height, seed).crop((0, 0, width, height)))
+    papers = [rota(150, 200, seed + 1), holiday_sheet(150, 200, seed + 2), price_list(130, 172, seed + 3),
+              requisition_form(130, 172, seed + 4), _postcard(140, 96, seed + 5), _sticky(70, 70, seed + 6)]
+    return _pin_up(base, papers, [(30, 40), (220, 30), (410, 50), (590, 30), (300, 300), (520, 320)], rng)
+
+
+def corkboard_c(width=768, height=512, seed=151):
+    """A third: the conference notice, the safety poster small, memos and
+    a cartoon, the fire plan."""
+    rng = np.random.default_rng(seed + 7)
+    base = corkboard(width, height, seed)
+    papers = [poster_conference(140, 210), typed_memo(150, 196, seed + 2, 'NOTICE'), cartoon_strip(120, 150, seed + 3),
+              floor_plan(200, 150, seed + 4), typed_memo(140, 180, seed + 5), _sticky(70, 70, seed + 6)]
+    return _pin_up(base, papers, [(24, 30), (200, 40), (380, 30), (530, 60), (240, 290), (620, 330)], rng)
+
+
+def blotter(width=384, height=256, seed=125):
+    """A desk blotter: green leather corners and sides, a sheet of blotting
+    paper covered in mirrored ink, cup rings and doodles."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (226, 220, 204))
+    d = ImageDraw.Draw(im)
+    for _ in range(14):
+        x, y = rng.uniform(40, width - 120), rng.uniform(30, height - 30)
+        scribble_line(d, x, y, x + rng.uniform(40, 140), 10, rng, (90, 100, 150), 1)
+    for _ in range(4):
+        x, y = rng.uniform(60, width - 60), rng.uniform(40, height - 40)
+        r = rng.uniform(10, 26)
+        d.ellipse((x - r, y - r, x + r, y + r), outline=(150, 110, 80), width=2)
+    g = (40, 76, 52)
+    d.rectangle((0, 0, 16, height), fill=g)
+    d.rectangle((width - 16, 0, width, height), fill=g)
+    return _paper_grain(im, rng, 3.0)
+
+
+def access_hatch(size=256):
+    """A ceiling access hatch: a white enamelled panel in its frame, a
+    slotted catch, grubby finger marks round it."""
+    rng = np.random.default_rng(126)
+    im = Image.new('RGB', (size, size), (232, 230, 222))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, size - 1, size - 1), outline=(200, 198, 190), width=10)
+    d.rectangle((12, 12, size - 13, size - 13), outline=(150, 148, 140), width=2)
+    c = size / 2
+    d.ellipse((c - 12, size * 0.8 - 12, c + 12, size * 0.8 + 12), fill=(190, 188, 180), outline=(120, 118, 110))
+    d.line((c - 7, size * 0.8, c + 7, size * 0.8), fill=(60, 58, 56), width=3)
+    a = np.asarray(im, dtype=np.float64)
+    yy, xx = np.mgrid[0:size, 0:size]
+    smudge = np.exp(-((xx - c) ** 2 + (yy - size * 0.8) ** 2) / (2 * 30.0 ** 2))
+    a *= (1.0 - 0.14 * smudge)[..., None]
+    return _paper_grain(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), rng, 2.0)
+
+
+def card_index(width=256, height=160, seed=127):
+    """The tops of a tray of punched cards and buff index cards from above:
+    tight ranks of edges with a few coloured guide cards."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (226, 214, 180))
+    d = ImageDraw.Draw(im)
+    for x in range(0, width, 2):
+        c = (226, 214, 180) if rng.random() < 0.92 else tuple(int(v) for v in rng.choice(
+            [(220, 120, 60), (80, 140, 200), (230, 200, 70), (120, 170, 90)]))
+        d.line((x, 0, x, height), fill=tuple(int(v * rng.uniform(0.86, 1.0)) for v in c), width=2)
+    return _paper_grain(im, rng, 4.0)
+
+
+def ledger_page(width=256, height=340, seed=128):
+    """An open accounts ledger's page: printed cash columns in red and blue
+    rule, figures entered in ink by hand."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (240, 234, 212))
+    d = ImageDraw.Draw(im)
+    for y in range(30, height, 12):
+        d.line((0, y, width, y), fill=(150, 176, 210), width=1)
+    for x in (0.12, 0.6, 0.66, 0.8, 0.86):
+        d.line((width * x, 0, width * x, height), fill=(210, 110, 110), width=1)
+    f = typewriter(9)
+    for y in range(32, height - 12, 12):
+        if rng.random() < 0.75:
+            scribble_line(d, width * 0.14, y + 9, width * rng.uniform(0.3, 0.56), 7, rng, BIRO_BLACK, 1)
+            d.text((width * 0.67, y), '%d' % rng.integers(1, 999), fill=BIRO_BLUE, font=f)
+            d.text((width * 0.87, y), '%02d' % rng.integers(0, 99), fill=BIRO_BLUE, font=f)
+    return _paper_grain(im, rng, 3.0)

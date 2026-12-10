@@ -27,6 +27,7 @@ folder is packed and removed -- a loose copy would override its member.
 
     python3 tools/make_70s_textures.py [--keep-loose] [name.png ...]
 """
+import math
 import os
 import sys
 
@@ -77,11 +78,54 @@ MATERIAL = {
     'ohp_screen': (0.85, 0.0, 0.0, 0.0, 0.0, 0.0),
     'ohp_screen_lit': (0.85, 0.0, 0.0, 0.0, 0.0, 0.0),
     'ohp_sheet': (0.2, 0.0, 0.0, 0.0, 0.0, 0.0),
+    # The whole floor (tools/make_office_1970s.py).
+    'ceiling_linear': (0.35, 0.06, 0.6, 0.6, 0.3, 0.6),
+    'vinyl_tiles': (0.45, 0.2, 0.3, 0.7, 0.0, 0.0),
+    'carpet_oatmeal': (0.95, 0.05, 1.4, 0.9, 1.5, 0.0),
+    'carpet_brown': (0.95, 0.05, 1.4, 0.9, 1.5, 0.0),
+    'carpet_avocado': (0.95, 0.05, 1.4, 0.9, 1.5, 0.0),
+    'carpet_rust': (0.95, 0.05, 1.4, 0.9, 1.5, 0.0),
+    'hessian_wall': (0.92, 0.05, 1.0, 0.9, 0.8, 0.0),
+    'terrazzo': (0.18, 0.08, 0.2, 0.6, 0.0, 0.0),
+    'galvanised': (0.32, 0.08, 0.15, 0.5, 0.0, 0.85),
+    'soffit_dark': (0.9, 0.05, 0.6, 0.6, 0.3, 0.0),
+    'door_walnut_kick': (0.45, 0.15, 0.6, 0.7, 0.5, 0.0),
+    'plaster_faded': (0.85, 0.08, 0.4, 0.8, 0.5, 0.0),
+    'cork_tiles': (0.9, 0.05, 1.0, 0.9, 0.8, 0.0),
+    'laminate_teak': (0.4, 0.1, 0.3, 0.7, 0.0, 0.0),
+    'enamel_putty': (0.4, 0.05, 0.1, 0.5, 0.0, 0.0),
+    'room_plates': (0.4, 0.05, 0.4, 0.6, 0.0, 0.0),
+    'signs_70s': (0.35, 0.05, 0.2, 0.5, 0.0, 0.0),
+    'floor_directory': (0.8, 0.05, 0.6, 0.6, 0.0, 0.0),
+    'floor_plan': (0.6, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'wall_planner': (0.6, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'access_hatch': (0.4, 0.05, 0.6, 0.6, 0.0, 0.0),
+    'card_index': (0.85, 0.05, 0.6, 0.8, 0.0, 0.0),
+    'blotter': (0.9, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'exit_sign': (0.3, 0.0, 0.0, 0.0, 0.0, 0.0),
+    'rota': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'holiday_sheet': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'price_list': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'requisition_form': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'poster_travel': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'poster_coast': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'poster_tidy': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'poster_safety': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'poster_energy': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'painting_field': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'painting_stripes': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'poster_conference': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'cartoon_strip': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'calendar_1979': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'corkboard_b': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'corkboard_c': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'ledger_page': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
 }
 #: Extra sidecar settings: the light panels' lens glows in HD_High.
 EXTRA = {'prismatic_lens': {'emission_threshold': -1.0, 'emission': 1.6},
          'ohp_screen': {'emission_threshold': -1.0, 'emission': 3.0},
-         'ohp_sheet': {'emission_threshold': -1.0, 'emission': 9.0}}
+         'ohp_sheet': {'emission_threshold': -1.0, 'emission': 9.0},
+         'exit_sign': {'emission_threshold': -1.0, 'emission': 2.2}}
 
 
 def srgb(c):
@@ -427,6 +471,198 @@ def door_walnut(seed=84):
     return Image.fromarray(to_srgb8(img))
 
 
+# --- the whole floor (tools/make_office_1970s.py) ---------------------------------
+
+def ceiling_linear(size=512, seed=201):
+    """A linear strip ceiling, the general office's: narrow off-white
+    enamelled aluminium strips with dark open joints between, four strips
+    to the repeat (68 units, 4'), the faint ribbing of each strip's
+    rolled edges."""
+    rng = np.random.default_rng(seed)
+    n = size
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    pitch = n / 4.0
+    u = np.mod(y, pitch)
+    joint = u < pitch * 0.09
+    rib = 1.0 - 0.06 * np.exp(-((u - pitch * 0.13) / 3.0) ** 2) - 0.06 * np.exp(-((u - pitch * 0.96) / 3.0) ** 2)
+    v = rib * (1.0 + 0.015 * band_noise(rng, (n, n), 2, 12, 1.0))
+    v = np.where(joint, 0.22, v)
+    return Image.fromarray(to_srgb8(srgb((236, 232, 220)) * v[..., None]))
+
+
+def vinyl_tiles(size=512, seed=202):
+    """Thermoplastic floor tiles, 12" square (four across a 68-unit
+    repeat): marbled oatmeal and a few brown, laid at random, a
+    dark hairline at the joints, scuffs and wax build-up."""
+    rng = np.random.default_rng(seed)
+    n = size
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    tiles = 4
+    t = n / tiles
+    ix, iy = np.floor(x / t).astype(int), np.floor(y / t).astype(int)
+    light, dark = srgb((206, 192, 160)), srgb((140, 104, 70))
+    pick = rng.random((tiles, tiles)) < 0.22
+    base = np.where(pick[iy, ix][..., None], dark, light)
+    marble = band_noise(rng, (n, n), 6, 60, 0.6)
+    streak = band_noise(rng, (n, n), 2, 10, 1.0)
+    v = 1.0 + 0.07 * marble + 0.04 * streak
+    tone = rng.uniform(0.94, 1.06, (tiles, tiles))[iy, ix]
+    out = base * (v * tone)[..., None]
+    jx, jy = np.mod(x, t), np.mod(y, t)
+    joint = (np.minimum(jx, t - jx) < 1.2) | (np.minimum(jy, t - jy) < 1.2)
+    out = np.where(joint[..., None], out * 0.6, out)
+    scuff = np.clip(band_noise(rng, (n, n), 20, 90, 0.3) - 1.8, 0, 1)
+    out = out * (1.0 - 0.25 * scuff)[..., None]
+    return Image.fromarray(to_srgb8(out))
+
+
+def carpet_oatmeal(size=512, seed=203):
+    rng = np.random.default_rng(seed)
+    return Image.fromarray(to_srgb8(_pile(rng, size, (196, 184, 158), spread=0.08)))
+
+
+def carpet_brown(size=512, seed=204):
+    rng = np.random.default_rng(seed)
+    return Image.fromarray(to_srgb8(_pile(rng, size, (104, 68, 44))))
+
+
+def carpet_avocado(size=512, seed=205):
+    rng = np.random.default_rng(seed)
+    return Image.fromarray(to_srgb8(_pile(rng, size, (118, 122, 58))))
+
+
+def carpet_rust(size=512, seed=206):
+    rng = np.random.default_rng(seed)
+    return Image.fromarray(to_srgb8(_pile(rng, size, (150, 70, 36))))
+
+
+def hessian_wall(size=512, seed=207):
+    """Hessian wallcovering in oatmeal: a coarse open weave, slubs in both
+    directions; the reception's and the directors' walls."""
+    rng = np.random.default_rng(seed)
+    n = size
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    weave = np.sin(x * 2 * np.pi / 6.0) * np.sin(y * 2 * np.pi / 6.0)
+    slub_x = np.repeat(band_noise(rng, (1, n), 8, 90, 0.4), n, axis=0)
+    slub_y = np.repeat(band_noise(rng, (n, 1), 8, 90, 0.4), n, axis=1)
+    v = 1.0 + 0.09 * weave + 0.06 * slub_x + 0.06 * slub_y + 0.03 * band_noise(rng, (n, n), 1, 6, 1.0)
+    return Image.fromarray(to_srgb8(srgb((190, 166, 124)) * v[..., None]))
+
+
+def terrazzo(size=512, seed=208):
+    """Polished terrazzo for the lift lobby: cream ground, chips of brown,
+    rust, white and grey marble."""
+    rng = np.random.default_rng(seed)
+    n = size
+    out = np.ones((n, n, 3)) * srgb((214, 204, 184))
+    out *= (1.0 + 0.03 * band_noise(rng, (n, n), 2, 10, 1.0))[..., None]
+    img = Image.fromarray(to_srgb8(out))
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(img)
+    cols = [(120, 74, 48), (170, 92, 52), (240, 236, 226), (130, 126, 118), (70, 54, 44), (200, 170, 130)]
+    for _ in range(2600):
+        cx, cy = rng.uniform(0, n), rng.uniform(0, n)
+        r = rng.uniform(1.0, 5.5) if rng.random() < 0.9 else rng.uniform(6, 10)
+        c = cols[int(rng.integers(0, len(cols)))]
+        pts = [(cx + r * math.cos(a) * rng.uniform(0.6, 1.2), cy + r * math.sin(a) * rng.uniform(0.6, 1.2))
+               for a in np.linspace(0, 2 * math.pi, 7)[:-1]]
+        for ox in (-n, 0, n):
+            for oy in (-n, 0, n):
+                d.polygon([(px + ox, py + oy) for px, py in pts], fill=c)
+    return img
+
+
+def galvanised(size=256, seed=209):
+    """Galvanised sheet steel, the ducts': spangle in grey crystals."""
+    rng = np.random.default_rng(seed)
+    n = size
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    pts = rng.uniform(0, n, (90, 2))
+    tones = rng.uniform(0.86, 1.1, 90)
+    d = np.full((n, n), np.inf)
+    idx = np.zeros((n, n), int)
+    for k, (px, py) in enumerate(pts):
+        dx = np.minimum(np.abs(x - px), n - np.abs(x - px))
+        dy = np.minimum(np.abs(y - py), n - np.abs(y - py))
+        dd = dx * dx + dy * dy
+        closer = dd < d
+        d = np.where(closer, dd, d)
+        idx = np.where(closer, k, idx)
+    v = tones[idx] * (1.0 + 0.02 * band_noise(rng, (n, n), 4, 40, 0.5))
+    return Image.fromarray(to_srgb8(srgb((168, 170, 170)) * v[..., None]))
+
+
+def soffit_dark(size=256, seed=210):
+    """The structural soffit over the open ceiling: concrete painted a
+    dull dark grey, its shuttering boards just showing."""
+    rng = np.random.default_rng(seed)
+    n = size
+    boards = np.repeat(rng.uniform(0.9, 1.08, (1, 4)), n // 4, axis=1)
+    v = boards * (1.0 + 0.05 * band_noise(rng, (n, n), 2, 30, 0.7))
+    return Image.fromarray(to_srgb8(srgb((70, 68, 66)) * v[..., None]))
+
+
+def door_walnut_kick(seed=84):
+    """The office door (door_walnut) worn: an aluminium kick plate across
+    its foot, scuffed, and a darker patch round the handle."""
+    img = np.asarray(door_walnut(seed), dtype=np.float64) / 255.0
+    img = img ** 2.2
+    h, w = img.shape[:2]
+    rng = np.random.default_rng(seed + 1)
+    y, x = np.mgrid[0:h, 0:w].astype(np.float64)
+    plate = y > h * 0.9
+    alu = srgb((180, 180, 176)) * (1.0 + 0.03 * band_noise(rng, (h, w), 10, 60, 0.0))[..., None]
+    scuff = np.clip(band_noise(rng, (h, w), 20, 120, 0.2) - 1.4, 0, 1)
+    alu = alu * (1.0 - 0.35 * scuff)[..., None]
+    img = np.where(plate[..., None], alu, img)
+    img[(np.abs(y - h * 0.9) < 1.5)] *= 0.5
+    grime = np.exp(-((x - w * 0.12) ** 2 + (y - h * 0.48) ** 2) / (2 * (w * 0.08) ** 2))
+    img *= (1.0 - 0.18 * grime)[..., None]
+    return Image.fromarray(to_srgb8(img))
+
+
+def plaster_faded(size=256, seed=75):
+    """Where a picture hung for years: the cream paint unfaded, a touch
+    paler and cleaner than the wall round it."""
+    rng = np.random.default_rng(seed)
+    v = 1.0 + 0.02 * band_noise(rng, (size, size), 40, 160, 0.3)
+    return Image.fromarray(to_srgb8(srgb((236, 226, 202)) * v[..., None]))
+
+
+def cork_tiles(size=512, seed=211):
+    """Cork wall tiles, 30 cm, the library's: dark baked cork, granular,
+    each tile a slightly different tone."""
+    rng = np.random.default_rng(seed)
+    n = size
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    t = n / 2.0
+    ix, iy = np.floor(x / t).astype(int), np.floor(y / t).astype(int)
+    tone = rng.uniform(0.85, 1.12, (2, 2))[iy, ix]
+    gran = rng.normal(0, 1, (n, n))
+    v = tone * (1.0 + 0.10 * gran + 0.06 * band_noise(rng, (n, n), 20, 100, 0.3))
+    out = srgb((128, 82, 46)) * v[..., None]
+    jx, jy = np.mod(x, t), np.mod(y, t)
+    joint = (np.minimum(jx, t - jx) < 1.0) | (np.minimum(jy, t - jy) < 1.0)
+    out = np.where(joint[..., None], out * 0.55, out)
+    return Image.fromarray(to_srgb8(out))
+
+
+def laminate_teak(size=512, seed=212):
+    """Teak-grain laminate, the general office's desk tops and the
+    reception's walnut-look counter: warm orange-brown, a straight grain."""
+    rng = np.random.default_rng(seed)
+    n = size
+    grain = np.repeat(band_noise(rng, (1, n), 20, 240, 0.6), n, axis=0)
+    fine = band_noise(rng, (n // 8, n), 1, 200, 0.4)
+    fine = np.repeat(fine, 8, axis=0)[:n]
+    v = 1.0 + 0.12 * grain + 0.05 * fine
+    return Image.fromarray(to_srgb8(srgb((150, 92, 50)) * v[..., None]))
+
+
+def enamel_putty(size=64, seed=213):
+    return _solid((190, 178, 156), seed=seed)(size)
+
+
 # --- the boardroom's overhead projector (tools/ohp_slides.py) ---------------------
 
 def ohp_screen():
@@ -484,6 +720,48 @@ MAKERS = {
     'ohp_screen.png': ohp_screen,
     'ohp_screen_lit.png': ohp_screen,
     'ohp_sheet.png': ohp_sheet,
+    # The whole floor (tools/make_office_1970s.py).
+    'ceiling_linear.png': ceiling_linear,
+    'vinyl_tiles.png': vinyl_tiles,
+    'carpet_oatmeal.png': carpet_oatmeal,
+    'carpet_brown.png': carpet_brown,
+    'carpet_avocado.png': carpet_avocado,
+    'carpet_rust.png': carpet_rust,
+    'hessian_wall.png': hessian_wall,
+    'terrazzo.png': terrazzo,
+    'galvanised.png': galvanised,
+    'soffit_dark.png': soffit_dark,
+    'door_walnut_kick.png': door_walnut_kick,
+    'plaster_faded.png': plaster_faded,
+    'cork_tiles.png': cork_tiles,
+    'laminate_teak.png': laminate_teak,
+    'enamel_putty.png': enamel_putty,
+    'room_plates.png': paper.room_plates,
+    'signs_70s.png': paper.signs_70s,
+    'exit_sign.png': paper.exit_sign,
+    'floor_directory.png': paper.floor_directory,
+    'floor_plan.png': paper.floor_plan,
+    'wall_planner.png': paper.wall_planner,
+    'access_hatch.png': paper.access_hatch,
+    'card_index.png': paper.card_index,
+    'blotter.png': paper.blotter,
+    'rota.png': paper.rota,
+    'holiday_sheet.png': paper.holiday_sheet,
+    'price_list.png': paper.price_list,
+    'requisition_form.png': paper.requisition_form,
+    'poster_travel.png': paper.poster_travel,
+    'poster_coast.png': paper.poster_coast,
+    'poster_tidy.png': paper.poster_tidy,
+    'poster_safety.png': paper.poster_safety,
+    'poster_energy.png': paper.poster_energy,
+    'painting_field.png': paper.painting_field,
+    'painting_stripes.png': paper.painting_stripes,
+    'poster_conference.png': paper.poster_conference,
+    'cartoon_strip.png': paper.cartoon_strip,
+    'calendar_1979.png': paper.calendar_1979,
+    'corkboard_b.png': paper.corkboard_b,
+    'corkboard_c.png': paper.corkboard_c,
+    'ledger_page.png': paper.ledger_page,
     # The projector light's beam, one per way it can face (no maps: the
     # folder is "cookies").
     'cookies/ohp_beam_pz.png': _cookie('+z'),
