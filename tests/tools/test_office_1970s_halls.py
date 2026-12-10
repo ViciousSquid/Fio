@@ -38,7 +38,8 @@ def built():
 def members():
     pack = _load('make_office_pack')
     names = set()
-    for path in ('assets/1970s.fiopak', 'assets/models_plants.fiopak', 'assets/editor_tools.fiopak'):
+    for path in ('assets/1970s.fiopak', 'assets/models_plants.fiopak', 'assets/editor_tools.fiopak',
+                 'assets/models_1970s_halls.fiopak'):
         held = pack._read_pack(str(ROOT / path))
         names |= set(held.keys() if isinstance(held, dict) else (m[0] for m in held))
     return names
