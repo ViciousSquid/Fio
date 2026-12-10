@@ -326,7 +326,7 @@ things.append(make_thing(Light, 'Shaft_Top_Light', (0.0, ROOF - 80.0, (NZ1 + SZ1
                          radius=640.0, intensity=0.7, colour=[200, 230, 255]))
 
 # --- Furniture: a little of the bundled furniture pack on each floor ----------
-PLANT = 'assets/models/Retro_Rubber_Plant.obj'
+PLANT = 'assets/models/plants/Retro_Rubber_Plant.obj'
 CHAIR = 'assets/models/Retro_Dining_Chair_%s.obj'
 TABLE = 'assets/models/Retro_Simple_Dining_Table.obj'
 DESK = 'assets/models/Retro_Office_Desk.obj'

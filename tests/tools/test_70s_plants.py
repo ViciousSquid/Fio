@@ -1,5 +1,6 @@
 """tools/make_70s_plants.py: every plant builds, parses, references the
-shared 1970s materials, stands on the floor at its height, keeps to its
+plants' own material library (all of them in assets/models_plants.fiopak),
+stands on the floor at its height, keeps to its
 triangle budget and comes out the same every time."""
 import importlib.util
 from pathlib import Path
@@ -32,6 +33,8 @@ HEIGHTS = {
     'Planter_Trough_Long': 68.4,
     'Planter_Trough_Tall': 98.0,
 }
+#: make_70s_models' planters, written with the plants.
+PLANTERS = {'Ficus_Planter': 122.0, 'Orange_Planter': 72.0}
 
 
 @pytest.fixture(scope='module')
@@ -83,20 +86,26 @@ def _face_materials(path):
 
 
 def test_every_plant_is_written(tool, built):
-    names = {p.stem for p in (built / 'plants').glob('*.obj')}
-    assert names == set(HEIGHTS)
+    names = {p.stem for p in built.glob('*.obj')}
+    assert names == set(HEIGHTS) | set(PLANTERS)
     assert len(names) >= 18
     assert {name[:-4] for name in tool.PLANTS} == set(HEIGHTS)
-    # The shared library sits one folder up, as in the pack.
+    # Their library sits beside them, as in the pack.
     assert (built / tool.MTL).is_file()
 
 
 def test_plants_parse_stand_and_have_their_size(tool, built):
     materials = _materials(built / tool.MTL)
-    for path in sorted((built / 'plants').glob('*.obj')):
+    for path in sorted(built.glob('*.obj')):
         text = path.read_text()
         assert text.startswith('# '), path.name
-        assert f'mtllib ../{tool.MTL}' in text
+        assert f'mtllib {tool.MTL}' in text
+        if path.stem in PLANTERS:
+            verts, _, _, used = _parse(path)
+            assert used <= materials, (path.name, used - materials)
+            want = PLANTERS[path.stem]
+            assert abs(verts[:, 1].max() - want) <= 0.12 * want, path.name
+            continue
         verts, normals, faces, used = _parse(path)
         assert len(faces) > 1000, path.name
         assert normals == len(verts)
@@ -118,11 +127,42 @@ def test_plants_parse_stand_and_have_their_size(tool, built):
         assert len(faces) < 60000, path.name
 
 
-def test_pack_layout_resolves_the_shared_library(tool):
+def test_pack_layout_resolves_the_library(tool):
     from engine.asset_paths import companion_path
-    assert tool.FOLDER == 'assets/models/1970s/plants/'
-    mtl = companion_path(tool.FOLDER + 'Rubber_Plant.obj', '../' + tool.MTL)
-    assert Path(mtl).as_posix() == 'assets/models/1970s/' + tool.MTL
+    assert tool.FOLDER == 'assets/models/plants/'
+    assert tool.PACK.endswith('models_plants.fiopak')
+    mtl = companion_path(tool.FOLDER + 'Rubber_Plant.obj', tool.MTL)
+    assert Path(mtl).as_posix() == 'assets/models/plants/' + tool.MTL
+
+
+def test_every_plant_is_in_the_plants_pack_and_nowhere_else():
+    import zipfile
+    with zipfile.ZipFile(ROOT / 'assets' / 'models_plants.fiopak') as pack:
+        names = set(pack.namelist())
+    wanted = {f'assets/models/plants/{n}.obj' for n in list(HEIGHTS) + list(PLANTERS) + ['Retro_Rubber_Plant']}
+    assert wanted <= names
+    assert 'assets/models/plants/plants_1970s.mtl' in names
+    for other in ('1970s.fiopak', 'models_office.fiopak'):
+        with zipfile.ZipFile(ROOT / 'assets' / other) as pack:
+            held = [n for n in pack.namelist() if 'plant' in n.lower() or 'Ficus' in n]
+        assert not held, (other, held)
+
+
+def test_the_library_holds_only_what_plants_use(tool):
+    made = tool.files()
+    used = set().union(*(tool._used(t) for n, t in made.items() if n.endswith('.obj')))
+    assert used <= tool.PLANT_MATERIALS
+    assert _defined(made[tool.MTL]) == tool.PLANT_MATERIALS
+    assert 'map_Kd' not in made[tool.MTL]
+
+
+def _defined(text):
+    return {line.split()[1] for line in text.splitlines() if line.startswith('newmtl ')}
+
+
+def test_ficus_stays_light(built):
+    _, _, faces, _ = _parse(built / 'Ficus_Planter.obj')
+    assert len(faces) < 40000
 
 
 def test_new_materials_are_in_the_shared_library(tool, built):
@@ -133,13 +173,13 @@ def test_new_materials_are_in_the_shared_library(tool, built):
 
 
 def test_hanging_plant_hangs_from_its_ring(built):
-    verts = _parse(built / 'plants' / 'Spider_Plant_Hanging.obj')[0]
+    verts = _parse(built / 'Spider_Plant_Hanging.obj')[0]
     top = verts[verts[:, 1] > verts[:, 1].max() - 2.0]
     assert np.abs(top[:, [0, 2]]).max() < 3.0       # the ring is over the axis
 
 
 def test_trough_runs_along_x(built):
-    verts = _parse(built / 'plants' / 'Planter_Trough_Long.obj')[0]
+    verts = _parse(built / 'Planter_Trough_Long.obj')[0]
     box = verts[verts[:, 1] < 5.0]
     size = box.max(axis=0) - box.min(axis=0)
     assert abs(size[0] - 150 * 0.5556) < 2.0 and abs(size[2] - 40 * 0.5556) < 2.0, size

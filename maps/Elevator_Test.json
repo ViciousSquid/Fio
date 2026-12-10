@@ -4064,7 +4064,7 @@
                     0.0,
                     0.0
                 ],
-                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "model_path": "assets/models/plants/Retro_Rubber_Plant.obj",
                 "type": "prop",
                 "io_enabled": true,
                 "sprite_path": "assets/sprites/pickup.png",
@@ -4111,7 +4111,7 @@
                     0.0,
                     0.0
                 ],
-                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "model_path": "assets/models/plants/Retro_Rubber_Plant.obj",
                 "type": "prop",
                 "io_enabled": true,
                 "sprite_path": "assets/sprites/pickup.png",
@@ -4393,7 +4393,7 @@
                     0.0,
                     0.0
                 ],
-                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "model_path": "assets/models/plants/Retro_Rubber_Plant.obj",
                 "type": "prop",
                 "io_enabled": true,
                 "sprite_path": "assets/sprites/pickup.png",
@@ -4675,7 +4675,7 @@
                     0.0,
                     0.0
                 ],
-                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "model_path": "assets/models/plants/Retro_Rubber_Plant.obj",
                 "type": "prop",
                 "io_enabled": true,
                 "sprite_path": "assets/sprites/pickup.png",
@@ -4722,7 +4722,7 @@
                     0.0,
                     0.0
                 ],
-                "model_path": "assets/models/Retro_Rubber_Plant.obj",
+                "model_path": "assets/models/plants/Retro_Rubber_Plant.obj",
                 "type": "prop",
                 "io_enabled": true,
                 "sprite_path": "assets/sprites/pickup.png",
