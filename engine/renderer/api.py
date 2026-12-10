@@ -410,6 +410,18 @@ class RendererOptions(Protocol):
         *alpha*: how opaque (the editor's ToolOpacity; None: half).
         *version* keys the uploaded buffer."""
 
+    def set_background_blend(self, next_path: str = "", blend: float = 0.0,
+                             preload=(), exposure_sky: str = "") -> None:
+        """Fade the panorama *next_path* in over the one
+        :meth:`Renderer.set_background_image` set, *blend* of the way (0..1;
+        ``""`` or 0: no fade) -- a map's sky cycle (engine.sky_cycle).
+        *preload* names panoramas to have ready for what comes next, so a
+        fade never waits for a file; *exposure_sky* the panorama a renderer
+        that exposes its frame by the sky's light measures it from (``""``:
+        the one shown). Called before every frame, after
+        ``set_background_image``; with nothing to fade, as
+        ``("", 0.0, (), "")``."""
+
     def draw_lens_water(self, drops, viewport) -> int:
         """Water on the camera's lens over the finished frame: *drops*
         ``[(x, y, radius, wetness, stretch)]`` (screen fractions, y down) in
