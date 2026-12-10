@@ -66,15 +66,15 @@ def surface_anisotropy():
 
 
 def set_surface_anisotropy_cap(amount):
-    """Ask surface textures for at most *amount* anisotropic filtering
-    (0 or 1: none; Settings > Advanced > Anisotropy); the driver's limit
-    still bounds it. Returns the cap kept."""
+    """Ask surface textures for at most *amount* anisotropic filtering,
+    2x to 16x (Settings > Advanced > Anisotropy); the driver's limit still
+    bounds it. Returns the cap kept."""
     global SURFACE_ANISOTROPY, _anisotropy_limit
     try:
         amount = float(amount)
     except (TypeError, ValueError):
         amount = 16.0
-    SURFACE_ANISOTROPY = max(0.0, min(16.0, amount))
+    SURFACE_ANISOTROPY = max(2.0, min(16.0, amount))
     _anisotropy_limit = None          # measured against the driver again
     return SURFACE_ANISOTROPY
 
@@ -849,7 +849,7 @@ class ResourcesMixin:
 
     def set_surface_anisotropy(self, amount):
         """Settings > Advanced > Anisotropy: at most *amount* anisotropic
-        filtering on surface textures (0: off), for those loaded from now on
+        filtering on surface textures (2x to 16x), for those loaded from now on
         and, with the GL context current, every one already loaded."""
         set_surface_anisotropy_cap(amount)
         limit = surface_anisotropy()
@@ -863,11 +863,22 @@ class ResourcesMixin:
             pass
         if not driver_has_it:
             return
-        value = limit if limit > 1.0 else 1.0
-        for name in set(self.texture_manager.values()):
+        value = limit if limit > 1.0 else 1.0       # 1.0: the driver has none
+        targets = [(gl.GL_TEXTURE_2D, name, value)
+                   for name in set(self.texture_manager.values())]
+        # A renderer's own textures (HD_High's normal/material maps) follow
+        # the setting too; an amount of None takes the surfaces'.
+        extra = getattr(self, '_extra_anisotropic_textures', None)
+        if extra is not None:
             try:
-                gl_state.glBindTexture(gl.GL_TEXTURE_2D, int(name))
-                gl.glTexParameterf(gl.GL_TEXTURE_2D, _TEXTURE_MAX_ANISOTROPY, value)
+                targets.extend((t, n, value if v is None else max(1.0, min(v, value)))
+                               for t, n, v in extra())
+            except Exception:
+                pass
+        for target, name, amount in targets:
+            try:
+                gl_state.glBindTexture(target, int(name))
+                gl.glTexParameterf(target, _TEXTURE_MAX_ANISOTROPY, float(amount))
             except Exception:
                 pass
         gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)

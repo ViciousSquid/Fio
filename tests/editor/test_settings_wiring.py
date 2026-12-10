@@ -180,7 +180,7 @@ def test_advanced_graphics_live_on_their_own_tab_reached_from_display(qt_app):
         dialog.advanced_graphics_button.click()
         assert dialog.tabs.currentWidget() is dialog.advanced_tab
         labels = [dialog.anisotropy_combo.itemText(i) for i in range(dialog.anisotropy_combo.count())]
-        assert labels == ["Off", "2x", "4x", "8x", "16x"]
+        assert labels == ["2x", "4x", "8x", "16x"], "2x is the least: no Off"
         assert dialog.anisotropy_combo.currentData() == 16, "16x unless set"
     finally:
         dialog.deleteLater()
@@ -205,10 +205,80 @@ def test_anisotropy_is_saved_and_read_back(qt_app):
 
 
 @pytest.mark.parametrize("stored, expected", [
-    (None, 16), ("0", 0), ("1", 0), ("8", 8), ("12", 8), ("64", 16), ("x", 16)])
+    (None, 16), ("0", 2), ("1", 2), ("2", 2), ("8", 8), ("12", 8), ("64", 16), ("x", 16)])
 def test_read_anisotropy(stored, expected):
     from engine.texture_filtering import read_anisotropy
     config = configparser.ConfigParser()
     if stored is not None:
         config['Renderer'] = {'anisotropy': stored}
     assert read_anisotropy(config) == expected
+
+
+@pytest.mark.parametrize("answers, changed", [
+    (("no", "no"), []),
+    (("yes", "no"), ["Low-power Mode"]),
+    (("no", "yes"), ["Dynamic Shadows"]),
+    (("yes", "yes"), ["Low-power Mode", "Dynamic Shadows"]),
+])
+def test_auto_detect_asks_yes_or_no_for_each_setting(qt_app, monkeypatch, answers, changed):
+    from PyQt5.QtWidgets import QMessageBox
+    config = configparser.ConfigParser()
+    dialog = _dialog(config)
+    asked = []
+    try:
+        monkeypatch.setattr(dialog, '_detect_lowpower_platform',
+                            lambda: (True, "Raspberry Pi 4"))
+        dialog.lowpower_mode_checkbox.setChecked(False)
+        dialog.shadows_enabled_checkbox.setChecked(True)
+        replies = iter(answers)
+
+        def question(parent, title, text, buttons, default):
+            asked.append(text)
+            assert default == QMessageBox.No, "No unless the user says yes"
+            return QMessageBox.Yes if next(replies) == "yes" else QMessageBox.No
+        monkeypatch.setattr(QMessageBox, 'question', staticmethod(question))
+        assert dialog._auto_detect_renderer_settings() == changed
+        assert len(asked) == 2, "one question per setting"
+        assert all("Raspberry Pi 4" in text for text in asked)
+        assert "Low-power Mode ON" in asked[0] and "Dynamic Shadows OFF" in asked[1]
+        assert dialog.lowpower_mode_checkbox.isChecked() is ("Low-power Mode" in changed)
+        assert dialog.shadows_enabled_checkbox.isChecked() is ("Dynamic Shadows" not in changed)
+    finally:
+        dialog.deleteLater()
+
+
+def test_auto_detect_asks_only_about_settings_that_differ(qt_app, monkeypatch):
+    from PyQt5.QtWidgets import QMessageBox
+    config = configparser.ConfigParser()
+    dialog = _dialog(config)
+    asked = []
+    try:
+        monkeypatch.setattr(dialog, '_detect_lowpower_platform',
+                            lambda: (True, "Raspberry Pi 4"))
+        dialog.lowpower_mode_checkbox.setChecked(True)      # already suits
+        dialog.shadows_enabled_checkbox.setChecked(True)
+        monkeypatch.setattr(QMessageBox, 'question', staticmethod(
+            lambda parent, title, text, *a: asked.append(text) or QMessageBox.Yes))
+        assert dialog._auto_detect_renderer_settings() == ["Dynamic Shadows"]
+        assert len(asked) == 1 and "Dynamic Shadows" in asked[0]
+    finally:
+        dialog.deleteLater()
+
+
+def test_auto_detect_asks_nothing_when_the_settings_already_suit(qt_app, monkeypatch):
+    from PyQt5.QtWidgets import QMessageBox
+    config = configparser.ConfigParser()
+    dialog = _dialog(config)
+    try:
+        monkeypatch.setattr(dialog, '_detect_lowpower_platform', lambda: (False, "Desktop GPU"))
+        dialog.lowpower_mode_checkbox.setChecked(False)
+        dialog.shadows_enabled_checkbox.setChecked(True)
+        told = []
+        monkeypatch.setattr(QMessageBox, 'question', staticmethod(
+            lambda *a, **k: pytest.fail("nothing to ask")))
+        monkeypatch.setattr(QMessageBox, 'information', staticmethod(
+            lambda parent, title, text: told.append(text)))
+        assert dialog._auto_detect_renderer_settings() == []
+        assert told and "nothing to change" in told[0]
+    finally:
+        dialog.deleteLater()

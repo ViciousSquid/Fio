@@ -291,33 +291,51 @@ class SettingsWindow(QDialog):
             self.lowpower_detected_label.setText(f"✓ {reason}")
             self.lowpower_detected_label.setStyleSheet("color: #90EE90;")
     
-    def _auto_detect_renderer_settings(self):
-        is_low_power, reason = self._detect_lowpower_platform()
-        
+    def _auto_detect_settings_for(self, is_low_power):
+        """(checkbox, suggested value, setting, why) Auto-Detect suggests."""
         if is_low_power:
-            self.lowpower_mode_checkbox.setChecked(True)
-            self.shadows_enabled_checkbox.setChecked(False)
+            return [
+                (self.lowpower_mode_checkbox, True, "Low-power Mode",
+                 "a smaller light budget, for low-power hardware"),
+                (self.shadows_enabled_checkbox, False, "Dynamic Shadows",
+                 "shadow maps cost the most on low-power hardware"),
+            ]
+        return [
+            (self.lowpower_mode_checkbox, False, "Low-power Mode",
+             "the full light budget"),
+            (self.shadows_enabled_checkbox, True, "Dynamic Shadows",
+             "this hardware can afford shadow maps"),
+        ]
+
+    def _auto_detect_renderer_settings(self):
+        """Detect the hardware and offer each setting that suits it, one
+        Yes/No at a time: a setting changes only when the user says yes to
+        it. Returns the names of the settings changed."""
+        is_low_power, reason = self._detect_lowpower_platform()
+        offers = [o for o in self._auto_detect_settings_for(is_low_power)
+                  if o[0].isChecked() != o[1]]
+        title = "Auto-Detect Best Settings"
+        if not offers:
             QMessageBox.information(
-                self,
-                "Auto-Detect Complete",
+                self, title,
+                f"Detected: {reason}\n\nThe current settings already suit it; "
+                "nothing to change.")
+            return []
+        changed = []
+        for index, (checkbox, value, name, why) in enumerate(offers, 1):
+            now = "ON" if checkbox.isChecked() else "OFF"
+            then = "ON" if value else "OFF"
+            answer = QMessageBox.question(
+                self, f"{title} ({index} of {len(offers)})",
                 f"Detected: {reason}\n\n"
-                "Applied low-power settings:\n"
-                "• Low-power Mode: ON\n"
-                "• Dynamic Shadows: OFF\n\n"
-                "These settings improve performance on low-power hardware."
-            )
-        else:
-            self.lowpower_mode_checkbox.setChecked(False)
-            self.shadows_enabled_checkbox.setChecked(True)
-            QMessageBox.information(
-                self,
-                "Auto-Detect Complete", 
-                f"Detected: {reason}\n\n"
-                "Applied standard settings:\n"
-                "• Low-power Mode: OFF (full light budget)\n"
-                "• Dynamic Shadows: ON\n\n"
-                "Full quality rendering enabled."
-            )
+                f"Suggested: {name} {then} (now {now})\n"
+                f"Why: {why}.\n\n"
+                f"Turn {name} {then}?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer == QMessageBox.Yes:
+                checkbox.setChecked(value)
+                changed.append(name)
+        return changed
 
     def _create_advanced_tab(self):
         """Advanced graphics: texture filtering, the window Play's kiosk mode
