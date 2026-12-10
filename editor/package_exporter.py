@@ -157,6 +157,11 @@ class PackageExporter:
                     # One odd model is reported, not the end of the export.
                     pending.extend(companion_assets(name, sources.read(name),
                                                     self.errors))
+                    # Its collision file (engine.collision_file), when it has
+                    # one: the shape it collides as in Play.
+                    collision = posixpath.splitext(name)[0] + '.collision.json'
+                    if collision in sources.sources:
+                        pending.append(collision)
 
             # ---- 4. Assemble next to the destination, then swap it in ----
             with atomic_output(output_path, binary=True) as handle:

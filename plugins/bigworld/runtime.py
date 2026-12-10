@@ -145,6 +145,10 @@ class BigWorldSession:
     BUILD_RESORT = 256.0
     #: Props built per budget check.
     BUILD_CHUNK = 4
+    #: The nearest queued props whose model files are read ahead, on the
+    #: collision runtime's background thread (LogicCollision.read_ahead),
+    #: each drain; one not urgent waits in the queue until its read is done.
+    READ_AHEAD = 32
 
     def __init__(self, logic, activation_radius: float = DEFAULT_ACTIVATION_RADIUS,
                  deactivation_radius: float = DEFAULT_DEACTIVATION_RADIUS,
@@ -811,6 +815,13 @@ class BigWorldSession:
             self._build_order_at = (px, pz)
         order = self._build_order
         urgent2 = self.BUILD_URGENT_RADIUS ** 2
+        # The nearest props' model files, read on a background thread before
+        # they are built: a first read of a detailed model is a stall.
+        read_ahead = getattr(runtime, "read_ahead", None)
+        ready = getattr(runtime, "read_ready", None)
+        if read_ahead is not None and order:
+            read_ahead(order[-1:-self.READ_AHEAD - 1:-1])
+        waiting = []
         started = time.perf_counter()
         built = 0
         urgent = False
@@ -828,18 +839,28 @@ class BigWorldSession:
                     if over and not near:
                         break                   # nearest first: the rest wait
                     order.pop()
+                    if not near and ready is not None and not ready(thing):
+                        # Its model is still being read: it waits, the
+                        # props behind it go on.
+                        waiting.append(thing)
+                        if len(waiting) >= self.READ_AHEAD:
+                            break
+                        continue
                     del pending[id(thing)]
                     urgent = urgent or near
                     chunk.append(thing)
                 if not chunk:
                     break
                 built += build(chunk, file=False)
+            order.extend(reversed(waiting))     # nearest stays last
+            waiting = []
             if urgent or not pending:
                 runtime.file_built_collision()
         except Exception as exc:
             # Never let a late build take the streaming tick down.
             print(f"[bigworld] building deferred collision failed: {exc}")
             pending.clear()
+            waiting = []
             self._build_order = []
         if not pending:
             self._build_order = []

@@ -115,6 +115,16 @@ def _count_reads(monkeypatch):
         reads.append(path)
         return real(self, path, *args, **kwargs)
     monkeypatch.setattr(obj_loader.OBJLoader, "load", load)
+    # Collision reads positions and faces with the bulk reader, the full
+    # loader only for what that leaves to it: a read is either.
+    quick = obj_loader.obj_collision_mesh
+
+    def collision_mesh(path):
+        found = quick(path)
+        if found is not None:
+            reads.append(path)
+        return found
+    monkeypatch.setattr(obj_loader, "obj_collision_mesh", collision_mesh)
     return reads
 
 

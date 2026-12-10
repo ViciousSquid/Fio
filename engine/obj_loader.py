@@ -165,10 +165,116 @@ def obj_vertices(filepath):
         return None
     if '\r' in text:
         text = text.replace('\r\n', '\n').replace('\r', '\n')
-    up_tag = scale = None
-    for comment in _comment_lines(text):
-        up_tag = up_axis_tag(comment) or up_tag
-        scale = scale_tag(comment) or scale
+    lines = text.split('\n')
+    heads = np.array([line[:2] for line in lines])
+    if (np.char.startswith(heads, ' ') | np.char.startswith(heads, '\t')
+            | (heads == 'v\t')).any():
+        return _vertices_of(text)
+    return _line_vertices(text, lines, heads == 'v ')
+
+
+_FACE_TAIL = re.compile(r'(?<=[0-9])/\S*')
+#: Ends each face in the text obj_collision_mesh parses in one go (a file
+#: holding it is read the slow way).
+_FACE_END = '-987654321'
+
+
+
+def obj_collision_mesh(filepath):
+    """An OBJ file's ``(vertices, triangles)`` for collision: the vertices
+    as :func:`obj_vertices` gives them (``OBJLoader.load``'s, tags
+    applied) and each face fanned into triangles of vertex indices
+    ``(m, 3)`` int64 -- what loading it with :class:`OBJLoader` and fanning
+    its faces gives, in a fraction of the time (no texture coordinates,
+    normals or materials, and the faces parsed in bulk). None when the file
+    holds what only the full parser reads the same way (a face before the
+    last vertex, an index that is relative, missing or out of range, a
+    coordinate that does not parse, more than the caps): load it with
+    :class:`OBJLoader` instead."""
+    text = _read_text(filepath)
+    if text is None:
+        return None
+    if '\r' in text:
+        text = text.replace('\r\n', '\n').replace('\r', '\n')
+    lines = text.split('\n')
+    heads = np.array([line[:2] for line in lines])
+    is_vertex, is_face = heads == 'v ', heads == 'f '
+    # A record indented or tab-separated: the regular-expression reader
+    # (or OBJLoader) takes it.
+    if (np.char.startswith(heads, ' ') | np.char.startswith(heads, '\t')
+            | (heads == 'v\t') | (heads == 'f\t')).any():
+        return None
+    vertices = _line_vertices(text, lines, is_vertex)
+    if vertices is None:
+        return None
+    face_rows = np.flatnonzero(is_face)
+    if not len(face_rows):
+        return vertices, np.zeros((0, 3), dtype=np.int64)
+    if _FACE_END in text:
+        return None
+    # Every face's vertex indices in one pass: the /vt/vn tails dropped,
+    # _FACE_END after each face, the lot parsed in C.
+    block = _FACE_TAIL.sub('', (' %s\n' % _FACE_END).join([lines[i][2:] for i in face_rows]))
+    block += ' ' + _FACE_END
+    try:
+        words = np.fromstring(block, dtype=np.int64, sep=' ')
+    except ValueError:
+        return None                     # a word, a missing index ("f /1/1")
+    ends = np.flatnonzero(words == int(_FACE_END))
+    if len(ends) != len(face_rows):
+        # Read short (a word, a missing index as in "f /1/1"): the text
+        # ends with _FACE_END, which only a whole reading reaches.
+        return None
+    counts = np.diff(np.concatenate(([-1], ends))) - 1
+    kept = counts >= 3                  # OBJLoader skips a face of fewer
+    per_face = counts[kept] - 2
+    total = int(per_face.sum())
+    if total > MAX_OBJ_TRIANGLES:
+        return None
+    if total == 0:
+        return vertices, np.zeros((0, 3), dtype=np.int64)
+    corners = words[words != int(_FACE_END)]
+    corners = corners[np.repeat(kept, counts)]
+    counts = counts[kept]
+    # Each face may name only the vertices read before it (OBJLoader
+    # resolves an index against those).
+    seen = np.cumsum(is_vertex)[face_rows][kept]
+    if corners.min() < 1 or (corners > np.repeat(seen, counts)).any():
+        return None                     # relative, zero or not read yet
+    corners -= 1
+    starts = np.concatenate(([0], np.cumsum(counts)[:-1]))
+    face_of = np.repeat(np.arange(len(per_face)), per_face)
+    k = np.arange(total) - np.repeat(np.cumsum(per_face) - per_face, per_face) + 1
+    first = starts[face_of]
+    index = np.stack((first, first + k, first + k + 1), axis=1)
+    return vertices, corners[index]
+
+
+def _line_vertices(text, lines, is_vertex):
+    """:func:`_vertices_of`, from *text* already split into *lines*, the
+    ``v`` records at *is_vertex*: three coordinates a line parsed in C. Any
+    other shape of line (a w, a word) reads short or long, and the regular
+    expression reads them instead."""
+    rows = np.flatnonzero(is_vertex)
+    if len(rows) > MAX_OBJ_VERTEX_RECORDS:
+        return None
+    try:
+        vertices = (np.fromstring(' '.join([lines[i][2:] for i in rows]),
+                                  dtype=np.float64, sep=' ')
+                    if len(rows) else np.zeros(0))
+    except ValueError:
+        vertices = np.zeros(0)          # a word: the regular expression's
+
+    if len(vertices) == 3 * len(rows):
+        return _oriented(text, vertices.reshape(-1, 3))
+    vertices = _vertices_of(text)
+    if vertices is None or len(vertices) != len(rows):
+        return None
+    return vertices
+
+
+def _vertices_of(text):
+    """:func:`obj_vertices` of OBJ *text* (newlines already \\n)."""
     rows = _VERTEX_LINE.findall(text)
     if len(rows) > MAX_OBJ_VERTEX_RECORDS:
         return None
@@ -176,6 +282,15 @@ def obj_vertices(filepath):
         vertices = np.array(rows, dtype=np.float64).reshape(-1, 3)
     except ValueError:
         return None
+    return _oriented(text, vertices)
+
+
+def _oriented(text, vertices):
+    """*vertices* read from OBJ *text*, its up-axis and scale tags applied."""
+    up_tag = scale = None
+    for comment in _comment_lines(text):
+        up_tag = up_axis_tag(comment) or up_tag
+        scale = scale_tag(comment) or scale
     if detect_up_axis(vertices, up_tag) == 'z':
         vertices = np.stack((vertices[:, 0], vertices[:, 2], -vertices[:, 1]), axis=1)
     if scale and scale != 1.0:

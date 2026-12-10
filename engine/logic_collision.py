@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import os
+import threading
 from itertools import chain
 
 import numpy as np
@@ -104,6 +105,27 @@ _SIMPLE_MESH_LIMIT = 256
 #: corner, so many more than the meshes.
 _MODEL_BOUNDS = {}
 _MODEL_BOUNDS_LIMIT = 4096
+#: The one background thread model files are read on ahead of a deferred
+#: build (LogicCollision.read_ahead), made when first wanted.
+_READER = None
+_READER_LOCK = threading.Lock()
+
+
+def _finite_nonzero(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return False
+    return value != 0.0 and math.isfinite(value)
+
+
+def _reader():
+    global _READER
+    with _READER_LOCK:
+        if _READER is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _READER = ThreadPoolExecutor(max_workers=1, thread_name_prefix='collision-read')
+        return _READER
 
 
 COLLISION_KEYS = (
@@ -334,6 +356,74 @@ class LogicCollision:
         #: together by file_built_collision.
         self._unfiled = []
         self._unfiled_at = None
+
+    # -- reading model files ahead of a deferred build --------------------
+    @staticmethod
+    def read_key(thing):
+        """What building *thing*'s collision reads from its model file:
+        ``(model path, shape, body)`` -- shape 'aabb', 'mesh' or 'simple',
+        body whether it is a prop_physics (its own box is the model's
+        bounds) -- or None when it reads nothing (no model, an authored
+        collision_size, a billboard)."""
+        props = getattr(thing, 'properties', None) or {}
+        path = model_file_path(props.get('model_path', ''))
+        if not path or str(props.get('render_mode', 'model')).lower() == 'billboard':
+            return None
+        size = props.get('collision_size')
+        if (isinstance(size, (list, tuple)) and len(size) == 3
+                and any(_finite_nonzero(v) for v in size)):
+            return None
+        shape = str(props.get('collision_shape', 'aabb')).lower()
+        if shape not in ('mesh', 'simple'):
+            shape = 'aabb'
+        return path, shape, props.get('type') == 'prop_physics'
+
+    def read_ahead(self, things, limit=8):
+        """Start reading, on a background thread, the model files that
+        building *things*' collision will read (up to *limit* new ones), so
+        that the build, when it comes, finds them read: a first read of a
+        detailed model -- parsing it, simplifying it -- takes a few hundred
+        milliseconds, a stall if a tick does it."""
+        reads = self._reads
+        for thing in things:
+            key = self.read_key(thing)
+            if key is None or key in reads:
+                continue
+            if limit <= 0:
+                break
+            limit -= 1
+            reads[key] = _reader().submit(self._read_for, key)
+
+    def read_ready(self, thing):
+        """Whether building *thing*'s collision can go ahead without waiting
+        on its model file: nothing to read, or read_ahead has read it (a
+        thing it was never asked about is ready: the build reads it)."""
+        key = self.read_key(thing)
+        if key is None:
+            return True
+        future = self._reads.get(key)
+        return future is None or future.done()
+
+    def _read_for(self, key):
+        """Fill the caches the build reads (on the background thread)."""
+        path, shape, body = key
+        try:
+            if shape == 'aabb' or body:
+                self.compute_model_bounds(path)
+            if shape == 'simple' and self.simple_mesh(path) is not None:
+                return
+            if shape != 'aabb':
+                self._model_file_mesh(path)
+        except Exception as exc:                     # the build reports it
+            debug_log("Collision", f"Reading {path} ahead failed: {exc}")
+
+    def stop_reading_ahead(self):
+        """Forget what read_ahead read, and drop the reads not started yet."""
+        for future in getattr(self, '_reads', {}).values():
+            future.cancel()
+        #: What read_ahead has read, or is reading, on the background
+        #: thread: read keys (:meth:`read_key`) -> their futures.
+        self._reads = {}
 
     # -- deferred model collision -----------------------------------------
     def defer_model_collision(self, things):
@@ -811,6 +901,8 @@ class LogicCollision:
         self._model_file_bounds = {}
         self._built_mesh = None
         self._placed_meshes = {}
+        # What was read ahead went into the caches just dropped.
+        self.stop_reading_ahead()
 
     def simple_mesh(self, model_path):
         """A model's simplified collision (engine.collision_simplify) in its
@@ -929,25 +1021,35 @@ class LogicCollision:
             # on the logic thread. The same origin repair the drawn model
             # and its bounds get (compute_model_bounds), then each face
             # as a fan of triangles.
-            from .obj_loader import OBJLoader
-            loader = OBJLoader()
-            if package:
-                loader = load_model(model_path, package)
-            if loader is None or (not package and not loader.load(full_path)):
-                debug_log("Collision", f"OBJLoader failed to load {model_path}")
-                return None
-            source = np.asarray(loader.vertices, dtype=np.float32)
+            from .obj_loader import OBJLoader, obj_collision_mesh
+            # Positions and faces only, parsed in bulk (engine.obj_loader
+            # .obj_collision_mesh): what the full loader gives, at a third of
+            # the time; the full loader for what only it reads the same way.
+            quick = None if package else obj_collision_mesh(full_path)
+            if quick is not None:
+                source = quick[0].astype(np.float32)
+                all_tris = quick[1]
+            else:
+                loader = OBJLoader()
+                if package:
+                    loader = load_model(model_path, package)
+                if loader is None or (not package and not loader.load(full_path)):
+                    debug_log("Collision", f"OBJLoader failed to load {model_path}")
+                    return None
+                source = np.asarray(loader.vertices, dtype=np.float32)
+                all_tris = None
             if source.size == 0:
                 return None
             source_min, source_max = source.min(axis=0), source.max(axis=0)
             centre = (source_min + source_max) * 0.5
             threshold = np.maximum((source_max - source_min) * 2.0, 2.0)
             all_verts = source - np.where(np.abs(centre) > threshold, centre, 0.0)
-            all_tris = []
-            for face in loader.faces:
-                corners = [c[0] for c in face['vertices']]
-                for k in range(1, len(corners) - 1):
-                    all_tris.append((corners[0], corners[k], corners[k + 1]))
+            if all_tris is None:
+                all_tris = []
+                for face in loader.faces:
+                    corners = [c[0] for c in face['vertices']]
+                    for k in range(1, len(corners) - 1):
+                        all_tris.append((corners[0], corners[k], corners[k + 1]))
         else:
             # GLBLoader is pure file I/O + JSON parsing — zero OpenGL calls.
             from .glb_loader import GLBLoader
