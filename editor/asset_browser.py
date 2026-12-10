@@ -2188,8 +2188,8 @@ class AssetBrowserTab(QWidget):
             config = getattr(self.editor, 'config', None)
             hide_pack_models = (
                 self.is_model_tab and at_root and not loose and pack is None
-                and config is not None
-                and config.getboolean('AssetBrowser', 'HideFiopakModels', fallback=True)
+                and (config is None or config.getboolean(
+                    'AssetBrowser', 'HideFiopakModels', fallback=True))
             )
             if hide_pack_models:
                 from engine.asset_archives import asset_archive_name
