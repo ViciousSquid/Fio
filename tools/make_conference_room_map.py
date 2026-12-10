@@ -11,9 +11,10 @@ from ``tools/make_office_floor.py``: the room, its north wall and
 door (locked: there is no corridor behind it here), its east wall, the
 furniture and the lights. The PlayerStart stands inside the door.
 
-In Play the room goes slowly from a bright day to the evening (the
-PlayerStart's ``sky_cycle``, :mod:`engine.sky_cycle`): a new time of day
-every three and a half minutes, the city panorama, the daylight through
+In Play the room goes slowly round a whole day, from a bright day through
+the evening and the night to dawn and back (the PlayerStart's looping
+``sky_cycle``, :mod:`engine.sky_cycle`): a new time of day every three and
+a half minutes, the city panorama, the daylight through
 the glass, the room's own lights and the HD grade changing with it. The
 panoramas are made by ``tools/make_city_evening_panoramas.py``.
 
@@ -39,19 +40,21 @@ OUT = os.path.join(ROOT, 'maps', 'conference_room.json')
 #: the wall either side of the doorway, its lintel, threshold and casing.
 NORTH_WALL = ('South_Wall_0', 'South_Wall_1', 'Lintel_0', 'Threshold_0', 'Casing_0')
 
-#: Real seconds from one time of day to the next: the whole day-to-evening
-#: change takes four of them, a quarter of an hour.
+#: Real seconds from one time of day to the next: the whole day, round from
+#: daylight through the night and back, takes eight of them, 28 minutes.
 STAGE_SECONDS = 210
 DAYLIGHT = 'Rooms/Conf_Daylight_*'
 FILL = 'Rooms/Conf_Fill_*'
 LED = 'Rooms/LED_Spill_*'
+PENDANT = 'Rooms/Conf_Pendant_Light_*'
 
 
-def _stage(name, sky, look, daylight, fill, led):
+def _stage(name, sky, look, daylight, fill, led, pendant):
     """One keyframe: *look* the HD grade (tint, saturation, contrast,
     exposure, bloom, vignette), the lights as (colour, intensity
-    multiplier) pairs for the daylight volumes, the warm ceiling fills and
-    the LED wall's spills."""
+    multiplier) pairs for the daylight volumes and the warm ceiling fills,
+    and intensity multipliers for the LED wall's spills (their colour is the
+    screen's) and the pendant strip's lamps (their own warm white)."""
     tint, saturation, contrast, exposure, bloom, vignette = look
     return {
         'name': name,
@@ -63,35 +66,49 @@ def _stage(name, sky, look, daylight, fill, led):
             {'match': DAYLIGHT, 'colour': list(daylight[0]), 'intensity': daylight[1]},
             {'match': FILL, 'colour': list(fill[0]), 'intensity': fill[1]},
             {'match': LED, 'intensity': led},
+            {'match': PENDANT, 'intensity': pendant},
         ],
     }
 
 
-#: The room from a bright working day to the evening: cool clean daylight
-#: through the glass, then the low sun warming it, dusk turning it pink and
-#: violet, and an evening in which the daylight has gone and the room is lit
-#: by its warm ceiling fills, the LED wall's blue and violet spill and the
-#: city's lights outside, under a cooler, darker grade.
+#: The room's whole day, round and round: cool clean daylight (about
+#: 6000 K) through the glass, the low sun warming it to golden hour (about
+#: 3200 K), dusk turning it pink and violet, then evening and night with
+#: the daylight gone -- a deep blue city beyond the glass and the room lit
+#: by its tungsten fills (about 2800 K), the pendant strip and the LED
+#: wall's coloured spill, bright enough to see all of it -- then a cool
+#: pink dawn as the room's lights ease back, and a morning that becomes the
+#: day again. The interior lights ramp up and down the whole way round;
+#: the last keyframe changes into the first, so the loop has no seam.
 SKY_CYCLE = {
     'stage_seconds': STAGE_SECONDS,
-    'loop': False,
+    'loop': True,
     'ease': 'smooth',
     'keyframes': [
         _stage('Day', 'day',
                ((246, 250, 255), 1.02, 1.05, 0.0, 0.10, 0.20),
-               ((236, 243, 255), 1.0), ((255, 236, 214), 1.0), 1.0),
+               ((240, 245, 255), 1.0), ((255, 236, 214), 1.0), 1.0, 1.0),
         _stage('Late afternoon', 'late_afternoon',
                ((255, 250, 240), 1.05, 1.06, -0.05, 0.12, 0.21),
-               ((255, 242, 222), 0.92), ((255, 232, 204), 1.1), 1.0),
+               ((255, 238, 216), 0.92), ((255, 228, 196), 1.15), 1.0, 1.0),
         _stage('Golden hour', 'golden_hour',
-               ((255, 232, 200), 1.12, 1.08, -0.15, 0.18, 0.24),
-               ((255, 192, 122), 0.72), ((255, 214, 170), 1.3), 1.1),
+               ((255, 230, 196), 1.14, 1.08, -0.14, 0.18, 0.24),
+               ((255, 192, 128), 0.75), ((255, 210, 160), 1.5), 1.15, 1.15),
         _stage('Dusk', 'dusk',
-               ((238, 216, 242), 1.06, 1.08, -0.35, 0.24, 0.28),
-               ((218, 150, 205), 0.30), ((255, 204, 160), 1.6), 1.35),
+               ((238, 216, 242), 1.08, 1.08, -0.28, 0.24, 0.27),
+               ((214, 150, 205), 0.30), ((255, 200, 146), 2.2), 1.6, 1.45),
         _stage('Evening', 'evening',
-               ((214, 224, 255), 0.98, 1.12, -0.35, 0.32, 0.32),
-               ((120, 140, 220), 0.05), ((255, 196, 148), 2.4), 2.2),
+               ((220, 226, 255), 1.06, 1.10, -0.26, 0.30, 0.29),
+               ((110, 132, 220), 0.06), ((255, 190, 128), 3.2), 2.5, 1.85),
+        _stage('Night', 'night',
+               ((210, 220, 255), 1.08, 1.10, -0.22, 0.32, 0.29),
+               ((70, 92, 180), 0.04), ((255, 184, 116), 3.8), 2.9, 2.1),
+        _stage('Dawn', 'dawn',
+               ((240, 226, 246), 1.06, 1.06, -0.24, 0.22, 0.25),
+               ((196, 172, 222), 0.28), ((255, 196, 138), 2.5), 1.9, 1.55),
+        _stage('Morning', 'day',
+               ((255, 246, 236), 1.04, 1.05, -0.06, 0.12, 0.21),
+               ((255, 240, 226), 0.78), ((255, 226, 196), 1.3), 1.15, 1.1),
     ],
 }
 
@@ -112,7 +129,7 @@ def brushes():
 #: at z -660, its underside CONF_CEILING - 34) gives off its warm light:
 #: PENDANT_LAMPS lamps in a row just under it, in its colour. (Lamps rather
 #: than an emissive brush, which Classic would draw unlit, dimmer than the
-#: strip looks now.) Not in the sky cycle: it is on all day.
+#: strip looks now.) On all day; the sky cycle brings it up at night.
 PENDANT_LAMPS = 3
 PENDANT_X = (-412.0, -232.0)
 PENDANT_Z = -660.0

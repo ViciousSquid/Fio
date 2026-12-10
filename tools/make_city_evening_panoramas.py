@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the city panorama at four later times of day, made from the day one.
+"""Write the city panorama at six other times of day, made from the day one.
 
     python3 tools/make_city_evening_panoramas.py [--preview DIR]
 
@@ -15,7 +15,12 @@ city at midday. This derives, deterministically and from it alone:
   street lights coming on;
 * ``city_evening_panorama.webp`` -- blue hour: a deep indigo sky over a dark
   city of lit windows, street lights along the roads and red beacons on the
-  tallest towers.
+  tallest towers;
+* ``city_night_panorama.webp`` -- deep night: a near-black blue sky with
+  stars, the city dark but for its lit windows, street lights and beacons;
+* ``city_dawn_panorama.webp`` -- pre-dawn into dawn: the sun's glow on the
+  other side of the sky, a cool blue sky turning pink at the horizon, the
+  city's lights fading.
 
 How it is done, with numpy and Pillow only:
 
@@ -450,8 +455,30 @@ STAGES = {
         light=(0.30, 0.36, 0.56), exposure=0.24, contrast=0.9, shadow=(0.6, 0.7, 1.0),
         warm_faces=(255, 160, 110), warm_amount=0.0, reflect=0.35, silhouette=0.82,
         windows=0.22, window_gain=1.15, street=1.0, beacons=1.0, city_glow=0.30, stars=0.6),
+    'night': dict(
+        haze=0.75, haze_shade=0.5,
+        sun_v=0.62, sun_size=0.05, sun_glow=(60, 60, 100), glow_strength=0.0,
+        zenith=(3, 5, 16), mid=(8, 14, 38), horizon=(22, 30, 64),
+        horizon_height=0.09,
+        cloud_lit=(34, 38, 66), cloud_shade=(8, 10, 22), cloud_opacity=0.8,
+        cloud_sun=(40, 40, 70),
+        light=(0.20, 0.24, 0.42), exposure=0.15, contrast=0.9, shadow=(0.55, 0.65, 1.0),
+        warm_faces=(255, 160, 110), warm_amount=0.0, reflect=0.25, silhouette=0.9,
+        windows=0.17, window_gain=1.15, street=1.0, beacons=1.0, city_glow=0.36, stars=1.0),
+    # The sun comes up on the far side of the sky from where it set.
+    'dawn': dict(
+        sun_u=SUN_U + 0.5,
+        haze=0.55, haze_shade=0.7,
+        sun_v=0.49, sun_size=0.06, sun_glow=(255, 172, 150), glow_strength=0.8,
+        zenith=(36, 50, 104), mid=(116, 118, 170), horizon=(242, 176, 170),
+        horizon_height=0.14,
+        cloud_lit=(255, 190, 190), cloud_shade=(88, 86, 124), cloud_opacity=0.92,
+        cloud_sun=(255, 160, 140),
+        light=(0.60, 0.60, 0.76), exposure=0.40, contrast=0.9, shadow=(0.72, 0.74, 1.05),
+        warm_faces=(255, 180, 170), warm_amount=0.08, reflect=0.38, silhouette=0.45,
+        windows=0.07, window_gain=0.9, street=0.45, beacons=0.5, city_glow=0.08, stars=0.12),
 }
-ORDER = ('late_afternoon', 'golden_hour', 'dusk', 'evening')
+ORDER = ('late_afternoon', 'golden_hour', 'dusk', 'evening', 'night', 'dawn')
 
 
 def make_sky(day, p):
@@ -466,7 +493,8 @@ def make_sky(day, p):
     colour = hor * (1 - t1) + mid * t1
     colour = colour * (1 - t2) + zen * t2
     # Round the sun: its glow, wide and warm, stronger near the horizon.
-    du = np.minimum(np.abs(u - SUN_U), 1 - np.abs(u - SUN_U)) * 2.0
+    sun_u = p.get('sun_u', SUN_U) % 1.0
+    du = np.minimum(np.abs(u - sun_u), 1 - np.abs(u - sun_u)) * 2.0
     dv = (v - p['sun_v']) * 1.0
     dist = np.sqrt(du * du + dv * dv)
     glow = rgb(*p['sun_glow'])
