@@ -2417,9 +2417,6 @@ def dress_stairs(s, rng):
         for xr, sgn in ((x0, 1.0), (x1, -1.0)):
             xa, xb = sorted((xr + sgn * 2.0, xr + sgn * 5.0))
             box(s.name + '_Rail', (xa, top + 50.0, z0), (xb, top + 52.5, z0 + 20.0), T + 'paint_orange.png', per=16.0)
-    # Under the landing's edge, a soffit hiding the flight's top.
-    box(s.name + '_Soffit', (x0, FLOOR - 40.0, land), (x1, FLOOR - 16.0, land + 40.0), T + 'concrete_board.png',
-        per=64.0)
     sign(s, 'S', s.cx - 13.0, 0, y0=FLOOR - s.y + 128.0)
     wall_model(s, 'W' if s.x0 < 0 else 'E', s.z0 + 40.0, 'Exit_Sign_70s', FLOOR - s.y + 130.0, 0.0, 0.0)
 
@@ -3062,6 +3059,12 @@ def build(out_path=OUT, seed=1978):
     data = {k: v for k, v in base.items() if k not in ('brushes', 'things')}
     data['brushes'] = BRUSHES + list(hall_brushes)
     data['things'] = [start] + THINGS.out
+    try:
+        import office_1970s_speakers
+    except ImportError:
+        office_1970s_speakers = None
+    if office_1970s_speakers is not None:
+        print('speakers: %s' % office_1970s_speakers.add(data))
     with open(out_path, 'w') as handle:
         json.dump(data, handle, separators=(',', ':'))
     kinds = {}

@@ -37,6 +37,14 @@
   },
   "inconsistencies": {}
  },
+ "Email_Terminals_Test.json": {
+  "brushes": 20,
+  "digest": "8e5212a4532eb371864edbb75325713c110552998e116453e74a1d981c8d2755",
+  "encodings": {
+   "box": 20
+  },
+  "inconsistencies": {}
+ },
  "Fog_Test.json": {
   "brushes": 7,
   "digest": "cf2de7f6b57cf30ceb1075df4c0d27587f70b372f09b343d2a1b47306ead74b4",
@@ -67,6 +75,14 @@
    }
   }
  },
+ "Lift_1970s_Test.json": {
+  "brushes": 66,
+  "digest": "c96aff6e47cb5762fe15b2b6715a7c25d4809241156f3ec7abe5fe3c51268642",
+  "encodings": {
+   "box": 66
+  },
+  "inconsistencies": {}
+ },
  "Light_Test.json": {
   "brushes": 3,
   "digest": "b399a01c4e5c6ce397055b2fe59c3fb61e9ebd351a9157a9a5c5894a6b424a94",
@@ -80,6 +96,22 @@
   "digest": "4a1a58a4f32bdb9acb8e454a9bbba1394a35e91f5ed9315c6bfbadb6c1df3691",
   "encodings": {
    "box": 81
+  },
+  "inconsistencies": {}
+ },
+ "Office_1970s.json": {
+  "brushes": 9406,
+  "digest": "e134827c5d5da9213fde6c726c416fd934e690fd2ca4e957c9f18e74eae51ce2",
+  "encodings": {
+   "box": 9406
+  },
+  "inconsistencies": {}
+ },
+ "Office_1970s_Halls_Test.json": {
+  "brushes": 2342,
+  "digest": "242e06bacc105f5de0607c8aab736e42a60ebd97543d5039eb01310b5a847d96",
+  "encodings": {
+   "box": 2342
   },
   "inconsistencies": {}
  },
@@ -186,6 +218,22 @@
   "encodings": {
    "box": 78,
    "convex": 27
+  },
+  "inconsistencies": {}
+ },
+ "_capture_tmp_131.json": {
+  "brushes": 9408,
+  "digest": "8b350b78b45586ce847ca0a8ad7f2c51a49fbfedcd1eca44a98634c2c7583e00",
+  "encodings": {
+   "box": 9408
+  },
+  "inconsistencies": {}
+ },
+ "_capture_tmp_132.json": {
+  "brushes": 9408,
+  "digest": "8b350b78b45586ce847ca0a8ad7f2c51a49fbfedcd1eca44a98634c2c7583e00",
+  "encodings": {
+   "box": 9408
   },
   "inconsistencies": {}
  },
