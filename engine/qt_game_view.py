@@ -2068,6 +2068,12 @@ class QtGameView(QOpenGLWidget):
                 self.debug_draw._render_spatial_grid(self.projection_matrix, self.view_matrix)
             if self.play_mode and self.show_sound_debug:
                 self.debug_draw._render_sound_reach(self.projection_matrix, self.view_matrix)
+        # Classic's grade of the sky cycle's moment (engine.sky_cycle,
+        # ``classic``): the frame multiplied by a colour. Nothing is drawn
+        # without one, so a frame without it is exactly what it was.
+        if (_cycle is not None and _cycle.classic_tint is not None
+                and self._renderer_mode == 'Forward'):
+            self._draw_classic_tint(_cycle.classic_tint)
         if not self.play_mode and self.editor.show_logic_links:
             _scene_ver = (len(self.editor.state.brushes), len(self.editor.state.things),
                           self.editor.state.view_filters.version)
@@ -2491,6 +2497,13 @@ class QtGameView(QOpenGLWidget):
         """
         if self.renderer:
             self.renderer.view_distance = self.view_distance
+
+    def _draw_classic_tint(self, tint):
+        pass_ = self.__dict__.get('_classic_tint_pass')
+        if pass_ is None:
+            from engine.classic_tint_gl import ClassicTint
+            pass_ = self._classic_tint_pass = ClassicTint()
+        pass_.draw(tint)
 
     @staticmethod
     def _configured_renderer(config):

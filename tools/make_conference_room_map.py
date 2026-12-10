@@ -50,16 +50,19 @@ PENDANT = 'Rooms/Conf_Pendant_Light_*'
 SUN = 'Rooms/Conf_Sun_Patch'
 
 
-def _stage(name, sky, look, daylight, fill, led, pendant, sun):
+def _stage(name, sky, look, daylight, fill, led, pendant, sun, classic=None):
     """One keyframe: *look* the HD grade (tint, saturation, contrast,
     exposure, bloom, vignette), the lights as (colour, intensity
     multiplier) pairs for the daylight volumes and the warm ceiling fills,
     intensity multipliers for the LED wall's spills (their colour is the
     screen's) and the pendant strip's lamps (their own warm white), and the
     sun patch's (colour, intensity multiplier): the low sun's light across
-    the floor and the table from the glass."""
+    the floor and the table from the glass. *classic* is Classic's grade
+    (tint, strength), which has no ``hd`` look: None, none."""
     tint, saturation, contrast, exposure, bloom, vignette = look
-    return {
+    extra = ({} if classic is None else
+             {'classic': {'tint': list(classic[0]), 'strength': classic[1]}})
+    return dict({
         'name': name,
         'sky_image': 'assets/backgrounds/city_%s_panorama.webp' % sky,
         'hd': {'hd_tint': list(tint), 'hd_saturation': saturation,
@@ -72,7 +75,7 @@ def _stage(name, sky, look, daylight, fill, led, pendant, sun):
             {'match': PENDANT, 'intensity': pendant},
             {'match': SUN, 'colour': list(sun[0]), 'intensity': sun[1]},
         ],
-    }
+    }, **extra)
 
 
 #: The room's whole day, round and round: cool clean daylight (about
@@ -96,31 +99,38 @@ SKY_CYCLE = {
         _stage('Late afternoon', 'late_afternoon',
                ((255, 250, 240), 1.05, 1.06, -0.05, 0.12, 0.21),
                ((255, 220, 172), 0.96), ((255, 228, 196), 1.15), 1.0, 1.0,
-               ((255, 206, 146), 1.8)),
+               ((255, 206, 146), 1.8),
+               ((255, 226, 186), 0.35)),
         _stage('Golden hour', 'golden_hour',
                ((255, 228, 190), 1.16, 1.08, -0.14, 0.18, 0.24),
                ((255, 160, 72), 0.92), ((255, 204, 150), 1.5), 1.15, 1.15,
-               ((255, 150, 60), 3.0)),
+               ((255, 150, 60), 3.0),
+               ((255, 186, 110), 0.5)),
         _stage('Dusk', 'dusk',
                ((238, 216, 242), 1.10, 1.08, -0.28, 0.24, 0.27),
                ((214, 150, 205), 0.30), ((255, 182, 112), 2.4), 1.4, 1.45,
-               ((255, 128, 100), 0.35)),
+               ((255, 128, 100), 0.35),
+               ((255, 184, 200), 0.38)),
         _stage('Evening', 'evening',
                ((230, 230, 255), 1.10, 1.10, -0.26, 0.30, 0.29),
                ((110, 132, 220), 0.06), ((255, 170, 96), 4.2), 1.8, 1.85,
-               ((255, 128, 100), 0.0)),
+               ((255, 128, 100), 0.0),
+               ((200, 210, 255), 0.25)),
         _stage('Night', 'night',
                ((236, 236, 255), 1.12, 1.10, -0.22, 0.32, 0.29),
                ((70, 92, 180), 0.04), ((255, 166, 92), 5.0), 2.0, 2.1,
-               ((255, 128, 100), 0.0)),
+               ((255, 128, 100), 0.0),
+               ((196, 210, 255), 0.25)),
         _stage('Dawn', 'dawn',
                ((230, 228, 255), 1.06, 1.06, -0.24, 0.22, 0.25),
                ((176, 172, 232), 0.30), ((255, 190, 132), 3.0), 1.5, 1.55,
-               ((255, 186, 170), 0.15)),
+               ((255, 186, 170), 0.15),
+               ((236, 206, 248), 0.36)),
         _stage('Morning', 'day',
                ((255, 246, 236), 1.04, 1.05, -0.06, 0.12, 0.21),
                ((255, 240, 226), 0.78), ((255, 226, 196), 1.3), 1.15, 1.1,
-               ((255, 236, 216), 0.8)),
+               ((255, 236, 216), 0.8),
+               ((255, 240, 224), 0.2)),
     ],
 }
 
