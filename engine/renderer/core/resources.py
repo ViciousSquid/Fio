@@ -888,7 +888,7 @@ class ResourcesMixin:
         value = limit if limit > 1.0 else 1.0       # 1.0: the driver has none
         targets = [(gl.GL_TEXTURE_2D, name, value)
                    for name in set(self.texture_manager.values())]
-        # A renderer's own textures (HD_High's normal/material maps) follow
+        # A renderer's own material textures follow
         # the setting too; an amount of None takes the surfaces'.
         extra = getattr(self, '_extra_anisotropic_textures', None)
         if extra is not None:

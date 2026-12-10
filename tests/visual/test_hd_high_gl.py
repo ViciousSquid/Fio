@@ -433,7 +433,7 @@ def test_a_texture_without_maps_gets_them_made_and_kept(monkeypatch, tmp_path):
     # A second renderer finds them on disk: nothing is generated again.
     again = _Maps([name], monkeypatch)
     assert again.maps(name, wait=True) is not None
-    assert [os.path.getmtime(cache / n) for n in made] == stamps
+    assert [(cache / n).stat().st_mtime_ns for n in made] == stamps
     del asset_bytes
 
 

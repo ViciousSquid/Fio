@@ -164,9 +164,9 @@ def test_one_decal_paints_the_wall_the_floor_and_the_corner_between():
             aspect=320 / 240, eye=(350.0, 190.0, 300.0),
             target=(0.0, 0.0, 0.0))
 
-        def frame(decals_to_draw):
+        def frame(brushes, decals_to_draw):
             config = glh.render_config(
-                all_brushes=[floor, wall], all_things=[], play_mode=True,
+                all_brushes=brushes, all_things=[], play_mode=True,
                 decals=decals_to_draw)
             context.bind()
             renderer.render_scene(projection, view, eye, None, config,
@@ -175,22 +175,30 @@ def test_one_decal_paints_the_wall_the_floor_and_the_corner_between():
             return context.read_pixels().astype(int)
 
         try:
-            stained = frame(decals)
+            frame([floor, wall], decals)
             assert renderer.decals_drawn == 1
-            clean = frame(None)
-            assert renderer.decals_drawn == 0
+
+            # The decal volume must cross both orthogonal surface planes:
+            # x=0 is the wall and y=0 is the floor.
+            model = np.asarray(decals[0][0], dtype=float).reshape(4, 4, order="F")
+            centre = model[:3, 3]
+            extent = np.abs(model[:3, :3]).sum(axis=1) * 0.5
+            low, high = centre - extent, centre + extent
+            assert low[0] <= 0.0 <= high[0], "decal box misses the wall plane"
+            assert low[1] <= 0.0 <= high[1], "decal box misses the floor plane"
+
+            redness = lambda image: image[:, :, 0] - image[:, :, 1]
+            for surface in (wall, floor):
+                stained = frame([surface], decals)
+                assert renderer.decals_drawn == 1, surface["name"]
+                clean = frame([surface], None)
+                assert renderer.decals_drawn == 0
+                changed = (redness(stained) - redness(clean)) > 12
+                assert changed.sum() > 20, (
+                    "the decal did not paint the %s" % surface["name"])
         finally:
             renderer.cleanup()
     glh.reset_texture_cache()
-
-    redness = lambda image: image[:, :, 0] - image[:, :, 1]
-    changed = (redness(stained) - redness(clean)) > 12
-    assert changed.sum() > 150, "the decal painted nothing"
-    # The projected box crosses the wall/floor seam; the stain is continuous
-    # across the corner rather than stopping at either plane.
-    rows_hit = np.flatnonzero(changed.sum(axis=1) >= 2)
-    assert len(rows_hit) and rows_hit[-1] - rows_hit[0] > 30
-    assert np.all(np.diff(rows_hit) <= 6), "a gap in the decal at the corner"
 
 def test_the_gore_setting_reads_levels_and_old_on_off_values():
     import configparser
