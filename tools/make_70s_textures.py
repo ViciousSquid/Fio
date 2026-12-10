@@ -120,6 +120,16 @@ MATERIAL = {
     'corkboard_b': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
     'corkboard_c': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
     'ledger_page': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'quarry_tiles': (0.7, 0.15, 0.7, 0.7, 0.0, 0.0),
+    'paint_orange': (0.3, 0.05, 0.1, 0.4, 0.0, 0.0),
+    'paint_grey_dark': (0.5, 0.05, 0.1, 0.4, 0.0, 0.0),
+    'paint_teal': (0.3, 0.05, 0.1, 0.4, 0.0, 0.0),
+    'paint_beige': (0.7, 0.05, 0.2, 0.5, 0.0, 0.0),
+    'rock_bare': (0.85, 0.15, 1.6, 0.9, 1.0, 0.0),
+    'concrete_board': (0.85, 0.08, 0.5, 0.7, 0.0, 0.0),
+    'steel_plate': (0.45, 0.1, 0.4, 0.6, 0.0, 0.4),
+    'corkboard_d': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    **{name: (0.8, 0.04, 0.1, 0.5, 0.0, 0.0) for name in paper.CAMPAIGN},
 }
 #: Extra sidecar settings: the light panels' lens glows in HD_High.
 EXTRA = {'prismatic_lens': {'emission_threshold': -1.0, 'emission': 1.6},
@@ -685,6 +695,103 @@ def _cookie(facing):
     return make
 
 
+
+# --- back of house ------------------------------------------------------------
+
+def quarry_tiles(size=512, seed=221):
+    """Red-brown quarry tiles, 6" square (eight across a 68-unit repeat), in
+    grey cement joints; each tile a shade off, a few darker, worn paler
+    down the middle of a walkway."""
+    rng = np.random.default_rng(seed)
+    n = size
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    tiles = 8
+    t = n / tiles
+    ix, iy = np.floor(x / t).astype(int), np.floor(y / t).astype(int)
+    base = srgb((146, 70, 44))
+    tone = rng.uniform(0.82, 1.12, (tiles, tiles))
+    tone[rng.random((tiles, tiles)) < 0.12] *= 0.72
+    v = 1.0 + 0.06 * band_noise(rng, (n, n), 8, 80, 0.5) + 0.04 * band_noise(rng, (n, n), 60, 200, 0.0)
+    out = base * (v * tone[iy, ix])[..., None]
+    jx, jy = np.mod(x, t), np.mod(y, t)
+    edge = np.minimum(np.minimum(jx, t - jx), np.minimum(jy, t - jy))
+    out = np.where((edge < 2.2)[..., None], srgb((96, 92, 84)) * v[..., None], out)
+    out = np.where(((edge >= 2.2) & (edge < 4.0))[..., None], out * 0.85, out)
+    return Image.fromarray(to_srgb8(out))
+
+
+def _paint(rng, size, colour, peel=0.02):
+    v = 1.0 + peel * band_noise(rng, (size, size), 30, 120, 0.3) + 0.02 * band_noise(rng, (size, size), 1, 6, 1.0)
+    return Image.fromarray(to_srgb8(srgb(colour) * v[..., None]))
+
+
+def paint_orange(size=256, seed=222):
+    """Gloss burnt orange, the service corridors' dado band."""
+    return _paint(np.random.default_rng(seed), size, (178, 82, 34))
+
+
+def paint_grey_dark(size=256, seed=223):
+    """Dark grey eggshell, the kick base."""
+    return _paint(np.random.default_rng(seed), size, (62, 62, 62), 0.04)
+
+
+def paint_teal(size=256, seed=224):
+    """Teal gloss, the lower walls of the security corridor."""
+    return _paint(np.random.default_rng(seed), size, (48, 112, 108))
+
+
+def paint_beige(size=256, seed=225):
+    """Pale beige emulsion, the walls above."""
+    return _paint(np.random.default_rng(seed), size, (214, 200, 170))
+
+
+def rock_bare(size=512, seed=226):
+    """Bare rock where the wall gives out: grey-brown, fissured, wet in
+    places, drill marks."""
+    rng = np.random.default_rng(seed)
+    n = size
+    big = band_noise(rng, (n, n), 2, 16, 1.2)
+    mid = band_noise(rng, (n, n), 16, 80, 0.8)
+    fine = band_noise(rng, (n, n), 80, 250, 0.0)
+    crack = np.clip(1.0 - np.abs(band_noise(rng, (n, n), 3, 12, 1.0)) * 6.0, 0, 1)
+    v = 1.0 + 0.22 * big + 0.12 * mid + 0.06 * fine - 0.5 * crack ** 3
+    wet = np.clip(band_noise(rng, (n, n), 1, 5, 1.0) - 0.6, 0, 1)
+    col = srgb((104, 98, 88)) * (1.0 - 0.3 * wet)[..., None] + srgb((70, 60, 48)) * (0.2 * wet)[..., None]
+    return Image.fromarray(to_srgb8(col * np.clip(v, 0.2, 2.0)[..., None]))
+
+
+def concrete_board(size=512, seed=227):
+    """Board-marked concrete, the basement's soffit and the plant room."""
+    rng = np.random.default_rng(seed)
+    n = size
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    boards = 6
+    t = n / boards
+    tone = rng.uniform(0.92, 1.06, boards)[np.floor(y / t).astype(int) % boards]
+    grain = band_noise(rng, (n, n // 8), 4, 40, 0.5)
+    grain = np.repeat(grain, 8, axis=1)
+    v = tone * (1.0 + 0.03 * grain + 0.05 * band_noise(rng, (n, n), 20, 160, 0.2))
+    joint = np.mod(y, t) < 2.0
+    v = np.where(joint, v * 0.8, v)
+    return Image.fromarray(to_srgb8(srgb((150, 146, 138)) * v[..., None]))
+
+
+def steel_plate(size=256, seed=228):
+    """Heavy painted steel in grey-green, rivets round the edge of a plate."""
+    rng = np.random.default_rng(seed)
+    n = size
+    v = 1.0 + 0.03 * band_noise(rng, (n, n), 20, 80, 0.4) + 0.04 * band_noise(rng, (n, n), 1, 6, 1.0)
+    out = srgb((84, 92, 86)) * v[..., None]
+    y, x = np.mgrid[0:n, 0:n].astype(np.float64)
+    for k in range(8):
+        c = (k + 0.5) * n / 8
+        for cx, cy in ((c, 8), (c, n - 8), (8, c), (n - 8, c)):
+            r = np.hypot(x - cx, y - cy)
+            out = np.where((r < 4.5)[..., None], out * (1.3 - 0.1 * r / 4.5)[..., None], out)
+    seam = (np.minimum(x, n - x) < 1.5) | (np.minimum(y, n - y) < 1.5)
+    out = np.where(seam[..., None], out * 0.5, out)
+    return Image.fromarray(to_srgb8(out))
+
 MAKERS = {
     'walnut_panel.png': walnut_panel,
     'carpet_orange.png': carpet_orange,
@@ -762,6 +869,16 @@ MAKERS = {
     'corkboard_b.png': paper.corkboard_b,
     'corkboard_c.png': paper.corkboard_c,
     'ledger_page.png': paper.ledger_page,
+    'corkboard_d.png': paper.corkboard_d,
+    **{name + '.png': paper.poster_maker(name) for name in paper.CAMPAIGN},
+    'quarry_tiles.png': quarry_tiles,
+    'paint_orange.png': paint_orange,
+    'paint_grey_dark.png': paint_grey_dark,
+    'paint_teal.png': paint_teal,
+    'paint_beige.png': paint_beige,
+    'rock_bare.png': rock_bare,
+    'concrete_board.png': concrete_board,
+    'steel_plate.png': steel_plate,
     # The projector light's beam, one per way it can face (no maps: the
     # folder is "cookies").
     'cookies/ohp_beam_pz.png': _cookie('+z'),

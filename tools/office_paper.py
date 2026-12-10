@@ -530,7 +530,7 @@ SIGNS = [
     ('ACCOUNTS', (64, 42, 28), (236, 228, 210)),
     ('PERSONNEL', (64, 42, 28), (236, 228, 210)),
     ('PLANT ROOM|NO ADMITTANCE', (232, 190, 40), (30, 28, 26)),
-    ('AUTHORISED|STAFF ONLY', (232, 190, 40), (30, 28, 26)),
+    ('AUTHORISED|PERSONNEL ONLY', (232, 190, 40), (30, 28, 26)),
     ('PLEASE KEEP|THIS DOOR CLOSED', (236, 232, 220), (40, 38, 36)),
     ('STAFF ROOM', (64, 42, 28), (236, 228, 210)),
     ('DIRECTOR', (64, 42, 28), (236, 228, 210)),
@@ -1023,3 +1023,380 @@ def ledger_page(width=256, height=340, seed=128):
             d.text((width * 0.67, y), '%d' % rng.integers(1, 999), fill=BIRO_BLUE, font=f)
             d.text((width * 0.87, y), '%02d' % rng.integers(0, 99), fill=BIRO_BLUE, font=f)
     return _paper_grain(im, rng, 3.0)
+
+
+def scope_sine(width=256, height=192, seed=161):
+    """A cabinet's CRT trace: amber sine waves on a dark graticule, glowing."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (18, 12, 6))
+    d = ImageDraw.Draw(im)
+    for k in range(1, 8):
+        d.line((width * k / 8, 0, width * k / 8, height), fill=(52, 34, 14), width=1)
+    for k in range(1, 6):
+        d.line((0, height * k / 6, width, height * k / 6), fill=(52, 34, 14), width=1)
+    for amp, freq, ph, c in ((0.3, 2.0, 0.0, (255, 176, 60)), (0.18, 5.0, 1.0, (230, 140, 40)),
+                             (0.1, 9.0, 2.0, (200, 110, 30))):
+        pts = [(x, height / 2 + amp * height * math.sin(x / width * freq * 2 * math.pi + ph)) for x in range(0, width, 2)]
+        d.line(pts, fill=c, width=3)
+    im = im.filter(ImageFilter.GaussianBlur(0.8))
+    return _paper_grain(im, rng, 3.0)
+
+
+def scope_radar(size=256, seed=162):
+    """A round scope: green rings and a sweep, a few blips."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (size, size), (6, 16, 8))
+    d = ImageDraw.Draw(im)
+    c = size / 2
+    for r in (0.15, 0.3, 0.45):
+        d.ellipse((c - r * size, c - r * size, c + r * size, c + r * size), outline=(40, 120, 60), width=2)
+    d.line((c, 0, c, size), fill=(30, 90, 44), width=1)
+    d.line((0, c, size, c), fill=(30, 90, 44), width=1)
+    for k in range(40):
+        a = math.radians(30 + k * 1.2)
+        d.line((c, c, c + 0.46 * size * math.cos(a), c - 0.46 * size * math.sin(a)),
+               fill=(int(40 + 160 * k / 40), int(120 + 120 * k / 40), 80), width=2)
+    for _ in range(6):
+        a, r = rng.uniform(0, 2 * math.pi), rng.uniform(0.1, 0.42) * size
+        d.ellipse((c + r * math.cos(a) - 3, c + r * math.sin(a) - 3, c + r * math.cos(a) + 3, c + r * math.sin(a) + 3),
+                  fill=(160, 255, 170))
+    return im.filter(ImageFilter.GaussianBlur(0.7))
+
+
+def cabinet_plate(width=256, height=48, text='UNIT 4  CHANNEL ALLOCATOR'):
+    """A stencilled steel label plate for a cabinet's top."""
+    im = Image.new('RGB', (width, height), (196, 190, 170))
+    d = ImageDraw.Draw(im)
+    d.rectangle((2, 2, width - 3, height - 3), outline=(60, 56, 50), width=2)
+    _centred(d, (6, 4, width - 6, height - 4), text, _fit(d, text, width - 20, height - 14), (40, 36, 32))
+    return im
+
+
+ODD_NOTICES = [
+    ('NOTICE', ['The lift will not stop at the', 'lower service level between', '11 p.m. and 5 a.m. Staff are', 'asked not to call it.']),
+    ('LOST', ['One security pass, grey,', 'near the north stairs.', 'Finder please hand it to', 'Security. Do not use it.']),
+    ('VOLUNTEERS', ['wanted for a short study', 'of sleep and memory.', 'Thursdays, 6 p.m. Tea and', 'biscuits. Apply Room 452.']),
+    ('FOUND', ['A white long-haired cat in', 'the Board Room. Would the', 'owner please collect it', 'from Reception.']),
+    ('REMINDER', ['The Director\'s aquarium is', 'NOT to be fed by staff.', 'Please keep fingers clear', 'of the glass.']),
+    ('STORES', ['Boiler suits are now in', 'stock, sizes M and L.', 'Colour: orange only.', 'Sign for them at Stores.']),
+    ('FIRE DRILL', ['Staff will be told on the', 'day which exit is theirs.', 'Do not use any other.', 'Thank you.']),
+]
+
+
+def odd_notice(width=180, height=220, seed=171, index=0):
+    """A typed notice, plausible enough, a little odd on a second look."""
+    rng = np.random.default_rng(seed + index)
+    title, lines = ODD_NOTICES[index % len(ODD_NOTICES)]
+    im = Image.new('RGB', (width, height), (244, 240, 228) if index % 3 else (246, 236, 200))
+    d = ImageDraw.Draw(im)
+    _centred(d, (0, height * 0.05, width, height * 0.2), title, _fit(d, title, width * 0.8, height * 0.12),
+             (36, 34, 36))
+    f = typewriter(max(8, width // 17))
+    y = height * 0.28
+    for line in lines:
+        d.text((width * 0.07, y), line, fill=(46, 44, 50), font=f)
+        y += f.size * 1.5
+    scribble_word(d, width * 0.55, height * 0.86, width * 0.3, 10, rng, BIRO_BLUE, 1)
+    return _paper_grain(im, rng, 4.0)
+
+
+def corkboard_d(width=768, height=512, seed=181):
+    """The staff noticeboard by the lifts: a lost pass, a found cat, a
+    volunteers wanted, boiler suits in orange, the fire drill."""
+    rng = np.random.default_rng(seed + 7)
+    base = corkboard(width, height, seed)
+    papers = [odd_notice(150, 186, seed, k) for k in range(7)] + [_sticky(70, 70, seed + 9)]
+    slots = [(24, 24), (196, 40), (366, 20), (552, 36), (70, 280), (270, 300), (470, 290), (660, 360)]
+    return _pin_up(base, papers, slots, rng)
+
+
+def cctv_bank(width=768, height=384, seed=191):
+    """Six security camera pictures, three by two, for the lobby's bank of
+    monitors: grey, grainy, rolling bars -- corridors, a door, a stair, a
+    car park ramp -- and a number in each corner."""
+    rng = np.random.default_rng(seed)
+    im = Image.new('RGB', (width, height), (20, 22, 20))
+    cw, ch = width // 3, height // 2
+    for k in range(6):
+        cell = Image.new('L', (cw, ch), 96)
+        d = ImageDraw.Draw(cell)
+        vx, vy = cw * rng.uniform(0.35, 0.65), ch * rng.uniform(0.38, 0.5)
+        kind = k % 3
+        for t in np.linspace(0, 1, 9):
+            g = int(70 + 80 * t)
+            x0, y0 = vx - (vx) * (1 - t) - 4, vy - vy * (1 - t)
+            x1, y1 = vx + (cw - vx) * (1 - t) + 4, vy + (ch - vy) * (1 - t)
+            d.rectangle((x0, y0, x1, y1), outline=g)
+        d.polygon([(0, ch), (cw, ch), (vx + 10, vy + 8), (vx - 10, vy + 8)], fill=110)
+        d.polygon([(0, 0), (cw, 0), (vx + 10, vy - 8), (vx - 10, vy - 8)], fill=150)
+        if kind == 0:
+            d.rectangle((vx - 10, vy - 8, vx + 10, vy + 8), fill=30)
+        elif kind == 1:
+            d.rectangle((cw * 0.08, ch * 0.3, cw * 0.2, ch * 0.92), fill=40)
+        else:
+            for j in range(8):
+                y = ch * 0.62 + j * 6
+                d.line((cw * 0.55, y, cw * 0.95, y - 10), fill=170)
+        a = np.asarray(cell, dtype=np.float64)
+        a += rng.normal(0, 14, a.shape)
+        a *= (0.9 + 0.1 * np.sin(np.arange(ch) * 1.2))[:, None]
+        band = int(rng.uniform(0, ch))
+        a[band:band + 10] *= 1.25
+        a = np.clip(a, 0, 255).astype(np.uint8)
+        tile = Image.fromarray(a).convert('RGB')
+        tile = Image.merge('RGB', [tile.getchannel(0), tile.getchannel(1).point(lambda v: min(255, v + 6)),
+                                   tile.getchannel(2)])
+        td = ImageDraw.Draw(tile)
+        td.text((8, ch - 22), '%d' % (k + 1), fill=(230, 230, 230), font=gothic(16, True))
+        im.paste(tile.filter(ImageFilter.GaussianBlur(0.9)), ((k % 3) * cw, (k // 3) * ch))
+    return im
+
+
+# --- campaign posters ---------------------------------------------------------
+#
+# Public-information posters of the mid-1970s kind: a white sheet, one bold
+# icon in thick black outline on a rounded square of flat colour, a heavy
+# rounded headline and a lighter line under it, a round stamp and the issuing
+# body at the foot, the print credits small along the bottom edge. Our own
+# campaigns and our own (fictional) issuing bodies.
+
+INK = (28, 26, 26)
+P_YELLOW, P_BLUE, P_ORANGE, P_RED = (246, 196, 0), (0, 104, 190), (238, 118, 26), (214, 40, 36)
+P_GREEN, P_SKY, P_NAVY, P_CREAM = (0, 140, 84), (128, 196, 220), (26, 46, 96), (240, 232, 210)
+P_PAPER, P_STEEL, P_WOOD = (250, 250, 246), (210, 210, 206), (166, 96, 44)
+FUEL_BODY, FUEL_STAMP = 'Office of Fuel Economy', ('WASTE', 'NOT')
+FIRM_BODY, FIRM_STAMP = 'Office Services Committee', ('ALL', 'PULL')
+SECURE_BODY, SECURE_STAMP = 'Security Office', ('ON', 'GUARD')
+
+
+def _outline(d, pts, k, width=5):
+    d.line(list(pts) + [pts[0]], fill=INK, width=int(width * k), joint='curve')
+
+
+def _icon_terminal(d, s):
+    """A terminal: a cabinet, a green screen with lines, a keyboard."""
+    k = s / 100.0
+    d.rounded_rectangle((18 * k, 12 * k, 82 * k, 66 * k), 8 * k, fill=P_CREAM, outline=INK, width=int(5 * k))
+    d.rounded_rectangle((26 * k, 19 * k, 74 * k, 54 * k), 5 * k, fill=(30, 120, 70), outline=INK, width=int(4 * k))
+    for j in range(4):
+        d.line((31 * k, (26 + j * 7) * k, (52 + (j % 2) * 14) * k, (26 + j * 7) * k), fill=(180, 250, 180),
+               width=int(3 * k))
+    key = [(12 * k, 90 * k), (88 * k, 90 * k), (80 * k, 74 * k), (20 * k, 74 * k)]
+    d.polygon(key, fill=P_CREAM)
+    _outline(d, key, k)
+    for j in range(7):
+        d.line(((26 + j * 8) * k, 81 * k, (30 + j * 8) * k, 81 * k), fill=INK, width=int(4 * k))
+    d.ellipse((66 * k, 57 * k, 74 * k, 63 * k), fill=P_RED, outline=INK, width=int(2 * k))
+
+
+def _icon_door(d, s):
+    """A door left open, the warmth (red waves) going out of it."""
+    k = s / 100.0
+    d.rectangle((24 * k, 10 * k, 70 * k, 92 * k), fill=P_PAPER, outline=INK, width=int(5 * k))
+    leaf = [(24 * k, 10 * k), (46 * k, 20 * k), (46 * k, 98 * k), (24 * k, 92 * k)]
+    d.polygon(leaf, fill=P_WOOD)
+    _outline(d, leaf, k)
+    d.ellipse((38 * k, 54 * k, 44 * k, 60 * k), fill=P_YELLOW, outline=INK, width=int(2 * k))
+    for j in range(3):
+        y = (34 + j * 16) * k
+        pts = [((54 + t * 4.2) * k, y + 4 * k * math.sin(t * 1.6)) for t in range(9)]
+        d.line(pts, fill=INK, width=int(11 * k), joint='curve')
+        d.line(pts, fill=P_RED, width=int(5 * k), joint='curve')
+
+
+def _icon_paper(d, s):
+    """A stack of three sheets and a big tick."""
+    k = s / 100.0
+    for dx, dy in ((10, 14), (5, 9), (0, 4)):
+        d.rectangle(((18 + dx) * k, (10 + dy) * k, (62 + dx) * k, (74 + dy) * k), fill=P_PAPER, outline=INK,
+                    width=int(5 * k))
+    for j in range(6):
+        d.line((24 * k, (24 + j * 8) * k, (54 - (j % 3) * 6) * k, (24 + j * 8) * k), fill=(150, 150, 150),
+               width=int(3 * k))
+    tick = [(50 * k, 70 * k), (62 * k, 84 * k), (90 * k, 48 * k)]
+    d.line(tick, fill=INK, width=int(15 * k), joint='curve')
+    d.line(tick, fill=P_YELLOW, width=int(7 * k), joint='curve')
+
+
+def _icon_padlock(d, s):
+    k = s / 100.0
+    d.arc((28 * k, 8 * k, 72 * k, 60 * k), 180, 360, fill=INK, width=int(14 * k))
+    for x in (35, 65):
+        d.line((x * k, 32 * k, x * k, 48 * k), fill=INK, width=int(14 * k))
+    d.arc((33 * k, 13 * k, 67 * k, 55 * k), 190, 350, fill=P_STEEL, width=int(4 * k))
+    d.rounded_rectangle((18 * k, 44 * k, 82 * k, 92 * k), 6 * k, fill=P_YELLOW, outline=INK, width=int(5 * k))
+    d.ellipse((43 * k, 56 * k, 57 * k, 70 * k), fill=INK)
+    d.polygon([(46 * k, 66 * k), (54 * k, 66 * k), (56 * k, 82 * k), (44 * k, 82 * k)], fill=INK)
+
+
+def _icon_no_smoking(d, s):
+    """A cigarette, its smoke, a red ring and bar across."""
+    k = s / 100.0
+    d.ellipse((8 * k, 8 * k, 92 * k, 92 * k), fill=P_PAPER)
+    d.rectangle((18 * k, 46 * k, 66 * k, 58 * k), fill=P_PAPER, outline=INK, width=int(4 * k))
+    d.rectangle((66 * k, 46 * k, 82 * k, 58 * k), fill=(226, 160, 70), outline=INK, width=int(4 * k))
+    d.rectangle((16 * k, 46 * k, 22 * k, 58 * k), fill=P_RED, outline=INK, width=int(2 * k))
+    pts = [((19 - t * 0.6) * k, (42 - t * 4.5) * k + 3 * k * math.sin(t * 1.3)) for t in range(7)]
+    d.line(pts, fill=(130, 130, 130), width=int(5 * k), joint='curve')
+    d.line((22 * k, 22 * k, 78 * k, 78 * k), fill=P_RED, width=int(11 * k))
+    d.ellipse((8 * k, 8 * k, 92 * k, 92 * k), outline=P_RED, width=int(11 * k))
+    d.ellipse((4 * k, 4 * k, 96 * k, 96 * k), outline=INK, width=int(4 * k))
+
+
+def _icon_spanner(d, s):
+    """A spanner, open-jawed."""
+    k = s / 100.0
+    d.line((22 * k, 80 * k, 64 * k, 38 * k), fill=INK, width=int(22 * k))
+    d.line((22 * k, 80 * k, 64 * k, 38 * k), fill=P_STEEL, width=int(12 * k))
+    d.ellipse((52 * k, 12 * k, 90 * k, 50 * k), fill=P_STEEL, outline=INK, width=int(5 * k))
+    jaw = [(68 * k, 8 * k), (94 * k, 34 * k), (82 * k, 40 * k), (62 * k, 22 * k)]
+    d.polygon(jaw, fill=P_BLUE)
+    d.ellipse((10 * k, 68 * k, 34 * k, 92 * k), fill=P_STEEL, outline=INK, width=int(5 * k))
+    d.ellipse((17 * k, 75 * k, 27 * k, 85 * k), fill=P_BLUE, outline=INK, width=int(3 * k))
+
+
+def _icon_tidy_desk(d, s):
+    """A desk with one neat tray of papers and a pen square to it."""
+    k = s / 100.0
+    d.rectangle((8 * k, 52 * k, 92 * k, 61 * k), fill=P_WOOD, outline=INK, width=int(5 * k))
+    for x in (14, 78):
+        d.rectangle((x * k, 61 * k, (x + 8) * k, 94 * k), fill=P_WOOD, outline=INK, width=int(4 * k))
+    d.rectangle((18 * k, 36 * k, 50 * k, 52 * k), fill=P_STEEL, outline=INK, width=int(4 * k))
+    d.rectangle((22 * k, 28 * k, 46 * k, 40 * k), fill=P_PAPER, outline=INK, width=int(3 * k))
+    d.line((58 * k, 46 * k, 86 * k, 46 * k), fill=INK, width=int(6 * k))
+    d.ellipse((60 * k, 10 * k, 86 * k, 36 * k), fill=P_PAPER, outline=INK, width=int(4 * k))
+    d.line((73 * k, 23 * k, 73 * k, 14 * k), fill=INK, width=int(3 * k))
+    d.line((73 * k, 23 * k, 80 * k, 23 * k), fill=INK, width=int(3 * k))
+
+
+def _icon_barrier(d, s):
+    """A barrier arm down across a doorway, a big 4 beyond."""
+    k = s / 100.0
+    d.rectangle((26 * k, 8 * k, 74 * k, 94 * k), fill=(56, 56, 60), outline=INK, width=int(5 * k))
+    d.text((50 * k, 38 * k), '4', font=gothic(int(48 * k), True), fill=P_YELLOW, anchor='mm')
+    d.rounded_rectangle((6 * k, 60 * k, 94 * k, 74 * k), 4 * k, fill=P_PAPER, outline=INK, width=int(4 * k))
+    for j in range(5):
+        x = (14 + j * 17) * k
+        d.polygon([(x, 63 * k), (x + 8 * k, 63 * k), (x + 4 * k, 71 * k), (x - 4 * k, 71 * k)], fill=P_RED)
+    d.rectangle((4 * k, 58 * k, 12 * k, 98 * k), fill=INK)
+
+
+def _icon_keyhole(d, s):
+    """A brass escutcheon with its keyhole."""
+    k = s / 100.0
+    d.rounded_rectangle((26 * k, 6 * k, 74 * k, 96 * k), 12 * k, fill=(214, 176, 90), outline=INK, width=int(5 * k))
+    d.ellipse((39 * k, 28 * k, 61 * k, 50 * k), fill=INK)
+    d.polygon([(44 * k, 44 * k), (56 * k, 44 * k), (61 * k, 76 * k), (39 * k, 76 * k)], fill=INK)
+    for y in (15, 87):
+        d.ellipse((46 * k, (y - 4) * k, 54 * k, (y + 4) * k), fill=(150, 116, 50), outline=INK, width=int(2 * k))
+
+
+def _icon_blinds(d, s):
+    """A window with its blind half down and the sun beyond."""
+    k = s / 100.0
+    d.rectangle((12 * k, 22 * k, 80 * k, 92 * k), fill=P_SKY, outline=INK, width=int(5 * k))
+    d.ellipse((56 * k, 6 * k, 94 * k, 44 * k), fill=P_YELLOW, outline=INK, width=int(5 * k))
+    d.rectangle((12 * k, 22 * k, 80 * k, 92 * k), outline=INK, width=int(5 * k))
+    for j in range(7):
+        y = (26 + j * 5.5) * k
+        d.rectangle((15 * k, y, 77 * k, y + 3.6 * k), fill=(236, 236, 230), outline=INK, width=max(1, int(1.2 * k)))
+    d.line((46 * k, 22 * k, 46 * k, 92 * k), fill=INK, width=int(4 * k))
+
+
+#: The posters: name -> (icon, ground (top, lower), headline lines, line
+#: under it, issuing body, stamp words, code). Saved as ``<name>.png``.
+CAMPAIGN = {
+    'poster_switch_off': (_icon_terminal, (P_YELLOW, P_YELLOW), ('SWITCH', 'OFF'), 'unattended terminals',
+                          FUEL_BODY, FUEL_STAMP, 'OFE 12'),
+    'poster_shut_doors': (_icon_door, (P_ORANGE, P_YELLOW), ('SHUT', 'DOORS'), 'keep heat in',
+                          FUEL_BODY, FUEL_STAMP, 'OFE 7'),
+    'poster_save_paper': (_icon_paper, (P_GREEN, P_GREEN), ('SAVE', 'PAPER'), 'print only what you need',
+                          FUEL_BODY, FUEL_STAMP, 'OFE 15'),
+    'poster_close_blinds': (_icon_blinds, (P_BLUE, P_BLUE), ('DRAW', 'BLINDS'), 'keep the sun out',
+                            FUEL_BODY, FUEL_STAMP, 'OFE 19'),
+    'poster_lock_it_away': (_icon_padlock, (P_RED, P_RED), ('LOCK IT', 'AWAY'), 'think security',
+                            SECURE_BODY, SECURE_STAMP, 'SO 3'),
+    'poster_no_smoking': (_icon_no_smoking, (P_ORANGE, P_ORANGE), ('NO', 'SMOKING'), 'near the copier',
+                          FIRM_BODY, FIRM_STAMP, 'OSC 21'),
+    'poster_report_faults': (_icon_spanner, (P_BLUE, P_SKY), ('REPORT', 'FAULTS'), 'to the Systems Office',
+                             FIRM_BODY, FIRM_STAMP, 'OSC 9'),
+    'poster_tidy_desk': (_icon_tidy_desk, (P_YELLOW, P_ORANGE), ('TIDY', 'DESK'), 'tidy mind',
+                         FIRM_BODY, FIRM_STAMP, 'OSC 4'),
+    'poster_level_4': (_icon_barrier, (P_YELLOW, P_YELLOW), ('LEVEL 4', 'STAFF ONLY'), 'beyond this point',
+                       SECURE_BODY, SECURE_STAMP, 'SO 11'),
+    'poster_discretion': (_icon_keyhole, (P_NAVY, P_NAVY), ('DISCRETION',), "is everyone's job",
+                          SECURE_BODY, SECURE_STAMP, 'SO 1'),
+}
+
+
+def _stamp(d, cx, cy, r, words, colour):
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=colour, width=max(2, int(r * 0.12)))
+    size = int(r * 0.56)
+    f = gothic(size, True)
+    while max(d.textlength(w, font=f) for w in words) > r * 1.45 and size > 6:
+        size -= 1
+        f = gothic(size, True)
+    d.text((cx, cy - r * 0.26), words[0], font=f, fill=colour, anchor='mm')
+    d.text((cx, cy + r * 0.32), words[1], font=f, fill=colour, anchor='mm')
+
+
+def campaign_poster(name, width=384, height=576, seed=None, age=0.3):
+    """One of the CAMPAIGN posters, drawn at twice size and shrunk; *age*
+    yellows it a little to one side and leaves the crease of a fold."""
+    icon, ground, head, sub, body, stamp, code = CAMPAIGN[name]
+    rng = np.random.default_rng(seed if seed is not None else sum(map(ord, name)))
+    W, H = width * 2, height * 2
+    im = Image.new('RGB', (W, H), (246, 245, 240))
+    d = ImageDraw.Draw(im)
+    s = int(W * 0.66)
+    x0, y0 = (W - s) // 2, int(H * 0.07)
+    ground_im = Image.new('RGB', (s, s), ground[0])
+    if ground[1] != ground[0]:
+        ImageDraw.Draw(ground_im).polygon([(0, s * 0.66), (s * 0.3, s * 0.5), (s * 0.7, s * 0.5), (s, s * 0.66),
+                                           (s, s), (0, s)], fill=ground[1])
+    mask = Image.new('L', (s, s), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, s - 1, s - 1), int(s * 0.14), fill=255)
+    im.paste(ground_im, (x0, y0), mask)
+    pad = int(s * 0.1)
+    icon_im = Image.new('RGBA', (s - 2 * pad, s - 2 * pad), (0, 0, 0, 0))
+    icon(ImageDraw.Draw(icon_im), s - 2 * pad)
+    im.paste(icon_im, (x0 + pad, y0 + pad), icon_im)
+    y = y0 + s + int(H * 0.035)
+    for line in head:
+        size = int(H * 0.095)
+        f = gothic(size, True)
+        while d.textlength(line, font=f) > W * 0.84 and size > 20:
+            size -= 4
+            f = gothic(size, True)
+        d.text((W / 2, y + size * 0.5), line, font=f, fill=INK, anchor='mm', stroke_width=max(2, size // 20),
+               stroke_fill=INK)
+        y += int(size * 0.98)
+    fs = gothic(int(H * 0.045), False)
+    while d.textlength(sub, font=fs) > W * 0.86:
+        fs = gothic(fs.size - 2, False)
+    d.text((W / 2, y + fs.size * 0.55), sub, font=fs, fill=INK, anchor='mm', stroke_width=1, stroke_fill=INK)
+    r = int(W * 0.058)
+    cy = int(H * 0.855)
+    _stamp(d, W / 2, cy, r, stamp, P_RED)
+    fb = gothic(int(H * 0.022), True)
+    d.text((W / 2, cy + r + fb.size * 0.9), body, font=fb, fill=INK, anchor='mm')
+    ft = gothic(max(8, int(H * 0.0105)), False)
+    d.text((W * 0.04, H * 0.975), '%s   Prepared by the %s 1978' % (code, body), font=ft, fill=INK, anchor='lm')
+    d.text((W * 0.96, H * 0.975), 'Printed for the %s   P%d' % (body, 1000 + int(rng.integers(0, 9000))),
+           font=ft, fill=INK, anchor='rm')
+    im = im.resize((width, height), Image.LANCZOS)
+    a = np.asarray(im, dtype=np.float64)
+    yy, xx = np.mgrid[0:height, 0:width]
+    tint = age * (0.5 + 0.5 * (xx / width) * rng.uniform(0.3, 1.0))
+    a = a * (1 - 0.10 * tint[..., None]) + np.array([60.0, 40.0, 0.0]) * 0.10 * tint[..., None]
+    if age > 0:
+        c = int(height * rng.uniform(0.45, 0.55))
+        a[c - 1:c + 1] *= 0.93
+        a[c + 1:c + 3] *= 1.03
+    out = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    return _paper_grain(out, rng, 3.0)
+
+
+def poster_maker(name):
+    """A maker for the texture builder: the named campaign poster."""
+    return lambda: campaign_poster(name)
