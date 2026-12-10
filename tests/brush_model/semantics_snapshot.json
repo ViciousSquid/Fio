@@ -102,10 +102,10 @@
   "inconsistencies": {}
  },
  "Projector_Test.json": {
-  "brushes": 124,
-  "digest": "ab8f829daa08e09c46b9a0dafeaca5499d735f0f8b51b11cb1266e95208d591f",
+  "brushes": 210,
+  "digest": "9f7bbb45f8301cbdb0b9ae4cb36723f52fa6d08799ac835d9a33a311734ecaf3",
   "encodings": {
-   "box": 122,
+   "box": 208,
    "convex": 2
   },
   "inconsistencies": {}

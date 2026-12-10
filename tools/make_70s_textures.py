@@ -37,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from make_conference_textures import TEXTURES, band_noise, to_srgb8  # noqa: E402
 import make_office_pack  # noqa: E402
+import office_paper as paper  # noqa: E402
 
 FOLDER = os.path.join(TEXTURES, '1970s')
 PACK = os.path.join(os.path.dirname(TEXTURES), '1970s.fiopak')
@@ -62,6 +63,17 @@ MATERIAL = {
     'ceiling_suspended': (0.92, 0.05, 0.5, 0.6, 0.0, 0.0),
     'prismatic_lens_off': (0.3, 0.05, 0.6, 0.9, 0.0, 0.0),
     'troffer_lens_off': (0.3, 0.05, 0.6, 0.9, 0.0, 0.0),
+    'corkboard': (0.9, 0.05, 0.7, 0.8, 0.4, 0.0),
+    'print_circles': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'print_arcs': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'legal_pad': (0.85, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'typed_memo': (0.85, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'calendar_sheet': (0.8, 0.04, 0.1, 0.5, 0.0, 0.0),
+    'ceiling_diffuser': (0.4, 0.05, 1.2, 0.6, 0.8, 0.0),
+    'return_grille': (0.4, 0.05, 1.2, 0.6, 0.8, 0.0),
+    'wall_socket': (0.35, 0.05, 0.6, 0.5, 0.3, 0.0),
+    'rubber_black': (0.7, 0.05, 0.1, 0.4, 0.0, 0.0),
+    'pencil_yellow': (0.35, 0.05, 0.1, 0.4, 0.0, 0.0),
     'ohp_screen': (0.85, 0.0, 0.0, 0.0, 0.0, 0.0),
     'ohp_screen_lit': (0.85, 0.0, 0.0, 0.0, 0.0, 0.0),
     'ohp_sheet': (0.2, 0.0, 0.0, 0.0, 0.0, 0.0),
@@ -310,6 +322,15 @@ def troffer_lens_off(width=256, height=512, seed=83):
     return Image.fromarray(to_srgb8(tint * v[..., None]))
 
 
+def _solid(colour, gloss_noise=0.03, seed=7):
+    """A plain painted or moulded colour, barely varied."""
+    def make(size=64):
+        rng = np.random.default_rng(seed)
+        v = 1.0 + gloss_noise * band_noise(rng, (size, size), 2, 8, 1.0)
+        return Image.fromarray(to_srgb8(srgb(colour) * v[..., None]))
+    return make
+
+
 def prismatic_lens(size=256, seed=79):
     """A fluorescent fitting's prismatic diffuser, lit from behind: a fine
     grid of little pyramids, brighter over the tubes."""
@@ -440,6 +461,18 @@ MAKERS = {
     'prismatic_lens.png': prismatic_lens,
     'prismatic_lens_off.png': prismatic_lens_off,
     'troffer_lens_off.png': troffer_lens_off,
+    # Paperwork and wall things (tools/office_paper.py).
+    'corkboard.png': paper.corkboard,
+    'print_circles.png': paper.print_circles,
+    'print_arcs.png': paper.print_arcs,
+    'legal_pad.png': paper.legal_pad,
+    'typed_memo.png': paper.typed_memo,
+    'calendar_sheet.png': paper.calendar_sheet,
+    'ceiling_diffuser.png': paper.ceiling_diffuser,
+    'return_grille.png': paper.return_grille,
+    'wall_socket.png': paper.wall_socket,
+    'rubber_black.png': _solid((22, 21, 22)),
+    'pencil_yellow.png': _solid((226, 176, 34)),
     'ceiling_suspended.png': ceiling_suspended,
     'fabric_taupe.png': fabric_taupe,
     'brick_brown.png': brick_brown,

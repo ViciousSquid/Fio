@@ -40,6 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import make_office_pack  # noqa: E402
 import make_conference_models as conference  # noqa: E402
+import office_paper  # noqa: E402
 import ohp_slides  # noqa: E402
 from make_conference_models import Mesh, cylinder, rounded_box, sphere  # noqa: E402
 
@@ -105,8 +106,9 @@ MATERIALS = {
     'fabric_olive': ((0.53, 0.52, 0.40), (0.03, 0.03, 0.03), 4.0, 0.95, 0.0),
     'fabric_rust': ((0.76, 0.29, 0.13), (0.03, 0.03, 0.03), 4.0, 0.95, 0.0),
     'fabric_mustard': ((0.82, 0.63, 0.17), (0.03, 0.03, 0.03), 4.0, 0.95, 0.0),
-    'board_white': ((0.95, 0.95, 0.94), (1.0, 1.0, 1.0), 500.0, 0.12, 0.0),
-    'clock_face': ((0.96, 0.96, 0.95), (0.2, 0.2, 0.2), 30.0, 0.50, 0.0),
+    'board_white': ((0.95, 0.95, 0.94), (1.0, 1.0, 1.0), 500.0, 0.12, 0.0,
+                    ('d 1.0', 'map_Kd whiteboard_notes.png')),
+    'clock_face': ((0.96, 0.96, 0.95), (0.2, 0.2, 0.2), 30.0, 0.50, 0.0, ('d 1.0', 'map_Kd clock_face.png')),
     'screen_white': ((0.94, 0.94, 0.93), (0.02, 0.02, 0.02), 4.0, 0.95, 0.0),
     # plants
     'leaf_dark': ((0.10, 0.27, 0.08), (0.4, 0.4, 0.4), 120.0, 0.42, 0.0),
@@ -115,6 +117,11 @@ MATERIALS = {
     'stem_green': ((0.36, 0.45, 0.20), (0.2, 0.2, 0.2), 30.0, 0.60, 0.0),
     'bark': ((0.40, 0.33, 0.24), (0.05, 0.05, 0.05), 6.0, 0.90, 0.0),
     'soil': ((0.17, 0.12, 0.08), (0.02, 0.02, 0.02), 2.0, 1.00, 0.0),
+    # things people leave about
+    'felt_brown': ((0.30, 0.21, 0.14), (0.03, 0.03, 0.03), 4.0, 0.92, 0.0),
+    'hat_band': ((0.09, 0.07, 0.06), (0.2, 0.2, 0.2), 30.0, 0.6, 0.0),
+    'water': ((0.80, 0.88, 0.90), (1.0, 1.0, 1.0), 900.0, 0.02, 0.0, ('d 0.35',)),
+    'paper_crumpled': ((0.90, 0.89, 0.85), (0.05, 0.05, 0.05), 8.0, 0.92, 0.0),
     # light fittings, switched off
     'bulb_opal': ((0.88, 0.87, 0.84), (0.7, 0.7, 0.7), 300.0, 0.18, 0.0),
     'baffle_black': ((0.025, 0.025, 0.027), (0.7, 0.7, 0.7), 260.0, 0.22, 0.0),
@@ -1842,6 +1849,80 @@ def downlight(shell='enamel_white'):
     return parts
 
 
+# --- things people leave about ---------------------------------------------------
+
+def waste_bin():
+    """A round metal waste-paper bin, 26 cm across and 33 high, in orange
+    enamel with a rolled rim; inside, crumpled paper heaped over the top."""
+    rng = np.random.default_rng(1979)
+    r, h, t = 13.0, 33.0, 0.4
+    parts = [lathe('enamel_orange', [(0, 0.0), (r - 1.2, 0.0), (r - 0.9, 0.4), (r, 2.0), (r + 0.4, h - 0.8),
+                                     (r + 0.9, h - 0.4), (r + 0.6, h + 0.3), (r + 0.1, h), (r - t, h - 1.0),
+                                     (r - t - 0.4, 2.0 + t), (0, 2.0 + t)], 48, smooth=40.0)]
+    # Balls of paper: lumpy spheres, a few above the rim.
+    for k in range(14):
+        a = rng.uniform(0, 2 * math.pi)
+        d = rng.uniform(0.0, r - 5.0)
+        y = 6.0 + k * 2.2 + rng.uniform(-1, 1)
+        rad = rng.uniform(3.2, 5.0)
+        ball = sphere('paper_crumpled', (d * math.cos(a), y, d * math.sin(a)), rad, 6, 9)
+        bumps = rng.normal(0.0, 0.16, len(ball.v))
+        c = np.array([d * math.cos(a), y, d * math.sin(a)])
+        ball.v = c + (ball.v - c) * (1.0 + bumps)[:, None]
+        parts.append(ball)
+    return parts
+
+
+def coat_stand():
+    """A chrome coat stand, 178 cm: a weighted black base, a pole, an
+    umbrella ring, six hooks curling out at the top with ball ends; a brown
+    felt hat left on one hook."""
+    parts = [lathe('plastic_black', [(0, 0.0), (22.0, 0.0), (22.5, 0.8), (21.0, 2.6), (6.0, 5.0), (2.4, 6.0),
+                                     (0, 6.0)], 48, smooth=40.0),
+             cylinder('chrome', (0.0, 5.0, 0.0), 168.0, 1.6, 20),
+             sphere('chrome', (0.0, 175.0, 0.0), 2.6, 8, 16)]
+    ring = [(14.0 * math.cos(a), 52.0, 14.0 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 33)]
+    parts += tube('chrome', ring, 0.6, 8, caps=False)
+    for k in range(4):
+        a = k * math.pi / 2.0
+        parts += tube('chrome', [(0.0, 50.0, 0.0), (14.0 * math.cos(a), 52.0, 14.0 * math.sin(a))], 0.5, 8)
+    for k in range(6):
+        a = k * math.pi / 3.0 + 0.3
+        out = np.array([math.cos(a), 0.0, math.sin(a)])
+        y0 = 166.0 if k % 2 else 158.0
+        p0 = np.array([0.0, y0, 0.0])
+        hook = bezier(p0, p0 + out * 8.0 + (0, -1.0, 0), p0 + out * 15.0 + (0, 2.0, 0), p0 + out * 14.0 + (0, 8.0, 0), 12)
+        parts += tube('chrome', hook, 0.75, 8)
+        parts.append(sphere('chrome', hook[-1], 1.4, 6, 10))
+    # The hat, on the first hook, tipped.
+    hat = [lathe('felt_brown', [(0, 0.0), (17.0, 0.0), (17.5, 0.5), (16.8, 1.0), (10.5, 1.2), (10.0, 9.0),
+                                (8.0, 12.0), (5.5, 11.0), (2.0, 12.4), (0, 12.2)], 40, smooth=35.0),
+           lathe('hat_band', [(10.55, 1.2), (10.7, 1.3), (10.45, 4.2), (10.3, 4.1)], 40)]
+    a = 0.3
+    at = np.array([14.0 * math.cos(a), 168.0, 14.0 * math.sin(a)])
+    parts += xfs(hat, rot('z', 14.0), offset=at - (0.0, 2.0, 0.0))
+    return parts
+
+
+def carafe_tray():
+    """A meeting-table water set: a walnut tray 34 cm across with a glass
+    carafe two-thirds full and four tumblers, two of them upside down."""
+    parts = [lathe('walnut', [(0, 0.0), (16.5, 0.0), (17.0, 0.4), (17.0, 2.2), (16.4, 2.4), (15.8, 1.2),
+                              (0, 1.2)], 64, smooth=40.0)]
+    glass = [(0, 1.2), (5.5, 1.2), (6.6, 2.2), (7.0, 6.0), (6.4, 13.0), (3.6, 19.0), (2.7, 24.0), (3.2, 26.0),
+             (2.9, 26.2), (2.4, 24.2), (3.2, 19.0), (6.0, 13.0), (6.6, 6.0), (6.2, 2.4), (5.2, 1.8), (0, 1.8)]
+    parts.append(lathe('glass_clear', glass, 48, smooth=30.0, centre=(-5.0, 0.0, 0.0)))
+    parts.append(lathe('water', [(0, 1.9), (6.1, 2.4), (6.5, 6.0), (6.0, 12.4), (0, 12.4)], 48,
+                       smooth=40.0, centre=(-5.0, 0.0, 0.0)))
+    tumbler = [(0, 0.0), (3.2, 0.0), (3.6, 0.6), (4.0, 10.0), (3.75, 10.0), (3.4, 1.2), (0, 1.2)]
+    for k, (x, z, up) in enumerate(((8.0, 6.0, True), (8.5, -6.0, True), (-6.0, 10.5, False), (3.5, -12.0, False))):
+        tm = lathe('glass_clear', tumbler, 32, smooth=30.0)
+        if not up:
+            tm = xf(tm, rot('x', 180.0), offset=(0.0, 10.0, 0.0))
+        parts.append(xf(tm, offset=(x, 1.2, z)))
+    return parts
+
+
 MODELS = {
     'Task_Chair_70s.obj': (task_chair, "Typist's swivel chair: orange seat pad, cream back shell, chrome base (faces +Z)."),
     'Shell_Lounge_Chair.obj': (shell_lounge_chair, 'Swivel bucket-shell lounge chair, cream shell, burnt-orange lining (faces +Z).'),
@@ -1870,6 +1951,9 @@ MODELS = {
     'Downlight_70s.obj': (downlight, 'Surface-mounted white cylinder downlight, off; hangs -Y from the ceiling at y 0.'),
     'Downlight_70s_Orange.obj': ((lambda: downlight('lacquer_orange')),
                                  'Surface-mounted orange cylinder downlight, off; hangs -Y from the ceiling at y 0.'),
+    'Waste_Bin_70s.obj': (waste_bin, 'Orange enamel waste-paper bin, 33 cm, crumpled paper heaped in it.'),
+    'Coat_Stand_70s.obj': (coat_stand, 'Chrome coat stand, 178 cm, a felt hat on one hook.'),
+    'Carafe_Tray_70s.obj': (carafe_tray, 'Walnut tray with a water carafe and four glass tumblers.'),
     'Typewriter_70s.obj': (typewriter, 'Golfball-style electric typewriter, off-white and beige, keys face +Z.'),
 }
 
@@ -1937,8 +2021,20 @@ def mtl_text():
     return '\n'.join(lines) + '\n'
 
 
+#: The pictures the MTL maps, beside it.
+PICTURES = {'whiteboard_notes.png': office_paper.whiteboard_notes, 'clock_face.png': office_paper.clock_face}
+
+
+def _png(image):
+    import io
+    buf = io.BytesIO()
+    image.save(buf, 'PNG', optimize=True)
+    return buf.getvalue()
+
+
 def files(names=None):
     out = {MTL: mtl_text()}
+    out.update({name: _png(make()) for name, make in PICTURES.items()})
     for name, (make, comment) in MODELS.items():
         if names is None or name in names:
             out[name] = obj_text(name, comment, make())
@@ -1950,12 +2046,13 @@ def build(out_dir=None, names=None):
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
         for name, text in made.items():
-            with open(os.path.join(out_dir, name), 'w') as handle:
-                handle.write(text)
+            with open(os.path.join(out_dir, name), 'wb') as handle:
+                handle.write(text if isinstance(text, bytes) else text.encode('utf-8'))
             print(os.path.join(out_dir, name))
         return
     data = make_office_pack._read_pack(PACK)
-    data.update({FOLDER + name: text.encode('utf-8') for name, text in made.items()})
+    data.update({FOLDER + name: text if isinstance(text, bytes) else text.encode('utf-8')
+                 for name, text in made.items()})
     make_office_pack.write(data, PACK)
     print('%s: %s' % (PACK, ', '.join(sorted(made))))
 

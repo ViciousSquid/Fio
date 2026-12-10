@@ -35,6 +35,9 @@ HEIGHTS = {
     'Wall_Clock_70s': 16.7,          # 30 cm across, standing on its rim
     'Whiteboard_70s': 69.0,
     'Walnut_Cupboard_Wall_70s': 133.3,   # 240 cm
+    'Waste_Bin_70s': 19.5,           # 33 cm, paper heaped over
+    'Coat_Stand_70s': 99.0,          # 178 cm
+    'Carafe_Tray_70s': 14.6,         # 26 cm
 }
 FABRIC_VARIANTS = ('_Brown', '_Olive', '_Rust', '_Mustard')
 #: Fittings that hang from the ceiling: their origin is the ceiling, their

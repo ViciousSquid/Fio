@@ -92,6 +92,7 @@ def room(key, cx):
                     per=32.0))
     out += ceiling_lights(p, x0)
     out += fittings(p, cx)
+    out += details(p, cx, key)
     out += projector(p, cx)
     out.append(beam(p + 'Beam_Haze', cx))
     return out
@@ -251,6 +252,99 @@ def beam(name, cx, density=0.55):
 #: Pot plants, in the 1970s pack: (model, x from the room's centre, z, yaw).
 #: The two big ones stand either side of the screen, where its light finds
 #: them; smaller ones by the door.
+def _face(name, lo, hi, face, tex, back=None, angle=None, scale=(1.0, 1.0)):
+    """A thin brush showing *tex* once on *face*, its other faces *back*."""
+    b = rooms.brush(name, lo, hi, dict({f: back or tex for f in rooms.FACES}, **{face: tex}),
+                    uv_scale={face: list(scale)})
+    if angle is not None:
+        b['uv_angle'] = {face: float(angle)}
+    return b
+
+
+def _framed(p, name, lo, hi, face, tex, frame, rim=1.4):
+    """A picture on the wall in a frame: the picture, and four bars round it
+    standing a little proud, on the wall whose face is *face*."""
+    out = [_face(p + name, lo, hi, face, tex, back=frame)]
+    axis = {'east': 0, 'west': 0, 'north': 2, 'south': 2}[face]
+    out_dir = 1.0 if face in ('east', 'north') else -1.0
+    depth = 1.0
+    along = 2 if axis == 0 else 0
+    for k, (a0, a1, y0, y1) in enumerate(((lo[along] - rim, hi[along] + rim, lo[1] - rim, lo[1]),
+                                          (lo[along] - rim, hi[along] + rim, hi[1], hi[1] + rim),
+                                          (lo[along] - rim, lo[along], lo[1], hi[1]),
+                                          (hi[along], hi[along] + rim, lo[1], hi[1]))):
+        f0 = hi[axis] if out_dir > 0 else lo[axis]
+        flo, fhi = [0.0] * 3, [0.0] * 3
+        flo[along], fhi[along] = a0, a1
+        flo[1], fhi[1] = y0, y1
+        flo[axis], fhi[axis] = sorted((f0 - out_dir * (hi[axis] - lo[axis]), f0 + out_dir * depth))
+        out.append(_box(p + '%s_Frame_%d' % (name, k), tuple(flo), tuple(fhi), frame, per=16.0))
+    return out
+
+
+def details(p, cx, key):
+    """What makes the room look used: the air-conditioning in the ceiling,
+    a noticeboard crowded with paper, two framed prints, sockets on the
+    skirting with the projector's cable run to one, a notepad and pencil at
+    every place and the last meeting's memos left on the table."""
+    x0, x1 = cx - HALF_W, cx + HALF_W
+    out = []
+    # Ceiling: two square diffusers between the troffers, a return grille.
+    for k, (ix, z) in enumerate(((4, 2 * GRID), (5, 4 * GRID + TILE_W))):
+        lx = x0 + ix * TILE_W
+        out.append(_face(p + 'Diffuser_%d' % k, (lx + 0.6, CEILING - 0.9, z + 0.6),
+                         (lx + TILE_W - 0.6, CEILING, z + TILE_W - 0.6), 'down',
+                         T70 + 'ceiling_diffuser.png', back=T70 + 'laminate_white.png'))
+    lx = x0 + 6 * TILE_W
+    out.append(_face(p + 'Return_Grille', (lx + 0.6, CEILING - 0.5, 0.6), (lx + TILE_W - 0.6, CEILING, TILE_W - 0.6),
+                     'down', T70 + 'return_grille.png', back=T70 + 'laminate_white.png'))
+    # The noticeboard on the east wall, walnut-framed; two prints.
+    frame = T70 + 'walnut_panel.png'
+    out += _framed(p, 'Noticeboard', (x1 - 1.2, FLOOR + 62.0, 70.0), (x1, FLOOR + 126.0, 166.0), 'west',
+                   T70 + 'corkboard.png', frame, rim=2.2)
+    out += _framed(p, 'Print_Circles', (x1 - 0.6, FLOOR + 70.0, 262.0), (x1, FLOOR + 123.0, 302.0), 'west',
+                   T70 + 'print_circles.png', T70 + 'aluminium_satin.png', rim=1.0)
+    out += _framed(p, 'Print_Arcs', (x0, FLOOR + 74.0, 318.0), (x0 + 0.6, FLOOR + 122.0, 382.0), 'east',
+                   T70 + 'print_arcs.png', T70 + 'aluminium_satin.png', rim=1.0)
+    # Sockets on the skirting.
+    sockets = ((x1 - 0.6, x1, 'west', 200.0), (x1 - 0.6, x1, 'west', 380.0), (x0, x0 + 0.6, 'east', 60.0),
+               (x0, x0 + 0.6, 'east', 290.0))
+    for k, (a, b, face, z) in enumerate(sockets):
+        out.append(_face(p + 'Socket_%d' % k, (a, FLOOR + 9.0, z - 4.0), (b, FLOOR + 13.0, z + 4.0), face,
+                         T70 + 'wall_socket.png', back=T70 + 'plaster_cream.png'))
+    # The projector's lead: off the back of the projector, across the
+    # table, down its edge, over the carpet to the socket at z 200.
+    ox, top, oz = projector_origin(cx)
+    black = T70 + 'rubber_black.png'
+    cz = oz - 14.0
+    edge = cx + 30.0
+    out += [_box(p + 'Lead_0', (ox + 3.0, top, cz - 0.3), (ox + 3.6, top + 0.6, oz - 10.0), black, per=4.0),
+            _box(p + 'Lead_1', (ox + 3.0, top, cz - 0.3), (edge, top + 0.6, cz + 0.3), black, per=4.0),
+            _box(p + 'Lead_2', (edge, FLOOR, cz - 0.3), (edge + 0.6, top + 0.6, cz + 0.3), black, per=4.0),
+            _box(p + 'Lead_3', (edge, FLOOR, 200.0 - 0.3), (edge + 0.6, FLOOR + 0.6, cz + 0.3), black, per=4.0),
+            _box(p + 'Lead_4', (edge, FLOOR, 199.7), (x1 - 0.6, FLOOR + 0.6, 200.3), black, per=4.0),
+            _box(p + 'Lead_5', (x1 - 3.0, FLOOR + 0.6, 199.7), (x1 - 0.6, FLOOR + 10.0, 200.3), black, per=4.0)]
+    # A pad and a pencil at each place, turned to its chair; memos.
+    tt = FLOOR + TABLE_TOP
+    tz = TABLE_Z
+    pad, pencil = T70 + 'legal_pad.png', T70 + 'pencil_yellow.png'
+    for k, (dz, dx) in enumerate(((-62.0, 50.0), (0.0, 54.0), (52.0, 50.0))):
+        for side, angle in ((-1.0, 90.0), (1.0, 270.0)):
+            px = cx + side * (dx - 34.0)
+            z = tz + dz + (3.0 if k % 2 else -2.0) * side
+            out.append(_face(p + 'Pad_%d_%s' % (k, 'W' if side < 0 else 'E'),
+                             (px - 8.5, tt, z - 6.0), (px + 8.5, tt + 0.5, z + 6.0), 'top', pad,
+                             back=T70 + 'laminate_white.png', angle=angle))
+            out.append(_box(p + 'Pencil_%d_%s' % (k, 'W' if side < 0 else 'E'),
+                            (px - 5.5, tt, z + 7.5), (px + 5.0, tt + 0.45, z + 7.95), pencil, per=8.0))
+    for k, (dx, dz, w, d) in enumerate(((-10.0, -40.0, 12.0, 15.6), (-4.0, -46.0, 12.0, 15.6),
+                                        (16.0, -88.0, 12.0, 15.6))):
+        out.append(_face(p + 'Memo_%d' % k, (cx + dx, tt + 0.5 + 0.06 * k, tz + dz),
+                         (cx + dx + w, tt + 0.56 + 0.06 * k, tz + dz + d), 'top', T70 + 'typed_memo.png',
+                         back=T70 + 'laminate_white.png', angle=180.0))
+    return out
+
+
 PLANTS = (
     ('1970s/Ficus_Planter.obj', -138.0, DEPTH - 44.0, 20.0),
     ('1970s/Orange_Planter.obj', 140.0, DEPTH - 40.0, 75.0),
@@ -264,6 +358,13 @@ def downlights(things, p, cx):
         things.model(p + 'Downlight_%d' % k, '1970s/Downlight_70s.obj', cx + dx, z, y=CEILING)
 
 
+def clutter(things, p, cx):
+    """Things people brought in and left."""
+    things.model(p + 'Carafe', '1970s/Carafe_Tray_70s.obj', cx + 4.0, TABLE_Z + 20.0, y=FLOOR + TABLE_TOP)
+    things.model(p + 'Bin', '1970s/Waste_Bin_70s.obj', cx + 50.0, 22.0)
+    things.model(p + 'Coat_Stand', '1970s/Coat_Stand_70s.obj', cx + 156.0, 24.0, yaw=200.0)
+
+
 def plants(things, p, cx):
     for k, (path, dx, z, yaw) in enumerate(PLANTS):
         things.model(p + 'Plant%d' % k, path, cx + dx, z, yaw=yaw)
@@ -272,6 +373,7 @@ def plants(things, p, cx):
 def furnish(things, key, cx):
     p = 'PT_%s_' % key
     plants(things, p, cx)
+    clutter(things, p, cx)
     downlights(things, p, cx)
     # The boat table, the projector on its north end; tub chairs round it.
     tz = TABLE_Z
