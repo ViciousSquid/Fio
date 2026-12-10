@@ -2181,6 +2181,20 @@ class AssetBrowserTab(QWidget):
                 hidden = {name.casefold() for name in self.root_hidden_folders}
                 rels = [rel for rel in rels
                         if '/' not in rel or rel.split('/', 1)[0].casefold() not in hidden]
+            # Keep archive-backed models out of the Models tab's home view by
+            # default: the pack entries in the folder panel remain the way to
+            # browse those models deliberately. Loose models are unaffected,
+            # and opening a folder or a specific pack still shows its contents.
+            config = getattr(self.editor, 'config', None)
+            hide_pack_models = (
+                self.is_model_tab and at_root and not loose and pack is None
+                and config is not None
+                and config.getboolean('AssetBrowser', 'HideFiopakModels', fallback=True)
+            )
+            if hide_pack_models:
+                from engine.asset_archives import asset_archive_name
+                rels = [rel for rel in rels
+                        if asset_archive_name(os.path.join(path, *rel.split('/'))) is None]
             items = [AssetItem(rel.rsplit('/', 1)[-1], os.path.join(path, *rel.split('/')),
                                is_model=self.is_model_tab)
                      for rel in rels if os.path.splitext(rel)[1].lower() in extensions
