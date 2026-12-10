@@ -1,6 +1,6 @@
 """Spawning into the conference room puts "best experienced with HD_High
-renderer" on the play view's message line, then "Lighting changes over 3.5
-minutes...": the spawn PlayerStart's OnPlayerSpawn runs one LogicCommand
+renderer" on the play view's message line, then "Lighting changes every
+minute...": the spawn PlayerStart's OnPlayerSpawn runs one LogicCommand
 once per message, in order, and the message line queues the second behind
 the first."""
 
@@ -21,7 +21,7 @@ pytestmark = [pytest.mark.qt, pytest.mark.integration]
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MAP = os.path.join(ROOT, 'maps', 'conference_room.json')
 COMMAND = 'message "best experienced with HD_High renderer"'
-LATER = 'message "Lighting changes over 3.5 minutes..."'
+LATER = 'message "Lighting changes every minute..."'
 
 
 def test_the_map_wires_the_notice_to_the_spawn():

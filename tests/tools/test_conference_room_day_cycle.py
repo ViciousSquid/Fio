@@ -36,7 +36,7 @@ def test_the_shipped_map_carries_the_tools_cycle():
     assert start["properties"]["sky_cycle"] == _tool("make_conference_room_map").SKY_CYCLE
 
 
-def test_the_cycle_goes_round_the_whole_day_a_step_every_few_minutes():
+def test_the_cycle_goes_dark_in_a_minute_and_back_to_day_in_another():
     _data, start = _start()
     value = start["properties"]["sky_cycle"]
     assert sky_cycle.problems(value) == []
@@ -44,7 +44,13 @@ def test_the_cycle_goes_round_the_whole_day_a_step_every_few_minutes():
     names = [k.name for k in cycle.keyframes]
     assert names == ["Day", "Late afternoon", "Golden hour", "Dusk", "Evening",
                      "Night", "Dawn", "Morning"]
-    assert 180 <= cycle.stage_seconds <= 240 and cycle.loop
+    assert cycle.loop
+    steps = [sky_cycle.transition_seconds(cycle, i) for i in range(len(names))]
+    night = names.index("Night")
+    # Day to Night in one minute, Night round to Day in one more.
+    assert sum(steps[:night]) == pytest.approx(60.0)
+    assert sum(steps[night:]) == pytest.approx(60.0)
+    assert sky_cycle.duration(cycle) == pytest.approx(120.0)
     skies = sky_cycle.keyframe_skies(cycle, start["properties"]["sky_image"])
     assert skies[0] == start["properties"]["sky_image"]
     assert skies[1:-1] == ["assets/backgrounds/city_%s_panorama.webp" % s for s in STAGES]
