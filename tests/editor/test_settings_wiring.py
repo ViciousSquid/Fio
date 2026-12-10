@@ -180,8 +180,9 @@ def test_advanced_graphics_live_on_their_own_tab_reached_from_display(qt_app):
         dialog.advanced_graphics_button.click()
         assert dialog.tabs.currentWidget() is dialog.advanced_tab
         labels = [dialog.anisotropy_combo.itemText(i) for i in range(dialog.anisotropy_combo.count())]
-        assert labels == ["2x", "4x", "8x", "16x"], "2x is the least: no Off"
-        assert dialog.anisotropy_combo.currentData() == 16, "16x unless set"
+        assert labels == ["Default (Classic 2x, HD_High 8x)", "2x", "4x", "8x", "16x"], \
+            "2x is the least: no Off"
+        assert dialog.anisotropy_combo.currentData() == 0, "Default unless set"
     finally:
         dialog.deleteLater()
 
@@ -205,7 +206,7 @@ def test_anisotropy_is_saved_and_read_back(qt_app):
 
 
 @pytest.mark.parametrize("stored, expected", [
-    (None, 16), ("0", 2), ("1", 2), ("2", 2), ("8", 8), ("12", 8), ("64", 16), ("x", 16)])
+    (None, 0), ("0", 0), ("1", 2), ("2", 2), ("8", 8), ("12", 8), ("64", 16), ("x", 0)])
 def test_read_anisotropy(stored, expected):
     from engine.texture_filtering import read_anisotropy
     config = configparser.ConfigParser()

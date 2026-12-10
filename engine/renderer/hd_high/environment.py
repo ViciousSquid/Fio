@@ -737,9 +737,10 @@ class EnvironmentMixin:
             while gl.glGetError() != gl.GL_NO_ERROR:
                 pass
             self._env_anisotropy = max(0.0, min(16.0, value))
-        # Settings > Advanced > Anisotropy caps it (2x to 16x).
-        from engine.renderer.core import resources
-        return min(self._env_anisotropy, resources.SURFACE_ANISOTROPY)
+        # Settings > Advanced > Anisotropy, as the surfaces have it.
+        surfaces = getattr(self, '_surface_anisotropy', None)
+        return self._env_anisotropy if surfaces is None else min(
+            self._env_anisotropy, surfaces())
 
     def _extra_anisotropic_textures(self):
         """The normal and material maps, for set_surface_anisotropy: they

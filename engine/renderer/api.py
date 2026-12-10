@@ -415,8 +415,9 @@ class RendererOptions(Protocol):
         ready, so its fade is drawn (until then it is being decoded)."""
 
     def set_surface_anisotropy(self, amount: float) -> None:
-        """At most *amount* anisotropic filtering on surface textures (2x
-        to 16x; the driver's limit bounds it), for those loaded from now on and
+        """*amount* anisotropic filtering on surface textures (2x to 16x, or
+        0 for the renderer's own default; its ceiling and the driver's limit
+        bound it), for those loaded from now on and
         those already loaded. Called with the GL context current."""
 
     def begin_model_loads(self, seconds: float) -> None:

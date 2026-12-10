@@ -985,10 +985,11 @@ class TerrainGL:
             except Exception:
                 limit = 1.0
             self._paint_anisotropy_limit = limit
-        # Settings > Advanced > Anisotropy caps it (2x to 16x).
+        # Settings > Advanced > Anisotropy caps it (0: the renderer's
+        # default, which PAINT_ANISOTROPY already is -- see _cap_paint_anisotropy).
         from engine.renderer.core import resources
         return max(1.0, min(self.PAINT_ANISOTROPY, self._paint_anisotropy_limit,
-                            resources.SURFACE_ANISOTROPY))
+                            resources.SURFACE_ANISOTROPY or self.PAINT_ANISOTROPY))
 
 
     def _release_paint_layer(self, slot: int):
