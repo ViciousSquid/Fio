@@ -4130,6 +4130,12 @@ class QtGameView(QOpenGLWidget):
     def show_view_message(self, *args, **kwargs):
         return self.messages.show_view_message(*args, **kwargs)
 
+    def show_key_tip(self, text):
+        """A key tip ("[F11] Toggle Renderer"), drawn as the use prompt."""
+        shown = self.hud.show_key_tip(text)
+        self.update()
+        return shown
+
     def show_view_message2(self, *args, **kwargs):
         return self.messages.show_view_message2(*args, **kwargs)
 

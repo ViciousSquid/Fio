@@ -107,6 +107,10 @@ class ViewHud:
     KEY_PROMPT_FADE_IN = 0.15
     KEY_PROMPT_FADE_OUT = 0.3
     KEY_PROMPT_HEIGHT = 0.80
+    #: A key tip (the ``tip`` command, "[F11] Toggle Renderer"): drawn as the
+    #: key prompt, for this many seconds, fading in and out over these.
+    KEY_TIP_SECONDS = 6.0
+    KEY_TIP_FADE = 0.6
     #: The weapon-slot flash: seconds to fade in, to hold, and to fade out.
     WEAPON_SWITCH_FADE_IN = 0.08
     WEAPON_SWITCH_HOLD = 0.35
@@ -735,6 +739,8 @@ class ViewHud:
         msg = self.view._cached_hud_message
         prompt_key = render_state.hud_prompt_key if render_state is not None else None
         key_prompt = self._key_prompt(msg, prompt_key)
+        if key_prompt is None:
+            key_prompt = self._key_tip()
         if key_prompt is not None:
             self._draw_key_prompt(painter, key_prompt, viewport_width, viewport_height)
         if msg and not KEY_PROMPT.match(msg):
@@ -971,6 +977,34 @@ class ViewHud:
         if held is None or alpha <= 0.0:
             return None
         return held + (alpha,)
+
+    def show_key_tip(self, text, now=None):
+        """Show *text* -- ``[F11] Toggle Renderer`` -- as a key prompt for
+        :attr:`KEY_TIP_SECONDS`: the keycap with the words beside it, where
+        and as the use prompt is drawn. Returns whether it named a key."""
+        match = KEY_PROMPT.match(str(text or ''))
+        if not match:
+            return False
+        started = time.monotonic() if now is None else now
+        self.view._key_tip = (match.group(1).strip(), match.group(2).strip(), started)
+        return True
+
+    def _key_tip(self, now=None):
+        """``(key, action, None, opacity)`` of the key tip showing now, or
+        None (a use prompt being shown wins: see _draw_hud)."""
+        tip = getattr(self.view, '_key_tip', None)
+        if tip is None:
+            return None
+        key, action, started = tip
+        elapsed = (time.monotonic() if now is None else now) - started
+        total, fade = self.KEY_TIP_SECONDS, self.KEY_TIP_FADE
+        if elapsed < 0.0 or elapsed >= total:
+            self.view._key_tip = None
+            return None
+        alpha = min(1.0, elapsed / fade, (total - elapsed) / fade)
+        if alpha <= 0.0:
+            return None
+        return (key, action, None, alpha)
 
     def _key_prompt_layout(self, prompt, viewport_width, viewport_height):
         """``(cap rect (x, y, w, h), text x, baseline, item key x, item key y)``

@@ -197,7 +197,9 @@ def collect(brushes, eye=None, things=(), dark=False, max_distance=None, culled=
     *things* (engine.gui_models) -- facing *eye* (an (x, y, z), or None for
     all): a list of :class:`GuiFace`. *dark*: a model screen
     with no GUI is drawn as a screen switched off (Play); otherwise it is left
-    as the model draws it, the GUI texture (the editor).
+    as the model draws it, the GUI texture (the editor). A Prop naming a
+    built-in picture (engine.gui_models.shared_screen) shows that on such
+    screens, in both, as a shared face.
 
     A hidden carrier -- hidden by I/O, or parked by Big World -- is not drawn,
     so neither is its screen. *max_distance* (with an *eye*): screens wholly
@@ -215,13 +217,19 @@ def collect(brushes, eye=None, things=(), dark=False, max_distance=None, culled=
     if eye is None:
         max_distance = near_distance = None
 
-    def add(carrier, face, layout):
+    def add(carrier, face, layout, shared=False):
         frame = gs.face_frame(carrier, face, layout)
         if frame is None:
             return
         if eye is not None and float(np.dot(eye - frame.origin, frame.normal)) <= 0.0:
             if culled is not None:
                 culled.append((gs.carrier_id(carrier), face))
+            return
+        if shared:
+            # A built-in picture (gui_models.shared_screen): one texture
+            # near or far, nothing of its own to bake.
+            faces.append(GuiFace((gs.carrier_id(carrier), face), carrier, face,
+                                 layout, frame, shared=True))
             return
         if near_distance is not None:
             centre = frame.origin + (frame.right + frame.down) * 0.5
@@ -264,9 +272,14 @@ def collect(brushes, eye=None, things=(), dark=False, max_distance=None, culled=
                 except (TypeError, ValueError, IndexError, AttributeError):
                     pass
             held = gs.layouts(thing)
+            picture = None
             for material in gui_models.screen_names(thing):
                 layout = held.get(material)
                 if not isinstance(layout, dict):
+                    picture = picture or gui_models.shared_screen(thing)
+                    if picture is not None:
+                        add(thing, material, picture, shared=True)
+                        continue
                     if not dark:
                         continue
                     layout = _dark()
@@ -533,8 +546,16 @@ class GuiSurfaceRenderer:
             gl_state.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
             gl_state.glBindVertexArray(self._vao)
             self._mvp = mvp
+            # Faces showing one shared picture (a far screen's blank one, a
+            # Prop's built-in picture) are one draw between them.
+            shared = {}
             for face in faces:
-                self._draw_face(face, lookup, focus, seconds)
+                if face.shared:
+                    shared.setdefault(id(face.layout), []).append(face)
+                else:
+                    self._draw_face(face, lookup, focus, seconds)
+            for group in shared.values():
+                self._draw_shared(group)
             gl_state.glBindVertexArray(0)
             gl_state.glDisable(gl.GL_POLYGON_OFFSET_FILL)
             gl_state.glDepthMask(gl.GL_TRUE)
@@ -556,6 +577,60 @@ class GuiSurfaceRenderer:
             self._ok = False
         finally:
             self._bakes_left = math.inf
+
+    def _layout_uniforms(self, layout, cw, ch):
+        """The uniforms a face's whole picture is drawn with that come from
+        its layout alone: its canvas and a terminal's phosphor and glass."""
+        gl = self._gl
+        loc = self._loc
+        gl.glUniform2f(loc['canvas'], float(cw), float(ch))
+        gl.glUniform1f(loc['brightness'], 1.0)
+        if gs.is_terminal(layout):
+            ink, _glass = gs.phosphor(layout)
+            gx, gy, gw, gh = gs.glass_rect(layout)
+            gl.glUniform4f(loc['term'], ink[0] / 255.0, ink[1] / 255.0, ink[2] / 255.0, 1.0)
+            gl.glUniform4f(loc['glass'], gx / cw, gy / ch, (gx + gw) / cw, (gy + gh) / ch)
+            gl.glUniform1f(loc['lines'], ch / gs.SCANLINE_PERIOD)
+        else:
+            gl.glUniform4f(loc['term'], 0.0, 0.0, 0.0, 0.0)
+        gl.glUniform4f(loc['quad'], 0.0, 0.0, 1.0, 1.0)
+
+    @staticmethod
+    def _triangles(fan):
+        """A triangle fan's vertices as a triangle list."""
+        count = len(fan)
+        if count < 3:
+            return fan[:0]
+        index = np.empty((count - 2, 3), dtype=np.intp)
+        index[:, 0] = 0
+        index[:, 1] = np.arange(1, count - 1)
+        index[:, 2] = np.arange(2, count)
+        return fan[index.ravel()]
+
+    def _draw_shared(self, faces):
+        """*faces*, all showing the same shared picture: still, with nothing
+        to hover, press or animate -- one texture and one draw."""
+        from engine.renderer.core import gl_state
+        gl = self._gl
+        loc = self._loc
+        layout = faces[0].layout
+        texture = self._face_texture(faces[0], None)
+        if texture is None:
+            return
+        cw, ch = gs.canvas_size(layout)
+        gl_state.glBindTexture(gl.GL_TEXTURE_2D, texture)
+        gl.glUniform2f(loc['offset'], 0.0, 0.0)
+        gl.glUniform1f(loc['alpha'], 1.0)
+        gl.glUniform4f(loc['hover'], -1.0, -1.0, -1.0, -1.0)
+        gl.glUniform2f(loc['hover_cut'], 0.0, 0.0)
+        gl.glUniform1f(loc['pressed'], 0.0)
+        gl.glUniform3f(loc['cursor'], 0.0, 0.0, 0.0)
+        self._layout_uniforms(layout, cw, ch)
+        vertices = np.concatenate([self._triangles(self._polygon(face.frame))
+                                   for face in faces])
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self._vbo)
+        gl.glBufferData(gl.GL_ARRAY_BUFFER, vertices.nbytes, vertices, gl.GL_DYNAMIC_DRAW)
+        gl.glDrawArrays(gl.GL_TRIANGLES, 0, len(vertices))
 
     def _draw_face(self, face, lookup, focus, seconds):
         from engine.renderer.core import gl_state
@@ -595,17 +670,7 @@ class GuiSurfaceRenderer:
         gl.glUniform2f(loc['hover_cut'], *hover_cut)
         gl.glUniform1f(loc['pressed'], pressed)
         gl.glUniform3f(loc['cursor'], 0.0, 0.0, 0.0)
-        gl.glUniform2f(loc['canvas'], float(cw), float(ch))
-        gl.glUniform1f(loc['brightness'], 1.0)
-        if gs.is_terminal(layout):
-            ink, _glass = gs.phosphor(layout)
-            gx, gy, gw, gh = gs.glass_rect(layout)
-            gl.glUniform4f(loc['term'], ink[0] / 255.0, ink[1] / 255.0, ink[2] / 255.0, 1.0)
-            gl.glUniform4f(loc['glass'], gx / cw, gy / ch, (gx + gw) / cw, (gy + gh) / ch)
-            gl.glUniform1f(loc['lines'], ch / gs.SCANLINE_PERIOD)
-        else:
-            gl.glUniform4f(loc['term'], 0.0, 0.0, 0.0, 0.0)
-        gl.glUniform4f(loc['quad'], 0.0, 0.0, 1.0, 1.0)
+        self._layout_uniforms(layout, cw, ch)
         self._fan(self._polygon(face.frame))
         if on:
             gl.glUniform4f(loc['hover'], -1.0, -1.0, -1.0, -1.0)

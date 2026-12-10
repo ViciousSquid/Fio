@@ -346,7 +346,8 @@ def _brush_screens(brush):
 
 def _thing_screens(thing):
     """``[(material, 'gui', layout, '')]`` of a Prop's emissive model screens
-    that hold a GUI."""
+    that hold a GUI -- or show the built-in picture the Prop names
+    (gui_models.shared_screen: one layout, one look, measured once)."""
     from engine import gui_models
     from engine import gui_surface as gs
     path = gui_models.model_path_of(thing)
@@ -363,6 +364,8 @@ def _thing_screens(thing):
         if not _truthy(own, screen.emissive):
             continue
         layout = held.get(material)
+        if not isinstance(layout, dict):
+            layout = gui_models.shared_screen(thing)
         if isinstance(layout, dict):
             out.append((material, 'gui', layout, ''))
     return out

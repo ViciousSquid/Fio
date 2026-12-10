@@ -161,3 +161,26 @@ def test_a_key_prompt_is_the_keycap_with_the_action_beside_it(fio_session):
     plain_cy = height // 2 + 50
     assert not lit(0, width, plain_cy - 20, plain_cy + 4), "drawn as plain text too"
     session.stop_play()
+
+
+def test_a_key_tip_shows_as_the_prompt_for_its_seconds_fading_in_and_out():
+    hud = _hud()
+    assert hud.show_key_tip("[F11] Toggle Renderer", now=50.0)
+    assert not hud.show_key_tip("no key here", now=50.0)
+    total, fade = hud.KEY_TIP_SECONDS, hud.KEY_TIP_FADE
+    start = hud._key_tip(now=50.0 + fade / 2)
+    assert start[:3] == ("F11", "Toggle Renderer", None) and 0.4 < start[3] < 0.6
+    assert hud._key_tip(now=50.0 + total / 2)[3] == 1.0
+    assert 0.4 < hud._key_tip(now=50.0 + total - fade / 2)[3] < 0.6
+    assert hud._key_tip(now=50.0 + total + 0.1) is None
+    assert hud._key_tip(now=50.0 + 1.0) is None          # over: forgotten
+
+
+def test_the_tip_command_reaches_the_view(main_window, monkeypatch):
+    from editor.console_commands import ConsoleCommandHandler
+    view = main_window.view_3d
+    shown = []
+    monkeypatch.setattr(type(view), 'play_mode', property(lambda self: True), raising=False)
+    monkeypatch.setattr(view, 'show_key_tip', lambda text: shown.append(text) or True)
+    ConsoleCommandHandler(main_window).handle_command('tip "[F11] Toggle Renderer"')
+    assert shown == ["[F11] Toggle Renderer"]

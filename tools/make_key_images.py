@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Draw the keyboard-key pictures the Play hint shows (engine/view_hud.py):
-``assets/editor/keys/esc.png``, ``f1.png`` (F1: fullscreen) and ``e.png``
-(the use key, for prompts such as "[E] Open"), packed into
+``assets/editor/keys/esc.png``, ``f1.png`` (F1: fullscreen), ``e.png`` (the
+use key, for prompts such as "[E] Open") and ``f11.png`` (F11: the next
+renderer, for the ``tip`` command), packed into
 ``assets/editor.fiopak`` (editor artwork: never listed in the asset browser).
 
 Each is a black keycap seen from a little above and in front: a sculpted
@@ -27,7 +28,7 @@ SIZE = 256
 #: The key's body, as a fraction of the picture (view_hud scales by it).
 KEY_FRACTION = 200.0 / 256.0
 SS = 4                                  # supersampling
-KEYS = {'esc': 'ESC', 'f1': 'F1', 'e': 'E'}
+KEYS = {'esc': 'ESC', 'f1': 'F1', 'e': 'E', 'f11': 'F11'}
 
 
 def _rounded(size, box, radius):

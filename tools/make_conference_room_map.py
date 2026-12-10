@@ -251,21 +251,22 @@ def sun_patch(things):
     things.out[-1]['properties']['falloff'] = 'round'
 
 
-#: Shown when the player spawns, in turn: the play view's message line
-#: queues each behind the one before (a message shows for seven seconds).
-NOTICES = ('best experienced with HD_High renderer', 'Lighting changes every minute...')
+#: Run when the player spawns, in turn: a key tip -- the F11 keycap with
+#: "Toggle Renderer", drawn as the use prompt -- and a message on the play
+#: view's message line (shown for seven seconds).
+NOTICES = ('tip "[F11] Toggle Renderer"', 'message "A day/night cycle takes 1 minute"')
 
 
 def spawn_notices(start):
     """One LogicCommand that the spawn PlayerStart's ``OnPlayerSpawn`` runs
-    once per notice, each connection's parameter a ``message`` command line,
-    in order: the message line shows :data:`NOTICES` one after another."""
+    once per notice, each connection's parameter one of :data:`NOTICES`'
+    command lines, in order."""
     name = 'Conf_Spawn_Notices'
     pid = rooms._id(name)
-    for text in NOTICES:
+    for line in NOTICES:
         start.setdefault('io_connections', []).append({
             'output': 'OnPlayerSpawn', 'target': name, 'input': 'RunCommand',
-            'parameter': 'message "%s"' % text, 'delay': 0.0, 'fire_once': False, 'target_id': pid})
+            'parameter': line, 'delay': 0.0, 'fire_once': False, 'target_id': pid})
     return [{'type': 'logic_command', 'pos': [-288.0, 40.0, -500.0],
              'properties': {'type': 'logic_command', 'io_enabled': True, 'name': name, 'id': pid,
                             'command': '', 'disabled': False},
