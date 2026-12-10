@@ -18,6 +18,7 @@ leaving a screen fire ``OnGuiFocus`` / ``OnGuiBlur``.
 
 from __future__ import annotations
 
+import math
 import time
 
 import numpy as np
@@ -161,11 +162,49 @@ class LogicGui:
                 return False
         return True
 
+    #: How far a Prop's screen may lie from the Prop's origin, for the coarse
+    #: reach test (:meth:`_may_reach`): generous, as a model may be scaled.
+    THING_SCREEN_SLACK = 512.0
+
+    def _may_reach(self, carrier, origin, reach):
+        """Whether *carrier* is shown and near enough to *origin* that one of
+        its faces could be within *reach*: a sphere test on where it stands,
+        so the faces of the map's far screens are never worked out. A hidden
+        carrier -- hidden by I/O, or parked by Big World -- has no screen to
+        aim at."""
+        if gs.is_thing(carrier):
+            props = getattr(carrier, 'properties', None)
+            if isinstance(props, dict) and props.get('hidden'):
+                return False
+            try:
+                pos = carrier.pos
+                centre = (float(pos[0]), float(pos[1]), float(pos[2]))
+            except (TypeError, ValueError, IndexError, AttributeError):
+                return True
+            slack = self.THING_SCREEN_SLACK
+        else:
+            if carrier.get('hidden'):
+                return False
+            try:
+                from engine import brush_placement
+                cx, cy, cz, hx, hy, hz = brush_placement.placed_box(carrier)
+                centre = (float(cx), float(cy), float(cz))
+                slack = math.sqrt(float(hx) ** 2 + float(hy) ** 2 + float(hz) ** 2)
+            except Exception:
+                return True
+        dx = centre[0] - float(origin[0])
+        dy = centre[1] - float(origin[1])
+        dz = centre[2] - float(origin[2])
+        limit = reach + slack
+        return dx * dx + dy * dy + dz * dz <= limit * limit
+
     def _nearest(self, origin, direction, reach):
         """``(brush, face, layout, t, u, v)`` of the nearest GUI face the
         ray meets within *reach*, unblocked, or None."""
         best = None
         for brush in self.brushes():
+            if not self._may_reach(brush, origin, reach):
+                continue
             for face, layout in gs.gui_faces(brush):
                 if not layout.get('enabled', True):
                     continue

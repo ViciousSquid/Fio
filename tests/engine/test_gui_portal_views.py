@@ -47,7 +47,7 @@ def test_the_overlay_draws_the_screens_facing_the_portals_camera(monkeypatch):
 
     class _Fake:
         def draw(self, projection, view, faces, lookup=None, focus=None, seconds=None,
-                 forget=True):
+                 forget=True, keep=()):
             drawn.append(([f.key for f in faces], forget))
 
     screens._renderer = _Fake()

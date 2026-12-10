@@ -1477,7 +1477,8 @@ class QtGameView(QOpenGLWidget):
         state = getattr(self.editor, 'state', None)
         self._gui_screens_pass().attach_portals(
             renderer, render_state, getattr(state, 'things', ()) or (),
-            getattr(state, 'brushes', ()) or (), play=bool(self.play_mode))
+            getattr(state, 'brushes', ()) or (), play=bool(self.play_mode),
+            near_distance=self._gui_draw_distance())
 
     def _draw_gui_surfaces(self, render_state, projection, view, eye):
         """The GUI screens on tools/gui faces (engine.play_passes.GuiScreens),
@@ -1487,7 +1488,21 @@ class QtGameView(QOpenGLWidget):
         things = getattr(state, 'things', ()) or ()
         brushes = getattr(state, 'brushes', ()) or ()
         screens.draw(render_state, projection, view, eye, things, brushes,
-                     play=bool(self.play_mode))
+                     play=bool(self.play_mode),
+                     near_distance=self._gui_draw_distance())
+
+    def _gui_draw_distance(self):
+        """``[Renderer] gui_draw_distance``: how near a screen must be, in
+        Play and in the editor, to show its GUI (engine.play_passes.GUI_DRAW_DISTANCE); 0 or
+        less shows every one."""
+        from engine.play_passes import GUI_DRAW_DISTANCE
+        config = getattr(self.editor, 'config', None)
+        try:
+            value = config.getfloat('Renderer', 'gui_draw_distance',
+                                    fallback=GUI_DRAW_DISTANCE)
+        except Exception:
+            return GUI_DRAW_DISTANCE
+        return value if value > 0.0 else None
 
     def _draw_clip_brushes(self, render_state):
         """Clip brushes (engine.brush_faces.is_clip), see-through: every
