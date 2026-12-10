@@ -47,14 +47,17 @@ DAYLIGHT = 'Rooms/Conf_Daylight_*'
 FILL = 'Rooms/Conf_Fill_*'
 LED = 'Rooms/LED_Spill_*'
 PENDANT = 'Rooms/Conf_Pendant_Light_*'
+SUN = 'Rooms/Conf_Sun_Patch'
 
 
-def _stage(name, sky, look, daylight, fill, led, pendant):
+def _stage(name, sky, look, daylight, fill, led, pendant, sun):
     """One keyframe: *look* the HD grade (tint, saturation, contrast,
     exposure, bloom, vignette), the lights as (colour, intensity
     multiplier) pairs for the daylight volumes and the warm ceiling fills,
-    and intensity multipliers for the LED wall's spills (their colour is the
-    screen's) and the pendant strip's lamps (their own warm white)."""
+    intensity multipliers for the LED wall's spills (their colour is the
+    screen's) and the pendant strip's lamps (their own warm white), and the
+    sun patch's (colour, intensity multiplier): the low sun's light across
+    the floor and the table from the glass."""
     tint, saturation, contrast, exposure, bloom, vignette = look
     return {
         'name': name,
@@ -67,6 +70,7 @@ def _stage(name, sky, look, daylight, fill, led, pendant):
             {'match': FILL, 'colour': list(fill[0]), 'intensity': fill[1]},
             {'match': LED, 'intensity': led},
             {'match': PENDANT, 'intensity': pendant},
+            {'match': SUN, 'colour': list(sun[0]), 'intensity': sun[1]},
         ],
     }
 
@@ -87,28 +91,36 @@ SKY_CYCLE = {
     'keyframes': [
         _stage('Day', 'day',
                ((246, 250, 255), 1.02, 1.05, 0.0, 0.10, 0.20),
-               ((240, 245, 255), 1.0), ((255, 236, 214), 1.0), 1.0, 1.0),
+               ((240, 245, 255), 1.0), ((255, 236, 214), 1.0), 1.0, 1.0,
+               ((255, 246, 234), 1.0)),
         _stage('Late afternoon', 'late_afternoon',
                ((255, 250, 240), 1.05, 1.06, -0.05, 0.12, 0.21),
-               ((255, 238, 216), 0.92), ((255, 228, 196), 1.15), 1.0, 1.0),
+               ((255, 220, 172), 0.96), ((255, 228, 196), 1.15), 1.0, 1.0,
+               ((255, 206, 146), 1.8)),
         _stage('Golden hour', 'golden_hour',
                ((255, 228, 190), 1.16, 1.08, -0.14, 0.18, 0.24),
-               ((255, 176, 96), 0.82), ((255, 204, 150), 1.5), 1.15, 1.15),
+               ((255, 160, 72), 0.92), ((255, 204, 150), 1.5), 1.15, 1.15,
+               ((255, 150, 60), 3.0)),
         _stage('Dusk', 'dusk',
                ((238, 216, 242), 1.10, 1.08, -0.28, 0.24, 0.27),
-               ((214, 150, 205), 0.30), ((255, 182, 112), 2.4), 1.4, 1.45),
+               ((214, 150, 205), 0.30), ((255, 182, 112), 2.4), 1.4, 1.45,
+               ((255, 128, 100), 0.35)),
         _stage('Evening', 'evening',
                ((230, 230, 255), 1.10, 1.10, -0.26, 0.30, 0.29),
-               ((110, 132, 220), 0.06), ((255, 170, 96), 4.2), 1.8, 1.85),
+               ((110, 132, 220), 0.06), ((255, 170, 96), 4.2), 1.8, 1.85,
+               ((255, 128, 100), 0.0)),
         _stage('Night', 'night',
                ((236, 236, 255), 1.12, 1.10, -0.22, 0.32, 0.29),
-               ((70, 92, 180), 0.04), ((255, 166, 92), 5.0), 2.0, 2.1),
+               ((70, 92, 180), 0.04), ((255, 166, 92), 5.0), 2.0, 2.1,
+               ((255, 128, 100), 0.0)),
         _stage('Dawn', 'dawn',
                ((230, 228, 255), 1.06, 1.06, -0.24, 0.22, 0.25),
-               ((176, 172, 232), 0.30), ((255, 190, 132), 3.0), 1.5, 1.55),
+               ((176, 172, 232), 0.30), ((255, 190, 132), 3.0), 1.5, 1.55,
+               ((255, 186, 170), 0.15)),
         _stage('Morning', 'day',
                ((255, 246, 236), 1.04, 1.05, -0.06, 0.12, 0.21),
-               ((255, 240, 226), 0.78), ((255, 226, 196), 1.3), 1.15, 1.1),
+               ((255, 240, 226), 0.78), ((255, 226, 196), 1.3), 1.15, 1.1,
+               ((255, 236, 216), 0.8)),
     ],
 }
 
@@ -201,6 +213,23 @@ def led_lights(things):
         })
 
 
+#: The low sun across the floor and the table from the glass to the
+#: south-west: one round light volume, lit from just outside the corner of
+#: the glass, high (Classic dims a volume lit from far away, as the
+#: daylight's are). The sky cycle makes it neutral by day, deep amber at
+#: golden hour and puts it out at night.
+SUN_PATCH = ((-464.0, 16.0, -960.0), (-196.0, 120.0, -560.0))
+SUN_SOURCE = (-520.0, 236.0, -1010.0)
+SUN_PATCH_INTENSITY = 0.6
+
+
+def sun_patch(things):
+    lo, hi = SUN_PATCH
+    things.volume('Conf_Sun_Patch', lo, hi, SUN_PATCH_INTENSITY, colour=(255, 246, 234),
+                  source=SUN_SOURCE)
+    things.out[-1]['properties']['falloff'] = 'round'
+
+
 def build(out_path=OUT):
     with open(rooms.MAP) as handle:
         base = json.load(handle)
@@ -213,6 +242,7 @@ def build(out_path=OUT):
     rooms.conference_furnish(things)
     led_lights(things)
     pendant_lamps(things)
+    sun_patch(things)
     rooms.conference_volumes(things)
     data = {k: v for k, v in base.items() if k not in ('brushes', 'things')}
     data['brushes'] = brushes()
