@@ -36,11 +36,47 @@ HEIGHTS = {
     'Waste_Bin_70s': 19.5,           # 33 cm, paper heaped over
     'Coat_Stand_70s': 99.0,          # 178 cm
     'Carafe_Tray_70s': 14.6,         # 26 cm
+    # The halls (tools/office_1970s_halls.py).
+    'Steel_Desk_70s_Grey': 41.2,
+    'Rotary_Phone_70s_Black': 8.7,
+    'Rotary_Phone_70s_Red': 8.7,
+    'Rotary_Phone_70s_Cream': 8.7,
+    'File_Bank_70s': 73.3,           # 132 cm, two banks back to back
+    'Card_Index_Cabinet_70s': 57.8,
+    'Card_File_Box_70s': 7.0,
+    'Wire_Tray_70s': 5.6,
+    'Phone_Cord_Drop_70s': 358.9,    # from the desk top to the ceiling
+    'Comms_Console_70s': 72.8,
+    'Processor_Cabinet_70s': 100.0,  # 180 cm
+    'Register_Console_70s': 79.5,
+    'I_Beam_Perforated': 34.4,
+    'I_Beam_Perforated_1212': 34.4,
+    'Rock_Face': 640.0,
+    'Vault_Door_Round': 334.5,       # 6 m across in its frame
+    'Alert_Beacon_70s': 13.9,
+    'Alert_Beacon_70s_Off': 13.9,
+    'Turnstile_70s': 57.9,
+    'CCTV_Monitors_70s': 35.6,
+    'Supervisor_Chair_70s': 72.8,    # a high-backed chair, 131 cm
+    'Steel_Stair_70s': 244.4,        # 192 rise and its handrail
+    'Gallery_Railing_272': 61.1,     # 110 cm
+    'Gallery_Railing_200': 61.1,
+    'Shelving_Binders_70s': 111.1,   # 200 cm
+    'Fanfold_Stack_70s': 10.1,
+    'Punch_Card_Tray_70s': 5.2,
+    'Task_Chair_70s_Coat': 51.4,
+    'Task_Chair_70s_Coat_Grey': 51.4,
+    'Emergency_Light_70s': 8.0,
+    'Fire_Bell_70s': 23.9,
+    'Blackboard_70s': 70.0,          # 120 cm board on its ledge
+    'Blackboard_70s_Section': 70.0,
 }
 FABRIC_VARIANTS = ('_Brown', '_Olive', '_Rust', '_Mustard')
 #: Fittings that hang from the ceiling: their origin is the ceiling, their
 #: top at y 0, and this is how far they hang.
-HANGING = {'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1}
+HANGING = {'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1,
+           'Pendant_Dome_Black_70s': 170.0, 'Pendant_Dome_White_70s': 40.0,
+           'Pipe_Run_Orange_70s': 17.8, 'Venetian_Blind_70s': 61.5}
 
 
 @pytest.fixture(scope='module')

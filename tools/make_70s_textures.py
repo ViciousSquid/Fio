@@ -492,6 +492,19 @@ MAKERS = {
     'cookies/ohp_beam_nx.png': _cookie('-x'),
 }
 
+# --- the halls (tools/office_1970s_halls.py) -----------------------------------
+# Their pictures are drawn in tools/halls_pictures.py: floors, paint, steel,
+# rock, the control hall's back-lit displays (emissive) and signs.
+import halls_pictures  # noqa: E402
+
+MAKERS.update(halls_pictures.SURFACES)
+MAKERS.update(halls_pictures.DISPLAYS)
+MAKERS.update(halls_pictures.SIGNS)
+MAKERS.update(halls_pictures.WALL)
+MATERIAL.update(halls_pictures.MATERIAL)
+EXTRA.update(halls_pictures.EXTRA)
+# --- end of the halls' block -----------------------------------------------------
+
 #: Members of earlier packs no longer made.
 STALE = tuple(stem + suffix for stem in ('slides_70s', 'ohp_show', 'ohp_show_lit', 'ohp_stage')
               for suffix in ('.gif', '.mat.json', '_n.webp', '_m.webp'))
