@@ -11,6 +11,8 @@ import json
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.gl
+
 from engine import gui_models
 from engine import gui_surface as gs
 from engine import gui_surface_gl as gsg

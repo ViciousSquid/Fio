@@ -4,6 +4,8 @@ the main view's pass bake its screens again every frame."""
 
 import pytest
 
+pytestmark = pytest.mark.gl
+
 from engine import gui_surface as gs
 from engine import gui_surface_gl
 from engine import play_passes
@@ -62,7 +64,6 @@ def test_the_overlay_draws_the_screens_facing_the_portals_camera(monkeypatch):
 
 
 def test_a_failing_overlay_is_dropped_not_the_portal():
-    from types import SimpleNamespace
     from engine.renderer.core import portal_overlay
     calls = []
 
@@ -70,7 +71,9 @@ def test_a_failing_overlay_is_dropped_not_the_portal():
         calls.append(eye)
         raise RuntimeError('no context')
 
-    renderer = SimpleNamespace(portal_scene_overlay=overlay, _current_shader=7)
+    renderer = _Bag()
+    renderer.portal_scene_overlay = overlay
+    renderer._current_shader = 7
     portal_overlay.draw(renderer, None, None, (1, 2, 3))
     assert calls == [(1, 2, 3)] and renderer.portal_scene_overlay is None
     assert renderer._current_shader is None

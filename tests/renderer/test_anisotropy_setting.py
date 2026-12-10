@@ -18,7 +18,7 @@ def cap():
 
 
 def _fake_gl(monkeypatch, calls, driver=16.0):
-    class FakeGL:
+    class _GLDriver:
         GL_TEXTURE_2D = 0x0DE1
         GL_NO_ERROR = 0
 
@@ -31,10 +31,10 @@ def _fake_gl(monkeypatch, calls, driver=16.0):
         def glTexParameterf(self, target, name, value):
             calls.append((target, name, value))
 
-    monkeypatch.setattr(resources, "gl", FakeGL())
+    monkeypatch.setattr(resources, "gl", _GLDriver())
     monkeypatch.setattr(resources.gl_state, "glBindTexture", lambda *_a: None)
     resources._anisotropy_limit = None
-    return FakeGL
+    return _GLDriver
 
 
 def _renderers():
@@ -99,13 +99,13 @@ def test_hd_material_maps_are_reset_when_the_setting_changes():
 
 def test_set_surface_anisotropy_resets_the_renderers_own_textures(cap, monkeypatch):
     calls = []
-    FakeGL = _fake_gl(monkeypatch, calls)
+    _GLDriver = _fake_gl(monkeypatch, calls)
 
     class R(resources.ResourcesMixin):
         texture_manager = {"a.png": 5}
 
         def _extra_anisotropic_textures(self):
-            yield FakeGL.GL_TEXTURE_2D, 11, None
+            yield _GLDriver.GL_TEXTURE_2D, 11, None
 
     R().set_surface_anisotropy(2)
     assert [v for _t, _n, v in calls] == [2.0, 2.0]

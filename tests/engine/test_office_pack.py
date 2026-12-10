@@ -223,5 +223,6 @@ def test_rebuilding_a_pack_changes_nothing(tmp_path, shipped):
         sys.path.remove(repo_path('tools'))
     copy = tmp_path / os.path.basename(shipped)
     make_office_pack.write(make_office_pack.current(shipped), str(copy))
-    with open(shipped, 'rb') as handle:
-        assert copy.read_bytes() == handle.read()
+    # Deflate streams are not byte-stable across zlib versions. The archive
+    # contract is the member inventory and exact member payloads.
+    assert make_office_pack.current(str(copy)) == make_office_pack.current(shipped)

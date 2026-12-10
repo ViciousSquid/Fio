@@ -17,6 +17,8 @@ import zipfile
 
 import pytest
 
+pytestmark = pytest.mark.qt
+
 pytest.importorskip("PyQt5", reason="the logic thread pulls in editor.things")
 
 from editor.editor_state import EditorState                       # noqa: E402

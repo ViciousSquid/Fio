@@ -317,12 +317,12 @@ def test_ensure_cached_writes_once_and_reuses(tmp_path, monkeypatch):
     assert np.array_equal(np.asarray(Image.open(normal_path)), normal)
     assert np.array_equal(np.asarray(Image.open(material_path)), material)
 
-    # A second call must not regenerate or rewrite.
-    for path in paths:
-        os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+    # A cache hit does not generate again and refreshes LRU timestamps.
+    touched = []
+    monkeypatch.setattr(mm, 'touch', lambda *files: touched.append(files))
     monkeypatch.setattr(mm, 'generate', lambda *a, **k: pytest.fail('regenerated'))
     assert mm.ensure_cached(data, cache=cache) == paths
-    assert all(os.stat(path).st_mtime_ns == 1_000_000_000 for path in paths)
+    assert touched == [tuple(paths)]
     monkeypatch.undo()
 
     other = mm.ensure_cached(data, {'metal': 1.0}, cache=cache)

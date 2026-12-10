@@ -91,6 +91,22 @@ def test_a_prompt_is_centred_on_the_screen(fio_session):
     session.stop_play()
 
 
+class _ScreenTimerState:
+    def __init__(self, screen_timer):
+        self.screen_timer = screen_timer
+
+
+class _TimerWorld:
+    def __init__(self, timer_things):
+        self.timer_things = timer_things
+
+
+class _LogicTimingHost:
+    def __init__(self, timer):
+        self.world_runtime = _TimerWorld([timer])
+        self.io_manager = None
+
+
 def _hud(view=None):
     from types import SimpleNamespace
     from engine.view_hud import ViewHud
@@ -203,10 +219,9 @@ def test_a_shown_timer_counts_and_swells_once_each_time_it_fires():
 
 
 def test_a_shown_timer_fades_in_counts_on_smoothly_and_fades_out():
-    from types import SimpleNamespace
     hud = _hud()
     fade = hud.SCREEN_TIMER_FADE
-    state = SimpleNamespace(screen_timer=(30.0, -1.0, "Day"))
+    state = _ScreenTimerState((30.0, -1.0, "Day"))
     assert hud.screen_timer_shown(state, now=1.0) == (30.0, -1.0, "Day", 0.0)
     elapsed, _, _, alpha = hud.screen_timer_shown(state, now=1.05)
     assert elapsed == pytest.approx(30.05) and alpha == pytest.approx(0.05 / fade)
@@ -216,7 +231,7 @@ def test_a_shown_timer_fades_in_counts_on_smoothly_and_fades_out():
     assert hud.screen_timer_shown(state, now=5.0) == (34.0, -1.0, "Day", 1.0)
     assert hud.screen_timer_shown(state, now=5.1)[0] == pytest.approx(34.1)
     # Hidden (by I/O, or it stopped): drawn as it last read, fading out.
-    hidden = SimpleNamespace(screen_timer=None)
+    hidden = _ScreenTimerState(None)
     for k in range(1, 11):
         elapsed, _, text, alpha = hud.screen_timer_shown(hidden, now=5.1 + fade * 0.05 * k)
     assert (elapsed, text) == (34.0, "Day") and alpha == pytest.approx(0.5, abs=0.01)
@@ -247,13 +262,11 @@ def test_io_shows_and_hides_a_timer_on_screen():
 
 
 def test_the_logic_timer_publishes_itself_only_when_shown_and_running():
-    from types import SimpleNamespace
     from engine.logic_timing import LogicTiming
     from editor.things import LogicTimer
     timer = LogicTimer(properties={'name': 't', 'id': 't1', 'interval': 2.0,
                                    'start_on': True, 'screen_text': 'Round 1'})
-    logic = SimpleNamespace(world_runtime=SimpleNamespace(timer_things=[timer]),
-                            io_manager=None)
+    logic = _LogicTimingHost(timer)
     timing = LogicTiming(logic)
     timing.init_logic_timers()
     timing.update_logic_timers(0.5)

@@ -10,7 +10,7 @@ import inside_outside  # noqa: E402
 import nodraw_outside  # noqa: E402
 from engine.brush_faces import is_nodraw_texture  # noqa: E402
 
-TEX = 'default.png'
+TEX = 'cobblestone.jpg'
 
 
 def box(name, lo, hi, **extra):

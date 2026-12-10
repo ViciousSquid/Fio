@@ -110,22 +110,23 @@ def test_pack_textures_only_through_their_pack_entry_by_default(browser):
         assert {asset_archive_name(i.file_path) for i in tab.items} == {pack}
 
 
-def test_the_setting_lists_the_packs_textures_in_the_home_view(browser):
+def test_the_setting_lists_the_packs_textures_in_the_home_view(
+        browser, main_window, monkeypatch):
     """[AssetBrowser] HideFiopakTextures = False (Settings: Show .fiopak
     textures in the Textures tab): the packs' textures join the home view --
     still no decals, effects or the other folders it leaves out."""
-    from types import SimpleNamespace
     from engine.asset_archives import asset_archive_name
     tab = browser.tab_textures
     loose = len(tab.items)
-    tab.editor = SimpleNamespace(config=_config(False))
+    monkeypatch.setattr(main_window, "config", _config(False))
+    tab.editor = main_window
     tab.reload()
     packs = {asset_archive_name(i.file_path) for i in tab.items}
     assert {"1970s.fiopak", "models_1970s_halls.fiopak"} <= packs
     assert len(tab.items) > loose
     assert not [i for i in tab.items if "/decals/" in i.file_path.replace("\\", "/")]
     assert not [i for i in tab.items if _effect(i.file_path)]
-    tab.editor = SimpleNamespace(config=_config(True))
+    monkeypatch.setattr(main_window, "config", _config(True))
     tab.reload()
     assert len(tab.items) == loose
 
