@@ -62,7 +62,8 @@ def test_the_cache_is_bounded(qt_app, monkeypatch):
 @pytest.mark.gl
 def test_a_prompt_is_centred_on_the_screen(fio_session):
     """The prompt's width was never measured (it compared the message with
-    itself), so "[E] Open" started at the centre of the screen."""
+    itself), so a prompt started at the centre of the screen. (A message
+    that names a key, "[E] Open", is a keycap prompt: see below.)"""
     from PyQt5.QtGui import QColor, QImage, QPainter
     from editor.things import PlayerStart
     from tests.helpers.worlds import level_data, make_thing, room
@@ -73,7 +74,7 @@ def test_a_prompt_is_centred_on_the_screen(fio_session):
     session.step(5)
     view.hud.set_hud_style(1)
     session.paint()                 # the frame read fills the HUD's cached values
-    view._cached_hud_message = "[E] Open"
+    view._cached_hud_message = "Locked"
     width, height = 800, 400
     image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
     image.fill(QColor(0, 0, 0))
@@ -87,4 +88,75 @@ def test_a_prompt_is_centred_on_the_screen(fio_session):
     assert ink, "the prompt was not drawn"
     centre = (min(ink) + max(ink)) / 2.0
     assert abs(centre - width / 2) <= 4, (min(ink), max(ink))
+    session.stop_play()
+
+
+def _hud(view=None):
+    from types import SimpleNamespace
+    from engine.view_hud import ViewHud
+    return ViewHud(view or SimpleNamespace())
+
+
+def test_a_key_prompt_fades_in_and_then_out_as_it_last_read():
+    hud = _hud()
+    fade_in, fade_out = hud.KEY_PROMPT_FADE_IN, hud.KEY_PROMPT_FADE_OUT
+    assert hud._key_prompt("[E] Open", None, now=10.0) is None      # starts unseen
+    half = hud._key_prompt("[E] Open", None, now=10.0 + fade_in / 2)
+    assert half[:3] == ("E", "Open", None)
+    assert 0.4 < half[3] < 0.6
+    assert hud._key_prompt("[E] Open", None, now=10.0 + fade_in * 1.2)[3] == 1.0
+    t = 10.0 + fade_in * 1.2
+    going = hud._key_prompt("", None, now=t + fade_out / 2)
+    assert going[:2] == ("E", "Open") and 0.4 < going[3] < 0.6
+    assert hud._key_prompt("", None, now=t + fade_out * 1.1) is None
+    # Not a key prompt: nothing to fade.
+    assert hud._key_prompt("Locked", None, now=t + 5.0) is None
+    assert hud._key_prompt("[E] Pick up Shotgun", "red", now=t + 5.1)[:3] == (
+        "E", "Pick up Shotgun", "red")
+
+
+@pytest.mark.gl
+def test_a_key_prompt_is_the_keycap_with_the_action_beside_it(fio_session):
+    """"[E] Open": the E keycap with "Open" to its right, the row centred
+    across the view halfway between its middle and its bottom -- no
+    "[E] Open" text where plain messages go."""
+    from PyQt5.QtGui import QColor, QImage, QPainter
+    from editor.things import PlayerStart
+    from tests.helpers.worlds import level_data, make_thing, room
+    session = fio_session(level_data(brushes=room(), things=[
+        make_thing(PlayerStart, "start", (0.0, 8.0, 0.0))]))
+    view = session.view
+    session.start_play()
+    session.step(5)
+    view.hud.set_hud_style(1)
+    session.paint()
+    view._cached_hud_message = "[E] Open"
+    view._key_prompt_alpha = 1.0            # fully faded in
+    width, height = 800, 400
+    image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+    image.fill(QColor(0, 0, 0))
+    with session.render_state() as frame:
+        frame.hud_prompt_key = None
+        painter = QPainter(image)
+        view.hud._draw_hud(painter, frame, width, height)
+        painter.end()
+    prompt = view.hud._key_prompt("[E] Open", None)
+    (cx, cy, cw, ch), text_x, baseline, _ix, _iy = view.hud._key_prompt_layout(
+        prompt, width, height)
+    assert abs((cy + ch / 2) - height * 0.75) <= 1
+    assert text_x > cx + cw                      # the action is right of the key
+
+    def lit(x0, x1, y0, y1):
+        return [(x, y) for x in range(x0, x1) for y in range(y0, y1)
+                if max(image.pixelColor(x, y).getRgb()[:3]) > 90]
+    text = lit(int(text_x), width, int(cy), int(cy + ch))
+    assert text, "the action was not drawn"
+    cap = [(x, y) for x in range(int(cx), int(cx + cw)) for y in range(int(cy), int(cy + ch))
+           if image.pixelColor(x, y).getRgb()[:3] != (0, 0, 0)]
+    assert cap, "the keycap was not drawn"
+    left = min(x for x, _ in cap)
+    right = max(x for x, _ in text)
+    assert abs((left + right) / 2.0 - width / 2) <= 12, (left, right)
+    plain_cy = height // 2 + 50
+    assert not lit(0, width, plain_cy - 20, plain_cy + 4), "drawn as plain text too"
     session.stop_play()

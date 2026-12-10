@@ -17,6 +17,7 @@ import weakref
 import os
 import sys
 import math
+import re
 from collections import deque
 import numpy as np
 import ctypes
@@ -95,7 +96,18 @@ def prompt_place(config):
     value = value.strip().lower()
     return value if value in PROMPT_PLACES else DEFAULT_PROMPT_PLACE
 
+#: A HUD message that names a key first -- ``[E] Open`` -- is drawn as that
+#: key's keycap with what it does beside it (ViewHud._draw_key_prompt).
+KEY_PROMPT = re.compile(r'^\s*\[([^\]]{1,8})\]\s*(.*)$', re.S)
+
+
 class ViewHud:
+    #: The key prompt ("[E] Open"): seconds to fade in and to fade out, and
+    #: how far down the view its row is centred (halfway from the middle to
+    #: the bottom).
+    KEY_PROMPT_FADE_IN = 0.15
+    KEY_PROMPT_FADE_OUT = 0.3
+    KEY_PROMPT_HEIGHT = 0.75
     #: The weapon-slot flash: seconds to fade in, to hold, and to fade out.
     WEAPON_SWITCH_FADE_IN = 0.08
     WEAPON_SWITCH_HOLD = 0.35
@@ -723,7 +735,10 @@ class ViewHud:
             painter.drawLine(cx, cy - size, cx, cy + size)
         msg = self.view._cached_hud_message
         prompt_key = render_state.hud_prompt_key if render_state is not None else None
-        if msg:
+        key_prompt = self._key_prompt(msg, prompt_key)
+        if key_prompt is not None:
+            self._draw_key_prompt(painter, key_prompt, viewport_width, viewport_height)
+        if msg and not KEY_PROMPT.match(msg):
             # Measured once per message text. (This compared the message with
             # itself -- the frame read stores it in _cached_hud_message -- so
             # the width stayed 0 and every prompt started at the centre of
@@ -746,38 +761,9 @@ class ViewHud:
                 # the icon directly underneath the prompt rather than relying
                 # on a font-independent magic Y offset.
                 text_bottom = QFontMetrics(self.view._hud_msg_font).tightBoundingRect(msg).bottom()
-                prompt_y = cy + text_bottom + 8
                 prompt_size = self.view._cached_prompt_key_size
-                if self.view._cached_prompt_key != prompt_key:
-                    self.view._cached_prompt_key = prompt_key
-                    self.view._cached_prompt_key_pixmap = None
-                    self.view._cached_prompt_key_loaded = False
-                if not self.view._cached_prompt_key_loaded:
-                    self.view._cached_prompt_key_loaded = True
-                    try:
-                        pixmap = Prop.get_key_pixmap(prompt_key)
-                        if pixmap and not pixmap.isNull():
-                            self.view._cached_prompt_key_pixmap = pixmap.scaled(
-                                prompt_size, prompt_size,
-                                Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                    except Exception:
-                        self.view._cached_prompt_key_pixmap = None
-                if (self.view._cached_prompt_key_pixmap is not None
-                        and not self.view._cached_prompt_key_pixmap.isNull()):
-                    scaled = self.view._cached_prompt_key_pixmap
-                    painter.drawPixmap(
-                        cx - scaled.width() // 2,
-                        prompt_y,
-                        scaled,
-                    )
-                else:
-                    self._draw_key_fallback(
-                        painter,
-                        prompt_key,
-                        cx - prompt_size // 2,
-                        prompt_y,
-                        prompt_size,
-                    )
+                self._draw_item_key(painter, prompt_key, cx - prompt_size // 2,
+                                    cy + text_bottom + 8)
         hint = self.view._play_mode_hint
         place = getattr(self.view, '_hud_prompt_place', DEFAULT_PROMPT_PLACE)
         if hint and not msg and isinstance(hint, tuple):
@@ -961,6 +947,97 @@ class ViewHud:
         painter.drawText(sub_x + 2, sub_y + 2, "Press Escape to return to the editor")
         painter.setPen(QColor(220, 180, 180))
         painter.drawText(sub_x, sub_y, "Press Escape to return to the editor")
+
+    def _key_prompt(self, msg, item_key, now=None):
+        """``(key, action, item key, opacity)`` of the key prompt to draw
+        now, or None: a ``[E] Open`` message fades in while it is shown and
+        fades out, as it last read, once it is gone."""
+        view = self.view
+        now = time.monotonic() if now is None else now
+        last = getattr(view, '_key_prompt_at', None)
+        dt = 0.0 if last is None else min(0.25, max(0.0, now - last))
+        view._key_prompt_at = now
+        held = getattr(view, '_key_prompt_held', None)
+        alpha = getattr(view, '_key_prompt_alpha', 0.0)
+        match = KEY_PROMPT.match(msg) if msg else None
+        if match:
+            held = (match.group(1).strip(), match.group(2).strip(), item_key or None)
+            alpha = min(1.0, alpha + dt / self.KEY_PROMPT_FADE_IN)
+        else:
+            alpha = max(0.0, alpha - dt / self.KEY_PROMPT_FADE_OUT)
+            if alpha <= 0.0:
+                held = None
+        view._key_prompt_held = held
+        view._key_prompt_alpha = alpha
+        if held is None or alpha <= 0.0:
+            return None
+        return held + (alpha,)
+
+    def _key_prompt_layout(self, prompt, viewport_width, viewport_height):
+        """``(cap rect (x, y, w, h), text x, baseline, item key x, item key y)``
+        of *prompt*: the keycap and its action side by side, the item key
+        (if any) after them, the row centred across the view at
+        :attr:`KEY_PROMPT_HEIGHT` of its height."""
+        key, action, item_key, _alpha = prompt
+        metrics = QFontMetrics(self.view._hud_msg_font)
+        cap_h = int(round(metrics.height() * 1.8))
+        cap_w = self._keycap_width(key, cap_h)
+        space = int(round(cap_h * 0.35))
+        text_w = metrics.horizontalAdvance(action) if action else 0
+        item_size = self.view._cached_prompt_key_size if item_key else 0
+        total = (cap_w + (space + text_w if action else 0)
+                 + (space + item_size if item_key else 0))
+        x = (viewport_width - total) // 2
+        top = int(viewport_height * self.KEY_PROMPT_HEIGHT) - cap_h // 2
+        baseline = top + (cap_h + metrics.ascent() - metrics.descent()) // 2
+        text_x = x + cap_w + space
+        item_x = text_x + (text_w + space if action else 0)
+        item_y = top + (cap_h - item_size) // 2
+        return (x, top, cap_w, cap_h), text_x, baseline, item_x, item_y
+
+    def _draw_key_prompt(self, painter, prompt, viewport_width, viewport_height):
+        """``[E] Open`` as the E keycap with "Open" to its right, at the
+        prompt's opacity (it fades in and out)."""
+        key, action, item_key, alpha = prompt
+        cap, text_x, baseline, item_x, item_y = self._key_prompt_layout(
+            prompt, viewport_width, viewport_height)
+        painter.save()
+        painter.setOpacity(painter.opacity() * alpha)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        self._draw_keycap(painter, *cap, key)
+        if action:
+            painter.setFont(self.view._hud_msg_font)
+            painter.setPen(self.view._hud_shadow_pen)
+            self._text(painter, text_x + 2, baseline + 2, action)
+            painter.setPen(self.view._hud_grey_pen)
+            self._text(painter, text_x, baseline, action)
+        if item_key:
+            self._draw_item_key(painter, item_key, item_x, item_y)
+        painter.restore()
+
+    def _draw_item_key(self, painter, prompt_key, x, y):
+        """The picture of the key item *prompt_key* (a door's key) at
+        (*x*, *y*), the prompt key size square; a drawn key without one."""
+        prompt_size = self.view._cached_prompt_key_size
+        if self.view._cached_prompt_key != prompt_key:
+            self.view._cached_prompt_key = prompt_key
+            self.view._cached_prompt_key_pixmap = None
+            self.view._cached_prompt_key_loaded = False
+        if not self.view._cached_prompt_key_loaded:
+            self.view._cached_prompt_key_loaded = True
+            try:
+                pixmap = Prop.get_key_pixmap(prompt_key)
+                if pixmap and not pixmap.isNull():
+                    self.view._cached_prompt_key_pixmap = pixmap.scaled(
+                        prompt_size, prompt_size,
+                        Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            except Exception:
+                self.view._cached_prompt_key_pixmap = None
+        scaled = self.view._cached_prompt_key_pixmap
+        if scaled is not None and not scaled.isNull():
+            painter.drawPixmap(x + (prompt_size - scaled.width()) // 2, y, scaled)
+        else:
+            self._draw_key_fallback(painter, prompt_key, x, y, prompt_size)
 
     def _draw_key_hint(self, painter, pairs, viewport_width, viewport_height, margin,
                        top=False):
