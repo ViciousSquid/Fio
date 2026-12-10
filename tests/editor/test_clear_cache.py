@@ -132,8 +132,8 @@ class _Config:
         return int(self.value)
 
 
-@pytest.mark.parametrize('value, mb', [(None, 100), ('2048', 2048), ('1', 32),
-                                       ('999999', 65536), ('lots', 100)])
+@pytest.mark.parametrize('value, mb', [(None, 1024), ('2048', 2048), ('1', 32),
+                                       ('999999', 65536), ('lots', 1024)])
 def test_the_cap_comes_from_settings_within_its_range(value, mb):
     assert cache_housekeeping.limit_mb(_Config(value)) == mb
 

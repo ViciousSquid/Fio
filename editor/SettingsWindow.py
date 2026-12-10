@@ -265,7 +265,7 @@ class SettingsWindow(QDialog):
         cache_layout.addWidget(QLabel("Max size:"))
         self.cache_limit_spin = QSpinBox()
         self.cache_limit_spin.setRange(*LIMIT_RANGE_MB)
-        self.cache_limit_spin.setSingleStep(100)
+        self.cache_limit_spin.setSingleStep(256)
         self.cache_limit_spin.setSuffix(" MB")
         self.cache_limit_spin.setValue(DEFAULT_LIMIT_MB)
         self.cache_limit_spin.setToolTip(

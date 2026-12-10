@@ -10,11 +10,12 @@ import time
 
 #: [Editor] cache_limit_mb: the most the disk caches may hold together
 #: (Settings > Editor > Cache). This project's whole set is about 3 MB of
-#: thumbnails and 7 MB of maps; a map for a 4K texture is about 30 MB.
+#: thumbnails and 7 MB of maps; the maps for one 4K texture are about
+#: 30 MB, and HD_High makes many of them: hence 1 GB.
 #: Past it the least recently used files are deleted until no more than
 #: KEEP of it is left.
 LIMIT_KEY = 'cache_limit_mb'
-DEFAULT_LIMIT_MB = 100
+DEFAULT_LIMIT_MB = 1024
 LIMIT_RANGE_MB = (32, 65536)
 KEEP = 0.75
 #: A write in progress left this long by a crashed run is deleted.
