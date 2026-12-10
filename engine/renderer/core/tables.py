@@ -50,6 +50,17 @@ def _same_value(kept, fresh):
     return kept == fresh
 
 
+def _shown_recipes(table):
+    """The model recipe ids of *table*'s rows not hidden, as a set; None when
+    the table cannot say (every recipe then counts as shown)."""
+    try:
+        n = int(table.count)
+        ids = table.model_recipe_id[:n][~table.hidden[:n]]
+    except (AttributeError, TypeError, ValueError, IndexError):
+        return None
+    return set(np.unique(ids).tolist())
+
+
 def _swap_recipe_cache(parked, current, recipes, fresh):
     """Park *current* (``(list, *state)``) and return *recipes*' state.
 
@@ -331,8 +342,16 @@ class TablesMixin:
             self._model_radius_by_recipe = radii = grown
         if not self._model_radius_pending:
             return radii
+        # Only the models a shown row draws are loaded to be measured: one
+        # only hidden rows use -- props parked by Big World, far from the
+        # player -- stays unmeasured (never culled, and never drawn while
+        # hidden) until a row showing it comes back.
+        shown = _shown_recipes(table)
         pending = []
         for recipe_id in self._model_radius_pending:
+            if shown is not None and recipe_id not in shown:
+                pending.append(recipe_id)
+                continue
             obj = self.load_model(recipes[recipe_id][0])
             vertices = getattr(obj, 'cpu_vertices', None) if obj else None
             if obj is None or not getattr(obj, 'is_loaded', False):

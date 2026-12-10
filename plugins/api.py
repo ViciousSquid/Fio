@@ -2010,6 +2010,18 @@ class FioPlugin:
         attaches to core entities rather than defining a bespoke entity type.
         """
 
+    def on_play_prepare(self, logic) -> None:
+        """Called as play mode starts, *before* the session builds its world.
+
+        The player's PlayerStart is chosen (``logic.session_runtime.spawn_start``)
+        but nothing has been built yet: no model collision, no physics bodies,
+        no spatial grid. A plugin that streams the world uses this to say what
+        need not be built up-front -- e.g. defer the model collision of props
+        far from the start with ``logic.collision_runtime.defer_model_collision``
+        and build it with ``build_deferred_model_collision`` when they are
+        needed. Most plugins leave this alone and use :meth:`on_play_start`.
+        """
+
     def on_play_start(self, logic) -> None:
         """Called when the user enters play mode. Initialise per-session state."""
 

@@ -319,6 +319,44 @@ class LogicCollision:
         self._physics_brushes = []
         self._collision_brushes_cache = []
         self._collision_rows = None
+        #: Models whose collision this play session has not built yet, by
+        #: ``id``: a streaming plugin (Big World) defers the props far from
+        #: the start before the session builds its world, and builds each
+        #: when it is needed (defer_model_collision).
+        self._deferred_models = {}
+
+    # -- deferred model collision -----------------------------------------
+    def defer_model_collision(self, things):
+        """Leave *things*' model collision out of every build until
+        :meth:`build_deferred_model_collision` asks for it.
+
+        For a plugin's ``on_play_prepare``: a map of thousands of props far
+        from the player need not read every model file and build every
+        proxy and physics body before the first frame. Cleared when a play
+        session starts or stops (:meth:`clear_deferred_models`).
+        """
+        for thing in things:
+            self._deferred_models[id(thing)] = thing
+
+    def clear_deferred_models(self):
+        self._deferred_models = {}
+
+    def is_model_collision_deferred(self, thing) -> bool:
+        return id(thing) in self._deferred_models
+
+    def build_deferred_model_collision(self, things) -> int:
+        """Build the collision of those of *things* still deferred (their
+        proxies, physics bodies and the grid, as :meth:`sync_things`), and
+        stop deferring them. Returns how many were built; the rest of
+        *things* are left exactly as they are."""
+        deferred = self._deferred_models
+        if not deferred:
+            return 0
+        present = [thing for thing in things
+                   if deferred.pop(id(thing), None) is not None]
+        if present:
+            self.sync_things(present=present)
+        return len(present)
 
     def mark_dirty(self):
         self._dirty = True
@@ -536,10 +574,13 @@ class LogicCollision:
                   if isinstance(b, dict) and b.get(PIECE_KEY)}
         explosions = getattr(logic, 'explosion_runtime', None)
         exploded = explosions.exploded if explosions is not None else {}
+        deferred = self._deferred_models
         for thing in things:
             props = getattr(thing, 'properties', {})
             if not props.get('model_path'):
                 continue
+            if deferred and id(thing) in deferred:
+                continue            # not built until it is needed
             if exploded and id(thing) in exploded and id(thing) not in explosions.husks:
                 continue            # blown up this session: nothing there
             # With physics switched off for the session nothing is a body: a
