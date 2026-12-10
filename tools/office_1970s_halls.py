@@ -116,9 +116,56 @@ SCREEN_GLASS = dict(GLASS, glass_opacity=0.04)
 CLIP = 'tools/clip.jpg'
 
 
+# The halls use the building's 1970s pack only: each picture or model they
+# once drew for themselves is mapped here onto the nearest one the pack has
+# (None: left out).
+TEXTURES = {
+    'cable_trunking': 'galvanised', 'cream_enamel': 'enamel_putty', 'dado_orange': 'paint_orange',
+    'dado_teal': 'paint_teal', 'duct_galv': 'galvanised', 'duty_rota': 'rota', 'fire_notice': 'poster_safety',
+    'hazard_stripe': 'paint_orange', 'kick_dark': 'soffit_dark', 'org_chart': 'flipchart_plans',
+    'paint_white': 'plaster_cream', 'plaster_pale': 'plaster_cream', 'poster_punctual': 'poster_tidy',
+    'quarry_tile': 'quarry_tiles', 'rock_hewn': 'rock_bare', 'steel_dark': 'paint_grey_dark',
+    'steel_orange': 'paint_orange', 'steel_teal': 'paint_teal', 'terrazzo_dark': 'terrazzo_polished',
+    'throughput_chart': 'print_arcs', 'vent_louvre': 'return_grille', 'vinyl_mottled': 'vinyl_tiles',
+    'display_world_map': 'floor_plan', 'display_world_map_alert': 'floor_plan', 'display_status': 'rota',
+    'display_status_alert': 'wall_planner', 'display_traffic': 'print_arcs', 'display_clocks': 'calendar_sheet',
+    'display_circuits': 'print_circles',
+}
+MODELS = {
+    'Alert_Beacon_70s': 'Red_Lamp_70s', 'Alert_Beacon_70s_Off': 'Red_Lamp_70s',
+    'Blackboard_70s_Section': 'Blackboard_70s_Small', 'CCTV_Monitors_70s': 'Monitor_Bank_70s',
+    'Card_File_Box_70s': 'Card_File_70s', 'Card_Index_Cabinet_70s': 'Filing_Cabinet_70s',
+    'Comms_Console_70s': 'Steel_Desk_70s', 'Fanfold_Stack_70s': 'props/Paper_Reams',
+    'File_Bank_70s': 'Filing_Bank_70s', 'Pendant_Dome_Black_70s': 'Dome_Pendant_70s',
+    'Pendant_Dome_Black_70s_Off': 'Dome_Pendant_70s', 'Pendant_Dome_White_70s': 'Dome_Pendant_70s_White',
+    'Phone_Cord_Drop_70s': 'Phone_Drop_70s', 'Pipe_Run_Orange_70s': None,
+    'Processor_Cabinet_70s': 'Computer_Cabinet_70s', 'Register_Console_70s': 'Computer_Cabinet_70s_Scope',
+    'Punch_Card_Tray_70s': 'In_Tray_70s', 'Rock_Face': None, 'Rotary_Phone_70s_Black': 'Rotary_Phone_70s',
+    'Rotary_Phone_70s_Cream': 'Rotary_Phone_70s', 'Rotary_Phone_70s_Red': 'Rotary_Phone_70s',
+    'Shelving_Binders_70s': 'Binder_Shelf_70s', 'Steel_Desk_70s_Grey': 'Steel_Desk_70s',
+    'Supervisor_Chair_70s': 'Exec_Chair_70s', 'Task_Chair_70s_Coat': 'Task_Chair_70s',
+    'Task_Chair_70s_Coat_Grey': 'Task_Chair_70s', 'Turnstile_70s': 'Keycard_Reader_70s',
+    'Vault_Door_Round': 'Blast_Door_70s', 'Wire_Tray_70s': 'In_Tray_70s',
+}
+
+
 def tex(name):
     """A texture path: a bare name is a 1970s pack picture."""
-    return name if '/' in name or '.' in name else T + name + '.png'
+    if '/' in name or '.' in name:
+        return name
+    if name.startswith('sign_'):
+        return T + 'room_plates.png'
+    return T + TEXTURES.get(name, name) + '.png'
+
+
+def model_path(path):
+    """The pack model for a halls model file name, or None to leave it out."""
+    stem = path[:-4]
+    if stem in MODELS:
+        stem = MODELS[stem]
+        if stem is None:
+            return None
+    return T + stem + '.obj'
 
 
 class Kit:
@@ -178,9 +225,12 @@ class Kit:
 
     def model(self, name, path, x, y, z, yaw=0.0, **props):
         self.counts[path] = self.counts.get(path, 0) + 1
-        if rooms.physics_of(path) is not None:
+        full = model_path(path)
+        if full is None:
+            return None
+        if rooms.physics_of(full) is not None:
             props.pop('no_collision', None)      # a physics prop must collide
-        return self.things.model(self._name(name), T + path,
+        return self.things.model(self._name(name), full,
                                  self.ox + x, self.oz + z, yaw=yaw, y=self.oy + y, **props)
 
     def plant(self, name, path, x, y, z, yaw=0.0):
@@ -195,7 +245,7 @@ class Kit:
     def chair(self, name, path, x, y, z, yaw=0.0, mass=12.0):
         """A chair on castors: a physics prop."""
         self.counts[path] = self.counts.get(path, 0) + 1
-        return self.things.physics_model(self._name(name), T + path, self.ox + x, self.oz + z,
+        return self.things.physics_model(self._name(name), model_path(path), self.ox + x, self.oz + z,
                                          yaw=yaw, y=self.oy + y, mass=mass)
 
     def terminal(self, name, x, y, z, yaw=180.0):
@@ -429,7 +479,7 @@ def deep_shell(k):
             if abs(x) == GAL_COL_X:
                 k.box('Col_%d_%d_GKick' % (r, int(x)), (x - 25.0, MEZZANINE, z - 25.0),
                       (x + 25.0, MEZZANINE + KICK, z + 25.0), 'kick_dark', 32.0)
-        k.fixed('Beam_%d' % r, 'I_Beam_Perforated.obj', 0.0, DEEP_CEIL - 34.4, z)
+        i_beam(k, 'Beam_%d' % r, -IN_X, IN_X, DEEP_CEIL - 34.4, z)
         for side in (-1, 1):
             x0, x1 = sorted((side * IN_X, side * (IN_X - 10.0)))
             k.box('Pilaster_%d_%d' % (r, side), (x0, MEZZANINE + KICK, z - 18.0), (x1, DEEP_CEIL, z + 18.0),
@@ -610,17 +660,29 @@ def filing_block(k, tag, zx, c, r):
     pendant(k, '%s_Pendant1' % tag, zx, c + 250.0, group)
 
 
+def i_beam(k, name, x0, x1, y, z):
+    """A steel I-beam across the hall under the roof: two flanges and a web."""
+    k.box(name + '_Lo', (x0, y, z - 9.0), (x1, y + 2.4, z + 9.0), 'steel_dark', 32.0)
+    k.box(name + '_Web', (x0, y + 2.4, z - 1.0), (x1, y + 32.0, z + 1.0), 'steel_dark', 32.0)
+    k.box(name + '_Hi', (x0, y + 32.0, z - 9.0), (x1, y + 34.4, z + 9.0), 'steel_dark', 32.0)
+
+
 def stairs(k):
     """Open steel stairs from the hall floor up to the galleries, at right
     angles to them: the model, and clip steps under it to walk on."""
     for b, side in STAIRS:
         zc = COL_Z0 + BAY * b + STAIR_DZ
         x0 = side * (GAL_X - STAIR_RUN)
-        k.model('Stair_%d' % b, 'Steel_Stair_70s.obj', x0, 0.0, zc, 90.0 * side, no_collision=True)
         run = STAIR_RUN / STAIR_STEPS
         for i in range(STAIR_STEPS):
             xa, xb = sorted((x0 + side * i * run, x0 + side * (i + 1) * run))
-            k.clip('Stair_%d_Step%d' % (b, i), (xa, 0.0, zc - 33.0), (xb, (i + 1) * STAIR_RISE, zc + 33.0))
+            stair_step(k, 'Stair_%d_Step%d' % (b, i), xa, xb, zc, (i + 1) * STAIR_RISE)
+
+
+def stair_step(k, name, xa, xb, zc, top):
+    """One solid steel step of a stair: a tread-plate top and dark risers."""
+    k.box(name, (xa, 0.0, zc - 33.0), (xb, top, zc + 33.0),
+          {'*': 'steel_dark', 'top': 'steel_plate'}, 32.0)
 
 
 # --- railings ----------------------------------------------------------------------
@@ -655,14 +717,7 @@ def gallery_railings(k, side, z0, z1, x=None, skip=()):
         if b <= a or a < z0:
             continue
         name = 'Rail_%s%d' % ('W' if side < 0 else 'E', r)
-        if r in skip:
-            k.model(name, 'Gallery_Railing_200.obj', x, MEZZANINE, a + 100.0, 90.0, no_collision=True)
-            k.clip(name + '_Clip', (x - 2.0, MEZZANINE, a), (x + 2.0, MEZZANINE + 100.0, a + 200.0))
-        elif abs(b - a - 272.0) < 0.5:
-            k.model(name, 'Gallery_Railing_272.obj', x, MEZZANINE, (a + b) / 2.0, 90.0, no_collision=True)
-            k.clip(name + '_Clip', (x - 2.0, MEZZANINE, a), (x + 2.0, MEZZANINE + 100.0, b))
-        else:
-            rail_brushes(k, name, 'z', a, b, x)
+        rail_brushes(k, name, 'z', a, a + 200.0 if r in skip else b, x)
 
 
 # --- the message hall: under and on the galleries -------------------------------------
@@ -1104,7 +1159,7 @@ def ctrl_shell(k):
     for r, z in enumerate(CTRL_COLS_Z):
         column(k, 'CCol_W%d' % r, CTRL_GAL_W - 20.0, z, 0.0, CTRL_CEIL, dado='dado_teal')
         column(k, 'CCol_E%d' % r, CTRL_GAL_E + 20.0, z, 0.0, CTRL_CEIL, dado='dado_teal')
-        k.fixed('CBeam_%d' % r, 'I_Beam_Perforated_1212.obj', CTRL_MID_X, CTRL_CEIL - 34.4, z)
+        i_beam(k, 'CBeam_%d' % r, CTRL_MID_X - 606.0, CTRL_MID_X + 606.0, CTRL_CEIL - 34.4, z)
     ctrl_rails(k)
     # The console tiers, stepping down toward the displays.
     k.box('Tier_Step', (CTRL_GAL_W, 0.0, 4400.0), (CTRL_GAL_E, 18.0, TIERS[0][1]),
@@ -1126,11 +1181,9 @@ def ctrl_shell(k):
     # Stairs to the east gallery.
     x0 = CTRL_GAL_E - STAIR_RUN
     zc = 5500.0
-    k.model('CStair', 'Steel_Stair_70s.obj', x0, 0.0, zc, 90.0, no_collision=True)
     run = STAIR_RUN / STAIR_STEPS
     for i in range(STAIR_STEPS):
-        k.clip('CStair_Step%d' % i, (x0 + i * run, 0.0, zc - 33.0), (x0 + (i + 1) * run, (i + 1) * STAIR_RISE,
-                                                                     zc + 33.0))
+        stair_step(k, 'CStair_Step%d' % i, x0 + i * run, x0 + (i + 1) * run, zc, (i + 1) * STAIR_RISE)
     cavern(k)
     displays(k)
     catwalk(k)
@@ -1147,9 +1200,6 @@ def ctrl_rails(k):
             if side > 0 and a < 5500.0 < b:
                 rail_brushes(k, name + 'a', 'z', a, 5462.0, x)
                 rail_brushes(k, name + 'b', 'z', 5538.0, b, x)
-            elif abs(b - a - 272.0) < 0.5:
-                k.model(name, 'Gallery_Railing_272.obj', x, MEZZANINE, (a + b) / 2.0, 90.0, no_collision=True)
-                k.clip(name + '_Clip', (x - 2.0, MEZZANINE, a), (x + 2.0, MEZZANINE + 100.0, b))
             else:
                 rail_brushes(k, name, 'z', a, b, x)
 
@@ -1220,7 +1270,7 @@ def gui_layout(size, elements, background='', colour=(22, 24, 22), border=(90, 8
 def display_gui(picture, size):
     """A back-lit display as a GUI face: the picture as its background, so
     I/O can change it (SetGuiBackground)."""
-    return gui_layout(size, [], background=T + picture + '.png', colour=(0, 0, 0), border_width=0, cursor=False)
+    return gui_layout(size, [], background=tex(picture), colour=(0, 0, 0), border_width=0, cursor=False)
 
 
 def displays(k):
@@ -1552,10 +1602,10 @@ def wire_panels(k, master, initiate):
     alarm(k, master, 'OnAlert', True)
     alarm(k, master, 'OnStandDown', False)
     alarm(k, initiate, 'OnInitiate', True)
-    wire(initiate, 'OnInitiate', k.map_display, 'SetGuiBackground', T + 'display_world_map_alert.png', 1.5)
-    wire(initiate, 'OnInitiate', k.status_display, 'SetGuiBackground', T + 'display_status_alert.png', 1.0)
-    wire(master, 'OnStandDown', k.map_display, 'SetGuiBackground', T + 'display_world_map.png')
-    wire(master, 'OnStandDown', k.status_display, 'SetGuiBackground', T + 'display_status.png')
+    wire(initiate, 'OnInitiate', k.map_display, 'SetGuiBackground', tex('display_world_map_alert'), 1.5)
+    wire(initiate, 'OnInitiate', k.status_display, 'SetGuiBackground', tex('display_status_alert'), 1.0)
+    wire(master, 'OnStandDown', k.map_display, 'SetGuiBackground', tex('display_world_map'))
+    wire(master, 'OnStandDown', k.status_display, 'SetGuiBackground', tex('display_status'))
     for group in ('W', 'E'):
         for t in k.lamps.get(group, []):
             wire(master, 'OnHallLights', t, 'Toggle')
