@@ -321,8 +321,11 @@ def test_the_contract_lists_its_own_members():
 
 def test_the_optional_members_are_the_ones_declared():
     methods, attributes = boundary.api._declared_members(boundary.RendererOptions)
-    assert set(methods) == {"animate_textures", "draw_clip_faces", "draw_face_hover",
-                            "draw_lens_water", "set_background_blend"}
+    assert set(methods) == {"animate_textures", "background_ready", "begin_model_loads",
+                            "draw_clip_faces", "draw_face_hover", "draw_lens_water",
+                            "end_model_loads", "set_background_blend",
+                            "set_background_opacity", "set_surface_anisotropy",
+                            "sky_blend_ready"}
     assert attributes == {"hd": bool, "lowpower_mode": bool,
                           "reflections_enabled": bool, "decal_reflection_fade": float,
                           # A callable, or None (engine.play_passes.GuiScreens).

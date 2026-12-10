@@ -3,6 +3,9 @@ registered -- round to the first, always as the bottom bar's Renderer box
 shows it (MainWindow.cycle_renderer)."""
 
 import pytest
+
+pytestmark = pytest.mark.qt
+
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeyEvent
 from PyQt5.QtCore import QEvent

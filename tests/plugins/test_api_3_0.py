@@ -460,6 +460,7 @@ def _surface():
 ADDED_SINCE_3_0 = {
     'EditorAPI.register_gui_source', 'EditorAPI.register_gui_entity_reader',
     'RuntimeAPI.gui_press', 'RuntimeAPI.gui_input', 'RuntimeAPI.gui_focus',
+    'FioPlugin.on_play_prepare',
 }
 
 

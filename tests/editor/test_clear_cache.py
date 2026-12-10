@@ -8,6 +8,8 @@ import pytest
 from editor import cache_housekeeping
 from engine import logic_collision
 
+pytestmark = pytest.mark.gl
+
 
 @pytest.fixture
 def caches(tmp_path, monkeypatch):

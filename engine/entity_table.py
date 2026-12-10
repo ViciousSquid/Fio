@@ -2041,9 +2041,9 @@ class EntityTable:
                        or (caustic is not None
                            and not np.array_equal(self.light_caustic[rows], caustic))
                        or not np.array_equal(self.light_volume[rows],
-                                             0.0 if volume is None else volume)
+                                             np.zeros_like(self.light_volume[rows]) if volume is None else volume)
                        or not np.array_equal(self.light_offset[rows],
-                                             0.0 if offset is None else offset))
+                                             np.zeros_like(self.light_offset[rows]) if offset is None else offset))
             self.pos[rows] = positions
             self.light_color[rows] = colours
             self.light_params[rows] = params

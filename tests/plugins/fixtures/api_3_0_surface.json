@@ -35,6 +35,7 @@
    "menu_entries",
    "name",
    "on_enabled_changed",
+   "on_play_prepare",
    "on_play_start",
    "on_play_stop",
    "on_tick",
