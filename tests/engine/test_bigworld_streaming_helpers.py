@@ -8,6 +8,8 @@ import os
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.gl
+
 from engine import gc_policy
 from engine.obj_loader import OBJLoader, obj_vertices
 

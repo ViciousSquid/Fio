@@ -111,6 +111,7 @@ def test_the_boundary_check_actually_detects_a_dependency():
         "isolation harness is not blocking anything")
 
 
+@pytest.mark.gl
 def test_classic_imports_without_qt():
     """The Android player draws with Classic and ships no Qt: building
     Classic must never need PyQt5 (OpenGL it does need)."""

@@ -20,6 +20,8 @@ import glm
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.gl
+
 from engine import gui_models, play_passes
 from engine import gui_surface as gs
 from engine import gui_surface_gl
