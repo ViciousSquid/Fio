@@ -10,6 +10,40 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Expected height of each model in Fio units (a player is 100), +/- 12%.
 HEIGHTS = {
+    'Blackboard_70s': 70.5,
+    'Blackboard_70s_Small': 53.8,
+    'Blackboard_70s_Tally': 59.3,
+    'Filing_Cabinet_70s_Open': 73.3,
+    'Filing_Cabinet_70s_Open_B': 73.3,
+    'Filing_Cabinet_70s_5D_Open': 88.9,
+    'Filing_Bank_70s_Open': 88.9,
+    'Filing_Bank_70s_Open_B': 88.9,
+    'Archive_Box_70s': 14.4,
+    'Archive_Box_70s_Stack': 43.3,
+    'Archive_Box_70s_Stack_Mug': 48.7,
+    'Archive_Box_70s_Tipped': 22.4,
+    'Box_File_70s': 19.4,
+    'Box_Files_70s_Row': 20.0,
+    'Waiting_Chairs_70s': 47.5,
+    'Flip_Chart_70s': 100.3,
+    'Desk_Lamp_70s': 30.1,
+    'Desk_Lamp_70s_On': 30.1,
+    'Mop_Bucket_70s': 77.8,
+    'Wall_Clock_70s_T0': 16.7,
+    'Wall_Clock_70s_T1': 16.7,
+    'Wall_Clock_70s_T2': 16.7,
+    'Wall_Clock_70s_T3': 16.7,
+    'Wall_Clock_70s_T4': 16.7,
+    'Wall_Clock_70s_T5': 16.7,
+    'Wall_Clock_70s_Fallen': 5.8,
+    'Leaning_Frame_70s': 44.0,
+    'Leaning_Mirror_70s': 44.0,
+    'Partition_Leaning_70s': 86.4,
+    'Emergency_Light_70s': 5.6,
+    'Thermostat_70s': 6.7,
+    'Umbrella_Stand_70s': 55.0,
+    'Coat_Hooks_70s': 61.1,
+    'Kettle_Tray_70s': 11.7,
     'Task_Chair_70s': 49.0,          # ~88 cm to the top of the back
     'Shell_Lounge_Chair': 48.0,
     'Club_Chair_70s': 41.0,
@@ -36,48 +70,69 @@ HEIGHTS = {
     'Waste_Bin_70s': 19.5,           # 33 cm, paper heaped over
     'Coat_Stand_70s': 99.0,          # 178 cm
     'Carafe_Tray_70s': 14.6,         # 26 cm
-    # The halls (tools/office_1970s_halls.py).
-    'Steel_Desk_70s_Grey': 41.2,
-    'Rotary_Phone_70s_Black': 8.7,
-    'Rotary_Phone_70s_Red': 8.7,
-    'Rotary_Phone_70s_Cream': 8.7,
-    'File_Bank_70s': 73.3,           # 132 cm, two banks back to back
-    'Card_Index_Cabinet_70s': 57.8,
-    'Card_File_Box_70s': 7.0,
-    'Wire_Tray_70s': 5.6,
-    'Phone_Cord_Drop_70s': 358.9,    # from the desk top to the ceiling
-    'Comms_Console_70s': 72.8,
-    'Processor_Cabinet_70s': 100.0,  # 180 cm
-    'Register_Console_70s': 79.5,
-    'I_Beam_Perforated': 34.4,
-    'I_Beam_Perforated_1212': 34.4,
-    'Rock_Face': 640.0,
-    'Vault_Door_Round': 334.5,       # 6 m across in its frame
-    'Alert_Beacon_70s': 13.9,
-    'Alert_Beacon_70s_Off': 13.9,
-    'Turnstile_70s': 57.9,
-    'CCTV_Monitors_70s': 35.6,
-    'Supervisor_Chair_70s': 72.8,    # a high-backed chair, 131 cm
-    'Steel_Stair_70s': 244.4,        # 192 rise and its handrail
-    'Gallery_Railing_272': 61.1,     # 110 cm
-    'Gallery_Railing_200': 61.1,
-    'Shelving_Binders_70s': 111.1,   # 200 cm
-    'Fanfold_Stack_70s': 10.1,
-    'Punch_Card_Tray_70s': 5.2,
-    'Task_Chair_70s_Coat': 51.4,
-    'Task_Chair_70s_Coat_Grey': 51.4,
-    'Emergency_Light_70s': 8.0,
-    'Fire_Bell_70s': 23.9,
-    'Blackboard_70s': 70.0,          # 120 cm board on its ledge
-    'Blackboard_70s_Section': 70.0,
+    # the whole floor (tools/make_office_1970s.py)
+    'Reception_Desk_70s': 42.2,      # 76 cm
+    'Cube_Lounge_Chair_70s': 40.0,
+    'Cube_Lounge_Chair_70s_Orange': 40.0,
+    'Filing_Wall_70s': 61.1,         # 110 cm
+    'Lift_Doors_70s': 140.6,         # the indicator over a 215 cm opening
+    'Exit_Sign_70s': 10.6,
+    'Pigeonholes_70s': 55.6,         # 100 cm
+    'Franking_Machine_70s': 15.1,
+    'Guillotine_70s': 22.4,          # the arm raised
+    'Radio_70s': 28.2,               # the aerial up
+    'Door_Casing_70s': 121.1,        # 210 cm and the architrave
+    'Fire_Door_Pair_70s': 150.0,     # 270 cm with its transom
+    'Rolling_Stacks_70s': 125.6,     # 225 cm
+    'Rolling_Stacks_70s_B': 125.6,
+    'Bookcase_70s': 100.0,           # 180 cm
+    'Bookcase_70s_B': 100.0,
+    'Side_Chair_70s': 44.8,
+    'Side_Chair_70s_Brown': 44.8,
+    'Bench_70s': 24.4,
+    'Bird_Sculpture_70s': 37.4,
+    'Photo_Frame_70s': 10.0,
+    'Photo_Frame_70s_B': 10.0,
+    'In_Tray_70s': 8.3,
+    'Adding_Machine_70s': 12.8,
+    'Desk_Kit_70s': 4.4,
+    'Desk_Kit_70s_B': 8.3,
+    'Rolodex_70s': 10.0,
+    'Fire_Bell_70s': 9.9,
+    'Fire_Call_Point_70s': 5.0,
+    'Coat_Stand_70s_Coat': 99.0,
+    'Exec_Chair_70s': 66.5,
+    'Smoked_Glass_Table_70s': 22.2,  # 40 cm
+    'Filing_Cabinet_70s': 73.3,      # 132 cm
+    'Filing_Bank_70s': 73.3,
+    'Clerk_Desk_70s': 41.2,
+    'Card_File_70s': 8.3,
+    'Louvre_Vent_70s': 16.7,         # 30 cm
+    'Computer_Cabinet_70s': 100.6,   # 180 cm
+    'Computer_Cabinet_70s_Scope': 100.6,
+    'Tape_Drive_70s': 100.6,
+    'Monitor_Bank_70s': 40.0,
+    'Keycard_Reader_70s': 8.3,       # 15 cm
+    'Blast_Door_70s': 131.1,         # 236 cm
+    'Red_Lamp_70s': 10.0,            # 18 cm
+    'Pneumatic_Station_70s': 166.7,  # its tubes 300 cm up
+    'Key_Phone_70s': 7.6,
+    'Radiator_70s': 40.0,            # 72 cm on its pipes
+    'Binder_Shelf_70s': 28.6,
+    'Binder_Shelf_70s_B': 28.8,
 }
 FABRIC_VARIANTS = ('_Brown', '_Olive', '_Rust', '_Mustard')
 #: Fittings that hang from the ceiling: their origin is the ceiling, their
 #: top at y 0, and this is how far they hang.
-HANGING = {'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1,
-           'Pendant_Dome_Black_70s': 170.0, 'Pendant_Dome_Black_70s_Off': 170.0,
-           'Pendant_Dome_White_70s': 40.0,
-           'Pipe_Run_Orange_70s': 17.8, 'Venetian_Blind_70s': 61.5}
+HANGING = {'Panel_Light_70s': 6.4, 'Panel_Light_70s_Off': 6.4, 'Panel_Light_70s_Long': 6.4,
+           'Panel_Light_70s_Long_Off': 6.4, 'Smoke_Detector_70s': 2.6, 'Sprinkler_70s': 3.5,
+           'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1,
+           'Venetian_Blind_70s': 118.8, 'Venetian_Blind_70s_Shut': 117.4,     # 200 cm and the bottom rail
+           'Venetian_Blind_70s_Half': 70.2, 'Venetian_Blind_70s_Up': 60.2,    # the tilt wand's length
+           'Exit_Sign_70s_Hanging': 27.2, 'Fluorescent_Wrap_70s': 6.3, 'Fluorescent_Wrap_70s_Off': 6.3,
+           'Troffer_70s': 4.6, 'Troffer_70s_Off': 4.6, 'Dome_Pendant_70s': 73.3, 'Dome_Pendant_70s_White': 34.4,
+           'Phone_Drop_70s': 111.1, 'I_Beam_70s': 20.0, 'Pipe_Run_70s': 27.8, 'Duct_Run_70s': 35.0,
+           'Vent_Unit_70s': 50.0}
 
 
 @pytest.fixture(scope='module')
