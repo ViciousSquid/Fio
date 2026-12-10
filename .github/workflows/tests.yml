@@ -86,6 +86,7 @@ jobs:
       # Temporary candidate generation: retrieve the artifact and commit the
       # regenerated baselines, then remove these two steps.
       - name: Generate candidate brush-model fixtures
+        if: always()
         run: python tools/brush_semantics_snapshot.py --write
       - name: Upload candidate brush-model fixtures
         if: always()
