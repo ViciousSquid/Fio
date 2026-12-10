@@ -152,7 +152,9 @@ def test_the_shipped_packs_holding_models(qt_app):
     # every plant (20 from tools/make_70s_plants.py, its two planters and
     # the rubber plant); 1970s.fiopak: the late-1970s furniture and fittings;
     # models_1970s_lift.fiopak: the lift landing surround (and the lift's textures).
+    # models_1970s_halls.fiopak: the 1970s halls' own models
+    # (tools/make_70s_halls_models.py).
     assert packs == {"models_catwalks.fiopak": 5, "models_office.fiopak": 25,
                      "models_IBM360.fiopak": 8, "models_railings.fiopak": 3,
                      "models_plants.fiopak": 23, "1970s.fiopak": 229,
-                     "models_1970s_lift.fiopak": 1}
+                     "models_1970s_lift.fiopak": 1, "models_1970s_halls.fiopak": 35}
