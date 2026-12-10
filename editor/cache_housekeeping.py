@@ -14,8 +14,8 @@ import time
 #: Past it the least recently used files are deleted until no more than
 #: KEEP of it is left.
 LIMIT_KEY = 'cache_limit_mb'
-DEFAULT_LIMIT_MB = 1024
-LIMIT_RANGE_MB = (128, 65536)
+DEFAULT_LIMIT_MB = 100
+LIMIT_RANGE_MB = (32, 65536)
 KEEP = 0.75
 #: A write in progress left this long by a crashed run is deleted.
 STALE_TEMP_SECONDS = 24 * 3600
