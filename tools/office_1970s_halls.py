@@ -132,6 +132,9 @@ class Kit:
         self.names = set()
         self.terminals = 0
         self.counts = {}
+        self.switched = {}       # group -> [(lit model, unlit model)]
+        self.lamps = {}          # group -> [light]
+        self.beacons = []        # [(lit beacon, dark beacon)]
 
     def _name(self, name):
         name = PREFIX + name
@@ -175,6 +178,8 @@ class Kit:
 
     def model(self, name, path, x, y, z, yaw=0.0, **props):
         self.counts[path] = self.counts.get(path, 0) + 1
+        if rooms.physics_of(path) is not None:
+            props.pop('no_collision', None)      # a physics prop must collide
         return self.things.model(self._name(name), T + path,
                                  self.ox + x, self.oz + z, yaw=yaw, y=self.oy + y, **props)
 
@@ -563,7 +568,7 @@ def deep_floor(k):
                                 desk='Steel_Desk_70s.obj' if (n * 13) % 9 == 4 else 'Steel_Desk_70s_Grey.obj',
                                 cord=(n % 3 == 1))
                     n += 1
-                k.fixed('%s_%d_Pendant' % (tag, j), 'Pendant_Dome_Black_70s.obj', zx, DEEP_CEIL, z + 4.0)
+                pendant(k, '%s_%d_Pendant' % (tag, j), zx, z + 4.0, 'W' if side < 0 else 'E')
                 # A bin at the pair's end, the odd box of paper on the floor.
                 if (n + j) % 2 == 0:
                     bx = zx + side * 92.0 if zname.endswith('A') else zx - side * 92.0
@@ -600,8 +605,9 @@ def filing_block(k, tag, zx, c, r):
                     no_collision=True)
     k.model('%s_Spoiled' % tag, 'props/Spoiled_Copies.obj', zx - 30.0, 0.0, c + 185.0, r * 47.0, no_collision=True)
     k.model('%s_Bin' % tag, 'Waste_Bin_70s.obj', zx + 70.0, 0.0, c + 190.0)
-    k.fixed('%s_Pendant0' % tag, 'Pendant_Dome_Black_70s.obj', zx, DEEP_CEIL, c + 120.0)
-    k.fixed('%s_Pendant1' % tag, 'Pendant_Dome_Black_70s.obj', zx, DEEP_CEIL, c + 250.0)
+    group = 'W' if zx < 0 else 'E'
+    pendant(k, '%s_Pendant0' % tag, zx, c + 120.0, group)
+    pendant(k, '%s_Pendant1' % tag, zx, c + 250.0, group)
 
 
 def stairs(k):
@@ -1045,3 +1051,547 @@ def checkpoint(k):
     k.model('Check_Urn', 'props/Ashtray_Pedestal_Chrome.obj', 150.0, 0.0, 60.0)
     k.fixed('Check_Emergency', 'Emergency_Light_70s.obj', 0.0, DOOR_H + 14.0, WALL, 0.0)
     fire_point(k, 'Check_Fire', 300.0 - 2.6 - 2.0, 60.0, 1)
+
+
+# --- the control hall ------------------------------------------------------------------
+
+TIERS = [(36.0, 4440.0, 4700.0), (18.0, 4700.0, 4960.0)]
+CONSOLE_ROWS = [(36.0, 4580.0), (18.0, 4840.0), (0.0, 5100.0), (0.0, 5360.0)]
+CONSOLE_X = (-401.4, -300.2, -199.0, 47.0, 148.2, 249.4)
+CONSOLE_TOP = 41.3
+CTRL_WINDOWS = [(4100.0, 4340.0), (4420.0, 4660.0), (4740.0, 4980.0), (5060.0, 5300.0), (5380.0, 5620.0)]
+SLOT = (4420.0, 5820.0, 230.0, 300.0)
+DISPLAY_Z = 5890.0
+CATWALK_Y = 440.0
+CTRL_MID_X = (CTRL_X0 + CTRL_X1) / 2.0
+
+
+def ctrl_shell(k):
+    # The hall's floor: polished terrazzo; the cavern's floor lower, rock.
+    k.box('Ctrl_Floor', (-HALF_W, -16.0, DIVIDE_Z1), (CAVERN_X0, 0.0, DEPTH),
+          {'*': 'kick_dark', 'top': 'terrazzo_dark'}, 133.3)
+    k.box('Ctrl_Roof', (-HALF_W, CTRL_CEIL, DEEP_Z1), (HALF_W, CTRL_CEIL + ROOF, DEPTH),
+          {'*': 'concrete_board', 'top': 'kick_dark'}, 256.0)
+    # West wall with its clerestory; the back wall, bare rock.
+    holed(k, 'Ctrl_Wall_W', 'z', -HALF_W, -IN_X, DIVIDE_Z1, CTRL_Z1, 0.0, CTRL_CEIL,
+          [(a, b, CLERESTORY_Y0, CLERESTORY_Y1) for a, b in CTRL_WINDOWS], texture='concrete_board', per=256.0)
+    for j, (a, b) in enumerate(CTRL_WINDOWS):
+        window_bay(k, 'Ctrl_Win%d' % j, -1, a, b, CLERESTORY_Y0, CLERESTORY_Y1, blinds=False)
+    k.box('Ctrl_Back', (-HALF_W, -96.0, CTRL_Z1), (HALF_W, CTRL_CEIL, DEPTH), 'rock_hewn', 256.0)
+    k.model('Rock', 'Rock_Face.obj', 0.0, 0.0, CTRL_Z1, 180.0, no_collision=True)
+    k.clip('Rock_Clip', (-IN_X, 0.0, CTRL_Z1 - 54.0), (CTRL_X1, CTRL_CEIL, CTRL_Z1))
+    # The wall onto the cavern, with its long slot at the gallery.
+    holed(k, 'Ctrl_Wall_E', 'z', CTRL_X1, CAVERN_X0, DIVIDE_Z1, CTRL_Z1, 0.0, CTRL_CEIL,
+          [SLOT], texture='concrete_board', per=256.0)
+    a, b, y0, y1 = SLOT
+    k.glass('Slot_Glass', (CTRL_X1 + 11.0, y0, a), (CTRL_X1 + 13.0, y1, b))
+    k.box('Slot_Sill', (CTRL_X1 - 6.0, y0 - 3.0, a - 4.0), (CAVERN_X0, y0, b + 4.0), 'steel_dark', 16.0)
+    k.box('Slot_Head', (CTRL_X1 - 4.0, y1, a - 4.0), (CAVERN_X0, y1 + 4.0, b + 4.0), 'steel_dark', 16.0)
+    z = a + 100.0
+    while z < b - 10.0:
+        k.box('Slot_Mullion%d' % int(z), (CTRL_X1 + 8.0, y0, z - 1.5), (CTRL_X1 + 16.0, y1, z + 1.5), 'steel_dark', 16.0)
+        z += 100.0
+    lining(k, 'Line_CW', 'z', -IN_X, 1, CTRL_Z0, CTRL_Z1 - 60.0, 0.0, gaps=[(CTRL_Z0, 4340.0)], dado='dado_teal')
+    lining(k, 'Line_CE', 'z', CTRL_X1, -1, CTRL_Z0, CTRL_Z1 - 60.0, 0.0, dado='dado_teal')
+    gaps = [(p[0] - 6.0, p[1] + 6.0) for p in PASSAGES if p[2] == 0.0]
+    lining(k, 'Line_CS', 'x', DIVIDE_Z1, 1, -IN_X, CTRL_X1, 0.0, gaps=gaps, dado='dado_teal')
+    # Galleries; the supervisor's office takes the west one's first bay.
+    gy0, gy1 = MEZZANINE - SLAB, MEZZANINE
+    k.box('Ctrl_Gallery_W', (-IN_X, gy0, OFFICE[3]), (CTRL_GAL_W, gy1, CTRL_Z1 - 54.0),
+          {'*': 'paint_white', 'top': 'vinyl_mottled', 'east': 'hazard_stripe'}, 67.7)
+    k.box('Ctrl_Gallery_E', (CTRL_GAL_E, gy0, CTRL_Z0), (CTRL_X1, gy1, CTRL_Z1 - 54.0),
+          {'*': 'paint_white', 'top': 'vinyl_mottled', 'west': 'hazard_stripe'}, 67.7)
+    for r, z in enumerate(CTRL_COLS_Z):
+        column(k, 'CCol_W%d' % r, CTRL_GAL_W - 20.0, z, 0.0, CTRL_CEIL, dado='dado_teal')
+        column(k, 'CCol_E%d' % r, CTRL_GAL_E + 20.0, z, 0.0, CTRL_CEIL, dado='dado_teal')
+        k.fixed('CBeam_%d' % r, 'I_Beam_Perforated_1212.obj', CTRL_MID_X, CTRL_CEIL - 34.4, z)
+    ctrl_rails(k)
+    # The console tiers, stepping down toward the displays.
+    k.box('Tier_Step', (CTRL_GAL_W, 0.0, 4400.0), (CTRL_GAL_E, 18.0, TIERS[0][1]),
+          {'*': 'dado_teal', 'top': 'terrazzo_dark'}, 133.3)
+    for j, (h, z0, z1) in enumerate(TIERS):
+        k.box('Tier%d' % j, (CTRL_GAL_W, 0.0, z0), (CTRL_GAL_E, h, z1),
+              {'*': 'dado_teal', 'top': 'terrazzo_dark'}, 133.3)
+        k.box('Tier%d_Nosing' % j, (CTRL_GAL_W, h - 2.0, z1 - 2.0), (CTRL_GAL_E, h + 0.4, z1 + 0.6),
+              'steel_dark', 16.0)
+        x = CTRL_GAL_W + 40.0
+        n = 0
+        while x < CTRL_GAL_E - 20.0:
+            k.glow('Tier%d_StepLight%d' % (j, n), (x - 3.0, h - 8.0, z1), (x + 3.0, h - 5.0, z1 + 0.4),
+                   (1.0, 0.7, 0.35), 2.5)
+            x += 64.0
+            n += 1
+    k.box('Tier_Step_Nosing', (CTRL_GAL_W, 16.0, TIERS[0][1] - 0.6), (CTRL_GAL_E, 18.4, TIERS[0][1] + 0.6),
+          'steel_dark', 16.0)
+    # Stairs to the east gallery.
+    x0 = CTRL_GAL_E - STAIR_RUN
+    zc = 5500.0
+    k.model('CStair', 'Steel_Stair_70s.obj', x0, 0.0, zc, 90.0, no_collision=True)
+    run = STAIR_RUN / STAIR_STEPS
+    for i in range(STAIR_STEPS):
+        k.clip('CStair_Step%d' % i, (x0 + i * run, 0.0, zc - 33.0), (x0 + (i + 1) * run, (i + 1) * STAIR_RISE,
+                                                                     zc + 33.0))
+    cavern(k)
+    displays(k)
+    catwalk(k)
+
+
+def ctrl_rails(k):
+    """Railings along the control hall's gallery edges between the columns,
+    an opening where the stair comes up."""
+    for side, x, z0 in ((-1, CTRL_GAL_W - 2.0, OFFICE[3]), (1, CTRL_GAL_E + 2.0, CTRL_Z0)):
+        stops = [z0] + [v for z in CTRL_COLS_Z for v in (z - 24.0, z + 24.0)] + [CTRL_Z1 - 60.0]
+        for j in range(0, len(stops), 2):
+            a, b = stops[j], stops[j + 1]
+            name = 'CRail_%s%d' % ('W' if side < 0 else 'E', j // 2)
+            if side > 0 and a < 5500.0 < b:
+                rail_brushes(k, name + 'a', 'z', a, 5462.0, x)
+                rail_brushes(k, name + 'b', 'z', 5538.0, b, x)
+            elif abs(b - a - 272.0) < 0.5:
+                k.model(name, 'Gallery_Railing_272.obj', x, MEZZANINE, (a + b) / 2.0, 90.0, no_collision=True)
+                k.clip(name + '_Clip', (x - 2.0, MEZZANINE, a), (x + 2.0, MEZZANINE + 100.0, b))
+            else:
+                rail_brushes(k, name, 'z', a, b, x)
+
+
+def cavern(k):
+    """The monorail's cavern east of the hall, seen through the slot: rough
+    rock, the concrete beam of the track on its pylons, a car standing at
+    the platform's end, a string of amber lamps."""
+    x0, x1 = CAVERN_X0, HALF_W
+    k.box('Cav_Floor', (x0, -96.0, DIVIDE_Z1), (x1, -80.0, CTRL_Z1), 'rock_hewn', 256.0)
+    k.box('Cav_Wall', (x1 - 20.0, -80.0, DIVIDE_Z1), (x1, CTRL_CEIL, CTRL_Z1), 'rock_hewn', 256.0)
+    k.box('Cav_Roof', (x0, 420.0, DIVIDE_Z1), (x1 - 20.0, CTRL_CEIL, CTRL_Z1), 'rock_hewn', 256.0)
+    k.box('Cav_Plug_S', (x0, -96.0, DEEP_Z1), (x1, 0.0, DIVIDE_Z1), 'rock_hewn', 256.0)
+    k.box('Cav_Ledge', (x0, -80.0, DIVIDE_Z1), (x0 + 24.0, 0.0, CTRL_Z1), 'concrete_board', 256.0)
+    # Rough bulges on the far wall.
+    for j in range(9):
+        z = 4150.0 + j * 200.0
+        h = 120.0 + (j * 37) % 90
+        k.box('Cav_Bulge%d' % j, (x1 - 32.0 - (j % 3) * 6.0, -80.0 + (j % 2) * 40.0, z),
+              (x1 - 20.0, h + 160.0, z + 90.0 + (j * 23) % 60), 'rock_hewn', 128.0)
+    # The track: a beam on pylons, a steel running rail on it.
+    bx = 622.0
+    k.box('Mono_Beam', (bx - 18.0, 40.0, DIVIDE_Z1), (bx + 18.0, 66.0, CTRL_Z1), 'concrete_board', 128.0)
+    k.box('Mono_Rail', (bx - 6.0, 66.0, DIVIDE_Z1), (bx + 6.0, 70.0, CTRL_Z1), 'steel_dark', 32.0)
+    for j, z in enumerate(range(4200, 5900, 300)):
+        k.box('Mono_Pylon%d' % j, (bx - 10.0, -80.0, z - 10.0), (bx + 10.0, 40.0, z + 10.0), 'concrete_board', 64.0)
+    # The car: a cream body, an orange band, dark windows, a rounded nose.
+    z0, z1 = 4880.0, 5240.0
+    k.box('Car_Body', (bx - 30.0, 74.0, z0), (bx + 30.0, 118.0, z1), 'cream_enamel', 64.0)
+    k.box('Car_Band', (bx - 30.4, 82.0, z0), (bx + 30.4, 88.0, z1), 'steel_orange', 32.0)
+    k.box('Car_Windows', (bx - 30.4, 94.0, z0 + 20.0), (bx + 30.4, 112.0, z1 - 20.0), 'kick_dark', 32.0)
+    k.box('Car_Roof', (bx - 26.0, 118.0, z0 + 6.0), (bx + 26.0, 124.0, z1 - 6.0), 'cream_enamel', 64.0)
+    k.box('Car_Skirt', (bx - 24.0, 66.0, z0 + 10.0), (bx + 24.0, 74.0, z1 - 10.0), 'steel_dark', 32.0)
+    for j, (za, zb, inset) in enumerate(((z0 - 12.0, z0, 6.0), (z0 - 20.0, z0 - 12.0, 14.0),
+                                         (z1, z1 + 12.0, 6.0), (z1 + 12.0, z1 + 20.0, 14.0))):
+        k.box('Car_Nose%d' % j, (bx - 30.0 + inset, 76.0 + inset * 0.5, za), (bx + 30.0 - inset, 116.0 - inset, zb),
+              'cream_enamel', 64.0)
+    # Lamps along the rock, and the light they throw.
+    for j, z in enumerate(range(4150, 5950, 240)):
+        k.glow('Cav_Lamp%d' % j, (x1 - 24.0, 200.0, z - 4.0), (x1 - 20.0, 208.0, z + 4.0), (1.0, 0.62, 0.25), 3.0)
+    k.volume('Cav_Light', (x0, -80.0, DIVIDE_Z1), (x1 - 20.0, 420.0, CTRL_Z1), 0.45, (255, 166, 90),
+             (x1 - 60.0, 210.0, 5000.0), 'flat')
+
+
+def gui_text(name, rect, text, size, colour, align='center', font='Fio UI Bold'):
+    return {'type': 'text', 'name': name, 'visible': True, 'rect': list(rect), 'visible_if': '',
+            'animation': 'none', 'anim_speed': 60.0, 'page': '', 'text': text, 'font': font, 'size': size,
+            'colour': list(colour), 'align': align, 'frame': False, 'inverse': False, 'large': False,
+            'fill': [0, 0, 0]}
+
+
+def gui_button(name, rect, text, size, fill, border, colour=(240, 236, 226)):
+    return {'type': 'button', 'name': name, 'visible': True, 'rect': list(rect), 'visible_if': '',
+            'animation': 'none', 'anim_speed': 60.0, 'page': '', 'text': text, 'font': 'Fio UI Bold',
+            'size': size, 'colour': list(colour), 'fill': list(fill), 'border': list(border), 'enabled': True,
+            'enabled_if': '', 'goto': '', 'align': 'center', 'cut_corner': ''}
+
+
+def gui_layout(size, elements, background='', colour=(22, 24, 22), border=(90, 84, 70), border_width=6,
+               cursor=True, params=None):
+    return {'size': list(size), 'background': background, 'background_colour': list(colour),
+            'border': list(border), 'border_width': border_width, 'rotation': 0, 'cursor': cursor,
+            'enabled': True, 'params': dict(params or {}), 'style': 'modern', 'phosphor': 'green',
+            'columns': 48, 'bezel': False, 'bezel_colour': [40, 38, 35], 'pages': [], 'page': '',
+            'elements': elements}
+
+
+def display_gui(picture, size):
+    """A back-lit display as a GUI face: the picture as its background, so
+    I/O can change it (SetGuiBackground)."""
+    return gui_layout(size, [], background=T + picture + '.png', colour=(0, 0, 0), border_width=0, cursor=False)
+
+
+def displays(k):
+    """The wall of displays on its steel frame before the rock: the world
+    routing map in the middle, traffic and circuits left, the master
+    schedule right, the world clocks over the map."""
+    z = DISPLAY_Z
+    k.box('Disp_Frame_Back', (CTRL_GAL_W - 200.0, 120.0, z + 6.0), (CTRL_X1, 630.0, z + 10.0), 'steel_dark', 64.0)
+    for j, x in enumerate((-676.0, -460.0, -446.0, 290.0, 300.0, 516.0)):
+        k.box('Disp_Upright%d' % j, (x, 0.0, z + 4.0), (x + 4.0, 630.0, z + 12.0), 'steel_dark', 32.0)
+    for j, y in enumerate((120.0, 520.0, 630.0)):
+        k.box('Disp_Rail%d' % j, (-IN_X, y - 4.0, z + 2.0), (CTRL_X1, y, z + 12.0), 'steel_dark', 32.0)
+    mx0, mx1 = CTRL_MID_X - 360.0, CTRL_MID_X + 360.0
+    k.map_display = k.box('Disp_Map', (mx0, 150.0, z), (mx1, 510.0, z + 4.0),
+                          {'*': 'steel_dark', 'south': 'tools/gui.png'}, 64.0)
+    k.map_display['gui_faces'] = {'south': display_gui('display_world_map', (1024, 512))}
+    k.status_display = k.box('Disp_Status', (305.0, 290.0, z), (505.0, 390.0, z + 4.0),
+                             {'*': 'steel_dark', 'south': 'tools/gui.png'}, 64.0)
+    k.status_display['gui_faces'] = {'south': display_gui('display_status', (1024, 512))}
+    k.face('Disp_Status2', (305.0, 160.0, z), (505.0, 260.0, z + 4.0), 'south', 'display_circuits')
+    k.face('Disp_Traffic', (-661.0, 290.0, z), (-461.0, 390.0, z + 4.0), 'south', 'display_traffic')
+    k.face('Disp_Circuits', (-661.0, 160.0, z), (-461.0, 260.0, z + 4.0), 'south', 'display_circuits')
+    k.face('Disp_Clocks', (CTRL_MID_X - 320.0, 530.0, z), (CTRL_MID_X + 320.0, 618.0, z + 4.0), 'south',
+           'display_clocks')
+    # Their glow on the floor and consoles before them.
+    k.volume('Disp_Glow', (CTRL_GAL_W, 0.0, 5300.0), (CTRL_GAL_E, 560.0, z - 2.0), 0.7, (120, 200, 190),
+             (CTRL_MID_X, 330.0, z - 20.0), 'round')
+
+
+def catwalk(k):
+    """A steel catwalk across the hall before the displays, hung from the
+    beams, for whoever changes the lamps."""
+    y = CATWALK_Y
+    k.box('Catwalk', (-IN_X, y - 4.0, 5800.0), (CTRL_X1, y, 5860.0), 'steel_dark', 32.0)
+    rail_brushes(k, 'Catwalk_Rail', 'x', -IN_X, CTRL_X1, 5800.0, y0=y)
+    for j, x in enumerate(range(-600, 520, 160)):
+        for zz in (5802.0, 5858.0):
+            k.box('Catwalk_Hanger%d_%d' % (j, int(zz)), (x - 0.8, y, zz - 0.8), (x + 0.8, CTRL_CEIL - 34.0, zz + 0.8),
+                  'steel_dark', 16.0)
+    for j, x in enumerate(range(-560, 520, 220)):
+        k.fixed('Catwalk_Lamp%d' % j, 'Pendant_Dome_White_70s.obj', x, y - 4.0, 5805.0)
+
+
+def consoles(k):
+    """Four rows of consoles facing the displays, each with its terminal and
+    operator's chair, the things operators leave; machines at the front."""
+    n = 0
+    for r, (y, z) in enumerate(CONSOLE_ROWS):
+        for i, x in enumerate(CONSOLE_X):
+            name = 'Con%d_%d' % (r, i)
+            k.model(name, 'Comms_Console_70s.obj', x, y, z, 180.0)
+            k.terminal(name + '_Term', x, y + CONSOLE_TOP, z - 5.0, 180.0)
+            k.chair(name + '_Chair', CHAIRS[(n + 3) % len(CHAIRS)], x + ((n * 5) % 7 - 3) * 2.0, y,
+                    z - 50.0 - (n % 3) * 3.0, (n * 29) % 31 - 15.0)
+            for j, (dx, model) in enumerate(((-38.0, NEAR_THINGS[(n * 5) % len(NEAR_THINGS)]),
+                                             (38.0, NEAR_THINGS[(n * 3 + 2) % len(NEAR_THINGS)]))):
+                if model is None:
+                    continue
+                k.model('%s_Thing%d' % (name, j), model, x - dx, y + CONSOLE_TOP, z - 18.0, n * 23.0)
+            if n % 4 == 1:
+                k.model(name + '_Phone', 'Rotary_Phone_70s_Black.obj', x + 30.0, y + CONSOLE_TOP, z - 2.0, 170.0,
+                        no_collision=True)
+            n += 1
+        # A bin and an ashtray stand at each row's end.
+        k.model('Con%d_Bin' % r, 'Waste_Bin_70s.obj', CTRL_GAL_W + 14.0, y, z - 40.0)
+        k.model('Con%d_Urn' % r, 'props/Ashtray_Pedestal_Chrome.obj', -76.0, y, z - 70.0)
+    # The front: two processors, a register console, card files, paper.
+    k.model('CProc0', 'Processor_Cabinet_70s.obj', -330.0, 0.0, 5700.0, 180.0)
+    k.model('CProc1', 'Processor_Cabinet_70s.obj', 170.0, 0.0, 5700.0, 180.0)
+    k.model('CRegister', 'Register_Console_70s.obj', -78.0 - 160.0, 0.0, 5560.0, 200.0)
+    k.chair('CRegister_Chair', 'Task_Chair_70s.obj', -250.0, 0.0, 5505.0, 15.0)
+    k.model('CCards', 'Card_Index_Cabinet_70s.obj', 250.0, 0.0, 5560.0, 180.0)
+    k.model('CFanfold', 'Fanfold_Stack_70s.obj', -200.0, 0.0, 5640.0, 40.0, no_collision=True)
+    k.model('CFanfold2', 'Fanfold_Stack_70s.obj', 100.0, 0.0, 5650.0, 70.0, no_collision=True)
+    k.model('CCardTray', 'Punch_Card_Tray_70s.obj', 210.0, 0.0, 5620.0, 10.0, no_collision=True)
+    return n
+
+
+def initiate_pedestal(k):
+    """A steel pedestal before the displays with one big red button under a
+    plate that says what it is for. It sets the whole hall off."""
+    x, z = CTRL_MID_X, 5620.0
+    k.box('Initiate_Base', (x - 30.0, 0.0, z - 12.0), (x + 30.0, 4.0, z + 12.0), 'steel_dark', 16.0)
+    k.box('Initiate_Post', (x - 22.0, 4.0, z - 8.0), (x + 22.0, 62.0, z + 8.0), {'*': 'steel_dark'}, 16.0)
+    k.box('Initiate_Hazard', (x - 22.4, 50.0, z - 8.4), (x + 22.4, 58.0, z + 8.4), 'hazard_stripe', 16.0)
+    panel = k.box('Initiate_Panel', (x - 24.0, 62.0, z - 10.0), (x + 24.0, 94.0, z - 6.0),
+                  {'*': 'steel_dark', 'south': 'tools/gui.png'}, 16.0)
+    panel['gui_faces'] = {'south': gui_layout(
+        (384, 256), [gui_text('Title', (10, 10, 364, 44), 'SEQUENCE 7', 34, (230, 220, 190)),
+                     gui_button('Initiate', (72, 70, 240, 120), 'INITIATE', 44, (170, 28, 20), (255, 90, 60)),
+                     gui_text('Warn', (10, 200, 364, 40), 'SUPERVISOR ONLY', 24, (255, 200, 60))],
+        colour=(18, 18, 16), border=(160, 30, 20))}
+    return panel
+
+
+# --- the supervisor's office -----------------------------------------------------------
+
+def office(k):
+    """The supervisor's office over the control hall: glass to the east and
+    north over the whole hall, steel blast shutters waiting above them, a
+    high-backed chair facing the glass, a desk with a bank of telephones,
+    the master panel."""
+    x0, x1, z0, z1 = OFFICE
+    y0, y1 = MEZZANINE, OFFICE_CEIL
+    k.box('Office_Floor', (x0, MEZZANINE - SLAB, z0), (x1, y0, z1),
+          {'*': 'paint_white', 'top': 'carpet_orange', 'east': 'hazard_stripe', 'north': 'hazard_stripe'}, 96.0)
+    k.box('Office_Ceil', (x0, y1, z0), (x1 + 8.0, y1 + 10.0, z1 + 8.0),
+          {'*': 'steel_dark', 'down': 'walnut_panel'}, 64.0)
+    # The north wall: solid to the gallery with its door, glass beyond.
+    door = (-560.0, -500.0)
+    holed(k, 'Office_North', 'x', z1, z1 + 6.0, x0, CTRL_GAL_W, y0, y1, [(door[0], door[1], y0, y0 + 136.0)],
+          texture='walnut_panel', per=64.0)
+    glazing(k, 'Office_GN', 'x', CTRL_GAL_W, x1, z1 + 2.0, y0, y1)
+    glazing(k, 'Office_GE', 'z', z0, z1 + 6.0, x1 - 2.0, y0, y1)
+    # Walnut panelling on the walls inside, to the dado.
+    for j, (lo, hi) in enumerate((((x0, y0, z0), (x0 + 1.0, y0 + 100.0, z1)),
+                                  ((x0, y0, z0), (-580.0 - 6.0, y0 + 100.0, z0 + 1.0)),
+                                  ((-580.0 + 6.0, y0, z0), (x1, y0 + 100.0, z0 + 1.0)))):
+        k.box('Office_Panel%d' % j, lo, hi, 'walnut_panel', 64.0)
+    # Blast shutters: steel leaves stowed over the glass that come down on
+    # a word from the master panel (doors, opening downward).
+    sh = 150.0
+    k.shutter_n = k.box('Shutter_N', (CTRL_GAL_W + 2.0, y1 + 10.0, z1 + 8.0), (x1 + 8.0, y1 + 10.0 + sh, z1 + 12.0),
+                        'steel_dark', 32.0, is_door=True, door_direction='down', door_distance=sh + 4.0,
+                        door_lip=0.0, door_speed=50.0, door_locked=True)
+    k.shutter_e = k.box('Shutter_E', (x1 + 8.0, y1 + 10.0, z0), (x1 + 12.0, y1 + 10.0 + sh, z1 + 12.0),
+                        'steel_dark', 32.0, is_door=True, door_direction='down', door_distance=sh + 4.0,
+                        door_lip=0.0, door_speed=50.0, door_locked=True)
+    for j, (lo, hi) in enumerate((((CTRL_GAL_W, y1 + 10.0 + sh, z1 + 6.0), (x1 + 14.0, y1 + 24.0 + sh, z1 + 14.0)),
+                                  ((x1 + 6.0, y1 + 10.0 + sh, z0), (x1 + 14.0, y1 + 24.0 + sh, z1 + 14.0)))):
+        k.box('Shutter_Housing%d' % j, lo, hi, {'*': 'steel_dark', 'down': 'hazard_stripe'}, 32.0)
+    # The chair, the desk with its telephones, the console with the panel.
+    k.chair('Super_Chair', 'Supervisor_Chair_70s.obj', -430.0, y0, 4225.0, 45.0, mass=22.0)
+    dx, dz = -385.0, 4272.0
+    k.model('Super_Desk', 'Exec_Desk_70s.obj', dx, y0, dz, 225.0)
+    for j, (px, model) in enumerate(((-34.0, 'Rotary_Phone_70s_Red.obj'), (-18.0, 'Rotary_Phone_70s_Black.obj'),
+                                     (-2.0, 'Rotary_Phone_70s_Cream.obj'), (14.0, 'Rotary_Phone_70s_Black.obj'),
+                                     (30.0, 'Rotary_Phone_70s_Red.obj'))):
+        ox, oz = rot(px, -12.0, 225.0)
+        k.model('Super_Phone%d' % j, model, dx + ox, y0 + DESK_TOP, dz + oz, 225.0 + (j - 2) * 4.0,
+                no_collision=True)
+    for j, (px, pz, model) in enumerate(((-30.0, 10.0, 'props/Ashtray_Glass_Amber.obj'),
+                                         (24.0, 10.0, 'props/Clipboard_Carbon_Set.obj'),
+                                         (6.0, 12.0, 'props/Cup_And_Saucer.obj'))):
+        ox, oz = rot(px, pz, 225.0)
+        k.model('Super_Thing%d' % j, model, dx + ox, y0 + DESK_TOP, dz + oz, 225.0 + j * 30.0)
+    k.box('Master_Desk', (-520.0, y0, z0 + 1.0), (-420.0, y0 + 42.0, z0 + 40.0),
+          {'*': 'walnut_panel', 'top': 'steel_dark'}, 64.0)
+    panel = k.box('Master_Panel', (-506.0, y0 + 46.0, z0 + 6.0), (-434.0, y0 + 91.0, z0 + 10.0),
+                  {'*': 'steel_dark', 'north': 'tools/gui.png'}, 16.0)
+    k.box('Master_Panel_Stand', (-476.0, y0 + 42.0, z0 + 4.0), (-464.0, y0 + 46.0, z0 + 12.0), 'steel_dark', 16.0)
+    panel['gui_faces'] = {'north': gui_layout(
+        (512, 320), [gui_text('Title', (10, 8, 492, 40), 'SUPERVISOR  -  OPERATIONS', 30, (230, 220, 190)),
+                     gui_button('Shutters', (24, 64, 220, 104), 'SHUTTERS', 34, (60, 66, 70), (160, 170, 170)),
+                     gui_button('Alert', (268, 64, 220, 104), 'ALERT', 40, (170, 28, 20), (255, 90, 60)),
+                     gui_button('StandDown', (24, 192, 220, 104), 'STAND DOWN', 30, (40, 90, 60), (110, 200, 140)),
+                     gui_button('HallLights', (268, 192, 220, 104), 'HALL LIGHTS', 30, (70, 64, 40),
+                                (230, 200, 120))],
+        colour=(20, 22, 20), border=(120, 110, 80))}
+    k.box('Super_Credenza', (x0, y0, 4220.0), (x0 + 34.0, y0 + 30.0, 4300.0), {'*': 'walnut_panel'}, 64.0)
+    k.model('Super_CCTV', 'CCTV_Monitors_70s.obj', x0 + 16.0, y0 + 30.0, 4260.0, 90.0, no_collision=True)
+    k.model('Super_Board', 'Blackboard_70s.obj', x0, y0 + 34.0, 4135.0, 90.0, no_collision=True)
+    k.plant('Super_Palm', 'Kentia_Palm_Tall.obj', -350.0, y0, 4090.0, 40.0)
+    k.fixed('Super_Clock', 'Wall_Clock_70s.obj', -470.0, y0 + 112.0, z0 + 1.0, 0.0)
+    k.model('Super_Coats', 'Coat_Stand_70s.obj', -600.0, y0, 4318.0, 20.0)
+    k.model('Super_Urn', 'props/Ashtray_Pedestal_Chrome.obj', -540.0, y0, 4180.0)
+    k.volume('Super_Light', (x0, y0, z0), (x1, y1, z1), 0.42, (255, 222, 180), (-470.0, y1 - 20.0, 4200.0), 'round')
+    k.fixed('Super_Down0', 'Downlight_70s_Orange.obj', -560.0, y1, 4140.0)
+    k.fixed('Super_Down1', 'Downlight_70s_Orange.obj', -420.0, y1, 4260.0)
+    return panel
+
+
+def glazing(k, name, axis, a0, a1, at, y0, y1, step=70.0):
+    """A glass wall from a0 to a1 at *at* (along *axis*), floor to ceiling:
+    steel posts, a low sill, a head."""
+    def span(a, b, ya, yb, t):
+        if axis == 'x':
+            return (a, ya, at - t), (b, yb, at + t)
+        return (at - t, ya, a), (at + t, yb, b)
+    k.glass(name + '_Glass', *span(a0, a1, y0 + 6.0, y1 - 4.0, 0.5))
+    k.box(name + '_Sill', *span(a0, a1, y0, y0 + 6.0, 3.0), texture='steel_dark', per=16.0)
+    k.box(name + '_Head', *span(a0, a1, y1 - 4.0, y1, 3.0), texture='steel_dark', per=16.0)
+    n = max(1, int(round((a1 - a0) / step)))
+    for i in range(n + 1):
+        a = a0 + i * (a1 - a0) / n
+        a = min(max(a, a0 + 1.5), a1 - 1.5)
+        k.box('%s_Post%d' % (name, i), *span(a - 1.5, a + 1.5, y0 + 6.0, y1 - 4.0, 2.0), texture='steel_dark',
+              per=16.0)
+
+
+# --- lights and what switches them -----------------------------------------------------
+
+WARM = (255, 214, 162)
+
+
+def pendant(k, name, x, z, group, model='Pendant_Dome_Black_70s', ceiling=DEEP_CEIL):
+    """A pendant lit, and its switched-off twin hidden in the same place:
+    the hall's switches show one and hide the other."""
+    lit = k.fixed(name, model + '.obj', x, ceiling, z)
+    off = k.fixed(name + '_Off', model + '_Off.obj', x, ceiling, z, hidden=True)
+    k.switched.setdefault(group, []).append((lit, off))
+
+
+def lamp(k, name, x, y, z, radius, intensity, colour, group, state='on'):
+    k.things.lamp(k._name(name), k.ox + x, k.oy + y, k.oz + z, radius=radius, intensity=intensity,
+                  colour=colour)
+    t = k.things.out[-1]
+    t['properties']['state'] = state
+    k.lamps.setdefault(group, []).append(t)
+    return t
+
+
+def wire(source, output, target, input_name, parameter='', delay=0.0):
+    """An I/O connection from *source* (a brush or a thing) to *target*."""
+    tp = target.get('properties', target)
+    source.setdefault('io_connections', []).append(
+        {'output': output, 'target': tp['name'], 'input': input_name, 'parameter': parameter,
+         'delay': float(delay), 'fire_once': False, 'target_id': tp['id']})
+
+
+def deep_lights(k):
+    """The message hall: a lamp over each section's desks (switched by
+    side), a cool low fill, warm light under the galleries, the lantern's
+    daylight at the far end, and the sun's warmth thrown back up off the
+    floor onto the ceiling and beams."""
+    for r in range(DESK_BAYS):
+        c = COL_Z0 + BAY * r
+        for zname, zx in ZONES:
+            group = 'W' if zx < 0 else 'E'
+            lamp(k, 'Lamp_%d%s' % (r, zname), zx, 236.0, c + 160.0, 300.0, 0.85, WARM, group)
+    for j in range(4):
+        z0, z1 = COL_Z0 + j * 3 * BAY, min(COL_Z0 + (j + 1) * 3 * BAY, DEEP_Z1)
+        for side in (-1, 1):
+            a, b = sorted((side * 2.0, side * GAL_X))
+            k.volume('Fill_%d_%d' % (j, side), (a, 0.0, z0), (b, DEEP_CEIL, z1), 0.16, (228, 234, 246),
+                     (side * 228.0, 380.0, (z0 + z1) / 2.0))
+            k.volume('Bounce_%d_%d' % (j, side), (a, 240.0, z0), (b, DEEP_CEIL, z1), 0.22, (255, 196, 140),
+                     (side * 200.0, -400.0, (z0 + z1) / 2.0))
+    for side in (-1, 1):
+        x0, x1 = sorted((side * (GAL_X + 26.0), side * IN_X))
+        for j in range(6):
+            z0, z1 = COL_Z0 + j * 2 * BAY, min(COL_Z0 + (j + 1) * 2 * BAY, DEEP_Z1)
+            k.volume('Under_%d_%d' % (j, side), (x0, 0.0, z0), (x1, MEZZANINE - SLAB, z1), 0.38, (255, 230, 196),
+                     ((x0 + x1) / 2.0, 150.0, (z0 + z1) / 2.0))
+            gx0, gx1 = sorted((side * GAL_X, side * IN_X))
+            k.volume('GalTop_%d_%d' % (j, side), (gx0, MEZZANINE, z0), (gx1, DEEP_CEIL, z1),
+                     0.3 if side < 0 else 0.22, (255, 236, 210), ((gx0 + gx1) / 2.0, 380.0, (z0 + z1) / 2.0), 'round')
+    lx0, lx1, lz0, lz1 = LANTERN
+    k.volume('Lantern_Day', (-GAL_X, 0.0, COL_Z0 + BAY * (COL_ROWS - 1)), (GAL_X, DEEP_CEIL, DEEP_Z1), 0.75,
+             (236, 242, 255), (0.0, LANTERN_TOP, (lz0 + lz1) / 2.0), 'round')
+    k.volume('Check_Fill', (-IN_X, 0.0, WALL), (IN_X, MEZZANINE - SLAB, COL_Z0), 0.5, (255, 232, 200),
+             (0.0, 160.0, 110.0))
+    k.volume('GalS_Fill', (-GAL_X, MEZZANINE, WALL), (GAL_X, DEEP_CEIL, COL_Z0), 0.3, (255, 236, 210),
+             (0.0, 380.0, 110.0))
+
+
+def ctrl_lights(k):
+    """The control hall: dim and cool, pools over the consoles, the
+    displays' glow, the clerestory's sun; red alarm lamps, off."""
+    for r, (y, z) in enumerate(CONSOLE_ROWS):
+        for j, x in enumerate((-300.0, 148.0)):
+            lamp(k, 'CLamp_%d_%d' % (r, j), x, y + 210.0, z - 20.0, 280.0, 0.75, WARM, 'C')
+    k.volume('CFill', (CTRL_X0, 0.0, CTRL_Z0), (CTRL_X1, CTRL_CEIL, CTRL_Z1), 0.09, (190, 206, 232),
+             (CTRL_MID_X, 600.0, 5000.0))
+    for side, (x0, x1) in ((-1, (CTRL_X0, CTRL_GAL_W)), (1, (CTRL_GAL_E, CTRL_X1))):
+        k.volume('CGal_%d' % side, (x0, MEZZANINE, OFFICE[3] if side < 0 else CTRL_Z0), (x1, 440.0, CTRL_Z1 - 54.0),
+                 0.22, (255, 232, 200), ((x0 + x1) / 2.0, 420.0, 5000.0))
+        k.volume('CUnder_%d' % side, (x0, 0.0, CTRL_Z0), (x1, MEZZANINE - SLAB, CTRL_Z1 - 54.0), 0.28,
+                 (255, 226, 190), ((x0 + x1) / 2.0, 160.0, 5000.0))
+        for j, z in enumerate((4500.0, 4900.0, 5300.0, 5700.0)):
+            k.fixed('CGalLamp_%d_%d' % (side, j), 'Pendant_Dome_White_70s.obj', (x0 + x1) / 2.0, 400.0, z)
+    for j, (x, y, z) in enumerate(((CTRL_MID_X, 560.0, 4500.0), (CTRL_MID_X, 560.0, 5400.0),
+                                   (-560.0, 320.0, 5000.0), (410.0, 320.0, 5000.0))):
+        lamp(k, 'Alarm_%d' % j, x, y, z, 760.0, 1.8, (255, 40, 24), 'alarm', state='off')
+    for j, (x, y, z) in enumerate(((-600.0, 630.0, DISPLAY_Z + 4.0), (440.0, 630.0, DISPLAY_Z + 4.0),
+                                   (CTRL_GAL_W - 20.0, 400.0, 4380.0 - 24.0), (CTRL_GAL_E + 20.0, 400.0, 4380.0 - 24.0))):
+        k.box('Beacon_Bracket%d' % j, (x - 8.0, y - 4.0, z - 16.0), (x + 8.0, y, z), 'steel_dark', 16.0)
+        off = k.fixed('Beacon%d' % j, 'Alert_Beacon_70s_Off.obj', x, y, z - 8.0)
+        lit = k.fixed('Beacon%d_Lit' % j, 'Alert_Beacon_70s.obj', x, y, z - 8.0, hidden=True,
+                      rotate_enabled=True, rotate_mode='continuous', rotate_axis='y', rotate_speed=220.0,
+                      rotate_autostart=False, rotate_ease=0.6)
+        k.beacons.append((lit, off))
+
+
+def light_switches(k):
+    """A switch panel on each side's first inner column, facing the
+    checkpoint: the section lamps over the desks, and their pendants."""
+    panels = []
+    for side, group in ((-1, 'W'), (1, 'E')):
+        x = side * INNER_X
+        z = COL_Z0 - COL / 2.0 - 1.0
+        b = k.box('Switch_%s' % group, (x - 14.0, 96.0, z - 1.5), (x + 14.0, 136.0, z),
+                  {'*': 'steel_dark', 'south': 'tools/gui.png'}, 16.0)
+        b['gui_faces'] = {'south': gui_layout(
+            (320, 448), [gui_text('Title', (6, 6, 308, 80), 'HALL %s' % ('WEST' if side < 0 else 'EAST'), 40,
+                                  (255, 255, 255)),
+                         gui_button('LightsOn', (32, 112, 256, 144), 'ON', 56, (52, 86, 60), (150, 220, 160)),
+                         gui_button('LightsOff', (32, 280, 256, 144), 'OFF', 56, (70, 50, 40), (220, 160, 120))],
+            colour=(22, 26, 24), border=(140, 130, 100))}
+        for t in k.lamps.get(group, []):
+            wire(b, 'OnLightsOn', t, 'TurnOn')
+            wire(b, 'OnLightsOff', t, 'TurnOff')
+        for lit, off in k.switched.get(group, []):
+            wire(b, 'OnLightsOn', lit, 'Show')
+            wire(b, 'OnLightsOn', off, 'Hide')
+            wire(b, 'OnLightsOff', lit, 'Hide')
+            wire(b, 'OnLightsOff', off, 'Show')
+        panels.append(b)
+    return panels
+
+
+def alarm(k, source, output, on=True, delay=0.0):
+    for t in k.lamps.get('alarm', []):
+        wire(source, output, t, 'TurnOn' if on else 'TurnOff', delay=delay)
+    for lit, off in k.beacons:
+        wire(source, output, lit, 'Show' if on else 'Hide', delay=delay)
+        wire(source, output, lit, 'StartRotate' if on else 'StopRotate', delay=delay)
+        wire(source, output, off, 'Hide' if on else 'Show', delay=delay)
+    for t in k.lamps.get('C', []):
+        wire(source, output, t, 'TurnOff' if on else 'TurnOn', delay=delay + 0.6)
+
+
+def wire_panels(k, master, initiate):
+    """The supervisor's master panel and the INITIATE button."""
+    for shutter in (k.shutter_n, k.shutter_e):
+        wire(master, 'OnShutters', shutter, 'Toggle')
+        wire(initiate, 'OnInitiate', shutter, 'Open', delay=4.0)
+        wire(master, 'OnStandDown', shutter, 'Close')
+    alarm(k, master, 'OnAlert', True)
+    alarm(k, master, 'OnStandDown', False)
+    alarm(k, initiate, 'OnInitiate', True)
+    wire(initiate, 'OnInitiate', k.map_display, 'SetGuiBackground', T + 'display_world_map_alert.png', 1.5)
+    wire(initiate, 'OnInitiate', k.status_display, 'SetGuiBackground', T + 'display_status_alert.png', 1.0)
+    wire(master, 'OnStandDown', k.map_display, 'SetGuiBackground', T + 'display_world_map.png')
+    wire(master, 'OnStandDown', k.status_display, 'SetGuiBackground', T + 'display_status.png')
+    for group in ('W', 'E'):
+        for t in k.lamps.get(group, []):
+            wire(master, 'OnHallLights', t, 'Toggle')
+        for lit, off in k.switched.get(group, []):
+            wire(master, 'OnHallLights', lit, 'ToggleVisibility')
+            wire(master, 'OnHallLights', off, 'ToggleVisibility')
+
+
+# --- building it --------------------------------------------------------------------
+
+#: The last build's Kit (counts, terminals) for the test map and the tests.
+LAST = None
+
+
+def build(things, origin=(0.0, 0.0, 0.0)):
+    """Build the halls at *origin*: their brushes returned, their models,
+    physics props, lights and light volumes added to *things*."""
+    global LAST
+    k = Kit(things, origin)
+    deep_shell(k)
+    checkpoint(k)
+    deep_floor(k)
+    n = under_gallery(k, -1, 1000)
+    n = under_gallery(k, 1, n)
+    west_gallery(k, n + 1000)
+    east_gallery(k, n + 2000)
+    end_gallery(k)
+    overhead(k)
+    vault_end(k)
+    ctrl_shell(k)
+    consoles(k)
+    initiate = initiate_pedestal(k)
+    master = office(k)
+    deep_lights(k)
+    ctrl_lights(k)
+    light_switches(k)
+    wire_panels(k, master, initiate)
+    LAST = k
+    return k.brushes

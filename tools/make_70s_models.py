@@ -2022,6 +2022,7 @@ MATERIALS.update({
     'enamel_black': ((0.035, 0.035, 0.037), (0.9, 0.9, 0.9), 400.0, 0.18, 0.0),
     'shade_inner_lit': ((0.95, 0.93, 0.86), (0.5, 0.5, 0.5), 100.0, 0.30, 0.0, ('d 1.0', 'Ke 0.30 0.27 0.21')),
     'bulb_lit': ((1.0, 0.96, 0.86), (0.2, 0.2, 0.2), 30.0, 0.30, 0.0, ('d 1.0', 'Ke 2.40 2.10 1.60')),
+    'bulb_off': ((0.86, 0.85, 0.82), (0.4, 0.4, 0.4), 60.0, 0.25, 0.0),
     'lamp_red': ((0.96, 0.22, 0.14), (0.6, 0.6, 0.6), 200.0, 0.25, 0.0, ('d 1.0', 'Ke 1.10 0.14 0.06')),
     'lamp_amber': ((1.0, 0.72, 0.22), (0.6, 0.6, 0.6), 200.0, 0.25, 0.0, ('d 1.0', 'Ke 1.10 0.62 0.12')),
     'lamp_green': ((0.45, 0.95, 0.50), (0.6, 0.6, 0.6), 200.0, 0.25, 0.0, ('d 1.0', 'Ke 0.30 0.95 0.36')),
@@ -2069,7 +2070,7 @@ PENDANT_LONG = 306.0
 PENDANT_SHORT = 72.0
 
 
-def dome_pendant(drop, shell='enamel_black'):
+def dome_pendant(drop, shell='enamel_black', lit=True):
     """A dome pendant: an enamel dome shade 46 cm across, white inside, an
     opal lamp lit in it, on a steel rod from a ceiling canopy *drop* cm
     above the shade's rim. The origin is the ceiling: it hangs down -Y."""
@@ -2078,11 +2079,13 @@ def dome_pendant(drop, shell='enamel_black'):
     parts = [lathe(shell, [(r, rim), (r + 0.6, rim + 0.4), (r - 0.2, rim + 3.0), (r - 4.0, rim + 10.0),
                            (r - 11.0, rim + 16.0), (4.0, rim + h), (2.2, rim + h + 3.0), (0, rim + h + 3.0)],
                    40, smooth=40.0),
-             lathe('shade_inner_lit', [(0, rim + h - 0.6), (3.8, rim + h - 0.6), (r - 11.2, rim + 15.4),
-                                       (r - 4.3, rim + 9.5), (r - 0.6, rim + 2.6), (r - 0.5, rim + 0.2)],
+             lathe('shade_inner_lit' if lit else 'enamel_white',
+                   [(0, rim + h - 0.6), (3.8, rim + h - 0.6), (r - 11.2, rim + 15.4),
+                    (r - 4.3, rim + 9.5), (r - 0.6, rim + 2.6), (r - 0.5, rim + 0.2)],
                    40, smooth=40.0),
-             lathe('bulb_lit', [(0, rim + 2.5), (3.0, rim + 2.8), (5.2, rim + 4.5), (5.6, rim + 7.0),
-                                (4.0, rim + 9.6), (2.0, rim + 11.0), (0, rim + 11.2)], 24, smooth=60.0),
+             lathe('bulb_lit' if lit else 'bulb_off',
+                   [(0, rim + 2.5), (3.0, rim + 2.8), (5.2, rim + 4.5), (5.6, rim + 7.0),
+                    (4.0, rim + 9.6), (2.0, rim + 11.0), (0, rim + 11.2)], 24, smooth=60.0),
              cylinder('steel_dark', (0.0, rim + 11.0, 0.0), h - 9.0, 2.0, 16),
              cylinder(shell, (0.0, rim + h + 2.5, 0.0), -rim - h - 4.0, 0.9, 10),
              lathe(shell, [(0, -4.5), (5.5, -4.5), (6.0, -3.6), (6.0, 0.0), (0, 0.0)], 24, smooth=40.0)]
@@ -2776,6 +2779,8 @@ HALLS_MODELS = {
     'Rotary_Phone_70s_Cream.obj': (_phone('plastic_cream'), 'Cream rotary desk telephone, dial faces +Z.'),
     'Pendant_Dome_Black_70s.obj': ((lambda: dome_pendant(PENDANT_LONG)),
                                    'Black enamel dome pendant on a long rod, lit; hangs -Y from the ceiling at y 0.'),
+    'Pendant_Dome_Black_70s_Off.obj': ((lambda: dome_pendant(PENDANT_LONG, lit=False)),
+                                       'Black enamel dome pendant on a long rod, switched off; hangs -Y from y 0.'),
     'Pendant_Dome_White_70s.obj': ((lambda: dome_pendant(PENDANT_SHORT, 'enamel_white')),
                                    'White enamel dome pendant on a short rod, lit; hangs -Y from the ceiling at y 0.'),
     'File_Bank_70s.obj': (filing_bank, 'Bank of 4-drawer vertical files, four each side back to back, drawers +Z and -Z.'),

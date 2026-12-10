@@ -209,6 +209,28 @@ def rock_hewn(size=512, seed=315):
     return _img(c)
 
 
+def terrazzo_dark(size=512, seed=316):
+    """The control hall's floor: dark green-black terrazzo, chips of white,
+    grey and rust marble in it, ground and polished to a shine, brass
+    dividing strips in a 1.2 m grid."""
+    rng = np.random.default_rng(seed)
+    v = 1.0 + 0.06 * band_noise(rng, (size, size), 2, 12, 1.0)
+    out = srgb((40, 46, 42)) * v[..., None]
+    for colour, n, r0, r1 in (((200, 198, 190), 2600, 1.0, 3.2), ((120, 124, 118), 3000, 1.0, 3.5),
+                              ((150, 80, 50), 700, 1.0, 2.6), ((20, 22, 20), 1600, 1.5, 4.0)):
+        ys, xs = rng.uniform(0, size, n), rng.uniform(0, size, n)
+        rs = rng.uniform(r0, r1, n)
+        yy, xx = np.mgrid[0:size, 0:size]
+        for y, x, r in zip(ys, xs, rs):
+            y0, y1, x0, x1 = int(max(0, y - r - 1)), int(min(size, y + r + 2)), int(max(0, x - r - 1)), \
+                int(min(size, x + r + 2))
+            m = (yy[y0:y1, x0:x1] - y) ** 2 + (xx[y0:y1, x0:x1] - x) ** 2 < r * r
+            out[y0:y1, x0:x1][m] = srgb(colour) * rng.uniform(0.85, 1.1)
+    out[:3, :] = srgb((176, 140, 70))
+    out[:, :3] = srgb((176, 140, 70))
+    return _img(out)
+
+
 def vent_louvre(width=256, height=128):
     """A cream louvred vent grille: a pressed frame and nine slanted blades,
     the dark of the duct between them."""
@@ -322,7 +344,7 @@ def _panel_frame(d, w, h, title, sub='', colour=(206, 196, 160)):
         d.text((w - 28 - (box[2] - box[0]), 20), sub, fill=(150, 146, 120), font=fs)
 
 
-def world_map(width=2048, height=1024, seed=320):
+def world_map(width=2048, height=1024, seed=320, alert=False):
     """The routing display: a lamp-matrix world on dark glass, the network's
     lines in amber between glowing node rings, and three red circles over
     open ocean that are not nodes and carry no label."""
@@ -374,7 +396,7 @@ def world_map(width=2048, height=1024, seed=320):
             px = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * mx + t * t * x1
             py = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * (my + bow) + t * t * y1
             pts.append((px, py))
-        d.line(pts, fill=(236, 150, 40), width=4, joint='curve')
+        d.line(pts, fill=(255, 70, 40) if alert else (236, 150, 40), width=6 if alert else 4, joint='curve')
     f = gothic(26, demi=True)
     for code, (x, y) in nodes.items():
         d.ellipse((x - 15, y - 15, x + 15, y + 15), outline=(255, 214, 120), width=4)
@@ -383,13 +405,21 @@ def world_map(width=2048, height=1024, seed=320):
         d.text((x + dx, y + dy), code, fill=(240, 214, 150), font=f)
     for lon, lat in TARGETS:
         x, y = to_px(lon, lat)
+        if alert:
+            d.ellipse((x - 30, y - 30, x + 30, y + 30), fill=(255, 60, 40))
+            for r in (110, 150, 190):
+                d.ellipse((x - r, y - r, x + r, y + r), outline=(200, 40, 30), width=3)
         for r, wdt in ((60, 4), (40, 3), (18, 3)):
             d.ellipse((x - r, y - r, x + r, y + r), outline=(230, 52, 36), width=wdt)
         d.line((x - 78, y, x - 24, y), fill=(230, 52, 36), width=3)
         d.line((x + 24, y, x + 78, y), fill=(230, 52, 36), width=3)
         d.line((x, y - 78, x, y - 24), fill=(230, 52, 36), width=3)
         d.line((x, y + 24, x, y + 78), fill=(230, 52, 36), width=3)
-    _panel_frame(d, W, H, 'MESSAGE ROUTING  -  WORLD NETWORK', 'DISPLAY 1    ROUTES LIVE  29    NODES  24')
+    if alert:
+        _panel_frame(d, W, H, 'ALL STATIONS  -  FINAL INSTRUCTION', 'DISPLAY 1    TRANSMITTING    DO NOT LEAVE YOUR POST',
+                     colour=(255, 90, 60))
+    else:
+        _panel_frame(d, W, H, 'MESSAGE ROUTING  -  WORLD NETWORK', 'DISPLAY 1    ROUTES LIVE  29    NODES  24')
     fs = gothic(28)
     legend = [((255, 214, 120), 'NODE'), ((236, 150, 40), 'TRUNK ROUTE'), ((70, 170, 150), 'LAND'),
               ((230, 52, 36), 'SEE SUPERVISOR')]
@@ -507,27 +537,29 @@ def _seven_seg(d, x, y, h, text, colour, dim=(22, 11, 7)):
     return x
 
 
-def status_board(width=1024, height=512, seed=322):
+def status_board(width=1024, height=512, seed=322, alert=False):
     """The master status board: the schedule clock counting down in big
     red-orange digits, and under it the programme's stages, each with its
     lamp -- most steady green, one amber, the last ones dark."""
     im = Image.new('RGB', (width, height), (10, 10, 10))
     d = ImageDraw.Draw(im)
-    _panel_frame(d, width, height, 'MASTER SCHEDULE', 'SEQUENCE 7    HOLD : NONE')
+    _panel_frame(d, width, height, 'MASTER SCHEDULE', 'SEQUENCE 7    HOLD : NONE' if not alert else
+                 'SEQUENCE 7    HOLD : RELEASED', colour=(255, 90, 60) if alert else (206, 196, 160))
     f = gothic(24)
     d.text((60, 92), 'TIME TO COMPLETION', fill=(170, 160, 130), font=f)
-    _seven_seg(d, 60, 130, 120, '41:17:22', (255, 84, 30))
+    _seven_seg(d, 60, 130, 120, '00:00:59' if alert else '41:17:22', (255, 84, 30))
     d.text((60 + 640, 150), 'HRS  MIN  SEC', fill=(150, 140, 110), font=gothic(22))
     stages = [('NETWORK TEST', 'g'), ('RELAY STATIONS', 'g'), ('OFFSHORE LINKS', 'g'), ('POWER TRANSFER', 'g'),
-              ('ORBITAL RELAY', 'a'), ('FINAL INSTRUCTION', '-'), ('PHASE 2', '-'), ('PHASE 3', '-')]
+              ('ORBITAL RELAY', 'g' if alert else 'a'), ('FINAL INSTRUCTION', 'r' if alert else '-'),
+              ('PHASE 2', '-'), ('PHASE 3', '-')]
     fs = gothic(22, demi=True)
     for k, (name, st) in enumerate(stages):
         col, row = k // 4, k % 4
         x, y = 60 + col * 470, 290 + row * 50
-        lamp = {'g': (90, 230, 110), 'a': (255, 176, 40), '-': (40, 36, 30)}[st]
+        lamp = {'g': (90, 230, 110), 'a': (255, 176, 40), 'r': (255, 50, 30), '-': (40, 36, 30)}[st]
         d.ellipse((x, y, x + 26, y + 26), fill=lamp)
         d.text((x + 44, y - 2), name, fill=(206, 196, 160) if st != '-' else (110, 104, 90), font=fs)
-        d.text((x + 330, y - 2), {'g': 'COMPLETE', 'a': 'IN HAND', '-': ''}[st], fill=lamp, font=f)
+        d.text((x + 330, y - 2), {'g': 'COMPLETE', 'a': 'IN HAND', 'r': 'EXECUTING', '-': ''}[st], fill=lamp, font=f)
     return _glow(im, 4, 0.8)
 
 
@@ -603,12 +635,14 @@ SURFACES = {
     'kick_dark.png': kick_dark, 'steel_dark.png': steel_dark, 'steel_orange.png': steel_orange,
     'steel_teal.png': steel_teal, 'cream_enamel.png': cream_enamel, 'hazard_stripe.png': hazard_stripe,
     'duct_galv.png': duct_galv, 'concrete_board.png': concrete_board, 'rock_hewn.png': rock_hewn,
-    'vent_louvre.png': vent_louvre,
+    'vent_louvre.png': vent_louvre, 'terrazzo_dark.png': terrazzo_dark,
 }
 DISPLAYS = {
     'display_world_map.png': world_map, 'display_traffic.png': traffic_board,
     'display_clocks.png': world_clocks, 'display_status.png': status_board,
     'display_circuits.png': circuit_board,
+    'display_world_map_alert.png': lambda: world_map(alert=True),
+    'display_status_alert.png': lambda: status_board(alert=True),
 }
 SIGNS = {
     'sign_message_hall.png': sign_message_hall, 'sign_restricted.png': sign_restricted,
@@ -634,6 +668,7 @@ MATERIAL = {
     'concrete_board': (0.9, 0.06, 1.2, 0.8, 1.0, 0.0),
     'rock_hewn': (0.85, 0.1, 2.5, 0.6, 3.0, 0.0),
     'vent_louvre': (0.4, 0.05, 1.2, 0.6, 0.8, 0.0),
+    'terrazzo_dark': (0.12, 0.08, 0.2, 0.5, 0.0, 0.0),
 }
 for _name in list(DISPLAYS) + list(SIGNS):
     MATERIAL[_name[:-4]] = (0.35 if _name.startswith('display') else 0.7, 0.0, 0.0, 0.0, 0.0, 0.0)

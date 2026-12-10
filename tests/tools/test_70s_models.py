@@ -75,7 +75,8 @@ FABRIC_VARIANTS = ('_Brown', '_Olive', '_Rust', '_Mustard')
 #: Fittings that hang from the ceiling: their origin is the ceiling, their
 #: top at y 0, and this is how far they hang.
 HANGING = {'Downlight_70s': 10.1, 'Downlight_70s_Orange': 10.1,
-           'Pendant_Dome_Black_70s': 170.0, 'Pendant_Dome_White_70s': 40.0,
+           'Pendant_Dome_Black_70s': 170.0, 'Pendant_Dome_Black_70s_Off': 170.0,
+           'Pendant_Dome_White_70s': 40.0,
            'Pipe_Run_Orange_70s': 17.8, 'Venetian_Blind_70s': 61.5}
 
 
