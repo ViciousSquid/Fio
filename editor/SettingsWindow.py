@@ -380,7 +380,7 @@ class SettingsWindow(QDialog):
         self.renderer_combo = RendererComboBox(labelled=True)
         self.renderer_combo.setToolTip(
             "The renderer Fio starts with (also the bottom bar's Renderer box).\n"
-            "Classic is Fio's original renderer.\n"
+            "Classic is Fio's forward renderer, for low-power targets too.\n"
             "HD_High is a separate, physically based renderer: a sun with shadows,\n"
             "sky light, material maps and HDR post-processing, set per map on the\n"
             "primary PlayerStart (HD Sky).\n"
@@ -764,6 +764,11 @@ class SettingsWindow(QDialog):
                 subcontrol-origin: margin;
                 left: 10px;
                 padding: 0 5px;
+            }
+            /* The tab shown: orange, as the 2D view tabs are (editor/ui.py). */
+            QTabBar::tab:selected {
+                background: #F08000;
+                color: white;
             }
         """)
 
