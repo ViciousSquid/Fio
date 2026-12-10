@@ -52,10 +52,11 @@ class _LosRows:
     """Line of sight's view of a populated grid; see SpatialGrid._build_los_rows."""
 
     __slots__ = ('lo', 'hi', 'static_by_cell', 'moving_by_cell',
-                 'brushes_by_cell', 'static_bounds_by_cell')
+                 'brushes_by_cell', 'static_bounds_by_cell', 'doors_by_cell',
+                 'movers_by_cell')
 
     def __init__(self, lo, hi, static_by_cell, moving_by_cell, brushes_by_cell,
-                 static_bounds_by_cell=None):
+                 static_bounds_by_cell=None, doors_by_cell=None):
         self.lo = lo
         self.hi = hi
         self.static_by_cell = static_by_cell
@@ -65,6 +66,17 @@ class _LosRows:
         #: brush: what the per-brush walk tests, resolved once per populate
         #: instead of once per brush per ray.
         self.static_bounds_by_cell = static_bounds_by_cell or {}
+        #: coord -> the doors among that cell's movers and doors: where a
+        #: monster looks for doors near it (SpatialGrid.doors_near).
+        self.doors_by_cell = doors_by_cell or {}
+        #: coord -> that cell's movers and doors less its doors: what a sound
+        #: meets (SpatialGrid.has_line_of_sound; doors let it through).
+        if self.doors_by_cell:
+            self.movers_by_cell = {
+                coord: tuple(b for b in bucket if not b.get('is_door'))
+                for coord, bucket in moving_by_cell.items()}
+        else:
+            self.movers_by_cell = moving_by_cell
 
 
 _EMPTY_LOS_ROWS = _LosRows(np.empty((0, 3)), np.empty((0, 3)), {}, {}, {}, {})
@@ -801,6 +813,7 @@ class SpatialGrid:
         static_by_cell = {}
         static_bounds_by_cell = {}
         moving_by_cell = {}
+        doors_by_cell = {}
         brushes_by_cell = {}
         for coord, bucket in self.cells.items():
             brushes_by_cell[coord] = tuple(
@@ -824,11 +837,14 @@ class SpatialGrid:
                     (row,) + bounds[row] for row in rows)
             if moving:
                 moving_by_cell[coord] = tuple(moving)
+                doors = tuple(b for b in moving if b.get('is_door'))
+                if doors:
+                    doors_by_cell[coord] = doors
         box = np.asarray(bounds, dtype=np.float64).reshape(-1, 6)
         return _LosRows(np.ascontiguousarray(box[:, :3]),
                         np.ascontiguousarray(box[:, 3:]),
                         static_by_cell, moving_by_cell, brushes_by_cell,
-                        static_bounds_by_cell)
+                        static_bounds_by_cell, doors_by_cell)
 
     # ------------------------------------------------------------------
     # Build
@@ -1457,9 +1473,10 @@ class SpatialGrid:
                         best_y = by_max
         return best_y
 
-    def has_line_of_sight(self, start, end):
+    def has_line_of_sight(self, start, end, doors=True):
         """Return True if ray from start to end hits no solid wall brush.
         Uses the grid to only test brushes in cells the ray passes through.
+        With *doors* False doors are left out (:meth:`has_line_of_sound`).
 
         The cells are the ones the ray crosses, stepped boundary by boundary
         (:meth:`_cells_along_ray`). This used to be a point sample every
@@ -1506,10 +1523,54 @@ class SpatialGrid:
                 return False
         elif not dense:
             return False
-        if not self._los_walk(rows.moving_by_cell, coords, start, ray_dir, ray_len):
+        moving = rows.moving_by_cell if doors else rows.movers_by_cell
+        if not self._los_walk(moving, coords, start, ray_dir, ray_len):
             return False
         off = _off_range_filed()
+        if off and not doors:
+            off = tuple(b for b in off if not b.get('is_door'))
         return not off or self._los_walk({0: off}, (0,), start, ray_dir, ray_len)
+
+    def has_line_of_sound(self, start, end):
+        """Whether a sound made at *start* reaches *end*: line of sight's own
+        test with every door left out -- a sound goes through a door, open
+        or shut, where a wall (or a mover) stops it."""
+        return self.has_line_of_sight(start, end, doors=False)
+
+    def doors_near(self, lo_x, lo_z, hi_x, hi_z):
+        """The door brushes filed in the cells the XZ rectangle *lo* ..
+        *hi* touches (each once), and any off its filed travel
+        (brush_placement.off_range), which may be anywhere: what a monster
+        looks at for a door near it. A few dict reads when no door is near,
+        and ``()`` at once on a map without doors. Safe from the AI thread
+        (line of sight's published rows)."""
+        by_cell = self._los_rows.doors_by_cell
+        off = _off_range_filed() if (_placement.off_range or _placement.overridden) else ()
+        if not by_cell and not off:
+            return ()
+        size = self.cell_size
+        x0, x1 = int(math.floor(lo_x / size)), int(math.floor(hi_x / size))
+        z0, z1 = int(math.floor(lo_z / size)), int(math.floor(hi_z / size))
+        if x0 == x1 and z0 == z1 and not off:
+            return by_cell.get((x0, z0), ())
+        found = []
+        seen = set()
+        for cx in range(x0, x1 + 1):
+            for cz in range(z0, z1 + 1):
+                for brush in by_cell.get((cx, cz), ()):
+                    if id(brush) not in seen:
+                        seen.add(id(brush))
+                        found.append(brush)
+        for brush in off:
+            if brush.get('is_door') and id(brush) not in seen:
+                seen.add(id(brush))
+                found.append(brush)
+        return found
+
+    @property
+    def has_doors(self):
+        """Whether any door is filed (a map without one asks nothing)."""
+        return bool(self._los_rows.doors_by_cell)
 
     def _los_dense(self, start, ray_dir, ray_len, rows, coords):
         """Line of sight over the static rows, when there are enough of them.
@@ -1576,9 +1637,15 @@ class SpatialGrid:
         # it: `alive` only ever loses entries.
         return not bool(np.any(alive & (t_min < ray_len - 0.1)))
 
-    def ray_hit_distances(self, origin, directions, reach):
+    def sound_hit_distances(self, origin, directions, reach):
+        """:meth:`ray_hit_distances` as a sound meets the world: doors left
+        out (:meth:`has_line_of_sound`); the ``debugsounds`` overlay's rays."""
+        return self.ray_hit_distances(origin, directions, reach, doors=False)
+
+    def ray_hit_distances(self, origin, directions, reach, doors=True):
         """How far each ray from *origin* gets before a wall: ``(R,)`` float64,
         *reach* where nothing is met. *directions* is ``(R, 3)`` unit vectors.
+        With *doors* False doors are left out, as for a sound.
 
         Line of sight's own test, batched over rays: the same rows
         (:meth:`_build_los_rows` -- static boxes resolved once, movers and
@@ -1603,8 +1670,10 @@ class SpatialGrid:
         near = ((lo[:, 0] <= o[0] + reach) & (hi[:, 0] >= o[0] - reach)
                 & (lo[:, 2] <= o[2] + reach) & (hi[:, 2] >= o[2] - reach))
         lo, hi = lo[near], hi[near]
-        moving = {id(b): b for bucket in rows.moving_by_cell.values() for b in bucket}
-        moving.update((id(b), b) for b in _off_range_filed())
+        cells = rows.moving_by_cell if doors else rows.movers_by_cell
+        moving = {id(b): b for bucket in cells.values() for b in bucket}
+        moving.update((id(b), b) for b in _off_range_filed()
+                      if doors or not b.get('is_door'))
         if moving:
             live = np.asarray([brush_aabb_bounds(b) for b in moving.values()],
                               dtype=np.float64).reshape(-1, 6)

@@ -401,7 +401,7 @@ class ViewDebugDraw:
         if overlay is None or self._sound_grid is not grid:
             # A new play session's world: its own polygons.
             overlay = view.sound_debug = SoundReachOverlay(
-                grid.ray_hit_distances, grid.raycast_down)
+                grid.sound_hit_distances, grid.raycast_down)
             self._sound_grid = grid
         overlay.sync(logic.combat_runtime.get_recent_noise_events(SOUND_DEBUG_MAX_AGE))
         draws = overlay.draws(time.perf_counter())

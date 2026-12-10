@@ -163,7 +163,8 @@ See [Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes).
 
 ## MONSTERS
 
-- **Alerts.** Monsters notice gunfire, explosions, splashes, portal transits, bodies, deaths, near misses and other monsters' shouts, then stop, walk to the spot, look around and return. A yellow or red `!` or `?` over a monster shows what it is doing. Sound does not travel through walls.
+- **Alerts.** Monsters notice gunfire, explosions, splashes, portal transits, bodies, deaths, near misses and other monsters' shouts, then stop, walk to the spot, look around and return. A yellow or red `!` or `?` over a monster shows what it is doing. Sound does not travel through walls, but does through doors.
+- **Doors.** Human type monsters open unlocked doors in their way and wait for them to open. A monster that goes through doors to investigate remembers them and goes back through them, reopening any that have shut, before it walks home or resumes its patrol. Only doors near a walking monster are looked at, through the spatial grid.
 - **Gravity.** Monsters follow gravity volumes, walking on walls and ceilings.
 - **Noises.** `debugsounds` draws each noise in Play as a fading disc, as far as monsters can hear it.
 - **Non-hostile and Projectile Sprite work.** A **Non-hostile** monster never chases or attacks the player. A flying monster's **Projectile Sprite** is drawn for its shots. The AI's **Range** is now labelled **Hearing range**, which is what it sets.
