@@ -3202,6 +3202,12 @@ class MainWindow(CurveCommands, QMainWindow):
 
             self.apply_renderer_setting()
             self.sync_renderer_combobox()
+            # Settings > Advanced > Anisotropy: at once, on what is loaded.
+            from engine.texture_filtering import read_anisotropy
+            anisotropy = read_anisotropy(self.config)
+            if getattr(self.view_3d, 'texture_anisotropy', None) != anisotropy:
+                self.view_3d.apply_texture_anisotropy(anisotropy)
+                self.view_3d.update()
                 
             new_big_toolbar_buttons = self.config.getboolean('Display', 'big_toolbar_buttons', fallback=False)
             if old_big_toolbar_buttons != new_big_toolbar_buttons:

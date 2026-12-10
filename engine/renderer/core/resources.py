@@ -65,6 +65,20 @@ def surface_anisotropy():
     return _anisotropy_limit
 
 
+def set_surface_anisotropy_cap(amount):
+    """Ask surface textures for at most *amount* anisotropic filtering
+    (0 or 1: none; Settings > Advanced > Anisotropy); the driver's limit
+    still bounds it. Returns the cap kept."""
+    global SURFACE_ANISOTROPY, _anisotropy_limit
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        amount = 16.0
+    SURFACE_ANISOTROPY = max(0.0, min(16.0, amount))
+    _anisotropy_limit = None          # measured against the driver again
+    return SURFACE_ANISOTROPY
+
+
 def apply_surface_anisotropy():
     """Anisotropic filtering on the bound GL_TEXTURE_2D, if there is any."""
     amount = surface_anisotropy()
@@ -832,6 +846,33 @@ class ResourcesMixin:
             finally:
                 budget[1] += time.perf_counter() - started
         return self._load_model_file(filename, original_filename)
+
+    def set_surface_anisotropy(self, amount):
+        """Settings > Advanced > Anisotropy: at most *amount* anisotropic
+        filtering on surface textures (0: off), for those loaded from now on
+        and, with the GL context current, every one already loaded."""
+        set_surface_anisotropy_cap(amount)
+        limit = surface_anisotropy()
+        if not getattr(self, 'texture_manager', None):
+            return
+        try:
+            driver_has_it = float(gl.glGetFloatv(_MAX_TEXTURE_MAX_ANISOTROPY)) > 0.0
+        except Exception:
+            driver_has_it = False
+        while gl.glGetError() != gl.GL_NO_ERROR:
+            pass
+        if not driver_has_it:
+            return
+        value = limit if limit > 1.0 else 1.0
+        for name in set(self.texture_manager.values()):
+            try:
+                gl_state.glBindTexture(gl.GL_TEXTURE_2D, int(name))
+                gl.glTexParameterf(gl.GL_TEXTURE_2D, _TEXTURE_MAX_ANISOTROPY, value)
+            except Exception:
+                pass
+        gl_state.glBindTexture(gl.GL_TEXTURE_2D, 0)
+        while gl.glGetError() != gl.GL_NO_ERROR:
+            pass
 
     def begin_model_loads(self, seconds):
         """Limit the model files this frame reads to about *seconds* of

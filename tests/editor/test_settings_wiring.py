@@ -153,3 +153,62 @@ def test_every_tab_title_is_shown_in_full_whatever_the_font(qt_app):
     finally:
         dialog.close()
         dialog.deleteLater()
+
+
+def _tab_of(dialog, widget):
+    from PyQt5.QtWidgets import QWidget
+    for i in range(dialog.tabs.count()):
+        page = dialog.tabs.widget(i)
+        if page is widget or page.isAncestorOf(widget):
+            return dialog.tabs.tabText(i)
+    return None
+
+
+def test_advanced_graphics_live_on_their_own_tab_reached_from_display(qt_app):
+    config = configparser.ConfigParser()
+    dialog = _dialog(config)
+    try:
+        assert dialog.tabs.tabText(dialog.tabs.count() - 1) == "Advanced"
+        for widget in (dialog.anisotropy_combo, dialog.vsync_checkbox, dialog.kiosk_mode_combo,
+                       dialog.kiosk_res_w, dialog.kiosk_res_h, dialog.renderer_combo,
+                       dialog.lowpower_mode_checkbox, dialog.shadows_enabled_checkbox,
+                       dialog.lowpower_detected_label):
+            assert _tab_of(dialog, widget) == "Advanced", widget
+        # Nothing of it is left on Display or Play Modes.
+        assert _tab_of(dialog, dialog.advanced_graphics_button) == "Display"
+        dialog.tabs.setCurrentIndex(0)
+        dialog.advanced_graphics_button.click()
+        assert dialog.tabs.currentWidget() is dialog.advanced_tab
+        labels = [dialog.anisotropy_combo.itemText(i) for i in range(dialog.anisotropy_combo.count())]
+        assert labels == ["Off", "2x", "4x", "8x", "16x"]
+        assert dialog.anisotropy_combo.currentData() == 16, "16x unless set"
+    finally:
+        dialog.deleteLater()
+
+
+def test_anisotropy_is_saved_and_read_back(qt_app):
+    from engine.texture_filtering import read_anisotropy
+    config = configparser.ConfigParser()
+    dialog = _dialog(config)
+    try:
+        dialog.anisotropy_combo.setCurrentIndex(dialog.anisotropy_combo.findData(4))
+        dialog._save_settings()
+    finally:
+        dialog.deleteLater()
+    assert config.get('Renderer', 'anisotropy') == '4'
+    assert read_anisotropy(config) == 4
+    again = _dialog(config)
+    try:
+        assert again.anisotropy_combo.currentData() == 4
+    finally:
+        again.deleteLater()
+
+
+@pytest.mark.parametrize("stored, expected", [
+    (None, 16), ("0", 0), ("1", 0), ("8", 8), ("12", 8), ("64", 16), ("x", 16)])
+def test_read_anisotropy(stored, expected):
+    from engine.texture_filtering import read_anisotropy
+    config = configparser.ConfigParser()
+    if stored is not None:
+        config['Renderer'] = {'anisotropy': stored}
+    assert read_anisotropy(config) == expected

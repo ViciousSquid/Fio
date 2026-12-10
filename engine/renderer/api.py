@@ -414,6 +414,11 @@ class RendererOptions(Protocol):
         """Whether the panorama the last ``set_background_blend`` named is
         ready, so its fade is drawn (until then it is being decoded)."""
 
+    def set_surface_anisotropy(self, amount: float) -> None:
+        """At most *amount* anisotropic filtering on surface textures (0:
+        off; the driver's limit bounds it), for those loaded from now on and
+        those already loaded. Called with the GL context current."""
+
     def begin_model_loads(self, seconds: float) -> None:
         """Limit the model files read this frame to about *seconds* of
         loading (one at least); the rest wait for the frames after

@@ -64,6 +64,7 @@ def restore_default_pixel_store():
     gl.glPixelStorei(gl.GL_UNPACK_SKIP_PIXELS, 0)
 
 from engine import brush_geometry, brush_placement
+from engine.texture_filtering import read_anisotropy
 from editor import component_edit
 from engine.threaded_game_state import ThreadedGameState, RenderState
 from engine.view_distance import ViewDistance
@@ -751,6 +752,8 @@ class QtGameView(QOpenGLWidget):
                     wanted, DEFAULT_RENDERER))
         if self.renderer is None:
             self.renderer = create_renderer(DEFAULT_RENDERER, config)
+        # Before any texture loads: Settings > Advanced > Anisotropy.
+        self.apply_texture_anisotropy(read_anisotropy(config), current=True)
         if not self.renderer.ready:
             debug_log("Error", "3D view: the renderer's shaders did not build, so "
                                "the view stays empty; the error is in the "
@@ -766,6 +769,23 @@ class QtGameView(QOpenGLWidget):
         self.debug_draw._init_debug_resources()
         if hasattr(self, 'debug_console_window'):
             QTimer.singleShot(1000, self.debug_console_window.show)
+
+    def apply_texture_anisotropy(self, amount, current=False):
+        """Settings > Advanced > Anisotropy on the renderer drawing: textures
+        loaded from now on, and those loaded already. *current*: the GL
+        context is current (initializeGL); else it is made so here."""
+        self.texture_anisotropy = amount
+        setter = getattr(self.renderer, 'set_surface_anisotropy', None)
+        if setter is None:
+            return
+        if current:
+            setter(amount)
+            return
+        self.makeCurrent()
+        try:
+            setter(amount)
+        finally:
+            self.doneCurrent()
 
     def _log_gl_context(self):
         """Name the OpenGL driver in the Debug Console.
