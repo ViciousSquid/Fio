@@ -1668,12 +1668,12 @@
     3.0
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -1717,12 +1717,12 @@
     3.0
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -1766,12 +1766,12 @@
     44.0
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -1815,12 +1815,12 @@
     44.0
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -1864,12 +1864,12 @@
     2.5
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -1916,12 +1916,12 @@
     81.5
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -1968,12 +1968,12 @@
     81.5
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2020,12 +2020,12 @@
     2.5
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2072,12 +2072,12 @@
     0.5999999999999943
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2124,12 +2124,12 @@
     83.4
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2176,12 +2176,12 @@
     83.4
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2228,12 +2228,12 @@
     0.7999999999999972
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2280,12 +2280,12 @@
     83.2
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2332,12 +2332,12 @@
     83.2
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2384,12 +2384,12 @@
     66.0
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2531,12 +2531,12 @@
     66.0
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [
@@ -2678,12 +2678,12 @@
     3.200000000000003
    ],
    "textures": {
-    "north": "Walnut-512x512.png",
-    "south": "Walnut-512x512.png",
-    "east": "Walnut-512x512.png",
-    "west": "Walnut-512x512.png",
-    "top": "Walnut-512x512.png",
-    "down": "Walnut-512x512.png"
+    "north": "1970s_lift/walnut_rich.png",
+    "south": "1970s_lift/walnut_rich.png",
+    "east": "1970s_lift/walnut_rich.png",
+    "west": "1970s_lift/walnut_rich.png",
+    "top": "1970s_lift/walnut_rich.png",
+    "down": "1970s_lift/walnut_rich.png"
    },
    "uv_scale": {
     "north": [

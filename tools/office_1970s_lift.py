@@ -87,7 +87,7 @@ from engine import gui_surface as gs  # noqa: E402
 TEX = '1970s_lift/'
 STEEL = TEX + 'steel_brushed.png'
 STEEL_PANEL = TEX + 'steel_panel.png'
-WALNUT = 'Walnut-512x512.png'
+WALNUT = TEX + 'walnut_rich.png'
 WALNUT_PANEL = '1970s/walnut_panel.png'
 CARPET = '1970s/carpet_rust.png'
 LENS = '1970s/prismatic_lens.png'
@@ -719,7 +719,7 @@ def build(things, brushes, x, z, yaw, floors, name='Lift', start=None, surround=
     return B.out
 
 
-def office_floors(basement, ground, top, storey=208.0):
-    """The office's stops, labelled as a 1970s lift would: B, 1 for the
-    ground floor, and the top's number by storeys of *storey*."""
-    return [(basement, 'B'), (ground, '1'), (top, str(1 + int(round((top - ground) / storey))))]
+def office_floors(basement, ground, top):
+    """The office's stops: B, 1 (the ground floor) and 2 (the top: the
+    building has two storeys)."""
+    return [(basement, 'B'), (ground, '1'), (top, '2')]

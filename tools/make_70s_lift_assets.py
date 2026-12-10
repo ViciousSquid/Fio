@@ -17,7 +17,11 @@ Members (``assets/textures/1970s_lift/`` -- a brush or GUI names them
 
 * ``steel_brushed.png``, ``steel_panel.png``: brushed stainless, tiling;
   the panel version has a seam at each repeat (the car's wall panels).
-  With HD material maps.
+  Cool grey, a strong dark grain, metallic. ``walnut_rich.png``: the stock
+  walnut deepened for the car's trim. With HD material maps.
+* The GUI pictures' steel is drawn as the car's or the landing's light
+  leaves it (``shade``: a GUI is drawn unlit, at full brightness); the
+  lamp, the LEDs and the lit rings stay at full light.
 * ``car_panel_<labels>.png``: the car panel for buttons *labels*, and per
   button ``car_panel_<labels>_<label>.png`` (exactly the background under
   the button) and ``..._lit.png`` (the same with its amber ring lit).
@@ -54,11 +58,16 @@ MEMBER_TEX = 'assets/textures/1970s_lift/'
 MEMBER_MODEL = 'assets/models/1970s_lift/'
 FONT = os.path.join(HERE, 'fonts', 'URWGothic-Book.otf')
 #: The button sets made: the test map's two floors, the office's three.
-LABEL_SETS = (('1', '2'), ('B', '1', '4'))
+LABEL_SETS = (('1', '2'), ('B', '1', '2'))
 LED_CHARS = '0123456789b'
 #: HD material parameters (roughness, range, height, detail, parallax, metal).
-MATERIAL = {'steel_brushed': (0.32, 0.06, 0.02, 0.5, 0.0, 0.5),
-            'steel_panel': (0.32, 0.06, 0.03, 0.5, 0.0, 0.5)}
+MATERIAL = {'steel_brushed': (0.26, 0.1, 0.03, 0.6, 0.0, 0.8),
+            'steel_panel': (0.26, 0.1, 0.04, 0.6, 0.0, 0.8),
+            'walnut_rich': (0.38, 0.16, 0.6, 0.7, 0.6, 0.0)}
+#: A GUI is drawn unlit, at full brightness: its steel is drawn as the car's
+#: and the landing's light leaves it (brighter at the top, under the light),
+#: and only the LEDs, the lamp and the lit rings are drawn at full light.
+PANEL_LIGHT = (0.6, 0.42)
 
 LED_RED = (255, 62, 52)
 AMBER = (255, 176, 72)
@@ -96,16 +105,42 @@ def to_image(rgb):
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), 'RGB')
 
 
+#: The car's stainless: cool grey, the brushed grain dark and strong.
+COOL_STEEL = (132, 137, 142)
+
+
 def steel_tile():
-    return to_image(brushed(512, 512, 11))
+    return to_image(brushed(512, 512, 11, base=COOL_STEEL, strength=1.5))
 
 
 def steel_panel_tile():
-    rgb = brushed(512, 512, 12, base=(156, 154, 149))
+    rgb = brushed(512, 512, 12, base=COOL_STEEL, strength=1.5)
     # A V-groove seam at the repeat: dark line, a highlight beside it.
     for x, d in ((0, -46.0), (1, -30.0), (511, -20.0), (2, 12.0), (510, 8.0)):
         rgb[:, x, :] += d
     return to_image(rgb)
+
+
+def walnut_rich():
+    """The stock walnut (Walnut-512x512.png) deepened: darker, redder,
+    the figure stronger -- a rich oiled walnut against the steel."""
+    src = np.asarray(Image.open(os.path.join(TEXTURES, 'Walnut-512x512.png')).convert('RGB'), dtype=np.float64)
+    lum = src.mean(axis=2, keepdims=True)
+    mean = lum.mean()
+    rgb = mean + (src - mean) * 1.35
+    rgb = rgb * np.array([0.72, 0.56, 0.44]) + (lum - mean) * 0.25
+    return to_image(rgb)
+
+
+def shade(img, top=None, bottom=None):
+    """*img* (RGBA) as the room's light leaves it: times *top* at the top
+    to *bottom* at the bottom (PANEL_LIGHT)."""
+    top = PANEL_LIGHT[0] if top is None else top
+    bottom = PANEL_LIGHT[1] if bottom is None else bottom
+    a = np.asarray(img, dtype=np.float64).copy()
+    k = np.linspace(top, bottom, a.shape[0])[:, None, None]
+    a[..., :3] *= k
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), 'RGBA')
 
 
 # --- drawing helpers ---------------------------------------------------------------
@@ -267,6 +302,8 @@ def car_panel(labels):
     for k, lab in enumerate(labels):
         bx, by, bw, bh = L['buttons'][lab]
         bevel_square(img, (bx, by, bx + bw, by + bh), 9.0 * s / 1.46, depth=7, face_seed=k, label=lab)
+    img = shade(img)
+    img.alpha_composite(lens, (lx + 4, ly + 4))          # the lamp is lit
     caps = {}
     for lab in labels:
         bx, by, bw, bh = L['buttons'][lab]
@@ -307,6 +344,7 @@ def hall_station(kind):
     for key, (bx, by, bw, bh) in L['buttons'].items():
         bevel_square(img, (bx, by, bx + bw, by + bh), 5.0, depth=6, face_seed=len(key),
                      symbol=_arrow_symbol(key == 'up'))
+    img = shade(img)
     for key, (bx, by, bw, bh) in L['buttons'].items():
         rect = (bx, by, bx + bw, by + bh)
         lit = img.copy()
@@ -321,7 +359,7 @@ def hall_indicator():
     plate_edges(img)
     x, y, gw, gh = lift.IND_LAYOUT['glass']
     glass(img, (x, y, x + gw, y + gh), 5)
-    return img.convert('RGB')
+    return shade(img).convert('RGB')
 
 
 # --- the red LEDs -------------------------------------------------------------------
@@ -446,7 +484,8 @@ def mtl_text():
 
 def made():
     """``{file name under 1970s_lift/: PIL image}``."""
-    out = {'steel_brushed.png': steel_tile(), 'steel_panel.png': steel_panel_tile()}
+    out = {'steel_brushed.png': steel_tile(), 'steel_panel.png': steel_panel_tile(),
+           'walnut_rich.png': walnut_rich()}
     for labels in LABEL_SETS:
         bg, caps = car_panel(labels)
         out[os.path.basename(lift.car_picture(labels))] = bg
