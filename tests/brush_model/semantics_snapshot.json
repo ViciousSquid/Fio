@@ -76,10 +76,11 @@
   }
  },
  "Lift_1970s_Test.json": {
-  "brushes": 66,
-  "digest": "c96aff6e47cb5762fe15b2b6715a7c25d4809241156f3ec7abe5fe3c51268642",
+  "brushes": 69,
+  "digest": "7d8610bf800a935ac4ad2f249d2ffc48c28c8d65e0fc8c1b60d4c981eaee3f7a",
   "encodings": {
-   "box": 66
+   "box": 68,
+   "convex": 1
   },
   "inconsistencies": {}
  },
@@ -101,7 +102,7 @@
  },
  "Office_1970s.json": {
   "brushes": 9406,
-  "digest": "e134827c5d5da9213fde6c726c416fd934e690fd2ca4e957c9f18e74eae51ce2",
+  "digest": "0b04ba588c3d209a5cb1e5e91371626183560ccdcb2780197309781c13aae7c2",
   "encodings": {
    "box": 9406
   },
@@ -117,7 +118,7 @@
  },
  "Office_Floor.json": {
   "brushes": 247,
-  "digest": "26e3333962efac81f81c581189fa5c40d9631ba645b4d437fd3aa85576b3f71b",
+  "digest": "907534e8a18447baf09796e6c98e45c9fc3aa44248749b3a38cea8b1ebd4d550",
   "encodings": {
    "box": 233,
    "convex": 14
@@ -221,22 +222,6 @@
   },
   "inconsistencies": {}
  },
- "_capture_tmp_131.json": {
-  "brushes": 9408,
-  "digest": "8b350b78b45586ce847ca0a8ad7f2c51a49fbfedcd1eca44a98634c2c7583e00",
-  "encodings": {
-   "box": 9408
-  },
-  "inconsistencies": {}
- },
- "_capture_tmp_132.json": {
-  "brushes": 9408,
-  "digest": "8b350b78b45586ce847ca0a8ad7f2c51a49fbfedcd1eca44a98634c2c7583e00",
-  "encodings": {
-   "box": 9408
-  },
-  "inconsistencies": {}
- },
  "button_test.json": {
   "brushes": 11,
   "digest": "b89b314bf40cabb67892ec31774c6b2be8a0dffcf8d45c6074aa76c4ab5740f7",
@@ -264,8 +249,7 @@
   "inconsistencies": {
    "ed4058d9-bf5e-4d23-8802-dbeb919b451a": {
     "runtime_keys": [
-     "original_pos",
-     "rotation_yaw"
+     "original_pos"
     ]
    }
   }

@@ -79,22 +79,10 @@ jobs:
       # `slow` tests are in: 35 of them (the headless-boundary checks, the
       # publication-order tests) are not `qt` either, so leaving `slow` out
       # here left them out of every job. They take a few seconds.
-      # Temporary candidate generation: run before collection so test-created
-      # _capture_tmp maps cannot enter the committed source inventory.
-      - name: Generate candidate brush-model fixtures
-        run: python tools/brush_semantics_snapshot.py --write
       - name: Run core tests that do not need Qt or a GPU
         env:
           FIO_HEADLESS_TIER: '1'
         run: python -m pytest -m "not qt and not gl and not benchmark" -q
-      - name: Upload candidate brush-model fixtures
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: brush-model-fixtures-cpython-${{ matrix.python }}
-          path: |
-            tests/brush_model/semantics_snapshot.json
-            tests/brush_model/write_sites.json
   # The editor, the logic thread and everything reached through editor.things
   # live in this tier. It ran only on manual dispatch, and 35 failures built up
   # in it unseen; it runs on every push now.

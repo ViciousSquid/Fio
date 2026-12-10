@@ -13,7 +13,7 @@
   "editor/component_edit.py": 1,
   "editor/curve_commands.py": 1,
   "editor/gui_editor.py": 1,
-  "editor/main_window.py": 2,
+  "editor/main_window.py": 3,
   "editor/things.py": 1,
   "editor/view_2d.py": 4,
   "engine/brush_geometry.py": 2,
