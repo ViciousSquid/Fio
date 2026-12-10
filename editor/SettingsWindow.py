@@ -89,7 +89,6 @@ class SettingsWindow(QDialog):
         self._create_display_tab()
         self._create_play_modes_tab()
         self._create_controls_tab()
-        self._create_split_screen_tab()   # new tab
         self._create_appearance_tab()
         self._create_advanced_tab()
         # Every tab title in full: never elided, and the window at least as
@@ -578,12 +577,6 @@ class SettingsWindow(QDialog):
         gore_row.addWidget(self.gore_combo)
         gore_row.addStretch(1)
 
-        self.show_glasses_checkbox = QCheckBox("Show glasses")
-        self.show_glasses_checkbox.setToolTip(
-            "Show the player's glasses representation in play mode, "
-            "including split-screen and portal views."
-        )
-        gameplay_layout.addWidget(self.show_glasses_checkbox)
 
         self.restore_world_checkbox = QCheckBox("Restore the world when leaving Play")
         self.restore_world_checkbox.setToolTip(
@@ -686,19 +679,13 @@ class SettingsWindow(QDialog):
         self.middle_click_drag_checkbox = QCheckBox("Middle Click to Drag in 2D Views")
         mouse_layout.addWidget(self.middle_click_drag_checkbox)
         
-        # Player 2 sensitivity has been moved to the Split Screen tab.
-        
         mouse_group.setLayout(mouse_layout)
         layout.addWidget(mouse_group)
         
         layout.addStretch()
 
-    def _create_split_screen_tab(self):
-        """Split Screen settings tab."""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        self.tabs.addTab(widget, "Split Screen")
-        
+    def _create_split_screen_group(self):
+        """Appearance > Player 2 (Split-Screen), at the bottom."""
         p2_group = QGroupBox("Player 2 (Split‑Screen)")
         p2_layout = QVBoxLayout()
         
@@ -713,20 +700,26 @@ class SettingsWindow(QDialog):
             "How many degrees per second Player 2 turns when pressing Left/Right or using the gamepad right stick."
         )
         sens_layout.addWidget(self.p2_turn_sensitivity_spin)
+        sens_layout.addStretch(1)
         p2_layout.addLayout(sens_layout)
         
         p2_group.setLayout(p2_layout)
-        layout.addWidget(p2_group)
-        layout.addStretch()
+        return p2_group
 
     def _create_appearance_tab(self):
-        """Appearance tab: the glasses that represent player 1 in the world."""
+        """Appearance tab: player 1's glasses, pickups, player 2 (split-screen)."""
         widget = QWidget()
         layout = QVBoxLayout(widget)
         self.tabs.addTab(widget, "Appearance")
 
         group = QGroupBox("Glasses (Player 1)")
         group_layout = QVBoxLayout()
+        self.show_glasses_checkbox = QCheckBox("Show glasses")
+        self.show_glasses_checkbox.setToolTip(
+            "Show the player's glasses representation in play mode, "
+            "including split-screen and portal views."
+        )
+        group_layout.addWidget(self.show_glasses_checkbox)
         note = QLabel(
             "Choose the glasses other players see you as - in split-screen\n"
             "and reflected in portals. Player 2 always wears the classic pair."
@@ -735,19 +728,19 @@ class SettingsWindow(QDialog):
         group_layout.addWidget(note)
 
         grid = QGridLayout()
-        grid.setSpacing(8)
+        grid.setSpacing(6)
         self.glasses_buttons = QButtonGroup(self)
         self.glasses_buttons.setExclusive(True)
         self._glasses_button_for = {}
-        columns = 3
+        columns = 6                    # all in one row
         for index, (style, label, _fname) in enumerate(GLASSES_STYLES):
             button = QToolButton()
             button.setCheckable(True)
             button.setToolTip(label)
             button.setIcon(QIcon(load_pixmap(glasses_path(style))))
-            button.setIconSize(QSize(150, 64))
+            button.setIconSize(QSize(72, 31))
             button.setToolButtonStyle(Qt.ToolButtonIconOnly)
-            button.setMinimumSize(170, 84)
+            button.setMinimumSize(84, 44)
             button.setProperty('glasses_style', style)
             button.setStyleSheet("""
                 QToolButton {
@@ -755,7 +748,7 @@ class SettingsWindow(QDialog):
                     color: #1e2b2a;
                     border: 2px solid #555;
                     border-radius: 0px;
-                    padding: 6px;
+                    padding: 3px;
                 }
                 QToolButton:hover { border: 2px solid #4A6B73; }
                 QToolButton:checked { border: 3px solid #F08000; }
@@ -768,6 +761,7 @@ class SettingsWindow(QDialog):
         layout.addWidget(group)
 
         layout.addWidget(self._create_pickup_group())
+        layout.addWidget(self._create_split_screen_group())
 
         layout.addStretch()
 
@@ -791,13 +785,14 @@ class SettingsWindow(QDialog):
             "Neon: square glowing tiles.\n"
             "Flat: the round badges.")
         row.addWidget(self.pickup_style_combo)
-        row.addStretch()
-        group_layout.addLayout(row)
+        row.addSpacing(16)
 
         self.pickup_rotates_checkbox = QCheckBox("Rotates")
         self.pickup_rotates_checkbox.setToolTip(
             "Weapon pickups spin about their vertical axis during Play.")
-        group_layout.addWidget(self.pickup_rotates_checkbox)
+        row.addWidget(self.pickup_rotates_checkbox)
+        row.addStretch()
+        group_layout.addLayout(row)
 
         group.setLayout(group_layout)
         return group
