@@ -39,17 +39,33 @@ class Screen:
     ``origin`` the model-space point at GUI (0, 0); ``right``/``down`` the
     model-space vectors across the whole GUI; ``normal`` the screen's front
     (from its triangles' winding); ``hull`` ``(n, 2)`` the outline of its
-    texture coordinates, in GUI coordinates, convex and in order."""
+    texture coordinates, in GUI coordinates, convex and in order;
+    ``emissive`` whether the material is marked emissive (an MTL ``Ke``
+    above black): the screen lights what is in front of it
+    (engine.screen_light)."""
 
-    __slots__ = ('material', 'origin', 'right', 'down', 'normal', 'hull')
+    __slots__ = ('material', 'origin', 'right', 'down', 'normal', 'hull', 'emissive')
 
-    def __init__(self, material, origin, right, down, normal, hull):
+    def __init__(self, material, origin, right, down, normal, hull, emissive=False):
         self.material = material
         self.origin = origin
         self.right = right
         self.down = down
         self.normal = normal
         self.hull = hull
+        self.emissive = bool(emissive)
+
+
+def is_emissive_material(material):
+    """Whether an MTL material (its loader entry) is marked emissive: a
+    ``Ke`` above black (read as ``hd_emissive``; ``emissive`` for a GLB's)."""
+    if not isinstance(material, dict):
+        return False
+    value = material.get('hd_emissive', material.get('emissive'))
+    try:
+        return any(float(c) > 0.0 for c in list(value)[:3])
+    except (TypeError, ValueError):
+        return False
 
 
 def is_gui_material(name, material):
@@ -164,6 +180,7 @@ def read_screens(path):
         screen = fit_screen(names[index], points.reshape(-1, 3),
                             texcoords[t_idx].reshape(-1, 2), windings)
         if screen is not None:
+            screen.emissive = is_emissive_material(loader.materials.get(names[index]))
             screens[names[index]] = screen
     return screens
 

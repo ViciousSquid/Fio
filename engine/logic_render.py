@@ -155,6 +155,25 @@ def overlay_body_positions(etable, physics, records, peer=None):
 class LogicRender:
     """Render-facing projection and culling for LogicThread."""
 
+    def frame_screen_lights(self, logic, brushes, table):
+        """The emissive screens' lights this frame (engine.screen_light):
+        GUI screens in their GUIs' colours, animated ones by the texture
+        clock the view animates them by (the first frame while editing)."""
+        state = logic.editor_state
+        things = getattr(state, 'things', None) or ()
+        play = logic.session_runtime.play_mode
+        textures = getattr(logic, 'texture_light_runtime', None)
+        clock = textures.clock if (play and textures is not None) else 0.0
+        structure = (id(brushes), len(brushes), table.generation,
+                     table.material_version, id(things), len(things),
+                     getattr(state, 'world_epoch', 0), play)
+        try:
+            return self.screen_lights.lights(brushes, things, clock=clock,
+                                             structure=structure)
+        except Exception as exc:
+            print(f'[Screen light] {exc}')
+            return None
+
     #: Seconds a directional damage indicator stays, fading as it goes.
     DAMAGE_MARK_TIME = 1.6
 
@@ -170,6 +189,11 @@ class LogicRender:
         #: entity rows a view draws (filtered, or without collected Props).
         self._filtered_brushes = {}
         self._drawn_things = {}
+        #: The emissive screens' lights (engine.screen_light), joined to the
+        #: emissive brushes' and the caustics' in the frame's light list.
+        from engine.screen_light import Joiner, ScreenLights
+        self.screen_lights = ScreenLights()
+        self._screen_join = Joiner()
 
         # Health HUD fade is render-owned state. LogicThread supplies the
         # authoritative health value; this runtime owns the projection timing
@@ -977,8 +1001,10 @@ class LogicRender:
         )
         # Emissive Glow brushes (neon) are lights that are not entities.
         # The emissive brushes' lights and the water caustics' (RenderTable.
-        # aux_lights): lights that are not entities.
-        etable.set_aux_lights(table.aux_lights())
+        # aux_lights), and the emissive screens' (engine.screen_light):
+        # lights that are not entities.
+        etable.set_aux_lights(self._screen_join(
+            table.aux_lights(), self.frame_screen_lights(logic, brushes, table)))
         if logic.session_runtime.play_mode or self._body_overlays:
             # Physics bodies drawn between their steps (Soma):
             # the projection only, never an entity's own pos.
