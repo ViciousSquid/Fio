@@ -173,6 +173,17 @@ class SettingsWindow(QDialog):
         
         view_3d_group.setLayout(view_3d_layout)
         layout.addWidget(view_3d_group)
+
+        browser_group = QGroupBox("Asset Browser")
+        browser_layout = QVBoxLayout()
+        self.show_pack_textures_checkbox = QCheckBox(
+            "Show .fiopak textures in the Textures tab")
+        self.show_pack_textures_checkbox.setToolTip(
+            "List textures from .fiopak packs too.\n"
+            "Off: pick a pack in the folder panel to see its textures.")
+        browser_layout.addWidget(self.show_pack_textures_checkbox)
+        browser_group.setLayout(browser_layout)
+        layout.addWidget(browser_group)
         
         view_2d_group = QGroupBox("2D Views")
         view_2d_layout = QVBoxLayout()
@@ -370,10 +381,7 @@ class SettingsWindow(QDialog):
         sync_row.addWidget(self.vsync_checkbox)
         self.native_surface_checkbox = QCheckBox("Native Surface")
         self.native_surface_checkbox.setToolTip(
-            "Kiosk mode draws on a native window of its own instead of through\n"
-            "the editor's 3D view, so the frame is not composited a second time.\n"
-            "The same renderer draws either way; if the platform cannot, kiosk\n"
-            "mode carries on in the 3D view. On by default, for every renderer.")
+            "Fullscreen Play draws straight to its own window: less copying.")
         sync_row.addWidget(self.native_surface_checkbox)
         sync_row.addStretch()
         layout.addLayout(sync_row)
@@ -891,6 +899,8 @@ class SettingsWindow(QDialog):
         self.launch_in_editor_checkbox.setChecked(
             self.config.getboolean('Kiosk', 'launch_in_editor', fallback=False)
         )
+        self.show_pack_textures_checkbox.setChecked(not self.config.getboolean(
+            'AssetBrowser', 'HideFiopakTextures', fallback=True))
 
     def accept(self):
         self._save_settings()
@@ -1019,6 +1029,10 @@ class SettingsWindow(QDialog):
                         str(self.native_surface_checkbox.isChecked()))
         self.config.set('Kiosk', 'launch_in_editor',
                         str(self.launch_in_editor_checkbox.isChecked()))
+        if not self.config.has_section('AssetBrowser'):
+            self.config.add_section('AssetBrowser')
+        self.config.set('AssetBrowser', 'HideFiopakTextures',
+                        str(not self.show_pack_textures_checkbox.isChecked()))
 
         self.config.set('Display', 'place_camera_at_player_start',
                 str(self.place_camera_at_player_start_checkbox.isChecked()))

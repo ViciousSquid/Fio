@@ -3,7 +3,9 @@
 A pack in assets/ (any name but the built-in archives') adds its textures,
 models and sounds to the Textures, Models and Audio tabs beside the loose
 files, read in place. A pack dropped in while the editor runs appears when
-assets/ changes.
+assets/ changes. The Textures and Models home views leave packed files out
+by default ([AssetBrowser] HideFiopakTextures / HideFiopakModels); the
+pack's entry in the folder panel shows them.
 """
 
 import os
@@ -42,6 +44,8 @@ def project(tmp_path):
 def browser(project, main_window, monkeypatch):
     saved = dict(asset_archives._state)
     monkeypatch.setattr(main_window, "root_dir", str(project))
+    if not main_window.config.has_section("AssetBrowser"):
+        main_window.config.add_section("AssetBrowser")
     prepare_asset_archives(project)
     b = AssetBrowser(str(project / "assets" / "textures"), editor=main_window)
     yield b
@@ -55,8 +59,16 @@ def _names(tab):
 
 def test_pack_textures_models_and_sounds_are_listed(browser, project):
     textures = browser.tab_textures
-    # The root shows everything: every folder's textures, loose and packed.
+    config = browser.editor.config
+    # By default the root shows loose textures only.
+    assert _names(textures) == ["loose.png"]
+    # With the setting off, every folder's textures, loose and packed.
+    config.set("AssetBrowser", "HideFiopakTextures", "False")
+    textures.load_directory(textures.root_path)
     assert _names(textures) == ["loose.png", "top.png", "wall.png"]
+    config.set("AssetBrowser", "HideFiopakTextures", "True")
+    textures.load_directory(textures.root_path, pack="MyPack.fiopak")
+    assert _names(textures) == ["top.png", "wall.png"]
     textures.load_directory(str(project / "assets/textures/Brick"))   # a pack folder
     assert _names(textures) == ["wall.png"]
     model = textures.dir_model
@@ -74,7 +86,6 @@ def test_pack_textures_models_and_sounds_are_listed(browser, project):
     # Archive-backed models are hidden from the home view by default.
     assert _names(models) == []
     # Turning the setting off restores the complete home listing.
-    config = browser.editor.config
     config.set("AssetBrowser", "HideFiopakModels", "False")
     models.load_directory(models.root_path)
     assert _names(models) == ["crate.obj"]
@@ -90,6 +101,8 @@ def test_pack_textures_models_and_sounds_are_listed(browser, project):
 
 def test_a_pack_dropped_in_while_the_editor_runs_appears(browser, project):
     tab = browser.tab_textures
+    browser.editor.config.set("AssetBrowser", "HideFiopakTextures", "False")
+    tab.load_directory(tab.root_path)
     with zipfile.ZipFile(project / "assets/Later.fiopak", "w") as archive:
         archive.writestr("textures/late.png", PNG)
     # What QFileSystemWatcher reports when a file lands in assets/.
@@ -98,12 +111,14 @@ def test_a_pack_dropped_in_while_the_editor_runs_appears(browser, project):
     (project / "assets/Later.fiopak").unlink()
     tab._on_asset_directory_changed(str(project / "assets"))
     assert _names(tab) == ["loose.png", "top.png", "wall.png"]
+    browser.editor.config.set("AssetBrowser", "HideFiopakTextures", "True")
 
 
 def test_the_default_texture_view_leaves_out_the_engines_own_images(browser, project):
-    """Decals and blood stains, fire, orbs and the explosion, light cookies
-    and terrain layers are not brush textures: the Textures tab's root does
-    not list them, and opening their folder does."""
+    """Decals and blood stains, light cookies and terrain layers are not
+    brush textures: the Textures tab's root does not list them, and opening
+    their folder does. The effects (fire, orbs, the explosion) are never
+    listed, even with their folder opened."""
     for rel in ("decals/blood_floor_01.png", "effects/fire01.png",
                 "effects/explosion.png", "cookies/Spot.png", "terrain/grass.png",
                 "Walls/brick.png"):
@@ -112,6 +127,6 @@ def test_the_default_texture_view_leaves_out_the_engines_own_images(browser, pro
         path.write_bytes(PNG)
     textures = browser.tab_textures
     textures.load_directory(textures.root_path)
-    assert _names(textures) == ["brick.png", "loose.png", "top.png", "wall.png"]
+    assert _names(textures) == ["brick.png", "loose.png"]
     textures.load_directory(str(project / "assets/textures/effects"))
-    assert _names(textures) == ["explosion.png", "fire01.png"]
+    assert _names(textures) == []

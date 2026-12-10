@@ -221,7 +221,7 @@ class AssetFolderModel(QStandardItemModel):
             return out
         for name in names:
             path = os.path.join(folder, name)
-            if os.path.isdir(path):
+            if os.path.isdir(path) and not never_listed(path):
                 out.append(path)
                 self._scan(path, out)
         return out
@@ -1365,19 +1365,38 @@ def _hidden_sound(path):
     return member is not None and is_gameplay_sound(member)
 
 
+#: Folders whose images the browser never shows, in any folder, pack or
+#: view: the effects' animations -- fire, orbs (and the explosion sheet) --
+#: which an Effect entity picks by its own control and never goes on a brush.
+NEVER_LISTED_FOLDERS = ('assets/textures/effects/',)
+
+
+def _never_listed_member(member):
+    from engine import tool_textures
+    member = member.replace('\\', '/').casefold()
+    if any(member.startswith(folder) or member + '/' == folder
+           for folder in NEVER_LISTED_FOLDERS):
+        return True
+    return any(member == ('assets/textures/' + name).casefold()
+               for name in tool_textures.HIDDEN)
+
+
 def never_listed(path):
     """Whether the browser never shows the asset at *path*, in any folder,
     pack or view: an editor tool texture made only by its own control
     (engine.tool_textures.HIDDEN -- the gravity texture, which a gravity
-    volume gets from its checkbox, never by painting it on)."""
+    volume gets from its checkbox, never by painting it on), or an effect's
+    animation (:data:`NEVER_LISTED_FOLDERS`: fire and orbs)."""
     from engine.asset_archives import asset_member
-    from engine import tool_textures
     member = asset_member(path)
-    if member is None:
-        return False
-    member = member.replace('\\', '/').casefold()
-    return any(member == ('assets/textures/' + name).casefold()
-               for name in tool_textures.HIDDEN)
+    return member is not None and _never_listed_member(member)
+
+
+def hide_pack_textures(config):
+    """[AssetBrowser] HideFiopakTextures (on by default): whether the
+    Textures tab's home view leaves out the textures read from .fiopak packs."""
+    return config is None or config.getboolean(
+        'AssetBrowser', 'HideFiopakTextures', fallback=True)
 
 
 def _loose_listdir(folder):
@@ -1388,8 +1407,8 @@ def _loose_listdir(folder):
 
 
 #: The Textures tab's subfolders its default (root) view leaves out: decals
-#: and blood stains (``decals``), fire, orbs and the explosion (``effects``)
-#: light cookies (``cookies``) and terrain layers (``terrain``) -- images
+#: and blood stains (``decals``), the effects (``effects``, never listed
+#: anywhere: NEVER_LISTED_FOLDERS), light cookies (``cookies``) and terrain layers (``terrain``) -- images
 #: the engine and its tools use, not a brush's texture. Each still shows
 #: when its folder is opened.
 ROOT_HIDDEN_TEXTURES = ('decals', 'effects', 'cookies', 'terrain')
@@ -1513,7 +1532,7 @@ class AssetBrowserTab(QWidget):
     A single tab content for the Asset Browser (e.g., Textures or Models).
     """
     def __init__(self, root_path, file_extensions, editor=None, is_model_tab=False,
-                 parent_browser=None, audio_folders=None):
+                 parent_browser=None, audio_folders=None, root_hidden_folders=()):
         super().__init__()
         #: The Audio tab: ``{'sounds': path, 'music': path}``, toggled by the
         #: header link as the Maps tab toggles Maps and Packages.
@@ -1529,7 +1548,9 @@ class AssetBrowserTab(QWidget):
         #: Subfolders (first path part, any case) the root view leaves out:
         #: shown only when their folder is opened. The Textures tab's are
         #: the engine's own images, never put on a brush (ROOT_HIDDEN_TEXTURES).
-        self.root_hidden_folders = ()
+        #: Given here, before the tab first lists its root: set afterwards,
+        #: the first view showed them.
+        self.root_hidden_folders = tuple(root_hidden_folders)
         self.editor = editor
         self.parent_browser = parent_browser
         self.selected_item = None
@@ -2050,6 +2071,11 @@ class AssetBrowserTab(QWidget):
         if os.path.abspath(self.current_asset_folder) == path:
             self.load_directory(path, pack=self.current_pack, loose=self.current_loose)
 
+    def reload(self):
+        """Show what is shown again (a setting that filters it changed)."""
+        self.load_directory(self.current_asset_folder, pack=self.current_pack,
+                            loose=self.current_loose)
+
     def _assets_dir(self):
         """The project's ``assets`` folder, where user ``.fiopak`` packs live."""
         root = getattr(self.editor, 'root_dir', None)
@@ -2192,6 +2218,15 @@ class AssetBrowserTab(QWidget):
                     'AssetBrowser', 'HideFiopakModels', fallback=True))
             )
             if hide_pack_models:
+                from engine.asset_archives import asset_archive_name
+                rels = [rel for rel in rels
+                        if asset_archive_name(os.path.join(path, *rel.split('/'))) is None]
+            if (at_root and not loose and pack is None and not self.is_model_tab
+                    and hide_pack_textures(config)):
+                # The Textures tab's home view: loose textures only, unless
+                # Settings > Editor > Asset Browser says to show the packs'
+                # ([AssetBrowser] HideFiopakTextures). A pack's orange entry
+                # in the folder panel always shows its textures.
                 from engine.asset_archives import asset_archive_name
                 rels = [rel for rel in rels
                         if asset_archive_name(os.path.join(path, *rel.split('/'))) is None]
@@ -2675,8 +2710,8 @@ class AssetBrowser(QWidget):
         """)
 
         # Create tabs, passing editor reference
-        self.tab_textures = AssetBrowserTab(self.textures_path, ['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.gif'], editor, is_model_tab=False, parent_browser=self)
-        self.tab_textures.root_hidden_folders = ROOT_HIDDEN_TEXTURES
+        self.tab_textures = AssetBrowserTab(self.textures_path, ['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.gif'], editor, is_model_tab=False, parent_browser=self,
+                                            root_hidden_folders=ROOT_HIDDEN_TEXTURES)
         self.tabs.addTab(self.tab_textures, "Textures")
         
         self.tab_models = AssetBrowserTab(self.models_path, ['.obj', '.glb'], editor, is_model_tab=True, parent_browser=self)
