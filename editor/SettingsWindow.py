@@ -216,9 +216,9 @@ class SettingsWindow(QDialog):
 
         browser_group = QGroupBox("Asset Browser")
         browser_layout = QVBoxLayout()
-        self.show_pack_textures_checkbox = QCheckBox("Show .fiopak textures")
+        self.show_pack_textures_checkbox = QCheckBox(".fiopak textures on Home")
         self.show_pack_textures_checkbox.setToolTip(
-            "List textures from .fiopak packs in the Textures tab too.\n"
+            "List textures from .fiopak packs on the Textures tab's home view too.\n"
             "Off: pick a pack in the folder panel to see its textures.")
         browser_layout.addWidget(self.show_pack_textures_checkbox)
         browser_group.setLayout(browser_layout)
