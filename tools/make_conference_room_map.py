@@ -230,6 +230,30 @@ def sun_patch(things):
     things.out[-1]['properties']['falloff'] = 'round'
 
 
+#: Shown when the player spawns, each after its delay in seconds: the room
+#: is lit and graded for HD_High, and its light moves through the day.
+RENDERER_NOTICE = 'best experienced with HD_High renderer'
+NOTICES = ((0.0, 'Conf_Renderer_Notice', RENDERER_NOTICE),
+           (5.0, 'Conf_Lighting_Notice', 'Lighting changes over 3.5 minutes...'))
+
+
+def spawn_notices(start):
+    """LogicCommands that the spawn PlayerStart's ``OnPlayerSpawn`` runs,
+    each after its delay, putting :data:`NOTICES` on the play view's
+    message line in turn."""
+    out = []
+    for k, (delay, name, text) in enumerate(NOTICES):
+        pid = rooms._id(name)
+        start.setdefault('io_connections', []).append({
+            'output': 'OnPlayerSpawn', 'target': name, 'input': 'RunCommand', 'parameter': '',
+            'delay': delay, 'fire_once': False, 'target_id': pid})
+        out.append({'type': 'logic_command', 'pos': [-288.0 + 24.0 * k, 40.0, -500.0],
+                    'properties': {'type': 'logic_command', 'io_enabled': True, 'name': name,
+                                   'id': pid, 'command': 'message "%s"' % text, 'disabled': False},
+                    'io_connections': []})
+    return out
+
+
 def build(out_path=OUT):
     with open(rooms.MAP) as handle:
         base = json.load(handle)
@@ -246,7 +270,7 @@ def build(out_path=OUT):
     rooms.conference_volumes(things)
     data = {k: v for k, v in base.items() if k not in ('brushes', 'things')}
     data['brushes'] = brushes()
-    data['things'] = [start] + things.out
+    data['things'] = [start] + spawn_notices(start) + things.out
     with open(out_path, 'w') as handle:
         json.dump(data, handle, separators=(',', ':'))
     print('%s: %d brushes, %d things' % (os.path.relpath(out_path, ROOT),
