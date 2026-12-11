@@ -135,8 +135,9 @@ def test_the_panel_follows_packs_added_and_removed(browser, project):
     (project / "assets/Garden.fiopak").unlink()
     tab._on_asset_directory_changed(str(project / "assets"))
     assert [pack for _t, _p, pack, _k in _entries(tab.dir_model) if pack] == ["Furniture.fiopak"]
-    assert tab.current_pack is None and _names(tab) == [
-        "chair.obj", "fridge.obj", "lamp.glb", "loose.obj", "sofa.obj"]
+    # Returning home applies HideFiopakModels=True: only loose models
+    # are shown there; pack contents remain available through pack entries.
+    assert tab.current_pack is None and _names(tab) == ["chair.obj", "loose.obj"]
 
 
 def test_the_shipped_packs_holding_models(qt_app):

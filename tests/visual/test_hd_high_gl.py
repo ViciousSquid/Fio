@@ -429,11 +429,13 @@ def test_a_texture_without_maps_gets_them_made_and_kept(monkeypatch, tmp_path):
     made = sorted(os.listdir(cache))
     assert len(made) == 2 and made[0].endswith("_m.png") and made[1].endswith("_n.png")
     assert sorted(os.path.basename(p) for p in world.loaded) == made
-    stamps = [(cache / n).stat().st_mtime_ns for n in made]
-    # A second renderer finds them on disk: nothing is generated again.
+    cached_bytes = {n: (cache / n).read_bytes() for n in made}
+    # A second renderer finds the existing files on disk. Cache hits update
+    # their access times for LRU eviction, but must not regenerate their data.
     again = _Maps([name], monkeypatch)
     assert again.maps(name, wait=True) is not None
-    assert [(cache / n).stat().st_mtime_ns for n in made] == stamps
+    assert again.renderer.material_stats["generated"] == 0
+    assert {n: (cache / n).read_bytes() for n in made} == cached_bytes
     del asset_bytes
 
 
