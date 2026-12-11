@@ -432,9 +432,18 @@ def test_a_texture_without_maps_gets_them_made_and_kept(monkeypatch, tmp_path):
     cached_bytes = {n: (cache / n).read_bytes() for n in made}
     # A second renderer finds the existing files on disk. Cache hits update
     # their access times for LRU eviction, but must not regenerate their data.
+    from engine import material_maps
+    generation_calls = []
+    generate = material_maps.generate
+
+    def count_generation(*args, **kwargs):
+        generation_calls.append(True)
+        return generate(*args, **kwargs)
+
+    monkeypatch.setattr(material_maps, "generate", count_generation)
     again = _Maps([name], monkeypatch)
     assert again.maps(name, wait=True) is not None
-    assert again.renderer.material_stats["generated"] == 0
+    assert generation_calls == []
     assert {n: (cache / n).read_bytes() for n in made} == cached_bytes
     del asset_bytes
 
