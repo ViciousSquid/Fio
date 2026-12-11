@@ -152,7 +152,10 @@ def test_one_decal_paints_the_wall_the_floor_and_the_corner_between():
                      textures=dict(textures))
 
     blood = DecalTable()
-    blood.add((0.0, 12.0, 0.0), (1.0, 0.0, 0.0),
+    # The wall spans x=-32..0 and its visible face looks towards +X.
+    # Project the blood along -X, into that face; +X would be its back side
+    # and is correctly rejected by the decal shader's facing test.
+    blood.add((0.0, 12.0, 0.0), (-1.0, 0.0, 0.0),
               230.0, 230.0, 4, time.perf_counter(), kind=WALL)
     decals = blood.frame(time.perf_counter(), 90.0, 20.0)
     assert decals is not None and len(decals[0]) == 1

@@ -66,8 +66,10 @@ def test_the_recorded_inventory_is_the_known_one():
       drawn: 0.25 on four faces of one brush, 10 x 8 on six faces of the
       other. (Two more carry a per-tag scale of 1.0, which draws as their
       planes' missing scale did: no change.)
-    * Runtime keys: three maps saved a mover's ``original_pos``, one also
-      its ``rotation_yaw``. ``MonsterTest`` and ``Simple_Map_Test_Extended``
+    * Runtime keys: three maps save a mover's ``original_pos``. The rotating
+      mover in ``dLight2_Test`` deliberately also saves ``rotation_yaw``;
+      this is required runtime state, not accidental snapshot drift.
+      ``MonsterTest`` and ``Simple_Map_Test_Extended``
       were re-saved as version 5 for 3.6.0.0 and no longer carry it, nor
       does ``button_test`` (rebuilt by tools/make_button_test_map.py).
     """
@@ -81,6 +83,13 @@ def test_the_recorded_inventory_is_the_known_one():
         'runtime_keys': {'Key_Test.json', 'dLight2_Test.json', 'dLight_Test.json'},
     }
     assert RECORDED['_SHOWCASE.json']['inconsistencies'] == {}
+    # The rotating mover's yaw is deliberate runtime state and must remain
+    # part of the dLight2 baseline alongside its original position.
+    assert RECORDED['dLight2_Test.json']['inconsistencies'] == {
+        'ed4058d9-bf5e-4d23-8802-dbeb919b451a': {
+            'runtime_keys': ['original_pos', 'rotation_yaw'],
+        },
+    }
     drifts = sorted(f['bound_drift'] for e in RECORDED.values()
                     for f in e['inconsistencies'].values() if 'bound_drift' in f)
     assert drifts == [4.85e-05, 128.0]
