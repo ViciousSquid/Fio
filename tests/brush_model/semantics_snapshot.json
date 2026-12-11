@@ -8,7 +8,7 @@
   },
   "inconsistencies": {
    "bcac8b00-8f0e-4012-9823-26a7f996e01a": {
-    "bound_drift": 4.85e-05
+    "bound_drift": 0.0000485
    }
   }
  },
@@ -201,7 +201,7 @@
   },
   "inconsistencies": {
    "1a817c94-928c-4005-88c9-6619876b168c": {
-    "bound_drift": 128.0
+    "bound_drift": 128
    }
   }
  },
@@ -249,7 +249,8 @@
   "inconsistencies": {
    "ed4058d9-bf5e-4d23-8802-dbeb919b451a": {
     "runtime_keys": [
-     "original_pos"
+     "original_pos",
+     "rotation_yaw"
     ]
    }
   }

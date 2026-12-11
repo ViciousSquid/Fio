@@ -35,6 +35,10 @@ authored map contents; the Lift test map records its current box/convex brush
 inventory. These values are the new baseline, not permission to update the
 snapshot when a later change unexpectedly alters a map.
 
+The `dLight2_Test.json` snapshot deliberately records both `original_pos`
+and `rotation_yaw` on its rotating mover. The latter preserves its authored
+rotation state and is expected; do not remove it from the baseline as drift.
+
 The write-site ratchet also records three `pos` writes in
 `editor/main_window.py`. The additional write is in
 `MainWindow.save_play_placement`: when a user saves a Thing's position from
