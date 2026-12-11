@@ -1,0 +1,13 @@
+[package]
+name = "fio-world"
+description = "The live Fio world shared by editor, simulation and renderer: SoA stores, stable handles, change tracking, spatial index."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-json.workspace = true
+fio-math.workspace = true
+fio-format = { path = "../fio-format" }
+fio-geometry = { path = "../fio-geometry" }
+fio-entities = { path = "../fio-entities" }

@@ -1,0 +1,8 @@
+[package]
+name = "fio-json"
+description = "JSON value, parser and writer with Python `json` module parity (ordered keys, int/float distinction, NaN/Infinity, byte-identical dumps)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

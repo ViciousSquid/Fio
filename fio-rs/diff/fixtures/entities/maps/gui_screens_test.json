@@ -1,0 +1,1373 @@
+{
+ "map": "gui_screens_test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "light",
+    "pos": [
+     0,
+     220,
+     -100
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "id": "273f513c-2c7c-5bb8-96f5-e90582c2b083",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 2048.0,
+     "state": "on",
+     "io_enabled": true,
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "light",
+    "pos": [
+     0,
+     160,
+     60
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Lamp",
+     "id": "b3071f23-dccb-5e85-96c7-ed59a6166ca0",
+     "colour": [
+      255,
+      170,
+      90
+     ],
+     "intensity": 1.2,
+     "radius": 600.0,
+     "state": "on",
+     "io_enabled": true,
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     0,
+     52,
+     -120
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "id": "c8dfff95-927a-5ec7-8a78-f54b5557a352",
+     "angle": 270.0,
+     "io_enabled": true,
+     "primary": true,
+     "creation_index": 0
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 3,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -330.0,
+     40.0,
+     120.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "collision_shape": "simple",
+     "no_collision": false,
+     "model_path": "Retro_CRT_Monitor.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Terminal",
+     "id": "bddbd156-429b-502c-929b-e7a6cfc1ab17",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "gui_faces": {
+      "screen": {
+       "size": [
+        640,
+        480
+       ],
+       "background": "",
+       "background_colour": [
+        22,
+        26,
+        32
+       ],
+       "border": [
+        90,
+        160,
+        210
+       ],
+       "border_width": 0,
+       "rotation": 0,
+       "cursor": true,
+       "enabled": true,
+       "params": {},
+       "style": "terminal",
+       "phosphor": "green",
+       "columns": 48,
+       "bezel": false,
+       "bezel_colour": [
+        40,
+        38,
+        35
+       ],
+       "pages": [
+        "Index",
+        "Item1",
+        "Item2",
+        "Item3"
+       ],
+       "page": "Index",
+       "elements": [
+        {
+         "type": "text",
+         "name": "Title",
+         "visible": true,
+         "rect": [
+          40.0,
+          36.0,
+          560.0,
+          40.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "MAILBOX 4.2  -  STATION 7",
+         "font": "Fio UI",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": true,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Folder",
+         "visible": true,
+         "rect": [
+          40.0,
+          84.0,
+          560.0,
+          32.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Index",
+         "text": "INBOX  (3 MESSAGES)",
+         "font": "Fio UI",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "list",
+         "name": "Items",
+         "visible": true,
+         "rect": [
+          40.0,
+          124.0,
+          560.0,
+          240.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Index",
+         "items": [
+          "OPERATIONS   REACTOR MAINTENANCE => Item1",
+          "J. HALE      DOOR CODE => Item2",
+          "SYSTEM       BACKUP REPORT => Item3"
+         ],
+         "selected": -1,
+         "font": "Fio UI",
+         "size": 22,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          30,
+          36,
+          44
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "highlight": [
+          70,
+          130,
+          190
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "frame": true,
+         "row_outputs": false
+        },
+        {
+         "type": "text",
+         "name": "Help",
+         "visible": true,
+         "rect": [
+          40.0,
+          392.0,
+          560.0,
+          32.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Index",
+         "text": "SELECT AN ENTRY TO READ IT",
+         "font": "Fio UI",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Item1Heading",
+         "visible": true,
+         "rect": [
+          40.0,
+          84.0,
+          560.0,
+          32.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Item1",
+         "text": "FROM: OPERATIONS",
+         "font": "Fio UI",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Item1Body",
+         "visible": true,
+         "rect": [
+          40.0,
+          124.0,
+          560.0,
+          240.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Item1",
+         "text": "TO: ALL STAFF\nRE: REACTOR MAINTENANCE\n\nTHE LOWER LEVELS ARE CLOSED UNTIL\nFURTHER NOTICE. USE THE NORTH LIFT.\n\n- OPS",
+         "font": "Fio UI",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "align": "left",
+         "frame": true,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "button",
+         "name": "Item1Back",
+         "visible": true,
+         "rect": [
+          40.0,
+          384.0,
+          120.0,
+          44.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Item1",
+         "text": "< BACK",
+         "font": "Fio UI Bold",
+         "size": 26,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          52,
+          86,
+          120
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "goto": "Index",
+         "align": "left"
+        },
+        {
+         "type": "text",
+         "name": "Item2Heading",
+         "visible": true,
+         "rect": [
+          40.0,
+          84.0,
+          560.0,
+          32.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Item2",
+         "text": "FROM: J. HALE",
+         "font": "Fio UI",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Item2Body",
+         "visible": true,
+         "rect": [
+          40.0,
+          124.0,
+          560.0,
+          240.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Item2",
+         "text": "TO: SECURITY\nRE: DOOR CODE\n\nTHE STORE ROOM CODE IS NOW 4071.\nDO NOT WRITE IT DOWN.\n\n- J.H.",
+         "font": "Fio UI",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "align": "left",
+         "frame": true,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "button",
+         "name": "Item2Back",
+         "visible": true,
+         "rect": [
+          40.0,
+          384.0,
+          120.0,
+          44.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Item2",
+         "text": "< BACK",
+         "font": "Fio UI Bold",
+         "size": 26,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          52,
+          86,
+          120
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "goto": "Index",
+         "align": "left"
+        },
+        {
+         "type": "text",
+         "name": "Item3Heading",
+         "visible": true,
+         "rect": [
+          40.0,
+          84.0,
+          560.0,
+          32.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Item3",
+         "text": "FROM: SYSTEM",
+         "font": "Fio UI",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Item3Body",
+         "visible": true,
+         "rect": [
+          40.0,
+          124.0,
+          560.0,
+          240.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Item3",
+         "text": "RE: BACKUP REPORT\nAUTOMATED MESSAGE\n\nBACKUP COMPLETED 03:00.\n0 ERRORS, 2 WARNINGS.\nSEE LOG 7731 FOR DETAILS.",
+         "font": "Fio UI",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "align": "left",
+         "frame": true,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "button",
+         "name": "Item3Back",
+         "visible": true,
+         "rect": [
+          40.0,
+          384.0,
+          120.0,
+          44.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Item3",
+         "text": "< BACK",
+         "font": "Fio UI Bold",
+         "size": 26,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          52,
+          86,
+          120
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "goto": "Index",
+         "align": "left"
+        }
+       ]
+      }
+     }
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 4,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -110.0,
+     40.0,
+     120.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "collision_shape": "simple",
+     "no_collision": false,
+     "model_path": "Flat_Panel_Monitor.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Status_Panel",
+     "id": "9de3f73d-ef55-550c-aa16-af63b0595beb",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "gui_faces": {
+      "screen": {
+       "size": [
+        640,
+        360
+       ],
+       "background": "",
+       "background_colour": [
+        12,
+        18,
+        28
+       ],
+       "border": [
+        90,
+        160,
+        210
+       ],
+       "border_width": 0,
+       "rotation": 0,
+       "cursor": true,
+       "enabled": true,
+       "params": {},
+       "style": "modern",
+       "phosphor": "green",
+       "columns": 48,
+       "bezel": true,
+       "bezel_colour": [
+        40,
+        38,
+        35
+       ],
+       "pages": [],
+       "page": "",
+       "elements": [
+        {
+         "type": "text",
+         "name": "Title",
+         "visible": true,
+         "rect": [
+          0.0,
+          0.0,
+          640.0,
+          56.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "FACILITY STATUS",
+         "font": "Fio UI Bold",
+         "size": 32,
+         "colour": [
+          230,
+          240,
+          250
+         ],
+         "align": "center",
+         "frame": false,
+         "inverse": false,
+         "large": false,
+         "strip": true
+        },
+        {
+         "type": "text",
+         "name": "Health",
+         "visible": true,
+         "rect": [
+          24.0,
+          72.0,
+          360.0,
+          44.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "HEALTH  {player.health} / {player.max_health}",
+         "font": "Fio UI",
+         "size": 26,
+         "colour": [
+          150,
+          230,
+          170
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Armor",
+         "visible": true,
+         "rect": [
+          24.0,
+          120.0,
+          360.0,
+          44.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "ARMOUR  {player.armor}",
+         "font": "Fio UI",
+         "size": 26,
+         "colour": [
+          150,
+          230,
+          170
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Where",
+         "visible": true,
+         "rect": [
+          24.0,
+          168.0,
+          360.0,
+          44.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "X {player.x}   Z {player.z}",
+         "font": "Fio UI",
+         "size": 26,
+         "colour": [
+          150,
+          230,
+          170
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Lamp_State",
+         "visible": true,
+         "rect": [
+          24.0,
+          216.0,
+          360.0,
+          44.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "LAMP  {Lamp.state}",
+         "font": "Fio UI",
+         "size": 26,
+         "colour": [
+          150,
+          230,
+          170
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Kiosk_On",
+         "visible": true,
+         "rect": [
+          24.0,
+          264.0,
+          360.0,
+          44.0
+         ],
+         "visible_if": "Info_Kiosk.gui_on",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "KIOSK  ON",
+         "font": "Fio UI",
+         "size": 26,
+         "colour": [
+          150,
+          230,
+          170
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Kiosk_Off",
+         "visible": true,
+         "rect": [
+          24.0,
+          264.0,
+          360.0,
+          44.0
+         ],
+         "visible_if": "!Info_Kiosk.gui_on",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "KIOSK  OFF",
+         "font": "Fio UI",
+         "size": 26,
+         "colour": [
+          240,
+          120,
+          110
+         ],
+         "align": "left",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "button",
+         "name": "Lights",
+         "visible": true,
+         "rect": [
+          408.0,
+          84.0,
+          208.0,
+          96.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "LIGHTS",
+         "font": "Fio UI Bold",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          52,
+          86,
+          120
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "goto": "",
+         "align": "center"
+        },
+        {
+         "type": "button",
+         "name": "Kiosk",
+         "visible": true,
+         "rect": [
+          408.0,
+          204.0,
+          208.0,
+          96.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "KIOSK",
+         "font": "Fio UI Bold",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          52,
+          86,
+          120
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "goto": "",
+         "align": "center"
+        }
+       ]
+      }
+     }
+    },
+    "io_connections": [
+     {
+      "output": "OnLights",
+      "target": "Lamp",
+      "input": "Toggle",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "b3071f23-dccb-5e85-96c7-ed59a6166ca0"
+     },
+     {
+      "output": "OnKiosk",
+      "target": "Info_Kiosk",
+      "input": "ToggleGui",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "3404fa50-3777-5ef2-87ea-bb8c75f742af"
+     }
+    ]
+   }
+  },
+  {
+   "index": 5,
+   "output": {
+    "type": "prop",
+    "pos": [
+     110.0,
+     40.0,
+     120.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "collision_shape": "simple",
+     "no_collision": false,
+     "model_path": "Flat_Panel_Monitor.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Spare_Monitor",
+     "id": "cb4b2ad9-037c-5263-abfa-c570c96beecd",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 6,
+   "output": {
+    "type": "prop",
+    "pos": [
+     330.0,
+     0.0,
+     120.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "collision_shape": "simple",
+     "no_collision": false,
+     "model_path": "Info_Kiosk.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Info_Kiosk",
+     "id": "3404fa50-3777-5ef2-87ea-bb8c75f742af",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "gui_faces": {
+      "screen": {
+       "size": [
+        360,
+        640
+       ],
+       "background": "",
+       "background_colour": [
+        8,
+        14,
+        24
+       ],
+       "border": [
+        90,
+        160,
+        210
+       ],
+       "border_width": 0,
+       "rotation": 0,
+       "cursor": true,
+       "enabled": true,
+       "params": {},
+       "style": "modern",
+       "phosphor": "green",
+       "columns": 48,
+       "bezel": true,
+       "bezel_colour": [
+        40,
+        38,
+        35
+       ],
+       "pages": [
+        "Welcome",
+        "Hours",
+        "Map"
+       ],
+       "page": "Welcome",
+       "elements": [
+        {
+         "type": "text",
+         "name": "Header",
+         "visible": true,
+         "rect": [
+          0.0,
+          0.0,
+          360.0,
+          72.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "",
+         "text": "INFORMATION",
+         "font": "Fio UI Bold",
+         "size": 34,
+         "colour": [
+          240,
+          245,
+          255
+         ],
+         "align": "center",
+         "frame": false,
+         "inverse": false,
+         "large": false,
+         "strip": true
+        },
+        {
+         "type": "text",
+         "name": "Welcome_Text",
+         "visible": true,
+         "rect": [
+          20.0,
+          96.0,
+          320.0,
+          220.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Welcome",
+         "text": "WELCOME\n\nTouch a button\nfor more.",
+         "font": "Fio UI",
+         "size": 30,
+         "colour": [
+          200,
+          220,
+          240
+         ],
+         "align": "center",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "button",
+         "name": "Show_Hours",
+         "visible": true,
+         "rect": [
+          40.0,
+          340.0,
+          280.0,
+          84.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Welcome",
+         "text": "OPENING HOURS",
+         "font": "Fio UI Bold",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          52,
+          86,
+          120
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "goto": "Hours",
+         "align": "center"
+        },
+        {
+         "type": "button",
+         "name": "Show_Map",
+         "visible": true,
+         "rect": [
+          40.0,
+          444.0,
+          280.0,
+          84.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Welcome",
+         "text": "SITE MAP",
+         "font": "Fio UI Bold",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          52,
+          86,
+          120
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "goto": "Map",
+         "align": "center"
+        },
+        {
+         "type": "text",
+         "name": "Hours_Text",
+         "visible": true,
+         "rect": [
+          20.0,
+          96.0,
+          320.0,
+          380.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Hours",
+         "text": "OPENING HOURS\n\nMON - FRI\n08:00 - 18:00\n\nSAT\n10:00 - 14:00",
+         "font": "Fio UI",
+         "size": 30,
+         "colour": [
+          200,
+          220,
+          240
+         ],
+         "align": "center",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "text",
+         "name": "Map_Text",
+         "visible": true,
+         "rect": [
+          20.0,
+          96.0,
+          320.0,
+          380.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Map",
+         "text": "SITE MAP\n\nA  RECEPTION\nB  TERMINALS\nC  LIFTS",
+         "font": "Fio UI",
+         "size": 30,
+         "colour": [
+          200,
+          220,
+          240
+         ],
+         "align": "center",
+         "frame": false,
+         "inverse": false,
+         "large": false
+        },
+        {
+         "type": "button",
+         "name": "Hours_Back",
+         "visible": true,
+         "rect": [
+          40.0,
+          520.0,
+          280.0,
+          84.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Hours",
+         "text": "< BACK",
+         "font": "Fio UI Bold",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          52,
+          86,
+          120
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "goto": "Welcome",
+         "align": "center"
+        },
+        {
+         "type": "button",
+         "name": "Map_Back",
+         "visible": true,
+         "rect": [
+          40.0,
+          520.0,
+          280.0,
+          84.0
+         ],
+         "visible_if": "",
+         "animation": "none",
+         "anim_speed": 60.0,
+         "page": "Map",
+         "text": "< BACK",
+         "font": "Fio UI Bold",
+         "size": 28,
+         "colour": [
+          235,
+          240,
+          245
+         ],
+         "fill": [
+          52,
+          86,
+          120
+         ],
+         "border": [
+          150,
+          200,
+          240
+         ],
+         "enabled": true,
+         "enabled_if": "",
+         "goto": "Welcome",
+         "align": "center"
+        }
+       ]
+      }
+     }
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+[package]
+name = "fio-physics"
+description = "Collision spatial grid and Quake-style player movement for Fio."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-json.workspace = true
+fio-math.workspace = true
+fio-geometry = { path = "../fio-geometry" }
+fio-world = { path = "../fio-world" }
+
+[dev-dependencies]
+# Only to load shipped maps through fio_world::load::load_map in tests.
+fio-entities = { path = "../fio-entities" }
+fio-format = { path = "../fio-format" }
