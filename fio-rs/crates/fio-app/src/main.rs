@@ -42,7 +42,7 @@ struct App {
     mesh: mapview::Mesh,
     transforms: TransformTable,
     brush_cursor: Cursor,
-    world_epoch: u64,
+    brush_rows: usize,
     session: Option<PlaySession>,
     fly: Camera,
     fly_speed: f32,
@@ -123,8 +123,8 @@ impl App {
     /// or material. Rebuild the coarse mesh/table projection once per batch.
     fn sync_world_render_data(&mut self) {
         let dirty = render_data_dirty(
-            self.world_epoch,
-            self.world.epoch,
+            self.brush_rows,
+            self.world.brushes.len(),
             self.world.drain_brushes(self.brush_cursor),
         );
         if !dirty {
@@ -136,7 +136,7 @@ impl App {
         if let Some(gfx) = self.gfx.as_mut() {
             gfx.replace_mesh(&self.mesh);
         }
-        self.world_epoch = self.world.epoch;
+        self.brush_rows = self.world.brushes.len();
     }
 
     fn fly_step(&mut self, dt: f32) {
@@ -322,7 +322,7 @@ fn main() {
     let mesh = mapview::build_mesh(&world);
     let transforms = TransformTable::from_world(&world);
     let brush_cursor = world.subscribe_brushes(ALL);
-    let world_epoch = world.epoch;
+    let brush_rows = world.brushes.len();
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} vertices, {} indices ({} triangles)",
         mesh.brushes_total,
@@ -392,7 +392,7 @@ fn main() {
         mesh,
         transforms,
         brush_cursor,
-        world_epoch,
+        brush_rows,
         session,
         fly,
         fly_speed: (ext as f32 / 10.0).clamp(50.0, 2000.0),
@@ -419,26 +419,26 @@ mod tests {
         .unwrap();
         let mut world = World::from_level(&level).unwrap();
         let cursor: Cursor = world.subscribe_brushes(ALL);
-        let epoch = world.epoch;
+        let brush_rows = world.brushes.len();
 
         assert!(!render_data_dirty(
-            epoch,
-            world.epoch,
+            brush_rows,
+            world.brushes.len(),
             Drained::Rows(vec![])
         ));
 
         let brush = world.brushes.handle(0);
         assert!(world.set_brush_field(brush, "size", fio_json::Value::vec3([16.0, 8.0, 8.0]),));
         assert!(render_data_dirty(
-            epoch,
-            world.epoch,
+            brush_rows,
+            world.brushes.len(),
             world.drain_brushes(cursor)
         ));
 
-        let current_epoch = world.epoch;
+        let current_rows = world.brushes.len();
         assert!(!render_data_dirty(
-            current_epoch,
-            world.epoch,
+            current_rows,
+            world.brushes.len(),
             world.drain_brushes(cursor),
         ));
 
@@ -449,8 +449,8 @@ mod tests {
             .clone();
         world.add_brush(second);
         assert!(render_data_dirty(
-            current_epoch,
-            world.epoch,
+            current_rows,
+            world.brushes.len(),
             world.drain_brushes(cursor),
         ));
     }
@@ -459,12 +459,48 @@ mod tests {
     fn journal_overflow_forces_a_full_render_data_rebuild() {
         assert!(render_data_dirty(7, 7, Drained::Overflow));
     }
+
+    #[test]
+    fn same_count_brush_add_remove_invalidates_but_entity_add_does_not() {
+        let level =
+            fio_json::parse(r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#)
+                .unwrap();
+        let mut world = World::from_level(&level).unwrap();
+        let cursor = world.subscribe_brushes(ALL);
+        let original_rows = world.brushes.len();
+
+        let extra = fio_json::parse(r#"{"id":"brush-b","pos":[32,0,0],"size":[8,8,8]}"#)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone();
+        let added = world.add_brush(extra);
+        assert!(world.remove_brush(added).is_some());
+        assert_eq!(world.brushes.len(), original_rows);
+        assert!(render_data_dirty(
+            original_rows,
+            world.brushes.len(),
+            world.drain_brushes(cursor)
+        ));
+
+        let thing = fio_json::parse(
+            r#"{"type":"light","pos":[0,0,0],"properties":{}}"#,
+        )
+        .unwrap();
+        world.add_thing_record(thing.as_object().unwrap());
+        assert!(!render_data_dirty(
+            original_rows,
+            world.brushes.len(),
+            world.drain_brushes(cursor)
+        ));
+    }
 }
 
-/// A structural epoch catches row additions/removals (and other top-level
-/// world structure changes); the brush journal catches edits to existing rows.
-fn render_data_dirty(previous_epoch: u64, current_epoch: u64, changes: Drained) -> bool {
-    current_epoch != previous_epoch
+/// The brush journal catches every brush mutation; row count is a defensive
+/// fallback for structural changes if a writer ever misses its notification.
+/// Entity-only changes do not invalidate the brush render projection.
+fn render_data_dirty(previous_rows: usize, current_rows: usize, changes: Drained) -> bool {
+    previous_rows != current_rows
         || match changes {
             Drained::Rows(rows) => !rows.is_empty(),
             Drained::Overflow => true,
