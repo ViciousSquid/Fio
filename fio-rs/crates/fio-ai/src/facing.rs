@@ -12,7 +12,9 @@ fn angle_of(world: &World, h: Handle) -> Option<f64> {
 }
 
 fn write_if_turned(world: &mut World, h: Handle, angle: f64) -> bool {
-    let Some(previous) = angle_of(world, h) else { return false };
+    let Some(previous) = angle_of(world, h) else {
+        return false;
+    };
     if (py_mod(angle - previous + 180.0, 360.0) - 180.0).abs() > 1e-4 {
         world.set_thing_property(h, "angle", Value::Float(angle));
         return true;
@@ -55,7 +57,12 @@ pub fn rotation_filename(filename: &str, rotation: i64) -> String {
         _ => (filename, ""),
     };
     let b = stem.as_bytes();
-    let stem = if b.len() >= 2 && b[b.len() - 2] == b'_' && (b'1'..=b'8').contains(&b[b.len() - 1]) { &stem[..stem.len() - 2] } else { stem };
+    let stem = if b.len() >= 2 && b[b.len() - 2] == b'_' && (b'1'..=b'8').contains(&b[b.len() - 1])
+    {
+        &stem[..stem.len() - 2]
+    } else {
+        stem
+    };
     format!("{stem}_{rotation}{ext}")
 }
 

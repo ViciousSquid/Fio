@@ -13,7 +13,9 @@
 mod gfx;
 
 use fio_app::mapview;
+use fio_render::TransformTable;
 use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
+use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::World;
 use gfx::{Camera, Gfx};
 use std::collections::HashSet;
@@ -38,6 +40,9 @@ struct App {
     frames: u32,
     walk: bool,
     mesh: mapview::Mesh,
+    transforms: TransformTable,
+    brush_cursor: Cursor,
+    brush_rows: usize,
     session: Option<PlaySession>,
     fly: Camera,
     fly_speed: f32,
@@ -100,6 +105,9 @@ impl App {
             cam.near = FLY_NEAR;
             self.fly = cam;
             s.stop(&mut self.world);
+            // Stopping Play restores authored poses before the next draw.
+            self.transforms.rebuild(&self.world);
+            self.sync_world_render_data();
             println!("fio-app: Play stopped; free-fly camera");
         } else {
             self.session = PlaySession::start(&mut self.world);
@@ -108,6 +116,27 @@ impl App {
                 None => println!("fio-app: no PlayerStart; staying in free-fly"),
             }
         }
+    }
+
+    /// Drain the world journal before drawing. Structural brush edits change
+    /// dense table slots; field edits can change a brush's bounds, visibility,
+    /// or material. Rebuild the coarse mesh/table projection once per batch.
+    fn sync_world_render_data(&mut self) {
+        let dirty = render_data_dirty(
+            self.brush_rows,
+            self.world.brushes.len(),
+            self.world.drain_brushes(self.brush_cursor),
+        );
+        if !dirty {
+            return;
+        }
+
+        self.transforms.rebuild(&self.world);
+        self.mesh = mapview::build_mesh(&self.world);
+        if let Some(gfx) = self.gfx.as_mut() {
+            gfx.replace_mesh(&self.mesh);
+        }
+        self.brush_rows = self.world.brushes.len();
     }
 
     fn fly_step(&mut self, dt: f32) {
@@ -147,7 +176,7 @@ impl ApplicationHandler for App {
         }
         let attrs = Window::default_attributes().with_title("Fio");
         let window = Arc::new(el.create_window(attrs).expect("create window"));
-        self.gfx = Some(Gfx::new(window.clone(), &self.mesh));
+        self.gfx = Some(Gfx::new(window.clone(), &self.mesh, &self.transforms));
         window.request_redraw();
         self.window = Some(window);
         self.last = Instant::now();
@@ -221,9 +250,18 @@ impl ApplicationHandler for App {
                         Camera { ..self.fly }
                     }
                 };
+                // A journal-triggered rebuild restores authored transforms;
+                // publish the live mover poses again before the GPU upload.
+                self.sync_world_render_data();
+                if let Some(session) = self.session.as_ref() {
+                    session.publish_render_table(&self.world, &mut self.transforms);
+                }
                 self.frames += 1;
                 let last = self.max_frames.is_some_and(|n| self.frames >= n);
-                let stats = self.gfx.as_mut().and_then(|g| g.render(&cam, last));
+                let stats = self
+                    .gfx
+                    .as_mut()
+                    .and_then(|g| g.render(&cam, &self.transforms, last));
                 if last {
                     if let Some((colours, frac)) = stats {
                         println!("fio-app: readback: {colours} unique colours, {:.1}% pixels differ from corner pixel", frac * 100.0);
@@ -282,6 +320,9 @@ fn main() {
         std::process::exit(1)
     });
     let mesh = mapview::build_mesh(&world);
+    let transforms = TransformTable::from_world(&world);
+    let brush_cursor = world.subscribe_brushes(ALL);
+    let brush_rows = world.brushes.len();
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} vertices, {} indices ({} triangles)",
         mesh.brushes_total,
@@ -349,6 +390,9 @@ fn main() {
         frames: 0,
         walk,
         mesh,
+        transforms,
+        brush_cursor,
+        brush_rows,
         session,
         fly,
         fly_speed: (ext as f32 / 10.0).clamp(50.0, 2000.0),
@@ -359,4 +403,104 @@ fn main() {
         gfx: None,
     };
     el.run_app(&mut app).expect("run");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render_data_dirty;
+    use fio_world::journal::{Cursor, Drained, ALL};
+    use fio_world::World;
+
+    #[test]
+    fn brush_edits_and_structural_changes_invalidate_render_data() {
+        let level = fio_json::parse(
+            r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&level).unwrap();
+        let cursor: Cursor = world.subscribe_brushes(ALL);
+        let brush_rows = world.brushes.len();
+
+        assert!(!render_data_dirty(
+            brush_rows,
+            world.brushes.len(),
+            Drained::Rows(vec![])
+        ));
+
+        let brush = world.brushes.handle(0);
+        assert!(world.set_brush_field(brush, "size", fio_json::Value::vec3([16.0, 8.0, 8.0]),));
+        assert!(render_data_dirty(
+            brush_rows,
+            world.brushes.len(),
+            world.drain_brushes(cursor)
+        ));
+
+        let current_rows = world.brushes.len();
+        assert!(!render_data_dirty(
+            current_rows,
+            world.brushes.len(),
+            world.drain_brushes(cursor),
+        ));
+
+        let second = fio_json::parse(r#"{"id":"brush-b","pos":[32,0,0],"size":[8,8,8]}"#)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone();
+        world.add_brush(second);
+        assert!(render_data_dirty(
+            current_rows,
+            world.brushes.len(),
+            world.drain_brushes(cursor),
+        ));
+    }
+
+    #[test]
+    fn journal_overflow_forces_a_full_render_data_rebuild() {
+        assert!(render_data_dirty(7, 7, Drained::Overflow));
+    }
+
+    #[test]
+    fn same_count_brush_add_remove_invalidates_but_entity_add_does_not() {
+        let level = fio_json::parse(
+            r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&level).unwrap();
+        let cursor = world.subscribe_brushes(ALL);
+        let original_rows = world.brushes.len();
+
+        let extra = fio_json::parse(r#"{"id":"brush-b","pos":[32,0,0],"size":[8,8,8]}"#)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone();
+        let added = world.add_brush(extra);
+        assert!(world.remove_brush(added).is_some());
+        assert_eq!(world.brushes.len(), original_rows);
+        assert!(render_data_dirty(
+            original_rows,
+            world.brushes.len(),
+            world.drain_brushes(cursor)
+        ));
+
+        let thing = fio_json::parse(r#"{"type":"light","pos":[0,0,0],"properties":{}}"#).unwrap();
+        world.add_thing_record(thing.as_object().unwrap());
+        assert!(!render_data_dirty(
+            original_rows,
+            world.brushes.len(),
+            world.drain_brushes(cursor)
+        ));
+    }
+}
+
+/// The brush journal catches every brush mutation; row count is a defensive
+/// fallback for structural changes if a writer ever misses its notification.
+/// Entity-only changes do not invalidate the brush render projection.
+fn render_data_dirty(previous_rows: usize, current_rows: usize, changes: Drained) -> bool {
+    previous_rows != current_rows
+        || match changes {
+            Drained::Rows(rows) => !rows.is_empty(),
+            Drained::Overflow => true,
+        }
 }

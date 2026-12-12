@@ -145,9 +145,28 @@ without embedding a developer machine's absolute checkout path.
 * Rust tests cover stable slot lookup, transform writes/no-op writes, optional rotation preservation, change-log overflow, mover/sliding-door/swing-door publication, and return-to-authored pose. **GitHub Actions run 48929286312 passed:** formatting, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets`; **671 passed, 0 failed across 50 targets** (commit `f26aaa392d6d9321c913cb732d2aff103cdc1d77`).
 * Scope: this is the transform-column projection, not the complete renderer table. It is not yet wired into the `fio-app` frame/draw loop. Full material/geometry table resolution, row-cache/dense-dirty optimisation, row reindexing during live world edits, parking/streaming, GPU consumption, and savegame motion restore remain separate work.
 
-## Next step — wire the transform table into the live frame path
+## Milestone 2G — live app transform consumption (implemented; visual validation pending)
 
-Have `fio-app` own/rebuild the `TransformTable` when the world's brush-row generation changes, call `PlaySession::publish_render_table` before drawing each frame, and make the map viewer consume the published centre/rotation columns. Add an end-to-end view/test that opens a swing door and moves a lift through the actual frame path. Keep the remaining material/geometry table work and savegame motion restore separate.
+* The map viewer now records a brush-row slot and the authored AABB centre on every emitted vertex. Static mesh geometry remains unchanged; a mover or door pose is no longer baked into or written back to the mesh.
+* `fio-app` owns a `TransformTable` built in BrushStore row order. After each fixed-step advance, it calls `PlaySession::publish_render_table` before drawing. Stopping Play rebuilds the table from authored World poses, so the next frame returns to rest.
+* `fio-app::Gfx` exposes the table as a read-only vertex-stage storage buffer. Its 32-byte row is centre vec4 + axis/angle vec4; changed rows are uploaded from `TransformTable::changes_since`, contiguous slots are coalesced, and a generation/row-count change refreshes the full buffer.
+* The vertex shader applies centre displacement to translations and Rodrigues axis-angle rotation to positions and normals. This matches Python's `RenderTable.bounds` / `rot` convention and the mover publication order: the centre follows the hinge arc while the spin turns the leaf about its authored centre.
+* `mapview::transform_vertex` is the CPU reference for the WGSL operation. Tests cover translation, a 90-degree Y-axis swing pose (including normals), the Python `MIN_AXIS = 0.001` degenerate-axis guard, and the rule that any non-zero angle is retained.
+* Not yet verified: interactive visual appearance on a real map or a door/lift driven through the complete app input path. The viewer still builds one static brush mesh at load; live editor geometry changes/reindexing and the full material/geometry frame tables remain later work.
+
+## Milestone 2H — journal-driven live brush refresh (implemented; Rust workspace CI passed)
+
+* `fio-app` subscribes to `BrushStore`'s existing `ALL` change journal and remembers the current brush-row count as a conservative structural fallback; entity-store epoch changes are deliberately ignored.
+* Before each draw it drains the journal. Brush additions/removals, transform edits, geometry/size/patch edits, visibility changes, and material/property changes invalidate the render projection. Journal overflow also forces a rebuild.
+* An invalidation rebuilds the dense `TransformTable` and static brush mesh together, then replaces the GPU vertex/index buffers. The frame subsequently calls `PlaySession::publish_render_table` again, so active lift/door runtime poses are not lost when the authored projection is rebuilt.
+* The brush row count is checked as a conservative fallback, while every brush add/remove is also journalled. A same-count add/remove batch is therefore still detected, but entity-only structural edits do not rebuild the brush mesh. No correctness dependency is placed on a particular row surviving a compaction.
+* Python oracle: Rust brush journal/change-kind behavior is checked against `engine/change_journal.py` and `engine/render_table.py::RenderTable.begin_frame/_refresh_in_place`; runtime transforms still follow `engine/mover_table.py::MoverTable.publish` and `engine/render_table.py`'s `bounds/rot` columns. Rebuilding is deliberately coarse-grained at this stage.
+* Tests cover a shape edit, a new brush row, a same-count add/remove batch, an entity-only add (no brush invalidation), empty journal batches and journal overflow. Fine-grained per-brush geometry rebuilding remains deferred until correctness is established.
+* Validation on commit `6b5b035`: Rust workspace GitHub Actions passed formatting, `cargo check --workspace --all-targets`, and the full workspace test suite — 678 passed across 50 targets, 0 failed.
+
+## Next step — visual mover parity on real maps
+
+Run a real map containing both a swing door and a lift through the native viewer, capture the rendered poses while each moves, and compare them against Python `MoverTable.publish` / `brush_placement.placed_box`. Then profile the full-mesh rebuild policy on the office map and replace it with per-row geometry refresh if edits make the coarse rebuild measurable. Keep savegame motion restore, full material resolution, patches, and GPU backend work separate.
 ## fio-app (MVP window)
 
 * `crates/fio-app`: winit 0.30 window + wgpu 31 surface, clears to a dark background each frame; handles resize (surface reconfigure, zero-size ignored) and close; `--frames N` renders N frames then exits.
