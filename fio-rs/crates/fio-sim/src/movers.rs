@@ -323,18 +323,30 @@ impl MoverSystem {
                 continue;
             };
             let runtime = self.runtime_table.entries.get(handle).copied();
-            let position = runtime.map(|pose| pose.centre).unwrap_or_else(|| centre(record));
+            let position = runtime
+                .map(|pose| pose.centre)
+                .unwrap_or_else(|| centre(record));
             let rotation = render_rotation(runtime);
-            written += if table.write_transform(*handle, position, Some(rotation)) { 1 } else { 0 };
+            written += if table.write_transform(*handle, position, Some(rotation)) {
+                1
+            } else {
+                0
+            };
         }
         for handle in &self.doors {
             let Some(record) = world.brushes.record(*handle) else {
                 continue;
             };
             let runtime = self.runtime_table.entries.get(handle).copied();
-            let position = runtime.map(|pose| pose.centre).unwrap_or_else(|| centre(record));
+            let position = runtime
+                .map(|pose| pose.centre)
+                .unwrap_or_else(|| centre(record));
             let rotation = swing_settings(record).map(|_| render_rotation(runtime));
-            written += if table.write_transform(*handle, position, rotation) { 1 } else { 0 };
+            written += if table.write_transform(*handle, position, rotation) {
+                1
+            } else {
+                0
+            };
         }
         written
     }
@@ -1037,7 +1049,9 @@ mod tests {
             lift,
             Runtime::spun([10.0, 20.0, 30.0], [0.0, 1.0, 0.0], 30.0),
         );
-        movers.runtime_table.set(slide, Runtime::moved([110.0, 0.0, 0.0]));
+        movers
+            .runtime_table
+            .set(slide, Runtime::moved([110.0, 0.0, 0.0]));
         movers.runtime_table.set(
             swing,
             Runtime::spun([180.0, 88.0, -64.0], [0.0, 1.0, 0.0], 90.0),
@@ -1094,7 +1108,13 @@ mod tests {
 
         // Render publication never changes authored map placement.
         assert_eq!(
-            world.brushes.record(lift).unwrap().get("pos").unwrap().as_vec3(),
+            world
+                .brushes
+                .record(lift)
+                .unwrap()
+                .get("pos")
+                .unwrap()
+                .as_vec3(),
             Some([0.0, 0.0, 0.0])
         );
     }
