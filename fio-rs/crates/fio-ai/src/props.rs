@@ -27,7 +27,11 @@ pub fn py_float(v: &Value) -> Option<f64> {
                 "inf" | "+inf" | "infinity" | "+infinity" => Some(f64::INFINITY),
                 "-inf" | "-infinity" => Some(f64::NEG_INFINITY),
                 "nan" | "+nan" | "-nan" => Some(f64::NAN),
-                _ => t.replace('_', "").parse::<f64>().ok().filter(|_| !t.starts_with('_') && !t.ends_with('_')),
+                _ => t
+                    .replace('_', "")
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|_| !t.starts_with('_') && !t.ends_with('_')),
             }
         }
         Value::BigInt(s) => s.parse::<f64>().ok(),
