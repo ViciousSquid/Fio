@@ -735,7 +735,7 @@ mod tests {
             &fio_geometry::brush::Solve,
         );
 
-        let session = PlaySession::start(&mut world).expect("elevator map has a PlayerStart");
+        let mut session = PlaySession::start(&mut world).expect("elevator map has a PlayerStart");
         let wall_record = world.brushes.record(wall).unwrap();
         assert!(wall_record.get("is_mover").is_some_and(Value::truthy));
         assert!(wall_record.get("group_follower").is_some_and(Value::truthy));
