@@ -188,6 +188,10 @@ impl IoHost for WorldIoHost<'_> {
     fn emit(&mut self, _event: HostEvent) {
         // fio-plugin is a later milestone. The simulation owns event ordering.
     }
+
+    fn queue_console_command(&mut self, _command: &str) {
+        // Console command execution belongs to fio-app presentation.
+    }
 }
 
 impl TriggerHost for WorldIoHost<'_> {
@@ -278,10 +282,6 @@ impl TriggerHost for WorldIoHost<'_> {
     fn apply_player_damage(&mut self, _damage: i64) {
         // Player health/combat state is a later gameplay subsystem. Trigger
         // contacts and their authored I/O outputs still execute here.
-    }
-
-    fn queue_console_command(&mut self, _command: &str) {
-        // Console command execution belongs to fio-app presentation.
     }
 
     fn begin_dolly(&mut self, _key: &fio_logic::TriggerKey, _trigger: EntityRef) {}
