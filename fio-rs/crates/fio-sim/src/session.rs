@@ -39,11 +39,21 @@ pub const PITCH_LIMIT: f64 = 1.5;
 /// `LogicPlayer.KILL_MARGIN`.
 pub const KILL_MARGIN: f64 = 1024.0;
 
-/// Temporarily mark ordinary brushes in a mover/door brush group as dynamic
-/// follower rows. Python oracle: engine/logic_groups.py::attach.
-///
-/// The write log marks these as session-internal changes, so Stop always
-/// removes the runtime flags without changing the authored map.
+/// Fields installed by Python `logic_groups._follower_values`.
+const GROUP_FOLLOWER_FIELDS: [&str; 9] = [
+    "is_mover",
+    "start_on",
+    "move_once",
+    "path_target",
+    "distance",
+    "speed",
+    "rotate",
+    "rot_axis",
+    "group_follower",
+];
+
+/// Temporarily mark brushes in a mover/door brush group as dynamic follower
+/// rows. Python oracle: engine/logic_groups.py::attach.
 fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
     let mut groups: BTreeMap<String, Vec<(Handle, bool, bool, bool)>> = BTreeMap::new();
     for row in 0..world.brushes.len() {
@@ -80,16 +90,16 @@ fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
         let Some(leader) = leader else {
             continue;
         };
-        for (handle, _, _, _) in members {
+        for (handle, _, _, follower) in members {
             // Python attaches every non-leader member, including an extra
             // mover/door or a follower loaded from a saved game.
             if *handle != leader {
-                followers.push((*handle, leader));
+                followers.push((*handle, leader, *follower));
             }
         }
     }
 
-    for (handle, leader) in followers {
+    for (handle, leader, was_saved_follower) in followers {
         let Some(leader_record) = world.brushes.record(leader).cloned() else {
             continue;
         };
@@ -104,7 +114,19 @@ fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
             _ => Value::vec3([0.0, 1.0, 0.0]),
         };
 
-        write_log.begin(world, ObjectRef::Brush(handle), true);
+        if was_saved_follower {
+            // A serialized group_follower is already runtime state. Python
+            // stores an empty restore record for it, then removes all these
+            // fields when Play stops.
+            write_log.begin_without_original_fields(
+                world,
+                ObjectRef::Brush(handle),
+                true,
+                &GROUP_FOLLOWER_FIELDS,
+            );
+        } else {
+            write_log.begin(world, ObjectRef::Brush(handle), true);
+        }
         if let Some(record) = world.brush_record_mut(handle) {
             record.insert("is_mover".to_string(), Value::Bool(true));
             record.insert("start_on".to_string(), Value::Bool(false));
@@ -948,12 +970,25 @@ mod tests {
 
         session.stop(&mut world);
         for (handle, original) in &handles {
-            assert_eq!(
-                world.brushes.record(*handle),
-                Some(original),
-                "Stop did not restore {:?}",
-                original.get("name")
-            );
+            let name = original.get("name").and_then(Value::as_str).unwrap_or("");
+            if name == "saved" {
+                let mut expected = original.clone();
+                for key in GROUP_FOLLOWER_FIELDS {
+                    expected.remove(key);
+                }
+                assert_eq!(
+                    world.brushes.record(*handle),
+                    Some(&expected),
+                    "Stop did not strip serialized runtime follower fields"
+                );
+            } else {
+                assert_eq!(
+                    world.brushes.record(*handle),
+                    Some(original),
+                    "Stop did not restore {:?}",
+                    original.get("name")
+                );
+            }
         }
     }
 
