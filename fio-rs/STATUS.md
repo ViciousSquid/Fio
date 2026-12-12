@@ -169,7 +169,7 @@ without embedding a developer machine's absolute checkout path.
 * Added a headless integration test in `fio-app::mapview` that advances a lift through the Rust `MoverSystem`, opens a swing door, publishes both poses through `PlaySession`'s underlying `TransformTable` contract, then applies the transforms to every vertex in the static mesh.
 * The lift's 60-tick pose is checked against Python `LinearMovers._one` easing (progress 0.375, eased displacement 54). The swing leaf's fully open centre and +Y 90-degree rotation are checked against Python `Doors._swing_pose` / `MoverTable.publish`. Vertex and normal transforms follow `brush_placement.rotation_matrix` around the authored centre.
 * The test also asserts that publishing runtime poses never mutates the authored `World` records. It is headless and does not require a GPU or window.
-* CI validation for this milestone is pending. This closes the CPU-side mover-to-mesh contract; actual on-screen appearance and frame-time profiling on the office map remain manual visual checks.
+* GitHub Actions Rust workspace run [48940094356](https://github.com/ViciousSquid/Fio/actions/runs/48940094356) passed formatting, all-target compilation and the full workspace test suite. This closes the CPU-side mover-to-mesh contract; actual on-screen appearance and frame-time profiling on the office map remain manual visual checks.
 
 ## Milestone 2J — row-local brush mesh refresh (implemented; CI passed)
 
@@ -178,7 +178,7 @@ without embedding a developer machine's absolute checkout path.
 * Same-topology brush edits rebuild only the affected row's CPU geometry, patch its existing vertex/index ranges, and upload only those byte ranges to wgpu. A vertex/index-count change, structural edit, deleted slot, or journal overflow leaves the mesh untouched and takes the full-rebuild fallback.
 * `TransformTable::refresh_authored` refreshes the changed row's authored centre/extents without changing the slot generation, logs the changed transform row, and clears runtime spin before Play republishes live mover/door poses later in the frame.
 * Oracle: Python `RenderTable.begin_frame` / `refresh_rows` / `refresh_transforms` in `engine/render_table.py`; the Rust path deliberately retains a full rebuild fallback wherever row identity or topology cannot be preserved.
-* Tests cover same-topology row isolation, atomic fallback on visibility/topology changes, stable transform-row refresh, deleted slots, journal overflow, and brush-only structural epoch tracking. CI validation is pending.
+* Tests cover same-topology row isolation, atomic fallback on visibility/topology changes, stable transform-row refresh, deleted slots, journal overflow, and brush-only structural epoch tracking. GitHub Actions Rust workspace run [48940094356](https://github.com/ViciousSquid/Fio/actions/runs/48940094356) passed formatting, all-target compilation and the full workspace test suite.
 
 ## Milestone 2K — grouped brush followers (implementation in progress)
 
