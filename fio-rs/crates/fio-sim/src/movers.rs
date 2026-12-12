@@ -12,6 +12,7 @@ use fio_geometry::placement::{authored_box, turned_half_now, Runtime};
 use fio_json::{Map, Value};
 use fio_physics::travel::swing_settings;
 use fio_physics::RuntimeTable;
+use fio_render::TransformTable;
 use fio_world::{Handle, ObjectRef, World};
 
 #[derive(Clone, Debug)]
@@ -212,6 +213,18 @@ fn swing_transform(record: &Map, progress: f64, side: f64) -> Option<Runtime> {
     Some(Runtime::spun(centre, [0.0, 1.0, 0.0], theta))
 }
 
+fn render_rotation(runtime: Option<Runtime>) -> [f32; 4] {
+    match runtime {
+        Some(pose) if pose.angle != 0.0 => [
+            pose.axis[0] as f32,
+            pose.axis[1] as f32,
+            pose.axis[2] as f32,
+            pose.angle as f32,
+        ],
+        _ => [0.0; 4],
+    }
+}
+
 fn find_path_node(world: &World, name: &str) -> Option<(Handle, [f64; 3], Map)> {
     for row in 0..world.things.len() {
         if &*world.things.kind[row] != "pathnode" {
@@ -293,6 +306,37 @@ impl MoverSystem {
             }
         }
         this
+    }
+
+    /// Publish the live mover and door poses into a render-frame table.
+    ///
+    /// This mirrors Python MoverTable.publish's column contract: movers write
+    /// centre and spin, sliding doors write centre only, and swinging doors
+    /// write centre plus their Y-axis spin. Doors are deliberately processed
+    /// after movers so a brush present in both groups has the door's pose.
+    /// Rows at rest are written back to their authored centre; authored World
+    /// records are never changed.
+    pub fn publish_render_table(&self, world: &World, table: &mut TransformTable) -> usize {
+        let mut written = 0;
+        for handle in &self.movers {
+            let Some(record) = world.brushes.record(*handle) else {
+                continue;
+            };
+            let runtime = self.runtime_table.entries.get(handle).copied();
+            let position = runtime.map(|pose| pose.centre).unwrap_or_else(|| centre(record));
+            let rotation = render_rotation(runtime);
+            written += usize::from(table.write_transform(*handle, position, Some(rotation)));
+        }
+        for handle in &self.doors {
+            let Some(record) = world.brushes.record(*handle) else {
+                continue;
+            };
+            let runtime = self.runtime_table.entries.get(handle).copied();
+            let position = runtime.map(|pose| pose.centre).unwrap_or_else(|| centre(record));
+            let rotation = swing_settings(record).map(|_| render_rotation(runtime));
+            written += usize::from(table.write_transform(*handle, position, rotation));
+        }
+        written
     }
 
     /// Advance one mover row. Path state takes precedence over the regular
@@ -971,6 +1015,56 @@ impl MoverSystem {
 mod tests {
     use super::*;
     use fio_json::parse;
+
+    #[test]
+    fn render_publication_matches_runtime_columns_and_returns_rows_home() {
+        let doc = parse(
+            r#"{\"version\":5,\"brushes\":[
+                {\"pos\":[0,0,0],\"size\":[64,16,64],\"is_mover\":true,\"id\":\"lift\"},
+                {\"pos\":[100,0,0],\"size\":[64,64,64],\"is_door\":true,\"id\":\"slide\"},
+                {\"pos\":[200,88,0],\"size\":[128,176,8],\"is_door\":true,\"door_mode\":\"swing\",\"id\":\"swing\"}
+            ],\"things\":[]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_document(doc).unwrap();
+        let lift = world.brushes.handle(0);
+        let slide = world.brushes.handle(1);
+        let swing = world.brushes.handle(2);
+        let mut movers = MoverSystem::new(&world);
+        let mut table = TransformTable::from_world(&world);
+
+        movers.runtime_table.set(lift, Runtime::spun([10.0, 20.0, 30.0], [0.0, 1.0, 0.0], 30.0));
+        movers.runtime_table.set(slide, Runtime::moved([110.0, 0.0, 0.0]));
+        movers.runtime_table.set(swing, Runtime::spun([180.0, 88.0, -64.0], [0.0, 1.0, 0.0], 90.0));
+
+        assert_eq!(movers.publish_render_table(&world, &mut table), 3);
+        let lift_slot = table.slot_of(lift).unwrap();
+        let slide_slot = table.slot_of(slide).unwrap();
+        let swing_slot = table.slot_of(swing).unwrap();
+        assert_eq!(&table.bounds[lift_slot * 6..lift_slot * 6 + 3], &[10.0, 20.0, 30.0]);
+        assert_eq!(&table.rot[lift_slot * 4..lift_slot * 4 + 4], &[0.0, 1.0, 0.0, 30.0]);
+        assert_eq!(&table.bounds[slide_slot * 6..slide_slot * 6 + 3], &[110.0, 0.0, 0.0]);
+        assert_eq!(&table.rot[slide_slot * 4..slide_slot * 4 + 4], &[0.0; 4]);
+        assert_eq!(&table.bounds[swing_slot * 6..swing_slot * 6 + 3], &[180.0, 88.0, -64.0]);
+        assert_eq!(&table.rot[swing_slot * 4..swing_slot * 4 + 4], &[0.0, 1.0, 0.0, 90.0]);
+
+        let version = table.transform_version();
+        assert_eq!(movers.publish_render_table(&world, &mut table), 0);
+        assert_eq!(table.transform_version(), version);
+
+        movers.runtime_table.clear(lift);
+        movers.runtime_table.clear(slide);
+        movers.runtime_table.clear(swing);
+        assert_eq!(movers.publish_render_table(&world, &mut table), 3);
+        assert_eq!(&table.bounds[lift_slot * 6..lift_slot * 6 + 3], &[0.0, 0.0, 0.0]);
+        assert_eq!(&table.rot[lift_slot * 4..lift_slot * 4 + 4], &[0.0; 4]);
+        assert_eq!(&table.bounds[slide_slot * 6..slide_slot * 6 + 3], &[100.0, 0.0, 0.0]);
+        assert_eq!(&table.bounds[swing_slot * 6..swing_slot * 6 + 3], &[200.0, 88.0, 0.0]);
+        assert_eq!(&table.rot[swing_slot * 4..swing_slot * 4 + 4], &[0.0; 4]);
+
+        // The publication path is render-only: authored map data is intact.
+        assert_eq!(world.brushes.record(lift).unwrap().get("pos").unwrap().as_vec3(), Some([0.0, 0.0, 0.0]));
+    }
 
     fn world(record: &str) -> World {
         let doc = parse(&format!(
