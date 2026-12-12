@@ -328,6 +328,7 @@ impl PlaySession {
     /// Advance moving brushes in authored order. Each endpoint output is
     /// dispatched synchronously before the next row, matching Python's
     /// mover-table loop and its sequence points.
+    // Preserve row order: outputs from one moving brush can affect later rows.
     fn advance_movers_and_doors(&mut self, world: &mut World) {
         let movers = self.mover_runtime.movers.clone();
         for handle in movers {

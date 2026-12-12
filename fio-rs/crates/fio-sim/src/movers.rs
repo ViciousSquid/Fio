@@ -1,4 +1,5 @@
 //! Runtime movement for sliding movers and doors.
+//! This first slice covers sliding motion; path and hinge motion remain separate.
 //!
 //! Behavioural reference: engine/logic_movers.py and engine/mover_table.py.
 //! Authored brush records are never moved. Runtime centres are published

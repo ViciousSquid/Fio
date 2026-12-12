@@ -3,8 +3,9 @@
 //! The session owns the authoritative Play lifecycle, fixed 60 Hz scheduler,
 //! entity index, input latch, I/O dispatcher, trigger runtime and reversible
 //! runtime-write log. The concrete I/O host borrows the live fio-world tables;
-//! the application remains a presentation layer. Mover/door motion, combat,
-//! plugins, render publication and full trace parity remain later milestones.
+//! the application remains a presentation layer. Sliding mover/door motion is
+//! session-owned; path/swing motion, combat, plugins, renderer publication and
+//! full trace parity remain later milestones.
 
 mod host;
 pub mod movers;

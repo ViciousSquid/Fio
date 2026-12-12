@@ -197,6 +197,7 @@ impl IoHost for WorldIoHost<'_> {
         // Console command execution belongs to fio-app presentation.
     }
 
+    // The Python door/mover host handlers fire outputs synchronously here.
     fn handle_input(&mut self, io: &mut IoManager, call: &HostInput<'_>) -> Result<(), String> {
         let handle = self
             .index
