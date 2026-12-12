@@ -23,6 +23,7 @@ use crate::movers::{DoorBlocker, MoverSystem};
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
+use fio_math::DVec3;
 use fio_logic::{register_all_input_handlers, IoHost, IoManager};
 use fio_physics::{Ground, MoveInput, Player, Scene, SpatialGrid};
 use fio_render::TransformTable;
@@ -51,6 +52,115 @@ const GROUP_FOLLOWER_FIELDS: [&str; 9] = [
     "rot_axis",
     "group_follower",
 ];
+
+/// One entity carried by a brush group's mover or door. Position is the only
+/// part of the entity transform carried; its authored facing remains its own.
+#[derive(Clone, Copy, Debug)]
+struct GroupEntityMember {
+    handle: Handle,
+    offset: [f64; 3],
+}
+
+/// Entities are grouped by leader so a stationary leader costs one pose
+/// comparison, not one comparison per entity, each tick.
+#[derive(Clone, Debug)]
+struct GroupEntityGroup {
+    leader: Handle,
+    leader_home: [f64; 3],
+    members: Vec<GroupEntityMember>,
+    seen: Option<([f64; 3], f64)>,
+}
+
+/// Python oracle: engine.logic_groups::carried_entities. Called after brush
+/// followers are attached, so group_follower rows cannot become leaders.
+fn collect_group_entities(world: &World) -> Vec<GroupEntityGroup> {
+    let mut brushes_by_group: BTreeMap<String, (Option<Handle>, Option<Handle>)> =
+        BTreeMap::new();
+    for row in 0..world.brushes.len() {
+        let record = &world.brushes.records[row];
+        if record.get("group_follower").is_some_and(Value::truthy) {
+            continue;
+        }
+        let Some(group) = record
+            .get("brush_group")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|group| !group.is_empty())
+        else {
+            continue;
+        };
+        let entry = brushes_by_group.entry(group.to_string()).or_default();
+        let handle = world.brushes.handle(row);
+        if record.get("is_mover").is_some_and(Value::truthy) && entry.0.is_none() {
+            entry.0 = Some(handle);
+        }
+        if record.get("is_door").is_some_and(Value::truthy) && entry.1.is_none() {
+            entry.1 = Some(handle);
+        }
+    }
+
+    // Door precedence and first-in-authored-order selection mirror _leader_of.
+    let leaders: BTreeMap<String, Handle> = brushes_by_group
+        .into_iter()
+        .filter_map(|(group, (mover, door))| door.or(mover).map(|leader| (group, leader)))
+        .collect();
+
+    let mut carried: Vec<GroupEntityGroup> = Vec::new();
+    for row in 0..world.things.len() {
+        let props = &world.things.props[row];
+        let Some(group) = props
+            .get("brush_group")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|group| !group.is_empty())
+        else {
+            continue;
+        };
+        if props.get("parent_mover").is_some_and(Value::truthy) {
+            continue;
+        }
+        if props.get("type").and_then(Value::as_str) == Some("light") {
+            if let Some(target) = props.get("path_target") {
+                let nonempty = target.truthy()
+                    && target.as_str().map(|value| !value.trim().is_empty()).unwrap_or(true);
+                if nonempty {
+                    continue;
+                }
+            }
+        }
+        let Some(&leader) = leaders.get(group) else {
+            continue;
+        };
+        let Some(leader_record) = world.brushes.record(leader) else {
+            continue;
+        };
+        let bounds = fio_geometry::placement::authored_box(
+            leader_record,
+            &fio_geometry::brush::Solve,
+        );
+        let leader_home = [bounds[0], bounds[1], bounds[2]];
+        let pos = world.things.pos[row].to_array();
+        let member = GroupEntityMember {
+            handle: world.things.handle(row),
+            offset: [
+                pos[0] - leader_home[0],
+                pos[1] - leader_home[1],
+                pos[2] - leader_home[2],
+            ],
+        };
+        if let Some(group_state) = carried.iter_mut().find(|state| state.leader == leader) {
+            group_state.members.push(member);
+        } else {
+            carried.push(GroupEntityGroup {
+                leader,
+                leader_home,
+                members: vec![member],
+                seen: None,
+            });
+        }
+    }
+    carried
+}
 
 /// Temporarily mark brushes in a mover/door brush group as dynamic follower
 /// rows. Python oracle: engine/logic_groups.py::attach.
@@ -301,6 +411,8 @@ pub struct PlaySession {
     index: EntityIndex,
     /// The dispatcher, timers and trigger state machine for this Play session.
     io: IoManager,
+    /// Things in a brush group, carried by the group's mover/door.
+    group_entities: Vec<GroupEntityGroup>,
     accumulator: f64,
     pub ticks: u64,
     input: InputState,
@@ -324,6 +436,7 @@ impl PlaySession {
         let solver = GeoCache::new();
         let mut write_log = WriteLog::default();
         attach_group_followers(world, &mut write_log);
+        let group_entities = collect_group_entities(world);
         let mut mover_runtime = MoverSystem::new(world);
         let mut grid = SpatialGrid::new();
         grid.populate(world, &mover_runtime.runtime_table, &solver);
@@ -365,6 +478,7 @@ impl PlaySession {
             kill_height,
             index,
             io,
+            group_entities,
             accumulator: 0.0,
             ticks: 0,
             input: InputState::default(),
@@ -516,6 +630,54 @@ impl PlaySession {
         // Followers are derived from their leader's current centre and spin
         // before the grid sync and player step later in this same tick.
         self.mover_runtime.update_group_followers(world);
+        self.update_group_entities(world);
+    }
+
+    /// Python LogicGroups.update: carry grouped entity positions after all
+    /// mover and door poses have advanced. Facing/properties are untouched.
+    fn update_group_entities(&mut self, world: &mut World) {
+        for group in &mut self.group_entities {
+            let pose = self.mover_runtime.runtime_table.entries.get(&group.leader).copied();
+            let (centre, axis, angle) = match pose {
+                Some(pose) => (pose.centre, pose.axis, pose.angle),
+                None => (group.leader_home, [0.0, 1.0, 0.0], 0.0),
+            };
+            let key = (centre, angle);
+            if group.seen == Some(key) {
+                continue;
+            }
+            group.seen = Some(key);
+
+            let turn = fio_geometry::placement::rotation_matrix(axis, angle);
+            for member in &group.members {
+                let offset = if let Some(matrix) = turn {
+                    [
+                        matrix[0][0] * member.offset[0]
+                            + matrix[0][1] * member.offset[1]
+                            + matrix[0][2] * member.offset[2],
+                        matrix[1][0] * member.offset[0]
+                            + matrix[1][1] * member.offset[1]
+                            + matrix[1][2] * member.offset[2],
+                        matrix[2][0] * member.offset[0]
+                            + matrix[2][1] * member.offset[1]
+                            + matrix[2][2] * member.offset[2],
+                    ]
+                } else {
+                    member.offset
+                };
+                let position = [
+                    centre[0] + offset[0],
+                    centre[1] + offset[1],
+                    centre[2] + offset[2],
+                ];
+                self.write_log.set_thing_pos(
+                    world,
+                    member.handle,
+                    DVec3::from_array(position),
+                    true,
+                );
+            }
+        }
     }
 
     /// Translation-only platform carrying, matching mover_table._carry.
