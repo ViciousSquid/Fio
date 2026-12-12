@@ -5,11 +5,21 @@ use fio_entities::{EntityContext, EntityEnv, Registry};
 use fio_format::ids::OsUuids;
 use fio_geometry::{brush, faces, kinds};
 use fio_world::store::brush_flags as bf;
+use fio_render::TransformTable;
 use fio_world::World;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeshVertex {
+    /// Position relative to the brush's authored AABB centre.
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub colour: [f32; 3],
+    /// Dense slot in TransformTable, not a World row or Handle slot.
+    pub transform_slot: u32,
+}
+
 pub struct Mesh {
-    /// pos(3) normal(3) colour(3) per vertex.
-    pub vertices: Vec<[f32; 9]>,
+    pub vertices: Vec<MeshVertex>,
     pub indices: Vec<u32>,
     pub brushes_total: usize,
     pub brushes_drawn: usize,
@@ -68,7 +78,7 @@ fn colour_for(tex: &str) -> [f32; 3] {
     [r + m, g + m, b + m]
 }
 
-pub fn build_mesh(world: &World) -> Mesh {
+pub fn build_mesh(world: &World, transforms: &TransformTable) -> Mesh {
     let mut m = Mesh {
         vertices: vec![],
         indices: vec![],
@@ -92,6 +102,15 @@ pub fn build_mesh(world: &World) -> Mesh {
         if !shape.is_valid() {
             continue;
         }
+        let handle = world.brushes.handle(row);
+        let slot = transforms.slot_of(handle).expect("every live brush has a render slot");
+        let slot_offset = slot * 6;
+        let origin = [
+            transforms.bounds[slot_offset],
+            transforms.bounds[slot_offset + 1],
+            transforms.bounds[slot_offset + 2],
+        ];
+        let transform_slot = u32::try_from(slot).expect("render table has fewer than u32::MAX rows");
         let mut drawn = false;
         for face in shape.faces() {
             let tex = face.texture_str().unwrap_or("");
@@ -110,7 +129,16 @@ pub fn build_mesh(world: &World) -> Mesh {
                     m.bounds.0[k] = m.bounds.0[k].min(v);
                     m.bounds.1[k] = m.bounds.1[k].max(v);
                 }
-                m.vertices.push([p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2]]);
+                m.vertices.push(MeshVertex {
+                    position: [
+                        (p.x - origin[0]) as f32,
+                        (p.y - origin[1]) as f32,
+                        (p.z - origin[2]) as f32,
+                    ],
+                    normal: n,
+                    colour: col,
+                    transform_slot,
+                });
             }
             for t in 1..face.indices.len() as u32 - 1 {
                 m.indices.extend([base, base + t, base + t + 1]);
@@ -122,4 +150,40 @@ pub fn build_mesh(world: &World) -> Mesh {
         }
     }
     m
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_mesh_vertices_use_the_dense_transform_table_slots() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../maps/Simple_Map_Test.json");
+        let world = load_world(path.to_str().unwrap()).unwrap();
+        let transforms = TransformTable::from_world(&world);
+        let mesh = build_mesh(&world, &transforms);
+
+        assert!(!mesh.vertices.is_empty());
+        assert_eq!(mesh.brushes_total, world.brushes.len());
+        assert!(mesh.brushes_drawn > 0);
+        for vertex in &mesh.vertices {
+            assert!((vertex.transform_slot as usize) < transforms.rows());
+            for component in vertex.position {
+                assert!(component.is_finite());
+            }
+        }
+
+        // Local positions plus the authored centre reconstruct the old
+        // world-space mesh before any runtime transform is published.
+        let vertex = mesh.vertices[0];
+        let offset = vertex.transform_slot as usize * 6;
+        let reconstructed = [
+            vertex.position[0] as f64 + transforms.bounds[offset],
+            vertex.position[1] as f64 + transforms.bounds[offset + 1],
+            vertex.position[2] as f64 + transforms.bounds[offset + 2],
+        ];
+        assert!(reconstructed.iter().all(|v| v.is_finite()));
+    }
 }

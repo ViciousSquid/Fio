@@ -14,6 +14,7 @@ mod gfx;
 
 use fio_app::mapview;
 use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
+use fio_render::TransformTable;
 use fio_world::World;
 use gfx::{Camera, Gfx};
 use std::collections::HashSet;
@@ -38,6 +39,8 @@ struct App {
     frames: u32,
     walk: bool,
     mesh: mapview::Mesh,
+    render_table: TransformTable,
+    world_epoch: u64,
     session: Option<PlaySession>,
     fly: Camera,
     fly_speed: f32,
@@ -100,14 +103,30 @@ impl App {
             cam.near = FLY_NEAR;
             self.fly = cam;
             s.stop(&mut self.world);
+            self.render_table.rebuild(&self.world);
+            self.world_epoch = self.world.epoch;
             println!("fio-app: Play stopped; free-fly camera");
         } else {
             self.session = PlaySession::start(&mut self.world);
+            self.render_table.rebuild(&self.world);
+            self.world_epoch = self.world.epoch;
             match &self.session {
                 Some(s) => println!("fio-app: Play started at PlayerStart {:?}", s.start.pos),
                 None => println!("fio-app: no PlayerStart; staying in free-fly"),
             }
         }
+    }
+
+    fn sync_world_tables(&mut self) {
+        if self.world_epoch == self.world.epoch {
+            return;
+        }
+        self.render_table.rebuild(&self.world);
+        self.mesh = mapview::build_mesh(&self.world, &self.render_table);
+        if let Some(gfx) = self.gfx.as_mut() {
+            gfx.replace_mesh(&self.mesh);
+        }
+        self.world_epoch = self.world.epoch;
     }
 
     fn fly_step(&mut self, dt: f32) {
@@ -147,7 +166,7 @@ impl ApplicationHandler for App {
         }
         let attrs = Window::default_attributes().with_title("Fio");
         let window = Arc::new(el.create_window(attrs).expect("create window"));
-        self.gfx = Some(Gfx::new(window.clone(), &self.mesh));
+        self.gfx = Some(Gfx::new(window.clone(), &self.mesh, &self.render_table));
         window.request_redraw();
         self.window = Some(window);
         self.last = Instant::now();
@@ -221,9 +240,13 @@ impl ApplicationHandler for App {
                         Camera { ..self.fly }
                     }
                 };
+                self.sync_world_tables();
+                if let Some(session) = self.session.as_ref() {
+                    session.publish_render_table(&self.world, &mut self.render_table);
+                }
                 self.frames += 1;
                 let last = self.max_frames.is_some_and(|n| self.frames >= n);
-                let stats = self.gfx.as_mut().and_then(|g| g.render(&cam, last));
+                let stats = self.gfx.as_mut().and_then(|g| g.render(&cam, &self.render_table, last));
                 if last {
                     if let Some((colours, frac)) = stats {
                         println!("fio-app: readback: {colours} unique colours, {:.1}% pixels differ from corner pixel", frac * 100.0);
@@ -281,7 +304,8 @@ fn main() {
         eprintln!("fio-app: {e}");
         std::process::exit(1)
     });
-    let mesh = mapview::build_mesh(&world);
+    let render_table = TransformTable::from_world(&world);
+    let mesh = mapview::build_mesh(&world, &render_table);
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} vertices, {} indices ({} triangles)",
         mesh.brushes_total,
@@ -349,6 +373,8 @@ fn main() {
         frames: 0,
         walk,
         mesh,
+        render_table,
+        world_epoch: world.epoch,
         session,
         fly,
         fly_speed: (ext as f32 / 10.0).clamp(50.0, 2000.0),

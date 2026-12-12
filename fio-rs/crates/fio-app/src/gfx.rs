@@ -1,4 +1,5 @@
-use crate::mapview::Mesh;
+use crate::mapview::{Mesh, MeshVertex};
+use fio_render::TransformTable;
 use std::sync::Arc;
 use winit::window::Window;
 
@@ -8,11 +9,46 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 const SHADER: &str = r#"
 struct U { vp: mat4x4<f32>, light: vec4<f32> };
+struct BrushTransform { centre: vec4<f32>, axis_angle: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
-struct VO { @builtin(position) pos: vec4<f32>, @location(0) n: vec3<f32>, @location(1) c: vec3<f32> };
-@vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>) -> VO {
-    var o: VO; o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; return o;
+@group(0) @binding(1) var<storage, read> transforms: array<BrushTransform>;
+
+fn rotate_axis_angle(v: vec3<f32>, axis_angle: vec4<f32>) -> vec3<f32> {
+    let angle = radians(axis_angle.w);
+    if abs(angle) < 0.000001 {
+        return v;
+    }
+    let axis_len = length(axis_angle.xyz);
+    if axis_len < 0.000001 {
+        return v;
+    }
+    let axis = axis_angle.xyz / axis_len;
+    let c = cos(angle);
+    let s = sin(angle);
+    return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
 }
+
+struct VO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) n: vec3<f32>,
+    @location(1) c: vec3<f32>
+};
+
+@vertex fn vs(
+    @location(0) p: vec3<f32>,
+    @location(1) n: vec3<f32>,
+    @location(2) c: vec3<f32>,
+    @location(3) slot: u32
+) -> VO {
+    let transform = transforms[slot];
+    let world_pos = transform.centre.xyz + rotate_axis_angle(p, transform.axis_angle);
+    var o: VO;
+    o.pos = u.vp * vec4<f32>(world_pos, 1.0);
+    o.n = rotate_axis_angle(n, transform.axis_angle);
+    o.c = c;
+    return o;
+}
+
 @fragment fn fs(i: VO) -> @location(0) vec4<f32> {
     let d = max(dot(normalize(i.n), normalize(u.light.xyz)), 0.0);
     return vec4<f32>(i.c * (0.3 + 0.7 * d), 1.0);
@@ -21,6 +57,78 @@ struct VO { @builtin(position) pos: vec4<f32>, @location(0) n: vec3<f32>, @locat
 
 fn bytes(f: &[f32]) -> Vec<u8> {
     f.iter().flat_map(|v| v.to_ne_bytes()).collect()
+}
+
+fn vertex_bytes(vertices: &[MeshVertex]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(vertices.len() * 40);
+    for vertex in vertices {
+        for value in vertex.position.iter().chain(vertex.normal.iter()).chain(vertex.colour.iter()) {
+            out.extend_from_slice(&value.to_ne_bytes());
+        }
+        out.extend_from_slice(&vertex.transform_slot.to_ne_bytes());
+    }
+    out
+}
+
+fn index_bytes(indices: &[u32]) -> Vec<u8> {
+    indices.iter().flat_map(|v| v.to_ne_bytes()).collect()
+}
+
+/// WGSL storage layout: two vec4<f32> fields (32 bytes, 16-byte aligned).
+fn transform_bytes(table: &TransformTable) -> Vec<u8> {
+    let rows = table.rows();
+    let mut out = Vec::with_capacity(rows.max(1) * 32);
+    for row in 0..rows.max(1) {
+        if row < rows {
+            let b = row * 6;
+            for axis in 0..3 {
+                out.extend_from_slice(&(table.bounds[b + axis] as f32).to_ne_bytes());
+            }
+            out.extend_from_slice(&0.0f32.to_ne_bytes());
+            let r = row * 4;
+            for axis in 0..4 {
+                out.extend_from_slice(&table.rot[r + axis].to_ne_bytes());
+            }
+        } else {
+            for _ in 0..8 {
+                out.extend_from_slice(&0.0f32.to_ne_bytes());
+            }
+        }
+    }
+    out
+}
+
+fn make_buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    data: Vec<u8>,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let data = if data.is_empty() { vec![0; 4] } else { data };
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: data.len() as u64,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, &data);
+    buffer
+}
+
+fn make_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    ubuf: &wgpu::Buffer,
+    tbuf: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("frame transforms"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: tbuf.as_entire_binding() },
+        ],
+    })
 }
 
 pub struct Camera {
@@ -76,6 +184,10 @@ pub struct Gfx {
     depth: wgpu::TextureView,
     pipeline: wgpu::RenderPipeline,
     ubuf: wgpu::Buffer,
+    transform_layout: wgpu::BindGroupLayout,
+    transform_buffer: wgpu::Buffer,
+    transform_version: u64,
+    transform_generation: u64,
     bind: wgpu::BindGroup,
     vbuf: wgpu::Buffer,
     ibuf: wgpu::Buffer,
@@ -100,7 +212,7 @@ fn make_depth(device: &wgpu::Device, w: u32, h: u32) -> wgpu::TextureView {
 }
 
 impl Gfx {
-    pub fn new(window: Arc<Window>, mesh: &Mesh) -> Self {
+    pub fn new(window: Arc<Window>, mesh: &Mesh, transforms: &TransformTable) -> Self {
         let size = window.inner_size();
         let instance = wgpu::Instance::default();
         let surface = instance.create_surface(window).expect("surface");
@@ -128,29 +240,48 @@ impl Gfx {
             mapped_at_creation: false,
         });
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            label: Some("map uniforms and brush transforms"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &bgl,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
-        });
+        let transform_buffer = make_buffer(
+            &device,
+            &queue,
+            transform_bytes(transforms),
+            wgpu::BufferUsages::STORAGE,
+        );
+        let bind = make_bind_group(&device, &bgl, &ubuf, &transform_buffer);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
+        let attrs = wgpu::vertex_attr_array![
+            0 => Float32x3,
+            1 => Float32x3,
+            2 => Float32x3,
+            3 => Uint32
+        ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("map"),
             layout: Some(&layout),
@@ -159,7 +290,7 @@ impl Gfx {
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 36,
+                    array_stride: 40,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &attrs,
                 })],
@@ -182,24 +313,8 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
-        let flat: Vec<f32> = mesh.vertices.iter().flatten().copied().collect();
-        let mk = |data: Vec<u8>, usage| {
-            // Never create a zero-sized buffer.
-            let mut data = data;
-            if data.is_empty() {
-                data = vec![0; 4];
-            }
-            let b = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: data.len() as u64,
-                usage: usage | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            queue.write_buffer(&b, 0, &data);
-            b
-        };
-        let vbuf = mk(bytes(&flat), wgpu::BufferUsages::VERTEX);
-        let ibuf = mk(mesh.indices.iter().flat_map(|v| v.to_ne_bytes()).collect(), wgpu::BufferUsages::INDEX);
+        let vbuf = make_buffer(&device, &queue, vertex_bytes(&mesh.vertices), wgpu::BufferUsages::VERTEX);
+        let ibuf = make_buffer(&device, &queue, index_bytes(&mesh.indices), wgpu::BufferUsages::INDEX);
         let ext = (0..3).map(|k| (mesh.bounds.1[k] - mesh.bounds.0[k]).abs()).fold(1.0, f64::max);
         let depth = make_depth(&device, config.width, config.height);
         Self {
@@ -210,12 +325,53 @@ impl Gfx {
             depth,
             pipeline,
             ubuf,
+            transform_layout: bgl,
+            transform_buffer,
+            transform_version: transforms.transform_version(),
+            transform_generation: transforms.generation,
             bind,
             vbuf,
             ibuf,
             n_indices: mesh.indices.len() as u32,
             far: (ext * 4.0).max(1000.0) as f32,
         }
+    }
+
+    /// Replace static brush geometry after the world's structural epoch changes.
+    pub fn replace_mesh(&mut self, mesh: &Mesh) {
+        self.vbuf = make_buffer(&self.device, &self.queue, vertex_bytes(&mesh.vertices), wgpu::BufferUsages::VERTEX);
+        self.ibuf = make_buffer(&self.device, &self.queue, index_bytes(&mesh.indices), wgpu::BufferUsages::INDEX);
+        self.n_indices = mesh.indices.len() as u32;
+        let ext = (0..3)
+            .map(|k| (mesh.bounds.1[k] - mesh.bounds.0[k]).abs())
+            .fold(1.0, f64::max);
+        self.far = (ext * 4.0).max(1000.0) as f32;
+    }
+
+    fn sync_transforms(&mut self, table: &TransformTable) {
+        let version = table.transform_version();
+        if self.transform_generation == table.generation && self.transform_version == version {
+            return;
+        }
+        let data = transform_bytes(table);
+        if data.len() as u64 > self.transform_buffer.size() {
+            self.transform_buffer = make_buffer(
+                &self.device,
+                &self.queue,
+                data,
+                wgpu::BufferUsages::STORAGE,
+            );
+            self.bind = make_bind_group(
+                &self.device,
+                &self.transform_layout,
+                &self.ubuf,
+                &self.transform_buffer,
+            );
+        } else {
+            self.queue.write_buffer(&self.transform_buffer, 0, &data);
+        }
+        self.transform_generation = table.generation;
+        self.transform_version = version;
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -229,7 +385,8 @@ impl Gfx {
     }
 
     /// Render one frame; if `readback`, return (unique colours, non-background fraction).
-    pub fn render(&mut self, cam: &Camera, readback: bool) -> Option<(usize, f32)> {
+    pub fn render(&mut self, cam: &Camera, transforms: &TransformTable, readback: bool) -> Option<(usize, f32)> {
+        self.sync_transforms(transforms);
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => {
@@ -311,5 +468,38 @@ impl Gfx {
         }
         self.queue.present(frame);
         out
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fio_world::Handle;
+
+    #[test]
+    fn storage_buffer_matches_the_python_transform_column_layout() {
+        let handle = Handle { slot: 4, gen: 2 };
+        let mut table = TransformTable::from_rows([(handle, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])]);
+        assert!(table.write_transform(handle, [12.0, 20.0, 30.0], Some([0.0, 1.0, 0.0, 90.0])));
+        let raw = transform_bytes(&table);
+        let values: Vec<f32> = raw
+            .chunks_exact(4)
+            .map(|chunk| f32::from_ne_bytes(chunk.try_into().unwrap()))
+            .collect();
+        assert_eq!(values, [12.0, 20.0, 30.0, 0.0, 0.0, 1.0, 0.0, 90.0]);
+    }
+
+    #[test]
+    fn vertex_upload_keeps_the_dense_slot_after_three_vec3_attributes() {
+        let vertex = MeshVertex {
+            position: [1.0, 2.0, 3.0],
+            normal: [0.0, 1.0, 0.0],
+            colour: [0.25, 0.5, 0.75],
+            transform_slot: 0x12345678,
+        };
+        let raw = vertex_bytes(&[vertex]);
+        assert_eq!(raw.len(), 40);
+        assert_eq!(&raw[36..40], &0x12345678u32.to_ne_bytes());
     }
 }
