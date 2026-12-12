@@ -1,6 +1,8 @@
-"""Build maps/gui_control_test.json: one GUI panel that drives the world.
+"""Build a generated test fixture: one GUI panel that drives the world.
 
     python tools/make_gui_control_test_map.py [OUT.json]
+
+When OUT is omitted, the fixture is written to the system temporary directory.
 
 A room with a control panel (``Control_Panel``, a GUI face on a pillar in
 front of the player). Each of its buttons fires an output on the panel brush,
@@ -24,6 +26,7 @@ between: ``OPEN`` / ``CLOSED`` by ``{Portal_A.active}``, ``{Spawner.spawned}
 """
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,7 +39,7 @@ from engine import gui_surface as gs  # noqa: E402
 from tests.helpers.worlds import box_brush, stable_id  # noqa: E402
 
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
-out_path = Path(args[0]) if args else ROOT / 'maps' / 'gui_control_test.json'
+out_path = Path(args[0]) if args else Path(tempfile.gettempdir()) / 'fio_gui_control_test.json'
 
 GUI_TEX = 'tools/gui.png'
 PANEL_TEX = 'Metal_08-512x512.png'

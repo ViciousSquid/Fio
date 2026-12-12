@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Write ``maps/Email_Terminals_Test.json``: a deep 1970s terminal room,
+"""Write a generated test fixture: a deep 1970s terminal room,
 rows of steel desks, each with a green terminal showing its mail
 (tools/office_emails.py) -- the corporate memo, a personal message of its
 own, junk, a mailbox, a reply half typed or the sign-on screen.
 
     python3 tools/make_email_terminals_test_map.py [--rows N] [--out PATH]
 
-``--rows`` sets how many rows of desks (four desks a row); the room grows to
-fit, so the same map tests how many screens a frame can carry.
+When ``--out`` is omitted, the fixture is written to the system temporary
+directory. ``--rows`` controls how many desks and terminals are generated.
 """
 import argparse
 import json
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -20,7 +21,7 @@ sys.path.insert(0, HERE)
 import make_office_floor as rooms  # noqa: E402
 import office_emails  # noqa: E402
 
-OUT = os.path.join(ROOT, 'maps', 'Email_Terminals_Test.json')
+OUT = os.path.join(tempfile.gettempdir(), 'fio_Email_Terminals_Test.json')
 T70 = '1970s/'
 FLOOR = 16.0
 CEILING = 196.0

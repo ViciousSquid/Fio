@@ -1,10 +1,4 @@
-"""maps/gui_screens_test.json: GUIs on the screens of models (engine.gui_models).
-
-Four Props whose models have a ``tools/gui`` screen: a CRT terminal, a flat
-panel that switches a lamp and the kiosk's screen, a spare panel with no GUI
-(dark in Play) and a portrait information kiosk with pages. Built by
-``tools/make_gui_screens_test_map.py``.
-"""
+"""Generated test fixture: interactive GUIs on model-backed screens."""
 
 import json
 import math
@@ -21,25 +15,21 @@ from tests.helpers.paths import REPO_ROOT, repo_path                # noqa: E402
 
 pytestmark = pytest.mark.qt
 
-MAP = 'maps/gui_screens_test.json'
 SCREEN = 'screen'
 
 
-def _level():
-    with open(repo_path(*MAP.split('/')), encoding='utf-8') as handle:
-        return json.load(handle)
-
-
-def test_the_map_is_the_one_the_tool_writes(tmp_path):
+@pytest.fixture
+def level(tmp_path):
+    """Build the model-screen fixture outside the shipped maps directory."""
     out = tmp_path / 'gui_screens_test.json'
     subprocess.run([sys.executable, repo_path('tools', 'make_gui_screens_test_map.py'),
                     str(out)], check=True, cwd=REPO_ROOT, capture_output=True)
-    assert json.loads(out.read_text(encoding='utf-8')) == _level()
-
-
-def test_three_props_carry_a_gui_and_the_spare_one_none():
-    level = _level()
+    level = json.loads(out.read_text(encoding='utf-8'))
     validate_level(level)
+    return level
+
+
+def test_three_props_carry_a_gui_and_the_spare_one_none(level):
     props = {t['properties']['name']: t for t in level['things'] if t['type'] == 'prop'}
     assert {name: p['properties']['model_path'] for name, p in props.items()} == {
         'Terminal': 'Retro_CRT_Monitor.obj', 'Status_Panel': 'Flat_Panel_Monitor.obj',
@@ -100,8 +90,8 @@ def _shown(session, name, element):
     return gs.element_shown(gs.find_element(layout, element), lookup)
 
 
-def test_the_panel_switches_the_lamp_and_the_kiosk(fio_session):
-    session = fio_session(MAP).start_play()
+def test_the_panel_switches_the_lamp_and_the_kiosk(fio_session, level):
+    session = fio_session(level).start_play()
     session.step(5)
     lamp = _named(session, 'Lamp')
     kiosk = _named(session, 'Info_Kiosk')
@@ -119,8 +109,8 @@ def test_the_panel_switches_the_lamp_and_the_kiosk(fio_session):
     assert gs.layout_for(kiosk, SCREEN)['enabled'] is True
 
 
-def test_the_kiosk_goes_from_page_to_page(fio_session):
-    session = fio_session(MAP).start_play()
+def test_the_kiosk_goes_from_page_to_page(fio_session, level):
+    session = fio_session(level).start_play()
     session.step(5)
     layout = gs.layout_for(_named(session, 'Info_Kiosk'), SCREEN)
     assert gs.current_page(layout) == 'Welcome'
@@ -131,8 +121,8 @@ def test_the_kiosk_goes_from_page_to_page(fio_session):
     assert gs.current_page(layout) == 'Map'
 
 
-def test_the_terminal_reads_its_mail(fio_session):
-    session = fio_session(MAP).start_play()
+def test_the_terminal_reads_its_mail(fio_session, level):
+    session = fio_session(level).start_play()
     session.step(5)
     terminal = _named(session, 'Terminal')
     layout = gs.layout_for(terminal, SCREEN)
@@ -147,8 +137,8 @@ def test_the_terminal_reads_its_mail(fio_session):
     assert gs.current_page(layout) != 'Index'
 
 
-def test_the_spare_monitor_has_no_gui_to_aim_at(fio_session):
-    session = fio_session(MAP).start_play()
+def test_the_spare_monitor_has_no_gui_to_aim_at(fio_session, level):
+    session = fio_session(level).start_play()
     session.step(5)
     spare = _named(session, 'Spare_Monitor')
     assert gs.layout_for(spare, SCREEN) is None
@@ -165,15 +155,15 @@ def test_the_spare_monitor_has_no_gui_to_aim_at(fio_session):
 
 
 @pytest.mark.parametrize("mode", ["full", "delta"])
-def test_a_save_keeps_what_play_did_to_a_model_screen(fio_session, tmp_path, mode):
+def test_a_save_keeps_what_play_did_to_a_model_screen(fio_session, level, tmp_path, mode):
     from engine.savegame import normalize_base_level
-    session = fio_session(MAP).start_play()
+    base = normalize_base_level(level) if mode == "delta" else None
+    session = fio_session(level).start_play()
     session.step(5)
     logic = session.logic
     kiosk = _named(session, 'Info_Kiosk')
     gs.apply_input(kiosk, 'setguipage', 'Map')
     gs.apply_input(kiosk, 'setguitext', 'Map_Text,CLOSED TODAY')
-    base = normalize_base_level(_level()) if mode == "delta" else None
     path = str(tmp_path / f'screens.{mode}.fiosave')
     ok, why = logic.session_runtime.save_session(path, map_name="Screens", save_mode=mode,
                                                  base_level=base)

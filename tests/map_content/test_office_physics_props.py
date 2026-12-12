@@ -8,6 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 
 import make_office_floor as office  # noqa: E402
+import make_email_terminals_test_map as email_terminals  # noqa: E402
 
 T70 = '1970s/props/'
 
@@ -42,8 +43,11 @@ def test_things_model_places_them_as_carryable_physics_props():
     assert desk['type'] == 'prop'
 
 
-def test_the_email_terminal_room_uses_them():
-    with open(os.path.join(ROOT, 'maps', 'Email_Terminals_Test.json')) as handle:
+def test_the_email_terminal_room_uses_them(tmp_path):
+    """The generated test room applies the office physics rules to its clutter."""
+    path = tmp_path / 'Email_Terminals_Test.json'
+    email_terminals.build(rows=1, out_path=str(path))
+    with open(path, encoding='utf-8') as handle:
         things = json.load(handle)['things']
     for t in things:
         base = t['properties'].get('model_path', '').rsplit('/', 1)[-1]
