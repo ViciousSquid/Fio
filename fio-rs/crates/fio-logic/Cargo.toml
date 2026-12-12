@@ -1,9 +1,0 @@
-[package]
-name = "fio-logic"
-description = "LogicState values and stores, Entity I/O connections and dispatch, relays/gates/timers/counters, trigger bookkeeping (Python parity with editor/state_values.py, editor/io_system.py, editor/io_handlers.py, engine/logic_timing.py, engine/logic_triggers.py)."
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
-[dependencies]
-fio-json = { workspace = true }

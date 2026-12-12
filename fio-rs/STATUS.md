@@ -154,9 +154,18 @@ without embedding a developer machine's absolute checkout path.
 * `mapview::transform_vertex` is the CPU reference for the WGSL operation. Tests cover translation, a 90-degree Y-axis swing pose (including normals), the Python `MIN_AXIS = 0.001` degenerate-axis guard, and the rule that any non-zero angle is retained.
 * Not yet verified: interactive visual appearance on a real map or a door/lift driven through the complete app input path. The viewer still builds one static brush mesh at load; live editor geometry changes/reindexing and the full material/geometry frame tables remain later work.
 
-## Next step — validate and extend the live render path
+## Milestone 2H — journal-driven live brush refresh (implemented; CI validation pending)
 
-Run a real map containing both a swing door and a lift through the native viewer, capture the rendered poses while each moves, and compare them against Python `MoverTable.publish` / `brush_placement.placed_box`. Then add row-generation-driven mesh/table rebuilds for live editor changes. Keep savegame motion restore, full material resolution, patches, and GPU backend work separate.
+* `fio-app` subscribes to `BrushStore`'s existing `ALL` change journal and remembers the world's structural epoch.
+* Before each draw it drains the journal. Brush additions/removals, transform edits, geometry/size/patch edits, visibility changes, and material/property changes invalidate the render projection. Journal overflow also forces a rebuild.
+* An invalidation rebuilds the dense `TransformTable` and static brush mesh together, then replaces the GPU vertex/index buffers. The frame subsequently calls `PlaySession::publish_render_table` again, so active lift/door runtime poses are not lost when the authored projection is rebuilt.
+* The structural epoch is checked in addition to the journal as a conservative fallback. Entity-only structural edits can therefore cause an unnecessary rebuild; no correctness dependency is placed on a particular row surviving a compaction.
+* Python oracle: `BrushStore.set/change_kind` is checked against Python's row-driven invalidation model; runtime transform publication still follows `MoverTable.publish` and `RenderTable.bounds/rot`. Rebuilding is deliberately coarse-grained at this stage.
+* Tests cover a shape edit, a new brush row, empty journal batches and journal overflow. Fine-grained per-brush geometry rebuilding remains deferred until correctness is established.
+
+## Next step — visual mover parity on real maps
+
+Run a real map containing both a swing door and a lift through the native viewer, capture the rendered poses while each moves, and compare them against Python `MoverTable.publish` / `brush_placement.placed_box`. Then profile the full-mesh rebuild policy on the office map and replace it with per-row geometry refresh if edits make the coarse rebuild measurable. Keep savegame motion restore, full material resolution, patches, and GPU backend work separate.
 ## fio-app (MVP window)
 
 * `crates/fio-app`: winit 0.30 window + wgpu 31 surface, clears to a dark background each frame; handles resize (surface reconfigure, zero-size ignored) and close; `--frames N` renders N frames then exits.

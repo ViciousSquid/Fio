@@ -15,6 +15,7 @@ mod gfx;
 use fio_app::mapview;
 use fio_render::TransformTable;
 use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
+use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::World;
 use gfx::{Camera, Gfx};
 use std::collections::HashSet;
@@ -40,6 +41,8 @@ struct App {
     walk: bool,
     mesh: mapview::Mesh,
     transforms: TransformTable,
+    brush_cursor: Cursor,
+    world_epoch: u64,
     session: Option<PlaySession>,
     fly: Camera,
     fly_speed: f32,
@@ -104,6 +107,7 @@ impl App {
             s.stop(&mut self.world);
             // Stopping Play restores authored poses before the next draw.
             self.transforms.rebuild(&self.world);
+            self.sync_world_render_data();
             println!("fio-app: Play stopped; free-fly camera");
         } else {
             self.session = PlaySession::start(&mut self.world);
@@ -112,6 +116,27 @@ impl App {
                 None => println!("fio-app: no PlayerStart; staying in free-fly"),
             }
         }
+    }
+
+    /// Drain the world journal before drawing. Structural brush edits change
+    /// dense table slots; field edits can change a brush's bounds, visibility,
+    /// or material. Rebuild the coarse mesh/table projection once per batch.
+    fn sync_world_render_data(&mut self) {
+        let epoch_changed = self.world.epoch != self.world_epoch;
+        let journal_changed = match self.world.drain_brushes(self.brush_cursor) {
+            Drained::Rows(rows) => !rows.is_empty(),
+            Drained::Overflow => true,
+        };
+        if !epoch_changed && !journal_changed {
+            return;
+        }
+
+        self.transforms.rebuild(&self.world);
+        self.mesh = mapview::build_mesh(&self.world);
+        if let Some(gfx) = self.gfx.as_mut() {
+            gfx.replace_mesh(&self.mesh);
+        }
+        self.world_epoch = self.world.epoch;
     }
 
     fn fly_step(&mut self, dt: f32) {
@@ -218,8 +243,6 @@ impl ApplicationHandler for App {
                             elapsed
                         };
                         s.advance(&mut self.world, dt, held);
-                        // Publish after the tick and before the frame is drawn.
-                        s.publish_render_table(&self.world, &mut self.transforms);
                         camera_from_eye(&s.render_eye())
                     }
                     None => {
@@ -227,6 +250,12 @@ impl ApplicationHandler for App {
                         Camera { ..self.fly }
                     }
                 };
+                // A journal-triggered rebuild restores authored transforms;
+                // publish the live mover poses again before the GPU upload.
+                self.sync_world_render_data();
+                if let Some(session) = self.session.as_ref() {
+                    session.publish_render_table(&self.world, &mut self.transforms);
+                }
                 self.frames += 1;
                 let last = self.max_frames.is_some_and(|n| self.frames >= n);
                 let stats = self
@@ -292,6 +321,8 @@ fn main() {
     });
     let mesh = mapview::build_mesh(&world);
     let transforms = TransformTable::from_world(&world);
+    let brush_cursor = world.subscribe_brushes(ALL);
+    let world_epoch = world.epoch;
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} vertices, {} indices ({} triangles)",
         mesh.brushes_total,
@@ -360,6 +391,8 @@ fn main() {
         walk,
         mesh,
         transforms,
+        brush_cursor,
+        world_epoch,
         session,
         fly,
         fly_speed: (ext as f32 / 10.0).clamp(50.0, 2000.0),
@@ -370,4 +403,69 @@ fn main() {
         gfx: None,
     };
     el.run_app(&mut app).expect("run");
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::render_data_dirty;
+    use fio_world::journal::{ALL, Cursor, Drained};
+    use fio_world::World;
+
+    #[test]
+    fn brush_edits_and_structural_changes_invalidate_render_data() {
+        let level = fio_json::parse(
+            r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&level).unwrap();
+        let cursor: Cursor = world.subscribe_brushes(ALL);
+        let epoch = world.epoch;
+
+        assert!(!render_data_dirty(epoch, world.epoch, Drained::Rows(vec![])));
+
+        let brush = world.brushes.handle(0);
+        assert!(world.set_brush_field(
+            brush,
+            "size",
+            fio_json::Value::vec3([16.0, 8.0, 8.0]),
+        ));
+        assert!(render_data_dirty(epoch, world.epoch, world.drain_brushes(cursor)));
+
+        let current_epoch = world.epoch;
+        assert!(!render_data_dirty(
+            current_epoch,
+            world.epoch,
+            world.drain_brushes(cursor),
+        ));
+
+        let second = fio_json::parse(
+            r#"{"id":"brush-b","pos":[32,0,0],"size":[8,8,8]}"#,
+        )
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .clone();
+        world.add_brush(second);
+        assert!(render_data_dirty(
+            current_epoch,
+            world.epoch,
+            world.drain_brushes(cursor),
+        ));
+    }
+
+    #[test]
+    fn journal_overflow_forces_a_full_render_data_rebuild() {
+        assert!(render_data_dirty(7, 7, Drained::Overflow));
+    }
+}
+
+/// A structural epoch catches row additions/removals (and other top-level
+/// world structure changes); the brush journal catches edits to existing rows.
+fn render_data_dirty(previous_epoch: u64, current_epoch: u64, changes: Drained) -> bool {
+    current_epoch != previous_epoch
+        || match changes {
+            Drained::Rows(rows) => !rows.is_empty(),
+            Drained::Overflow => true,
+        }
 }

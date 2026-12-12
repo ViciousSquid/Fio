@@ -100,6 +100,25 @@ fn transform_bytes(table: &TransformTable, start: usize, end: usize) -> Vec<u8> 
     out
 }
 
+fn gpu_buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mut data: Vec<u8>,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    if data.is_empty() {
+        data.resize(4, 0);
+    }
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: data.len() as u64,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, &data);
+    buffer
+}
+
 pub struct Camera {
     pub pos: [f32; 3],
     pub yaw: f32,
@@ -350,23 +369,15 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
-        let mk = |data: Vec<u8>, usage| {
-            // Never create a zero-sized buffer.
-            let mut data = data;
-            if data.is_empty() {
-                data = vec![0; 4];
-            }
-            let b = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: data.len() as u64,
-                usage: usage | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            queue.write_buffer(&b, 0, &data);
-            b
-        };
-        let vbuf = mk(vertex_bytes(&mesh.vertices), wgpu::BufferUsages::VERTEX);
-        let ibuf = mk(
+        let vbuf = gpu_buffer(
+            &device,
+            &queue,
+            vertex_bytes(&mesh.vertices),
+            wgpu::BufferUsages::VERTEX,
+        );
+        let ibuf = gpu_buffer(
+            &device,
+            &queue,
             mesh.indices.iter().flat_map(|v| v.to_ne_bytes()).collect(),
             wgpu::BufferUsages::INDEX,
         );
@@ -394,6 +405,27 @@ impl Gfx {
             n_indices: mesh.indices.len() as u32,
             far: (ext * 4.0).max(1000.0) as f32,
         }
+    }
+
+    /// Replace static mesh buffers after a journalled brush edit.
+    pub fn replace_mesh(&mut self, mesh: &Mesh) {
+        self.vbuf = gpu_buffer(
+            &self.device,
+            &self.queue,
+            vertex_bytes(&mesh.vertices),
+            wgpu::BufferUsages::VERTEX,
+        );
+        self.ibuf = gpu_buffer(
+            &self.device,
+            &self.queue,
+            mesh.indices.iter().flat_map(|v| v.to_ne_bytes()).collect(),
+            wgpu::BufferUsages::INDEX,
+        );
+        self.n_indices = mesh.indices.len() as u32;
+        let extent = (0..3)
+            .map(|axis| (mesh.bounds.1[axis] - mesh.bounds.0[axis]).abs())
+            .fold(1.0, f64::max);
+        self.far = (extent * 4.0).max(1000.0) as f32;
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
