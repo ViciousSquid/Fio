@@ -87,9 +87,13 @@ jobs:
   # live in this tier. It ran only on manual dispatch, and 35 failures built up
   # in it unseen; it runs on every push now.
   qt_no_gpu:
-    name: Qt / no-GPU suite (offscreen)
+    name: Qt / no-GPU suite (offscreen, shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -111,10 +115,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pytest pyflakes
           python -m pip install -r requirements.txt
-      - name: Run the complete Qt suite without a GPU or a display
+      - name: Run Qt suite shard without a GPU or a display
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -m "qt and not gl and not benchmark" -q
+        run: >-
+          python tools/run_qt_suite_shard.py
+          --shard-count 6
+          --shard-index ${{ matrix.shard }}
+          --marker "qt and not gl and not benchmark"
 
   opengl:
     name: Renderer (OpenGL, software rasteriser)
