@@ -283,6 +283,7 @@ impl PlaySession {
         let mut write_log = WriteLog::default();
         attach_group_followers(world, &mut write_log);
         let mut mover_runtime = MoverSystem::new(world);
+        mover_runtime.attach_group_model_proxies(world);
         let mut grid = SpatialGrid::new();
         grid.populate(world, &mover_runtime.runtime_table, &solver);
         let kill_height = kill_height(&grid, start.pos[1]);
