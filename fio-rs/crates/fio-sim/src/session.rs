@@ -688,6 +688,38 @@ mod tests {
     }
 
     #[test]
+    fn trigger_output_opens_runtime_door_without_mutating_authored_position() {
+        // Python path: trigger poll -> OnStartTouch -> door.Open -> runtime
+        // sliding-door motion. The brush's authored position remains intact.
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[
+                {"pos":[0,64,0],"size":[128,128,128],"is_trigger":true,"trigger_type":"Multiple","trigger_poll_interval":0.25,"name":"TouchZone","io_connections":[{"output":"OnStartTouch","target":"Door","input":"Open","parameter":"","delay":0,"fire_once":false}]},
+                {"pos":[300,64,0],"size":[64,128,64],"is_door":true,"name":"Door","id":"door","door_direction":"east","door_speed":128,"door_distance":128,"io_connections":[]}
+            ],"things":[
+                {"type":"playerstart","pos":[0,64,0],"properties":{"name":"PlayerStart","primary":true,"creation_index":0,"angle":0}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let authored = world.to_level();
+        let door = world.brushes.handle(1);
+        let authored_pos = world.brushes.record(door).unwrap().get("pos").cloned();
+        let mut session = PlaySession::start(&mut world).unwrap();
+
+        for _ in 0..120 {
+            session.tick(&mut world, Held::default());
+        }
+
+        let pose = session.mover_runtime.runtime_table.entries.get(&door).unwrap();
+        assert!((pose.centre[0] - 428.0).abs() < 1e-9, "{:?}", pose.centre);
+        assert_eq!(world.brushes.record(door).unwrap().get("pos").cloned(), authored_pos);
+
+        session.stop(&mut world);
+        assert_eq!(world.mode, Mode::Edit);
+        assert_eq!(world.to_level(), authored);
+    }
+
+    #[test]
     fn eye_dir_is_view_matrix_dir() {
         let e = Eye {
             pos: [0.0; 3],
