@@ -10,6 +10,7 @@
 mod host;
 pub mod index;
 pub mod input;
+mod model_proxies;
 pub mod movers;
 pub mod session;
 pub mod sha256;

@@ -197,9 +197,20 @@ without embedding a developer machine's absolute checkout path.
 * Deferred: model collision-proxy carriage and rider carriage on a model/follower; entity/light drawing is not yet part of the native viewer, so this milestone proves simulation data parity, not visible light rendering.
 * Validation: [GitHub Actions Rust workspace run 49015362948](https://github.com/ViciousSquid/Fio/actions/runs/49015362948) passed changed-file rustfmt, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets` at code commit `6ac06f4ec171a36131eb8aecefef9ad0b5206bcc`.
 
-## Next step — grouped model collision proxies
+## Milestone 2M — grouped model collision-proxy carriage (implemented; CI passed)
 
-Port the translation-only portion of Python `engine.logic_groups.CarriedModels`: a solid, non-physics Prop in a moving brush group must move its collision proxy with the Thing. Start with both mesh and AABB proxies on a sliding lift, verify the spatial grid and narrow-phase columns at the carried position, and restore the proxy at Stop. Keep model Rotate/orbit travel filing and rider carriage for follow-up milestones.
+* Python oracle: `engine.logic_collision.LogicCollision.build_model_collision_brushes`, `model_world_box`, and `engine.logic_groups.CarriedModels`. Rust Play now creates a temporary collision-only World brush for each eligible grouped static `Prop` before `SpatialGrid::populate`, so the normal player collision grid files and queries the proxy.
+* AABB mode uses the model's OBJ vertex bounds with the Python float32 origin correction, model rotation/scale basis, and explicit `collision_size` override. An explicit collision size remains valid for a billboard; a billboard without that override has no model-derived collision. Unsupported or unreadable model formats use the 64-unit fallback box.
+* Mesh mode reads OBJ vertices and builds a bounded convex hull (at most 40 points) because the current Rust player-collision pipeline consumes convex brush planes. This is a useful convex-prop proxy, **not exact concave triangle-mesh parity** with Python's arbitrary OBJ triangle mesh.
+* After group entity carriage, the collision brush receives the same translation delta as its Thing; its own orientation is not changed. The proxy is filed for the static leader's bounded travel. Path-driven leaders are skipped in this slice.
+* Physics entity types (`prop_physics`) and Props with model-local `Rotate` are not given this translation-only proxy; their separate body/pivot paths remain follow-up work. Rider carriage on model proxies/followers is also deferred.
+* Temporary proxies are tagged `_group_model_proxy`, excluded from native viewer mesh generation, and removed (with their runtime transforms) on Play Stop. The carried Thing is restored to its authored position.
+* Regression coverage: real `Oil_Drum.obj` AABB and convex-hull construction; both proxy modes moving with a lift through the actual spatial grid, with row-bounds and vertical-column checks; exclusion of `prop_physics` and model-rotating Props; Stop cleanup; explicit billboard collision-size override; and viewer invisibility for temporary collision brushes.
+* Validation: [GitHub Actions Rust workspace run 49018565743](https://github.com/ViciousSquid/Fio/actions/runs/49018565743) passed changed-file rustfmt, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets` at code commit `aacc759160360d9a4fba09ca696235c8f3af35e1`.
+
+## Next step — exact model mesh collision and riders
+
+Replace the convex-hull approximation with a collision representation that can retain concave OBJ triangles without pretending they are convex; then carry a player standing on a grouped model/follower with the same surface motion. Keep model-local `Rotate` pivots and path-driven proxy filing as distinct follow-up slices.
 ## fio-app (MVP window)
 
 * `crates/fio-app`: winit 0.30 window + wgpu 31 surface, clears to a dark background each frame; handles resize (surface reconfigure, zero-size ignored) and close; `--frames N` renders N frames then exits.

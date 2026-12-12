@@ -7,11 +7,12 @@
 
 use std::collections::HashMap;
 
+use crate::model_proxies::build_model_proxy;
 use fio_geometry::brush::Solve;
 use fio_geometry::placement::{authored_box, rotation_matrix, turned_half_now, Runtime};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
-use fio_physics::travel::swing_settings;
+use fio_physics::travel::{swing_settings, CARRIED_TRAVEL_KEY};
 use fio_physics::RuntimeTable;
 use fio_render::TransformTable;
 use fio_world::{Handle, ObjectRef, World};
@@ -99,6 +100,17 @@ struct GroupEntity {
     last: Option<([f64; 3], f64)>,
 }
 
+/// A temporary World brush used by the spatial grid for a carried model's
+/// collision. The proxy moves with the Thing, but its own shape does not turn.
+#[derive(Clone, Copy, Debug)]
+struct GroupModelProxy {
+    brush: Handle,
+    thing: Handle,
+    thing_home: [f64; 3],
+    proxy_home: [f64; 3],
+    last_thing: [f64; 3],
+}
+
 /// Session-owned mover and door state. Dropping this value drops
 /// every runtime transform and returns brushes to their authored placement.
 #[derive(Clone, Debug, Default)]
@@ -111,6 +123,7 @@ pub struct MoverSystem {
     path_states: HashMap<Handle, PathState>,
     group_followers: Vec<GroupFollower>,
     group_entities: Vec<GroupEntity>,
+    group_model_proxies: Vec<GroupModelProxy>,
 }
 
 fn truthy(record: &Map, key: &str) -> bool {
@@ -481,6 +494,92 @@ impl MoverSystem {
         written
     }
 
+    /// Build temporary collision brushes for eligible grouped model Things.
+    /// Must run after the mover/group tables are constructed but before the
+    /// session's spatial grid is populated.
+    pub fn attach_group_model_proxies(&mut self, world: &mut World) -> usize {
+        let entities = self.group_entities.clone();
+        let mut created = 0;
+        for entity in entities {
+            let Some(row) = world.things.row(entity.handle) else {
+                continue;
+            };
+            let props = &world.things.props[row];
+            if props.get("type").and_then(Value::as_str) != Some("prop")
+                || truthy(props, "rotate_enabled")
+            {
+                // prop_physics bodies own their collision; model-local Rotate
+                // needs the separate pivot/orbit transform path.
+                continue;
+            }
+            let Some(leader_record) = world.brushes.record(entity.leader) else {
+                continue;
+            };
+            // Path movers have no bounded travel envelope in this milestone;
+            // their proxies will be handled with the path-range follow-up.
+            if leader_record
+                .get("path_target")
+                .and_then(Value::as_str)
+                .is_some_and(|target| !target.trim().is_empty())
+            {
+                continue;
+            }
+            let Some(mut built) = build_model_proxy(props, entity.original) else {
+                continue;
+            };
+            let leader_home = centre(leader_record);
+            let travel = fio_physics::travel::travel_range(leader_record, &Solve);
+            let mut low = [
+                travel.lo[0] - leader_home[0],
+                travel.lo[1] - leader_home[1],
+                travel.lo[2] - leader_home[2],
+            ];
+            let mut high = [
+                travel.hi[0] - leader_home[0],
+                travel.hi[1] - leader_home[1],
+                travel.hi[2] - leader_home[2],
+            ];
+            if travel.turns {
+                let radius = (entity.offset[0] * entity.offset[0]
+                    + entity.offset[1] * entity.offset[1]
+                    + entity.offset[2] * entity.offset[2])
+                    .sqrt();
+                for axis in 0..3 {
+                    low[axis] += -radius - entity.offset[axis];
+                    high[axis] += radius - entity.offset[axis];
+                }
+            }
+
+            built.record.insert("is_mover", Value::Bool(true));
+            built.record.insert("start_on", Value::Bool(false));
+            built.record.insert("direction", Value::vec3([0.0; 3]));
+            built.record.insert("distance", Value::Float(0.0));
+            built.record.insert("_model_collision", Value::Bool(true));
+            built.record.insert("_group_model_proxy", Value::Bool(true));
+            built
+                .record
+                .insert("_collision_mode", Value::Str(built.mode.to_string()));
+            built.record.insert(
+                CARRIED_TRAVEL_KEY,
+                Value::Array(vec![
+                    Value::vec3(low),
+                    Value::vec3(high),
+                    Value::Bool(false),
+                ]),
+            );
+            let brush = world.add_brush(built.record);
+            self.group_model_proxies.push(GroupModelProxy {
+                brush,
+                thing: entity.handle,
+                thing_home: entity.original,
+                proxy_home: built.centre,
+                last_thing: entity.original,
+            });
+            created += 1;
+        }
+        created
+    }
+
     /// Recompute grouped brush poses from their leader after all movers and
     /// doors have advanced for this tick. Authored brush records stay fixed.
     pub fn update_group_followers(&mut self, world: &mut World) {
@@ -575,12 +674,47 @@ impl MoverSystem {
                 world.set_thing_pos(entity.handle, DVec3::from_array(position));
             }
         }
+
+        // Python CarriedModels.follow: translate each collision proxy by the
+        // Thing's carried displacement; do not inherit the group's spin.
+        for proxy in &mut self.group_model_proxies {
+            let Some(row) = world.things.row(proxy.thing) else {
+                continue;
+            };
+            let thing_now = world.things.pos[row].to_array();
+            if thing_now == proxy.last_thing {
+                continue;
+            }
+            proxy.last_thing = thing_now;
+            let centre = [
+                proxy.proxy_home[0] + thing_now[0] - proxy.thing_home[0],
+                proxy.proxy_home[1] + thing_now[1] - proxy.thing_home[1],
+                proxy.proxy_home[2] + thing_now[2] - proxy.thing_home[2],
+            ];
+            if centre == proxy.proxy_home {
+                if self.runtime_table.entries.contains_key(&proxy.brush) {
+                    self.runtime_table.clear(proxy.brush);
+                }
+            } else {
+                let transform = Runtime::moved(centre);
+                if self.runtime_table.entries.get(&proxy.brush) != Some(&transform) {
+                    self.runtime_table.set(proxy.brush, transform);
+                }
+            }
+        }
     }
 
     /// Put carried entities back at their authored positions when Play ends.
     /// This is independent of the brush-property StopPolicy: Python's
     /// LogicGroups.detach always restores the entity home.
     pub fn restore_group_entities(&mut self, world: &mut World) {
+        // Remove temporary collision brushes before returning the live world
+        // to Edit mode. The grid is session-owned and is dropped immediately
+        // after this cleanup.
+        for proxy in self.group_model_proxies.drain(..) {
+            self.runtime_table.clear(proxy.brush);
+            let _ = world.remove_brush(proxy.brush);
+        }
         for entity in &self.group_entities {
             let Some(row) = world.things.row(entity.handle) else {
                 continue;
@@ -1379,6 +1513,97 @@ mod tests {
         let default_pos = world.things.handle(5);
         let row = world.things.row(default_pos).unwrap();
         assert_eq!(world.things.pos[row].to_array(), [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn grouped_prop_collision_proxy_tracks_the_thing_in_the_spatial_grid_and_cleans_up() {
+        // Python oracle: tests/logic/test_brush_groups_play.py::
+        // test_a_grouped_solid_model_s_collision_rides_its_group_s_mover.
+        // Rust represents mesh collision with convex brush planes, so the
+        // mesh case proves a bounded convex-hull proxy, not arbitrary triangles.
+        for mode in ["aabb", "mesh"] {
+            let doc = parse(&format!(
+                r#"{{"version":5,"brushes":[
+                    {{"id":"lift","name":"lift","pos":[0,100,0],"size":[128,16,128],
+                     "is_mover":true,"start_on":true,"speed":400.0,"distance":200.0,
+                     "direction":[0,1,0],"brush_group":"lift"}}
+                ],"things":[
+                    {{"type":"prop","pos":[0,108,0],
+                     "properties":{{"type":"prop","name":"drum","id":"drum",
+                       "model_path":"assets/models/Oil_Drum.obj",
+                       "collision_shape":"{mode}","no_collision":false,
+                       "render_mode":"model","brush_group":"lift"}}}},
+                    {{"type":"prop_physics","pos":[20,108,0],
+                     "properties":{{"type":"prop_physics","name":"physics-drum","id":"physics-drum",
+                       "model_path":"assets/models/Oil_Drum.obj",
+                       "collision_shape":"{mode}","no_collision":false,
+                       "physics_enabled":true,"brush_group":"lift"}}}},
+                    {{"type":"prop","pos":[40,108,0],
+                     "properties":{{"type":"prop","name":"rotating-drum","id":"rotating-drum",
+                       "model_path":"assets/models/Oil_Drum.obj",
+                       "collision_shape":"{mode}","no_collision":false,
+                       "rotate_enabled":true,"brush_group":"lift"}}}}
+                ]}}"#,
+            ))
+            .unwrap();
+            let mut world = World::from_level(&doc).unwrap();
+            let lift = world.brushes.handle(0);
+            let drum = world.things.handle(0);
+            let mut movers = MoverSystem::new(&world);
+            assert_eq!(movers.attach_group_model_proxies(&mut world), 1);
+            assert_eq!(movers.group_model_proxies.len(), 1);
+            let proxy = movers.group_model_proxies[0].brush;
+            let mut grid = fio_physics::SpatialGrid::new();
+            grid.populate(&mut world, &movers.runtime_table, &Solve);
+
+            let row = grid.row_of(proxy).expect("model proxy must be filed");
+            let home = *grid.row_bounds(row);
+            let (home_bottom, home_top) = grid.column(row, 0.0, 0.0);
+            assert!(
+                home_bottom.is_finite() && home_top.is_finite(),
+                "{mode}: {home_bottom} {home_top}"
+            );
+            assert!(
+                home_top > 160.0,
+                "{mode}: model proxy should cover its authored height"
+            );
+
+            for _ in 0..15 {
+                movers.advance_mover(lift, &world, 1.0 / 60.0);
+                movers.update_group_followers(&mut world);
+                grid.sync(&mut world, &movers.runtime_table, &Solve);
+            }
+
+            let thing_row = world.things.row(drum).unwrap();
+            let drum_y = world.things.pos[thing_row].y;
+            assert!(
+                drum_y > 190.0,
+                "{mode}: grouped Prop should have moved, y={drum_y}"
+            );
+
+            let moved = *grid.row_bounds(row);
+            let dy = moved[1] - home[1];
+            assert!(dy > 80.0, "{mode}: proxy bounds did not follow, dy={dy}");
+            assert!((moved[4] - home[4] - dy).abs() < 1.0e-6);
+            let (bottom, top) = grid.column(row, 0.0, 0.0);
+            assert!(
+                (bottom - home_bottom - dy).abs() < 1.0e-5,
+                "{mode}: bottom {bottom}, dy {dy}"
+            );
+            assert!(
+                (top - home_top - dy).abs() < 1.0e-5,
+                "{mode}: top {top}, dy {dy}"
+            );
+
+            movers.restore_group_entities(&mut world);
+            assert!(
+                world.brushes.record(proxy).is_none(),
+                "{mode}: temporary proxy survived Stop"
+            );
+            assert!(!movers.runtime_table.entries.contains_key(&proxy));
+            let thing_row = world.things.row(drum).unwrap();
+            assert_eq!(world.things.pos[thing_row].to_array(), [0.0, 108.0, 0.0]);
+        }
     }
 
     #[test]

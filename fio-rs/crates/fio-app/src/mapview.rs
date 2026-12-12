@@ -175,6 +175,9 @@ struct BrushMesh {
 fn build_brush_mesh(rec: &fio_json::Map, flags: u16, row: usize) -> BrushMesh {
     let mut mesh = BrushMesh::default();
     if flags & (bf::HIDDEN | bf::DISABLED | bf::TRIGGER | bf::WATER) != 0
+        || rec
+            .get("_group_model_proxy")
+            .is_some_and(fio_json::Value::truthy)
         || kinds::is_water_or_fog(rec)
         || kinds::is_gravity_volume(rec)
         || faces::is_clip(rec)
@@ -278,8 +281,7 @@ pub fn refresh_brush_rows(mesh: &mut Mesh, world: &World, rows: &[usize]) -> boo
     for (row, replacement) in replacements {
         let range = mesh.brush_ranges[row];
         let vertex_end = range.vertex_start + range.vertex_count;
-        mesh.vertices[range.vertex_start..vertex_end]
-            .copy_from_slice(&replacement.vertices);
+        mesh.vertices[range.vertex_start..vertex_end].copy_from_slice(&replacement.vertices);
 
         let index_end = range.index_start + range.index_count;
         for (destination, local) in mesh.indices[range.index_start..index_end]
@@ -372,6 +374,23 @@ mod tests {
     }
 
     #[test]
+    fn temporary_group_model_collision_brush_is_not_rendered() {
+        let doc = parse(
+            r#"{"version":5,"brushes":[
+                {"id":"proxy","pos":[0,0,0],"size":[32,32,32],
+                 "_model_collision":true,"_group_model_proxy":true}
+            ],"things":[]}"#,
+        )
+        .unwrap();
+        let world = World::from_level(&doc).unwrap();
+        let mesh = build_mesh(&world);
+        assert_eq!(mesh.brushes_total, 1);
+        assert_eq!(mesh.brushes_drawn, 0);
+        assert!(mesh.vertices.is_empty());
+        assert!(mesh.indices.is_empty());
+    }
+
+    #[test]
     fn same_topology_brush_edit_refreshes_only_its_mesh_range() {
         use fio_json::Value;
 
@@ -420,7 +439,10 @@ mod tests {
         assert!(!super::refresh_brush_rows(&mut mesh, &world, &[1]));
 
         // The unsuccessful patch did not partially apply the visibility edit.
-        assert_eq!(mesh.vertices[mesh.brush_ranges[1].vertex_start].position, before);
+        assert_eq!(
+            mesh.vertices[mesh.brush_ranges[1].vertex_start].position,
+            before
+        );
         assert_eq!(mesh.brushes_drawn, 2);
     }
 
