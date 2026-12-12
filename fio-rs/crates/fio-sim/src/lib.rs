@@ -7,6 +7,7 @@
 //! plugins, render publication and full trace parity remain later milestones.
 
 mod host;
+pub mod movers;
 pub mod index;
 pub mod input;
 pub mod session;
