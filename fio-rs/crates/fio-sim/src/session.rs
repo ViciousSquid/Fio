@@ -346,8 +346,8 @@ impl PlaySession {
         {
             let p = &mut self.player;
             p.angle -= input.mouse.0 * MOUSE_SENSITIVITY;
-            p.pitch = (p.pitch - input.mouse.1 * MOUSE_SENSITIVITY)
-                .clamp(-PITCH_LIMIT, PITCH_LIMIT);
+            p.pitch =
+                (p.pitch - input.mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
             p.kill_height = self.kill_height;
             p.respawn_point = Some(self.start.pos);
             self.prev_eye_pos = self.eye_now().pos;
@@ -357,10 +357,15 @@ impl PlaySession {
         // advance LogicTimers and light fades before the player step.
         let timer_things = self.index.timer_things.clone();
         let pre_physics_dirty = {
-            let mut host =
-                WorldIoHost::new(world, &mut self.index, &mut self.write_log, &mut self.player);
+            let mut host = WorldIoHost::new(
+                world,
+                &mut self.index,
+                &mut self.write_log,
+                &mut self.player,
+            );
             self.io.update(&mut host, TICK_DT);
-            self.io.update_logic_timers(&mut host, &timer_things, TICK_DT);
+            self.io
+                .update_logic_timers(&mut host, &timer_things, TICK_DT);
             self.io.update_light_fades(&mut host, TICK_DT);
             host.finish()
         };
@@ -384,7 +389,12 @@ impl PlaySession {
         // Trigger polling follows movement so contacts use the post-physics
         // player position. The use edge is consumed exactly once by this tick.
         let trigger_dirty = {
-            let mut host = WorldIoHost::new(world, &mut self.index, &mut self.write_log, &mut self.player);
+            let mut host = WorldIoHost::new(
+                world,
+                &mut self.index,
+                &mut self.write_log,
+                &mut self.player,
+            );
             self.io.handle_triggers(&mut host, input.use_key, TICK_DT);
             host.finish()
         };
@@ -685,5 +695,4 @@ mod tests {
         session.stop(&mut world);
         assert_eq!(world.mode, Mode::Edit);
     }
-
 }
