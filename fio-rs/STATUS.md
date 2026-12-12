@@ -164,25 +164,33 @@ without embedding a developer machine's absolute checkout path.
 * Tests cover a shape edit, a new brush row, a same-count add/remove batch, an entity-only add (no brush invalidation), empty journal batches and journal overflow. Fine-grained per-brush geometry rebuilding remains deferred until correctness is established.
 * Validation on commit `6b5b035`: Rust workspace GitHub Actions passed formatting, `cargo check --workspace --all-targets`, and the full workspace test suite — 678 passed across 50 targets, 0 failed.
 
-## Milestone 2I — end-to-end mover mesh transform parity (implemented; CI pending)
+## Milestone 2I — end-to-end mover mesh transform parity (implemented; CI passed)
 
 * Added a headless integration test in `fio-app::mapview` that advances a lift through the Rust `MoverSystem`, opens a swing door, publishes both poses through `PlaySession`'s underlying `TransformTable` contract, then applies the transforms to every vertex in the static mesh.
 * The lift's 60-tick pose is checked against Python `LinearMovers._one` easing (progress 0.375, eased displacement 54). The swing leaf's fully open centre and +Y 90-degree rotation are checked against Python `Doors._swing_pose` / `MoverTable.publish`. Vertex and normal transforms follow `brush_placement.rotation_matrix` around the authored centre.
 * The test also asserts that publishing runtime poses never mutates the authored `World` records. It is headless and does not require a GPU or window.
-* CI validation for this milestone is pending. This closes the CPU-side mover-to-mesh contract; actual on-screen appearance and frame-time profiling on the office map remain manual visual checks.
+* GitHub Actions Rust workspace run [48940094356](https://github.com/ViciousSquid/Fio/actions/runs/48940094356) passed formatting, all-target compilation and the full workspace test suite. This closes the CPU-side mover-to-mesh contract; actual on-screen appearance and frame-time profiling on the office map remain manual visual checks.
 
-## Milestone 2J — row-local brush mesh refresh (implemented; CI pending)
+## Milestone 2J — row-local brush mesh refresh (implemented; CI passed)
 
 * `mapview::build_mesh` now records one contiguous vertex/index range and bounds record per BrushStore row.
 * A journal batch is resolved from stable brush slots to current dense rows. A brush-only structural epoch distinguishes add/remove/reorder from entity changes, including same-count add/remove batches and slot reuse.
 * Same-topology brush edits rebuild only the affected row's CPU geometry, patch its existing vertex/index ranges, and upload only those byte ranges to wgpu. A vertex/index-count change, structural edit, deleted slot, or journal overflow leaves the mesh untouched and takes the full-rebuild fallback.
 * `TransformTable::refresh_authored` refreshes the changed row's authored centre/extents without changing the slot generation, logs the changed transform row, and clears runtime spin before Play republishes live mover/door poses later in the frame.
 * Oracle: Python `RenderTable.begin_frame` / `refresh_rows` / `refresh_transforms` in `engine/render_table.py`; the Rust path deliberately retains a full rebuild fallback wherever row identity or topology cannot be preserved.
-* Tests cover same-topology row isolation, atomic fallback on visibility/topology changes, stable transform-row refresh, deleted slots, journal overflow, and brush-only structural epoch tracking. CI validation is pending.
+* Tests cover same-topology row isolation, atomic fallback on visibility/topology changes, stable transform-row refresh, deleted slots, journal overflow, and brush-only structural epoch tracking. GitHub Actions Rust workspace run [48940094356](https://github.com/ViciousSquid/Fio/actions/runs/48940094356) passed formatting, all-target compilation and the full workspace test suite.
 
-## Next step — visual mover parity on real maps
+## Milestone 2K — grouped brush followers (implemented; CI passed)
 
-Run a real map containing both a swing door and a lift through the native viewer, capture the rendered poses while each moves, and compare them against Python `MoverTable.publish` / `brush_placement.placed_box`. Then benchmark row-local geometry edits against the full-rebuild fallback on the office map, including edits that change topology. Keep savegame motion restore, full material resolution, patches, and GPU backend work separate.
+* Python oracle: `engine/logic_groups.py::attach`, `_leader_of`, and `LogicGroups.follow`; grouped non-moving brushes inherit their leader's runtime translation and spin while their authored records remain unchanged. Doors take precedence over movers as group leaders.
+* Rust Play temporarily marks grouped non-leader brushes as mover rows through the session's internal `WriteLog`, then derives each follower pose from its leader's current transform and authored offset. Stop restores the original brush properties.
+* Regression fixture: the shipped `maps/Elevator_Test.json`, specifically the `LiftCar` group (`Lift`, walls, rails, lamps and tablet). The test checks the wall's translation and inherited +Y 90-degree spin in the transform table, verifies the authored position stays unchanged, and confirms restoration on Stop.
+* Deferred within the broader Python contract: carried entities/lights, model collision proxies, rider carrying on a follower, and conservative filing ranges for path-driven groups.
+* Validation: GitHub Actions Rust workspace run [49008529845](https://github.com/ViciousSquid/Fio/actions/runs/49008529845) passed changed-file rustfmt, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets`. The elevator follower translation/rotation/Stop regression passed.
+
+## Next step — finish group follower parity and visual validation
+
+Extend the `Elevator_Test.json` oracle to all follower brushes, then port grouped entities/lights and collision-proxy carriage. Once these agree with Python, run the lift and swing-door map through the native viewer and compare captured frames against Python `MoverTable.publish` / `brush_placement.placed_box`. Keep editor UI and savegame motion restore separate.
 ## fio-app (MVP window)
 
 * `crates/fio-app`: winit 0.30 window + wgpu 31 surface, clears to a dark background each frame; handles resize (surface reconfigure, zero-size ignored) and close; `--frames N` renders N frames then exits.
