@@ -552,10 +552,9 @@ impl MoverSystem {
             built.record.insert("distance", Value::Float(0.0));
             built.record.insert("_model_collision", Value::Bool(true));
             built.record.insert("_group_model_proxy", Value::Bool(true));
-            built.record.insert(
-                "_collision_mode",
-                Value::Str(built.mode.to_string()),
-            );
+            built
+                .record
+                .insert("_collision_mode", Value::Str(built.mode.to_string()));
             built.record.insert(
                 CARRIED_TRAVEL_KEY,
                 Value::Array(vec![
@@ -1546,8 +1545,14 @@ mod tests {
             let row = grid.row_of(proxy).expect("model proxy must be filed");
             let home = *grid.row_bounds(row);
             let (home_bottom, home_top) = grid.column(row, 0.0, 0.0);
-            assert!(home_bottom.is_finite() && home_top.is_finite(), "{mode}: {home_bottom} {home_top}");
-            assert!(home_top > 160.0, "{mode}: model proxy should cover its authored height");
+            assert!(
+                home_bottom.is_finite() && home_top.is_finite(),
+                "{mode}: {home_bottom} {home_top}"
+            );
+            assert!(
+                home_top > 160.0,
+                "{mode}: model proxy should cover its authored height"
+            );
 
             for _ in 0..15 {
                 movers.advance_mover(lift, &world, 1.0 / 60.0);
@@ -1557,18 +1562,30 @@ mod tests {
 
             let thing_row = world.things.row(drum).unwrap();
             let drum_y = world.things.pos[thing_row].y;
-            assert!(drum_y > 190.0, "{mode}: grouped Prop should have moved, y={drum_y}");
+            assert!(
+                drum_y > 190.0,
+                "{mode}: grouped Prop should have moved, y={drum_y}"
+            );
 
             let moved = *grid.row_bounds(row);
             let dy = moved[1] - home[1];
             assert!(dy > 80.0, "{mode}: proxy bounds did not follow, dy={dy}");
             assert!((moved[4] - home[4] - dy).abs() < 1.0e-6);
             let (bottom, top) = grid.column(row, 0.0, 0.0);
-            assert!((bottom - home_bottom - dy).abs() < 1.0e-5, "{mode}: bottom {bottom}, dy {dy}");
-            assert!((top - home_top - dy).abs() < 1.0e-5, "{mode}: top {top}, dy {dy}");
+            assert!(
+                (bottom - home_bottom - dy).abs() < 1.0e-5,
+                "{mode}: bottom {bottom}, dy {dy}"
+            );
+            assert!(
+                (top - home_top - dy).abs() < 1.0e-5,
+                "{mode}: top {top}, dy {dy}"
+            );
 
             movers.restore_group_entities(&mut world);
-            assert!(world.brushes.record(proxy).is_none(), "{mode}: temporary proxy survived Stop");
+            assert!(
+                world.brushes.record(proxy).is_none(),
+                "{mode}: temporary proxy survived Stop"
+            );
             assert!(!movers.runtime_table.entries.contains_key(&proxy));
             let thing_row = world.things.row(drum).unwrap();
             assert_eq!(world.things.pos[thing_row].to_array(), [0.0, 108.0, 0.0]);
