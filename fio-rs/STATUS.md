@@ -171,9 +171,18 @@ without embedding a developer machine's absolute checkout path.
 * The test also asserts that publishing runtime poses never mutates the authored `World` records. It is headless and does not require a GPU or window.
 * CI validation for this milestone is pending. This closes the CPU-side mover-to-mesh contract; actual on-screen appearance and frame-time profiling on the office map remain manual visual checks.
 
+## Milestone 2J — row-local brush mesh refresh (implemented; CI pending)
+
+* `mapview::build_mesh` now records one contiguous vertex/index range and bounds record per BrushStore row.
+* A journal batch is resolved from stable brush slots to current dense rows. A brush-only structural epoch distinguishes add/remove/reorder from entity changes, including same-count add/remove batches and slot reuse.
+* Same-topology brush edits rebuild only the affected row's CPU geometry, patch its existing vertex/index ranges, and upload only those byte ranges to wgpu. A vertex/index-count change, structural edit, deleted slot, or journal overflow leaves the mesh untouched and takes the full-rebuild fallback.
+* `TransformTable::refresh_authored` refreshes the changed row's authored centre/extents without changing the slot generation, logs the changed transform row, and clears runtime spin before Play republishes live mover/door poses later in the frame.
+* Oracle: Python `RenderTable.begin_frame` / `refresh_rows` / `refresh_transforms` in `engine/render_table.py`; the Rust path deliberately retains a full rebuild fallback wherever row identity or topology cannot be preserved.
+* Tests cover same-topology row isolation, atomic fallback on visibility/topology changes, stable transform-row refresh, deleted slots, journal overflow, and brush-only structural epoch tracking. CI validation is pending.
+
 ## Next step — visual mover parity on real maps
 
-Run a real map containing both a swing door and a lift through the native viewer, capture the rendered poses while each moves, and compare them against Python `MoverTable.publish` / `brush_placement.placed_box`. Then profile the full-mesh rebuild policy on the office map and replace it with per-row geometry refresh if edits make the coarse rebuild measurable. Keep savegame motion restore, full material resolution, patches, and GPU backend work separate.
+Run a real map containing both a swing door and a lift through the native viewer, capture the rendered poses while each moves, and compare them against Python `MoverTable.publish` / `brush_placement.placed_box`. Then benchmark row-local geometry edits against the full-rebuild fallback on the office map, including edits that change topology. Keep savegame motion restore, full material resolution, patches, and GPU backend work separate.
 ## fio-app (MVP window)
 
 * `crates/fio-app`: winit 0.30 window + wgpu 31 surface, clears to a dark background each frame; handles resize (surface reconfigure, zero-size ignored) and close; `--frames N` renders N frames then exits.
