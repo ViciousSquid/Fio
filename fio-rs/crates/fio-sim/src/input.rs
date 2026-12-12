@@ -141,9 +141,16 @@ mod tests {
     #[test]
     fn latch_semantics() {
         let mut s = InputState::default();
-        s.feed(&TickInput { use_key: true, mouse: (2.0, 1.0), ..Default::default() });
+        s.feed(&TickInput {
+            use_key: true,
+            mouse: (2.0, 1.0),
+            ..Default::default()
+        });
         // set_mouse_delta replaces; use stays latched until consumed.
-        s.feed(&TickInput { mouse: (3.0, 0.0), ..Default::default() });
+        s.feed(&TickInput {
+            mouse: (3.0, 0.0),
+            ..Default::default()
+        });
         assert_eq!(s.consume_mouse_delta(), (3.0, 0.0));
         assert_eq!(s.consume_mouse_delta(), (0.0, 0.0));
         assert!(s.consume_use_key());
