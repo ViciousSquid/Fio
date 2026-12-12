@@ -24,6 +24,7 @@ use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
 use fio_logic::{register_all_input_handlers, IoHost, IoManager};
+use fio_math::DVec3;
 use fio_physics::{Ground, MoveInput, Player, Scene, SpatialGrid};
 use fio_render::TransformTable;
 use fio_world::{Handle, Mode, ObjectRef, World};
@@ -51,6 +52,115 @@ const GROUP_FOLLOWER_FIELDS: [&str; 9] = [
     "rot_axis",
     "group_follower",
 ];
+
+/// One entity carried by a brush group's mover or door. Position is the only
+/// part of the entity transform carried; its authored facing remains its own.
+#[derive(Clone, Copy, Debug)]
+struct GroupEntityMember {
+    handle: Handle,
+    offset: [f64; 3],
+}
+
+/// Entities are grouped by leader so a stationary leader costs one pose
+/// comparison, not one comparison per entity, each tick.
+#[derive(Clone, Debug)]
+struct GroupEntityGroup {
+    leader: Handle,
+    leader_home: [f64; 3],
+    members: Vec<GroupEntityMember>,
+    seen: Option<([f64; 3], f64)>,
+}
+
+/// Python oracle: engine.logic_groups::carried_entities. Called after brush
+/// followers are attached, so group_follower rows cannot become leaders.
+fn collect_group_entities(world: &World) -> Vec<GroupEntityGroup> {
+    let mut brushes_by_group: BTreeMap<String, (Option<Handle>, Option<Handle>)> = BTreeMap::new();
+    for row in 0..world.brushes.len() {
+        let record = &world.brushes.records[row];
+        if record.get("group_follower").is_some_and(Value::truthy) {
+            continue;
+        }
+        let Some(group) = record
+            .get("brush_group")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|group| !group.is_empty())
+        else {
+            continue;
+        };
+        let entry = brushes_by_group.entry(group.to_string()).or_default();
+        let handle = world.brushes.handle(row);
+        if record.get("is_mover").is_some_and(Value::truthy) && entry.0.is_none() {
+            entry.0 = Some(handle);
+        }
+        if record.get("is_door").is_some_and(Value::truthy) && entry.1.is_none() {
+            entry.1 = Some(handle);
+        }
+    }
+
+    // Door precedence and first-in-authored-order selection mirror _leader_of.
+    let leaders: BTreeMap<String, Handle> = brushes_by_group
+        .into_iter()
+        .filter_map(|(group, (mover, door))| door.or(mover).map(|leader| (group, leader)))
+        .collect();
+
+    let mut carried: Vec<GroupEntityGroup> = Vec::new();
+    for row in 0..world.things.len() {
+        let props = &world.things.props[row];
+        let Some(group) = props
+            .get("brush_group")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|group| !group.is_empty())
+        else {
+            continue;
+        };
+        if props.get("parent_mover").is_some_and(Value::truthy) {
+            continue;
+        }
+        if props.get("type").and_then(Value::as_str) == Some("light") {
+            if let Some(target) = props.get("path_target") {
+                let nonempty = target.truthy()
+                    && target
+                        .as_str()
+                        .map(|value| !value.trim().is_empty())
+                        .unwrap_or(true);
+                if nonempty {
+                    continue;
+                }
+            }
+        }
+        let Some(&leader) = leaders.get(group) else {
+            continue;
+        };
+        let Some(leader_record) = world.brushes.record(leader) else {
+            continue;
+        };
+        let bounds =
+            fio_geometry::placement::authored_box(leader_record, &fio_geometry::brush::Solve);
+        let leader_home = [bounds[0], bounds[1], bounds[2]];
+        let pos = world.things.pos[row].to_array();
+        let member = GroupEntityMember {
+            handle: world.things.handle(row),
+            offset: [
+                pos[0] - leader_home[0],
+                pos[1] - leader_home[1],
+                pos[2] - leader_home[2],
+            ],
+        };
+        if let Some(group_state) = carried.iter_mut().find(|state| state.leader == leader) {
+            group_state.members.push(member);
+        } else {
+            carried.push(GroupEntityGroup {
+                leader,
+                leader_home,
+                members: vec![member],
+                seen: None,
+            });
+        }
+    }
+    carried
+}
 
 /// Temporarily mark brushes in a mover/door brush group as dynamic follower
 /// rows. Python oracle: engine/logic_groups.py::attach.
@@ -301,6 +411,8 @@ pub struct PlaySession {
     index: EntityIndex,
     /// The dispatcher, timers and trigger state machine for this Play session.
     io: IoManager,
+    /// Things in a brush group, carried by the group's mover/door.
+    group_entities: Vec<GroupEntityGroup>,
     accumulator: f64,
     pub ticks: u64,
     input: InputState,
@@ -324,6 +436,7 @@ impl PlaySession {
         let solver = GeoCache::new();
         let mut write_log = WriteLog::default();
         attach_group_followers(world, &mut write_log);
+        let group_entities = collect_group_entities(world);
         let mut mover_runtime = MoverSystem::new(world);
         let mut grid = SpatialGrid::new();
         grid.populate(world, &mover_runtime.runtime_table, &solver);
@@ -365,6 +478,7 @@ impl PlaySession {
             kill_height,
             index,
             io,
+            group_entities,
             accumulator: 0.0,
             ticks: 0,
             input: InputState::default(),
@@ -516,6 +630,59 @@ impl PlaySession {
         // Followers are derived from their leader's current centre and spin
         // before the grid sync and player step later in this same tick.
         self.mover_runtime.update_group_followers(world);
+        self.update_group_entities(world);
+    }
+
+    /// Python LogicGroups.update: carry grouped entity positions after all
+    /// mover and door poses have advanced. Facing/properties are untouched.
+    fn update_group_entities(&mut self, world: &mut World) {
+        for group in &mut self.group_entities {
+            let pose = self
+                .mover_runtime
+                .runtime_table
+                .entries
+                .get(&group.leader)
+                .copied();
+            let (centre, axis, angle) = match pose {
+                Some(pose) => (pose.centre, pose.axis, pose.angle),
+                None => (group.leader_home, [0.0, 1.0, 0.0], 0.0),
+            };
+            let key = (centre, angle);
+            if group.seen == Some(key) {
+                continue;
+            }
+            group.seen = Some(key);
+
+            let turn = fio_geometry::placement::rotation_matrix(axis, angle);
+            for member in &group.members {
+                let offset = if let Some(matrix) = turn {
+                    [
+                        matrix[0][0] * member.offset[0]
+                            + matrix[0][1] * member.offset[1]
+                            + matrix[0][2] * member.offset[2],
+                        matrix[1][0] * member.offset[0]
+                            + matrix[1][1] * member.offset[1]
+                            + matrix[1][2] * member.offset[2],
+                        matrix[2][0] * member.offset[0]
+                            + matrix[2][1] * member.offset[1]
+                            + matrix[2][2] * member.offset[2],
+                    ]
+                } else {
+                    member.offset
+                };
+                let position = [
+                    centre[0] + offset[0],
+                    centre[1] + offset[1],
+                    centre[2] + offset[2],
+                ];
+                self.write_log.set_thing_pos(
+                    world,
+                    member.handle,
+                    DVec3::from_array(position),
+                    true,
+                );
+            }
+        }
     }
 
     /// Translation-only platform carrying, matching mover_table._carry.
@@ -895,6 +1062,234 @@ mod tests {
             );
         }
         assert_eq!(world.mode, Mode::Edit);
+    }
+
+    fn thing_handle(world: &World, name: &str) -> Handle {
+        (0..world.things.len())
+            .find(|&row| world.things.props[row].get("name").and_then(Value::as_str) == Some(name))
+            .map(|row| world.things.handle(row))
+            .unwrap_or_else(|| panic!("missing thing {name}"))
+    }
+
+    fn thing_position(world: &World, handle: Handle) -> [f64; 3] {
+        world.things.pos[world.things.row(handle).unwrap()].to_array()
+    }
+
+    fn assert_position(actual: [f64; 3], expected: [f64; 3], context: &str) {
+        for axis in 0..3 {
+            assert!(
+                (actual[axis] - expected[axis]).abs() < 1.0e-6,
+                "{context}: axis {axis}: expected {expected:?}, got {actual:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn grouped_lights_and_props_follow_a_lift_and_restore_on_stop() {
+        // Python oracle: carried_entities + LogicGroups.update + detach.
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[
+                {"id":"lift","name":"Lift","pos":[0,100,0],"size":[128,16,128],
+                 "is_mover":true,"start_on":true,"direction":[0,1,0],
+                 "distance":200,"speed":100,"brush_group":"LiftCar"}
+            ],"things":[
+                {"type":"playerstart","pos":[0,48,600],
+                 "properties":{"type":"player_start","name":"Start","primary":true,"angle":0}},
+                {"type":"light","pos":[40,150,0],
+                 "properties":{"type":"light","name":"Lamp","brush_group":"LiftCar",
+                               "rotation":[0,90,0]}},
+                {"type":"prop","pos":[-30,125,20],
+                 "properties":{"type":"prop","name":"Scenery","brush_group":"LiftCar",
+                               "rotation":[10,20,30]}},
+                {"type":"light","pos":[0,150,30],
+                 "properties":{"type":"light","name":"Parented","brush_group":"LiftCar",
+                               "parent_mover":"Lift"}},
+                {"type":"light","pos":[0,150,50],
+                 "properties":{"type":"light","name":"PathLamp","brush_group":"LiftCar",
+                               "path_target":"Path_A"}},
+                {"type":"light","pos":[0,150,70],
+                 "properties":{"type":"light","name":"OtherGroup","brush_group":"elsewhere"}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let lift = world.brushes.handle(0);
+        let lamp = thing_handle(&world, "Lamp");
+        let scenery = thing_handle(&world, "Scenery");
+        let parented = thing_handle(&world, "Parented");
+        let path_lamp = thing_handle(&world, "PathLamp");
+        let other = thing_handle(&world, "OtherGroup");
+        let lamp_home = thing_position(&world, lamp);
+        let scenery_home = thing_position(&world, scenery);
+        let parented_home = thing_position(&world, parented);
+        let path_home = thing_position(&world, path_lamp);
+        let other_home = thing_position(&world, other);
+        let lamp_facing = world.things.props[world.things.row(lamp).unwrap()]
+            .get("rotation")
+            .cloned();
+        let scenery_facing = world.things.props[world.things.row(scenery).unwrap()]
+            .get("rotation")
+            .cloned();
+
+        let mut session = PlaySession::start(&mut world).unwrap();
+        assert_eq!(session.group_entities.len(), 1);
+        assert_eq!(session.group_entities[0].leader, lift);
+        assert_eq!(session.group_entities[0].members.len(), 2);
+
+        for _ in 0..20 {
+            session.tick(&mut world, Held::default());
+        }
+        let leader_now = session.mover_runtime.position_of(lift, &world).unwrap();
+        assert!(leader_now[1] > 101.0, "the lift should have risen");
+        assert_position(
+            thing_position(&world, lamp),
+            [leader_now[0] + 40.0, leader_now[1] + 50.0, leader_now[2]],
+            "grouped light did not follow its lift",
+        );
+        assert_position(
+            thing_position(&world, scenery),
+            [
+                leader_now[0] - 30.0,
+                leader_now[1] + 25.0,
+                leader_now[2] + 20.0,
+            ],
+            "grouped scenery Prop did not follow its lift",
+        );
+        assert_eq!(
+            world.things.props[world.things.row(lamp).unwrap()].get("rotation"),
+            lamp_facing.as_ref(),
+            "the grouped light's facing must not be changed"
+        );
+        assert_eq!(
+            world.things.props[world.things.row(scenery).unwrap()].get("rotation"),
+            scenery_facing.as_ref(),
+            "the grouped Prop's facing must not be changed"
+        );
+
+        // Python's carried_entities exclusions: parent_mover owns its child,
+        // and a path-driven light owns its own path animation.
+        assert_position(
+            thing_position(&world, parented),
+            parented_home,
+            "parented entity moved",
+        );
+        assert_position(
+            thing_position(&world, path_lamp),
+            path_home,
+            "path light moved",
+        );
+        assert_position(
+            thing_position(&world, other),
+            other_home,
+            "unrelated group moved",
+        );
+
+        session.stop(&mut world);
+        assert_position(
+            thing_position(&world, lamp),
+            lamp_home,
+            "light was not restored on Stop",
+        );
+        assert_position(
+            thing_position(&world, scenery),
+            scenery_home,
+            "Prop was not restored on Stop",
+        );
+        assert_position(
+            thing_position(&world, parented),
+            parented_home,
+            "parented entity changed",
+        );
+        assert_position(
+            thing_position(&world, path_lamp),
+            path_home,
+            "path light changed",
+        );
+        assert_position(
+            thing_position(&world, other),
+            other_home,
+            "unrelated entity changed",
+        );
+    }
+
+    #[test]
+    fn grouped_entity_orbits_a_door_leader_without_changing_its_facing() {
+        // The first brush is a mover, but Python _leader_of chooses the door.
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[
+                {"id":"mover","name":"Mover","pos":[0,100,0],"size":[64,16,64],
+                 "is_mover":true,"start_on":true,"speed":100,"distance":200,
+                 "brush_group":"DoorAssembly"},
+                {"id":"door","name":"Door","pos":[100,100,0],"size":[128,128,16],
+                 "is_door":true,"door_direction":"up","door_distance":120,
+                 "door_speed":200,"brush_group":"DoorAssembly"}
+            ],"things":[
+                {"type":"playerstart","pos":[0,48,600],
+                 "properties":{"type":"player_start","name":"Start","primary":true,"angle":0}},
+                {"type":"light","pos":[140,130,20],
+                 "properties":{"type":"light","name":"DoorLamp","brush_group":"DoorAssembly",
+                               "rotation":[12,34,56]}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let mover = world.brushes.handle(0);
+        let door = world.brushes.handle(1);
+        let lamp = thing_handle(&world, "DoorLamp");
+        let authored = thing_position(&world, lamp);
+        let facing = world.things.props[world.things.row(lamp).unwrap()]
+            .get("rotation")
+            .cloned();
+        let mut session = PlaySession::start(&mut world).unwrap();
+        assert_eq!(session.group_entities.len(), 1);
+        assert_eq!(session.group_entities[0].leader, door);
+        assert!(world
+            .brushes
+            .record(mover)
+            .unwrap()
+            .get("group_follower")
+            .is_some_and(Value::truthy));
+
+        let centre = [110.0, 140.0, 30.0];
+        let axis = [0.0, 1.0, 0.0];
+        let angle = 90.0;
+        session.mover_runtime.runtime_table.set(
+            door,
+            fio_geometry::placement::Runtime::spun(centre, axis, angle),
+        );
+        session.update_group_entities(&mut world);
+        let matrix = fio_geometry::placement::rotation_matrix(axis, angle).unwrap();
+        let offset = [40.0, 30.0, 20.0];
+        let expected = [
+            centre[0]
+                + matrix[0][0] * offset[0]
+                + matrix[0][1] * offset[1]
+                + matrix[0][2] * offset[2],
+            centre[1]
+                + matrix[1][0] * offset[0]
+                + matrix[1][1] * offset[1]
+                + matrix[1][2] * offset[2],
+            centre[2]
+                + matrix[2][0] * offset[0]
+                + matrix[2][1] * offset[1]
+                + matrix[2][2] * offset[2],
+        ];
+        assert_position(
+            thing_position(&world, lamp),
+            expected,
+            "entity did not orbit the door centre",
+        );
+        assert_eq!(
+            world.things.props[world.things.row(lamp).unwrap()].get("rotation"),
+            facing.as_ref(),
+            "the entity's authored facing must remain unchanged"
+        );
+        session.stop(&mut world);
+        assert_position(
+            thing_position(&world, lamp),
+            authored,
+            "door entity was not restored",
+        );
     }
 
     #[test]
