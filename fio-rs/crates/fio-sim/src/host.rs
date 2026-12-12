@@ -7,7 +7,8 @@ use fio_logic::connection::OutputConnection;
 use fio_logic::groups::GroupScene;
 use fio_logic::store::{LogicStateMut, StoreRegistry};
 use fio_logic::{
-    Contact, EntityKind, EntityRef, HostEvent, HostInput, IoHost, IoManager, PlayerView, TriggerEvent, TriggerHost,
+    Contact, EntityKind, EntityRef, HostEvent, HostInput, IoHost, IoManager, PlayerView,
+    TriggerEvent, TriggerHost,
 };
 use fio_math::Vec3;
 use fio_physics::Player;
@@ -232,19 +233,78 @@ impl IoHost for WorldIoHost<'_> {
                 }
                 "setposition" => {
                     if let Ok(value) = call.parameter.parse::<f64>() {
-                        self.movers.set_mover_progress(handle, value.clamp(0.0, 1.0));
+                        self.movers
+                            .set_mover_progress(handle, value.clamp(0.0, 1.0));
                     }
                     Ok(())
                 }
-                "followpath" | "movetopathnode" | "stoppath" => {
-                    Err(format!("mover.{} is not ported yet", call.input))
+                "followpath" => {
+                    let target = {
+                        let props = self
+                            .props(call.target)
+                            .ok_or_else(|| "mover has no properties".to_string())?;
+                        if call.parameter.is_empty() {
+                            props
+                                .get("path_target")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string()
+                        } else {
+                            call.parameter.to_string()
+                        }
+                    };
+                    let target = target.trim().to_string();
+                    if target.is_empty() {
+                        return Ok(());
+                    }
+                    self.movers.start_follow_path(handle, self.world, &target);
+                    let props = self
+                        .props_mut(call.target)
+                        .ok_or_else(|| "mover has no properties".to_string())?;
+                    props.insert("path_target", Value::Str(target));
+                    props.insert("start_on", Value::Bool(true));
+                    Ok(())
+                }
+                "movetopathnode" => {
+                    let target = {
+                        let props = self
+                            .props(call.target)
+                            .ok_or_else(|| "mover has no properties".to_string())?;
+                        if call.parameter.is_empty() {
+                            props
+                                .get("path_target")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string()
+                        } else {
+                            call.parameter.to_string()
+                        }
+                    };
+                    let target = target.trim().to_string();
+                    if target.is_empty()
+                        || self.index.find_path_node(self.world, &target).is_none()
+                    {
+                        return Ok(());
+                    }
+                    if self.movers.move_to_path_node(handle, self.world, &target) {
+                        self.props_mut(call.target)
+                            .ok_or_else(|| "mover has no properties".to_string())?
+                            .insert("start_on", Value::Bool(true));
+                    }
+                    Ok(())
+                }
+                "stoppath" => {
+                    self.movers.stop_path(handle);
+                    Ok(())
                 }
                 _ => Err(format!("unimplemented mover input: {}", call.input)),
             },
-            _ => Err(format!("unimplemented {}.{} host input", call.entity_type, call.input)),
+            _ => Err(format!(
+                "unimplemented {}.{} host input",
+                call.entity_type, call.input
+            )),
         }
     }
-
 }
 
 impl TriggerHost for WorldIoHost<'_> {
