@@ -39,7 +39,6 @@ pub const PITCH_LIMIT: f64 = 1.5;
 /// `LogicPlayer.KILL_MARGIN`.
 pub const KILL_MARGIN: f64 = 1024.0;
 
-
 /// Temporarily mark ordinary brushes in a mover/door brush group as dynamic
 /// follower rows. Python oracle: engine/logic_groups.py::attach.
 ///
@@ -706,7 +705,6 @@ pub fn kill_height(grid: &SpatialGrid, start_y: f64) -> f64 {
 mod tests {
     use super::*;
     use fio_world::ObjectRef;
-
 
     #[test]
     fn grouped_elevator_brushes_follow_the_leader_and_restore_on_stop() {
