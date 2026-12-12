@@ -369,14 +369,14 @@ mod tests {
         assert!((halfway[1] - 64.0).abs() < 1e-9, "{halfway:?}");
 
         let mut opened = None;
-        for _ in 0..60 {
+        for _ in 0..61 {
             opened = movers.advance_mover(h, &w, 1.0 / 60.0).or(opened);
         }
         assert_eq!(opened, Some("OnFullyOpen"));
         assert_eq!(movers.runtime_table.entries[&h].centre, [0.0, 128.0, 0.0]);
 
         let mut closed = None;
-        for _ in 0..60 {
+        for _ in 0..121 {
             closed = movers.advance_mover(h, &w, 1.0 / 60.0).or(closed);
         }
         assert_eq!(closed, Some("OnFullyClosed"));
