@@ -175,6 +175,7 @@ struct BrushMesh {
 fn build_brush_mesh(rec: &fio_json::Map, flags: u16, row: usize) -> BrushMesh {
     let mut mesh = BrushMesh::default();
     if flags & (bf::HIDDEN | bf::DISABLED | bf::TRIGGER | bf::WATER) != 0
+        || rec.get("_group_model_proxy").is_some_and(fio_json::Value::truthy)
         || kinds::is_water_or_fog(rec)
         || kinds::is_gravity_volume(rec)
         || faces::is_clip(rec)
