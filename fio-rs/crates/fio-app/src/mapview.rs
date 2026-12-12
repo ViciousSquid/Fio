@@ -42,8 +42,10 @@ pub fn load_doc(doc: &fio_json::Value) -> Result<World, String> {
     fio_entities::plugins::register_shipped_plugins(&mut reg).map_err(|e| format!("{e:?}"))?;
     let mut cx = EntityContext::deterministic();
     let mut ids = OsUuids;
-    let (world, report) = fio_world::load::load_map(doc, &reg, &mut cx, &mut ids, || "1970-01-01T00:00:00".into())
-        .map_err(|e| format!("load_map: {e:?}"))?;
+    let (world, report) = fio_world::load::load_map(doc, &reg, &mut cx, &mut ids, || {
+        "1970-01-01T00:00:00".into()
+    })
+    .map_err(|e| format!("load_map: {e:?}"))?;
     for w in report.warnings.iter().take(5) {
         eprintln!("map warning: {w}");
     }
@@ -52,7 +54,11 @@ pub fn load_doc(doc: &fio_json::Value) -> Result<World, String> {
 
 /// First PlayerStart position, if any.
 pub fn player_start(world: &World) -> Option<[f64; 3]> {
-    let i = world.things.kind.iter().position(|k| &**k == "playerstart")?;
+    let i = world
+        .things
+        .kind
+        .iter()
+        .position(|k| &**k == "playerstart")?;
     let p = world.things.pos[i];
     Some([p.x, p.y, p.z])
 }
@@ -105,9 +111,8 @@ pub fn transform_vertex(
         position[1] + centre[1] - anchor[1],
         position[2] + centre[2] - anchor[2],
     ];
-    let axis_len_sq = rotation[0] * rotation[0]
-        + rotation[1] * rotation[1]
-        + rotation[2] * rotation[2];
+    let axis_len_sq =
+        rotation[0] * rotation[0] + rotation[1] * rotation[1] + rotation[2] * rotation[2];
     // Match Python brush_placement.rotation_matrix: zero angle or an axis
     // no longer than MIN_AXIS (0.001) leaves the geometry unturned.
     if rotation[3] == 0.0 || axis_len_sq <= 1.0e-6 {
@@ -166,7 +171,9 @@ pub fn build_mesh(world: &World) -> Mesh {
         {
             continue;
         }
-        let Some(shape) = brush::get_shape(rec, &solver) else { continue };
+        let Some(shape) = brush::get_shape(rec, &solver) else {
+            continue;
+        };
         if !shape.is_valid() {
             continue;
         }
@@ -182,7 +189,11 @@ pub fn build_mesh(world: &World) -> Mesh {
                 continue;
             }
             let col = colour_for(tex);
-            let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
+            let n = [
+                face.normal.x as f32,
+                face.normal.y as f32,
+                face.normal.z as f32,
+            ];
             let base = m.vertices.len() as u32;
             for &i in face.indices {
                 let p = shape.mesh.verts[i as usize];
