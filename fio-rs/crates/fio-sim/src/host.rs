@@ -84,7 +84,7 @@ impl<'a> WorldIoHost<'a> {
     }
 
     fn is_physics_prop(props: &Map, kind: &str) -> bool {
-        kind == "prop_physics"
+        matches!(kind, "prop_physics" | "propphysics")
             || props.get("physics_enabled").is_some_and(Value::truthy)
             || props.get("is_physics_prop").is_some_and(Value::truthy)
     }
