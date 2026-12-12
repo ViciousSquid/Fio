@@ -800,10 +800,7 @@ mod tests {
             assert!(record.get("group_follower").is_some_and(Value::truthy));
             assert_eq!(record.get("start_on"), Some(&Value::Bool(false)));
             assert_eq!(record.get("move_once"), Some(&Value::Bool(false)));
-            assert_eq!(
-                record.get("path_target"),
-                Some(&Value::Str(String::new()))
-            );
+            assert_eq!(record.get("path_target"), Some(&Value::Str(String::new())));
             assert_eq!(record.get("distance"), Some(&Value::Float(0.0)));
             assert_eq!(record.get("speed"), Some(&Value::Float(0.0)));
             assert_eq!(record.get("rotate"), Some(&Value::Bool(false)));
