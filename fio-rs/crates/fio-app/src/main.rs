@@ -13,6 +13,7 @@
 mod gfx;
 
 use fio_app::mapview;
+use fio_geometry::{brush::Solve, placement::authored_box};
 use fio_render::TransformTable;
 use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
 use fio_world::journal::{Cursor, Drained, ALL};
@@ -43,6 +44,7 @@ struct App {
     transforms: TransformTable,
     brush_cursor: Cursor,
     brush_rows: usize,
+    brush_epoch: u64,
     session: Option<PlaySession>,
     fly: Camera,
     fly_speed: f32,
@@ -118,25 +120,46 @@ impl App {
         }
     }
 
-    /// Drain the world journal before drawing. Structural brush edits change
-    /// dense table slots; field edits can change a brush's bounds, visibility,
-    /// or material. Rebuild the coarse mesh/table projection once per batch.
+    /// Drain the brush journal before drawing. Same-topology row edits
+    /// refresh just that brush's CPU/GPU ranges; structural changes, overflow,
+    /// or a vertex/index-count change use the safe full-rebuild path.
     fn sync_world_render_data(&mut self) {
-        let dirty = render_data_dirty(
-            self.brush_rows,
-            self.world.brushes.len(),
+        let structural = self.brush_rows != self.world.brushes.len()
+            || self.brush_epoch != self.world.brush_epoch;
+        let changed = changed_brush_rows(
+            &self.world,
             self.world.drain_brushes(self.brush_cursor),
         );
-        if !dirty {
-            return;
+
+        if !structural {
+            if let Some(rows) = changed {
+                if rows.is_empty() {
+                    return;
+                }
+                if mapview::refresh_brush_rows(&mut self.mesh, &self.world, &rows) {
+                    for &row in &rows {
+                        let handle = self.world.brushes.handle(row);
+                        let record = self.world.brushes.record(handle).expect("live brush row");
+                        self.transforms
+                            .refresh_authored(handle, authored_box(record, &Solve));
+                    }
+                    if let Some(gfx) = self.gfx.as_mut() {
+                        gfx.replace_mesh_rows(&self.mesh, &rows);
+                    }
+                    return;
+                }
+            }
         }
 
+        // Adds/removes, lost journal history and topology changes can shift
+        // dense slots or ranges. Rebuild both projections as one transaction.
         self.transforms.rebuild(&self.world);
         self.mesh = mapview::build_mesh(&self.world);
         if let Some(gfx) = self.gfx.as_mut() {
             gfx.replace_mesh(&self.mesh);
         }
         self.brush_rows = self.world.brushes.len();
+        self.brush_epoch = self.world.brush_epoch;
     }
 
     fn fly_step(&mut self, dt: f32) {
@@ -323,6 +346,7 @@ fn main() {
     let transforms = TransformTable::from_world(&world);
     let brush_cursor = world.subscribe_brushes(ALL);
     let brush_rows = world.brushes.len();
+    let brush_epoch = world.brush_epoch;
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} vertices, {} indices ({} triangles)",
         mesh.brushes_total,
@@ -393,6 +417,7 @@ fn main() {
         transforms,
         brush_cursor,
         brush_rows,
+        brush_epoch,
         session,
         fly,
         fly_speed: (ext as f32 / 10.0).clamp(50.0, 2000.0),
@@ -405,102 +430,86 @@ fn main() {
     el.run_app(&mut app).expect("run");
 }
 
+fn changed_brush_rows(world: &World, changes: Drained) -> Option<Vec<usize>> {
+    let Drained::Rows(changes) = changes else {
+        return None;
+    };
+    let mut rows = Vec::with_capacity(changes.len());
+    for (slot, _) in changes {
+        rows.push(world.brushes.slot_row(slot)?);
+    }
+    rows.sort_unstable();
+    rows.dedup();
+    Some(rows)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::render_data_dirty;
-    use fio_world::journal::{Cursor, Drained, ALL};
+    use super::changed_brush_rows;
+    use fio_world::journal::{Drained, ALL};
     use fio_world::World;
 
     #[test]
-    fn brush_edits_and_structural_changes_invalidate_render_data() {
+    fn brush_journal_resolves_and_deduplicates_live_rows() {
         let level = fio_json::parse(
-            r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#,
+            r#"{"brushes":[
+                {"id":"brush-a","pos":[0,0,0],"size":[8,8,8]},
+                {"id":"brush-b","pos":[32,0,0],"size":[8,8,8]}
+            ],"things":[]}"#,
         )
         .unwrap();
         let mut world = World::from_level(&level).unwrap();
-        let cursor: Cursor = world.subscribe_brushes(ALL);
-        let brush_rows = world.brushes.len();
+        let cursor = world.subscribe_brushes(ALL);
+        let brush = world.brushes.handle(1);
 
-        assert!(!render_data_dirty(
-            brush_rows,
-            world.brushes.len(),
-            Drained::Rows(vec![])
+        assert!(world.set_brush_field(
+            brush,
+            "pos",
+            fio_json::Value::vec3([40.0, 0.0, 0.0]),
         ));
-
-        let brush = world.brushes.handle(0);
-        assert!(world.set_brush_field(brush, "size", fio_json::Value::vec3([16.0, 8.0, 8.0]),));
-        assert!(render_data_dirty(
-            brush_rows,
-            world.brushes.len(),
-            world.drain_brushes(cursor)
+        assert!(world.set_brush_field(
+            brush,
+            "size",
+            fio_json::Value::vec3([16.0, 8.0, 8.0]),
         ));
-
-        let current_rows = world.brushes.len();
-        assert!(!render_data_dirty(
-            current_rows,
-            world.brushes.len(),
-            world.drain_brushes(cursor),
-        ));
-
-        let second = fio_json::parse(r#"{"id":"brush-b","pos":[32,0,0],"size":[8,8,8]}"#)
-            .unwrap()
-            .as_object()
-            .unwrap()
-            .clone();
-        world.add_brush(second);
-        assert!(render_data_dirty(
-            current_rows,
-            world.brushes.len(),
-            world.drain_brushes(cursor),
-        ));
+        assert_eq!(
+            changed_brush_rows(&world, world.drain_brushes(cursor)),
+            Some(vec![1]),
+        );
     }
 
     #[test]
-    fn journal_overflow_forces_a_full_render_data_rebuild() {
-        assert!(render_data_dirty(7, 7, Drained::Overflow));
-    }
-
-    #[test]
-    fn same_count_brush_add_remove_invalidates_but_entity_add_does_not() {
+    fn deleted_rows_and_journal_overflow_require_full_rebuild() {
         let level = fio_json::parse(
             r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#,
         )
         .unwrap();
         let mut world = World::from_level(&level).unwrap();
         let cursor = world.subscribe_brushes(ALL);
-        let original_rows = world.brushes.len();
+        let brush = world.brushes.handle(0);
+        assert!(world.remove_brush(brush).is_some());
 
-        let extra = fio_json::parse(r#"{"id":"brush-b","pos":[32,0,0],"size":[8,8,8]}"#)
-            .unwrap()
-            .as_object()
-            .unwrap()
-            .clone();
-        let added = world.add_brush(extra);
-        assert!(world.remove_brush(added).is_some());
-        assert_eq!(world.brushes.len(), original_rows);
-        assert!(render_data_dirty(
-            original_rows,
-            world.brushes.len(),
-            world.drain_brushes(cursor)
-        ));
-
-        let thing = fio_json::parse(r#"{"type":"light","pos":[0,0,0],"properties":{}}"#).unwrap();
-        world.add_thing_record(thing.as_object().unwrap());
-        assert!(!render_data_dirty(
-            original_rows,
-            world.brushes.len(),
-            world.drain_brushes(cursor)
-        ));
+        assert_eq!(
+            changed_brush_rows(&world, world.drain_brushes(cursor)),
+            None,
+        );
+        assert_eq!(changed_brush_rows(&world, Drained::Overflow), None);
     }
-}
 
-/// The brush journal catches every brush mutation; row count is a defensive
-/// fallback for structural changes if a writer ever misses its notification.
-/// Entity-only changes do not invalidate the brush render projection.
-fn render_data_dirty(previous_rows: usize, current_rows: usize, changes: Drained) -> bool {
-    previous_rows != current_rows
-        || match changes {
-            Drained::Rows(rows) => !rows.is_empty(),
-            Drained::Overflow => true,
-        }
+    #[test]
+    fn entity_only_changes_do_not_appear_in_brush_journal() {
+        let level = fio_json::parse(r#"{"brushes":[],"things":[]}"#).unwrap();
+        let mut world = World::from_level(&level).unwrap();
+        let cursor = world.subscribe_brushes(ALL);
+        let thing = fio_json::parse(
+            r#"{"type":"light","pos":[0,0,0],"properties":{}}"#,
+        )
+        .unwrap();
+        world.add_thing_record(thing.as_object().unwrap());
+
+        assert_eq!(
+            changed_brush_rows(&world, world.drain_brushes(cursor)),
+            Some(vec![]),
+        );
+    }
 }
