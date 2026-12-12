@@ -70,9 +70,17 @@ fn map_round_trips_match_python() {
     let mut failures = Vec::new();
     for e in rd.flatten() {
         let fixture = parse_bytes(&std::fs::read(e.path()).unwrap()).unwrap();
-        let name = fixture.get("map").and_then(Value::as_str).unwrap().to_string();
+        let name = fixture
+            .get("map")
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_string();
         let map = parse_bytes(&std::fs::read(repo().join("maps").join(&name)).unwrap()).unwrap();
-        let things = map.get("things").and_then(Value::as_array).cloned().unwrap_or_default();
+        let things = map
+            .get("things")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let mut cx = EntityContext::deterministic();
         for rec in fixture.get("records").and_then(Value::as_array).unwrap() {
             let i = rec.get("index").and_then(Value::as_i64).unwrap() as usize;
@@ -86,12 +94,21 @@ fn map_round_trips_match_python() {
             normalize_project_paths(&mut got);
             compared += 1;
             if dumps_compact(&got) != dumps_compact(&want) {
-                failures.push(format!("{name}[{i}]:\n  python {}\n  rust   {}", dumps_compact(&want), dumps_compact(&got)));
+                failures.push(format!(
+                    "{name}[{i}]:\n  python {}\n  rust   {}",
+                    dumps_compact(&want),
+                    dumps_compact(&got)
+                ));
             }
         }
     }
     eprintln!("compared {compared} records");
-    assert!(failures.is_empty(), "{} mismatches:\n{}", failures.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} mismatches:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
 
 #[test]
@@ -107,11 +124,18 @@ fn fresh_defaults_match_python() {
     for (class, want) in fixture.as_object().unwrap().iter() {
         let mut cx = EntityContext::deterministic();
         let mut want = want.clone();
-        let mut got = registry.construct(class, None, None, &mut cx).unwrap().to_dict();
+        let mut got = registry
+            .construct(class, None, None, &mut cx)
+            .unwrap()
+            .to_dict();
         normalize_project_paths(&mut want);
         normalize_project_paths(&mut got);
         if dumps_compact(&got) != dumps_compact(&want) {
-            failures.push(format!("{class}:\n  python {}\n  rust   {}", dumps_compact(&want), dumps_compact(&got)));
+            failures.push(format!(
+                "{class}:\n  python {}\n  rust   {}",
+                dumps_compact(&want),
+                dumps_compact(&got)
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

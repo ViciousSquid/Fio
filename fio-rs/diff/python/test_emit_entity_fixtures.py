@@ -23,8 +23,10 @@ Plugins *are* registered: the repository's root ``conftest.py``
 (BigWorldSettings, Deathmatch*, Tidy*) resolve to their classes and appear in
 ``ENTITY_TYPES``. The Rust side mirrors this with ``Registry::core`` plus
 ``register_shipped_plugins``. Plugin-relative paths such as DeathmatchFlag's
-``sprite_path`` come from ``Path(__file__).parent`` and so are absolute paths
-of the checkout that generated the fixtures.
+``sprite_path`` come from ``Path(__file__).parent``. Fixture output rewrites
+only the checkout-specific absolute prefix to ``$PROJECT_ROOT/``, preserving
+the exact path beneath the project root while making fixtures portable across
+machines.
 """
 
 import json
