@@ -1,0 +1,337 @@
+[
+ {
+  "name": "not a save",
+  "text": "{\"a\": 1}",
+  "error": {
+   "type": "ValueError",
+   "message": "'<path>' is not a Fio save file"
+  }
+ },
+ {
+  "name": "list",
+  "text": "[1]",
+  "error": {
+   "type": "ValueError",
+   "message": "'<path>' is not a Fio save file"
+  }
+ },
+ {
+  "name": "version string",
+  "text": "{\"fio_savegame\": true, \"save_version\": \"3\"}",
+  "error": {
+   "type": "ValueError",
+   "message": "'<path>' has an invalid save_version: '3'"
+  }
+ },
+ {
+  "name": "version bool",
+  "text": "{\"fio_savegame\": true, \"save_version\": true}",
+  "error": {
+   "type": "ValueError",
+   "message": "'<path>' has an invalid save_version: True"
+  }
+ },
+ {
+  "name": "version newer",
+  "text": "{\"fio_savegame\": true, \"save_version\": 4}",
+  "error": {
+   "type": "ValueError",
+   "message": "save '<path>' is version 4, newer than this build supports (v3)"
+  }
+ },
+ {
+  "name": "version newer float",
+  "text": "{\"fio_savegame\": true, \"save_version\": 3.5}",
+  "error": {
+   "type": "ValueError",
+   "message": "save '<path>' is version 3.5, newer than this build supports (v3)"
+  }
+ },
+ {
+  "name": "runtime number",
+  "text": "{\"fio_savegame\": true, \"runtime\": 5}",
+  "error": {
+   "type": "ValueError",
+   "message": "'slot.fiosave' is not a valid save: a save's 'runtime' must be an object"
+  }
+ },
+ {
+  "name": "old masses",
+  "text": "{\"fio_savegame\": true, \"save_version\": 3, \"save_mode\": \"full\", \"map\": \"m.json\", \"level\": {\"version\": 5, \"brushes\": [], \"things\": [{\"type\": \"prop_physics\", \"properties\": {\"id\": \"c\", \"mass\": 2.0}}]}, \"player\": {\"pos\": [1.0, 2.0, 3.0], \"angle\": 0.5, \"pitch\": 0.0, \"velocity\": [0.0, 0.0, 0.0], \"camera_height\": 40.0}, \"player2\": null, \"runtime\": {\"player_health\": 80, \"player_ammo\": 3, \"active_weapon\": \"gun1\", \"camera_mode\": \"First Person\", \"collected_keys\": [\"blue_key\"], \"door_states\": {\"0\": {\"progress\": 0.5, \"state\": \"opening\", \"direction\": [0, 1, 0]}}, \"mover_path_states\": {\"1\": {\"lerp_t\": 0.2, \"wait_remaining\": 0.0, \"waiting\": false, \"current_node\": \"n0\", \"origin\": [0, 0, 0]}}}}",
+  "data": {
+   "fio_savegame": true,
+   "save_version": 3,
+   "save_mode": "full",
+   "map": "m.json",
+   "level": {
+    "version": 5,
+    "brushes": [],
+    "things": [
+     {
+      "type": "prop_physics",
+      "properties": {
+       "id": "c",
+       "mass": 40.0
+      }
+     }
+    ],
+    "mass_unit": "kg"
+   },
+   "player": {
+    "pos": [
+     1.0,
+     2.0,
+     3.0
+    ],
+    "angle": 0.5,
+    "pitch": 0.0,
+    "velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "camera_height": 40.0
+   },
+   "player2": null,
+   "runtime": {
+    "player_health": 80,
+    "player_ammo": 3,
+    "active_weapon": "gun1",
+    "camera_mode": "First Person",
+    "collected_keys": [
+     "blue_key"
+    ],
+    "door_states": {
+     "0": {
+      "progress": 0.5,
+      "state": "opening",
+      "direction": [
+       0,
+       1,
+       0
+      ]
+     }
+    },
+    "mover_path_states": {
+     "1": {
+      "lerp_t": 0.2,
+      "wait_remaining": 0.0,
+      "waiting": false,
+      "current_node": "n0",
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   "mass_unit": "kg"
+  }
+ },
+ {
+  "name": "marked masses",
+  "text": "{\"fio_savegame\": true, \"save_version\": 3, \"save_mode\": \"full\", \"map\": \"m.json\", \"level\": {\"version\": 3, \"brushes\": [{\"id\": \"b1\", \"name\": \"wall\", \"pos\": [0, 0, 0], \"size\": [64, 64, 64], \"textures\": {\"north\": \"brick.png\"}}], \"things\": [{\"type\": \"prop\", \"pos\": [0, 40, 0], \"properties\": {\"type\": \"prop\", \"name\": \"crate\", \"id\": \"p1\", \"_prop_home_pos\": [0, 40, 0]}}]}, \"player\": {\"pos\": [1.0, 2.0, 3.0], \"angle\": 0.5, \"pitch\": 0.0, \"velocity\": [0.0, 0.0, 0.0], \"camera_height\": 40.0}, \"player2\": null, \"runtime\": {\"player_health\": 80, \"player_ammo\": 3, \"active_weapon\": \"gun1\", \"camera_mode\": \"First Person\", \"collected_keys\": [\"blue_key\"], \"door_states\": {\"0\": {\"progress\": 0.5, \"state\": \"opening\", \"direction\": [0, 1, 0]}}, \"mover_path_states\": {\"1\": {\"lerp_t\": 0.2, \"wait_remaining\": 0.0, \"waiting\": false, \"current_node\": \"n0\", \"origin\": [0, 0, 0]}}}, \"mass_unit\": \"kg\"}",
+  "data": {
+   "fio_savegame": true,
+   "save_version": 3,
+   "save_mode": "full",
+   "map": "m.json",
+   "level": {
+    "version": 3,
+    "brushes": [
+     {
+      "id": "b1",
+      "name": "wall",
+      "pos": [
+       0,
+       0,
+       0
+      ],
+      "size": [
+       64,
+       64,
+       64
+      ],
+      "textures": {
+       "north": "brick.png"
+      }
+     }
+    ],
+    "things": [
+     {
+      "type": "prop",
+      "pos": [
+       0,
+       40,
+       0
+      ],
+      "properties": {
+       "type": "prop",
+       "name": "crate",
+       "id": "p1",
+       "_prop_home_pos": [
+        0,
+        40,
+        0
+       ]
+      }
+     }
+    ]
+   },
+   "player": {
+    "pos": [
+     1.0,
+     2.0,
+     3.0
+    ],
+    "angle": 0.5,
+    "pitch": 0.0,
+    "velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "camera_height": 40.0
+   },
+   "player2": null,
+   "runtime": {
+    "player_health": 80,
+    "player_ammo": 3,
+    "active_weapon": "gun1",
+    "camera_mode": "First Person",
+    "collected_keys": [
+     "blue_key"
+    ],
+    "door_states": {
+     "0": {
+      "progress": 0.5,
+      "state": "opening",
+      "direction": [
+       0,
+       1,
+       0
+      ]
+     }
+    },
+    "mover_path_states": {
+     "1": {
+      "lerp_t": 0.2,
+      "wait_remaining": 0.0,
+      "waiting": false,
+      "current_node": "n0",
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   "mass_unit": "kg"
+  }
+ },
+ {
+  "name": "ok",
+  "text": "{\"fio_savegame\": true, \"save_version\": 3, \"save_mode\": \"full\", \"map\": \"m.json\", \"level\": {\"version\": 3, \"brushes\": [{\"id\": \"b1\", \"name\": \"wall\", \"pos\": [0, 0, 0], \"size\": [64, 64, 64], \"textures\": {\"north\": \"brick.png\"}}], \"things\": [{\"type\": \"prop\", \"pos\": [0, 40, 0], \"properties\": {\"type\": \"prop\", \"name\": \"crate\", \"id\": \"p1\", \"_prop_home_pos\": [0, 40, 0]}}]}, \"player\": {\"pos\": [1.0, 2.0, 3.0], \"angle\": 0.5, \"pitch\": 0.0, \"velocity\": [0.0, 0.0, 0.0], \"camera_height\": 40.0}, \"player2\": null, \"runtime\": {\"player_health\": 80, \"player_ammo\": 3, \"active_weapon\": \"gun1\", \"camera_mode\": \"First Person\", \"collected_keys\": [\"blue_key\"], \"door_states\": {\"0\": {\"progress\": 0.5, \"state\": \"opening\", \"direction\": [0, 1, 0]}}, \"mover_path_states\": {\"1\": {\"lerp_t\": 0.2, \"wait_remaining\": 0.0, \"waiting\": false, \"current_node\": \"n0\", \"origin\": [0, 0, 0]}}}}",
+  "data": {
+   "fio_savegame": true,
+   "save_version": 3,
+   "save_mode": "full",
+   "map": "m.json",
+   "level": {
+    "version": 3,
+    "brushes": [
+     {
+      "id": "b1",
+      "name": "wall",
+      "pos": [
+       0,
+       0,
+       0
+      ],
+      "size": [
+       64,
+       64,
+       64
+      ],
+      "textures": {
+       "north": "brick.png"
+      }
+     }
+    ],
+    "things": [
+     {
+      "type": "prop",
+      "pos": [
+       0,
+       40,
+       0
+      ],
+      "properties": {
+       "type": "prop",
+       "name": "crate",
+       "id": "p1",
+       "_prop_home_pos": [
+        0,
+        40,
+        0
+       ]
+      }
+     }
+    ],
+    "mass_unit": "kg"
+   },
+   "player": {
+    "pos": [
+     1.0,
+     2.0,
+     3.0
+    ],
+    "angle": 0.5,
+    "pitch": 0.0,
+    "velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "camera_height": 40.0
+   },
+   "player2": null,
+   "runtime": {
+    "player_health": 80,
+    "player_ammo": 3,
+    "active_weapon": "gun1",
+    "camera_mode": "First Person",
+    "collected_keys": [
+     "blue_key"
+    ],
+    "door_states": {
+     "0": {
+      "progress": 0.5,
+      "state": "opening",
+      "direction": [
+       0,
+       1,
+       0
+      ]
+     }
+    },
+    "mover_path_states": {
+     "1": {
+      "lerp_t": 0.2,
+      "wait_remaining": 0.0,
+      "waiting": false,
+      "current_node": "n0",
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   "mass_unit": "kg"
+  }
+ }
+]

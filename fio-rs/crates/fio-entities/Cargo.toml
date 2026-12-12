@@ -1,0 +1,15 @@
+[package]
+name = "fio-entities"
+description = "Fio's entity (\"Thing\") type system: a data-driven class registry with Python-parity from_dict/to_dict, defaults, legacy healing and naming."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-json.workspace = true
+fio-math.workspace = true
+# OutputConnection, the LogicState store registry and store (de)serialisation.
+fio-logic = { path = "../fio-logic" }
+# The kilogram mass migration (engine/prop_entity.py), which the map load
+# path in fio-format applies.
+fio-format = { path = "../fio-format" }

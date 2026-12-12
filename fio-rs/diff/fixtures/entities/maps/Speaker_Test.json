@@ -1,0 +1,103 @@
+{
+ "map": "Speaker_Test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "light",
+    "pos": [
+     0.0,
+     40,
+     16.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 1024.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "86e01c9a-66c9-442c-b5be-cd22e4c07d2c",
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "speaker",
+    "pos": [
+     0.0,
+     -192.0,
+     64.0
+    ],
+    "properties": {
+     "type": "speaker",
+     "name": "Speaker_1",
+     "sound_file": "sounds/engine-room.wav",
+     "radius": 512.0,
+     "global": true,
+     "show_radius": false,
+     "volume": 0.75,
+     "looping": true,
+     "play_on_start": true,
+     "state": "on",
+     "id": "cbc513bd-7671-4904-812e-920970299521",
+     "io_enabled": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     -144.0,
+     -256.0,
+     176.0
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "angle": 0.0,
+     "id": "df6fecb2-ae81-49b9-9d1d-130544a40d2c",
+     "io_enabled": true,
+     "primary": false
+    },
+    "io_connections": [
+     {
+      "output": "OnPlayerSpawn",
+      "target": "Speaker_1",
+      "input": "PlaySound",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false
+     }
+    ]
+   }
+  }
+ ]
+}

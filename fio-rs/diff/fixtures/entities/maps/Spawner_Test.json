@@ -1,0 +1,220 @@
+{
+ "map": "Spawner_Test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "light",
+    "pos": [
+     -192,
+     208,
+     24
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "id": "b4d2d29a-c424-47b4-b881-634c51a43cf4",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "light",
+    "pos": [
+     416,
+     208,
+     24
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_2",
+     "id": "afbbcc4e-732a-4cf2-9062-94677f96c1bc",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "logic_spawner",
+    "pos": [
+     -16,
+     48,
+     -128
+    ],
+    "properties": {
+     "type": "logic_spawner",
+     "name": "LogicSpawner_1",
+     "id": "7c991454-563a-4385-b6f2-7c868f9cd3c9",
+     "spawn_type": "Monster",
+     "target_node": "PathNode_1",
+     "max_spawn": 0,
+     "spawn_properties": {
+      "random": true
+     },
+     "_spawn_count": 6,
+     "io_enabled": true,
+     "spawn_count": 1,
+     "spawn_radius": 0.0
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 3,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     -448,
+     32,
+     368
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "id": "12805398-cad5-4e18-8a66-a2a80a08abb2",
+     "angle": 0,
+     "io_enabled": true,
+     "primary": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 4,
+   "output": {
+    "type": "prop_physics",
+    "pos": [
+     -352,
+     16,
+     368
+    ],
+    "properties": {
+     "type": "prop_physics",
+     "name": "Prop_1",
+     "id": "9fdef6c9-070d-4089-9afa-607550896c6f",
+     "carry_enabled": false,
+     "collect_enabled": true,
+     "collect_type": "item",
+     "collect_value": 25,
+     "collect_activation": "walk_over",
+     "collect_collected": true,
+     "collect_respawns": false,
+     "collect_respawn_time": 20,
+     "collect_key_name": "blue_key",
+     "collect_item": "gun2",
+     "sprite_path": "assets/sprites/gun2.png",
+     "gravity": false,
+     "physics_enabled": true,
+     "io_enabled": true,
+     "model_path": "",
+     "render_mode": "billboard",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": true,
+     "collision_shape": "simple",
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "carry_reach": 110.0,
+     "carry_distance": 55.0,
+     "carry_offset": [
+      0.0,
+      -6.0,
+      0.0
+     ],
+     "drop_velocity": 0.0,
+     "drop_angular_velocity": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "collect_custom_sprite": "",
+     "collect_lit": true,
+     "mass": 20.0,
+     "friction": 0.55,
+     "linear_damping": 0.08,
+     "angular_damping": 0.12,
+     "topples": false
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,435 @@
+{
+ "map": "Topdown_example.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     784,
+     272,
+     -784
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "angle": 0,
+     "id": "55f41b17-d732-434a-859c-19ac8a0c3f1e",
+     "io_enabled": true,
+     "primary": false
+    },
+    "io_connections": [
+     {
+      "output": "OnPlayerSpawn",
+      "target": "LogicCommand_1",
+      "input": "RunCommand",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "117b2871-4c0f-4304-a6e3-6d077daa7b95"
+     }
+    ]
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "light",
+    "pos": [
+     -160,
+     40,
+     -160
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_2",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "0e6d6d40-9014-470d-9c6c-cc420b102421",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "light",
+    "pos": [
+     448,
+     48,
+     464
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_3",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "87495dce-29ce-4b69-892c-11a8a8a3e7ec",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 3,
+   "output": {
+    "type": "light",
+    "pos": [
+     432,
+     40,
+     -176
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_4",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "3a8db2f4-6ab5-4e4a-96ba-07c25a96e3cd",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 4,
+   "output": {
+    "type": "light",
+    "pos": [
+     -192,
+     40,
+     544
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_5",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "305ca295-fe60-4d09-97dc-c417fa43818b",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 5,
+   "output": {
+    "type": "light",
+    "pos": [
+     368,
+     304,
+     -752
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_2",
+     "id": "fdf452f0-2f07-40f2-908d-70bdfa200c2e",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 6,
+   "output": {
+    "type": "monster",
+    "pos": [
+     176,
+     210.9107666015625,
+     352
+    ],
+    "properties": {
+     "type": "monster",
+     "name": "Monster_2",
+     "id": "fceb4d67-27ad-4e8a-b1c6-3870110172b7",
+     "monster_type": "human",
+     "monster_id": -3,
+     "health": -200,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192,
+     "sight": 512,
+     "can_hear": false,
+     "non_hostile": false,
+     "team": "",
+     "custom_idle": "assets/sprites/monsters/monster_flesh_eye.png",
+     "custom_shoot": "assets/sprites/monsters/monster_flesh_eye.png",
+     "custom_dead": "assets/sprites/monsters/flying/dead.png",
+     "sprite_2d": "assets/sprites/monsters/monster_flesh_eye.png",
+     "dead": false,
+     "io_enabled": true,
+     "angle": 0.0,
+     "portal_aware": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 7,
+   "output": {
+    "type": "prop_physics",
+    "pos": [
+     784.0,
+     272.0,
+     -784.0
+    ],
+    "properties": {
+     "type": "prop_physics",
+     "name": "Prop_1",
+     "id": "5cf93f3a-a699-4c62-8579-0bb6758efe7a",
+     "carry_enabled": false,
+     "collect_enabled": true,
+     "collect_type": "item",
+     "collect_value": 25,
+     "collect_activation": "walk_over",
+     "collect_collected": true,
+     "collect_respawns": false,
+     "collect_respawn_time": 20,
+     "collect_key_name": "blue_key",
+     "collect_item": "gun2",
+     "sprite_path": "assets/sprites/gun2.png",
+     "io_enabled": true,
+     "model_path": "",
+     "render_mode": "billboard",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "carry_reach": 110.0,
+     "carry_distance": 55.0,
+     "carry_offset": [
+      0.0,
+      -6.0,
+      0.0
+     ],
+     "drop_velocity": 0.0,
+     "drop_angular_velocity": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "collect_custom_sprite": "",
+     "mass": 1.0,
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "physics_enabled": true,
+     "no_collision": true,
+     "collision_shape": "simple",
+     "gravity": false,
+     "friction": 0.55,
+     "linear_damping": 0.08,
+     "angular_damping": 0.12,
+     "disabled": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "collect_lit": true,
+     "topples": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 8,
+   "output": {
+    "type": "logic_command",
+    "pos": [
+     672.0,
+     368.0,
+     -784.0
+    ],
+    "properties": {
+     "type": "logic_command",
+     "name": "LogicCommand_1",
+     "id": "117b2871-4c0f-4304-a6e3-6d077daa7b95",
+     "command": "cam topdown",
+     "disabled": false,
+     "io_enabled": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 9,
+   "output": {
+    "type": "monster",
+    "pos": [
+     -480,
+     169.32176208496094,
+     1136
+    ],
+    "properties": {
+     "type": "monster",
+     "name": "Monster_3",
+     "id": "36a85425-01c8-48d6-96ec-4510671bd69a",
+     "monster_type": "flying",
+     "monster_id": 0,
+     "health": -50,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "variant": "<None>",
+     "sprite_width": 160,
+     "sprite_height": 160,
+     "sight": 512,
+     "can_hear": false,
+     "non_hostile": false,
+     "team": "",
+     "custom_idle": "assets/sprites/monsters/monster_flesh_eye.png",
+     "custom_shoot": "assets/sprites/monsters/monster_flesh_eye.png",
+     "custom_dead": "assets/sprites/monsters/flying/dead.png",
+     "dead": false,
+     "io_enabled": true,
+     "angle": 0.0,
+     "portal_aware": false
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

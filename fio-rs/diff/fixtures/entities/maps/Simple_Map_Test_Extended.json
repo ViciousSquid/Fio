@@ -1,0 +1,602 @@
+{
+ "map": "Simple_Map_Test_Extended.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "light",
+    "pos": [
+     64,
+     160,
+     144
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_00",
+     "color": [
+      255,
+      255,
+      200
+     ],
+     "intensity": 1,
+     "radius": 768,
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "4744495e-5f75-45f5-93c7-870ea49b6fb9",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     -256,
+     112,
+     784
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "angle": 180,
+     "id": "86adcd90-887a-4dec-a869-0bcff0fd94cc",
+     "io_enabled": true,
+     "primary": true,
+     "creation_index": 0
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "light",
+    "pos": [
+     -112,
+     160,
+     -928
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "ff8d70c3-9c15-48b3-8c67-5a95afd63df1",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 3,
+   "output": {
+    "type": "light",
+    "pos": [
+     704,
+     192,
+     -928
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_2",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "8d0bdb7e-fe6b-464c-897d-fadb678ad09d",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 4,
+   "output": {
+    "type": "light",
+    "pos": [
+     672,
+     192,
+     384
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_3",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "c756306d-d6b0-4daf-ac31-54212fa09e1b",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 5,
+   "output": {
+    "type": "light",
+    "pos": [
+     656,
+     40,
+     752
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "4f85ded8-2a48-46c0-ac17-8f83eede0687",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 6,
+   "output": {
+    "type": "light",
+    "pos": [
+     -96,
+     176,
+     752
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 0.75,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "2861f65f-6f47-4322-a274-a31f8e9e70a6",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 7,
+   "output": {
+    "type": "light",
+    "pos": [
+     -272,
+     40,
+     -240
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 0.2,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "1497b36c-e6f4-4fa0-8728-17a9433a3a30",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 8,
+   "output": {
+    "type": "light",
+    "pos": [
+     -144,
+     40,
+     496
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_3",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "f8ba28b1-e1f9-42a6-8ca4-fb8f50c5407f",
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 9,
+   "output": {
+    "type": "prop_physics",
+    "pos": [
+     -32,
+     96,
+     752
+    ],
+    "properties": {
+     "type": "prop_physics",
+     "name": "Prop_1",
+     "id": "bf40606e-a530-4a0c-9d96-b532638bbb05",
+     "io_enabled": true,
+     "carry_enabled": false,
+     "collect_enabled": true,
+     "collect_type": "item",
+     "collect_value": 25,
+     "collect_activation": "walk_over",
+     "collect_collected": false,
+     "collect_respawns": false,
+     "collect_respawn_time": 20,
+     "collect_key_name": "blue_key",
+     "collect_item": "gun1",
+     "sprite_path": "assets/sprites/gun1.png",
+     "model_path": "",
+     "render_mode": "billboard",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "carry_reach": 110.0,
+     "carry_distance": 55.0,
+     "carry_offset": [
+      0.0,
+      -6.0,
+      0.0
+     ],
+     "drop_velocity": 0.0,
+     "drop_angular_velocity": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "collect_custom_sprite": "",
+     "mass": 1.0,
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "physics_enabled": true,
+     "no_collision": true,
+     "collision_shape": "simple",
+     "gravity": false,
+     "friction": 0.55,
+     "linear_damping": 0.08,
+     "angular_damping": 0.12,
+     "disabled": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "topples": false,
+     "collect_lit": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 10,
+   "output": {
+    "type": "light",
+    "pos": [
+     240,
+     40,
+     944
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "id": "18939147-26f5-4fc2-a7b7-ab6b57a48655",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1,
+     "radius": 512,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "parent_mover": "",
+     "parent_offset": [
+      0,
+      0,
+      0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 11,
+   "output": {
+    "type": "levelchanger",
+    "pos": [
+     240,
+     -16,
+     960
+    ],
+    "properties": {
+     "type": "levelchanger",
+     "name": "LevelChanger_1",
+     "id": "19f5aff1-59aa-4aaa-b079-82dbcc82aeae",
+     "target_map": "Portal_Test",
+     "delay": 0,
+     "fade_time": 0.5,
+     "show_radius": false,
+     "radius": 128,
+     "io_enabled": true,
+     "usable": false,
+     "destination_spawn": "",
+     "generate_level": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 12,
+   "output": {
+    "type": "monster",
+    "pos": [
+     704,
+     144,
+     -448
+    ],
+    "properties": {
+     "type": "monster",
+     "name": "Monster_1",
+     "id": "63496dec-3e88-4f90-ab3f-d25470ba38dd",
+     "monster_type": "human",
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "sprite_width": 128,
+     "sprite_height": 192,
+     "sight": 512,
+     "non_hostile": false,
+     "monster_id": 0,
+     "io_enabled": true,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "variant": "<None>",
+     "can_hear": true,
+     "dead": false,
+     "team": "",
+     "angle": 0.0,
+     "portal_aware": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 13,
+   "output": {
+    "type": "monster",
+    "pos": [
+     128,
+     272,
+     -784
+    ],
+    "properties": {
+     "type": "monster",
+     "name": "Monster_3",
+     "id": "7b40fa02-1496-4899-9387-c196bcac585d",
+     "monster_type": "flying",
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "sprite_width": 160,
+     "sprite_height": 160,
+     "sight": 512,
+     "non_hostile": false,
+     "monster_id": 0,
+     "io_enabled": true,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "variant": "<None>",
+     "can_hear": true,
+     "dead": false,
+     "team": "",
+     "angle": 0.0,
+     "portal_aware": false
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

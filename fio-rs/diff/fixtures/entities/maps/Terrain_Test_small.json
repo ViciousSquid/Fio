@@ -1,0 +1,241 @@
+{
+ "map": "Terrain_Test_small.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     384.0,
+     272.0,
+     -704.0
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "angle": 0.0,
+     "id": "55f41b17-d732-434a-859c-19ac8a0c3f1e",
+     "io_enabled": true,
+     "primary": true,
+     "creation_index": 0
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "light",
+    "pos": [
+     -160.0,
+     40,
+     -160.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_2",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "0e6d6d40-9014-470d-9c6c-cc420b102421",
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "light",
+    "pos": [
+     448.0,
+     40,
+     464.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_3",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "87495dce-29ce-4b69-892c-11a8a8a3e7ec",
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 3,
+   "output": {
+    "type": "light",
+    "pos": [
+     432.0,
+     40,
+     -176.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_4",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "3a8db2f4-6ab5-4e4a-96ba-07c25a96e3cd",
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 4,
+   "output": {
+    "type": "light",
+    "pos": [
+     -192.0,
+     40,
+     544.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_5",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "305ca295-fe60-4d09-97dc-c417fa43818b",
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 5,
+   "output": {
+    "type": "light",
+    "pos": [
+     368.0,
+     304.0,
+     -752.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_2",
+     "id": "fdf452f0-2f07-40f2-908d-70bdfa200c2e",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

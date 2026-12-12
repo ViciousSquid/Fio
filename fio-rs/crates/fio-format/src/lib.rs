@@ -1,0 +1,32 @@
+//! Fio's document formats.
+//!
+//! | Module | Python |
+//! |---|---|
+//! | [`level`] | map document model; `EditorState.load_from_data` / `get_level_data` (document steps), `brush_placement.drop_play_state`, `prop_entity` mass migration |
+//! | [`validation`] | `engine/level_validation.py` (messages identical) |
+//! | [`fiopak`] | `engine/fiopak.py` |
+//! | [`package`] | `editor/package_exporter.py` (layout + document discovery) |
+//! | [`savegame`] | `engine/savegame.py` (format: read / validate / migrate / write) |
+//! | [`fileio`] | `engine/fileio.py`, the map writer's strict JSON |
+//! | [`terrain_set`], [`terrain_stamp`] | document halves of the terrain modules |
+//! | [`zip`], [`crc32`] | Python `zipfile` semantics, `zlib.crc32` |
+//! | [`ids`] | `uuid.uuid4()` behind a trait (deterministic in tests) |
+//! | [`pycompat`] | `repr`, `int()`, `float()`, `posixpath` details the messages depend on |
+
+pub mod crc32;
+pub mod fileio;
+pub mod fiopak;
+pub mod ids;
+pub mod level;
+pub mod package;
+pub mod pycompat;
+pub mod savegame;
+pub mod terrain_set;
+pub mod terrain_stamp;
+pub mod validation;
+pub mod zip;
+
+pub use fiopak::{FioPackage, PackageError};
+pub use ids::{OsUuids, SeqUuids, UuidSource};
+pub use level::{load_level_data, validate_level_data, Level, LoadedLevel, MAP_VERSION};
+pub use validation::{validate_level, validate_map, validate_snapshot, ValidationError};

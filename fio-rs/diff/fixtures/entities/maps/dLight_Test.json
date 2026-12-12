@@ -1,0 +1,111 @@
+{
+ "map": "dLight_Test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "light",
+    "pos": [
+     -432.0,
+     128.0,
+     -288.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 0.5,
+     "radius": 1024.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": true,
+     "id": "903958e5-f84a-47d1-b363-3ba597237e44",
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     -304.0,
+     112.0,
+     -176.0
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "id": "e2d43868-c198-4e0d-972d-a59c6abce435",
+     "angle": 0.0,
+     "io_enabled": true,
+     "primary": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "light",
+    "pos": [
+     192.0,
+     112.0,
+     -224.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "id": "7cf57f30-ad74-4c98-a979-39a47ec4fdff",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "parent_mover": "mover01",
+     "parent_offset": [
+      -96.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,116 @@
+{
+ "map": "Simple_Map_Test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "light",
+    "pos": [
+     32.0,
+     160.0,
+     -16.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_2",
+     "color": [
+      255,
+      255,
+      200
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "53e6fc4d-aef0-4109-98cf-7695c304ee85",
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     0.0,
+     40,
+     -160.0
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "angle": 0.0,
+     "id": "e107abe6-ff24-4ac6-bf74-264baeb3e5bf",
+     "io_enabled": true,
+     "primary": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "light",
+    "pos": [
+     224.0,
+     224.0,
+     208.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "colour": [
+      129,
+      1,
+      3
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "c1715bc7-ae35-4ef9-bdb1-a023fea2cfa0",
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

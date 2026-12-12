@@ -1,0 +1,205 @@
+{
+ "map": "physics_test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     0.0,
+     40.0,
+     560.0
+    ],
+    "properties": {
+     "name": "spawn",
+     "id": "bb793384-2468-51e7-a184-916795ee8b0d",
+     "type": "playerstart",
+     "io_enabled": true,
+     "angle": 0.0,
+     "primary": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "light",
+    "pos": [
+     200.0,
+     600.0,
+     300.0
+    ],
+    "properties": {
+     "intensity": 1.8,
+     "radius": 1600.0,
+     "name": "lamp",
+     "id": "3d2ffe18-b279-5d0e-ac21-c2da351f60ee",
+     "type": "light",
+     "io_enabled": true,
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "light",
+    "pos": [
+     -300.0,
+     300.0,
+     -200.0
+    ],
+    "properties": {
+     "intensity": 0.8,
+     "radius": 1200.0,
+     "name": "fill",
+     "id": "38596404-5143-544c-b0df-cdaf27515cec",
+     "type": "light",
+     "io_enabled": true,
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 3,
+   "output": {
+    "type": "prop_physics",
+    "pos": [
+     -78.0,
+     0.0,
+     34.0
+    ],
+    "properties": {
+     "model_path": "assets/models/Oil_Drum.obj",
+     "explosive": true,
+     "explosive_health": 20,
+     "explosion_damage": 0,
+     "explosion_radius": 300.0,
+     "explosion_force": 420.0,
+     "explosion_shake": 0.0,
+     "burn_time": 2.5,
+     "fuse": "fixed",
+     "wreck": "husk",
+     "husk_time": 30.0,
+     "debris": 6,
+     "scorch": true,
+     "physics_enabled": true,
+     "gravity": true,
+     "no_collision": false,
+     "name": "barrel",
+     "id": "48c2449d-6118-5536-a9db-6303134c48bc",
+     "type": "prop_physics",
+     "io_enabled": true,
+     "render_mode": "model",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "collision_shape": "simple",
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "carry_enabled": false,
+     "carry_reach": 110.0,
+     "carry_distance": 55.0,
+     "carry_offset": [
+      0.0,
+      -6.0,
+      0.0
+     ],
+     "drop_velocity": 0.0,
+     "drop_angular_velocity": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "collect_enabled": false,
+     "collect_type": "item",
+     "collect_value": 25,
+     "collect_activation": "walk_over",
+     "collect_collected": false,
+     "collect_respawns": false,
+     "collect_respawn_time": 20.0,
+     "collect_key_name": "blue_key",
+     "collect_item": "gun1",
+     "collect_custom_sprite": "",
+     "mass": 1.0,
+     "friction": 0.55,
+     "linear_damping": 0.08,
+     "angular_damping": 0.12,
+     "topples": true,
+     "collect_lit": true
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

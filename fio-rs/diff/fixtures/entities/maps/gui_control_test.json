@@ -1,0 +1,193 @@
+{
+ "map": "gui_control_test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "light",
+    "pos": [
+     0,
+     300,
+     200
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "id": "10287e37-592d-55cd-8709-a8d362f24108",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 4096.0,
+     "state": "on",
+     "io_enabled": true,
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     0,
+     32,
+     400
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "id": "82f87dbb-e816-5405-855b-fe0fa5504f25",
+     "angle": 0.0,
+     "io_enabled": true,
+     "primary": true,
+     "creation_index": 0
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "portal",
+    "pos": [
+     -511,
+     48.0,
+     300
+    ],
+    "properties": {
+     "type": "portal",
+     "name": "Portal_A",
+     "id": "540ef5db-c9fe-50cc-be2b-7b5e671d43c3",
+     "portal_target": "Portal_B",
+     "width": 128,
+     "height": 192,
+     "rotation": [
+      90,
+      0,
+      0
+     ],
+     "active": false,
+     "color": [
+      120,
+      200,
+      255
+     ],
+     "show_rim": true,
+     "io_enabled": true,
+     "fade_distance": 2048.0,
+     "angle": 0.0,
+     "portal_direction": "both",
+     "glasses": false,
+     "transit_sound": "",
+     "auto_open": false,
+     "auto_open_distance": 512.0,
+     "shimmer": "feather",
+     "shimmer_pulse": true,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "parent_local_pos": null,
+     "parent_local_yaw": 0.0
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 3,
+   "output": {
+    "type": "portal",
+    "pos": [
+     511,
+     48.0,
+     300
+    ],
+    "properties": {
+     "type": "portal",
+     "name": "Portal_B",
+     "id": "3dc91516-06ad-5894-a3f2-6e7a161c51d9",
+     "portal_target": "Portal_A",
+     "width": 128,
+     "height": 192,
+     "rotation": [
+      -90,
+      0,
+      0
+     ],
+     "active": false,
+     "color": [
+      255,
+      170,
+      90
+     ],
+     "show_rim": true,
+     "io_enabled": true,
+     "fade_distance": 2048.0,
+     "angle": 0.0,
+     "portal_direction": "both",
+     "glasses": false,
+     "transit_sound": "",
+     "auto_open": false,
+     "auto_open_distance": 512.0,
+     "shimmer": "feather",
+     "shimmer_pulse": true,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "parent_local_pos": null,
+     "parent_local_yaw": 0.0
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 4,
+   "output": {
+    "type": "logic_spawner",
+    "pos": [
+     380,
+     -32.0,
+     380
+    ],
+    "properties": {
+     "type": "logic_spawner",
+     "name": "Spawner",
+     "id": "9bd9a61c-8852-5c69-8ccb-cdc1b3ef853b",
+     "spawn_type": "Prop",
+     "max_spawn": 3,
+     "spawn_count": 1,
+     "spawn_radius": 32.0,
+     "target_node": "",
+     "spawn_properties": {},
+     "io_enabled": true
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

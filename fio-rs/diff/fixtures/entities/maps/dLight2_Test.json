@@ -1,0 +1,68 @@
+{
+ "map": "dLight2_Test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "light",
+    "pos": [
+     288.0,
+     272.0,
+     32.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 1280.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": true,
+     "id": "3d80e810-1675-4595-913a-4a59539733cc",
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     288.0,
+     112,
+     576.0
+    ],
+    "properties": {
+     "type": "playerstart",
+     "io_enabled": true,
+     "name": "PlayerStart_1",
+     "id": "7a51503e-5760-457f-bbb0-e45df9ef1ede",
+     "angle": 45.0,
+     "primary": false
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}
