@@ -4,8 +4,10 @@
 its encoding, the faces the renderer draws (world-space polygon and
 resolved material), the bound the bound-readers use -- and what its two
 readings disagree on. ``semantics_snapshot.json`` records that for every
-map in ``maps/``: a digest of the drawn faces and bounds, and the exact
-inventory of inconsistencies per brush.
+shipped map in ``maps/``: a digest of the drawn faces and bounds, and the
+exact inventory of inconsistencies per brush. Generated integration-test
+worlds are not shipped maps and are created under pytest's temporary
+directory by their generator tools.
 
 The unified brush model (``docs/brush-model-proposal.md``) changes how
 brushes are stored, not what they draw. A stage that changes the meaning of
