@@ -664,7 +664,7 @@ mod tests {
         // End-to-end: authored trigger bounds and connection -> trigger poll
         // -> delayed I/O queue -> native LogicState handler -> session store.
         let doc = fio_json::parse(
-            r#"{"version":5,"brushes":[{"pos":[0,64,0],"size":[128,128,128],"is_trigger":true,"trigger_type":"Multiple","name":"TouchZone","io_connections":[{"output":"OnStartTouch","target":"State","input":"SetValue","parameter":"count,1","delay":0.05,"fire_once":false}]}],"things":[{"type":"playerstart","pos":[0,64,0],"properties":{"name":"PlayerStart","primary":true,"creation_index":0,"angle":0}},{"type":"logicstate","pos":[0,0,0],"properties":{"type":"logic_state","name":"State","store_name":"play_test","initial_data":{"count":0}},"io_connections":[]}]}"#,
+            r#"{"version":5,"brushes":[{"pos":[0,64,0],"size":[128,128,128],"is_trigger":true,"trigger_type":"Multiple","trigger_poll_interval":0.25,"name":"TouchZone","io_connections":[{"output":"OnStartTouch","target":"State","input":"SetValue","parameter":"count,1","delay":0.05,"fire_once":false}]}],"things":[{"type":"playerstart","pos":[0,64,0],"properties":{"name":"PlayerStart","primary":true,"creation_index":0,"angle":0}},{"type":"logicstate","pos":[0,0,0],"properties":{"type":"logic_state","name":"State","store_name":"play_test","initial_data":{"count":0}},"io_connections":[]}]}"#,
         )
         .unwrap();
         let mut world = World::from_level(&doc).unwrap();
