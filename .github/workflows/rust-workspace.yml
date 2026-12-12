@@ -4,10 +4,14 @@ on:
   push:
     paths:
       - "fio-rs/**"
+      - "maps/**"
+      - "assets/**"
       - ".github/workflows/rust-workspace.yml"
   pull_request:
     paths:
       - "fio-rs/**"
+      - "maps/**"
+      - "assets/**"
       - ".github/workflows/rust-workspace.yml"
   workflow_dispatch:
 
