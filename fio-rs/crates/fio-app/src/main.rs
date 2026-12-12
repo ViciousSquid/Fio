@@ -229,7 +229,10 @@ impl ApplicationHandler for App {
                 };
                 self.frames += 1;
                 let last = self.max_frames.is_some_and(|n| self.frames >= n);
-                let stats = self.gfx.as_mut().and_then(|g| g.render(&cam, &self.transforms, last));
+                let stats = self
+                    .gfx
+                    .as_mut()
+                    .and_then(|g| g.render(&cam, &self.transforms, last));
                 if last {
                     if let Some((colours, frac)) = stats {
                         println!("fio-app: readback: {colours} unique colours, {:.1}% pixels differ from corner pixel", frac * 100.0);
