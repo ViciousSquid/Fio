@@ -323,6 +323,7 @@ impl MoverSystem {
                         }],
                         stop_before_outputs: true,
                         stop_after_outputs: false,
+                        carry_before_outputs: false,
                     };
                 }
                 state.origin = current;
