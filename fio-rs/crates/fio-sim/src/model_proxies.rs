@@ -161,7 +161,11 @@ fn candidate_paths(model_path: &str) -> Vec<PathBuf> {
     if portable.starts_with("assets/") {
         paths.push(Path::new("..").join(&portable));
         paths.push(Path::new("../../..").join(&portable));
-        paths.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../").join(&portable));
+        paths.push(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../")
+                .join(&portable),
+        );
     } else {
         paths.push(Path::new("assets/models").join(&portable));
         paths.push(Path::new("../assets/models").join(&portable));
