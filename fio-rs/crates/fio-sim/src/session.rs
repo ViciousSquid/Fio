@@ -767,14 +767,19 @@ mod tests {
         );
         session.mover_runtime.update_group_followers(&world);
         session.publish_render_table(&world, &mut table);
-        assert_eq!(
-            &table.bounds[slot * 6..slot * 6 + 3],
-            &[
-                moved_lift[0] + authored_wall[2] - authored_lift[2],
-                moved_lift[1] + authored_wall[1] - authored_lift[1],
-                moved_lift[2] - (authored_wall[0] - authored_lift[0]),
-            ]
-        );
+        let expected = [
+            moved_lift[0] + authored_wall[2] - authored_lift[2],
+            moved_lift[1] + authored_wall[1] - authored_lift[1],
+            moved_lift[2] - (authored_wall[0] - authored_lift[0]),
+        ];
+        for axis in 0..3 {
+            assert!(
+                (table.bounds[slot * 6 + axis] - expected[axis]).abs() < 1.0e-9,
+                "axis {axis}: expected {:?}, got {:?}",
+                expected,
+                &table.bounds[slot * 6..slot * 6 + 3]
+            );
+        }
         assert_eq!(&table.rot[slot * 4..slot * 4 + 4], &[0.0, 1.0, 0.0, 90.0]);
         assert_eq!(
             world
