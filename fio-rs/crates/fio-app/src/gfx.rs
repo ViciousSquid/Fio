@@ -21,7 +21,7 @@ struct BrushTransform { centre: vec4<f32>, rotation: vec4<f32> };
 fn rotate_axis_angle(v: vec3<f32>, spin: vec4<f32>) -> vec3<f32> {
     let angle = spin.w * 0.017453292519943295;
     let axis_len_sq = dot(spin.xyz, spin.xyz);
-    if (abs(angle) < 0.000001 || axis_len_sq < 0.000000000001) {
+    if (spin.w == 0.0 || axis_len_sq <= 0.000001) {
         return v;
     }
     let axis = normalize(spin.xyz);
@@ -45,8 +45,8 @@ struct VO {
     let transform = brush_transforms[slot];
     var world_position = p + (transform.centre.xyz - anchor);
     var world_normal = n;
-    if (abs(transform.rotation.w) >= 0.000001
-        && dot(transform.rotation.xyz, transform.rotation.xyz) >= 0.000000000001) {
+    if (transform.rotation.w != 0.0
+        && dot(transform.rotation.xyz, transform.rotation.xyz) > 0.000001) {
         world_position = transform.centre.xyz
             + rotate_axis_angle(p - anchor, transform.rotation);
         world_normal = normalize(rotate_axis_angle(n, transform.rotation));
