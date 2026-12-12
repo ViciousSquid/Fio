@@ -428,6 +428,40 @@ impl Gfx {
         self.far = (extent * 4.0).max(1000.0) as f32;
     }
 
+    /// Upload only the brush ranges changed by a same-topology edit.
+    ///
+    /// The CPU mesh has already checked that every affected range retains its
+    /// vertex and index counts. Structural or topology changes use the full
+    /// replace_mesh path, which recreates both buffers.
+    pub fn replace_mesh_rows(&mut self, mesh: &Mesh, rows: &[usize]) {
+        for &row in rows {
+            let Some(range) = mesh.brush_ranges.get(row).copied() else {
+                continue;
+            };
+            if range.vertex_count != 0 {
+                let start = range.vertex_start;
+                let end = start + range.vertex_count;
+                let data = vertex_bytes(&mesh.vertices[start..end]);
+                self.queue
+                    .write_buffer(&self.vbuf, (start * 52) as u64, &data);
+            }
+            if range.index_count != 0 {
+                let start = range.index_start;
+                let end = start + range.index_count;
+                let mut data = Vec::with_capacity(range.index_count * 4);
+                for index in &mesh.indices[start..end] {
+                    data.extend_from_slice(&index.to_ne_bytes());
+                }
+                self.queue
+                    .write_buffer(&self.ibuf, (start * 4) as u64, &data);
+            }
+        }
+        let extent = (0..3)
+            .map(|axis| (mesh.bounds.1[axis] - mesh.bounds.0[axis]).abs())
+            .fold(1.0, f64::max);
+        self.far = (extent * 4.0).max(1000.0) as f32;
+    }
+
     pub fn resize(&mut self, w: u32, h: u32) {
         if w == 0 || h == 0 {
             return;
