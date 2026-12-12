@@ -24,7 +24,7 @@ use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
 use fio_logic::{register_all_input_handlers, IoHost, IoManager};
-use fio_physics::{MoveInput, Player, Scene, SpatialGrid};
+use fio_physics::{Ground, MoveInput, Player, Scene, SpatialGrid};
 use fio_world::{Handle, Mode, ObjectRef, World};
 
 pub const TICK_HZ: f64 = 60.0;
@@ -337,7 +337,14 @@ impl PlaySession {
     fn advance_movers_and_doors(&mut self, world: &mut World) {
         let movers = self.mover_runtime.movers.clone();
         for handle in movers {
+            let before = self.mover_runtime.position_of(handle, world);
             let tick = self.mover_runtime.advance_mover(handle, world, TICK_DT);
+            let after = self.mover_runtime.position_of(handle, world);
+            if tick.carry_before_outputs {
+                if let (Some(before), Some(after)) = (before, after) {
+                    self.carry_grounded_player(handle, before, after);
+                }
+            }
             if tick.stop_before_outputs {
                 self.set_mover_start_off(world, handle);
             }
@@ -352,14 +359,35 @@ impl PlaySession {
             if tick.stop_after_outputs {
                 self.set_mover_start_off(world, handle);
             }
+            if !tick.carry_before_outputs {
+                if let (Some(before), Some(after)) = (before, after) {
+                    self.carry_grounded_player(handle, before, after);
+                }
+            }
         }
 
         let doors = self.mover_runtime.doors.clone();
         for handle in doors {
-            if let Some(output) = self.mover_runtime.advance_door(handle, world, TICK_DT) {
+            let before = self.mover_runtime.position_of(handle, world);
+            let output = self.mover_runtime.advance_door(handle, world, TICK_DT);
+            let after = self.mover_runtime.position_of(handle, world);
+            if let Some(output) = output {
                 self.dispatch_world_output(world, ObjectRef::Brush(handle), output, None);
             }
+            if let (Some(before), Some(after)) = (before, after) {
+                self.carry_grounded_player(handle, before, after);
+            }
         }
+    }
+
+    /// Translation-only platform carrying, matching mover_table._carry.
+    fn carry_grounded_player(&mut self, handle: Handle, before: [f64; 3], after: [f64; 3]) {
+        if !matches!(self.player.ground_object, Some(Ground::Brush(ground)) if ground == handle) {
+            return;
+        }
+        self.player.pos.x += (after[0] - before[0]) as f32;
+        self.player.pos.y += (after[1] - before[1]) as f32;
+        self.player.pos.z += (after[2] - before[2]) as f32;
     }
 
     fn dispatch_world_output(
@@ -769,6 +797,30 @@ mod tests {
         session.stop(&mut world);
         assert_eq!(world.mode, Mode::Edit);
         assert_eq!(world.to_level(), authored);
+    }
+
+    #[test]
+    fn player_is_carried_by_the_translation_of_the_brush_they_stand_on() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[
+                {"pos":[0,0,0],"size":[128,16,128],"is_mover":true,"start_on":false,"name":"Lift","id":"lift"}
+            ],"things":[
+                {"type":"playerstart","pos":[0,128,0],"properties":{"name":"PlayerStart","primary":true,"creation_index":0,"angle":0}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let mut session = PlaySession::start(&mut world).unwrap();
+        let lift = world.brushes.handle(0);
+        session.player.ground_object = Some(Ground::Brush(lift));
+        let before = session.player.pos;
+
+        session.carry_grounded_player(lift, [0.0, 0.0, 0.0], [10.0, 20.0, -30.0]);
+
+        assert_eq!(session.player.pos.x, before.x + 10.0);
+        assert_eq!(session.player.pos.y, before.y + 20.0);
+        assert_eq!(session.player.pos.z, before.z - 30.0);
+        session.stop(&mut world);
     }
 
     #[test]

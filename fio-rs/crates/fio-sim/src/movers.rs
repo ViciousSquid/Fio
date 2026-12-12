@@ -59,6 +59,7 @@ pub struct MoverTick {
     pub outputs: Vec<MoverOutput>,
     pub stop_before_outputs: bool,
     pub stop_after_outputs: bool,
+    pub carry_before_outputs: bool,
 }
 
 /// Session-owned mover and sliding-door state. Dropping this value drops
@@ -367,6 +368,7 @@ impl MoverSystem {
                     outputs,
                     stop_before_outputs: false,
                     stop_after_outputs: true,
+                    carry_before_outputs: true,
                 };
             }
 
@@ -391,7 +393,11 @@ impl MoverSystem {
                     self.path_states.insert(handle, state);
                 }
             }
-            MoverTick { outputs, ..MoverTick::default() }
+            MoverTick {
+                outputs,
+                carry_before_outputs: true,
+                ..MoverTick::default()
+            }
         } else {
             let t = state.lerp_t;
             let eased = if t < 0.5 {
@@ -406,7 +412,10 @@ impl MoverSystem {
             ];
             self.publish(handle, centre(record), position);
             self.path_states.insert(handle, state);
-            MoverTick::default()
+            MoverTick {
+                carry_before_outputs: true,
+                ..MoverTick::default()
+            }
         }
     }
 
@@ -465,6 +474,12 @@ impl MoverSystem {
 
     pub fn is_following_path(&self, handle: Handle) -> bool {
         self.path_states.contains_key(&handle)
+    }
+
+    /// Current mover/door centre, including a runtime transform when moved.
+    pub fn position_of(&self, handle: Handle, world: &World) -> Option<[f64; 3]> {
+        let record = world.brushes.record(handle)?;
+        Some(self.current_position(handle, record))
     }
 
     fn current_position(&self, handle: Handle, record: &Map) -> [f64; 3] {
