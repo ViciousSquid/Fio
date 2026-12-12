@@ -145,6 +145,42 @@ impl TransformTable {
         }
         changed
     }
+
+    /// Refresh one row from its authored placement after an editor change.
+    ///
+    /// Unlike a structural rebuild this preserves every slot address. It
+    /// updates centre + half extents and clears runtime spin; the Play
+    /// session republishes any live mover/door pose later in the same frame.
+    pub fn refresh_authored(&mut self, handle: Handle, bounds: [f64; 6]) -> bool {
+        let Some(&slot) = self.slots.get(&handle) else {
+            return false;
+        };
+        let start = slot * 6;
+        let rotation = slot * 4;
+        let mut changed = false;
+        for (current, next) in self.bounds[start..start + 6].iter_mut().zip(bounds) {
+            if *current != next {
+                *current = next;
+                changed = true;
+            }
+        }
+        if self.rot[rotation..rotation + 4] != [0.0; 4] {
+            self.rot[rotation..rotation + 4].fill(0.0);
+            changed = true;
+        }
+        if changed {
+            self.version = self.version.wrapping_add(1);
+            if self.version == 0 {
+                self.version = 1;
+                self.log.clear();
+            }
+            self.log.push_back((self.version, vec![slot]));
+            if self.log.len() > TRANSFORM_LOG_CAPACITY {
+                self.log.pop_front();
+            }
+        }
+        changed
+    }
 }
 
 #[cfg(test)]
@@ -180,6 +216,47 @@ mod tests {
         assert!(!table.write_transform(handle(9, 4), [11.0, 22.0, 33.0], None));
         assert_eq!(table.transform_version(), version);
         assert_eq!(&table.rot[4..8], &[0.0, 1.0, 0.0, 45.0]);
+    }
+
+    #[test]
+    fn authored_refresh_updates_one_row_and_clears_runtime_spin() {
+        use fio_json::{parse, Value};
+
+        let doc = parse(
+            r#"{"brushes":[
+                {"id":"a","pos":[0,0,0],"size":[8,8,8]},
+                {"id":"b","pos":[32,0,0],"size":[16,16,16]}
+            ],"things":[]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let brush = world.brushes.handle(1);
+        let mut table = TransformTable::from_world(&world);
+        assert!(table.write_transform(
+            brush,
+            [100.0, 200.0, 300.0],
+            Some([0.0, 1.0, 0.0, 45.0]),
+        ));
+        let version = table.transform_version();
+
+        assert!(world.set_brush_field(
+            brush,
+            "pos",
+            Value::vec3([64.0, 12.0, -8.0]),
+        ));
+        assert!(world.set_brush_field(
+            brush,
+            "size",
+            Value::vec3([20.0, 10.0, 6.0]),
+        ));
+        let record = world.brushes.record(brush).unwrap();
+        let expected = authored_box(record, &Solve);
+        assert!(table.refresh_authored(brush, expected));
+
+        assert_eq!(&table.bounds[6..12], &expected);
+        assert_eq!(&table.rot[4..8], &[0.0; 4]);
+        assert_eq!(table.changes_since(version), Some(vec![1]));
+        assert_eq!(table.generation, 1);
     }
 
     #[test]

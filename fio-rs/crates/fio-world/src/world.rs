@@ -37,6 +37,8 @@ pub struct World {
     pub mode: Mode,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
+    /// Brush-only structural epoch. Entity edits must not invalidate brush rows.
+    pub brush_epoch: u64,
 }
 
 const BRUSHES: &str = "brushes";
@@ -153,6 +155,7 @@ impl World {
             self.id_index.entry(id).or_insert(ObjectRef::Brush(h));
         }
         self.epoch += 1;
+        self.brush_epoch += 1;
         h
     }
 
@@ -189,6 +192,7 @@ impl World {
             }
         }
         self.epoch += 1;
+        self.brush_epoch += 1;
         Some(rec)
     }
 
@@ -381,6 +385,23 @@ mod tests {
         assert!(w.things.flags[0] & crate::store::thing_flags::HIDDEN != 0);
         w.remove_thing_property(h, "hidden");
         assert_eq!(w.things.flags[0] & crate::store::thing_flags::HIDDEN, 0);
+    }
+
+    #[test]
+    fn brush_structural_epoch_ignores_entity_changes() {
+        let v = parse(r#"{"brushes":[{"id":"a","pos":[0,0,0]}],"things":[]}"#).unwrap();
+        let mut world = World::from_level(&v).unwrap();
+        let initial = world.brush_epoch;
+        let thing = parse(r#"{"type":"light","pos":[0,0,0],"properties":{}}"#).unwrap();
+        world.add_thing_record(thing.as_object().unwrap());
+        assert_eq!(world.brush_epoch, initial);
+
+        let brush = parse(r#"{"id":"b","pos":[8,0,0]}"#)
+            .unwrap().as_object().unwrap().clone();
+        let added = world.add_brush(brush);
+        assert_eq!(world.brush_epoch, initial + 1);
+        assert!(world.remove_brush(added).is_some());
+        assert_eq!(world.brush_epoch, initial + 2);
     }
 
     #[test]

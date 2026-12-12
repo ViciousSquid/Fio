@@ -22,9 +22,22 @@ pub struct Vertex {
     pub slot: u32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BrushRange {
+    pub vertex_start: usize,
+    pub vertex_count: usize,
+    pub index_start: usize,
+    pub index_count: usize,
+    /// Bounds contributed by this brush, used to update the mesh bounds
+    /// without walking all vertices after a row-local refresh.
+    pub bounds: Option<([f64; 3], [f64; 3])>,
+}
+
 pub struct Mesh {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    /// One contiguous vertex/index range for each BrushStore row.
+    pub brush_ranges: Vec<BrushRange>,
     pub brushes_total: usize,
     pub brushes_drawn: usize,
     pub bounds: ([f64; 3], [f64; 3]),
@@ -151,74 +164,192 @@ pub fn transform_vertex(
     )
 }
 
+#[derive(Default)]
+struct BrushMesh {
+    vertices: Vec<Vertex>,
+    /// Indices relative to this brush's first vertex.
+    indices: Vec<u32>,
+    bounds: Option<([f64; 3], [f64; 3])>,
+}
+
+fn build_brush_mesh(rec: &fio_json::Map, flags: u16, row: usize) -> BrushMesh {
+    let mut mesh = BrushMesh::default();
+    if flags & (bf::HIDDEN | bf::DISABLED | bf::TRIGGER | bf::WATER) != 0
+        || kinds::is_water_or_fog(rec)
+        || kinds::is_gravity_volume(rec)
+        || faces::is_clip(rec)
+        || faces::solid_tool_kind(rec).is_some()
+        || brush::is_curve(rec)
+    {
+        return mesh;
+    }
+
+    let solver = brush::Solve;
+    let Some(shape) = brush::get_shape(rec, &solver) else {
+        return mesh;
+    };
+    if !shape.is_valid() {
+        return mesh;
+    }
+    let authored = authored_box(rec, &solver);
+    let anchor = [authored[0] as f32, authored[1] as f32, authored[2] as f32];
+
+    let mut lo = [f64::MAX; 3];
+    let mut hi = [f64::MIN; 3];
+    let mut has_bounds = false;
+    for face in shape.faces() {
+        let tex = face.texture_str().unwrap_or("");
+        if !tex.is_empty() && faces::is_tool_texture(tex) {
+            continue;
+        }
+        if face.indices.len() < 3 {
+            continue;
+        }
+        let col = colour_for(tex);
+        let normal = [
+            face.normal.x as f32,
+            face.normal.y as f32,
+            face.normal.z as f32,
+        ];
+        let base = mesh.vertices.len() as u32;
+        for &i in face.indices {
+            let p = shape.mesh.verts[i as usize];
+            let point = [p.x, p.y, p.z];
+            for axis in 0..3 {
+                lo[axis] = lo[axis].min(point[axis]);
+                hi[axis] = hi[axis].max(point[axis]);
+            }
+            has_bounds = true;
+            mesh.vertices.push(Vertex {
+                position: [p.x as f32, p.y as f32, p.z as f32],
+                normal,
+                colour: col,
+                anchor,
+                slot: row as u32,
+            });
+        }
+        for triangle in 1..face.indices.len() as u32 - 1 {
+            mesh.indices
+                .extend([base, base + triangle, base + triangle + 1]);
+        }
+    }
+    if has_bounds {
+        mesh.bounds = Some((lo, hi));
+    }
+    mesh
+}
+
+/// Replace the geometry for selected rows when their vertex and index counts
+/// are unchanged. A topology/visibility change returns false without
+/// modifying the mesh, allowing the caller to fall back to a full rebuild.
+///
+/// This is the Rust equivalent of Python RenderTable's row-local refresh
+/// discipline: unchanged rows keep their existing ranges; only named rows
+/// are re-resolved. Structural row changes are handled by the caller.
+pub fn refresh_brush_rows(mesh: &mut Mesh, world: &World, rows: &[usize]) -> bool {
+    if mesh.brush_ranges.len() != world.brushes.len() {
+        return false;
+    }
+
+    let mut rows = rows.to_vec();
+    rows.sort_unstable();
+    rows.dedup();
+
+    // Prepare every replacement first. A failed count check must not leave a
+    // partially updated mesh behind.
+    let mut replacements = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(record) = world.brushes.records.get(row) else {
+            return false;
+        };
+        let Some(&flags) = world.brushes.flags.get(row) else {
+            return false;
+        };
+        let replacement = build_brush_mesh(record, flags, row);
+        let range = mesh.brush_ranges[row];
+        if replacement.vertices.len() != range.vertex_count
+            || replacement.indices.len() != range.index_count
+        {
+            return false;
+        }
+        replacements.push((row, replacement));
+    }
+
+    for (row, replacement) in replacements {
+        let range = mesh.brush_ranges[row];
+        let vertex_end = range.vertex_start + range.vertex_count;
+        mesh.vertices[range.vertex_start..vertex_end]
+            .copy_from_slice(&replacement.vertices);
+
+        let index_end = range.index_start + range.index_count;
+        for (destination, local) in mesh.indices[range.index_start..index_end]
+            .iter_mut()
+            .zip(replacement.indices)
+        {
+            *destination = range.vertex_start as u32 + local;
+        }
+        mesh.brush_ranges[row].bounds = replacement.bounds;
+    }
+
+    mesh.brushes_drawn = mesh
+        .brush_ranges
+        .iter()
+        .filter(|range| range.vertex_count != 0)
+        .count();
+
+    // One compact pass over brush rows, not all mesh vertices.
+    let mut lo = [f64::MAX; 3];
+    let mut hi = [f64::MIN; 3];
+    for (row_lo, row_hi) in mesh.brush_ranges.iter().filter_map(|r| r.bounds) {
+        for axis in 0..3 {
+            lo[axis] = lo[axis].min(row_lo[axis]);
+            hi[axis] = hi[axis].max(row_hi[axis]);
+        }
+    }
+    mesh.bounds = (lo, hi);
+    true
+}
+
+/// Build the static brush mesh in BrushStore order. Each row owns a
+/// contiguous range, so same-topology edits can patch just that range.
 pub fn build_mesh(world: &World) -> Mesh {
-    let mut m = Mesh {
+    let mut mesh = Mesh {
         vertices: vec![],
         indices: vec![],
+        brush_ranges: Vec::with_capacity(world.brushes.len()),
         brushes_total: world.brushes.len(),
         brushes_drawn: 0,
         bounds: ([f64::MAX; 3], [f64::MIN; 3]),
     };
-    let solver = brush::Solve;
-    for (row, rec) in world.brushes.records.iter().enumerate() {
-        let f = world.brushes.flags[row];
-        if f & (bf::HIDDEN | bf::DISABLED | bf::TRIGGER | bf::WATER) != 0
-            || kinds::is_water_or_fog(rec)
-            || kinds::is_gravity_volume(rec)
-            || faces::is_clip(rec)
-            || faces::solid_tool_kind(rec).is_some()
-            || brush::is_curve(rec)
-        {
-            continue;
+
+    for (row, record) in world.brushes.records.iter().enumerate() {
+        let part = build_brush_mesh(record, world.brushes.flags[row], row);
+        let vertex_start = mesh.vertices.len();
+        let index_start = mesh.indices.len();
+        for local in part.indices {
+            mesh.indices.push(vertex_start as u32 + local);
         }
-        let Some(shape) = brush::get_shape(rec, &solver) else {
-            continue;
-        };
-        if !shape.is_valid() {
-            continue;
+        let vertex_count = part.vertices.len();
+        let index_count = mesh.indices.len() - index_start;
+        if let Some((lo, hi)) = part.bounds {
+            for axis in 0..3 {
+                mesh.bounds.0[axis] = mesh.bounds.0[axis].min(lo[axis]);
+                mesh.bounds.1[axis] = mesh.bounds.1[axis].max(hi[axis]);
+            }
         }
-        let authored = authored_box(rec, &solver);
-        let anchor = [authored[0] as f32, authored[1] as f32, authored[2] as f32];
-        let mut drawn = false;
-        for face in shape.faces() {
-            let tex = face.texture_str().unwrap_or("");
-            if !tex.is_empty() && faces::is_tool_texture(tex) {
-                continue;
-            }
-            if face.indices.len() < 3 {
-                continue;
-            }
-            let col = colour_for(tex);
-            let n = [
-                face.normal.x as f32,
-                face.normal.y as f32,
-                face.normal.z as f32,
-            ];
-            let base = m.vertices.len() as u32;
-            for &i in face.indices {
-                let p = shape.mesh.verts[i as usize];
-                for (k, v) in [p.x, p.y, p.z].into_iter().enumerate() {
-                    m.bounds.0[k] = m.bounds.0[k].min(v);
-                    m.bounds.1[k] = m.bounds.1[k].max(v);
-                }
-                m.vertices.push(Vertex {
-                    position: [p.x as f32, p.y as f32, p.z as f32],
-                    normal: n,
-                    colour: col,
-                    anchor,
-                    slot: row as u32,
-                });
-            }
-            for t in 1..face.indices.len() as u32 - 1 {
-                m.indices.extend([base, base + t, base + t + 1]);
-            }
-            drawn = true;
+        if vertex_count != 0 {
+            mesh.brushes_drawn += 1;
         }
-        if drawn {
-            m.brushes_drawn += 1;
-        }
+        mesh.brush_ranges.push(BrushRange {
+            vertex_start,
+            vertex_count,
+            index_start,
+            index_count,
+            bounds: part.bounds,
+        });
+        mesh.vertices.extend(part.vertices);
     }
-    m
+    mesh
 }
 
 #[cfg(test)]
@@ -238,6 +369,59 @@ mod tests {
                 actual
             );
         }
+    }
+
+    #[test]
+    fn same_topology_brush_edit_refreshes_only_its_mesh_range() {
+        use fio_json::Value;
+
+        let doc = parse(
+            r#"{"brushes":[
+                {"id":"a","pos":[0,0,0],"size":[8,8,8]},
+                {"id":"b","pos":[32,0,0],"size":[8,8,8]}
+            ],"things":[]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let mut mesh = build_mesh(&world);
+        assert_eq!(mesh.brush_ranges.len(), 2);
+        let first = mesh.brush_ranges[0];
+        let second = mesh.brush_ranges[1];
+        let first_position = mesh.vertices[first.vertex_start].position;
+        let old_second = mesh.vertices[second.vertex_start].position;
+
+        let b = world.brushes.handle(1);
+        assert!(world.set_brush_field(b, "pos", Value::vec3([64.0, 0.0, 0.0])));
+        assert!(super::refresh_brush_rows(&mut mesh, &world, &[1, 1]));
+
+        assert_eq!(mesh.vertices[first.vertex_start].position, first_position);
+        assert_ne!(mesh.vertices[second.vertex_start].position, old_second);
+        assert_eq!(mesh.brush_ranges[1].vertex_count, second.vertex_count);
+        assert_eq!(mesh.brushes_drawn, 2);
+    }
+
+    #[test]
+    fn row_refresh_falls_back_atomically_when_topology_changes() {
+        use fio_json::Value;
+
+        let doc = parse(
+            r#"{"brushes":[
+                {"id":"a","pos":[0,0,0],"size":[8,8,8]},
+                {"id":"b","pos":[32,0,0],"size":[8,8,8]}
+            ],"things":[]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let mut mesh = build_mesh(&world);
+        let before = mesh.vertices[mesh.brush_ranges[1].vertex_start].position;
+
+        let b = world.brushes.handle(1);
+        assert!(world.set_brush_field(b, "hidden", Value::Bool(true)));
+        assert!(!super::refresh_brush_rows(&mut mesh, &world, &[1]));
+
+        // The unsuccessful patch did not partially apply the visibility edit.
+        assert_eq!(mesh.vertices[mesh.brush_ranges[1].vertex_start].position, before);
+        assert_eq!(mesh.brushes_drawn, 2);
     }
 
     #[test]
