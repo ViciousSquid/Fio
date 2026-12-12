@@ -414,10 +414,9 @@ mod tests {
 
     #[test]
     fn brush_edits_and_structural_changes_invalidate_render_data() {
-        let level = fio_json::parse(
-            r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#,
-        )
-        .unwrap();
+        let level =
+            fio_json::parse(r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#)
+                .unwrap();
         let mut world = World::from_level(&level).unwrap();
         let cursor: Cursor = world.subscribe_brushes(ALL);
         let epoch = world.epoch;
@@ -439,13 +438,11 @@ mod tests {
             world.drain_brushes(cursor),
         ));
 
-        let second = fio_json::parse(
-            r#"{"id":"brush-b","pos":[32,0,0],"size":[8,8,8]}"#,
-        )
-        .unwrap()
-        .as_object()
-        .unwrap()
-        .clone();
+        let second = fio_json::parse(r#"{"id":"brush-b","pos":[32,0,0],"size":[8,8,8]}"#)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone();
         world.add_brush(second);
         assert!(render_data_dirty(
             current_epoch,
