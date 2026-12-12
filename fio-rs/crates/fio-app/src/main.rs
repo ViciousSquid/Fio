@@ -13,7 +13,7 @@
 mod gfx;
 
 use fio_app::mapview;
-use fio_app::play::{Held, PlaySession, TICK_DT};
+use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
 use fio_world::World;
 use gfx::{Camera, Gfx};
 use std::collections::HashSet;
@@ -48,7 +48,7 @@ struct App {
     gfx: Option<Gfx>,
 }
 
-fn camera_from_eye(e: &fio_app::play::Eye) -> Camera {
+fn camera_from_eye(e: &Eye) -> Camera {
     // Eye dir (sin a·cos p, sin p, cos a·cos p) == Camera dir
     // (cos y·cos p, sin p, sin y·cos p) for y = pi/2 - a.
     Camera {
