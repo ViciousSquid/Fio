@@ -125,7 +125,11 @@ def build(rows=10, out_path=OUT):
     data['things'] = [start] + things.out
     with open(out_path, 'w') as handle:
         json.dump(data, handle, separators=(',', ':'))
-    print('%s: %d brushes, %d things, %d terminals' % (os.path.relpath(out_path, ROOT), len(data['brushes']),
+    try:
+        display_path = os.path.relpath(out_path, ROOT)
+    except ValueError:  # Windows temp directories can be on another drive.
+        display_path = os.path.abspath(out_path)
+    print('%s: %d brushes, %d things, %d terminals' % (display_path, len(data['brushes']),
                                                        len(data['things']), count))
 
 
