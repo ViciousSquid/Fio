@@ -673,25 +673,26 @@ impl MoverSystem {
             let Some(record) = world.brushes.record(handle) else {
                 continue;
             };
-            let Some((phase, progress, waiting)) = self.door_states.get(&handle).map(|state| {
-                (state.phase, state.progress, state.waiting_for_clear)
+            let Some((phase, waiting)) = self.door_states.get(&handle).map(|state| {
+                (state.phase, state.waiting_for_clear)
             }) else {
                 continue;
             };
-            if waiting && phase != DoorPhase::Stopped {
+            // A manual Open/Close/Reverse clears the waiting marker on its
+            // next pass. Only a still-stopped waiting row is tested as paused.
+            let waiting_stopped = waiting && phase == DoorPhase::Stopped;
+            if waiting && !waiting_stopped {
                 if let Some(state) = self.door_states.get_mut(&handle) {
                     state.waiting_for_clear = false;
                 }
             }
-            if !matches!(phase, DoorPhase::Opening | DoorPhase::Closing)
-                && !(waiting && phase == DoorPhase::Stopped)
-            {
+            if !matches!(phase, DoorPhase::Opening | DoorPhase::Closing) && !waiting_stopped {
                 continue;
             }
             let opening = phase != DoorPhase::Closing;
             let blocked = self.door_would_block(handle, record, opening, delta, players);
 
-            if waiting {
+            if waiting_stopped {
                 if !blocked {
                     if let Some(state) = self.door_states.get_mut(&handle) {
                         state.phase = DoorPhase::Opening;
@@ -745,7 +746,6 @@ impl MoverSystem {
                     }
                 }
             }
-            let _ = progress;
         }
         outputs
     }
@@ -1179,7 +1179,7 @@ mod tests {
     #[test]
     fn closing_swing_door_reopens_instead_of_entering_the_player() {
         let w = world(
-            r#"{"pos":[-64,88,208],"size":[128,176,8],"is_door":true,"door_mode":"swing","door_swing_side":"positive","door_speed":200,"open_time":0.0}"#,
+            r#"{"pos":[-64,88,208],"size":[128,176,8],"is_door":true,"door_mode":"swing","door_swing_side":"positive","door_speed":200,"open_time":10.0}"#,
         );
         let h = w.brushes.handle(0);
         let mut movers = MoverSystem::new(&w);
@@ -1190,6 +1190,7 @@ mod tests {
         }
         // Let the open timer transition to Closing, then place a player in
         // the next pose's sweep.
+        movers.door_states.get_mut(&h).unwrap().open_timer = 0.0;
         movers.advance_door(h, &w, 1.0 / 60.0);
         assert_eq!(movers.door_states[&h].phase, DoorPhase::Closing);
         let mut outputs = Vec::new();
@@ -1203,6 +1204,56 @@ mod tests {
         }
         assert_eq!(outputs.iter().map(|event| event.output).collect::<Vec<_>>(), ["OnOpen"]);
         assert_eq!(movers.door_states[&h].phase, DoorPhase::Opening);
+    }
+
+    #[test]
+    fn sliding_door_waits_when_the_next_translation_enters_the_player() {
+        let w = world(
+            r#"{"pos":[0,100,0],"size":[64,64,64],"is_door":true,"door_direction":"east","door_speed":128,"door_distance":128}"#,
+        );
+        let h = w.brushes.handle(0);
+        let mut movers = MoverSystem::new(&w);
+        assert_eq!(movers.door_input(h, "open"), Some("OnOpen"));
+        let outputs = movers.give_way(
+            &w,
+            &[DoorBlocker {
+                pos: [30.0, 100.0, 0.0],
+                half: [16.0, 32.0, 16.0],
+                ground: None,
+            }],
+            1.0 / 60.0,
+        );
+        assert!(outputs.is_empty());
+        assert_eq!(movers.door_states[&h].phase, DoorPhase::Stopped);
+        assert!(movers.door_states[&h].waiting_for_clear);
+    }
+
+    #[test]
+    fn linked_closing_leaves_reverse_together_when_one_is_blocked() {
+        let doc = parse(
+            r#"{"version":5,"brushes":[
+                {"pos":[-64,88,208],"size":[128,176,8],"is_door":true,"door_mode":"swing","door_swing_side":"positive","door_speed":200,"door_link":"shaft"},
+                {"pos":[200,88,208],"size":[128,176,8],"is_door":true,"door_mode":"swing","door_swing_side":"positive","door_speed":200,"door_link":"shaft"}
+            ],"things":[]}"#,
+        ).unwrap();
+        let w = World::from_level(&doc).unwrap();
+        let first = w.brushes.handle(0);
+        let second = w.brushes.handle(1);
+        let mut movers = MoverSystem::new(&w);
+        for handle in [first, second] {
+            let state = movers.door_states.get_mut(&handle).unwrap();
+            state.phase = DoorPhase::Closing;
+            state.progress = 0.8;
+            state.swing_side = 1.0;
+        }
+        let events = movers.give_way(&w, &[player_blocker(300.0, None)], 1.0 / 60.0);
+        assert_eq!(
+            events.iter().map(|event| event.source).collect::<Vec<_>>(),
+            [ObjectRef::Brush(first), ObjectRef::Brush(second)]
+        );
+        assert!(events.iter().all(|event| event.output == "OnOpen"));
+        assert_eq!(movers.door_states[&first].phase, DoorPhase::Opening);
+        assert_eq!(movers.door_states[&second].phase, DoorPhase::Opening);
     }
 
     #[test]
