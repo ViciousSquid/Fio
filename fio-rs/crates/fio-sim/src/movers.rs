@@ -186,7 +186,11 @@ fn swing_transform(record: &Map, progress: f64, side: f64) -> Option<Runtime> {
         original[1] - hinge[1],
         original[2] - hinge[2],
     ];
-    let (tx, tz) = if thin_axis == 0 { (1.0, 0.0) } else { (0.0, 1.0) };
+    let (tx, tz) = if thin_axis == 0 {
+        (1.0, 0.0)
+    } else {
+        (0.0, 1.0)
+    };
     let push = (v[2] * tx - v[0] * tz) * side;
     let theta = (if push >= 0.0 { 1.0 } else { -1.0 }) * angle * progress;
     let (sin, cos) = theta.to_radians().sin_cos();
@@ -649,19 +653,26 @@ impl MoverSystem {
         world: &World,
         at: Option<[f64; 3]>,
     ) -> Option<&'static str> {
-        let should_open = self.door_states.get(&handle).is_some_and(|state| match input {
-            "open" => matches!(state.phase, DoorPhase::Closed | DoorPhase::Closing | DoorPhase::Stopped),
-            "toggle" => state.phase == DoorPhase::Closed,
-            "reverse" => {
-                matches!(state.phase, DoorPhase::Closed | DoorPhase::Closing)
-                    || (state.phase == DoorPhase::Stopped && state.progress < 0.5)
-            }
-            _ => false,
-        });
+        let should_open = self
+            .door_states
+            .get(&handle)
+            .is_some_and(|state| match input {
+                "open" => matches!(
+                    state.phase,
+                    DoorPhase::Closed | DoorPhase::Closing | DoorPhase::Stopped
+                ),
+                "toggle" => state.phase == DoorPhase::Closed,
+                "reverse" => {
+                    matches!(state.phase, DoorPhase::Closed | DoorPhase::Closing)
+                        || (state.phase == DoorPhase::Stopped && state.progress < 0.5)
+                }
+                _ => false,
+            });
         if should_open {
-            if let (Some(record), Some(state)) =
-                (world.brushes.record(handle), self.door_states.get_mut(&handle))
-            {
+            if let (Some(record), Some(state)) = (
+                world.brushes.record(handle),
+                self.door_states.get_mut(&handle),
+            ) {
                 aim_swing(record, state, at);
             }
         }
@@ -871,10 +882,12 @@ mod tests {
         assert!((runtime.centre[2] - 140.0).abs() < 1e-6, "{runtime:?}");
         assert_eq!(runtime.axis, [0.0, 1.0, 0.0]);
         assert!((runtime.angle - 90.0).abs() < 1e-6);
-        let half = fio_geometry::placement::turned_half(
-            64.0, 88.0, 4.0, runtime.axis, runtime.angle,
+        let half =
+            fio_geometry::placement::turned_half(64.0, 88.0, 4.0, runtime.axis, runtime.angle);
+        assert!(
+            (half[0] - 4.0).abs() < 1e-6 && (half[2] - 64.0).abs() < 1e-6,
+            "{half:?}"
         );
-        assert!((half[0] - 4.0).abs() < 1e-6 && (half[2] - 64.0).abs() < 1e-6, "{half:?}");
         assert_eq!(
             w.brushes.record(h).unwrap().get("pos").unwrap().as_vec3(),
             Some([-64.0, 88.0, 208.0])
@@ -920,7 +933,10 @@ mod tests {
         let progress = (200.0 * 10.0 / 60.0) / arc;
         let expected_angle = 90.0 * progress;
         let actual = movers.runtime_table.entries[&h].angle;
-        assert!((actual - expected_angle).abs() < 1e-9, "{actual} != {expected_angle}");
+        assert!(
+            (actual - expected_angle).abs() < 1e-9,
+            "{actual} != {expected_angle}"
+        );
     }
 
     #[test]
