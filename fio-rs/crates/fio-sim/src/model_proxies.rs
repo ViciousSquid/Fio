@@ -497,10 +497,12 @@ mod tests {
         let built = build_model_proxy(&props("aabb"), [10.0, 100.0, 20.0]).unwrap();
         assert_eq!(built.mode, "aabb");
         assert!((built.centre[0] - 10.0).abs() < 1.0e-4);
-        assert!((built.centre[1] - 132.130).abs() < 0.2);
+        // Python obj_vertices(float32) -> model_bounds -> model_world_box:
+        // raw Y bounds are -0.000003..65.181944, so the centre is 132.59097.
+        assert!((built.centre[1] - 132.591).abs() < 0.2);
         assert!((built.centre[2] - 20.0).abs() < 1.0e-4);
         let size = built.record.get("size").and_then(Value::as_vec3).unwrap();
-        assert!((size[1] - 64.3).abs() < 1.0);
+        assert!((size[1] - 65.18195).abs() < 0.2);
     }
 
     #[test]
