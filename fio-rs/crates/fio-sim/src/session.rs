@@ -741,14 +741,15 @@ mod tests {
             {
                 followers.push((
                     world.brushes.handle(row),
-                    fio_geometry::placement::authored_box(
-                        record,
-                        &fio_geometry::brush::Solve,
-                    ),
+                    fio_geometry::placement::authored_box(record, &fio_geometry::brush::Solve),
                 ));
             }
         }
-        assert_eq!(followers.len(), 7, "fixture should have seven LiftCar followers");
+        assert_eq!(
+            followers.len(),
+            7,
+            "fixture should have seven LiftCar followers"
+        );
 
         let mut session = PlaySession::start(&mut world).expect("elevator map has a PlayerStart");
         for (handle, _) in &followers {
