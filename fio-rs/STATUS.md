@@ -151,7 +151,7 @@ without embedding a developer machine's absolute checkout path.
 * `fio-app` owns a `TransformTable` built in BrushStore row order. After each fixed-step advance, it calls `PlaySession::publish_render_table` before drawing. Stopping Play rebuilds the table from authored World poses, so the next frame returns to rest.
 * `fio-app::Gfx` exposes the table as a read-only vertex-stage storage buffer. Its 32-byte row is centre vec4 + axis/angle vec4; changed rows are uploaded from `TransformTable::changes_since`, contiguous slots are coalesced, and a generation/row-count change refreshes the full buffer.
 * The vertex shader applies centre displacement to translations and Rodrigues axis-angle rotation to positions and normals. This matches Python's `RenderTable.bounds` / `rot` convention and the mover publication order: the centre follows the hinge arc while the spin turns the leaf about its authored centre.
-* `mapview::transform_vertex` is the CPU reference for the WGSL operation. Tests cover a translated mover and a 90-degree Y-axis swing pose, including the normal.
+* `mapview::transform_vertex` is the CPU reference for the WGSL operation. Tests cover translation, a 90-degree Y-axis swing pose (including normals), the Python `MIN_AXIS = 0.001` degenerate-axis guard, and the rule that any non-zero angle is retained.
 * Not yet verified: interactive visual appearance on a real map or a door/lift driven through the complete app input path. The viewer still builds one static brush mesh at load; live editor geometry changes/reindexing and the full material/geometry frame tables remain later work.
 
 ## Next step — validate and extend the live render path
