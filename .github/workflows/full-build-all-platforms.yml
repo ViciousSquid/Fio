@@ -599,6 +599,10 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # The hosted image's optional Microsoft feed can intermittently return
+          # 403. Fio uses Ubuntu packages only, so this unrelated feed must not
+          # prevent apt from refreshing the Ubuntu package indexes.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -iname '*microsoft*' -print -delete
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1 libegl1 libxkbcommon-x11-0 libdbus-1-3 libxcb-xinerama0 libxcb-cursor0 libglib2.0-0 patchelf
 
