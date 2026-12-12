@@ -405,31 +405,35 @@ fn main() {
     el.run_app(&mut app).expect("run");
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::render_data_dirty;
-    use fio_world::journal::{ALL, Cursor, Drained};
+    use fio_world::journal::{Cursor, Drained, ALL};
     use fio_world::World;
 
     #[test]
     fn brush_edits_and_structural_changes_invalidate_render_data() {
-        let level =
-            fio_json::parse(r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#)
-                .unwrap();
+        let level = fio_json::parse(
+            r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#,
+        )
+        .unwrap();
         let mut world = World::from_level(&level).unwrap();
         let cursor: Cursor = world.subscribe_brushes(ALL);
         let epoch = world.epoch;
 
-        assert!(!render_data_dirty(epoch, world.epoch, Drained::Rows(vec![])));
+        assert!(!render_data_dirty(
+            epoch,
+            world.epoch,
+            Drained::Rows(vec![])
+        ));
 
         let brush = world.brushes.handle(0);
-        assert!(world.set_brush_field(
-            brush,
-            "size",
-            fio_json::Value::vec3([16.0, 8.0, 8.0]),
+        assert!(world.set_brush_field(brush, "size", fio_json::Value::vec3([16.0, 8.0, 8.0]),));
+        assert!(render_data_dirty(
+            epoch,
+            world.epoch,
+            world.drain_brushes(cursor)
         ));
-        assert!(render_data_dirty(epoch, world.epoch, world.drain_brushes(cursor)));
 
         let current_epoch = world.epoch;
         assert!(!render_data_dirty(
