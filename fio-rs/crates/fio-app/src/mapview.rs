@@ -373,6 +373,23 @@ mod tests {
     }
 
     #[test]
+    fn temporary_group_model_collision_brush_is_not_rendered() {
+        let doc = parse(
+            r#"{"version":5,"brushes":[
+                {"id":"proxy","pos":[0,0,0],"size":[32,32,32],
+                 "_model_collision":true,"_group_model_proxy":true}
+            ],"things":[]}"#,
+        )
+        .unwrap();
+        let world = World::from_level(&doc).unwrap();
+        let mesh = build_mesh(&world);
+        assert_eq!(mesh.brushes_total, 1);
+        assert_eq!(mesh.brushes_drawn, 0);
+        assert!(mesh.vertices.is_empty());
+        assert!(mesh.indices.is_empty());
+    }
+
+    #[test]
     fn same_topology_brush_edit_refreshes_only_its_mesh_range() {
         use fio_json::Value;
 
