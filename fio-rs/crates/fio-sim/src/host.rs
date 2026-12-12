@@ -7,13 +7,14 @@ use fio_logic::connection::OutputConnection;
 use fio_logic::groups::GroupScene;
 use fio_logic::store::{LogicStateMut, StoreRegistry};
 use fio_logic::{
-    Contact, EntityKind, EntityRef, HostEvent, IoHost, PlayerView, TriggerEvent, TriggerHost,
+    Contact, EntityKind, EntityRef, HostEvent, HostInput, IoHost, IoManager, PlayerView, TriggerEvent, TriggerHost,
 };
 use fio_math::Vec3;
 use fio_physics::Player;
 use fio_world::{ObjectRef, World};
 
 use crate::index::EntityIndex;
+use crate::movers::MoverSystem;
 use crate::writes::WriteLog;
 
 /// One tick's host view. It borrows the live world and session state; no
@@ -23,6 +24,7 @@ pub(crate) struct WorldIoHost<'a> {
     index: &'a mut EntityIndex,
     write_log: &'a mut WriteLog,
     player: &'a mut Player,
+    movers: &'a mut MoverSystem,
     pub collision_dirty: bool,
 }
 
@@ -32,12 +34,14 @@ impl<'a> WorldIoHost<'a> {
         index: &'a mut EntityIndex,
         write_log: &'a mut WriteLog,
         player: &'a mut Player,
+        movers: &'a mut MoverSystem,
     ) -> Self {
         Self {
             world,
             index,
             write_log,
             player,
+            movers,
             collision_dirty: false,
         }
     }
@@ -192,6 +196,54 @@ impl IoHost for WorldIoHost<'_> {
     fn queue_console_command(&mut self, _command: &str) {
         // Console command execution belongs to fio-app presentation.
     }
+
+    fn handle_input(&mut self, io: &mut IoManager, call: &HostInput<'_>) -> Result<(), String> {
+        let handle = self
+            .index
+            .brush_handle(call.target)
+            .ok_or_else(|| format!("{} input requires a brush", call.entity_type))?;
+
+        match call.entity_type {
+            "door" => {
+                if let Some(output) = self.movers.door_input(handle, call.input) {
+                    io.fire_output(self, call.target, output, None, None);
+                }
+                Ok(())
+            }
+            "mover" => match call.input {
+                "open" => {
+                    self.movers.set_mover_forward(handle, true);
+                    self.props_mut(call.target)
+                        .ok_or_else(|| "mover has no properties".to_string())?
+                        .insert("start_on", Value::Bool(true));
+                    Ok(())
+                }
+                "close" => {
+                    self.movers.set_mover_forward(handle, false);
+                    self.props_mut(call.target)
+                        .ok_or_else(|| "mover has no properties".to_string())?
+                        .insert("start_on", Value::Bool(true));
+                    Ok(())
+                }
+                "reverse" => {
+                    self.movers.reverse_mover(handle);
+                    Ok(())
+                }
+                "setposition" => {
+                    if let Ok(value) = call.parameter.parse::<f64>() {
+                        self.movers.set_mover_progress(handle, value.clamp(0.0, 1.0));
+                    }
+                    Ok(())
+                }
+                "followpath" | "movetopathnode" | "stoppath" => {
+                    Err(format!("mover.{} is not ported yet", call.input))
+                }
+                _ => Err(format!("unimplemented mover input: {}", call.input)),
+            },
+            _ => Err(format!("unimplemented {}.{} host input", call.entity_type, call.input)),
+        }
+    }
+
 }
 
 impl TriggerHost for WorldIoHost<'_> {
