@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use fio_geometry::brush::Solve;
-use fio_geometry::placement::{authored_box, turned_half_now, Runtime};
+use fio_geometry::placement::{authored_box, rotation_matrix, turned_half_now, Runtime};
 use fio_json::{Map, Value};
 use fio_physics::travel::swing_settings;
 use fio_physics::RuntimeTable;
@@ -76,6 +76,16 @@ pub(crate) struct DoorBlocker {
     pub ground: Option<Handle>,
 }
 
+/// A non-moving brush carried by its group's mover or door. Its authored
+/// offset from the leader is preserved; the leader's spin is inherited.
+#[derive(Clone, Copy, Debug)]
+struct GroupFollower {
+    handle: Handle,
+    leader: Handle,
+    original: [f64; 3],
+    offset: [f64; 3],
+}
+
 /// Session-owned mover and door state. Dropping this value drops
 /// every runtime transform and returns brushes to their authored placement.
 #[derive(Clone, Debug, Default)]
@@ -86,6 +96,7 @@ pub struct MoverSystem {
     mover_states: HashMap<Handle, MoverState>,
     door_states: HashMap<Handle, DoorState>,
     path_states: HashMap<Handle, PathState>,
+    group_followers: Vec<GroupFollower>,
 }
 
 fn truthy(record: &Map, key: &str) -> bool {
@@ -256,10 +267,63 @@ impl MoverSystem {
     /// start. Move-once movers intentionally have no repeatable state row.
     pub fn new(world: &World) -> Self {
         let mut this = Self::default();
+
+        // Resolve one leader per brush_group. A door takes precedence over a
+        // mover, matching engine.logic_groups._leader_of.
+        let mut mover_leaders: HashMap<String, Handle> = HashMap::new();
+        let mut door_leaders: HashMap<String, Handle> = HashMap::new();
+        for row in 0..world.brushes.len() {
+            let handle = world.brushes.handle(row);
+            let record = &world.brushes.records[row];
+            if truthy(record, "group_follower") {
+                continue;
+            }
+            let Some(group) = record
+                .get("brush_group")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|group| !group.is_empty())
+            else {
+                continue;
+            };
+            if truthy(record, "is_mover") {
+                mover_leaders.entry(group.to_string()).or_insert(handle);
+            }
+            if truthy(record, "is_door") {
+                door_leaders.entry(group.to_string()).or_insert(handle);
+            }
+        }
+        let mut leaders_by_group = mover_leaders;
+        leaders_by_group.extend(door_leaders);
+
         for row in 0..world.brushes.len() {
             let handle = world.brushes.handle(row);
             let record = &world.brushes.records[row];
             let original = centre(record);
+
+            if truthy(record, "group_follower") {
+                let group = record
+                    .get("brush_group")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if let Some(&leader) = leaders_by_group.get(group) {
+                    if let Some(leader_record) = world.brushes.record(leader) {
+                        let leader_home = centre(leader_record);
+                        this.group_followers.push(GroupFollower {
+                            handle,
+                            leader,
+                            original,
+                            offset: [
+                                original[0] - leader_home[0],
+                                original[1] - leader_home[1],
+                                original[2] - leader_home[2],
+                            ],
+                        });
+                    }
+                }
+            }
+
             if truthy(record, "is_mover") {
                 this.movers.push(handle);
                 let path_target = record
@@ -349,6 +413,56 @@ impl MoverSystem {
             };
         }
         written
+    }
+
+    /// Recompute grouped brush poses from their leader after all movers and
+    /// doors have advanced for this tick. Authored brush records stay fixed.
+    pub fn update_group_followers(&mut self, world: &World) {
+        for follower in self.group_followers.iter().copied() {
+            let Some(leader_record) = world.brushes.record(follower.leader) else {
+                continue;
+            };
+            let leader_home = centre(leader_record);
+            let leader_pose = self.runtime_table.entries.get(&follower.leader).copied();
+            let (leader_centre, axis, angle) = match leader_pose {
+                Some(pose) => (pose.centre, pose.axis, pose.angle),
+                None => (leader_home, [0.0, 1.0, 0.0], 0.0),
+            };
+
+            let offset = if let Some(matrix) = rotation_matrix(axis, angle) {
+                [
+                    matrix[0][0] * follower.offset[0]
+                        + matrix[0][1] * follower.offset[1]
+                        + matrix[0][2] * follower.offset[2],
+                    matrix[1][0] * follower.offset[0]
+                        + matrix[1][1] * follower.offset[1]
+                        + matrix[1][2] * follower.offset[2],
+                    matrix[2][0] * follower.offset[0]
+                        + matrix[2][1] * follower.offset[1]
+                        + matrix[2][2] * follower.offset[2],
+                ]
+            } else {
+                follower.offset
+            };
+            let position = [
+                leader_centre[0] + offset[0],
+                leader_centre[1] + offset[1],
+                leader_centre[2] + offset[2],
+            ];
+            let transform = if angle != 0.0 {
+                Runtime::spun(position, axis, angle)
+            } else {
+                Runtime::moved(position)
+            };
+
+            if position == follower.original && angle == 0.0 {
+                if self.runtime_table.entries.contains_key(&follower.handle) {
+                    self.runtime_table.clear(follower.handle);
+                }
+            } else if self.runtime_table.entries.get(&follower.handle) != Some(&transform) {
+                self.runtime_table.set(follower.handle, transform);
+            }
+        }
     }
 
     /// Advance one mover row. Path state takes precedence over the regular
