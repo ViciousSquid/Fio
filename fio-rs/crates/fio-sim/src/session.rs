@@ -174,7 +174,7 @@ pub struct PlaySession {
     pub start: Start,
     pub kill_height: f64,
     /// Session-local entity references, I/O connections and LogicState data.
-    pub index: EntityIndex,
+    index: EntityIndex,
     accumulator: f64,
     pub ticks: u64,
     input: InputState,
@@ -240,6 +240,9 @@ impl PlaySession {
     pub fn stop_with_policy(mut self, world: &mut World, policy: StopPolicy) {
         self.input.clear();
         self.pending_actions.clear();
+        // Commit any in-place mutation whose caller has opened a write-log
+        // transaction but has not explicitly flushed it yet.
+        self.write_log.flush(world);
         self.write_log.restore(world, policy);
         world.mode = Mode::Edit;
     }
@@ -252,6 +255,11 @@ impl PlaySession {
     /// The session's entity index (name/id lookups, connections, LogicState).
     pub fn entity_index(&self) -> &EntityIndex {
         &self.index
+    }
+
+    /// Mutable session index for the gameplay systems that dispatch I/O.
+    pub fn entity_index_mut(&mut self) -> &mut EntityIndex {
+        &mut self.index
     }
 
     /// Queue device motion; all deltas are consumed together by the next tick.
@@ -429,14 +437,14 @@ mod tests {
         let mut session = PlaySession::start(&mut world).unwrap();
         assert_eq!(world.mode, Mode::Play);
         assert_eq!(session.entity_index().player_starts.len(), 1);
-        assert_eq!(session.entity_index().find_by_name("Door"), session.index.find_by_name("Door"));
+        assert!(session.entity_index().find_by_name("Door").is_some());
 
         let door = world.things.handle(1);
         let object = ObjectRef::Thing(door);
         session.write_log_mut().begin(&world, object, false);
-        assert!(world.set_thing_property(door, "door_locked", Value::Bool(false)));
-        assert_eq!(session.write_log_mut().flush(&mut world), [object]);
+        world.thing_props_mut(door).unwrap().insert("door_locked".into(), Value::Bool(false));
         assert_eq!(world.things.props[1].get("door_locked"), Some(&Value::Bool(false)));
+        // Stop must flush the outstanding in-place write before restoring it.
 
         session.stop(&mut world);
         assert_eq!(world.mode, Mode::Edit);
