@@ -462,9 +462,10 @@ mod tests {
 
     #[test]
     fn same_count_brush_add_remove_invalidates_but_entity_add_does_not() {
-        let level =
-            fio_json::parse(r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#)
-                .unwrap();
+        let level = fio_json::parse(
+            r#"{"brushes":[{"id":"brush-a","pos":[0,0,0],"size":[8,8,8]}],"things":[]}"#,
+        )
+        .unwrap();
         let mut world = World::from_level(&level).unwrap();
         let cursor = world.subscribe_brushes(ALL);
         let original_rows = world.brushes.len();
@@ -483,10 +484,7 @@ mod tests {
             world.drain_brushes(cursor)
         ));
 
-        let thing = fio_json::parse(
-            r#"{"type":"light","pos":[0,0,0],"properties":{}}"#,
-        )
-        .unwrap();
+        let thing = fio_json::parse(r#"{"type":"light","pos":[0,0,0],"properties":{}}"#).unwrap();
         world.add_thing_record(thing.as_object().unwrap());
         assert!(!render_data_dirty(
             original_rows,
