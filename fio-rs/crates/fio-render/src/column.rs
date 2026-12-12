@@ -118,6 +118,7 @@ pub fn bytes_of<T: Elem>(data: &[T], width: usize, rows: std::ops::Range<usize>)
 /// Declares a struct of columns: one `pub Vec<T>` per column, the static
 /// spec list, and the row operations every table needs (resize, copy a row,
 /// reset a row to its fill, and raw bytes by name).
+#[allow(unused_macros)]
 macro_rules! define_columns {
     (
         $(#[$meta:meta])*
@@ -226,6 +227,7 @@ macro_rules! define_columns {
         }
     };
 }
+#[allow(unused_imports)]
 pub(crate) use define_columns;
 
 #[cfg(test)]

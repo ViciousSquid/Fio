@@ -82,9 +82,10 @@ DeathmatchFlag's `sprite_path` is `str(Path(__file__).parent / 'sprites' / f)`
 in Python, an absolute, resolved path. `EntityEnv::from_project_root` now sets
 `plugin_dir` to the canonical `<root>/plugins` (native separators, Windows
 `\\?\` prefix stripped). `EntityEnv::default()` keeps the relative
-`plugins`. **Consequence:** `defaults.json` contains the generating
-checkout's absolute path, so regenerate the entity fixtures when the checkout
-moves.
+`plugins`. The fixture generator records checkout-specific plugin sprite paths as
+`$PROJECT_ROOT/plugins/...`, and the Rust differential test applies the same
+normalisation. This preserves exact path parity beneath the project root
+without embedding a developer machine's absolute checkout path.
 
 ## fio-app (MVP window)
 

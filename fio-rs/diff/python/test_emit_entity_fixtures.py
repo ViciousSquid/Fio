@@ -23,8 +23,10 @@ Plugins *are* registered: the repository's root ``conftest.py``
 (BigWorldSettings, Deathmatch*, Tidy*) resolve to their classes and appear in
 ``ENTITY_TYPES``. The Rust side mirrors this with ``Registry::core`` plus
 ``register_shipped_plugins``. Plugin-relative paths such as DeathmatchFlag's
-``sprite_path`` come from ``Path(__file__).parent`` and so are absolute paths
-of the checkout that generated the fixtures.
+``sprite_path`` come from ``Path(__file__).parent``. Fixture output rewrites
+only the checkout-specific absolute prefix to ``$PROJECT_ROOT/``, preserving
+the exact path beneath the project root while making fixtures portable across
+machines.
 """
 
 import json
@@ -62,11 +64,26 @@ def fresh(monkeypatch):
     return reset
 
 
+def _portable_paths(value, key=None):
+    """Replace checkout-specific plugin sprite paths with a stable marker."""
+    if isinstance(value, dict):
+        return {name: _portable_paths(item, name) for name, item in value.items()}
+    if isinstance(value, list):
+        return [_portable_paths(item) for item in value]
+    if key == "sprite_path" and isinstance(value, str):
+        path = value.replace("\\", "/")
+        root = os.path.realpath(ROOT).replace("\\", "/").rstrip("/")
+        prefix = root + "/"
+        if path.startswith(prefix):
+            return "$PROJECT_ROOT/" + path[len(prefix):]
+    return value
+
+
 def _write(rel, data):
     path = os.path.join(OUT, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=1, ensure_ascii=False)
+        json.dump(_portable_paths(data), handle, indent=1, ensure_ascii=False)
         handle.write("\n")
 
 

@@ -10,7 +10,6 @@ description = "Monster AI for the Fio engine (port of engine/monster_ai.py and f
 fio-math = { workspace = true }
 fio-json = { workspace = true }
 fio-world = { path = "../fio-world" }
-fio-physics = { path = "../fio-physics" }
 fio-geometry = { path = "../fio-geometry" }
 
 [dev-dependencies]
