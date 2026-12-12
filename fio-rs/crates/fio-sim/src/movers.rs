@@ -1,5 +1,5 @@
-//! Runtime movement for sliding movers and doors.
-//! This first slice covers sliding motion; path and hinge motion remain separate.
+//! Runtime movement for movers and doors.
+//! Sliding-door, swing-door and path motion share one session-owned runtime.
 //!
 //! Behavioural reference: engine/logic_movers.py and engine/mover_table.py.
 //! Authored brush records are never moved. Runtime centres are published
@@ -75,7 +75,7 @@ pub(crate) struct DoorBlocker {
     pub ground: Option<Handle>,
 }
 
-/// Session-owned mover and sliding-door state. Dropping this value drops
+/// Session-owned mover and door state. Dropping this value drops
 /// every runtime transform and returns brushes to their authored placement.
 #[derive(Clone, Debug, Default)]
 pub struct MoverSystem {
@@ -660,7 +660,7 @@ impl MoverSystem {
     /// any door advances. Opening leaves wait for clearance; closing leaves
     /// reverse and synchronously report OnOpen. Linked closing leaves turn
     /// back together, matching the double-door rule.
-    pub fn give_way(
+    pub(crate) fn give_way(
         &mut self,
         world: &World,
         players: &[DoorBlocker],
@@ -673,9 +673,11 @@ impl MoverSystem {
             let Some(record) = world.brushes.record(handle) else {
                 continue;
             };
-            let Some((phase, waiting)) = self.door_states.get(&handle).map(|state| {
-                (state.phase, state.waiting_for_clear)
-            }) else {
+            let Some((phase, waiting)) = self
+                .door_states
+                .get(&handle)
+                .map(|state| (state.phase, state.waiting_for_clear))
+            else {
                 continue;
             };
             // A manual Open/Close/Reverse clears the waiting marker on its
@@ -1202,7 +1204,10 @@ mod tests {
             }
             movers.advance_door(h, &w, 1.0 / 60.0);
         }
-        assert_eq!(outputs.iter().map(|event| event.output).collect::<Vec<_>>(), ["OnOpen"]);
+        assert_eq!(
+            outputs.iter().map(|event| event.output).collect::<Vec<_>>(),
+            ["OnOpen"]
+        );
         assert_eq!(movers.door_states[&h].phase, DoorPhase::Opening);
     }
 
