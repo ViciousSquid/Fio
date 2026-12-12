@@ -30,6 +30,7 @@ jobs:
           sparse-checkout: |
             fio-rs
             maps
+            assets
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust
