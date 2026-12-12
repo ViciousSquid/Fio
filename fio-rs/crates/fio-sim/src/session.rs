@@ -16,11 +16,13 @@
 use std::collections::VecDeque;
 use std::f64::consts::PI;
 
+use crate::host::WorldIoHost;
 use crate::index::EntityIndex;
 use crate::input::{InputState, Keys, TickInput};
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
+use fio_logic::{register_all_input_handlers, IoManager};
 use fio_physics::{MoveInput, Player, Scene, SpatialGrid, Still};
 use fio_world::{Handle, Mode, World};
 
@@ -195,6 +197,8 @@ pub struct PlaySession {
     pub kill_height: f64,
     /// Session-local entity references, I/O connections and LogicState data.
     index: EntityIndex,
+    /// The dispatcher, timers and trigger state machine for this Play session.
+    io: IoManager,
     accumulator: f64,
     pub ticks: u64,
     input: InputState,
@@ -235,6 +239,23 @@ impl PlaySession {
         index.rebuild(world);
         index.init_logic_states(world, false);
         index.reset_connections();
+
+        // The logic runtime is session-owned just like the player and input
+        // latch. Its host borrows the one live World; there is no app-owned
+        // gameplay manager and no cloned game-world representation.
+        let mut io = IoManager::new();
+        register_all_input_handlers(&mut io);
+        let timer_things = index.timer_things.clone();
+        let trigger_brushes = index.brush_list(world);
+        io.triggers.rebuild_trigger_index(trigger_brushes);
+        let mut write_log = WriteLog::default();
+        {
+            let mut host = WorldIoHost::new(world, &mut index, &mut write_log, &mut player);
+            io.reset_trigger_state(&mut host);
+            io.init_logic_timers(&mut host, &timer_things);
+            host.finish();
+        }
+
         let mut s = PlaySession {
             player,
             grid,
@@ -244,11 +265,12 @@ impl PlaySession {
             start,
             kill_height,
             index,
+            io,
             accumulator: 0.0,
             ticks: 0,
             input: InputState::default(),
             pending_actions: VecDeque::new(),
-            write_log: WriteLog::default(),
+            write_log,
             prev_eye_pos: [0.0; 3],
         };
         s.prev_eye_pos = s.eye_now().pos;
@@ -266,6 +288,7 @@ impl PlaySession {
     pub fn stop_with_policy(mut self, world: &mut World, policy: StopPolicy) {
         self.input.clear();
         self.pending_actions.clear();
+        self.io.reset();
         // Commit any in-place mutation whose caller has opened a write-log
         // transaction but has not explicitly flushed it yet.
         self.write_log.flush(world);
@@ -311,19 +334,38 @@ impl PlaySession {
         self.pending_actions.drain(..).collect()
     }
 
-    /// Consume exactly one tick of the current input latch, then run physics.
-    fn tick_pending_input(&mut self, world: &World) {
+    /// One fixed gameplay tick. The order mirrors the core of Python's
+    /// LogicThread: delayed I/O and timers first, player movement/physics,
+    /// then trigger occupancy and use-edge delivery.
+    fn tick_pending_input(&mut self, world: &mut World) {
         let input = self.input.consume_tick();
         if input.use_key || input.shoot || !input.weapon_slots.is_empty() {
             self.pending_actions.push_back(input.clone());
         }
         let held = Held::from_keys(input.keys);
-        let p = &mut self.player;
-        p.angle -= input.mouse.0 * MOUSE_SENSITIVITY;
-        p.pitch = (p.pitch - input.mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
-        p.kill_height = self.kill_height;
-        p.respawn_point = Some(self.start.pos);
-        self.prev_eye_pos = self.eye_now().pos;
+        {
+            let p = &mut self.player;
+            p.angle -= input.mouse.0 * MOUSE_SENSITIVITY;
+            p.pitch = (p.pitch - input.mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+            p.kill_height = self.kill_height;
+            p.respawn_point = Some(self.start.pos);
+            self.prev_eye_pos = self.eye_now().pos;
+        }
+
+        // Python's _tick_play_mode: deliver queued/delayed outputs, then
+        // advance LogicTimers and light fades before the player step.
+        let timer_things = self.index.timer_things.clone();
+        let pre_physics_dirty = {
+            let mut host = WorldIoHost::new(world, &mut self.index, &mut self.write_log, &mut self.player);
+            self.io.update(&mut host, TICK_DT);
+            self.io.update_logic_timers(&mut host, &timer_things, TICK_DT);
+            self.io.update_light_fades(&mut host, TICK_DT);
+            host.finish()
+        };
+        if pre_physics_dirty {
+            self.grid.sync(world, &Still, &self.solver);
+        }
+
         let scene = Scene {
             world,
             grid: Some(&self.grid),
@@ -336,11 +378,22 @@ impl PlaySession {
             zero_g: false,
         };
         self.player.update(TICK_DT, held.to_move(), &scene);
+
+        // Trigger polling follows movement so contacts use the post-physics
+        // player position. The use edge is consumed exactly once by this tick.
+        let trigger_dirty = {
+            let mut host = WorldIoHost::new(world, &mut self.index, &mut self.write_log, &mut self.player);
+            self.io.handle_triggers(&mut host, input.use_key, TICK_DT);
+            host.finish()
+        };
+        if trigger_dirty {
+            self.grid.sync(world, &Still, &self.solver);
+        }
         self.ticks += 1;
     }
 
     /// One fixed tick with an explicit held-key state.
-    pub fn tick(&mut self, world: &World, held: Held) {
+    pub fn tick(&mut self, world: &mut World, held: Held) {
         self.input.set_keys(held.to_keys());
         self.tick_pending_input(world);
     }
@@ -349,7 +402,7 @@ impl PlaySession {
     /// number of ticks run. Frame rate never changes the trajectory: the
     /// same total time gives the same ticks. One-shot inputs are consumed by
     /// the first tick that runs, never replayed by catch-up ticks.
-    pub fn advance(&mut self, world: &World, elapsed: f64, held: Held) -> u32 {
+    pub fn advance(&mut self, world: &mut World, elapsed: f64, held: Held) -> u32 {
         self.input.set_keys(held.to_keys());
         self.accumulator += elapsed.max(0.0);
         let mut n = 0;
@@ -534,10 +587,10 @@ mod tests {
         };
 
         for _ in 0..180 {
-            a.advance(&world_a, TICK_DT * 2.0, held);
+            a.advance(&mut world_a, TICK_DT * 2.0, held);
         }
         for _ in 0..360 {
-            b.advance(&world_b, TICK_DT, held);
+            b.advance(&mut world_b, TICK_DT, held);
         }
 
         assert_eq!(a.ticks, 360);
@@ -556,14 +609,14 @@ mod tests {
         let mut session = PlaySession::start(&mut world).unwrap();
         assert_eq!(
             session.advance(
-                &world,
+                &mut world,
                 TICK_DT * (MAX_TICKS_PER_FRAME as f64 + 2.0),
                 Held::default()
             ),
             MAX_TICKS_PER_FRAME
         );
         assert_eq!(session.ticks, MAX_TICKS_PER_FRAME as u64);
-        assert_eq!(session.advance(&world, TICK_DT, Held::default()), 1);
+        assert_eq!(session.advance(&mut world, TICK_DT, Held::default()), 1);
         assert_eq!(session.ticks, MAX_TICKS_PER_FRAME as u64 + 1);
         session.stop(&mut world);
     }
@@ -578,7 +631,7 @@ mod tests {
         session.queue_use_key();
         session.queue_shot();
         session.queue_weapon_slot(2);
-        session.tick(&world, Held::default());
+        session.tick(&mut world, Held::default());
         assert!((session.player.angle - (angle - 0.02)).abs() < 1e-12);
         assert!((session.player.pitch - (pitch + 0.01)).abs() < 1e-12);
         let actions = session.drain_actions();
@@ -586,7 +639,7 @@ mod tests {
         assert!(actions[0].use_key && actions[0].shoot);
         assert_eq!(actions[0].weapon_slots, [2]);
 
-        session.tick(&world, Held::default());
+        session.tick(&mut world, Held::default());
         assert!((session.player.angle - (angle - 0.02)).abs() < 1e-12);
         assert!((session.player.pitch - (pitch + 0.01)).abs() < 1e-12);
         assert!(session.drain_actions().is_empty());
@@ -603,4 +656,32 @@ mod tests {
         let d = e.dir();
         assert!((d[2] - 1.0).abs() < 1e-12 && d[0].abs() < 1e-12);
     }
+
+    #[test]
+    fn trigger_dispatches_a_delayed_output_into_logic_state_during_play() {
+        // End-to-end: authored trigger bounds and connection -> trigger poll
+        // -> delayed I/O queue -> native LogicState handler -> session store.
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[{"pos":[0,64,0],"size":[128,128,128],"is_trigger":true,"trigger_type":"Multiple","name":"TouchZone","io_connections":[{"output":"OnStartTouch","target":"State","input":"SetValue","parameter":"count,1","delay":0.05,"fire_once":false}]}],"things":[{"type":"playerstart","pos":[0,64,0],"properties":{"name":"PlayerStart","primary":true,"creation_index":0,"angle":0}},{"type":"logicstate","pos":[0,0,0],"properties":{"type":"logic_state","name":"State","store_name":"play_test","initial_data":{"count":0}},"io_connections":[]}]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let mut session = PlaySession::start(&mut world).unwrap();
+
+        for _ in 0..24 {
+            session.tick(&mut world, Held::default());
+        }
+
+        assert_eq!(
+            session
+                .entity_index()
+                .registry
+                .get("play_test")
+                .and_then(|values| values.get("count")),
+            Some(&fio_logic::StateValue::Int(1))
+        );
+        session.stop(&mut world);
+        assert_eq!(world.mode, Mode::Edit);
+    }
+
 }
