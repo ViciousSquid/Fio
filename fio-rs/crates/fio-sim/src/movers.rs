@@ -1296,7 +1296,10 @@ mod tests {
         let lamp_row = world.things.row(lamp).unwrap();
         let lamp_now = world.things.pos[lamp_row].to_array();
         assert!(lift_now[1] > 150.0);
-        assert_eq!(lamp_now, [lift_now[0] + 40.0, lift_now[1] + 50.0, lift_now[2]]);
+        assert_eq!(
+            lamp_now,
+            [lift_now[0] + 40.0, lift_now[1] + 50.0, lift_now[2]]
+        );
 
         movers.restore_group_entities(&mut world);
         let lamp_row = world.things.row(lamp).unwrap();
@@ -1332,8 +1335,13 @@ mod tests {
         assert!((world.things.pos[row].y - 50.0).abs() < 1.0e-9);
         assert!((world.things.pos[row].z + 10.0).abs() < 1.0e-9);
         assert_eq!(
-            world.things.props[row].get("rotation").and_then(Value::as_array)
-                .unwrap().iter().map(Value::as_f64).collect::<Vec<_>>(),
+            world.things.props[row]
+                .get("rotation")
+                .and_then(Value::as_array)
+                .unwrap()
+                .iter()
+                .map(Value::as_f64)
+                .collect::<Vec<_>>(),
             vec![Some(0.0), Some(25.0), Some(0.0)]
         );
     }
