@@ -39,11 +39,21 @@ pub const PITCH_LIMIT: f64 = 1.5;
 /// `LogicPlayer.KILL_MARGIN`.
 pub const KILL_MARGIN: f64 = 1024.0;
 
-/// Temporarily mark ordinary brushes in a mover/door brush group as dynamic
-/// follower rows. Python oracle: engine/logic_groups.py::attach.
-///
-/// The write log marks these as session-internal changes, so Stop always
-/// removes the runtime flags without changing the authored map.
+/// Fields installed by Python `logic_groups._follower_values`.
+const GROUP_FOLLOWER_FIELDS: [&str; 9] = [
+    "is_mover",
+    "start_on",
+    "move_once",
+    "path_target",
+    "distance",
+    "speed",
+    "rotate",
+    "rot_axis",
+    "group_follower",
+];
+
+/// Temporarily mark brushes in a mover/door brush group as dynamic follower
+/// rows. Python oracle: engine/logic_groups.py::attach.
 fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
     let mut groups: BTreeMap<String, Vec<(Handle, bool, bool, bool)>> = BTreeMap::new();
     for row in 0..world.brushes.len() {
@@ -80,19 +90,51 @@ fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
         let Some(leader) = leader else {
             continue;
         };
-        for (handle, mover, door, follower) in members {
-            if *handle != leader && !*mover && !*door && !*follower {
-                followers.push(*handle);
+        for (handle, _, _, follower) in members {
+            // Python attaches every non-leader member, including an extra
+            // mover/door or a follower loaded from a saved game.
+            if *handle != leader {
+                followers.push((*handle, leader, *follower));
             }
         }
     }
 
-    for handle in followers {
-        write_log.begin(world, ObjectRef::Brush(handle), true);
+    for (handle, leader, was_saved_follower) in followers {
+        let Some(leader_record) = world.brushes.record(leader).cloned() else {
+            continue;
+        };
+        // Match Python _follower_values: a follower is a passive mover row,
+        // with the leader's rotation settings but no independent path/travel.
+        let rotate = leader_record.get("is_mover").is_some_and(Value::truthy)
+            && leader_record.get("rotate").is_some_and(Value::truthy);
+        let rot_axis = match leader_record.get("rot_axis") {
+            Some(value) if value.truthy() => value.clone(),
+            _ => Value::vec3([0.0, 1.0, 0.0]),
+        };
+
+        if was_saved_follower {
+            // A serialized group_follower is already runtime state. Python
+            // stores an empty restore record for it, then removes all these
+            // fields when Play stops.
+            write_log.begin_without_original_fields(
+                world,
+                ObjectRef::Brush(handle),
+                true,
+                &GROUP_FOLLOWER_FIELDS,
+            );
+        } else {
+            write_log.begin(world, ObjectRef::Brush(handle), true);
+        }
         if let Some(record) = world.brush_record_mut(handle) {
             record.insert("is_mover".to_string(), Value::Bool(true));
-            record.insert("group_follower".to_string(), Value::Bool(true));
             record.insert("start_on".to_string(), Value::Bool(false));
+            record.insert("move_once".to_string(), Value::Bool(false));
+            record.insert("path_target".to_string(), Value::Str(String::new()));
+            record.insert("distance".to_string(), Value::Float(0.0));
+            record.insert("speed".to_string(), Value::Float(0.0));
+            record.insert("rotate".to_string(), Value::Bool(rotate));
+            record.insert("rot_axis".to_string(), rot_axis);
+            record.insert("group_follower".to_string(), Value::Bool(true));
         }
         let _ = write_log.flush_one(world, ObjectRef::Brush(handle));
     }
@@ -707,9 +749,10 @@ mod tests {
     use fio_world::ObjectRef;
 
     #[test]
-    fn grouped_elevator_brushes_follow_the_leader_and_restore_on_stop() {
-        // Python oracle: engine/logic_groups.py::attach and LogicGroups.follow.
-        // This fixture exercises the real lift-car grouping in Elevator_Test.
+    fn every_grouped_elevator_brush_follows_the_leader_and_restores_on_stop() {
+        // Python oracle: engine.logic_groups::attach/_follower_values and
+        // LogicGroups.follow. Exercise every ordinary brush in Elevator_Test's
+        // LiftCar group, not just one representative wall.
         let doc = fio_json::parse(include_str!("../../../../maps/Elevator_Test.json")).unwrap();
         let mut world = World::from_level(&doc).unwrap();
 
@@ -725,82 +768,241 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing brush {name}"))
         };
         let lift = find_brush(&world, "Lift");
-        let wall = find_brush(&world, "Lift_Wall_W");
         let authored_lift = fio_geometry::placement::authored_box(
             world.brushes.record(lift).unwrap(),
             &fio_geometry::brush::Solve,
         );
-        let authored_wall = fio_geometry::placement::authored_box(
-            world.brushes.record(wall).unwrap(),
-            &fio_geometry::brush::Solve,
+        let followers: Vec<_> = (0..world.brushes.len())
+            .filter(|&row| {
+                let record = &world.brushes.records[row];
+                record.get("brush_group").and_then(Value::as_str) == Some("LiftCar")
+                    && !record.get("is_mover").is_some_and(Value::truthy)
+                    && !record.get("is_door").is_some_and(Value::truthy)
+            })
+            .map(|row| {
+                let handle = world.brushes.handle(row);
+                let record = world.brushes.record(handle).unwrap();
+                let bounds =
+                    fio_geometry::placement::authored_box(record, &fio_geometry::brush::Solve);
+                (handle, [bounds[0], bounds[1], bounds[2]], record.clone())
+            })
+            .collect();
+        assert_eq!(
+            followers.len(),
+            7,
+            "the shipped LiftCar group has seven followers"
         );
 
         let mut session = PlaySession::start(&mut world).expect("elevator map has a PlayerStart");
-        let wall_record = world.brushes.record(wall).unwrap();
-        assert!(wall_record.get("is_mover").is_some_and(Value::truthy));
-        assert!(wall_record.get("group_follower").is_some_and(Value::truthy));
-        assert_eq!(wall_record.get("start_on"), Some(&Value::Bool(false)));
+        for (handle, _, _) in &followers {
+            let record = world.brushes.record(*handle).unwrap();
+            assert!(record.get("is_mover").is_some_and(Value::truthy));
+            assert!(record.get("group_follower").is_some_and(Value::truthy));
+            assert_eq!(record.get("start_on"), Some(&Value::Bool(false)));
+            assert_eq!(record.get("move_once"), Some(&Value::Bool(false)));
+            assert_eq!(record.get("path_target"), Some(&Value::Str(String::new())));
+            assert_eq!(record.get("distance"), Some(&Value::Float(0.0)));
+            assert_eq!(record.get("speed"), Some(&Value::Float(0.0)));
+            assert_eq!(record.get("rotate"), Some(&Value::Bool(false)));
+            assert_eq!(
+                record.get("rot_axis").and_then(Value::as_vec3),
+                Some([0.0, 1.0, 0.0])
+            );
+        }
 
-        // Simulate the lift at another floor. The group wall must keep its
-        // authored offset from the lift, without changing either authored pos.
+        let mut table = TransformTable::from_world(&world);
         let moved_lift = [authored_lift[0], authored_lift[1] + 256.0, authored_lift[2]];
+
+        // Pure translation: all seven pieces retain their authored offsets.
         session
             .mover_runtime
             .runtime_table
             .set(lift, fio_geometry::placement::Runtime::moved(moved_lift));
         session.mover_runtime.update_group_followers(&world);
-
-        let mut table = TransformTable::from_world(&world);
         session.publish_render_table(&world, &mut table);
-        let slot = table.slot_of(wall).unwrap();
-        assert_eq!(
-            &table.bounds[slot * 6..slot * 6 + 3],
-            &[authored_wall[0], authored_wall[1] + 256.0, authored_wall[2],]
-        );
-        assert_eq!(&table.rot[slot * 4..slot * 4 + 4], &[0.0; 4]);
+        for (handle, home, _) in &followers {
+            let slot = table.slot_of(*handle).unwrap();
+            let expected = [home[0], home[1] + 256.0, home[2]];
+            assert_eq!(
+                &table.bounds[slot * 6..slot * 6 + 3],
+                &expected,
+                "translation mismatch for {:?}",
+                world.brushes.record(*handle).unwrap().get("name")
+            );
+            assert_eq!(&table.rot[slot * 4..slot * 4 + 4], &[0.0; 4]);
+        }
 
-        // A rotating leader carries the same follower offset and spin. This
-        // is the Python LogicGroups.follow rigid-assembly contract.
+        // A 90-degree +Y spin orbits every follower around the leader centre
+        // and gives each follower the leader's own spin (Python LogicGroups.follow).
+        let axis = [0.0, 1.0, 0.0];
+        let angle = 90.0;
+        let turn = fio_geometry::placement::rotation_matrix(axis, angle).unwrap();
         session.mover_runtime.runtime_table.set(
             lift,
-            fio_geometry::placement::Runtime::spun(moved_lift, [0.0, 1.0, 0.0], 90.0),
+            fio_geometry::placement::Runtime::spun(moved_lift, axis, angle),
         );
         session.mover_runtime.update_group_followers(&world);
         session.publish_render_table(&world, &mut table);
-        let expected = [
-            moved_lift[0] + authored_wall[2] - authored_lift[2],
-            moved_lift[1] + authored_wall[1] - authored_lift[1],
-            moved_lift[2] - (authored_wall[0] - authored_lift[0]),
-        ];
-        for axis in 0..3 {
-            assert!(
-                (table.bounds[slot * 6 + axis] - expected[axis]).abs() < 1.0e-9,
-                "axis {axis}: expected {:?}, got {:?}",
-                expected,
-                &table.bounds[slot * 6..slot * 6 + 3]
+        for (handle, home, _) in &followers {
+            let slot = table.slot_of(*handle).unwrap();
+            let offset = [
+                home[0] - authored_lift[0],
+                home[1] - authored_lift[1],
+                home[2] - authored_lift[2],
+            ];
+            let expected = [
+                moved_lift[0]
+                    + turn[0][0] * offset[0]
+                    + turn[0][1] * offset[1]
+                    + turn[0][2] * offset[2],
+                moved_lift[1]
+                    + turn[1][0] * offset[0]
+                    + turn[1][1] * offset[1]
+                    + turn[1][2] * offset[2],
+                moved_lift[2]
+                    + turn[2][0] * offset[0]
+                    + turn[2][1] * offset[1]
+                    + turn[2][2] * offset[2],
+            ];
+            for axis in 0..3 {
+                assert!(
+                    (table.bounds[slot * 6 + axis] - expected[axis]).abs() < 1.0e-9,
+                    "axis {axis} for {:?}: expected {:?}, got {:?}",
+                    world.brushes.record(*handle).unwrap().get("name"),
+                    expected,
+                    &table.bounds[slot * 6..slot * 6 + 3]
+                );
+            }
+            assert_eq!(&table.rot[slot * 4..slot * 4 + 4], &[0.0, 1.0, 0.0, 90.0]);
+        }
+
+        // Authored records are untouched throughout the runtime placement.
+        for (handle, _, original) in &followers {
+            assert_eq!(
+                world.brushes.record(*handle).unwrap().get("pos"),
+                original.get("pos"),
+                "Play changed authored pos for {:?}",
+                original.get("name")
             );
         }
-        assert_eq!(&table.rot[slot * 4..slot * 4 + 4], &[0.0, 1.0, 0.0, 90.0]);
-        assert_eq!(
-            world
-                .brushes
-                .record(wall)
-                .unwrap()
-                .get("pos")
-                .and_then(Value::as_vec3),
-            Some([authored_wall[0], authored_wall[1], authored_wall[2]])
-        );
+        session.stop(&mut world);
+        for (handle, _, original) in &followers {
+            assert_eq!(
+                world.brushes.record(*handle),
+                Some(original),
+                "Stop did not restore the complete authored record for {:?}",
+                original.get("name")
+            );
+        }
+        assert_eq!(world.mode, Mode::Edit);
+    }
+
+    #[test]
+    fn group_attachment_uses_python_door_precedence_and_rewrites_saved_followers() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[
+                {"id":"mover","name":"mover","pos":[0,100,0],"size":[64,16,64],
+                 "is_mover":true,"start_on":true,"speed":120,"distance":256,"brush_group":"g"},
+                {"id":"door","name":"door","pos":[100,100,0],"size":[64,128,8],
+                 "is_door":true,"door_speed":120,"door_distance":64,"brush_group":"g"},
+                {"id":"saved","name":"saved","pos":[200,100,0],"size":[32,32,32],
+                 "is_mover":true,"group_follower":true,"start_on":true,
+                 "speed":1,"distance":10,"brush_group":"g"},
+                {"id":"static","name":"static","pos":[300,100,0],"size":[32,32,32],
+                 "brush_group":"g"}
+            ],"things":[
+                {"type":"player_start","pos":[0,128,200],
+                 "properties":{"name":"PlayerStart","primary":true,"angle":0}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let handles: Vec<_> = (0..world.brushes.len())
+            .map(|row| {
+                let handle = world.brushes.handle(row);
+                (handle, world.brushes.record(handle).unwrap().clone())
+            })
+            .collect();
+        let mut session = PlaySession::start(&mut world).unwrap();
+
+        // _leader_of picks a door before an earlier mover. That mover and a
+        // previously-saved follower are both reattached as passive followers.
+        for name in ["mover", "saved", "static"] {
+            let handle = handles
+                .iter()
+                .find(|(handle, _)| {
+                    world
+                        .brushes
+                        .record(*handle)
+                        .unwrap()
+                        .get("name")
+                        .and_then(Value::as_str)
+                        == Some(name)
+                })
+                .map(|(handle, _)| *handle)
+                .unwrap();
+            let record = world.brushes.record(handle).unwrap();
+            assert!(record.get("is_mover").is_some_and(Value::truthy), "{name}");
+            assert!(
+                record.get("group_follower").is_some_and(Value::truthy),
+                "{name}"
+            );
+            assert_eq!(record.get("start_on"), Some(&Value::Bool(false)), "{name}");
+            assert_eq!(record.get("move_once"), Some(&Value::Bool(false)), "{name}");
+            assert_eq!(
+                record.get("path_target"),
+                Some(&Value::Str(String::new())),
+                "{name}"
+            );
+            assert_eq!(record.get("distance"), Some(&Value::Float(0.0)), "{name}");
+            assert_eq!(record.get("speed"), Some(&Value::Float(0.0)), "{name}");
+            assert_eq!(record.get("rotate"), Some(&Value::Bool(false)), "{name}");
+            assert_eq!(
+                record.get("rot_axis").and_then(Value::as_vec3),
+                Some([0.0, 1.0, 0.0]),
+                "{name}"
+            );
+        }
+
+        let door = handles
+            .iter()
+            .find(|(handle, _)| {
+                world
+                    .brushes
+                    .record(*handle)
+                    .unwrap()
+                    .get("name")
+                    .and_then(Value::as_str)
+                    == Some("door")
+            })
+            .map(|(handle, _)| *handle)
+            .unwrap();
+        let leader = world.brushes.record(door).unwrap();
+        assert!(leader.get("is_door").is_some_and(Value::truthy));
+        assert!(!leader.get("group_follower").is_some_and(Value::truthy));
 
         session.stop(&mut world);
-        let restored = world.brushes.record(wall).unwrap();
-        assert!(restored.get("is_mover").is_none());
-        assert!(restored.get("group_follower").is_none());
-        assert!(restored.get("start_on").is_none());
-        assert_eq!(
-            restored.get("pos").and_then(Value::as_vec3),
-            Some([authored_wall[0], authored_wall[1], authored_wall[2]])
-        );
-        assert_eq!(world.mode, Mode::Edit);
+        for (handle, original) in &handles {
+            let name = original.get("name").and_then(Value::as_str).unwrap_or("");
+            if name == "saved" {
+                let mut expected = original.clone();
+                for key in GROUP_FOLLOWER_FIELDS {
+                    expected.remove(key);
+                }
+                assert_eq!(
+                    world.brushes.record(*handle),
+                    Some(&expected),
+                    "Stop did not strip serialized runtime follower fields"
+                );
+            } else {
+                assert_eq!(
+                    world.brushes.record(*handle),
+                    Some(original),
+                    "Stop did not restore {:?}",
+                    original.get("name")
+                );
+            }
+        }
     }
 
     #[test]
