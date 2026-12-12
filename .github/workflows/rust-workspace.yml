@@ -6,12 +6,14 @@ on:
       - "fio-rs/**"
       - "maps/**"
       - "assets/**"
+      - "plugins/**"
       - ".github/workflows/rust-workspace.yml"
   pull_request:
     paths:
       - "fio-rs/**"
       - "maps/**"
       - "assets/**"
+      - "plugins/**"
       - ".github/workflows/rust-workspace.yml"
   workflow_dispatch:
 
@@ -35,6 +37,7 @@ jobs:
             fio-rs
             maps
             assets
+            plugins
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust
