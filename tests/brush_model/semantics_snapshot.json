@@ -37,14 +37,6 @@
   },
   "inconsistencies": {}
  },
- "Email_Terminals_Test.json": {
-  "brushes": 20,
-  "digest": "8e5212a4532eb371864edbb75325713c110552998e116453e74a1d981c8d2755",
-  "encodings": {
-   "box": 20
-  },
-  "inconsistencies": {}
- },
  "Fog_Test.json": {
   "brushes": 7,
   "digest": "cf2de7f6b57cf30ceb1075df4c0d27587f70b372f09b343d2a1b47306ead74b4",
@@ -274,22 +266,6 @@
   "digest": "378caab7fc22b78d7aca8faf85bc084aeab3596b48163ba8ef600d52e1206a08",
   "encodings": {
    "box": 44
-  },
-  "inconsistencies": {}
- },
- "gui_control_test.json": {
-  "brushes": 12,
-  "digest": "03318d84f7db691af4ce91fcd0b2772f6a6b5de9ab5f2dc003f38b00f0662e61",
-  "encodings": {
-   "box": 12
-  },
-  "inconsistencies": {}
- },
- "gui_screens_test.json": {
-  "brushes": 9,
-  "digest": "66c3083fc959bc3d4ba2c79ecde6f490896fce4228008a437a3b98eec18bfaef",
-  "encodings": {
-   "box": 9
   },
   "inconsistencies": {}
  },

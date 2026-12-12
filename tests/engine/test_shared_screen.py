@@ -4,7 +4,7 @@ The 1970s office's terminals are far too small to use, so they hold no GUI:
 each names the built-in ``terminal`` picture instead (``screen_picture``).
 Every one shows the same layout object: one bake, one texture, one draw for
 all of them, one measurement for their light -- and nothing to aim at or tick.
-The models are unchanged; the e-mail test map keeps its GUI terminals.
+The models are unchanged; interactive e-mail terminals are covered by a generated fixture.
 """
 import json
 
@@ -138,7 +138,3 @@ def test_the_office_terminals_hold_no_gui_and_show_the_picture():
     # All but the halls' two old terminals, which were left switched off.
     off = [p['name'] for p in terminals if p.get('screen_picture') != 'terminal']
     assert sorted(off) == ['Rooms/Halls/Off9_OldTerm', 'Rooms/Halls/Old_Term']
-    # The e-mail test map keeps its GUI terminals.
-    with open('maps/Email_Terminals_Test.json') as handle:
-        email = json.load(handle)
-    assert any(gs.LAYOUTS_KEY in t.get('properties', {}) for t in email['things'])

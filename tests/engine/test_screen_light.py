@@ -1,11 +1,14 @@
 """Emissive screens light what is in front of them (engine.screen_light)."""
 import json
+import subprocess
+import sys
 
 import numpy as np
 import pytest
 
 from engine import gui_models
 from engine import screen_light as sl
+from tests.helpers.paths import REPO_ROOT, repo_path
 
 pytestmark = pytest.mark.qt
 
@@ -16,10 +19,17 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
-def _terminals():
+@pytest.fixture
+def terminals(tmp_path):
+    """Generate the email-terminal room without adding it to shipped maps."""
     from editor.things import Thing
-    with open('maps/Email_Terminals_Test.json') as handle:
-        data = json.load(handle)
+
+    out = tmp_path / 'Email_Terminals_Test.json'
+    subprocess.run([
+        sys.executable, repo_path('tools', 'make_email_terminals_test_map.py'),
+        '--out', str(out),
+    ], check=True, cwd=REPO_ROOT, capture_output=True)
+    data = json.loads(out.read_text(encoding='utf-8'))
     return [Thing.from_dict(t) for t in data['things']]
 
 
@@ -43,9 +53,9 @@ def test_the_shipped_screen_models_are_marked_emissive():
         assert screens and all(s.emissive for s in screens.values()), path
 
 
-def test_green_terminals_cast_green_light_in_front_of_them(qapp):
+def test_green_terminals_cast_green_light_in_front_of_them(qapp, terminals):
     lights = sl.ScreenLights()
-    out = _settle(lights, _terminals(), batch=False)
+    out = _settle(lights, terminals, batch=False)
     assert out is not None and len(out[0]) == 40
     colours = out[1]
     assert (colours[:, 1] > colours[:, 0]).all() and (colours[:, 1] > colours[:, 2]).all()
@@ -55,21 +65,21 @@ def test_green_terminals_cast_green_light_in_front_of_them(qapp):
     assert lights.measured < 40
 
 
-def test_batching_makes_a_few_lights_of_forty_terminals(qapp):
-    out = _settle(sl.ScreenLights(), _terminals(), batch=True)
+def test_batching_makes_a_few_lights_of_forty_terminals(qapp, terminals):
+    out = _settle(sl.ScreenLights(), terminals, batch=True)
     assert out is not None and 1 <= len(out[0]) <= 10
 
 
-def test_a_prop_can_switch_its_screen_off(qapp):
-    things = _terminals()
+def test_a_prop_can_switch_its_screen_off(qapp, terminals):
+    things = terminals
     for thing in things:
         thing.properties['emissive'] = False
     assert _settle(sl.ScreenLights(), things, batch=True) is None
 
 
-def test_the_answer_is_the_same_tuple_while_nothing_changes(qapp):
+def test_the_answer_is_the_same_tuple_while_nothing_changes(qapp, terminals):
     lights = sl.ScreenLights()
-    things = _terminals()
+    things = terminals
     first = _settle(lights, things, batch=True)
     assert lights.lights([], things, structure=1) is first
 

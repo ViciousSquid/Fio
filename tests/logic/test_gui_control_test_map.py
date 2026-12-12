@@ -1,8 +1,4 @@
-"""maps/gui_control_test.json: one GUI panel opens the portals, spawns
-things, flips a gravity zone and opens a door -- all through ordinary I/O
-connections on the panel brush -- and reads each back from the world
-(engine.gui_bindings). Built by ``tools/make_gui_control_test_map.py``.
-"""
+"""Generated test fixture: a GUI panel drives and reads the world through I/O."""
 
 import json
 import math
@@ -19,25 +15,21 @@ from tests.helpers.paths import REPO_ROOT, repo_path                # noqa: E402
 
 pytestmark = pytest.mark.qt
 
-MAP = 'maps/gui_control_test.json'
 PANEL = 'Control_Panel'
 
 
-def _level():
-    with open(repo_path(*MAP.split('/')), encoding='utf-8') as handle:
-        return json.load(handle)
-
-
-def test_the_map_is_the_one_the_tool_writes(tmp_path):
+@pytest.fixture
+def level(tmp_path):
+    """Build the control-room fixture outside the shipped maps directory."""
     out = tmp_path / 'gui_control_test.json'
     subprocess.run([sys.executable, repo_path('tools', 'make_gui_control_test_map.py'),
                     str(out)], check=True, cwd=REPO_ROOT, capture_output=True)
-    assert json.loads(out.read_text(encoding='utf-8')) == _level()
-
-
-def test_the_panel_is_wired_with_plain_io():
-    level = _level()
+    level = json.loads(out.read_text(encoding='utf-8'))
     validate_level(level)
+    return level
+
+
+def test_the_panel_is_wired_with_plain_io(level):
     panel = next(b for b in level['brushes'] if b.get('name') == PANEL)
     wires = {(c['output'], c['target'], c['input']) for c in panel['io_connections']}
     assert wires == {('OnPortals', 'Portal_A', 'Toggle'), ('OnSpawn', 'Spawner', 'Spawn'),
@@ -95,8 +87,8 @@ def _door_state(session):
     return runtime.door_states[i]['state']
 
 
-def test_the_panel_drives_portals_spawner_gravity_and_door(fio_session):
-    session = fio_session(MAP).start_play()
+def test_the_panel_drives_portals_spawner_gravity_and_door(fio_session, level):
+    session = fio_session(level).start_play()
     session.step(10)
     portal_a, portal_b = _named(session, 'Portal_A'), _named(session, 'Portal_B')
     assert not portal_a.is_active() and not portal_b.is_active()
@@ -135,9 +127,10 @@ def test_the_panel_drives_portals_spawner_gravity_and_door(fio_session):
 
 
 @pytest.mark.parametrize("mode", ["full", "delta"])
-def test_a_save_keeps_what_play_did_to_the_screens(fio_session, tmp_path, mode):
+def test_a_save_keeps_what_play_did_to_the_screens(fio_session, level, tmp_path, mode):
     from engine.savegame import normalize_base_level
-    session = fio_session(MAP).start_play()
+    base = normalize_base_level(level) if mode == "delta" else None
+    session = fio_session(level).start_play()
     session.step(5)
     logic = session.logic
     panel = _named(session, PANEL)
@@ -145,7 +138,6 @@ def test_a_save_keeps_what_play_did_to_the_screens(fio_session, tmp_path, mode):
     gs.apply_input(panel, 'setguitext', 'Title,ALL SYSTEMS GO')
     gs.apply_input(panel, 'hideelement', 'Door')
     gs.apply_input(panel, 'setguiparam', 'shift=night')
-    base = normalize_base_level(_level()) if mode == "delta" else None
     path = str(tmp_path / f'gui.{mode}.fiosave')
     ok, why = logic.session_runtime.save_session(path, map_name="GUI", save_mode=mode,
                                                  base_level=base)

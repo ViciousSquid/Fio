@@ -1,6 +1,8 @@
-"""Build maps/gui_screens_test.json: GUIs on the screens of models.
+"""Build a generated test fixture: GUIs on the screens of models.
 
     python tools/make_gui_screens_test_map.py [OUT.json]
+
+When OUT is omitted, the fixture is written to the system temporary directory.
 
 A room with four screen models in a row in front of the player, each a Prop
 whose model has a ``tools/gui`` material (engine.gui_models; the models are
@@ -27,6 +29,7 @@ Info_Kiosk.ToggleGui``).
 """
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,7 +44,7 @@ from engine.prop_entity import Prop  # noqa: E402
 from tests.helpers.worlds import box_brush, stable_id  # noqa: E402
 
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
-out_path = Path(args[0]) if args else ROOT / 'maps' / 'gui_screens_test.json'
+out_path = Path(args[0]) if args else Path(tempfile.gettempdir()) / 'fio_gui_screens_test.json'
 
 WALL_TEX = 'sci_fi_metal_wall_panel.jpg'
 FLOOR_TEX = 'Tile_03-512x512.png'

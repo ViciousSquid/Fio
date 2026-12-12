@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Write ``maps/Email_Terminals_Test.json``: a deep 1970s terminal room,
+"""Write a generated test fixture: a deep 1970s terminal room,
 rows of steel desks, each with a green terminal showing its mail
 (tools/office_emails.py) -- the corporate memo, a personal message of its
 own, junk, a mailbox, a reply half typed or the sign-on screen.
 
     python3 tools/make_email_terminals_test_map.py [--rows N] [--out PATH]
 
-``--rows`` sets how many rows of desks (four desks a row); the room grows to
-fit, so the same map tests how many screens a frame can carry.
+When ``--out`` is omitted, the fixture is written to the system temporary
+directory. ``--rows`` controls how many desks and terminals are generated.
 """
 import argparse
 import json
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -20,7 +21,7 @@ sys.path.insert(0, HERE)
 import make_office_floor as rooms  # noqa: E402
 import office_emails  # noqa: E402
 
-OUT = os.path.join(ROOT, 'maps', 'Email_Terminals_Test.json')
+OUT = os.path.join(tempfile.gettempdir(), 'fio_Email_Terminals_Test.json')
 T70 = '1970s/'
 FLOOR = 16.0
 CEILING = 196.0
@@ -124,7 +125,11 @@ def build(rows=10, out_path=OUT):
     data['things'] = [start] + things.out
     with open(out_path, 'w') as handle:
         json.dump(data, handle, separators=(',', ':'))
-    print('%s: %d brushes, %d things, %d terminals' % (os.path.relpath(out_path, ROOT), len(data['brushes']),
+    try:
+        display_path = os.path.relpath(out_path, ROOT)
+    except ValueError:  # Windows temp directories can be on another drive.
+        display_path = os.path.abspath(out_path)
+    print('%s: %d brushes, %d things, %d terminals' % (display_path, len(data['brushes']),
                                                        len(data['things']), count))
 
 
