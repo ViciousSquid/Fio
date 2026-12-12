@@ -252,7 +252,7 @@ impl Gfx {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[Some(&bgl)],
+            bind_group_layouts: &[Some(&bind_layout)],
             immediate_size: 0,
         });
         let attrs = wgpu::vertex_attr_array![
