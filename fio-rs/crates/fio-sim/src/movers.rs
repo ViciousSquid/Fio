@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use fio_geometry::brush::Solve;
 use fio_geometry::placement::{authored_box, Runtime};
 use fio_json::{Map, Value};
+use fio_physics::travel::swing_settings;
 use fio_physics::RuntimeTable;
 use fio_world::{Handle, ObjectRef, World};
 
@@ -35,6 +36,8 @@ struct DoorState {
     progress: f64,
     phase: DoorPhase,
     open_timer: f64,
+    /// Chosen thin-axis direction; zero until a swing door is aimed.
+    swing_side: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -136,6 +139,65 @@ fn door_distance(record: &Map) -> f64 {
     distance
 }
 
+/// Speed is the free edge's speed, so the door travels its widest arc length.
+fn swing_distance(record: &Map) -> Option<f64> {
+    let (angle, _, _) = swing_settings(record)?;
+    let b = authored_box(record, &Solve);
+    Some((2.0 * b[3].max(b[5]) * angle.to_radians()).max(1.0))
+}
+
+/// Choose the direction once, when a closed swing door starts opening.
+fn aim_swing(record: &Map, state: &mut DoorState, at: Option<[f64; 3]>) {
+    if state.progress > 0.0 {
+        return;
+    }
+    let Some((_, _, fixed_side)) = swing_settings(record) else {
+        return;
+    };
+    if fixed_side != 0 {
+        state.swing_side = fixed_side as f64;
+        return;
+    }
+    let b = authored_box(record, &Solve);
+    let thin_axis = if b[3] >= b[5] { 2 } else { 0 };
+    let offset = at.map(|p| b[thin_axis] - p[thin_axis]).unwrap_or(0.0);
+    state.swing_side = if offset >= 0.0 { 1.0 } else { -1.0 };
+}
+
+/// Python's Doors._swing_pose, expressed as a live centre and Y-axis spin.
+fn swing_transform(record: &Map, progress: f64, side: f64) -> Option<Runtime> {
+    let (angle, hinge_end, fixed_side) = swing_settings(record)?;
+    let side = if fixed_side != 0 {
+        fixed_side as f64
+    } else if side != 0.0 {
+        side
+    } else {
+        1.0
+    };
+    let b = authored_box(record, &Solve);
+    let original = [b[0], b[1], b[2]];
+    let half = [b[3], b[4], b[5]];
+    let (long_axis, thin_axis) = if half[0] >= half[2] { (0, 2) } else { (2, 0) };
+    let mut hinge = original;
+    hinge[long_axis] += hinge_end as f64 * half[long_axis];
+    hinge[thin_axis] += side * half[thin_axis];
+    let v = [
+        original[0] - hinge[0],
+        original[1] - hinge[1],
+        original[2] - hinge[2],
+    ];
+    let (tx, tz) = if thin_axis == 0 { (1.0, 0.0) } else { (0.0, 1.0) };
+    let push = (v[2] * tx - v[0] * tz) * side;
+    let theta = (if push >= 0.0 { 1.0 } else { -1.0 }) * angle * progress;
+    let (sin, cos) = theta.to_radians().sin_cos();
+    let centre = [
+        hinge[0] + v[0] * cos + v[2] * sin,
+        original[1],
+        hinge[2] - v[0] * sin + v[2] * cos,
+    ];
+    Some(Runtime::spun(centre, [0.0, 1.0, 0.0], theta))
+}
+
 fn find_path_node(world: &World, name: &str) -> Option<(Handle, [f64; 3], Map)> {
     for row in 0..world.things.len() {
         if &*world.things.kind[row] != "pathnode" {
@@ -210,6 +272,7 @@ impl MoverSystem {
                         progress: 0.0,
                         phase: DoorPhase::Closed,
                         open_timer: 0.0,
+                        swing_side: 0.0,
                     },
                 );
             }
@@ -505,56 +568,107 @@ impl MoverSystem {
     /// Advance a sliding door using Doors._one semantics. Swing-door hinge
     /// motion and the give-way test are separate behaviours, not approximated
     /// by this linear translation.
+    /// Advance a sliding or swinging door using Python Doors._one semantics.
     pub fn advance_door(&mut self, handle: Handle, world: &World, dt: f64) -> Option<&'static str> {
         let record = world.brushes.record(handle)?;
-        let state = self.door_states.get_mut(&handle)?;
-        let speed = number(record, "door_speed", number(record, "speed", 128.0));
-        let distance = door_distance(record);
-        let direction = door_direction(record);
-        let step = if distance > 0.0 {
-            speed * dt / distance
-        } else {
-            0.0
+        let (output, original, progress, swing_side, swinging) = {
+            let state = self.door_states.get_mut(&handle)?;
+            let speed = number(record, "door_speed", number(record, "speed", 128.0));
+            let swinging = swing_settings(record).is_some();
+            let distance = swing_distance(record).unwrap_or_else(|| door_distance(record));
+            let direction = door_direction(record);
+            let step = if distance > 0.0 {
+                speed * dt / distance
+            } else {
+                0.0
+            };
+            let open_time = number(record, "open_time", 3.0);
+            let mut output = None;
+
+            match state.phase {
+                DoorPhase::Opening => {
+                    state.progress += step;
+                    if state.progress >= 1.0 {
+                        state.progress = 1.0;
+                        state.phase = DoorPhase::Open;
+                        state.open_timer = open_time;
+                        output = Some("OnFullyOpen");
+                    }
+                }
+                DoorPhase::Open => {
+                    state.open_timer -= dt;
+                    if state.open_timer <= 0.0 {
+                        state.phase = DoorPhase::Closing;
+                        output = Some("OnClose");
+                    }
+                }
+                DoorPhase::Closing => {
+                    state.progress -= step;
+                    if state.progress <= 0.0 {
+                        state.progress = 0.0;
+                        state.phase = DoorPhase::Closed;
+                        output = Some("OnFullyClosed");
+                    }
+                }
+                DoorPhase::Closed | DoorPhase::Stopped => {}
+            }
+
+            let progress = state.progress;
+            let swing_side = state.swing_side;
+            if swinging && progress <= 0.0 {
+                state.swing_side = 0.0;
+            }
+            (output, state.original, progress, swing_side, swinging)
         };
-        let open_time = number(record, "open_time", 3.0);
-        let mut output = None;
 
-        match state.phase {
-            DoorPhase::Opening => {
-                state.progress += step;
-                if state.progress >= 1.0 {
-                    state.progress = 1.0;
-                    state.phase = DoorPhase::Open;
-                    state.open_timer = open_time;
-                    output = Some("OnFullyOpen");
+        if swinging {
+            if progress <= 0.0 {
+                if self.runtime_table.entries.contains_key(&handle) {
+                    self.runtime_table.clear(handle);
+                }
+            } else if let Some(transform) = swing_transform(record, progress, swing_side) {
+                if self.runtime_table.entries.get(&handle) != Some(&transform) {
+                    self.runtime_table.set(handle, transform);
                 }
             }
-            DoorPhase::Open => {
-                state.open_timer -= dt;
-                if state.open_timer <= 0.0 {
-                    state.phase = DoorPhase::Closing;
-                    output = Some("OnClose");
-                }
-            }
-            DoorPhase::Closing => {
-                state.progress -= step;
-                if state.progress <= 0.0 {
-                    state.progress = 0.0;
-                    state.phase = DoorPhase::Closed;
-                    output = Some("OnFullyClosed");
-                }
-            }
-            DoorPhase::Closed | DoorPhase::Stopped => {}
+        } else {
+            let distance = door_distance(record);
+            let direction = door_direction(record);
+            let position = [
+                original[0] + direction[0] * distance * progress,
+                original[1] + direction[1] * distance * progress,
+                original[2] + direction[2] * distance * progress,
+            ];
+            self.publish(handle, original, position);
         }
-
-        let original = state.original;
-        let position = [
-            original[0] + direction[0] * distance * state.progress,
-            original[1] + direction[1] * distance * state.progress,
-            original[2] + direction[2] * distance * state.progress,
-        ];
-        self.publish(handle, original, position);
         output
+    }
+
+    /// Aim an away-mode leaf from the player position before applying the input.
+    pub fn door_input_at(
+        &mut self,
+        handle: Handle,
+        input: &str,
+        world: &World,
+        at: Option<[f64; 3]>,
+    ) -> Option<&'static str> {
+        let should_open = self.door_states.get(&handle).is_some_and(|state| match input {
+            "open" => matches!(state.phase, DoorPhase::Closed | DoorPhase::Closing | DoorPhase::Stopped),
+            "toggle" => state.phase == DoorPhase::Closed,
+            "reverse" => {
+                matches!(state.phase, DoorPhase::Closed | DoorPhase::Closing)
+                    || (state.phase == DoorPhase::Stopped && state.progress < 0.5)
+            }
+            _ => false,
+        });
+        if should_open {
+            if let (Some(record), Some(state)) =
+                (world.brushes.record(handle), self.door_states.get_mut(&handle))
+            {
+                aim_swing(record, state, at);
+            }
+        }
+        self.door_input(handle, input)
     }
 
     /// Apply a door input and return any synchronous output it fires.
@@ -737,6 +851,99 @@ mod tests {
             movers.advance_door(h, &w, 1.0 / 60.0);
         }
         assert!(!movers.runtime_table.entries.contains_key(&h));
+    }
+
+    #[test]
+    fn swing_door_turns_about_hinge_away_from_player_and_publishes_spin() {
+        let w = world(
+            r#"{"pos":[-64,88,208],"size":[128,176,8],"is_door":true,"door_mode":"swing","door_hinge":"min","door_speed":200,"open_time":3.0}"#,
+        );
+        let h = w.brushes.handle(0);
+        let mut movers = MoverSystem::new(&w);
+        // A player north (+Z) makes the leaf swing south (-Z), matching
+        // tests/logic/test_swing_doors.py.
+        assert_eq!(
+            movers.door_input_at(h, "open", &w, Some([-64.0, 100.0, 300.0])),
+            Some("OnOpen")
+        );
+        for _ in 0..120 {
+            movers.advance_door(h, &w, 1.0 / 60.0);
+        }
+        let runtime = movers.runtime_table.entries[&h];
+        assert!((runtime.centre[0] + 124.0).abs() < 1e-6, "{runtime:?}");
+        assert!((runtime.centre[2] - 140.0).abs() < 1e-6, "{runtime:?}");
+        assert_eq!(runtime.axis, [0.0, 1.0, 0.0]);
+        assert!((runtime.angle - 90.0).abs() < 1e-6);
+        let half = fio_geometry::placement::turned_half(
+            64.0, 88.0, 4.0, runtime.axis, runtime.angle,
+        );
+        assert!((half[0] - 4.0).abs() < 1e-6 && (half[2] - 64.0).abs() < 1e-6, "{half:?}");
+        assert_eq!(
+            w.brushes.record(h).unwrap().get("pos").unwrap().as_vec3(),
+            Some([-64.0, 88.0, 208.0])
+        );
+    }
+
+    #[test]
+    fn swing_door_uses_the_other_side_or_its_fixed_side() {
+        let leaf = r#"{"pos":[-64,88,208],"size":[128,176,8],"is_door":true,"door_mode":"swing","door_hinge":"min","door_speed":200}"#;
+        let w = world(leaf);
+        let h = w.brushes.handle(0);
+        let mut movers = MoverSystem::new(&w);
+        movers.door_input_at(h, "open", &w, Some([-64.0, 100.0, 120.0]));
+        for _ in 0..120 {
+            movers.advance_door(h, &w, 1.0 / 60.0);
+        }
+        assert!((movers.runtime_table.entries[&h].centre[2] - 276.0).abs() < 1e-6);
+
+        let w = world(
+            r#"{"pos":[-64,88,208],"size":[128,176,8],"is_door":true,"door_mode":"swing","door_swing_side":"positive","door_speed":200}"#,
+        );
+        let h = w.brushes.handle(0);
+        let mut movers = MoverSystem::new(&w);
+        movers.door_input_at(h, "open", &w, Some([-64.0, 100.0, 300.0]));
+        for _ in 0..120 {
+            movers.advance_door(h, &w, 1.0 / 60.0);
+        }
+        assert!((movers.runtime_table.entries[&h].centre[2] - 276.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn swing_door_speed_is_the_free_edges_arc_length() {
+        let w = world(
+            r#"{"pos":[-64,88,208],"size":[128,176,8],"is_door":true,"door_mode":"swing","door_speed":200}"#,
+        );
+        let h = w.brushes.handle(0);
+        let mut movers = MoverSystem::new(&w);
+        movers.door_input_at(h, "open", &w, Some([-64.0, 100.0, 300.0]));
+        for _ in 0..10 {
+            movers.advance_door(h, &w, 1.0 / 60.0);
+        }
+        let arc = 128.0 * std::f64::consts::FRAC_PI_2;
+        let progress = (200.0 * 10.0 / 60.0) / arc;
+        let expected_angle = 90.0 * progress;
+        let actual = movers.runtime_table.entries[&h].angle;
+        assert!((actual - expected_angle).abs() < 1e-9, "{actual} != {expected_angle}");
+    }
+
+    #[test]
+    fn swing_door_returns_exactly_to_its_authored_pose() {
+        let w = world(
+            r#"{"pos":[-64,88,208],"size":[128,176,8],"is_door":true,"door_mode":"swing","door_speed":200,"open_time":0.2}"#,
+        );
+        let h = w.brushes.handle(0);
+        let mut movers = MoverSystem::new(&w);
+        movers.door_input_at(h, "open", &w, Some([-64.0, 100.0, 300.0]));
+        for _ in 0..240 {
+            movers.advance_door(h, &w, 1.0 / 60.0);
+        }
+        assert_eq!(movers.door_states[&h].phase, DoorPhase::Closed);
+        assert_eq!(movers.door_states[&h].progress, 0.0);
+        assert!(!movers.runtime_table.entries.contains_key(&h));
+        assert_eq!(
+            w.brushes.record(h).unwrap().get("pos").unwrap().as_vec3(),
+            Some([-64.0, 88.0, 208.0])
+        );
     }
 
     fn lift_world() -> World {

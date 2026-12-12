@@ -9,7 +9,7 @@ use fio_json::{Map, Value};
 /// `CARRIED_TRAVEL_KEY` (a model carried by a group's mover).
 pub const CARRIED_TRAVEL_KEY: &str = "_carried_travel";
 /// `SWING_ANGLE_RANGE`.
-pub const SWING_ANGLE_RANGE: (f64, f64) = (1.0, 179.0);
+pub const SWING_ANGLE_RANGE: (f64, f64) = (1.0, 180.0);
 
 /// `(lo, hi, turns, reach)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -147,6 +147,17 @@ mod tests {
         let m = 1.0 + 1e-6 * 256.0;
         assert_eq!(t.lo, [-m, -m, -m]);
         assert_eq!(t.hi, [m, 256.0 + m, m]);
+    }
+
+    #[test]
+    fn swing_door_angle_matches_python_and_files_its_full_sweep() {
+        let rec = parse(r#"{"pos":[0,0,0],"size":[128,100,8],"is_door":true,"door_mode":"swing","door_swing_angle":400}"#).unwrap();
+        let map = rec.as_object().unwrap();
+        assert_eq!(swing_settings(map), Some((180.0, -1, 0)));
+        let t = travel_range(map, &Solve);
+        assert!(t.turns);
+        assert!(t.lo[0] < -128.0 && t.hi[0] > 128.0);
+        assert!(t.lo[2] < -128.0 && t.hi[2] > 128.0);
     }
 
     #[test]

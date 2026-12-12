@@ -207,7 +207,13 @@ impl IoHost for WorldIoHost<'_> {
 
         match call.entity_type {
             "door" => {
-                if let Some(output) = self.movers.door_input(handle, call.input) {
+                let at = self.player.pos.to_array().map(f64::from);
+                if let Some(output) = self.movers.door_input_at(
+                    handle,
+                    call.input,
+                    self.world,
+                    Some(at),
+                ) {
                     io.fire_output(self, call.target, output, None, None);
                 }
                 Ok(())
