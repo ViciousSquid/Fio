@@ -19,7 +19,7 @@ use std::f64::consts::PI;
 use crate::host::WorldIoHost;
 use crate::index::EntityIndex;
 use crate::input::{InputState, Keys, TickInput};
-use crate::movers::MoverSystem;
+use crate::movers::{DoorBlocker, MoverSystem};
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
@@ -364,6 +364,37 @@ impl PlaySession {
                     self.carry_grounded_player(handle, before, after);
                 }
             }
+        }
+
+        let door_players = if self.player.physics_enabled {
+            vec![DoorBlocker {
+                pos: [
+                    self.player.pos.x as f64,
+                    self.player.pos.y as f64,
+                    self.player.pos.z as f64,
+                ],
+                half: [
+                    self.player.half.x as f64,
+                    self.player.half.y as f64,
+                    self.player.half.z as f64,
+                ],
+                ground: match self.player.ground_object {
+                    Some(Ground::Brush(handle)) => Some(handle),
+                    _ => None,
+                },
+            }]
+        } else {
+            Vec::new()
+        };
+        let give_way_outputs =
+            self.mover_runtime.give_way(world, &door_players, TICK_DT);
+        for event in give_way_outputs {
+            self.dispatch_world_output(
+                world,
+                event.source,
+                event.output,
+                event.value.as_deref(),
+            );
         }
 
         let doors = self.mover_runtime.doors.clone();
