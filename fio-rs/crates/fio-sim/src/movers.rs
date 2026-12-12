@@ -506,10 +506,9 @@ impl MoverSystem {
             };
             let props = &world.things.props[row];
             if props.get("type").and_then(Value::as_str) != Some("prop")
-                || truthy(props, "physics_enabled")
                 || truthy(props, "rotate_enabled")
             {
-                // Physics bodies own their collision, and model-local Rotate
+                // prop_physics bodies own their collision; model-local Rotate
                 // needs the separate pivot/orbit transform path.
                 continue;
             }
@@ -1534,8 +1533,8 @@ mod tests {
                        "model_path":"assets/models/Oil_Drum.obj",
                        "collision_shape":"{mode}","no_collision":false,
                        "render_mode":"model","brush_group":"lift"}}}},
-                    {{"type":"prop","pos":[20,108,0],
-                     "properties":{{"type":"prop","name":"physics-drum","id":"physics-drum",
+                    {{"type":"prop_physics","pos":[20,108,0],
+                     "properties":{{"type":"prop_physics","name":"physics-drum","id":"physics-drum",
                        "model_path":"assets/models/Oil_Drum.obj",
                        "collision_shape":"{mode}","no_collision":false,
                        "physics_enabled":true,"brush_group":"lift"}}}},
