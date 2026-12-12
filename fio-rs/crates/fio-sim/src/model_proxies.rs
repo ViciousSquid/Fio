@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fio_geometry::convex::{ConvexGeometry};
+use fio_geometry::convex::ConvexGeometry;
 use fio_geometry::planes::convex_hull_planes;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
@@ -58,7 +58,9 @@ impl Bounds {
 }
 
 fn number(value: Option<&Value>, default: f64) -> f64 {
-    value.and_then(fio_geometry::py::py_float).unwrap_or(default)
+    value
+        .and_then(fio_geometry::py::py_float)
+        .unwrap_or(default)
 }
 
 fn truthy(props: &Map, key: &str) -> bool {
@@ -195,10 +197,13 @@ fn read_obj_vertices(model_path: &str) -> Option<Vec<DVec3>> {
                 }
             }
         } else if let Some(rest) = line.strip_prefix("f ") {
-            let count = rest.split_whitespace().filter(|part| {
-                let index = part.split('/').next().unwrap_or("");
-                index.parse::<i64>().is_ok()
-            }).count();
+            let count = rest
+                .split_whitespace()
+                .filter(|part| {
+                    let index = part.split('/').next().unwrap_or("");
+                    index.parse::<i64>().is_ok()
+                })
+                .count();
             if count >= 3 {
                 has_face = true;
             }
@@ -225,17 +230,33 @@ fn read_obj_vertices(model_path: &str) -> Option<Vec<DVec3>> {
         threshold[axis] = ((high[axis] - low[axis]) * 2.0).max(2.0);
     }
     let offset = [
-        if centre[0].abs() > threshold[0] { centre[0] } else { 0.0 },
-        if centre[1].abs() > threshold[1] { centre[1] } else { 0.0 },
-        if centre[2].abs() > threshold[2] { centre[2] } else { 0.0 },
+        if centre[0].abs() > threshold[0] {
+            centre[0]
+        } else {
+            0.0
+        },
+        if centre[1].abs() > threshold[1] {
+            centre[1]
+        } else {
+            0.0
+        },
+        if centre[2].abs() > threshold[2] {
+            centre[2]
+        } else {
+            0.0
+        },
     ];
-    Some(raw.into_iter().map(|p| {
-        DVec3::new(
-            (p[0] - offset[0]) as f64,
-            (p[1] - offset[1]) as f64,
-            (p[2] - offset[2]) as f64,
-        )
-    }).collect())
+    Some(
+        raw.into_iter()
+            .map(|p| {
+                DVec3::new(
+                    (p[0] - offset[0]) as f64,
+                    (p[1] - offset[1]) as f64,
+                    (p[2] - offset[2]) as f64,
+                )
+            })
+            .collect(),
+    )
 }
 
 /// Deterministic farthest-point reduction to fio-geometry's 40-point hull cap.
@@ -249,18 +270,26 @@ fn reduce_hull_points(points: &[DVec3]) -> Vec<DVec3> {
         let mut low = 0usize;
         let mut high = 0usize;
         for i in 1..points.len() {
-            if points[i][axis] < points[low][axis] { low = i; }
-            if points[i][axis] > points[high][axis] { high = i; }
+            if points[i][axis] < points[low][axis] {
+                low = i;
+            }
+            if points[i][axis] > points[high][axis] {
+                high = i;
+            }
         }
         for i in [low, high] {
-            if !selected.contains(&i) { selected.push(i); }
+            if !selected.contains(&i) {
+                selected.push(i);
+            }
         }
     }
     while selected.len() < HULL_POINTS {
         let mut best = None;
         let mut best_distance = f64::NEG_INFINITY;
         for (i, point) in points.iter().enumerate() {
-            if selected.contains(&i) { continue; }
+            if selected.contains(&i) {
+                continue;
+            }
             let mut nearest = f64::INFINITY;
             for &chosen in &selected {
                 let dx = point.x - points[chosen].x;
@@ -285,14 +314,21 @@ fn set_box_record(record: &mut Map, centre: [f64; 3], size: [f64; 3]) {
 }
 
 fn model_bounds(points: &[DVec3]) -> Bounds {
-    Bounds::from_points(points).unwrap_or(Bounds { low: [-32.0; 3], high: [32.0; 3] })
+    Bounds::from_points(points).unwrap_or(Bounds {
+        low: [-32.0; 3],
+        high: [32.0; 3],
+    })
 }
 
 /// Build the collision brush body for one grouped model Thing.  Unsupported
 /// formats and unreadable models follow Python's 64-unit fallback box.
 pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyGeometry> {
     if truthy(props, "no_collision")
-        || props.get("render_mode").and_then(Value::as_str).unwrap_or("model").eq_ignore_ascii_case("billboard")
+        || props
+            .get("render_mode")
+            .and_then(Value::as_str)
+            .unwrap_or("model")
+            .eq_ignore_ascii_case("billboard")
     {
         return None;
     }
@@ -305,9 +341,8 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
     let basis = model_basis(rotation, scale);
 
     let collision_size = props.get("collision_size").and_then(Value::as_array);
-    let custom_aabb = collision_size.filter(|a| {
-        a.len() == 3 && a.iter().any(|v| number(Some(v), 0.0) != 0.0)
-    });
+    let custom_aabb =
+        collision_size.filter(|a| a.len() == 3 && a.iter().any(|v| number(Some(v), 0.0) != 0.0));
     if let Some(size) = custom_aabb {
         let dimensions = [
             number(size.first(), 0.0),
@@ -316,7 +351,11 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
         ];
         let mut record = Map::new();
         set_box_record(&mut record, thing_pos, dimensions);
-        return Some(ModelProxyGeometry { record, centre: thing_pos, mode: "aabb" });
+        return Some(ModelProxyGeometry {
+            record,
+            centre: thing_pos,
+            mode: "aabb",
+        });
     }
 
     let vertices = read_obj_vertices(model_path);
@@ -334,7 +373,10 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
         ]
     });
     let source_bounds = model_bounds(&vertices);
-    let local_points: Vec<DVec3> = vertices.iter().map(|v| transform(basis, v.to_array())).collect();
+    let local_points: Vec<DVec3> = vertices
+        .iter()
+        .map(|v| transform(basis, v.to_array()))
+        .collect();
     let transformed_bounds = model_bounds(&local_points);
     let (local_centre, _local_half) = transformed_bounds.centre_half();
     let world_centre = [
@@ -343,8 +385,14 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
         thing_pos[2] + local_centre[2],
     ];
 
-    let collision_shape = props.get("collision_shape").and_then(Value::as_str).unwrap_or("aabb");
-    if has_model_mesh && (collision_shape.eq_ignore_ascii_case("mesh") || collision_shape.eq_ignore_ascii_case("simple")) {
+    let collision_shape = props
+        .get("collision_shape")
+        .and_then(Value::as_str)
+        .unwrap_or("aabb");
+    if has_model_mesh
+        && (collision_shape.eq_ignore_ascii_case("mesh")
+            || collision_shape.eq_ignore_ascii_case("simple"))
+    {
         let selected = reduce_hull_points(&local_points);
         let planes = convex_hull_planes(&selected, HULL_EPS);
         let hull = ConvexGeometry::from_planes(&planes);
@@ -352,9 +400,15 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
             let shape = hull.shape_box();
             let mut record = Map::new();
             record.insert("pos", Value::vec3(thing_pos));
-            record.insert("size", Value::vec3([shape[3] * 2.0, shape[4] * 2.0, shape[5] * 2.0]));
+            record.insert(
+                "size",
+                Value::vec3([shape[3] * 2.0, shape[4] * 2.0, shape[5] * 2.0]),
+            );
             let mut geometry = Map::new();
-            geometry.insert("planes", Value::Array(planes.into_iter().map(Value::Object).collect()));
+            geometry.insert(
+                "planes",
+                Value::Array(planes.into_iter().map(Value::Object).collect()),
+            );
             record.insert("geometry", Value::Object(geometry));
             return Some(ModelProxyGeometry {
                 record,
@@ -380,14 +434,28 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
         thing_pos[2] + offset.z,
     ];
     let world_half = [
-        basis[0][0].abs() * source_half[0] + basis[0][1].abs() * source_half[1] + basis[0][2].abs() * source_half[2],
-        basis[1][0].abs() * source_half[0] + basis[1][1].abs() * source_half[1] + basis[1][2].abs() * source_half[2],
-        basis[2][0].abs() * source_half[0] + basis[2][1].abs() * source_half[1] + basis[2][2].abs() * source_half[2],
+        basis[0][0].abs() * source_half[0]
+            + basis[0][1].abs() * source_half[1]
+            + basis[0][2].abs() * source_half[2],
+        basis[1][0].abs() * source_half[0]
+            + basis[1][1].abs() * source_half[1]
+            + basis[1][2].abs() * source_half[2],
+        basis[2][0].abs() * source_half[0]
+            + basis[2][1].abs() * source_half[1]
+            + basis[2][2].abs() * source_half[2],
     ];
-    let size = [world_half[0] * 2.0, world_half[1] * 2.0, world_half[2] * 2.0];
+    let size = [
+        world_half[0] * 2.0,
+        world_half[1] * 2.0,
+        world_half[2] * 2.0,
+    ];
     let mut record = Map::new();
     set_box_record(&mut record, world_centre, size);
-    Some(ModelProxyGeometry { record, centre: world_centre, mode: "aabb" })
+    Some(ModelProxyGeometry {
+        record,
+        centre: world_centre,
+        mode: "aabb",
+    })
 }
 
 #[cfg(test)]
@@ -396,7 +464,10 @@ mod tests {
 
     fn props(mode: &str) -> Map {
         let mut p = Map::new();
-        p.insert("model_path", Value::Str("assets/models/Oil_Drum.obj".into()));
+        p.insert(
+            "model_path",
+            Value::Str("assets/models/Oil_Drum.obj".into()),
+        );
         p.insert("collision_shape", Value::Str(mode.into()));
         p.insert("no_collision", Value::Bool(false));
         p.insert("render_mode", Value::Str("model".into()));
@@ -419,7 +490,8 @@ mod tests {
         let built = build_model_proxy(&props("mesh"), [0.0, 108.0, 0.0]).unwrap();
         assert_eq!(built.mode, "mesh");
         assert!(fio_geometry::brush::brush_has_geometry(&built.record));
-        let shape = fio_geometry::brush::local_convex(&built.record, &fio_geometry::brush::Solve).unwrap();
+        let shape =
+            fio_geometry::brush::local_convex(&built.record, &fio_geometry::brush::Solve).unwrap();
         assert!(shape.is_valid());
         let (_, hi) = shape.bounds();
         assert!((hi.y - 64.3).abs() < 1.0);
