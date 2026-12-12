@@ -761,13 +761,10 @@ mod tests {
 
         // A rotating leader carries the same follower offset and spin. This
         // is the Python LogicGroups.follow rigid-assembly contract.
-        session
-            .mover_runtime
-            .runtime_table
-            .set(
-                lift,
-                fio_geometry::placement::Runtime::spun(moved_lift, [0.0, 1.0, 0.0], 90.0),
-            );
+        session.mover_runtime.runtime_table.set(
+            lift,
+            fio_geometry::placement::Runtime::spun(moved_lift, [0.0, 1.0, 0.0], 90.0),
+        );
         session.mover_runtime.update_group_followers(&world);
         session.publish_render_table(&world, &mut table);
         assert_eq!(
@@ -778,12 +775,14 @@ mod tests {
                 moved_lift[2] - (authored_wall[0] - authored_lift[0]),
             ]
         );
+        assert_eq!(&table.rot[slot * 4..slot * 4 + 4], &[0.0, 1.0, 0.0, 90.0]);
         assert_eq!(
-            &table.rot[slot * 4..slot * 4 + 4],
-            &[0.0, 1.0, 0.0, 90.0]
-        );
-        assert_eq!(
-            world.brushes.record(wall).unwrap().get("pos").and_then(Value::as_vec3),
+            world
+                .brushes
+                .record(wall)
+                .unwrap()
+                .get("pos")
+                .and_then(Value::as_vec3),
             Some([authored_wall[0], authored_wall[1], authored_wall[2]])
         );
 
