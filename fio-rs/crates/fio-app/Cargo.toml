@@ -11,6 +11,7 @@ fio-entities = { path = "../fio-entities" }
 fio-format = { path = "../fio-format" }
 fio-physics = { path = "../fio-physics" }
 fio-sim = { path = "../fio-sim" }
+fio-render = { path = "../fio-render" }
 fio-json.workspace = true
 fio-math.workspace = true
 winit = "0.30"
