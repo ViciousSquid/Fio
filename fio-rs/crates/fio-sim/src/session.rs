@@ -19,12 +19,13 @@ use std::f64::consts::PI;
 use crate::host::WorldIoHost;
 use crate::index::EntityIndex;
 use crate::input::{InputState, Keys, TickInput};
+use crate::movers::MoverSystem;
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
 use fio_logic::{register_all_input_handlers, IoManager};
-use fio_physics::{MoveInput, Player, Scene, SpatialGrid, Still};
-use fio_world::{Handle, Mode, World};
+use fio_physics::{MoveInput, Player, Scene, SpatialGrid};
+use fio_world::{Handle, Mode, ObjectRef, World};
 
 pub const TICK_HZ: f64 = 60.0;
 pub const TICK_DT: f64 = 1.0 / TICK_HZ;
@@ -191,8 +192,7 @@ pub struct PlaySession {
     pub player: Player,
     pub grid: SpatialGrid,
     solver: GeoCache,
-    movers: Vec<Handle>,
-    doors: Vec<Handle>,
+    mover_runtime: MoverSystem,
     pub start: Start,
     pub kill_height: f64,
     /// Session-local entity references, I/O connections and LogicState data.
@@ -220,18 +220,9 @@ impl PlaySession {
         }
         let start = pick_start(world)?;
         let solver = GeoCache::new();
+        let mut mover_runtime = MoverSystem::new(world);
         let mut grid = SpatialGrid::new();
-        grid.populate(world, &Still, &solver);
-        let store = &world.brushes;
-        let flag = |r: usize, k: &str| store.records[r].get(k).is_some_and(Value::truthy);
-        let movers = (0..store.len())
-            .filter(|&r| flag(r, "is_mover"))
-            .map(|r| store.handle(r))
-            .collect();
-        let doors = (0..store.len())
-            .filter(|&r| flag(r, "is_door"))
-            .map(|r| store.handle(r))
-            .collect();
+        grid.populate(world, &mover_runtime.runtime_table, &solver);
         let kill_height = kill_height(&grid, start.pos[1]);
         let mut player = spawn(&start);
         player.kill_height = kill_height;
@@ -250,7 +241,7 @@ impl PlaySession {
         io.triggers.rebuild_trigger_index(trigger_brushes);
         let mut write_log = WriteLog::default();
         {
-            let mut host = WorldIoHost::new(world, &mut index, &mut write_log, &mut player);
+            let mut host = WorldIoHost::new(world, &mut index, &mut write_log, &mut player, &mut mover_runtime);
             io.reset_trigger_state(&mut host);
             io.init_logic_timers(&mut host, &timer_things);
             host.finish();
@@ -260,8 +251,7 @@ impl PlaySession {
             player,
             grid,
             solver,
-            movers,
-            doors,
+            mover_runtime,
             start,
             kill_height,
             index,
@@ -334,10 +324,46 @@ impl PlaySession {
         self.pending_actions.drain(..).collect()
     }
 
+
+    /// Advance moving brushes in authored order. Each endpoint output is
+    /// dispatched synchronously before the next row, matching Python's
+    /// mover-table loop and its sequence points.
+    fn advance_movers_and_doors(&mut self, world: &mut World) {
+        let movers = self.mover_runtime.movers.clone();
+        for handle in movers {
+            if let Some(output) = self.mover_runtime.advance_mover(handle, world, TICK_DT) {
+                self.dispatch_brush_output(world, handle, output);
+            }
+        }
+
+        let doors = self.mover_runtime.doors.clone();
+        for handle in doors {
+            if let Some(output) = self.mover_runtime.advance_door(handle, world, TICK_DT) {
+                self.dispatch_brush_output(world, handle, output);
+            }
+        }
+    }
+
+    fn dispatch_brush_output(&mut self, world: &mut World, handle: Handle, output: &str) {
+        let Some(source) = self.index.lookup(ObjectRef::Brush(handle)) else {
+            return;
+        };
+        let mut host = WorldIoHost::new(
+            world,
+            &mut self.index,
+            &mut self.write_log,
+            &mut self.player,
+            &mut self.mover_runtime,
+        );
+        self.io.fire_output(&mut host, source, output, None, None);
+        host.finish();
+    }
+
     /// One fixed gameplay tick. The order mirrors the core of Python's
     /// LogicThread: delayed I/O and timers first, player movement/physics,
     /// then trigger occupancy and use-edge delivery.
     fn tick_pending_input(&mut self, world: &mut World) {
+        self.advance_movers_and_doors(world);
         let input = self.input.consume_tick();
         if input.use_key || input.shoot || !input.weapon_slots.is_empty() {
             self.pending_actions.push_back(input.clone());
@@ -362,6 +388,7 @@ impl PlaySession {
                 &mut self.index,
                 &mut self.write_log,
                 &mut self.player,
+                &mut self.mover_runtime,
             );
             self.io.update(&mut host, TICK_DT);
             self.io
@@ -369,16 +396,17 @@ impl PlaySession {
             self.io.update_light_fades(&mut host, TICK_DT);
             host.finish()
         };
-        if pre_physics_dirty {
-            self.grid.sync(world, &Still, &self.solver);
-        }
+        let _ = pre_physics_dirty;
+        // Runtime transform generations are independent of authored-world
+        // writes, so sync even when the I/O host did not mark collision dirty.
+        self.grid.sync(world, &self.mover_runtime.runtime_table, &self.solver);
 
         let scene = Scene {
             world,
             grid: Some(&self.grid),
-            movers: &self.movers,
-            doors: &self.doors,
-            runtime: &Still,
+            movers: &self.mover_runtime.movers,
+            doors: &self.mover_runtime.doors,
+            runtime: &self.mover_runtime.runtime_table,
             terrain: None,
             solver: &self.solver,
             gravity: None,
@@ -394,12 +422,13 @@ impl PlaySession {
                 &mut self.index,
                 &mut self.write_log,
                 &mut self.player,
+                &mut self.mover_runtime,
             );
             self.io.handle_triggers(&mut host, input.use_key, TICK_DT);
             host.finish()
         };
         if trigger_dirty {
-            self.grid.sync(world, &Still, &self.solver);
+            self.grid.sync(world, &self.mover_runtime.runtime_table, &self.solver);
         }
         self.ticks += 1;
     }
