@@ -184,12 +184,12 @@ without embedding a developer machine's absolute checkout path.
 
 * Python oracle: `engine/logic_groups.py::attach`, `_leader_of`, and `LogicGroups.follow`; grouped non-moving brushes inherit their leader's runtime translation and spin while their authored records remain unchanged. Doors take precedence over movers as group leaders.
 * Rust Play temporarily marks grouped non-leader brushes as mover rows through the session's internal `WriteLog`, then derives each follower pose from its leader's current transform and authored offset. Stop restores the original brush properties.
-* Regression fixture: the shipped `maps/Elevator_Test.json`, specifically the `LiftCar` group (`Lift`, walls, rails, lamps and tablet). The test checks the wall's transform-table pose and restoration on Stop.
+* Regression fixture: the shipped `maps/Elevator_Test.json`, specifically the `LiftCar` group (`Lift`, walls, rails, lamps and tablet). The test checks the wall's translation and inherited +Y 90-degree spin in the transform table, verifies the authored position stays unchanged, and confirms restoration on Stop.
 * Deferred within the broader Python contract: carried entities/lights, model collision proxies, rider carrying on a follower, and conservative filing ranges for path-driven groups.
 
 ## Next step — finish group follower parity and visual validation
 
-Extend the `Elevator_Test.json` oracle to grouped rotation and all follower brushes, then port grouped entities/lights and collision-proxy carriage. Once these agree with Python, run the lift and swing-door map through the native viewer and compare captured frames against Python `MoverTable.publish` / `brush_placement.placed_box`. Keep editor UI and savegame motion restore separate.
+Extend the `Elevator_Test.json` oracle to all follower brushes, then port grouped entities/lights and collision-proxy carriage. Once these agree with Python, run the lift and swing-door map through the native viewer and compare captured frames against Python `MoverTable.publish` / `brush_placement.placed_box`. Keep editor UI and savegame motion restore separate.
 ## fio-app (MVP window)
 
 * `crates/fio-app`: winit 0.30 window + wgpu 31 surface, clears to a dark background each frame; handles resize (surface reconfigure, zero-size ignored) and close; `--frames N` renders N frames then exits.
