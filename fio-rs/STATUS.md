@@ -154,7 +154,7 @@ without embedding a developer machine's absolute checkout path.
 * `mapview::transform_vertex` is the CPU reference for the WGSL operation. Tests cover translation, a 90-degree Y-axis swing pose (including normals), the Python `MIN_AXIS = 0.001` degenerate-axis guard, and the rule that any non-zero angle is retained.
 * Not yet verified: interactive visual appearance on a real map or a door/lift driven through the complete app input path. The viewer still builds one static brush mesh at load; live editor geometry changes/reindexing and the full material/geometry frame tables remain later work.
 
-## Milestone 2H — journal-driven live brush refresh (implemented; CI validation pending)
+## Milestone 2H — journal-driven live brush refresh (implemented; Rust workspace CI passed)
 
 * `fio-app` subscribes to `BrushStore`'s existing `ALL` change journal and remembers the current brush-row count as a conservative structural fallback; entity-store epoch changes are deliberately ignored.
 * Before each draw it drains the journal. Brush additions/removals, transform edits, geometry/size/patch edits, visibility changes, and material/property changes invalidate the render projection. Journal overflow also forces a rebuild.
@@ -162,6 +162,7 @@ without embedding a developer machine's absolute checkout path.
 * The brush row count is checked as a conservative fallback, while every brush add/remove is also journalled. A same-count add/remove batch is therefore still detected, but entity-only structural edits do not rebuild the brush mesh. No correctness dependency is placed on a particular row surviving a compaction.
 * Python oracle: Rust brush journal/change-kind behavior is checked against `engine/change_journal.py` and `engine/render_table.py::RenderTable.begin_frame/_refresh_in_place`; runtime transforms still follow `engine/mover_table.py::MoverTable.publish` and `engine/render_table.py`'s `bounds/rot` columns. Rebuilding is deliberately coarse-grained at this stage.
 * Tests cover a shape edit, a new brush row, a same-count add/remove batch, an entity-only add (no brush invalidation), empty journal batches and journal overflow. Fine-grained per-brush geometry rebuilding remains deferred until correctness is established.
+* Validation on commit `6b5b035`: Rust workspace GitHub Actions passed formatting, `cargo check --workspace --all-targets`, and the full workspace test suite — 678 passed across 50 targets, 0 failed.
 
 ## Next step — visual mover parity on real maps
 
