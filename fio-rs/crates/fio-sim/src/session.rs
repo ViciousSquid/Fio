@@ -105,9 +105,7 @@ fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
         };
         // Match Python _follower_values: a follower is a passive mover row,
         // with the leader's rotation settings but no independent path/travel.
-        let rotate = leader_record
-            .get("is_mover")
-            .is_some_and(Value::truthy)
+        let rotate = leader_record.get("is_mover").is_some_and(Value::truthy)
             && leader_record.get("rotate").is_some_and(Value::truthy);
         let rot_axis = match leader_record.get("rot_axis") {
             Some(value) if value.truthy() => value.clone(),
@@ -784,11 +782,16 @@ mod tests {
             .map(|row| {
                 let handle = world.brushes.handle(row);
                 let record = world.brushes.record(handle).unwrap();
-                let bounds = fio_geometry::placement::authored_box(record, &fio_geometry::brush::Solve);
+                let bounds =
+                    fio_geometry::placement::authored_box(record, &fio_geometry::brush::Solve);
                 (handle, [bounds[0], bounds[1], bounds[2]], record.clone())
             })
             .collect();
-        assert_eq!(followers.len(), 7, "the shipped LiftCar group has seven followers");
+        assert_eq!(
+            followers.len(),
+            7,
+            "the shipped LiftCar group has seven followers"
+        );
 
         let mut session = PlaySession::start(&mut world).expect("elevator map has a PlayerStart");
         for (handle, _, _) in &followers {
@@ -797,7 +800,10 @@ mod tests {
             assert!(record.get("group_follower").is_some_and(Value::truthy));
             assert_eq!(record.get("start_on"), Some(&Value::Bool(false)));
             assert_eq!(record.get("move_once"), Some(&Value::Bool(false)));
-            assert_eq!(record.get("path_target"), Some(&Value::String(String::new())));
+            assert_eq!(
+                record.get("path_target"),
+                Some(&Value::String(String::new()))
+            );
             assert_eq!(record.get("distance"), Some(&Value::Float(0.0)));
             assert_eq!(record.get("speed"), Some(&Value::Float(0.0)));
             assert_eq!(record.get("rotate"), Some(&Value::Bool(false)));
@@ -819,11 +825,7 @@ mod tests {
         session.publish_render_table(&world, &mut table);
         for (handle, home, _) in &followers {
             let slot = table.slot_of(*handle).unwrap();
-            let expected = [
-                home[0],
-                home[1] + 256.0,
-                home[2],
-            ];
+            let expected = [home[0], home[1] + 256.0, home[2]];
             assert_eq!(
                 &table.bounds[slot * 6..slot * 6 + 3],
                 &expected,
@@ -874,10 +876,7 @@ mod tests {
                     &table.bounds[slot * 6..slot * 6 + 3]
                 );
             }
-            assert_eq!(
-                &table.rot[slot * 4..slot * 4 + 4],
-                &[0.0, 1.0, 0.0, 90.0]
-            );
+            assert_eq!(&table.rot[slot * 4..slot * 4 + 4], &[0.0, 1.0, 0.0, 90.0]);
         }
 
         // Authored records are untouched throughout the runtime placement.
@@ -935,17 +934,29 @@ mod tests {
             let handle = handles
                 .iter()
                 .find(|(handle, _)| {
-                    world.brushes.record(*handle).unwrap().get("name").and_then(Value::as_str)
+                    world
+                        .brushes
+                        .record(*handle)
+                        .unwrap()
+                        .get("name")
+                        .and_then(Value::as_str)
                         == Some(name)
                 })
                 .map(|(handle, _)| *handle)
                 .unwrap();
             let record = world.brushes.record(handle).unwrap();
             assert!(record.get("is_mover").is_some_and(Value::truthy), "{name}");
-            assert!(record.get("group_follower").is_some_and(Value::truthy), "{name}");
+            assert!(
+                record.get("group_follower").is_some_and(Value::truthy),
+                "{name}"
+            );
             assert_eq!(record.get("start_on"), Some(&Value::Bool(false)), "{name}");
             assert_eq!(record.get("move_once"), Some(&Value::Bool(false)), "{name}");
-            assert_eq!(record.get("path_target"), Some(&Value::String(String::new())), "{name}");
+            assert_eq!(
+                record.get("path_target"),
+                Some(&Value::String(String::new())),
+                "{name}"
+            );
             assert_eq!(record.get("distance"), Some(&Value::Float(0.0)), "{name}");
             assert_eq!(record.get("speed"), Some(&Value::Float(0.0)), "{name}");
             assert_eq!(record.get("rotate"), Some(&Value::Bool(false)), "{name}");
@@ -959,7 +970,12 @@ mod tests {
         let door = handles
             .iter()
             .find(|(handle, _)| {
-                world.brushes.record(*handle).unwrap().get("name").and_then(Value::as_str)
+                world
+                    .brushes
+                    .record(*handle)
+                    .unwrap()
+                    .get("name")
+                    .and_then(Value::as_str)
                     == Some("door")
             })
             .map(|(handle, _)| *handle)
