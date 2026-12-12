@@ -129,7 +129,7 @@ fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
             record.insert("is_mover".to_string(), Value::Bool(true));
             record.insert("start_on".to_string(), Value::Bool(false));
             record.insert("move_once".to_string(), Value::Bool(false));
-            record.insert("path_target".to_string(), Value::String(String::new()));
+            record.insert("path_target".to_string(), Value::Str(String::new()));
             record.insert("distance".to_string(), Value::Float(0.0));
             record.insert("speed".to_string(), Value::Float(0.0));
             record.insert("rotate".to_string(), Value::Bool(rotate));
@@ -802,7 +802,7 @@ mod tests {
             assert_eq!(record.get("move_once"), Some(&Value::Bool(false)));
             assert_eq!(
                 record.get("path_target"),
-                Some(&Value::String(String::new()))
+                Some(&Value::Str(String::new()))
             );
             assert_eq!(record.get("distance"), Some(&Value::Float(0.0)));
             assert_eq!(record.get("speed"), Some(&Value::Float(0.0)));
@@ -954,7 +954,7 @@ mod tests {
             assert_eq!(record.get("move_once"), Some(&Value::Bool(false)), "{name}");
             assert_eq!(
                 record.get("path_target"),
-                Some(&Value::String(String::new())),
+                Some(&Value::Str(String::new())),
                 "{name}"
             );
             assert_eq!(record.get("distance"), Some(&Value::Float(0.0)), "{name}");
