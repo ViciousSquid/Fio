@@ -241,7 +241,13 @@ impl PlaySession {
         io.triggers.rebuild_trigger_index(trigger_brushes);
         let mut write_log = WriteLog::default();
         {
-            let mut host = WorldIoHost::new(world, &mut index, &mut write_log, &mut player, &mut mover_runtime);
+            let mut host = WorldIoHost::new(
+                world,
+                &mut index,
+                &mut write_log,
+                &mut player,
+                &mut mover_runtime,
+            );
             io.reset_trigger_state(&mut host);
             io.init_logic_timers(&mut host, &timer_things);
             host.finish();
@@ -324,7 +330,6 @@ impl PlaySession {
         self.pending_actions.drain(..).collect()
     }
 
-
     /// Advance moving brushes in authored order. Each endpoint output is
     /// dispatched synchronously before the next row, matching Python's
     /// mover-table loop and its sequence points.
@@ -337,7 +342,12 @@ impl PlaySession {
                 self.set_mover_start_off(world, handle);
             }
             for event in tick.outputs {
-                self.dispatch_world_output(world, event.source, event.output, event.value.as_deref());
+                self.dispatch_world_output(
+                    world,
+                    event.source,
+                    event.output,
+                    event.value.as_deref(),
+                );
             }
             if tick.stop_after_outputs {
                 self.set_mover_start_off(world, handle);
@@ -431,7 +441,8 @@ impl PlaySession {
         let _ = pre_physics_dirty;
         // Runtime transform generations are independent of authored-world
         // writes, so sync even when the I/O host did not mark collision dirty.
-        self.grid.sync(world, &self.mover_runtime.runtime_table, &self.solver);
+        self.grid
+            .sync(world, &self.mover_runtime.runtime_table, &self.solver);
 
         let scene = Scene {
             world,
@@ -460,7 +471,8 @@ impl PlaySession {
             host.finish()
         };
         if trigger_dirty {
-            self.grid.sync(world, &self.mover_runtime.runtime_table, &self.solver);
+            self.grid
+                .sync(world, &self.mover_runtime.runtime_table, &self.solver);
         }
         self.ticks += 1;
     }
@@ -742,9 +754,17 @@ mod tests {
             session.tick(&mut world, Held::default());
         }
 
-        let pose = session.mover_runtime.runtime_table.entries.get(&door).unwrap();
+        let pose = session
+            .mover_runtime
+            .runtime_table
+            .entries
+            .get(&door)
+            .unwrap();
         assert!((pose.centre[0] - 428.0).abs() < 1e-9, "{:?}", pose.centre);
-        assert_eq!(world.brushes.record(door).unwrap().get("pos").cloned(), authored_pos);
+        assert_eq!(
+            world.brushes.record(door).unwrap().get("pos").cloned(),
+            authored_pos
+        );
 
         session.stop(&mut world);
         assert_eq!(world.mode, Mode::Edit);
@@ -772,7 +792,12 @@ mod tests {
             session.tick(&mut world, Held::default());
         }
 
-        let pose = session.mover_runtime.runtime_table.entries.get(&lift).unwrap();
+        let pose = session
+            .mover_runtime
+            .runtime_table
+            .entries
+            .get(&lift)
+            .unwrap();
         assert_eq!(pose.centre, [0.0, 288.0, 0.0]);
         assert!(!session.mover_runtime.is_following_path(lift));
         assert_eq!(
